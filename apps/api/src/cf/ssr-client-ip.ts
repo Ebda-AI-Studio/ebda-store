@@ -17,6 +17,13 @@ import { isIP } from '../lib/safe-fetch';
 
 export const CLIENT_IP_HEADER = 'x-ebda-client-ip';
 export const SSR_AUTH_HEADER = 'x-ebda-ssr-auth';
+/**
+ * Set by the storefront's same-origin `/api/v1` proxy (apps/web/src/app/api/v1/[...path]/route.ts) on a BROWSER request it relays
+ * (sign-in, refresh, cart, account...). It widens the signed-address rule from the anonymous-read list to any route: without it
+ * every shopper's login would share the storefront Worker's egress bucket (the IP-wide auth failure limiter would lock the platform).
+ * Only meaningful together with a valid signature; always stripped from the request that reaches Express.
+ */
+export const PROXY_HOP_HEADER = 'x-ebda-proxy-hop';
 /** Signed by the storefront for a render with no shopper behind it (background revalidation): no per-address bucket. */
 /** v1 `none` is retired (DO-BUDGET-2). Only the v2 signature over `none` is believed, and only as a per-store bucket (DO-BUDGET-2b). */
 export const NO_SHOPPER_ADDRESS = 'none';
@@ -207,8 +214,13 @@ export async function resolveClientAddress(
   headers.delete(TRUSTED_SSR_HEADER);
   headers.delete(SSR_V2_HEADER);
   headers.delete(SSR_BACKGROUND_HEADER);
+  headers.delete(PROXY_HOP_HEADER);
   const v2 = incoming.headers.get(SSR_V2_HEADER)?.trim() ?? '';
   const url = new URL(incoming.url);
+  // A browser request relayed by the storefront's same-origin proxy: its signed address is honoured on ANY route (sign-in,
+  // refresh, account...), but it is never a trusted render: no exemption from any limiter (DO-BUDGET-2).
+  const proxied = incoming.headers.get(PROXY_HOP_HEADER) === '1';
+  const forwardable = isForwardableRead(incoming.method, url.pathname);
 
   let ip = seen;
   let forwarded = false;
@@ -217,7 +229,7 @@ export async function resolveClientAddress(
     typeof secret === 'string' &&
     secret.length > 0 &&
     isIP(claimed) !== 0 &&
-    isForwardableRead(incoming.method, url.pathname)
+    (proxied || forwardable)
   ) {
     try {
       // v1 (rollout only): the address is honoured, never an exemption. `none` is not accepted any more.
@@ -232,7 +244,7 @@ export async function resolveClientAddress(
         }))
       ) {
         ok = true;
-        headers.set(TRUSTED_SSR_HEADER, '1');
+        if (forwardable && !proxied) headers.set(TRUSTED_SSR_HEADER, '1');
       }
       if (ok) {
         ip = claimed;
@@ -247,7 +259,8 @@ export async function resolveClientAddress(
     v2 &&
     typeof secret === 'string' &&
     secret.length > 0 &&
-    isForwardableRead(incoming.method, url.pathname)
+    !proxied &&
+    forwardable
   ) {
     try {
       // No shopper: the v2 marker signs the literal address `none`. The egress address Cloudflare saw is NOT used as a key.
@@ -272,7 +285,8 @@ export async function resolveClientAddress(
     incoming.headers.has(SSR_AUTH_HEADER) ||
     incoming.headers.has(NO_CLIENT_ADDRESS_HEADER) ||
     incoming.headers.has(TRUSTED_SSR_HEADER) ||
-    incoming.headers.has(SSR_V2_HEADER);
+    incoming.headers.has(SSR_V2_HEADER) ||
+    incoming.headers.has(PROXY_HOP_HEADER);
   if (ip && !hadInternal && !forwarded && incoming.headers.get('x-forwarded-for') === ip) {
     return { request: incoming, ip, forwarded };
   }
