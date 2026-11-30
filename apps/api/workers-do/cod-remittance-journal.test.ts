@@ -378,6 +378,36 @@ describe('a receipt parked on 2170 is applied once the order is paid, on workerd
     expect(await bal(high, highStore, '2170')).toBe(-4000);
     expect(await unbalanced(high)).toEqual([]);
   });
+
+  it('a failing apply never aborts the sale posting or a statement import on workerd (nested transaction stays intact)', async () => {
+    const store = 'cod-apply-fail';
+    const a = await shipped(store);
+    await statement(a, store, 16000);
+    await deliverSql(a);
+    await runInDurableObject(a, (_i, s) =>
+      s.storage.sql.exec(
+        `CREATE TRIGGER boom BEFORE INSERT ON journal_entries WHEN NEW.source_id LIKE 'cod_apply:%' BEGIN SELECT RAISE(ABORT, 'boom'); END`
+      )
+    );
+    const sale = val<any>(await mop(a, store, 'journalSale', { orderId: 'u1' }));
+    expect(sale).toMatchObject({ posted: true, codReceiptApplyError: 'UNKNOWN' });
+    expect(await balances(a, store)).toEqual({ b1020: 16000, b1030: 14500, b2170: -16000 });
+    const imp = val<any>(
+      await op(a, store, 'importCodRemittances', {
+        carrier: 'bosta',
+        rows: [row('TU1', 'LU1', 16000, 1500), row('T9', 'L9', 700, 0)],
+      })
+    );
+    expect(imp.inserted).toBe(1);
+    expect(imp.receiptApplyErrors).toEqual([{ orderId: 'u1', code: 'UNKNOWN' }]);
+    expect(await sql(a, `SELECT 1 FROM cod_remittances WHERE line_ref = 'L9'`)).toHaveLength(1);
+    await runInDurableObject(a, (_i, s) => s.storage.sql.exec(`DROP TRIGGER boom`));
+    expect(val<any>(await mop(a, store, 'journalSale', { orderId: 'u1' }))).toMatchObject({
+      codReceiptApplied: 16000,
+    });
+    expect(await balances(a, store)).toMatchObject({ b1020: 0, b2170: -700 });
+    expect(await unbalanced(a)).toEqual([]);
+  });
 });
 
 describe('migration 0007 on workerd with a ledger that has rows', () => {

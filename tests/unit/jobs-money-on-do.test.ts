@@ -155,7 +155,9 @@ vi.mock('@api/lib/wa/events', () => ({
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: async () => true },
 }));
-vi.mock('@api/services/sentry.service', () => ({ SentryService: { captureException: vi.fn() } }));
+vi.mock('@api/services/sentry.service', () => ({
+  SentryService: { captureException: vi.fn(), captureMessage: vi.fn() },
+}));
 vi.mock('@api/lib/wa/plan-state', () => ({
   PLAN_CHANGED_EVENT: 'store/plan-changed',
   planChangedInput: async () => ({ input: { type: 'plan.changed' }, seed: 'plan:x' }),
@@ -211,6 +213,7 @@ vi.mock('@api/services/redis.service', () => ({ redis: { exists: vi.fn(), set: v
 import { MONEY_JOBS, PORTED_JOBS, PORTED_MONEY_JOBS } from '@api/lib/jobs/job-data';
 import { decideRunForStore, doStoreIds } from '@api/lib/jobs/do-guard';
 import { sweepStoresDb } from '@api/lib/jobs/store-db';
+import { SentryService } from '@api/services/sentry.service';
 import { handleOrderCreatedStuckSweep } from '@api/lib/inngest/functions/order-created-stuck-sweep';
 import { handlePaymentReconcileSweep } from '@api/lib/inngest/functions/payment-reconcile-sweep';
 import { paymentWebhookProcess } from '@api/lib/inngest/functions/payment-webhook-process';
@@ -459,7 +462,27 @@ describe('accounting jobs on a DO store', () => {
       event: { name: 'order/created', data: { orderId: 'o1', storeId: DO_STORE } },
       step,
     });
-    expect(h.money.journalSale).toHaveBeenCalledWith({ orderId: 'o1' });
+    // the sale posts with the courier-receipt apply deferred, then a second call applies it after the pre-sale refund replay
+    expect(h.money.journalSale).toHaveBeenNthCalledWith(1, { orderId: 'o1', deferCodApply: true });
+    expect(h.money.journalSale).toHaveBeenNthCalledWith(2, { orderId: 'o1' });
+  });
+  it('a failed courier-receipt apply is logged and sent to Sentry, the sale stays posted', async () => {
+    h.money.journalSale.mockResolvedValueOnce({ posted: true, entries: 2 }).mockResolvedValueOnce({
+      posted: true,
+      entries: 0,
+      codReceiptApplyError: 'ACCOUNT_NOT_FOUND',
+    });
+    await expect(
+      (accountingPostOrderJournal as unknown as Handler).handler({
+        event: { name: 'order/created', data: { orderId: 'o1', storeId: DO_STORE } },
+        step,
+      })
+    ).resolves.toMatchObject({ posted: true });
+    expect(SentryService.captureMessage).toHaveBeenCalledWith(
+      'courier receipt apply failed',
+      'error',
+      expect.objectContaining({ tags: expect.objectContaining({ code: 'ACCOUNT_NOT_FOUND' }) })
+    );
   });
   it('order/refunded reverses through the DO journalRefund', async () => {
     await (accountingPostRefundJournal as unknown as Handler).handler({

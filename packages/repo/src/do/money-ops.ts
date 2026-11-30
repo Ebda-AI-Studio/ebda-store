@@ -952,7 +952,11 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       variantId: typeof a.variantId === 'string' ? a.variantId : undefined,
     }),
   journalSale: (db, storeId, a) =>
-    postOrderSaleJournal(db, { storeId, orderId: id(a.orderId, 'orderId') }),
+    postOrderSaleJournal(db, {
+      storeId,
+      orderId: id(a.orderId, 'orderId'),
+      deferCodApply: a.deferCodApply === true,
+    }),
   /** Lost post-payment fan-out reconcile (Ruling JOURNAL-RECONCILE-1): post the missing sale entries of paid orders. */
   journalRepairSales: (db, storeId, a) =>
     repairMissingSaleJournals(db, {

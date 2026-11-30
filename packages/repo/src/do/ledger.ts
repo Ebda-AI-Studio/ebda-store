@@ -247,8 +247,14 @@ export function reverseEntry(
  */
 export function postOrderSaleJournal(
   db: SyncSql,
-  a: { storeId: string; orderId: string; now?: number }
-): { posted: boolean; skipped?: string; entries: number } {
+  a: { storeId: string; orderId: string; now?: number; deferCodApply?: boolean }
+): {
+  posted: boolean;
+  skipped?: string;
+  entries: number;
+  codReceiptApplied?: number;
+  codReceiptApplyError?: string;
+} {
   const now = a.now ?? Date.now();
   return db.transactionSync(() => {
     const o = db.all(
@@ -395,16 +401,18 @@ export function postOrderSaleJournal(
     // A courier statement that landed BEFORE this sale parked its cash on 2170: now the 1020 debit exists, clear it (once).
     // Never aborts the sale posting for a books fact (house rule M13): a failure is reported on the result.
     let codReceipt: { codReceiptApplied?: number; codReceiptApplyError?: string } = {};
-    try {
-      const applied = applyUnappliedCodReceipts(db, {
-        storeId: a.storeId,
-        orderId: a.orderId,
-        now,
-      });
-      if (applied.applied > 0) codReceipt = { codReceiptApplied: applied.applied };
-    } catch (e) {
-      codReceipt = { codReceiptApplyError: e instanceof MoneyError ? e.code : 'UNKNOWN' };
-    }
+    // `deferCodApply`: the caller replays pre-sale refunds first (they credit 1020) and calls again, so the apply sees the final 1020.
+    if (!a.deferCodApply)
+      try {
+        const applied = applyUnappliedCodReceipts(db, {
+          storeId: a.storeId,
+          orderId: a.orderId,
+          now,
+        });
+        if (applied.applied > 0) codReceipt = { codReceiptApplied: applied.applied };
+      } catch (e) {
+        codReceipt = { codReceiptApplyError: e instanceof MoneyError ? e.code : 'UNKNOWN' };
+      }
     return { posted: true, entries, ...codReceipt };
   });
 }

@@ -439,6 +439,10 @@ export interface StockClient {
       postingPending: boolean;
       errorCode?: string;
     };
+    /** parked courier receipts (2170) cleared against orders already paid (self-heal on import) */
+    receiptsApplied: Array<{ orderId: string; amount: number }>;
+    /** orders whose apply failed (code only): the import itself stands */
+    receiptApplyErrors: Array<{ orderId: string; code: string }>;
     /** suspected-duplicate lines: posted like any cash, listed so the merchant reviews them (matched or not) */
     heldDuplicates: Array<{
       remittanceId: string;
@@ -840,9 +844,16 @@ export interface MoneyClient {
     key?: string
   ): Promise<CancelResult & { walletCredited: number; review?: string }>;
   journalSale(
-    a: { orderId: string },
+    a: { orderId: string; deferCodApply?: boolean },
     key?: string
-  ): Promise<{ posted: boolean; skipped?: string; entries: number }>;
+  ): Promise<{
+    posted: boolean;
+    skipped?: string;
+    entries: number;
+    codReceiptApplied?: number;
+    /** the courier-receipt apply failed (the sale itself posted): alert, the receipt stays parked on 2170 */
+    codReceiptApplyError?: string;
+  }>;
   /** Post the missing sale entries of orders paid in the window (Ruling JOURNAL-RECONCILE-1); idempotent per order. */
   journalRepairSales(a: { paidAfterMs: number; paidBeforeMs: number; take?: number }): Promise<{
     repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;

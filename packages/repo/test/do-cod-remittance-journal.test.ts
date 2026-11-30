@@ -821,4 +821,92 @@ describe('a courier receipt parked on 2170 is applied once the order is paid (st
     expect(r.bal('s1', '1020')).toBe(0);
     expect(r.bal('s2', '2170')).toBe(0);
   });
+
+  const failApply = (r: ReturnType<typeof rig>) =>
+    r.raw.exec(
+      `CREATE TRIGGER boom BEFORE INSERT ON journal_entries WHEN NEW.source_id LIKE 'cod_apply:%' BEGIN SELECT RAISE(ABORT, 'boom'); END`
+    );
+
+  it('a failing apply never aborts the sale posting: the sale posts, the error is returned; the next call applies', () => {
+    const r = rig();
+    shipped(r);
+    open(r);
+    deliver(r);
+    failApply(r);
+    const sale = r.sale('s1', 'u1') as any;
+    expect(sale).toMatchObject({ posted: true, entries: 1, codReceiptApplyError: 'UNKNOWN' });
+    expect(balances(r)).toEqual({ b1020: 16000, b1030: 14500, b2170: -16000 }); // sale stands, receipt stays parked
+    r.raw.exec('DROP TRIGGER boom');
+    expect((r.sale('s1', 'u1') as any).codReceiptApplied).toBe(16000);
+    expect(balances(r)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+  });
+
+  it('a failing apply inside a statement import does not abort it: every line is booked, the error is reported', () => {
+    const r = rig();
+    shipped(r);
+    open(r);
+    deliver(r);
+    r.raw.exec(`
+      INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES ('sale-u1','s1','JE-X',1,'order','u1','posted');
+      INSERT INTO journal_lines (id, entry_id, account_id, debit, credit, ref_table, ref_id) VALUES
+        ('sl-a','sale-u1','s1-1020',16000,0,'orders','u1'), ('sl-b','sale-u1','s1-4000',0,16000,'orders','u1');`);
+    failApply(r);
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('TU1', 'LU1', 16000, 1500), row('T9', 'L9', 700, 0)],
+    });
+    expect(out.inserted).toBe(1); // LU1 was already booked, L9 is new and booked
+    expect(out.receiptsApplied).toEqual([]);
+    expect(out.receiptApplyErrors).toEqual([{ orderId: 'u1', code: 'UNKNOWN' }]);
+    expect(r.q("SELECT 1 FROM cod_remittances WHERE line_ref = 'L9'")).toHaveLength(1);
+  });
+
+  it('the apply is deferred on request (so pre-sale refunds replay first) and then applies on the next call', () => {
+    const r = rig();
+    shipped(r);
+    open(r);
+    deliver(r);
+    const first = postOrderSaleJournal(r.db, {
+      storeId: 's1',
+      orderId: 'u1',
+      deferCodApply: true,
+    }) as any;
+    expect(first.codReceiptApplied).toBeUndefined();
+    expect(balances(r)).toEqual({ b1020: 16000, b1030: 14500, b2170: -16000 });
+    expect((r.sale('s1', 'u1') as any).codReceiptApplied).toBe(16000);
+    expect(balances(r)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+  });
+
+  it('real 36-char uuid ids work end to end (apply key, plan queries)', () => {
+    const r = rig();
+    const U = {
+      o: '3f2b8c1e-5d4a-4e7b-9a10-1c2d3e4f5a6b',
+      p: '4a3c9d2f-6e5b-4f8c-8b21-2d3e4f5a6b7c',
+      s: '5b4dae3a-7f6c-409d-9c32-3e4f5a6b7c8d',
+    };
+    r.raw.exec(`
+      INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES ('${U.o}','s1','92','shipped','unpaid',16000,16000,'{}','{}');
+      INSERT INTO payments (id, order_id, provider, status, amount) VALUES ('${U.p}','${U.o}','cod','cod_pending',16000);
+      INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES ('${U.s}','s1','${U.o}','bosta','TU2','out_for_delivery',16000,'{}','{}');`);
+    r.op('s1', { carrier: 'bosta', rows: [row('TU2', 'LU9', 16000, 1500)] });
+    changeOrderStatus(r.db, { storeId: 's1', orderId: U.o, status: 'delivered' });
+    expect((r.sale('s1', U.o) as any).codReceiptApplied).toBe(16000);
+    expect(r.entries('s1').some(e => String(e.source_id).startsWith(`cod_apply:${U.o}:`))).toBe(
+      true
+    );
+    expect(balances(r)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+  });
+
+  it('detector truncated is true only when more than `limit` orders qualify', () => {
+    const r = rig();
+    shipped(r);
+    open(r);
+    deliver(r);
+    r.raw.exec(`
+      INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES ('sale-u1','s1','JE-X',1,'order','u1','posted');
+      INSERT INTO journal_lines (id, entry_id, account_id, debit, credit, ref_table, ref_id) VALUES
+        ('sl-a','sale-u1','s1-1020',16000,0,'orders','u1'), ('sl-b','sale-u1','s1-4000',0,16000,'orders','u1');`);
+    expect(r.op2('codUnappliedReceipts', { limit: 1 })).toMatchObject({ truncated: false });
+    expect(r.op2('codUnappliedReceipts', { limit: 1 }).orders).toHaveLength(1);
+  });
 });

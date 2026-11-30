@@ -1225,6 +1225,7 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
   // Self-heal (also for a re-import that books nothing new): a receipt parked on 2170 whose order has since been paid and
   // has its sale posted is applied now, once (the ledger decides the amount, so a repeat finds nothing).
   const receiptsApplied: Array<{ orderId: string; amount: number }> = [];
+  const receiptApplyErrors: Array<{ orderId: string; code: string }> = [];
   const healOrders = new Set<string>();
   for (const shipmentId of new Set(byTracking.values())) {
     const sh = db.all('SELECT order_id FROM shipments WHERE id = ? AND store_id = ?', [
@@ -1234,8 +1235,13 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
     if (sh) healOrders.add(sh.order_id as string);
   }
   for (const orderId of [...healOrders].sort()) {
-    const r = applyUnappliedCodReceipts(db, { storeId, orderId, now });
-    if (r.applied > 0) receiptsApplied.push({ orderId, amount: r.applied });
+    // an external money fact is never refused (M13): a failing apply is reported, the statement import stands
+    try {
+      const r = applyUnappliedCodReceipts(db, { storeId, orderId, now });
+      if (r.applied > 0) receiptsApplied.push({ orderId, amount: r.applied });
+    } catch (e) {
+      receiptApplyErrors.push({ orderId, code: e instanceof MoneyError ? e.code : 'UNKNOWN' });
+    }
   }
   return {
     inserted,
@@ -1253,6 +1259,7 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
     // suspected duplicates (S3-O7) are posted like any cash but listed here so the caller flags them, matched or not
     heldDuplicates: held,
     receiptsApplied,
+    receiptApplyErrors,
     // lines an EARLIER import booked but could not post (a failed posting, a batch held back): retried here, bounded
     reposted: repostCodRemittances(db, storeId, { beforeRowid: maxRidBefore, now }),
   };
@@ -1394,12 +1401,14 @@ function codUnappliedReceipts(db: SyncSql, storeId: string, a: Args) {
   for (const o of orders) {
     const p = planCodReceiptApplication(db, storeId, o.id as string);
     if (p) rows.push({ orderId: p.orderId, unapplied: p.unapplied, open: p.open, apply: p.apply });
-    if (rows.length >= limit) break;
+    if (rows.length > limit) break;
   }
+  const truncated = rows.length > limit;
+  if (truncated) rows.length = limit;
   return {
     orders: rows,
     total: rows.reduce((s, r) => s + r.apply, 0),
-    truncated: rows.length >= limit,
+    truncated,
   };
 }
 
