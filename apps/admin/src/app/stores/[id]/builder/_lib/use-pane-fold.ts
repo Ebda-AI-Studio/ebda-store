@@ -16,7 +16,7 @@ type PaneSide = 'start' | 'end';
 type Folded = Record<PaneSide, boolean>;
 
 /** Keys must not fire in a text field, an editor, an IME composition, or over a dialog. */
-export function shortcutBlocked(e: KeyboardEvent): boolean {
+function shortcutBlocked(e: KeyboardEvent): boolean {
   if (e.isComposing || e.repeat || e.defaultPrevented) return true;
   if (e.ctrlKey || e.metaKey || e.altKey) return true;
   const el = e.target as HTMLElement | null;
