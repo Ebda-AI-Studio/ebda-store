@@ -191,6 +191,12 @@ for (const lang of ['ar', 'en'] as const) {
           for (const m of snap.matchAll(NAMELESS)) nameless.push(`${what}: ${m[0].trim()}`);
         }
       };
+      // at 1280 the settings pane starts folded (uiux M4 B5.3): unfold it so its content is what gets scanned
+      const openSettings = page.getByRole('button', {
+        name: L('افتح لوحة الإعدادات', 'Open settings panel'),
+      });
+      if (await openSettings.isVisible()) await openSettings.click();
+      await expect(page.getByTestId('page-settings-panel')).toBeVisible();
       await scan('page settings');
       const ids = await treeIds(page);
       for (const sid of ids) {

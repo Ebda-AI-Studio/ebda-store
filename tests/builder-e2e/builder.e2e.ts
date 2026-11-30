@@ -66,12 +66,27 @@ async function structure(page: Page) {
       .click();
   await expect(page.getByTestId('tree-group-template')).toBeVisible();
 }
-async function settings(page: Page) {
-  if (narrow(page) && !(await page.getByTestId('settings-panel').isVisible()))
+/**
+ * Bring the settings pane into view. Below 1024 px it is a drawer behind the "Settings" tab button. From 1024 px
+ * it is a side pane that starts FOLDED on a laptop-wide window (< 1440 px, desktop device, nothing selected,
+ * uiux M4 B5.3), so the visible "Open settings panel" button unfolds it; at 1440+ or once a section is
+ * selected the pane is already open and there is nothing to click.
+ */
+async function openSettingsPane(page: Page) {
+  if (narrow(page)) {
     await page
       .getByRole('button', { name: L('الإعدادات', 'Settings') })
       .first()
       .click();
+    return;
+  }
+  const open = page.getByRole('button', { name: L('افتح لوحة الإعدادات', 'Open settings panel') });
+  // A click on the canvas unfolds the pane by itself a moment after the section is selected, so the button can
+  // vanish between the check and the click: the callers assert the pane content right after, which is the check.
+  if (await open.isVisible()) await open.click({ timeout: 3_000 }).catch(() => undefined);
+}
+async function settings(page: Page) {
+  if (!(await page.getByTestId('settings-panel').isVisible())) await openSettingsPane(page);
   await expect(page.getByTestId('settings-panel')).toBeVisible();
 }
 const canvas = (page: Page): FrameLocator => page.frameLocator('[data-testid="builder-canvas"]');
@@ -781,11 +796,7 @@ test("page settings: nothing selected shows the page's own settings; a change is
   await openBuilder(page);
   await openPage(page, 'product');
   // the panel needs the end pane on a phone
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   await expect(page.getByTestId('page-settings-panel')).toBeVisible();
   const group = page.getByTestId('page-settings-productDetailPage');
   await group.locator('#setting-density').selectOption('compact');
@@ -816,11 +827,7 @@ test('page settings: filters on the collection page start from the baseline, car
 }) => {
   await openBuilder(page);
   await openPage(page, 'collection');
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   const filters = page.getByTestId('page-settings-filterSidebar');
   await filters.getByRole('button').first().click();
   await filters.getByRole('switch').first().click();
@@ -839,22 +846,14 @@ test('page settings: filters on the collection page start from the baseline, car
     .toEqual({ enabled: false, defaultOpen: true });
 
   await openPage(page, 'cart');
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   await expect(page.getByTestId('page-settings-cartPage')).toBeVisible();
   await expect(page.getByTestId('page-settings-checkoutPage')).toBeVisible();
   // the cards belong to the home page: this page points there
   await page.getByTestId('page-settings-to-home').click();
   await expect(page).not.toHaveURL(/page=/);
   await expect(page.getByTestId('builder')).toBeVisible();
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   await expect(page.getByTestId('page-settings-productCardDefaults')).toBeVisible();
   await expect(page.getByTestId('page-settings-sizing')).toBeVisible();
   await expect(page.getByTestId('page-settings-bottomBar')).toBeVisible();
@@ -897,11 +896,7 @@ test('look switch: the proposal shows in the same canvas, the real page is untou
     )
     .not.toBe(realDoc);
   // the report says the content stays; nothing was saved to the real page yet
-  if (narrow(page))
-    await page
-      .getByRole('button', { name: L('الإعدادات', 'Settings') })
-      .first()
-      .click();
+  await openSettingsPane(page);
   await expect(page.getByTestId('look-report')).toContainText(/(section|قسم)/);
   expect((await state(page)).look).toBeNull();
   expect((await state(page)).saves).toBe(0);
