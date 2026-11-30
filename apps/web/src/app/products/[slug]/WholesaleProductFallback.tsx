@@ -8,7 +8,7 @@
  * gets the product page, everyone else keeps the 404 they were already shown.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, usePathname } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useOptionalAuth } from '../../../contexts/AuthContext';
 import ProductDetailClient from './ProductDetailClient';
@@ -17,9 +17,24 @@ type WholesaleProduct = NonNullable<
   Awaited<ReturnType<typeof api.getWholesaleProduct>>['data']
 >['product'];
 
+/** `/products/<slug>` or `/en|ar/products/<slug>`: the product slug of the visitor's URL, raw (still encoded). */
+const PRODUCT_PATH = /^(?:\/(?:ar|en))?\/products\/([^/?#]+)\/?$/;
+
+function safeDecode(v: string): string {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+}
+
 export default function WholesaleProductFallback({ children }: { children: ReactNode }) {
   const params = useParams<{ slug?: string }>();
-  const slug = params?.slug ? decodeURIComponent(String(params.slug)) : null;
+  // The route param is empty when this 404 is rendered by the app-wide not-found page (the edge answers a thrown
+  // notFound() with it, Ruling LOCALIZED-404-EDGE-1), so the visitor's own URL names the product then.
+  const pathname = usePathname();
+  const rawSlug = params?.slug ?? PRODUCT_PATH.exec(pathname ?? '')?.[1];
+  const slug = rawSlug ? safeDecode(String(rawSlug)) : null;
   const isAuthenticated = useOptionalAuth()?.isAuthenticated ?? false;
   const [product, setProduct] = useState<WholesaleProduct | null>(null);
 
