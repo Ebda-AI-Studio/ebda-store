@@ -525,6 +525,13 @@ export default function ReturnsClient() {
   // Days in the store's digits, the same as the PDP trust line (review M8).
   const { localize } = useNumerals();
   const policy = returnPolicyCopy(store.returnWindowDays, language, localize);
+  // No window declared by the merchant: the default shows only the statutory right (CPL 181/2018 Art 17) and none of
+  // the merchant-style conditions (packaging, receipt, shipping), which apply only to a policy the merchant set.
+  const declared = returnPolicyKind(store.returnWindowDays) !== 'undeclared';
+  const statutoryBody = t(
+    'Under the Egyptian Consumer Protection Law (No. 181 of 2018) you can return or exchange an item within 14 days of receiving it, without giving a reason. This does not apply to items that cannot be returned by their nature or packaging, perishable goods, items you have altered, custom-made items, and books, newspapers or software.',
+    'وفقاً لقانون حماية المستهلك المصري (رقم 181 لسنة 2018) يحق لك إرجاع المنتج أو استبداله خلال 14 يوماً من استلامه دون إبداء سبب. ولا ينطبق ذلك على المنتجات التي لا يمكن إرجاعها بطبيعتها أو بسبب عبوتها، والسلع سريعة التلف، والمنتجات التي غيّرتها، والمنتجات المصنوعة حسب الطلب، والكتب والصحف والبرامج.'
+  );
   const returnsEmail = email || t('our support team', 'فريق الدعم');
   return (
     <ShopChrome>
@@ -559,82 +566,84 @@ export default function ReturnsClient() {
               </div>
               <h2 className="text-xl font-semibold text-foreground">{policy.title}</h2>
             </div>
-            <p className="mt-4 text-muted-foreground">{policy.body}</p>
+            <p className="mt-4 text-muted-foreground">{declared ? policy.body : statutoryBody}</p>
           </section>
 
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold text-foreground">
-              {t('Return Eligibility', 'أهلية الإرجاع')}
-            </h2>
-            <p className="mt-2 text-muted-foreground">
-              {t(
-                'To be eligible for a return, items must be:',
-                'لتكون مؤهلاً للإرجاع، يجب أن تكون العناصر:'
-              )}
-            </p>
-            <ul className="mt-4 space-y-3">
-              <li className="flex items-start gap-3">
-                <svg
-                  className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                <span className="text-muted-foreground">
-                  {t('Unused and in original condition', 'غير مستخدمة وبحالتها الأصلية')}
-                </span>
-              </li>
-              <li className="flex items-start gap-3">
-                <svg
-                  className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                <span className="text-muted-foreground">
-                  {t(
-                    'In original packaging with all tags attached',
-                    'في العبوة الأصلية مع جميع البطاقات'
-                  )}
-                </span>
-              </li>
-              <li className="flex items-start gap-3">
-                <svg
-                  className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                <span className="text-muted-foreground">
-                  {t(
-                    'Accompanied by the original receipt or proof of purchase',
-                    'مرفقة بالإيصال الأصلي أو إثبات الشراء'
-                  )}
-                </span>
-              </li>
-            </ul>
-          </section>
+          {declared && (
+            <section className="rounded-xl border bg-card p-6 shadow-sm">
+              <h2 className="text-xl font-semibold text-foreground">
+                {t('Return Eligibility', 'أهلية الإرجاع')}
+              </h2>
+              <p className="mt-2 text-muted-foreground">
+                {t(
+                  'To be eligible for a return, items must be:',
+                  'لتكون مؤهلاً للإرجاع، يجب أن تكون العناصر:'
+                )}
+              </p>
+              <ul className="mt-4 space-y-3">
+                <li className="flex items-start gap-3">
+                  <svg
+                    className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M5 13l4 4L19 7"
+                    />
+                  </svg>
+                  <span className="text-muted-foreground">
+                    {t('Unused and in original condition', 'غير مستخدمة وبحالتها الأصلية')}
+                  </span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <svg
+                    className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M5 13l4 4L19 7"
+                    />
+                  </svg>
+                  <span className="text-muted-foreground">
+                    {t(
+                      'In original packaging with all tags attached',
+                      'في العبوة الأصلية مع جميع البطاقات'
+                    )}
+                  </span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <svg
+                    className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M5 13l4 4L19 7"
+                    />
+                  </svg>
+                  <span className="text-muted-foreground">
+                    {t(
+                      'Accompanied by the original receipt or proof of purchase',
+                      'مرفقة بالإيصال الأصلي أو إثبات الشراء'
+                    )}
+                  </span>
+                </li>
+              </ul>
+            </section>
+          )}
 
           <section className="rounded-xl border bg-card p-6 shadow-sm">
             <h2 className="text-xl font-semibold text-foreground">
@@ -705,17 +714,11 @@ export default function ReturnsClient() {
                   'يختلف موعد ظهور المبلغ المسترد حسب وسيلة الدفع والبنك'
                 )}
               </li>
-              <li>
-                {t(
-                  'Original shipping costs are non-refundable (unless the item was defective)',
-                  'تكاليف الشحن الأصلية غير قابلة للاسترداد (ما لم يكن المنتج معيباً)'
-                )}
-              </li>
-              {returnPolicyKind(store.returnWindowDays) === 'undeclared' && (
+              {declared && (
                 <li>
                   {t(
-                    'Under the Egyptian Consumer Protection Law (No. 181 of 2018) you can return or exchange an item within 14 days of receiving it, without giving a reason and at no cost. This does not apply to items that cannot be returned by their nature or packaging, perishable goods, items you have altered, custom-made items, and books, newspapers or software.',
-                    'وفقاً لقانون حماية المستهلك المصري (رقم 181 لسنة 2018) يحق لك إرجاع المنتج أو استبداله خلال 14 يوماً من استلامه، دون إبداء سبب ودون أي تكلفة. ولا ينطبق ذلك على المنتجات التي لا يمكن إرجاعها بطبيعتها أو بسبب عبوتها، والسلع سريعة التلف، والمنتجات التي غيّرتها، والمنتجات المصنوعة حسب الطلب، والكتب والصحف والبرامج.'
+                    'Original shipping costs are non-refundable (unless the item was defective)',
+                    'تكاليف الشحن الأصلية غير قابلة للاسترداد (ما لم يكن المنتج معيباً)'
                   )}
                 </li>
               )}

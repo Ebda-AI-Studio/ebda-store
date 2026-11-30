@@ -49,6 +49,11 @@ interface PaymentStepProps {
   belowMinimumOrder?: boolean;
   /** Demo store: the pay action is replaced by a notice (the API refuses the order too). */
   isDemo?: boolean;
+  /**
+   * Policy page slugs that are off for this store (the footer's `footerDisabledSlugs`): a page the merchant turned
+   * off answers "Page unavailable", so the acceptance line never links to it.
+   */
+  disabledPolicySlugs?: string[];
 }
 
 /**
@@ -82,8 +87,15 @@ export default function PaymentStep({
   deliverySection,
   belowMinimumOrder = false,
   isDemo = false,
+  disabledPolicySlugs,
 }: PaymentStepProps) {
   const { language, t } = useLanguage();
+  const policyLinks = [
+    { path: '/terms', label: t('Terms', 'الشروط والأحكام') },
+    { path: '/returns', label: t('Returns & Refunds', 'الإرجاع والاسترداد') },
+    { path: '/shipping', label: t('Shipping', 'سياسة الشحن') },
+    { path: '/privacy', label: t('Privacy', 'سياسة الخصوصية') },
+  ].filter(l => !disabledPolicySlugs?.includes(l.path.slice(1)));
 
   return (
     <div className="space-y-6">
@@ -280,7 +292,7 @@ export default function PaymentStep({
           </Button>
         )}
       </div>
-      {!isDemo && (
+      {!isDemo && policyLinks.length > 0 && (
         // LEGAL-FINAL-1130 (G3): the store's own policy pages, reachable at the point of purchase. Text only (no
         // blocking checkbox); each link opens in a new tab so the cart and the form are never lost.
         <p
@@ -288,12 +300,7 @@ export default function PaymentStep({
           className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
         >
           <span>{t('By placing your order you accept:', 'بتأكيد طلبك إنت بتوافق على:')}</span>
-          {[
-            { path: '/terms', label: t('Terms', 'الشروط والأحكام') },
-            { path: '/returns', label: t('Returns & Refunds', 'الإرجاع والاسترداد') },
-            { path: '/shipping', label: t('Shipping', 'سياسة الشحن') },
-            { path: '/privacy', label: t('Privacy', 'سياسة الخصوصية') },
-          ].map((l, i) => (
+          {policyLinks.map((l, i) => (
             <span key={l.path} className="inline-flex items-center gap-x-2">
               {i > 0 && <span aria-hidden="true">·</span>}
               <StoreAnchor

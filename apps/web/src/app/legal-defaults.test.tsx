@@ -68,6 +68,11 @@ describe('default Returns text (G2)', () => {
       expect(text).not.toMatch(/final sale|العناصر المخفضة نهائية/);
       expect(text).toMatch(l === 'en' ? /181 of 2018/ : /181 لسنة 2018/);
       expect(text).toMatch(/14/);
+      // one statement, consistent with the statute: no "contact the store for the period", no merchant-style
+      // conditions, nothing about who pays (open question for the lawyer).
+      expect(text).not.toMatch(
+        /contact the store|تواصل مع المتجر لمعرفة|original packaging|non-refundable|no cost|دون أي تكلفة|بالإيصال الأصلي|غير قابلة للاسترداد/
+      );
     });
   }
 
@@ -77,5 +82,8 @@ describe('default Returns text (G2)', () => {
     expect(text).toContain('7-Day Return Policy');
     expect(text).not.toContain('181 of 2018');
     expect(text).not.toMatch(/final sale/);
+    // the merchant's own policy keeps its conditions
+    expect(text).toContain('original packaging');
+    expect(text).toContain('non-refundable');
   });
 });

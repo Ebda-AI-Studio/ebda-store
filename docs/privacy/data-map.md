@@ -36,7 +36,7 @@ interest` (fraud prevention, security, service operation).
   never opts in never generates the row in the first place. `not deletable
 per-user` = see the specific note.
 
-## 1. Primary store — Neon Postgres
+## 1. Primary store — Cloudflare D1 + StoreDO (Neon Postgres retired 2026-11-05)
 
 Full per-table matrix (retention days, exact columns, cron IDs) lives in
 `docs/RETENTION.md` — not duplicated here. Summary of the categories:

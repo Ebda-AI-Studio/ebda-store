@@ -23,6 +23,7 @@ vi.mock('next/image', () => ({
 }));
 
 import PaymentStep from './PaymentStep';
+import { footerDisabledSlugs } from '../../templates/shared/display-helpers';
 
 afterEach(() => {
   cleanup();
@@ -86,5 +87,23 @@ describe('checkout acceptance notice', () => {
   it('demo store: the pay action is a notice, so no acceptance line', () => {
     const { container } = render(<PaymentStep {...props} isDemo />);
     expect(container.querySelector('[data-testid="checkout-legal-notice"]')).toBeNull();
+  });
+
+  it('a page the merchant turned off (410 "Page unavailable") is not linked, same rule as the footer', () => {
+    const { container } = render(
+      <PaymentStep {...props} disabledPolicySlugs={footerDisabledSlugs(['privacy'], ['returns'])} />
+    );
+    expect(hrefs(container)).toEqual(['/terms', '/returns', '/shipping']);
+    const none = render(
+      <PaymentStep {...props} disabledPolicySlugs={['terms', 'returns', 'shipping', 'privacy']} />
+    );
+    expect(none.container.querySelector('[data-testid="checkout-legal-notice"]')).toBeNull();
+  });
+
+  it('returns feature off: the Returns link goes, as in the footer', () => {
+    const { container } = render(
+      <PaymentStep {...props} disabledPolicySlugs={footerDisabledSlugs([], ['coupons'])} />
+    );
+    expect(hrefs(container)).toEqual(['/terms', '/shipping', '/privacy']);
   });
 });
