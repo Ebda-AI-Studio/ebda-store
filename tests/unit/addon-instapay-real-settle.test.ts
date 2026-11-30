@@ -70,7 +70,16 @@ const STORE2 = '22222222-2222-4222-8222-222222222222';
 
 const EV = '33333333-3333-4333-8333-333333333333';
 
-function rig() {
+// Ebda's own VAT (`ebda.vat`) is read by the REAL approval path from the `platform` family (system_settings on the platform
+// D1), so the rig gives it that cutover marker and the real row instead of mocking the VAT read away.
+const VAT_ON = {
+  enabled: true,
+  rate: 14,
+  mode: 'exclusive',
+  trn: '123-456-789',
+  legalName: 'Ebda AI Studio',
+};
+function rig(vat?: object) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
   db.exec(MIG);
@@ -121,6 +130,14 @@ function rig() {
   db.prepare(`INSERT INTO system_settings (id, key, value) VALUES ('c2', ?, '{}')`).run(
     cutoverKey('payments')
   );
+  // system_settings (`ebda.vat`) is the `platform` family: without its marker the read would fall to Postgres
+  db.prepare(`INSERT INTO system_settings (id, key, value) VALUES ('c3', ?, '{}')`).run(
+    cutoverKey('platform')
+  );
+  if (vat)
+    db.prepare(`INSERT INTO system_settings (id, key, value) VALUES ('vat', 'ebda.vat', ?)`).run(
+      JSON.stringify(vat)
+    );
   setCfBindings({ PLATFORM_DB: d1 } as never);
   return db;
 }
@@ -182,6 +199,19 @@ describe('InstaPay add-on approval through the REAL settle + may-settle (review 
         )
         .get(planCodeOfSku(SKU))
     ).toEqual({ n: 1 });
+  });
+
+  it('the platform VAT row is really read: with VAT on, the paid 5000 is the gross and the ledger row carves the VAT out of it, and it still settles', async () => {
+    const db = rig(VAT_ON);
+    seed(db, 5000);
+    await act();
+    expect((await addons()).map(a => a.sku)).toEqual([SKU]);
+    // 14% carved out of 5000 gross (vatOfPaidAmount is always inclusive): net 4386 + vat 614
+    expect(
+      db
+        .prepare(`SELECT amount_minor a, vat_minor v FROM billing_events WHERE idempotency_key = ?`)
+        .get(`addon-instapay:${CLAIM}`)
+    ).toEqual({ a: 5000, v: 614 });
   });
 
   it('m1: a claim that agrees with ITS OWN ledger row but not the server price now is HELD, grants nothing', async () => {
