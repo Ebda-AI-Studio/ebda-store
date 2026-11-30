@@ -210,7 +210,7 @@ Roughly 240 requests a month across these hosts. The `ENVIRONMENT` smoke test bo
 
 Build-time only (the site is a static export; values are inlined by `next build` in `cf-marketing-deploy.yml`). All optional.
 
-- `NEXT_PUBLIC_EBDA_META_PIXEL_ID` — Ebda's own Meta Pixel id (GitHub repo variable). Unset = no Meta script.
+- `NEXT_PUBLIC_EBDA_META_PIXEL_ID` — Ebda's own Meta Pixel id (GitHub repo variable). Unset = no Meta script. Marketing site (ebda.app) fires `PageView` on every route and `Lead` on a successful /contact enquiry, only with the marketing consent; advanced matching, auto-config and the `<noscript>` image are off. The marketing CSP has no `script-src`/`img-src`/`connect-src`, so no Meta host is allow-listed there.
 - `NEXT_PUBLIC_POSTHOG_KEY` (secret in the workflow) / `NEXT_PUBLIC_POSTHOG_HOST` (variable, default `https://eu.i.posthog.com`) — PostHog funnel. Unset = no PostHog script.
 - Both load only after the cookie banner is accepted. See `docs/ebda/ads-tracking.md`.
 - `EBDA_SERVICE_LINES` — **removed (2026-11-30, Ruling MKT-1130-SERVICES-1).** The marketing, design and events service lines and the `/services` pages are gone from ebda.app; `/services` and `/services/*` answer a 301 to the home page. Nothing reads this variable any more: the repo variable can be deleted. The coming-soon CRM and ERP cards are always shown.
