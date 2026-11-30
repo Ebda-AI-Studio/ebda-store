@@ -98,3 +98,18 @@ jobs:
           else
             gh pr create --base main --head chore/baseline-shrink --title "chore(ratchet): nightly baseline shrink" --body-file "$RUNNER_TEMP/body.md"
           fi
+
+  notify-failure:
+    name: Notify on scheduled failure
+    needs: [shrink]
+    # A red scheduled run must reach the owner (tests/unit/ci-scheduled-notify.test.ts). Off main a manual run only dry-runs the alert.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/notify-scheduled-failure.yml
+    with:
+      workflow-name: Baseline shrink
+      result: ${{ needs.shrink.result }}
+      dry-run: ${{ github.ref != 'refs/heads/main' }}
+    secrets: inherit

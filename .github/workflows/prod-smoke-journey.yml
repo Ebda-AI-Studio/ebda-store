@@ -73,3 +73,18 @@ jobs:
       - name: Fail on any failed journey
         if: always()
         run: '[ "${rc:-1}" = "0" ]'
+
+  notify-failure:
+    name: Notify on scheduled failure
+    needs: [journey]
+    # A red scheduled run must reach the owner (tests/unit/ci-scheduled-notify.test.ts). Off main a manual run only dry-runs the alert.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/notify-scheduled-failure.yml
+    with:
+      workflow-name: prod-smoke-journey
+      result: ${{ needs.journey.result }}
+      dry-run: ${{ github.ref != 'refs/heads/main' }}
+    secrets: inherit

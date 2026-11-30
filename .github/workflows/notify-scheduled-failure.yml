@@ -1,0 +1,101 @@
+name: Notify scheduled failure
+
+# ONE alert path for every workflow that has a `schedule:` trigger (a scheduled run is red for weeks while PR and main CI stay green
+# unless something tells the owner; Semgrep failed four Sundays and prod-smoke-journey ~20 runs before anyone noticed). Each scheduled
+# workflow ends with a job that calls this file (`uses: ./.github/workflows/notify-scheduled-failure.yml`); tests/unit/ci-scheduled-notify.test.ts
+# fails when one does not.
+# Dedupe: ONE open issue per workflow (label `scheduled-red`). A red run creates it and pages Telegram; a workflow that stays red is
+# paged again only when the issue has been quiet for 20 h (a daily reminder); a green run closes the issue. Telegram secrets absent =
+# the issue still opens and the job says so, it never fails. `dry-run` composes the message into the job summary and sends nothing.
+on:
+  workflow_call:
+    inputs:
+      workflow-name:
+        type: string
+        required: true
+      result:
+        description: 'needs.<job>.result of the workflow being watched'
+        type: string
+        required: true
+      dry-run:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      workflow-name:
+        type: string
+        default: 'notifier self-test'
+      result:
+        type: string
+        default: 'failure'
+      dry-run:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Alert (deduped)
+    # Never on a fork. A forged `result` can only open an issue or page the owner, nothing else is reachable from here.
+    if: github.repository_owner == 'Ebda-AI-Studio'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Page once per day, close on green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
+          WF_NAME: ${{ inputs.workflow-name }}
+          RESULT: ${{ inputs.result }}
+          DRY: ${{ inputs.dry-run }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Scheduled workflow red: $WF_NAME"
+          case "$RESULT" in
+            failure|cancelled) ;;
+            success)
+              [ "$DRY" = "true" ] && { echo "dry-run: green, would close any open issue for $WF_NAME" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+              for n in $(gh issue list --label scheduled-red --state open --limit 100 --json number,title | jq -r --arg t "$title" '.[]|select(.title==$t)|.number'); do
+                gh issue close "$n" --comment "Green again: $RUN_URL"
+              done
+              exit 0 ;;
+            *) echo "result=$RESULT: nothing to do"; exit 0 ;;
+          esac
+          msg=$(printf 'SCHEDULED RED (%s): %s\nresult: %s\ncommit: %s\nrun: %s' "$EVENT" "$WF_NAME" "$RESULT" "${SHA:0:9}" "$RUN_URL")
+          if [ "$DRY" = "true" ]; then
+            { echo "### dry-run: would alert"; echo '```'; echo "$msg"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh label create scheduled-red --color B60205 --description "a scheduled workflow is red" 2>/dev/null || true
+          num=$(gh issue list --label scheduled-red --state open --limit 100 --json number,title,updatedAt \
+            | jq -r --arg t "$title" '[.[]|select(.title==$t)][0] // empty | "\(.number) \(.updatedAt)"')
+          page=1
+          if [ -n "$num" ]; then
+            n=${num% *}; upd=${num#* }
+            age=$(( $(date -u +%s) - $(date -u -d "$upd" +%s 2>/dev/null || date -u -j -f %Y-%m-%dT%H:%M:%SZ "$upd" +%s) ))
+            if [ "$age" -lt 72000 ]; then page=0; echo "still red, last alert ${age}s ago: no page"; else gh issue comment "$n" --body "$msg"; fi
+          else
+            gh issue create --label scheduled-red --title "$title" --body "$msg
+
+          Opened by notify-scheduled-failure.yml. Closed automatically by the next green run; a still-red workflow is re-announced once a day."
+          fi
+          if [ "$page" = "1" ]; then
+            if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_ALERT_CHAT_ID:-}" ]; then
+              echo "::warning::Telegram secrets not configured: only the GitHub issue was opened"
+              exit 0
+            fi
+            curl -sS -f -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" -d disable_web_page_preview=true \
+              --data-urlencode text="$msg" > /dev/null
+            echo "alert sent"
+          fi
