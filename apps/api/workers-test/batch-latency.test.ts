@@ -44,6 +44,7 @@ const MARKER_KEYS = [
 const EMAIL = 'batch-shopper@exit-test.invalid';
 const PW = 'Passw0rd!xyz';
 // bcrypt cost 4 of PW (test fixture only)
+// nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash -- hash of the throwaway test password above, not a credential
 const HASH = '$2b$04$jYDlZaJj/X/kmBmzPXDwsOP4.aIZ2IBm.rDUDGyiC8iKKUZPb/Rzm';
 const RUNS = 30;
 const pct = (sorted: number[], p: number) =>

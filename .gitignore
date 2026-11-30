@@ -214,3 +214,7 @@ scripts/hero-hires/img-src/
 # before every build, deploy, test and typecheck. Committing them made every PR that touched help content or a capability conflict as main moved.
 apps/api/src/cf/modules/help-corpus.mjs
 apps/api/src/smart-layer/registry.generated.json
+
+# Generated route table the workerd sweep walks (Ruling GEN-OUT-2): written by tests/unit/route-table-manifest.test.ts via `npm run gen:route-table` (first step of cf:test); the route inventory doc is generated on demand by scripts/api-route-inventory.mjs
+apps/api/workers-test/route-table.json
+docs/api/route-inventory.md
