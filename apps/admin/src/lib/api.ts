@@ -32,7 +32,8 @@ import {
 import { registerPlanGate } from './plan-gate-registry';
 import { AccountsError, accountsLogout, accountsToken, establishApiSession } from './accounts';
 import { armProactiveRefresh, disarmProactiveRefresh, grantExpiryMs } from './proactive-refresh';
-import { handleSessionEnded, handleStepUpRequired } from './session-ended';
+import { handleSessionEnded } from './session-ended';
+import { bodyIsResendable, requestStepUp } from './step-up';
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -608,7 +609,33 @@ export async function apiRequest<T = unknown>(
   endpoint: string,
   options: RequestInit & { quietUpsell?: boolean } = {}
 ): Promise<{ data: T | null; error: ApiError | null }> {
-  const result = await apiRequestInner<T>(endpoint, options);
+  const startedAt = Date.now();
+  let result = await apiRequestInner<T>(endpoint, options);
+  // TEN-4 / Ruling STEP-UP-KEEP-SESSION-1: confirm in place (one shared prompt), then retry this request ONCE. Never a logout.
+  if (
+    typeof window !== 'undefined' &&
+    result.error?.code === 'STEP_UP_REQUIRED' &&
+    result.error.status === 403
+  ) {
+    const outcome = await requestStepUp(startedAt);
+    if (outcome === 'confirmed') {
+      result = bodyIsResendable(options.body)
+        ? await apiRequestInner<T>(endpoint, options)
+        : {
+            data: null,
+            error: {
+              code: 'STEP_UP_CONFIRMED_RETRY',
+              message: resolveErrorMessage({
+                code: 'STEP_UP_CONFIRMED_RETRY',
+                status: 403,
+                serverMessage: '',
+                locale: adminUiLocale(),
+              }),
+              status: 403,
+            },
+          };
+    }
+  }
   const method = (options.method || 'GET').toUpperCase();
   if (
     method !== 'GET' &&
@@ -741,9 +768,7 @@ async function apiRequestInner<T = unknown>(
       // only calls non-gated routes (/auth/me, /auth/mfa/*) so this can't loop.
       // The session was revoked server-side (password change, signed out elsewhere): end it visibly, once.
       if (typeof window !== 'undefined' && errCode === 'TOKEN_REVOKED') handleSessionEnded();
-      // TEN-4: the change needs a recent sign-in: one visible re-login, then back to this page.
-      if (typeof window !== 'undefined' && errCode === 'STEP_UP_REQUIRED')
-        void handleStepUpRequired(() => accountsLogout());
+      // TEN-4: STEP_UP_REQUIRED is handled by apiRequest (confirm in place, retry once); it never ends the session here.
       if (
         typeof window !== 'undefined' &&
         errCode === 'MFA_SETUP_REQUIRED' &&

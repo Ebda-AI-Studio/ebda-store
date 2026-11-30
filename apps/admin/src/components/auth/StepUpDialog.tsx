@@ -1,0 +1,192 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Input } from '@ebda/ui';
+import { Button } from '@/components/ui/Button';
+import { useAuth } from '../../lib/auth';
+import { AccountsError } from '../../lib/accounts';
+import { signInMessageKey } from '../../lib/sign-in-error';
+import { registerStepUpHost, type StepUpOutcome } from '../../lib/step-up';
+import {
+  reauthWithMfa,
+  reauthWithPassword,
+  StepUpAccountMismatch,
+  type ReauthStep,
+} from '../../lib/step-up-reauth';
+import { useT } from '../../i18n/useT';
+
+/**
+ * "For your security, confirm it is you" (TEN-4, Ruling STEP-UP-KEEP-SESSION-1). Opens when a request answers 403
+ * STEP_UP_REQUIRED, asks for the signed-in account's password (and the second-factor code when the account has one) through the
+ * existing identity sign-in, then lets the refused request run again. Closing it does nothing else: the session, the page and
+ * the form behind it are untouched. Mounted once in the authenticated shell.
+ */
+export function StepUpDialog() {
+  const t = useT('auth.stepUp');
+  const tl = useT('auth.login');
+  const { user } = useAuth();
+  const settleRef = useRef<((o: StepUpOutcome) => void) | null>(null);
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [passkeyOnly, setPasskeyOnly] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const firstFieldRef = useRef<HTMLInputElement>(null);
+
+  const reset = useCallback(() => {
+    setPassword('');
+    setCode('');
+    setChallenge(null);
+    setPasskeyOnly(false);
+    setError('');
+    setBusy(false);
+  }, []);
+
+  useEffect(
+    () =>
+      registerStepUpHost(settle => {
+        settleRef.current = settle;
+        reset();
+        setOpen(true);
+      }),
+    [reset]
+  );
+
+  const close = useCallback(
+    (outcome: StepUpOutcome) => {
+      const settle = settleRef.current;
+      settleRef.current = null;
+      setOpen(false);
+      reset();
+      settle?.(outcome);
+    },
+    [reset]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    firstFieldRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) close('cancelled');
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, busy, close, challenge]);
+
+  if (!open || !user) return null;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || !user) return;
+    setBusy(true);
+    setError('');
+    try {
+      const step: ReauthStep = challenge
+        ? await reauthWithMfa(challenge, code.trim(), user.id)
+        : await reauthWithPassword(user.email, password, user.id);
+      if (step.kind === 'done') {
+        close('confirmed');
+        return;
+      }
+      if (step.kind === 'mfa') {
+        setChallenge(step.challenge);
+        setPassword('');
+      } else {
+        setPasskeyOnly(true);
+      }
+    } catch (err) {
+      if (err instanceof StepUpAccountMismatch) setError(t('differentAccount'));
+      else if (err instanceof AccountsError) setError(tl(signInMessageKey(err.status, err.code)));
+      else setError(t('failed'));
+      setCode('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/40 p-4 sm:items-center">
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stepup-title"
+        aria-describedby="stepup-body"
+        onSubmit={submit}
+        className="w-full max-w-md space-y-4 rounded-md border bg-card p-5 shadow-xl"
+      >
+        <h2 id="stepup-title" className="text-base font-semibold text-foreground">
+          {t('title')}
+        </h2>
+        <p id="stepup-body" className="text-sm text-muted-foreground">
+          {passkeyOnly ? t('passkeyOnly') : challenge ? t('descriptionMfa') : t('description')}
+        </p>
+        <p className="text-sm text-foreground" dir="auto">
+          {t('signedInAs', { email: user.email })}
+        </p>
+        {error && (
+          <div
+            role="alert"
+            className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink"
+          >
+            {error}
+          </div>
+        )}
+        {!passkeyOnly && !challenge && (
+          <div>
+            <label htmlFor="stepup-password" className="block text-sm font-medium text-foreground">
+              {t('password')}
+            </label>
+            <Input
+              id="stepup-password"
+              ref={firstFieldRef}
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              className="mt-1"
+            />
+          </div>
+        )}
+        {!passkeyOnly && challenge && (
+          <div>
+            <label htmlFor="stepup-code" className="block text-sm font-medium text-foreground">
+              {t('code')}
+            </label>
+            <Input
+              id="stepup-code"
+              ref={firstFieldRef}
+              type="text"
+              inputMode="text"
+              dir="ltr"
+              autoComplete="one-time-code"
+              required
+              value={code}
+              onChange={e => setCode(e.target.value)}
+              className="mt-1 text-center tracking-widest"
+              maxLength={10}
+            />
+          </div>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            disabled={busy}
+            onClick={() => close('cancelled')}
+          >
+            {passkeyOnly ? t('close') : t('notNow')}
+          </Button>
+          {!passkeyOnly && (
+            <Button type="submit" size="lg" disabled={busy}>
+              {busy ? t('confirming') : t('confirm')}
+            </Button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}

@@ -1,0 +1,15 @@
+# STEP-UP-KEEP-SESSION-1
+
+> Section: 2026-11-30 — admin step-up (TEN-4 follow-up)
+
+Ruling STEP-UP-KEEP-SESSION-1 — a step-up prompt never revokes the current session; the old session stays valid until a new sign-in succeeds; the guarded action stays refused by the API until the token carries a fresh `auth_time`. Cost if wrong: an attacker holding a stolen admin session keeps that session a little longer than under sign-out-first, but still cannot perform any step-up-guarded action. (Recorded by the controller 2026-11-30; the owner can overturn.)
+
+How it is built (apps/admin only; `requireRecentLogin` and the identity service are unchanged):
+
+- `apiRequest` (lib/api.ts) sees a 403 `STEP_UP_REQUIRED`, asks `requestStepUp()` (lib/step-up.ts) for ONE shared prompt, and on `confirmed` re-sends the original request exactly once. A request already in flight when a confirmation succeeded is covered by it (no second prompt). A body that cannot be re-sent (FormData, Blob, stream) is not retried: the caller gets `STEP_UP_CONFIRMED_RETRY` ("confirmed, press the button once more") and the form keeps its state. `cancelled`, or no dialog mounted, returns the original `STEP_UP_REQUIRED` error: no retry, session untouched.
+- `StepUpDialog` (components/auth, mounted in the authenticated shell) asks for the signed-in account's password and, if the account has a second factor, the code, through the existing identity calls (`accountsLogin`, `accountsLoginMfa`) and `establishApiSession` (lib/step-up-reauth.ts). The minted token's subject must equal the current user's id before the Store session is replaced. A platform admin whose first factor is a passkey is told to sign in again with it (no new credential path).
+- Nothing on this path calls `accountsLogout`, `performLogout` or `/logout`; the old identity session is left to expire (the identity `/logout` also revokes the cookie session, which after the new sign-in is the NEW one, so revoking "the old one afterwards" there would end the session just confirmed).
+- A 401 (`TOKEN_REVOKED`, expired session) keeps its behaviour: `handleSessionEnded` sends the person to `/login?ended=1`. Impersonated sessions: the guarded routes with `rejectImpersonated` answer `IMPERSONATION_FORBIDDEN` before the step-up check; the prompt only accepts the impersonated account's own password, so it is not a way out of impersonation limits.
+- Other callers (assistant tool refusals, #1178): any call that goes through `apiRequest` gets the prompt and the single retry for free. A caller that talks to the API with its own `fetch` (a streaming `/turn`) must, on a 403 `STEP_UP_REQUIRED`, `await requestStepUp(startedAt)` from `lib/step-up.ts` and re-send once only if it returns `'confirmed'`.
+
+Evidence: `apps/admin/src/lib/__tests__/step-up-required.test.ts` and `apps/admin/src/components/auth/StepUpDialog.test.tsx` (replace the old test that asserted sign-out-then-redirect); API side `tests/unit/step-up-guarded-routes.test.ts`, `tests/unit/session-role-lifecycle.test.ts` (stale / missing `auth_time` 403, fresh passes) and `tests/integration/staff-invite.test.ts`.
