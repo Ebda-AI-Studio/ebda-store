@@ -91,6 +91,8 @@ vi.mock('@api/middleware/auth', async importOriginal => {
 });
 const pass = (_q: any, _s: any, n: any) => n();
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   authLimiter: pass,
   authIpFailureLimiter: pass,
   authIpAllLimiter: pass,

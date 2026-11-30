@@ -48,6 +48,8 @@ vi.mock('@ebda/database', () => ({
 }));
 
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   authLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authIpFailureLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   authIpAllLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
