@@ -35,7 +35,7 @@ export const COPY = {
         label: 'رحلة طلب واحد',
         done: 'تم',
         steps: [
-          { tag: CHAT.nameAr, text: 'عميل بعت على واتساب: عندكم مقاس ٣٨؟' },
+          { tag: CHAT.nameAr, text: 'عميل بعت على واتساب: عندكم مقاس 38؟' },
           { tag: CHAT.nameAr, text: 'ابدأ شات رد بالذكاء الاصطناعي في ثواني' },
           { tag: STORE.nameAr, text: 'الطلب نزل في ابدأ ستور' },
           { tag: STORE.nameAr, text: 'اتأكدنا من تحويل إنستاباي من الصورة' },

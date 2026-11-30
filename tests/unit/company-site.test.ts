@@ -134,7 +134,7 @@ describe('company site pages', () => {
 
   it('home hero is the system journey: an <ol> of 5 real-text steps with product tags, no image, no screenshot', () => {
     for (const [file, first, last] of [
-      ['index.html', 'عميل بعت على واتساب: عندكم مقاس ٣٨؟', 'الطلب اتشحن'],
+      ['index.html', 'عميل بعت على واتساب: عندكم مقاس 38؟', 'الطلب اتشحن'],
       [
         'en/index.html',
         'A customer messages on WhatsApp: do you have size 38?',
