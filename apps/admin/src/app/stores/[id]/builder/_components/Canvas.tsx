@@ -225,25 +225,7 @@ export function Canvas({
               style={{ width, height: `calc((100vh - 7rem) / ${scale})` }}
               className="absolute inset-0 rounded-md border border-border bg-card"
             >
-              {failed ? (
-                <div
-                  role="alert"
-                  data-testid="canvas-failed"
-                  className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center"
-                >
-                  <p className="text-base font-medium text-foreground">{t('failed')}</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="md"
-                    data-testid="canvas-retry"
-                    onClick={() => setAttempt(n => n + 1)}
-                  >
-                    <RotateCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    {t('retry')}
-                  </Button>
-                </div>
-              ) : (
+              {!failed && (
                 <div role="status" data-testid="canvas-skeleton" className="flex h-full flex-col">
                   <span className="sr-only">{t('loading')}</span>
                   <div
@@ -261,6 +243,28 @@ export function Canvas({
           )}
         </div>
       </div>
+      {failed && !ready && (
+        // Not inside the scaled frame: the message and the button stay full size at any fit.
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <div
+            role="alert"
+            data-testid="canvas-failed"
+            className="pointer-events-auto flex flex-col items-center gap-3 px-6 text-center"
+          >
+            <p className="text-base font-medium text-foreground">{t('failed')}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              data-testid="canvas-retry"
+              onClick={() => setAttempt(n => n + 1)}
+            >
+              <RotateCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              {t('retry')}
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="pointer-events-none absolute bottom-2 end-2 z-10 flex flex-col items-end gap-1">
         {menuOpen && (
           <div
