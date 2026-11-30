@@ -23,6 +23,7 @@ import {
   listTaxChangesForReview,
   readTaxChangeEvidence,
 } from '../services/tax-change.service';
+import { exportLimiter } from '../middleware/security';
 
 /**
  * Super-admin tax surfaces (ruling TAX-2, TAX-6), mounted at `/admin` BEFORE
@@ -131,6 +132,7 @@ router.get(
 router.get(
   '/tax-verification/:storeId/documents/:documentId/file',
   ...superAdmin,
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);

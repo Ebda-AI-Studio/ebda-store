@@ -148,7 +148,7 @@ describe('every deploy workflow is gated by its plan job', () => {
     const text = readFileSync(path.join(WF, `cf-${app}-deploy.yml`), 'utf8');
     expect(text).toContain(`node scripts/ci/deploy-plan.mjs --app ${app} `);
     expect(text).toMatch(
-      /\n {2}deploy:\n {4}needs: \[plan\]\n {4}if: github\.ref == 'refs\/heads\/main' && needs\.plan\.outputs\.deploy == 'true'/
+      /\n {2}deploy:\n {4}needs: \[plan(?:, order)?\]\n {4}if: github\.ref == 'refs\/heads\/main' && needs\.plan\.outputs\.deploy == 'true'/
     );
     expect(text).toContain('workflow_dispatch:');
   });

@@ -115,6 +115,49 @@ describe.skipIf(e.E2E_DB === '1')('demo-home seed on a DO store, Postgres gone',
     expect(still.rev).toBe(state.rev);
   });
 
+  it('the images channel (Ruling DEMO-REGEN-1): refuses a real store and a wrong bearer, reads demo rows, rejects urls outside the demo prefix', async () => {
+    await expect(http('GET', `/api/v1/internal/demo-home/${REAL}/images`)).rejects.toThrow(
+      /NOT_DEMO/
+    );
+    await expect(
+      http('PUT', `/api/v1/internal/demo-home/${REAL}/images`, {
+        updates: [{ kind: 'category', id: 'x', from: 'a', to: 'b' }],
+      })
+    ).rejects.toThrow(/NOT_DEMO/);
+    const bad = httpClient(ORIGIN, 'x'.repeat(40), fetchApi as typeof fetch);
+    await expect(bad('GET', `/api/v1/internal/demo-home/${DEMO}/images`)).rejects.toThrow(/403/);
+    const read = await http('GET', `/api/v1/internal/demo-home/${DEMO}/images`);
+    expect(Array.isArray(read.rows)).toBe(true);
+    const tpl = read.template as string;
+    const own = `https://media.ebda.app/demo/${tpl}/a.12345678.webp`;
+    for (const u of [
+      { kind: 'category', id: 'x', from: own, to: 'https://evil.example/a.12345678.webp' },
+      {
+        kind: 'category',
+        id: 'x',
+        from: own,
+        to: `https://media.ebda.app/demo/other/a.12345678.webp`,
+      },
+      { kind: 'category', id: 'x', from: own, to: `https://media.ebda.app/demo/${tpl}/a.webp` },
+      { kind: 'category', id: 'x', from: 'https://media.ebda.app/products/a.webp', to: own },
+    ])
+      await expect(
+        http('PUT', `/api/v1/internal/demo-home/${DEMO}/images`, { updates: [u] })
+      ).rejects.toThrow(/VALIDATION|400/);
+    await expect(
+      http('PUT', `/api/v1/internal/demo-home/${DEMO}/images`, {
+        updates: [
+          {
+            kind: 'category',
+            id: 'missing-row',
+            from: own,
+            to: own.replace('12345678', '87654321'),
+          },
+        ],
+      })
+    ).rejects.toThrow(/STALE|409/);
+  });
+
   it('nothing reached the Postgres client', async () => {
     expect((await pgReaches()).map(x => x.label)).toEqual([]);
   });
