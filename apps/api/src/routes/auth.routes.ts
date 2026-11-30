@@ -46,6 +46,7 @@ import { isPlatformOrigin } from '../lib/cors-cache';
 import { redis } from '../services/redis.service';
 import { resolvePublicStoreId } from '../utils/store-helpers';
 import { customerAuthRoute } from '../lib/customer-auth';
+import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { AppError } from '../middleware/error-handler';
 import { maskEmail } from '../lib/pii-mask';
 import logger from '../lib/logger';
@@ -983,8 +984,9 @@ router.delete(
 
       // An identity-service account is deactivated THERE first (every session and refresh dies, sign-in is refused); if that
       // fails nothing has changed and the request fails.
-      if (req.user!.role !== 'customer' && (await isIdentityManagedUser(userId)))
-        await setAccountStatus(userId, 'inactive', 'self-delete');
+      const identityManaged =
+        req.user!.role !== 'customer' && (await isIdentityManagedUser(userId));
+      if (identityManaged) await setAccountStatus(userId, 'inactive', 'self-delete');
 
       // N-9: a customer served by the StoreDO is deactivated there (soft-delete + immediate revocation in one section).
       const delRoute = await customerAuthRoute(req.user!.storeId, { write: true });
@@ -992,6 +994,26 @@ router.delete(
         // one DO section + a cache push that must land (a swallowed Redis failure left the access token alive: review 8a)
         const { phone } = await AuthService.softDeleteCustomer(userId, delRoute.client.storeId);
         await revokeForAccount(delRoute.client.storeId, userId, phone);
+        await auditLog({
+          action: 'user.account.deleted',
+          userId,
+          resourceType: 'user',
+          resourceId: userId,
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+        clearSessionCookies(res);
+        res.json({ success: true, data: { message: 'Account deleted successfully' } });
+        return;
+      }
+
+      // The deployed Worker has no Postgres `users` row to soft-delete: for a merchant / staff / super-admin account the identity
+      // account (set inactive above: sign-in refused, every session and refresh dead) IS the closure, and the store-less account
+      // has no store consent to revoke (the WA-CONSENT-1 step below needs `users.store_id`). Nothing is attempted after the one
+      // step that can fail, so a failure leaves nothing half-applied and the call is retry-safe (setStatus is idempotent). An
+      // account this Worker cannot close (not identity-managed, not a DO shopper) is refused, never reported as closed.
+      if (postgresRemovedOnThisWorker()) {
+        if (!identityManaged) throw new AppError(404, 'NOT_FOUND', 'Account not found');
         await auditLog({
           action: 'user.account.deleted',
           userId,

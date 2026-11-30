@@ -20,6 +20,9 @@ const h = vi.hoisted(() => ({
   d1: null as unknown,
   doDb: null as unknown,
   closed: [] as string[],
+  reopened: [] as string[],
+  archived: [] as string[],
+  archiveFails: false,
   moneyRefused: false,
   clientsDeleted: [] as string[],
   anonymised: [] as string[],
@@ -75,6 +78,10 @@ vi.mock('../../apps/api/src/lib/store-backend', () => ({
       h.anonymised.push(`${subj.kind}:${subj.storeId}`);
       return { erased: {}, remaining: 0 };
     },
+    reopenAfterFailedDelete: async (id: string) => {
+      h.reopened.push(id);
+      return { ok: true };
+    },
     closeIfNoMoneyInFlight: async (id: string) => {
       if (h.moneyRefused) return { ok: true, data: { refused: true, counts: { paidOrders: 1 } } };
       h.closed.push(id);
@@ -90,6 +97,23 @@ vi.mock('../../apps/api/src/services/billing/payments-erasure', () => ({
     },
   },
 }));
+// Ruling FISCAL-ARCHIVE-1: the fail-closed fiscal archive step of a DO store delete (its own behaviour is pinned in
+// fiscal-archive-do.test.ts); here it succeeds, or fails like the real one (503 FISCAL_ARCHIVE_FAILED) when `archiveFails` is set.
+vi.mock('../../apps/api/src/lib/fiscal-archive-do', async () => {
+  const { AppError } = await import('../../apps/api/src/middleware/error-handler');
+  return {
+    archiveDoStoreFiscal: async (id: string) => {
+      if (h.archiveFails)
+        throw new AppError(
+          503,
+          'FISCAL_ARCHIVE_FAILED',
+          'The fiscal records could not be archived'
+        );
+      h.archived.push(id);
+      return { manifest: {}, written: true };
+    },
+  };
+});
 vi.mock('../../apps/api/src/lib/platform-db', () => ({
   requirePlatformDb: async () => h.d1,
   platformDb: async () => h.d1,
@@ -196,6 +220,9 @@ beforeEach(() => {
   h.paymentsScrubbed.length = 0;
   h.clientsDeleted.length = 0;
   h.moneyRefused = false;
+  h.archiveFails = false;
+  h.reopened.length = 0;
+  h.archived.length = 0;
   h.pgProbes = 0;
   setCfBindings({ PLATFORM_DB: fakeD1(), STORE_DO: {} } as never);
   process.env.STORE_CREATE_ON_DO = '1';
@@ -312,6 +339,7 @@ describe('StoreService.delete of a store with no Postgres row (NZ-D14)', () => {
     >;
     const out = await StoreService.delete(store.id);
     expect(out).toEqual({ id: store.id, name: 'Gone Shop', slug: 'gone-shop' });
+    expect(h.archived).toEqual([store.id]);
     expect(h.closed).toEqual([store.id]);
     expect(h.clientsDeleted).toEqual([store.id]);
     // PDPL: the closed DO is anonymised, the platform payer fields scrubbed (FOLD-ERASURE-2)
@@ -324,6 +352,26 @@ describe('StoreService.delete of a store with no Postgres row (NZ-D14)', () => {
     expect(
       (sqlite.prepare('SELECT deleted_at FROM stores WHERE id=?').get(store.id) as any).deleted_at
     ).not.toBeNull();
+  });
+  it('a failed fiscal archive REFUSES the delete (503): the DO is reopened, nothing is deleted, anonymised or removed', async () => {
+    const store = (await StoreService.create('owner-1', { name: 'Kept Shop' } as never)) as Record<
+      string,
+      any
+    >;
+    h.archiveFails = true;
+    await expect(StoreService.delete(store.id)).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'FISCAL_ARCHIVE_FAILED',
+    });
+    expect(h.closed).toEqual([store.id]); // it was closed first (no late sale can be missed) ...
+    expect(h.reopened).toEqual([store.id]); // ... and put back
+    expect(h.archived).toEqual([]);
+    expect(h.clientsDeleted).toEqual([]);
+    expect(h.anonymised).toEqual([]);
+    expect(h.paymentsScrubbed).toEqual([]);
+    expect(
+      (sqlite.prepare('SELECT deleted_at FROM stores WHERE id=?').get(store.id) as any).deleted_at
+    ).toBeNull();
   });
   it('money in flight still refuses the delete (409) and touches nothing', async () => {
     const store = (await StoreService.create('owner-1', { name: 'Busy Shop' } as never)) as Record<

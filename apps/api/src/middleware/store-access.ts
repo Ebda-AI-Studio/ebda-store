@@ -33,6 +33,11 @@ async function gateForRequest(req: Request, storeId: string, userId: string): Pr
   return g;
 }
 
+/** `DELETE /stores/:id` (the route's own path), the one call a deleted store still answers. */
+function isStoreDeleteRetry(req: Request): boolean {
+  return req.method === 'DELETE' && req.route?.path === '/:id' && !req.params.storeId;
+}
+
 /**
  * Store Access Control Middleware
  *
@@ -82,6 +87,12 @@ export async function requireStoreAccess(
         });
 
     if (!store) {
+      throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+    }
+    // A DELETED store (its directory row retired, data retained for the legal period) no longer resolves on any store-scoped
+    // route: 404 for every role, before any handler reads the store. One exception: the DELETE of the store itself, which is
+    // idempotent and is how a half-finished deletion (anonymisation, identity erase) is re-run.
+    if ('deletedAt' in store && store.deletedAt && !isStoreDeleteRetry(req)) {
       throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
     }
 
@@ -231,7 +242,7 @@ export async function checkStoreAccess(
   const store = onD1
     ? (d1Gate?.store ?? null)
     : await readStoreForAccess(storeId, { id: true, ownerId: true, status: true });
-  if (!store) {
+  if (!store || ('deletedAt' in store && store.deletedAt)) {
     return { ok: false, status: 404, code: 'STORE_NOT_FOUND', message: 'Store not found' };
   }
   if (user.role === 'super_admin') {
