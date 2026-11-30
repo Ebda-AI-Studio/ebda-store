@@ -220,6 +220,46 @@ describe('super-admin approval', () => {
   });
 });
 
+describe('approval re-checks price and eligibility at approval time (review m1, m2)', () => {
+  it('m1: the settle states the SERVER price now, so a claim for another amount is held, not granted', async () => {
+    h.quote.mockResolvedValue({
+      item: { sku: 'feature:loyalty' },
+      amount: { totalMinor: 12900, vatMinor: 1500 },
+    });
+    await approveAddonClaim({ storeId: 's1', claimId: 'c1', actorId: 'admin1' });
+    expect(h.claimEvent.mock.calls[0][0].amountMinor).toBe(9900); // the ledger row: what was paid
+    expect(h.settle.mock.calls[0][3]).toEqual({ amountMinor: 12900, currency: 'EGP' }); // what it should have been
+    expect(h.quote).toHaveBeenCalledWith('s1', 'feature:loyalty', {
+      card: false,
+      ignoreClaimId: 'c1',
+    });
+  });
+
+  it('m2: a store that can no longer buy it is refused with a clear message; nothing is taken or settled', async () => {
+    const { AppError } = await import('@api/middleware/error-handler');
+    h.quote.mockRejectedValue(
+      new AppError(409, 'ALREADY_INCLUDED', 'Your plan already includes this feature')
+    );
+    await expect(
+      approveAddonClaim({ storeId: 's1', claimId: 'c1', actorId: 'admin1' })
+    ).rejects.toMatchObject({
+      code: 'ADDON_NOT_APPROVABLE',
+      message: expect.stringContaining('Reject the claim and refund'),
+    });
+    expect(h.updated).toEqual([]);
+    expect(h.claimEvent).not.toHaveBeenCalled();
+    expect(h.settle).not.toHaveBeenCalled();
+  });
+
+  it('a retry of an already-taken claim does not re-quote (the add-on may be running already)', async () => {
+    h.claim = claim({ reviewedBy: 'admin1' });
+    h.claimEvent.mockResolvedValue(null);
+    h.held = { id: 'ev-held' };
+    await approveAddonClaim({ storeId: 's1', claimId: 'c1', actorId: 'admin2' });
+    expect(h.quote).not.toHaveBeenCalled();
+  });
+});
+
 describe('approval takes the claim atomically (race with a reject)', () => {
   it('a reject that wins the race: the approval grants NOTHING (no ledger row, no settle)', async () => {
     // the reject lands between the approver reading the claim (pending) and its compare-and-set

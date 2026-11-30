@@ -3111,16 +3111,41 @@ async function applyOutOfBandReversalInTx(
     });
     if (flipped.count > 0) {
       await revokeGrantsForEvent(tx, charge.id, 'payment_refunded', now, storeId);
+      // An add-on / AI-pack charge bought no plan period: reversing it ends THAT add-on's term only (the flip above), moves
+      // a term queued behind it up, and drops every cache layer (entitlements are NEVER-stale). The plan is untouched.
+      if (isAddonRow(charge)) {
+        const sku = skuOfPlanCode(charge.planCode);
+        if (sku) await replaceQueuedTerms(tx, storeId, sku, now);
+        effects.push({ kind: 'addon_granted', storeId });
+      }
     }
-    const latest = await tx.billingEvent.findFirst({
+    if (isAddonRow(charge)) {
+      return {
+        storeId,
+        chargeId: charge.id,
+        refundEventId,
+        provider: fact.provider,
+        operation: fact.operation,
+        source: fact.source,
+        reportedMinor: fact.amountMinor,
+        bookedMinor: booked,
+        excessMinor: excess,
+        fullReversal,
+        revokedPlan: false,
+      };
+    }
+    // add-on / marker rows are not plan payments: they never count as "the payment behind the current plan"
+    const recent = await tx.billingEvent.findMany({
       where: {
         storeId,
         type: { in: [...CARD_MONEY_IN_TYPES, 'manual_payment'] },
         status: { in: ['succeeded', 'refunded'] },
       },
       orderBy: { createdAt: 'desc' },
-      select: { id: true },
+      take: 25,
+      select: { id: true, type: true, planCode: true },
     });
+    const latest = recent.find(r => !isAddonRow(r) && !isAddonMarkerRow(r)) ?? null;
     const sub = await tx.storeSubscription.findUnique({ where: { storeId } });
     // Revoke when the reversed charge is the payment behind the current plan OR the term it paid for is still running
     // (e.g. a yearly payment followed by an upgrade: the later charge is the latest, but the term the reversed money

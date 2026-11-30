@@ -72,6 +72,28 @@ export async function approveAddonClaim(a: { storeId: string; claimId: string; a
     throw new AppError(409, 'CLAIM_NOT_PENDING', 'This claim was rejected');
   if (claim.status === 'pending' && !claim.reviewedBy && !skuOfPlanCode(claim.planCode))
     throw new AppError(409, 'ADDON_NOT_FOUND', 'This add-on is no longer sold: reject the claim');
+  // Re-check at approval time (review m1 + m2): the server price for this SKU NOW, and that the store can still buy it. Run
+  // on the first approval only (a retry of a taken claim may meet an add-on that is already running). A store that moved to
+  // Business, was comped, was suspended, or had the feature switched off since the receipt was submitted is refused here,
+  // before anything is taken or written: the operator rejects the claim and refunds the transfer instead.
+  let serverTotalMinor: number | null = null;
+  if (claim.status === 'pending' && !claim.reviewedBy) {
+    try {
+      const q = await quoteAddon(a.storeId, skuOfPlanCode(claim.planCode)!, {
+        card: false,
+        ignoreClaimId: claim.id,
+      });
+      serverTotalMinor = q.amount.totalMinor;
+    } catch (err) {
+      if (err instanceof AppError)
+        throw new AppError(
+          409,
+          'ADDON_NOT_APPROVABLE',
+          `This add-on can no longer be bought by this store (${err.message}). Reject the claim and refund the transfer.`
+        );
+      throw err;
+    }
+  }
   // Claim the approval FIRST, atomically (one compare-and-set), then grant. A concurrent reject only acts on a claim nobody has
   // taken (`reviewedBy` still empty), so it can never leave a granted add-on behind a rejected claim; and a reject that won the
   // race makes this CAS match nothing. A claim already taken (a half-finished approval, a retry, a double click) resumes: every
@@ -111,8 +133,7 @@ export async function approveAddonClaim(a: { storeId: string; claimId: string; a
     if (!held) throw new AppError(409, 'APPROVAL_IN_PROGRESS', 'Try again in a moment');
     eventId = held.id;
   }
-  // the amount the person confirmed (the claim carries the server quote) and the ledger row's own currency: a claim whose
-  // amount differs from the row is held by `maySettle`, never granted
+  // the ledger row's own currency (the amount check is below)
   const rowCurrency = await withStore(a.storeId, tx =>
     tx.billingEvent.findFirst({
       where: { id: eventId, storeId: a.storeId },
@@ -120,8 +141,10 @@ export async function approveAddonClaim(a: { storeId: string; claimId: string; a
     })
   );
   if (!rowCurrency) throw new AppError(409, 'APPROVAL_IN_PROGRESS', 'Try again in a moment');
+  // The amount the money SHOULD have been: the price the server computes now, not the claim's own amount (comparing the
+  // claim with itself could never hold anything). A claim that differs is held by `maySettle`, never granted.
   const settled = await settleApprovedPayment(eventId, claim.payerReference, new Date(), {
-    amountMinor: claim.amountMinor,
+    amountMinor: serverTotalMinor ?? claim.amountMinor,
     currency: rowCurrency.currency,
   });
   // held (the amount or currency differs from the ledger row) or refused (an open hold / a person's decision already on it): nothing

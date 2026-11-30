@@ -36,6 +36,12 @@ vi.mock('@ebda/database', async importOriginal => {
   };
 });
 
+// The eligibility + price quote is a store/plan read this D1 rig does not model (its own tests live in
+// addon-instapay.test.ts); the SETTLE under test stays real. `quoted.total` is the server price at approval time.
+const quoted = vi.hoisted(() => ({ total: null as number | null }));
+vi.mock('../../apps/api/src/services/billing/addons.service', () => ({
+  quoteAddon: async () => ({ amount: { totalMinor: quoted.total } }),
+}));
 vi.mock('../../apps/api/src/services/payment-providers/instapay-receipt.service', () => ({
   InstapayReceiptService: {
     markReviewed: vi.fn(async () => undefined),
@@ -120,6 +126,7 @@ function rig() {
 }
 
 beforeEach(() => {
+  quoted.total = null; // each test states the server price (or, by default, the claim amount)
   resetCutoverCache();
   clearCfBindings();
   registerPlatformRouter();
@@ -175,6 +182,19 @@ describe('InstaPay add-on approval through the REAL settle + may-settle (review 
         )
         .get(planCodeOfSku(SKU))
     ).toEqual({ n: 1 });
+  });
+
+  it('m1: a claim that agrees with ITS OWN ledger row but not the server price now is HELD, grants nothing', async () => {
+    const db = rig();
+    seed(db, 5000, 5000);
+    quoted.total = 7000; // the price the server computes at approval time
+    vi.mocked(sendAlert).mockClear();
+    await expect(act()).rejects.toMatchObject({ statusCode: 409, code: 'ADDON_PAYMENT_HELD' });
+    expect(await addons()).toHaveLength(0);
+    expect(claimStatus(db)).toBe('pending');
+    expect(
+      db.prepare('SELECT status s, failure_reason f FROM billing_events WHERE id = ?').get(EV)
+    ).toEqual({ s: 'pending', f: 'held:amount_mismatch' });
   });
 
   it('a claim whose amount differs from the ledger row is HELD (queued, P1), grants nothing and the claim is not confirmed', async () => {

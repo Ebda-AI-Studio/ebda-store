@@ -709,8 +709,13 @@ async function submitSubscriptionReceiptInner(args: {
           'This add-on is already waiting for confirmation'
         );
     }
+    // plan claims and add-on claims are capped separately: waiting add-ons must never block a plan renewal receipt (m3)
     const pending = await tx.manualPaymentClaim.count({
-      where: { storeId: args.storeId, status: 'pending' },
+      where: {
+        storeId: args.storeId,
+        status: 'pending',
+        planCode: args.addon ? { startsWith: 'addon:' } : { not: { startsWith: 'addon:' } },
+      },
     });
     if (pending >= 3) {
       throw new AppError(

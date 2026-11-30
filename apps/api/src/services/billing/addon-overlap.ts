@@ -117,7 +117,7 @@ export async function reconcileAddonOverlaps(
       await sendAlert({
         level: 'p1',
         title: 'Add-on terms overlap: refund the overlap',
-        body: `store ${o.storeId}, ${o.sku}: billing_events ${o.a.id} and ${o.b.id} overlap by ${o.days} days (free days). A super admin can refund the overlap from the ledger.`,
+        body: `store ${o.storeId}, ${o.sku}: billing_events ${o.a.id} and ${o.b.id} overlap by ${o.days} days (free days). Card terms can be partly refunded; an InstaPay term has no partial refund (only a full reversal, reverse-instapay-addon, or a settlement with the merchant by hand).`,
       });
       alerted++;
     } catch (err) {

@@ -82,7 +82,7 @@ const subject = (a: {
 export async function quoteAddon(
   storeId: string,
   sku: string,
-  opts: { card: boolean } = { card: true }
+  opts: { card: boolean; ignoreClaimId?: string } = { card: true }
 ) {
   const item = itemOf(sku);
   await assertPayableStore(storeId);
@@ -92,7 +92,13 @@ export async function quoteAddon(
   // An InstaPay payment for this add-on is already waiting for a super admin: never sell it a second way meanwhile.
   const waiting = await withStore(storeId, tx =>
     tx.manualPaymentClaim.count({
-      where: { storeId, status: 'pending', planCode: planCodeOfSku(sku) },
+      where: {
+        storeId,
+        status: 'pending',
+        planCode: planCodeOfSku(sku),
+        // the approval of a claim re-quotes while that claim is itself the pending one
+        ...(opts.ignoreClaimId ? { id: { not: opts.ignoreClaimId } } : {}),
+      },
     })
   );
   if (waiting > 0)

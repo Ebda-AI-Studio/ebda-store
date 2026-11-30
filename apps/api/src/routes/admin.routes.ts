@@ -1010,7 +1010,7 @@ router.post(
         .strict()
         .parse(req.body ?? {});
       const out = await reverseInstapayAddonPayment({
-        eventId: req.params.id,
+        eventId: z.string().uuid().parse(req.params.id),
         reason,
         actorId: req.user!.userId,
       });
