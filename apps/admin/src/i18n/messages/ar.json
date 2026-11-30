@@ -847,27 +847,19 @@
       "recommendations": "المنتجات المقترحة معاه",
       "sections": {
         "basicInformation": "المعلومات الأساسية",
-        "media": "الوسائط",
-        "pricing": "التسعير",
+        "media": "الصور",
+        "pricing": "السعر",
         "inventory": "المخزون",
         "status": "الحالة",
         "organization": "التنظيم",
-        "flags": "خيارات المنتج",
-        "seo": "ظهور في جوجل"
+        "flags": "علامات المنتج",
+        "seo": "الظهور في جوجل",
+        "sizeGuide": "دليل المقاسات"
       },
       "fields": {
-        "name": "اسم المنتج (بالإنجليزية)",
         "namePlaceholder": "أدخل اسم المنتج",
-        "nameAr": "اسم المنتج (بالعربية)",
-        "nameArPlaceholder": "ادخل اسم المنتج",
-        "description": "الوصف",
         "descriptionPlaceholder": "صف منتجك...",
-        "descriptionAr": "الوصف (بالعربية)",
-        "descriptionArPlaceholder": "وصف المنتج...",
-        "excerpt": "ملخص قصير",
         "excerptPlaceholder": "ملخص من جملة أو جملتين لنتائج البحث وبطاقات المشاركة...",
-        "excerptAr": "ملخص قصير (بالعربية)",
-        "excerptArPlaceholder": "ملخص من جملة أو جملتين لنتائج البحث وبطاقات المشاركة...",
         "mediaHint": "اسحب وأفلت الصور هنا، أو انقر للاختيار",
         "mediaSizeHint": "الموصى به 1000×1000 (مربع). حتى 10 ميجابايت لكل ملف — نقوم بضغطها تلقائياً للمتجر.",
         "price": "السعر (ج.م)",
@@ -894,9 +886,8 @@
         "featured": "منتج مميّز",
         "newArrival": "وصل حديثًا",
         "bestSeller": "الأكثر مبيعاً",
-        "badgeLabel": "شارة البطاقة (بالإنجليزية)",
+        "badgeLabel": "شارة البطاقة",
         "badgeLabelPlaceholder": "مثلاً Offer",
-        "badgeLabelAr": "شارة البطاقة (بالعربية)",
         "badgeLabelArPlaceholder": "مثلاً عرض",
         "badgeLabelHint": "نص حر يظهر كشارة على بطاقة هذا المنتج وصفحته. اتركه فارغًا لإخفاء الشارة. 32 حرفًا كحد أقصى.",
         "searchTerms": "كلمات البحث",
@@ -909,7 +900,14 @@
         "priceMinError": "السعر لازم يكون أكتر من صفر.",
         "slug": "رابط المنتج",
         "slugHint": "جزء من عنوان المنتج على الإنترنت. لو غيّرته، الرابط القديم يفضل شغال ويحوّل للجديد.",
-        "slugInvalid": "استخدم حروف إنجليزية صغيرة أو عربية أو أرقام أو شرطات بس."
+        "slugInvalid": "استخدم حروف إنجليزية صغيرة أو عربية أو أرقام أو شرطات بس.",
+        "nameGroup": "اسم المنتج",
+        "descriptionGroup": "الوصف",
+        "excerptGroup": "ملخص قصير",
+        "metaTitleGroup": "عنوان جوجل",
+        "metaDescriptionGroup": "وصف جوجل",
+        "aeoGroup": "وصف AEO",
+        "nameRequired": "اكتب اسم المنتج."
       },
       "statusOptions": {
         "draft": "مسودة",
@@ -951,13 +949,7 @@
         "aiFillEmpty": "تعبئة الفراغات بالذكاء الاصطناعي",
         "aiRegenerateAll": "إعادة توليد الكل",
         "generating": "جارٍ التوليد…",
-        "metaTitleLabel": "عنوان الميتا ({count}/70)",
-        "metaTitleArLabel": "عنوان الميتا بالعربية ({count}/70)",
-        "metaDescriptionLabel": "وصف الميتا ({count}/180)",
-        "metaDescriptionArLabel": "وصف الميتا بالعربية ({count}/180)",
         "aeoExplanation": "<b>AEO</b> — نص محرك الإجابة الحواري لمحركات البحث بالذكاء الاصطناعي (Perplexity وملخصات Google AI). بيتملى عن طريق \"تعبئة الفراغات بالذكاء الاصطناعي\" أو \"إعادة توليد الكل\" فوق (أو بعملية تحديث AEO الشاملة للكتالوج)؛ وتقدر تعدل هنا.",
-        "aeoMetaDescriptionEnLabel": "وصف ميتا AEO بالإنجليزية ({count}/180)",
-        "aeoMetaDescriptionArLabel": "وصف ميتا AEO بالعربية ({count}/180)",
         "generateSuccessMessage": "قام الذكاء الاصطناعي بتعبئة السيو و AEO وصياغة الأسئلة الشائعة (راجع قسم الأسئلة أدناه). راجع ثم اضغط حفظ التغييرات.",
         "generatePartialFailureMessage": "فشل توليد الذكاء الاصطناعي جزئياً — {failures}. الباقي اتطبق؛ راجع واضغط حفظ التغييرات.",
         "failureSeo": "السيو ({message})",
@@ -968,7 +960,7 @@
       },
       "facts": {
         "title": "تفاصيل المنتج",
-        "hint": "الخامة والعناية والمنشأ وغيرها. بتظهر في جدول في صفحة المنتج.",
+        "hint": "المعلومات اللي العميل بيسأل عليها قبل ما يشتري.",
         "presets": "إضافة سريعة",
         "add": "إضافة تفصيلة",
         "keyEn": "الاسم (إنجليزي)",
@@ -983,7 +975,8 @@
         "moveUp": "تحريك لأعلى",
         "moveDown": "تحريك لأسفل",
         "remove": "حذف",
-        "needBoth": "كل تفصيلة لازم يكون ليها اسم وقيمة."
+        "needBoth": "كل تفصيلة لازم يكون ليها اسم وقيمة.",
+        "more": "تفاصيل تانية"
       },
       "personalisation": {
         "title": "تخصيص القطعة",
@@ -1009,11 +1002,11 @@
       "balanceFailed": "فشلت الموازنة، حاول مجددًا",
       "balanceTitle": "موازنة اللغات (الاسم والوصف بالعربي والإنجليزي)",
       "retryWarn": "إعادة المحاولة",
-      "balanced": "✓ تمت الموازنة",
-      "balanceLanguages": "موازنة اللغات",
+      "balanced": "تمت الموازنة",
+      "balanceLanguages": "وازن اللغتين",
       "revertFailed": "معرفناش نتراجع، جرّب تاني",
       "revertTitle": "التراجع عن الموازنة واسترجاع الأصل",
-      "revert": "↩ تراجع",
+      "revert": "تراجع",
       "faqQuestionEnSample": "e.g. What sizes are available?",
       "faqQuestionArSample": "مثال: ما الأحجام المتوفرة؟",
       "faqAnswerEnSample": "e.g. Available in S, M, L, XL.",
@@ -1037,6 +1030,24 @@
         "confirmLabel": "امسح المنتج",
         "done": "اتمسح المنتج",
         "failed": "معرفناش نمسح المنتج. جرّب تاني."
+      },
+      "dirtyBar": "فيه تعديلات ما اتحفظتش",
+      "leaveDialog": {
+        "object": "تعديلات ما اتحفظتش",
+        "consequence": "لو خرجت دلوقتي، التعديلات دي هتضيع.",
+        "confirmLabel": "اخرج من غير حفظ"
+      },
+      "summary": {
+        "price": "السعر {price}",
+        "discount": "خصم {pct}%",
+        "sku": "SKU <bdi>{sku}</bdi>",
+        "stock": "{count} في المخزون",
+        "on": "شغّال",
+        "off": "مقفول",
+        "readyToShip": "جاهز للشحن",
+        "leadDays": "تجهيز {days, plural, =1 {يوم} =2 {يومين} few {{days, number, latn} أيام} other {{days, number, latn} يوم}}",
+        "sizeFromCategory": "حسب الفئة",
+        "seoEmpty": "لسه فاضي"
       }
     },
     "recommendations": {
@@ -6805,7 +6816,8 @@
       "regionLabel": "حفظ التغييرات",
       "dirtyMessage": "فيه تغييرات لسه ما اتحفظتش",
       "reset": "تراجع",
-      "save": "احفظ"
+      "save": "احفظ",
+      "cancel": "إلغاء"
     },
     "formFooter": {
       "cancel": "إلغاء"
@@ -6872,6 +6884,11 @@
       "loading": "بنحمّل الباقة…",
       "loadError": "معرفناش نحمّل الباقة. افتح صفحة الفوترة عشان تشوفها.",
       "assignLink": "عيّن الباقة من الفوترة"
+    },
+    "bilingualField": {
+      "tagAr": "عربي",
+      "tagEn": "English",
+      "translate": "ترجم"
     }
   },
   "finance": {

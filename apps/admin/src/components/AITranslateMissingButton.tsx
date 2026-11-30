@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { Sparkles } from 'lucide-react';
 import { SparkleIcon } from './SparkleIcon';
 import { useState } from 'react';
 import { apiPost } from '../lib/api';
@@ -54,6 +55,11 @@ interface AITranslateMissingButtonProps {
   /** Optional override for the button label. */
   label?: string;
   className?: string;
+  /**
+   * The bilingual field group's one helper (B7.2): a `ghost` 32px button with the lucide Sparkles icon, so it sits at
+   * the end of the group label row. The run summary stays, as a quiet line under the button.
+   */
+  compact?: boolean;
 }
 
 interface RunSummary {
@@ -68,6 +74,7 @@ export function AITranslateMissingButton({
   pairs,
   label,
   className,
+  compact = false,
 }: AITranslateMissingButtonProps) {
   const t = useT('components.aiTranslateButton');
   const [running, setRunning] = useState(false);
@@ -154,11 +161,12 @@ export function AITranslateMissingButton({
   return (
     <div className={className}>
       <Button
-        variant="outline"
+        variant={compact ? 'ghost' : 'outline'}
+        size={compact ? 'sm' : undefined}
         type="button"
         onClick={handleClick}
         disabled={disabled}
-        className="gap-2 font-semibold"
+        className={compact ? undefined : 'gap-2 font-semibold'}
       >
         {running ? (
           <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
@@ -176,13 +184,19 @@ export function AITranslateMissingButton({
               d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
             />
           </svg>
+        ) : compact ? (
+          <Sparkles aria-hidden="true" strokeWidth={1.75} className="h-4 w-4" />
         ) : (
           <SparkleIcon />
         )}
         <span>{buttonLabel}</span>
       </Button>
       {summary && (
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p
+          className={
+            compact ? 'mt-1 text-sm text-muted-foreground' : 'mt-2 text-xs text-muted-foreground'
+          }
+        >
           {summary.filled > 0 && <span>{t('summaryFilled', { count: summary.filled })}</span>}
           {summary.skippedReasons.both > 0 && (
             <span>{t('summarySkippedBoth', { count: summary.skippedReasons.both })}</span>

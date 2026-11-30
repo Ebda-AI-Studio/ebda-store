@@ -6,6 +6,7 @@ import { useT } from '@/i18n/useT';
 
 import { Button } from '@/components/ui/Button';
 import { BalanceIcon } from '@/components/BalanceIcon';
+import { Sparkles } from 'lucide-react';
 /**
  * Per-product language balance / revert button pair.
  *
@@ -26,9 +27,12 @@ export function BalanceDescriptionButton({
   storeId,
   productId,
   onBalanced,
+  compact = false,
 }: {
   storeId?: string;
   productId?: string;
+  /** The description group's one helper (B7.2): `ghost` 32px buttons with the lucide Sparkles icon. */
+  compact?: boolean;
   /**
    * Called with (nameEn, nameAr, descriptionEn, descriptionAr) after a
    * successful balance OR revert.
@@ -86,13 +90,19 @@ export function BalanceDescriptionButton({
           onBalanced?.(data.name, data.nameAr, data.description, data.descriptionAr);
         }}
         title={failedBalance ? t('balanceFailed') : t('balanceTitle')}
-        variant="outline"
+        variant={compact ? 'ghost' : 'outline'}
         size="sm"
         className={
           failedBalance ? 'text-destructive-ink' : balanced ? 'text-success-ink' : undefined
         }
       >
-        {busyBalance ? <SpinIcon /> : <BalanceIcon />}
+        {busyBalance ? (
+          <SpinIcon />
+        ) : compact ? (
+          <Sparkles aria-hidden="true" strokeWidth={1.75} className="h-4 w-4" />
+        ) : (
+          <BalanceIcon />
+        )}
         <span>
           {busyBalance
             ? '…'
@@ -128,7 +138,7 @@ export function BalanceDescriptionButton({
             onBalanced?.(data.name, data.nameAr, data.description, data.descriptionAr);
           }}
           title={failedRevert ? t('revertFailed') : t('revertTitle')}
-          variant="outline"
+          variant={compact ? 'ghost' : 'outline'}
           size="sm"
           className={failedRevert ? 'text-destructive-ink' : undefined}
         >
