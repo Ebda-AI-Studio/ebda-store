@@ -77,7 +77,13 @@ interface Held {
   opts?: TrackOptions;
 }
 
-function cookieDomain(host: string): string {
+/**
+ * The `; domain=` attribute of the consent/attribution cookies: `.ebda.app` for the platform zone only. NEVER the store zone
+ * (`<slug>.myebda.com`, Ruling DOMAINS-1130-B): myebda.com is not a public suffix, so `Domain=.myebda.com` would share one
+ * merchant's cookie with every other merchant's storefront. Store-zone and custom-domain hosts get a host-only cookie.
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/store-zone-trust.test.ts (the guard reads no test imports)
+export function cookieDomain(host: string): string {
   const root = BRAND.domains.marketing;
   return host === root || host.endsWith(`.${root}`) ? `; domain=.${root}` : '';
 }

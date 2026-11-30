@@ -6,8 +6,7 @@ import { middleware } from '../../apps/web/middleware';
 /** Ruling DOMAINS-1: the middleware safety net for the legacy store host 301 (flag off by default). */
 const req = (host: string, path: string, method = 'GET') =>
   new NextRequest(`https://${host}${path}`, { method, headers: { host } });
-const legacyHost =
-  BRAND.domains.storeSuffix === '.ebda.store' ? 'amelia.ebda.app' : 'amelia.ebda.store';
+const legacyHost = 'amelia.ebda.app';
 
 describe('web middleware legacy store host', () => {
   beforeEach(() => {
@@ -27,7 +26,7 @@ describe('web middleware legacy store host', () => {
       const res = middleware(req(legacyHost, '/ar/products/x?a=1'));
       expect(res.status).toBe(301);
       expect(res.headers.get('location')).toBe(
-        `https://amelia${BRAND.domains.storeSuffix}/ar/products/x?a=1`
+        `https://amelia.${BRAND.hosts.storeZone}/ar/products/x?a=1`
       );
       for (const p of ['/robots.txt', '/sitemap.xml', '/.well-known/security.txt']) {
         expect(middleware(req(legacyHost, p)).status).not.toBe(301);

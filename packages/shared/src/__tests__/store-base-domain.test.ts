@@ -7,7 +7,11 @@ import {
   isBrandHost,
   isLegacyStoreHost,
   storeSuffixes,
+  canonicalStoreSuffix,
   matchStoreSuffix,
+  ownZones,
+  isReservedSlug,
+  validateStoreSlug,
   legacyStoreRedirectTarget,
   legacyStoreRedirectStatus,
 } from '../index';
@@ -23,45 +27,67 @@ const base = (host: string, pathname = '/', search = '', method = 'GET', enabled
 
 describe('storefront base domain (one setting), zone flag ON', () => {
   beforeEach(() => setZone(true));
-  it('URL builders emit the BRAND setting', () => {
-    expect(storeHost('Amelia ')).toBe(`amelia${BRAND.domains.storeSuffix}`);
-    expect(storeOrigin('amelia')).toBe(`https://amelia${BRAND.domains.storeSuffix}`);
+  it('URL builders emit the store zone', () => {
+    expect(canonicalStoreSuffix()).toBe('.myebda.com');
+    expect(storeHost('Amelia ')).toBe('amelia.myebda.com');
+    expect(storeOrigin('amelia')).toBe('https://amelia.myebda.com');
   });
 
-  it('the canonical suffix is always among the accepted ones', () => {
-    expect(BRAND.hosts.acceptedStoreSuffixes).toContain(BRAND.domains.storeSuffix);
+  it('the accepted suffixes derive from the one config: legacy suffix + the store zone, never ebda.store', () => {
+    expect(BRAND.hosts.acceptedStoreSuffixes).toEqual([
+      BRAND.domains.storeSuffix,
+      `.${BRAND.hosts.storeZone}`,
+    ]);
+    expect(BRAND.hosts.storeZone).toBe('myebda.com');
+    expect(JSON.stringify(BRAND)).not.toContain('ebda.store');
   });
 
-  it('resolver accepts BOTH ebda.app and ebda.store hosts', () => {
+  it('resolver accepts BOTH ebda.app and myebda.com hosts', () => {
     expect(parseStoreHost('amelia.ebda.app')).toEqual({ kind: 'subdomain', slug: 'amelia' });
-    expect(parseStoreHost('amelia.ebda.store')).toEqual({ kind: 'subdomain', slug: 'amelia' });
-    expect(parseStoreHost('Amelia.EBDA.STORE:443')).toEqual({ kind: 'subdomain', slug: 'amelia' });
+    expect(parseStoreHost('amelia.myebda.com')).toEqual({ kind: 'subdomain', slug: 'amelia' });
+    expect(parseStoreHost('Amelia.MYEBDA.COM:443')).toEqual({ kind: 'subdomain', slug: 'amelia' });
   });
 
-  it('reserved labels, nested labels and the bare base domain are never stores on ebda.store', () => {
-    expect(parseStoreHost('api.ebda.store').kind).toBe('platform');
-    expect(parseStoreHost('www.ebda.store')).toEqual({ kind: 'platform', app: 'marketing' });
-    expect(parseStoreHost('ebda.store')).toEqual({ kind: 'platform', app: 'marketing' });
-    expect(parseStoreHost('a.b.ebda.store')).toEqual({ kind: 'invalid' });
-    expect(parseStoreHost('evilebda.store').kind).toBe('custom');
+  it('reserved labels, nested labels and the apex are never stores on myebda.com', () => {
+    for (const l of ['api', 'www', 'admin', 'store', 'chat', 'invite', 'go', 'shop', 'checkout'])
+      expect(parseStoreHost(`${l}.myebda.com`), l).toEqual({ kind: 'invalid' });
+    expect(parseStoreHost('myebda.com')).toEqual({ kind: 'platform', app: 'storeZoneApex' });
+    expect(parseStoreHost('myebda.com.')).toEqual({ kind: 'platform', app: 'storeZoneApex' });
+    expect(parseStoreHost('MYEBDA.COM')).toEqual({ kind: 'platform', app: 'storeZoneApex' });
+    expect(parseStoreHost('a.b.myebda.com')).toEqual({ kind: 'invalid' });
+    expect(parseStoreHost('.myebda.com')).toEqual({ kind: 'invalid' });
+    expect(parseStoreHost('evilmyebda.com').kind).toBe('custom');
+  });
+
+  it('only a legacy-reserved label keeps a platform surface, and only under .ebda.app', () => {
+    expect(parseStoreHost('api.ebda.app')).toEqual({ kind: 'platform', app: 'api' });
+    expect(parseStoreHost('store.ebda.app')).toEqual({ kind: 'platform', app: 'storeApp' });
+    expect(parseStoreHost('www.ebda.app')).toEqual({ kind: 'platform', app: 'marketing' });
+    // a newly reserved word that an existing store may hold keeps resolving on the LEGACY host (legacy behaviour unchanged)
+    expect(parseStoreHost('shop.ebda.app')).toEqual({ kind: 'subdomain', slug: 'shop' });
+    expect(parseStoreHost('shop.myebda.com')).toEqual({ kind: 'invalid' });
   });
 
   it('matchStoreSuffix / isBrandHost cover every zone we own', () => {
-    expect(matchStoreSuffix('x.ebda.store')).toBe('.ebda.store');
+    expect(matchStoreSuffix('x.myebda.com')).toBe('.myebda.com');
     expect(matchStoreSuffix('x.example.com')).toBeNull();
-    for (const h of ['ebda.app', 'x.ebda.store', 'ebdaaistudio.com', 'www.ebdaaistudio.com'])
+    for (const h of [
+      'ebda.app',
+      'x.myebda.com',
+      'myebda.com',
+      'ebdaaistudio.com',
+      'www.ebdaaistudio.com',
+    ])
       expect(isBrandHost(h)).toBe(true);
-    expect(isBrandHost('notebda.store')).toBe(false);
+    expect(isBrandHost('notmyebda.com')).toBe(false);
     expect(isBrandHost('evil-ebdaaistudio.com')).toBe(false);
   });
 });
 
 describe('legacy store host 301 (zone flag ON)', () => {
   beforeEach(() => setZone(true));
-  // These cases assume the post-flip canonical suffix; they inject it by checking against the live setting.
-  const legacy =
-    BRAND.domains.storeSuffix === '.ebda.store' ? 'amelia.ebda.app' : 'amelia.ebda.store';
-  const canonicalHost = `amelia${BRAND.domains.storeSuffix}`;
+  const legacy = 'amelia.ebda.app';
+  const canonicalHost = 'amelia.myebda.com';
 
   it('is off unless the flag is exactly "true"', () => {
     expect(legacyStoreRedirectStatus({})).toBeNull();
@@ -118,44 +144,47 @@ describe('legacy store host 301 (zone flag ON)', () => {
   });
 });
 
-describe('after the flip (storeSuffix = .ebda.store)', () => {
+describe('with the flag on, ebda.app is the redirect source and myebda.com the target', () => {
   beforeEach(() => setZone(true));
-  it('builders emit ebda.store and ebda.app becomes the redirect source', () => {
-    const d = BRAND.domains as { storeSuffix: string };
-    const before = d.storeSuffix;
-    d.storeSuffix = '.ebda.store';
-    try {
-      expect(storeOrigin('amelia')).toBe('https://amelia.ebda.store');
-      expect(isLegacyStoreHost('amelia.ebda.app')).toBe(true);
-      expect(base('amelia.ebda.app', '/ar/cart', '?x=1')).toBe(
-        'https://amelia.ebda.store/ar/cart?x=1'
-      );
-      expect(base('amelia.ebda.app', '/api/health')).toBeNull();
-      expect(base('amelia.ebda.store', '/ar')).toBeNull();
-      expect(parseStoreHost('amelia.ebda.app')).toEqual({ kind: 'subdomain', slug: 'amelia' });
-    } finally {
-      d.storeSuffix = before;
-    }
+  it('builders emit myebda.com and the legacy host redirects there', () => {
+    expect(storeOrigin('amelia')).toBe('https://amelia.myebda.com');
+    expect(isLegacyStoreHost('amelia.ebda.app')).toBe(true);
+    expect(base('amelia.ebda.app', '/ar/cart', '?x=1')).toBe(
+      'https://amelia.myebda.com/ar/cart?x=1'
+    );
+    expect(base('amelia.ebda.app', '/api/health')).toBeNull();
+    expect(base('amelia.myebda.com', '/ar')).toBeNull();
+    expect(parseStoreHost('amelia.ebda.app')).toEqual({ kind: 'subdomain', slug: 'amelia' });
   });
 });
 
-describe('ebda.store is NOT trusted while EBDA_STORE_ZONE_ENABLED is off (default)', () => {
+describe('the flag OFF: nothing about myebda.com is generated or trusted', () => {
+  beforeEach(() => setZone(false));
+  it('builders stay on the current hosts and the legacy redirect has no source', () => {
+    expect(canonicalStoreSuffix()).toBe('.ebda.app');
+    expect(storeOrigin('amelia')).toBe('https://amelia.ebda.app');
+    expect(isLegacyStoreHost('amelia.ebda.app')).toBe(false);
+    expect(base('amelia.ebda.app', '/ar')).toBeNull();
+  });
+});
+
+describe('myebda.com is NOT trusted while EBDA_STORE_ZONE_ENABLED is off (default)', () => {
   beforeEach(() => setZone(false));
 
   it('the trusted suffix list is only .ebda.app', () => {
     expect(storeSuffixes()).toEqual(['.ebda.app']);
-    expect(matchStoreSuffix('amelia.ebda.store')).toBeNull();
+    expect(matchStoreSuffix('amelia.myebda.com')).toBeNull();
   });
 
-  it('the resolver refuses every ebda.store host (invalid = 404, never a store, never a custom-domain lookup)', () => {
+  it('the resolver refuses every myebda.com host (invalid = 404, never a store, never a custom-domain lookup)', () => {
     for (const h of [
-      'amelia.ebda.store',
-      'Amelia.EBDA.STORE:443',
-      'ebda.store',
-      'www.ebda.store',
-      'api.ebda.store',
-      'a.b.ebda.store',
-      'amelia.ebda.store.',
+      'amelia.myebda.com',
+      'Amelia.MYEBDA.COM:443',
+      'myebda.com',
+      'www.myebda.com',
+      'api.myebda.com',
+      'a.b.myebda.com',
+      'amelia.myebda.com.',
     ])
       expect(parseStoreHost(h), h).toEqual({ kind: 'invalid' });
     expect(parseStoreHost('amelia.ebda.app')).toEqual({ kind: 'subdomain', slug: 'amelia' });
@@ -167,17 +196,17 @@ describe('ebda.store is NOT trusted while EBDA_STORE_ZONE_ENABLED is off (defaul
       expect(storeSuffixes(), v).toEqual(['.ebda.app']);
     }
     process.env.EBDA_STORE_ZONE_ENABLED = 'true';
-    expect(storeSuffixes()).toEqual(['.ebda.app', '.ebda.store']);
+    expect(storeSuffixes()).toEqual(['.myebda.com', '.ebda.app']);
   });
 
   it('the legacy redirect never fires for an untrusted host, flag or no flag', () => {
-    expect(base('amelia.ebda.store', '/ar')).toBeNull();
+    expect(base('amelia.myebda.com', '/ar')).toBeNull();
   });
 
   it('an explicit env argument overrides the ambient one (Workers pass env per request)', () => {
     expect(storeSuffixes({ EBDA_STORE_ZONE_ENABLED: 'true' })).toEqual([
+      '.myebda.com',
       '.ebda.app',
-      '.ebda.store',
     ]);
     expect(storeSuffixes({})).toEqual(['.ebda.app']);
   });
@@ -185,19 +214,21 @@ describe('ebda.store is NOT trusted while EBDA_STORE_ZONE_ENABLED is off (defaul
 
 describe('look-alike hosts are never stores, on either flag state', () => {
   const LOOKALIKES = [
-    'ebda.store.evil.com',
-    'amelia.ebda.store.evil.com',
-    'xebda.store',
-    'evil-ebda.store',
-    'notebda.store',
-    'amelia-ebda.store',
-    'ebda-store.com',
+    'myebda.com.evil.com',
+    'amelia.myebda.com.evil.com',
+    'xmyebda.com',
+    'evil-myebda.com',
+    'notmyebda.com',
+    'amelia-myebda.com',
+    'my-ebda.com',
     'amelia.ebda.app.evil.com',
-    'xn--ebda-store-9nb.com',
-    'amelia.xn--ebda-9ua.store',
-    'ebdaa.store',
-    'ebda.stores',
-    'аmelia.ebda.store', // Cyrillic "а": not ASCII, refused outright
+    'xn--myebda-9ua.com',
+    'amelia.xn--ebda-9ua.com',
+    'myebda.co',
+    'myebda.coms',
+    'ebda.store',
+    'amelia.ebda.store',
+    'аmelia.myebda.com', // Cyrillic "а": not ASCII, refused outright
   ];
   it.each([false, true])(
     'flag %s: look-alikes resolve to custom (DB miss = 404) or invalid, never a subdomain',
@@ -207,6 +238,24 @@ describe('look-alike hosts are never stores, on either flag state', () => {
       // a non-ASCII label under our suffix is still ours (own-host guard), and is refused by the resolver above
       for (const h of LOOKALIKES.filter(h => !h.startsWith('а')))
         expect(isBrandHost(h), h).toBe(false);
+    }
+  );
+
+  it.each([false, true])(
+    'flag %s: slugs with a dot, underscore, double hyphen (punycode) or no label are never a subdomain on the zone',
+    on => {
+      setZone(on);
+      for (const h of [
+        'a_b.myebda.com',
+        'a.b.myebda.com',
+        'xn--abc.myebda.com',
+        '-ab.myebda.com',
+        'ab-.myebda.com',
+        '.myebda.com',
+        'ab.myebda.com',
+        '..myebda.com',
+      ])
+        expect(parseStoreHost(h).kind, h).not.toBe('subdomain');
     }
   );
 
@@ -221,16 +270,48 @@ describe('look-alike hosts are never stores, on either flag state', () => {
     }
   );
 
+  it('ebda.store is not ours and is trusted nowhere: a plain custom-domain candidate, and no suffix list contains it', () => {
+    for (const on of [false, true]) {
+      setZone(on);
+      expect(parseStoreHost('amelia.ebda.store').kind).toBe('custom');
+      expect(storeSuffixes().some(s => s.includes('ebda.store'))).toBe(false);
+      expect(ownZones().some(z => z.includes('ebda.store'))).toBe(false);
+    }
+  });
+
   it('isBrandHost covers every accepted suffix even with the flag off (own-host guard stays wide)', () => {
     setZone(false);
     for (const h of [
-      'ebda.store',
-      'x.ebda.store',
+      'myebda.com',
+      'x.myebda.com',
+      'MYEBDA.COM',
+      'myebda.com.',
       'ebdaaistudio.com',
       'www.ebdaaistudio.com',
       'ebdaaistudio.com.',
       'x.ebda.app',
     ])
       expect(isBrandHost(h), h).toBe(true);
+  });
+});
+
+describe('reserved first-level words (MYEBDA-LAYOUT-1)', () => {
+  const REQUIRED =
+    `www app api admin accounts chat wa help docs status mail email smtp mx ns ns1 ns2 static cdn media assets img store shop my ebda invite go link pay checkout billing support security abuse postmaster hostmaster webmaster root test staging dev preview demo`.split(
+      ' '
+    );
+  it('every required word is refused as a slug (create/rename) and on the store zone host', () => {
+    setZone(true);
+    expect(new Set(REQUIRED).size).toBe(44);
+    for (const w of REQUIRED) {
+      expect(isReservedSlug(w), w).toBe(true);
+      expect(isReservedSlug(w.toUpperCase()), w).toBe(true);
+      expect(parseStoreHost(`${w}.myebda.com`), w).toEqual({ kind: 'invalid' });
+      const v = validateStoreSlug(w);
+      // 2-char words fail on length first; either way never ok
+      expect(v.ok, w).toBe(false);
+    }
+    expect(isReservedSlug('preview-abc')).toBe(true);
+    expect(parseStoreHost('amelia.myebda.com').kind).toBe('subdomain');
   });
 });

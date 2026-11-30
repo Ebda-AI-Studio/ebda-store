@@ -16,7 +16,7 @@ function isMachinePath(pathname: string): boolean {
 }
 
 /**
- * The 301 target for a request on a legacy store host (`<slug>.ebda.app` once the canonical suffix is `.ebda.store`),
+ * The 301 target for a request on a legacy store host (`<slug>.ebda.app` once the zone flag makes `.myebda.com` canonical),
  * or `null` when no redirect applies: flag off, canonical host already, not a store subdomain, non-GET/HEAD, or a
  * machine path. The host is rebuilt from the VALIDATED slug and the canonical suffix, and the request supplies only a
  * path and query, so the target can never leave the canonical store host (not an open redirect).
