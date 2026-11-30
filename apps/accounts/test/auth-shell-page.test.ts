@@ -95,7 +95,7 @@ describe('the shell: same structure and order on both pages', () => {
       expect(html).not.toContain('ابدأ ستوديو للذكاء الاصطناعي</span>');
       expect(SIGN_IN_CSS).toMatch(/\.brand\{[^}]*white-space:nowrap/);
       expect(html).toMatch(
-        /الشروط<\/a><span aria-hidden="true">·<\/span><a href="https:\/\/ebda\.app\/privacy">الخصوصية<\/a>.*محتاج مساعدة؟<\/a>/s
+        /الشروط<\/a><span aria-hidden="true">·<\/span><a href="https:\/\/ebda\.app\/privacy\/"[^>]*>الخصوصية<\/a>.*محتاج مساعدة؟<\/a>/s
       );
       expect(SHELL.en.terms + SHELL.en.privacy + SHELL.en.help).toBe('TermsPrivacyNeed help?');
     });

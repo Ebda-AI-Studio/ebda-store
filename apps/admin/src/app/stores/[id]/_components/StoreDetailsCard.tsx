@@ -7,7 +7,7 @@ import { getStoreDisplayUrl } from '../../../../lib/store-url';
 import { useT } from '@/i18n/useT';
 import { statusColors, type Store, type StoreEditForm, type StoreFormErrors } from './types';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
-import { STORE_HOST_SUFFIX } from '@/lib/store-url';
+import { storeHostSuffix } from '@/lib/store-url';
 
 interface StoreDetailsCardProps {
   store: Store;
@@ -114,7 +114,7 @@ export function StoreDetailsCard({
               <p className="mt-1 text-xs text-muted-foreground">
                 {t('slugHint', {
                   slug: editForm.slug || t('slugHintPlaceholder'),
-                  suffix: STORE_HOST_SUFFIX,
+                  suffix: storeHostSuffix(),
                 })}
               </p>
             </div>

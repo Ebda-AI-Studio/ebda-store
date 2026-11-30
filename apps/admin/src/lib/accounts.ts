@@ -93,6 +93,13 @@ export const accountsToken = (): Promise<AccessGrant> => accountsFetch('/token?a
 export const accountsLogout = (bearer?: string): Promise<unknown> =>
   accountsFetch('/logout', { json: {}, bearer });
 
+/**
+ * Revoke the session the given bearer belongs to (accounts POST /revoke with no sid = that bearer's own session). Used only to
+ * discard a sign-in that turned out to be for a different account than the one on screen; never for the current session.
+ */
+export const accountsRevokeOwnSession = (bearer: string): Promise<unknown> =>
+  accountsFetch('/revoke', { json: {}, bearer });
+
 /** Exchange an access token for the Store API cookie; resolves to the Store profile and the token's expiry. */
 export async function establishApiSession<U = unknown>(accessToken: string): Promise<U> {
   const res = await fetch(

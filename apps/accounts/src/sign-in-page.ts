@@ -10,6 +10,7 @@
  * allowlist function (Ruling SIGNIN-RETURN-1, imported, not copied), and only the validated URL reaches the page.
  */
 import { BRAND, brandMarkSvg } from '../../../packages/shared/src/brand/index';
+import { legalPolicyUrl } from '../../../packages/shared/src/legal/index';
 import { safeSignInReturn } from '../../admin/src/lib/sign-in-return';
 
 export type SignInLang = 'ar' | 'en';
@@ -192,6 +193,7 @@ function switchLineHtml(
  */
 export const SHELL = {
   ar: {
+    legal: 'الوثائق القانونية',
     terms: 'الشروط',
     privacy: 'الخصوصية',
     help: 'محتاج مساعدة؟',
@@ -201,6 +203,7 @@ export const SHELL = {
     },
   },
   en: {
+    legal: 'Legal',
     terms: 'Terms',
     privacy: 'Privacy',
     help: 'Need help?',
@@ -254,7 +257,7 @@ ${i.scripts}
 <main id="main" ${i.mainAttrs}>
 ${i.body}
 </main>
-<footer><nav aria-label="${esc(sh.help)}"><a href="${BRAND.legalUrls.terms}">${esc(sh.terms)}</a><span aria-hidden="true">·</span><a href="${BRAND.legalUrls.privacy}">${esc(sh.privacy)}</a><span aria-hidden="true">·</span><a href="mailto:${BRAND.supportEmail}">${esc(sh.help)}</a></nav></footer>
+<footer><nav class="legal" aria-label="${esc(sh.legal)}"><a href="${legalPolicyUrl('terms', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.terms)}</a><span aria-hidden="true">·</span><a href="${legalPolicyUrl('privacy', i.lang)}" target="_blank" rel="noopener noreferrer">${esc(sh.privacy)}</a><span aria-hidden="true">·</span><a href="mailto:${BRAND.supportEmail}">${esc(sh.help)}</a></nav></footer>
 </div>
 </div>
 <aside class="panel"><div><p class="p1">${esc(panelTitle)}</p><p class="p2">${esc(panelBody)}</p></div></aside>
@@ -396,9 +399,9 @@ html[dir=ltr] .pw input{padding-right:48px}
 .pw .off,.pw[data-shown] .on{display:none}
 .pw[data-shown] .off{display:block}
 footer{padding-block:8px}
-footer nav{display:flex;flex-wrap:wrap;align-items:center;column-gap:16px;color:var(--muted);font-size:.875rem}
-footer a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--muted);text-decoration:none}
-footer a:hover{color:var(--fg)}
+footer nav.legal{display:flex;flex-wrap:wrap;align-items:center;column-gap:16px;color:var(--muted);font-size:.875rem}
+footer nav.legal a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--muted);text-decoration:none}
+footer nav.legal a:hover{color:var(--fg)}
 .sr{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .panel{display:none}
 [hidden]{display:none!important}
