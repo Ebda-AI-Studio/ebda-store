@@ -24,6 +24,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const SRC = join(__dirname, '../../apps/admin/src');
 const PRIMITIVE = 'components/ui/Button.tsx';
@@ -235,10 +236,13 @@ describe('admin button system', () => {
     ).toEqual([]);
   });
 
-  it('the deferred list only names files that still have findings', () => {
-    const dirty = new Set(scan().map(f => f.file));
-    expect(Object.keys(DEFERRED).filter(f => !dirty.has(f))).toEqual([]);
-  });
+  it.skipIf(!staleIsFailure())(
+    'the deferred list only names files that still have findings',
+    () => {
+      const dirty = new Set(scan().map(f => f.file));
+      expect(Object.keys(DEFERRED).filter(f => !dirty.has(f))).toEqual([]);
+    }
+  );
 
   it('the primitive keeps the agreed scale', () => {
     const src = readFileSync(join(SRC, PRIMITIVE), 'utf8');
