@@ -14,7 +14,7 @@ const P = {
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
 } as const;
-export const JOURNEY_ICONS = {
+const JOURNEY_ICONS = {
   chat: <path d="M5 6h14v9H10l-4 3v-3H5z" {...P} />,
   spark: <path d="M12 4v4M12 16v4M4 12h4M16 12h4M7 7l2 2M15 15l2 2M17 7l-2 2M9 15l-2 2" {...P} />,
   bag: <path d="M6 8h12l-1 11H7zM9 8a3 3 0 0 1 6 0" {...P} />,
@@ -29,7 +29,8 @@ export const JOURNEY_ICONS = {
     />
   ),
 } as const;
-export type JourneyIcon = keyof typeof JOURNEY_ICONS;
+type JourneyIcon = keyof typeof JOURNEY_ICONS;
+// pq-allow(unused-export): the step shape of the stacked home and vertical heroes (#1159, #1160)
 export type JourneyStep = { icon: JourneyIcon; text: string; state: string };
 
 // pq-allow(unused-export): consumed by the home and vertical heroes in the stacked MKT-1130 PRs (#1159, #1160)
