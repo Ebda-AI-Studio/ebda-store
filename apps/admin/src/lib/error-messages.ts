@@ -17,6 +17,8 @@ export const ERROR_AR: Record<string, string> = {
   PARSE_ERROR: 'السيرفر رد برد مش مفهوم. جرّب تاني بعد شوية.',
   VALIDATION_ERROR: 'فيه بيانات ناقصة أو غلط. راجع الخانات وجرّب تاني.',
   STEP_UP_REQUIRED: 'عشان تأكّد التغيير ده لازم تسجّل دخول تاني. هنرجّعك للصفحة بعد ما تدخل.',
+  MFA_ENROLLMENT_REQUIRED:
+    'فعّل التحقق بخطوتين (تطبيق مصادقة أو مفتاح مرور) قبل ما تشتغل على المتجر ده.',
   NOT_FOUND: 'مش لاقيين اللي بتدوّر عليه. ممكن يكون اتمسح أو اتنقل.',
   FORBIDDEN: 'مش مسموحلك تعمل ده. كلّم صاحب المتجر لو محتاج الصلاحية.',
   SERVER_ERROR: 'حصلت مشكلة عندنا. جرّب تاني بعد شوية.',
@@ -33,6 +35,8 @@ export const ERROR_EN: Record<string, string> = {
   VALIDATION_ERROR: 'Some details are missing or wrong. Check the fields and try again.',
   STEP_UP_REQUIRED:
     'To confirm this change, please sign in again. We will bring you back here afterwards.',
+  MFA_ENROLLMENT_REQUIRED:
+    'Set up two-factor sign-in (an authenticator app or a passkey) before working on this store.',
   NOT_FOUND: 'We could not find what you were looking for. It may have been deleted or moved.',
   FORBIDDEN: 'You are not allowed to do this. Ask the store owner for access.',
   SERVER_ERROR: 'Something went wrong on our side. Try again in a moment.',

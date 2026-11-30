@@ -348,6 +348,7 @@ describe.skipIf(!hasDb)('merchant-admin MCP surface', () => {
           email: `suspendable-${uid()}@example.com`,
           passwordHash: 'not-a-real-hash',
           role: 'staff',
+          mfaEnabled: true, // AUTH-PASSKEY-1: staff must have a second factor to be a member
           firstName: 'Sus',
           lastName: 'Pended',
         },
@@ -385,6 +386,7 @@ describe.skipIf(!hasDb)('merchant-admin MCP surface', () => {
           email: `revokable-${uid()}@example.com`,
           passwordHash: 'not-a-real-hash',
           role: 'staff',
+          mfaEnabled: true, // AUTH-PASSKEY-1: staff must have a second factor to be a member
           firstName: 'Rev',
           lastName: 'Oked',
         },

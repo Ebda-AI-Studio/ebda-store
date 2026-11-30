@@ -1,5 +1,6 @@
 'use client';
 
+import { isMfaEnrollmentRequired } from '@/lib/mfa-enrollment';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
@@ -141,7 +142,12 @@ export default function OrderDetailPage() {
         {}
       );
       if (apiError) {
-        notify(apiError.message || t.orders.error, 'error');
+        notify(
+          isMfaEnrollmentRequired(apiError)
+            ? t.orders.mfaRequired
+            : apiError.message || t.orders.error,
+          'error'
+        );
       } else {
         notify(t.detail.paidMarked, 'success');
         // mark-paid also advances status (pending → confirmed); refetch so
