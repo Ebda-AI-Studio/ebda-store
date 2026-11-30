@@ -2,7 +2,6 @@ import { z } from 'zod/v3';
 import { AppError } from '../../middleware/error-handler';
 import { getSystemAccountIdByCode } from './account.service';
 import { postManualEntry, type JournalLineInput } from './journal.service';
-import type { JournalEntry } from '@prisma/client';
 
 /**
  * A gateway payout or a COD remittance as ONE balanced entry (ACCT-AUDIT-11).
@@ -75,7 +74,7 @@ export async function postPayout(
   input: z.infer<typeof payoutSchema>,
   postedBy: string | undefined,
   idempotencyKey?: string
-): Promise<JournalEntry> {
+): Promise<Awaited<ReturnType<typeof postManualEntry>>> {
   const feeAccountId = await getSystemAccountIdByCode(storeId, '5800');
   const lines = buildPayoutLines({ ...input, feeAccountId });
   return postManualEntry(
