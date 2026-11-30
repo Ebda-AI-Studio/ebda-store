@@ -20,7 +20,6 @@ export const COPY = {
     home: {
       title: `${S}: برامج وذكاء اصطناعي من القاهرة`,
       desc: `${S} ستوديو مصري في القاهرة: منتجات برمجية (${STORE.nameAr} و${CHAT.nameAr}) وخدمات ذكاء اصطناعي وبرمجيات، وفريق بينفذ تسويق وتصميم وفعاليات.`,
-      label: 'EBDA AI STUDIO · CAIRO',
       h1: 'برامج وذكاء اصطناعي لأصحاب الشغل في مصر.',
       lead: `${S} ستوديو مصري في القاهرة. بنعمل منتجات برمجية بنفسنا، وبنقدم خدمات ذكاء اصطناعي وبرمجيات واستشارات، وفريقنا بينفذ معاك على الأرض: تسويق وتصميم وفعاليات.`,
       ctaProducts: 'شوف منتجاتنا',
@@ -137,7 +136,6 @@ export const COPY = {
     home: {
       title: `${SE}: software and AI from Cairo`,
       desc: `${SE} is an Egyptian studio in Cairo: software products (${STORE.nameEn} and ${CHAT.nameEn}), AI and software services, and a team that delivers marketing, design and events.`,
-      label: 'EBDA AI STUDIO · CAIRO',
       h1: 'Software and AI for business owners in Egypt.',
       lead: `${SE} is an Egyptian studio in Cairo. We make software products ourselves, deliver AI, software and consulting services, and our team works with you on the ground: marketing, design and events.`,
       ctaProducts: 'See our products',

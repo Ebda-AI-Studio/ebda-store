@@ -293,7 +293,7 @@ function home(l: Locale): Page {
     h = c.home;
   const main = `
 <section class="hero"><div class="wrap">
-<div class="hero-copy"><p class="mono-label">${h.label}</p><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p>
+<div class="hero-copy"><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p>
 <p class="actions"><a class="btn btn-gold" href="#products">${h.ctaProducts}</a><a class="link-arrow" href="${pagePath(l, 'contact')}">${h.ctaContact}</a></p></div>
 </div>
 <div class="wrap hero-journey"><h2 class="vh">${h.journey.label}</h2>${journey(l)}</div>
@@ -340,7 +340,7 @@ function servicesIndex(l: Locale): Page {
     const x = SERVICE_LINE_CONTENT[id][l];
     return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}</span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span><span class="row-go" aria-hidden="true">→</span></a></li>`;
   }).join('');
-  const main = `<section class="page-hero"><div class="wrap"><p class="mono-label">${p.eyebrow}</p><h1>${esc(p.h1)}</h1><p class="lead">${esc(p.lead)}</p></div></section>
+  const main = `<section class="page-hero"><div class="wrap"><h1>${esc(p.h1)}</h1><p class="lead">${esc(p.lead)}</p></div></section>
 <section class="sec"><div class="wrap"><h2>${p.coreH}</h2><p class="sub">${p.coreLead}</p><ul class="rows rows-static">${core}</ul></div></section>
 <section class="sec sec-tint"><div class="wrap"><h2>${p.linesH}</h2><p class="sub">${p.linesLead}</p><ul class="rows">${lines}</ul></div></section>`;
   const ld = [
@@ -384,7 +384,7 @@ function linePage(l: Locale, id: LineId): Page {
   const url = absoluteUrl(pagePath(l, id as PageId));
   const main = `<section class="line-hero"><div class="wrap line-hero-grid"><div>
 <p class="crumb"><a href="${pagePath(l, 'services')}">${u.back}</a> <span aria-hidden="true">/</span> <span>${esc(name)}</span></p>
-<p class="mono-label">${esc(c.tagline)}</p><h1>${esc(c.hero.h1)}</h1><p class="lead">${esc(c.hero.lead)}</p>
+<h1>${esc(c.hero.h1)}</h1><p class="lead">${esc(c.hero.lead)}</p>
 <p class="actions"><a class="btn btn-gold" href="${contactHref}">${esc(c.hero.cta)}</a></p></div>${ph(site.images.hero, c.alt.hero, l, true)}</div></section>
 <section class="sec"><div class="wrap"><h2>${esc(c.path.label)}</h2><p class="sub">${esc(c.path.statement)}</p>
 <ol class="path">${c.path.items.map((s, i) => `<li><span class="num" dir="ltr">${String(i + 1).padStart(2, '0')}</span><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div></section>
@@ -446,7 +446,7 @@ function about(l: Locale): Page {
   const c = COPY[l],
     a = c.about,
     o = officeInfo(l);
-  const main = `<section class="page-hero"><div class="wrap"><p class="mono-label">${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</p><h1>${esc(a.h1)}</h1><p class="lead">${esc(a.lead)}</p></div></section>
+  const main = `<section class="page-hero"><div class="wrap"><h1>${esc(a.h1)}</h1><p class="lead">${esc(a.lead)}</p></div></section>
 <section class="sec"><div class="wrap"><h2>${a.doH}</h2><ul class="rows rows-static">${BRAND.services.map(s => `<li><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`).join('')}
 <li><span class="row-t">${a.productsH}</span><span class="row-d">${esc(a.productsP)}</span></li></ul></div></section>
 <section class="sec sec-tint"><div class="wrap"><h2>${a.factsH}</h2><dl class="kv">
@@ -491,7 +491,7 @@ function contact(l: Locale): Page {
   const main = `<section class="page-hero"><div class="wrap"><h1>${c.h1}</h1><p class="lead">${c.lead}</p></div></section>
 <section class="sec"><div class="wrap contact-grid"><div class="cf" id="form"
  data-endpoint="${CONTACT_ENDPOINT}" data-lang="${l}" data-sending="${esc(f.sending)}" data-failed="${esc(f.failed)}" data-toofast="${esc(f.tooFast)}" data-ratelimited="${esc(f.rateLimited)}" data-errors="${esc(errs)}" data-sent-h="${esc(f.sentH)}" data-sent-p="${esc(f.sentP)}">
-<section class="cf-flag cf-ok" id="sent" role="status"><h3>${f.sentH}</h3><p>${f.sentP}</p></section>
+<section class="cf-flag cf-ok" id="sent" role="status"><h2>${f.sentH}</h2><p>${f.sentP}</p></section>
 <section class="cf-flag cf-bad" id="send-failed" role="alert"><p>${f.failed} <a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></section>
 <div class="cf-live" role="status" aria-live="polite"></div>
 <form class="cf-form" method="post" action="${CONTACT_ENDPOINT}" lang="${l}">
@@ -506,7 +506,7 @@ function contact(l: Locale): Page {
 <div class="cf-hp" aria-hidden="true"><input type="text" name="${CONTACT_HONEYPOT_FIELD}" tabindex="-1" autocomplete="off"></div>
 <div class="cf-row cf-consent"><input id="cf-consent" name="consent" type="checkbox" required><label for="cf-consent">${f.consentBefore}<a href="${legalUrl(l, 'privacy')}">${f.consentLink}</a>${f.consentAfter}</label></div>
 <button class="btn btn-gold" type="submit">${f.submit}</button></form></div>
-<aside class="contact-side"><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p><h2>${c.whatsappH}</h2><p><a href="${esc(whatsappUrl())}" dir="ltr" rel="noopener" target="_blank">${esc(BRAND.contact.whatsapp)}</a></p></aside></div></section>`;
+<aside class="contact-side"><h2>${c.whatsappH}</h2><p><a href="${esc(whatsappUrl())}" dir="ltr" rel="noopener" target="_blank">${esc(BRAND.contact.whatsapp)}</a></p><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p></aside></div></section>`;
   const ld = [
     orgNode(l),
     {

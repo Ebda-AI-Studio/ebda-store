@@ -108,6 +108,7 @@ p {
   color: var(--muted);
   max-width: 62ch;
   margin-top: 20px;
+  text-wrap: pretty;
 }
 .sub {
   color: var(--muted);
@@ -116,28 +117,6 @@ p {
 }
 .muted {
   color: var(--muted);
-}
-.mono-label {
-  font: 500 0.75rem/1 var(--mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin-bottom: 20px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  direction: ltr;
-  justify-content: flex-start;
-}
-.mono-label::before {
-  content: '';
-  width: 24px;
-  height: 2px;
-  background: var(--gold);
-}
-[dir='rtl'] .mono-label {
-  justify-content: flex-end;
-  flex-direction: row-reverse;
 }
 
 /* header: same ground as the section under it, hairline below */

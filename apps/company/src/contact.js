@@ -113,7 +113,7 @@
         if (r.res.ok && r.j && r.j.success) {
           form.hidden = true;
           live.innerHTML = '';
-          var h = document.createElement('h3');
+          var h = document.createElement('h2');
           h.textContent = d.sentH;
           h.tabIndex = -1;
           var p = document.createElement('p');
