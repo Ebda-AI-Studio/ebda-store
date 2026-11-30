@@ -54,7 +54,7 @@ export function TemplateGallery({
   const [tab, setTab] = useState<PickerTab>(() => defaultPickerTab(currentLook));
   const [picked, setPicked] = useState<LookId | null>(null);
   const [design, setDesign] = useState<LookDesignChoice>('keep');
-  const cards = useRef(new Map<string, HTMLButtonElement | null>());
+  const cards = useRef(new Map<string, HTMLInputElement | null>());
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusPane = useRef(false);
 

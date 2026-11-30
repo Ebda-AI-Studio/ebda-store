@@ -53,34 +53,48 @@ export function LookCard({
   onPick,
   buttonRef,
   tabStop = true,
+  groupName,
 }: {
   look: LookDefinition;
   locale: 'ar' | 'en';
   current: boolean;
   selected: boolean;
   onPick: (id: LookId) => void;
-  buttonRef?: (el: HTMLButtonElement | null) => void;
+  buttonRef?: (el: HTMLInputElement | null) => void;
   /** Roving tabindex: only the group's tab stop is 0, the arrow keys reach the rest. */
   tabStop?: boolean;
+  /** Native radio group name (one per visible group), so a screen reader counts "2 of 3". */
+  groupName: string;
 }) {
   const t = useT('builder.look');
   const family = TEMPLATE_FAMILIES.find(f => f.id === look.template);
   const familyName = family ? (locale === 'ar' ? family.labelAr : family.labelEn) : look.template;
+  const descId = `${useId()}-desc`;
+  // A real radio inside its label (name = the look name), visually hidden: the whole card is the tap
+  // target (far over 44 px) and wears the focus ring when the radio has keyboard focus. A click on the
+  // label clicks the radio, so picking the already-picked card still re-opens the pane.
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      tabIndex={tabStop ? 0 : -1}
-      data-look={look.id}
-      onClick={() => onPick(look.id)}
-      className={`flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-2 text-start transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${
+    <label
+      data-look-card={look.id}
+      className={`relative flex min-h-11 min-w-0 cursor-pointer flex-col gap-2 rounded-lg border bg-card p-2 text-start transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none ${
         selected
           ? 'border-primary outline outline-1 -outline-offset-1 outline-primary'
           : 'border-border hover:bg-accent'
       }`}
     >
+      <input
+        ref={buttonRef}
+        type="radio"
+        name={groupName}
+        checked={selected}
+        onChange={() => {}}
+        onClick={() => onPick(look.id)}
+        aria-label={look.name[locale]}
+        aria-describedby={descId}
+        tabIndex={tabStop ? 0 : -1}
+        data-look={look.id}
+        className="peer sr-only"
+      />
       <span className="relative block">
         <LookThumb id={look.id} />
         {current && (
@@ -93,10 +107,10 @@ export function LookCard({
       <span className="block text-xs text-muted-foreground">
         {t('familyLine', { family: familyName })}
       </span>
-      <span className="line-clamp-2 block text-sm text-muted-foreground">
+      <span id={descId} className="line-clamp-2 block text-sm text-muted-foreground">
         {look.forWhom[locale]}
       </span>
-    </button>
+    </label>
   );
 }
 
@@ -106,9 +120,15 @@ export function LookCard({
  * direction (swapped in RTL); ArrowDown / ArrowUp step one card; Home / End jump to the ends.
  */
 function groupKeyDown(e: KeyboardEvent<HTMLElement>, rtl: boolean) {
-  const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'));
+  const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('input[type="radio"]'));
   const at = items.indexOf(document.activeElement as HTMLElement);
   if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'Enter') {
+    // A native radio ignores Enter; a card picks on Enter like the button it replaced.
+    e.preventDefault();
+    items[at]?.click();
+    return;
+  }
   let to = -1;
   if (e.key === 'ArrowRight') to = at + (rtl ? -1 : 1);
   else if (e.key === 'ArrowLeft') to = at + (rtl ? 1 : -1);
@@ -155,13 +175,14 @@ export function LookResults({
   pickedId: string | null;
   onPick: (id: LookId) => void;
   wide?: boolean;
-  cardRef?: (id: string, el: HTMLButtonElement | null) => void;
+  cardRef?: (id: string, el: HTMLInputElement | null) => void;
 }) {
   const uid = useId();
   const visible = (l: LookDefinition) => l.status === 'built' || l.id === keepId;
   const group = (
     looks: LookDefinition[],
-    aria: { 'aria-label'?: string; 'aria-labelledby'?: string }
+    aria: { 'aria-label'?: string; 'aria-labelledby'?: string },
+    groupKey: string
   ) => {
     const stop = looks.find(l => l.id === pickedId)?.id ?? looks[0]?.id;
     return (
@@ -179,6 +200,7 @@ export function LookResults({
             current={look.id === currentId}
             selected={look.id === pickedId}
             tabStop={look.id === stop}
+            groupName={`${uid}-g-${groupKey}`}
             onPick={onPick}
             buttonRef={el => cardRef?.(look.id, el)}
           />
@@ -192,7 +214,7 @@ export function LookResults({
   >[];
   if (tab !== 'all') {
     const looks = looksForTemplate(tab).filter(visible);
-    return group(looks, { 'aria-label': familyTab(tab, locale) });
+    return group(looks, { 'aria-label': familyTab(tab, locale) }, tab);
   }
   return (
     <div className="space-y-6">
@@ -204,7 +226,7 @@ export function LookResults({
             <h3 id={`${uid}-h-${id}`} className="text-sm font-semibold text-foreground">
               {familyTab(id, locale)}
             </h3>
-            {group(looks, { 'aria-labelledby': `${uid}-h-${id}` })}
+            {group(looks, { 'aria-labelledby': `${uid}-h-${id}` }, id)}
           </section>
         );
       })}

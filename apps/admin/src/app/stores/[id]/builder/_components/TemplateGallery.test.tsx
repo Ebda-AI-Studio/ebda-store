@@ -66,7 +66,7 @@ const mount = (over: Partial<Parameters<typeof TemplateGallery>[0]> = {}) => {
   return { onPreview, onClose };
 };
 const tabNames = () => screen.getAllByRole('tab').map(t => t.textContent);
-const card = (id: string) => document.querySelector<HTMLButtonElement>(`[data-look="${id}"]`)!;
+const card = (id: string) => document.querySelector<HTMLInputElement>(`[data-look="${id}"]`)!;
 const pane = () => screen.queryByTestId('gallery-detail');
 
 describe('TemplateGallery tabs (business types)', () => {
@@ -150,7 +150,7 @@ describe('TemplateGallery tabs (business types)', () => {
 describe('TemplateGallery cards', () => {
   it('a card shows the picture (size set), the name, the muted family line and forWhom', () => {
     mount({ currentLook: qamar[0]!.id });
-    const c = card(qamar[0]!.id);
+    const c = card(qamar[0]!.id).closest('label')!;
     const img = c.querySelector('img')!;
     expect(img.getAttribute('src')).toBe(`/looks/${qamar[0]!.id}.webp`);
     expect(img.getAttribute('width')).toBe('360');
