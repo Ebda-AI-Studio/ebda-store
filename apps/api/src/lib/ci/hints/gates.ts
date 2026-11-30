@@ -37,7 +37,9 @@ async function settingsDb(
   storeId?: string
 ): Promise<{ systemSetting: typeof prisma.systemSetting }> {
   if (storeId && (await storeWritesToDo(storeId))) return (await requirePlatformDb()) as never;
-  return prisma;
+  // Not `return prisma`: resolving an async function with the Prisma proxy probes `.then` on it, which the route sweep's
+  // reach counter (and, off the Worker, a real client) sees as an access to the relational client.
+  return { systemSetting: prisma.systemSetting };
 }
 
 export async function gateState(feature: CiHintFeature, storeId?: string): Promise<GateState> {
