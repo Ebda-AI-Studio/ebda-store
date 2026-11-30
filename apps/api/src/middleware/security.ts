@@ -1733,6 +1733,27 @@ export const adminReadLimiter = withoutLimitPlan(
   'keyed on req.user (set by authenticate, after the request-level prefetch)'
 );
 
+// Assistant action routes (confirm / apply / undo): per USER, same 30/min ceiling as writeLimiter. writeLimiter is a planned wrapper CodeQL does not
+// recognise, and these handlers authorize (step-up), so they carry a limiter of the shape CodeQL sees (js/missing-rate-limiting).
+const ASSISTANT_ACTION_LIMIT_PER_MINUTE = 30;
+export const assistantActionLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'assistant-action'),
+    windowMs: 60 * 1000,
+    max: ASSISTANT_ACTION_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: req => `assistant-action-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}`,
+  }),
+  'keyed on req.user (set by authenticate); the global write limit still applies through writeLimiter on the same route'
+);
+
 // Bulk exports, personal-data dumps, cross-store listings and document downloads (a GET skips the global limiter). Its OWN counter
 // (`export`): adminReadLimiter is one shared 120/min bucket for page-load reads, and an export must neither spend it nor hide
 // behind it. The number is uploadLimiter's (20/min), the existing "heavy file" class: a person downloading a few files never meets
