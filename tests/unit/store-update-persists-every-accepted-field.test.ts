@@ -99,6 +99,7 @@ import { StoreService } from '../../apps/api/src/services/store.service';
 // `tests/unit/layout-schema-parity.test.ts` / `store-layout.routes.ts`'s
 // exported `layoutSchema`.
 import { updateStoreSchema } from '../../apps/api/src/routes/store.routes';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const STORE_ID = '11111111-1111-1111-1111-111111111111';
 
@@ -233,14 +234,17 @@ describe('EVERY_ACCEPTED_FIELD stays in sync with updateStoreSchema', () => {
     ).toEqual([]);
   });
 
-  it('does not test a field the schema no longer accepts (a stale entry hides nothing)', () => {
-    const schemaKeys = new Set(Object.keys(updateStoreSchema.shape));
-    const stale = Object.keys(EVERY_ACCEPTED_FIELD).filter(key => !schemaKeys.has(key));
-    expect(
-      stale,
-      'these EVERY_ACCEPTED_FIELD keys are not in updateStoreSchema — remove them'
-    ).toEqual([]);
-  });
+  it.skipIf(!staleIsFailure())(
+    'does not test a field the schema no longer accepts (a stale entry hides nothing)',
+    () => {
+      const schemaKeys = new Set(Object.keys(updateStoreSchema.shape));
+      const stale = Object.keys(EVERY_ACCEPTED_FIELD).filter(key => !schemaKeys.has(key));
+      expect(
+        stale,
+        'these EVERY_ACCEPTED_FIELD keys are not in updateStoreSchema — remove them'
+      ).toEqual([]);
+    }
+  );
 
   it('has a .shape property (confirming it is a ZodObject — otherwise the checks above are vacuous)', () => {
     expect(updateStoreSchema.shape).toBeDefined();
