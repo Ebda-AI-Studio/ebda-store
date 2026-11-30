@@ -96,6 +96,11 @@ describe('hero slide without a picture (bug 2)', () => {
     expect(html).toContain('data-builder-block="slide-1"');
     expect(html).not.toContain('data-cta="button"');
   });
+  it('editor, slider mode: exactly one hero starter slot', () => {
+    const html = render({ slides: noImage, editorMode: true });
+    expect(html.split('data-empty-section="hero"').length - 1).toBe(1);
+    expect(html.split('data-starter-slot="hero"').length - 1).toBe(1);
+  });
   it('storefront: no placeholder and no slide markup', () => {
     const html = render({ slides: noImage });
     expect(html).not.toContain('data-empty-section="hero"');
