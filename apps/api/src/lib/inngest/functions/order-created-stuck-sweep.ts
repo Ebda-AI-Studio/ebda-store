@@ -186,7 +186,17 @@ async function repairMissingJournals(
   if (!storeId) return 0;
   const r = await step.run('repair-missing-journals', async () => {
     const money = await storeMoney(storeId);
-    if (!money) return { repaired: [], failed: [], staleMissing: 0 };
+    if (!money)
+      return {
+        repaired: [],
+        failed: [],
+        staleMissing: 0,
+        refundExcess: 0,
+        refundExcessSample: [] as string[],
+        refundMissing: 0,
+        refundMissingSample: [] as string[],
+        refundLoyaltyMissing: 0,
+      };
     const now = Date.now();
     const fixed = await money.journalRepairSales({
       paidAfterMs: now - JOURNAL_REPAIR_MAX_AGE_HOURS * 3_600_000,
@@ -201,9 +211,25 @@ async function repairMissingJournals(
       `journal-stale:${day}`
     );
     const freshCount = now - stale.countedAt < STALE_COUNT_FRESH_MS;
-    return { ...fixed, staleMissing: freshCount ? stale.missing : 0 };
+    return {
+      ...fixed,
+      staleMissing: freshCount ? stale.missing : 0,
+      refundExcess: freshCount ? (stale.refundExcess?.orders ?? 0) : 0,
+      refundExcessSample: freshCount ? (stale.refundExcess?.sample ?? []) : [],
+      refundMissing: freshCount ? (stale.refundMissing?.returns ?? 0) : 0,
+      refundMissingSample: freshCount ? (stale.refundMissing?.sample ?? []) : [],
+      refundLoyaltyMissing: freshCount ? (stale.refundLoyaltyMissing?.orders ?? 0) : 0,
+    };
   });
-  if (r.repaired.length === 0 && r.failed.length === 0 && r.staleMissing === 0) return 0;
+  if (
+    r.repaired.length === 0 &&
+    r.failed.length === 0 &&
+    r.staleMissing === 0 &&
+    r.refundExcess === 0 &&
+    r.refundMissing === 0 &&
+    r.refundLoyaltyMissing === 0
+  )
+    return 0;
   await step.run('alert-journal-repairs', async () => {
     const store = { id: storeId, name: await storeNameOf(storeId) };
     if (r.repaired.length > 0) {
@@ -240,6 +266,57 @@ async function repairMissingJournals(
           `entry. The hourly repair only reaches ${JOURNAL_REPAIR_MAX_AGE_HOURS} h back, so these stay missing until ` +
           `booked by hand (or the window is widened for one run). Reported once a day.`,
         context: { storeId, count: r.staleMissing },
+      }).catch(() => undefined);
+    }
+    if (r.refundExcess > 0) {
+      logger.error(
+        { storeId, count: r.refundExcess },
+        '[order-created-stuck-sweep] refund journals moved more than the refund records'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'journal.reconcile.refund_excess',
+        title: 'Books: refund journals reversed more than the refunds recorded',
+        body:
+          `${r.refundExcess} order(s) have refund journal entries that reverse more than their recorded refunds ` +
+          `(a partial refund booked as a whole-sale reversal). Post a correcting entry for each; ledger rows are never edited. Reported once a day.`,
+        context: { storeId, count: r.refundExcess, orders: r.refundExcessSample },
+      }).catch(() => undefined);
+    }
+    if (r.refundMissing > 0) {
+      logger.error(
+        { storeId, count: r.refundMissing },
+        '[order-created-stuck-sweep] completed refund returns have no refund journal entry'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'journal.reconcile.refund_missing',
+        title: 'Books: refunds were paid but never booked',
+        body:
+          `${r.refundMissing} completed cash / bank / manual refund return(s) have no refund journal entry, so the ` +
+          `books still show the sale as kept. Re-run the order's refund journal (idempotent per return); ledger rows are never edited. Reported once a day.`,
+        context: { storeId, count: r.refundMissing, returns: r.refundMissingSample },
+      }).catch(() => undefined);
+    }
+    if (r.refundLoyaltyMissing > 0) {
+      logger.error(
+        { storeId, count: r.refundLoyaltyMissing },
+        '[order-created-stuck-sweep] refunded orders kept the loyalty points they earned'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'journal.reconcile.refund_loyalty_missing',
+        title: 'Loyalty: refunded orders kept the points they earned',
+        body:
+          `${r.refundLoyaltyMissing} refunded order(s) earned loyalty points that were never taken back. ` +
+          `Re-run the order's loyalty reversal (idempotent). Reported once a day.`,
+        context: { storeId, count: r.refundLoyaltyMissing },
       }).catch(() => undefined);
     }
     if (r.failed.length > 0) {

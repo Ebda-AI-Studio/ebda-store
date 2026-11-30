@@ -284,6 +284,8 @@ const STOREFRONT_ALLOWED_STORE_PATHS: RegExp[] = [
   /^\/api\/v1\/stores\/[^/]+\/orders\/[^/]+\/timeline\/?$/,
   // Customer returns — app/returns/ReturnsClient.tsx.
   /^\/api\/v1\/stores\/[^/]+\/returns\/?$/,
+  // Shopper cancels their own pending COD order (Ruling T01-CANCEL-1) — app/account/orders/[id]/OrderDetailClient.tsx cancelOrder.
+  /^\/api\/v1\/stores\/[^/]+\/my-orders\/[^/]+\/cancel\/?$/,
   // Product reviews: submit, list, eligibility — components/ReviewSection.tsx.
   /^\/api\/v1\/stores\/[^/]+\/reviews\/?$/,
   /^\/api\/v1\/stores\/[^/]+\/reviews\/product\/[^/]+\/?$/,

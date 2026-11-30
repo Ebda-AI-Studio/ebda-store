@@ -179,6 +179,7 @@ describe('light jobs route to the light runners, heavy jobs never do (Ruling HOS
         'cf-marketing-deploy.yml:deploy',
         'cf-marketing-deploy.yml:notify-failure',
         'cf-marketing-deploy.yml:plan',
+        'cf-media-cors.yml:apply',
         'cf-orders-deploy.yml:deploy',
         'cf-orders-deploy.yml:notify-failure',
         'cf-orders-deploy.yml:plan',

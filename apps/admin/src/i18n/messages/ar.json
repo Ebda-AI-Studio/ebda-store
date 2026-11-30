@@ -9486,7 +9486,7 @@
     "kindLabel": "النوع",
     "tooltipEnPlaceholder": "النص بالإنجليزي",
     "tooltipArPlaceholder": "النص بالعربي",
-    "whatsappPhoneLabel": "الهاتف (دولي، بدون + أو مسافات)",
+    "whatsappPhoneLabel": "الهاتف (دولي، مثال: +201001234567)",
     "usingStoreWhatsapp": "باستخدام واتساب المتجر: {value}",
     "whatsappMessageLabel": "رسالة معبأة مسبقاً (اختياري)",
     "instagramHandleLabel": "معرّف إنستغرام (بدون @)",
@@ -11136,8 +11136,8 @@
       "removed": "اتحذف القسم {name}، فاضل {total} قسم",
       "hidden": "اتخبّى القسم {name}",
       "shown": "اتظهر القسم {name}",
-      "movedUp": "اتنقل القسم {name} لفوق، بقى رقم {pos} من {total}",
-      "movedDown": "اتنقل القسم {name} لتحت، بقى رقم {pos} من {total}"
+      "movedUp": "{name} بقى رقم {n} من {total}",
+      "movedDown": "{name} بقى رقم {n} من {total}"
     },
     "canvas": {
       "title": "معاينة المتجر",
@@ -11157,11 +11157,21 @@
       "drag": "اسحب لترتيب {name}",
       "moveUp": "حرّك {name} لأعلى",
       "moveDown": "حرّك {name} لأسفل",
-      "show": "إظهار {name}",
-      "hide": "إخفاء {name}",
+      "show": "اظهر {name}",
+      "hide": "اخفي {name}",
       "duplicate": "تكرار {name}",
       "remove": "حذف {name}",
-      "pinned": "{name} هو أساس الصفحة دي، تقدر تحرّكه بس مينفعش تشيله"
+      "pinned": "القسم ده ثابت في القالب",
+      "hiddenTag": "مخفي",
+      "more": "خيارات {name}",
+      "menuUp": "حرّك لفوق",
+      "menuDown": "حرّك لتحت",
+      "menuDuplicate": "كرّر",
+      "menuDelete": "احذف",
+      "menuDeleteConfirm": "متأكد؟ احذف",
+      "menuDeleteCancel": "إلغاء",
+      "removed": "اتحذف {name}",
+      "undoRemoved": "رجّعه"
     },
     "addSection": {
       "title": "إضافة قسم",

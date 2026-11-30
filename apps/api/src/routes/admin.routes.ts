@@ -23,7 +23,7 @@ import {
   updateIdentityProfile,
 } from '../lib/identity-client';
 import { AuthService } from '../services/auth.service';
-import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { requireRole } from '../middleware/rbac';
 import { bustStoreCaches } from '../services/store.service';
 import { featureService } from '../services/feature.service';
@@ -48,11 +48,13 @@ import {
   suggestManualPeriod,
 } from '../services/billing/account.service';
 import multer from 'multer';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import {
   INSTAPAY_RECEIPT_MAX_BYTES,
   JWT_AUDIENCE,
   JWT_ISSUER,
   REGION,
+  phoneClearableSchema,
   zonedLocalToUtc,
 } from '@ebda/shared';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
@@ -1267,6 +1269,7 @@ router.get(
 router.post(
   '/users',
   requireRole('super_admin'),
+  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const schema = z.object({
@@ -1435,6 +1438,7 @@ router.get(
 router.put(
   '/users/:id',
   requireRole('super_admin'),
+  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -1442,14 +1446,22 @@ router.put(
         firstName: z.string().min(1).max(100).optional(),
         lastName: z.string().min(1).max(100).optional(),
         email: z.string().email().max(255).optional(),
-        phone: z.string().max(40).optional().nullable(),
+        phone: phoneClearableSchema.optional().nullable(),
         role: z.enum(['super_admin', 'store_admin', 'customer']).optional(),
         status: z.enum(['active', 'inactive', 'suspended']).optional(),
         password: z.string().min(8).max(255).optional(),
         // N-9: names the store of a customer that exists only in its StoreDO (no Postgres row to find)
         storeId: z.string().uuid().optional(),
       });
-      const data = schema.parse(req.body);
+      // An old phone that no longer meets the rule, sent back unchanged with another edit, is not a phone change.
+      const body = await omitUnchangedLegacyPhones(req.body, ['phone'], async () =>
+        (await hubOnD1())
+          ? { phone: (await getAccountState(id))?.phone }
+          : asPlatformOperator(req.user!.userId, () =>
+              prisma.user.findUnique({ where: { id }, select: { phone: true } })
+            )
+      );
+      const data = schema.parse(body);
 
       // NEON-ZERO (Ruling NZ-C-4): with the platform families on D1 the account is the identity service's record
       // (customers are never reachable by id alone: they live in their store's DO and are edited from that store).
@@ -1783,6 +1795,7 @@ router.put(
 router.delete(
   '/users/:id',
   requireRole('super_admin'),
+  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;

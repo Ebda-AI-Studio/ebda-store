@@ -35,6 +35,7 @@ import {
   excelMoneyFormat,
   BRAND,
   storefrontOrigin,
+  phoneOrBlankSchema,
 } from '@ebda/shared';
 import { COUPON_OVERRIDE_AUDIT_ACTION } from '../lib/coupon-override';
 
@@ -70,6 +71,7 @@ import type { Currency, PaymentProvider } from '../services/payment-providers/ty
 import { AppError } from '../middleware/error-handler';
 import { idempotencyKeyOf, withIdempotencyKey } from '../lib/money-idempotency';
 import { ReturnService, REFUND_METHODS } from '../services/return.service';
+import { partialRefundBody, type PartialRefundResult } from '../lib/partial-refund-response';
 import { refundMayHaveExecuted } from '../services/payment-providers/refund-outcome';
 import {
   lookupRefundTarget,
@@ -519,7 +521,7 @@ const addressSchema = z.object({
   floor: z.string().max(50).optional(),
   apartment: z.string().max(50).optional(),
   country: z.string().trim().min(2).max(60),
-  phone: z.string().max(40).optional(),
+  phone: phoneOrBlankSchema.optional(),
   email: z.string().email().optional().or(z.literal('')),
 });
 
@@ -2107,7 +2109,7 @@ router.post(
         refundMayHaveExecuted,
         { required: true }
       );
-      const ret = out.value as { id: string; returnNumber: string; refundAmount: number };
+      const ret = out.value as PartialRefundResult;
       await auditLog({
         action: 'order.partial_refund',
         userId: user.userId,
@@ -2126,12 +2128,7 @@ router.post(
       });
       res.json({
         success: true,
-        data: {
-          returnId: ret.id,
-          returnNumber: ret.returnNumber,
-          refundAmount: ret.refundAmount,
-          replayed: out.replayed,
-        },
+        data: partialRefundBody(ret, out.replayed),
       });
     } catch (error) {
       next(error);
