@@ -852,7 +852,12 @@ export interface MoneyClient {
   journalStaleCount(
     a: { day: string; maxAgeHours: number },
     key?: string
-  ): Promise<{ missing: number; countedAt: number }>;
+  ): Promise<{
+    missing: number;
+    /** orders whose refund journals moved more than their refund records (daily reconcile) */
+    refundExcess?: { orders: number; sample: string[] };
+    countedAt: number;
+  }>;
   journalRefund(
     a: { orderId: string; reason?: string },
     key?: string

@@ -477,3 +477,4 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [proposals/do-budget-brain-watcher.md](proposals/do-budget-brain-watcher.md) - Proposal: brain watcher do-budget (projected DO month > 1M, names top class)
 - [plans/2026-11-24-help-corpus-build-time.md](plans/2026-11-24-help-corpus-build-time.md) - HELP-CORPUS-BUILD-1: the help corpus module and capability registry are build-time outputs, never committed; every consumer generates them first
 - [plans/2026-11-30-staff-mfa-enrollment.md](plans/2026-11-30-staff-mfa-enrollment.md) - AUTH-PASSKEY-1: staff need an enrolled second factor (TOTP or passkey) before acting on a store; 403 MFA_ENROLLMENT_REQUIRED, enrolment reuses the identity service
+- [plans/2026-11-30-partial-refund-journal.md](plans/2026-11-30-partial-refund-journal.md) - A refund journal reverses exactly the refunded amount (not the whole sale), clamped to the booked sale with a daily excess check
