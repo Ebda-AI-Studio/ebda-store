@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
+  d1: false,
   account: { mfaEnabled: false, hasPasskey: false } as {
     mfaEnabled: boolean;
     hasPasskey?: boolean;
@@ -53,7 +54,7 @@ const run = async (role: string, userId = 'staff-1') => {
   );
 };
 
-beforeEach(() => void (h.account = { mfaEnabled: false, hasPasskey: false }));
+beforeEach(() => void ((h.d1 = false), (h.account = { mfaEnabled: false, hasPasskey: false })));
 
 describe('staff second-factor gate', () => {
   it('refuses a staff member with no factor: 403 MFA_ENROLLMENT_REQUIRED with en+ar text', async () => {
@@ -79,6 +80,12 @@ describe('staff second-factor gate', () => {
     h.account = { mfaEnabled: false };
     expect(((await run('staff')) as any).code).toBe('MFA_ENROLLMENT_REQUIRED');
     h.account = { mfaEnabled: true };
+    expect(await run('staff')).toBeUndefined();
+  });
+  it('D1 access path (isStaff from the gate) gets the same gate', async () => {
+    h.d1 = true;
+    expect(((await run('staff')) as any).code).toBe('MFA_ENROLLMENT_REQUIRED');
+    h.account = { mfaEnabled: true, hasPasskey: false };
     expect(await run('staff')).toBeUndefined();
   });
   it('does not touch the owner (store_admin) path', async () => {

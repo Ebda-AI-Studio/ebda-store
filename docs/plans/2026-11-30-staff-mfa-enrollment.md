@@ -30,6 +30,15 @@ step-up plus (first factor) the existing ticket flow. Residual: an attacker with
 staff account (same exposure as merchant first factor today, Ruling ID-15 covers super admin only); the owner's invite email proves the
 mailbox. Account state is cached 30 s positive, so enrolment takes up to 30 s to unlock.
 
+## Also gated / accepted
+
+- Also gated: the MCP `isStoreMember` (staff members), same check, fails closed; the Orders PWA (staff-only) shows an en+ar message
+  with a link (not a redirect, no loop) to the admin `/account/security` on 403 `MFA_ENROLLMENT_REQUIRED`.
+- Accepted, out of scope: the WhatsApp owner-assistant `memberRole` path (read-only; its factor is the verified phone);
+  impersonating an unenrolled staff member now 403s (support note: enrol them first or impersonate the owner);
+  the 30 s cached account state means enrolment unlocks within 30 s, and a staff request that misses the request memo costs one
+  extra `getAccountState` read (normally the memo from `authenticate` is reused, so no extra read).
+
 ## Must NOT change
 
 Owner (`store_admin`) sign-in and access; super-admin MFA and `requireMfaEnrolled`; `requireRecentLogin` and the other step-ups;
