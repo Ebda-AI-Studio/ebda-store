@@ -3,10 +3,11 @@
 import { invalidateSuspension } from '@/lib/suspension-read';
 import { useCallback, useEffect, useState } from 'react';
 import { apiPatch, apiPut } from '../../../../lib/api';
-import { useCurrentStore } from '../../../../hooks/useCurrentStore';
+import { StoreFetchError, useCurrentStore } from '../../../../hooks/useCurrentStore';
 import type { Store, StoreEditForm, StoreFormErrors } from '../_components/types';
 
-export type StoreLoadError = 'not_found' | 'network' | null;
+/** `forbidden`: the API refused the read (403, e.g. staff on an owner-only page); `not_found`: a real 404. */
+export type StoreLoadError = 'not_found' | 'forbidden' | 'network' | null;
 
 export interface DashboardData {
   store: Store | null;
@@ -25,6 +26,16 @@ export interface DashboardData {
   handleSave: (translateError: (key: string) => string) => Promise<void>;
   handleStatusChange: (newStatus: string) => Promise<void>;
   resetEditForm: () => void;
+}
+
+/** The dashboard's error kind for a failed store read: 404 -> not found, 403 -> forbidden, anything else -> retryable. */
+// pq-allow(unused-export): test seam, imported by __tests__/store-load-error.test.tsx
+export function storeLoadErrorFor(error: Error): Exclude<StoreLoadError, null> {
+  if (error instanceof StoreFetchError) {
+    if (error.status === 403) return 'forbidden';
+    if (error.status === 404) return 'not_found';
+  }
+  return 'network';
 }
 
 // Keeps the fetch + form state for the store dashboard in one place so
@@ -71,12 +82,10 @@ export function useDashboardData(storeId: string): DashboardData {
     }
   }, [fetchedStore, isFetchingStore]);
 
-  // Translate the hook's Error into the 'not_found' | 'network' discriminant
-  // so the page can render the existing not-found UI.
+  // Translate the hook's Error into the 'not_found' | 'forbidden' | 'network' discriminant by HTTP status, so a 403
+  // (staff refused an owner-only read) is a not-permitted message and never the store-not-found screen.
   useEffect(() => {
-    if (fetchError) {
-      setStoreError(fetchError.message === 'Store not found' ? 'not_found' : 'network');
-    }
+    if (fetchError) setStoreError(storeLoadErrorFor(fetchError));
   }, [fetchError]);
 
   const fetchStore = useCallback(async () => {
