@@ -211,19 +211,37 @@ describe('requireRecentLogin runs AFTER the role / auth gate on every guarded ro
         headers: {},
       } as unknown as Partial<Request>;
       let refused: unknown = null;
+      let refusedAt = -1;
       for (let i = 0; i < idx && refused === null; i++) {
         try {
+          // a gate refuses either by next(err) (AppError.statusCode) or by answering itself (res.status(n).json(...))
           const r = await Promise.race([
-            run(chain[i], req),
+            new Promise<unknown>(resolve => {
+              const res = {
+                status(n: number) {
+                  resolve({ statusCode: n });
+                  return this;
+                },
+                json: () => res,
+              } as unknown as Response;
+              void chain[i](req, res, ((err?: unknown) => resolve(err ?? 'next')) as NextFunction);
+            }),
             new Promise(res => setTimeout(() => res('next'), 50)),
           ]);
-          if (r !== 'next') refused = r;
+          if (r !== 'next') {
+            refused = r;
+            refusedAt = i;
+          }
         } catch (e) {
           refused = e;
+          refusedAt = i;
         }
       }
       expect(refused, 'a handler before the guard must refuse a customer').not.toBeNull();
       expect(refused).not.toMatchObject({ code: 'STEP_UP_REQUIRED' });
+      // the role / auth gate is a real refusal (401 or 403), and it sits at an index below the step-up guard
+      expect([401, 403]).toContain((refused as { statusCode?: number }).statusCode);
+      expect(refusedAt).toBeLessThan(idx);
     });
   }
 });
