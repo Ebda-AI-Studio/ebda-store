@@ -26,6 +26,7 @@ import {
   localePathsOn,
   type PathLocale,
 } from './src/lib/locale-paths';
+import { applyHostSecurityHeaders } from './host-security-headers';
 import { applyOrderLinkHeaders } from './src/lib/order-link-headers';
 
 /**
@@ -603,6 +604,9 @@ export function middleware(request: NextRequest) {
   headers.set('Content-Security-Policy', csp);
   const response = routeStorefront(new NextRequest(request, { headers }));
   applyOrderLinkHeaders(request.nextUrl.pathname, response.headers);
+  // Ruling HSTS-HOST-CLASS-1: host-class HSTS (+ baseline on redirects). The Worker wrapper sets the same value again as
+  // the last layer; both SET, so there is never a second header.
+  applyHostSecurityHeaders(response.headers, request.nextUrl.host, response.status);
   // The studio pages (ebda.app help/status hosts) already carry their own, stricter CSP: keep it.
   if (!response.headers.has('Content-Security-Policy')) {
     response.headers.set('Content-Security-Policy', csp);
