@@ -9,6 +9,7 @@ import { setCfBindings, clearCfBindings } from '../../apps/api/src/cf/bindings';
 vi.mock('../../apps/api/src/middleware/public-limiter-keys', () => ({
   publicIpKey: (r: any) => `ip:${r.ip ?? 'noip'}`,
   publicTenantKey: (r: any) => `t:${r.headers['x-store-domain'] ?? r.ip}`,
+  ssrWithinLocalBudget: () => false,
   skipPublicLimiters: () => false,
 }));
 vi.mock('../../apps/api/src/utils/store-helpers', () => ({

@@ -43,10 +43,11 @@ import {
   currentStoreId,
   prisma,
   withStore,
+  Prisma,
   type AppPrismaClient,
-  type Prisma,
 } from '@ebda/database';
 import { AppError } from '../middleware/error-handler';
+import { warnD1OnlySkips } from './store-cas-warn';
 import { backendFor, storeDo, type StoreBackend } from './store-backend';
 import { scheduleStoreDirectorySync } from './store-directory-sync';
 import { platformDb, requirePlatformDb } from './platform-db';
@@ -119,6 +120,7 @@ export type WritableModel =
   | 'etaConnection'
   | 'etaReceipt'
   | 'bulkAiJob'
+  | 'aiReplaceBackup'
   | 'deadStockFlag'
   | 'webhookEndpoint'
   | 'webhookDelivery'
@@ -412,7 +414,15 @@ export interface StockClient {
       netAmount: number;
       remittedAt: Date;
     }>;
-  }): Promise<{ inserted: number; duplicates: number; unmatched: number }>;
+  }): Promise<{
+    inserted: number;
+    duplicates: number;
+    unmatched: number;
+    /** orders the statement marked paid (S3-O7) */
+    settled: Array<{ orderId: string; paymentId: string }>;
+    /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
+    flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+  }>;
   bulkSetInventory(a: {
     productIds: string[];
     mode: 'set' | 'adjust';
@@ -788,6 +798,16 @@ export interface MoneyClient {
     a: { orderId: string },
     key?: string
   ): Promise<{ posted: boolean; skipped?: string; entries: number }>;
+  /** Post the missing sale entries of orders paid in the window (Ruling JOURNAL-RECONCILE-1); idempotent per order. */
+  journalRepairSales(a: { paidAfterMs: number; paidBeforeMs: number; take?: number }): Promise<{
+    repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
+    failed: Array<{ orderId: string; orderNumber: string; error: string }>;
+  }>;
+  /** Paid orders with no sale entry, older than the repair window (JOURNAL-RECONCILE-1); keyed per UTC day. */
+  journalStaleCount(
+    a: { day: string; maxAgeHours: number },
+    key?: string
+  ): Promise<{ missing: number; countedAt: number }>;
   journalRefund(
     a: { orderId: string; reason?: string },
     key?: string
@@ -1685,6 +1705,8 @@ export function makeMoneyClient(
     goldBulkSwitchMode: (a, key) => call('goldBulkSwitchMode', a, key),
     goldCreateVariant: (a, key) => call('goldCreateVariant', a, key),
     fanoutDisarm: (a, key) => call('fanoutDisarm', a, key),
+    journalRepairSales: a => call('journalRepairSales', a),
+    journalStaleCount: (a, key) => call('journalStaleCount', a, key),
     paymentEventRecord: a => call('paymentEventRecord', a),
     abandonStamp: a => call('abandonStamp', a),
     codMarkPaid: a => call('codMarkPaid', a),
@@ -2337,6 +2359,71 @@ export async function storePatchOnDo(
   if ((await d1StoreWrite({ id: storeId }, d1StorePatch(fields))) === 0)
     throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
   return readStoreRowOnDo(storeId, args);
+}
+
+/**
+ * Compare-and-set of Store fields for the AI jobs (issue #620, Ruling NEVER-OVERWRITE-1): each field in `set` is written only if it
+ * still holds `expect[field]` (blank equivalence). A DO store does it in ONE DO transaction (`casStoreFields`) and then mirrors ONLY the
+ * written fields that live in D1; a Postgres store does one conditional `updateMany` per field. Returns the fields written.
+ */
+export async function storeCompareAndSet(
+  storeId: string,
+  expect: Record<string, unknown>,
+  set: Record<string, unknown>,
+  job?: string
+): Promise<string[]> {
+  if (Object.keys(set).length === 0) return [];
+  if (await storeWritesToDo(storeId)) {
+    const stub = storeDo(storeId) as unknown as {
+      casStoreFields(
+        storeId: string,
+        inputJson: string
+      ): Promise<
+        | { ok: true; data: { written: string[]; stale: string[]; directoryOnly: string[] } }
+        | { ok: false; code: string; status: number }
+      >;
+    };
+    const { encodeRpc } = await import('@ebda-src/repo');
+    const r = await stub.casStoreFields(storeId, encodeRpc({ expect, set }));
+    if (!r.ok)
+      throw new AppError(502, 'STORE_CAS_REFUSED', `store compare-and-set refused: ${r.code}`);
+    const { written, directoryOnly } = r.data;
+    warnD1OnlySkips(storeId, directoryOnly, job);
+    const mirror = Object.fromEntries(written.map(f => [f, set[f]]));
+    if (written.length > 0) {
+      await mirrorEntitlementToPg(storeId, mirror);
+      await d1StoreWrite({ id: storeId }, d1StorePatch(mirror));
+    }
+    return written;
+  }
+  const written: string[] = [];
+  for (const [field, value] of Object.entries(set)) {
+    const was = expect[field];
+    const blank =
+      was === null ||
+      was === undefined ||
+      (typeof was === 'string' && was.trim() === '') ||
+      (typeof was === 'object' && Object.keys(was as object).length === 0);
+    const jsonValue = typeof value === 'object' && value !== null;
+    const cond = blank
+      ? jsonValue
+        ? {
+            OR: [
+              { [field]: { equals: Prisma.DbNull } },
+              { [field]: { equals: Prisma.JsonNull } },
+              { [field]: { equals: {} } },
+            ],
+          }
+        : { OR: [{ [field]: null }, { [field]: '' }] }
+      : { [field]: jsonValue ? { equals: was } : was };
+    // storeUpdateMany copies the written settings to the DO mirror itself when it matched a row
+    const res = await storeUpdateMany(prisma, {
+      where: { id: storeId, ...cond } as never,
+      data: { [field]: value } as never,
+    });
+    if (res.count > 0) written.push(field);
+  }
+  return written;
 }
 
 async function readStoreRowOnDo(

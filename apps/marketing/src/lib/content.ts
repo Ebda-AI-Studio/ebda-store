@@ -70,7 +70,7 @@ export interface Model3dCopy {
   load: string;
   qr: { title: string; hint: string; alt: string };
   footnote: string;
-  verticals: Record<'qamar' | 'souq' | 'lamma' | 'jasmine' | 'dahab', Model3dVertical>;
+  verticals: Record<'qamar' | 'lamma' | 'jasmine' | 'dahab', Model3dVertical>;
 }
 
 /** The three hero features of the features section, each with a visual. */
@@ -362,16 +362,6 @@ export const COPY: Record<Locale, Copy> = {
           },
           alt: 'موديل 3D لكوتشي رياضي، اسحب عشان تلفّه',
           variants: { midnight: 'أزرق', beach: 'وردي', street: 'أسود' },
-        },
-        souq: {
-          name: 'سوق',
-          kind: 'تجزئة وهدايا',
-          product: {
-            name: 'فانوس نحاس مشغول',
-            price: 890,
-            desc: 'نحاس مشغول بإيد صنايعي، بينوّر الأوضة من غير ما يزحمها.',
-          },
-          alt: 'موديل 3D لفانوس نحاس، اسحب عشان تلفّه',
         },
         lamma: {
           name: 'لمّة',
@@ -792,16 +782,6 @@ export const COPY: Record<Locale, Copy> = {
           },
           alt: '3D model of a sneaker; drag to turn it',
           variants: { midnight: 'Blue', beach: 'Rose', street: 'Black' },
-        },
-        souq: {
-          name: 'Souq',
-          kind: 'Retail and gifts',
-          product: {
-            name: 'Worked brass lantern',
-            price: 890,
-            desc: 'Hand-worked brass that lights a room without crowding it.',
-          },
-          alt: '3D model of a brass lantern; drag to turn it',
         },
         lamma: {
           name: 'Lamma',
