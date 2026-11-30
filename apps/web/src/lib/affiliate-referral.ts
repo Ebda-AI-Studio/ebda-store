@@ -17,7 +17,7 @@ import { useStore } from '../contexts/StoreContext';
 import { useConsent } from '../contexts/ConsentContext';
 import { API_URL } from './api';
 
-export const AFFILIATE_COOKIE = 'affiliate_ref';
+const AFFILIATE_COOKIE = 'affiliate_ref';
 // pq-allow(unused-export): pinned against the cookie notice in tests/unit/legal-followups-1130.test.tsx
 export const AFFILIATE_COOKIE_DAYS = 30;
 
