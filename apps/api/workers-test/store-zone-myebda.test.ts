@@ -205,8 +205,23 @@ describe('the built Worker, flag ON: two stores, one zone', () => {
   });
 });
 
-// A store that already holds a now-reserved slug cannot be created through the Worker any more (creation refuses it), so the legacy-host
-// behaviour for such stores is covered by the node tests (store-base-domain, store-zone-generated-links, web-store-legacy-redirect).
+describe('the built Worker, flag ON: a store that already holds a now-reserved slug', () => {
+  // Creation refuses `shop` now, so the row is seeded straight into the platform directory (the same table the host lookup reads).
+  const ID = '5a5a5a5a-0000-4000-8000-000000000001';
+  beforeAll(async () => {
+    await e.PLATFORM_DB.prepare(
+      "INSERT OR REPLACE INTO stores (id, name, slug, owner_id, status, storage_backend) VALUES (?1, 'Old Shop', 'shop', 'owner-old-shop', 'active', 'do')"
+    )
+      .bind(ID)
+      .run();
+  });
+  it('keeps serving on its legacy host (CORS allowed) and is a 404 with no CORS on the zone host', async () => {
+    // CORS is decided from the directory row alone (a seeded row has no store data, so the resolve body itself is not asserted).
+    expect(await corsOrigin(e.API_ZONE, 'https://shop.ebda.app')).toBe('https://shop.ebda.app');
+    expect((await resolveHost(e.API_ZONE, 'shop.myebda.com')).status).toBe(404);
+    expect(await corsOrigin(e.API_ZONE, 'https://shop.myebda.com')).toBeNull();
+  });
+});
 
 describe('reserved words and HSTS on the production runtime', () => {
   it('a reserved word is refused as a slug and resolves to no store on the zone', () => {

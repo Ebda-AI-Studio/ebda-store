@@ -37,4 +37,18 @@ describe('reserved slugs cover the hosts that serve platform surfaces', () => {
     const src = readFileSync(file, 'utf8');
     expect(src).toMatch(/slug !== undefined && slug !== before\?\.slug && isReservedSlug\(slug\)/);
   });
+
+  it('a refused rename closes no claim: closeClaimsOnSlugGrant runs only AFTER the reserved refusal', () => {
+    const src = readFileSync(
+      resolve(__dirname, '../../apps/api/src/routes/admin.routes.ts'),
+      'utf8'
+    );
+    const refusal = src.indexOf("throw new AppError(400, 'SLUG_RESERVED'");
+    const route = src.indexOf("'/stores/:id',\n  requireRole('super_admin')");
+    const close = src.indexOf('closeClaimsOnSlugGrant(req.user!.userId, slug)', route);
+    expect(route).toBeGreaterThan(-1);
+    expect(refusal).toBeGreaterThan(route);
+    expect(close).toBeGreaterThan(refusal);
+    expect(src.slice(route, refusal)).not.toContain('closeClaimsOnSlugGrant');
+  });
 });
