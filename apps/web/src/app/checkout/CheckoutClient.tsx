@@ -2013,6 +2013,14 @@ export default function CheckoutClient() {
           refreshWallet();
           setUseWalletBalance(false);
           break;
+        // Ruling T01-SHIP-1: the delivery fee lookup failed, so the order was refused before any write instead of booking free
+        // delivery. Honest and specific: nothing was charged or created, and a retry works once the lookup answers.
+        case 'SHIPPING_UNAVAILABLE':
+          friendly = t(
+            'We could not calculate delivery right now. Please try again in a moment.',
+            'معرفناش نحسب مصاريف الشحن دلوقتي. جرّب تاني كمان شوية.'
+          );
+          break;
         case 'INVALID_COUPON':
           // Generic on purpose: the API no longer says whether a code is unknown, expired or used up.
           await removeCoupon();

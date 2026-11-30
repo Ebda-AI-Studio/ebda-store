@@ -1215,5 +1215,53 @@ describe.skipIf(e.E2E_DB === '1')(
       ).not.toBe('cancelled');
       expect(reachReport(await pgReaches(true))).toBe('');
     }, 120_000);
+
+    it('T01-SHIP-1: the admin create-order route on a DO store refuses a failed shipping lookup (503 SHIPPING_UNAVAILABLE, nothing written), books an explicit shippingOverride, and keeps selling when nothing matched', async () => {
+      await pgReaches(true);
+      const countOrders = async () =>
+        (await doRead<Array<{ id: string }>>(storeId, 'Order', { where: { storeId } })).length;
+      const adminOrder = (city: string, extra: Record<string, unknown> = {}) =>
+        api(`/stores/${storeId}/orders/admin`, {
+          method: 'POST',
+          headers: merchant,
+          body: JSON.stringify({
+            items: [{ productId: productIds[0], quantity: 1 }],
+            shippingAddress: {
+              firstName: 'Phone',
+              lastName: 'Buyer',
+              phone: '+201000000404',
+              city,
+              country: 'EG',
+            },
+            paymentMethod: 'cod',
+            ...extra,
+          }),
+        });
+      const before = await countOrders();
+      // an area the calculator rejects on purpose (over 200 chars): it must not become free delivery
+      const refused = await adminOrder('x'.repeat(300));
+      const refusedText = await refused.text();
+      expect(refused.status, refusedText).toBe(503);
+      expect(JSON.parse(refusedText).error.code).toBe('SHIPPING_UNAVAILABLE');
+      expect(await countOrders(), 'a refused order writes nothing').toBe(before);
+
+      // a negotiated fee does not need the lookup
+      const override = await adminOrder('x'.repeat(300), { shippingOverride: 1500 });
+      const overrideText = await override.text();
+      expect(override.status, overrideText).toBeLessThan(300);
+      const overrideId = (JSON.parse(overrideText).data.id ??
+        JSON.parse(overrideText).data.order?.id) as string;
+      const [ov] = await doRead<Array<{ shipping: number }>>(storeId, 'Order', {
+        where: { id: overrideId },
+      });
+      expect(ov.shipping).toBe(1500);
+
+      // an ordinary area on a store whose rates match nothing is a normal 0, not a failure: the store keeps selling
+      const normal = await adminOrder('Cairo');
+      const normalText = await normal.text();
+      expect(normal.status, normalText).toBeLessThan(300);
+      expect(await countOrders()).toBe(before + 2);
+      expect(reachReport(await pgReaches(true))).toBe('');
+    }, 120_000);
   }
 );

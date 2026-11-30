@@ -216,9 +216,6 @@ function unconditionallyAnsweredBundleCodes(bundleSrc: string): string[] {
  * "I did not write copy for it yet" is not a reason.
  */
 const DELIBERATELY_GENERIC: Record<string, string> = {
-  // Ruling T01-SHIP-1: the shipping-fee lookup failed (a database blip). Nothing was written, so a retry gets the real fee.
-  SHIPPING_UNAVAILABLE:
-    'the delivery fee could not be worked out for a moment — transient, the order was refused before any write, and a retry succeeds once the lookup answers',
   // Payment leg (#1826). Both leave the order PENDING — no compensating
   // rollback runs for them — and a retry creates a fresh order that can
   // succeed. The stranded pending order holds its stock until
@@ -247,6 +244,11 @@ describe('checkout answers every code the payment call can return (#1826)', () =
     expect(codes).toContain('ORDER_ALREADY_PAID');
     expect(codes).toContain('COD_NOT_AVAILABLE');
     expect(codes).toContain('PAYMENT_FAILED');
+  });
+
+  it('SHIPPING_UNAVAILABLE has its own honest message (Ruling T01-SHIP-1), not the generic one', () => {
+    expect(codesMappedInCheckout().has('SHIPPING_UNAVAILABLE')).toBe(true);
+    expect('SHIPPING_UNAVAILABLE' in DELIBERATELY_GENERIC).toBe(false);
   });
 
   it('ORDER_ALREADY_PAID is answered — paying twice is the one outcome a retry must not invite', () => {

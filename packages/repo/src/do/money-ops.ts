@@ -666,6 +666,15 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
           'a non-COD payment exists; not cancelled',
           409
         );
+      // A carrier booking is a parcel (and a paid label) in the world: only a shipment that never became one lets the shopper
+      // cancel and restock. `cancelled`, `failed` and `creation_failed` (the booking never happened) are safe; every other state
+      // (created, picked_up, in_transit, out_for_delivery, delivered, returned) means the merchant must stop the parcel first.
+      const live = db.all(
+        "SELECT status FROM shipments WHERE order_id = ? AND status NOT IN ('cancelled', 'failed', 'creation_failed')",
+        [orderId]
+      );
+      if (live.length > 0)
+        throw new MoneyError('ORDER_NOT_CANCELLABLE', 'a shipment exists; not cancelled', 409);
     }
     // A cancel that is only valid from given states (Fixes #614: a customer's WhatsApp "refused" must never cancel and
     // restock an order the merchant shipped a moment earlier). Read and decided in THIS section (the DO runs one op at a
