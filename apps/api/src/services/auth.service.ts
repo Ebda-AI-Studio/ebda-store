@@ -10,6 +10,7 @@ import {
   getAccountState,
   getAccountsBrief,
   revokeIdentityIfManaged,
+  updateIdentityProfile,
 } from '../lib/identity-client';
 import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { hubOnD1, hubOwnedStores } from '../lib/platform-hub';
@@ -1630,6 +1631,20 @@ export class AuthService {
       }
       const r = await route.client.call<{ user: DoCustomer }>('updateProfile', { userId, ...data });
       return CustomerAuthFlows.toProfile(r.user);
+    }
+    // NZ-D23 (same gap `getProfile` closed): the Worker has no Postgres `users` row. A merchant, staff member or platform admin
+    // IS their identity-service account, so the name / phone write goes THERE (the account of record; it invalidates the live
+    // account-state cache) and the answer is the same profile `getProfile` serves. A store-less account has no store consent
+    // to revoke on a phone change (WA-CONSENT-1 is keyed on `users.store_id`). An unknown account is a 404, never a success.
+    if (postgresRemovedOnThisWorker()) {
+      const r = await updateIdentityProfile(
+        userId,
+        { firstName: data.firstName, lastName: data.lastName, phone: data.phone },
+        'self-update',
+        userId
+      );
+      if (!r.ok) throw new AppError(404, 'NOT_FOUND', 'User not found');
+      return AuthService.getProfile(userId, tenant);
     }
     // WA-CONSENT-1: the old number's WhatsApp marketing consent ends with the number (the new one needs
     // a fresh tick and proof). For a store customer the revoke and the phone write are ONE transaction

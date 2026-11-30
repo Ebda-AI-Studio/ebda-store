@@ -234,4 +234,42 @@ describe.skipIf(e.E2E_DB === '1')('routes that reached Postgres on the Worker', 
       expect(await deletedAudit('owner-delme')).toBe(0);
     });
   });
+
+  describe('B4 PUT /auth/me (store-less account)', () => {
+    const put = async (userId: string, body: unknown) => {
+      await authState(`user:tv:${userId}`, [['set', `user:tv:${userId}`, '0', {}]]);
+      const token = await accessToken({ userId, jti: `j-${userId}`, role: 'store_admin' });
+      return call('/auth/me', {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+    };
+    it('writes the profile at the identity service and answers the profile shape: zero Postgres reaches', async () => {
+      await pgReaches(true);
+      const res = await put('merchant-putme', { firstName: 'Mona', phone: '+201001234567' });
+      const text = await res.text();
+      expect(await pgReaches(), 'relational reaches').toBe('');
+      expect(res.status, text).toBe(200);
+      const user = (JSON.parse(text) as { data: { user: Record<string, unknown> } }).data.user;
+      expect(user).toMatchObject({ id: 'merchant-putme', role: 'store_admin' });
+      expect(Object.keys(user)).toEqual(
+        expect.arrayContaining([
+          'id',
+          'email',
+          'firstName',
+          'lastName',
+          'phone',
+          'role',
+          'avatar',
+          'emailVerified',
+        ])
+      );
+    });
+    it('an account the identity service does not know is a 404, not a success', async () => {
+      const res = await put('nouser-putme', { firstName: 'Ghost' });
+      expect(res.status).toBe(404);
+      expect(await pgReaches()).toBe('');
+    });
+  });
 });

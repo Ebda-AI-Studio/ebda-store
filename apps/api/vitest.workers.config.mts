@@ -161,6 +161,7 @@ export default defineConfig(async () => {
                   async updateProfile(id, _i, _r, actor) {
                     // an id with this prefix is a super_admin: only that user may edit it (security tests of the admin user edit)
                     if (id.startsWith('00000000-0000-4000-8000-0000000000aa') && actor !== id) return { ok: false, code: 'FORBIDDEN_TARGET' };
+                    if (id.startsWith('nouser-')) return { ok: false, code: 'NOT_FOUND' };
                     return { ok: true };
                   }
                   async deleteStoreClients() { return { clients: 0 }; }
