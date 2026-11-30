@@ -388,7 +388,9 @@ form .alert,.alert+form{margin-block-start:16px}
 .rules li.bad{color:var(--bad)}
 .rules li.bad::before{background:var(--bad);border-color:var(--bad);box-shadow:inset 0 0 0 4px var(--cream)}
 .pw{position:relative}
-.pw input{padding-inline-end:48px}
+/* The input is LTR on its own (Latin password) while the button sits at the page's logical end: left in Arabic, right in English, so the padding goes on the button's physical side. */
+html[dir=rtl] .pw input{padding-left:48px}
+html[dir=ltr] .pw input{padding-right:48px}
 .pw button{position:absolute;inset-block-start:0;inset-inline-end:0;inline-size:44px;block-size:44px;display:flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);cursor:pointer;border-radius:var(--radius)}
 .pw svg{inline-size:20px;block-size:20px}
 .pw .off,.pw[data-shown] .on{display:none}

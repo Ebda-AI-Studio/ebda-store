@@ -159,6 +159,65 @@ describe('vocabulary (glossary B1.4): no "never" string, the table strings verba
   });
 });
 
+describe('show/hide button never overlaps the typed text', () => {
+  it('the button is at the logical end and the LTR input pads that same physical side in both languages', () => {
+    expect(SIGN_IN_CSS).toContain('html[dir=rtl] .pw input{padding-left:48px}');
+    expect(SIGN_IN_CSS).toContain('html[dir=ltr] .pw input{padding-right:48px}');
+    expect(SIGN_IN_CSS).toMatch(/\.pw button\{[^}]*inset-inline-end:0/);
+    expect(SIGN_IN_CSS).not.toMatch(/\.pw input\{[^}]*padding-inline-end/);
+    expect(signUp('ar')).toContain('<html lang="ar" dir="rtl">');
+    expect(signUp('en')).toContain('<html lang="en" dir="ltr">');
+  });
+});
+
+describe('colour values (no foundation token exists for these; each is pinned here)', () => {
+  it('the :root palette is exactly the reviewed set, derived tokens come from BRAND/CREAM', () => {
+    const root = /:root\{([^}]*)\}/.exec(SIGN_IN_CSS)![1]!;
+    const vars = Object.fromEntries(
+      [...root.matchAll(/--([\w-]+):([^;]+)/g)].map(m => [m[1], m[2]])
+    );
+    expect(vars).toMatchObject({
+      night: '#0A0B0C',
+      gold: '#B08D57',
+      lift: '#CBA873',
+      cream: '#FAF8F3',
+      panel: '#faf8f3',
+    });
+    // Pinned, no foundation token: text, muted, ink, hairline, field line, error, success (admin globals.css values).
+    expect({
+      fg: vars.fg,
+      muted: vars.muted,
+      ink: vars.ink,
+      line: vars.line,
+      'field-line': vars['field-line'],
+      bad: vars.bad,
+      good: vars.good,
+    }).toEqual({
+      fg: '#231f1d',
+      muted: '#6b625b',
+      ink: '#6f5222',
+      line: '#e6e1da',
+      'field-line': '#8a8178',
+      bad: '#b01c1c',
+      good: '#166347',
+    });
+    const hex = (c: string) =>
+      [1, 3, 5]
+        .map(i => parseInt(c.slice(i, i + 2), 16) / 255)
+        .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const L = (c: string) => {
+      const [r, g, b] = hex(c);
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const ratio = (a: string, b: string) => {
+      const [x, y] = [L(a), L(b)].sort((p, q) => q - p);
+      return (x! + 0.05) / (y! + 0.05);
+    };
+    for (const k of ['fg', 'muted', 'ink', 'bad', 'good'] as const)
+      expect(ratio(vars[k]!, '#faf8f3')).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('sign-up: live password rules, show/hide, honeypot', () => {
   it('four rows in the glossary order, aria-live, referenced by the password input; no static help sentence', () => {
     const html = signUp('en');
