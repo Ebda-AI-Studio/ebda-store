@@ -30,7 +30,18 @@ export const COPY = {
         { k: '3', v: 'خدمات على الأرض: تسويق وتصميم وفعاليات' },
         { k: 'Cairo', v: 'ستوديو مصري، والاجتماعات أونلاين' },
       ],
-      shotCaption: `متجر تجريبي على ${STORE.nameAr}`,
+      storeAlt: `متجر تجريبي على ${STORE.nameAr}`,
+      journey: {
+        label: 'رحلة طلب واحد',
+        done: 'تم',
+        steps: [
+          { tag: CHAT.nameAr, text: 'عميل بعت على واتساب: عندكم مقاس ٣٨؟' },
+          { tag: CHAT.nameAr, text: 'ابدأ شات رد بالذكاء الاصطناعي في ثواني' },
+          { tag: STORE.nameAr, text: 'الطلب نزل في ابدأ ستور' },
+          { tag: STORE.nameAr, text: 'اتأكدنا من تحويل إنستاباي من الصورة' },
+          { tag: STORE.nameAr, text: 'الطلب اتشحن' },
+        ],
+      },
       productsH: 'منتجاتنا',
       productsLead: 'منتجين شغالين دلوقتي، بحساب واحد للاتنين.',
       store: {
@@ -84,6 +95,7 @@ export const COPY = {
       lead: 'قولنا محتاج إيه، وهنرد عليك خلال يوم عمل.',
       emailLead: 'أو راسلنا على',
       officeH: 'المكتب',
+      followH: 'تابعنا',
       privacy: 'سياسة الخصوصية',
     },
     footer: {
@@ -121,7 +133,18 @@ export const COPY = {
         { k: '3', v: 'services on the ground: marketing, design and events' },
         { k: 'Cairo', v: 'an Egyptian studio; meetings are online' },
       ],
-      shotCaption: `A demo store on ${STORE.nameEn}`,
+      storeAlt: `A demo store on ${STORE.nameEn}`,
+      journey: {
+        label: 'One order, start to finish',
+        done: 'Done',
+        steps: [
+          { tag: CHAT.nameEn, text: 'A customer messages on WhatsApp: do you have size 38?' },
+          { tag: CHAT.nameEn, text: 'Ebda Chat replies with AI in seconds' },
+          { tag: STORE.nameEn, text: 'The order lands in Ebda Store' },
+          { tag: STORE.nameEn, text: 'We confirm the InstaPay transfer from the screenshot' },
+          { tag: STORE.nameEn, text: 'The order is shipped' },
+        ],
+      },
       productsH: 'Our products',
       productsLead: 'Two products live today, one account for both.',
       store: {
@@ -176,6 +199,7 @@ export const COPY = {
       lead: 'Tell us what you need and we will reply within one working day.',
       emailLead: 'Or write to',
       officeH: 'Office',
+      followH: 'Follow us',
       privacy: 'privacy policy',
     },
     footer: {

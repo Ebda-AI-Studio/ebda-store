@@ -4,6 +4,7 @@ import {
   officeInfo,
   SOCIAL_SAME_AS,
   officePostalAddress,
+  whatsappUrl,
 } from '@ebda/shared/brand';
 import {
   CONTACT_TOPIC_IDS,
@@ -13,6 +14,7 @@ import {
   type ContactTopicId,
 } from '@ebda/shared/contact-enquiry';
 import { COPY } from './copy';
+import { SOCIAL_ICONS } from './social-icons';
 import { CONTACT_FORM_COPY } from './contact-form-copy';
 import { SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
 import { LINE_UI, SERVICES_PAGE } from './services-page';
@@ -72,6 +74,75 @@ const lineName = (l: Locale, id: LineId) => {
   const x = BRAND.serviceLines.find(s => s.id === id)!;
   return l === 'ar' ? x.ar : x.en;
 };
+
+/** Social chips: only profiles Ebda AI Studio has (BRAND.sameAs list + the studio WhatsApp line). Brand-coloured glyph on a neutral 44px chip. */
+const SOCIAL_HOST: [string, keyof typeof SOCIAL_ICONS][] = [
+  ['instagram.com', 'instagram'],
+  ['facebook.com', 'facebook'],
+  ['tiktok.com', 'tiktok'],
+  ['linkedin.com', 'linkedin'],
+  ['youtube.com', 'youtube'],
+];
+const SOCIAL_NAME = {
+  ar: {
+    instagram: 'إنستجرام',
+    facebook: 'فيسبوك',
+    tiktok: 'تيك توك',
+    linkedin: 'لينكدإن',
+    youtube: 'يوتيوب',
+    whatsapp: 'واتساب',
+  },
+  en: {
+    instagram: 'Instagram',
+    facebook: 'Facebook',
+    tiktok: 'TikTok',
+    linkedin: 'LinkedIn',
+    youtube: 'YouTube',
+    whatsapp: 'WhatsApp',
+  },
+} as const;
+function socialChips(l: Locale): string {
+  const items: { id: keyof typeof SOCIAL_ICONS; url: string }[] = [];
+  for (const [host, id] of SOCIAL_HOST) {
+    const url = SOCIAL_SAME_AS.find(u => new URL(u).hostname.endsWith(host));
+    if (url) items.push({ id, url });
+  }
+  if (BRAND.contact.whatsapp) items.push({ id: 'whatsapp', url: whatsappUrl() });
+  const chip = ({ id, url }: (typeof items)[number]) => {
+    const ic = SOCIAL_ICONS[id];
+    const label =
+      l === 'ar'
+        ? `${SOCIAL_NAME.ar[id]} ${BRAND.company.shortNameAr}`
+        : `${BRAND.company.shortNameEn} on ${SOCIAL_NAME.en[id]}`;
+    return `<a class="ebda-social-chip" href="${esc(url)}" aria-label="${esc(label)}" rel="me noopener" target="_blank"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="${ic.hex}" d="${ic.path}"/></svg></a>`;
+  };
+  return `<nav class="ebda-social" aria-label="${l === 'ar' ? 'حساباتنا' : 'Our profiles'}">${items.map(chip).join('')}</nav>`;
+}
+
+/** System journey (design language v2.1 pattern; foundation-consumer TODO: use journeyHtml from @ebda/foundation once #201 ships, this adds the product tag). Real text in an <ol>, icons authored, no photo. */
+const J = (d: string) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const JOURNEY_ICONS = [
+  J('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>'),
+  J(
+    '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4M17 18h4"/>'
+  ),
+  J('<path d="M4 8l2-4h12l2 4"/><path d="M5 8v12h14V8"/><path d="M9 20v-6h6v6"/>'),
+  J('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 13l3 3 5-6"/>'),
+  J(
+    '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.5"/><circle cx="17" cy="17.5" r="1.5"/>'
+  ),
+];
+function journey(l: Locale): string {
+  const h = COPY[l].home.journey;
+  const li = h.steps
+    .map(
+      (st, i) =>
+        `<li style="--i:${i}">${JOURNEY_ICONS[i]}<span class="ebda-journey-tag">${esc(st.tag)}</span><span class="ebda-journey-text">${esc(st.text)}</span><span data-state>${esc(h.done)}</span>${i < h.steps.length - 1 ? '<span class="ebda-journey-line" aria-hidden="true"></span>' : ''}</li>`
+    )
+    .join('');
+  return `<ol class="ebda-journey" aria-label="${esc(h.label)}">${li}</ol>`;
+}
 
 export interface Page {
   path: string;
@@ -153,7 +224,7 @@ function footer(l: Locale) {
     `<div><h2>${h}</h2><ul>${items.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('')}</ul></div>`;
   const year = new Date().getUTCFullYear();
   return `<footer class="foot"><div class="wrap foot-in">
-<div class="foot-brand"><p class="foot-name">${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</p><p>${c.tag}</p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></div>
+<div class="foot-brand"><p class="foot-name">${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</p><p>${c.tag}</p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p>${socialChips(l)}</div>
 ${col(c.studio, [
   [nav.about, pagePath(l, 'about')],
   [nav.contact, pagePath(l, 'contact')],
@@ -196,17 +267,17 @@ function home(l: Locale): Page {
     h = c.home;
   const storeName = h.store.name;
   const main = `
-<section class="hero"><div class="wrap hero-grid">
+<section class="hero"><div class="wrap">
 <div class="hero-copy"><p class="mono-label">${h.label}</p><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p>
 <p class="actions"><a class="btn btn-gold" href="#products">${h.ctaProducts}</a><a class="link-arrow" href="${pagePath(l, 'contact')}">${h.ctaContact}</a></p></div>
-<figure class="shot"><img src="/img/store-demo-800.webp" srcset="/img/store-demo-800.webp 800w, /img/store-demo-1400.webp 1400w" sizes="(min-width: 900px) 46vw, 92vw" width="1400" height="656" alt="${esc(h.shotCaption)}" fetchpriority="high"><figcaption>${esc(h.shotCaption)}</figcaption></figure>
 </div>
+<div class="wrap hero-journey"><h2 class="vh">${h.journey.label}</h2>${journey(l)}</div>
 <div class="wrap"><dl class="facts">${h.facts.map(f => `<div><dt dir="ltr">${esc(f.k)}</dt><dd>${esc(f.v)}</dd></div>`).join('')}</dl></div></section>
 <section class="band-night" id="products"><div class="wrap">
 <h2>${h.productsH}</h2><p class="sub">${h.productsLead}</p>
 <div class="prod"><div class="prod-copy"><h3>${esc(storeName)}</h3><p>${esc(h.store.blurb)}</p><ul>${h.store.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
 <p class="actions"><a class="btn btn-gold" href="${STORE_SIGNUP_URL}">${h.store.cta}</a><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.store.more)}</a></p></div>
-<figure class="shot shot-night"><img src="/img/store-demo-b-800.webp" srcset="/img/store-demo-b-800.webp 800w, /img/store-demo-b-1400.webp 1400w" sizes="(min-width: 900px) 46vw, 92vw" width="1400" height="656" alt="${esc(h.shotCaption)}" loading="lazy" decoding="async"></figure></div>
+<figure class="shot shot-night"><img src="/img/store-demo-b-800.webp" srcset="/img/store-demo-b-800.webp 800w, /img/store-demo-b-1400.webp 1400w" sizes="(min-width: 900px) 46vw, 92vw" width="1400" height="656" alt="${esc(h.storeAlt)}" loading="lazy" decoding="async"></figure></div>
 <div class="prod prod-rev"><div class="prod-copy"><h3>${esc(h.chat.name)}</h3><p>${esc(h.chat.blurb)}</p><ul>${h.chat.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
 <p class="actions"><a class="btn btn-line" href="${CHAT_URL}">${esc(h.chat.cta)}</a><a class="link-arrow" href="${chatPageUrl(l)}">${esc(h.chat.more)}</a></p></div>
 <figure class="shot shot-night"><img src="/img/chat-inbox-${l}.svg" width="640" height="420" alt="${esc(h.chat.alt)}" loading="lazy" decoding="async"></figure></div>
@@ -415,7 +486,7 @@ function contact(l: Locale): Page {
 <div class="cf-hp" aria-hidden="true"><input type="text" name="${CONTACT_HONEYPOT_FIELD}" tabindex="-1" autocomplete="off"></div>
 <div class="cf-row cf-consent"><input id="cf-consent" name="consent" type="checkbox" required><label for="cf-consent">${f.consentBefore}<a href="${legalUrl(l, 'privacy')}">${f.consentLink}</a>${f.consentAfter}</label></div>
 <button class="btn btn-gold" type="submit">${f.submit}</button></form></div>
-<aside class="contact-side"><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p></aside></div></section>`;
+<aside class="contact-side"><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p><h2>${c.followH}</h2>${socialChips(l)}</aside></div></section>`;
   const ld = [
     orgNode(l),
     {

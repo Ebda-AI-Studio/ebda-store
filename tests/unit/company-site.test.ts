@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BRAND } from '../../packages/shared/src/brand';
+import { BRAND, SOCIAL_SAME_AS } from '../../packages/shared/src/brand';
 
 /** ebdaaistudio.com (apps/company, Ruling DOMAINS-1): the built static site. */
 const OUT = 'apps/company/out';
@@ -66,9 +66,12 @@ describe('company site pages', () => {
       );
       for (const s of scripts) expect(s, f).toContain('src="/contact.js"');
       // visible copy only: the Organization `sameAs` list legitimately holds the studio's social profile URLs
-      expect(html.replace(/<script.*?<\/script>/gs, ''), f).not.toMatch(
-        /cloudflare|gemini|posthog|facebook/i
-      );
+      expect(
+        html
+          .replace(/<script.*?<\/script>/gs, '')
+          .replace(/<a class="ebda-social-chip".*?<\/a>/gs, ''),
+        f
+      ).not.toMatch(/cloudflare|gemini|posthog|facebook/i);
     }
   });
 
@@ -111,5 +114,63 @@ describe('company site pages', () => {
     ).not.toMatch(/[؀-ۿ]/);
     expect(read('index.html')).toContain('https://ebda.app/privacy/');
     expect(read('en/index.html')).toContain('https://ebda.app/en/legal/');
+  });
+
+  it('link audit: no dead anchors, no duplicate target inside one nav/column block, language switch lands on the equivalent page', () => {
+    for (const f of walk(OUT).filter(f => f.endsWith('index.html'))) {
+      const html = readFileSync(f, 'utf8');
+      expect(html, f).not.toMatch(/href="#?"/);
+      for (const block of html.matchAll(/<(?:ul|nav)[^>]*>(.*?)<\/(?:ul|nav)>/gs)) {
+        const hrefs = [...block[1].matchAll(/href="([^"]+)"/g)].map(m => m[1]);
+        expect(new Set(hrefs).size, `${f}: duplicate link in one block`).toBe(hrefs.length);
+      }
+      const sw = /<a class="lang" href="([^"]+)" hreflang="(ar|en)"/.exec(html);
+      expect(sw, f).not.toBeNull();
+      const here = f.slice(OUT.length + 1).replace(/index\.html$/, '');
+      const expected = here.startsWith('en/') ? '/' + here.slice(3) : '/en/' + here;
+      expect(sw![1], f).toBe(expected);
+    }
+  });
+
+  it('home hero is the system journey: an <ol> of 5 real-text steps with product tags, no image, no screenshot', () => {
+    for (const [file, first, last] of [
+      ['index.html', 'عميل بعت على واتساب: عندكم مقاس ٣٨؟', 'الطلب اتشحن'],
+      [
+        'en/index.html',
+        'A customer messages on WhatsApp: do you have size 38?',
+        'The order is shipped',
+      ],
+    ]) {
+      const html = read(file);
+      const hero = /<section class="hero">(.*?)<\/section>/s.exec(html)![1];
+      const ol = /<ol class="ebda-journey"[^>]*>(.*?)<\/ol>/s.exec(hero)![1];
+      expect(ol.match(/<li /g)).toHaveLength(5);
+      expect(ol).toContain(first);
+      expect(ol).toContain(last);
+      expect(ol.match(/ebda-journey-tag/g)).toHaveLength(5);
+      expect(ol.match(/ebda-journey-line/g)).toHaveLength(4);
+      expect(hero).not.toMatch(/<img|<picture|<video/);
+    }
+  });
+
+  it('social chips: official marks, only real profiles, accessible name, new tab with noopener, no X', () => {
+    const ar = read('contact/index.html');
+    const chips = [
+      ...ar.matchAll(
+        /<a class="ebda-social-chip" href="([^"]+)" aria-label="([^"]+)" rel="me noopener" target="_blank">/g
+      ),
+    ];
+    const urls = chips.map(c => c[1]);
+    for (const u of SOCIAL_SAME_AS) expect(urls).toContain(u);
+    expect(urls.some(u => u.startsWith('https://wa.me/'))).toBe(true);
+    expect(urls.some(u => /twitter\.com|x\.com/.test(u))).toBe(false);
+    expect(chips.map(c => c[2])).toContain('إنستجرام ابدأ ستوديو للذكاء الاصطناعي');
+    expect(read('en/index.html')).toContain('aria-label="Ebda AI Studio on LinkedIn"');
+    for (const hex of ['#FF0069', '#0866FF', '#0A66C2', '#FF0000', '#25D366', '#000000'])
+      expect(ar).toContain(`fill="${hex}"`);
+    expect(read('site.css')).toMatch(
+      /\.ebda-social-chip\s*\{[^}]*inline-size:\s*var\(--ebda-chip-size\)/s
+    );
+    expect(read('site.css')).toContain('--ebda-chip-size: 44px');
   });
 });
