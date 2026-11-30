@@ -131,7 +131,7 @@ describe('brand module nav data', () => {
       // a phone gets one «all legal pages» link in place of the long list (the desktop-only links keep the Chat documents reachable)
       expect(f.columns.find(c => c.id === 'legal')!.links.filter(l => l.phoneOnly)).toHaveLength(1);
       // the company site is one footer link (Ruling DOMAINS-1130)
-      expect(col('studio')).toContain(BRAND.domains.company);
+      expect(col('studio')).toContain(`https://${BRAND.hosts.company}`);
       // the Chat documents are reachable from the footer (audit P1-4)
       for (const d of ['whatsapp-terms', 'whatsapp-privacy', 'whatsapp-dpa'])
         expect(

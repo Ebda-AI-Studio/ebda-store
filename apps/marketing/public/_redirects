@@ -9,8 +9,8 @@
 /en/compare/salla/ /en/features/ 301
 
 # Ruling MKT-1130-SERVICES-1 + DOMAINS-1130: the marketing, design and events service lines and the /services index left ebda.app (ebda.app sells software only);
-# they live on the company site (BRAND.domains.company). Every old URL, in all slash forms and both locales (and the old /ar prefix), goes to the matching page there in ONE hop.
-# tests/unit/marketing-services-removed.test.ts pins the targets to BRAND.domains.company.
+# they live on the company site (BRAND.hosts.company). Every old URL, in all slash forms and both locales (and the old /ar prefix), goes to the matching page there in ONE hop.
+# tests/unit/marketing-services-removed.test.ts pins the targets to BRAND.hosts.company.
 /services https://ebdaaistudio.com/services/ 301
 /services/ https://ebdaaistudio.com/services/ 301
 /services/marketing https://ebdaaistudio.com/services/marketing/ 301

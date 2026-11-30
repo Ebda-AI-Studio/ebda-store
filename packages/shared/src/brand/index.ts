@@ -209,8 +209,6 @@ export const BRAND = {
   },
   domains: {
     marketing: 'ebda.app',
-    /** The COMPANY site (Ruling DOMAINS-1130): Ebda AI Studio's own site, home of the marketing, design and events services. */
-    company: 'https://ebdaaistudio.com',
     /**
      * The Ebda Store merchant app (sign-up, plan, payment, onboarding, dashboard).
      * `admin.ebda.app` is RETIRED (Ruling HOST-STORE-1): no surface, reserved slug, 404.
@@ -1018,7 +1016,7 @@ export function siteFooter(lang: NavLang): {
           {
             id: 'company',
             label: L(lang, 'ابدأ ستوديو', 'Ebda AI Studio'), // C3-allow: the company-site link text, the design brief's exact wording
-            href: BRAND.domains.company,
+            href: `https://${BRAND.hosts.company}`,
           },
           {
             id: 'security-txt',

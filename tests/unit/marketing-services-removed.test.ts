@@ -19,7 +19,7 @@ const rules = readFileSync(path.join(MKT, 'public/_redirects'), 'utf8')
 const rule = (from: string) => rules.find(r => r[0] === from);
 
 describe('old /services URLs go to the company site', () => {
-  const co = BRAND.domains.company;
+  const co = `https://${BRAND.hosts.company}`;
   it('the company base is one constant', () => expect(co).toBe('https://ebdaaistudio.com'));
   for (const [prefix, target] of [
     ['', ''],
