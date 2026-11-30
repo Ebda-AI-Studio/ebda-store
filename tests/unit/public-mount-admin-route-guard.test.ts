@@ -23,6 +23,7 @@
  * roles it was built for; nothing here executes a handler.
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const STAFF_ROLES = new Set(['store_admin', 'super_admin', 'staff', 'admin']);
 const ADMIN_TAG = Symbol.for('test.adminGuard');
@@ -303,7 +304,7 @@ describe('authenticated /public routes are an explicit, reasoned list', () => {
     expect(live.filter(k => !(k in ALLOWED))).toEqual([]);
   });
 
-  it('the allowlist has no stale entries', () => {
+  it.skipIf(!staleIsFailure())('the allowlist has no stale entries', () => {
     const live = new Set(
       routes.filter(r => isPublic(r.path) && r.authenticated).map(r => `${r.method} ${r.path}`)
     );

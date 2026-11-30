@@ -10,6 +10,7 @@ import {
   composeStoreTheme,
   REGION,
   BRAND,
+  storeHost,
   parseStoreHost,
   isReservedSlug,
   validateStoreSlugFormat,
@@ -623,10 +624,10 @@ async function fetchStoreBySlug(slug: string): Promise<StoreBody | null> {
 export async function resolveStoreBySlug(slug: string): Promise<ResolvedStore | null> {
   // A reserved or malformed slug is never a store: answer null without an API call.
   if (isReservedSlug(slug) || !validateStoreSlugFormat(slug).ok) return null;
-  // Epoch host = `<slug>.ebda.app`, what a `store-slug:<slug>` purge bumps (store-edge-cache.ts epochKeysForTag).
+  // Epoch host = the canonical `<slug>` store host, what a `store-slug:<slug>` purge bumps (store-edge-cache.ts epochKeysForTag).
   const body = await resolveResilient(
     `slug:${slug}`,
-    `${slug}.ebda.app`,
+    storeHost(slug),
     () => fetchStoreBySlug(slug),
     resolveDeps()
   );

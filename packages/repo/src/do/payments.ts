@@ -1436,10 +1436,45 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
   };
   const raise = completed && p.status !== 'refunded';
   const newStatus = raise ? (s.isFullRefund ? 'refunded' : 'partially_refunded') : p.status;
+  // M13 / MONEY-FACT-1: a provider refund or chargeback that exceeds the charge is an external money fact. It is recorded IN FULL (the
+  // payment event and `metadata.refundExcessMinor` carry the provider's amount and the overshoot), the `refunded_amount` bookkeeping column is
+  // CLAMPED to what was charged, a P1 alert is raised, and the write is never aborted (an abort would lose the debit). One writer owns this clamp.
+  const overMinor = raise ? Math.max(0, s.settledTotal - p.amount) : 0;
+  const bookedTotal = raise ? Math.min(s.settledTotal, p.amount) : p.refunded_amount;
+  const nextMeta = overMinor > 0 ? { ...next, refundExcessMinor: overMinor } : next;
   db.run(
     'UPDATE payments SET metadata = ?, status = ?, refunded_amount = ?, updated_at = ? WHERE id = ?',
-    [JSON.stringify(next), newStatus, raise ? s.settledTotal : p.refunded_amount, now, p.id]
+    [JSON.stringify(nextMeta), newStatus, bookedTotal, now, p.id]
   );
+  if (overMinor > 0) {
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'refund_exceeds_charge',
+      provider: input.provider,
+      details: {
+        refundId: r.refundId,
+        eventMinor: r.amount ?? null,
+        settledMinor: s.settledTotal,
+        chargedMinor: p.amount,
+        overMinor,
+      },
+      now,
+    });
+    alerts.push({
+      kind: 'refund_exceeds_charge',
+      paymentId: p.id,
+      orderId: p.order_id,
+      body: `Order ${o.order_number}: ${input.provider} reports refunds totalling ${s.settledTotal} piastres on a payment of ${p.amount} (${overMinor} over). Recorded in full; the payment's refunded amount is held at the charge. Reconcile with the provider.`,
+      context: {
+        severity: 'P1',
+        refundId: r.refundId,
+        eventMinor: r.amount ?? null,
+        overMinor,
+      },
+    });
+  }
   const orderAlreadyReversed = o.status === 'refunded';
   if (completed && !orderAlreadyReversed && s.isFullRefund) {
     // The gateway SAYS the money went back: that is an external fact, recorded and never rejected (CF-PAY-1). An order

@@ -9,6 +9,22 @@
  * elsewhere; `tests/unit/no-force-branding.test.ts` guards against inherited third-party brand strings.
  */
 
+/**
+ * The studio's public profiles (Instagram, Facebook, TikTok, LinkedIn, YouTube). This file is a raw-TS entry with no imports
+ * (shared-raw-ts-entries-self-contained; the Workers test runtime and wrangler alias `@ebda/shared` as a FILE, so a subpath
+ * import cannot resolve there), so the list is mirrored from the foundation's `EBDA.social`, and
+ * tests/unit/social-from-foundation.test.tsx fails on any drift from the vendored data. WhatsApp is a contact line, not a profile.
+ */
+const SOCIAL_PROFILES: readonly { id: string; label: string; url: string }[] = [
+  { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/ebdaai.studio/' },
+  { id: 'facebook', label: 'Facebook', url: 'https://www.facebook.com/ebdaaistudio' },
+  { id: 'tiktok', label: 'TikTok', url: 'https://www.tiktok.com/@ebdaaistudio' },
+  { id: 'linkedin', label: 'LinkedIn', url: 'https://www.linkedin.com/company/ebda-ai-studio/' },
+  { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@EbdaAIStudio' },
+];
+/** Organization JSON-LD `sameAs`: the same list, as URLs. */
+export const SOCIAL_SAME_AS: string[] = SOCIAL_PROFILES.map(a => a.url);
+
 export const BRAND = {
   name: 'Ebda AI Studio',
   nameAr: 'ابدأ ستوديو للذكاء الاصطناعي',
@@ -178,6 +194,12 @@ export const BRAND = {
     storeApp: 'store.ebda.app',
     api: 'api.ebda.app',
     orders: 'orders.ebda.app',
+    /**
+     * THE storefront base domain setting (Ruling DOMAINS-1, 2026-11-30): the suffix of every merchant's free store host
+     * (`<slug>${storeSuffix}`). Every URL builder reads this. TO FLIP to ebda.store once the zone is live: change this ONE
+     * value to '.ebda.store' (the old suffix stays accepted below and 301s behind LEGACY_STORE_HOST_REDIRECT). Plan:
+     * business/ebda/plans/2026-11-30-domains-company-and-storefronts.md.
+     */
     storeSuffix: '.ebda.app',
     docs: 'docs.ebda.app',
     help: 'help.ebda.app',
@@ -188,6 +210,19 @@ export const BRAND = {
     whatsappApp: 'wa.ebda.app',
     /** The shared Ebda AI Studio sign-in (ID-1). */
     accounts: 'accounts.ebda.app',
+  },
+  /**
+   * Host policy added by Ruling DOMAINS-1 (2026-11-30), kept OUT of `domains` because `domains` is parity-checked against the vendored
+   * foundation `EBDA.domains` (tests/unit/foundation-brand-parity.test.ts, Ruling FDN-VENDOR-1).
+   * Foundation-consumer follow-up: move these three into ebda-foundation `EBDA.domains`, re-vendor, then fold this object back into `domains`.
+   */
+  hosts: {
+    /** Every suffix tenant resolution may accept as a free store host. Whether a non-`.ebda.app` one is TRUSTED is `storeSuffixes()` (EBDA_STORE_ZONE_ENABLED). */
+    acceptedStoreSuffixes: ['.ebda.app', '.ebda.store'],
+    /** Cloudflare-for-SaaS fallback origin: the CNAME target of a merchant's custom domain. Stays in the ebda.app zone whatever `domains.storeSuffix` is. */
+    customDomainTarget: 'cf.ebda.app',
+    /** The company home (Ebda AI Studio: who we are, services, links to the products). Its own zone; never serves a store. ONE definition. */
+    company: 'ebdaaistudio.com',
   },
   /**
    * The ONE public contact address (footer, contact page). hello@, ahlan@, privacy@ and security@ all receive mail
@@ -340,7 +375,7 @@ export function brandAppIconSvg(): string {
   );
 }
 
-/** Free storefront hostname for a slug: `<slug>.ebda.app`. */
+/** Free storefront hostname for a slug on the canonical base domain: `<slug>${BRAND.domains.storeSuffix}`. */
 export function storeHost(slug: string): string {
   return `${slug.trim().toLowerCase()}${BRAND.domains.storeSuffix}`;
 }
@@ -350,11 +385,86 @@ export function storeOrigin(slug: string): string {
   return brandUrl(storeHost(slug));
 }
 
-/** True for `ebda.app` itself or any `*.ebda.app` host (port stripped, case-insensitive). */
+/** The env var that arms every `.ebda.store` trust decision. Default OFF: nothing under ebda.store is trusted until Ahmad's zone is live. */
+const STORE_ZONE_ENV = 'EBDA_STORE_ZONE_ENABLED';
+
+type EnvLike = Record<string, string | undefined>;
+const ambientEnv = (): EnvLike | undefined =>
+  typeof process !== 'undefined' ? (process.env as EnvLike) : undefined;
+
+/** True only when the env var is exactly `true`. Read per call (Workers expose env at request time, never at module scope). */
+function storeZoneEnabled(env?: EnvLike): boolean {
+  return (env ?? ambientEnv())?.[STORE_ZONE_ENV] === 'true';
+}
+
+/**
+ * Store suffixes this deployment TRUSTS (Ruling DOMAINS-1, review of #1163): the canonical suffix, plus every accepted
+ * suffix that lives in a zone we already own (`.ebda.app`), plus the others only while `EBDA_STORE_ZONE_ENABLED=true`.
+ * With the flag off `.ebda.store` is not here, so the resolver, credentialed CORS, every CSP source list, cache purges and
+ * the redirect all ignore it. EVERY call site that trusts a store suffix reads this; none reads `acceptedStoreSuffixes`
+ * directly except the own-host guard below (which is deliberately wider, never narrower).
+ */
+export function storeSuffixes(env?: EnvLike): string[] {
+  const d = BRAND.domains;
+  const enabled = storeZoneEnabled(env);
+  const ownZone = `.${d.marketing}`;
+  // A flipped constant without the env var must not silently trust (or silently drop) a zone: fail loud on the first request
+  // and at deploy-config generation (scripts/cf-routes.cjs), never serve a half-flipped state.
+  if (d.storeSuffix !== ownZone && !enabled) {
+    throw new Error(
+      `BRAND.domains.storeSuffix is ${d.storeSuffix} but ${STORE_ZONE_ENV} is not "true": set the variable on this Worker (web, api and admin) before flipping the constant`
+    );
+  }
+  const trusted = BRAND.hosts.acceptedStoreSuffixes.filter(s => s === ownZone || enabled);
+  return [d.storeSuffix, ...trusted.filter(s => s !== d.storeSuffix)];
+}
+
+const normalizeHostForSuffix = (host: string) =>
+  host.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+
+/** The TRUSTED store suffix `host` ends with (port stripped, case-insensitive), or null. */
+export function matchStoreSuffix(host: string | null | undefined, env?: EnvLike): string | null {
+  if (!host) return null;
+  const h = normalizeHostForSuffix(host);
+  return storeSuffixes(env).find(s => h.endsWith(s)) ?? null;
+}
+
+/**
+ * True when `host` is the bare store base domain or sits under an accepted suffix that is NOT trusted right now
+ * (`<x>.ebda.store` while the zone flag is off). Such a host is never a store, never a custom domain: fail closed.
+ */
+export function isUntrustedStoreHost(host: string | null | undefined, env?: EnvLike): boolean {
+  if (!host) return false;
+  const h = normalizeHostForSuffix(host);
+  const trusted = storeSuffixes(env);
+  return BRAND.hosts.acceptedStoreSuffixes
+    .filter(s => !trusted.includes(s))
+    .some(s => h === s.slice(1) || h.endsWith(s));
+}
+
+/** True when `host` is a free store host under a trusted suffix that is NOT the canonical one (the 301 source). */
+export function isLegacyStoreHost(host: string | null | undefined, env?: EnvLike): boolean {
+  const m = matchStoreSuffix(host, env);
+  return m !== null && m !== BRAND.domains.storeSuffix;
+}
+
+/**
+ * True for hosts we own or reserve: the apex, the company home, any host under them, and every ACCEPTED store suffix
+ * (trusted or not: this is an own-host guard, so it stays wide whatever the flag says). Used by the webhook SSRF guard and
+ * to refuse brand hosts as merchant custom domains. Port stripped, case-insensitive, one trailing dot ignored.
+ */
 export function isBrandHost(host: string | null | undefined): boolean {
   if (!host) return false;
-  const h = host.toLowerCase().replace(/:\d+$/, '');
-  return h === BRAND.domains.marketing || h.endsWith(BRAND.domains.storeSuffix);
+  const h = normalizeHostForSuffix(host);
+  const apex = BRAND.domains.marketing;
+  const company = BRAND.hosts.company;
+  return (
+    h === apex ||
+    h === company ||
+    h.endsWith(`.${company}`) ||
+    h.endsWith(`.${apex}`) ||
+    BRAND.hosts.acceptedStoreSuffixes.some(s => h === s.slice(1) || h.endsWith(s))
+  );
 }
 
 /** RFC 5322 `From:` value, e.g. `Ebda Store <no-reply@ebda.app>` (store mail) or `Ebda AI Studio <...>` (account mail). */
@@ -858,6 +968,8 @@ export function siteFooter(lang: NavLang): {
     name: string;
     mission: string;
     contacts: { id: string; label: string; value: string; href: string }[];
+    /** Official profiles, from the foundation's `EBDA.social` (never retyped here). */
+    social: { id: string; label: string; href: string; ariaLabel: string }[];
   };
   columns: SiteFooterColumn[];
   copyright: (year: number) => string;
@@ -892,6 +1004,16 @@ export function siteFooter(lang: NavLang): {
           href: whatsappUrl(),
         },
       ],
+      social: SOCIAL_PROFILES.map(a => ({
+        id: a.id,
+        label: a.label,
+        href: a.url,
+        ariaLabel: L(
+          lang,
+          `ابدأ ستوديو للذكاء الاصطناعي على ${a.label}`,
+          `Ebda AI Studio on ${a.label}`
+        ),
+      })),
     },
     columns: [
       {
@@ -1054,6 +1176,14 @@ export function siteNavHtml(
   );
 }
 
+const socialHtml = (f: ReturnType<typeof siteFooter>) =>
+  `<ul class="sf-social">${f.brand.social
+    .map(
+      a =>
+        `<li><a href="${esc(a.href)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(a.ariaLabel)}">${esc(a.label)}</a></li>`
+    )
+    .join('')}</ul>`;
+
 const colHtml = (c: SiteFooterColumn) =>
   `<nav class="sf-col" aria-labelledby="sf-${c.id}"><h2 id="sf-${c.id}">${esc(c.title)}</h2><ul>${c.links
     .map(l => `<li><a href="${esc(l.href)}">${esc(l.label)}</a></li>`)
@@ -1070,7 +1200,7 @@ export function siteFooterHtml(lang: NavLang, markHtml: string, year: number): s
     .join('');
   return (
     `<footer class="site-footer band-dark sf"><div class="wrap">` +
-    `<div class="sf-grid"><div class="sf-brand"><p class="sf-name">${markHtml}<span>${esc(f.brand.name)}</span></p><p class="sf-mission">${esc(f.brand.mission)}</p><dl class="sf-contact">${contacts}</dl></div>` +
+    `<div class="sf-grid"><div class="sf-brand"><p class="sf-name">${markHtml}<span>${esc(f.brand.name)}</span></p><p class="sf-mission">${esc(f.brand.mission)}</p><dl class="sf-contact">${contacts}</dl>${socialHtml(f)}</div>` +
     f.columns.map(colHtml).join('') +
     `</div><div class="sf-bottom"><p class="muted small">${esc(f.copyright(year))}</p></div></div></footer>`
   );
@@ -1349,6 +1479,9 @@ export const SITE_FOOTER_CSS = `
 .sf-contact{margin:0;display:grid;gap:10px}
 .sf-contact dt{color:#a9b1af;font-size:.8125rem}
 .sf-contact dd{margin:0}
+.sf-social{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px}
+.sf-social a{display:inline-block;padding:10px 0;min-height:44px;color:#f3f5f4}
+.sf-social a:hover{color:${BRAND.colors.lift}}
 .sf-col h2{font-size:.8125rem;font-weight:600;letter-spacing:.04em;color:${BRAND.colors.lift};margin:0 0 10px}
 html[lang=ar] .sf-col h2{letter-spacing:0}
 .sf-col ul{list-style:none;margin:0;padding:0;display:grid}

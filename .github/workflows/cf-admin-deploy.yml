@@ -74,6 +74,7 @@ jobs:
         env:
           OPENNEXT_CACHE: 'false'
           CF_SETUP_SKIP_DEPS: '1'
+          EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}
         run: |
           bash scripts/cf-setup-local.sh admin
           bash scripts/assert-cf-cache-bindings.sh admin
@@ -101,7 +102,7 @@ jobs:
         timeout-minutes: 15
         working-directory: apps/admin
         run: |
-          npx wrangler deploy --var BUILD_COMMIT_SHA:$GITHUB_SHA
+          npx wrangler deploy --var BUILD_COMMIT_SHA:$GITHUB_SHA --var "EBDA_STORE_ZONE_ENABLED:${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}"
       - name: Verify the live Worker serves THIS build, roll back automatically if not
         # Ruling DEPLOY-SAFETY-2. Poll (right after `wrangler deploy` the edge can still serve the
         # previous version for a few seconds). Identity: /_next/static/<BUILD_ID>/_buildManifest.js
