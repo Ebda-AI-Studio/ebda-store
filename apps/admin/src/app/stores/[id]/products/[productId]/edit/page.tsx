@@ -1030,7 +1030,7 @@ export default function EditProductPage() {
                       updateField('nameAr', v);
                       if (nameError) setNameError(null);
                     },
-                    placeholder: tFields('namePlaceholder'),
+                    placeholder: primaryLang === 'ar' ? tFields('namePlaceholder') : undefined,
                     badge: aiBadge('nameAr', true),
                   }}
                   en={{
@@ -1039,7 +1039,7 @@ export default function EditProductPage() {
                       updateField('name', v);
                       if (nameError) setNameError(null);
                     },
-                    placeholder: tFields('namePlaceholder'),
+                    placeholder: primaryLang === 'en' ? tFields('namePlaceholder') : undefined,
                     badge: aiBadge('name', true),
                   }}
                   assist={translateAssist('name', 'product-name', 'name', 'nameAr')}
@@ -1053,13 +1053,15 @@ export default function EditProductPage() {
                   ar={{
                     value: formData.descriptionAr,
                     onChange: v => updateField('descriptionAr', v),
-                    placeholder: tFields('descriptionPlaceholder'),
+                    placeholder:
+                      primaryLang === 'ar' ? tFields('descriptionPlaceholder') : undefined,
                     badge: aiBadge('descriptionAr', true),
                   }}
                   en={{
                     value: formData.description,
                     onChange: v => updateField('description', v),
-                    placeholder: tFields('descriptionPlaceholder'),
+                    placeholder:
+                      primaryLang === 'en' ? tFields('descriptionPlaceholder') : undefined,
                     badge: aiBadge('description', true),
                   }}
                   assist={
@@ -1080,7 +1082,7 @@ export default function EditProductPage() {
                   ar={{
                     value: formData.excerptAr,
                     onChange: v => updateField('excerptAr', v),
-                    placeholder: tFields('excerptPlaceholder'),
+                    placeholder: primaryLang === 'ar' ? tFields('excerptPlaceholder') : undefined,
                     // No storeId/productId on purpose: `excerpt` is written by the standalone bulk-ai-excerpt sweep,
                     // not the AI_AUTOFILL_FIELDS autopilot list, so the reset-field endpoint cannot regenerate it.
                     // Omitting the ids keeps the badge display-only.
@@ -1089,7 +1091,7 @@ export default function EditProductPage() {
                   en={{
                     value: formData.excerpt,
                     onChange: v => updateField('excerpt', v),
-                    placeholder: tFields('excerptPlaceholder'),
+                    placeholder: primaryLang === 'en' ? tFields('excerptPlaceholder') : undefined,
                     badge: aiBadge('excerpt', false),
                   }}
                   assist={translateAssist('excerpt', 'free', 'excerpt', 'excerptAr')}

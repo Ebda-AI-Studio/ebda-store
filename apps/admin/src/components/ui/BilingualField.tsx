@@ -95,7 +95,8 @@ export function BilingualField({
         };
         return (
           <div key={lang} className="flex min-w-0 flex-col gap-1" data-side={lang}>
-            <div className="relative">
+            {/* Each side lays out in its own direction, so the tag sits at the start edge of ITS text. */}
+            <div className="relative" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
               <span
                 id={tagId}
                 lang={lang}

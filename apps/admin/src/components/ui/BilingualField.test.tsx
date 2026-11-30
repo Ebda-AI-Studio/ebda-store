@@ -87,4 +87,14 @@ describe('BilingualField (B7.2)', () => {
     expect(screen.getByText('3 / 70')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe('لازم تكتب العنوان');
   });
+
+  it("lays each side out in its own direction, so the tag sits at the start of that side's text", () => {
+    const { container } = render(
+      <BilingualField label="الوصف" primary="ar" ar={side()} en={side()} />
+    );
+    const dirs = Array.from(container.querySelectorAll('[data-side]')).map(el =>
+      el.querySelector('.relative')!.getAttribute('dir')
+    );
+    expect(dirs).toEqual(['rtl', 'ltr']);
+  });
 });
