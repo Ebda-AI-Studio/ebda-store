@@ -3,7 +3,7 @@ import logger from '../lib/logger';
 import { sendAlert } from './alerts.service';
 
 /** Expected refusals of a shopper closing their own account: a 409 with a plain ar + en message, never a 500. */
-export const CLOSURE_REFUSALS: Record<string, { en: string; ar: string }> = {
+const CLOSURE_REFUSALS: Record<string, { en: string; ar: string }> = {
   ACCOUNT_HAS_OPEN_ORDERS: {
     en: 'You still have an order in progress. Close your account after it is delivered or cancelled.',
     ar: 'لسه عندك طلب شغال. اقفل حسابك بعد ما يوصلك أو يتلغي.',
@@ -14,7 +14,7 @@ export const CLOSURE_REFUSALS: Record<string, { en: string; ar: string }> = {
   },
 };
 
-export const ERASURE_INCOMPLETE_MESSAGE = {
+const ERASURE_INCOMPLETE_MESSAGE = {
   en: 'We could not finish closing your account. It is locked and the closure will be completed within a day. Contact support if it is not.',
   ar: 'معرفناش نكمّل قفل حسابك. الحساب اتقفل مؤقتًا وهنكمّل القفل خلال يوم. كلّم الدعم لو ماخلصش.',
 };

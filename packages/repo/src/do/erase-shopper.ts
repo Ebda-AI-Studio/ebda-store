@@ -70,20 +70,14 @@ export function finalizeErasure(
 }
 
 /** Order / return states that are still in flight: closing the account under them would orphan a delivery or a refund. */
-export const OPEN_ORDER_STATUSES = [
+const OPEN_ORDER_STATUSES = [
   'pending',
   'awaiting_payment_confirmation',
   'confirmed',
   'processing',
   'shipped',
 ] as const;
-export const OPEN_RETURN_STATUSES = [
-  'pending',
-  'approved',
-  'shipped',
-  'received',
-  'inspecting',
-] as const;
+const OPEN_RETURN_STATUSES = ['pending', 'approved', 'shipped', 'received', 'inspecting'] as const;
 
 export const ANONYMIZED_ADDRESS = '{"anonymized":true}';
 

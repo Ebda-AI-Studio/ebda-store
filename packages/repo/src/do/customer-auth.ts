@@ -635,7 +635,7 @@ export function expiredDeleted(db: SyncSql, a: { before: number; limit: number }
 
 // ---- stuck closures: the identity half of a shopper erasure that did not land -------------------------------------------------
 /** A ledger row younger than this may belong to a closure still in flight; the sweep leaves it alone. */
-export const PENDING_ERASURE_MIN_AGE_MS = 10 * 60 * 1000;
+const PENDING_ERASURE_MIN_AGE_MS = 10 * 60 * 1000;
 const ERASURE_RETRY_DDL = `CREATE TABLE IF NOT EXISTS erasure_retry (
   user_id TEXT PRIMARY KEY, tries INTEGER NOT NULL, next_at INTEGER NOT NULL)`;
 

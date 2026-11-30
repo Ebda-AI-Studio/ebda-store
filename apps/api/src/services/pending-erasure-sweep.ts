@@ -2,9 +2,10 @@ import { sendAlert } from './alerts.service';
 import logger from '../lib/logger';
 
 /** Sweep tries after which a stuck closure pages a human (one P1 per user per try beyond this, throttled by title). */
+// pq-allow(unused-export): test seam, imported by apps/api/src/services/__tests__/pending-erasure-sweep.test.ts
 export const PENDING_ERASURE_ALERT_AFTER = 3;
 
-export interface PendingErasureDeps {
+interface PendingErasureDeps {
   storeIds: () => Promise<string[]>;
   list: (storeId: string) => Promise<Array<{ userId: string; tries: number }>>;
   /** Re-run the full shopper erasure (idempotent: saved ledger scope, idempotent steps). Throws on failure. */
