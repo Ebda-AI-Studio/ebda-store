@@ -1,28 +1,52 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { requestConfirm } from '@/hooks/useConfirm';
+import {
+  confirmLeaveIfDirty,
+  hasUnsavedChanges,
+  registerUnsavedGuard,
+} from '@/hooks/unsaved-navigation';
 import { useT } from '@/i18n/useT';
 
 /**
  * Unsaved-changes guard (UX audit #6). While `dirty` is true:
  *  - closing/reloading the tab asks the browser's own "leave site?" prompt (beforeunload);
  *  - clicking an in-app link to another page, or pressing the browser/phone Back, opens the admin's confirm dialog
- *    (`requestConfirm`, never `window.confirm`) in the page language.
- * "Stay" keeps the form; "Leave" proceeds. Programmatic `router.push` calls are NOT intercepted (the app router has no
- * hook for them), so a page that navigates itself after Save simply clears `dirty` first.
+ *    (`requestConfirm`, never `window.confirm`) in the page language;
+ *  - code that navigates without a link (command palette, sign-out, language switch) calls
+ *    `confirmLeaveIfDirty()` from `unsaved-navigation.ts`, which this hook registers with.
+ * "Stay" keeps the form; "Leave" proceeds. A bare `router.push` elsewhere in the app is NOT intercepted: route it
+ * through `confirmLeaveIfDirty()`.
  */
+
+/** History entry we park below the current page so the first Back lands on a same-URL entry we can intercept. */
+const SENTINEL = { __unsavedGuard: true };
+const isSentinel = (s: unknown) => !!(s as { __unsavedGuard?: boolean } | null)?.__unsavedGuard;
+
 /** The pending "drop the sentinel" timer; a guard that re-arms (autosave toggles `dirty` often) cancels it and reuses the entry. */
 let pendingPop: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * A sentinel was left in history below a page the app then pushed on top of (save, then router.push). Pressing Back
+ * from that page lands on the sentinel (same URL as the page before): skip it once so Back is not a dead press.
+ */
+let parkedHref: string | null = null;
+let skipperInstalled = false;
+function installSkipper() {
+  if (skipperInstalled) return;
+  skipperInstalled = true;
+  window.addEventListener('popstate', () => {
+    if (!parkedHref || hasUnsavedChanges()) return;
+    if (window.location.href !== parkedHref) return;
+    parkedHref = null;
+    window.history.back();
+  });
+}
 
 export function useUnsavedChangesGuard(dirty: boolean): void {
   const t = useT('components.unsavedGuard');
   // Always the latest copy without re-subscribing every listener on each render.
-  const copy = useRef({
-    object: t('object'),
-    consequence: t('consequence'),
-    confirmLabel: t('confirmLabel'),
-  });
+  const copy = useRef({ object: '', consequence: '', confirmLabel: '' });
   copy.current = {
     object: t('object'),
     consequence: t('consequence'),
@@ -31,24 +55,20 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
 
   useEffect(() => {
     if (!dirty) return;
-    let bypass = false; // set while we let a confirmed navigation through
+    const unregister = registerUnsavedGuard(() => copy.current);
+    const armedHref = window.location.href;
+    let leaving = false; // a confirmed Back is in flight: its popstate is ours, not the user's
     let asking = false;
-
-    const ask = () =>
-      requestConfirm({
-        object: copy.current.object,
-        consequence: copy.current.consequence,
-        confirmLabel: copy.current.confirmLabel,
-        tone: 'danger',
-      });
+    let confirmedLeave = false; // the merchant already said Leave: no second (browser) prompt for this exit
 
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (leaving || confirmedLeave) return;
       e.preventDefault();
       e.returnValue = '';
     };
 
     const onClick = (e: MouseEvent) => {
-      if (bypass || e.defaultPrevented || e.button !== 0) return;
+      if (e.defaultPrevented || e.button !== 0) return;
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
       if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
@@ -66,34 +86,66 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
       e.stopPropagation();
       if (asking) return;
       asking = true;
-      void ask().then(ok => {
+      void confirmLeaveIfDirty().then(ok => {
         asking = false;
         if (!ok) return;
-        bypass = true;
-        a.click(); // re-fire through the app's own Link handling
-        bypass = false;
+        confirmedLeave = true;
+        setTimeout(() => {
+          confirmedLeave = false;
+        }, 1000);
+        // Re-fire through the app's own Link handling with the guard out of the way for this one click.
+        document.removeEventListener('click', onClick, true);
+        try {
+          a.click();
+        } finally {
+          document.addEventListener('click', onClick, true);
+        }
       });
     };
 
     // Back / swipe-back: park one sentinel entry so the first Back lands on a same-URL entry we can intercept.
-    const sentinel = { __unsavedGuard: true };
     if (pendingPop) {
       clearTimeout(pendingPop);
       pendingPop = null;
     }
-    const alreadyParked = (window.history.state as { __unsavedGuard?: boolean } | null)
-      ?.__unsavedGuard;
-    if (!alreadyParked) window.history.pushState(sentinel, '', window.location.href);
+    parkedHref = null;
+    if (!isSentinel(window.history.state)) {
+      window.history.pushState(SENTINEL, '', window.location.href);
+    }
     let sentinelActive = true;
+    const lengthAfterArm = window.history.length;
+
+    const park = () => {
+      // Still on the same page after a confirmed Back: park a fresh sentinel so Back is guarded again.
+      if (window.location.href === armedHref && !isSentinel(window.history.state)) {
+        window.history.pushState(SENTINEL, '', window.location.href);
+        sentinelActive = true;
+      }
+    };
+
     const onPopState = () => {
-      if (!sentinelActive || bypass) return;
+      if (leaving) {
+        // Our own history.back() arrived. If the page stayed mounted (same URL), re-arm Back.
+        leaving = false;
+        sentinelActive = false;
+        queueMicrotask(park);
+        return;
+      }
+      if (!sentinelActive) return;
       sentinelActive = false; // the sentinel was just popped
-      void ask().then(ok => {
+      if (asking) return;
+      asking = true;
+      void confirmLeaveIfDirty().then(ok => {
+        asking = false;
         if (ok) {
-          bypass = true;
+          leaving = true;
           window.history.back();
+          // No popstate (nothing to go back to)? Do not stay "leaving" forever.
+          setTimeout(() => {
+            leaving = false;
+          }, 1000);
         } else {
-          window.history.pushState(sentinel, '', window.location.href);
+          window.history.pushState(SENTINEL, '', window.location.href);
           sentinelActive = true;
         }
       });
@@ -103,21 +155,22 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
     document.addEventListener('click', onClick, true);
     window.addEventListener('popstate', onPopState);
     return () => {
+      unregister();
       window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('click', onClick, true);
       window.removeEventListener('popstate', onPopState);
-      // Saved / reset while the sentinel is still on top: drop it so Back is not a dead press. Deferred, and only when
-      // the URL did not change: a save that is followed by a navigation (the page switcher) REPLACES the sentinel
+      // Saved / reset while the sentinel is still parked: drop it so Back is not a dead press. Deferred, and only
+      // when the URL did not change: a save followed by a navigation (the page switcher) REPLACES the sentinel
       // entry itself, and a `history.back()` fired first would land that navigation on the previous page.
       if (sentinelActive) {
-        const startHref = window.location.href;
         pendingPop = setTimeout(() => {
           pendingPop = null;
-          if (
-            window.location.href === startHref &&
-            (window.history.state as { __unsavedGuard?: boolean } | null)?.__unsavedGuard
-          ) {
+          if (window.location.href === armedHref && isSentinel(window.history.state)) {
             window.history.back();
+          } else if (window.location.href !== armedHref && window.history.length > lengthAfterArm) {
+            // A router.push landed on top of the sentinel: skip it when Back comes down to it.
+            parkedHref = armedHref;
+            installSkipper();
           }
         }, 300);
       }

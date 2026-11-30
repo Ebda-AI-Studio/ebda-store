@@ -109,4 +109,96 @@ describe('useUnsavedChangesGuard', () => {
       vi.useRealTimers();
     }
   });
+
+  it('after the merchant confirms Leave there is no second (browser) prompt for that exit', async () => {
+    requestConfirm.mockResolvedValue(true);
+    const { getByTestId } = render(<Probe dirty />);
+    fireEvent.click(getByTestId('other'));
+    await flush();
+    const ev = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  describe('Back / Forward (the history sentinel)', () => {
+    const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+    const path = () => window.location.pathname;
+    const isSentinel = () =>
+      !!(window.history.state as { __unsavedGuard?: boolean } | null)?.__unsavedGuard;
+
+    // [/prev, /page] then the guard parks a sentinel: [/prev, /page, /page(sentinel)]
+    beforeEach(async () => {
+      window.history.replaceState(null, '', '/prev');
+      window.history.pushState(null, '', '/page');
+      await wait(20);
+    });
+
+    it('Back while dirty opens the dialog and, on Stay, keeps the page and guards the next Back too', async () => {
+      requestConfirm.mockResolvedValue(false);
+      render(<Probe dirty />);
+      expect(isSentinel()).toBe(true);
+
+      window.history.back();
+      await wait(30);
+      expect(requestConfirm).toHaveBeenCalledTimes(1);
+      expect(path()).toBe('/page');
+      expect(isSentinel()).toBe(true); // re-parked
+
+      window.history.back(); // a second Back asks again (not a dead press, not an unguarded exit)
+      await wait(30);
+      expect(requestConfirm).toHaveBeenCalledTimes(2);
+      expect(path()).toBe('/page');
+    });
+
+    it('Back then Leave goes to the previous entry, with exactly one prompt', async () => {
+      requestConfirm.mockResolvedValue(true);
+      render(<Probe dirty />);
+      window.history.back();
+      await wait(60);
+      expect(requestConfirm).toHaveBeenCalledTimes(1);
+      expect(path()).toBe('/prev');
+    });
+
+    it('after Leave, if the page stays mounted, Back is guarded again (no stuck bypass)', async () => {
+      requestConfirm.mockResolvedValueOnce(true).mockResolvedValue(false);
+      // a page whose previous entry is the SAME url (soft navigation that keeps the component)
+      window.history.back();
+      await wait(30);
+      window.history.replaceState(null, '', '/page');
+      window.history.pushState(null, '', '/page');
+      await wait(20);
+      render(<Probe dirty />);
+      window.history.back();
+      await wait(60);
+      expect(requestConfirm).toHaveBeenCalledTimes(1);
+      window.history.back();
+      await wait(60);
+      expect(requestConfirm).toHaveBeenCalledTimes(2);
+    });
+
+    it('a clean form does not touch history at all', async () => {
+      const len = window.history.length;
+      render(<Probe dirty={false} />);
+      expect(window.history.length).toBe(len);
+      expect(isSentinel()).toBe(false);
+      window.history.back();
+      await wait(30);
+      expect(requestConfirm).not.toHaveBeenCalled();
+      expect(path()).toBe('/prev');
+    });
+
+    it('save then router.push: Back from the new page is not a dead press', async () => {
+      const { rerender } = render(<Probe dirty />);
+      rerender(<Probe dirty={false} />); // saved
+      window.history.pushState(null, '', '/other'); // router.push lands on top of the parked sentinel
+      await wait(350); // the deferred cleanup decides the sentinel is stranded
+      window.history.back(); // /other -> sentinel (/page) ... skipped ...
+      await wait(80);
+      expect(path()).toBe('/page');
+      expect(isSentinel()).toBe(false); // we are on the real /page entry: the next Back goes to /prev
+      window.history.back();
+      await wait(60);
+      expect(path()).toBe('/prev');
+    });
+  });
 });

@@ -967,3 +967,17 @@ test('leaving the editor with an unsaved edit asks first; staying keeps the edit
   await expect(page.getByTestId('builder')).toBeVisible();
   await expect(page).toHaveURL(/\/builder/);
 });
+
+test('Leave in the unsaved-changes dialog really leaves the editor', async ({ page }) => {
+  await openBuilder(page);
+  await openPage(page, 'product');
+  await page.route(/\/draft(\?.*)?$/, route =>
+    route.request().method() === 'PUT' ? new Promise<void>(() => {}) : route.fallback()
+  );
+  await page.getByTestId('tree-select-product-related').press('Alt+ArrowUp');
+  await page.getByRole('link', { name: L('العودة للوحة التحكم', 'Back to the dashboard') }).click();
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: L('اخرج من غير حفظ', 'Leave without saving') }).click();
+  await expect(page).not.toHaveURL(/\/builder/);
+});

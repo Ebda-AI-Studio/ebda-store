@@ -45,7 +45,8 @@ export function useUndoToast() {
                 addToast({
                   type: 'error',
                   title: t('failedTitle'),
-                  message: t('failedBody', { name }),
+                  // The API's own reason (plan limit, SKU already used...) when it sent one: retrying would fail the same way.
+                  message: error.message || t('failedBody', { name }),
                   duration: 8000,
                 });
                 return;

@@ -1500,18 +1500,56 @@ export class ProductService {
   }
 
   /**
-   * Undo a soft delete (the admin's "Undo" toast). `delete` keeps the row, images and child rows, and the
-   * (storeId, slug) / (storeId, sku) unique keys still hold the deleted row, so clearing `deletedAt` cannot collide
-   * with a newer product. A deleted product stops counting toward `maxProducts`, so the plan ceiling is re-checked.
+   * Undo a soft delete (the admin's "Undo" toast). `delete` keeps the row, images and child rows. (storeId, slug) is a
+   * full unique key, so clearing `deletedAt` cannot collide on slug; SKU and barcode are PARTIAL uniques
+   * (`WHERE deleted_at IS NULL`, Postgres and the DO schema), so a merchant may have reused them since: both are checked
+   * here and answered 409 (SKU_TAKEN / BARCODE_TAKEN) instead of a raw unique violation. A deleted product stops counting
+   * toward `maxProducts`, so the plan ceiling is re-checked. Returns the name for the audit row.
    */
-  static async restore(storeId: string, productId: string) {
+  static async restore(storeId: string, productId: string): Promise<{ name: string }> {
     const writer = await storeWriter(storeId);
     const existing = await writer.product.findFirst({
       where: { id: productId, storeId, deletedAt: { not: null } },
-      select: { id: true },
+      select: { id: true, name: true, sku: true, barcode: true },
     });
     if (!existing) throw new AppError(404, 'NOT_FOUND', 'Product not found or not deleted');
     await assertWithinLimit(storeId, 'maxProducts');
+
+    if (existing.sku) {
+      const liveSku = await writer.product.findFirst({
+        where: { storeId, sku: existing.sku, deletedAt: null },
+        select: { id: true },
+      });
+      if (liveSku) {
+        throw new AppError(
+          409,
+          'SKU_TAKEN',
+          'Another product now uses this SKU, so this one cannot be restored',
+          {
+            messageEn: `Another product now uses the SKU ${existing.sku}. Change that SKU first, then restore this product.`,
+            messageAr: `منتج تاني بياخد رمز المنتج ${existing.sku} دلوقتي. غيّر الرمز ده الأول وبعدين رجّع المنتج.`,
+          }
+        );
+      }
+    }
+    if (existing.barcode) {
+      try {
+        await assertBarcodeAvailable(storeId, existing.barcode, { productId });
+      } catch (err) {
+        if (err instanceof AppError && err.code === 'BARCODE_IN_USE') {
+          throw new AppError(
+            409,
+            'BARCODE_TAKEN',
+            'Another item now uses this barcode, so this product cannot be restored',
+            {
+              messageEn: `Another item now uses the barcode ${existing.barcode}. Change that barcode first, then restore this product.`,
+              messageAr: `حاجة تانية بتاخد الباركود ${existing.barcode} دلوقتي. غيّر الباركود ده الأول وبعدين رجّع المنتج.`,
+            }
+          );
+        }
+        throw err;
+      }
+    }
 
     await writer.product.update({
       where: { id: productId, storeId },
@@ -1523,11 +1561,12 @@ export class ProductService {
     await sendEventAfterCommit(
       'product.restore',
       {
-        name: 'product.upserted' as any,
+        name: 'product.upserted',
         data: { storeId, productId, op: 'update', changedFields: ['deletedAt'] },
       },
       { ifUnhookable: 'send' }
     );
+    return { name: existing.name };
   }
 
   static async updateInventory(storeId: string, productId: string, quantity: number) {
