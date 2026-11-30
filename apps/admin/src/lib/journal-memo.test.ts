@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { journalSourceKey, knownMemo, memoForLocale } from './journal-memo';
+import { journalSourceKey, memoForLocale } from './journal-memo';
 
 const t = (k: string, v?: Record<string, string>) => `${k}|${JSON.stringify(v ?? {})}`;
 
@@ -24,7 +24,6 @@ describe('journal memo display', () => {
   });
   it('a merchant-typed memo is data: shown as stored', () => {
     expect(memoForLocale({ memo: 'Rent for Nov', memoAr: null }, 'ar', t)).toBe('Rent for Nov');
-    expect(knownMemo('Rent for Nov')).toBeNull();
   });
   it('maps every journal source and refuses an unknown one', () => {
     expect(journalSourceKey('period_close')).toBe('sourceLabel.period_close');

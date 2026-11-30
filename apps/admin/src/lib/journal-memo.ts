@@ -3,12 +3,12 @@
  * ledger itself writes (a fixed set of English templates) to a catalogue key under `finance.journal.memoKnown`, and
  * anything else (a merchant's manual memo, a custom reversal reason) falls back to the stored text unchanged.
  */
-export interface MemoParts {
+interface MemoParts {
   memo: string | null;
   memoAr?: string | null;
 }
 
-export interface KnownMemo {
+interface KnownMemo {
   key: string;
   values?: Record<string, string>;
 }
@@ -24,7 +24,7 @@ const TEMPLATES: Array<[RegExp, string, string?]> = [
   [/^Opening balance — inventory carried forward$/, 'openingBalance'],
 ];
 
-export function knownMemo(memo: string | null | undefined): KnownMemo | null {
+function knownMemo(memo: string | null | undefined): KnownMemo | null {
   const text = (memo ?? '').trim();
   for (const [re, key, param] of TEMPLATES) {
     const m = re.exec(text);
