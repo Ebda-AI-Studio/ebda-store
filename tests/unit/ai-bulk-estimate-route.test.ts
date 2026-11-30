@@ -17,6 +17,7 @@ const db = vi.hoisted(() => ({
   products: [] as P[],
   categories: [] as { storeId: string; deletedAt: Date | null }[],
   countWheres: [] as unknown[],
+  gate: { status: 'active', billingSuspendedReason: null as string | null },
 }));
 
 vi.mock('@api/middleware/auth', () => ({
@@ -64,7 +65,13 @@ type Where = { storeId: string; status?: string; deletedAt?: null; categories?: 
 vi.mock('@api/lib/repo-factory', async importOriginal => ({
   ...(await importOriginal<typeof import('@api/lib/repo-factory')>()),
   storeDb: async () => ({
-    store: { findUnique: async () => ({ aiFeaturesEnabled: true }) },
+    store: {
+      findUnique: async () => ({
+        aiFeaturesEnabled: true,
+        status: db.gate.status,
+        billingSuspendedReason: db.gate.billingSuspendedReason,
+      }),
+    },
     product: {
       count: async ({ where }: { where: Where }) => {
         db.countWheres.push(where);
@@ -114,6 +121,8 @@ const row = (storeId: string, o: Partial<P> = {}): P => ({
 
 beforeEach(() => {
   db.countWheres.length = 0;
+  db.gate.status = 'active';
+  db.gate.billingSuspendedReason = null;
   db.products = [
     // store A: 3 live (2 active, 1 draft), 1 deleted, 1 active+uncategorised
     row(STORE_A),
@@ -171,6 +180,14 @@ describe('bulk-estimate', () => {
   it("refuses another tenant's store (403) and counts nothing", async () => {
     const res = await get(STORE_B, OWNER_A, '?tool=excerpt');
     expect(res.status).toBe(403);
+    expect(db.countWheres).toEqual([]);
+  });
+
+  it('refuses a suspended store (403 STORE_AI_SUSPENDED) and counts nothing', async () => {
+    db.gate.status = 'suspended';
+    const res = await get(STORE_A, OWNER_A, '?tool=excerpt');
+    expect(res.status).toBe(403);
+    expect(res.body.error?.code ?? res.body.code).toBe('STORE_AI_SUSPENDED');
     expect(db.countWheres).toEqual([]);
   });
 

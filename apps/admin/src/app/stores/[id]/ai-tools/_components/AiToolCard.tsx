@@ -129,7 +129,7 @@ export function AiToolCard(props: AiToolCardProps) {
       <div className="mt-auto pt-4">
         {estimateLabel && (
           <p
-            className="mb-2 text-xs font-medium text-foreground"
+            className="mb-2 text-sm font-medium text-foreground"
             data-testid="tool-estimate"
             aria-live="polite"
           >
