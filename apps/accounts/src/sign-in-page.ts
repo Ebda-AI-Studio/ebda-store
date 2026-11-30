@@ -36,6 +36,7 @@ export function signInReturn(raw: string | null | undefined): string {
 }
 
 /** ebda-foundation `--ebda-cream` (tokens.css); BRAND.colors has no cream. */
+// pq-allow(unused-export): pinned against the foundation token in test/auth-shell-page.test.ts
 export const CREAM = '#FAF8F3';
 
 const esc = (s: string): string =>
