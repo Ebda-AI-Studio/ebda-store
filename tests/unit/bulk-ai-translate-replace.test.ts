@@ -27,6 +27,13 @@ vi.mock('../../apps/api/src/services/catalogue-replace-backup.service', () => ({
   replaceTextWithBackup: (...a: unknown[]) => mockReplace(...a),
 }));
 
+const mockGuarded = vi.fn();
+vi.mock('../../apps/api/src/services/ai-autofill.service', () => ({
+  writeBulkProductFields: (...a: unknown[]) => mockGuarded(...a),
+  writeBulkRowFields: vi.fn(),
+  writeBulkStoreFields: vi.fn(),
+}));
+
 const m = vi.hoisted(() => ({
   product: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   category: { findMany: vi.fn() },
@@ -62,6 +69,7 @@ beforeEach(async () => {
   for (const f of [
     mockTranslate,
     mockReplace,
+    mockGuarded,
     m.product.findMany,
     m.product.findUnique,
     m.product.update,
@@ -119,9 +127,10 @@ describe('translate: replace existing', () => {
     m.product.findUnique.mockResolvedValue({ ...BOTH, nameAr: null });
     await run({ direction: 'to_ar', force: true });
     expect(mockReplace).not.toHaveBeenCalled();
-    expect(m.product.update).toHaveBeenCalledWith({
-      where: { id: 'p1', storeId: 's1' },
-      data: { nameAr: 'ترجمة جديدة' },
+    // main's guarded fill-only write (#620), not a raw product.update
+    expect(mockGuarded).toHaveBeenCalledWith('s1', 'p1', expect.anything(), {
+      nameAr: 'ترجمة جديدة',
     });
+    expect(m.product.update).not.toHaveBeenCalled();
   });
 });

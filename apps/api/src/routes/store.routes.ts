@@ -15,6 +15,7 @@ import {
 } from '@ebda/database';
 import { StoreService, type SocialLinksPatch } from '../services/store.service';
 import { acquisitionForAdmin } from '../services/ebda-ads.service';
+import { assertStoreSlug } from '../lib/store-slug';
 import { toSafeStoreResponse } from '../lib/store-response';
 import { resolveDomainService, type DomainProvider } from '../services/domain-provider';
 import {
@@ -43,6 +44,7 @@ import {
   normalizeEgyptianMobile,
   isValidTimeZone,
   storeSlugSchema,
+  storeSlugUpdateSchema,
   storeSlugIssueCode,
   deliveryDaysSchema,
   instalmentsSchema,
@@ -297,6 +299,8 @@ const heroCtaLinkSchema = z.preprocess(
 // exactly how returnWindowDays/locationsEnabled shipped un-persisted the
 // first time (see that test's header comment).
 export const updateStoreSchema = createStoreSchema.partial().extend({
+  // Format only: reserved/demo/protected apply when the slug CHANGES (checked in PUT /:id against the stored slug).
+  slug: storeSlugUpdateSchema.optional(),
   heroTitle: heroNullableStr(200),
   heroTitleAr: heroNullableStr(200),
   heroSubtitle: heroNullableStr(500),
@@ -802,6 +806,15 @@ router.put(
       const { id } = req.params;
       const data = parseStoreBody(updateStoreSchema, req.body);
       const user = getAuthUser(req);
+
+      // An UNCHANGED slug is always acceptable (a store whose slug was reserved after it was created must stay editable); only a change
+      // TO a reserved / demo / protected slug is refused, before the service is called. `stores` has RLS disabled (Ruling FRT-3).
+      if (data.slug !== undefined) {
+        const current = (await prisma.store.findUnique({ where: { id }, select: { slug: true } }))
+          ?.slug;
+        if (current === data.slug) delete data.slug;
+        else assertStoreSlug(data.slug, { allowProtected: user.role === 'super_admin' });
+      }
 
       // The time zone decides which day a sale / expense / VAT period belongs to (Ruling FRT-2), so
       // a change is filing-affecting: a period filed under the old zone no longer re-runs

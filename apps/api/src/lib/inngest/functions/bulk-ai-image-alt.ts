@@ -1,5 +1,5 @@
 import type { JobDef } from '../../jobs/types';
-import { storeWriter } from '../../../lib/repo-factory';
+import { writeBulkRowFields } from '../../../services/ai-autofill.service';
 import { replaceTextWithBackup } from '../../../services/catalogue-replace-backup.service';
 import { lazyStoreDb, lazyStoreWriter } from '../../jobs/store-db';
 import { prisma, runInStoreScope } from '@ebda/database';
@@ -242,12 +242,8 @@ const bulkAiImageAltFn = inngest.createFunction(
                   );
                   if (out === 'replaced') productFilled++;
                 } else {
-                  await (
-                    await storeWriter(storeId)
-                  ).productImage.update({
-                    where: { id: image.id },
-                    data: { alt },
-                  });
+                  // fill-only: guarded write, a merchant edit made during the AI wait wins (NEVER-OVERWRITE-1)
+                  await writeBulkRowFields(storeId, 'productImage', image.id, image, { alt });
                   productFilled++;
                 }
               } catch (err) {

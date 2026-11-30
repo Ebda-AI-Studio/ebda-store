@@ -21181,6 +21181,13 @@
           "list": false,
           "optional": true
         },
+        "decidedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "decided_at",
+          "list": false,
+          "optional": true
+        },
         "capDay": {
           "kind": "scalar",
           "type": "String",
