@@ -10,7 +10,7 @@ const I = (d: string) =>
   `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
 /** The panel line-icon set (24x24, 1.6 stroke, currentColor). */
-export const PANEL_ICONS = {
+const PANEL_ICONS = {
   template: I('<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M9 9v11"/>'),
   payment: I('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h3"/>'),
   sparkle: I(
@@ -24,7 +24,7 @@ export const PANEL_ICONS = {
     '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'
   ),
 } as const;
-export type PanelIconId = keyof typeof PANEL_ICONS;
+type PanelIconId = keyof typeof PANEL_ICONS;
 
 /** Live element 1: a tiny order ticket (number, item lines, total, one gold state). Numerals are Western digits. */
 export function orderTicketHtml(t: {
@@ -50,7 +50,7 @@ export function chatExchangeHtml(c: {
   return `<div class="ebda-chat" role="group" aria-label="${esc(c.label)}"><p class="ebda-chat-in">${esc(c.customer)}</p><p class="ebda-chat-out"><span class="ebda-chat-tag">${esc(c.aiTag)}</span>${esc(c.ai)}</p></div>`;
 }
 
-export interface ProductPanel {
+interface ProductPanel {
   name: string;
   promise: string;
   capabilities: readonly { icon: PanelIconId; text: string }[];
@@ -59,7 +59,7 @@ export interface ProductPanel {
   cta: { label: string; href: string };
 }
 
-export function productPanelHtml(p: ProductPanel): string {
+function productPanelHtml(p: ProductPanel): string {
   if (p.capabilities.length !== 3)
     throw new Error('a product panel takes exactly 3 capability lines');
   if (!p.cta.href || p.cta.href === '#') throw new Error('a product panel CTA needs a real href');
