@@ -35,10 +35,11 @@ export interface PackStyles {
   /** Class for the section heading H2. */
   sectionHeading: string;
   /**
-   * Default alignment of a `SectionHeading` title/kicker/subtitle when the merchant set none
-   * (per-zone `textAlign` still wins). Unset = 'center' (every legacy skin, unchanged).
+   * Alignment of a section heading (title/kicker/subtitle) when the merchant set none (a per-zone
+   * `textAlign` still wins). Declared by EVERY pack, no implicit default; resolve it through
+   * `headingAlign` so the "moment" sections can centre and nothing else drifts (brief B4.3).
    */
-  sectionHeadingAlign?: 'start' | 'center';
+  sectionHeadingAlign: 'start' | 'center';
   /** Class for the "see all" link in section heading. */
   sectionSeeAll: string;
   /** Hero overlay tint + treatment. */
@@ -80,6 +81,7 @@ const PACK_STYLES: Record<PackId, PackStyles> = {
       'whitespace-nowrap max-w-full overflow-hidden text-ellipsis mx-auto inline-block border-b border-foreground/70 pb-1 text-xs sm:text-sm font-medium tracking-[0.14em] text-foreground hover:text-foreground/70 hover:border-foreground/40 bg-transparent transition-colors duration-[var(--duration-slow)] ease-[var(--ease-out)] min-h-[44px]',
     sectionHeading:
       'text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-extralight tracking-tight text-foreground leading-[1.1] text-balance',
+    sectionHeadingAlign: 'start',
     sectionSeeAll:
       'text-sm font-extralight ui-caps-toggle tracking-[0.28em] text-muted-foreground hover:text-foreground transition-colors duration-[var(--duration-slow)]',
     heroOverlay: 'bg-gradient-to-b from-transparent via-transparent to-foreground/30',
@@ -101,6 +103,7 @@ const PACK_STYLES: Record<PackId, PackStyles> = {
       'whitespace-nowrap max-w-full overflow-hidden text-ellipsis rounded-[var(--radius)] bg-primary px-2 sm:px-5 py-3 text-xs sm:text-sm font-medium text-primary-foreground hover:bg-accent transition-colors duration-300 min-h-[44px]',
     sectionHeading:
       'font-display text-[clamp(1.6rem,1.15rem+1.5vw,2.4rem)] leading-[1.15] text-foreground text-balance',
+    sectionHeadingAlign: 'start',
     sectionSeeAll: 'text-sm text-primary hover:text-accent transition-colors',
     heroOverlay: 'bg-gradient-to-t from-background via-background/30 to-transparent',
     heroHeadline: 'font-display text-4xl sm:text-5xl md:text-6xl leading-[1.08]',
@@ -257,4 +260,30 @@ export function getPackStyles(pack: PackId | string | null | undefined): PackSty
   if (pack === 'base') return PACK_STYLES.base;
   const id = typeof pack === 'string' ? normalizeLegacyTemplate(pack) : undefined;
   return (id && PACK_STYLES[id]) || PACK_STYLES.base;
+}
+
+/**
+ * Sections whose heading may be centred: a single focused moment, not a list. Everything else
+ * follows the pack's declared `sectionHeadingAlign`. Section type ids as in the builder registry.
+ */
+export const MOMENT_SECTIONS: readonly string[] = [
+  'newsletter',
+  'product-spotlight',
+  'brand-story',
+];
+
+export type HeadingAlign = 'start' | 'center' | 'end';
+
+/**
+ * The one place a section heading's alignment is decided: the merchant's per-zone override wins,
+ * then a moment section centres, otherwise the pack's declared alignment.
+ */
+export function headingAlign(
+  pack: PackId | string | null | undefined,
+  sectionType?: string | null,
+  zoneOverride?: HeadingAlign | null
+): HeadingAlign {
+  if (zoneOverride) return zoneOverride;
+  if (sectionType && MOMENT_SECTIONS.includes(sectionType)) return 'center';
+  return getPackStyles(pack).sectionHeadingAlign;
 }

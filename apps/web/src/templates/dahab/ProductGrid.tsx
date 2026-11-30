@@ -1,8 +1,9 @@
 'use client';
 
 import type { ProductGridProps } from '../types';
-import { useLanguage } from '../../contexts/LanguageContext';
+import { useLanguage, translations } from '../../contexts/LanguageContext';
 import DahabProductCard from './ProductCard';
+import DahabEmptyState from './EmptyState';
 import { fitDesktopColumns } from '../shared/grid-helpers';
 import { DAHAB_CONTAINER, DahabSectionHeading, cx, pick } from './ui';
 
@@ -54,9 +55,14 @@ export default function DahabProductGrid({
           ))}
         </div>
       ) : (
-        <p className="py-16 text-center text-sm text-muted-foreground">
-          {t('No pieces to show yet.', 'مفيش قطع للعرض دلوقتي.')}
-        </p>
+        <DahabEmptyState
+          isRtl={isRtl}
+          title={t('No products here yet.', translations['No products here yet.'])}
+          description={t(
+            'Check back soon, new products are on the way.',
+            translations['Check back soon, new products are on the way.']
+          )}
+        />
       )}
     </div>
   );

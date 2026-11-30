@@ -46,7 +46,7 @@ export function DahabTestimonialRow({
     );
   return (
     <div className={DAHAB_CONTAINER}>
-      <DahabSectionHeading title={pick(isRtl, title, titleAr)} align="center" />
+      <DahabSectionHeading title={pick(isRtl, title, titleAr)} />
       <ul
         // Swipe row on phones: focusable so keyboard users can scroll it.
         tabIndex={0}

@@ -351,6 +351,27 @@ export const translations = {
   'Clear filter': 'مسح الفلتر',
   'Add products': 'ضيف منتجات',
   'Add categories': 'ضيف أقسام',
+
+  // Owner-only starter slots + the one empty state per pack (brief B4). Egyptian copy as briefed.
+  'Only you can see this': 'إنت بس اللي شايف ده',
+  'Put your main banner photo here.': 'حط صورة البانر الرئيسي هنا.',
+  'Add photo': 'ضيف صورة',
+  'Your products will show here.': 'منتجاتك هتظهر هنا.',
+  'Add your first product': 'ضيف أول منتج',
+  'Your categories will show here.': 'أقسام متجرك هتظهر هنا.',
+  'Add a category': 'ضيف قسم',
+  'Customer reviews will show here after your first review.':
+    'آراء عملاءك هتظهر هنا بعد أول تقييم.',
+  'No products here yet.': 'لسه مفيش منتجات هنا.',
+  'Check back soon, new products are on the way.': 'ارجع قريب، بنضيف منتجات جديدة.',
+  'No products match these filters.': 'مفيش منتجات بالفلتر ده.',
+  'Clear filters': 'شيل الفلاتر',
+  'No categories yet.': 'لسه مفيش أقسام.',
+  'See all products': 'شوف كل المنتجات',
+  'No results for "{q}".': 'مفيش نتايج لـ "{q}".',
+  'Try another word or browse the categories.': 'جرّب كلمة تانية أو شوف الأقسام.',
+  'Nothing saved yet.': 'لسه محفظتش حاجة.',
+  'See products': 'شوف المنتجات',
   'Add a picture to this slide': 'ضيف صورة للشريحة دي',
   'Only you see this in the editor. Visitors do not see an empty section.':
     'إنت بس اللي بتشوف ده في المحرر. الزوار مش بيشوفوا قسم فاضي.',

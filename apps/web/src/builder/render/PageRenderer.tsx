@@ -24,7 +24,8 @@ import {
   resolveColor,
   sectionToLegacy,
 } from '@ebda/shared';
-import { EmptyHeroSlideHint, EmptySectionHint, type EmptySectionKind } from './EmptySectionHint';
+import { EmptySectionHint, type EmptySectionKind } from './EmptySectionHint';
+import { StarterSlot, type StarterSection } from '../../templates/shared/StarterSlot';
 import { ImageTextSection, type ImageTextSettings } from '../sections/ImageTextSection';
 import { NewsletterSection, type NewsletterSettings } from '../sections/NewsletterSection';
 import {
@@ -640,8 +641,23 @@ export function PageRenderer({
   const trustStripEnabled = layout.trustStrip?.enabled ?? store.theme?.showTrustStrip !== false;
   const trustStripVisible =
     trustStripEnabled && resolveTrustStripItems(layout.trustStrip?.items, isRtl).length > 0;
-  const emptyHint = (kind: EmptySectionKind, enabled: boolean, visible: boolean) =>
-    editorMode && enabled && !visible ? <EmptySectionHint kind={kind} /> : null;
+  // Brief B4.1: the four sections a new store leaves empty show the owner-only starter slot; the
+  // other kinds keep their editor hint.
+  const STARTER_FOR: Partial<Record<EmptySectionKind, StarterSection>> = {
+    categories: 'categories',
+    newArrivals: 'products',
+    bestSellers: 'products',
+    testimonials: 'testimonials',
+  };
+  const emptyHint = (kind: EmptySectionKind, enabled: boolean, visible: boolean) => {
+    if (!editorMode || !enabled || visible) return null;
+    const starter = STARTER_FOR[kind];
+    return starter ? (
+      <StarterSlot section={starter} pack={templateId} dataKind={kind} />
+    ) : (
+      <EmptySectionHint kind={kind} />
+    );
+  };
   // A divider only separates two rendered sections.
   const dividerOk = (visible: boolean) => visible || editorMode;
 
@@ -680,9 +696,14 @@ export function PageRenderer({
           >
             {editorMode &&
               layout.hero.enabled &&
-              heroSlides.length > 0 &&
-              heroSlidesWithImage(heroSlides).length === 0 && (
-                <EmptyHeroSlideHint blockId={heroBlockIds[0]} />
+              heroSlidesWithImage(heroSlides).length === 0 &&
+              (heroSlides.length > 0 || (!heroImage && !legacyHeroHasContent)) && (
+                <StarterSlot
+                  section="hero"
+                  pack={templateId}
+                  dataKind="hero"
+                  blockId={heroBlockIds[0]}
+                />
               )}
             {collageEligible && (
               <HeroCollage

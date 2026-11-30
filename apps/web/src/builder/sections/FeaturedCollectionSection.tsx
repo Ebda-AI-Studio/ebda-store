@@ -17,6 +17,7 @@ import { sectionSpacingClasses } from '../../templates/shared/section-spacing';
 import { StorefrontProductCard } from '../../templates/shared/StorefrontProductCard';
 import type { TemplateProduct } from '../../templates/types';
 import { SectionHeader } from './SectionHeader';
+import { StarterSlot } from '../../templates/shared/StarterSlot';
 import type { SectionProductRefs } from './section-products';
 
 export interface FeaturedCollectionSettings
@@ -128,7 +129,7 @@ export function FeaturedCollectionSection({
   const edit = (key: string): Record<string, string> | undefined =>
     editorMode ? { 'data-builder-setting': ar ? `${key}Ar` : key } : undefined;
   const spacing = sectionSpacingClasses(settings, store.look);
-  if (products.length === 0) return null;
+  if (products.length === 0) return <StarterSlot section="products" pack={store.template} />;
   const cols = fitDesktopColumns(products.length, settings.columns ?? 4);
   const centred = centredGrid(products.length, {
     base: settings.mobileColumns === 1 ? 1 : 2,
