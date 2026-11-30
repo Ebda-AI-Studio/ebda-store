@@ -68,14 +68,14 @@ describe('marketing nav', () => {
     // drops the slash outside a Next build (trailingSlash is a build flag), so compare without it and pin the data separately.
     const bare = (h: string) => h.replace(/\/(#|$)/, '$1');
     expect(links.map(m => bare(m[1]))).toEqual([
-      '/en/store#story',
+      '/en/store#ainative',
       '/en/store#looks',
       '/en/features',
       '/en/store#pricing',
       '/en/store#faq',
     ]);
     expect(productBar('store', 'en').links.map(l => l.path)).toEqual([
-      '/en/store/#story',
+      '/en/store/#ainative',
       '/en/store/#looks',
       '/en/features/',
       '/en/store/#pricing',
@@ -151,7 +151,8 @@ describe('marketing hero and structure', () => {
       expect(hero.match(/<a /g)).toHaveLength(1); // one promise, one button
       // design v2: ONE real storefront screenshot in a hairline frame, eager; no device bezel, no pill chips
       expect(hero.match(/class="shot"/g)).toHaveLength(1);
-      expect(hero).toContain('/shots/dahab-hero.webp');
+      expect(hero).toContain('/shots/dahab-hero-1280.jpg');
+      expect(hero).toContain('/shots/dahab-m-hero-390.webp'); // the phone crop, never a shrunken desktop shot
       expect(hero).toContain('fetchPriority="high"');
       expect(hero).not.toMatch(/dev-phone|hero-phone|hero-chip|dynamic-island/);
       expect(hero.match(/<dt>/g)).toHaveLength(3); // the three facts: hairline strip, plain numerals
@@ -160,15 +161,12 @@ describe('marketing hero and structure', () => {
       expect(hero).not.toMatch(/ابدأ ستوديو للذكاء|Ebda AI Studio/);
     }
   });
-  it('the retired sections and their assets are gone; the story stays with the new Dahab frames (MKT-1)', () => {
+  it('the retired sections and their assets are gone; the scroll story left /store (design v2.1)', () => {
     for (const html of [ar, en]) {
       expect(html).not.toMatch(
         /id="breakout"|id="about"|id="how"|bo-ring|steps4|story-strip|story-bar/
       );
-      // the story is kept, re-skinned: one Dahab look A frame per step, server renders the last
-      expect(html.match(/class="story-frame"/g)).toHaveLength(4);
-      for (const n of [1, 2, 3, 4]) expect(html).toContain(`/devices/dahab-story-${n}-900.webp`);
-      expect(html).not.toMatch(/dahab-story-900|dahab-bar/);
+      expect(html).not.toMatch(/id="story"|story-frame|story-toast|dahab-story/);
     }
     const dev = path.resolve(__dirname, '../../apps/marketing/public/devices');
     for (const n of [1, 2, 3, 4])
@@ -187,33 +185,28 @@ describe('marketing hero and structure', () => {
       existsSync(path.resolve(__dirname, '../../apps/marketing/scripts/story-frames/make.mjs'))
     ).toBe(true);
   });
-  it('MKT-15 (merged into #looks): no separate demo section, one #demo anchor, live links for all three demo stores', () => {
-    for (const html of [ar, en]) {
-      expect(html).not.toContain('<section id="demo"');
-      expect(html.match(/id="demo"/g)).toHaveLength(1);
-    }
+  it('templates: five real storefront crops, each linking to its live demo store; the three looks of each stay in the content', () => {
     for (const lang of ['ar', 'en'] as const)
       for (const [tpl, { host, looks }] of Object.entries(DEMO_STORES)) {
         expect(COPY[lang].looks.items[tpl]).toHaveLength(3);
         expect(looks).toHaveLength(3);
         expect(host.startsWith('storedemo')).toBe(true);
       }
+    for (const html of [ar, en]) {
+      const s = html.match(/<section id="looks".*?<\/section>/s)![0];
+      expect(s.match(/class="template"/g)).toHaveLength(5);
+      expect(s.match(/class="shot"/g)).toHaveLength(5);
+      for (const t of Object.values(DEMO_STORES))
+        expect(s).toContain(`href="https://${t.host}.ebda.app/"`);
+      expect(s).not.toMatch(/dev-phone|role="tab"|look-badge/);
+    }
   });
   it('renders sections in the exact required order', () => {
-    // MKT-14 (Ahmad 2026-10-14): story first, then the looks; MKT-1130: payments are the strip under the hero, capabilities merge into features
-    const expected = [
-      'story',
-      'looks',
-      'features',
-      'ainative',
-      'model3d',
-      'pricing',
-      'faq',
-      'start',
-    ];
+    // design v2.1 (MKT-DESIGN-V2): AI timeline band, templates, admin/features, pricing, FAQ, close; payments are the strip under the hero
+    const expected = ['ainative', 'looks', 'features', 'pricing', 'faq', 'start'];
     expect([...SECTION_ORDER]).toEqual(expected);
     for (const html of [ar, en]) {
-      const ids = [...html.matchAll(/<section id="([a-z0-9]+)" class="(?:section|story)[" ]/g)].map(
+      const ids = [...html.matchAll(/<section id="([a-z0-9]+)" class="section[" ]/g)].map(
         m => m[1]
       );
       expect(ids).toEqual(expected);
@@ -356,54 +349,16 @@ describe('marketing honesty', () => {
         expect(h).not.toMatch(/Ahmad|أحمد|Sharaf|شرف/);
       }
   });
-  it('the four steps appear once (in the story, each with its one-line how)', () => {
+  it('the 3D viewer, the story and the Chat band are not on /store any more (the viewer lives on /features)', () => {
     for (const html of [ar, en]) {
-      const story = html.match(/<section id="story".*?<\/section>/s)![0];
-      expect(story.match(/<li data-n="/g)).toHaveLength(4);
-      expect(story.match(/class="story-step-d"/g)).toHaveLength(4);
-      // the separate how band is gone: no second numbered list of the same four steps
-      expect(html.match(/<ol class="/g)!.length).toBe(3); // story steps + story toasts + the AI timeline
-      // the order notifications at the end of the story
-      expect(story.match(/class="story-toast"/g)).toHaveLength(4);
+      expect(html).not.toMatch(/id="model3d"|m3d-swatch|id="story"|class="wa-teaser"/);
     }
-    expect(ar).toContain('اختار اسم ولوجو.');
-    // plain words: an Excel file, not "CSV"
-    expect(ar).toContain('بالصور والأسعار والمقاسات، أو من ملف إكسل.');
-    expect(en).toContain('Photos, prices and sizes, or an Excel file.');
-    expect(ar).toContain('بوسطة استلمت الشحنة');
-    expect(en).toContain('Pick a name and logo.');
   });
-  it('the 3D section replaces the ring: still first, chips, colour swatches, no credit line under it, QR, no ring left', () => {
-    for (const [html, locale] of [
-      [ar, 'ar'],
-      [en, 'en'],
-    ] as const) {
-      const sec = html.match(/<section id="model3d".*?<\/section>/s)![0];
-      expect(sec).toContain('/3d/stills/qamar-midnight.webp'); // the still is the server-rendered first paint
-      expect(sec.match(/role="tab"/g)).toHaveLength(4);
-      expect(sec).toContain(`/3d/qr/qamar-${locale}.svg`);
-      // the three glTF colourways are real buttons with a pressed state and visible text
-      expect(sec.match(/class="m3d-swatch"/g)).toHaveLength(3);
-      expect(sec).toMatch(
-        /aria-pressed="true"[^>]*class="m3d-swatch"|class="m3d-swatch"[^>]*aria-pressed="true"/
-      );
-      // MKT-12: no credit line under the viewer; the CC BY 4.0 attribution lives on /credits, linked from the
-      // footer (tests/unit/marketing-model3d.test.ts guards it, so it can never just disappear)
-      expect(sec).not.toMatch(/Shopify|m3d-credit|CC BY/);
-      expect(html).toMatch(locale === 'ar' ? /href="\/credits\/?"/ : /href="\/en\/credits\/?"/);
-      expect(html).not.toMatch(/\/ring\/|class="swatch"|ring-stage|id="dahab"/);
-    }
-    expect(ar).toContain('خلّي عميلك يقلّب المنتج بإيده.');
-    expect(en).toContain('Let shoppers turn it in their hands.');
-  });
-  it('pricing on phones: a radio-group plan switcher (growth checked) and the comparison collapsed in a details', () => {
+  it('pricing: three stacked cards (no tab switcher that hides two prices) and the comparison collapsed in a details', () => {
     for (const html of [ar, en]) {
       const pr = html.match(/<section id="pricing".*?<\/section>/s)![0];
-      expect(pr.match(/<input type="radio" name="plan-pick"/g)).toHaveLength(3);
-      expect(pr).toMatch(/id="pick-growth" checked=""/);
-      expect(pr).not.toMatch(/id="pick-(basic|business)" checked/);
-      for (const id of ['basic', 'growth', 'business'])
-        expect(pr).toContain(`<label for="pick-${id}">`);
+      expect(pr).not.toMatch(/name="plan-pick"|class="plan-pick"/);
+      expect(pr.match(/class="plan"/g)).toHaveLength(3);
       expect(pr).toMatch(
         /<details class="compare-details"><summary>(قارن الباقات|Compare plans)<\/summary>/
       );
@@ -459,36 +414,6 @@ describe('marketing honesty', () => {
     }
     expect(ar).toContain('>واتساب<');
     expect(en).toContain('>WhatsApp<');
-  });
-  it('shows the looks picker: 5 template tabs, Qamar rendered, every phone labelled illustrative', () => {
-    for (const [html, badge] of [
-      [ar, 'صور توضيحية'],
-      [en, 'Illustrative'],
-    ] as const) {
-      const s = html.match(/<section id="looks".*?<section id="model3d"/s)![0];
-      expect(s.match(/role="tab"/g)).toHaveLength(5);
-      expect(s).toContain('role="tablist"');
-      expect(s).toMatch(
-        /aria-selected="true"[^>]*id="looks-tab-qamar"|id="looks-tab-qamar"[^>]*aria-selected="true"/
-      );
-      expect(s.match(new RegExp(`<span class="look-badge">${badge}</span>`, 'g'))).toHaveLength(3);
-      for (const l of ['a', 'b', 'c']) expect(s).toContain(`id="ph-qamar-${l}"`);
-      // photos are files, never inlined
-      expect(s).toContain('/looks/img/qa__hero.webp');
-      expect(s).not.toContain('base64');
-      // one "open the live store" link per look (Qamar is the rendered tab), and #demo kept as an anchor here
-      for (const l of ['atelier', 'lookbook', 'vitrine'])
-        expect(s).toContain(`href="https://storedemo.ebda.app/?look=qamar.${l}"`);
-      expect(s).toContain('id="demo"');
-    }
-    expect(en).toContain('Every template ships in Arabic and English');
-    // the looks fetch is extensionless: Workers Static Assets 307-redirect /looks/x.html to /looks/x
-    const showcase = readFileSync(
-      path.resolve(__dirname, '../../apps/marketing/src/components/LooksShowcase.tsx'),
-      'utf8'
-    );
-    expect(showcase).toContain('fetch(`/looks/${id}`)');
-    expect(showcase).not.toMatch(/fetch\([^)]*\.html/);
   });
   it('ships every template fragment and photo it references', () => {
     for (const t of ['qamar', 'souq', 'jasmine', 'lamma', 'dahab']) {

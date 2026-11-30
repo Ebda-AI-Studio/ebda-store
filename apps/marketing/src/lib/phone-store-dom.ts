@@ -742,9 +742,3 @@ ${stepper(l.key, l.qty)}<button type="button" class="ps-rm" data-ps-act="rm" dat
     delete scr.dataset.psMounted;
   };
 }
-
-/** Mounts every phone under `host`; returns one cleanup. */
-export function mountPhones(host: ParentNode, opts: MountOptions): () => void {
-  const offs = [...host.querySelectorAll<HTMLElement>('.scr')].map(s => mountPhone(s, opts));
-  return () => offs.forEach(off => off());
-}

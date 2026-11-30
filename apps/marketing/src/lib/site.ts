@@ -120,20 +120,10 @@ export function pagePath(locale: Locale, page: PageSlug): string {
 export const absoluteUrl = (p: string) =>
   `${SITE_URL}${p === '/' ? '/' : p + '/'}`.replace(/\/\/$/, '/');
 
-/** Section ids, in page order. Ruling MKT-1 (2026-10-14): the hero is rendered by Home itself. Ruling MKT-14
- *  (Ahmad, 2026-10-14; it reversed MKT-1's looks-first order): the story scroll first (the four steps, shown
- *  once, the Dahab look building itself), then the looks to use, the live 3D product page (MKT-2), payments,
- *  features, pricing, FAQ, close. The studio story lives on /about, not on the home page. */
-export const SECTION_ORDER = [
-  'story',
-  'looks',
-  'features',
-  'ainative',
-  'model3d',
-  'pricing',
-  'faq',
-  'start',
-] as const;
+/** Section ids of /store, in page order (design v2.1, Ruling MKT-DESIGN-V2): hero + fact strip and the payment/shipping trust
+ *  strip are rendered by Home itself, then the "Ebda AI at work" timeline band, the templates (real storefront crops), what you
+ *  run from the admin, pricing, FAQ, close. The scroll story, the 3D band and the separate Chat band left /store. */
+export const SECTION_ORDER = ['ainative', 'looks', 'features', 'pricing', 'faq', 'start'] as const;
 export type SectionId = (typeof SECTION_ORDER)[number];
 
 /** The page kinds of the header: a studio page (no product bar), an Ebda Store page or an Ebda Chat page. */

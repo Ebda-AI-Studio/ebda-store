@@ -3,10 +3,11 @@ import { BRAND } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
-import { initialLooksFragment } from '../lib/looks-initial';
 import { jsonLd } from '../lib/seo';
 import {
+  DEMO_STORES,
   FIRST_MERCHANT,
+  isDemoTemplate,
   LOGIN_URL,
   SECTION_ORDER,
   SIGNUP_URL,
@@ -16,10 +17,8 @@ import {
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
-import { LooksShowcase } from './LooksShowcase';
-import { Reveal, ScrollFx, StoryScroll } from './Motion';
+import { Reveal, ScrollFx } from './Motion';
 import { StickyCta } from './StickyCta';
-import { Product3D } from './Product3D';
 import { ShotFrame } from './ShotFrame';
 import { ExploreLinks } from './ExploreLinks';
 import { SiteLink } from './SiteLink';
@@ -77,26 +76,33 @@ function Section({
 
 export function Home({ locale }: { locale: Locale }) {
   const c = COPY[locale];
-  const rtl = locale === 'ar';
   const renderers: Record<SectionId, () => React.ReactNode> = {
-    story: () => (
-      <StoryScroll
-        title={c.story.title}
-        steps={c.story.steps}
-        toasts={c.story.toasts}
-        phoneLabel={c.story.phoneLabel}
-      />
-    ),
-    model3d: () => (
-      <Section id="model3d" title={c.model3d.title} className="model3d">
-        <p className="lead">{c.model3d.lead}</p>
-        <Product3D copy={c.model3d} locale={locale} />
-      </Section>
-    ),
     looks: () => (
-      <Section id="looks" title={c.looks.title} className="looks">
+      <Section id="looks" title={c.looks.title} className="templates-sec">
         <p className="lead">{c.looks.lead}</p>
-        <LooksShowcase copy={c.looks} rtl={rtl} initialHtml={initialLooksFragment()} />
+        <ul className="templates">
+          {c.looks.templates.map((t, i) => (
+            <li key={t.id} data-rv style={{ '--i': i % 3 } as React.CSSProperties}>
+              {isDemoTemplate(t.id) && (
+                <SiteLink
+                  className="template"
+                  href={`https://${DEMO_STORES[t.id].host}${BRAND.domains.storeSuffix}/`}
+                  locale={locale}
+                >
+                  <ShotFrame
+                    store={t.id}
+                    kind="hero"
+                    alt={`${t.name}: ${t.kind}`}
+                    sizes="(min-width: 1280px) 400px, 33vw"
+                  />
+                  <span className="template-name">{t.name}</span>
+                  <span className="template-kind">{t.kind}</span>
+                  <span className="template-live">{c.looks.live.link}</span>
+                </SiteLink>
+              )}
+            </li>
+          ))}
+        </ul>
       </Section>
     ),
     features: () => (
@@ -119,20 +125,6 @@ export function Home({ locale }: { locale: Locale }) {
         <p className="lead">{c.pricing.lead}</p>
         <p className="pricing-saving">{c.hero.saving}</p>
         <Reveal className="plans-wrap">
-          <fieldset className="plan-pick">
-            <legend>{c.pricing.pickLabel}</legend>
-            {PLANS.map(p => (
-              <Fragment key={p.id}>
-                <input
-                  type="radio"
-                  name="plan-pick"
-                  id={`pick-${p.id}`}
-                  defaultChecked={p.id === 'growth'}
-                />
-                <label htmlFor={`pick-${p.id}`}>{p.name[locale]}</label>
-              </Fragment>
-            ))}
-          </fieldset>
           <ul className="plans">
             {PLANS.map((p, i) => (
               <li
@@ -298,34 +290,43 @@ export function Home({ locale }: { locale: Locale }) {
               </dl>
             </div>
             <div className="hero-visual">
-              <ShotFrame name="dahab-hero" alt={c.hero.shotAlt} w={1400} h={832} eager />
+              <ShotFrame name="dahab-hero" alt={c.hero.shotAlt} eager />
             </div>
           </div>
         </section>
         <section className="strip" aria-label={c.hero.stripLabel}>
           <div className="wrap">
-            <p className="strip-label">{c.hero.stripLabel}</p>
-            <ul className="strip-logos">
-              {[...c.providers.pay, ...c.providers.ship].map(p => (
-                <li key={p.name} className="mark" data-logo={p.logo ?? 'icon'}>
-                  {p.logo ? (
-                    <img
-                      src={`/logos/${p.logo}.webp`}
-                      alt={p.name}
-                      height={28}
-                      width={120}
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  ) : (
-                    <>
-                      <ProviderIcon kind={p.icon ?? 'cash'} />
-                      <span>{p.name}</span>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
+            {(
+              [
+                [c.providers.payLabel, c.providers.pay],
+                [c.providers.shipLabel, c.providers.ship],
+              ] as const
+            ).map(([label, list]) => (
+              <div key={label} className="strip-row">
+                <p className="strip-label">{label}</p>
+                <ul className="strip-logos">
+                  {list.map(p => (
+                    <li key={p.name} className="mark" data-logo={p.logo ?? 'icon'}>
+                      {p.logo ? (
+                        <img
+                          src={`/logos/${p.logo}.webp`}
+                          alt={p.name}
+                          height={28}
+                          width={96}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <>
+                          <ProviderIcon kind={p.icon ?? 'cash'} />
+                          <span>{p.name}</span>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
             <p className="muted small">
               {c.providers.activation} {c.providers.ask}{' '}
               <a href={`mailto:${BRAND.supportEmail}`}>{c.providers.askLink}</a>

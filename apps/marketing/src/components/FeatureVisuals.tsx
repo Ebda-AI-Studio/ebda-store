@@ -52,6 +52,8 @@ export function FeatureVisuals({ copy, locale }: { copy: HeroFeatures; locale: L
           <div className="fx-preview">
             <img
               src="/looks/phone-600.webp"
+              srcSet="/looks/phone-600.webp 600w, /looks/phone-900.webp 900w"
+              sizes="(min-width: 900px) 440px, 90vw"
               width={600}
               height={1298}
               alt=""

@@ -162,8 +162,8 @@ describe('desktop QR codes', () => {
     for (const t of qrTargets()) {
       expect(readFileSync(pub(t.path), 'utf8')).toBe(await renderQr(t.url));
     }
-    expect(arPageUrl('ar', 'lamma')).toBe('https://ebda.app/store/?m=lamma#model3d');
-    expect(arPageUrl('en', 'qamar')).toBe('https://ebda.app/en/store/?m=qamar#model3d');
+    expect(arPageUrl('ar', 'lamma')).toBe('https://ebda.app/features/?m=lamma#model3d');
+    expect(arPageUrl('en', 'qamar')).toBe('https://ebda.app/en/features/?m=qamar#model3d');
     expect(qrPath('en', 'lamma')).toBe('/3d/qr/lamma-en.svg');
   });
 });

@@ -32,11 +32,6 @@ export interface Provider {
   icon?: 'cash' | 'truck';
 }
 
-export interface StoryStep {
-  t: string;
-  d: string;
-}
-
 /** One vertical of the 3D section: a look's product page around a real 3D model. */
 export interface Model3dVertical {
   name: string;
@@ -104,7 +99,7 @@ export interface LookCopy {
   idea: string;
 }
 
-export interface LooksCopy {
+interface LooksCopy {
   title: string;
   lead: string;
   tablistLabel: string;
@@ -233,15 +228,6 @@ export interface Copy {
   /** «حكاية ابدأ»: why the name and the open-door mark (shown on /about). */
   /** `closeGloss`: on /en only, the meaning of the Arabic `close` word (it is a single Arabic word on an English page). */
   about: { title: string; paras: string[]; close: string; closeGloss?: string };
-  /** The pinned scroll story: the Dahab store assembling inside a phone, one frame per step. */
-  story: {
-    title: string;
-    /** The four steps in order: what you do, and the one line that says how. */
-    steps: [StoryStep, StoryStep, StoryStep, StoryStep];
-    /** The notification stream at the end of the story, oldest first. */
-    toasts: { t: string; d: string }[];
-    phoneLabel: string;
-  };
   /** The product page running a real 3D model (the same viewer merchants get), per vertical. */
   model3d: Model3dCopy;
   /** The interactive template + look picker (5 templates x 3 looks, phone previews). */
@@ -339,7 +325,7 @@ export const COPY: Record<Locale, Copy> = {
       facts: [
         { n: '0%', l: 'عمولة على طلباتك' },
         { n: '14', l: 'يوم ببلاش' },
-        { n: 'EGP', l: 'دفع وشحن مصري' },
+        { n: 'مصري', l: 'دفع وشحن' },
       ],
       shotAlt: 'متجر تجريبي على ابدأ ستور: صفحة رئيسية لمتجر مجوهرات',
       stripLabel: 'بتبيع وبتقبض وبتشحن بشركات مصرية',
@@ -410,26 +396,9 @@ export const COPY: Record<Locale, Copy> = {
         },
       },
     },
-    story: {
-      title: 'متجرك بيتبني قدامك.',
-      steps: [
-        { t: 'اختار اسم ولوجو.', d: 'سجّل بإيميل وباسورد، واختار اللينك بتاعك.' },
-        { t: 'نزّل منتجاتك.', d: 'بالصور والأسعار والمقاسات، أو من ملف إكسل.' },
-        { t: 'ظبّط ألوانك وصورك.', d: 'اختار شكل متجرك، وكل حاجة فيه تتعدّل.' },
-        { t: 'وأول طلب يوصلك.', d: 'وتابع الدفع والشحن من موبايلك.' },
-      ],
-      toasts: [
-        { t: 'طلب جديد · 9,800 ج.م', d: 'إنسيال دهب رفيع · الدفع عند الاستلام' },
-        { t: 'بوسطة استلمت الشحنة', d: 'الطلب رقم 1043 في الطريق للعميل' },
-        { t: 'وصلك دفع إنستاباي', d: '18,500 ج.م من سارة م.' },
-        { t: 'عميل جديد اشترك في النشرة', d: 'نهى اشتركت في عروض الأسبوع' },
-      ],
-      phoneLabel:
-        'متجر مجوهرات (قالب دهب) بيتبني على الموبايل: اسم ولوجو، منتجات، ألوان وصور، وبعدين توصله الطلبات والإشعارات. صور توضيحية.',
-    },
     looks: {
-      title: 'اختار قالب، وبعدين اختار شكله.',
-      lead: '5 قوالب، وكل قالب بـ3 أشكال. لفّ جوه أي موبايل واضغط على الفلاتر زي ما عميلك هيعمل. وبعد ما تختار، المحرر بيغيّر لك أي حاجة.',
+      title: 'اختار قالب يناسب نشاطك.',
+      lead: '5 قوالب لأنواع نشاط مختلفة. افتح أي متجر تجريبي وجرّبه زي ما عميلك هيعمل. وبعد ما تختار، المحرر بيغيّر لك أي حاجة.',
       tablistLabel: 'القوالب',
       badge: 'صور توضيحية',
       switchLabel: 'الشكل',
@@ -766,7 +735,7 @@ export const COPY: Record<Locale, Copy> = {
       facts: [
         { n: '0%', l: 'commission on your orders' },
         { n: '14', l: 'days free' },
-        { n: 'EGP', l: 'Egyptian payments and shipping' },
+        { n: 'Egyptian', l: 'payments and shipping' },
       ],
       shotAlt: 'A demo store built with Ebda Store: the home page of a jewellery shop',
       stripLabel: 'Sell, get paid and ship with Egyptian companies',
@@ -841,26 +810,9 @@ export const COPY: Record<Locale, Copy> = {
         },
       },
     },
-    story: {
-      title: 'Watch your store come together.',
-      steps: [
-        { t: 'Pick a name and logo.', d: 'Sign up with email and password, then pick your link.' },
-        { t: 'Add your products.', d: 'Photos, prices and sizes, or an Excel file.' },
-        { t: 'Tune your colours and photos.', d: 'Pick your store’s look, everything editable.' },
-        { t: 'And the first order arrives.', d: 'Follow payment and shipping from your phone.' },
-      ],
-      toasts: [
-        { t: 'New order · EGP 9,800', d: 'Slim gold bangle · cash on delivery' },
-        { t: 'Bosta picked up the parcel', d: 'Order 1043 is on its way' },
-        { t: 'InstaPay payment received', d: 'EGP 18,500 from Sara M.' },
-        { t: 'New newsletter subscriber', d: 'Noha joined this week’s offers' },
-      ],
-      phoneLabel:
-        'A jewellery store (the Dahab template) being built on a phone: name and logo, products, colours and photos, then orders and notifications. Illustrative.',
-    },
     looks: {
-      title: 'Pick a template, then pick its look.',
-      lead: '5 templates, 3 looks each. Scroll inside any phone and tap the filters the way your customers will. Once you choose, the editor changes anything.',
+      title: 'Pick a template that fits your business.',
+      lead: '5 templates for different kinds of business. Open any demo store and try it the way your customers will. Once you choose, the editor changes anything.',
       tablistLabel: 'Templates',
       badge: 'Illustrative',
       switchLabel: 'Look',

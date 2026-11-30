@@ -36,8 +36,7 @@ describe('scroll motion guard', () => {
       '@media (prefers-reduced-motion: no-preference) {\n  @supports (animation-timeline'
     );
     expect(wrap).toContain('animation-timeline: view();');
-    // the only other place that names the timeline is that @supports condition and the story rule inside the same wrap,
-    // and the "Ebda AI at work" steps (.aiw), which sit in their own no-preference wrap (Ruling MKT-DESIGN-V2)
+    // the only other place that names the timeline is that @supports condition and the "Ebda AI at work" steps (.aiw), which sit in their own no-preference wrap (Ruling MKT-DESIGN-V2)
     const marker =
       '@media (prefers-reduced-motion: no-preference) {\n  @supports (animation-timeline: view())';
     const wraps: string[] = [];
@@ -60,9 +59,5 @@ describe('scroll motion guard', () => {
       expect(t, f).not.toMatch(/split\(\s*['"]{2}\s*\)|\.split\(\/\(\?:\)\/\)|letter-?by-?letter/i);
     }
     expect(motion).not.toMatch(/addEventListener\(\s*['"]wheel['"]/);
-  });
-  it('the story takes --p from the CSS scroll timeline where supported, JS only as the fallback', () => {
-    expect(css).toMatch(/\.story\s*\{[^}]*animation:\s*story-p/);
-    expect(motion).toMatch(/cssScrollTimeline\(\)/);
   });
 });
