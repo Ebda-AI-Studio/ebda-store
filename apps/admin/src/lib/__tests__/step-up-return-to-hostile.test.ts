@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { postLoginDestination } from '../auth';
 
 /**
@@ -39,16 +39,12 @@ describe('postLoginDestination after a step-up re-login', () => {
   });
 });
 
-describe('handleStepUpRequired builds only safe returnTo values', () => {
+describe('buildSessionEndedUrl (the other returnTo producer) builds only safe returnTo values', () => {
   it.each(HOSTILE)('pathname %j never reaches /login as an offsite returnTo', async raw => {
-    vi.resetModules(); // the handler is one-shot per module instance
-    const { handleStepUpRequired } = await import('../session-ended');
-    const assign = vi.fn();
-    await handleStepUpRequired(async () => undefined, { pathname: raw, search: '', assign });
-    for (const [url] of assign.mock.calls) {
-      expect(url.startsWith('/login')).toBe(true);
-      const rt = new URL(url, ORIGIN).searchParams.get('returnTo');
-      if (rt) sameOriginRelative(rt);
-    }
+    const { buildSessionEndedUrl } = await import('../session-ended');
+    const url = buildSessionEndedUrl(raw);
+    expect(url.startsWith('/login')).toBe(true);
+    const rt = new URL(url, ORIGIN).searchParams.get('returnTo');
+    if (rt) sameOriginRelative(rt);
   });
 });

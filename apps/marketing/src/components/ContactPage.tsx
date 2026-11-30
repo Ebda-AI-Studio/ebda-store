@@ -3,7 +3,6 @@ import { BRAND, siteFooter, whatsappDisplay, whatsappUrl } from '@ebda/shared/br
 import { COPY } from '../lib/content';
 import { pageJsonLd } from '../lib/seo';
 import { HOME, SECURITY_EMAIL, type Locale } from '../lib/site';
-import { serviceLinesBuilt } from '../lib/service-lines';
 import { ContactForm } from './ContactForm';
 import { Footer } from './Footer';
 import { Header } from './Header';
@@ -24,16 +23,16 @@ export function ContactPage({ locale }: { locale: Locale }) {
           <h1>{p.title}</h1>
           <p className="ab-lead">{p.lead}</p>
         </header>
-        <section className="ab-sec ab-m8" aria-labelledby="contact-form-h">
+        <section className="ab-sec" aria-labelledby="contact-form-h">
           <div className="wrap cf-wrap">
             <h2 className="ab-h2" id="contact-form-h">
               {p.form.h}
             </h2>
             <p className="cf-lead">{p.form.lead}</p>
-            <ContactForm locale={locale} lineTopics={serviceLinesBuilt()} />
+            <ContactForm locale={locale} />
           </div>
         </section>
-        <section className="ab-sec ab-mr" aria-labelledby="contact-other-h">
+        <section className="ab-sec" aria-labelledby="contact-other-h">
           <div className="wrap legal">
             <h2 className="ab-h2" id="contact-other-h">
               {p.otherH}

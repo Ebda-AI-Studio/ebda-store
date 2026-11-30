@@ -1,14 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import {
-  changedFiles,
-  check,
-  deployFilesChanged,
-  LABEL,
-} from '../../scripts/ci/deploy-change-label.mjs';
+import { changedFiles, check, LABEL } from '../../scripts/ci/deploy-change-label.mjs';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'dcl-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -48,28 +43,84 @@ function scenario(name: string, prFile: string, mainFile: string) {
   return { cwd, staleBase };
 }
 
-describe('deploy-change-label', () => {
-  it('passes a PR with no deploy files even when main gained deploy changes after the PR base', () => {
+const M = (file: string) => ({ file, status: 'M' });
+
+describe('deploy-change-label (D07-008: money, auth, destructive migrations, infra deletes only)', () => {
+  it('passes a PR with no protected files even when main gained a deploy change after the PR base', () => {
     const { cwd, staleBase } = scenario(
       'clean',
       'src/app.ts',
       '.github/workflows/cf-api-deploy.yml'
     );
     const files = changedFiles(cwd, staleBase);
-    expect(files).toEqual(['src/app.ts']);
+    expect(files).toEqual([{ file: 'src/app.ts', status: 'A' }]);
     expect(check(files, []).ok).toBe(true);
   });
 
-  it('fails a PR touching cf-api-deploy.yml without the label and passes with it', () => {
+  it('a money path needs the label and passes with it', () => {
     const { cwd, staleBase } = scenario(
-      'deploy',
-      '.github/workflows/cf-api-deploy.yml',
+      'money',
+      'apps/api/src/services/billing/period.ts',
       'docs/x.md'
     );
     const files = changedFiles(cwd, staleBase);
-    expect(files).toEqual(['.github/workflows/cf-api-deploy.yml']);
     expect(check(files, []).ok).toBe(false);
+    expect(check(files, []).changed[0].kind).toBe('money');
     expect(check(files, [LABEL]).ok).toBe(true);
+  });
+
+  it('an auth path needs the label', () => {
+    expect(check([M('apps/accounts/src/otp.ts')], []).ok).toBe(false);
+    expect(check([M('apps/api/src/services/login-gate.ts')], [LABEL]).ok).toBe(true);
+  });
+
+  it('editing a deploy workflow, the deploy planner or cf-build.sh no longer needs the label', () => {
+    for (const f of [
+      '.github/workflows/cf-api-deploy.yml',
+      'scripts/ci/deploy-plan.mjs',
+      'scripts/ci/deploy-guard.mjs',
+      'scripts/cf-build.sh',
+      'scripts/ci/api-required-secrets.json',
+    ])
+      expect(check([M(f)], []).ok).toBe(true);
+  });
+
+  it('test files under a protected path never trigger it', () => {
+    expect(
+      check([M('apps/accounts/test/otp.test.ts'), M('apps/api/src/services/billing/x.test.ts')], [])
+        .ok
+    ).toBe(true);
+  });
+
+  it('a NEW migration with DROP COLUMN needs the label; an additive one does not', () => {
+    const drop = [{ file: 'packages/cf-schema/migrations/store/0009_x.sql', status: 'A' }];
+    expect(check(drop, [], () => 'ALTER TABLE t DROP COLUMN c;').ok).toBe(false);
+    expect(check(drop, [LABEL], () => 'ALTER TABLE t DROP COLUMN c;').ok).toBe(true);
+    expect(check(drop, [], () => 'ALTER TABLE t ADD COLUMN c TEXT;').ok).toBe(true);
+  });
+
+  it('deleting infra (a wrangler config, a deploy workflow) or removing a binding needs the label', () => {
+    expect(check([{ file: 'apps/web/wrangler.jsonc', status: 'D' }], []).ok).toBe(false);
+    expect(check([{ file: '.github/workflows/cf-api-deploy.yml', status: 'D' }], []).ok).toBe(
+      false
+    );
+    expect(
+      check(
+        [M('apps/api/wrangler.jsonc')],
+        [],
+        () => '',
+        () => '-  "binding": "DB",'
+      ).ok
+    ).toBe(false);
+    expect(
+      check(
+        [M('apps/api/wrangler.jsonc')],
+        [],
+        () => '',
+        () => '-  "ISSUER": "x",'
+      ).ok
+    ).toBe(true);
+    expect(check([{ file: 'docs/old.md', status: 'D' }], []).ok).toBe(true);
   });
 
   it('falls back to base...HEAD on a non-merge HEAD', () => {
@@ -79,14 +130,71 @@ describe('deploy-change-label', () => {
     commit(cwd, 'README.md', 'init');
     const base = git(cwd, 'rev-parse', 'HEAD');
     commit(cwd, 'scripts/cf-build.sh', 'deploy');
-    expect(changedFiles(cwd, base)).toEqual(['scripts/cf-build.sh']);
+    expect(changedFiles(cwd, base)).toEqual([{ file: 'scripts/cf-build.sh', status: 'A' }]);
   });
 
-  it('treats the deploy planner as a protected deploy file', () => {
-    expect(deployFilesChanged(['scripts/ci/deploy-plan.mjs', 'README.md'])).toEqual([
-      'scripts/ci/deploy-plan.mjs',
-    ]);
-    expect(check(['scripts/ci/deploy-plan.mjs'], []).ok).toBe(false);
-    expect(check(['scripts/ci/deploy-plan.mjs'], [LABEL]).ok).toBe(true);
+  it('keeps the protected-path list in ONE json file', () => {
+    expect(
+      readFileSync(path.join(__dirname, '../../scripts/ci/deploy-change-paths.json'), 'utf8')
+    ).toContain('"money"');
+    expect(
+      readFileSync(path.join(__dirname, '../../scripts/ci/deploy-change-label.mjs'), 'utf8')
+    ).not.toMatch(/DEPLOY_FILE/);
+  });
+
+  it('every money/auth pattern matches at least one tracked file (a pattern that matches nothing guards nothing)', () => {
+    const root = path.join(__dirname, '../..');
+    const tracked = execFileSync('git', ['ls-files'], {
+      cwd: root,
+      env,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    })
+      .split('\n')
+      .filter(Boolean);
+    const cfg = JSON.parse(
+      readFileSync(path.join(root, 'scripts/ci/deploy-change-paths.json'), 'utf8')
+    );
+    for (const pat of [...cfg.money, ...cfg.auth])
+      expect(
+        tracked.some(f => new RegExp(pat).test(f)),
+        pat
+      ).toBe(true);
+  });
+
+  it('real money and auth files need the label, edited, deleted or renamed away', () => {
+    const real = [
+      'packages/repo/src/do/payments.ts',
+      'packages/repo/src/do/refund.ts',
+      'packages/repo/src/do/money-ops.ts',
+      'packages/repo/src/do/checkout.ts',
+      'packages/repo/src/do/ledger.ts',
+      'packages/repo/src/do/refundable.ts',
+      'apps/api/src/services/payment-providers/payment.factory.ts',
+      'apps/api/src/services/payment-event.service.ts',
+      'apps/api/src/services/accounting/posting/index.ts',
+      'apps/api/src/lib/inngest/functions/refund-x.ts',
+      'apps/api/src/middleware/auth.ts',
+      'apps/api/src/middleware/rbac.ts',
+      'apps/api/src/middleware/require-mfa.ts',
+      'packages/repo/src/do/customer-auth.ts',
+      'apps/api/src/mcp/agent-auth.ts',
+      'apps/api/src/cf/auth-state-core.ts',
+    ];
+    for (const f of real) {
+      for (const status of ['M', 'D', 'A']) {
+        const r = check([{ file: f, status }], []);
+        expect(r.ok, `${status} ${f}`).toBe(false);
+        expect(check([{ file: f, status }], [LABEL]).ok).toBe(true);
+      }
+    }
+  });
+
+  it('a rename of a money file away from its path is caught via the old path (D) even when the new path is harmless', () => {
+    const files = [
+      { file: 'packages/repo/src/do/payments.ts', status: 'D' },
+      { file: 'packages/repo/src/do/elsewhere.ts', status: 'A' },
+    ];
+    expect(check(files, []).ok).toBe(false);
   });
 });

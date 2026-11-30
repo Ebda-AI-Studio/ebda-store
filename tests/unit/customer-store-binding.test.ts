@@ -13,7 +13,7 @@
  * identity at all (#622 / Ruling CORS-TB-1: credentialed cross-origin = same-tenant only);
  * from a platform origin or with no Origin they are untouched.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import jwt from 'jsonwebtoken';
 import { readFileSync, readdirSync, statSync } from 'fs';
 import path from 'path';
@@ -82,6 +82,43 @@ const customerA = () => sign({ userId: 'cust-1', role: 'customer', storeId: 'sto
 const PLATFORM_ORIGIN = 'https://store.ebda.app';
 
 beforeEach(() => clearOriginStoreCache());
+
+describe('store zone <slug>.myebda.com (Ruling DOMAINS-1130-B): CORS-TB-1 holds on the new zone', () => {
+  const setZone = (on: boolean) => {
+    if (on) process.env.EBDA_STORE_ZONE_ENABLED = 'true';
+    else delete process.env.EBDA_STORE_ZONE_ENABLED;
+  };
+  afterEach(() => setZone(false));
+  const cases: Array<[string, string, boolean]> = [
+    ['token A + Origin of store A on the new zone', 'https://shop-a.myebda.com', true],
+    [
+      'token A + Origin of store A on the legacy host (same tenant)',
+      'https://shop-a.ebda.app',
+      true,
+    ],
+    ['token A + Origin of store B on the new zone', 'https://shop-b.myebda.com', false],
+    ['token A + reserved label', 'https://admin.myebda.com', false],
+    ['token A + apex', 'https://myebda.com', false],
+    ['token A + multi-label', 'https://x.shop-a.myebda.com', false],
+    ['token A + look-alike suffix', 'https://shop-a.myebda.com.evil.com', false],
+    ['token A + look-alike zone', 'https://shop-a.xmyebda.com', false],
+    ['token A + store that does not exist', 'https://nope.myebda.com', false],
+  ];
+  it.each(cases)('flag on: %s', async (_l, origin, accepted) => {
+    setZone(true);
+    const req = makeReq(customerA(), { origin });
+    const err = await runAuthenticate(req);
+    if (accepted) expect(err).toBeUndefined();
+    else expect(err).toMatchObject({ statusCode: 401 });
+  });
+  it("flag off: the new-zone origin of store A is not a store origin, so A's own token is refused there", async () => {
+    setZone(false);
+    const err = await runAuthenticate(
+      makeReq(customerA(), { origin: 'https://shop-a.myebda.com' })
+    );
+    expect(err).toMatchObject({ statusCode: 401 });
+  });
+});
 
 describe('authenticate: customer token ↔ request store', () => {
   // [label, headers, expected accepted]

@@ -1,5 +1,7 @@
-import { isLegacyStoreHost, storeHost } from '../brand';
+import { isLegacyStoreHost } from '../brand';
 import { parseStoreHost } from './parse-store-host';
+import { isReservedSlug } from './reserved-slugs';
+import { storeHost } from './store-host';
 
 /**
  * Paths that are never redirected off a legacy store host (Ruling DOMAINS-1): machine endpoints, assets and anything an
@@ -16,7 +18,7 @@ function isMachinePath(pathname: string): boolean {
 }
 
 /**
- * The 301 target for a request on a legacy store host (`<slug>.ebda.app` once the canonical suffix is `.ebda.store`),
+ * The 301 target for a request on a legacy store host (`<slug>.ebda.app` once the zone flag makes `.myebda.com` canonical),
  * or `null` when no redirect applies: flag off, canonical host already, not a store subdomain, non-GET/HEAD, or a
  * machine path. The host is rebuilt from the VALIDATED slug and the canonical suffix, and the request supplies only a
  * path and query, so the target can never leave the canonical store host (not an open redirect).
@@ -34,6 +36,8 @@ export function legacyStoreRedirectTarget(input: {
   if (!isLegacyStoreHost(input.host)) return null;
   const parsed = parseStoreHost(input.host);
   if (parsed.kind !== 'subdomain') return null;
+  // A slug reserved on the new zone has no zone host (it 404s there): that store keeps serving on its legacy host, never redirected.
+  if (isReservedSlug(parsed.slug)) return null;
   if (isMachinePath(input.pathname)) return null;
   const targetHost = storeHost(parsed.slug);
   try {

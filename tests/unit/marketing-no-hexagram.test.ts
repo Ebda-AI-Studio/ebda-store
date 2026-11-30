@@ -1,10 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { SITE_ART_CSS, SITE_ART_SVGS } from '../../packages/shared/src/brand';
-import { GirihPoster, WindowGirih } from '../../apps/marketing/src/components/GirihPoster';
 
 /**
  * Ruling MKT-NO-HEXAGRAM-1 (Ahmad 2026-11-03): no {6/2} star (two overlapping triangles, which reads as the Star of David) may be drawn
@@ -58,56 +55,25 @@ function offenders(svgish: string): string[] {
   return bad;
 }
 
-const motifDir = path.join(MARKETING, 'public/motifs');
-const files = readdirSync(motifDir).filter(f => f.endsWith('.svg'));
-
-describe('MKT-NO-HEXAGRAM-1: no two-triangle star in any marketing motif', () => {
-  it('negative control: the detector flags a real hexagram and passes a 12-point star', () => {
-    const hex = (n: number, ri: number) =>
-      'M' +
-      Array.from({ length: n * 2 }, (_, k) => {
-        const a = (k * Math.PI) / n;
-        const r = k % 2 ? ri : 10;
-        return `${(Math.cos(a) * r).toFixed(2)} ${(Math.sin(a) * r).toFixed(2)}`;
-      }).join('L') +
-      'Z';
-    expect(offenders(`<path d="${hex(6, 5.77)}"/>`)).not.toEqual([]);
-    expect(offenders(`<path d="${hex(12, 6.8)}"/>`)).toEqual([]);
-    expect(
-      offenders(`<path d="M0 -10L8.66 5L-8.66 5Z"/><path d="M0 10L8.66 -5L-8.66 -5Z"/>`)
-    ).toContain('two triangles sharing a centre');
+/** BRAND-TECH-1 (Ahmad 2026-11-30): the marketing site carries NO geometric ornament at all, so nothing of the old motif system may return. */
+describe('BRAND-TECH-1: the marketing site has no Islamic-geometry ornament', () => {
+  it('the motif files, canvas script, poster and stylesheet are gone', () => {
+    for (const rel of [
+      'public/motifs',
+      'public/studio-pattern.js',
+      'src/components/GirihPoster.tsx',
+      'src/app/motifs.css',
+    ])
+      expect(existsSync(path.join(MARKETING, rel)), rel).toBe(false);
   });
-
-  it('there are motif files to check', () => {
-    expect(files.length).toBeGreaterThan(5);
-  });
-
-  it.each(files)('public/motifs/%s draws no hexagram', f => {
-    expect(offenders(readFileSync(path.join(motifDir, f), 'utf8'))).toEqual([]);
-  });
-
-  it('the rendered poster patterns draw no hexagram', () => {
-    const html =
-      renderToStaticMarkup(createElement(GirihPoster)) +
-      renderToStaticMarkup(createElement(WindowGirih, { id: 'g12w' })) +
-      renderToStaticMarkup(createElement(WindowGirih, { id: 'g8w' }));
-    expect(html).toContain('<pattern');
-    expect(offenders(html)).toEqual([]);
-  });
-
-  it('no source file asks a generator for a 6-tip star', () => {
-    const src = [
-      'apps/marketing/public/studio-pattern.js',
-      'apps/marketing/src/components/GirihPoster.tsx',
-      'apps/marketing/src/components/StudioHome.tsx',
-      'apps/marketing/src/app/motifs.css',
-    ];
-    for (const rel of src) {
-      const t = readFileSync(path.join(ROOT, rel), 'utf8');
-      expect(t, rel).not.toMatch(/\bstar\s*\(\s*[^,()]+,\s*[^,()]+,\s*6\s*,/); // star(x, y, 6, ...)
-      expect(t, rel).not.toMatch(/\b(star6|inner6|P6)\b|(?<!NO-)hexagram|\/(m6|d6|strip6|tess6)/i);
-      expect(t, rel).not.toMatch(/data-win="6"/);
-    }
+  it('no marketing source or stylesheet references a motif, girih lattice, medallion or arch frame', () => {
+    const walk = (d: string): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap(e =>
+        e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]
+      );
+    const bad = /girih|motifs\/|studio-pattern|medallion|arch-poly|mashrab/i;
+    for (const f of walk(path.join(MARKETING, 'src')).filter(x => /\.(tsx?|css)$/.test(x)))
+      expect(readFileSync(f, 'utf8'), path.relative(ROOT, f)).not.toMatch(bad);
   });
 });
 

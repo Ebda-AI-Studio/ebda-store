@@ -62,6 +62,7 @@ vi.mock('./_components/ProductFaqSection', () => ({
     return null;
   }),
 }));
+vi.mock('../../../../../../components/ai/ReplaceHistory', () => ({ ReplaceHistory: () => null }));
 vi.mock('./_components/AiFieldBadge', () => ({ AiFieldBadge: () => null }));
 vi.mock('./_components/BalanceDescriptionButton', () => ({ BalanceDescriptionButton: () => null }));
 vi.mock('@/components/AITranslateMissingButton', () => ({ AITranslateMissingButton: () => null }));
