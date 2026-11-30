@@ -3,7 +3,7 @@
  * assistant's `domain_connect` tool. A claim is NOT an active domain: see services/domain-claim.service.ts for the lifecycle.
  */
 import { prisma, withStore } from '@ebda/database';
-import { parseStoreHost } from '@ebda/shared';
+import { isBrandHost, parseStoreHost } from '@ebda/shared';
 import { config } from '../config';
 import { storeUpdate } from '../lib/repo-factory';
 import { DomainClaimService, normalizeDomain } from './domain-claim.service';
@@ -26,7 +26,9 @@ export class DomainChangeError extends Error {
 /** The merchant-typed hostname in its stored form, or the route's DOMAIN_INVALID refusal (Ebda's own hosts, IPs and malformed names can never be claimed). */
 export function parseCustomDomain(raw: string | null): string | null {
   const domain = raw ? normalizeDomain(raw) : null;
-  if (domain && parseStoreHost(domain).kind !== 'custom') {
+  // Our own hosts can never be claimed: the store address, the apex, the company home and every store base domain
+  // (`isBrandHost`, trusted or not), even when the host would otherwise classify as a plain custom domain.
+  if (domain && (parseStoreHost(domain).kind !== 'custom' || isBrandHost(domain))) {
     throw new DomainChangeError(
       400,
       'DOMAIN_INVALID',

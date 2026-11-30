@@ -10,6 +10,7 @@ import {
   getAccountState,
   getAccountsBrief,
   revokeIdentityIfManaged,
+  updateIdentityProfile,
 } from '../lib/identity-client';
 import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { hubOnD1, hubOwnedStores } from '../lib/platform-hub';
@@ -1632,6 +1633,20 @@ export class AuthService {
       const r = await route.client.call<{ user: DoCustomer }>('updateProfile', { userId, ...data });
       return CustomerAuthFlows.toProfile(r.user);
     }
+    // NZ-D23 (same gap `getProfile` closed): the Worker has no Postgres `users` row. A merchant, staff member or platform admin
+    // IS their identity-service account, so the name / phone write goes THERE (the account of record; it invalidates the live
+    // account-state cache) and the answer is the same profile `getProfile` serves. A store-less account has no store consent
+    // to revoke on a phone change (WA-CONSENT-1 is keyed on `users.store_id`). An unknown account is a 404, never a success.
+    if (postgresRemovedOnThisWorker()) {
+      const r = await updateIdentityProfile(
+        userId,
+        { firstName: data.firstName, lastName: data.lastName, phone: data.phone },
+        'self-update',
+        userId
+      );
+      if (!r.ok) throw new AppError(404, 'NOT_FOUND', 'User not found');
+      return AuthService.getProfile(userId, tenant);
+    }
     // WA-CONSENT-1: the old number's WhatsApp marketing consent ends with the number (the new one needs
     // a fresh tick and proof). For a store customer the revoke and the phone write are ONE transaction
     // holding the account's consent lock, the same lock a grant takes, so a grant can never land on a
@@ -1853,6 +1868,11 @@ export class AuthService {
     // user's 15 minute token and the refresh behind it keep working after every revocation reason handled here (password
     // change, logout everywhere, admin suspension). Fails loud: a revocation that did not reach the source is not a revocation.
     await revokeIdentityIfManaged(userId, reason);
+
+    // On the deployed Worker there is no Postgres and so no refresh-token table: the sessions ARE the identity service's, and the
+    // call above just ended them (it throws when it could not, so this point is only reached after a real revocation). The two
+    // statements below only exist for the Postgres copy of the rows.
+    if (postgresRemovedOnThisWorker()) return;
 
     // Revoke all live refresh tokens — prevents session resumption via
     // token rotation even before the access token's tv is checked.

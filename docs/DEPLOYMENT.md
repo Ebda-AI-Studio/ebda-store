@@ -157,6 +157,8 @@ Two gates exist because a Worker that throws only on workerd (`Prisma.dmmf`, 202
 2. **Roll back automatically when production health fails.** Each deploy workflow records the live version (`node scripts/ci/deploy-guard.mjs previous --name <worker>`), deploys, then `deploy-guard.mjs verify` polls its probes (api: `/health` on this commit + an unknown-store 404; web: this build's manifest + the unknown-store host 404; admin: manifest + `/signup` + `/login`; orders: manifest + `/login`; marketing: `/` + `/sitemap.xml`). On failure it runs `wrangler rollback <recorded version> --yes`, polls again to confirm the old version serves, and fails the job: exit 1 = rolled back and serving, exit 2 = NOT confirmed restored (act now). Tests: `tests/unit/deploy-guard.test.ts`, `tests/unit/workerd-smoke.test.ts`.
 3. **A code rollback does not undo migrations.** The API migrates production first, so migrations stay expand-then-contract (CF-MIGRATE-1); the rollback path prints this warning. After an auto-rollback, fix forward on `main` and redeploy (run history cannot see the rollback).
 
+> **Storefront base domain (Ruling DOMAINS-1, 2026-11-30).** Free store hosts live under `BRAND.domains.storeSuffix` (today `.ebda.app`, moving to `.ebda.store`). `acceptedStoreSuffixes` lists every suffix tenant resolution accepts; `scripts/cf-routes.cjs` emits one `*<suffix>/*` wildcard per accepted suffix, each in its own zone (the `ebda.store` one only when `EBDA_STORE_ZONE_ENABLED=true`). Custom domains (Cloudflare for SaaS, fallback origin `cf.ebda.app`) stay on the `ebda.app` zone and are unchanged. After the flip, `LEGACY_STORE_HOST_REDIRECT=temporary` (302, week one) then `true` (301) redirects `<slug>.ebda.app` to `<slug>.ebda.store`. See docs/ENVIRONMENT.md.
+
 ### Storefront wildcard and the ebda.app route table
 
 Zone routes run BEFORE Workers custom domains, so the storefront's `*.ebda.app/*` route would catch every subdomain that has no more-specific route. Current table (verify with `GET /zones/<zone>/workers/routes` + `GET /accounts/<acct>/workers/domains`):
@@ -711,10 +713,11 @@ enforced CODEOWNERS here, so the controls are in code. They are enforced by test
   workflow triggered by `pull_request`, `pull_request_target` or `workflow_run` references `secrets.CLOUDFLARE_*`,
   `EBDA_MIGRATE_DATABASE_URL`, `SENTRY_AUTH_TOKEN`, `secrets: inherit` or `toJSON(secrets)`; every `cf-*-deploy.yml` must trigger
   only on push to `main` or manual dispatch; `db-backup.yml` no longer exists (Ruling NZ-17-BACKUP-1).
-- **A change to how production deploys needs a human label.** The required check "Deploy workflow changes need the
-  deploy-change label" (`.github/workflows/deploy-change-label.yml`, `scripts/ci/deploy-change-label.mjs`) fails a PR that edits
-  `cf-*-deploy.yml`, `db-backup.yml`, `scripts/ci/deploy-guard.mjs`, `scripts/ci/deploy-plan.mjs`, `scripts/ci/api-required-secrets.json`, `scripts/cf-build.sh` or
-  `scripts/ebda-cf-api-config.mjs` unless it carries the `deploy-change` label, which only a person applies after reading the diff.
+- **Only money, auth, destructive migrations and infra deletes need a human label (Decision 7, Ruling DEPLOY-LABEL-1).** The required check "Deploy workflow changes need the
+  deploy-change label" (`.github/workflows/deploy-change-label.yml`, `scripts/ci/deploy-change-label.mjs`; the check name is kept so branch protection does not change) fails a PR that touches a money
+  path, an auth path, adds a migration with DROP/RENAME/TRUNCATE, or deletes infrastructure (a wrangler config, a `cf-*-deploy.yml`, `packages/cf-migrate`, or removes a wrangler binding)
+  unless it carries the `deploy-change` label, which only a person applies after reading the diff. The ONE path list is `scripts/ci/deploy-change-paths.json`. Editing a deploy workflow, `deploy-guard.mjs`,
+  `deploy-plan.mjs`, `cf-build.sh` or `api-required-secrets.json` no longer needs the label: everything else auto-deploys on green with auto-rollback, and no PR-triggered workflow can reach a deploy secret (`deploy-secrets-never-on-pr.test.ts`).
 - **The CI Cloudflare token is `ebda-github-deploy` (`CLOUDFLARE_API_TOKEN`, production environment secret).** Checked in the
   Cloudflare dashboard on 2026-10-27 by the controller: it is scoped to **1 account (Ebda's) and 1 zone (`ebda.app`)**, never
   "all accounts" or "all zones", and carries **10 permissions**, each justified. Read vs Edit levels were not visible in that

@@ -1,6 +1,6 @@
-/* The About page (studio page): the studio's quiet light art language. One medallion per section (public/motifs, no
-   calligraphy, no arch: those belong to the home), a gold hairline under each heading, the footer band below. Section
-   labels are 19px, body 17px, as on the studio home. Logical properties: the same layout in Arabic RTL and English LTR. */
+/* The About page (studio page): plain light sections with a hairline between them and a gold hairline under each heading
+   (Ruling BRAND-TECH-1, no ornament). Section labels are 19px, body 17px, as on the studio home. Logical properties: the same
+   layout in Arabic RTL and English LTR. */
 .ab-hero {
   padding-block: clamp(48px, 8vw, 104px) clamp(32px, 5vw, 64px);
 }
@@ -32,25 +32,6 @@ html[lang='en'] .ab-eyebrow {
   border-top: 1px solid var(--line);
   padding-block: clamp(56px, 8vw, 96px) clamp(40px, 6vw, 72px);
   font-size: 1.0625rem;
-}
-.ab-sec::before {
-  content: '';
-  position: absolute;
-  inset-block-start: -22px;
-  left: 50%;
-  width: 44px;
-  height: 44px;
-  transform: translateX(-50%);
-  background: var(--ab-medal) center / contain no-repeat;
-}
-.ab-m8 {
-  --ab-medal: url(/motifs/m8.svg);
-}
-.ab-mr {
-  --ab-medal: url(/motifs/mr.svg);
-}
-.ab-mq {
-  --ab-medal: url(/motifs/mq.svg);
 }
 .ab-h2 {
   margin: 0 0 28px;
@@ -142,7 +123,7 @@ html[dir='rtl'] .ab-h2::after {
   font-size: 1.0625rem;
 }
 
-/* services grid (BRAND.services): the studio home and About. One small motif per card; benefit lines only. */
+/* services grid (BRAND.services): the studio home and About. One small line icon per card; benefit lines only. */
 .svc-grid {
   list-style: none;
   margin: 0;
@@ -163,22 +144,12 @@ html[dir='rtl'] .ab-h2::after {
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
-.svc::before {
-  content: '';
+.svc-ic {
   display: block;
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   margin-bottom: 14px;
-  background: var(--svc-motif) center / contain no-repeat;
-}
-.svc-m8 {
-  --svc-motif: url(/motifs/m8.svg);
-}
-.svc-mr {
-  --svc-motif: url(/motifs/mr.svg);
-}
-.svc-mq {
-  --svc-motif: url(/motifs/mq.svg);
+  color: var(--accent-text);
 }
 .svc h3 {
   margin: 0 0 8px;
