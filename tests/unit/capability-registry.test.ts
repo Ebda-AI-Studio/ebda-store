@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readConfig } from '../helpers/capability-facts';
 import { idsOf, judge, loadBaseline, loadRegistry } from '../helpers/capability-guard';
 import { checkRegistry } from '../../packages/shared/src/foundation/capability-registry';
+import { expectNoStale } from '../helpers/ratchet';
 
 describe('capability registry rules (lens 192)', () => {
   const { entries, violations } = loadRegistry();
@@ -17,7 +18,10 @@ describe('capability registry rules (lens 192)', () => {
 
   it('the registry baseline contains only ids that currently violate', () => {
     const current = new Set(idsOf(violations));
-    expect(loadBaseline('registry').filter(id => !current.has(id))).toEqual([]);
+    expectNoStale(
+      loadBaseline('registry').filter(id => !current.has(id)),
+      'registry baseline holds ids that no longer violate'
+    );
   });
 
   it('a deliberately broken entry fails (mutation proof: the guard can fail)', () => {

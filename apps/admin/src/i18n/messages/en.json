@@ -147,6 +147,8 @@
       "loadingSubtitle": "Loading...",
       "notFoundTitle": "Store Not Found",
       "notFoundSubtitle": "The requested store could not be found",
+      "forbiddenTitle": "This page is not available to you",
+      "forbiddenSubtitle": "You are not allowed to do this. Ask the store owner for access.",
       "errorTitle": "Error Loading Store",
       "errorSubtitle": "A network error occurred while loading this store",
       "retry": "Retry",
@@ -224,7 +226,7 @@
         "storeName": "Store Name",
         "urlSlug": "URL Slug",
         "slugPlaceholder": "my-store-name",
-        "slugHint": "Your store will be at: {slug}.ebda.app",
+        "slugHint": "Your store will be at: {slug}{suffix}",
         "slugHintPlaceholder": "your-slug",
         "plan": "Plan",
         "status": "Status",
@@ -847,27 +849,19 @@
       "recommendations": "Recommendations",
       "sections": {
         "basicInformation": "Basic Information",
-        "media": "Media",
-        "pricing": "Pricing",
+        "media": "Photos",
+        "pricing": "Price",
         "inventory": "Inventory",
         "status": "Status",
         "organization": "Organization",
         "flags": "Product Flags",
-        "seo": "Search appearance"
+        "seo": "Search appearance",
+        "sizeGuide": "Size guide"
       },
       "fields": {
-        "name": "Product Name (English)",
         "namePlaceholder": "Enter product name",
-        "nameAr": "Product Name (Arabic)",
-        "nameArPlaceholder": "ادخل اسم المنتج",
-        "description": "Description",
         "descriptionPlaceholder": "Describe your product...",
-        "descriptionAr": "Description (Arabic)",
-        "descriptionArPlaceholder": "وصف المنتج...",
-        "excerpt": "Short excerpt",
         "excerptPlaceholder": "A 1-2 sentence summary for search results and share cards...",
-        "excerptAr": "Short excerpt (Arabic)",
-        "excerptArPlaceholder": "ملخص من جملة أو جملتين لنتائج البحث وبطاقات المشاركة...",
         "mediaHint": "Drag and drop images here, or click to select",
         "mediaSizeHint": "Recommended 1000×1000 (square). Up to 10MB per file — we auto-compress for the storefront.",
         "price": "Price (EGP)",
@@ -894,9 +888,8 @@
         "featured": "Featured Product",
         "newArrival": "New Arrival",
         "bestSeller": "Best Seller",
-        "badgeLabel": "Card badge (English)",
+        "badgeLabel": "Card badge",
         "badgeLabelPlaceholder": "e.g. Offer",
-        "badgeLabelAr": "Card badge (Arabic)",
         "badgeLabelArPlaceholder": "مثلاً عرض",
         "badgeLabelHint": "Free text shown as a chip on this product's card and page. Leave empty for no badge. Max 32 characters.",
         "searchTerms": "Search words",
@@ -909,7 +902,14 @@
         "priceMinError": "The price must be more than zero.",
         "slug": "Link (slug)",
         "slugHint": "Part of the product's web address. Changing it keeps the old link working: visitors are redirected to the new one.",
-        "slugInvalid": "Use lowercase letters, numbers, Arabic letters and hyphens only."
+        "slugInvalid": "Use lowercase letters, numbers, Arabic letters and hyphens only.",
+        "nameGroup": "Product name",
+        "descriptionGroup": "Description",
+        "excerptGroup": "Short summary",
+        "metaTitleGroup": "Google title",
+        "metaDescriptionGroup": "Google description",
+        "aeoGroup": "AEO description",
+        "nameRequired": "Enter the product name."
       },
       "statusOptions": {
         "draft": "Draft",
@@ -951,13 +951,7 @@
         "aiFillEmpty": "AI fill empty",
         "aiRegenerateAll": "Regenerate all",
         "generating": "Generating…",
-        "metaTitleLabel": "Meta title ({count}/70)",
-        "metaTitleArLabel": "Meta title AR ({count}/70)",
-        "metaDescriptionLabel": "Meta description ({count}/180)",
-        "metaDescriptionArLabel": "Meta description AR ({count}/180)",
         "aeoExplanation": "<b>AEO</b> — Conversational answer-engine copy for AI search (Perplexity, Google AI Overview). Filled by \"AI fill empty\" or \"Regenerate all\" above (or the catalogue-wide AEO sweep); you can edit here.",
-        "aeoMetaDescriptionEnLabel": "AEO meta description EN ({count}/180)",
-        "aeoMetaDescriptionArLabel": "AEO meta description AR ({count}/180)",
         "generateSuccessMessage": "AI filled SEO + AEO and drafted FAQs (review the FAQ section below). Review then click Save changes.",
         "generatePartialFailureMessage": "AI generation partially failed — {failures}. The rest were applied; review then click Save changes.",
         "failureSeo": "SEO ({message})",
@@ -968,7 +962,7 @@
       },
       "facts": {
         "title": "Product details",
-        "hint": "Fabric, care, origin and more. Shown as a table on the product page.",
+        "hint": "What customers ask before they buy.",
         "presets": "Quick add",
         "add": "Add detail",
         "keyEn": "Name (English)",
@@ -983,7 +977,8 @@
         "moveUp": "Move up",
         "moveDown": "Move down",
         "remove": "Remove",
-        "needBoth": "Each detail needs a name and a value."
+        "needBoth": "Each detail needs a name and a value.",
+        "more": "More details"
       },
       "personalisation": {
         "title": "Personalisation",
@@ -1009,11 +1004,11 @@
       "balanceFailed": "Balance failed — try again",
       "balanceTitle": "Balance languages (name + description EN/AR)",
       "retryWarn": "Retry",
-      "balanced": "✓ Balanced",
+      "balanced": "Balanced",
       "balanceLanguages": "Balance languages",
       "revertFailed": "Revert failed — try again",
       "revertTitle": "Revert balance — restore originals",
-      "revert": "↩ Revert",
+      "revert": "Revert",
       "faqQuestionEnSample": "e.g. What sizes are available?",
       "faqQuestionArSample": "مثال: ما الأحجام المتوفرة؟",
       "faqAnswerEnSample": "e.g. Available in S, M, L, XL.",
@@ -1037,6 +1032,24 @@
         "confirmLabel": "Delete product",
         "done": "Product deleted",
         "failed": "We could not delete the product. Try again."
+      },
+      "dirtyBar": "You have unsaved changes",
+      "leaveDialog": {
+        "object": "Unsaved changes",
+        "consequence": "If you leave now, these changes are lost.",
+        "confirmLabel": "Leave without saving"
+      },
+      "summary": {
+        "price": "Price {price}",
+        "discount": "{pct}% off",
+        "sku": "SKU <bdi>{sku}</bdi>",
+        "stock": "{count} in stock",
+        "on": "On",
+        "off": "Off",
+        "readyToShip": "Ready to ship",
+        "leadDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}} to prepare",
+        "sizeFromCategory": "From the category",
+        "seoEmpty": "Not filled yet"
       }
     },
     "recommendations": {
@@ -1653,6 +1666,7 @@
         "confirmInstapay": "Payment received"
       },
       "loading": "Loading order…",
+      "loadErrorTitle": "Couldn’t open this order",
       "errors": {
         "fetchFailed": "Failed to load order",
         "statusUpdateFailed": "Failed to update status"
@@ -4571,8 +4585,8 @@
         "PROVIDER_REFUND_INDETERMINATE": "The refund reached the payment provider, but the return could not be completed. Do NOT refund it again: check the provider dashboard, then complete the return with \"Already refunded — record only\".",
         "REFUND_ALREADY_ISSUED": "A refund for this return was already sent to the payment provider. Check the provider dashboard, then complete the return with \"Already refunded — record only\".",
         "RETURN_ALREADY_COMPLETING": "This return is already being completed. Refresh the page before trying again.",
+        "RETURN_ORDER_BUSY": "Another return on this order is being completed right now. Wait a moment, refresh the page, then try again.",
         "PARTIAL_REFUND_EXCEEDS_PAYMENT": "Part of this payment was already refunded outside this return, so what is left is less than this return is worth. Complete it with store credit or bank transfer and settle the difference with the customer.",
-        "GUEST_STORE_CREDIT": "This is a guest return with no wallet to credit. Refund it to the original method or by bank transfer.",
         "PARTIAL_REFUND_NOTHING_TO_REFUND": "Every item in this return was already refunded by an earlier return.",
         "PAYMENT_FULLY_REFUNDED": "This payment has already been refunded in full.",
         "NO_COMPLETED_PAYMENT": "This order has no online payment to refund. Choose store credit or bank transfer.",
@@ -6164,6 +6178,21 @@
     "next": "Next"
   },
   "auth": {
+    "stepUp": {
+      "title": "Confirm it is you to continue",
+      "description": "For your security, this change needs a recent sign-in. Enter your password and we will carry on right here. You stay on this page and nothing you typed is lost.",
+      "descriptionMfa": "One more step for your security. Enter the 6-digit code from your authenticator app, or one of your backup codes.",
+      "signedInAs": "Signed in as {email}",
+      "password": "Password",
+      "code": "Verification code",
+      "confirm": "Confirm",
+      "confirming": "Confirming...",
+      "notNow": "Not now",
+      "close": "Close",
+      "failed": "We could not confirm it right now. Try again in a moment.",
+      "differentAccount": "That sign-in belongs to a different account, so it was not used. Confirm with the account you are signed in with.",
+      "passkeyOnly": "This account confirms with a passkey. Sign out, sign in again with your passkey, then repeat the change."
+    },
     "login": {
       "stepUpRequired": "To confirm this change, sign in again. We will bring you back to the page afterwards.",
       "sessionEnded": "Your session ended because the password was changed or you signed out on another device. Please sign in again.",
@@ -6209,7 +6238,8 @@
       "subtitleChat": "Sign in and carry on in Ebda Chat.",
       "footerChat": "Ebda Chat",
       "brandTitleChat": "Ebda Chat",
-      "brandSubtitleChat": "Reply to your customers on WhatsApp from one place, with your whole team."
+      "brandSubtitleChat": "Reply to your customers on WhatsApp from one place, with your whole team.",
+      "legalNavLabel": "Legal documents"
     },
     "forgot": {
       "title": "Reset your password",
@@ -6548,7 +6578,17 @@
       "wholesalePendingBadge": "{count} wholesale applications waiting",
       "navPlatformCiInsights": "Customer Intelligence",
       "navPlatformActivation": "Merchant activation",
-      "navPlatformTrustRequests": "Support and trust requests"
+      "navPlatformTrustRequests": "Support and trust requests",
+      "accountMenu": {
+        "label": "Account menu",
+        "security": "Security and account",
+        "focus": "Focus mode: orders only",
+        "themeLight": "Theme: light",
+        "themeDark": "Theme: dark",
+        "contact": "Talk to Ebda Store",
+        "logout": "Log out"
+      },
+      "allStores": "All stores"
     },
     "errorState": {
       "defaultTitle": "Something went wrong",
@@ -6804,7 +6844,8 @@
       "regionLabel": "Save changes",
       "dirtyMessage": "You have changes that are not saved yet",
       "reset": "Undo changes",
-      "save": "Save"
+      "save": "Save",
+      "cancel": "Cancel"
     },
     "formFooter": {
       "cancel": "Cancel"
@@ -6871,6 +6912,18 @@
       "loading": "Loading the plan…",
       "loadError": "The plan could not be loaded. Open Billing to see it.",
       "assignLink": "Assign plan in Billing"
+    },
+    "bilingualField": {
+      "tagAr": "عربي",
+      "tagEn": "English",
+      "translate": "Translate"
+    },
+    "mfaRequiredBanner": {
+      "title": "Two-factor sign-in is now required for staff",
+      "bodyOwner": "Staff on your stores can't use the admin or Orders until they turn on two-factor sign-in. Turn it on for your own account too, so it stays protected.",
+      "bodyStaff": "You can't use the admin or Orders until you turn on two-factor sign-in. It takes about a minute.",
+      "cta": "Set up two-factor",
+      "dismiss": "Hide for now"
     }
   },
   "finance": {
@@ -6923,7 +6976,30 @@
       "totalCount": "{total} entries",
       "loadFailed": "Could not load journal entries. Try again.",
       "entryNotFound": "This entry was not found.",
-      "loadEntryFailed": "Could not load the entry. Try again."
+      "loadEntryFailed": "Could not load the entry. Try again.",
+      "memoKnown": {
+        "refundApplied": "Refund applied",
+        "reversalOf": "Reversal of {ref}",
+        "sale": "Sale — Order {ref}",
+        "cogs": "COGS — Order {ref}",
+        "expense": "Expense — {ref}",
+        "poReceive": "PO receive — {ref}",
+        "stockAdjustment": "Stock adjustment — {ref}",
+        "openingBalance": "Opening balance — inventory carried forward"
+      },
+      "sourceLabel": {
+        "order": "Order",
+        "refund": "Refund",
+        "purchase_order": "Purchase order",
+        "expense": "Expense",
+        "stock_adjustment": "Stock adjustment",
+        "manual": "Manual",
+        "period_close": "Period close",
+        "opening_balance": "Opening balance",
+        "gateway_payout": "Gateway payout",
+        "cod_remittance": "Courier remittance",
+        "bank_import": "Bank import"
+      }
     },
     "newEntry": {
       "title": "New Manual Journal Entry",
@@ -7003,7 +7079,12 @@
         "open": "Unacknowledged",
         "p0": "Critical only"
       },
-      "empty": "No anomalies detected."
+      "empty": "No anomalies detected.",
+      "scope": {
+        "store": "Store",
+        "category": "Category",
+        "product": "Product"
+      }
     },
     "expenses": {
       "title": "Expenses",
@@ -7694,7 +7775,7 @@
         "qtyLabel": "Reorder qty",
         "supplierLabel": "Suggested supplier",
         "urgency": "Urgency",
-        "urgencyDays": "{days} days",
+        "urgencyDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}}",
         "draftPo": "Draft PO",
         "dismiss": "Dismiss",
         "variantLabel": "Variant"
@@ -8540,7 +8621,50 @@
       "seeResults": "See what your store has now",
       "undoHint": "Not happy? Undo the language fix"
     },
-    "fillOnlyNote": "This tool only fills what is empty. It never overwrites what you or the AI already wrote."
+    "fillOnlyNote": "This tool only fills what is empty. It never overwrites what you or the AI already wrote.",
+    "estimate": {
+      "upTo": "{count, plural, one {Up to {count, number, latn} AI call} other {Up to {count, number, latn} AI calls}} for this run",
+      "none": "This run uses no AI calls"
+    },
+    "replaceConsequenceUndo": "What is already there will be replaced with new AI text. The old value is saved first, so you can undo it from the undo history on this page.",
+    "undo": {
+      "title": "Undo history",
+      "intro": "Every change an AI tool made over something that was already there. Undo puts the old value back, unless you edited that field after the run. History is kept 90 days.",
+      "productTitle": "AI changes you can undo",
+      "productIntro": "The AI replaced these values on this product. Undo puts the old one back, unless you edited the field since. History is kept 90 days.",
+      "loading": "Loading…",
+      "empty": "Nothing to undo. When you tick “Replace what's already there” on a tool, the old values show up here.",
+      "errorLoad": "Could not load the undo history. Try again in a moment.",
+      "errorUndo": "Could not undo. Try again in a moment.",
+      "restored": "Restored {count} value(s).",
+      "refused": "{count} value(s) were left as they are because you changed them after the AI run.",
+      "you": "You",
+      "team": "Team member",
+      "storeItem": "Category",
+      "before": "Before",
+      "after": "After",
+      "undone": "Undone",
+      "undoChange": "Undo",
+      "undoRun": "Undo this run",
+      "undoProduct": "Undo all on this product",
+      "showChanges": "Show changes",
+      "hideChanges": "Hide changes",
+      "runCounts": "{changed} changed, {undone} undone",
+      "tools": {
+        "translate_ar": "Translate to Arabic",
+        "translate_en": "Translate to English",
+        "categorize": "Put products in categories",
+        "image_alt": "Describe product images"
+      },
+      "fields": {
+        "name": "Name (English)",
+        "nameAr": "Name (Arabic)",
+        "description": "Description (English)",
+        "descriptionAr": "Description (Arabic)",
+        "alt": "Image description",
+        "categories": "Categories"
+      }
+    }
   },
   "account": {
     "security": {
@@ -8818,6 +8942,11 @@
       "ENQUEUE_FAILED": "The email could not be queued",
       "unsubscribed_by_link": "Unsubscribed from an email link"
     },
+    "colTest": "Test",
+    "testSend": "Send test to me",
+    "testSending": "Sending...",
+    "testSent": "Test email sent to {to}. It carries the real unsubscribe link.",
+    "testSendFailed": "Could not send the test email. Only the store owner can send it.",
     "loadFailed": "Could not load the email log."
   },
   "paymentAbandonments": {
@@ -9710,9 +9839,19 @@
       "switchingInterval": "Switching to {interval} billing from {date}, once your payment is confirmed",
       "instapayDueNoAmount": "InstaPay payment due by {date} for {plan}",
       "returnsToFree": "Your plan returns to Free if it is not paid by then.",
+      "renewsOn": "Renews on",
+      "renewsOnLine": "{plan} renews on {date}: {amount} ({interval}) by InstaPay",
+      "renewsOnNoAmount": "{plan} renews on {date}",
       "nextRenewal": "Next renewal",
       "renewalLine": "Next renewal on {date}: {amount} {interval} for {plan}",
-      "renewalNoAmount": "Next renewal on {date} for {plan}"
+      "renewalNoAmount": "Next renewal on {date} for {plan}",
+      "termBasis": "Current term",
+      "basis": {
+        "paid": "Paid",
+        "assigned": "Assigned by the Ebda Store team (no payment)",
+        "comped": "Free from the Ebda Store team",
+        "trial": "Free trial"
+      }
     },
     "pay": {
       "title": "Payment method",
@@ -9733,6 +9872,8 @@
       "instapay": "InstaPay",
       "useInstapay": "Pay by InstaPay",
       "handle": "InstaPay address",
+      "notDue": "Your plan change starts when your current plan ends, so there is nothing to transfer yet. The payment details appear 7 days before then.",
+      "mobile": "InstaPay mobile number (same account)",
       "amount": "Exact amount",
       "reference": "Your reference",
       "copy": "Copy",
@@ -9782,6 +9923,8 @@
     "taxInvoiceSeller": "Tax invoices issued by {name}, tax registration number {trn}.",
     "instapay": {
       "handle": "InstaPay address",
+      "notDue": "Your plan change starts when your current plan ends, so there is nothing to transfer yet. The payment details appear 7 days before then.",
+      "mobile": "InstaPay mobile number (same account)",
       "amount": "Exact amount",
       "reference": "Your reference",
       "copy": "Copy",
@@ -10080,11 +10223,10 @@
         "body": "Customers will not see a delivery fee at checkout, so you will not collect delivery fees. Add at least one delivery rate before you take orders.",
         "cta": "Add delivery rates"
       },
-      "title": "Setup guide",
-      "subtitle": "Finish these steps to get your first order.",
-      "progress": "{done} of {total} done",
+      "title": "Get your store ready for its first order",
+      "progress": "{done} of {total}",
       "loadFailed": "We could not load the setup guide.",
-      "dismiss": "Hide guide",
+      "dismiss": "Hide",
       "show": "Show the setup guide",
       "optional": "Optional",
       "done": "Done",
@@ -10093,34 +10235,46 @@
       "open": "Open",
       "items": {
         "add_product": {
-          "title": "Add a product",
-          "desc": "Add your first product with a photo and a price."
+          "title": "Add your first product",
+          "desc": "With a photo and a price.",
+          "action": "Add product"
         },
         "brand": {
-          "title": "Set your logo and colors",
-          "desc": "Make the store look like your brand."
+          "title": "Add your logo and pick your colours",
+          "desc": "So the store looks like yours.",
+          "action": "Open look"
         },
         "shipping": {
-          "title": "Set shipping zones",
-          "desc": "Tell customers where you deliver and the fee."
+          "title": "Set delivery prices",
+          "desc": "Each governorate has its price.",
+          "action": "Set prices"
         },
         "payment": {
           "title": "Choose payment methods",
-          "desc": "Cash on delivery is on. Review or add more."
+          "desc": "Cash on delivery and InstaPay.",
+          "action": "Choose"
         },
         "domain": {
           "title": "Connect your own domain",
-          "desc": "Use yourname.com instead of the free address."
+          "desc": "Optional. Your store works on its Ebda Store link.",
+          "action": "Connect"
         },
         "test_order": {
           "title": "Place a test order",
-          "desc": "Open your store and order something as a customer."
+          "desc": "Order from your store and see what a customer sees.",
+          "action": "Open store"
         },
         "share": {
           "title": "Share your store link",
-          "desc": "Send your link to customers on WhatsApp."
+          "desc": "On WhatsApp or Instagram.",
+          "action": "Copy link"
         }
-      }
+      },
+      "successTitle": "Your store is ready. Send the link to your customers.",
+      "successCopy": "Copy link",
+      "copied": "Copied",
+      "copyFailed": "Could not copy the link. Copy it from here.",
+      "copyFieldLabel": "Your store link"
     },
     "shell": {
       "eyebrow": "Made for your next chapter",
@@ -10702,6 +10856,7 @@
     },
     "deletedStore": "Deleted store",
     "viewDocuments": "View documents",
+    "loadMore": "Load more",
     "loading": "Loading…",
     "loadFailed": "Could not load the archive. Please try again.",
     "empty": "No archived documents yet.",
@@ -10985,7 +11140,10 @@
       "pickCategory": "Choose a category",
       "removeProduct": "Remove product",
       "searchProducts": "Search products",
-      "headerContentNote": "Menu links are saved to your draft and go live when you publish. The logo is set in Branding.",
+      "headerContentNote": "The logo and menu links are saved to your draft and go live when you publish.",
+      "chromeLogoTitle": "Logo",
+      "chromeLogoEn": "English logo",
+      "chromeLogoAr": "Arabic logo",
       "footerContentNote": "Footer links are saved to your draft and go live when you publish.",
       "chromeMenuTitle": "Menu links",
       "chromeUtilityTitle": "Top bar links",
@@ -11264,7 +11422,8 @@
       "FIELDS_CORRECTED": "Details were changed after the automatic read",
       "SAME_IMAGE_USED_BEFORE": "This image was used before",
       "AI_UNAVAILABLE": "Automatic read was unavailable",
-      "SUSPICIOUS_TEXT": "Text on the image reads like an instruction, not a receipt"
+      "SUSPICIOUS_TEXT": "Text on the image reads like an instruction, not a receipt",
+      "PAYMENT_NOT_DUE": "Plan change is not due yet: the transfer is held until 7 days before the current plan ends"
     },
     "review": {
       "status": {
@@ -12464,6 +12623,7 @@
       "store": "Store",
       "summary": "Request",
       "created": "Created",
+      "decided": "Decided",
       "open": "Open"
     },
     "detail": {
@@ -12682,14 +12842,6 @@
   },
   "launchChip": {
     "stepsLabel": "{done} of {total} steps",
-    "ordersLabel": "{done} of {goal} orders paid or delivered",
-    "openAria": "Launch readiness: {label}. Open the checklist",
-    "stepsTitle": "Get ready to launch",
-    "stepsHint": "Finish these steps so customers can start ordering.",
-    "ordersTitle": "Your first {goal} orders",
-    "ordersHint": "Share your store link with customers. This badge goes away after {goal} orders are paid or delivered (cash on delivery counts once delivered).",
-    "viewOrders": "See orders",
-    "open": "Open",
-    "done": "Done"
+    "openAria": "Store setup: {label}. Go to the setup steps"
   }
 }

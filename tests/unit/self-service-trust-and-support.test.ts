@@ -168,11 +168,23 @@ describe('A13 suspension reason and appeal', () => {
     expect(res.body.data.appeal).toBeNull();
   });
 
-  it('a store that is not suspended answers 404', async () => {
+  it('a suspended store payload carries suspended:true beside the unchanged fields', async () => {
+    seedReason();
+    expect((await request(app).get('/stores/store-a/suspension')).body.data.suspended).toBe(true);
+  });
+
+  it('a store that is not suspended answers 200 { suspended: false } (no 404 noise); the appeal stays 404', async () => {
     m.store = { status: 'active', billingSuspendedReason: null };
-    expect((await request(app).get('/stores/store-a/suspension')).status).toBe(404);
+    const read = await request(app).get('/stores/store-a/suspension');
+    expect(read.status).toBe(200);
+    expect(read.body.data).toEqual({ suspended: false });
     const res = await request(app).post('/stores/store-a/suspension/appeal').send({ message: 'x' });
     expect(res.status).toBe(404);
+  });
+
+  it('a store that does not exist is still a 404, never "not suspended"', async () => {
+    m.store = null;
+    expect((await request(app).get('/stores/store-a/suspension')).status).toBe(404);
   });
 
   it("another store's id answers 404 and reads nothing", async () => {

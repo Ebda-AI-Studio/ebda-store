@@ -584,7 +584,8 @@ describe('master brand, products and discovery files (BRAND-ARCH-1, 6c)', () => 
     const ar = await (await get('/')).text();
     expect(ar).toContain('حالة خدمات ابدأ ستوديو');
     expect(ar).toContain('ابدأ ستور</h3>');
-    expect(ar).not.toMatch(/قريب|coming soon/i);
+    // the status board itself announces nothing as coming; only the shared header's CRM/ERP rows say so (COMING-SOON-CRM-ERP-ONLY-1)
+    expect(ar.replace(/<nav class="top-nav".*?<\/nav>/s, '')).not.toMatch(/قريب|coming soon/i);
   });
 
   it('every component belongs to a listed product', async () => {

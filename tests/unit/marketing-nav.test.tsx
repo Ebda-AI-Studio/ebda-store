@@ -114,7 +114,10 @@ describe('studio home (Ruling MKT-HOME-1)', () => {
       expect(html).toContain('href="https://store.ebda.app/signup"');
       expect(html).toContain(`href="${STORE_HOME[l]}"`);
       expect(html).toContain(`href="${pagePath(l, 'whatsapp')}"`);
-      expect(html).not.toMatch(/CRM|ERP/);
+      // CRM and ERP are the only products ever shown as coming soon, always by their full names (Ruling COMING-SOON-CRM-ERP-ONLY-1)
+      expect(html).toContain('data-coming-soon="crm"');
+      expect(html).toContain('data-coming-soon="erp"');
+      expect(html).not.toMatch(/(?<!(?:Ebda |ابدأ ))(?:CRM|ERP)/);
       expect(html).not.toMatch(/href="(\/en)?\/?#(story|looks|pricing|faq)"/);
       expect(html).toContain('/hash-forward.js');
     });

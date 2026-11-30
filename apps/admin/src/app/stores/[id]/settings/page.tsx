@@ -1,5 +1,6 @@
 'use client';
 
+import { invalidateSuspension } from '@/lib/suspension-read';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useState, useEffect, useCallback } from 'react';
@@ -152,6 +153,7 @@ export default function StoreSettingsPage() {
     if (apiErr) {
       toastError(t('superadmin.statusChangeFailed'), apiErr.message);
     } else {
+      invalidateSuspension(storeId);
       toastSuccess(
         newStatus === 'suspended' ? t('superadmin.suspended') : t('superadmin.reactivated'),
         newStatus === 'suspended'

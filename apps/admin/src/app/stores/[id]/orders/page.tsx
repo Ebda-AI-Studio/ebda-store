@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { buttonVariants } from '@/components/ui/Button';
@@ -40,6 +40,8 @@ interface ConfirmState {
 export default function StoreOrdersPage() {
   const params = useParams();
   const storeId = params?.id as string;
+  // A deep link `?search=EB-1234` (chat, email, ⌘K) opens the list already filtered.
+  const initialSearch = useSearchParams()?.get('search') ?? '';
   const t = useT('orders.list');
   const tConfirm = useT('orders.list.confirm');
   // Staff cannot record a refund (the API needs orders:refund): hide the option, not just fail it.
@@ -72,7 +74,7 @@ export default function StoreOrdersPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);

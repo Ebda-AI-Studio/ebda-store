@@ -6,8 +6,6 @@ import { STUDIO_HOME } from '../lib/studio-home';
 import { SIGNUP_URL, STORE_HOME, pagePath, type Locale } from '../lib/site';
 import { studioJsonLd } from '../lib/seo';
 import { comingSoonItems, comingSoonLabels } from '../lib/coming-soon';
-import { serviceLinesPublished } from '../lib/service-lines';
-import { HOME_SERVICES } from '../lib/services-page';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { ServicesGrid } from './ServicesGrid';
@@ -150,27 +148,6 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
             </div>
           </div>
         </section>
-
-        {serviceLinesPublished() && (
-          <section className="sh-sec" aria-labelledby="sh-ground-h" id="on-the-ground">
-            <div className="wrap sh-grid">
-              <h2 className="sh-h2" id="sh-ground-h">
-                {HOME_SERVICES[locale].h}
-              </h2>
-              <div className="sh-body">
-                <p className="sh-lead">{HOME_SERVICES[locale].p}</p>
-                <p className="actions">
-                  <PageLink
-                    href={`${pagePath(locale, 'services')}/`}
-                    className="btn btn-ghost btn-lg"
-                  >
-                    {HOME_SERVICES[locale].cta}
-                  </PageLink>
-                </p>
-              </div>
-            </div>
-          </section>
-        )}
 
         <section className="sh-sec" aria-labelledby="sh-steps-h" id="start">
           <div className="wrap sh-grid">

@@ -9,6 +9,7 @@ import { listAffiliateEvents } from '../services/affiliate-event.service';
 import { storeDb } from '../lib/repo-factory';
 import { idempotencyKeyOf } from '../lib/money-idempotency';
 import { tenantContext } from '../middleware/tenant-context';
+import { requireRecentLogin } from '../middleware/require-mfa';
 
 // TWO routers, deliberately (#1993): the admin half is mounted ONLY at the
 // bare '/stores' prefix; `publicRouter` is the only thing mounted at
@@ -426,6 +427,7 @@ router.post(
   '/:storeId/affiliates/:id/payouts',
   ...adminMiddleware,
   rejectImpersonated, // BE:S-2 (Ruling FP-3)
+  requireRecentLogin, // TEN-4: money-out release needs a recent sign-in (password + second factor)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = payoutSchema.parse(req.body);
