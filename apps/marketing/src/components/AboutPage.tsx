@@ -1,3 +1,4 @@
+import '@/app/about.css';
 import { PageLink } from './PageLink';
 import {
   BRAND,

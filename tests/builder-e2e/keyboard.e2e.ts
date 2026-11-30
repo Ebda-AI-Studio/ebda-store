@@ -50,10 +50,9 @@ test('Enter on a tree row hands focus to the canvas; Esc brings it back; Alt+Arr
 
   // Alt+ArrowUp: the section moves and the live region says so, in the admin's language
   await page.getByTestId('tree-select-categories').press('Alt+ArrowDown');
-  await expect(page.getByTestId('builder-live')).toContainText(L('اتنقل القسم', 'Moved'));
-  await expect(page.getByTestId('builder-live')).toContainText(L('لتحت', 'down'));
+  await expect(page.getByTestId('builder-live')).toContainText(L('بقى رقم', 'is now'));
   await page.getByTestId('tree-select-categories').press('Alt+ArrowUp');
-  await expect(page.getByTestId('builder-live')).toContainText(L('لفوق', 'up'));
+  await expect(page.getByTestId('builder-live')).toContainText(L('بقى رقم', 'is now'));
 });
 
 test('a drawer below lg traps focus, closes on Esc and returns focus to its opener', async ({

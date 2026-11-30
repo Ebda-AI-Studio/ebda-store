@@ -16,6 +16,10 @@ export const DEEP_LINK_ONLY: Record<string, { secret: string }> = {
       'owner-only screen (the store owner check, super-admin override); the assistant also runs for staff, so it only points at it',
   },
   'account.passkeys': { secret: 'passkey ceremony' },
+  'storefront.customer-order-cancel': {
+    secret:
+      "the shopper's own storefront action: ownership is proven by the customer's login on the storefront, the merchant assistant never acts as a shopper, it only points at the screen and explains the rules",
+  },
   'marketing.lifecycle-emails-test-send': {
     secret:
       'owner-only action that mails the signed-in owner their own address (the owner check, super-admin override); the assistant also runs for staff, so it only points at the screen',
