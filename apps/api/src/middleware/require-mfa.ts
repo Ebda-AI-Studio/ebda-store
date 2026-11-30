@@ -4,6 +4,7 @@ import { cfBindings } from '../cf/bindings';
 import { getAccountState } from '../lib/identity-client';
 import { AppError } from './error-handler';
 import { liveIdentityMemo } from './auth';
+import { STEP_UP_MAX_AGE_SECONDS, isLoginRecent } from '../lib/step-up';
 
 /**
  * Enforce MFA enrollment for super_admin users.
@@ -58,7 +59,7 @@ export async function requireMfaEnrolled(
 
 /** How recent the interactive login behind a session must be for a credential-class change (TEN-4). */
 // pq-allow(unused-export): test seam, imported by tests/unit/session-role-lifecycle.test.ts
-export const STEP_UP_MAX_AGE_SECONDS = 30 * 60;
+export { STEP_UP_MAX_AGE_SECONDS };
 
 /**
  * TEN-4: a real step-up for credential-class changes (minting keys, staff and provider credentials).
@@ -74,8 +75,7 @@ export const STEP_UP_MAX_AGE_SECONDS = 30 * 60;
  */
 export function requireRecentLogin(req: Request, _res: Response, next: NextFunction): void {
   const authTime = (req as Request & { accountsAuthTime?: number }).accountsAuthTime;
-  const age = authTime ? Date.now() / 1000 - authTime : Infinity;
-  if (age > STEP_UP_MAX_AGE_SECONDS) {
+  if (!isLoginRecent(authTime)) {
     return next(
       new AppError(403, 'STEP_UP_REQUIRED', 'Sign in again to confirm this change', {
         stepUp: true,
