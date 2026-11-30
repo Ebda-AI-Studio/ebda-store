@@ -58,6 +58,8 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set<string>([
   'paymentSettings.instapay.phonePlaceholder',
   'onboarding.flow.payment.phonePlaceholder',
   'onboarding.signup.emailPlaceholder',
+  // Consent row separator between the five document links: a middle dot, same in both locales (UIUX B1.6).
+  'onboarding.signup.legal.sep',
   'onboarding.signup.phonePlaceholder',
   'onboarding.flow.product.pricePlaceholder',
   // Numeric amount example (0.000 EGP), same digits in both locales.

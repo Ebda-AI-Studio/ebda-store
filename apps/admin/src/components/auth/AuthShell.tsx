@@ -1,0 +1,131 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { BRAND } from '@ebda/shared';
+import { useT } from '@/i18n/useT';
+import AdminLanguageSwitcher from '@/components/AdminLanguageSwitcher';
+import { DocumentTitle } from '@/components/DocumentTitle';
+import { SignInBrand } from '@/components/SignInBrand';
+import { usePinnedLightTheme } from '@/lib/use-pinned-light-theme';
+import { NileSidePanel } from '../../app/login/_components/NileSidePanel';
+
+const STEP_KEYS = ['store', 'product', 'payment'] as const;
+
+/**
+ * One shell for sign-in, sign-up, forgot and reset (UIUX F3 / brief B1.1; spec in ebda-foundation design/components.md).
+ * >= 1024px two columns 50 / 50 (cream form column + the night panel); below it the form column alone, gutter 16, content 24 from the top.
+ * Form column, top to bottom, identical on every page: top row (lockup + language switcher), title, one subtitle, the form with no card,
+ * one switch line, the footer row pinned to the bottom. `PublicShell` stays for onboarding and the gate pages.
+ */
+export function AuthShell({
+  title,
+  subtitle,
+  switchLine,
+  panel = 'welcome',
+  product = 'store',
+  docTitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  /** The one switch line under the form (14 px), e.g. "Have an account? Sign in". */
+  switchLine?: ReactNode;
+  /** Night panel content: the welcome lines (sign-in, forgot, reset) or the three sign-up steps. */
+  panel?: 'welcome' | 'steps';
+  /** Which product sent the person here; `null` until known. Chat gets its own panel lines. */
+  product?: 'store' | 'chat' | null;
+  docTitle?: string;
+  children: ReactNode;
+}) {
+  usePinnedLightTheme();
+  const tl = useT('auth.login');
+  const ts = useT('onboarding.signup.steps');
+  const tf = useT('onboarding.shell');
+
+  const panelTitle = product === 'chat' ? tl('brandTitleChat') : tl('brandTitle');
+  const panelBody = product === 'chat' ? tl('brandSubtitleChat') : tl('brandSubtitle');
+
+  return (
+    <main
+      id="admin-main-content"
+      tabIndex={-1}
+      data-testid="auth-shell"
+      className="flex min-h-dvh flex-col bg-background outline-none lg:flex-row"
+    >
+      <DocumentTitle title={docTitle ?? title} />
+      <div
+        data-testid="auth-form-column"
+        className="flex min-h-dvh flex-1 flex-col px-4 pt-6 lg:px-8 lg:py-8"
+      >
+        <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col">
+          <header className="flex h-10 items-center justify-between gap-4">
+            <SignInBrand product={product} />
+            <AdminLanguageSwitcher />
+          </header>
+          <div className="flex flex-1 flex-col py-8 lg:justify-center">
+            <h1 className="text-3xl font-semibold leading-11 text-foreground">{title}</h1>
+            {subtitle && (
+              <p className="mt-2 text-pretty text-base text-muted-foreground">{subtitle}</p>
+            )}
+            <div className="mt-6">{children}</div>
+            {switchLine && (
+              <p className="mt-6 flex min-h-11 flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
+                {switchLine}
+              </p>
+            )}
+          </div>
+          <footer>
+            <nav
+              aria-label={tf('support')}
+              className="flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground"
+            >
+              <a
+                className="inline-flex min-h-11 items-center hover:text-foreground"
+                href={BRAND.legalUrls.terms}
+              >
+                {tf('terms')}
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                className="inline-flex min-h-11 items-center hover:text-foreground"
+                href={BRAND.legalUrls.privacy}
+              >
+                {tf('privacy')}
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                className="inline-flex min-h-11 items-center hover:text-foreground"
+                href={`mailto:${BRAND.supportEmail}`}
+              >
+                {tf('support')}
+              </a>
+            </nav>
+          </footer>
+        </div>
+      </div>
+
+      <NileSidePanel>
+        {panel === 'steps' ? (
+          <ol className="space-y-6">
+            {STEP_KEYS.map((key, i) => (
+              <li key={key} className="flex gap-3">
+                <span aria-hidden="true" className="text-sm font-medium tabular-nums text-primary">
+                  {i + 1}
+                </span>
+                <div>
+                  <p className="text-base font-semibold">{ts(`${key}.title`)}</p>
+                  <p className="mt-1 text-pretty text-sm text-white/70">{ts(`${key}.body`)}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <>
+            <p className="text-2xl font-semibold">{panelTitle}</p>
+            <p className="mt-2 text-base text-white/70">{panelBody}</p>
+          </>
+        )}
+      </NileSidePanel>
+    </main>
+  );
+}

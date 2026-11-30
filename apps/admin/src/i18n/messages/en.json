@@ -6172,16 +6172,15 @@
       "sessionEnded": "Your session ended because the password was changed or you signed out on another device. Please sign in again.",
       "title": "Sign in",
       "subtitle": "Sign in and get back to your store.",
-      "email": "Email address",
+      "email": "Email",
       "emailPlaceholder": "you@example.com",
       "password": "Password",
-      "passwordPlaceholder": "Enter your password",
       "signIn": "Sign in",
       "signingIn": "Signing in…",
       "loginFailed": "We could not sign you in. Try again.",
       "footer": "Ebda Store",
-      "brandTitle": "Ebda Store",
-      "brandSubtitle": "Manage your e-commerce stores, users, and platform settings from one powerful dashboard.",
+      "brandTitle": "Your store is waiting.",
+      "brandSubtitle": "Orders, products and customers in one place.",
       "statActiveStores": "Active Stores",
       "statProducts": "Products",
       "statOrders": "Orders",
@@ -6216,12 +6215,12 @@
     },
     "forgot": {
       "title": "Reset your password",
-      "subtitle": "Enter the email you use for Ebda Store. We will send you a link to choose a new password.",
-      "email": "Email address",
+      "subtitle": "Enter the email you sign in with, and we will send you a link to choose a new password.",
+      "email": "Email",
       "emailPlaceholder": "you@example.com",
-      "submit": "Send reset link",
+      "submit": "Send link",
       "submitting": "Sending…",
-      "emailInvalid": "Enter a valid email address",
+      "emailInvalid": "Enter a valid email",
       "sentTitle": "Check your email",
       "sentBody": "If an Ebda Store account exists for {email}, we sent a link to reset your password. The link works once and expires in {minutes} minutes.",
       "sentHint": "No email? Check spam, or try again in a few minutes.",
@@ -6232,16 +6231,12 @@
     },
     "reset": {
       "title": "Choose a new password",
-      "subtitle": "After you save it, every device signed in to your account is signed out.",
+      "subtitle": "Choose a new password for your account.",
       "password": "New password",
-      "passwordPlaceholder": "Create a password",
-      "passwordHelp": "At least 8 characters with upper and lower case letters, a number and a symbol.",
       "confirm": "Confirm new password",
-      "confirmPlaceholder": "Type it again",
       "submit": "Save new password",
       "submitting": "Saving…",
-      "passwordWeak": "Password needs 8+ characters, upper and lower case, a number and a symbol",
-      "mismatch": "The two passwords do not match",
+      "mismatch": "The two passwords do not match.",
       "invalidTitle": "This link does not work",
       "invalidBody": "Reset links work once and expire after {minutes} minutes. Request a new one and use the latest email.",
       "requestNew": "Request a new link",
@@ -6251,6 +6246,17 @@
       "rateLimited": "Too many attempts. Please try again in a little while.",
       "generic": "We could not update your password. Please try again.",
       "backToLogin": "Back to sign in"
+    },
+    "passwordRules": {
+      "length": "8 characters or more",
+      "case": "An upper and a lower case letter",
+      "number": "A number",
+      "symbol": "A symbol like ! or #",
+      "met": "Done",
+      "unmet": "Not yet",
+      "show": "Show password",
+      "hide": "Hide password",
+      "label": "Password requirements"
     }
   },
   "users": {
@@ -9889,25 +9895,22 @@
   "onboarding": {
     "signup": {
       "title": "Create your store",
-      "subtitle": "Start selling online in minutes. 14-day free trial — nothing is charged today.",
+      "subtitle": "14 days free, and nothing is charged today.",
       "name": "Your name",
       "namePlaceholder": "Mona Hassan",
-      "email": "Email address",
+      "email": "Email",
       "emailPlaceholder": "you@example.com",
       "phone": "Mobile number",
       "phonePlaceholder": "010 1234 5678",
       "phoneHelp": "An Egyptian mobile, for order and account alerts.",
       "password": "Password",
-      "passwordPlaceholder": "Create a password",
-      "passwordHelp": "At least 8 characters with upper and lower case letters, a number and a symbol.",
-      "submit": "Create my account",
-      "submitting": "Creating your account…",
-      "haveAccount": "Already have an account?",
+      "submit": "Create store",
+      "submitting": "Creating your store…",
+      "haveAccount": "Have an account?",
       "signIn": "Sign in",
       "errors": {
         "nameRequired": "Enter your name",
         "emailInvalid": "Enter a valid email address",
-        "passwordWeak": "Password needs 8+ characters, upper and lower case, a number and a symbol",
         "phoneInvalid": "Enter a valid Egyptian mobile number, or leave it empty",
         "emailDisposable": "Please use a permanent email address, not a temporary one",
         "tooFast": "Please wait a moment and submit again",
@@ -9915,7 +9918,7 @@
         "rateLimited": "Too many attempts. Please try again in a little while.",
         "generic": "We could not create your account. Please try again.",
         "phoneRequired": "Enter your mobile number.",
-        "legalRequired": "Accept the terms and policies to create your account."
+        "legalRequired": "You need to agree to the terms to create your store."
       },
       "sent": {
         "title": "Check your email",
@@ -9933,11 +9936,32 @@
         "yearly": "annual"
       },
       "legal": {
-        "prefix": "I agree to the ",
-        "sep": ", the ",
-        "lastSep": " and the "
+        "prefix": "I agree to the Ebda Store terms: ",
+        "sep": " · ",
+        "docs": {
+          "terms": "Terms of service",
+          "privacy": "Privacy",
+          "merchant": "Merchant agreement",
+          "acceptableUse": "Acceptable use",
+          "legal": "Legal notice"
+        },
+        "newTab": "(opens in a new tab)"
       },
-      "companyWebsite": "Company website"
+      "companyWebsite": "Company website",
+      "steps": {
+        "store": {
+          "title": "Your store name and link",
+          "body": "Choose the link customers will use to find you."
+        },
+        "product": {
+          "title": "Your first product",
+          "body": "Start with one product. Build your catalogue as you go."
+        },
+        "payment": {
+          "title": "How customers pay",
+          "body": "Start with cash on delivery. Add the rest from your dashboard."
+        }
+      }
     },
     "verify": {
       "verifying": "Verifying your email…",

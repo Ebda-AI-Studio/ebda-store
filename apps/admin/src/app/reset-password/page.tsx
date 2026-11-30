@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { PASSWORD_RESET_TTL_MINUTES } from '@ebda/shared';
-import { PublicShell } from '../../components/onboarding/PublicShell';
+import { AuthShell } from '@/components/auth/AuthShell';
+import { PasswordField, PasswordRules } from '@/components/auth/PasswordRules';
+import { Field, TextInput } from '@/components/ui/Field';
 import { AccountsError, accountsFetch } from '../../lib/accounts';
 import { isStrongPassword } from '../../lib/onboarding-validation';
 import { useT } from '@/i18n/useT';
@@ -32,7 +33,9 @@ export default function ResetPasswordPage() {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [errors, setErrors] = useState<{ password?: string; confirm?: string }>({});
+  const [errors, setErrors] = useState<{ password?: boolean; confirm?: string }>({});
+  // The password rows turn red only after a failed submit (UIUX B1.5), never while typing.
+  const [triedSubmit, setTriedSubmit] = useState(false);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // Strict mode runs effects twice in dev; the second run would read the
@@ -55,8 +58,9 @@ export default function ResetPasswordPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
+    setTriedSubmit(true);
     const found: typeof errors = {};
-    if (!isStrongPassword(password)) found.password = t('passwordWeak');
+    if (!isStrongPassword(password)) found.password = true;
     if (confirm !== password) found.confirm = t('mismatch');
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -74,7 +78,7 @@ export default function ResetPasswordPage() {
         forgetEmailedLink();
         setPhase('invalid');
       } else if (e instanceof AccountsError && e.code === 'VALIDATION_ERROR')
-        setErrors({ password: t('passwordWeak') });
+        setErrors({ password: true });
       else
         setFormError(
           e instanceof AccountsError && e.status === 429 ? t('rateLimited') : t('generic')
@@ -82,45 +86,61 @@ export default function ResetPasswordPage() {
     }
   }
 
+  const backLink = (
+    <Link
+      href="/login"
+      className="inline-flex min-h-11 items-center text-primary-ink underline underline-offset-4"
+    >
+      {t('backToLogin')}
+    </Link>
+  );
+
   if (phase === 'loading') {
-    return <PublicShell title={t('title')}>{null}</PublicShell>;
+    return <AuthShell title={t('title')}>{null}</AuthShell>;
   }
 
   if (phase === 'invalid') {
     return (
-      <PublicShell title={t('invalidTitle')}>
+      <AuthShell title={t('invalidTitle')} switchLine={backLink}>
         <p role="alert" className="text-sm leading-relaxed text-muted-foreground">
           {t('invalidBody', { minutes: PASSWORD_RESET_TTL_MINUTES })}
         </p>
-        <div className="mt-6 space-y-3">
-          <Button type="button" className="w-full" onClick={() => router.push('/forgot-password')}>
+        <div className="mt-6">
+          <Button
+            type="button"
+            size="lg"
+            className="w-full"
+            onClick={() => router.push('/forgot-password')}
+          >
             {t('requestNew')}
           </Button>
-          <p className="text-center text-sm">
-            <Link href="/login" className="text-primary-ink hover:underline">
-              {t('backToLogin')}
-            </Link>
-          </p>
         </div>
-      </PublicShell>
+      </AuthShell>
     );
   }
 
   if (phase === 'success') {
     return (
-      <PublicShell title={t('successTitle')}>
+      <AuthShell title={t('successTitle')}>
         <p role="status" className="text-sm leading-relaxed text-muted-foreground">
           {t('successBody')}
         </p>
-        <Button type="button" className="mt-6 w-full" onClick={() => router.replace('/login')}>
+        <Button
+          type="button"
+          size="lg"
+          className="mt-6 w-full"
+          onClick={() => router.replace('/login')}
+        >
           {t('signIn')}
         </Button>
-      </PublicShell>
+      </AuthShell>
     );
   }
 
+  const passwordUnmet = triedSubmit && Boolean(errors.password);
+
   return (
-    <PublicShell title={t('title')} subtitle={t('subtitle')}>
+    <AuthShell title={t('title')} subtitle={t('subtitle')} switchLine={backLink}>
       <form className="space-y-4" onSubmit={handleSubmit} noValidate>
         {formError && (
           <div
@@ -131,11 +151,9 @@ export default function ResetPasswordPage() {
           </div>
         )}
         <div>
-          <Input
+          <PasswordField
             id="reset-password"
             name="password"
-            type="password"
-            dir="ltr"
             label={t('password')}
             autoComplete="new-password"
             autoFocus
@@ -144,35 +162,30 @@ export default function ResetPasswordPage() {
               setPassword(e.target.value);
               setErrors(prev => ({ ...prev, password: undefined }));
             }}
-            placeholder={t('passwordPlaceholder')}
-            error={errors.password}
+            aria-invalid={passwordUnmet || undefined}
+            aria-describedby="reset-password-rules"
           />
-          <p className="mt-1 text-xs text-muted-foreground">{t('passwordHelp')}</p>
+          <PasswordRules id="reset-password-rules" password={password} submitted={passwordUnmet} />
         </div>
-        <Input
-          id="reset-password-confirm"
-          name="confirmPassword"
-          type="password"
-          dir="ltr"
-          label={t('confirm')}
-          autoComplete="new-password"
-          value={confirm}
-          onChange={e => {
-            setConfirm(e.target.value);
-            setErrors(prev => ({ ...prev, confirm: undefined }));
-          }}
-          placeholder={t('confirmPlaceholder')}
-          error={errors.confirm}
-        />
-        <Button type="submit" className="w-full" disabled={submitting}>
+        <Field label={t('confirm')} htmlFor="reset-password-confirm" error={errors.confirm}>
+          <TextInput
+            id="reset-password-confirm"
+            name="confirmPassword"
+            type="password"
+            dir="ltr"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={e => {
+              setConfirm(e.target.value);
+              setErrors(prev => ({ ...prev, confirm: undefined }));
+            }}
+            aria-invalid={errors.confirm ? true : undefined}
+          />
+        </Field>
+        <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? t('submitting') : t('submit')}
         </Button>
-        <p className="text-center text-sm">
-          <Link href="/login" className="text-primary-ink hover:underline">
-            {t('backToLogin')}
-          </Link>
-        </p>
       </form>
-    </PublicShell>
+    </AuthShell>
   );
 }

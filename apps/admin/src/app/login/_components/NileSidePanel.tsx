@@ -1,14 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NileNight } from './NileNight';
 
 /**
- * Tablet portrait and up: the Nile panel sits BESIDE the white sign-in form. Measured 2026-11-10 at
- * 600/768/820/1024: below 768 the panel would be a sliver next to a 384px form, so phones get the form
- * alone. Below this width NileNight is not mounted at all (no canvas, no animation loop), not just hidden.
+ * From 1024px the night panel sits BESIDE the form, 50 / 50 (UIUX B1.1; it was 768 before the shell). Below it the form column is alone:
+ * NileNight is not mounted at all (no canvas, no animation loop), not just hidden.
  */
-export const NILE_PANEL_MIN_WIDTH = 768;
+export const NILE_PANEL_MIN_WIDTH = 1024;
 const QUERY = `(min-width: ${NILE_PANEL_MIN_WIDTH}px)`;
 
 function useWideEnoughForNile(): boolean {
@@ -24,16 +23,16 @@ function useWideEnoughForNile(): boolean {
   return wide;
 }
 
-export function NileSidePanel({ title, subtitle }: { title: string; subtitle: string }) {
+/** The night panel: the particle field behind, then `children` (three lines, vertically centred, start-aligned, max 360). */
+export function NileSidePanel({ children }: { children: ReactNode }) {
   const wide = useWideEnoughForNile();
   return (
-    <div data-testid="nile-side-panel" className="relative hidden w-0 flex-1 md:block">
+    <div data-testid="nile-side-panel" className="relative hidden w-0 flex-1 lg:block">
       <div className="absolute inset-0 bg-[#0A0B0C]">
         {wide && <NileNight />}
         <div className="absolute inset-0 bg-[#0A0B0C]/55" aria-hidden="true" />
-        <div className="relative flex h-full flex-col items-center justify-center px-8 text-white lg:px-12">
-          <p className="text-center text-3xl font-bold lg:text-4xl">{title}</p>
-          <p className="mt-4 max-w-md text-center text-base text-white/85 lg:text-lg">{subtitle}</p>
+        <div className="relative flex h-full items-center px-12 text-white">
+          <div className="w-full max-w-[360px] text-start">{children}</div>
         </div>
       </div>
     </div>

@@ -104,7 +104,9 @@ describe('reset-password page', () => {
     visit(LINK);
     renderPage();
     await fill('weakpass');
-    expect(screen.getByText('auth.reset.passwordWeak')).toBeTruthy();
+    expect(
+      document.querySelector('#reset-password-rules [data-rule="case"]')?.getAttribute('data-state')
+    ).toBe('failed');
     await fill(STRONG, `${STRONG}x`);
     expect(screen.getByText('auth.reset.mismatch')).toBeTruthy();
     expect(accountsFetch).not.toHaveBeenCalled();
