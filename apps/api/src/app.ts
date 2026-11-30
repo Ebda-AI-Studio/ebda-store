@@ -70,7 +70,13 @@ import { serverTiming } from './lib/request-timing';
 import { localizeRateLimited } from './lib/localized-error';
 import { skipGlobalRateLimit } from './middleware/global-rate-limit-skip';
 import { repoScope } from './lib/repo-factory';
-import { NO_CLIENT_ADDRESS_HEADER } from './cf/ssr-client-ip';
+import {
+  NO_CLIENT_ADDRESS_HEADER,
+  TRUSTED_SSR_HEADER,
+  SSR_BACKGROUND_HEADER,
+  trustedSsrRequests,
+} from './cf/ssr-client-ip';
+import { applySsrBackgroundLimit } from './middleware/public-limiter-keys';
 assertBillingConfigAtBoot();
 {
   // M-032: an UNSET provider in production is loud (P1 + error log) but does not stop an InstaPay-only API.
@@ -133,10 +139,21 @@ logger.info({ trustProxyHops: TRUST_PROXY_HOPS }, '[startup] trust proxy hop cou
 // Ruling RL-SSR-IP-6: a request with no client address (worker.ts, cf/ssr-client-ip.ts) has an EMPTY req.ip, so the
 // per-address limiters skip it instead of pooling it on the fallback address. Only the Worker sets the marker (it
 // strips any inbound copy first); on Node it is removed and ignored.
-app.use((req, _res, next) => {
+app.use((req, res, next) => {
   if (req.headers[NO_CLIENT_ADDRESS_HEADER] !== undefined) {
     delete req.headers[NO_CLIENT_ADDRESS_HEADER];
     if (isWorkers) Object.defineProperty(req, 'ip', { value: undefined, configurable: true });
+  }
+  // Ruling DO-BUDGET-2: the Worker sets this only after the storefront HMAC verified; Node never trusts it.
+  if (req.headers[TRUSTED_SSR_HEADER] !== undefined) {
+    delete req.headers[TRUSTED_SSR_HEADER];
+    if (isWorkers) trustedSsrRequests.add(req);
+  }
+  // Ruling DO-BUDGET-2b: a verified no-shopper render (v2 `none`) is limited per STORE here; its address is empty above, so no
+  // per-address limiter counts it and the egress address is never a key.
+  if (req.headers[SSR_BACKGROUND_HEADER] !== undefined) {
+    delete req.headers[SSR_BACKGROUND_HEADER];
+    if (isWorkers && applySsrBackgroundLimit(req, res)) return;
   }
   next();
 });

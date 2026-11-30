@@ -4,7 +4,9 @@ import { notFound } from 'next/navigation';
 import { resolveDefaultLanguage } from '@ebda/shared';
 import { API_URL } from '../lib/api';
 import { hidesFromSearch } from '../lib/hide-from-search';
+import { classifyResolve } from '../lib/store-indexing';
 import { resolveStoreByDomain, StoreTemporarilyUnavailableError } from '../lib/store-resolver';
+import { resolveBottomBar } from '../templates/shared/display-helpers';
 import {
   localePathsOn,
   localeAlternates,
@@ -31,12 +33,18 @@ const STORE_STATIC_PAGES: Array<{ path: string; priority: number; freq: 'monthly
 type StoreListEntry = {
   id: string;
   slug: string;
+  /** Store status: a suspended store serves the maintenance page, so its sitemap is a 404 (Ruling ROBOTS-CLOSED-1). */
+  status?: string;
   /** The demo showroom (Ruling B1-14): listed nowhere. */
   isDemo?: boolean;
   /** The merchant switched on "hide from search engines": nothing to submit. */
   hidden?: boolean;
   /** `settings.defaultLanguage`: the x-default of a store that has language-in-URL ON (LOCALE-PATHS-1). */
   defaultLanguage?: string;
+  /** CMS pages the merchant turned off: the same list the footer reads, they answer 410 (so are never listed). */
+  disabledCmsSlugs?: string[];
+  /** Feature flags: a store without `returns` hides its returns page (footerDisabledSlugs in ShopChrome). */
+  enabledFeatures?: string[];
 };
 
 type ProductEntry = {
@@ -80,10 +88,13 @@ async function resolveStoreByHost(host: string): Promise<StoreListEntry | null> 
     return {
       id: store.id,
       slug: store.slug,
+      status: typeof store.status === 'string' ? store.status : undefined,
       isDemo: store.isDemo === true,
       hidden: hidesFromSearch(store),
       defaultLanguage: (store.settings as { defaultLanguage?: string } | undefined)
         ?.defaultLanguage,
+      disabledCmsSlugs: store.disabledCmsSlugs,
+      enabledFeatures: store.enabledFeatures,
     };
   } catch (error) {
     if (error instanceof SitemapSourceUnavailableError) throw error;
@@ -92,6 +103,25 @@ async function resolveStoreByHost(host: string): Promise<StoreListEntry | null> 
     throw new SitemapSourceUnavailableError(`host resolve → ${detail}`);
   }
 }
+
+/**
+ * The legal pages a store really serves. Same source as the footer links (`resolveBottomBar` over the store's
+ * `disabledCmsSlugs`, plus `returns` off when the returns feature is known to be off): a page the merchant disabled
+ * answers 410, so listing it would tell crawlers a dead URL exists.
+ */
+function legalPagesServed(tenant: StoreListEntry): Set<string> {
+  const bar = resolveBottomBar(undefined, '', false, tenant.disabledCmsSlugs, 0);
+  const returnsFeatureOff =
+    Array.isArray(tenant.enabledFeatures) && !tenant.enabledFeatures.includes('returns');
+  const served = new Set<string>();
+  if (bar.privacyEnabled) served.add('/privacy');
+  if (bar.termsEnabled) served.add('/terms');
+  if (bar.shippingEnabled) served.add('/shipping');
+  if (bar.returnsEnabled && !returnsFeatureOff) served.add('/returns');
+  return served;
+}
+
+const LEGAL_PAGE_PATHS = new Set(['/privacy', '/terms', '/shipping', '/returns']);
 
 /**
  * Fetch a store's published products, paginated. The API hard-clamps
@@ -192,7 +222,9 @@ async function buildTenantSitemap(
   storeId: string,
   now: Date,
   /** The store's default language when it has language-in-URL ON (LOCALE-PATHS-1), else undefined. */
-  localeDefault?: PathLocale
+  localeDefault?: PathLocale,
+  /** The legal pages the store serves (a merchant-disabled one answers 410 and is left out); all when omitted. */
+  legalServed?: ReadonlySet<string>
 ): Promise<MetadataRoute.Sitemap> {
   const base = `https://${requestHost}`;
   /** One URL per language, each naming both (and x-default) when the store has locale paths; else the one URL. */
@@ -226,6 +258,7 @@ async function buildTenantSitemap(
   ]);
   const entries: MetadataRoute.Sitemap = [];
   for (const page of STORE_STATIC_PAGES) {
+    if (legalServed && LEGAL_PAGE_PATHS.has(page.path) && !legalServed.has(page.path)) continue;
     entries.push(...pageEntries(page.path, now, page.freq, page.priority));
   }
   for (const product of products) {
@@ -298,7 +331,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // not ask" throws (SitemapSourceUnavailableError → 5xx, so Google keeps its
   // last-good copy).
   const tenant = await resolveStoreByHost(storeHost);
-  if (!tenant) notFound();
+  if (!tenant || classifyResolve(200, { status: tenant.status }) === 'closed') notFound();
   // The demo showroom is noindex (Ruling B1-14): nothing to submit.
   // A store hidden from search engines by its merchant lists no URLs either.
   if (tenant.isDemo || tenant.hidden) return [];
@@ -308,6 +341,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     now,
     localePathsOn(storeKeyForHost(storeHost))
       ? resolveDefaultLanguage(tenant.defaultLanguage)
-      : undefined
+      : undefined,
+    legalPagesServed(tenant)
   );
 }
