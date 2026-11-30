@@ -578,7 +578,7 @@ function PlansInner() {
                     <label key={key} className="block space-y-2 text-sm font-medium">
                       <span>{t(`limits.${key}`)}</span>
                       <select
-                        className="block h-11 w-full rounded-md border border-input bg-background px-3 text-base font-normal sm:h-10 sm:text-sm"
+                        className="block h-11 w-full rounded-md border border-input bg-background px-3 text-base font-normal sm:text-sm"
                         value={limits[key]}
                         onChange={e => setLimits(l => (l ? { ...l, [key]: e.target.value } : l))}
                       >
