@@ -1,6 +1,5 @@
 import { Fragment } from 'react';
-import { BRAND } from '@ebda/shared/brand';
-import { COPY, type Provider } from '../lib/content';
+import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
 import { initialLooksFragment } from '../lib/looks-initial';
@@ -31,30 +30,6 @@ import { FEATURES_PAGE, THEME_COPY } from '../lib/capabilities';
 
 /** The hero phone shows the last story frame: the finished store. */
 const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
-
-function ProviderIcon({ kind }: { kind: 'cash' | 'truck' }) {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className="mark-icon">
-      {kind === 'cash' ? (
-        <path
-          d="M3 7h18v10H3zM7 7a4 4 0 0 1-4 4m14-4a4 4 0 0 0 4 4M7 17a4 4 0 0 0-4-4m14 4a4 4 0 0 1 4-4M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-      ) : (
-        <path
-          d="M2 6h12v10H2zM14 9h4l3 3v4h-7M6.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-      )}
-    </svg>
-  );
-}
 
 function Section({
   id,
@@ -122,47 +97,6 @@ export function Home({ locale }: { locale: Locale }) {
     capabilities: () => (
       <Section id="capabilities" title={FEATURES_PAGE[locale].homeTitle} className="capabilities">
         <HomeCapabilities locale={locale} />
-      </Section>
-    ),
-    payments: () => (
-      <Section id="payments" title={c.providers.title} className="providers">
-        <dl className="rails">
-          {[
-            [c.providers.payLabel, c.providers.pay],
-            [c.providers.shipLabel, c.providers.ship],
-          ].map(([label, list]) => (
-            <div key={label as string}>
-              <dt>{label as string}</dt>
-              <dd>
-                <ul>
-                  {(list as Provider[]).map(p => (
-                    <li key={p.name} className="mark" data-logo={p.logo ?? 'icon'}>
-                      {p.logo ? (
-                        <img
-                          src={`/logos/${p.logo}.webp`}
-                          alt={p.name}
-                          height={28}
-                          width={120}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      ) : (
-                        <>
-                          <ProviderIcon kind={p.icon ?? 'cash'} />
-                          <span>{p.name}</span>
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p className="muted">
-          {c.providers.activation} {c.providers.ask}{' '}
-          <a href={`mailto:${BRAND.supportEmail}`}>{c.providers.askLink}</a>
-        </p>
       </Section>
     ),
     pricing: () => (

@@ -72,7 +72,7 @@ describe('an empty run of each stuck sweep still logs its summary line', () => {
     [
       'order-created-stuck-sweep',
       orderCreatedStuckSweep,
-      { swept: 0, resent: 0, alerted: 0, journalsRepaired: 0 },
+      { swept: 0, resent: 0, alerted: 0, journalsRepaired: 0, codReceiptsRepaired: 0 },
     ],
     [
       'order-status-fanout-stuck-sweep',

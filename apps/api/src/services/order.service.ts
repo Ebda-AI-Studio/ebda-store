@@ -15,6 +15,7 @@ import {
   withMoneyTx,
   scopeTransaction,
   withStore,
+  hasTenantContext,
 } from '@ebda/database';
 import {
   checkMinimumOrder,
@@ -626,7 +627,8 @@ export class OrderService {
         customer: {
           select: { id: true, email: true, firstName: true, lastName: true, phone: true },
         },
-        items: true,
+        // STORE-QA-8: the line's Arabic name rides the items read (lines snapshot only the English one): one read, no serial wave.
+        items: { include: { product: { select: { nameAr: true } } } },
         payments: { select: { provider: true, status: true } },
         _count: { select: { items: true } },
       }),
@@ -664,7 +666,10 @@ export class OrderService {
       const pays = ((o as { payments?: Array<{ provider: string; status: string }> }).payments ??
         []) as Array<{ provider: string; status: string }>;
       const chosen = pays.find(p => p.status === 'completed') ?? pays[0];
-      return { ...o, paymentMethod: chosen?.provider ?? null };
+      const items = (
+        (o as { items?: Array<{ product?: { nameAr?: string | null } | null }> }).items ?? []
+      ).map(i => ({ ...i, product: { nameAr: i.product?.nameAr || null } }));
+      return { ...o, items, paymentMethod: chosen?.provider ?? null };
     });
     const nextCursor =
       cursor && ordersRaw.length > limit ? (ordersRaw[limit] as { id: string }).id : undefined;
@@ -1462,11 +1467,18 @@ export class OrderService {
       // The not-deliverable guard is a deliberate rejection — re-throw it so
       // the order is refused (don't swallow it into a 0-shipping fallback).
       if (err instanceof AppError) throw err;
-      // Defensive: if the shipping lookup throws, fall back to 0 rather
-      // than fail the entire checkout. Worst case is a one-off undercharge
-      // that surfaces in the merchant's order detail with shipping=0
-      // (visible vs the cart UI shipping line — easy to spot).
-      logger.error({ err, storeId, shippingArea }, 'Shipping calculation failed; defaulting to 0');
+      // Ruling T01-SHIP-1: a failed shipping lookup is NOT a free delivery. It used to log and ship at 0, so a DB blip
+      // silently undercharged the order (and the merchant ate the courier fee). Nothing has been written yet, so refuse
+      // with a retryable 503; the shopper retries and gets the real fee.
+      logger.error(
+        { err, storeId, shippingArea },
+        'Shipping calculation failed; refusing the order'
+      );
+      throw new AppError(
+        503,
+        'SHIPPING_UNAVAILABLE',
+        'Could not work out the delivery fee right now. Please try again in a moment.'
+      );
     }
     // Free-shipping coupon: zero out shipping after we resolved the
     // base fee, so a "Free shipping over X" coupon stacks correctly
@@ -2388,7 +2400,9 @@ export class OrderService {
           // The sale's fiscal document (tax invoice or receipt) with its gap-free
           // serial, in THIS transaction: the order and its number commit or roll
           // back together (ruling MONEYB-1).
-          await FiscalDocumentService.issueSaleDocument(tx, storeId, newOrder.id);
+          await FiscalDocumentService.issueSaleDocument(tx, storeId, newOrder.id, {
+            cod: data.paymentMethod === 'cod',
+          });
 
           // Check for abandoned cart recovery
           try {
@@ -3029,6 +3043,59 @@ export class OrderService {
     await bustProductCaches(storeId);
   }
 
+  /**
+   * The shopper cancels their OWN order (Ruling T01-CANCEL-1, audit S3-O10). Allowed only while it is `pending`, unpaid,
+   * and paid for on delivery (a COD payment row, never an online/InstaPay one that could still be settled). Refused with
+   * 409 otherwise; a repeat on an already-cancelled order is an idempotent no-op (`changed: false`). The cancel itself is
+   * the merchant's cancel: stock, coupon, loyalty and wallet are reversed by the same section (`updateStatus`), and
+   * `unpaidOnly` + `codOnly` + `onlyFrom` make "still pending, unpaid and COD" part of that one atomic write on a Durable Object store.
+   */
+  static async customerCancel(
+    storeId: string,
+    orderId: string,
+    customerId: string
+  ): Promise<{ changed: boolean; status: string }> {
+    const order = await this.getById(storeId, orderId);
+    // another customer's order answers exactly like a missing one
+    if (order.customerId !== customerId) throw new AppError(404, 'NOT_FOUND', 'Order not found');
+    if (order.status === 'cancelled') return { changed: false, status: 'cancelled' };
+    if (hasCapturedPayment(order))
+      throw new AppError(
+        409,
+        'ORDER_ALREADY_PAID',
+        'This order is already paid. Ask the store for a return or refund.'
+      );
+    const payments = order.payments ?? [];
+    if (
+      order.status !== 'pending' ||
+      payments.length === 0 ||
+      payments.some(p => p.provider !== 'cod')
+    )
+      throw new AppError(
+        409,
+        'ORDER_NOT_CANCELLABLE',
+        'This order can no longer be cancelled here. Contact the store.'
+      );
+    try {
+      await OrderService.updateStatus(storeId, orderId, 'cancelled', {
+        unpaidOnly: true,
+        codOnly: true,
+        onlyFrom: ['pending'],
+        exceptionNote: 'cancelled by the shopper',
+      });
+    } catch (err) {
+      // the order moved (merchant confirmed it, or a payment landed) between the read and the section
+      if (err instanceof AppError && err.code === 'ORDER_STATUS_MOVED')
+        throw new AppError(
+          409,
+          'ORDER_NOT_CANCELLABLE',
+          'This order can no longer be cancelled here. Contact the store.'
+        );
+      throw err;
+    }
+    return { changed: true, status: 'cancelled' };
+  }
+
   static async updateStatus(
     storeId: string,
     orderId: string,
@@ -3048,6 +3115,8 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      /** The shopper's own cancel: every payment row COD and none captured, decided in the DO's section (T01-CANCEL-1). */
+      codOnly?: boolean;
       /** Cancel only from these states, decided atomically on a DO store (Fixes #614); see MoneyClient.cancel. */
       onlyFrom?: string[];
       exceptionNote?: string;
@@ -3058,15 +3127,26 @@ export class OrderService {
     if (status === 'cancelled') {
       const money = await storeMoney(storeId);
       if (money) return OrderService.cancelOnDo(money, storeId, orderId, opts);
-      // Postgres store: the caller holds the row lock (lib/wa/store-events-consumer.ts), so this read is current.
-      if (opts.onlyFrom) {
+      // Postgres store (legacy path): the caller of the WhatsApp consumer holds the row lock
+      // (lib/wa/store-events-consumer.ts), so its read is current; the shopper's cancel (`customerCancel`) takes NO lock here, so on
+      // Postgres "still pending, unpaid and COD" is a read-then-write, not atomic. The atomic guarantee is the Durable Object path
+      // (Ruling T01-CANCEL-1).
+      if (opts.onlyFrom || opts.unpaidOnly) {
         const cur = await (
           await storeDb(storeId)
         ).order.findFirst({
           where: { id: orderId, storeId },
-          select: { status: true },
+          select: { status: true, paymentStatus: true, payments: { select: { status: true } } },
         });
-        if (cur && !opts.onlyFrom.includes(cur.status))
+        // `unpaidOnly` (the shopper's own cancel, T01-CANCEL-1) never cancels over captured money; the DO store checks the
+        // same thing inside its section.
+        if (opts.unpaidOnly && cur && hasCapturedPayment(cur))
+          throw new AppError(
+            409,
+            'ORDER_ALREADY_PAID',
+            'This order is already paid; it was not cancelled'
+          );
+        if (cur && opts.onlyFrom && !opts.onlyFrom.includes(cur.status))
           throw new AppError(
             409,
             'ORDER_STATUS_MOVED',
@@ -3142,7 +3222,8 @@ export class OrderService {
     // settles the COD payment the same way "Mark paid" does, so revenue, the GL
     // and the customer's order page stop showing a delivered order as unpaid.
     const codToSettle =
-      status === 'delivered' && order.paymentStatus === 'unpaid'
+      status === 'delivered' &&
+      (order.paymentStatus === 'unpaid' || order.paymentStatus === 'failed')
         ? (order.payments ?? []).find(p => p.provider === 'cod' && p.status === 'cod_pending')
         : undefined;
     if (codToSettle) {
@@ -3191,6 +3272,22 @@ export class OrderService {
         triggeredByUserId: null,
         details: { reason: 'cod_collected_on_delivery', orderNumber: order.orderNumber },
       });
+      // COD-RECEIPT-NUMBER-AT-PAYMENT-1: delivered = the cash is collected, so the receipt number is allocated now.
+      // COD-RECEIPT-ATOMIC-1: inside a request the status flip above, the payment flip and this receipt are ONE tenant
+      // transaction (`withStore` reuses it, and the guard reads the flipped state), so a failure here rolls the delivery
+      // back whole: nothing half done. A caller with no ambient transaction (a carrier or WhatsApp status event, a job) has
+      // already committed the flip statement by statement, so the cash is never undone by a receipt problem: the receipt is
+      // reported pending (alert) and the next mark-paid of the order completes it.
+      if (hasTenantContext()) await FiscalDocumentService.issueOnCodPayment(storeId, orderId);
+      else {
+        const r = await FiscalDocumentService.issueOnCodPaymentTolerant(
+          storeId,
+          orderId,
+          order.orderNumber
+        );
+        if (r.status === 'pending')
+          await FiscalDocumentService.alertCodReceiptsPending(storeId, [r]);
+      }
       // Same post-payment fan-out as "Mark paid" (journal posting); its
       // notification half is deduped by orderCreatedNotifiedAt.
       void deferAfterTenantCommit('order.codCollectedOnDelivery', () =>
@@ -3511,6 +3608,7 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      codOnly?: boolean;
       onlyFrom?: string[];
       exceptionNote?: string;
     }
@@ -3535,6 +3633,7 @@ export class OrderService {
       restoreInventory: opts.restoreInventory !== false,
       // the auto-cancel sweep: the DO refuses (ORDER_ALREADY_PAID) when a payment landed first, in the same section
       ...(opts.unpaidOnly ? { unpaidOnly: true } : {}),
+      ...(opts.codOnly ? { codOnly: true } : {}),
       ...(opts.onlyFrom ? { onlyFrom: opts.onlyFrom, exceptionNote: opts.exceptionNote } : {}),
     });
     if (r.skipped === 'status_moved')
@@ -4061,6 +4160,11 @@ export class OrderService {
         'A cancelled or refunded order cannot be marked paid'
       );
 
+    // A 'failed' order (a payment link attempt failed) is collectible only while its COD row is still cod_pending;
+    // refunded / partially refunded / disputed never flip.
+    if (order.paymentStatus === 'failed' && codPayment.status !== 'cod_pending')
+      throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
+
     // Only advance a still-pending order to `confirmed`; COD cash is collected AT delivery, so a
     // further-along order keeps its fulfilment progress.
     const money = await storeMoney(storeId);
@@ -4071,20 +4175,34 @@ export class OrderService {
       if (done.updated.length === 0)
         throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
       flipped = { paymentId: done.updated[0].paymentId, fromStatus: done.updated[0].fromStatus };
+      // The flip and the receipt are written in that one section; a receipt that failed there never undoes the cash, it
+      // comes back `pending` (the hourly repair issues it): report it.
+      const pendingReceipts = done.receipts.filter(r => r.status === 'pending');
+      if (pendingReceipts.length > 0)
+        await FiscalDocumentService.alertCodReceiptsPending(storeId, pendingReceipts);
     } else {
-      await prisma.$transaction([
-        prisma.payment.update({
-          where: { id: codPayment.id },
-          data: { status: 'completed', paidAt: new Date() },
-        }),
-        prisma.order.update({
-          where: { id: orderId, storeId },
+      // COD-RECEIPT-ATOMIC-1: the payment flip and the receipt are ONE unit: the request's tenant transaction when one is
+      // open for this store (`withStore` reuses it), else a single one opened here. The flip is conditional, so two admins or
+      // couriers marking the same order at once flip it once and number it once. (This used a `$transaction([...])` batch
+      // that committed on its own connection, so a later failure left the cash marked paid with no receipt.)
+      await withStore(storeId, async tx => {
+        const won = await tx.order.updateMany({
+          where: { id: orderId, storeId, paymentStatus: { in: ['unpaid', 'failed'] } },
           data: {
             paymentStatus: 'paid',
             ...(order.status === 'pending' ? { status: 'confirmed' } : {}),
           },
-        }),
-      ]);
+        });
+        if (won.count === 0)
+          throw new AppError(400, 'ALREADY_PAID', 'Order is already marked as paid');
+        await tx.payment.update({
+          where: { id: codPayment.id },
+          data: { status: 'completed', paidAt: new Date() },
+        });
+        // COD-RECEIPT-NUMBER-AT-PAYMENT-1: the cash is in, so the receipt's gapless serial is allocated now, in this same
+        // unit (a Durable Object store did this inside its own section, codMarkPaid).
+        await FiscalDocumentService.issueOnCodPayment(storeId, orderId);
+      });
     }
 
     // Append-only audit row for the COD completion.
@@ -4100,9 +4218,10 @@ export class OrderService {
       details: { reason: 'cod_marked_paid', orderNumber: order.orderNumber },
     });
 
-    // Same post-payment fanout the webhook handler fires: the accounting journal relies on it.
-    inngest
-      .send({
+    // Same post-payment fanout the webhook handler fires: the accounting journal relies on it. AFTER the request
+    // transaction commits (the flip is part of it now), so the consumer reads the order as paid.
+    void deferAfterTenantCommit('order.codMarkedPaid', () =>
+      inngest.send({
         name: 'order/created',
         data: {
           orderId,
@@ -4111,9 +4230,9 @@ export class OrderService {
           locale: undefined,
         },
       })
-      .catch((err: unknown) =>
-        logger.error({ err, orderId }, '[COD] Failed to enqueue order/created')
-      );
+    ).catch((err: unknown) =>
+      logger.error({ err, orderId }, '[COD] Failed to enqueue order/created')
+    );
 
     return { orderNumber: order.orderNumber, amount: codPayment.amount };
   }
@@ -4452,8 +4571,7 @@ export class OrderService {
     // after the coupon discount below (#193).
     const activeTax = await resolveActiveTaxRate(storeId);
 
-    // Shipping: try to resolve via ShippingService; fall back to 0 on
-    // error (same defensive posture as public checkout).
+    // Shipping: resolve via ShippingService; a lookup failure is refused unless the admin set an override (T01-SHIP-1).
     const shippingArea =
       typeof data.shippingAddress.area === 'string'
         ? (data.shippingAddress.area as string)
@@ -4476,9 +4594,22 @@ export class OrderService {
       );
       shipping = res.freeShipping ? 0 : res.shippingCost;
     } catch (err) {
+      // Ruling T01-SHIP-1: with no explicit override a failed lookup is refused, never booked as 0 shipping.
+      // A negotiated `shippingOverride` does not need the lookup, so it may proceed.
+      if (typeof data.shippingOverride !== 'number') {
+        logger.error(
+          { err: err instanceof Error ? err.message : err, storeId, shippingArea },
+          '[Admin-Order] shipping calculation failed; refusing the order'
+        );
+        throw new AppError(
+          503,
+          'SHIPPING_UNAVAILABLE',
+          'Could not work out the delivery fee. Try again, or set the shipping fee yourself.'
+        );
+      }
       logger.warn(
         { err: err instanceof Error ? err.message : err, storeId, shippingArea },
-        '[Admin-Order] shipping calculation failed; defaulting to 0'
+        '[Admin-Order] shipping calculation failed; using the admin override'
       );
     }
 

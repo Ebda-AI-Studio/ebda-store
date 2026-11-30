@@ -43,6 +43,9 @@ import {
   countStaleMissingSaleJournals,
   postOrderSaleJournal,
   postRefundJournal,
+  countRefundJournalExcess,
+  countRefundJournalMissing,
+  countRefundLoyaltyMissing,
   repairMissingSaleJournals,
 } from './ledger';
 import { applyWalletEntry, type WalletEntryType } from './refund';
@@ -135,6 +138,8 @@ import {
   orderAnonymizeOp,
   orderStampOp,
   codMarkPaidOp,
+  codReceiptRepairOp,
+  codReceiptStaleCountOp,
   r2ReferencesOp,
   usageCountsOp,
   vectorCommitOp,
@@ -242,6 +247,8 @@ export type MoneyOpName =
   | 'paymentEventRecord'
   | 'abandonStamp'
   | 'codMarkPaid'
+  | 'codReceiptRepair'
+  | 'codReceiptStaleCount'
   | 'trialBalance'
   | 'periodGlCredits'
   | 'accountTotals'
@@ -392,6 +399,8 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'paymentEventRecord',
   'abandonStamp',
   'codMarkPaid',
+  'codReceiptRepair',
+  'codReceiptStaleCount',
   'trialBalance',
   'periodGlCredits',
   'accountTotals',
@@ -669,6 +678,30 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       ])[0];
       if (cur && (cur.payment_status === 'paid' || cur.payment_status === 'refunded'))
         throw new MoneyError('ORDER_ALREADY_PAID', 'the order was paid; not cancelled', 409);
+    }
+    // The shopper's own cancel (Ruling T01-CANCEL-1): only an order whose EVERY payment row is cash on delivery and none captured.
+    // Decided in THIS section, not only in the service read before it: a gateway payment created for the order between that
+    // read and this write (a pending non-COD row) must block the cancel, or a webhook could later settle money on a cancelled order.
+    if (a.codOnly === true) {
+      const pays = db.all('SELECT provider, status FROM payments WHERE order_id = ?', [orderId]);
+      if (pays.some(p => p.status === 'completed'))
+        throw new MoneyError('ORDER_ALREADY_PAID', 'the order was paid; not cancelled', 409);
+      if (pays.length === 0 || pays.some(p => p.provider !== 'cod'))
+        throw new MoneyError(
+          'ORDER_NOT_CANCELLABLE',
+          'a non-COD payment exists; not cancelled',
+          409
+        );
+      // A carrier booking is a parcel (and a paid label) in the world: only a shipment that never became one lets the shopper
+      // cancel and restock. Safe: `cancelled` and `creation_failed` (the booking never happened). Everything else blocks, including
+      // `failed`, which in the carrier adapters means DELIVERY failed (lost, damaged, undeliverable, awaiting action): the parcel may
+      // still be with the courier, so restocking would create stock that is not on the shelf.
+      const live = db.all(
+        "SELECT status FROM shipments WHERE order_id = ? AND status NOT IN ('cancelled', 'creation_failed')",
+        [orderId]
+      );
+      if (live.length > 0)
+        throw new MoneyError('ORDER_NOT_CANCELLABLE', 'a shipment exists; not cancelled', 409);
     }
     // A cancel that is only valid from given states (Fixes #614: a customer's WhatsApp "refused" must never cancel and
     // restock an order the merchant shipped a moment earlier). Read and decided in THIS section (the DO runs one op at a
@@ -980,6 +1013,9 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         storeId,
         paidBeforeMs: dayStart - maxAgeHours * 3_600_000,
       }),
+      refundExcess: countRefundJournalExcess(db, storeId),
+      refundMissing: countRefundJournalMissing(db, storeId),
+      refundLoyaltyMissing: countRefundLoyaltyMissing(db, storeId),
       countedAt: Date.now(),
     };
   },
@@ -1029,6 +1065,8 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   /** Non-money jobs (Ruling CF-JOBS-4): see `job-ops-b.ts`. */
   orderStamp: (db, storeId, a) => orderStampOp(db, storeId, a),
   codMarkPaid: (db, storeId, a) => codMarkPaidOp(db, storeId, a),
+  codReceiptRepair: (db, storeId, a) => codReceiptRepairOp(db, storeId, a),
+  codReceiptStaleCount: (db, storeId, a) => codReceiptStaleCountOp(db, storeId, a),
   usageCounts: (db, storeId, a) => usageCountsOp(db, storeId, a),
   /** Per-store analytics on the DO (Ruling NZ-AN-1): see `analytics-ops.ts`. */
   searchLogRecord: (db, storeId, a) => searchLogRecordOp(db, storeId, a),
@@ -1131,16 +1169,19 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       (a.optionValueIds as string[] | undefined) ?? []
     ),
   /** The credit note / refund receipt of a refund event (order-refunded fanout), keyed per refund: see `issueRefundDocument`. */
-  fiscalRefund: (db, storeId, a) => ({
-    document: issueRefundDocument(db, {
+  fiscalRefund: (db, storeId, a) => {
+    let refundWithoutDocument: { orderId: string; error: string } | null = null;
+    const document = issueRefundDocument(db, {
       storeId,
       orderId: id(a.orderId, 'orderId'),
       refundRef: id(a.refundRef, 'refundRef'),
       amount: a.amount === 'remaining' ? 'remaining' : typeof a.amount === 'number' ? a.amount : 0,
       reason: typeof a.reason === 'string' ? a.reason : null,
       now: Date.now(),
-    }),
-  }),
+      onRefundWithoutDocument: x => (refundWithoutDocument = x),
+    });
+    return { document, refundWithoutDocument };
+  },
   /** A sale cancelled before any money was taken keeps its number, marked cancelled (MONEYB-1). */
   fiscalCancelSale: (db, storeId, a) => ({
     document: cancelSaleDocument(db, {

@@ -112,13 +112,12 @@ export const absoluteUrl = (p: string) =>
 
 /** Section ids, in page order. Ruling MKT-1 (2026-10-14): the hero is rendered by Home itself. Ruling MKT-14
  *  (Ahmad, 2026-10-14; it reversed MKT-1's looks-first order): the story scroll first (the four steps, shown
- *  once, the Dahab look building itself), then the looks to use, the live 3D product page (MKT-2), payments,
+ *  once, the Dahab look building itself), then the looks to use, the live 3D product page (MKT-2),
  *  features, pricing, FAQ, close. The studio story lives on /about, not on the home page. */
 export const SECTION_ORDER = [
   'story',
   'looks',
   'model3d',
-  'payments',
   'features',
   'ainative',
   'capabilities',

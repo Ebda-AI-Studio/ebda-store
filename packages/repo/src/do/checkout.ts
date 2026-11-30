@@ -652,7 +652,29 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     const area = str(addr.area) || str(addr.governorate) || str(addr.city) || str(addr.state);
     const governorate = str(addr.governorate) || undefined;
     let shipping = 0;
-    const quote = calculateShipping(db, input.storeId, area, subtotal, governorate);
+    let quote: ReturnType<typeof calculateShipping>;
+    try {
+      quote = calculateShipping(db, input.storeId, area, subtotal, governorate);
+    } catch (err) {
+      // Ruling T01-SHIP-1b: a corrupt zone / rate row is OUR data failing, not the buyer's input: the same retryable
+      // SHIPPING_UNAVAILABLE 503 as the admin path (the storefront has its own message for it). Bad buyer input stays INVALID_INPUT.
+      if (err instanceof MoneyError && err.code === 'SHIPPING_CONFIG_CORRUPT') {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            msg: '[T01-SHIP-1] shipping config is corrupt; checkout refused before any write',
+            storeId: input.storeId,
+            code: err.code,
+          })
+        );
+        throw new MoneyError(
+          'SHIPPING_UNAVAILABLE',
+          'delivery could not be calculated; the order was not created',
+          503
+        );
+      }
+      throw err;
+    }
     if (!quote.matched && quote.storeHasAreaRates)
       throw new MoneyError(
         'AREA_NOT_DELIVERABLE',
@@ -1008,7 +1030,12 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     indexEntity(db, input.storeId, 'order', orderId, now);
     // The sale's fiscal document (tax invoice or receipt) with its gapless serial, in THIS section: the order and its number
     // commit or roll back together (Ruling MONEYB-1, CF-R2-1).
-    issueSaleDocument(db, { storeId: input.storeId, orderId, now });
+    issueSaleDocument(db, {
+      storeId: input.storeId,
+      orderId,
+      now,
+      cod: input.paymentMethod === 'cod',
+    });
     // Abandoned-cart recovery (best effort on Postgres, a plain UPDATE here): the cart's own row, else the same customer's open
     // one. A guest cart (no customer) matches only its own row.
     if (input.cart)

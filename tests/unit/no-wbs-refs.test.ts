@@ -20,7 +20,7 @@ export const FORBIDDEN = /wbs|fwb/i;
 
 /** file -> why a match is not the bridge. Shrinks only. */
 const ALLOWLIST: Record<string, string> = {
-  'apps/api/src/lib/barcode-png/shape-masks.generated.ts':
+  'apps/api/src/cf/modules/barcode-shape-masks.mjs':
     'base64 mask blobs: the letters "fwb" occur by chance inside the encoded data',
 };
 const MAX_ALLOWLIST_SIZE = 1;

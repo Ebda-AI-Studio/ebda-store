@@ -3473,7 +3473,9 @@
       "title": "Store time zone",
       "description": "Your store's one time zone. It decides which calendar day each sale, expense and tax period belongs to in your reports and VAT figures, and it is also the clock your storefront uses: delivery-window cutoffs at checkout and the dates customers see on orders and invoices.",
       "label": "Time zone",
-      "saved": "Time zone saved"
+      "saved": "Time zone saved",
+      "zoneCairo": "Cairo (Egypt time)",
+      "zoneUtc": "Universal time (UTC)"
     },
     "rates": {
       "title": "Tax Rates",
@@ -5048,13 +5050,13 @@
     },
     "sms": {
       "title": "SMS",
-      "subtitle": "SMS via Unifonic",
+      "subtitle": "SMS to your customers",
       "fields": {
-        "appSid": "App key from Unifonic",
+        "appSid": "App key from your SMS provider",
         "senderId": "Sender name the customer sees"
       },
       "placeholders": {
-        "appSid": "The key in your Unifonic account",
+        "appSid": "The key in your SMS provider account",
         "senderId": "e.g. MyStore"
       }
     },
@@ -5340,8 +5342,8 @@
       "retry": "Retry"
     },
     "toggle": {
-      "enabled": "Enabled",
-      "disabled": "Disabled"
+      "enabled": "On",
+      "disabled": "Off"
     },
     "configure": "Configure",
     "cod": {
@@ -9474,7 +9476,7 @@
     "kindLabel": "Kind",
     "tooltipEnPlaceholder": "Text in English",
     "tooltipArPlaceholder": "Text in Arabic",
-    "whatsappPhoneLabel": "Phone (international, no + or spaces)",
+    "whatsappPhoneLabel": "Phone (international, e.g. +201001234567)",
     "usingStoreWhatsapp": "Using store WhatsApp: {value}",
     "whatsappMessageLabel": "Pre-filled message (optional)",
     "instagramHandleLabel": "Instagram handle (no @)",
@@ -11124,8 +11126,8 @@
       "removed": "Removed {name}, {total} sections left",
       "hidden": "Hid {name}",
       "shown": "Showed {name}",
-      "movedUp": "Moved {name} up, now {pos} of {total}",
-      "movedDown": "Moved {name} down, now {pos} of {total}"
+      "movedUp": "{name} is now {n} of {total}",
+      "movedDown": "{name} is now {n} of {total}"
     },
     "canvas": {
       "title": "Store preview",
@@ -11149,7 +11151,17 @@
       "hide": "Hide {name}",
       "duplicate": "Duplicate {name}",
       "remove": "Remove {name}",
-      "pinned": "{name} is the core of this page, it can move but not be removed"
+      "pinned": "This section is fixed in the template",
+      "hiddenTag": "Hidden",
+      "more": "Options for {name}",
+      "menuUp": "Move up",
+      "menuDown": "Move down",
+      "menuDuplicate": "Duplicate",
+      "menuDelete": "Delete",
+      "menuDeleteConfirm": "Sure? Delete",
+      "menuDeleteCancel": "Cancel",
+      "removed": "Removed {name}",
+      "undoRemoved": "Undo"
     },
     "addSection": {
       "title": "Add a section",

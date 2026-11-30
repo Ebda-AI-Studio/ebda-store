@@ -530,6 +530,15 @@ export interface DoLoyaltyPointsRow {
 export type DoReceipt = import('@ebda-src/repo').InstapayReceiptRow;
 
 /** Money operations of the StoreDO (Ruling CF-MONEY-1); each takes an optional idempotency key. */
+/** One COD order's receipt outcome at collection (mirrors `CodReceiptResult` in packages/repo job-ops-b). */
+export interface CodReceiptResult {
+  orderId: string;
+  orderNumber: string;
+  status: 'issued' | 'pending';
+  number?: string;
+  error?: string;
+}
+
 export interface MoneyClient {
   loyaltyEarn(
     a: { customerId: string; orderId: string; featureEnabled: boolean },
@@ -733,6 +742,8 @@ export interface MoneyClient {
       restoreInventory?: boolean;
       note?: string;
       unpaidOnly?: boolean;
+      /** The shopper's own cancel: only while every payment row is COD and none is captured, decided in the DO's section. */
+      codOnly?: boolean;
       /** Cancel only while the order is in one of these states (checked in the DO's section, Fixes #614); otherwise the
        * order is untouched, `exceptionNote` is appended to its notes and the result says `skipped: 'status_moved'`. */
       onlyFrom?: string[];
@@ -863,7 +874,16 @@ export interface MoneyClient {
   journalStaleCount(
     a: { day: string; maxAgeHours: number },
     key?: string
-  ): Promise<{ missing: number; countedAt: number }>;
+  ): Promise<{
+    missing: number;
+    /** orders whose refund journals moved more than their refund records (daily reconcile) */
+    refundExcess?: { orders: number; sample: string[] };
+    /** completed cash/bank/manual refund returns with no refund journal entry (daily reconcile) */
+    refundMissing?: { returns: number; sample: string[] };
+    /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
+    refundLoyaltyMissing?: { orders: number; sample: string[] };
+    countedAt: number;
+  }>;
   journalRefund(
     a: { orderId: string; reason?: string },
     key?: string
@@ -876,7 +896,11 @@ export interface MoneyClient {
   fiscalRefund(
     a: { orderId: string; refundRef: string; amount: number | 'remaining'; reason?: string | null },
     key?: string
-  ): Promise<{ document: { number: string; docType: string } | null }>;
+  ): Promise<{
+    document: { number: string; docType: string } | null;
+    /** a COD order's pending sale document could not be issued at refund time (COD-RECEIPT-ATOMIC-1) */
+    refundWithoutDocument: { orderId: string; error: string } | null;
+  }>;
   /** A sale cancelled before any money was taken keeps its number, marked cancelled. */
   fiscalCancelSale(
     a: { orderId: string },
@@ -982,6 +1006,18 @@ export interface MoneyClient {
   /** COD mark-paid (single and bulk) in ONE section; skips paid / cancelled / refunded / non-COD orders (Ruling NZ-A-2). */
   codMarkPaid(a: { orderIds: string[] }): Promise<{
     updated: Array<{ orderId: string; paymentId: string; fromStatus: string; orderNumber: string }>;
+    /** The receipt outcome of every order it collected or completed: `pending` = recorded as paid, receipt not issued (COD-RECEIPT-ATOMIC-1). */
+    receipts: CodReceiptResult[];
+  }>;
+  /** Paid COD orders older than the repair window that still hold no receipt (keyed per UTC day, COD-RECEIPT-ATOMIC-1). */
+  codReceiptStaleCount(
+    a: { day: string; paidBeforeMs: number; sinceMs: number },
+    key?: string
+  ): Promise<{ missing: number; countedAt: number }>;
+  /** Issue the receipts of COD orders collected since `paidAfterMs` that hold no sale document (COD-RECEIPT-ATOMIC-1); idempotent per order. */
+  codReceiptRepair(a: { paidAfterMs: number; take?: number }): Promise<{
+    repaired: CodReceiptResult[];
+    failed: CodReceiptResult[];
   }>;
   /** Stamp an order once for a job (`reviewRequestSentAt`): false when an earlier run already did (Ruling CF-JOBS-4). */
   orderStamp(a: { orderId: string; stamp: 'reviewRequestSentAt' }): Promise<{ stamped: boolean }>;
@@ -1780,6 +1816,8 @@ export function makeMoneyClient(
     paymentEventRecord: a => call('paymentEventRecord', a),
     abandonStamp: a => call('abandonStamp', a),
     codMarkPaid: a => call('codMarkPaid', a),
+    codReceiptRepair: a => call('codReceiptRepair', a),
+    codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
     orderStamp: a => call('orderStamp', a),
     orderAnonymize: a => call('orderAnonymize', a),

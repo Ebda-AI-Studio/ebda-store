@@ -42,7 +42,7 @@ export async function ensureEmailBarcode(args: {
   if (args.shape === 'off') return null;
   const work = (async (): Promise<EmailBarcodeImage | null> => {
     if (!StorageService.isAvailable()) return null;
-    const img = renderBarcodePng({ value: args.number, shape: args.shape });
+    const img = await renderBarcodePng({ value: args.number, shape: args.shape });
     // Plain bars too must hold the 2 css px module floor at the email width (Ruling BARCODE-4):
     // a long legacy number cannot, so that email carries the number as text only.
     if (!meetsModuleFloor(args.number, img.shape, BARCODE_DISPLAY_PX.email)) return null;
