@@ -19,6 +19,7 @@ export interface ContactFormCopy {
   consentLink: string;
   consentAfter: string;
   submit: string;
+  replyNote: string;
   sending: string;
   errorSummary: string;
   errors: Record<
@@ -58,6 +59,7 @@ export const CONTACT_FORM_COPY: Record<Locale, ContactFormCopy> = {
     consentLink: 'سياسة الخصوصية',
     consentAfter: ' عشان تتواصلوا معايا بخصوص رسالتي.',
     submit: 'إرسال',
+    replyNote: 'هنرد عليك خلال يوم عمل.',
     sending: 'جاري الإرسال…',
     errorSummary: 'في حقول محتاجة تتصلّح:',
     errors: {
@@ -93,6 +95,7 @@ export const CONTACT_FORM_COPY: Record<Locale, ContactFormCopy> = {
     consentLink: 'privacy policy',
     consentAfter: ' so you can contact me about my message.',
     submit: 'Send',
+    replyNote: 'We reply within one working day.',
     sending: 'Sending…',
     errorSummary: 'Some fields need fixing:',
     errors: {

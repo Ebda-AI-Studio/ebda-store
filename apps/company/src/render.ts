@@ -505,7 +505,7 @@ function contact(l: Locale): Page {
 <div class="cf-row"><label for="cf-message">${f.message}</label><textarea id="cf-message" name="message" rows="6" required minlength="${CONTACT_LIMITS.messageMin}" maxlength="${CONTACT_LIMITS.message}"></textarea></div>
 <div class="cf-hp" aria-hidden="true"><input type="text" name="${CONTACT_HONEYPOT_FIELD}" tabindex="-1" autocomplete="off"></div>
 <div class="cf-row cf-consent"><input id="cf-consent" name="consent" type="checkbox" required><label for="cf-consent">${f.consentBefore}<a href="${legalUrl(l, 'privacy')}">${f.consentLink}</a>${f.consentAfter}</label></div>
-<button class="btn btn-gold" type="submit">${f.submit}</button></form></div>
+<button class="btn btn-gold" type="submit">${f.submit}</button><p class="cf-reply">${f.replyNote}</p></form></div>
 <aside class="contact-side"><h2>${c.whatsappH}</h2><p><a href="${esc(whatsappUrl())}" dir="ltr" rel="noopener" target="_blank">${esc(BRAND.contact.whatsapp)}</a></p><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p></aside></div></section>`;
   const ld = [
     orgNode(l),

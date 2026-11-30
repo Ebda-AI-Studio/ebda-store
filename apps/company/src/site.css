@@ -392,11 +392,22 @@ p {
     transition: none;
   }
 }
+.close {
+  padding-block: clamp(48px, 7vw, 80px);
+}
+.close .sub {
+  margin-top: 16px;
+}
 .close-grid {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 32px;
-  align-items: end;
+  align-items: center;
+}
+.cf-reply {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 .close .actions {
   margin: 0;
