@@ -4,6 +4,7 @@ import { Button, buttonVariants } from '@/components/ui/Button';
 import Link from 'next/link';
 import { useFocusMode } from '@/contexts/FocusModeContext';
 import { useT } from '@/i18n/useT';
+import { ContactEbdaButton } from '@/components/support/ContactEbdaDialog';
 
 interface SidebarFooterUser {
   firstName?: string | null;
@@ -32,6 +33,11 @@ export function SidebarFooter({
 
   return (
     <>
+      {storeId && (
+        <div className="px-4 pb-2">
+          <ContactEbdaButton className="w-full justify-start text-muted-foreground" />
+        </div>
+      )}
       {/* Focus Mode Entry — only shown when a store is in scope */}
       {storeId && (
         <div className="px-4 pb-2">
@@ -114,8 +120,8 @@ export function SidebarFooter({
 
       {/* User Profile Section */}
       <div className="border-t border-border/50 p-4">
-        <div className="flex items-center gap-3 rounded-xl bg-muted/50 p-3 transition-colors hover:bg-muted">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary/20 to-primary/10 text-sm font-bold text-primary">
+        <div className="flex items-center gap-3 rounded-md bg-muted/50 p-3 transition-colors hover:bg-muted">
+          <div className="flex h-10 w-10 items-center justify-center rounded-md bg-gradient-to-br from-primary/20 to-primary/10 text-sm font-bold text-primary">
             {user?.firstName?.[0]}
             {user?.lastName?.[0]}
           </div>

@@ -14,6 +14,7 @@ const doStore = {
   store: { findUnique: async () => ({ domain: 'dahab.example', plan: 'growth' }) },
 };
 vi.mock('@api/lib/repo-factory', () => ({
+  requestPlanMemo: (_id: string, fn: () => Promise<unknown>) => fn(),
   storeRepo: async () => ({ backend: 'do', db: doStore }),
   storeDb: async () => doStore,
   storeWriter: async () => {
@@ -75,11 +76,19 @@ vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/services/feature.service', () => ({
-  featureService: { isFeatureEnabled: async () => true },
+  featureService: {
+    isFeatureEnabled: async () => true,
+    selectEnabled: async (ids: string[]) => ids,
+  },
 }));
 vi.mock('@api/services/answer-engine/gsc-client', () => ({
   isGscConfigured: () => true,
-  gscSiteUrlsForDomain: (d: string) => [`sc-domain:${d}`],
+  resolveGscTarget: async (d: string) => ({ siteUrl: `sc-domain:${d}` }),
+  listAccessibleGscSites: async () => ['sc-domain:dahab.example'],
+  pickGscTarget: (h: string, sites: string[]) =>
+    sites.includes(`sc-domain:${h}`) ? { siteUrl: `sc-domain:${h}` } : null,
+  mintGscWriteToken: async () => 'unused',
+  resetGscSitesCache: () => {},
   querySearchAnalytics: async () => ({
     dateRows: [{ date: '2026-10-29', impressions: 10, clicks: 2, ctr: 0.2, position: 3 }],
     topQueries: [],

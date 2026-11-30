@@ -24,7 +24,10 @@ describe('order view token', () => {
     expect(verifyOrderViewToken(t, A, Date.now() + ORDER_VIEW_TTL_MS + 5000)).toBe(false); // expired
     const [id, exp, sig] = t.split('.');
     expect(verifyOrderViewToken(`${id}.${Number(exp) + 100000}.${sig}`, A)).toBe(false); // exp edited
-    expect(verifyOrderViewToken(`${id}.${exp}.${sig.slice(0, -2)}AA`, A)).toBe(false); // sig edited
+    // sig edited: flip the FIRST char (always 6 significant bits) to a different one; editing the tail could leave the
+    // decoded bytes unchanged (base64url padding bits / the tail already being 'AA'), a ~1-in-1000 false failure.
+    const flipped = (sig[0] === 'A' ? 'B' : 'A') + sig.slice(1);
+    expect(verifyOrderViewToken(`${id}.${exp}.${flipped}`, A)).toBe(false); // sig edited
     for (const bad of [undefined, null, '', 'x', `${A}.1.2`, 42, `${B}.${exp}.${sig}`]) {
       expect(verifyOrderViewToken(bad, A)).toBe(false);
     }
@@ -184,7 +187,13 @@ describe('SEC-15 follow-ups', () => {
       'utf8'
     );
     expect(pay).toContain('maskReceiptPayerPii(receipt)');
-    expect(pay).toMatch(/requestHoldsOrderViewToken\(req, orderId\)\s*\?\s*receipt/);
+    // ONLY the view token unmasks the receipt payer; the signed status link (a forwarded bearer URL) never does (G54 review)
+    expect(pay).toMatch(
+      /requestHoldsOrderViewToken\(req, orderId\)\s*\?\s*receipt\s*:\s*maskReceiptPayerPii\(receipt\)/
+    );
+    expect(pay).toMatch(
+      /requestHoldsOrderViewToken\(req, orderId\) \|\|\s*\(await requestHoldsOrderStatusLink\(req, orderId, getOrderStoreId\)\)/
+    );
     expect(pay).toContain('receiptId: null');
     const pub = fs.readFileSync(
       path.resolve(__dirname, '../../apps/api/src/routes/public.routes.ts'),
@@ -204,5 +213,202 @@ describe('route wiring', () => {
   it('POST /orders hands a guest the token', () => {
     expect(src).toContain('viewToken: guestViewTokenFor(order.id)');
     expect(src).toContain('return signOrderViewToken(orderId);');
+  });
+});
+
+describe('TEN-5: InstaPay receipt upload + submit need the order view token', () => {
+  const run = async (orderId: string, header?: string) => {
+    const { requireOrderAccess } = await import('@api/lib/order-view-token');
+    let status = 0;
+    let body: { error?: { code?: string } } = {};
+    let nexted = false;
+    await requireOrderAccess(async () => false)(
+      {
+        get: (n: string) => (n.toLowerCase() === 'x-order-view-token' ? header : undefined),
+        params: { orderId },
+      },
+      {
+        status(c: number) {
+          status = c;
+          return { json: (b: unknown) => void (body = b as typeof body) };
+        },
+      },
+      () => {
+        nexted = true;
+      }
+    );
+    return { status, body, nexted };
+  };
+
+  it('403s with no token, a wrong-order token, and passes with the order token', async () => {
+    const { signOrderViewToken } = await import('@api/lib/order-view-token');
+    const none = await run(A);
+    expect(none.status).toBe(403);
+    expect(none.body.error?.code).toBe('ORDER_VIEW_TOKEN_REQUIRED');
+    expect(none.nexted).toBe(false);
+    expect((await run(A, signOrderViewToken(B))).nexted).toBe(false);
+    expect((await run(A, signOrderViewToken(A))).nexted).toBe(true);
+  });
+
+  describe('INSTAPAY-UPLOAD-1: the owning signed-in customer is accepted too', () => {
+    const call = async (
+      orderId: string,
+      opts: {
+        header?: string;
+        user?: { role?: string; userId?: string };
+        owns?: (c: string, o: string) => Promise<boolean>;
+      }
+    ) => {
+      const { requireOrderAccess } = await import('@api/lib/order-view-token');
+      let status = 0;
+      let nexted = false;
+      await requireOrderAccess(opts.owns ?? (async () => false))(
+        {
+          get: (n: string) => (n.toLowerCase() === 'x-order-view-token' ? opts.header : undefined),
+          params: { orderId },
+          user: opts.user,
+        },
+        {
+          status(c: number) {
+            status = c;
+            return { json: () => undefined };
+          },
+        },
+        () => {
+          nexted = true;
+        }
+      );
+      return { status, nexted };
+    };
+    const owner = { role: 'customer', userId: 'cust-1' };
+    const ownsA = async (c: string, o: string) => c === 'cust-1' && o === A;
+
+    it('lets the owning customer through with no token', async () => {
+      expect((await call(A, { user: owner, owns: ownsA })).nexted).toBe(true);
+    });
+    it("refuses another customer's order, a guest, a non-customer role and an unowned order", async () => {
+      expect((await call(B, { user: owner, owns: ownsA })).status).toBe(403);
+      expect(
+        (await call(A, { user: { role: 'customer', userId: 'cust-2' }, owns: ownsA })).status
+      ).toBe(403);
+      expect((await call(A, { owns: ownsA })).status).toBe(403);
+      expect(
+        (await call(A, { user: { role: 'store_admin', userId: 'cust-1' }, owns: ownsA })).status
+      ).toBe(403);
+    });
+    it('fails closed when the ownership lookup throws', async () => {
+      const r = await call(A, {
+        user: owner,
+        owns: async () => {
+          throw new Error('db down');
+        },
+      });
+      expect(r).toEqual({ status: 403, nexted: false });
+    });
+    it('the view token still passes without any lookup', async () => {
+      const { signOrderViewToken } = await import('@api/lib/order-view-token');
+      let looked = false;
+      const r = await call(A, {
+        header: signOrderViewToken(A),
+        owns: async () => {
+          looked = true;
+          return false;
+        },
+      });
+      expect(r.nexted).toBe(true);
+      expect(looked).toBe(false);
+    });
+  });
+
+  describe('G54 / INSTAPAY-UPLOAD-1 part b: the signed order-status link opens this order only', () => {
+    const STORE = '44444444-4444-4444-8444-444444444444';
+    const OTHER_STORE = '55555555-5555-4555-8555-555555555555';
+    const call = async (orderId: string, link: string | undefined, orderStore: string | null) => {
+      const { requireOrderAccess } = await import('@api/lib/order-view-token');
+      let status = 0;
+      let nexted = false;
+      await requireOrderAccess(
+        async () => false,
+        async () => orderStore
+      )(
+        {
+          get: (n: string) => (n.toLowerCase() === 'x-order-status-link' ? link : undefined),
+          params: { orderId },
+        },
+        {
+          status(c: number) {
+            status = c;
+            return { json: () => undefined };
+          },
+        },
+        () => {
+          nexted = true;
+        }
+      );
+      return { status, nexted };
+    };
+    const withSecret = async <T>(fn: () => Promise<T>) => {
+      const prev = process.env.ORDER_STATUS_LINK_SECRET;
+      process.env.ORDER_STATUS_LINK_SECRET = 's'.repeat(40);
+      try {
+        return await fn();
+      } finally {
+        if (prev === undefined) delete process.env.ORDER_STATUS_LINK_SECRET;
+        else process.env.ORDER_STATUS_LINK_SECRET = prev;
+      }
+    };
+
+    it("passes with this order's link on the order's own store", () =>
+      withSecret(async () => {
+        const { signOrderStatusLinkToken } = await import('@api/lib/order-status-link-token');
+        expect((await call(A, signOrderStatusLinkToken(STORE, A), STORE)).nexted).toBe(true);
+      }));
+    it("refuses another order's link, a link naming another store, a tampered link and no link", () =>
+      withSecret(async () => {
+        const { signOrderStatusLinkToken } = await import('@api/lib/order-status-link-token');
+        expect((await call(A, signOrderStatusLinkToken(STORE, B), STORE)).status).toBe(403);
+        expect((await call(A, signOrderStatusLinkToken(OTHER_STORE, A), STORE)).status).toBe(403);
+        const t = signOrderStatusLinkToken(STORE, A);
+        expect((await call(A, t.slice(0, -2) + 'xx', STORE)).status).toBe(403);
+        expect((await call(A, undefined, STORE)).status).toBe(403);
+      }));
+    it('a route that does not opt in ignores the link (the plain guard is unchanged)', () =>
+      withSecret(async () => {
+        const { requireOrderAccess } = await import('@api/lib/order-view-token');
+        const { signOrderStatusLinkToken } = await import('@api/lib/order-status-link-token');
+        let status = 0;
+        await requireOrderAccess(async () => false)(
+          {
+            get: (n: string) =>
+              n.toLowerCase() === 'x-order-status-link'
+                ? signOrderStatusLinkToken(STORE, A)
+                : undefined,
+            params: { orderId: A },
+          },
+          { status: (c: number) => ((status = c), { json: () => undefined }) },
+          () => undefined
+        );
+        expect(status).toBe(403);
+      }));
+    it('the InstaPay guard opts in with the order store lookup', () => {
+      const pay = fs.readFileSync(
+        path.resolve(__dirname, '../../apps/api/src/routes/payment.routes.ts'),
+        'utf8'
+      );
+      expect(pay).toMatch(/requireOrderAccess\(customerOwnsOrder, getOrderStoreId\)/);
+    });
+  });
+
+  it('both write routes mount the guard before the handler (and upload before multer)', () => {
+    const pay = fs.readFileSync(
+      path.resolve(__dirname, '../../apps/api/src/routes/payment.routes.ts'),
+      'utf8'
+    );
+    expect(pay).toMatch(
+      /'\/instapay\/:orderId\/receipt',\s*optionalAuthenticate,\s*rejectImpersonated,\s*paymentLimiter,\s*requireInstapayOrderAccess[^\n]*\n\s*uploadLimiter/
+    );
+    expect(pay).toMatch(
+      /'\/instapay\/:orderId\/receipt\/:receiptId\/submit',\s*optionalAuthenticate,\s*rejectImpersonated,\s*paymentLimiter,\s*requireInstapayOrderAccess/
+    );
   });
 });

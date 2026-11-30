@@ -64,7 +64,11 @@ export const COMPONENTS: readonly ComponentConfig[] = [
     // A demo store we control and seed (apps/marketing DEMO_STORES, scripts/storedemo/seed.mjs) stands in for every
     // `<slug>.ebda.app` storefront; it exists whatever merchants do. `data-zone=` is rendered by a real storefront
     // template and is absent from the unknown-store 404 page, so a missing store cannot pass as "up".
-    url: `https://storedemo-souq${d.storeSuffix}/`,
+    // The canonical `/ar` URL, not `/`: `/` is a 308 to `/ar` (LOCALE-REDIRECT-EDGE-1), a second Worker round trip that
+    // measured 41 % of the total (hop1 p50 0.68 s / p90 2.3 s vs page p50 0.61 s, 2026-11-15) and doubled the cold-isolate
+    // exposure of one probe, so two cold starts in a row read as a "slow" page. Real visitors arrive on `/ar` links
+    // (sitemap, canonical, hreflang). The redirect itself is covered by tests/unit/locale-redirect-edge.test.ts.
+    url: `https://storedemo-souq${d.storeSuffix}/ar`,
     expectStatus: 200,
     expectBody: 'data-zone=',
   },
@@ -74,7 +78,20 @@ export const COMPONENTS: readonly ComponentConfig[] = [
     name: { en: 'Storefront product pages', ar: 'صفحات المنتجات في المتاجر' },
     // A product page renders through a different route than the home page (one returned a one-off 500, audit UI-7),
     // so it is probed on its own: the seeded Lamma demo product. `data-zone=` as above.
-    url: `https://storedemo-lamma${d.storeSuffix}/products/mahshi-koronb`,
+    // `/ar/...` for the same reason as `storefront` above (the unprefixed URL is a 308 hop).
+    url: `https://storedemo-lamma${d.storeSuffix}/ar/products/mahshi-koronb`,
+    expectStatus: 200,
+    expectBody: 'data-zone=',
+  },
+  {
+    id: 'storefront-custom-domain',
+    product: 'store',
+    name: { en: 'Storefronts on a merchant domain', ar: 'المتاجر على دومين التاجر' },
+    // A LIVE merchant store on its own domain (ameliaaurum.com, active custom domain in the platform D1, 2026-11-17). The demo stores above
+    // all live on `*.ebda.app`, so they say nothing about the custom-domain path (host -> store resolve by domain, a different cache key and
+    // route) that real merchants use; a 4.1 s first byte there went unseen for lack of a probe. `/ar` for the same reason as `storefront`.
+    // MAINTENANCE: when this store leaves or another store goes live on a custom domain, edit this entry (one host per probe).
+    url: 'https://ameliaaurum.com/ar',
     expectStatus: 200,
     expectBody: 'data-zone=',
   },
@@ -106,12 +123,19 @@ export const COMPONENTS: readonly ComponentConfig[] = [
 ];
 
 /**
- * Hard deadline for one probe. 15 s, not 8 s: in quiet hours a cold isolate answers a storefront page in 2-12 s
- * (measured 2026-11-14/15, worker ebda-web: p50 2-4 s, p99 6-12 s), which is SLOW, not DOWN.
+ * Hard deadline for one probe: past 15 s the probe is aborted and counts as a failure (DOWN). Between 8 and 15 s the page
+ * did answer, so it is `degraded` and never pages on its own, but (Ruling STATUS-PROBE-1) it is NOT counted as an available
+ * check in the daily uptime: a shopper waiting 8+ s does not feel an available site. #814 had raised this deadline from 8 to
+ * 15 s and counted those probes as fully up, which made the page greener without making visitors faster.
  */
 export const DEFAULT_TIMEOUT_MS = 15000;
-/** A successful probe slower than this is `degraded` (shown, never paged); two in a row open an incident. */
+/**
+ * A successful probe slower than this is `degraded` (shown, never paged), counts AGAINST the daily uptime, and two in a
+ * row open an incident.
+ */
 export const SLOW_THRESHOLD_MS = 8000;
+/** Above this a probe is labelled "slower than usual" on the page (shown only: still counted available, never degraded). */
+export const DEGRADED_LABEL_MS = 3000;
 /** Consecutive slow probes that count as one failure. */
 export const SLOW_STREAK_FAILS = 2;
 export const DEFAULT_FAIL_THRESHOLD = 2;

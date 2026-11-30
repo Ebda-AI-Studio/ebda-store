@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   },
   hasDo: true,
   setMode: vi.fn(),
+  audit: [] as unknown[],
+  settings: {} as Record<string, unknown>,
   flagsWritten: [] as Array<[string, unknown]>,
 }));
 
@@ -81,10 +83,11 @@ vi.mock('@api/lib/repo-factory', async () => {
 });
 vi.mock('@api/services/store.service', () => ({
   StoreService: {
-    getById: vi.fn(async () => ({ id: 'x' })),
+    getById: vi.fn(async () => ({ id: 'x', settings: h.settings })),
     setAssistantMode: (...a: unknown[]) => h.setMode(...a),
   },
 }));
+vi.mock('@api/lib/audit-read', () => ({ readAuditByResource: vi.fn(async () => h.audit) }));
 vi.mock('@api/smart-layer/controls', async orig => ({
   ...(await orig<typeof import('@api/smart-layer/controls')>()),
   readPlatformFlags: vi.fn(async () => ({ global: {}, product: {}, killedTools: [] })),
@@ -337,12 +340,14 @@ describe('assistant route: status (does the panel appear)', () => {
     expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data).toEqual({
       enabled: false,
       mode: 'off',
+      reason: 'store_mode_off',
     });
     configureAssistant({ controls: mode('answer-only') } as never);
     h.user = { userId: 'u-staff', role: 'staff', storeId: A };
     expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data).toEqual({
       enabled: true,
       mode: 'answer-only',
+      reason: null,
     });
     configureAssistant({
       controls: {
@@ -353,6 +358,7 @@ describe('assistant route: status (does the panel appear)', () => {
     expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data).toEqual({
       enabled: false,
       mode: 'off',
+      reason: 'global_kill',
     });
     expect((await request(app).get(`/stores/${B}/assistant/status`)).status).toBe(403);
   });
@@ -473,8 +479,68 @@ describe('assistant rollout switches (super admin only)', () => {
     expect(
       (await request(app).put(`/admin/assistant/stores/${A}/mode`).send({ mode: 'act' })).status
     ).toBe(403);
+    expect((await request(app).get(`/admin/assistant/stores/${A}/mode`)).status).toBe(403);
     expect(h.setMode).not.toHaveBeenCalled();
     expect(h.flagsWritten).toEqual([]);
+  });
+
+  it('a super admin reads a store mode (absent = off) and the last assistant.mode audit row', async () => {
+    h.user = { userId: 'u-root', role: 'super_admin', storeId: '' };
+    const url = `/admin/assistant/stores/${A}/mode`;
+    h.audit = [];
+    let r = await request(app).get(url);
+    expect(r.body.data).toMatchObject({ mode: 'off', lastChange: null });
+    h.settings = { assistantMode: 'suggest' };
+    h.audit = [
+      { action: 'assistant.login', createdAt: '2026-11-15T00:00:00.000Z', user: null },
+      {
+        action: 'assistant.mode',
+        createdAt: '2026-11-14T10:00:00.000Z',
+        user: { firstName: 'Ada', lastName: 'Root' },
+      },
+    ];
+    r = await request(app).get(url);
+    expect(r.body.data).toMatchObject({
+      mode: 'suggest',
+      lastChange: { by: 'Ada Root', at: '2026-11-14T10:00:00.000Z' },
+    });
+    h.settings = { assistantMode: 'bogus' };
+    expect((await request(app).get(url)).body.data.mode).toBe('off');
+    h.settings = {};
+    h.audit = [];
+  });
+
+  it('QA-112: the super-admin read and the merchant /status come from ONE decision and both carry the reason', async () => {
+    h.user = { userId: 'u-root', role: 'super_admin', storeId: '' };
+    h.settings = { assistantMode: 'answer-only' };
+    h.audit = [];
+    const capOff = {
+      flags: async () => ({ global: {}, product: {}, killedTools: [] }),
+      mode: async () => 'answer-only' as const,
+      aiOn: async () => true,
+    };
+    configureAssistant({ controls: capOff } as never);
+    const url = `/admin/assistant/stores/${A}/mode`;
+    let r = await request(app).get(url);
+    expect(r.body.data.mode).toBe('answer-only');
+    expect(r.body.data.effective).toEqual({ mode: 'off', reason: 'platform_cap_off' });
+    h.user = { userId: 'u-owner', role: 'store_admin', storeId: A };
+    expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data).toEqual({
+      enabled: false,
+      mode: 'off',
+      reason: 'platform_cap_off',
+    });
+    // the merchant's own AI switch is its own reason
+    configureAssistant({ controls: { ...mode('answer-only'), aiOn: async () => false } } as never);
+    expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data.reason).toBe(
+      'store_ai_off'
+    );
+    // when everything allows it, effective equals the saved mode
+    configureAssistant({ controls: mode('answer-only') } as never);
+    h.user = { userId: 'u-root', role: 'super_admin', storeId: '' };
+    r = await request(app).get(url);
+    expect(r.body.data.effective).toEqual({ mode: 'answer-only', reason: null });
+    h.settings = {};
   });
 
   it('a super admin sets the platform switches and a store mode; unknown modes and fields are refused', async () => {

@@ -9,7 +9,9 @@
  * Resolution order:
  *   1. `store_subscriptions` row -> `plans` row. A `canceled` subscription falls
  *      back to the free plan's limits (the store keeps its data, loses the paid
- *      ceiling). `trialing`/`active`/`past_due`/`comped` use the plan's own limits.
+ *      ceiling), and so does a LAPSED InstaPay row (`past_due` whose grace ended,
+ *      `isLapsedManualSubscription`, #836). `trialing`/`active`/`past_due` (in its
+ *      grace) /`comped` use the plan's own limits.
  *   2. No subscription row (a store created before the migration, or by a path
  *      that has not been taught to create one) -> Ebda Store's legacy `Store.plan` enum
  *      mapped onto a plan code. The migration backfills every existing store, so
@@ -34,6 +36,7 @@ import {
   STORE_PLAN_TO_PLAN_CODE,
   planLimitsSchema,
   type PlanLimits,
+  type StorePlan,
   type SubscriptionStatus,
 } from '@ebda/shared';
 import logger from '../lib/logger';
@@ -49,6 +52,11 @@ export interface Entitlements {
   subscribedPlanCode: string;
   status: SubscriptionStatus | 'none';
   limits: PlanLimits;
+  /**
+   * The feature-baseline tier of the EFFECTIVE plan (`planCode`): what FeatureService's PLAN_BASELINE layer reads.
+   * A canceled subscription resolves to the free plan's tier here, whatever `stores.plan` still says (#835).
+   */
+  featureTier: StorePlan;
   planNameEn: string;
   planNameAr: string;
   /** True when no subscription row exists and the legacy enum decided the plan. */
@@ -63,6 +71,52 @@ export interface Entitlements {
   billingMethod: string | null;
   /** A card the trial-end/renewal job can charge is on file. */
   hasSavedCard: boolean;
+}
+
+/**
+ * An InstaPay subscription whose grace is over: `past_due` with the retry (= suspension date) already cleared. The
+ * billing cycle downgrades such a row to free / `canceled` (#836); until it runs (or for a row an earlier build left
+ * behind) it is entitled to the free plan, never to the plan it stopped paying for. A card row is never in this state
+ * (its dunning keeps a `nextRetryAt` until the downgrade).
+ */
+function isLapsedManualSubscription(
+  sub:
+    | { status: string; billingMethod?: string | null; nextRetryAt?: Date | null }
+    | null
+    | undefined
+): boolean {
+  return (
+    !!sub &&
+    sub.status === 'past_due' &&
+    sub.billingMethod === 'instapay' &&
+    sub.nextRetryAt == null
+  );
+}
+
+/**
+ * The plan a subscription is ENTITLED to: the free fallback for a `canceled` row or a lapsed manual one, else what it subscribed to
+ * (or the plan derived from `stores.plan` when there is no row). ONE function for `getEntitlements` and the row-based batched path
+ * (`automationFlagsFromRows`), so a lapsed InstaPay store cannot keep paid flags in a batched sweep while the per-store read
+ * already downgrades it (security review of #723).
+ */
+function effectivePlanCode(
+  legacyPlan: keyof typeof STORE_PLAN_TO_PLAN_CODE,
+  sub:
+    | {
+        planCode: string;
+        status: string;
+        billingMethod?: string | null;
+        nextRetryAt?: Date | null;
+      }
+    | null
+    | undefined
+): { subscribedPlanCode: string; effectiveCode: string } {
+  const subscribedPlanCode = sub?.planCode ?? STORE_PLAN_TO_PLAN_CODE[legacyPlan];
+  const effectiveCode =
+    sub?.status === 'canceled' || isLapsedManualSubscription(sub)
+      ? FALLBACK_PLAN_CODE
+      : subscribedPlanCode;
+  return { subscribedPlanCode, effectiveCode };
 }
 
 function seedFor(code: string) {
@@ -124,9 +178,8 @@ export async function getEntitlements(
         if (sub) fromD1 = platform;
       }
     }
-    const subscribedPlanCode = sub?.planCode ?? STORE_PLAN_TO_PLAN_CODE[plan0.plan];
+    const { subscribedPlanCode, effectiveCode } = effectivePlanCode(plan0.plan, sub);
     const status: SubscriptionStatus | 'none' = sub?.status ?? 'none';
-    const effectiveCode = status === 'canceled' ? FALLBACK_PLAN_CODE : subscribedPlanCode;
 
     const plan = fromD1
       ? await fromD1.plan.findUnique({ where: { code: effectiveCode } })
@@ -138,6 +191,7 @@ export async function getEntitlements(
       subscribedPlanCode,
       status,
       limits: plan ? parseLimits(plan.limits, effectiveCode) : seed.limits,
+      featureTier: (plan?.featureTier ?? seed.featureTier) as StorePlan,
       planNameEn: plan?.nameEn ?? seed.nameEn,
       planNameAr: plan?.nameAr ?? seed.nameAr,
       derivedFromLegacyPlan: !sub,
@@ -151,6 +205,42 @@ export async function getEntitlements(
     };
   };
   return tx ? run(tx) : withStore(storeId, run);
+}
+
+/**
+ * `getAutomationFlags` from rows a batched read already holds (one `store_subscriptions` row or none, the `plans` row of the
+ * effective code or none) - the same resolution as `getEntitlements`, no query. Used by FeatureService's batched prefetch.
+ */
+export function automationFlagsFromRows(
+  legacyPlan: keyof typeof STORE_PLAN_TO_PLAN_CODE,
+  sub:
+    | {
+        planCode: string;
+        status: string;
+        billingMethod?: string | null;
+        nextRetryAt?: Date | null;
+      }
+    | null
+    | undefined,
+  planRows: ReadonlyMap<string, { code: string; limits: unknown; featureTier?: string }>
+) {
+  const { effectiveCode } = effectivePlanCode(legacyPlan, sub);
+  const plan = planRows.get(effectiveCode);
+  const seed = seedFor(effectiveCode);
+  const limits = plan ? parseLimits(plan.limits, effectiveCode) : seed.limits;
+  return {
+    effectiveCode,
+    flags: {
+      abandonedCartAutomation: limits.abandonedCartAutomation,
+      whatsappAutomation: limits.whatsappAutomation,
+      brandingRemoval: limits.brandingRemoval,
+      apiAccess: limits.apiAccess,
+      wholesalePricing: limits.wholesalePricing,
+      mcpAccess: planIncludesMerchantMcp(plan?.code ?? seed.code, limits),
+      // Same as getEntitlements: the baseline tier follows the effective plan, never stores.plan (#835/#850).
+      featureTier: (plan?.featureTier ?? seed.featureTier) as StorePlan,
+    },
+  };
 }
 
 /**
@@ -171,7 +261,7 @@ export async function getAutomationFlags(
       | 'brandingRemoval'
       | 'apiAccess'
       | 'wholesalePricing'
-    > & { mcpAccess: boolean })
+    > & { mcpAccess: boolean; featureTier: StorePlan })
   | null
 > {
   const e = await getEntitlements(storeId, tx, known);
@@ -185,6 +275,8 @@ export async function getAutomationFlags(
     // Merchant MCP (keys + read + write tools): Growth + Business (Ahmad 2026-10-14),
     // decided on the EFFECTIVE plan (a canceled Growth store falls back to free => off).
     mcpAccess: planIncludesMerchantMcp(e.planCode, e.limits),
+    // The tier PLAN_BASELINE is read for: the effective plan's, never the stale `stores.plan` column (#835).
+    featureTier: e.featureTier,
   };
 }
 

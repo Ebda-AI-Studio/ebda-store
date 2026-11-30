@@ -27,6 +27,7 @@ import { apiGet } from '../../lib/api';
 import { useT } from '@/i18n/useT';
 import { formatSpend } from '@/lib/ai-spend';
 import { withNumerals } from '@ebda/shared';
+import { useAuth } from '../../lib/auth';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -55,11 +56,13 @@ function SpendFigure({
   unpriced,
   t,
   size,
+  showFloor,
 }: {
   micros: number | null | undefined;
   unpriced: number;
   t: ReturnType<typeof useT>;
   size: 'sm' | 'lg';
+  showFloor: boolean;
 }) {
   return (
     <>
@@ -68,7 +71,8 @@ function SpendFigure({
       >
         {micros == null ? '—' : formatSpend(micros)}
       </p>
-      {unpriced > 0 && (
+      {/* Cost-accounting internals: only the platform team reads this, never a merchant. */}
+      {showFloor && unpriced > 0 && (
         <p className="text-xs text-warning-ink">
           {t('spendUnpriced', { count: unpriced.toLocaleString(undefined, withNumerals()) })}
         </p>
@@ -84,6 +88,8 @@ interface AiUsageSummaryCardProps {
    * Used on the AI Tools page where screen space is shared with sweep controls.
    */
   embedded?: boolean;
+  /** Called with each successful snapshot, so a page can gate its run buttons on the same numbers it shows. */
+  onLoaded?: (summary: AiUsageSummary) => void;
 }
 
 // ── Sparkline ──────────────────────────────────────────────────────────
@@ -167,8 +173,14 @@ function QuotaBar({
 
 // ── Main component ─────────────────────────────────────────────────────
 
-export function AiUsageSummaryCard({ storeId, embedded = false }: AiUsageSummaryCardProps) {
+export function AiUsageSummaryCard({
+  storeId,
+  embedded = false,
+  onLoaded,
+}: AiUsageSummaryCardProps) {
   const t = useT('components.aiUsageSummaryCard');
+  const { user } = useAuth();
+  const showFloor = user?.role === 'super_admin';
   const [summary, setSummary] = useState<AiUsageSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -188,12 +200,13 @@ export function AiUsageSummaryCard({ storeId, embedded = false }: AiUsageSummary
         return;
       }
       setSummary(data);
+      onLoaded?.(data);
     } catch {
       setError(true);
     } finally {
       setLoading(false);
     }
-  }, [storeId]);
+  }, [storeId, onLoaded]);
 
   useEffect(() => {
     fetchSummary();
@@ -204,7 +217,7 @@ export function AiUsageSummaryCard({ storeId, embedded = false }: AiUsageSummary
   if (loading) {
     return (
       <div
-        className={`rounded-xl border bg-card shadow-sm ${embedded ? 'px-4 py-3' : 'p-6'}`}
+        className={`rounded-md border bg-card shadow-sm ${embedded ? 'px-4 py-3' : 'p-6'}`}
         aria-busy="true"
       >
         <div className="flex items-center gap-2">
@@ -220,7 +233,7 @@ export function AiUsageSummaryCard({ storeId, embedded = false }: AiUsageSummary
   if (error || !summary) {
     return (
       <div
-        className={`rounded-xl border border-destructive/20 bg-card shadow-sm ${embedded ? 'px-4 py-3' : 'p-6'}`}
+        className={`rounded-md border border-destructive/20 bg-card shadow-sm ${embedded ? 'px-4 py-3' : 'p-6'}`}
       >
         <p className="text-xs text-destructive-ink">{t('loadError')}</p>
       </div>
@@ -242,7 +255,7 @@ export function AiUsageSummaryCard({ storeId, embedded = false }: AiUsageSummary
 
   if (embedded) {
     return (
-      <div className="rounded-xl border bg-card shadow-sm">
+      <div className="rounded-md border bg-card shadow-sm">
         {/* Header row */}
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div className="flex items-center gap-2">
@@ -307,6 +320,7 @@ export function AiUsageSummaryCard({ storeId, embedded = false }: AiUsageSummary
                   unpriced={summary.monthUnpricedCount ?? 0}
                   t={t}
                   size="sm"
+                  showFloor={showFloor}
                 />
               </div>
             </div>
@@ -332,7 +346,7 @@ export function AiUsageSummaryCard({ storeId, embedded = false }: AiUsageSummary
   // ── Full standalone layout (used on the /ai-usage page) ───────────
 
   return (
-    <div className="rounded-xl border bg-card p-6 shadow-sm">
+    <div className="rounded-md border bg-card p-6 shadow-sm">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-base font-semibold text-foreground">{t('standaloneHeader')}</h2>
         <Link href={`/stores/${storeId}/ai-usage`} className="text-xs text-primary hover:underline">
@@ -395,6 +409,7 @@ export function AiUsageSummaryCard({ storeId, embedded = false }: AiUsageSummary
             unpriced={summary.todayUnpricedCount ?? 0}
             t={t}
             size="lg"
+            showFloor={showFloor}
           />
         </div>
         <div className="rounded-lg bg-muted/40 px-3 py-2">
@@ -404,6 +419,7 @@ export function AiUsageSummaryCard({ storeId, embedded = false }: AiUsageSummary
             unpriced={summary.monthUnpricedCount ?? 0}
             t={t}
             size="lg"
+            showFloor={showFloor}
           />
         </div>
       </div>

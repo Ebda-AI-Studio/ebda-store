@@ -1,3 +1,5 @@
+import { readStorePlan } from '../lib/store-plan';
+import { assertStoreOperational } from '../lib/store-operational';
 import { prisma, withStore, runInTenantContext, type Prisma } from '@ebda/database';
 import {
   storeDb,
@@ -76,9 +78,7 @@ export function campaignDailyCap(plan?: string | null): number {
 
 /** The cap for one store, reading its plan tier in the store's own scope. */
 export async function storeCampaignDailyCap(storeId: string): Promise<number> {
-  const store = await withStore(storeId, tx =>
-    tx.store.findUnique({ where: { id: storeId }, select: { plan: true } })
-  );
+  const store = await withStore(storeId, tx => readStorePlan(tx, storeId));
   return campaignDailyCap(store?.plan);
 }
 
@@ -428,6 +428,9 @@ export async function requestCampaignSend(
   campaignId: string,
   scheduledAtIso?: string
 ): Promise<{ status: 'scheduled'; scheduledAt: Date; audience: number }> {
+  // Ruling SUSPEND-OUT-1: a campaign to customers is refused (423) for a store that is not `active`. Here, not in the route:
+  // the admin route and the assistant tool both go through this function.
+  await assertStoreOperational(storeId);
   const campaign = await findCampaignOr404(storeId, campaignId);
   if (campaign.status !== 'draft') {
     throw new AppError(409, 'CAMPAIGN_NOT_DRAFT', 'This campaign has already been sent');

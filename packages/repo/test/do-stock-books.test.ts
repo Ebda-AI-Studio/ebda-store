@@ -45,6 +45,23 @@ it('the op name list equals the implemented books ops', () => {
 });
 
 describe('stock adjustments', () => {
+  it('STORE-QA-59: refuses a product-only line for a product with variants, and a variant line moves the variant stock', () => {
+    const r = rig();
+    expect(
+      r.code('createStockAdjustment', {
+        type: 'cycle_count',
+        items: [{ productId: 'pv', newQty: 18 }],
+      })
+    ).toBe('VARIANT_REQUIRED/422');
+    const d = r.op('createStockAdjustment', {
+      type: 'cycle_count',
+      items: [{ productId: 'pv', variantId: 'v1', newQty: 9 }],
+    });
+    r.op('postStockAdjustment', { id: d.id });
+    expect(vinv(r, 'v1')).toBe(9);
+    expect(vinv(r, 'v2')).toBe(4);
+  });
+
   it('creates a numbered draft with the snapshot, posts once, refuses a foreign id and a second post', () => {
     const r = rig();
     expect(
@@ -126,6 +143,53 @@ describe('stock adjustments', () => {
     expect(r.code('postStockAdjustment', { id: d.id })).toBe('NOT_FOUND/404');
     expect(r.q('SELECT status FROM stock_adjustments')[0].status).toBe('draft');
     expect(r.q('SELECT count(*) AS n FROM inventory_history')[0].n).toBe(0);
+  });
+});
+
+describe('stale snapshots never overwrite live stock (Ruling INV-AUDIT-1)', () => {
+  const sell = (r: ReturnType<typeof rig>, qty: number) =>
+    r.raw.exec(`UPDATE products SET inventory = inventory - ${qty} WHERE id = 'p1'`);
+
+  it('a draft adjustment posts its delta onto live stock, so units sold since the draft stay sold', () => {
+    const r = rig();
+    const d = r.op('createStockAdjustment', {
+      type: 'damage',
+      items: [{ productId: 'p1', newQty: 7 }], // 10 -> 7: two units are damaged... three, delta -3
+    });
+    sell(r, 3); // live 7 while the draft sits open
+    r.op('postStockAdjustment', { id: d.id, postedBy: 'u1' });
+    expect(inv(r, 'p1')).toBe(4);
+    const h = r.q('SELECT previous_stock, new_stock, quantity FROM inventory_history')[0];
+    expect(h).toMatchObject({ previous_stock: 7, new_stock: 4, quantity: -3 }); // the ledger tells the live truth
+  });
+
+  it('refuses with a conflict (draft kept) when the delta would take live stock below zero', () => {
+    const r = rig();
+    const d = r.op('createStockAdjustment', {
+      type: 'damage',
+      items: [{ productId: 'p1', newQty: 2 }],
+    });
+    sell(r, 9); // live 1, delta -8
+    expect(r.code('postStockAdjustment', { id: d.id })).toBe('STALE_SNAPSHOT/409');
+    expect(inv(r, 'p1')).toBe(1);
+    expect(r.q('SELECT status FROM stock_adjustments')[0].status).toBe('draft');
+  });
+
+  it('a cycle count reconciles variance = counted - system at scan time as a delta, sales since the scan survive', () => {
+    const r = rig();
+    const s = r.op('openCountSession', { createdBy: 'u1' });
+    r.op('submitCountLine', { sessionId: s.id, productId: 'p1', countedQty: 9 }); // system 10, variance -1
+    sell(r, 3); // live 7 by the time the merchant reconciles
+    r.op('closeCountSession', { sessionId: s.id });
+    r.op('reconcileCountSession', { sessionId: s.id, reconciledBy: 'u1' });
+    expect(inv(r, 'p1')).toBe(6);
+    expect(
+      r.q('SELECT previous_stock, new_stock, quantity FROM inventory_history')[0]
+    ).toMatchObject({
+      previous_stock: 7,
+      new_stock: 6,
+      quantity: -1,
+    });
   });
 });
 
@@ -341,10 +405,16 @@ describe('scan flows', () => {
 });
 
 describe('bulk inventory', () => {
-  it('sets or adjusts simple products only, floored at 0, and writes no history', () => {
+  it('sets or adjusts simple products only, floored at 0, and writes one movement row per change with actor and reason (INV-AUDIT-3)', () => {
     const r = rig();
     expect(
-      r.op('bulkSetInventory', { productIds: ['p1', 'pv', 'px'], mode: 'adjust', value: -50 })
+      r.op('bulkSetInventory', {
+        productIds: ['p1', 'pv', 'px'],
+        mode: 'adjust',
+        value: -50,
+        userId: 'u1',
+        reason: 'clearance',
+      })
     ).toEqual({
       updated: 1,
     });
@@ -352,7 +422,18 @@ describe('bulk inventory', () => {
     r.op('bulkSetInventory', { productIds: ['p1'], mode: 'set', value: 12.4 });
     expect(inv(r, 'p1')).toBe(12);
     expect(inv(r, 'px')).toBe(5);
-    expect(r.q('SELECT count(*) AS n FROM inventory_history')[0].n).toBe(0);
+    r.op('bulkSetInventory', { productIds: ['p1'], mode: 'set', value: 12 }); // unchanged: no row
+    const rows = r.q('SELECT * FROM inventory_history ORDER BY rowid');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      product_id: 'p1',
+      quantity: -10,
+      previous_stock: 10,
+      new_stock: 0,
+      reason: 'clearance',
+      created_by: 'u1',
+    });
+    expect(rows[1]).toMatchObject({ quantity: 12, previous_stock: 0, new_stock: 12 });
   });
 });
 

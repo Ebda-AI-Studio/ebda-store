@@ -8,6 +8,7 @@ import { buttonVariants } from '@/components/ui/Button';
 import Link from 'next/link';
 import { resolveDefaultLanguage } from '@ebda/shared';
 import { AdminLayout } from '../../../components/AdminLayout';
+import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
 import { useAuth } from '../../../lib/auth';
 import { getStoreDisplayUrl, getStoreHref } from '../../../lib/store-url';
 import { useT } from '@/i18n/useT';
@@ -15,7 +16,8 @@ import { useDashboardData } from './_hooks/useDashboardData';
 // The setup guide (SetupGuideCard) replaces the old static OnboardingChecklist:
 // every row derives from real store data and the merchant can hide it.
 import { SetupGuideCard } from './_components/SetupGuideCard';
-import { StatsGrid } from './_components/StatsGrid';
+import { StorePulseBlock, TopProductsCard } from './_components/StorePulse';
+import { useStorePulse, usePulsePeriod } from './_hooks/useStorePulse';
 import { NeedsAction } from './_components/NeedsAction';
 import { NextStepSlot } from './_components/NextStepSlot';
 import { OrderAlertsPromptCard } from '../../../components/OrderAlertsPromptCard';
@@ -23,6 +25,7 @@ import { DashboardAccountingSummary } from './_components/DashboardAccountingSum
 import { StoreDetailsCard } from './_components/StoreDetailsCard';
 import { StoreOwnerCard } from './_components/StoreOwnerCard';
 import { AcquisitionCard } from './_components/AcquisitionCard';
+import { AssistantModeCard } from './_components/AssistantModeCard';
 import { QuickActions } from './_components/QuickActions';
 import { SettingsLink } from './_components/SettingsLink';
 import { SuspendStoreModal } from './_components/SuspendStoreModal';
@@ -65,6 +68,8 @@ export default function StoreDetailPage() {
   } = useDashboardData(storeId);
 
   const [showSuspendModal, setShowSuspendModal] = useState(false);
+  const [period, setPeriod] = usePulsePeriod();
+  const { pulse, reload: reloadPulse } = useStorePulse(storeId, period);
   const { requestDelete, dialog: deleteDialog } = useDeleteStore(
     useCallback(() => router.push('/stores'), [router])
   );
@@ -103,6 +108,10 @@ export default function StoreDetailPage() {
         </Link>
       }
     >
+      <PlanLimitNotice
+        storeId={store.id}
+        keys={['maxProducts', 'maxOrdersPerMonth', 'maxStaff', 'maxStorageMb', 'ai']}
+      />
       <NeedsAction storeId={store.id} />
 
       {/* UX:D-5: one next step at a time: setup guide, else the order-alerts prompt, else the stale gold rate. */}
@@ -119,7 +128,20 @@ export default function StoreDetailPage() {
         <GoldRateBanner storeId={store.id} />
       </NextStepSlot>
 
-      <StatsGrid storeId={store.id} />
+      <StorePulseBlock
+        pulse={pulse}
+        period={period}
+        onPeriod={setPeriod}
+        onRetry={reloadPulse}
+        storeId={store.id}
+        storeUrl={getStoreHref(store)}
+      />
+
+      {/* Top products + the jobs to start: side by side on desktop, stacked on a phone. */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <TopProductsCard products={pulse.topProducts} storeId={store.id} onRetry={reloadPulse} />
+        <QuickActions store={store} isSuperAdmin={isSuperAdmin} />
+      </div>
 
       <div className="mt-8">
         <DashboardAccountingSummary storeId={storeId} />
@@ -145,14 +167,13 @@ export default function StoreDetailPage() {
         <div className="space-y-6">
           <StoreOwnerCard owner={store.owner} />
           {isSuperAdmin && <AcquisitionCard acquisition={store.owner.acquisition} />}
+          {isSuperAdmin && <AssistantModeCard storeId={store.id} />}
         </div>
       </div>
 
       {/* Custom Domain panel lives at /stores/[id]/domain — removed from the
           dashboard 2026-05-14 to avoid duplicating the surface and to keep
           the dashboard focused on quick-glance store overview + actions. */}
-
-      <QuickActions store={store} isSuperAdmin={isSuperAdmin} />
 
       <SettingsLink storeId={store.id} />
 

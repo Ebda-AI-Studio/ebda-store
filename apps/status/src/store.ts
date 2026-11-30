@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { COMPONENTS, HISTORY_DAYS, SLOW_STREAK_FAILS } from './config';
-import { probeErrorAr } from './probe';
+import { HEADLINE_DAYS, uptimeOver } from './uptime';
+import { probeErrorAr, probesAr, probesEn } from './probe';
 import type {
   ComponentSnapshot,
   ComponentStatus,
@@ -84,7 +85,7 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
       const prev = this.sql
         .exec<StateRow>(`SELECT * FROM component_state WHERE id = ?`, r.id)
         .one();
-      // Slow (8 s < t <= 15 s) is degraded, not down; only a streak of slow probes counts as a failure.
+      // Slow (8 s < t <= 15 s) is degraded, not down, and counts against the daily uptime (STATUS-PROBE-1); only a streak of slow probes opens an incident.
       const slowStreak = r.ok && r.slow ? prev.consec_slow + 1 : 0;
       if (r.ok && slowStreak >= SLOW_STREAK_FAILS) {
         r = { ...r, ok: false, error: `slow ${slowStreak} probes in a row (${r.latencyMs}ms)` };
@@ -94,7 +95,8 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
          ON CONFLICT(day, component) DO UPDATE SET checks = checks + 1, ok = ok + excluded.ok`,
         day,
         r.id,
-        r.ok ? 1 : 0
+        // STATUS-PROBE-1: an answer slower than the slow line is not an available check (a shopper feels it as down).
+        r.ok && !r.slow ? 1 : 0
       );
       const s = prev;
 
@@ -128,8 +130,8 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
             impact: 'outage',
             source: 'auto',
             status: 'investigating',
-            body: `${fail} consecutive probes failed (${r.error ?? 'unknown error'}).`,
-            bodyAr: `${fail} فحوصات ورا بعض فشلوا (${probeErrorAr(r.error)}).`,
+            body: `${probesEn(fail)} failed (${r.error ?? 'unknown error'}).`,
+            bodyAr: `${probesAr(fail)} فشلوا (${probeErrorAr(r.error)}).`,
             now,
           });
           outcome.opened.push(id);
@@ -148,8 +150,8 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
           this.addUpdate(
             inc.id,
             'resolved',
-            `Recovered: ${ok} consecutive probes succeeded.`,
-            `رجع اشتغل: ${ok} فحوصات ورا بعض نجحوا.`,
+            `Recovered: ${probesEn(ok)} succeeded.`,
+            `رجع اشتغل: ${probesAr(ok)} نجحوا.`,
             now
           );
           outcome.resolved.push(inc.id);
@@ -249,6 +251,8 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
         slow: !!s?.last_slow && s?.status !== 'down',
         lastError: s?.status === 'down' ? (s.last_error ?? null) : null,
         uptime: checks ? Math.round((okSum / checks) * 10000) / 100 : null,
+        // STATUS-WINDOW-1: the headline figure, the last 30 days of the same buckets (`uptime` stays the 90-day figure)
+        uptime30d: uptimeOver(days, HEADLINE_DAYS),
         days,
       };
     });

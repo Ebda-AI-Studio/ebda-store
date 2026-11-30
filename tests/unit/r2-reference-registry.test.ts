@@ -26,6 +26,7 @@ import {
   urlsInString,
   type R2ReferenceDb,
 } from '../../apps/api/src/lib/r2-references';
+import { staleIsFailure } from '../helpers/ratchet';
 
 // ─── schema parsing ──────────────────────────────────────────────────────────
 
@@ -76,6 +77,10 @@ const URL_SHAPED =
  * column, or that is also registered, fails the suite.
  */
 const NOT_R2_REFERENCES: Record<string, string> = {
+  'TrustRequest.pageUrl':
+    'the in-app path or https page a merchant was on when they contacted Ebda Store (starts with / or https://, at most 500 characters); never one of our uploads',
+  'TrustRequest.evidenceUrl':
+    'an https link the merchant pastes as proof for a slug claim or store cap request (validated https, at most 500 characters); an external page, never one of our uploads',
   'CatalogImportItem.fileId':
     'foreign key to catalog_import_files.id (a uuid), never a URL; the stored original lives in CatalogImportFile.storageKey in the private bucket',
   'CatalogImportItem.variants':
@@ -200,14 +205,17 @@ describe('R2 reference registry covers the schema', () => {
     ).toEqual([]);
   });
 
-  it('the allowlist has no stale, duplicate-with-registry or reasonless entries', () => {
-    const flagged = new Set(FLAGGED.map(id));
-    for (const [k, reason] of Object.entries(NOT_R2_REFERENCES)) {
-      expect(flagged.has(k), `${k} is no longer a flagged schema column`).toBe(true);
-      expect(REGISTERED.has(k), `${k} is both registered and allowlisted`).toBe(false);
-      expect(reason.trim().length, `${k} needs a reason`).toBeGreaterThan(10);
+  it.skipIf(!staleIsFailure())(
+    'the allowlist has no stale, duplicate-with-registry or reasonless entries',
+    () => {
+      const flagged = new Set(FLAGGED.map(id));
+      for (const [k, reason] of Object.entries(NOT_R2_REFERENCES)) {
+        expect(flagged.has(k), `${k} is no longer a flagged schema column`).toBe(true);
+        expect(REGISTERED.has(k), `${k} is both registered and allowlisted`).toBe(false);
+        expect(reason.trim().length, `${k} needs a reason`).toBeGreaterThan(10);
+      }
     }
-  });
+  );
 });
 
 // ─── 2. every entry is a real column the raw SQL can address ────────────────
