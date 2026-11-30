@@ -50,12 +50,15 @@ interface DashboardData {
   };
 }
 
+const ANOMALY_METRICS = new Set(['margin_drop', 'cost_spike', 'revenue_drop', 'refund_spike']);
+
 interface ProfitAnomaly {
   id: string;
   metric: string;
   severity: 'p0' | 'warning';
   deltaPercent: number;
   explanationEn: string;
+  explanationAr?: string | null;
   acknowledged: boolean;
   detectedAt: string;
 }
@@ -85,6 +88,7 @@ export default function FinanceDashboardPage() {
   const router = useRouter();
   const storeId = params?.id as string;
   const t = useT('finance.dashboard');
+  const tAnomaly = useT('finance.anomalies');
   const adminLocale = useLocale() === 'ar' ? 'ar' : 'en';
   const tc = useT('common');
 
@@ -561,10 +565,13 @@ export default function FinanceDashboardPage() {
                                   : 'bg-warning/10 text-warning-ink'
                               }`}
                             >
-                              {a.severity.toUpperCase()}
+                              {/* dynamic keys severity.* / metric.* / scope.*: every enum member is proven present in ar + en by tests/unit/admin-dynamic-i18n-keys.test.ts */}
+                              {tAnomaly(`severity.${a.severity}`)}
                             </span>
                             <span className="text-sm font-medium capitalize">
-                              {a.metric.replace(/_/g, ' ')}
+                              {ANOMALY_METRICS.has(a.metric)
+                                ? tAnomaly(`metric.${a.metric}`)
+                                : a.metric.replace(/_/g, ' ')}
                             </span>
                             <span
                               className={`text-xs font-mono ms-auto ${
@@ -576,7 +583,9 @@ export default function FinanceDashboardPage() {
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground line-clamp-1">
-                            {a.explanationEn}
+                            {adminLocale === 'ar' && a.explanationAr
+                              ? a.explanationAr
+                              : a.explanationEn}
                           </p>
                         </div>
                       );

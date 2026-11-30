@@ -403,7 +403,7 @@ export default function StoreDomainPage() {
                 // no records at all (undefined/null), not when it returned an
                 // empty array (matches the original `.map() || fallback` behavior).
                 const dnsRows: DnsRecordRow[] = domainStatus?.dnsRecords ?? [
-                  { type: 'CNAME', name: domain, value: `cf${BRAND.domains.storeSuffix}` },
+                  { type: 'CNAME', name: domain, value: BRAND.hosts.customDomainTarget },
                 ];
                 const dnsColumns: DataTableColumn<DnsRecordRow>[] = [
                   {
