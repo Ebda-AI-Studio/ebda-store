@@ -5,6 +5,7 @@ import {
 } from '../../packages/shared/src/foundation/capability-coverage';
 import { readConfig, storeCodeFacts } from '../helpers/capability-facts';
 import { idsOf, judge, loadBaseline, loadRegistry } from '../helpers/capability-guard';
+import { expectNoStale } from '../helpers/ratchet';
 
 let facts: CodeFacts;
 const { entries } = loadRegistry();
@@ -20,7 +21,10 @@ describe('capability coverage: every page, route, MCP tool and plan gate belongs
 
   it('the coverage baseline contains only ids that currently violate', () => {
     const current = new Set(idsOf(checkCoverage(facts, entries)));
-    expect(loadBaseline('coverage').filter(id => !current.has(id))).toEqual([]);
+    expectNoStale(
+      loadBaseline('coverage').filter(id => !current.has(id)),
+      'coverage baseline holds ids that no longer violate'
+    );
   });
 
   it('a deliberately unregistered fake page fails coverage (mutation proof)', () => {
