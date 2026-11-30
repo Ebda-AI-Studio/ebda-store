@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '@/lib/api';
@@ -74,6 +75,7 @@ function AnomalyRow({
   tc: (k: string) => string;
 }) {
   const [acking, setAcking] = useState(false);
+  const locale = useLocale();
 
   const deltaSign = item.deltaPercent >= 0 ? '+' : '';
   // `deltaPercent` is persisted as a RATIO (e.g. -0.35 for a 35% drop) by
@@ -96,7 +98,7 @@ function AnomalyRow({
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
             <span className="font-medium text-sm">{t(metricKey)}</span>
-            <span className="text-xs text-muted-foreground capitalize">{item.scope}</span>
+            <span className="text-xs text-muted-foreground">{t(`scope.${item.scope}`)}</span>
           </div>
           <p className="text-xs text-muted-foreground">{formatDate(item.detectedAt)}</p>
         </div>
@@ -142,11 +144,10 @@ function AnomalyRow({
       </div>
 
       {/* AI explanation */}
-      <p className="text-sm text-muted-foreground leading-relaxed">{item.explanationEn}</p>
-      {item.explanationAr && (
-        <p className="text-sm text-muted-foreground leading-relaxed" dir="rtl">
-          {item.explanationAr}
-        </p>
+      {locale === 'ar' && item.explanationAr ? (
+        <p className="text-sm text-muted-foreground leading-relaxed">{item.explanationAr}</p>
+      ) : (
+        <p className="text-sm text-muted-foreground leading-relaxed">{item.explanationEn}</p>
       )}
 
       {/* Acknowledge button */}

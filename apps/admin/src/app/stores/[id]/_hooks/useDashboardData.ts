@@ -1,5 +1,6 @@
 'use client';
 
+import { invalidateSuspension } from '@/lib/suspension-read';
 import { useCallback, useEffect, useState } from 'react';
 import { apiPatch, apiPut } from '../../../../lib/api';
 import { useCurrentStore } from '../../../../hooks/useCurrentStore';
@@ -147,6 +148,7 @@ export function useDashboardData(storeId: string): DashboardData {
       setIsChangingStatus(true);
       try {
         await apiPatch(`/api/v1/stores/${storeId}/status`, { status: newStatus });
+        invalidateSuspension(storeId);
         await fetchStore();
       } finally {
         setIsChangingStatus(false);

@@ -412,7 +412,15 @@ export interface StockClient {
       netAmount: number;
       remittedAt: Date;
     }>;
-  }): Promise<{ inserted: number; duplicates: number; unmatched: number }>;
+  }): Promise<{
+    inserted: number;
+    duplicates: number;
+    unmatched: number;
+    /** orders the statement marked paid (S3-O7) */
+    settled: Array<{ orderId: string; paymentId: string }>;
+    /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
+    flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+  }>;
   bulkSetInventory(a: {
     productIds: string[];
     mode: 'set' | 'adjust';
@@ -788,6 +796,16 @@ export interface MoneyClient {
     a: { orderId: string },
     key?: string
   ): Promise<{ posted: boolean; skipped?: string; entries: number }>;
+  /** Post the missing sale entries of orders paid in the window (Ruling JOURNAL-RECONCILE-1); idempotent per order. */
+  journalRepairSales(a: { paidAfterMs: number; paidBeforeMs: number; take?: number }): Promise<{
+    repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
+    failed: Array<{ orderId: string; orderNumber: string; error: string }>;
+  }>;
+  /** Paid orders with no sale entry, older than the repair window (JOURNAL-RECONCILE-1); keyed per UTC day. */
+  journalStaleCount(
+    a: { day: string; maxAgeHours: number },
+    key?: string
+  ): Promise<{ missing: number; countedAt: number }>;
   journalRefund(
     a: { orderId: string; reason?: string },
     key?: string
@@ -1685,6 +1703,8 @@ export function makeMoneyClient(
     goldBulkSwitchMode: (a, key) => call('goldBulkSwitchMode', a, key),
     goldCreateVariant: (a, key) => call('goldCreateVariant', a, key),
     fanoutDisarm: (a, key) => call('fanoutDisarm', a, key),
+    journalRepairSales: a => call('journalRepairSales', a),
+    journalStaleCount: (a, key) => call('journalStaleCount', a, key),
     paymentEventRecord: a => call('paymentEventRecord', a),
     abandonStamp: a => call('abandonStamp', a),
     codMarkPaid: a => call('codMarkPaid', a),
