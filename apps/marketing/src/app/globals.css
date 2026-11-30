@@ -45,6 +45,7 @@ html {
 }
 body {
   margin: 0;
+  padding-bottom: var(--ebda-consent-h, 0px); /* the docked cookie bar never covers the footer or a form control while it shows */
   background: var(--canvas);
   color: var(--fg);
   font-family: var(--font-sans);
@@ -151,9 +152,7 @@ ol {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: var(
-    --canvas
-  ); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
+  background: var(--canvas); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
   border-bottom: 1px solid var(--line);
 }
 .header-row {
@@ -3286,18 +3285,9 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   color: var(--fg);
   border-color: var(--line-strong);
 }
-.mono,
-.eyebrow-mono {
-  font-family: var(--font-mono);
+/* numbers: IBM Plex Sans Arabic tabular numerals, one family (DS-FONT-1, MKT-DESIGN-V2.1) */
+.num {
   font-variant-numeric: tabular-nums;
-}
-.eyebrow-mono {
-  margin: 0 0 16px;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
 }
 
 /* ---------- real product screenshot in a minimal hairline frame (no device bezel) ---------- */
@@ -3312,11 +3302,18 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 1280 / 760;
+}
+@media (max-width: 700px) {
+  .shot img {
+    aspect-ratio: 390 / 700; /* the phone crop (390x700 at 3x) replaces the desktop one */
+    object-fit: cover;
+  }
 }
 .shot figcaption {
   padding: 10px 14px;
   border-top: 1px solid var(--line);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 0.8125rem;
   color: var(--muted);
 }
@@ -3337,7 +3334,7 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   gap: 12px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--line);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 0.8125rem;
   color: var(--muted);
 }
@@ -3378,7 +3375,7 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   color: var(--fg);
 }
 .aiw-t {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 0.8125rem;
   color: var(--muted);
 }
@@ -3755,4 +3752,144 @@ html[lang='ar'] .sh-statement {
    the last content row, a sticky action or a form's submit and consent controls (Ahmad 2026-11-30) */
 body {
   padding-bottom: var(--ebda-consent-h, 0px);
+}
+
+/* ---------- System journey (design v2.1; mirrors foundation `.ebda-journey`): the hero visual, never a demo-store screenshot ---------- */
+.jr {
+  --step: 300ms;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: var(--space-6);
+}
+.jr > li {
+  position: relative;
+  flex: 1 1 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  color: var(--fg);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.jr svg {
+  inline-size: 24px;
+  block-size: 24px;
+  color: var(--fg);
+}
+.jr [data-state] {
+  font-size: var(--text-min);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.jr > li::before,
+.jr > li::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid;
+  opacity: 0;
+  pointer-events: none;
+}
+.jr > li::before {
+  border-color: var(--line-strong);
+  animation: jr-work calc(var(--step) * 2) calc(var(--i, 0) * var(--step)) both;
+}
+.jr > li::after {
+  border-color: var(--gold);
+  animation: jr-done var(--step) calc(var(--i, 0) * var(--step) + var(--step)) both;
+}
+.jr-line {
+  position: absolute;
+  background: var(--gold);
+  pointer-events: none;
+  inset-inline-end: calc(var(--space-6) * -1);
+  inset-block-start: 50%;
+  inline-size: var(--space-6);
+  block-size: 1px;
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: jr-line var(--step) calc(var(--i, 0) * var(--step) + var(--step)) both;
+}
+.jr-line:dir(rtl) {
+  transform-origin: right;
+}
+@keyframes jr-work {
+  0% {
+    opacity: 0;
+  }
+  30%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes jr-done {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes jr-line {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (max-width: 639px) {
+  .jr {
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+  .jr-line {
+    inset-inline-end: auto;
+    inset-inline-start: 50%;
+    inset-block-start: auto;
+    inset-block-end: calc(var(--space-5) * -1);
+    inline-size: 1px;
+    block-size: var(--space-5);
+    transform: scaleY(0);
+    transform-origin: top;
+    animation-name: jr-line-v;
+  }
+  .jr-line:dir(rtl) {
+    transform-origin: top;
+  }
+}
+@keyframes jr-line-v {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jr > li::before {
+    animation: none;
+    opacity: 0;
+  }
+  .jr > li::after {
+    animation: none;
+    opacity: 1;
+  }
+  .jr-line {
+    animation: none;
+    transform: none;
+  }
 }

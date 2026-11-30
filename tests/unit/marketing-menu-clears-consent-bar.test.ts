@@ -33,7 +33,7 @@ describe('phone menu panel vs the cookie bar', () => {
     const rule = phonePanelRule();
     const top = Number(/top:\s*(\d+)px/.exec(rule)![1]);
     const reserved = Number(/max-height:\s*calc\(100dvh - (\d+)px/.exec(rule)![1]);
-    // The bar is docked to the bottom edge (MKT-1130, audit G2: offset 0 on every width)
+    // Design v2.1: the bar is docked to the bottom edge (bottom:0), so its offset from the bottom of the screen is 0.
     expect(tracker).toMatch(/position:fixed;inset-inline:0;bottom:0;/);
     const barBottom = 0;
     // panel bottom = top + (vh - reserved - h); bar top = vh - barBottom - h.

@@ -268,21 +268,20 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     bar.setAttribute('role', 'dialog');
     bar.setAttribute('aria-label', t.label);
     bar.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    // COOKIE-UI-1: the same words and order as the store (consent-ui.ts). MKT-1130 (audit G2): the bar is DOCKED to the bottom edge,
-    // full width, one row (sentence + Customize link on the start side, Reject and Accept as equals on the end side). It was a floating
-    // card that sat over the home hero and its CTA at first paint. On a phone the same row is compact (<= 12% of the viewport).
+    // COOKIE-UI-1 + design language v2.1 "Cookie bar" (ebda-foundation components.css `.ebda-cookie-bar`, values mirrored here because this
+    // tracker is vanilla DOM): a slim bar DOCKED to the bottom edge, full width, never a card. One line on desktop (<= 72px), at most two on a
+    // phone (<= 12% of the viewport). Night surface, hairline top, safe-area inset, equal 44px buttons.
     const compact =
       typeof win.matchMedia === 'function' && win.matchMedia('(max-width:600px)').matches;
     bar.style.cssText =
-      `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;display:flex;${compact ? 'flex-direction:column;align-items:stretch' : 'align-items:center'};gap:${compact ? 6 : 16}px;box-sizing:border-box;` +
-      `background:${BRAND.colors.night};color:#fff;border-top:1px solid rgba(255,255,255,.18);` +
-      `padding:${compact ? '8px 12px' : '6px 24px'};padding-bottom:calc(${compact ? 8 : 6}px + env(safe-area-inset-bottom,0px));font:${compact ? '12px/1.4' : '14px/1.5'} ${BRAND.fonts.stacks.arabic}`;
-    const linkCss = `color:${BRAND.colors.gold};text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:13px 6px;margin:-13px -6px;font:inherit;cursor:pointer`; // 44px target, line box unchanged (tap-target floor)
+      `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;box-sizing:border-box;display:flex;align-items:center;gap:${compact ? '6px 12px' : '8px 16px'};` +
+      `flex-wrap:${compact ? 'wrap' : 'nowrap'};padding:${compact ? '8px 16px' : '12px 24px'};padding-bottom:calc(${compact ? 8 : 12}px + env(safe-area-inset-bottom));` +
+      `background:#121415;color:#F3F1EC;border-top:1px solid #2B2D2F;font:${compact ? '12px/1.4' : '14px/1.5'} ${BRAND.fonts.stacks.arabic}`;
+    const linkCss = `color:#CBA873;text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:7px 6px;margin:-7px -6px;font:inherit;cursor:pointer`; // 32px target, line box unchanged (tap-target floor)
     const p = doc.createElement('p');
-    p.style.cssText = 'margin:0;flex:1 1 auto;min-width:0';
+    p.style.cssText = `margin:0;flex:${compact ? '1 1 100%' : '1 1 auto'}`;
     p.textContent = `${t.text} `;
-    // a phone shows the sentence + Customize only (two lines at 390): the privacy link is one tap away in the footer
-    if (config.privacyUrl && !compact) {
+    if (config.privacyUrl) {
       const a = doc.createElement('a');
       a.href = config.privacyUrl;
       a.textContent = t.more;
@@ -297,8 +296,8 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     p.appendChild(custom);
     const row = doc.createElement('div');
     row.style.cssText = compact
-      ? 'display:flex;gap:8px;flex:none'
-      : 'display:flex;gap:8px;flex-wrap:wrap;flex:none';
+      ? 'display:flex;gap:8px;flex:1 1 100%'
+      : 'display:flex;gap:8px;flex:0 0 auto';
     // The bar is fixed over the page, so page chrome that reaches the bottom of the screen (the
     // phone menu panel) has to stop above it. Publish the bar's height on the root element as
     // `--ebda-consent-h` (px) while it is shown, and take it away with the bar. The name and the
@@ -318,7 +317,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       root.style.removeProperty('--ebda-consent-h');
     };
     // Reject and Accept are the SAME control: same size, same fill, one tap each.
-    const btnCss = `min-height:44px;padding:0 ${compact ? 10 : 18}px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;min-width:${compact ? 0 : 96}px;${compact ? 'flex:1 1 0%;' : ''}background:#efe9dd;color:${BRAND.colors.night};border:0`;
+    const btnCss = `min-height:44px;padding:0 ${compact ? 10 : 16}px;border-radius:12px;font:inherit;font-weight:500;white-space:nowrap;cursor:pointer;${compact ? 'flex:1;' : ''}background:transparent;color:#F3F1EC;border:1px solid #A9A49B`;
     const mk = (label: string, choice: boolean) => {
       const b = doc.createElement('button');
       b.type = 'button';
@@ -332,7 +331,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     custom.addEventListener('click', () => {
       const box = (label: string) => {
         const l = doc.createElement('label');
-        l.style.cssText = 'display:flex;align-items:center;gap:8px;min-height:44px;flex:1 0 100%';
+        l.style.cssText = 'display:flex;align-items:center;gap:8px;min-height:44px;flex:1 0 auto';
         const i = doc.createElement('input');
         i.type = 'checkbox';
         i.style.cssText = 'width:20px;height:20px;accent-color:' + BRAND.colors.gold;
@@ -344,12 +343,10 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       const save = doc.createElement('button');
       save.type = 'button';
       save.textContent = t.save;
-      save.style.cssText = btnCss + ';flex:1 0 100%';
+      save.style.cssText = btnCss + ';flex:1 0 auto';
       save.addEventListener('click', () => answer(an.i.checked, mkt.i.checked));
+      row.style.flexWrap = 'wrap';
       row.replaceChildren(an.l, mkt.l, save);
-      // the per-purpose choices need room: the docked row may wrap now
-      bar.style.flexWrap = 'wrap';
-      row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;flex:1 1 100%';
       custom.remove();
     });
     bar.append(p, row);

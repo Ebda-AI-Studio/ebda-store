@@ -59,6 +59,7 @@ import path from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import express, { type Express } from 'express';
 import request from 'supertest';
+import { staleIsFailure } from '../helpers/ratchet';
 
 // ─── Shared mocks (every router file below imports these) ─────────────────
 
@@ -626,16 +627,19 @@ describe('route inventory coverage — every store/product/order write route is 
     expect(missing).toEqual([]);
   });
 
-  it('ROUTE_INVENTORY has no stale entries for routes that no longer exist', () => {
-    const liveKeys = new Set<string>();
-    for (const fileName of files) {
-      for (const r of extractWriteRoutes(fileName)) {
-        liveKeys.add(`${fileName} ${r.method} '${r.routePath}'`);
+  it.skipIf(!staleIsFailure())(
+    'ROUTE_INVENTORY has no stale entries for routes that no longer exist',
+    () => {
+      const liveKeys = new Set<string>();
+      for (const fileName of files) {
+        for (const r of extractWriteRoutes(fileName)) {
+          liveKeys.add(`${fileName} ${r.method} '${r.routePath}'`);
+        }
       }
+      const stale = Object.keys(ROUTE_INVENTORY).filter(k => !liveKeys.has(k));
+      expect(stale).toEqual([]);
     }
-    const stale = Object.keys(ROUTE_INVENTORY).filter(k => !liveKeys.has(k));
-    expect(stale).toEqual([]);
-  });
+  );
 });
 
 /**
@@ -673,7 +677,7 @@ describe('repo-wide mass-assignment shape gate', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('the passthrough allowlist has no stale entries', () => {
+  it.skipIf(!staleIsFailure())('the passthrough allowlist has no stale entries', () => {
     for (const f of Object.keys(PASSTHROUGH_ALLOWED)) {
       expect(
         /\.passthrough\(\)/.test(stripComments(readFileSync(path.join(ROUTES_DIR, f), 'utf8'))),

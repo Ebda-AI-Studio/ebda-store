@@ -14,6 +14,7 @@ import {
   type ToolSpec,
   type TurnCtx,
 } from '@ebda/shared/smart-layer';
+import { storeHost } from '@ebda/shared';
 import { cfBindings } from '../cf/bindings';
 import { storeDb, storeSmartLayer } from '../lib/repo-factory';
 import { planService } from '../services/plan.service';
@@ -135,7 +136,7 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
         select: { slug: true, domain: true, domainStatus: true },
       });
       return [
-        ...(row?.slug ? [`${row.slug}.ebda.app`] : []),
+        ...(row?.slug ? [storeHost(row.slug)] : []),
         ...(row?.domain && row.domainStatus === 'active' ? [row.domain] : []),
       ];
     },
