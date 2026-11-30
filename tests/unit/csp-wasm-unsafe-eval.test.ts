@@ -8,6 +8,8 @@ import { buildAdminCsp } from '../../apps/admin/src/lib/csp';
 import { buildStorefrontCsp } from '../../apps/web/src/lib/csp';
 
 const ROOT = resolve(__dirname, '../..');
+// GLTFLoader fetch()es embedded (EXT_texture_webp) textures from blob: URLs in Chrome: connect-src, not img-src.
+const connectSrc = (c: string) => (c.match(/connect-src [^;]*/) ?? [''])[0].split(/\s+/);
 const NONCE = 'AAAAAAAAAAAAAAAAAAAAAA==';
 const scriptSrc = (c: string) => (c.match(/(?:^|; )script-src [^;]*/) ?? [''])[0].split(/\s+/);
 
@@ -26,6 +28,7 @@ describe("'wasm-unsafe-eval' for the 3D viewer, never 'unsafe-eval'", () => {
     expect(scriptSrc(c)).toContain("'wasm-unsafe-eval'");
     expect(scriptSrc(c)).not.toContain("'unsafe-eval'");
     expect(c).toContain('https://media.ebda.app');
+    expect(connectSrc(c)).toContain('blob:');
   });
 
   it('marketing (static _headers CSP)', () => {
@@ -34,6 +37,7 @@ describe("'wasm-unsafe-eval' for the 3D viewer, never 'unsafe-eval'", () => {
     expect(scriptSrc(csp)).toContain("'wasm-unsafe-eval'");
     expect(scriptSrc(csp)).not.toContain("'unsafe-eval'");
     expect(csp).toContain("worker-src 'self' blob:");
+    expect(connectSrc(csp)).toContain('blob:');
   });
 
   // The class guard: QA-109 fixed admin + storefront but missed marketing, because the list
