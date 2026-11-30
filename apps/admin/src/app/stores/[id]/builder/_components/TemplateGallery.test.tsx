@@ -25,7 +25,7 @@ vi.mock('@/i18n/useT', () => ({
   useT: () => Object.assign((k: string) => k, { has: () => true }),
 }));
 
-import { TemplateGallery } from './TemplateGallery';
+import { TemplateGallery, httpsOnly } from './TemplateGallery';
 
 const scrolled = vi.fn();
 beforeAll(() => {
@@ -161,6 +161,49 @@ describe('TemplateGallery cards', () => {
   });
 });
 
+describe('TemplateGallery card keyboard (roving tabindex)', () => {
+  const cardsOf = () => [...document.querySelectorAll<HTMLElement>('[data-look]')];
+  it('one tab stop per group; arrows move focus without picking; Home/End jump', () => {
+    mount();
+    fireEvent.click(screen.getByRole('tab', { name: 'Fashion' }));
+    const c = cardsOf();
+    expect(c.map(x => x.tabIndex)).toEqual([0, -1, -1]);
+    c[0]!.focus();
+    fireEvent.keyDown(c[0]!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(c[1]);
+    expect(pane()).toBeNull(); // moving never picks
+    fireEvent.keyDown(c[1]!, { key: 'End' });
+    expect(document.activeElement).toBe(c[2]);
+    fireEvent.keyDown(c[2]!, { key: 'Home' });
+    expect(document.activeElement).toBe(c[0]);
+    fireEvent.keyDown(c[0]!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(c[0]); // clamps at the start
+  });
+
+  it('RTL swaps ArrowRight / ArrowLeft', () => {
+    locale = 'ar';
+    mount();
+    fireEvent.click(screen.getByRole('tab', { name: 'أزياء' }));
+    const c = cardsOf();
+    c[0]!.focus();
+    fireEvent.keyDown(c[0]!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(c[1]);
+    fireEvent.keyDown(c[1]!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(c[0]);
+  });
+
+  it('the picked card is the tab stop of its group', () => {
+    mount({ currentLook: qamar[0]!.id });
+    fireEvent.click(card(qamar[2]!.id));
+    expect(cardsOf().map(x => x.tabIndex)).toEqual([-1, -1, 0]);
+  });
+
+  it('All tab: every business-type group has its own tab stop', () => {
+    mount();
+    expect(cardsOf().filter(x => x.tabIndex === 0).length).toBe(families.length);
+  });
+});
+
 describe('TemplateGallery details pane', () => {
   it('does not exist before a pick; the grid owns the full width (no empty column)', () => {
     mount();
@@ -227,11 +270,44 @@ describe('TemplateGallery details pane', () => {
     }
   });
 
+  it('crops: a webp that fails to load is dropped, never a broken image', () => {
+    const l = getLook(qamar[1]!.id)!;
+    (l as { paneCrops?: boolean }).paneCrops = true;
+    try {
+      mount({ currentLook: qamar[0]!.id });
+      fireEvent.click(card(l.id));
+      const imgs = () => [...pane()!.querySelectorAll('img')];
+      expect(imgs().length).toBe(2);
+      fireEvent.error(imgs()[0]!);
+      expect(imgs().map(i => i.getAttribute('src'))).toEqual([`/looks/${l.id}-mobile.webp`]);
+      fireEvent.error(imgs()[0]!);
+      expect(imgs().length).toBe(0);
+    } finally {
+      delete (l as { paneCrops?: boolean }).paneCrops;
+    }
+  });
+
+  it('demoUrl is https only: http, javascript: and malformed values are not linked', () => {
+    expect(httpsOnly('https://x.test/a')).toBe('https://x.test/a');
+    for (const bad of ['http://x.test', 'javascript:alert(1)', 'data:text/html,x', 'nope', ''])
+      expect(httpsOnly(bad)).toBeUndefined();
+    const l = getLook(qamar[1]!.id)!;
+    (l as { demoUrl?: string }).demoUrl = 'javascript:alert(1)';
+    try {
+      mount({ currentLook: qamar[0]!.id });
+      fireEvent.click(card(l.id));
+      expect(screen.queryByText('demoLink')).toBeNull();
+    } finally {
+      delete (l as { demoUrl?: string }).demoUrl;
+    }
+  });
+
   it('the current look shows the muted line instead of the button', () => {
     mount({ currentLook: qamar[0]!.id });
     fireEvent.click(card(qamar[0]!.id));
     expect(screen.queryByTestId('look-preview')).toBeNull();
     expect(screen.getByTestId('pane-current').textContent).toBe('thisIsCurrent');
+    expect(within(pane()!).queryByText('galleryKeep')).toBeNull(); // keep / reset do nothing here
     expect(screen.getByText('nothingChanges')).toBeTruthy();
   });
 

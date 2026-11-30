@@ -188,6 +188,7 @@ function DetailPane({
 }) {
   const t = useT('builder.look');
   const family = TEMPLATE_FAMILIES.find(f => f.id === look.template);
+  const demoUrl = httpsOnly(look.demoUrl);
   const [entered, setEntered] = useState(false);
   const swipe = useRef<number | null>(null);
   // Mounted off-screen, then slid in on the next frame (transform + opacity only; instant under reduced motion).
@@ -265,24 +266,11 @@ function DetailPane({
 
           <p className="line-clamp-4 text-sm text-foreground">{look.idea[locale]}</p>
 
-          {look.paneCrops && (
-            <div className="grid grid-cols-2 gap-2">
-              {(['product', 'mobile'] as const).map(kind => (
-                <img
-                  key={kind}
-                  src={`/looks/${look.id}-${kind}.webp`}
-                  alt={t(kind === 'product' ? 'cropProduct' : 'cropMobile')}
-                  loading="lazy"
-                  decoding="async"
-                  className="aspect-[4/5] w-full rounded-md border border-border bg-muted object-cover object-top"
-                />
-              ))}
-            </div>
-          )}
+          {look.paneCrops && <PaneCrops id={look.id} />}
 
-          {look.demoUrl && (
+          {demoUrl && (
             <a
-              href={look.demoUrl}
+              href={demoUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center gap-1.5 text-sm text-primary-ink underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -297,26 +285,28 @@ function DetailPane({
             </a>
           )}
 
-          <fieldset className="space-y-1" disabled={busy}>
-            <legend className="mb-1 text-sm font-medium text-foreground">
-              {t('galleryDesign')}
-            </legend>
-            {(['keep', 'reset'] as const).map(k => (
-              <label
-                key={k}
-                className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-border px-3 text-sm sm:min-h-10"
-              >
-                <input
-                  type="radio"
-                  className="accent-primary"
-                  name={`${uid}-design`}
-                  checked={design === k}
-                  onChange={() => onDesign(k)}
-                />
-                <span>{t(k === 'keep' ? 'galleryKeep' : 'galleryReset')}</span>
-              </label>
-            ))}
-          </fieldset>
+          {!current && (
+            <fieldset className="space-y-1" disabled={busy}>
+              <legend className="mb-1 text-sm font-medium text-foreground">
+                {t('galleryDesign')}
+              </legend>
+              {(['keep', 'reset'] as const).map(k => (
+                <label
+                  key={k}
+                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-border px-3 text-sm sm:min-h-10"
+                >
+                  <input
+                    type="radio"
+                    className="accent-primary"
+                    name={`${uid}-design`}
+                    checked={design === k}
+                    onChange={() => onDesign(k)}
+                  />
+                  <span>{t(k === 'keep' ? 'galleryKeep' : 'galleryReset')}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           {current ? (
             <p className="text-sm text-muted-foreground" data-testid="pane-current">
@@ -338,5 +328,38 @@ function DetailPane({
         </div>
       </aside>
     </>
+  );
+}
+
+/** A demo link opens only over https: anything else (javascript:, http:, a malformed value) is not shown. */
+export function httpsOnly(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).protocol === 'https:' ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The product page and mobile home crops; one that fails to load is dropped, never a broken image. */
+function PaneCrops({ id }: { id: string }) {
+  const t = useT('builder.look');
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
+  const kinds = (['product', 'mobile'] as const).filter(k => !failed[k]);
+  if (kinds.length === 0) return null;
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {kinds.map(kind => (
+        <img
+          key={kind}
+          src={`/looks/${id}-${kind}.webp`}
+          alt={t(kind === 'product' ? 'cropProduct' : 'cropMobile')}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(f => ({ ...f, [kind]: true }))}
+          className="aspect-[4/5] w-full rounded-md border border-border bg-muted object-cover object-top"
+        />
+      ))}
+    </div>
   );
 }

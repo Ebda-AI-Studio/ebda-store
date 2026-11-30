@@ -117,8 +117,8 @@ export interface LookDefinition {
    * show) are committed. Absent = the pane shows the idea text only.
    */
   paneCrops?: boolean;
-  /** A public demo store wearing this look (opens in a new tab from the details pane). Absent = no link. */
-  demoUrl?: string;
+  /** A public demo store wearing this look (https only; opens in a new tab from the details pane). Absent = no link. */
+  demoUrl?: `https://${string}`;
   tokens: LookTokens;
   /** Component skin used to render until the template's own skin ships (Ruling LOOKS-5). */
   skin: TemplateId;

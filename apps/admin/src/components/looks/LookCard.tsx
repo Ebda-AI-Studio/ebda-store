@@ -7,7 +7,7 @@
  * wears a status pill on the thumbnail's start-top corner; the picked (not yet applied) card has a
  * 2 px primary border. The «All» tab groups every look under its business-type heading.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import {
   TEMPLATE_FAMILIES,
   looksForTemplate,
@@ -52,6 +52,7 @@ export function LookCard({
   selected,
   onPick,
   buttonRef,
+  tabStop = true,
 }: {
   look: LookDefinition;
   locale: 'ar' | 'en';
@@ -59,6 +60,8 @@ export function LookCard({
   selected: boolean;
   onPick: (id: LookId) => void;
   buttonRef?: (el: HTMLButtonElement | null) => void;
+  /** Roving tabindex: only the group's tab stop is 0, the arrow keys reach the rest. */
+  tabStop?: boolean;
 }) {
   const t = useT('builder.look');
   const family = TEMPLATE_FAMILIES.find(f => f.id === look.template);
@@ -69,6 +72,7 @@ export function LookCard({
       type="button"
       role="radio"
       aria-checked={selected}
+      tabIndex={tabStop ? 0 : -1}
       data-look={look.id}
       onClick={() => onPick(look.id)}
       className={`flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-2 text-start transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none ${
@@ -94,6 +98,27 @@ export function LookCard({
       </span>
     </button>
   );
+}
+
+/**
+ * Arrow keys inside one card group move FOCUS between the cards (a pick opens the details pane and moves
+ * focus into it, so moving must not pick): Space / Enter picks. ArrowLeft / ArrowRight follow the reading
+ * direction (swapped in RTL); ArrowDown / ArrowUp step one card; Home / End jump to the ends.
+ */
+function groupKeyDown(e: KeyboardEvent<HTMLElement>, rtl: boolean) {
+  const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'));
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  let to = -1;
+  if (e.key === 'ArrowRight') to = at + (rtl ? -1 : 1);
+  else if (e.key === 'ArrowLeft') to = at + (rtl ? 1 : -1);
+  else if (e.key === 'ArrowDown') to = at + 1;
+  else if (e.key === 'ArrowUp') to = at - 1;
+  else if (e.key === 'Home') to = 0;
+  else if (e.key === 'End') to = items.length - 1;
+  else return;
+  e.preventDefault();
+  items[Math.min(items.length - 1, Math.max(0, to))]?.focus();
 }
 
 const GRID = 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3';
@@ -134,32 +159,40 @@ export function LookResults({
 }) {
   const uid = useId();
   const visible = (l: LookDefinition) => l.status === 'built' || l.id === keepId;
-  const card = (look: LookDefinition) => (
-    <LookCard
-      key={look.id}
-      look={look}
-      locale={locale}
-      current={look.id === currentId}
-      selected={look.id === pickedId}
-      onPick={onPick}
-      buttonRef={el => cardRef?.(look.id, el)}
-    />
-  );
+  const group = (
+    looks: LookDefinition[],
+    aria: { 'aria-label'?: string; 'aria-labelledby'?: string }
+  ) => {
+    const stop = looks.find(l => l.id === pickedId)?.id ?? looks[0]?.id;
+    return (
+      <div
+        role="radiogroup"
+        {...aria}
+        onKeyDown={e => groupKeyDown(e, locale === 'ar')}
+        className={gridFor(looks.length, wide)}
+      >
+        {looks.map(look => (
+          <LookCard
+            key={look.id}
+            look={look}
+            locale={locale}
+            current={look.id === currentId}
+            selected={look.id === pickedId}
+            tabStop={look.id === stop}
+            onPick={onPick}
+            buttonRef={el => cardRef?.(look.id, el)}
+          />
+        ))}
+      </div>
+    );
+  };
   const groups = (tab === 'all' ? tabs.filter(x => x !== 'all') : [tab]) as Exclude<
     PickerTab,
     'all'
   >[];
   if (tab !== 'all') {
     const looks = looksForTemplate(tab).filter(visible);
-    return (
-      <div
-        role="radiogroup"
-        aria-label={familyTab(tab, locale)}
-        className={gridFor(looks.length, wide)}
-      >
-        {looks.map(card)}
-      </div>
-    );
+    return group(looks, { 'aria-label': familyTab(tab, locale) });
   }
   return (
     <div className="space-y-6">
@@ -171,13 +204,7 @@ export function LookResults({
             <h3 id={`${uid}-h-${id}`} className="text-sm font-semibold text-foreground">
               {familyTab(id, locale)}
             </h3>
-            <div
-              role="radiogroup"
-              aria-labelledby={`${uid}-h-${id}`}
-              className={gridFor(looks.length, wide)}
-            >
-              {looks.map(card)}
-            </div>
+            {group(looks, { 'aria-labelledby': `${uid}-h-${id}` })}
           </section>
         );
       })}
