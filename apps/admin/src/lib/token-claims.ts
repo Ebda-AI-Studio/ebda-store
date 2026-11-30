@@ -2,7 +2,7 @@
  * Claims of a bearer token, read ONLY to compare accounts or notice an impersonation session. Nothing is trusted from this:
  * the API verifies the signature on every request.
  */
-export function tokenClaims(token: string | null | undefined): Record<string, unknown> | null {
+function tokenClaims(token: string | null | undefined): Record<string, unknown> | null {
   try {
     const part = token?.split('.')[1];
     if (!part) return null;
