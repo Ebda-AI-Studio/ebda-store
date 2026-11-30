@@ -32,20 +32,20 @@
   --text-min: 12px; /* the floor for any visible text; body is 16px */
   --maxw: 1280px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --hdr-h: 65px;
+  --pbar-h: 49px;
+  --sticky-h: var(--hdr-h);
 }
 html {
   background: var(--canvas);
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
 }
 * {
   box-sizing: border-box;
 }
-html {
-  scroll-behavior: smooth;
-  -webkit-text-size-adjust: 100%;
-}
 body {
-  margin: 0;
-  padding-bottom: var(--ebda-consent-h, 0px); /* the docked cookie bar never covers the footer or a form control while it shows */
+  margin: 0; /* the docked cookie bar never covers the footer or a form control while it shows */
   background: var(--canvas);
   color: var(--fg);
   font-family: var(--font-sans);
@@ -77,14 +77,10 @@ h3 {
   line-height: 1.25;
   margin: 0 0 0.5em;
   font-weight: 600;
+  text-wrap: balance;
 }
 h2 {
   font-size: clamp(1.6rem, 4vw, 2.3rem);
-}
-h1,
-h2,
-h3 {
-  text-wrap: balance;
 }
 h3 {
   font-size: 1.15rem;
@@ -127,18 +123,6 @@ ol {
   top: 8px;
   color: var(--night);
 }
-
-/* header */
-/* ONE source of truth for the sticky chrome. --sticky-h is the combined height of the pinned header: the studio bar,
-   plus the product bar under it on a product page. This CSS is the no-JS fallback (measured: 65px bar, 49px product
-   bar); NavBehavior then writes the real rendered height onto <html> and keeps it current across breakpoints, font
-   loading and wrapping. Everything that pins under the header, or must land under it (story, TOC, anchor targets),
-   reads it: never a per-element magic number. */
-:root {
-  --hdr-h: 65px;
-  --pbar-h: 49px;
-  --sticky-h: var(--hdr-h);
-}
 :root:has(.product-bar) {
   --sticky-h: calc(var(--hdr-h) + var(--pbar-h));
 }
@@ -152,7 +136,9 @@ ol {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: var(--canvas); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
+  background: var(
+    --canvas
+  ); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
   border-bottom: 1px solid var(--line);
 }
 .header-row {
@@ -323,6 +309,7 @@ html[lang='en'] .wm-name {
 .nav-menu {
   /* phones: the panel anchors to the header row, so it stays inside the viewport at 360px in RTL and LTR */
   position: static;
+  --np-inset: 2px;
 }
 @media (min-width: 521px) {
   /* wider: it opens right under its own button */
@@ -377,9 +364,6 @@ html[lang='en'] .wm-name {
   align-items: center;
   min-height: 44px;
   padding-inline: 2px;
-}
-.nav-menu {
-  --np-inset: 2px;
 }
 .nav-menu .menu-login,
 .nav-menu .menu-lang {
@@ -777,8 +761,6 @@ html[lang='ar'] .hero-sub {
     inset 0 0 0 calc(var(--w) * 0.011) #060607,
     0 36px 50px -32px rgba(18, 19, 20, 0.55),
     0 24px 40px -28px rgba(18, 19, 20, 0.4);
-}
-.dev-phone {
   aspect-ratio: 9 / 19.3;
   border-radius: calc(var(--w) * 0.165);
   padding: calc(var(--w) * 0.034);
@@ -913,6 +895,7 @@ html[lang='ar'] .story h2 {
   font-size: 1.5em;
   font-weight: 400;
   line-height: 1;
+  grid-row: 1 / span 2;
 }
 /* each line is "active" between --s and --e; the old line is gone (e+0.01) before the next arrives (s+0.01), so two never overlap */
 .story-steps li:nth-child(1) {
@@ -1086,9 +1069,6 @@ html[lang='ar'] .story h2 {
   color: var(--muted);
   font-size: 1rem;
   line-height: 1.6;
-}
-.story-steps li::before {
-  grid-row: 1 / span 2;
 }
 @media (prefers-reduced-motion: reduce) {
   .story-phone {
@@ -1550,45 +1530,6 @@ html[lang='ar'] .story h2 {
   margin: 0;
 }
 
-/* ---------- payment + shipping rails ---------- */
-.rails {
-  display: grid;
-  margin: 0 0 28px;
-}
-.rails > div {
-  display: grid;
-  gap: 14px;
-  padding-block: 24px;
-  border-top: 1px solid var(--line);
-}
-.rails > div:last-child {
-  border-bottom: 1px solid var(--line);
-}
-@media (min-width: 760px) {
-  .rails > div {
-    grid-template-columns: 10rem 1fr;
-    align-items: center;
-  }
-}
-.rails dt {
-  color: var(--accent-text);
-  font-weight: 600;
-  font-size: 1.15rem;
-}
-.rails dd {
-  margin: 0;
-}
-.rails ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-}
-.rails li {
-  font-weight: 600;
-}
-
 /* pricing cards rise in, staggered, once they scroll into view (visible without it) */
 @media (prefers-reduced-motion: no-preference) {
   .plans-wrap.in .plan {
@@ -1974,23 +1915,6 @@ html[lang='ar'] .legal-doc p {
   padding-top: 24px;
   border-top: 1px solid var(--line);
 }
-
-/* ---------- provider marks: transparent, monochrome, one baseline ---------- */
-.rails ul {
-  align-items: center;
-  gap: 18px 36px;
-}
-.rails li.mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  color: var(--fg);
-  font-weight: 600;
-}
 .mark img {
   display: block;
   height: 26px;
@@ -2321,386 +2245,6 @@ html[data-nf='en'] .nf-body[data-l='en'] {
   margin-bottom: 12px;
 }
 
-/* ---------- 3d: your product page, live (the product's real viewer inside a looks phone) ---------- */
-.m3d-wrap {
-  display: grid;
-  gap: 32px;
-  align-items: start;
-}
-@media (min-width: 900px) {
-  .m3d-wrap {
-    grid-template-columns: minmax(0, 1fr) 380px;
-    gap: 72px;
-    align-items: start;
-  }
-}
-.m3d-side .lead {
-  margin-top: 0;
-}
-.m3d-qr {
-  display: none;
-}
-/* the desktop AR hand-off: a build-time QR (no runtime service); phones get the viewer's own AR button */
-@media (hover: hover) and (pointer: fine) and (min-width: 900px) {
-  .m3d-qr {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    max-width: 440px;
-    margin-top: 32px;
-    padding: 16px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--panel);
-  }
-}
-.m3d-qr img {
-  flex: none;
-  width: 132px;
-  height: 132px;
-  border-radius: 8px;
-  background: #fff;
-}
-.m3d-qr h3 {
-  font-size: 1.1rem;
-  margin: 0 0 4px;
-}
-.m3d-qr p {
-  margin: 0;
-  color: var(--muted);
-}
-.m3d-foot {
-  margin: 16px 0 0;
-}
-.m3d-stage {
-  min-width: 0;
-}
-.m3d-phone {
-  width: min(100%, 380px);
-  margin-inline: auto;
-  /* a closed frame: a bottom bezel as deep as the top one, with the home indicator in it */
-  padding-bottom: 30px;
-}
-.m3d-phone::after {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  bottom: 12px;
-  width: 104px;
-  height: 4px;
-  margin-inline: auto;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.4);
-}
-.m3d-screen {
-  display: flex;
-  flex-direction: column;
-  height: auto;
-  min-height: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--fb), system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.6;
-  /* the product's viewer is Tailwind-styled: the tokens it reads come from the look on screen */
-  --m3d-bg: var(--bg);
-  --m3d-fg: var(--ink);
-  --m3d-muted: var(--mut);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .m3d-in {
-    animation: m3d-in 0.2s cubic-bezier(0.25, 1, 0.5, 1);
-  }
-}
-@keyframes m3d-in {
-  from {
-    opacity: 0;
-  }
-}
-.m3d-hd {
-  display: grid;
-  grid-template-columns: 48px 1fr 48px;
-  align-items: center;
-  justify-items: center;
-  height: 52px;
-  padding: 0 6px;
-}
-.m3d-logo {
-  font-family: var(--fd), var(--fb), serif;
-  font-size: 1.2rem;
-  font-weight: 600;
-}
-.m3d-media {
-  position: relative;
-  aspect-ratio: 1;
-  background: color-mix(in srgb, var(--ink) 5%, var(--bg));
-}
-.m3d-still,
-.m3d-still img {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.m3d-load {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 14px;
-  width: max-content;
-  min-height: 44px;
-  margin-inline: auto;
-  padding: 0 20px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--bg);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.m3d-info {
-  display: grid;
-  gap: 4px;
-  padding: 16px 18px 20px;
-}
-.m3d-info h3,
-.m3d-info p {
-  margin: 0;
-}
-.m3d-name {
-  font-family: var(--fd), var(--fb), serif;
-  font-size: 1.3rem;
-  line-height: 1.4;
-  letter-spacing: normal;
-  text-wrap: wrap;
-}
-.m3d-price {
-  font-weight: 600;
-  font-size: 1.05rem;
-}
-.m3d-desc {
-  color: var(--mut);
-  font-size: 0.9rem;
-}
-.m3d-opt {
-  display: grid;
-  gap: 6px;
-  margin-top: 8px;
-}
-.m3d-opt-label {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--mut);
-}
-.m3d-sw {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.m3d-swatch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 14px 0 8px;
-  border: 1px solid color-mix(in srgb, var(--ink) 40%, var(--bg));
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.m3d-swatch[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--bg);
-  border-color: var(--ink);
-}
-.m3d-swatch[aria-pressed='true']::after {
-  content: '\2713' / '';
-  font-weight: 600;
-}
-.m3d-swatch[aria-pressed='true'] .m3d-dot {
-  box-shadow:
-    0 0 0 2px var(--ink),
-    0 0 0 4px var(--bg);
-}
-.m3d-swatch:focus-visible {
-  outline: 3px solid var(--ink);
-  outline-offset: 2px;
-}
-.m3d-dot {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
-}
-.m3d-cta {
-  display: block;
-  margin-top: 12px;
-  padding: 11px 16px;
-  border-radius: 10px;
-  background: var(--ac);
-  color: var(--bg);
-  text-align: center;
-  font-weight: 600;
-}
-/* Tailwind utility classes the viewer's markup uses (packages/ui/src/model3d/ProductModelViewer.tsx),
-   scoped to the phone: marketing has no Tailwind. tests/unit/marketing-model3d.test.ts fails when the
-   viewer starts using a class that is not defined here. */
-.m3d .relative {
-  position: relative;
-}
-.m3d .absolute {
-  position: absolute;
-}
-.m3d .inset-0 {
-  inset: 0;
-}
-.m3d .inset-x-0 {
-  inset-inline: 0;
-}
-.m3d .top-2 {
-  top: 8px;
-}
-.m3d .bottom-3 {
-  bottom: 12px;
-}
-.m3d .end-3 {
-  inset-inline-end: 12px;
-}
-.m3d .block {
-  display: block;
-}
-.m3d .flex {
-  display: flex;
-}
-.m3d .inline-flex {
-  display: inline-flex;
-}
-.m3d .items-center {
-  align-items: center;
-}
-.m3d .justify-center {
-  justify-content: center;
-}
-.m3d .gap-1\.5 {
-  gap: 6px;
-}
-.m3d .h-full {
-  height: 100%;
-}
-.m3d .w-full {
-  width: 100%;
-}
-.m3d .h-4 {
-  height: 16px;
-}
-.m3d .w-4 {
-  width: 16px;
-}
-.m3d .h-10 {
-  height: 40px;
-}
-.m3d .touch-none {
-  touch-action: none;
-}
-.m3d .outline-none {
-  outline: 2px solid transparent;
-}
-.m3d .pointer-events-none {
-  pointer-events: none;
-}
-.m3d .object-contain {
-  object-fit: contain;
-}
-.m3d .rounded-full {
-  border-radius: 999px;
-}
-.m3d .rounded-lg {
-  border-radius: 8px;
-}
-.m3d .px-3 {
-  padding-inline: 12px;
-}
-.m3d .px-4 {
-  padding-inline: 16px;
-}
-.m3d .py-1 {
-  padding-block: 4px;
-}
-.m3d .py-1\.5 {
-  padding-block: 6px;
-}
-.m3d .text-center {
-  text-align: center;
-}
-.m3d .text-xs {
-  font-size: 0.8125rem;
-  line-height: 1.4;
-}
-.m3d .text-sm {
-  font-size: 0.875rem;
-  line-height: 1.4;
-}
-.m3d .text-\[11px\] {
-  /* nothing under 12px on this page */
-  font-size: 0.8125rem;
-  line-height: 1.4;
-}
-.m3d .font-medium {
-  font-weight: 600;
-}
-.m3d .text-foreground {
-  color: var(--m3d-fg);
-}
-.m3d .text-background {
-  color: var(--m3d-bg);
-}
-.m3d .text-muted-foreground {
-  color: var(--m3d-muted);
-}
-.m3d .bg-foreground {
-  background: var(--m3d-fg);
-}
-.m3d .bg-background\/85 {
-  background: color-mix(in srgb, var(--m3d-bg) 85%, transparent);
-}
-.m3d .bg-background\/90 {
-  background: color-mix(in srgb, var(--m3d-bg) 90%, transparent);
-}
-.m3d .shadow-sm {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-}
-.m3d .shadow-md {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-.m3d .disabled\:opacity-60:disabled {
-  opacity: 0.6;
-}
-/* the viewer's root fills the square media slot; the canvas gets a visible focus ring (its Tailwind
-   outline-none would hide it) and, on touch screens, lets a vertical swipe scroll the page instead
-   of trapping it */
-.m3d .m3d-media > .relative {
-  position: absolute;
-  inset: 0;
-}
-.m3d canvas:focus-visible {
-  outline: 3px solid var(--m3d-fg);
-  outline-offset: -3px;
-}
-.m3d button {
-  font: inherit;
-  cursor: pointer;
-}
-@media (pointer: coarse) {
-  .m3d canvas {
-    touch-action: pan-y !important;
-  }
-}
-
 /* ---------- about page: the studio's line ---------- */
 .about-line {
   margin: 12px 0 0;
@@ -2874,8 +2418,14 @@ html[data-nf='en'] .nf-body[data-l='en'] {
   background: var(--raise);
 }
 .cmp tbody th {
-  font-weight: 600;
+  font-weight: 500;
+  font-size: 0.875rem;
+  color: var(--muted);
   width: 22%;
+}
+.cmp td:nth-child(2) {
+  font-weight: 500;
+  color: var(--fg);
 }
 .cmp tr:last-child th,
 .cmp tr:last-child td {
@@ -2914,7 +2464,7 @@ html[data-nf='en'] .nf-body[data-l='en'] {
   .cmp tbody th {
     width: auto;
     margin-bottom: 8px;
-    font-size: 1.05rem;
+    font-size: 0.875rem;
   }
   .cmp td {
     margin-top: 6px;
@@ -3508,7 +3058,6 @@ html[lang='en'] .studio-home h1 {
   line-height: 1.5;
 }
 
-
 /* the signature band: copy beside the AI timeline, flat night ground */
 .sh-ai {
   padding-block: clamp(56px, 8vw, 112px);
@@ -3920,6 +3469,233 @@ body {
   }
 }
 
+/* ---------- /for/<vertical> (Rulings MKT-1130, MKT-DESIGN-V2): cream ground, real storefront crop in a hairline frame ---------- */
+.vt-hero-in {
+  display: grid;
+  gap: clamp(28px, 4.5vw, 56px);
+  padding-block: clamp(32px, 5vw, 72px) clamp(24px, 4vw, 48px);
+  grid-template-columns: minmax(0, 1fr);
+}
+.vt-journey {
+  min-inline-size: 0;
+  padding-top: var(--space-2);
+}
+/* look cards: HTML built from each look's own tokens (colours, radius), never a raster of a demo store */
+.vt-cards {
+  list-style: none;
+  margin: clamp(20px, 3vw, 32px) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.vt-cards li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--lk-page);
+  color: var(--lk-ink);
+  border: 1px solid var(--lk-line);
+  border-radius: var(--lk-radius);
+  border-block-start: 4px solid var(--lk-accent);
+}
+.vt-cards b {
+  font-weight: 600;
+}
+.vt-cards .num {
+  color: var(--lk-muted);
+}
+.vt-card-btn {
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--lk-primary);
+  color: var(--lk-on);
+  border-radius: var(--lk-radius);
+  text-align: center;
+  font-weight: 500;
+}
+.vt-copy h1 {
+  margin: 0 0 clamp(14px, 2vw, 20px);
+  font-size: clamp(2rem, 4.2vw, 3.25rem);
+  font-weight: 600;
+  line-height: 1.3;
+  max-width: 20ch;
+  text-wrap: balance;
+  color: var(--fg);
+}
+html[lang='en'] .vt-copy h1 {
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+.vt-copy .lead {
+  margin-bottom: clamp(20px, 3vw, 28px);
+}
+.vt-demo {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--fg);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+.vt-facts {
+  display: flex;
+  margin: clamp(24px, 3.5vw, 36px) 0 0;
+  border-top: 1px solid var(--line);
+}
+.vt-facts > div {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 14px 16px 0;
+  border-inline-start: 1px solid var(--line);
+}
+.vt-facts > div:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+.vt-facts dt {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.vt-facts dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.vt-facts small {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.vt-proof {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  border-block: 1px solid var(--line);
+}
+@media (min-width: 760px) {
+  .vt-proof {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.vt-proof li {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 20px 0;
+}
+@media (min-width: 760px) {
+  .vt-proof li {
+    padding-inline: 24px;
+    border-inline-start: 1px solid var(--line);
+  }
+  .vt-proof li:first-child {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+@media (max-width: 759px) {
+  .vt-proof li:not(:last-child) {
+    border-bottom: 1px solid var(--line);
+  }
+}
+.vt-proof b {
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.vt-proof span {
+  color: var(--muted);
+  line-height: 1.7;
+}
+.vt-body {
+  padding-top: clamp(24px, 4vw, 40px);
+}
+
+/* ---------- /compare/<vendor> (Rulings MKT-1130, MKT-DESIGN-V2): verdict first, hairline table, Ebda column ruled in gold ---------- */
+.cmp-head {
+  margin-bottom: clamp(20px, 3vw, 32px);
+}
+.cmp-head .lead {
+  margin-bottom: 0;
+}
+.cmp-box {
+  margin-top: 0;
+}
+.cmp-box > div {
+  padding: 20px;
+  border: 1px solid var(--line);
+}
+.cmp-box > .cmp-box-ebda {
+  border-top: 2px solid var(--gold);
+}
+.cmp-updated {
+  margin: 16px 0 0;
+}
+.cmp thead th:nth-child(2) {
+  box-shadow: inset 0 2px 0 var(--gold);
+}
+.cmp-sticky {
+  display: none;
+}
+@media (max-width: 759px) {
+  .cmp-sticky {
+    display: block;
+    position: sticky;
+    bottom: var(--ebda-consent-h, 0px); /* directly above the docked cookie bar, never under it */
+    z-index: 20;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--canvas);
+    border-top: 1px solid var(--line);
+  }
+  .cmp-sticky .btn {
+    width: 100%;
+  }
+  .cmp tr td:nth-child(2) {
+    font-weight: 600;
+  }
+}
+
+.vt-looks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.vt-looks li {
+  display: grid;
+  gap: 4px 20px;
+  align-items: center;
+  min-height: 56px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (min-width: 760px) {
+  .vt-looks li {
+    grid-template-columns: 9rem minmax(0, 1fr) auto;
+  }
+}
+.vt-look-name {
+  font-weight: 600;
+}
+.vt-look-idea {
+  color: var(--muted);
+  line-height: 1.7;
+}
+.vt-look-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--fg);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
 
 .sh-badge {
   margin-inline-start: 8px;
@@ -3927,144 +3703,4 @@ body {
   font-weight: 500;
   color: var(--muted);
   border-bottom: 1px solid var(--line-strong);
-}
-
-/* ---------- System journey (design v2.1; mirrors foundation `.ebda-journey`): the hero visual, never a demo-store screenshot ---------- */
-.jr {
-  --step: 300ms;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  gap: var(--space-6);
-}
-.jr > li {
-  position: relative;
-  flex: 1 1 0;
-  min-inline-size: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  color: var(--fg);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.6;
-}
-.jr svg {
-  inline-size: 24px;
-  block-size: 24px;
-  color: var(--fg);
-}
-.jr [data-state] {
-  font-size: var(--text-min);
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--muted);
-}
-.jr > li::before,
-.jr > li::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  border: 1px solid;
-  opacity: 0;
-  pointer-events: none;
-}
-.jr > li::before {
-  border-color: var(--line-strong);
-  animation: jr-work calc(var(--step) * 2) calc(var(--i, 0) * var(--step)) both;
-}
-.jr > li::after {
-  border-color: var(--gold);
-  animation: jr-done var(--step) calc(var(--i, 0) * var(--step) + var(--step)) both;
-}
-.jr-line {
-  position: absolute;
-  background: var(--gold);
-  pointer-events: none;
-  inset-inline-end: calc(var(--space-6) * -1);
-  inset-block-start: 50%;
-  inline-size: var(--space-6);
-  block-size: 1px;
-  transform: scaleX(0);
-  transform-origin: left;
-  animation: jr-line var(--step) calc(var(--i, 0) * var(--step) + var(--step)) both;
-}
-.jr-line:dir(rtl) {
-  transform-origin: right;
-}
-@keyframes jr-work {
-  0% {
-    opacity: 0;
-  }
-  30%,
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes jr-done {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes jr-line {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-@media (max-width: 639px) {
-  .jr {
-    flex-direction: column;
-    gap: var(--space-5);
-  }
-  .jr-line {
-    inset-inline-end: auto;
-    inset-inline-start: 50%;
-    inset-block-start: auto;
-    inset-block-end: calc(var(--space-5) * -1);
-    inline-size: 1px;
-    block-size: var(--space-5);
-    transform: scaleY(0);
-    transform-origin: top;
-    animation-name: jr-line-v;
-  }
-  .jr-line:dir(rtl) {
-    transform-origin: top;
-  }
-}
-@keyframes jr-line-v {
-  from {
-    transform: scaleY(0);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .jr > li::before {
-    animation: none;
-    opacity: 0;
-  }
-  .jr > li::after {
-    animation: none;
-    opacity: 1;
-  }
-  .jr-line {
-    animation: none;
-    transform: none;
-  }
 }
