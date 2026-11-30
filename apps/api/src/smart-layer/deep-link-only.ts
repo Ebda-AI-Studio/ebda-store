@@ -16,6 +16,10 @@ export const DEEP_LINK_ONLY: Record<string, { secret: string }> = {
       'owner-only screen (the store owner check, super-admin override); the assistant also runs for staff, so it only points at it',
   },
   'account.passkeys': { secret: 'passkey ceremony' },
+  'marketing.lifecycle-emails-test-send': {
+    secret:
+      'owner-only action that mails the signed-in owner their own address (the owner check, super-admin override); the assistant also runs for staff, so it only points at the screen',
+  },
   'account.login': { secret: 'password / one-time code' },
   'account.verify-email': { secret: 'one-time link or code' },
   'account.staff-accept-invite': { secret: 'invite token and new password' },
