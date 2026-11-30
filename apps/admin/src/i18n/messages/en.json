@@ -6923,7 +6923,27 @@
       "totalCount": "{total} entries",
       "loadFailed": "Could not load journal entries. Try again.",
       "entryNotFound": "This entry was not found.",
-      "loadEntryFailed": "Could not load the entry. Try again."
+      "loadEntryFailed": "Could not load the entry. Try again.",
+      "memoKnown": {
+        "refundApplied": "Refund applied",
+        "reversalOf": "Reversal of {ref}",
+        "sale": "Sale — Order {ref}",
+        "cogs": "COGS — Order {ref}",
+        "expense": "Expense — {ref}",
+        "poReceive": "PO receive — {ref}",
+        "stockAdjustment": "Stock adjustment — {ref}",
+        "openingBalance": "Opening balance — inventory carried forward"
+      },
+      "sourceLabel": {
+        "order": "Order",
+        "refund": "Refund",
+        "purchase_order": "Purchase order",
+        "expense": "Expense",
+        "stock_adjustment": "Stock adjustment",
+        "manual": "Manual",
+        "period_close": "Period close",
+        "opening_balance": "Opening balance"
+      }
     },
     "newEntry": {
       "title": "New Manual Journal Entry",
@@ -7003,7 +7023,12 @@
         "open": "Unacknowledged",
         "p0": "Critical only"
       },
-      "empty": "No anomalies detected."
+      "empty": "No anomalies detected.",
+      "scope": {
+        "store": "Store",
+        "category": "Category",
+        "product": "Product"
+      }
     },
     "expenses": {
       "title": "Expenses",
