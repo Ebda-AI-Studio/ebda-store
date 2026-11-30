@@ -31,6 +31,9 @@ const h = vi.hoisted(() => ({
     order: { findMany: vi.fn(), findUnique: vi.fn() },
     payment: { findMany: vi.fn() },
     paymentEvent: { findMany: vi.fn() },
+    // the sale posting looks for pre-sale refunds to replay (replayPreSaleRefunds): none here
+    journalEntry: { findFirst: vi.fn() },
+    orderEvent: { findMany: vi.fn() },
     storeWhatsAppLink: { findUnique: vi.fn() },
     storeWhatsAppConsent: { findMany: vi.fn() },
     warehouse: { findFirst: vi.fn() },
@@ -139,6 +142,14 @@ vi.mock('@api/services/sentry.service', () => ({ SentryService: { captureExcepti
 vi.mock('@api/lib/wa/plan-state', () => ({
   PLAN_CHANGED_EVENT: 'store/plan-changed',
   planChangedInput: async () => ({ input: { type: 'plan.changed' }, seed: 'plan:x' }),
+}));
+vi.mock('@api/lib/wa/standing-state', () => ({
+  STANDING_CHANGED_EVENT: 'store/standing-changed',
+  standingInput: async () => ({
+    input: { type: 'store.reactivated' },
+    seed: 'standing:x',
+    deleted: false,
+  }),
 }));
 vi.mock('@api/services/shipping-carrier.service', () => ({
   shippingCarrierService: { createShipmentForOrder: h.createShipment },
@@ -547,14 +558,14 @@ describe('warehouse reconcile on a DO store', () => {
 });
 
 describe('wa-plan-sync on a DO store', () => {
-  it('its alarm finds the linked DO store and sends the plan state, with no Postgres', async () => {
+  it('its alarm finds the linked DO store and sends the plan state and the standing (STORE-STANDING-1), with no Postgres', async () => {
     h.doDb.storeWhatsAppLink.findUnique.mockResolvedValue({ storeId: DO_STORE });
     h.doDb.storeWhatsAppConsent.findMany.mockResolvedValue([]);
     const r = (await (waPlanSync as unknown as Handler).handler({ event: alarm, step })) as {
       sent: number;
     };
-    expect(r.sent).toBe(1);
-    expect(h.sendStoreEvents).toHaveBeenCalledTimes(1);
+    expect(r.sent).toBe(2);
+    expect(h.sendStoreEvents).toHaveBeenCalledTimes(2);
   });
   it('a store with no link row is idle', async () => {
     h.doDb.storeWhatsAppLink.findUnique.mockResolvedValue(null);
