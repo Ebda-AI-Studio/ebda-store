@@ -57,6 +57,7 @@ export function bodyIsResendable(body: BodyInit | null | undefined): boolean {
 }
 
 /** Test seam: forget module state. */
+// pq-allow(unused-export): test seam, imported by components/auth/StepUpDialog.test.tsx
 export function resetStepUpForTests(): void {
   host = null;
   inFlight = null;

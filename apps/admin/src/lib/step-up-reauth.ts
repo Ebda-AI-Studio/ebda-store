@@ -23,7 +23,7 @@ export class StepUpAccountMismatch extends Error {
 }
 
 /** The `sub` claim of an identity token (read only to compare accounts; the API verifies the signature). */
-export function tokenSubject(token: string): string | null {
+function tokenSubject(token: string): string | null {
   try {
     const part = token.split('.')[1];
     if (!part) return null;
