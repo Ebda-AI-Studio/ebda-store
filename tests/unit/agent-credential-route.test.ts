@@ -74,6 +74,8 @@ vi.mock('@api/middleware/feature-gate', () => ({
 }));
 
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   auditLog: mockAuditLog,
 }));
 
