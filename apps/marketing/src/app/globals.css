@@ -3522,6 +3522,10 @@ html[lang='en'] .studio-home h1 {
   line-height: 1.5;
   color: var(--muted);
 }
+.sh-facts-strip dt.sh-fact-text {
+  font-size: 1rem;
+  line-height: 1.5;
+}
 .sh-shot .shot {
   box-shadow: none;
 }

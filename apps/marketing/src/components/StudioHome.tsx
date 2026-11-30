@@ -52,8 +52,14 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
               <dl className="sh-facts-strip">
                 {c.facts.map(f => (
                   <div key={f.v}>
-                    <dt>{f.k}</dt>
-                    <dd>{f.v}</dd>
+                    {f.k ? (
+                      <>
+                        <dt>{f.k}</dt>
+                        <dd>{f.v}</dd>
+                      </>
+                    ) : (
+                      <dt className="sh-fact-text">{f.v}</dt>
+                    )}
                   </div>
                 ))}
               </dl>

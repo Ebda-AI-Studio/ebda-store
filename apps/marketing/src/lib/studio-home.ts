@@ -9,8 +9,8 @@ export interface StudioHome {
   meta: { title: string; desc: string };
   h1: string;
   lead: string;
-  /** The three facts under the hero CTA, as a hairline strip: zero commission first. */
-  facts: { k: string; v: string }[];
+  /** The three facts under the hero CTA, as a hairline strip: zero commission first. A fact with no `k` is plain text. */
+  facts: { k?: string; v: string }[];
   /** The one secondary link under the primary CTA. */
   heroChat: string;
   shotAlt: string;
@@ -53,7 +53,7 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
     facts: [
       { k: '0%', v: 'عمولة على طلباتك' },
       { k: '14', v: 'يوم ببلاش' },
-      { k: 'EGP', v: 'دفع وشحن مصري' },
+      { v: 'دفع وشحن مصري' },
     ],
     heroChat: `شوف ${CHAT_AR}`,
     shotAlt: 'متجر دهب، واحد من قوالب ابدأ ستور، مفتوح على الصفحة الرئيسية',
@@ -120,7 +120,7 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
     facts: [
       { k: '0%', v: 'commission on your orders' },
       { k: '14', v: 'days free' },
-      { k: 'EGP', v: 'Egyptian payments and shipping' },
+      { v: 'Egyptian payments and shipping' },
     ],
     heroChat: `See ${CHAT_EN}`,
     shotAlt: 'The Dahab store, one of the Ebda Store templates, open on its home page',
