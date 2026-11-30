@@ -112,7 +112,7 @@ describe('refund journal reverses exactly the refunded amount', () => {
     expect(entries.find(e => e.source_id === 'o1')?.status).toBe('posted'); // the sale is NOT reversed
     const settle = f.q(
       `SELECT l.debit, l.credit, a.code FROM journal_lines l JOIN accounts a ON a.id = l.account_id JOIN journal_entries e ON e.id = l.entry_id
-        WHERE e.source_id LIKE 'o1:partial:settle:1%' AND e.source_id NOT LIKE '%:cogs' ORDER BY a.code`
+        WHERE e.source_id LIKE 'o1:partial:%' AND e.source_id NOT LIKE '%:cogs' AND e.source_id NOT LIKE '%settle%' ORDER BY a.code`
     );
     expect(settle).toEqual([
       { debit: 0, credit: 10000, code: '1020' },
@@ -184,9 +184,9 @@ describe('refund journal reverses exactly the refunded amount', () => {
     expect(f.net('4010')).toBe(0);
   });
 
-  it('(d) an online (gateway) partial refund books only the refunded amount', () => {
+  it('(d) an online (gateway) order refunded by line books only the refunded amount to the online cash account', () => {
     const f = fixture('paymob');
-    f.x(`UPDATE payments SET refunded_amount = 10000, status = 'partially_refunded'`);
+    f.refundOnlyLine('manual');
     f.op('journalRefund', { orderId: 'o1' });
     expect(f.net('4000')).toBe(0);
     expect(f.net('4010')).toBe(6000);
@@ -194,12 +194,37 @@ describe('refund journal reverses exactly the refunded amount', () => {
     expect(f.refundDebits()).toBe(10000);
   });
 
-  it('(d) a gateway refund bigger than the item side also reverses shipping, only the excess', () => {
+  it('(d) a refund record bigger than the item side also reverses shipping, only the excess', () => {
     const f = fixture('paymob');
-    f.x(`UPDATE payments SET refunded_amount = 12000, status = 'partially_refunded'`);
+    f.refundOnlyLine('manual');
+    f.x(`UPDATE returns SET refund_amount = 12000`);
     f.op('journalRefund', { orderId: 'o1' });
     expect(f.net('4000')).toBe(0);
     expect(f.net('4010')).toBe(4000); // 6000 - 2000 of shipping refunded
+  });
+
+  it('out of order and twice: a return plus a 3000 provider refund book 13000, whichever event runs first', () => {
+    for (const order of ['return-first', 'amount-first'] as const) {
+      const f = fixture('cod');
+      f.refundOnlyLine('cash');
+      f.x(`UPDATE payments SET refunded_amount = 3000`);
+      const whole = () => f.op('journalRefund', { orderId: 'o1' });
+      const amount = () =>
+        f.op('journalAmountOnlyRefund', { orderId: 'o1', refundKey: 'refund:p1', amount: 3000 });
+      if (order === 'return-first') {
+        whole();
+        amount();
+      } else {
+        amount();
+        whole();
+      }
+      whole();
+      amount();
+      expect(f.refundDebits()).toBe(13000);
+      expect(f.net('4010')).toBe(6000);
+      expect(f.net('4000') + f.net('4090')).toBe(-3000);
+      expect(trialBalance(f.db, 's1').balanced).toBe(true);
+    }
   });
 
   it('(e) a retry posts nothing new, with or without an idempotency key', () => {

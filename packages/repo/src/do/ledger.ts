@@ -487,7 +487,26 @@ export function refundJournalHeadroom(
   return { booked, journaled, headroom: Math.max(0, booked - journaled) };
 }
 
-/** Largest-remainder split of `amount` across `weights` (integers, sums to `amount`). */
+/**
+ * Reduce a balanced entry so its debit total is at most `room` (the refund headroom): the excess comes off the debit lines
+ * and the credit lines, last line first, so DR still equals CR. Lines that reach 0 are dropped.
+ */
+export function clampLinesToRoom(lines: JournalLine[], room: number): JournalLine[] {
+  const total = lines.reduce((s, l) => s + l.debit, 0);
+  if (total <= room) return lines;
+  const out = lines.map(l => ({ ...l }));
+  for (const side of ['debit', 'credit'] as const) {
+    let excess = total - Math.max(0, room);
+    for (let i = out.length - 1; i >= 0 && excess > 0; i--) {
+      const cut = Math.min(out[i][side], excess);
+      out[i][side] -= cut;
+      excess -= cut;
+    }
+  }
+  return out.filter(l => l.debit > 0 || l.credit > 0);
+}
+
+/** Pro-rata split of `amount` across `weights` (integers, sums to `amount`; the rounding remainder goes to the first weights). */
 function splitPro(amount: number, weights: number[]): number[] {
   const total = weights.reduce((s, w) => s + w, 0);
   if (total <= 0) return weights.map(() => 0);
@@ -502,14 +521,17 @@ function splitPro(amount: number, weights: number[]): number[] {
 }
 
 /**
- * A whole-order refund event for an order that is NOT reversed (every line came back, but shipping was kept): book exactly
- * the refunded money not yet journaled, split by what the sale booked (item revenue and tax first, shipping only for what
- * exceeds the item side), plus the COGS the returned stock brings back once every line is returned. Clamped to the sale's
- * headroom. Keyed by the cumulative refunded figure, so a retry posts nothing new.
+ * A whole-order refund event for an order that is NOT reversed (every line came back, but shipping was kept). It books each
+ * completed return of the order that has no journal entry yet, with ITS OWN refund amount, under the same key the
+ * item-level path uses (`<orderId>:partial:<returnId>`), so every refund is booked exactly once whichever event runs first
+ * and a refund whose own event is still queued is never counted here (events run concurrently with retries). Each amount
+ * is split by what the sale booked (item revenue and tax pro rata, shipping only for what exceeds the item side) and
+ * clamped to the sale's headroom (record + alert, never abort). Then the COGS comes back once every unit is returned.
+ * Refunds that are not returns (provider / dashboard amounts) are booked by their own amount-only event, never here.
  */
 function postExactRefundJournal(
   db: SyncSql,
-  a: { storeId: string; orderId: string; refunded: number; reason?: string; now: number }
+  a: { storeId: string; orderId: string; reason?: string; now: number }
 ): { reversed: number } {
   const { storeId, orderId, now } = a;
   const sale = db.all(
@@ -522,96 +544,7 @@ function postExactRefundJournal(
       orderId,
       storeId,
     ])[0]?.order_number as string | undefined) ?? orderId;
-  const h = refundJournalHeadroom(db, { storeId, orderId });
-  const delta = a.refunded - h.journaled;
-  let posted = 0;
-  if (delta > 0) {
-    const post = Math.min(delta, h.headroom);
-    if (post < delta)
-      recordClampedRefundJournal(db, {
-        storeId,
-        orderId,
-        wanted: delta,
-        posted: post,
-        source: 'whole_order_event',
-        now,
-      });
-    if (post > 0) {
-      const credits = new Map<string, number>();
-      for (const l of db.all(
-        `SELECT a.code AS code, l.credit AS credit FROM journal_lines l JOIN accounts a ON a.id = l.account_id
-          WHERE l.entry_id = ?1 AND l.credit > 0`,
-        [sale.id]
-      ))
-        credits.set(l.code as string, (credits.get(l.code as string) ?? 0) + Number(l.credit));
-      const shipBooked = credits.get('4010') ?? 0;
-      const itemCodes = [...credits.keys()].filter(c => c !== '4010');
-      const itemBooked = itemCodes.reduce((s, c) => s + (credits.get(c) ?? 0), 0);
-      const itemLeft = Math.max(0, itemBooked - h.journaled);
-      const toItems = Math.min(post, itemLeft);
-      const toShip = Math.min(post - toItems, shipBooked);
-      const itemParts = splitPro(
-        toItems,
-        itemCodes.map(c => credits.get(c) ?? 0)
-      );
-      const lines: JournalLine[] = [];
-      itemCodes.forEach((c, i) => {
-        if (itemParts[i] > 0)
-          lines.push({
-            accountId: systemAccountId(db, storeId, c),
-            debit: itemParts[i],
-            credit: 0,
-            lineMemo: c === '4000' ? 'Sales return' : 'Refunded (pro-rata)',
-            refTable: 'orders',
-            refId: orderId,
-          });
-      });
-      if (toShip > 0)
-        lines.push({
-          accountId: systemAccountId(db, storeId, '4010'),
-          debit: toShip,
-          credit: 0,
-          lineMemo: 'Shipping refunded',
-          refTable: 'orders',
-          refId: orderId,
-        });
-      const total = lines.reduce((s, l) => s + l.debit, 0);
-      if (total > 0) {
-        const debitAccounts = db
-          .all(
-            `SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid`,
-            [sale.id]
-          )
-          .map(r => r.account_id as string);
-        const wallet = db.all(`SELECT id FROM accounts WHERE store_id = ?1 AND code = '2150'`, [
-          storeId,
-        ])[0]?.id as string | undefined;
-        const cashAccountId = debitAccounts.find(x => x !== wallet) ?? debitAccounts[0];
-        lines.push({
-          accountId: cashAccountId,
-          debit: 0,
-          credit: total,
-          lineMemo: `Order ${orderNumber} refund`,
-          refTable: 'orders',
-          refId: orderId,
-        });
-        if (
-          postEntry(db, {
-            storeId,
-            source: 'order',
-            sourceId: `${orderId}:partial:settle:${a.refunded}`,
-            memo: a.reason ?? `Refund — Order ${orderNumber}`,
-            memoAr: `استرداد — طلب ${orderNumber}`,
-            lines,
-            now,
-          }).created
-        )
-          posted++;
-      }
-    }
-  }
-  // COGS: only when every unit is back (the whole-order stock restore ran); net the original COGS entry and its partial
-  // adjustments to zero with one balancing entry, so stock already restored by an earlier partial is not restored twice.
+  // COGS (and so the whole booking) only when every unit is back: the whole-order stock restore ran for this event
   const stillOut = Number(
     db.all(
       `SELECT COUNT(*) AS n FROM order_items oi
@@ -621,7 +554,107 @@ function postExactRefundJournal(
       [orderId, storeId]
     )[0]?.n ?? 0
   );
-  if (stillOut === 0) {
+  if (stillOut > 0) return { reversed: 0 };
+  let posted = 0;
+  const credits = new Map<string, number>();
+  for (const l of db.all(
+    `SELECT a.code AS code, l.credit AS credit FROM journal_lines l JOIN accounts a ON a.id = l.account_id
+      WHERE l.entry_id = ?1 AND l.credit > 0`,
+    [sale.id]
+  ))
+    credits.set(l.code as string, (credits.get(l.code as string) ?? 0) + Number(l.credit));
+  const shipBooked = credits.get('4010') ?? 0;
+  const itemCodes = [...credits.keys()].filter(c => c !== '4010');
+  const itemBooked = itemCodes.reduce((s, c) => s + (credits.get(c) ?? 0), 0);
+  const debitAccounts = db
+    .all(`SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid`, [
+      sale.id,
+    ])
+    .map(r => r.account_id as string);
+  const wallet = db.all(`SELECT id FROM accounts WHERE store_id = ?1 AND code = '2150'`, [
+    storeId,
+  ])[0]?.id as string | undefined;
+  const cashAccountId = debitAccounts.find(x => x !== wallet) ?? debitAccounts[0];
+  for (const ret of db.all(
+    `SELECT id, refund_amount FROM returns
+      WHERE store_id = ?1 AND order_id = ?2 AND status = 'completed' AND type IN ('return', 'refund')
+      ORDER BY created_at, id`,
+    [storeId, orderId]
+  )) {
+    const amount = Number(ret.refund_amount ?? 0);
+    const key = `${orderId}:partial:${ret.id as string}`;
+    if (amount <= 0) continue;
+    if (
+      db.all(
+        `SELECT 1 FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id IN (?2, ?3) LIMIT 1`,
+        [storeId, key, `${key}:cogs`]
+      )[0]
+    )
+      continue;
+    const h = refundJournalHeadroom(db, { storeId, orderId });
+    const post = Math.min(amount, h.headroom);
+    if (post < amount)
+      recordClampedRefundJournal(db, {
+        storeId,
+        orderId,
+        wanted: amount,
+        posted: post,
+        source: `return:${ret.id as string}`,
+        now,
+      });
+    if (post <= 0) continue;
+    const toShip = Math.min(Math.max(0, post - itemBooked), shipBooked);
+    const itemParts = splitPro(
+      post - toShip,
+      itemCodes.map(c => credits.get(c) ?? 0)
+    );
+    const lines: JournalLine[] = [];
+    itemCodes.forEach((c, i) => {
+      if (itemParts[i] > 0)
+        lines.push({
+          accountId: systemAccountId(db, storeId, c),
+          debit: itemParts[i],
+          credit: 0,
+          lineMemo: c === '4000' ? 'Sales return' : 'Refunded (pro-rata)',
+          refTable: 'orders',
+          refId: orderId,
+        });
+    });
+    if (toShip > 0)
+      lines.push({
+        accountId: systemAccountId(db, storeId, '4010'),
+        debit: toShip,
+        credit: 0,
+        lineMemo: 'Shipping refunded',
+        refTable: 'orders',
+        refId: orderId,
+      });
+    const total = lines.reduce((s, l) => s + l.debit, 0);
+    if (total <= 0) continue;
+    lines.push({
+      accountId: cashAccountId,
+      debit: 0,
+      credit: total,
+      lineMemo: `Order ${orderNumber} refund`,
+      refTable: 'orders',
+      refId: orderId,
+    });
+    if (
+      postEntry(db, {
+        storeId,
+        source: 'order',
+        sourceId: key,
+        memo: a.reason ?? `Refund — Order ${orderNumber}`,
+        memoAr: `استرداد — طلب ${orderNumber}`,
+        lines,
+        now,
+      }).created
+    )
+      posted++;
+  }
+  // COGS: net the original COGS entry and its partial adjustments to zero with one balancing entry, so stock already
+  // restored by an earlier partial is not restored twice.
+  {
     const net = new Map<string, number>();
     for (const l of db.all(
       `SELECT l.account_id, l.debit, l.credit FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
@@ -685,7 +718,6 @@ export function postRefundJournal(
         return postExactRefundJournal(db, {
           storeId: a.storeId,
           orderId: a.orderId,
-          refunded: b.refunded,
           reason: a.reason,
           now,
         });

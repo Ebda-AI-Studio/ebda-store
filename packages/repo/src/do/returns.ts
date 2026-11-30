@@ -23,6 +23,7 @@ import {
 } from './payments';
 import {
   PROVIDER_TO_CASH_CODE,
+  clampLinesToRoom,
   postEntry,
   refundJournalHeadroom,
   systemAccountId,
@@ -1613,7 +1614,23 @@ export function postPartialReturnJournal(
           refId: order.id,
         });
       entryLines.push(...creditLines);
-      if (creditTotal > 0) {
+      // the refund-reversal invariant (ledger.ts refundJournalHeadroom): this return can never reverse more than the sale
+      // still has booked, whichever order the refund events ran in. Clamp, record, alert; never abort.
+      const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
+      const wantedDebit = entryLines.reduce((s, l) => s + l.debit, 0);
+      let postLines = entryLines;
+      if (wantedDebit > room) {
+        recordClampedRefundJournal(db, {
+          storeId,
+          orderId,
+          wanted: wantedDebit,
+          posted: room,
+          source: `partial_return:${refundKey}`,
+          now: a.now ?? Date.now(),
+        });
+        postLines = clampLinesToRoom(entryLines, room);
+      }
+      if (creditTotal > 0 && postLines.length > 0) {
         postEntry(db, {
           storeId,
           source: 'order',
@@ -1622,7 +1639,7 @@ export function postPartialReturnJournal(
           memoAr: isBackorderCancel
             ? `إلغاء بند طلب مسبق — طلب ${order.orderNumber}`
             : `مرتجع جزئي — طلب ${order.orderNumber}`,
-          lines: entryLines,
+          lines: postLines,
           now: a.now,
         });
         posted += 1;
