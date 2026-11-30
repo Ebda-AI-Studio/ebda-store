@@ -3,25 +3,18 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useLocale } from 'next-intl';
-import { LEGAL_DOC_TITLE, legalPolicyUrl } from '@ebda/shared';
-import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useAuth, postLoginDestination, goAfterSignIn, type MfaChallenge } from '../../lib/auth';
 import { isPasskeyCancel, passkeyAutofillSupported, passkeysSupported } from '../../lib/passkeys';
 import { useT } from '@/i18n/useT';
-import { NileSidePanel } from './_components/NileSidePanel';
-import AdminLanguageSwitcher from '@/components/AdminLanguageSwitcher';
-import { usePinnedLightTheme } from '@/lib/use-pinned-light-theme';
-import { SignInBrand } from '@/components/SignInBrand';
+import { Field, TextInput } from '@/components/ui/Field';
+import { AuthShell } from '@/components/auth/AuthShell';
 import { signInProduct, type SignInProduct } from '../../lib/sign-in-return';
-import { DocumentTitle } from '@/components/DocumentTitle';
 import { consumeSessionEnded } from '../../lib/session-ended';
 
 const REMEMBER_EMAIL_KEY = 'force-admin-remember-email';
 
 export default function LoginPage() {
-  usePinnedLightTheme();
   const t = useT('auth.login');
   // Which product sent the person here (?product=chat from Ebda Chat); anything else is the Store (Ruling SIGNIN-RETURN-1).
   // `null` until the query is read: the first render is neutral, so a Chat visitor never sees the Store's name first.
@@ -29,12 +22,11 @@ export default function LoginPage() {
   useEffect(() => {
     setProduct(signInProduct(new URLSearchParams(window.location.search).get('product')));
   }, []);
-  const tp = (key: 'title' | 'subtitle' | 'footer' | 'brandTitle' | 'brandSubtitle') => {
+  const tp = (key: 'title' | 'subtitle') => {
     if (product === null) return key === 'title' ? t('title') : '';
     return t(product === 'chat' ? (`${key}Chat` as const) : key);
   };
   const tSignup = useT('onboarding.signup');
-  const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const router = useRouter();
   const {
     login,
@@ -182,286 +174,231 @@ export default function LoginPage() {
   // ── MFA step ───────────────────────────────────────────────────────────────
   if (mfaChallenge) {
     return (
-      <main
-        id="admin-main-content"
-        tabIndex={-1}
-        className="flex min-h-screen flex-col outline-none md:flex-row"
+      <AuthShell
+        product={product}
+        docTitle={tp('title')}
+        title={t('mfaRequired')}
+        subtitle={useBackupCode ? t('mfaBackupSubtitle') : t('mfaSubtitle')}
       >
-        <div className="flex flex-1 flex-col justify-center px-4 py-12 sm:px-6 md:flex-none md:px-10 lg:px-20 xl:px-24">
-          <div className="mx-auto w-full max-w-sm md:w-96">
-            <div className="mb-6 flex justify-end">
-              <AdminLanguageSwitcher />
+        <form className="space-y-4" onSubmit={handleMfaSubmit}>
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive-ink"
+            >
+              {error}
             </div>
-            <DocumentTitle title={tp('title')} />
-            <div className="text-center">
-              <SignInBrand product={product} />
-              <h1 className="mt-6 text-3xl font-bold text-foreground">{t('mfaRequired')}</h1>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {useBackupCode ? t('mfaBackupSubtitle') : t('mfaSubtitle')}
-              </p>
-            </div>
+          )}
 
-            <form className="mt-8 space-y-6" onSubmit={handleMfaSubmit}>
-              {error && (
-                <div
-                  role="alert"
-                  className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive-ink"
-                >
-                  {error}
-                </div>
-              )}
+          <Field label={t('mfaCode')} htmlFor="mfa-code">
+            <TextInput
+              id="mfa-code"
+              name="code"
+              type="text"
+              inputMode={useBackupCode ? 'text' : 'numeric'}
+              autoComplete="one-time-code"
+              autoFocus
+              required
+              value={mfaCode}
+              onChange={e => setMfaCode(e.target.value)}
+              className="text-center"
+              placeholder={useBackupCode ? '••••••••••' : t('mfaCodePlaceholder')}
+              maxLength={useBackupCode ? 10 : 6}
+            />
+          </Field>
 
-              <div>
-                <label htmlFor="mfa-code" className="block text-sm font-medium text-foreground">
-                  {t('mfaCode')}
-                </label>
-                <Input
-                  id="mfa-code"
-                  name="code"
-                  type="text"
-                  inputMode={useBackupCode ? 'text' : 'numeric'}
-                  autoComplete="one-time-code"
-                  autoFocus
-                  required
-                  value={mfaCode}
-                  onChange={e => setMfaCode(e.target.value)}
-                  className="mt-1 text-center tracking-widest"
-                  placeholder={useBackupCode ? '••••••••••' : t('mfaCodePlaceholder')}
-                  maxLength={useBackupCode ? 10 : 6}
-                />
-              </div>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={isLoading || !mfaCode.trim()}
+          >
+            {isLoading ? (
+              <>
+                <svg className="me-2 h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                  />
+                </svg>
+                {t('mfaVerifying')}
+              </>
+            ) : (
+              t('mfaVerify')
+            )}
+          </Button>
 
-              <Button type="submit" className="w-full" disabled={isLoading || !mfaCode.trim()}>
-                {isLoading ? (
-                  <>
-                    <svg className="me-2 h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                      <circle
-                        className="opacity-25"
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                      />
-                      <path
-                        className="opacity-75"
-                        fill="currentColor"
-                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                      />
-                    </svg>
-                    {t('mfaVerifying')}
-                  </>
-                ) : (
-                  t('mfaVerify')
-                )}
-              </Button>
-
-              <div className="text-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUseBackupCode(b => !b);
-                    setMfaCode('');
-                    setError('');
-                  }}
-                  className="text-sm text-primary hover:underline"
-                >
-                  {useBackupCode ? t('mfaTotpLink') : t('mfaBackupLink')}
-                </button>
-              </div>
-            </form>
-
-            <p className="mt-8 text-center text-xs text-muted-foreground">{tp('footer')}</p>
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setUseBackupCode(b => !b);
+                setMfaCode('');
+                setError('');
+              }}
+              className="inline-flex min-h-11 items-center text-sm text-primary-ink hover:underline"
+            >
+              {useBackupCode ? t('mfaTotpLink') : t('mfaBackupLink')}
+            </button>
           </div>
-        </div>
-
-        {/* Side panel (tablet and up) - Branding */}
-        <NileSidePanel title={tp('brandTitle')} subtitle={tp('brandSubtitle')} />
-      </main>
+        </form>
+      </AuthShell>
     );
   }
 
   // ── Normal login step ──────────────────────────────────────────────────────
   return (
-    <main
-      id="admin-main-content"
-      tabIndex={-1}
-      className="flex min-h-screen flex-col outline-none md:flex-row"
+    <AuthShell
+      product={product}
+      title={tp('title')}
+      subtitle={tp('subtitle')}
+      switchLine={
+        // Store sign-up copy names the Store: shown only once the product is known to be the Store.
+        product === 'store' ? (
+          <>
+            {tSignup('noAccount')}{' '}
+            <Link
+              href="/signup"
+              className="inline-flex min-h-11 items-center text-primary-ink underline underline-offset-4"
+            >
+              {tSignup('createStore')}
+            </Link>
+          </>
+        ) : undefined
+      }
     >
-      <div className="flex flex-1 flex-col justify-center px-4 py-12 sm:px-6 md:flex-none md:px-10 lg:px-20 xl:px-24">
-        <div className="mx-auto w-full max-w-sm md:w-96">
-          <div className="mb-6 flex justify-end">
-            <AdminLanguageSwitcher />
-          </div>
-          <DocumentTitle title={tp('title')} />
-          <div className="text-center">
-            <SignInBrand product={product} />
-            <h1 className="mt-6 text-3xl font-bold text-foreground">{tp('title')}</h1>
-            <p className="mt-2 text-sm text-muted-foreground">{tp('subtitle')}</p>
-          </div>
-
-          <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
-            {sessionEnded && !error && (
-              <div
-                role="status"
-                className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
-              >
-                {t('sessionEnded')}
-              </div>
-            )}
-            {stepUp && !sessionEnded && !error && (
-              <div
-                role="status"
-                className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
-              >
-                {t('stepUpRequired')}
-              </div>
-            )}
-            {error && (
-              <div
-                role="alert"
-                className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive-ink"
-              >
-                {error}
-              </div>
-            )}
-
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-foreground">
-                {t('email')}
-              </label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="username webauthn"
-                onFocus={startConditionalPasskey}
-                required
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                className="mt-1"
-                placeholder={t('emailPlaceholder')}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="password" className="block text-sm font-medium text-foreground">
-                {t('password')}
-              </label>
-              <Input
-                id="password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                className="mt-1"
-                placeholder={t('passwordPlaceholder')}
-              />
-              <div className="mt-2 text-end">
-                <Link href="/forgot-password" className="text-sm text-primary-ink hover:underline">
-                  {t('forgotPassword')}
-                </Link>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                id="remember-me"
-                name="rememberMe"
-                type="checkbox"
-                className="h-5 w-5 rounded-md border-input accent-primary"
-                checked={rememberMe}
-                onChange={e => setRememberMe(e.target.checked)}
-              />
-              <label htmlFor="remember-me" className="text-sm text-muted-foreground">
-                {t('rememberMe')}
-              </label>
-            </div>
-
-            <Button type="submit" className="w-full" disabled={isLoading}>
-              {isLoading ? (
-                <>
-                  <svg className="me-2 h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    />
-                  </svg>
-                  {t('signingIn')}
-                </>
-              ) : (
-                t('signIn')
-              )}
-            </Button>
-          </form>
-
-          {canUsePasskey && (
-            <div className="mt-6">
-              <div className="relative">
-                <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                  <div className="w-full border-t border-border" />
-                </div>
-                <div className="relative flex justify-center text-xs">
-                  <span className="bg-background px-3 text-muted-foreground">{t('passkeyOr')}</span>
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                className="mt-6 min-h-11 w-full"
-                onClick={handlePasskey}
-                disabled={isLoading}
-              >
-                {t('passkeySignIn')}
-              </Button>
-            </div>
-          )}
-
-          {/* Store sign-up copy names the Store: shown only once the product is known to be the Store. */}
-          {product === 'store' && (
-            <p className="mt-6 text-center text-sm text-muted-foreground">
-              {tSignup('noAccount')}{' '}
-              <Link href="/signup" className="text-primary-ink underline underline-offset-4">
-                {tSignup('createStore')}
-              </Link>
-            </p>
-          )}
-
-          <p className="mt-8 text-center text-xs text-muted-foreground">{tp('footer')}</p>
-          <nav
-            aria-label={t('legalNavLabel')}
-            className="mt-2 flex flex-wrap items-center justify-center gap-x-2 text-xs text-muted-foreground"
+      <form className="space-y-4" onSubmit={handleSubmit}>
+        {sessionEnded && !error && (
+          <div
+            role="status"
+            className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
           >
-            {(['terms', 'privacy'] as const).map((key, i) => (
-              <span key={key} className="inline-flex items-center gap-x-2">
-                {i > 0 && <span aria-hidden="true">·</span>}
-                <a
-                  href={legalPolicyUrl(key, locale)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-11 min-w-11 items-center text-primary-ink underline underline-offset-4"
-                >
-                  {LEGAL_DOC_TITLE[key][locale]}
-                </a>
-              </span>
-            ))}
-          </nav>
-        </div>
-      </div>
+            {t('sessionEnded')}
+          </div>
+        )}
+        {stepUp && !sessionEnded && !error && (
+          <div
+            role="status"
+            className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
+          >
+            {t('stepUpRequired')}
+          </div>
+        )}
+        {error && (
+          <div
+            role="alert"
+            className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive-ink"
+          >
+            {error}
+          </div>
+        )}
 
-      {/* Side panel (tablet and up) - Branding */}
-      <NileSidePanel title={tp('brandTitle')} subtitle={tp('brandSubtitle')} />
-    </main>
+        <Field label={t('email')} htmlFor="email">
+          <TextInput
+            id="email"
+            name="email"
+            type="email"
+            dir="ltr"
+            autoComplete="username webauthn"
+            onFocus={startConditionalPasskey}
+            required
+            value={email}
+            onChange={e => setEmail(e.target.value)}
+            placeholder={t('emailPlaceholder')}
+          />
+        </Field>
+
+        <div>
+          <Field label={t('password')} htmlFor="password">
+            <TextInput
+              id="password"
+              name="password"
+              type="password"
+              dir="ltr"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+            />
+          </Field>
+          <div className="mt-1 text-end">
+            <Link
+              href="/forgot-password"
+              className="inline-flex min-h-11 items-center text-sm text-primary-ink hover:underline"
+            >
+              {t('forgotPassword')}
+            </Link>
+          </div>
+        </div>
+
+        <label htmlFor="remember-me" className="flex min-h-11 items-center gap-3">
+          <input
+            id="remember-me"
+            name="rememberMe"
+            type="checkbox"
+            className="h-5 w-5 rounded-md border-input accent-primary"
+            checked={rememberMe}
+            onChange={e => setRememberMe(e.target.checked)}
+          />
+          <span className="text-sm text-muted-foreground">{t('rememberMe')}</span>
+        </label>
+
+        <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
+          {isLoading ? (
+            <>
+              <svg className="me-2 h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle
+                  className="opacity-25"
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  stroke="currentColor"
+                  strokeWidth="4"
+                />
+                <path
+                  className="opacity-75"
+                  fill="currentColor"
+                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                />
+              </svg>
+              {t('signingIn')}
+            </>
+          ) : (
+            t('signIn')
+          )}
+        </Button>
+
+        {canUsePasskey && (
+          <>
+            <div className="relative py-2">
+              <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                <div className="w-full border-t border-border" />
+              </div>
+              <div className="relative flex justify-center text-sm">
+                <span className="bg-background px-3 text-muted-foreground">{t('passkeyOr')}</span>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={handlePasskey}
+              disabled={isLoading}
+            >
+              {t('passkeySignIn')}
+            </Button>
+          </>
+        )}
+      </form>
+    </AuthShell>
   );
 }

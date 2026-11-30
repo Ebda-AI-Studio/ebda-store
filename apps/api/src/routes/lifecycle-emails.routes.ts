@@ -3,7 +3,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { z } from 'zod/v3';
 import { LIFECYCLE_EMAIL_KINDS } from '@ebda/shared';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { listLifecycleLog, sendLifecycleTestEmail } from '../services/lifecycle-emails.service';
 
 const testSendBody = z.object({ kind: z.enum(LIFECYCLE_EMAIL_KINDS) }).strict();
@@ -28,6 +28,8 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  // per-user read limit: GETs skip the global mutation limiter
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await listLifecycleLog(req.params.storeId);

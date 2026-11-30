@@ -32,6 +32,7 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/security', () => ({
   publicLimiter: (_req: any, _res: any, next: any) => next(),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
+  adminReadLimiter: (_req: any, _res: any, next: any) => next(),
   auditLog: vi.fn(),
 }));
 vi.mock('@api/services/lifecycle-emails.service', () => ({

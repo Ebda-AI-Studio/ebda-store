@@ -30,6 +30,7 @@ export const ERROR_AR: Record<string, string> = {
   REQUEST_FAILED: 'الطلب ما اتمّش. جرّب تاني، ولو المشكلة فضلت كلّمنا.',
   UNAUTHORIZED: 'الجلسة خلصت. سجّل دخول تاني وكمّل.',
   CONFLICT: 'فيه حاجة تانية بنفس البيانات دي. غيّر اللي كتبته وجرّب تاني.',
+  CARD_BILLING_DISABLED: 'الدفع بالكارت مش متاح على «ابدأ ستور» دلوقتي. ادفع بإنستاباي بدل كده.',
 };
 
 export const ERROR_EN: Record<string, string> = {
@@ -52,6 +53,8 @@ export const ERROR_EN: Record<string, string> = {
   REQUEST_FAILED: 'That did not go through. Try again, and contact us if it keeps happening.',
   UNAUTHORIZED: 'Your session ended. Sign in again to continue.',
   CONFLICT: 'Something with these details already exists. Change them and try again.',
+  CARD_BILLING_DISABLED:
+    'Card payments are not available on Ebda Store right now. Pay by InstaPay instead.',
 };
 
 const ARABIC_LETTERS = /[؀-ۿ]/;
