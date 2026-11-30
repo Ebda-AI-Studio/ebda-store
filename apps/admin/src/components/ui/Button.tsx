@@ -37,9 +37,9 @@ export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon-sm' | 'icon' | 'icon-lg';
 const BASE =
   'inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:shrink-0';
 
-/** Phones only: grow a 32px control's hit area to 44px without changing how it looks. */
+/** Phones and touch screens: grow a 32px control's hit area to 44px without changing how it looks. */
 const PHONE_HIT_AREA =
-  "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden";
+  "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:[@media(pointer:fine)]:before:hidden";
 
 export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   default: 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90',

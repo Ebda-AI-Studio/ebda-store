@@ -16,6 +16,7 @@
 import { restoreRevokedGrants, revokeGrantsForEvent } from './grants.service';
 import crypto from 'crypto';
 import { prisma, withStore, withUser, acrossStores, type Prisma } from '@ebda/database';
+import { CLEAR_PENDING_PLAN_CHANGE } from './pending-change';
 import { AppError } from '../../middleware/error-handler';
 import { auditLog } from '../../middleware/security';
 import logger from '../../lib/logger';
@@ -297,7 +298,7 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
             currentPeriodEnd: null,
             NOT: { planCode: FREE_PLAN_CODE, status: 'canceled' },
           },
-          data: { planCode: FREE_PLAN_CODE, status: 'canceled', pendingPlanCode: null },
+          data: { planCode: FREE_PLAN_CODE, status: 'canceled', ...CLEAR_PENDING_PLAN_CHANGE },
         });
         if (r.count > 0) await storeUpdate(tx, { where: { id: child.id }, data: { plan: 'free' } });
         return r;
@@ -324,7 +325,7 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
             currentPeriodEnd: null,
             provider: null,
             billingMethod: null,
-            pendingPlanCode: null,
+            ...CLEAR_PENDING_PLAN_CHANGE,
             trialEndsAt: null,
             cancelAtPeriodEnd: false,
           },
@@ -340,7 +341,7 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
           providerSubscriptionId: null,
           providerPaymentMethodRef: null,
           billingMethod: null,
-          pendingPlanCode: null,
+          ...CLEAR_PENDING_PLAN_CHANGE,
           nextRetryAt: null,
           dunningAttempts: 0,
           cancelAtPeriodEnd: false,

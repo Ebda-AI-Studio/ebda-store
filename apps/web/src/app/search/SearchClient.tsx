@@ -463,12 +463,13 @@ function SearchContent() {
           {/* No results */}
           {!isLoading && !error && committedQuery && products.length === 0 && (
             <EmptyStateKit
-              title={`${t('No products found for', 'ملقيناش منتجات لـ')} "${committedQuery}"${
-                categoryFilter ? t(' in the selected category', ' في الفئة المحددة') : ''
-              }`}
+              title={t('No results for "{q}".', translations['No results for "{q}".']).replace(
+                '{q}',
+                committedQuery
+              )}
               body={t(
-                'Check the spelling, try a shorter word, or pick from below.',
-                'اتأكد من الكتابة، جرّب كلمة أقصر، أو اختار من تحت.'
+                'Try another word or browse the categories.',
+                translations['Try another word or browse the categories.']
               )}
             >
               {categoryFilter && (

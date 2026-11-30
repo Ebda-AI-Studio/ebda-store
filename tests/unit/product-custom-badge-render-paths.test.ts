@@ -136,7 +136,10 @@ describe('custom badge — the data hops it must survive', () => {
       'apps/admin/src/app/stores/[id]/products/[productId]/edit/_components/EditSidebar.tsx'
     );
     expect(sidebar).toContain("tFields('badgeLabel')");
-    expect(sidebar).toContain("tFields('badgeLabelAr')");
+    // B7.2: the two languages are one BilingualField group; each side still writes its own column.
+    expect(sidebar).toContain('<BilingualField');
+    expect(sidebar).toContain('onChange: onBadgeLabelArChange');
+    expect(sidebar).toContain('onChange: onBadgeLabelChange');
     // …and the styling knobs live in the visual editor's page settings next to the discount
     // badge's, not in a new bespoke system.
     expect(read('packages/shared/src/builder/page-settings.ts')).toContain(

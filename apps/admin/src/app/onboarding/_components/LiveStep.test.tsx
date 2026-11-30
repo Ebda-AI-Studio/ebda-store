@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+/** B2.5: a four-row launch checklist with edit links, publish allowed with 0 products, then the link as the main object. */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+
+const apiPost = vi.hoisted(() => vi.fn());
+vi.mock('../../../lib/api', () => ({ apiPost }));
+const locale = vi.hoisted(() => ({ value: 'en' }));
+vi.mock('next-intl', () => ({ useLocale: () => locale.value }));
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    className,
+  }: {
+    href: string;
+    children: React.ReactNode;
+    className?: string;
+  }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock('@/i18n/useT', () => ({
+  useT: (ns?: string) => (key: string) => `${ns ? `${ns}.` : ''}${key}`,
+}));
+
+import { LiveStep } from './LiveStep';
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.useRealTimers();
+  locale.value = 'en';
+});
+
+const store = {
+  id: 's1',
+  name: 'Mona Shop',
+  slug: 'mona',
+  status: 'inactive' as const,
+  template: 'qamar',
+  look: 'qamar.lookbook',
+  host: 'mona.ebda.app',
+  url: 'https://mona.ebda.app',
+  planCode: 'growth',
+};
+
+function setup(over: { productCount?: number; paymentDone?: boolean; storeName?: string } = {}) {
+  const onEdit = vi.fn();
+  render(
+    <LiveStep
+      store={{ ...store, name: over.storeName ?? store.name }}
+      productCount={over.productCount ?? 2}
+      paymentDone={over.paymentDone ?? true}
+      onBack={vi.fn()}
+      onEdit={onEdit}
+      onGoToBilling={vi.fn()}
+    />
+  );
+  return { onEdit };
+}
+const published = () =>
+  apiPost.mockResolvedValue({
+    data: { store: { id: 's1', name: store.name, host: store.host, url: store.url } },
+    error: null,
+  });
+
+describe('LiveStep checklist', () => {
+  it('has four rows: name, look, products, payment, each with an edit link that jumps to its step', () => {
+    const { onEdit } = setup();
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(4);
+    expect(rows.every(r => r.getAttribute('data-done') === 'true')).toBe(true);
+    const targets = ['store', 'template', 'product', 'payment'];
+    rows.forEach((row, i) => {
+      fireEvent.click(within(row).getByRole('button', { name: /onboarding\.flow\.live\.edit/ }));
+      expect(onEdit).toHaveBeenLastCalledWith(targets[i]);
+    });
+    expect(onEdit).toHaveBeenCalledTimes(4);
+    expect(rows[0]!.className).toContain('min-h-12');
+  });
+
+  it('with no products the row says the store publishes empty, and publishing is still allowed', async () => {
+    setup({ productCount: 0 });
+    const row = screen.getAllByRole('listitem')[2]!;
+    expect(row.getAttribute('data-done')).toBe('false');
+    expect(row.textContent).toContain('onboarding.flow.live.noProducts');
+    published();
+    const publish = screen.getByRole('button', {
+      name: 'onboarding.flow.live.publish',
+    }) as HTMLButtonElement;
+    expect(publish.disabled).toBe(false);
+    fireEvent.click(publish);
+    expect(await screen.findByText('onboarding.flow.live.doneTitle')).toBeTruthy();
+    expect(apiPost).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/go-live');
+  });
+
+  it('an unset payment row is not done', () => {
+    setup({ paymentDone: false });
+    expect(screen.getAllByRole('listitem')[3]!.getAttribute('data-done')).toBe('false');
+  });
+});
+
+describe('LiveStep after publish', () => {
+  async function publish() {
+    setup();
+    published();
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+    await screen.findByText('onboarding.flow.live.doneTitle');
+  }
+
+  it('shows the title, the link as the main object (bdi dir=ltr), exactly one gold button and two outline ones', async () => {
+    await publish();
+    expect(
+      screen.getByRole('heading', { name: 'onboarding.flow.live.doneTitle' }).className
+    ).toContain('text-3xl');
+    const link = screen.getByText('mona.ebda.app');
+    expect(link.tagName).toBe('BDI');
+    expect(link.getAttribute('dir')).toBe('ltr');
+    expect(link.className).toContain('text-xl');
+    const dash = screen.getByRole('link', { name: 'onboarding.flow.live.dashboard' });
+    expect(dash.getAttribute('href')).toBe('/stores/s1');
+    expect(dash.className).toContain('bg-primary');
+    const visit = screen.getByRole('link', { name: 'onboarding.flow.live.visit' });
+    const wa = screen.getByRole('link', { name: 'onboarding.flow.live.whatsapp' });
+    expect(visit.className).toContain('border-input');
+    expect(wa.className).toContain('border-input');
+    // One gold: nothing else on the screen is a filled primary.
+    const gold = [...document.querySelectorAll('a,button')].filter(e =>
+      /(^|\s)bg-primary(\s|$)/.test(e.className)
+    );
+    expect(gold).toHaveLength(1);
+    expect(document.querySelector('canvas,img,[data-confetti]')).toBeNull();
+  });
+
+  it('the WhatsApp message follows the UI language and is percent-encoded (Arabic store name)', async () => {
+    locale.value = 'ar';
+    setup({ storeName: 'متجر منى' });
+    apiPost.mockResolvedValue({
+      data: { store: { id: 's1', name: 'متجر منى', host: store.host, url: store.url } },
+      error: null,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+    await screen.findByText('onboarding.flow.live.doneTitle');
+    const href = screen
+      .getByRole('link', { name: 'onboarding.flow.live.whatsapp' })
+      .getAttribute('href')!;
+    expect(href.startsWith('https://wa.me/?text=')).toBe(true);
+    const text = decodeURIComponent(href.slice('https://wa.me/?text='.length));
+    expect(text).toContain('متجري الجديد «متجر منى»');
+    expect(text).toContain('https://mona.ebda.app');
+    expect(href).not.toMatch(/[^\x00-\x7f]/);
+  });
+
+  it('Copy link copies the URL, turns to "Copied" with a check, and back after 2 s', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await publish();
+    vi.useFakeTimers();
+    const copy = screen.getByRole('button', { name: 'onboarding.flow.live.copy' });
+    await act(async () => {
+      fireEvent.click(copy);
+    });
+    expect(writeText).toHaveBeenCalledWith('https://mona.ebda.app');
+    const done = screen.getByRole('button', { name: 'onboarding.flow.live.copied' });
+    expect(done.querySelector('svg')).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.getByRole('button', { name: 'onboarding.flow.live.copy' })).toBeTruthy();
+  });
+});
