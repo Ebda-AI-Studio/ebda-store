@@ -272,4 +272,24 @@ describe.skipIf(e.E2E_DB === '1')('routes that reached Postgres on the Worker', 
       expect(await pgReaches()).toBe('');
     });
   });
+
+  describe('B5 queue job ebda-ads-conversion', () => {
+    it('acks (resolves, does not throw into a retry loop) and reaches no Postgres on the Worker', async () => {
+      await pgReaches(true);
+      const ran = await e.API.fetch('https://api.ebda.app/__dev/run-event', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'ebda-ads/conversion.requested',
+          data: { name: 'CompleteRegistration', eventId: 'evt-pgc-1', userId: 'merchant-ads-1' },
+        }),
+      });
+      expect(ran.status).toBe(200);
+      const jobs = (
+        (await ran.json()) as { jobs: Array<{ id: string; ok: boolean; error?: string }> }
+      ).jobs;
+      expect(jobs.map(j => j.id)).toContain('ebda-ads-conversion');
+      expect(jobs.filter(j => !j.ok)).toEqual([]);
+      expect(await pgReaches(), 'relational reaches').toBe('');
+    });
+  });
 });
