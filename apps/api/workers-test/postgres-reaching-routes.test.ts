@@ -1,0 +1,165 @@
+/// <reference types="@cloudflare/vitest-pool-workers/types" />
+/**
+ * Routes that reached the removed Postgres client on the Worker (audit 2026-11-30, docs/cf/neon-zero-remaining.md). Every case
+ * asserts `/__dev/pg-reaches` is EMPTY after the request: the relational client counts any touch, swallowed or not.
+ *
+ * Run: npm run -w apps/api cf:dry-run && npx vitest run --config vitest.workers.config.mts workers-test/postgres-reaching-routes.test.ts
+ */
+import { describe, expect, it } from 'vitest';
+import { env } from 'cloudflare:workers';
+import { applyD1Migrations } from 'cloudflare:test';
+import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
+import { accessToken, authState, identityAccessToken } from './helpers';
+
+const e = env as unknown as {
+  API: { fetch(u: string, i?: RequestInit): Promise<Response> };
+  E2E_DB: string;
+  PLATFORM_DB: {
+    prepare(sql: string): {
+      bind(...v: unknown[]): { run(): Promise<unknown>; all<T>(): Promise<{ results?: T[] }> };
+    };
+  };
+  TEST_PLATFORM_MIGRATIONS: unknown[];
+};
+
+const BASE = 'https://api.ebda.app/api/v1';
+const MARKER_KEYS = [
+  'platform_cutover.billing',
+  'platform_cutover.access',
+  'platform_cutover.platform',
+  'platform_cutover.inbox',
+  'platform_cutover.ai-usage',
+  'platform_cutover.analytics',
+  'platform_cutover.payments',
+  'platform_cutover.ops',
+  'platform_cutover.audit',
+  'customer_auth_cutover.__all',
+];
+let ip = 0;
+const freshIp = () => `10.91.${(ip >> 8) & 255}.${ip++ & 255}`;
+const call = (path: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
+  e.API.fetch(`${BASE}${path}`, {
+    ...init,
+    redirect: 'manual',
+    headers: {
+      'cf-connecting-ip': freshIp(),
+      ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...init.headers,
+    },
+  });
+async function pgReaches(reset = false): Promise<string> {
+  const r = await e.API.fetch(`https://api.ebda.app/__dev/pg-reaches${reset ? '?reset=1' : ''}`);
+  const j = (await r.json()) as { reaches: Array<{ label: string; stack: string }> };
+  return j.reaches
+    .map(
+      x =>
+        `${x.label} @ ${x.stack.split('\n').find(l => l.includes('/src/')) ?? x.stack.split('\n')[0]}`
+    )
+    .join('\n');
+}
+async function createStore(ownerId: string, slug: string): Promise<string> {
+  const created = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+    method: 'POST',
+    body: JSON.stringify({ ownerId, name: slug, slug, operator: true }),
+  });
+  expect(created.status).toBe(200);
+  const id = ((await created.json()) as { id: string }).id;
+  await authState(`user:tv:${ownerId}`, [['set', `user:tv:${ownerId}`, '0', {}]]);
+  return id;
+}
+
+describe.skipIf(e.E2E_DB === '1')('routes that reached Postgres on the Worker', () => {
+  const superId = 'super-pgclass';
+  let su = '';
+  it('fixture: D1 migrated, cutover markers set, super_admin token', async () => {
+    await applyD1Migrations(e.PLATFORM_DB as never, e.TEST_PLATFORM_MIGRATIONS as never);
+    for (const p of DEFAULT_PLAN_SEEDS)
+      await e.PLATFORM_DB.prepare(
+        'INSERT OR IGNORE INTO plans (id, code, name_en, name_ar, feature_tier, limits, price_monthly_minor, price_yearly_minor) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)'
+      )
+        .bind(
+          `plan-${p.code}`,
+          p.code,
+          p.nameEn,
+          p.nameAr,
+          p.featureTier,
+          JSON.stringify(p.limits),
+          p.priceMonthlyMinor,
+          p.priceYearlyMinor
+        )
+        .run();
+    for (const [i, k] of MARKER_KEYS.entries())
+      await e.PLATFORM_DB.prepare(
+        'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'
+      )
+        .bind(`pgc-marker-${i}`, k)
+        .run();
+    await authState(`user:tv:${superId}`, [['set', `user:tv:${superId}`, '0', {}]]);
+    su = await accessToken({ userId: superId, jti: 'j-pgc-super', role: 'super_admin' });
+    await pgReaches(true);
+  }, 60_000);
+
+  describe('B1 PUT /admin/platform-vat', () => {
+    const vat = {
+      enabled: true,
+      rate: 14,
+      mode: 'exclusive',
+      trn: '123456789',
+      legalName: 'Ebda AI Studio',
+    };
+    it('a super_admin updates the platform VAT: 200, D1 row written, audit row, zero Postgres reaches', async () => {
+      const res = await call('/admin/platform-vat', {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${su}` },
+        body: JSON.stringify(vat),
+      });
+      const text = await res.text();
+      expect(await pgReaches(), 'relational reaches').toBe('');
+      expect(res.status, text).toBe(200);
+      const row = await e.PLATFORM_DB.prepare(
+        "SELECT value FROM system_settings WHERE key = 'ebda.vat'"
+      )
+        .bind()
+        .all<{ value: string }>();
+      expect(JSON.parse(row.results![0]!.value)).toMatchObject({ enabled: true, rate: 14 });
+      const audit = await e.PLATFORM_DB.prepare(
+        "SELECT count(*) AS n FROM platform_audit_log WHERE action = 'platform_vat.updated'"
+      )
+        .bind()
+        .all<{ n: number }>();
+      expect(audit.results![0]!.n, 'audit row').toBeGreaterThanOrEqual(1);
+      const read = await call('/admin/platform-vat', {
+        headers: { authorization: `Bearer ${su}` },
+      });
+      expect(((await read.json()) as { data: { vat: { rate: number } } }).data.vat.rate).toBe(14);
+    });
+    it('the guard still refuses an acting account that identity says is not an active super_admin (TAX-8)', async () => {
+      // the token CLAIMS super_admin; the identity service (account of record) says store_admin for this id
+      await authState('user:tv:plain-pgclass', [['set', 'user:tv:plain-pgclass', '0', {}]]);
+      const forged = await accessToken({
+        userId: 'plain-pgclass',
+        jti: 'j-pgc-plain',
+        role: 'super_admin',
+      });
+      const before = await e.PLATFORM_DB.prepare(
+        "SELECT value FROM system_settings WHERE key = 'ebda.vat'"
+      )
+        .bind()
+        .all<{ value: string }>();
+      const res = await call('/admin/platform-vat', {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${forged}` },
+        body: JSON.stringify({ ...vat, rate: 5 }),
+      });
+      expect(res.status).toBeGreaterThanOrEqual(401);
+      expect(res.status).toBeLessThan(500);
+      const after = await e.PLATFORM_DB.prepare(
+        "SELECT value FROM system_settings WHERE key = 'ebda.vat'"
+      )
+        .bind()
+        .all<{ value: string }>();
+      expect(after.results![0]!.value).toBe(before.results![0]!.value);
+      expect(await pgReaches()).toBe('');
+    });
+  });
+});
