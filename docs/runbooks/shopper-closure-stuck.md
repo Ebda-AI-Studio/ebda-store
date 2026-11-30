@@ -14,8 +14,8 @@ and this P1 fires with the store id and user id only.
      from before the closure are ignored on a replay, a merchant erase can leave a return behind): the erasure replays with the open-order refusal
      ON, so nothing is erased. The account stays locked, a try is counted, and a P1 "Shopper closure refused: account ordered again
      after the store erase" fires on the first sweep. A human settles the order, then finishes it (below).
-  Backoff is 1h, 2h, 4h ... up to 24h per user; from the 3rd failed sweep (any other failure) it raises the P1 "Shopper account closure
-  is stuck".
+     Backoff is 1h, 2h, 4h ... up to 24h per user; from the 3rd failed sweep (any other failure) it raises the P1 "Shopper account closure
+     is stuck".
 - To finish it by hand: the merchant erase route `POST /stores/:storeId/customers/:customerId/erase` (idempotent), or
   `AuthService.eraseAccount(userId, { actorId: 'system', storeHint: storeId })`.
 - The ledger row lives 30 days; finish before it expires.
