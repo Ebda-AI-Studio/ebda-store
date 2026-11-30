@@ -20,18 +20,13 @@ import { LooksShowcase } from './LooksShowcase';
 import { Reveal, ScrollFx, StoryScroll } from './Motion';
 import { StickyCta } from './StickyCta';
 import { Product3D } from './Product3D';
-import { Phone } from './Devices';
-import { STORY_FRAMES } from '../lib/story-frames';
+import { ShotFrame } from './ShotFrame';
 import { ExploreLinks } from './ExploreLinks';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
 import { FeatureVisuals } from './FeatureVisuals';
 import { HomeCapabilities } from './Capabilities';
 import { AiNative } from './AiNative';
-import { THEME_COPY } from '../lib/capabilities';
-
-/** The hero phone shows the last story frame: the finished store. */
-const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
 
 function ProviderIcon({ kind }: { kind: 'cash' | 'truck' }) {
   return (
@@ -118,14 +113,11 @@ export function Home({ locale }: { locale: Locale }) {
         <HomeCapabilities locale={locale} />
       </Section>
     ),
-    ainative: () => (
-      <Section id="ainative" title={THEME_COPY[locale].ai.title} className="ainative">
-        <AiNative locale={locale} />
-      </Section>
-    ),
+    ainative: () => <AiNative locale={locale} />,
     pricing: () => (
       <Section id="pricing" title={c.pricing.title}>
         <p className="lead">{c.pricing.lead}</p>
+        <p className="pricing-saving">{c.hero.saving}</p>
         <Reveal className="plans-wrap">
           <fieldset className="plan-pick">
             <legend>{c.pricing.pickLabel}</legend>
@@ -291,37 +283,22 @@ export function Home({ locale }: { locale: Locale }) {
             <div className="hero-copy">
               <h1 id="hero-h">{c.hero.h1}</h1>
               <p className="hero-sub">{c.hero.sub}</p>
-              <ul className="hero-chips">
-                {c.hero.chips.map((t, i) => (
-                  <li key={t} className={i === 0 ? 'hero-chip hero-chip-hot' : 'hero-chip'}>
-                    {t}
-                  </li>
-                ))}
-              </ul>
-              <p className="hero-saving">{c.hero.saving}</p>
               <p className="actions">
                 <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
                   {c.hero.cta}
                 </SiteLink>
               </p>
+              <dl className="facts">
+                {c.hero.facts.map(f => (
+                  <div key={f.l}>
+                    <dt>{f.n}</dt>
+                    <dd>{f.l}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-            {/* Desktop only (CSS): the finished store in the same phone the story below builds, so the first screen shows the product. */}
-            <div className="hero-visual" aria-hidden="true">
-              <Phone className="hero-phone">
-                <div className="story-screen">
-                  <picture className="hero-frame">
-                    <source type="image/avif" srcSet={`/devices/${HERO_FRAME.name}.avif`} />
-                    <img
-                      src={`/devices/${HERO_FRAME.name}.webp`}
-                      width={HERO_FRAME.w}
-                      height={HERO_FRAME.h}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  </picture>
-                </div>
-              </Phone>
+            <div className="hero-visual">
+              <ShotFrame name="dahab-hero" alt={c.hero.shotAlt} w={1400} h={832} eager />
             </div>
           </div>
         </section>

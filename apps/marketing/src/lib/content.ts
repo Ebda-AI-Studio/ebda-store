@@ -158,8 +158,10 @@ export interface Copy {
     /** Ruling POSITION-1: the eliminated monthly cost, from lib/positioning.ts. */
     saving: string;
     cta: string;
-    /** Short facts right under the hero line: zero commission first (designer M1). */
-    chips: string[];
+    /** Three facts in a hairline strip under the hero button: zero commission first (designer M1, design v2). */
+    facts: { n: string; l: string }[];
+    /** The hero storefront crop: alt text. */
+    shotAlt: string;
     /** The label of the payment + shipping logo strip under the hero. */
     stripLabel: string;
   };
@@ -330,11 +332,16 @@ export const COPY: Record<Locale, Copy> = {
       about: 'عن الستوديو',
     },
     hero: {
-      h1: 'ابدأ متجرك أونلاين في دقايق.',
+      h1: 'افتح متجرك أونلاين في دقايق، بصفر عمولة.',
       sub: `${PN.nameAr} بيديك لينك باسمك، ومنتجاتك، وطلباتك. كله من موبايلك.`,
       saving: heroSavingAr(PN.nameAr),
       cta: 'افتح متجرك',
-      chips: ['صفر عمولة', '14 يوم ببلاش', 'دفع وشحن مصري'],
+      facts: [
+        { n: '0%', l: 'عمولة على طلباتك' },
+        { n: '14', l: 'يوم ببلاش' },
+        { n: 'EGP', l: 'دفع وشحن مصري' },
+      ],
+      shotAlt: 'متجر تجريبي على ابدأ ستور: صفحة رئيسية لمتجر مجوهرات',
       stripLabel: 'بتبيع وبتقبض وبتشحن بشركات مصرية',
     },
     model3d: {
@@ -752,11 +759,16 @@ export const COPY: Record<Locale, Copy> = {
       about: 'About the studio',
     },
     hero: {
-      h1: 'Open your online store in minutes.',
+      h1: 'Open your store in minutes, at zero commission.',
       sub: `${PN.nameEn} gives you your own link, products and orders. All from your phone.`,
       saving: heroSavingEn(),
       cta: 'Open your store',
-      chips: ['Zero commission', '14 days free', 'Egyptian payments and shipping'],
+      facts: [
+        { n: '0%', l: 'commission on your orders' },
+        { n: '14', l: 'days free' },
+        { n: 'EGP', l: 'Egyptian payments and shipping' },
+      ],
+      shotAlt: 'A demo store built with Ebda Store: the home page of a jewellery shop',
       stripLabel: 'Sell, get paid and ship with Egyptian companies',
     },
     model3d: {

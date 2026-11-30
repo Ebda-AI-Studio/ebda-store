@@ -36,10 +36,16 @@ describe('scroll motion guard', () => {
       '@media (prefers-reduced-motion: no-preference) {\n  @supports (animation-timeline'
     );
     expect(wrap).toContain('animation-timeline: view();');
-    // the only other place that names the timeline is that @supports condition and the story rule inside the same wrap
-    expect(css.split('animation-timeline: view();').length - 1).toBe(
-      wrap.split('animation-timeline: view();').length - 1
-    );
+    // the only other place that names the timeline is that @supports condition and the story rule inside the same wrap,
+    // and the "Ebda AI at work" steps (.aiw), which sit in their own no-preference wrap (Ruling MKT-DESIGN-V2)
+    const marker =
+      '@media (prefers-reduced-motion: no-preference) {\n  @supports (animation-timeline: view())';
+    const wraps: string[] = [];
+    for (let i = css.indexOf(marker); i > -1; i = css.indexOf(marker, i + 1))
+      wraps.push(block(css.slice(i), marker));
+    expect(wraps.length).toBe(2);
+    const n = (t: string) => t.split('animation-timeline: view();').length - 1;
+    expect(n(css)).toBe(wraps.reduce((sum, w) => sum + n(w), 0));
   });
   it('the hero, the LCP, is never a reveal target and never starts hidden', () => {
     const rv = block(css, '[data-rv] {');

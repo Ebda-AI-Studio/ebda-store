@@ -1,16 +1,16 @@
-/* Ebda marketing — a quiet light canvas. The page is a neutral off-white (chroma 0, not a warm
-   paper) and the brand gold is an accent only: the primary button, active states and small
-   marks. The colour on the page comes from the merchants' stores in the looks phones. Brand
+/* Ebda marketing — a warm cream canvas (the brand cream #FAF8F3, Ruling MKT-DESIGN-V2) with one or two night bands where the
+   product UI sits. No gradients, grids or glows behind anything. The brand gold is an accent only: the primary button, active
+   states and one rule line. The colour on the page comes from the merchants' own stores in real screenshots. Brand
    colours (--night, --gold, --lift) and font stacks are injected from BRAND on <html>; the rest
    are neutrals. Contrast of every text pair is recorded in docs/plans/done/2026-10-14-marketing-levelup.md. */
 :root {
-  --canvas: #fafafa;
-  --panel: #ffffff;
-  --raise: #f2f2f2;
-  --line: #e2e3e3;
-  --line-strong: #868b8c;
-  --fg: #121314;
-  --muted: #575c5d;
+  --canvas: #faf8f3;
+  --panel: #fffdf9;
+  --raise: #f1eee6;
+  --line: #e4dfd3;
+  --line-strong: #85806f;
+  --fg: #14130f;
+  --muted: #58554b;
   /* gold as TEXT would fail AA at body size, so the text form is the brand gold mixed toward black */
   --accent-text: color-mix(in srgb, var(--gold) 70%, #000);
   --radius: 14px;
@@ -151,8 +151,7 @@ ol {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: color-mix(in srgb, var(--canvas) 90%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--canvas); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
   border-bottom: 1px solid var(--line);
 }
 .header-row {
@@ -615,93 +614,90 @@ html[lang='en'] .wm-name {
   flex-wrap: wrap;
   margin: 0;
 }
-.hero .actions {
-  justify-content: center;
-}
-
-/* hero (MKT-10): the headline, one primary action and a link to the looks. The phones live in #looks. */
+/* hero (design v2): flat on the cream canvas, copy then ONE real storefront crop; no phone, no chips */
 .hero {
-  /* no phone any more (MKT-10): the story starts right under the calls to action */
-  padding-block: clamp(24px, 4.5vw, 64px) clamp(8px, 2vw, 24px);
+  padding-block: clamp(32px, 5vw, 72px) clamp(24px, 3vw, 40px);
 }
 .hero-inner {
   display: grid;
-  justify-items: center;
-  text-align: center;
+  gap: 32px;
+  align-items: center;
 }
 .hero h1 {
-  font-size: clamp(2.5rem, 7vw, 4.6rem);
+  font-size: clamp(2rem, 4.4vw, 3.5rem);
   font-weight: 600;
-  line-height: 1.12;
-  letter-spacing: -0.03em;
-  max-width: 16ch;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  max-width: 20ch;
   margin: 0 0 20px;
   text-wrap: balance;
 }
 html[lang='ar'] .hero h1 {
   letter-spacing: 0;
-  line-height: 1.4;
-}
-.hero-saving {
-  margin: -14px 0 28px;
-  max-width: 46ch;
-  color: var(--muted);
-  font-size: 0.95rem;
-  line-height: 1.65;
+  line-height: 1.3;
 }
 .hero-sub {
-  font-size: clamp(1.1rem, 2.4vw, 1.35rem);
+  font-size: clamp(1.05rem, 2vw, 1.25rem);
   color: var(--muted);
   line-height: 1.6;
   margin: 0 0 28px;
   max-width: 46ch;
 }
-.hero-visual {
-  display: none;
+.hero .actions {
+  margin-bottom: 36px;
 }
-/* From 900px the hero is two columns: copy on the start side, the finished store in a phone on the end side, so the
-   product is in the first screen and the side bands are used. Below 900px it stays the centred single column. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.facts > div {
+  padding: 14px 16px 0;
+  padding-inline-start: 0;
+}
+.facts > div + div {
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--line);
+}
+.facts dt {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+.facts dd {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
 @media (min-width: 900px) {
-  .hero {
-    padding-block: clamp(20px, 3vw, 44px) clamp(16px, 2.5vw, 40px);
-  }
   .hero-inner {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-    gap: clamp(24px, 5vw, 96px);
-    align-items: center;
-    justify-items: stretch;
-    text-align: start;
-  }
-  .hero .actions {
-    justify-content: flex-start;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: clamp(32px, 5vw, 80px);
   }
   .hero h1 {
-    font-size: clamp(2.6rem, 4.6vw, 4.4rem);
-    max-width: 13ch;
+    font-size: clamp(2.5rem, 3.6vw, 3.5rem);
   }
-  .hero-sub,
-  .hero-saving {
-    max-width: 52ch;
-  }
-  .hero-visual {
-    display: grid;
-    align-items: center;
-    justify-items: start; /* the phone sits next to the copy, not stranded at the far edge of its column */
-    padding-inline-start: clamp(0px, 3vw, 48px);
-  }
-  .hero-phone {
-    --w: min(300px, calc((100svh - 190px) / 2.07));
+}
+html[lang='en'] .hero h1 {
+  max-width: 22ch;
+}
+@media (min-width: 900px) {
+  html[lang='en'] .hero h1 {
+    font-size: clamp(2.25rem, 3.1vw, 2.75rem);
+    max-width: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   .hero h1,
   .hero-sub,
-  .hero-saving,
   .hero .actions {
     animation: rise 0.9s var(--ease) both;
   }
-  .hero-sub,
-  .hero-saving {
+  .hero-sub {
     animation-delay: 0.08s;
   }
   .hero .actions {
@@ -860,7 +856,7 @@ html[lang='ar'] .hero-sub {
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
   .story {
     --p: 0;
-    height: 260vh; /* ~160vh of scroll for four steps; --stretch below assumes this value */
+    height: 200vh; /* ~100vh of scroll for four steps (v2.1: no pinned section taller than 200vh) */
   }
   .story-sticky {
     position: sticky;
@@ -953,11 +949,9 @@ html[lang='ar'] .story h2 {
   position: relative;
   display: grid;
   place-items: center;
-  perspective: 1400px;
 }
 /* one frame per step, stacked: each later frame fades in over the one beneath it as --p crosses its mark */
-.story-frame,
-.hero-frame {
+.story-frame {
   position: absolute;
   inset: 0;
   opacity: 1;
@@ -975,24 +969,22 @@ html[lang='ar'] .story h2 {
   opacity: clamp(0, calc((var(--p) - var(--t)) / 0.06), 1);
   will-change: opacity;
 }
-.story-frame img,
-.hero-frame img {
+.story-frame img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: top center;
 }
-.story-phone {
-  --w: min(300px, 70vw);
+/* the story frames sit in a plain hairline frame (no device bezel); only the frames cross-fade, transform/opacity only */
+.story-shot {
+  --w: min(300px, 62vw);
+  position: relative;
+  width: var(--w);
 }
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .story-phone {
-    --w: min(300px, 62vw, calc((100svh - var(--sticky-h) - 195px) / 2.07));
-    --in: clamp(0, calc(var(--p) / 0.14), 1);
-    transform: translateY(calc((1 - var(--in)) * 70px + var(--p) * -12px))
-      rotateX(calc((1 - var(--in)) * 10deg)) scale(calc(0.94 + 0.06 * var(--in)));
-    will-change: transform;
+  .story-shot {
+    --w: min(300px, 62vw, calc((100svh - var(--sticky-h) - 150px) / 2.16));
   }
 }
 .story-screen {
@@ -1019,12 +1011,11 @@ html[lang='ar'] .story h2 {
   align-items: center;
   gap: 0.7em;
   padding: 0.7em 0.8em;
-  border-radius: 1.2em;
-  background: rgba(28, 28, 30, 0.84);
-  backdrop-filter: blur(16px) saturate(1.4);
-  color: #fff;
+  border-radius: 0.5em;
+  background: var(--night);
+  border: 1px solid #3a3a37;
+  color: #efe9dd;
   line-height: 1.3;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
   /* each arrives a beat after the one before it, driven by --p like everything else */
   transform: translateY(calc((1 - var(--tt)) * -140%)) scale(calc(0.96 + 0.04 * var(--tt)));
   opacity: var(--tt);
@@ -1035,8 +1026,7 @@ html[lang='ar'] .story h2 {
   width: 2.3em;
   height: 2.3em;
   border-radius: 0.65em;
-  background: radial-gradient(circle at 50% 60%, var(--lift) 0 22%, transparent 23%), var(--night);
-  box-shadow: inset 0 0 0 1px rgba(203, 168, 115, 0.6);
+  background: var(--gold);
 }
 .story-toast strong,
 .story-toast span span {
@@ -1090,12 +1080,6 @@ html[lang='ar'] .story h2 {
 .story-steps li::before {
   grid-row: 1 / span 2;
 }
-@media (prefers-reduced-motion: reduce) {
-  .story-phone {
-    transform: none;
-  }
-}
-
 /* ---------- looks: pick a template, then one of its three looks, in phones ---------- */
 .looks {
   /* off-screen until scrolled near: skips style/layout of the inlined first template at load */
@@ -1354,20 +1338,19 @@ html[lang='ar'] .story h2 {
   padding: 0;
   margin: 0 0 clamp(36px, 5vw, 56px);
   display: grid;
-  gap: 20px;
+  gap: 1px; /* hairline grid: the gap shows the container's line colour */
+  background: var(--line);
+  border: 1px solid var(--line);
 }
 @media (min-width: 900px) {
   .fx {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
   }
 }
 .fx-card {
   display: grid;
   grid-template-rows: auto 1fr;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: var(--panel);
+  background: var(--canvas);
   overflow: hidden;
 }
 .fx-visual {
@@ -1395,10 +1378,9 @@ html[lang='ar'] .story h2 {
   background: #fff;
   color: #141414;
   border: 1px solid #dcdede;
-  border-radius: 12px;
+  border-radius: 6px;
   font-size: 0.8125rem;
   line-height: 1.5;
-  box-shadow: 0 10px 24px -18px rgba(18, 19, 20, 0.45);
 }
 .fx-editor {
   grid-template-columns: 9.5rem minmax(0, 1fr);
@@ -1442,7 +1424,7 @@ html[lang='ar'] .story h2 {
   width: 8px;
   height: 12px;
   flex: none;
-  background: radial-gradient(circle, #868b8c 1.2px, transparent 1.6px) 0 0 / 4px 4px;
+  border-inline: 2px solid #868b8c;
 }
 .fx-dots {
   display: flex;
@@ -1461,7 +1443,7 @@ html[lang='ar'] .story h2 {
 .fx-preview {
   position: relative;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 6px;
   border: 1px solid #dcdede;
   background: #fff;
 }
@@ -1510,7 +1492,6 @@ html[lang='ar'] .story h2 {
   padding: 10px 14px;
   max-width: 17rem;
   justify-self: end;
-  box-shadow: 0 14px 28px -16px rgba(18, 19, 20, 0.55);
 }
 .fx-push-mark {
   flex: none;
@@ -1530,16 +1511,26 @@ html[lang='ar'] .story h2 {
   padding: 0;
   margin: 0;
   display: grid;
-  column-gap: 64px;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
 }
 @media (min-width: 760px) {
   .feature-list {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (min-width: 1040px) {
+  .feature-list {
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 .feature-list li {
-  padding-block: 22px;
-  border-top: 1px solid var(--line);
+  padding: 24px;
+  background: var(--canvas);
+}
+.feature-list + .lead {
+  margin-top: 40px;
 }
 .feature-list h3 {
   font-size: 1.3rem;
@@ -1625,8 +1616,8 @@ html[lang='ar'] .story h2 {
   gap: 4px;
   padding: 32px 28px 26px;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--panel);
+  border-radius: 6px;
+  background: transparent;
   overflow: hidden;
   transition: border-color 0.4s var(--ease);
 }
@@ -1635,7 +1626,7 @@ html[lang='ar'] .story h2 {
   border-color: var(--fg);
 }
 .plan[data-plan='growth'] {
-  border: 2px solid var(--gold);
+  border-color: var(--fg);
   padding-block: 44px 34px;
 }
 .plan-flag {
@@ -1645,8 +1636,8 @@ html[lang='ar'] .story h2 {
   font-size: 0.8rem;
   color: var(--night);
   background: var(--gold);
-  border-radius: 999px;
-  padding: 2px 12px;
+  border-radius: 3px;
+  padding: 2px 10px;
   font-weight: 600;
 }
 .plan h3 {
@@ -1689,11 +1680,10 @@ html[lang='ar'] .price {
   content: '';
   position: absolute;
   inset-inline-start: 0;
-  top: 0.75em;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--gold);
+  top: 0.8em;
+  width: 8px;
+  height: 1px;
+  background: var(--fg);
 }
 .plan .btn {
   margin-top: auto;
@@ -1717,8 +1707,8 @@ html[lang='ar'] .price {
   margin: 0 0 16px;
   padding: 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--panel);
+  border-radius: 6px;
+  background: transparent;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
 }
@@ -1739,7 +1729,7 @@ html[lang='ar'] .price {
   place-items: center;
   min-height: 44px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-weight: 600;
   text-align: center;
   color: var(--muted);
@@ -3273,79 +3263,163 @@ html[lang='ar'] :is(p, li, dd, figcaption, summary) {
 html[lang='ar'] :is(h1, h2, h3, .lead) {
   text-wrap: balance;
 }
-html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq p) {
+html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .faq p) {
   max-width: min(100%, 62ch);
 }
 
-/* ---------- Tech ground (Ruling BRAND-TECH-1, Ahmad 2026-11-30): near-black, a hairline grid, one gold glow, fine noise ----------
-   Replaces the old ornament layer. Dark bands (home hero, products band, Chat head) re-point the shared neutrals so every component
-   inside keeps using --fg/--muted/--line. Decoration only: the grid, glow and noise are pseudo-elements behind the content, no JS, no
-   images, nothing animates. Gold is colour here (Ruling METAL-1), never a pattern. */
-.tech-ground,
-main > .hero,
-.sh-hero,
-.studio-home #products {
-  --canvas: #0a0b0c;
-  --panel: #15140f;
-  --raise: #1a1916;
-  --line: #2c2a26;
-  --line-strong: #8a8579;
-  --fg: #efe9dd;
-  --muted: #b3ad9f;
-  --accent-text: var(--lift);
-  position: relative;
-  isolation: isolate;
-  background: var(--canvas);
-  color: var(--fg);
-  color-scheme: dark;
-}
-.tech-ground::before,
-main > .hero::before,
-.sh-hero::before,
-.studio-home #products::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(60% 55% at 78% 0%, rgba(176, 141, 87, 0.2), transparent 70%),
-    linear-gradient(to right, rgba(239, 233, 221, 0.06) 1px, transparent 1px) 0 0 / 72px 72px,
-    linear-gradient(to bottom, rgba(239, 233, 221, 0.06) 1px, transparent 1px) 0 0 / 72px 72px;
-  -webkit-mask-image: linear-gradient(#000 55%, transparent);
-  mask-image: linear-gradient(#000 55%, transparent);
-}
-.tech-ground::after,
-main > .hero::after,
-.sh-hero::after,
-.studio-home #products::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0.07;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-.tech-ground .btn-ghost,
-.tech-ground .btn-outline,
-main > .hero .btn-ghost,
-.sh-hero .btn-ghost,
-.sh-hero .btn-outline,
-.studio-home #products .btn-ghost,
-.studio-home #products .btn-outline {
+/* ---------- Night band = `.band-dark` (chrome.css; Rulings BRAND-TECH-1, MKT-DESIGN-V2): a flat deep ground for the product UI ----------
+   One or two per page, never the whole page. Flat colour only: no grid, glow, noise or gradient. The band re-points the shared
+   neutrals so every component inside keeps using --fg/--muted/--line. Gold is colour here (Ruling METAL-1), never a pattern. */
+.band-dark .btn-ghost,
+.band-dark .btn-outline {
   color: var(--fg);
   border-color: var(--line-strong);
 }
+.mono,
+.eyebrow-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.eyebrow-mono {
+  margin: 0 0 16px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ---------- real product screenshot in a minimal hairline frame (no device bezel) ---------- */
+.shot {
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--panel);
+}
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.shot figcaption {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+/* ---------- "Ebda AI at work": the signature (real HTML UI, RTL-native, scroll-stepped) ----------
+   Silver = working, gold = done. Without scroll timelines, or under reduced motion, it is the finished state, static. Only
+   opacity and transform animate. */
+.aiw {
+  max-width: 640px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  overflow: hidden;
+}
+.aiw-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.aiw-steps {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0;
+}
+.aiw-step {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.aiw-step:last-child {
+  border-bottom: 0;
+}
+.aiw-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--gold);
+  background: var(--gold);
+}
+.aiw-dot::after {
+  content: '';
+  position: absolute;
+  inset: 2px 3px 3px;
+  border-inline-end: 2px solid var(--night);
+  border-bottom: 2px solid var(--night);
+  transform: rotate(40deg) scale(0.9);
+}
+.aiw-text {
+  font-size: 1rem;
+  color: var(--fg);
+}
+.aiw-t {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+@keyframes aiw-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes aiw-done {
+  from {
+    background: transparent;
+    border-color: #8a8579; /* silver: working */
+  }
+  to {
+    background: var(--gold);
+    border-color: var(--gold);
+  }
+}
+@keyframes aiw-tick {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .aiw-step {
+      animation: aiw-in linear both;
+      animation-timeline: view();
+      animation-range: entry calc(var(--i) * 8%) entry calc(40% + var(--i) * 8%);
+    }
+    .aiw-dot {
+      animation: aiw-done linear both;
+      animation-timeline: view();
+      animation-range: entry calc(30% + var(--i) * 10%) entry calc(60% + var(--i) * 10%);
+    }
+    .aiw-dot::after {
+      animation: aiw-tick linear both;
+      animation-timeline: view();
+      animation-range: entry calc(50% + var(--i) * 10%) entry calc(60% + var(--i) * 10%);
+    }
+  }
+}
 
 /* ---------- Ebda AI Studio home (Rulings MKT-HOME-1, BRAND-TECH-1): tech ground hero, light reading sections ---------- */
-body:has(.studio-home) {
-  --canvas: #f5f5f2;
-  --panel: #fbfbf9;
-  --raise: #ecebe6;
-  --line: #ddd6c8;
-  --fg: #14130f;
-}
 .studio-home {
   --sh-rule: color-mix(in srgb, var(--gold) 55%, transparent);
   color: var(--fg);
@@ -3641,27 +3715,7 @@ html[lang='ar'] .sh-statement {
 }
 
 
-/* ---------- /store hero chips + payment/shipping strip (designer M1) ---------- */
-.hero-chips {
-  list-style: none;
-  margin: 0 0 14px;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.hero-chip {
-  padding: 6px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  font-size: 0.9375rem;
-}
-.hero-chip-hot {
-  border-color: var(--gold);
-  background: color-mix(in srgb, var(--gold) 14%, transparent);
-  color: var(--accent-text);
-  font-weight: 600;
-}
+/* ---------- /store payment/shipping strip (designer M1) ---------- */
 .strip {
   border-block: 1px solid var(--line);
   padding-block: 20px;
@@ -3678,14 +3732,14 @@ html[lang='ar'] .sh-statement {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px 28px;
+  gap: 14px 12px;
 }
 .strip-logos img {
   display: block;
   height: 28px;
-  width: auto;
-  max-width: 120px;
+  width: 96px; /* a fixed box, the logo contained inside: no layout shift when the images arrive */
   object-fit: contain;
+  object-position: center;
   opacity: 0.85;
 }
 .strip .muted {
@@ -3718,7 +3772,6 @@ html[lang='ar'] .sh-statement {
   .sticky-cta .btn {
     width: 100%;
     justify-content: center;
-    box-shadow: 0 10px 30px -10px rgba(10, 11, 12, 0.6);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3727,80 +3780,34 @@ html[lang='ar'] .sh-statement {
   }
 }
 
-/* ---------- AI tiles (S4): three visual tiles, the rest collapsed ---------- */
-.ai-tiles {
-  list-style: none;
-  margin: 28px 0 20px;
-  padding: 0;
+/* ---------- AI band (design v2): flat night band, the timeline beside a short heading ---------- */
+.ainative-grid {
   display: grid;
-  gap: 16px;
+  gap: 32px;
+  align-items: center;
 }
 @media (min-width: 900px) {
-  .ai-tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .ainative-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: clamp(32px, 6vw, 96px);
   }
 }
-.ai-tile {
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
+.ainative .section h2,
+.ainative h2 {
+  margin-bottom: 16px;
 }
-.ai-tile h3 {
-  margin: 16px 0 6px;
-  font-size: 1.125rem;
-  line-height: 1.5;
+.ainative .lead {
+  margin-bottom: 0;
 }
-.ai-tile p {
-  margin: 0;
-  color: var(--muted);
+.ainative .aiw {
+  width: 100%;
+  max-width: none;
 }
-.ai-demo {
-  display: grid;
-  gap: 8px;
-  align-content: start;
-  min-height: 150px;
-  padding: 14px;
-  border-radius: calc(var(--radius) - 4px);
-  background: var(--night);
-  color: #efe9dd;
-  font-size: 0.9375rem;
-}
-.ai-chip,
-.ai-hit {
-  justify-self: start;
-  padding: 4px 12px;
-  border: 1px solid rgba(239, 233, 221, 0.3);
-  border-radius: 999px;
-}
-.ai-arrow {
-  justify-self: start;
-  width: 1px;
-  height: 14px;
-  margin-inline-start: 18px;
-  background: var(--gold);
-}
-.ai-line {
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: rgba(176, 141, 87, 0.18);
-  color: var(--lift);
-}
-.ai-input {
-  justify-self: start;
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--gold);
-}
-.ai-bubble {
-  max-width: 88%;
-  padding: 8px 12px;
-  border-radius: 14px;
-  background: rgba(239, 233, 221, 0.12);
-}
-.ai-bubble-me {
-  justify-self: end;
-  background: rgba(176, 141, 87, 0.28);
+.pricing-saving {
+  max-width: 62ch;
+  margin: 0 0 32px;
+  color: var(--fg);
+  line-height: 1.7;
 }
 .ai-more {
   margin-top: 8px;
@@ -3849,11 +3856,11 @@ html[lang='ar'] .sh-statement {
       animation-range: entry calc(min(var(--i, 0), 4) * 6%) entry calc(50% + min(var(--i, 0), 4) * 6%);
     }
     @media (scripting: enabled) {
-      /* the pinned story: 260vh tall, so the pinned stretch is (260-100)/(260+100) = 44%..72% of the cover range */
+      /* the pinned story: 200vh tall, so the pinned stretch is 100/300 = 33.3%..66.7% of the cover range */
       .story {
         animation: story-p linear both;
         animation-timeline: view();
-        animation-range: cover 27.8% cover 72.2%;
+        animation-range: cover 33.3% cover 66.7%;
       }
     }
   }

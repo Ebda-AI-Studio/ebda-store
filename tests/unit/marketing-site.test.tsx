@@ -134,12 +134,12 @@ describe('marketing nav', () => {
 
 describe('marketing hero and structure', () => {
   it('shows the hero in each locale (Egyptian Arabic at /, English at /en)', () => {
-    expect(ar).toContain('ابدأ متجرك أونلاين في دقايق.');
-    expect(en).toContain('Open your online store in minutes.');
+    expect(ar).toContain('افتح متجرك أونلاين في دقايق، بصفر عمولة.');
+    expect(en).toContain('Open your store in minutes, at zero commission.');
     // No English sentence on the Arabic hero any more (R-EBDA-COPY-1).
     expect(ar).not.toContain('Your business, your store');
   });
-  it('hero = one promise + sub naming the product + ONE button, no second link, one decorative finished-store phone (MKT-1, HERO-LAYOUT-1, 6b)', () => {
+  it('hero = one promise + sub naming the product + ONE button, no second link, one real storefront crop, a fact strip, no phone and no chips (MKT-1, MKT-DESIGN-V2)', () => {
     for (const [html, name] of [
       [ar, 'ابدأ ستور بيديك'],
       [en, 'Ebda Store gives you'],
@@ -149,11 +149,12 @@ describe('marketing hero and structure', () => {
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
       expect(hero).toContain(`href="${SIGNUP_URL}"`);
       expect(hero.match(/<a /g)).toHaveLength(1); // one promise, one button
-      // HERO-LAYOUT-1 (supersedes MKT-10's "no hero phone"): exactly one decorative phone, the finished story frame
-      expect(hero.match(/class="dev-phone hero-phone"/g)).toHaveLength(1);
-      expect(hero).toContain('class="hero-visual" aria-hidden="true"');
-      expect(hero).toContain('dahab-story-4-900');
-      expect(hero).not.toMatch(/look-phone|class="scr"|id="hp-/);
+      // design v2: ONE real storefront screenshot in a hairline frame, eager; no device bezel, no pill chips
+      expect(hero.match(/class="shot"/g)).toHaveLength(1);
+      expect(hero).toContain('/shots/dahab-hero.webp');
+      expect(hero).toContain('fetchPriority="high"');
+      expect(hero).not.toMatch(/dev-phone|hero-phone|hero-chip|dynamic-island/);
+      expect(hero.match(/<dt>/g)).toHaveLength(3); // the three facts: hairline strip, plain numerals
       // the retired hero furniture is gone: particles, poster, studio kicker, slug pill
       expect(hero).not.toMatch(/nile|hero-poster|hero-brand|slug-pill|<canvas/);
       expect(hero).not.toMatch(/ابدأ ستوديو للذكاء|Ebda AI Studio/);
@@ -361,7 +362,7 @@ describe('marketing honesty', () => {
       expect(story.match(/<li data-n="/g)).toHaveLength(4);
       expect(story.match(/class="story-step-d"/g)).toHaveLength(4);
       // the separate how band is gone: no second numbered list of the same four steps
-      expect(html.match(/<ol class="/g)!.length).toBe(2); // story steps + story toasts
+      expect(html.match(/<ol class="/g)!.length).toBe(3); // story steps + story toasts + the AI timeline
       // the order notifications at the end of the story
       expect(story.match(/class="story-toast"/g)).toHaveLength(4);
     }

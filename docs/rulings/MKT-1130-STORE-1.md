@@ -7,3 +7,5 @@ Motion rules (binding for marketing): scroll-DRIVEN first (`animation-timeline: 
 Evidence (local build, Chrome, scripted scroll over the full page): 60 fps, 0 frames over 20 ms, 0 long tasks, CLS 0.007 at 390 and 0.0001 at 1440.
 
 Cost if wrong: one revert of the section order and CSS; no data or route changes (the #payments and #capabilities anchors are gone).
+
+Amended 2026-11-30 (MKT-DESIGN-V2): the pinned story is now 200vh (design v2.1: no pinned section over 200vh) and sits in a plain hairline frame, no phone bezel; the AI section is a flat night band with the AiAtWork timeline (the three AI tiles are gone); the hero chips became a 3-fact hairline strip; the hero visual is one real storefront crop.

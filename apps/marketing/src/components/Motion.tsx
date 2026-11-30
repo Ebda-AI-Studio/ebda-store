@@ -3,7 +3,6 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { StoryStep } from '../lib/content';
 import { STORY_FRAMES } from '../lib/story-frames';
-import { Phone } from './Devices';
 
 const reducedMotion = () =>
   typeof window.matchMedia === 'function' &&
@@ -16,7 +15,7 @@ const cssScrollTimeline = () =>
   CSS.supports('animation-timeline: view()');
 
 /**
- * The pinned scroll story: the Dahab store assembling inside a phone, one frame per step
+ * The pinned scroll story: the Dahab store assembling inside a hairline frame (no device bezel, Ruling MKT-DESIGN-V2), one frame per step
  * (name + logo, products, colours + photos, first order) and then the order notifications. Five beats, scrubbed
  * by scroll progress: --p (0..1) is the only moving part and CSS maps it to opacity/transform. The server renders
  * the beginning (frame 1, --p 0) so the first paint is where the scroll script leaves it; no-JS and reduced-motion
@@ -124,7 +123,10 @@ export function StoryScroll({
             </ol>
           </div>
           <div className="story-stage" role="img" aria-label={phoneLabel}>
-            <Phone className="story-phone">
+            <div
+              className="shot story-shot"
+              style={{ aspectRatio: `${STORY_FRAMES[0].w} / ${STORY_FRAMES[0].h}` }}
+            >
               <div className="story-screen">
                 {STORY_FRAMES.map((f, i) => (
                   <picture
@@ -159,7 +161,7 @@ export function StoryScroll({
                   </li>
                 ))}
               </ol>
-            </Phone>
+            </div>
           </div>
         </div>
       </div>

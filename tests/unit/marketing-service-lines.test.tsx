@@ -12,7 +12,7 @@ import path from 'node:path';
 
 vi.mock('next/font/google', () => {
   const font = () => ({ className: '', variable: '', style: {} });
-  return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font };
+  return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font, IBM_Plex_Mono: font };
 });
 
 import { BRAND } from '../../packages/shared/src/brand';
