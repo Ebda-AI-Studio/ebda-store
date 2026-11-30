@@ -1,5 +1,6 @@
 'use client';
 
+import '@/app/m3d.css';
 import dynamic from 'next/dynamic';
 import {
   useEffect,

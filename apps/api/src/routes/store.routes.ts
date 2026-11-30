@@ -37,6 +37,7 @@ import {
   clearableStr,
   clearableUrl,
   clearableEmail,
+  clearablePhone,
   clearableSafeUrl,
 } from '../lib/clearable-schema';
 import {
@@ -55,7 +56,10 @@ import {
   normalizeStoredBottomBar,
   reservedSettingsKeys,
   ECHOED_SERVER_OWNED_KEYS,
+  phoneOrBlankSchema,
+  phoneBusinessOrBlankSchema,
 } from '@ebda/shared';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import { preserveMaskedPixelSecrets } from '../lib/marketing-pixels-secrets';
 import { floatingWidgetLinkIssues } from '../lib/floating-widget-links';
 import { themeSchema } from '../lib/theme-schema';
@@ -341,6 +345,12 @@ const lookPreviewBody = lookBody.omit({ revisionToken: true });
 // Helpers that coerce empty strings and nulls to undefined before validation
 const optionalStr = (maxLen: number) =>
   z.preprocess(v => (v === '' || v === null ? undefined : v), z.string().max(maxLen).optional());
+// A phone-shaped setting (G12): blank means no change, anything else is normalised and must be a real phone number.
+const optionalPhone = () =>
+  z.preprocess(v => (v === null ? undefined : v), phoneOrBlankSchema.optional());
+// The floating widget's call button is a BUSINESS line: a short hotline number is fine there.
+const optionalBusinessPhone = () =>
+  z.preprocess(v => (v === null ? undefined : v), phoneBusinessOrBlankSchema.optional());
 
 // Merchants routinely paste the entire `<meta name="google-site-verification"
 // content="..." />` tag instead of just the content token. Extract the token
@@ -430,8 +440,8 @@ const optionalWhatsappNumber = z.preprocess(
 const contactSchema = z
   .object({
     email: clearableEmail,
-    phone: clearableStr(50),
-    phoneAr: clearableStr(50),
+    phone: clearablePhone(),
+    phoneAr: clearablePhone(),
     whatsapp: optionalWhatsappNumber,
     address: clearableStr(500),
     addressAr: clearableStr(500),
@@ -528,10 +538,10 @@ const floatingButtonSchema = z
     bgColor: optionalStr(50),
     iconColor: optionalStr(50),
     iconUrl: optionalStr(500),
-    whatsappPhone: optionalStr(50),
+    whatsappPhone: optionalPhone(),
     whatsappMessage: optionalStr(500),
     instagramHandle: optionalStr(100),
-    phoneNumber: optionalStr(50),
+    phoneNumber: optionalBusinessPhone(),
     emailAddress: optionalStr(255),
     emailSubject: optionalStr(200),
     musicUrl: optionalStr(500),
@@ -1254,7 +1264,11 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const contact = contactSchema.parse(req.body);
+      // An old phone that no longer meets the rule, sent back unchanged by the contact form, is not a phone change.
+      const body = await omitUnchangedLegacyPhones(req.body, ['phone', 'phoneAr'], () =>
+        StoreService.getById(id)
+      );
+      const contact = contactSchema.parse(body);
 
       const store = await StoreService.updateContactInfo(id, contact);
 
@@ -1335,7 +1349,35 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const floatingWidget = floatingWidgetSchema.parse(req.body);
+      // The editor sends every button back: an old number that no longer meets the rule, unchanged, must not block the save.
+      const rawWidget = (req.body ?? {}) as { buttons?: unknown };
+      let storedButtons: Map<string, Record<string, unknown>> | null = null;
+      const loadStored = async (btnId: unknown) => {
+        if (!storedButtons) {
+          const st = await StoreService.getById(id);
+          const list = (st.settings as { floatingWidget?: { buttons?: unknown } } | null)
+            ?.floatingWidget?.buttons;
+          storedButtons = new Map(
+            (Array.isArray(list) ? list : [])
+              .filter((b): b is Record<string, unknown> => !!b && typeof b === 'object')
+              .map(b => [String((b as { id?: unknown }).id), b])
+          );
+        }
+        return storedButtons.get(String(btnId));
+      };
+      const widgetBody = Array.isArray(rawWidget.buttons)
+        ? {
+            ...rawWidget,
+            buttons: await Promise.all(
+              rawWidget.buttons.map(b =>
+                omitUnchangedLegacyPhones(b, ['whatsappPhone', 'phoneNumber'], () =>
+                  loadStored((b as { id?: unknown } | null)?.id)
+                )
+              )
+            ),
+          }
+        : rawWidget;
+      const floatingWidget = floatingWidgetSchema.parse(widgetBody);
 
       const store = await StoreService.updateFloatingWidget(
         id,
