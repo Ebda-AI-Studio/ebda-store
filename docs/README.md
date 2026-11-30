@@ -52,7 +52,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [api/loyalty.md](api/loyalty.md) - Loyalty API (admin and storefront)
 - [api/lifecycle-emails.md](api/lifecycle-emails.md) - Lifecycle emails (self-serve onboarding)
 - [api/openapi.yaml](api/openapi.yaml) - openapi
-- [api/route-inventory.md](api/route-inventory.md) - Generated inventory of every Express route (method, path, auth chain, feature and permission gates)
+- `api/route-inventory.md` - Generated inventory of every Express route (method, path, auth chain, feature and permission gates). Not committed: run `node scripts/api-route-inventory.mjs` to produce it
 - [api/studio-enquiry.md](api/studio-enquiry.md) - Studio service-enquiry form (contact page, mail-only)
 
 ## architecture - Architecture and invariants

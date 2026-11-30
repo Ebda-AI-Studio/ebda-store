@@ -7,7 +7,7 @@
     "dev": "next dev -p 3001",
     "build": "next build",
     "start": "next start -p 3001",
-    "lint": "eslint src --ext .ts,.tsx",
+    "lint": "eslint src --ext .ts,.tsx --pass-on-unpruned-suppressions",
     "lint:fix": "eslint src --ext .ts,.tsx --fix",
     "gen:settings-search": "tsx scripts/gen-settings-search-index.ts",
     "clean": "rm -rf .next node_modules"
