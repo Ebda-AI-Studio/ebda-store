@@ -150,6 +150,7 @@ export function SetupGuideCard({
           <p>{t('copyFailed')}</p>
           <input
             readOnly
+            aria-label={t('copyFieldLabel')}
             dir="ltr"
             value={storeUrl}
             onFocus={e => e.currentTarget.select()}

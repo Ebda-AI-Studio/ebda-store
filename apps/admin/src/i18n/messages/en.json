@@ -10191,7 +10191,8 @@
       "successTitle": "Your store is ready. Send the link to your customers.",
       "successCopy": "Copy link",
       "copied": "Copied",
-      "copyFailed": "Could not copy the link. Copy it from here."
+      "copyFailed": "Could not copy the link. Copy it from here.",
+      "copyFieldLabel": "Your store link"
     },
     "shell": {
       "eyebrow": "Made for your next chapter",

@@ -178,6 +178,7 @@ describe('setup card', () => {
     expect((screen.getByDisplayValue('https://shop.ebda.app') as HTMLInputElement).readOnly).toBe(
       true
     );
+    expect(screen.getByLabelText('onboarding.setupGuide.copyFieldLabel')).toBeTruthy();
     expect(apiPut).not.toHaveBeenCalled();
   });
 
