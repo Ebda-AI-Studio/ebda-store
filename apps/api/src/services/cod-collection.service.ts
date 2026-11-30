@@ -2,7 +2,7 @@ import { withStore } from '@ebda/database';
 import { FiscalDocumentService, type CodReceiptOutcome } from './fiscal-document.service';
 
 /** The COD orders a bulk request resolved: only the fields the collection step reads. */
-export interface CodBulkOrder {
+interface CodBulkOrder {
   id: string;
   orderNumber: string;
   status: string;
@@ -10,7 +10,7 @@ export interface CodBulkOrder {
   payments: Array<{ id: string; status: string }>;
 }
 
-export interface CodBulkResult {
+interface CodBulkResult {
   /** Orders whose cash this call recorded: the payment row flipped and the order marked paid. */
   flipped: Array<{ orderId: string; paymentId: string; fromStatus: string }>;
   /** The receipt outcome of every order flipped now AND of every already-paid order that still lacked one. */
