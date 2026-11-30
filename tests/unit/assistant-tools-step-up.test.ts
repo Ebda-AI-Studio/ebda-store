@@ -54,6 +54,13 @@ const EXEMPT: Record<string, string> = {
   barcode_count_set: 'stock + cost bookkeeping',
   gold_rate_set: 'a price input, no money moves',
   loyalty_award_points: 'points, not cash; HTTP twin has no step-up',
+  cod_settings:
+    'checkout fee toggle; the tool never takes gateway keys or secrets (secure screen only)',
+  instalments_settings: 'a display estimate on product pages, no provider connected',
+  notification_settings:
+    'per-event SMS / push switches; channel credentials stay on the guarded secure screen',
+  profile_update: "the user's own name / phone; never e-mail, password, 2FA or role",
+  whatsapp_consent_revoke: 'removes a messaging permission; moves no money and grants no access',
   plan_change:
     "the merchant's own platform billing (money goes IN to Ebda); HTTP twin has no step-up",
   subscription_cancel: "the merchant's own platform billing; HTTP twin has no step-up",
@@ -63,8 +70,12 @@ const EXEMPT: Record<string, string> = {
 
 const tools = changeTools();
 const byName = new Map(tools.map(t => [t.name, t]));
+// default deny: money, plus every capability family that touches credentials, access or who gets paid / messaged
 const needsClassification = (t: ToolSpec) =>
-  !!t.money || /^(team|integrations)\./.test(t.capabilityId);
+  !!t.preview && // write tools only: a read tool cannot change anything
+  (!!t.money ||
+    /^(team|integrations|payment|notify|account)\./.test(t.capabilityId) ||
+    /key|credential/i.test(t.name));
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 const ctx = (authTime?: number): SessionTurnCtx => ({

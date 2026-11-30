@@ -213,6 +213,7 @@ assistantRoutes.post(
         { text: body.text },
         { onApprovalToken: t => approvals.push(t) }
       );
+      if (ctx.stepUpRefused) throw stepUpAppError(); // a step-up tool refused a stale sign-in: same 403 the HTTP twins give, the admin re-logs in
       res.setHeader('Cache-Control', 'private, no-store');
       res.json({
         success: true,

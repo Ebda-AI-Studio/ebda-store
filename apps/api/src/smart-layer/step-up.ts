@@ -4,7 +4,7 @@
  * (lib/step-up.ts, the single definition behind `requireRecentLogin`). `ctx.authTime` is the session token's `auth_time`; absent = stale.
  *
  * Three enforcement points, all through this file:
- *   1. tool `preview` (kit.ts)  -> the merchant is told to sign in again BEFORE a card is built (the model relays the message);
+ *   1. tool `preview` (kit.ts)  -> no card is built; the turn route answers 403 STEP_UP_REQUIRED (the engine hides a preview throw behind `tool_failed`);
  *   2. the confirm / apply / undo ROUTES -> the same 403 STEP_UP_REQUIRED the admin already turns into one visible re-login, approval not burned;
  *   3. tool `apply` (kit.ts)    -> defence in depth: nothing reaches the service with a stale sign-in whatever path got there.
  */
@@ -28,14 +28,20 @@ export class StepUpRequired extends Error {
 }
 
 /** The turn context plus the session's `auth_time` (kept out of the vendored foundation `TurnCtx`; absent = stale). */
-export type SessionTurnCtx = TurnCtx & { authTime?: number };
+export type SessionTurnCtx = TurnCtx & {
+  authTime?: number;
+  /** Set when a step-up tool refused this turn's session. The engine turns any preview throw into a generic `tool_failed`, so the turn route reads this flag and answers the real 403 STEP_UP_REQUIRED. */
+  stepUpRefused?: boolean;
+};
 
 export const hasRecentLogin = (ctx: TurnCtx): boolean =>
   isLoginRecent((ctx as SessionTurnCtx).authTime);
 
 /** Throws `StepUpRequired` unless the session's sign-in is fresh. The ONE check every step-up assistant tool runs. */
 export function assertRecentLogin(ctx: TurnCtx): void {
-  if (!hasRecentLogin(ctx)) throw new StepUpRequired();
+  if (hasRecentLogin(ctx)) return;
+  (ctx as SessionTurnCtx).stepUpRefused = true; // same ctx object the engine passes to every tool call of the turn
+  throw new StepUpRequired();
 }
 
 /** The route-level refusal: byte-for-byte the error `requireRecentLogin` raises, so the admin client reacts the same way. */
