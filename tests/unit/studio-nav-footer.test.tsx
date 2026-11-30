@@ -40,7 +40,12 @@ import {
 } from '../../apps/marketing/src/lib/seo';
 import { StudioHomePage } from '../../apps/marketing/src/components/StudioHome';
 import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
-import { productOfPage, SITE_PAGES } from '../../apps/marketing/src/lib/site';
+import {
+  COMPARE_SLUGS,
+  FOR_SLUGS,
+  productOfPage,
+  SITE_PAGES,
+} from '../../apps/marketing/src/lib/site';
 import type { Snapshot } from '../../apps/status/src/types';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -79,7 +84,9 @@ const navOf = (html: string) => /<nav class="top-nav"[\s\S]*?<\/nav>/.exec(html)
 const menuOf = (html: string) => html.slice(html.indexOf('<details class="nav-menu">'));
 const colsOf = (html: string) =>
   [
-    ...html.matchAll(/<nav class="sf-col"[^>]*><h2[^>]*>([^<]+)<\/h2><ul>([\s\S]*?)<\/ul><\/nav>/g),
+    ...html.matchAll(
+      /<nav class="sf-col[^"]*"[^>]*><h2[^>]*>([^<]+)<\/h2><ul>([\s\S]*?)<\/ul><\/nav>/g
+    ),
   ].map(m => ({ title: m[1], links: model(anchors(m[2])) }));
 
 describe('brand module nav data', () => {
@@ -99,9 +106,9 @@ describe('brand module nav data', () => {
       expect(siteNavProducts(lang)[1].href).toBe(
         lang === 'ar' ? `${ORIGIN}/whatsapp/` : `${ORIGIN}/en/whatsapp/`
       );
-      // NAV-CTA-1: the studio CTA is "choose a product", anchored to the product windows, never a signup
-      expect(siteNavCta(lang).href).toMatch(/#products$/);
-      expect(siteNavCta(lang).label).toBe(lang === 'ar' ? 'اختار منتجك' : 'Choose a product');
+      // MKT-1130-NAV-1: the ONE studio CTA is "Open your store", straight to the Store sign-up
+      expect(siteNavCta(lang).href).toBe('https://store.ebda.app/signup');
+      expect(siteNavCta(lang).label).toBe(lang === 'ar' ? 'افتح متجرك' : 'Open your store');
       expect(all.map(l => l.label).join(' ')).not.toMatch(/WhatsApp (?:Chat|Store)|Ebda WhatsApp/);
     });
     it(`${lang}: the product bar anchors carry the trailing slash (one hop) and the CTA is the product's own`, () => {
@@ -113,11 +120,23 @@ describe('brand module nav data', () => {
         );
       }
     });
-    it(`${lang}: the footer is five columns (brand + Products, Resources, Studio, Legal), no compare links, no legal entity name`, () => {
+    it(`${lang}: the footer is brand + six columns (Products first, Compare, A store for, Resources, Studio, Legal), links only to pages that exist, no legal entity name`, () => {
       const f = siteFooter(lang);
-      expect(f.columns.map(c => c.id)).toEqual(['products', 'resources', 'studio', 'legal']);
+      expect(f.columns.map(c => c.id)).toEqual([
+        'products',
+        'compare',
+        'for',
+        'resources',
+        'studio',
+        'legal',
+      ]);
       const flat = f.columns.flatMap(c => c.links);
-      expect(flat.some(l => /\/compare\//.test(l.href))).toBe(false);
+      const col = (id: string) => f.columns.find(c => c.id === id)!.links.map(l => l.href);
+      const pre = lang === 'ar' ? ORIGIN : `${ORIGIN}/en`;
+      expect(col('compare')).toEqual(COMPARE_SLUGS.map(s => `${pre}/compare/${s}/`));
+      expect(col('for')).toEqual(FOR_SLUGS.map(s => `${pre}/for/${s}/`));
+      // the company site is one footer link (Ruling DOMAINS-1130)
+      expect(col('studio')).toContain(BRAND.domains.company);
       // the Chat documents are reachable from the footer (audit P1-4)
       for (const d of ['whatsapp-terms', 'whatsapp-privacy', 'whatsapp-dpa'])
         expect(
@@ -163,6 +182,8 @@ describe('studio-level links never carry a bare product-specific label (Ahmad, f
         const slug = slugOf(l.href);
         const kind = STORE_DOCS.includes(slug) ? 'store' : productOfPage(slug);
         if (kind === 'studio') continue;
+        // the Compare and A-store-for columns name the competitor / the vertical; their column heading carries the context (MKT-1130-NAV-1)
+        if (/^(compare|for)\//.test(slug)) continue;
         checked++;
         expect(l.label, `${l.href} is ${kind}-only`).toContain(names[kind]);
       }
@@ -259,7 +280,7 @@ describe('support sites: identical footer, language-correct links, no dead inter
   const footerOf = (html: string) =>
     /<footer class="site-footer band-dark sf">[\s\S]*?<\/footer>/
       .exec(html)![0]
-      .replace(/<(img|svg)[^>]*?(\/>|>)(?:[\s\S]*?<\/svg>)?/, '<mark/>');
+      .replace(/(<p class="sf-name">)(?:<img[^>]*>|<svg[\s\S]*?<\/svg>)/, '$1<mark/>');
   for (const lang of ['ar', 'en'] as const) {
     it(`${lang}: help, docs and status render the identical footer`, () => {
       const docs = read('apps/docs/out', lang === 'ar' ? 'ar/index.html' : 'index.html');
@@ -368,13 +389,11 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
       /Ebda Store/
     );
     expect(String(pageMetadata('en', 'privacy', 'Privacy policy').title)).toBe(
-      'Privacy policy | Ebda AI Studio (ebda.app)'
+      'Privacy policy | Ebda AI Studio'
     );
-    expect(String(pageMetadata('en', 'features', 'Features').title)).toBe(
-      'Features | Ebda Store (ebda.app)'
-    );
+    expect(String(pageMetadata('en', 'features', 'Features').title)).toBe('Features | Ebda Store');
     expect(String(pageMetadata('ar', 'legal/whatsapp-terms', 'شروط خدمة ابدأ شات').title)).toBe(
-      'شروط خدمة ابدأ شات | ابدأ شات (ebda.app)'
+      'شروط خدمة ابدأ شات | ابدأ شات'
     );
     expect(pageMetadata('ar', 'contact', 'تواصل').openGraph).toMatchObject({
       siteName: 'ابدأ ستوديو للذكاء الاصطناعي',

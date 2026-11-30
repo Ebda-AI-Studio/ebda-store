@@ -1,16 +1,39 @@
 import { PageLink } from './PageLink';
-import { siteFooter, type NavLink } from '@ebda/shared/brand';
+import { SITE_SOCIAL_ICONS, siteFooter, type NavLink } from '@ebda/shared/brand';
 import { SiteLink } from './SiteLink';
 import { CookieSettingsButton } from './CookieSettingsButton';
 import { COPYRIGHT_YEAR } from '../lib/copyright-year';
 import type { Locale, PageSlug } from '../lib/site';
 
 /**
- * The ONE footer, identical on every marketing page and on help, docs and status: the brand column and four link
- * columns (Products, Resources, Studio, Legal), drawn from the brand module's `siteFooter` (which the support sites
+ * The ONE footer, identical on every marketing page and on help, docs and status: the brand column and six link
+ * columns (Products, Compare, A store for, Resources, Studio, Legal), drawn from the brand module's `siteFooter` (which the support sites
  * render through `siteFooterHtml`; tests/unit/studio-nav-footer.test.ts keeps them equal). `page` is accepted for the
  * existing call sites and changes nothing: the footer no longer varies by product.
  */
+/** A social icon (shared paths from the brand module, so docs/help/status draw the same one). */
+function SocialIcon({ id }: { id: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+      {(SITE_SOCIAL_ICONS[id] ?? []).map(p =>
+        p.fill ? (
+          <path key={p.d} d={p.d} fill="currentColor" />
+        ) : (
+          <path
+            key={p.d}
+            d={p.d}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )
+      )}
+    </svg>
+  );
+}
+
 export function Footer({ locale }: { locale: Locale; page?: PageSlug }) {
   const f = siteFooter(locale);
   const A = ({ l }: { l: NavLink }) =>
@@ -51,14 +74,19 @@ export function Footer({ locale }: { locale: Locale; page?: PageSlug }) {
               {f.brand.social.map(a => (
                 <li key={a.id}>
                   <SiteLink href={a.href} locale={locale} aria-label={a.ariaLabel}>
-                    {a.label}
+                    <SocialIcon id={a.id} />
+                    <span>{a.label}</span>
                   </SiteLink>
                 </li>
               ))}
             </ul>
           </div>
           {f.columns.map(col => (
-            <nav key={col.id} className="sf-col" aria-labelledby={`sf-${col.id}`}>
+            <nav
+              key={col.id}
+              className={`sf-col sf-col-${col.id}`}
+              aria-labelledby={`sf-${col.id}`}
+            >
               <h2 id={`sf-${col.id}`}>{col.title}</h2>
               <ul>
                 {col.links.map(l => (

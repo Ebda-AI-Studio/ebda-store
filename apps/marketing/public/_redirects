@@ -8,6 +8,97 @@
 /en/compare/salla /en/features/ 301
 /en/compare/salla/ /en/features/ 301
 
+# Ruling MKT-1130-SERVICES-1 + DOMAINS-1130: the marketing, design and events service lines and the /services index left ebda.app (ebda.app sells software only);
+# they live on the company site (BRAND.domains.company). Every old URL, in all slash forms and both locales (and the old /ar prefix), goes to the matching page there in ONE hop.
+# tests/unit/marketing-services-removed.test.ts pins the targets to BRAND.domains.company.
+/services https://ebdaaistudio.com/services/ 301
+/services/ https://ebdaaistudio.com/services/ 301
+/services/marketing https://ebdaaistudio.com/services/marketing/ 301
+/services/marketing/ https://ebdaaistudio.com/services/marketing/ 301
+/services/design https://ebdaaistudio.com/services/design/ 301
+/services/design/ https://ebdaaistudio.com/services/design/ 301
+/services/events https://ebdaaistudio.com/services/events/ 301
+/services/events/ https://ebdaaistudio.com/services/events/ 301
+/services/* https://ebdaaistudio.com/services/ 301
+/en/services https://ebdaaistudio.com/en/services/ 301
+/en/services/ https://ebdaaistudio.com/en/services/ 301
+/en/services/marketing https://ebdaaistudio.com/en/services/marketing/ 301
+/en/services/marketing/ https://ebdaaistudio.com/en/services/marketing/ 301
+/en/services/design https://ebdaaistudio.com/en/services/design/ 301
+/en/services/design/ https://ebdaaistudio.com/en/services/design/ 301
+/en/services/events https://ebdaaistudio.com/en/services/events/ 301
+/en/services/events/ https://ebdaaistudio.com/en/services/events/ 301
+/en/services/* https://ebdaaistudio.com/en/services/ 301
+/ar/services https://ebdaaistudio.com/services/ 301
+/ar/services/ https://ebdaaistudio.com/services/ 301
+/ar/services/marketing https://ebdaaistudio.com/services/marketing/ 301
+/ar/services/marketing/ https://ebdaaistudio.com/services/marketing/ 301
+/ar/services/design https://ebdaaistudio.com/services/design/ 301
+/ar/services/design/ https://ebdaaistudio.com/services/design/ 301
+/ar/services/events https://ebdaaistudio.com/services/events/ 301
+/ar/services/events/ https://ebdaaistudio.com/services/events/ 301
+/ar/services/* https://ebdaaistudio.com/services/ 301
+
+# Ruling MKT-1130-SEO-1 (audit G7): the Workers Assets default answers `/store` -> `/store/` with a 307 (temporary). An explicit rule wins over
+# it, so every page's no-slash form is a 308 (permanent) and link value consolidates on the slash URL. tests/unit/marketing-redirects.test.ts pins one line per SITE_PAGES entry, Arabic and /en.
+
+/store /store/ 308
+/en/store /en/store/ 308
+/features /features/ 308
+/en/features /en/features/ 308
+/whatsapp /whatsapp/ 308
+/en/whatsapp /en/whatsapp/ 308
+/compare/zid /compare/zid/ 308
+/en/compare/zid /en/compare/zid/ 308
+/compare/shopify /compare/shopify/ 308
+/en/compare/shopify /en/compare/shopify/ 308
+/compare/wuilt /compare/wuilt/ 308
+/en/compare/wuilt /en/compare/wuilt/ 308
+/compare/youcan /compare/youcan/ 308
+/en/compare/youcan /en/compare/youcan/ 308
+/compare/easyorders /compare/easyorders/ 308
+/en/compare/easyorders /en/compare/easyorders/ 308
+/compare/expandcart /compare/expandcart/ 308
+/en/compare/expandcart /en/compare/expandcart/ 308
+/for/fashion /for/fashion/ 308
+/en/for/fashion /en/for/fashion/ 308
+/for/electronics /for/electronics/ 308
+/en/for/electronics /en/for/electronics/ 308
+/for/beauty /for/beauty/ 308
+/en/for/beauty /en/for/beauty/ 308
+/for/food /for/food/ 308
+/en/for/food /en/for/food/ 308
+/for/jewellery /for/jewellery/ 308
+/en/for/jewellery /en/for/jewellery/ 308
+/about /about/ 308
+/en/about /en/about/ 308
+/contact /contact/ 308
+/en/contact /en/contact/ 308
+/credits /credits/ 308
+/en/credits /en/credits/ 308
+/support /support/ 308
+/en/support /en/support/ 308
+/legal /legal/ 308
+/en/legal /en/legal/ 308
+/privacy /privacy/ 308
+/en/privacy /en/privacy/ 308
+/terms /terms/ 308
+/en/terms /en/terms/ 308
+/merchant-agreement /merchant-agreement/ 308
+/en/merchant-agreement /en/merchant-agreement/ 308
+/acceptable-use /acceptable-use/ 308
+/en/acceptable-use /en/acceptable-use/ 308
+/legal/data-deletion /legal/data-deletion/ 308
+/en/legal/data-deletion /en/legal/data-deletion/ 308
+/legal/whatsapp-terms /legal/whatsapp-terms/ 308
+/en/legal/whatsapp-terms /en/legal/whatsapp-terms/ 308
+/legal/whatsapp-privacy /legal/whatsapp-privacy/ 308
+/en/legal/whatsapp-privacy /en/legal/whatsapp-privacy/ 308
+/legal/whatsapp-dpa /legal/whatsapp-dpa/ 308
+/en/legal/whatsapp-dpa /en/legal/whatsapp-dpa/ 308
+/refund /refund/ 308
+/en/refund /en/refund/ 308
+
 # Audit M-164: /pricing and /compare are linked from outside but are Store landing sections. The compare-plans table lives in #pricing.
 # Targets carry the trailing slash (/store/#pricing), so each is ONE hop (public sites audit 2026-11-03, P1-9).
 /pricing /store/#pricing 301
@@ -77,8 +168,6 @@
 /ar/privacy/ /privacy/ 308
 /ar/refund /refund/ 308
 /ar/refund/ /refund/ 308
-/ar/services /services/ 308
-/ar/services/ /services/ 308
 /ar/store /store/ 308
 /ar/store/ /store/ 308
 /ar/support /support/ 308

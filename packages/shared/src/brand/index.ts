@@ -22,6 +22,48 @@ const SOCIAL_PROFILES: readonly { id: string; label: string; url: string }[] = [
   { id: 'linkedin', label: 'LinkedIn', url: 'https://www.linkedin.com/company/ebda-ai-studio/' },
   { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/@EbdaAIStudio' },
 ];
+/**
+ * The footer's social icons (24x24, drawn once, stroked in currentColor; `fill: true` paths are solid): one icon row, never a wrapping
+ * list of words (G5, Ruling MKT-1130-NAV-1). The visible label is the link's accessible name (visually hidden), so a screen reader
+ * still hears "Instagram". Marketing renders these paths in React, docs/help/status through `siteFooterHtml`.
+ */
+export const SITE_SOCIAL_ICONS: Record<string, readonly { d: string; fill?: boolean }[]> = {
+  instagram: [
+    {
+      d: 'M7.5 3h9A4.5 4.5 0 0 1 21 7.5v9a4.5 4.5 0 0 1-4.5 4.5h-9A4.5 4.5 0 0 1 3 16.5v-9A4.5 4.5 0 0 1 7.5 3Z',
+    },
+    { d: 'M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z' },
+    { d: 'M17.3 6.7h.01' },
+  ],
+  facebook: [
+    {
+      d: 'M14.5 21v-7.5H17l.5-3.2h-3V8.5c0-1 .4-1.7 1.8-1.7h1.4V4.1A15 15 0 0 0 15.6 4c-2.2 0-3.7 1.4-3.7 3.8v2.4H9.5v3.2h2.4V21',
+    },
+  ],
+  tiktok: [{ d: 'M14 3v11.2a3.7 3.7 0 1 1-3.7-3.7M14 3c.3 2.6 2 4.4 4.7 4.6' }],
+  linkedin: [
+    {
+      d: 'M5.5 3h13A2.5 2.5 0 0 1 21 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5v-13A2.5 2.5 0 0 1 5.5 3Z',
+    },
+    { d: 'M8 10.5V17M8 7.5h.01M12 17v-6.5M12 13.2a2.7 2.7 0 0 1 5.4 0V17' },
+  ],
+  youtube: [
+    {
+      d: 'M7 5.5h10A4.5 4.5 0 0 1 21.5 10v4a4.5 4.5 0 0 1-4.5 4.5H7A4.5 4.5 0 0 1 2.5 14v-4A4.5 4.5 0 0 1 7 5.5Z',
+    },
+    { d: 'M10.2 9.4v5.2l4.4-2.6-4.4-2.6Z', fill: true },
+  ],
+};
+const socialIconSvg = (id: string) =>
+  `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">${(
+    SITE_SOCIAL_ICONS[id] ?? []
+  )
+    .map(p =>
+      p.fill
+        ? `<path d="${p.d}" fill="currentColor"/>`
+        : `<path d="${p.d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`
+    )
+    .join('')}</svg>`;
 /** Organization JSON-LD `sameAs`: the same list, as URLs. */
 export const SOCIAL_SAME_AS: string[] = SOCIAL_PROFILES.map(a => a.url);
 
@@ -76,8 +118,7 @@ export const BRAND = {
    * service categories, each with named sub-items. ONE source for the studio home, About, the contact-form topics, llms.txt and the Organization JSON-LD
    * (`knowsAbout` / `makesOffer`). Benefit lines only: no prices, no claims we cannot back, no client names.
    * Products (Ebda Store, Ebda Chat) are separate from services.
-   * Marketing, design and events are NOT in this list: they are the studio's SERVICE LINES (`serviceLines` below,
-   * `/services/<id>` on ebda.app, Ruling SERVICES-IA-1), live since Ahmad approved their wording (SERVICES-COPY-APPROVED-1).
+   * The studio sells no marketing, design or events services (Ahmad 2026-11-30, Ruling MKT-1130-SERVICES-1): they are gone from ebda.app.
    *
    * PENDING MATCH TO REGISTRATION PAPERS: Ahmad will share the company registration papers and every `ar` / `en`
    * name below (category and item) must then match the registered activity wording EXACTLY. The wording is a
@@ -126,26 +167,8 @@ export const BRAND = {
     },
   ],
   /**
-   * The three SERVICE LINES (Ahmad 2026-11-09, Ruling SERVICES-IA-1): Marketing, Design and Events are lines of the studio on
-   * ebda.app (`/services/<id>`), not standalone sites. They are NOT part of `services` (the core: STUDIO-CORE-1). They show when the
-   * build flag `EBDA_SERVICE_LINES` is `on`; production builds with `on` since Ahmad approved the wording on 2026-11-10
-   * (Ruling SERVICES-COPY-APPROVED-1). An id is also a
-   * contact-form topic id (the API accepts it always; the form lists it only when the lines are published).
-   */
-  serviceLines: [
-    {
-      id: 'marketing',
-      ar: 'التسويق',
-      en: 'Marketing',
-      nameAr: 'ابدأ ماركتنج',
-      nameEn: 'Ebda Marketing',
-    },
-    { id: 'design', ar: 'التصميم', en: 'Design', nameAr: 'ابدأ ديزاين', nameEn: 'Ebda Design' },
-    { id: 'events', ar: 'الفعاليات', en: 'Events', nameAr: 'ابدأ إيفنتس', nameEn: 'Ebda Events' },
-  ],
-  /**
    * The software products still COMING SOON (only CRM and ERP, by Ahmad's public-copy rule 2026-11-11: nothing else is announced as coming). They are NOT live products
-   * (siteNavProducts lists only live ones); the marketing site shows them as "coming soon" only when the service lines are published.
+   * (siteNavProducts lists only live ones); the marketing site shows them as "coming soon".
    */
   comingProducts: [
     // CRM + ERP (Ahmad 2026-11-10, Ruling COMING-SOON-CRM-ERP-1): the names of the live crm.ebda.app / erp.ebda.app coming-soon pages
@@ -186,6 +209,8 @@ export const BRAND = {
   },
   domains: {
     marketing: 'ebda.app',
+    /** The COMPANY site (Ruling DOMAINS-1130): Ebda AI Studio's own site, home of the marketing, design and events services. */
+    company: 'https://ebdaaistudio.com',
     /**
      * The Ebda Store merchant app (sign-up, plan, payment, onboarding, dashboard).
      * `admin.ebda.app` is RETIRED (Ruling HOST-STORE-1): no surface, reserved slug, 404.
@@ -589,7 +614,6 @@ export const SITE_NAV_ICONS: Record<SiteNavProductId, readonly { d: string; fill
 const L = (lang: NavLang, ar: string, en: string) => (lang === 'ar' ? ar : en);
 /** A marketing path for a locale: Arabic at the root, English under /en (`/` becomes `/en/`). */
 const mpath = (lang: NavLang, p: string) => `${lang === 'ar' ? '' : '/en'}${p}`;
-const marketing = (lang: NavLang) => `${BRAND_MARKETING_URL}${mpath(lang, '/')}`;
 const mlink = (lang: NavLang, id: string, label: string, p: string): NavLink => ({
   id,
   label,
@@ -640,15 +664,6 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
   ];
 }
 
-/** The release flag of the service lines (Ruling SERVICES-IA-1), read by the build of every site that renders the shared nav. */
-export const SERVICE_LINES_ENV = 'EBDA_SERVICE_LINES';
-/** True only for `on` / `1` / `true` (`off`, `preview` and unset are not published). */
-export function serviceLinesPublishedFromEnv(
-  env: Record<string, string | undefined> = typeof process !== 'undefined' ? process.env : {}
-): boolean {
-  return ['on', '1', 'true'].includes((env[SERVICE_LINES_ENV] ?? '').trim().toLowerCase());
-}
-
 /** The coming-soon software rows of the Products menu (names and one-line blurbs from BRAND.comingProducts). */
 export function siteNavComingSoon(lang: NavLang): { id: string; label: string; blurb: string }[] {
   return BRAND.comingProducts.map(p => ({
@@ -656,68 +671,6 @@ export function siteNavComingSoon(lang: NavLang): { id: string; label: string; b
     label: L(lang, p.nameAr, p.nameEn),
     blurb: L(lang, p.shortAr, p.shortEn),
   }));
-}
-
-export type SiteNavServiceId = 'core' | 'events' | 'marketing' | 'design' | 'all';
-export interface SiteNavService extends NavLink {
-  id: SiteNavServiceId;
-  blurb: string;
-}
-
-/**
- * The Services menu (Ruling SERVICES-IA-1), built like Products: one entry per destination, then "All services". Core first (AI and
- * software, on the Services index), then the three service lines in `BRAND.serviceLines` order (marketing, design, events). The marketing header renders it ONLY when the service lines are
- * published (build flag EBDA_SERVICE_LINES=on); the support sites do not render it.
- */
-export function siteNavServices(lang: NavLang): SiteNavService[] {
-  const item = (
-    id: SiteNavServiceId,
-    label: string,
-    p: string,
-    blurbAr: string,
-    blurbEn: string
-  ) => ({
-    ...mlink(lang, id, label, p),
-    id,
-    blurb: L(lang, blurbAr, blurbEn),
-  });
-  return [
-    item(
-      'core',
-      L(lang, 'ذكاء اصطناعي وبرمجيات', 'AI and software'),
-      '/services/#core',
-      'ذكاء اصطناعي وبرمجيات واستشارات وتدريب',
-      'AI, software, consulting and training'
-    ),
-    item(
-      'marketing',
-      L(lang, BRAND.serviceLines[0].nameAr, BRAND.serviceLines[0].nameEn),
-      '/services/marketing/',
-      'تسويق وإعلان وإنتاج محتوى',
-      'Marketing, advertising and content'
-    ),
-    item(
-      'design',
-      L(lang, BRAND.serviceLines[1].nameAr, BRAND.serviceLines[1].nameEn),
-      '/services/design/',
-      'تصميم وتنفيذ البيوت',
-      'Home design and build'
-    ),
-    item(
-      'events',
-      L(lang, BRAND.serviceLines[2].nameAr, BRAND.serviceLines[2].nameEn),
-      '/services/events/',
-      'تنظيم فعاليات الشركات والمؤتمرات',
-      'Corporate events and conferences, organised'
-    ),
-    item(
-      'all',
-      L(lang, 'كل الخدمات', 'All services'),
-      '/services/',
-      'كل اللي بنقدمه في مكان واحد',
-      'Everything we do, in one place'
-    ),
-  ];
 }
 
 /** The Resources menu: Help centre, Docs, Service status, each in the page's language (docs: English at the root; help and status: Arabic at the root). */
@@ -787,13 +740,12 @@ export function siteNavLogin(
   };
 }
 
-/** The studio CTA (NAV-CTA-1): choose a product, anchored to the product windows of the studio home. */
+/** The studio CTA (Ruling MKT-1130-NAV-1, replaces NAV-CTA-1 "Choose a product"): ONE primary action, open a store. */
 export function siteNavCta(lang: NavLang): NavLink {
   return {
     id: 'cta',
-    label: L(lang, 'اختار منتجك', 'Choose a product'),
-    path: `${mpath(lang, '/')}#products`,
-    href: `${marketing(lang)}#products`,
+    label: L(lang, 'افتح متجرك', 'Open your store'),
+    href: `${BRAND_STORE_APP_URL}/signup`,
   };
 }
 
@@ -803,7 +755,6 @@ export const siteNavLabels = (lang: NavLang) => ({
   products: L(lang, 'المنتجات', 'Products'),
   resources: L(lang, 'المصادر', 'Resources'),
   studio: L(lang, 'الستوديو', 'Studio'),
-  services: L(lang, 'الخدمات', 'Services'),
   comingSoon: L(lang, 'قريبًا', 'Coming soon'),
   menu: L(lang, 'القائمة', 'Menu'),
 });
@@ -858,14 +809,36 @@ export function productBar(
   };
 }
 
+/**
+ * The comparison and vertical landing pages the footer links (Ruling MKT-1130-NAV-1, G4): the slugs are the marketing site's
+ * `COMPARE_SLUGS` / `FOR_SLUGS` (tests/unit/studio-nav-footer.test.tsx fails if a slug here has no page or a page is missing here).
+ * Brand names are proper nouns, so they are the same in both languages except the Arabic spelling of the vendor.
+ */
+export const FOOTER_COMPARE: readonly { slug: string; ar: string; en: string }[] = [
+  { slug: 'zid', ar: 'زد', en: 'Zid' },
+  { slug: 'shopify', ar: 'شوبيفاي', en: 'Shopify' },
+  { slug: 'wuilt', ar: 'ويلت', en: 'Wuilt' },
+  { slug: 'youcan', ar: 'يوكان', en: 'YouCan' },
+  { slug: 'easyorders', ar: 'إيزي أوردرز', en: 'EasyOrders' },
+  { slug: 'expandcart', ar: 'إكسباند كارت', en: 'ExpandCart' },
+];
+export const FOOTER_FOR: readonly { slug: string; ar: string; en: string }[] = [
+  { slug: 'fashion', ar: 'أزياء', en: 'Fashion' },
+  { slug: 'electronics', ar: 'إلكترونيات', en: 'Electronics' },
+  { slug: 'beauty', ar: 'عناية وجمال', en: 'Beauty' },
+  { slug: 'food', ar: 'أكل', en: 'Food' },
+  { slug: 'jewellery', ar: 'مجوهرات', en: 'Jewellery' },
+];
+
 export interface SiteFooterColumn {
-  id: 'products' | 'resources' | 'studio' | 'legal';
+  id: 'products' | 'compare' | 'for' | 'resources' | 'studio' | 'legal';
   title: string;
   links: (NavLink & { action?: 'cookies' })[];
 }
 /**
  * The footer, identical on all five sites: the brand column (name, one-line mission, mailboxes, WhatsApp number) and
- * four link columns (Products, Resources, Studio, Legal). No competitor compare links (Ahmad 2026-10-23). The legal
+ * six link columns (Products with Ebda Store first, Compare, a store for ..., Resources, Studio, Legal). The Compare column
+ * is approved (Ahmad 2026-11-30, Ruling MKT-1130-NAV-1; it supersedes the 2026-10-23 "no compare links" note). The legal
  * entity's full name is not here: it lives on the legal pages only (AR-STUDIO-NAME-1).
  */
 export function siteFooter(lang: NavLang): {
@@ -935,6 +908,18 @@ export function siteFooter(lang: NavLang): {
         ],
       },
       {
+        id: 'compare',
+        title: L(lang, 'قارن', 'Compare'),
+        links: FOOTER_COMPARE.map(c =>
+          m(`compare-${c.slug}`, L(lang, c.ar, c.en), `/compare/${c.slug}/`)
+        ),
+      },
+      {
+        id: 'for',
+        title: L(lang, 'متجر لـ', 'A store for'),
+        links: FOOTER_FOR.map(c => m(`for-${c.slug}`, L(lang, c.ar, c.en), `/for/${c.slug}/`)),
+      },
+      {
         id: 'resources',
         title: siteNavLabels(lang).resources,
         links: [
@@ -948,6 +933,11 @@ export function siteFooter(lang: NavLang): {
         title: siteNavLabels(lang).studio,
         links: [
           ...about,
+          {
+            id: 'company',
+            label: L(lang, 'موقع الشركة', 'Company site'),
+            href: BRAND.domains.company,
+          },
           {
             id: 'security-txt',
             label: 'security.txt',
@@ -1028,16 +1018,11 @@ export function siteNavIconSvg(id: SiteNavProductId, lang?: NavLang): string {
 }
 
 /**
- * The studio bar's navigation for the support sites: desktop link row with the Products, Resources and Log in
- * disclosures, About, Contact and the CTA, and the mobile menu grouped Products / Resources / Studio (below 1180px
+ * The studio bar's navigation for the support sites: desktop link row with the Products, Resources, Studio (About,
+ * Contact) and Log in disclosures and the one CTA (open your store), and the mobile menu grouped Products / Resources / Studio (below 1180px
  * it collapses into the menu button; wider, it is its own row under the wordmark, search and language switch).
  */
-export function siteNavHtml(
-  lang: NavLang,
-  active: NavSite | null,
-  /** Show the Services dropdown and the coming-soon Products rows (SERVICES-IA-1); defaults to the build flag EBDA_SERVICE_LINES=on. */
-  serviceLines: boolean = serviceLinesPublishedFromEnv()
-): string {
+export function siteNavHtml(lang: NavLang, active: NavSite | null): string {
   const t = siteNavLabels(lang);
   const products = siteNavProducts(lang);
   const resources = siteNavResources(lang);
@@ -1050,12 +1035,9 @@ export function siteNavHtml(
   // one card per product: icon tile, full name, one-sentence blurb (the marketing header renders the same pieces in React)
   const prod = (p: SiteNavProduct) =>
     `<li><a href="${esc(p.href)}"><span class="np-ico">${siteNavIconSvg(p.id, lang)}</span><span class="np-txt"><b>${esc(p.label)}</b><span>${esc(p.blurb)}</span></span></a></li>`;
-  const soon = serviceLines ? siteNavComingSoon(lang) : [];
+  const soon = siteNavComingSoon(lang);
   const soonRow = (p: { label: string; blurb: string }) =>
     `<li class="np-soon"><span class="np-txt"><b>${esc(p.label)} <em class="np-badge">${esc(t.comingSoon)}</em></b><span>${esc(p.blurb)}</span></span></li>`;
-  const services = serviceLines ? siteNavServices(lang) : [];
-  const svc = (sv: SiteNavService) =>
-    `<li><a href="${esc(sv.href)}"><span class="np-txt"><b>${esc(sv.label)}</b><span>${esc(sv.blurb)}</span></span></a></li>`;
   const menu = (title: string, items: string) =>
     `<li class="nav-products"><details><summary>${esc(title)}</summary><ul>${items}</ul></details></li>`;
   const group = (title: string, links: NavLink[], more: { label: string }[] = []) =>
@@ -1069,15 +1051,14 @@ export function siteNavHtml(
     `<nav class="top-nav" aria-label="${esc(t.nav)}">` +
     `<ul class="nav-links">` +
     menu(t.products, products.map(prod).join('') + soon.map(soonRow).join('')) +
-    (services.length ? menu(t.services, services.map(svc).join('')) : '') +
     menu(t.resources, resources.map(li).join('')) +
-    studio.map(li).join('') +
+    menu(t.studio, studio.map(li).join('')) +
     `<li class="nav-end"></li>` +
     menu(login.label, login.items.map(li).join('')) +
     `<li>${a(cta, 'nav-cta')}</li>` +
     `</ul>` +
     `<details class="nav-menu"><summary><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg><span>${esc(t.menu)}</span></summary>` +
-    `<ul>${group(t.products, products, soon)}${services.length ? group(t.services, services) : ''}${group(t.resources, resources)}${group(t.studio, studio)}${group(login.label, login.items)}<li class="menu-cta">${a(cta, 'nav-cta')}</li></ul></details>` +
+    `<ul>${group(t.products, products, soon)}${group(t.resources, resources)}${group(t.studio, studio)}${group(login.label, login.items)}<li class="menu-cta">${a(cta, 'nav-cta')}</li></ul></details>` +
     `</nav>`
   );
 }
@@ -1086,12 +1067,12 @@ const socialHtml = (f: ReturnType<typeof siteFooter>) =>
   `<ul class="sf-social">${f.brand.social
     .map(
       a =>
-        `<li><a href="${esc(a.href)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(a.ariaLabel)}">${esc(a.label)}</a></li>`
+        `<li><a href="${esc(a.href)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(a.ariaLabel)}">${socialIconSvg(a.id)}<span>${esc(a.label)}</span></a></li>`
     )
     .join('')}</ul>`;
 
 const colHtml = (c: SiteFooterColumn) =>
-  `<nav class="sf-col" aria-labelledby="sf-${c.id}"><h2 id="sf-${c.id}">${esc(c.title)}</h2><ul>${c.links
+  `<nav class="sf-col sf-col-${c.id}" aria-labelledby="sf-${c.id}"><h2 id="sf-${c.id}">${esc(c.title)}</h2><ul>${c.links
     .map(l => `<li><a href="${esc(l.href)}">${esc(l.label)}</a></li>`)
     .join('')}</ul></nav>`;
 
@@ -1369,29 +1350,34 @@ export function siteMedalHtml(kind: 'm8' | 'm12' | 'mq' | 'mo' = 'm8'): string {
 
 /**
  * The footer's stylesheet, shared by marketing (inlined by its `Footer`) and docs, help and status (appended to their
- * site stylesheets). A deliberately dark band whatever the page's ground: it defines its own tokens. Five columns from
- * 900px (brand + four link columns), two columns on a phone; logical properties, so it mirrors in Arabic.
+ * site stylesheets). A deliberately dark band whatever the page's ground: it defines its own tokens. Brand + six link columns from
+ * 1200px, three per row from 900px, two columns on a phone (the legal column spans both, in two sub-columns); logical properties, so it mirrors in Arabic.
  */
 export const SITE_FOOTER_CSS = `
 .band-dark{--canvas:${BRAND.colors.night};--panel:#121415;--raise:#181b1c;--line:#2f3435;--line-strong:#6f7775;--fg:#f3f5f4;--muted:#a9b1af;--accent-text:${BRAND.colors.lift};background:${BRAND.colors.night};color:#f3f5f4}
 .sf{margin-top:56px;padding-block:44px 24px}
 .sf a{color:#f3f5f4;text-decoration:none}
 .sf a:hover{color:${BRAND.colors.lift};text-decoration:underline;text-underline-offset:3px}
-.sf-grid{display:grid;gap:32px 24px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.sf-brand{grid-column:1/-1}
-@media (min-width:900px){.sf-grid{grid-template-columns:minmax(220px,1.4fr) repeat(4,minmax(0,1fr))}.sf-brand{grid-column:auto}}
+.sf-grid{display:grid;gap:8px 24px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.sf-brand{grid-column:1/-1;margin-bottom:16px}
+.sf-col-legal{grid-column:1/-1}
+.sf-col-legal ul{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
+@media (min-width:900px){.sf-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.sf-col-legal{grid-column:auto}.sf-col-legal ul{grid-template-columns:minmax(0,1fr)}.sf-brand{margin-bottom:8px}}
+@media (min-width:1200px){.sf-grid{grid-template-columns:minmax(220px,1.5fr) repeat(6,minmax(0,1fr))}.sf-brand{grid-column:auto;margin-bottom:0}}
 .sf-name{display:flex;align-items:center;gap:10px;font-weight:600;margin:0 0 6px}
 .sf-mission{color:#a9b1af;margin:0 0 16px}
 .sf-contact{margin:0;display:grid;gap:10px}
 .sf-contact dt{color:#a9b1af;font-size:.8125rem}
 .sf-contact dd{margin:0}
-.sf-social{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px}
-.sf-social a{display:inline-block;padding:10px 0;min-height:44px;color:#f3f5f4}
-.sf-social a:hover{color:${BRAND.colors.lift}}
-.sf-col h2{font-size:.8125rem;font-weight:600;letter-spacing:.04em;color:${BRAND.colors.lift};margin:0 0 10px}
+.sf-contact a{display:inline-flex;align-items:center;min-height:44px}
+.sf-social{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:nowrap;gap:4px}
+.sf-social a{display:grid;place-items:center;width:44px;height:44px;color:#f3f5f4;border-radius:10px}
+.sf-social a:hover{color:${BRAND.colors.lift};text-decoration:none;background:#181b1c}
+.sf-social span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sf-col h2{font-size:.8125rem;font-weight:600;letter-spacing:.04em;color:${BRAND.colors.lift};margin:0 0 6px}
 html[lang=ar] .sf-col h2{letter-spacing:0}
 .sf-col ul{list-style:none;margin:0;padding:0;display:grid}
-.sf-col a,.sf-col button{display:inline-block;padding:9px 0;min-height:44px;color:#f3f5f4;background:none;border:0;font:inherit;text-align:start;cursor:pointer}
+.sf-col a,.sf-col button{display:inline-flex;align-items:center;padding:6px 0;min-height:44px;color:#f3f5f4;background:none;border:0;font:inherit;text-align:start;cursor:pointer}
 .sf-col button:hover{color:${BRAND.colors.lift};text-decoration:underline;text-underline-offset:3px}
 .sf-bottom{border-top:1px solid #2f3435;margin-top:32px;padding-top:16px}
 .sf-bottom p{margin:0;color:#a9b1af}

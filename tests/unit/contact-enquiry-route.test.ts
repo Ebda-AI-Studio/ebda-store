@@ -93,15 +93,15 @@ describe('validation at the edge', () => {
     expect(m.send).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['marketing', 'Marketing'],
-    ['design', 'Design'],
-    ['events', 'Events'],
-  ])('accepts the service-line topic %s (SERVICES-IA-1) with its label', async (topic, label) => {
-    const res = await post({ ...good(), topic });
-    expect(res.status).toBe(200);
-    expect(m.send.mock.calls[0][0].topicLabel).toBe(label);
-  });
+  it.each(['marketing', 'design', 'events'])(
+    'refuses the removed service-line topic %s (MKT-1130-SERVICES-1)',
+    async topic => {
+      const res = await post({ ...good(), topic });
+      expect(res.status).toBe(400);
+      expect(res.body.error.fields.topic).toBeTruthy();
+      expect(m.send).not.toHaveBeenCalled();
+    }
+  );
 
   it('never echoes visitor text in an error response', async () => {
     const res = await post({ ...good(), email: 'SECRET-MARKER', name: '' });

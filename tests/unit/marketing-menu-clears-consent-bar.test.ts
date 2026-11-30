@@ -33,8 +33,9 @@ describe('phone menu panel vs the cookie bar', () => {
     const rule = phonePanelRule();
     const top = Number(/top:\s*(\d+)px/.exec(rule)![1]);
     const reserved = Number(/max-height:\s*calc\(100dvh - (\d+)px/.exec(rule)![1]);
-    // Phones always get the compact bar (<= 600px); its offset from the bottom of the screen:
-    const barBottom = Number(/bottom:\$\{compact \? (\d+) :/.exec(tracker)![1]);
+    // The bar is docked to the bottom edge (MKT-1130, audit G2: offset 0 on every width)
+    expect(tracker).toMatch(/position:fixed;inset-inline:0;bottom:0;/);
+    const barBottom = 0;
     // panel bottom = top + (vh - reserved - h); bar top = vh - barBottom - h.
     const panelGapFromBottom = reserved - top;
     expect(panelGapFromBottom).toBeGreaterThanOrEqual(barBottom);

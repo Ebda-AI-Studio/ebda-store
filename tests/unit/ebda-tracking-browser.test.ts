@@ -174,7 +174,7 @@ describe('banner', () => {
       createTracker(CFG, window).showBanner();
       const bar = document.getElementById('ebda-consent')!;
       expect(bar.style.padding).toBe('8px 12px');
-      expect(bar.style.bottom).toBe('8px');
+      expect(bar.style.bottom).toBe('0px');
       const buttons = [...(bar.querySelector('div') as HTMLElement).querySelectorAll('button')];
       expect(buttons).toHaveLength(2);
       for (const b of buttons) {
@@ -206,11 +206,14 @@ describe('banner', () => {
     expect(document.getElementById('ebda-consent')).toBeNull();
     expect(t.consent()).toEqual({ v: 1, analytics: true, marketing: false });
   });
-  it('keeps the roomy desktop bar when the viewport is wide', () => {
+  it('MKT-1130 G2: on a wide viewport the bar is one docked row (full width, bottom edge), not a floating card over the hero', () => {
     createTracker(CFG, window).showBanner();
     const bar = document.getElementById('ebda-consent')!;
-    expect(bar.style.padding).toBe('16px');
-    expect(bar.style.bottom).toBe('16px');
+    expect(bar.style.padding).toBe('6px 24px');
+    expect(bar.style.bottom).toBe('0px');
+    expect(bar.style.display).toBe('flex');
+    expect(bar.style.cssText).not.toContain('border-radius');
+    expect(bar.style.cssText).not.toContain('max-width');
   });
   it('publishes its height as --ebda-consent-h (px) while shown and removes it on either answer', () => {
     // Pre-QA sweep finding 8: the fixed bar covered the last row of the phone menu. Page chrome

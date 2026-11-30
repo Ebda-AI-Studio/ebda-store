@@ -1,7 +1,6 @@
-// The Menu's actions (Ruling NAV-MENU-ACTIONS-1), the service-page CTA (Ruling NAV-CTA-2) and the bar's ladder (Ruling
-// NAV-BAR-FIT-1): the CTA and WhatsApp are ONE block, the last item of the Menu; a service page asks for the
-// conversation with a short label, every other page keeps NAV-CTA-1; the CSS that decides which items sit in the bar
-// at each width is still there.
+// The Menu's actions (Ruling NAV-MENU-ACTIONS-1), the one primary action (Ruling MKT-1130-NAV-1, replaces NAV-CTA-1 and
+// NAV-CTA-2) and the bar's ladder (Ruling NAV-BAR-FIT-1): the CTA and WhatsApp are ONE block, the last item of the Menu;
+// the CTA is "Open your store" everywhere; the CSS that decides which items sit in the bar at each width is still there.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -13,23 +12,17 @@ vi.mock('next/font/google', () => {
 });
 
 import type { PageSlug } from '../../apps/marketing/src/lib/site';
-import { SERVICES_PAGE } from '../../apps/marketing/src/lib/services-page';
 
 const LOCALES = ['ar', 'en'] as const;
 type L = (typeof LOCALES)[number];
+// Literals on purpose: the old CTA labels must not come back by pasting them into the shared data.
+const OPEN = { ar: 'افتح متجرك', en: 'Open your store' } as const;
 const CHOOSE = { ar: 'اختار منتجك', en: 'Choose a product' } as const;
-// Literals on purpose: reading the expected label from SERVICES_PAGE would pass with the long sentence pasted back in.
 const TALK = { ar: 'كلّمنا', en: 'Talk to us' } as const;
-const HERO = { ar: 'احكيلنا عن شغلك', en: 'Tell us about your work' } as const;
-const pre = (l: L) => (l === 'ar' ? '' : '/en');
-// Outside a build next/link has no `trailingSlash` setting and drops the slash before `#` or `?`; the built site keeps
-// it (checked in a browser). The comparison ignores that one slash, nothing else.
-const bare = (href: string) => href.replace(/\/(?=[?#])/, '');
 
 afterEach(() => vi.unstubAllEnvs());
 
-async function render(l: L, page: PageSlug, lines: boolean) {
-  if (lines) vi.stubEnv('EBDA_SERVICE_LINES', 'on');
+async function render(l: L, page: PageSlug) {
   vi.resetModules();
   const { Header } = await import('../../apps/marketing/src/components/Header');
   return renderToStaticMarkup(<Header locale={l} page={page} />);
@@ -63,10 +56,10 @@ const link = (html: string, cls: string) =>
 
 describe('header: the Menu ends with one actions block', () => {
   for (const l of LOCALES) {
-    for (const lines of [false, true]) {
+    {
       for (const page of ['', 'store', 'contact'] as PageSlug[]) {
-        it(`${l} /${page} (lines ${lines ? 'on' : 'off'}): language, then CTA + WhatsApp as the last item`, async () => {
-          const items = menuItems(await render(l, page, lines));
+        it(`${l} /${page}: language, then CTA + WhatsApp as the last item`, async () => {
+          const items = menuItems(await render(l, page));
           const last = items.at(-1)!;
           expect(last).toMatch(/^<li class="menu-actions">/);
           expect(items.at(-2)).toMatch(/^<li class="menu-lang">/);
@@ -83,61 +76,48 @@ describe('header: the Menu ends with one actions block', () => {
   }
 });
 
-describe('header: the CTA (NAV-CTA-1, NAV-CTA-2)', () => {
+describe('header: ONE primary action, Open your store (Ruling MKT-1130-NAV-1)', () => {
   for (const l of LOCALES) {
-    it(`${l}: a service page asks for the conversation, in the Menu and in the bar`, async () => {
-      for (const [page, href] of [
-        ['services', `${pre(l)}/contact/#form`],
-        ['services/marketing', `${pre(l)}/contact/?topic=marketing#form`],
-        ['services/design', `${pre(l)}/contact/?topic=design#form`],
-        ['services/events', `${pre(l)}/contact/?topic=events#form`],
-      ] as [PageSlug, string][]) {
-        const html = await render(l, page, true);
+    it(`${l}: every studio page has the one CTA in the bar and in the Menu, to the Store sign-up`, async () => {
+      for (const page of ['', 'about', 'contact', 'store'] as PageSlug[]) {
+        const html = await render(l, page);
         for (const cls of ['menu-start', 'header-start']) {
           const a = link(html, cls);
           expect(a, `${page} ${cls}`).not.toBeNull();
-          expect(bare(a![1]), `${page} ${cls}`).toBe(bare(href));
-          expect(a![2], `${page} ${cls}`).toBe(TALK[l]);
+          expect(a![1], `${page} ${cls}`).toBe('https://store.ebda.app/signup');
+          expect(a![2], `${page} ${cls}`).toBe(OPEN[l]);
         }
         expect(html).not.toContain(CHOOSE[l]);
-        // the hero's full sentence stays on the page: in the bar it pushed the header past the screen edge
-        expect(html).not.toContain(HERO[l]);
+        expect(html).not.toContain(`>${TALK[l]}<`);
+        // the Store's product bar does not repeat it
+        expect(link(html, 'product-cta')).toBeNull();
       }
     });
-    it(`${l}: the header's label is the short one, the hero keeps the sentence`, () => {
-      expect(SERVICES_PAGE[l].headerCta).toBe(TALK[l]);
-      expect(SERVICES_PAGE[l].contactCta).toBe(HERO[l]);
-      expect(SERVICES_PAGE[l].headerCta.length).toBeLessThan(
-        SERVICES_PAGE[l].contactCta.length / 1.5
-      );
+    it(`${l}: the bar carries no WhatsApp shortcut (it is in the Menu and the footer)`, async () => {
+      const html = await render(l, '');
+      const actions = /<div class="header-actions">(.*?)<\/div><\/div><\/header>/s.exec(html)![1];
+      expect(actions).not.toMatch(/data-whatsapp|wa-compact/);
     });
-    it(`${l}: every other studio page keeps "choose a product", lines on or off`, async () => {
-      for (const lines of [false, true]) {
-        for (const page of ['', 'about', 'contact'] as PageSlug[]) {
-          const html = await render(l, page, lines);
-          for (const cls of ['menu-start', 'header-start']) {
-            const a = link(html, cls);
-            expect(a, `${page} ${cls}`).not.toBeNull();
-            expect(a![1], `${page} ${cls}`).toMatch(/#products$/);
-            expect(a![2], `${page} ${cls}`).toBe(CHOOSE[l]);
-          }
-          // the short CTA as its own label (the WhatsApp button's «كلّمنا على واتساب» aria is not that CTA)
-          expect(html).not.toContain(`>${TALK[l]}<`);
-        }
-      }
+    it(`${l}: Products is the first menu and the bar has three menus at most`, async () => {
+      const html = await render(l, '');
+      const bar = /<ul class="nav-links">(.*?)<\/ul><details class="nav-menu">/s.exec(html)![1];
+      const tops = [
+        ...bar.matchAll(/<li class="nav-products"><details><summary[^>]*>(.*?)<\/summary>/g),
+      ].map(m => m[1]);
+      expect(tops).toHaveLength(3);
+      expect(tops[0]).toBe(l === 'ar' ? 'المنتجات' : 'Products');
+      expect(bar).not.toMatch(/الخدمات|Services/);
     });
-    it(`${l}: a product page keeps its own CTA in the Menu and has no studio button in the bar`, async () => {
-      for (const page of ['store', 'whatsapp'] as PageSlug[]) {
-        const html = await render(l, page, true);
-        expect(link(html, 'header-start')).toBeNull();
-        const menu = link(html, 'menu-start');
-        const bar = link(html, 'product-cta');
-        expect(menu, page).not.toBeNull();
-        expect(bar, page).not.toBeNull();
-        expect(menu![1]).toBe(bar![1]);
-        expect(menu![2]).toBe(bar![2]);
-        expect(menu![2]).not.toBe(CHOOSE[l]);
-      }
+    it(`${l}: an Ebda Chat page keeps its own CTA (the product's), no studio button in the bar`, async () => {
+      const html = await render(l, 'whatsapp');
+      expect(link(html, 'header-start')).toBeNull();
+      const menu = link(html, 'menu-start');
+      const bar = link(html, 'product-cta');
+      expect(menu).not.toBeNull();
+      expect(bar).not.toBeNull();
+      expect(menu![1]).toBe(bar![1]);
+      expect(menu![2]).toBe(bar![2]);
+      expect(menu![2]).not.toBe(OPEN[l]);
     });
   }
 });

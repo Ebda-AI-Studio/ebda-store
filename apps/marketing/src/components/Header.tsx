@@ -6,7 +6,6 @@ import {
   siteNavLabels,
   siteNavLogin,
   siteNavProducts,
-  siteNavServices,
   siteNavResources,
   siteNavStudio,
   studioHomeLink,
@@ -14,14 +13,12 @@ import {
   type SiteNavProductId,
 } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
-import { serviceLinesPublished } from '../lib/service-lines';
-import { SERVICES_PAGE } from '../lib/services-page';
 import { comingSoonItems, comingSoonLabels } from '../lib/coming-soon';
 import { NavBehavior } from './NavBehavior';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
 import { HeaderSearch } from './HeaderSearch';
-import { absoluteUrl, productOfPage, pagePath, type Locale, type PageSlug } from '../lib/site';
+import { productOfPage, pagePath, type Locale, type PageSlug } from '../lib/site';
 
 type Page = PageSlug;
 
@@ -83,15 +80,15 @@ function ProductIcon({ id, mirror = false }: { id: SiteNavProductId; mirror?: bo
 }
 
 /**
- * The ONE header (public sites audit 2026-11-03, section 4): the studio bar on every page (wordmark to the studio home,
- * Products, Resources, About, Contact, language, Log in, the studio CTA) and, only on a product page, the product bar
- * under it. Its data is the brand module's (`siteNav*`, `productBar`), the same that docs, help and status render.
- * `offHome` is kept for the 404 call site: every link is absolute now, so it changes nothing.
+ * The ONE header (public sites audit 2026-11-03, section 4; slimmed 2026-11-30, Ruling MKT-1130-NAV-1): the studio bar on every page
+ * (wordmark to the studio home, then Products first, Resources, Studio (About, Contact), search, language, Log in and ONE primary
+ * action, "Open your store") and, only on a product page, the product bar under it. Its data is the brand module's (`siteNav*`,
+ * `productBar`), the same that docs, help and status render. `offHome` is kept for the 404 call site: every link is absolute now.
  *
- * The CTA: "Choose a product" (Ruling NAV-CTA-1) everywhere except a service page, where it asks for the conversation
- * and opens the contact form with that service preselected (Ruling NAV-CTA-2). In the Menu the CTA and WhatsApp are one
- * block, the LAST item, pinned to the panel's bottom edge by CSS (chrome.css, Ruling NAV-MENU-ACTIONS-1). Which items
- * sit in the bar and which in the Menu at each width is CSS too (chrome.css, Ruling NAV-BAR-FIT-1): both are rendered.
+ * On an Ebda Store page the header's own CTA is the Store action, so the product bar carries no second copy; on an Ebda Chat page the
+ * bar's CTA is the one action. In the Menu the CTA and WhatsApp are one block, the LAST item, pinned to the panel's bottom edge by CSS
+ * (chrome.css, Ruling NAV-MENU-ACTIONS-1). Which items sit in the bar and which in the Menu at each width is CSS too (chrome.css,
+ * Ruling NAV-BAR-FIT-1): both are rendered.
  */
 export function Header({ locale, page = '' }: { locale: Locale; page?: Page; offHome?: boolean }) {
   const c = COPY[locale];
@@ -108,29 +105,11 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
   const bar = kind === 'studio' ? null : productBar(kind, lang);
   const here = pagePath(locale, page).replace(/\/?$/, '/');
   const cur = (l: NavLink) => !!l.path && l.path === here;
-  // Services dropdown + coming-soon Products items (SERVICES-IA-1): present only when the service lines are published
-  // (build flag EBDA_SERVICE_LINES=on); when off, both are absent and the header is exactly the studio's.
-  const services = serviceLinesPublished() ? siteNavServices(lang) : null;
-  const servicesLabel = SERVICES_PAGE[locale].nav;
   const soon = comingSoonItems(locale);
   const soonLabel = comingSoonLabels(locale).label;
-  const svcHere = page === 'services' || page.startsWith('services/');
-  const svcCur = (l: NavLink) =>
-    l.id === 'all' ? page === 'services' : l.id === 'core' ? false : page === `services/${l.id}`;
-  // A service page asks for the conversation, not for a product (Ruling NAV-CTA-2): the same link as the page's own
-  // hero button, so the contact form opens with this service preselected. The label is the short one: the hero says
-  // the full sentence, the bar has room for two words.
-  const line = page.startsWith('services/') ? page.slice('services/'.length) : '';
-  const contact = `${line ? `?topic=${line}` : ''}#form`;
-  const primary: NavLink =
-    services && svcHere
-      ? {
-          id: 'cta',
-          label: SERVICES_PAGE[locale].headerCta,
-          path: `${pagePath(locale, 'contact')}/${contact}`,
-          href: `${absoluteUrl(pagePath(locale, 'contact'))}${contact}`,
-        }
-      : cta;
+  const studioHere = studio.some(cur);
+  const primary: NavLink = cta;
+  const headerCta = !bar || kind === 'store';
   return (
     <header className="site-header">
       <div className="wrap header-row">
@@ -170,25 +149,6 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
                 </ul>
               </details>
             </li>
-            {services && (
-              <li className="nav-products nav-services">
-                <details>
-                  <summary aria-current={svcHere ? 'page' : undefined}>{servicesLabel}</summary>
-                  <ul>
-                    {services.map(sv => (
-                      <li key={sv.id}>
-                        <PageLink href={sv.path!} aria-current={svcCur(sv) ? 'page' : undefined}>
-                          <span className="np-txt">
-                            <b>{sv.label}</b>
-                            <span>{sv.blurb}</span>
-                          </span>
-                        </PageLink>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            )}
             <li className="nav-products">
               <details>
                 <summary>{t.resources}</summary>
@@ -201,11 +161,18 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
                 </ul>
               </details>
             </li>
-            {studio.map(s => (
-              <li key={s.id}>
-                <NavA locale={locale} l={s} current={cur(s)} />
-              </li>
-            ))}
+            <li className="nav-products">
+              <details>
+                <summary aria-current={studioHere ? 'page' : undefined}>{t.studio}</summary>
+                <ul>
+                  {studio.map(s => (
+                    <li key={s.id}>
+                      <NavA locale={locale} l={s} current={cur(s)} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </li>
           </ul>
           <details className="nav-menu">
             <summary>
@@ -238,18 +205,6 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
                   ))}
                 </ul>
               </li>
-              {services && (
-                <li className="menu-group">
-                  <p>{servicesLabel}</p>
-                  <ul>
-                    {services.map(sv => (
-                      <li key={sv.id}>
-                        <NavA locale={locale} l={sv} current={svcCur(sv)} />
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              )}
               <li className="menu-group">
                 <p>{t.resources}</p>
                 <ul>
@@ -325,8 +280,9 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
               </details>
             </div>
           )}
-          <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} compact />
-          {!bar && <NavA locale={locale} l={primary} className="btn btn-primary header-start" />}
+          {headerCta && (
+            <NavA locale={locale} l={primary} className="btn btn-primary header-start" />
+          )}
         </div>
       </div>
       {bar && (
@@ -346,7 +302,9 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
                 </li>
               ))}
             </ul>
-            <NavA locale={locale} l={bar.cta} className="btn btn-primary btn-sm product-cta" />
+            {kind !== 'store' && (
+              <NavA locale={locale} l={bar.cta} className="btn btn-primary btn-sm product-cta" />
+            )}
           </div>
         </div>
       )}

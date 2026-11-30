@@ -2,7 +2,7 @@
  * Every marketing page ships structured data (pre-QA sweep 2026-11-09, finding 4: 26 of 64 pages had none).
  * The walk reads the route DIRECTORY, not a list: a page added later without JSON-LD fails here.
  */
-import { describe, it, expect, vi, afterAll } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -12,10 +12,6 @@ vi.mock('next/font/google', () => {
   const font = () => ({ className: '', variable: '', style: {} });
   return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font };
 });
-// the /services routes answer notFound() unless the lines are built (SERVICES-IA-1); the flag is read when the page renders
-vi.hoisted(() => vi.stubEnv('EBDA_SERVICE_LINES', 'on'));
-afterAll(() => vi.unstubAllEnvs());
-
 import { pageJsonLd } from '../../apps/marketing/src/lib/seo';
 import { SITE_URL } from '../../apps/marketing/src/lib/site';
 
@@ -32,7 +28,7 @@ const nodesOf = (doc: Record<string, unknown>) =>
 
 describe('every marketing page renders JSON-LD', () => {
   const pages = walk(APP).filter(f => /[\\/]page\.tsx$/.test(f) && !f.includes('_not-found'));
-  it('finds the route files', () => expect(pages.length).toBeGreaterThanOrEqual(64));
+  it('finds the route files', () => expect(pages.length).toBeGreaterThanOrEqual(56));
   for (const file of pages) {
     const rel = path.relative(APP, file);
     it(rel, async () => {
@@ -44,6 +40,14 @@ describe('every marketing page renders JSON-LD', () => {
       for (const d of docs) expect(d['@context']).toBe('https://schema.org');
       for (const n of docs.flatMap(nodesOf))
         expect(n['@type'], `${rel} has an untyped node`).toBeTruthy();
+      // MKT-1130 (audit G8): ONE Organization per page, and no node id twice, however many scripts the page ships
+      const all = docs.flatMap(nodesOf);
+      expect(
+        all.filter(n => n['@type'] === 'Organization').length,
+        `${rel} emits Organization more than once`
+      ).toBeLessThanOrEqual(1);
+      const ids = all.map(n => n['@id']).filter(Boolean);
+      expect(new Set(ids).size, `${rel} repeats a JSON-LD @id`).toBe(ids.length);
       // every page is tied to the studio Organization, under the one id the whole site shares (defined, or pointed at as provider/publisher)
       expect(blocks.join(''), `${rel} does not name the studio Organization`).toContain(
         `${SITE_URL}/#organization`
@@ -88,7 +92,7 @@ describe('pageJsonLd', () => {
     }
   });
 
-  it('only the Services index lists the offers; legal/contact/credits name the Organization by identity (MKT-LEGAL-HTML-BUDGET-2)', () => {
+  it('legal/contact/credits name the Organization by identity, without its offers (MKT-LEGAL-HTML-BUDGET-2)', () => {
     const org = (doc: unknown) => nodesOf(doc).find(n => n['@type'] === 'Organization')!;
     for (const locale of ['ar', 'en'] as const) {
       expect(
@@ -97,9 +101,6 @@ describe('pageJsonLd', () => {
       expect(
         org(pageJsonLd(locale, 'contact', 'a', 'b', { type: 'ContactPage' }))
       ).not.toHaveProperty('knowsAbout');
-      expect(
-        org(pageJsonLd(locale, 'services', 'a', 'b', { type: 'CollectionPage' }))
-      ).toHaveProperty('makesOffer');
     }
   });
 

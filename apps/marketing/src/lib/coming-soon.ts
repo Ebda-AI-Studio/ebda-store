@@ -1,21 +1,12 @@
 import { BRAND } from '@ebda/shared/brand';
-import { serviceLinesPublished } from './service-lines';
 import type { Locale } from './site';
 
 /**
- * The COMING SOON product cards in the studio home's Products area (Ruling SERVICES-IA-1, coordinator addition 2026-11-09). They show
- * only when the service lines are PUBLISHED (the same one reveal, `EBDA_SERVICE_LINES=on`). Live products (Ebda Store, Ebda Chat)
- * are unchanged and still the only ones in the nav and the footer (BRAND-ARCH-1). Honest wording: no dates, no prices, no waitlist
- * form; the "notify me" CTA opens the studio contact form with the `products` topic preselected.
- * DRAFT until Ahmad approves: the Arabic product names, every blurb and fact.
- * SOFTWARE only: the Products area is for software; the studio's on-the-ground services live under Services.
- * Only Ebda CRM and Ebda ERP are "coming soon" (Ahmad 2026-11-10, Ruling COMING-SOON-CRM-ERP-1; 2026-11-11 public-copy rule: nothing else is
- * ever announced as coming). A card only offers "notify me": the <label>.ebda.app coming-soon pages stay live (Ruling SUBDOMAIN-SOON-2)
- * but are never linked as "visit" (Ruling COMING-SOON-NO-VISIT-1: a visit link reads as if the product exists). DRAFT until Ahmad approves: the CRM and ERP blurbs and facts (plain
- * descriptions only; no dates, prices or feature promises).
+ * The COMING SOON product cards in the studio home's Products area and the Products menu: only Ebda CRM and Ebda ERP (Ahmad 2026-11-10,
+ * Ruling COMING-SOON-CRM-ERP-1; 2026-11-11 public-copy rule: nothing else is ever announced as coming). Always shown (the old
+ * flag is gone, Ruling MKT-1130-SERVICES-1). A card only offers "notify me": the <label>.ebda.app coming-soon pages stay live (Ruling
+ * SUBDOMAIN-SOON-2) but are never linked as "visit" (Ruling COMING-SOON-NO-VISIT-1). Plain descriptions only; no dates, prices or promises.
  */
-export const comingSoonVisible = () => serviceLinesPublished();
-
 export type ComingSoonId = 'crm' | 'erp';
 export type ComingSoon = {
   id: ComingSoonId;
@@ -86,9 +77,8 @@ export const comingSoonLabels = (locale: Locale) => ({
   notify: COPY[locale].notify,
 });
 
-/** The cards to show for a locale (empty unless published). */
+/** The cards to show for a locale. */
 export function comingSoonItems(locale: Locale): ComingSoon[] {
-  if (!comingSoonVisible()) return [];
   const ids: ComingSoonId[] = ['crm', 'erp'];
   return ids.map(id => {
     const b = BRAND.comingProducts.find(p => p.id === id)!;

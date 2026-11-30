@@ -212,7 +212,7 @@ Build-time only (the site is a static export; values are inlined by `next build`
 - `NEXT_PUBLIC_EBDA_META_PIXEL_ID` — Ebda's own Meta Pixel id (GitHub repo variable). Unset = no Meta script.
 - `NEXT_PUBLIC_POSTHOG_KEY` (secret in the workflow) / `NEXT_PUBLIC_POSTHOG_HOST` (variable, default `https://eu.i.posthog.com`) — PostHog funnel. Unset = no PostHog script.
 - Both load only after the cookie banner is accepted. See `docs/ebda/ads-tracking.md`.
-- `EBDA_SERVICE_LINES` — **new (2026-11-09, Ruling SERVICES-IA-1), unset = `off` in production.** Build-time flag for the Services nav item, `/services` and the three service-line pages (Marketing, Design, Events), the coming-soon product cards and the home band. `off` (default): none of it exists (404, no nav, sitemap, llms.txt or JSON-LD entry). `preview`: pages built but `noindex` and unlisted (`npm run build:preview -w apps/marketing`, then `npm start`, or a never-promoted Worker version). `on`: publish everything together (`npm run build:services-on`). Go-live = set the repo variable `EBDA_SERVICE_LINES` to `on` (`cf-marketing-deploy.yml` passes it to the build) and re-run the deploys of marketing, help, docs and status (all four read the same variable; help and docs at build, status as a Worker var).
+- `EBDA_SERVICE_LINES` — **removed (2026-11-30, Ruling MKT-1130-SERVICES-1).** The marketing, design and events service lines and the `/services` pages are gone from ebda.app; `/services` and `/services/*` answer a 301 to the home page. Nothing reads this variable any more: the repo variable can be deleted. The coming-soon CRM and ERP cards are always shown.
 
 ## Web (Cloudflare Worker `ebda-web`)
 

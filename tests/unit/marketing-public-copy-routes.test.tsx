@@ -13,7 +13,6 @@ vi.mock('next/font/google', () => {
   const font = () => ({ className: '', variable: '', style: {} });
   return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font };
 });
-vi.hoisted(() => vi.stubEnv('EBDA_SERVICE_LINES', 'on'));
 afterAll(() => vi.unstubAllEnvs());
 
 const APP = path.resolve(__dirname, '../../apps/marketing/src/app');
@@ -37,7 +36,7 @@ const chunks = (html: string) =>
 
 describe('no upcoming claim outside CRM/ERP on any page or in its JSON-LD', () => {
   const pages = walk(APP).filter(f => /[\\/]page\.tsx$/.test(f) && !f.includes('_not-found'));
-  it('finds the route files', () => expect(pages.length).toBeGreaterThanOrEqual(64));
+  it('finds the route files', () => expect(pages.length).toBeGreaterThanOrEqual(56));
   for (const file of pages) {
     it(path.relative(APP, file), async () => {
       const { default: Page } = await import(file);

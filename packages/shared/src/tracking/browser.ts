@@ -268,17 +268,18 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     bar.setAttribute('role', 'dialog');
     bar.setAttribute('aria-label', t.label);
     bar.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    // COOKIE-UI-1: the same bar as the store (words and order from consent-ui.ts). On a phone it is one compact
-    // bar (<= 12% of the viewport): a short sentence with the Customize link, then Reject and Accept as equals.
+    // COOKIE-UI-1: the same words and order as the store (consent-ui.ts). MKT-1130 (audit G2): the bar is DOCKED to the bottom edge,
+    // full width, one row (sentence + Customize link on the start side, Reject and Accept as equals on the end side). It was a floating
+    // card that sat over the home hero and its CTA at first paint. On a phone the same row is compact (<= 12% of the viewport).
     const compact =
       typeof win.matchMedia === 'function' && win.matchMedia('(max-width:600px)').matches;
     bar.style.cssText =
-      `position:fixed;inset-inline:${compact ? 8 : 16}px;bottom:${compact ? 8 : 16}px;z-index:2147483000;max-width:640px;margin-inline:auto;` +
-      `background:${BRAND.colors.night};color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:12px;` +
-      `padding:${compact ? '8px 12px' : '16px'};font:${compact ? '12px/1.5' : '14px/1.6'} ${BRAND.fonts.stacks.arabic};box-shadow:0 8px 32px rgba(0,0,0,.4)`;
+      `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;display:flex;align-items:center;gap:${compact ? 8 : 16}px;` +
+      `background:${BRAND.colors.night};color:#fff;border-top:1px solid rgba(255,255,255,.18);` +
+      `padding:${compact ? '8px 12px' : '6px 24px'};font:${compact ? '12px/1.4' : '14px/1.5'} ${BRAND.fonts.stacks.arabic}`;
     const linkCss = `color:${BRAND.colors.gold};text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:7px 6px;margin:-7px -6px;font:inherit;cursor:pointer`; // 32px target, line box unchanged (tap-target floor)
     const p = doc.createElement('p');
-    p.style.margin = compact ? '0 0 6px' : '0 0 12px';
+    p.style.cssText = 'margin:0;flex:1 1 auto;min-width:0';
     p.textContent = `${t.text} `;
     if (config.privacyUrl) {
       const a = doc.createElement('a');
@@ -294,7 +295,9 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     custom.style.cssText = linkCss;
     p.appendChild(custom);
     const row = doc.createElement('div');
-    row.style.cssText = compact ? 'display:flex;gap:8px' : 'display:flex;gap:8px;flex-wrap:wrap';
+    row.style.cssText = compact
+      ? 'display:flex;gap:6px;flex:none'
+      : 'display:flex;gap:8px;flex-wrap:wrap;flex:none';
     // The bar is fixed over the page, so page chrome that reaches the bottom of the screen (the
     // phone menu panel) has to stop above it. Publish the bar's height on the root element as
     // `--ebda-consent-h` (px) while it is shown, and take it away with the bar. The name and the
@@ -343,6 +346,9 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       save.style.cssText = btnCss + ';flex:1 0 100%';
       save.addEventListener('click', () => answer(an.i.checked, mkt.i.checked));
       row.replaceChildren(an.l, mkt.l, save);
+      // the per-purpose choices need room: the docked row may wrap now
+      bar.style.flexWrap = 'wrap';
+      row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;flex:1 1 100%';
       custom.remove();
     });
     bar.append(p, row);

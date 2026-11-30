@@ -87,10 +87,10 @@ describe('marketing nav', () => {
     expect(pos.every(p => p > 0)).toBe(true);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
   });
-  it('header: the master brand lockup plus a Products menu naming only the live products, Ebda Store and Ebda Chat (BRAND-ARCH-1)', () => {
-    for (const [html, studio, store, wa, soon] of [
-      [ar, 'ابدأ ستوديو للذكاء الاصطناعي', 'ابدأ ستور', 'ابدأ شات', /قريب/],
-      [en, 'Ebda AI Studio', 'Ebda Store', 'Ebda Chat', /coming soon/i],
+  it('header: the master brand lockup plus a Products menu naming the live products first (Ebda Store, Ebda Chat) and CRM/ERP only as coming soon (BRAND-ARCH-1)', () => {
+    for (const [html, studio, store, wa] of [
+      [ar, 'ابدأ ستوديو للذكاء الاصطناعي', 'ابدأ ستور', 'ابدأ شات'],
+      [en, 'Ebda AI Studio', 'Ebda Store', 'Ebda Chat'],
     ] as const) {
       const wm = html.match(/<a class="wordmark".*?<\/a>/s)![0];
       expect(wm).toContain(`>${studio}</span>`);
@@ -98,14 +98,15 @@ describe('marketing nav', () => {
       expect(menu).toContain(`<b>${store}</b>`);
       expect(menu).toContain(`<b>${wa}</b>`);
       expect(menu.match(/<a /g)).toHaveLength(2);
-      expect(menu).not.toMatch(soon);
-      expect(menu).not.toMatch(/CRM|ERP/);
+      expect(menu.indexOf(`<b>${store}</b>`)).toBeLessThan(menu.indexOf(`<b>${wa}</b>`));
+      expect(menu.match(/data-coming-soon="(crm|erp)"/g)).toHaveLength(2);
     }
   });
-  it('footer: no competitor compare links (Ahmad 2026-10-23)', () => {
+  it('footer: the Compare and A-store-for columns link every compare and vertical page (MKT-1130-NAV-1, supersedes the 2026-10-23 no-compare note)', () => {
     for (const html of [ar, en]) {
       const footer = html.match(/<footer class="site-footer.*?<\/footer>/s)![0];
-      expect(footer).not.toMatch(/href="[^"]*\/compare\//);
+      expect(footer.match(/href="[^"]*\/compare\/[a-z]+\/?"/g)).toHaveLength(6);
+      expect(footer.match(/href="[^"]*\/for\/[a-z]+\/?"/g)).toHaveLength(5);
     }
   });
   it('Log in lists each product login; the Store page CTA is its own signup (NAV-CTA-1: product pages keep their CTA)', () => {
@@ -116,9 +117,11 @@ describe('marketing nav', () => {
       expect(html).toMatch(/<a href="https:\/\/store\.ebda\.app\/login">/);
       // a Store page logs in to the Store only (the studio's own pages list both products)
       expect(html).not.toContain('wa.ebda.app');
+      // the Store's CTA is the header's own (one primary action); the product bar does not repeat it
       expect(html).toMatch(
-        /<a href="https:\/\/store\.ebda\.app\/signup" class="btn btn-primary btn-sm product-cta">/
+        /<a href="https:\/\/store\.ebda\.app\/signup" class="btn btn-primary header-start">/
       );
+      expect(html).not.toContain('product-cta');
     }
     expect(en).toContain('>Log in<');
     expect(en).toContain('>Open your store<');
@@ -568,7 +571,7 @@ describe('marketing SEO and trust surface', () => {
     const g = jsonLd('en')['@graph'];
     expect(g.map(n => n['@type'])).toEqual([
       'Organization',
-      'Organization',
+      'Brand',
       'WebSite',
       'SoftwareApplication',
       'FAQPage',
