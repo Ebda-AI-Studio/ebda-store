@@ -115,26 +115,16 @@ describe('setup card', () => {
     );
   });
 
-  it('offers manual ticks only where the API allows them: next step, optional row, undo (never on data-derived items)', async () => {
-    const upToShipping = ['add_product', 'brand', 'shipping'];
-    apiGet.mockResolvedValue({ data: guide(upToShipping), error: null });
-    render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
-    await screen.findByText('onboarding.setupGuide.items.payment.title');
-    const mark = 'onboarding.setupGuide.markDone';
-    const undo = 'onboarding.setupGuide.markUndone';
-    // data-derived rows: no tick, done or not
-    expect(row('add_product').textContent).not.toContain(undo);
-    expect(row('brand').textContent).not.toContain(mark);
-    expect(row('test_order').textContent).not.toContain(mark);
-    // payment is the next step and manual; domain is manual and optional
-    expect(row('payment').textContent).toContain(mark);
-    expect(row('domain').textContent).toContain(mark);
-    cleanup();
-    // payment open but not next: not offered (it would bury the one action)
+  it('offers manual ticks on every manual row at any time, never on data-derived items', async () => {
     apiGet.mockResolvedValue({ data: guide(['add_product']), error: null });
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     await screen.findByText('onboarding.setupGuide.items.brand.title');
-    expect(row('payment').textContent).not.toContain(mark);
+    const mark = 'onboarding.setupGuide.markDone';
+    expect(row('add_product').textContent).not.toContain(mark);
+    expect(row('brand').textContent).not.toContain(mark);
+    expect(row('shipping').textContent).not.toContain(mark);
+    expect(row('test_order').textContent).not.toContain(mark);
+    expect(row('payment').textContent).toContain(mark);
     expect(row('domain').textContent).toContain(mark);
   });
 
@@ -155,8 +145,9 @@ describe('setup card', () => {
     expect(row('payment').textContent).toContain('onboarding.setupGuide.markUndone');
   });
 
-  it('copying the store link marks "share" done through the API', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
+  it('copying the store link marks "share" done only AFTER the clipboard write resolves', async () => {
+    let resolve!: () => void;
+    const writeText = vi.fn().mockReturnValue(new Promise<void>(r => (resolve = r)));
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     apiGet.mockResolvedValue({ data: guide([]), error: null });
     apiPut.mockResolvedValue({ data: guide(['share']), error: null });
@@ -164,11 +155,30 @@ describe('setup card', () => {
     await screen.findByText('onboarding.setupGuide.items.share.title');
     fireEvent.click(row('share').querySelector('button') as HTMLButtonElement);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://shop.ebda.app'));
+    expect(apiPut).not.toHaveBeenCalled();
+    resolve();
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/setup-guide/items/share', {
         done: true,
       })
     );
+    // feedback appears even though the share row was collapsed (not the next step)
+    expect((await screen.findAllByText('onboarding.setupGuide.copied')).length).toBeGreaterThan(0);
+  });
+
+  it('a blocked clipboard shows the link to copy by hand and does NOT mark share done', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    apiGet.mockResolvedValue({ data: guide([]), error: null });
+    render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
+    await screen.findByText('onboarding.setupGuide.items.share.title');
+    fireEvent.click(row('share').querySelector('button') as HTMLButtonElement);
+    const alert = await screen.findByText('onboarding.setupGuide.copyFailed');
+    expect(alert).toBeTruthy();
+    expect((screen.getByDisplayValue('https://shop.ebda.app') as HTMLInputElement).readOnly).toBe(
+      true
+    );
+    expect(apiPut).not.toHaveBeenCalled();
   });
 
   it('hides via the API (persisted) and can be shown again; reports visibility to the page', async () => {

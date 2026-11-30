@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ChevronRight, CircleCheck } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 import {
   SETUP_GUIDE_ITEMS,
   type SetupGuideItemState,
@@ -34,7 +35,7 @@ export function SetupGuideCard({
   const [guide, setGuide] = useState<SetupGuideState | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   const base = `/api/v1/stores/${storeId}/setup-guide`;
 
@@ -69,13 +70,17 @@ export function SetupGuideCard({
   }
 
   async function copyLink(markShare: boolean) {
+    setCopyState('idle');
     try {
-      await navigator.clipboard?.writeText(storeUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      if (!navigator.clipboard) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(storeUrl);
     } catch {
-      // Clipboard blocked: the link is still on the store page; do not pretend it was copied.
+      // Blocked or unavailable: say so, show the link to copy by hand, and do NOT mark "share" done.
+      setCopyState('failed');
+      return;
     }
+    setCopyState('copied');
+    window.setTimeout(() => setCopyState('idle'), 2500);
     if (markShare) void setManual('share', true);
   }
 
@@ -130,6 +135,31 @@ export function SetupGuideCard({
     );
   }
 
+  const copyFeedback = (
+    <>
+      <p role="status" className="sr-only">
+        {copyState === 'copied' ? t('copied') : ''}
+      </p>
+      {copyState === 'copied' && (
+        <p aria-hidden="true" className="mt-3 text-sm text-success-ink">
+          {t('copied')}
+        </p>
+      )}
+      {copyState === 'failed' && (
+        <div role="alert" className="mt-3 text-sm text-foreground">
+          <p>{t('copyFailed')}</p>
+          <input
+            readOnly
+            dir="ltr"
+            value={storeUrl}
+            onFocus={e => e.currentTarget.select()}
+            className={FIELD_CLASSES}
+          />
+        </div>
+      )}
+    </>
+  );
+
   const dismissButton = (
     <Button
       variant="ghost"
@@ -162,11 +192,12 @@ export function SetupGuideCard({
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" type="button" onClick={() => void copyLink(false)}>
-              {copied ? t('copied') : t('successCopy')}
+              {t('successCopy')}
             </Button>
             {dismissButton}
           </div>
         </section>
+        {copyFeedback}
         {shippingWarning}
       </>
     );
@@ -262,13 +293,8 @@ export function SetupGuideCard({
             const action = t(`items.${item.key}.action` as Parameters<typeof t>[0]);
             const href = `/stores/${storeId}/${def.href}`;
             const main = rowMain(item, expanded);
-            // A manual tick is offered on the next step, on the optional row (never "next") and to undo a done one:
-            // not on every open row, which would bury the one action.
-            const showManual =
-              item.manual &&
-              item.key !== 'share' &&
-              !item.fromData &&
-              (expanded || item.optional || item.done);
+            // Same availability as before the redesign: every manual, non-data row, any time.
+            const showManual = item.manual && item.key !== 'share' && !item.fromData;
 
             let rowEl: ReactNode;
             let actionEl: ReactNode = null;
@@ -285,7 +311,7 @@ export function SetupGuideCard({
               );
               actionEl = (
                 <Button type="button" onClick={() => void copyLink(!item.done)}>
-                  {copied ? t('copied') : action}
+                  {action}
                 </Button>
               );
             } else if (item.key === 'test_order') {
@@ -348,6 +374,7 @@ export function SetupGuideCard({
             );
           })}
         </ul>
+        {copyFeedback}
       </section>
       {shippingWarning}
     </>

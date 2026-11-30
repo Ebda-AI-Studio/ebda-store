@@ -62,13 +62,13 @@ describe('account menu', () => {
     expect(outside).toEqual([trigger]);
   });
 
-  it('holds the items in order: role line, security, focus mode (checkbox), theme, contact, sign out', () => {
+  it('holds the items in order: role line, security, focus mode, theme, contact, sign out', () => {
     setup();
     const menu = screen.getByRole('menu', { hidden: true });
     expect(menu.firstElementChild?.textContent).toBe('components.adminLayout.storeAdmin');
     expect(items().map(i => i.getAttribute('role'))).toEqual([
       'menuitem',
-      'menuitemcheckbox',
+      'menuitem',
       'menuitem',
       'menuitem',
       'menuitem',

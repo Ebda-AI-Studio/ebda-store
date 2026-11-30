@@ -42,7 +42,7 @@ export function SidebarFooter({
   userRole,
 }: SidebarFooterProps) {
   const t = useT('components.adminLayout');
-  const { enterFocusMode, isFocused } = useFocusMode();
+  const { enterFocusMode } = useFocusMode();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -143,8 +143,7 @@ export function SidebarFooter({
         {storeId && (
           <button
             type="button"
-            role="menuitemcheckbox"
-            aria-checked={isFocused}
+            role="menuitem"
             tabIndex={-1}
             onClick={run(() => enterFocusMode(storeId))}
             className={`${ITEM} items-start py-2`}
@@ -225,11 +224,10 @@ export function SidebarFooter({
             {name}
           </span>
           <span
-            dir="ltr"
             title={user?.email ?? undefined}
-            className="block truncate text-xs text-muted-foreground rtl:text-right"
+            className="block truncate text-start text-xs text-muted-foreground"
           >
-            {user?.email}
+            <bdi dir="ltr">{user?.email}</bdi>
           </span>
         </span>
         <ChevronsUpDown

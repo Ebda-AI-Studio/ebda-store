@@ -9,6 +9,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { navItemClasses } from '../../apps/admin/src/components/ui/tokens';
 import { BUTTON_SIZES } from '../../apps/admin/src/components/ui/Button';
+import {
+  buildStoreAdminNav,
+  type NavLabels,
+} from '../../apps/admin/src/components/admin-layout/buildStoreAdminNav';
 import ar from '../../apps/admin/src/i18n/messages/ar.json';
 import en from '../../apps/admin/src/i18n/messages/en.json';
 
@@ -49,8 +53,14 @@ describe('sidebar budget (B3.2): 9 nav items fit at 700px', () => {
     expect([header, itemH, gap, footer]).toEqual([56, 44, 4, 57]);
     expect(searchRow).toBe(48);
   });
+  // The item count comes from the REAL store nav config: a tenth item must fail this test, not silently scroll.
+  const labels = new Proxy({}, { get: (_t, k) => String(k) }) as NavLabels;
+  const count = buildStoreAdminNav('s1', labels).filter(i => !i.superAdminOnly).length;
+  it('the real store nav has exactly 9 items', () => {
+    expect(count).toBe(9);
+  });
   it('totals at most the 700px viewport (and 726px), also with the super-admin 32px row', () => {
-    const total = header + searchRow + navPad + 9 * itemH + 8 * gap + footer;
+    const total = header + searchRow + navPad + count * itemH + (count - 1) * gap + footer;
     expect(total).toBeLessThanOrEqual(700);
     expect(total + 8 + 32).toBeLessThanOrEqual(700);
   });
