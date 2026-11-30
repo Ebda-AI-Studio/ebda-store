@@ -54,6 +54,7 @@ import { Model3dChip } from '../../components/commerce/Model3dChip';
 import { useRenderNow } from '../../contexts/RenderClockContext';
 import { MissingImage } from './MissingImage';
 import { CARD_CAROUSEL_SIZES } from '../../lib/image-sizes';
+import { StarterSlot } from './StarterSlot';
 
 /**
  * Horizontal-scroll product strip. Card chrome + CTA pill style vary per pack:
@@ -268,7 +269,7 @@ function SharedProductCarousel({
     smoothScrollLeftBy(el, sign * step);
   };
 
-  if (products.length === 0) return null;
+  if (products.length === 0) return <StarterSlot section="products" pack={pack} />;
 
   return (
     // ProductCarousel is the primary "New Arrivals" + "Best Sellers"
@@ -278,6 +279,7 @@ function SharedProductCarousel({
     <section className="px-4 sm:px-6 lg:px-8" dir={isRtl ? 'rtl' : 'ltr'} data-zone="products">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
+          sectionType="product-carousel"
           title={title}
           titleAr={titleAr}
           kicker={kicker}

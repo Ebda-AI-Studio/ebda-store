@@ -8,6 +8,10 @@ const h = vi.hoisted(() => ({
   send: vi.fn(),
   queued: [] as Array<() => Promise<unknown>>,
   importCodRemittances: vi.fn(),
+  alert: vi.fn(),
+}));
+vi.mock('@api/services/alerts.service', () => ({
+  sendAlert: (...a: unknown[]) => h.alert(...a),
 }));
 
 vi.mock('@ebda/database', () => ({ prisma: {} }));
@@ -29,6 +33,16 @@ vi.mock('@api/lib/after-tenant-commit', () => ({
   },
 }));
 
+const REPOSTED = {
+  entries: 0,
+  lines: 0,
+  stillPending: 0,
+  skipped: [],
+  courierPayable: [],
+  courierPayableChanged: [],
+  beforeCutover: [],
+  beforeCutoverChanged: false,
+};
 const CSV = 'tracking_number,collected,fee,date,reference\nT1,50.00,0.00,2026-10-01,L1';
 
 beforeEach(() => {
@@ -41,6 +55,19 @@ beforeEach(() => {
     unmatched: 0,
     settled: [{ orderId: 'o1', paymentId: 'p1' }],
     flagged: [],
+    journal: {
+      posted: false,
+      skipped: 'accounting_disabled',
+      bank: 0,
+      fees: 0,
+      applied: 0,
+      unapplied: 0,
+      lineCount: 0,
+      heldForReview: 0,
+      postingPending: false,
+    },
+    heldDuplicates: [],
+    reposted: REPOSTED,
   });
 });
 
@@ -65,9 +92,57 @@ describe('COD statement fan-out', () => {
       unmatched: 0,
       settled: [],
       flagged: [],
+      journal: {
+        posted: false,
+        skipped: 'accounting_disabled',
+        bank: 0,
+        fees: 0,
+        applied: 0,
+        unapplied: 0,
+        lineCount: 0,
+        heldForReview: 0,
+        postingPending: false,
+      },
+      heldDuplicates: [],
+      reposted: REPOSTED,
     });
     const { CodReconciliationService } = await import('@api/services/cod-reconciliation.service');
     await new CodReconciliationService().importSettlement('s1', 'bosta', CSV);
     expect(h.queued).toHaveLength(0);
+  });
+
+  it('a posting that failed is alerted (P1) and the response says posting is pending; accounting off is alerted too', async () => {
+    const base = await h.importCodRemittances();
+    h.importCodRemittances.mockResolvedValue({
+      ...base,
+      settled: [],
+      journal: {
+        ...base.journal,
+        skipped: 'post_failed',
+        postingPending: true,
+        lineCount: 2,
+        errorCode: 'X',
+      },
+    });
+    const { CodReconciliationService } = await import('@api/services/cod-reconciliation.service');
+    const r = await new CodReconciliationService().importSettlement('s1', 'bosta', CSV);
+    expect(r.journal.postingPending).toBe(true);
+    expect(h.alert).toHaveBeenCalledTimes(1);
+    expect(h.alert.mock.calls[0][0]).toMatchObject({
+      level: 'p1',
+      scope: 'store',
+      source: 'cod.remittance.journal.pending',
+    });
+    h.alert.mockClear();
+    h.importCodRemittances.mockResolvedValue({
+      ...base,
+      settled: [],
+      journal: { ...base.journal, skipped: 'accounting_disabled' },
+    });
+    await new CodReconciliationService().importSettlement('s1', 'bosta', CSV);
+    expect(h.alert.mock.calls[0][0]).toMatchObject({
+      level: 'info',
+      source: 'cod.remittance.accounting.disabled',
+    });
   });
 });

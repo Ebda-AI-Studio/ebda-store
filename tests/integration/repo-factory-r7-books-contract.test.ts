@@ -764,18 +764,34 @@ describe.skipIf(!hasDb)('COD settlement import (Ruling CF-R7-2)', () => {
   const csv = (rows: string[][]) =>
     ['tracking_number,collected,fee,date,reference', ...rows.map(r => r.join(','))].join('\n');
   const svc = () => new CodReconciliationService();
+  /**
+   * The contract Postgres and the DO share. The DO import also posts the courier-remittance journal and reports it
+   * (`journal`, `heldDuplicates`, `reposted`; Rulings PAYOUT-COD-1..5): the Postgres twin never posts it (Postgres is removed
+   * in production), so those fields are asserted on the DO alone in the test below, not compared.
+   */
+  const shared = async (p: ReturnType<CodReconciliationService['importSettlement']>) => {
+    const {
+      journal: _j,
+      heldDuplicates: _h,
+      reposted: _r,
+      ...rest
+    } = (await p) as Record<string, unknown>;
+    return rest;
+  };
 
   it('a settlement line matches a DO store shipment, and the report reconciles it', async () => {
     const fx = await fixtures();
     await shipments(fx);
     const t = await parity(fx, async () => {
-      const imp = await svc().importSettlement(
-        STORE,
-        'bosta',
-        csv([
-          [fx.t0 as string, '50.00', '1.00', '2026-10-01', `L0-${fx.t0}`],
-          [fx.t1 as string, '30.00', '0.00', '2026-10-01', `L1-${fx.t1}`],
-        ])
+      const imp = await shared(
+        svc().importSettlement(
+          STORE,
+          'bosta',
+          csv([
+            [fx.t0 as string, '50.00', '1.00', '2026-10-01', `L0-${fx.t0}`],
+            [fx.t1 as string, '30.00', '0.00', '2026-10-01', `L1-${fx.t1}`],
+          ])
+        )
       );
       const report = await svc().getReport(STORE);
       return {
@@ -800,8 +816,8 @@ describe.skipIf(!hasDb)('COD settlement import (Ruling CF-R7-2)', () => {
     await shipments(fx);
     const file = csv([[fx.t0 as string, '50.00', '0.00', '2026-10-02', `D0-${fx.t0}`]]);
     const t = await parity(fx, async () => ({
-      first: await svc().importSettlement(STORE, 'bosta', file),
-      second: await svc().importSettlement(STORE, 'bosta', file),
+      first: await shared(svc().importSettlement(STORE, 'bosta', file)),
+      second: await shared(svc().importSettlement(STORE, 'bosta', file)),
     }));
     expect(t.out.ok.first.inserted).toBe(1);
     expect(t.out.ok.second).toMatchObject({ inserted: 0, duplicates: 1 });
@@ -812,13 +828,15 @@ describe.skipIf(!hasDb)('COD settlement import (Ruling CF-R7-2)', () => {
     const fx = await fixtures();
     await shipments(fx);
     const t = await parity(fx, async () => {
-      const imp = await svc().importSettlement(
-        STORE,
-        'bosta',
-        csv([
-          [fx.t0 as string, '20.00', '0.00', '2026-10-03', `P0-${fx.t0}`],
-          ['NO-SUCH-TRACKING', '9.00', '0.00', '2026-10-03', `P9-${fx.t0}`],
-        ])
+      const imp = await shared(
+        svc().importSettlement(
+          STORE,
+          'bosta',
+          csv([
+            [fx.t0 as string, '20.00', '0.00', '2026-10-03', `P0-${fx.t0}`],
+            ['NO-SUCH-TRACKING', '9.00', '0.00', '2026-10-03', `P9-${fx.t0}`],
+          ])
+        )
       );
       const report = await svc().getReport(STORE, { carrier: 'bosta' });
       return {
@@ -829,5 +847,22 @@ describe.skipIf(!hasDb)('COD settlement import (Ruling CF-R7-2)', () => {
     });
     expect(t.out.ok.imp).toMatchObject({ inserted: 2, unmatched: 1 });
     expect(t.out.ok.unmatched).toEqual([{ t: 'NO-SUCH-TRACKING', net: 900 }]);
+  });
+
+  it('the DO import also reports the journal outcome and the review lists (DO only, never compared with Postgres)', async () => {
+    const fx = await fixtures();
+    await shipments(fx);
+    const imp = await onDo(() =>
+      svc().importSettlement(
+        STORE,
+        'bosta',
+        csv([[fx.t0 as string, '50.00', '1.00', '2026-10-04', `J0-${fx.t0}`]])
+      )
+    );
+    expect(imp.journal).toEqual(
+      expect.objectContaining({ posted: expect.any(Boolean), postingPending: expect.any(Boolean) })
+    );
+    expect(imp.heldDuplicates).toEqual([]);
+    expect(imp.reposted).toEqual(expect.objectContaining({ entries: expect.any(Number) }));
   });
 });

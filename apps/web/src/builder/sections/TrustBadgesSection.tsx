@@ -14,6 +14,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { sectionBgStyle } from '../../templates/shared/section-bg';
 import { sectionSpacingClasses } from '../../templates/shared/section-spacing';
 import { BadgeGlyph } from '../../templates/dahab/ui';
+import { headingAlign } from '../../templates/shared/pack-styles';
 
 export interface TrustBadgesSettings extends SectionPaddingMaxWidthVisibility {
   heading?: string;
@@ -59,7 +60,11 @@ export function TrustBadgesSection({
       <div className={spacing.innerContainerClass}>
         {heading && (
           <h2
-            className="font-display mb-8 text-center text-[clamp(1.4rem,1.1rem+1vw,2rem)] text-foreground"
+            className={`font-display mb-8 text-[clamp(1.4rem,1.1rem+1vw,2rem)] text-foreground ${
+              headingAlign(store.template, 'trust-badges') === 'center'
+                ? 'text-center'
+                : 'text-start'
+            }`}
             {...(editorMode ? { 'data-builder-setting': ar ? 'headingAr' : 'heading' } : undefined)}
           >
             {heading}
