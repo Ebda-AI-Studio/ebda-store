@@ -34,6 +34,8 @@ vi.mock('../../apps/api/src/lib/ai/product-alt-text-generator', () => ({
 }));
 
 const mockFindManyProduct = vi.fn();
+// the sweep writes through the guarded row writer (NEVER-OVERWRITE-1): one conditional `updateMany` per image, matching only
+// while the column is still blank (or still the value the job read)
 const mockUpdateProductImage = vi.fn();
 const mockFindUniqueJob = vi.fn();
 const mockUpdateJob = vi.fn();
@@ -42,12 +44,26 @@ vi.mock('@ebda/database', () => ({
   runInStoreScope: (_storeId: string, fn: () => unknown) => fn(),
   prisma: {
     product: { findMany: (...args: unknown[]) => mockFindManyProduct(...args) },
-    productImage: { update: (...args: unknown[]) => mockUpdateProductImage(...args) },
+    productImage: { update: vi.fn() },
     bulkAiJob: {
       findUnique: (...args: unknown[]) => mockFindUniqueJob(...args),
       update: (...args: unknown[]) => mockUpdateJob(...args),
     },
   },
+}));
+
+// `storeWriter` / `storeDb` carry what the old `prisma` mock carried (the job row + the product read) plus the guarded image write.
+vi.mock('../../apps/api/src/lib/repo-factory', () => ({
+  storeWriter: async () => ({
+    productImage: { updateMany: (...args: unknown[]) => mockUpdateProductImage(...args) },
+    bulkAiJob: { update: (...args: unknown[]) => mockUpdateJob(...args) },
+  }),
+  storeDb: async () => ({
+    product: { findMany: (...args: unknown[]) => mockFindManyProduct(...args) },
+    bulkAiJob: { findUnique: (...args: unknown[]) => mockFindUniqueJob(...args) },
+  }),
+  storeRepo: vi.fn(),
+  storeCompareAndSet: vi.fn(),
 }));
 
 let capturedHandler: (args: {
@@ -75,6 +91,7 @@ beforeEach(async () => {
 
   mockFindUniqueJob.mockResolvedValue({ status: 'running' });
   mockUpdateJob.mockResolvedValue({});
+  mockUpdateProductImage.mockResolvedValue({ count: 1 });
 
   await import('../../apps/api/src/lib/inngest/functions/bulk-ai-image-alt.js');
 });
@@ -127,12 +144,34 @@ describe('bulk-ai-image-alt sweep', () => {
       'fake-key',
       expect.any(String)
     );
+    // exactly one write, for the image that was missing alt, conditional on it STILL being blank; the image that had alt is never touched
+    expect(mockUpdateProductImage).toHaveBeenCalledTimes(1);
     expect(mockUpdateProductImage).toHaveBeenCalledWith({
-      where: { id: 'img-2' },
+      where: { id: 'img-2', OR: [{ alt: null }, { alt: '' }] },
       data: { alt: 'A generated alt string' },
     });
     const finalCall = mockUpdateJob.mock.calls[mockUpdateJob.mock.calls.length - 1][0];
     expect(finalCall.data.filled).toBe(1);
+  });
+
+  it('a merchant alt typed during the AI wait wins: the conditional write matches 0 rows and nothing is overwritten', async () => {
+    mockFindManyProduct.mockResolvedValue([
+      {
+        id: 'p1',
+        name: 'Product 1',
+        nameAr: null,
+        images: [{ id: 'img-2', url: 'https://x/2.jpg', alt: null }],
+      },
+    ]);
+    mockGenerateProductAltText.mockResolvedValue('A generated alt string');
+    mockUpdateProductImage.mockResolvedValue({ count: 0 });
+
+    await runSweep({ jobId: 'job-1', storeId: 'store-1' });
+
+    // the write is conditional on the column still being blank, so a row the merchant filled meanwhile is not matched
+    expect(mockUpdateProductImage).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'img-2', OR: [{ alt: null }, { alt: '' }] } })
+    );
   });
 
   it('counts a product as failed when every missing-alt image errors', async () => {
