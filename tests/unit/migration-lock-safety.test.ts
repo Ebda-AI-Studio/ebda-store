@@ -25,6 +25,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const MIGRATIONS_DIR = join(__dirname, '../../packages/database/prisma/migrations');
 
@@ -115,12 +116,15 @@ function migrationDirs(): string[] {
 }
 
 describe('migration lock-safety (#963 / #1012 / #1808)', () => {
-  it('every grandfathered migration still exists — the allowlist has not gone stale', () => {
-    const present = new Set(migrationDirs());
-    for (const dir of GRANDFATHERED) {
-      expect(present.has(dir), `${dir} no longer exists on disk`).toBe(true);
+  it.skipIf(!staleIsFailure())(
+    'every grandfathered migration still exists — the allowlist has not gone stale',
+    () => {
+      const present = new Set(migrationDirs());
+      for (const dir of GRANDFATHERED) {
+        expect(present.has(dir), `${dir} no longer exists on disk`).toBe(true);
+      }
     }
-  });
+  );
 
   it('no NEW migration outside the grandfathered set reintroduces the backfill+lock pattern', () => {
     const offenders: Record<string, string[]> = {};

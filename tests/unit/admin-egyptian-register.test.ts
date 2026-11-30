@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ar from '../../apps/admin/src/i18n/messages/ar.json';
+import { staleIsFailure } from '../helpers/ratchet';
 
 type Messages = { [key: string]: string | Messages };
 function flatten(obj: Messages, prefix = '', out: Record<string, string> = {}) {
@@ -56,9 +57,12 @@ describe('admin Arabic sentences are Egyptian (G-8)', () => {
     expect(formal.filter(k => !LEGACY.includes(k))).toEqual([]);
   });
 
-  it('the legacy list only holds keys that still match, so it can only shrink', () => {
-    expect(LEGACY.filter(k => !formal.includes(k))).toEqual([]);
-  });
+  it.skipIf(!staleIsFailure())(
+    'the legacy list only holds keys that still match, so it can only shrink',
+    () => {
+      expect(LEGACY.filter(k => !formal.includes(k))).toEqual([]);
+    }
+  );
 
   it('the dashboard onboarding / domain / danger-zone copy is fully Egyptian', () => {
     expect(formal.filter(k => k.startsWith('stores.dashboard.'))).toEqual([]);

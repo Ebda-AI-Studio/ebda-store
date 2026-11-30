@@ -1,0 +1,100 @@
+name: Baseline shrink
+
+# Ruling RATCHET-ADDONLY-1: ratchet guards fail a PR only on GROWTH. Stale entries (a fixed violation still listed) are removed here, once a
+# night, by ONE job and ONE PR (branch chore/baseline-shrink, force-updated), never by feature PRs. The job fails if any baseline would grow
+# (scripts/ci/baseline-shrink-check.mjs). docs/ebda/ci.md "Ratchets".
+# The PR is opened with secrets.BASELINE_SHRINK_TOKEN when it exists (a PR opened by the default token starts no pull_request workflows, so
+# it would have no checks and the merge gate would refuse it); otherwise with github.token and a close + reopen by a person starts CI.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: baseline-shrink
+  cancel-in-progress: false
+
+env:
+  RATCHET_STRICT_STALE: '1'
+
+jobs:
+  shrink:
+    name: Shrink baselines
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 40
+    # fork-guard-exempt: schedule / manual dispatch on main only; nothing from a fork runs here
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          token: ${{ secrets.BASELINE_SHRINK_TOKEN || github.token }}
+      - name: Private TMPDIR per runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - uses: ./.github/actions/npm-ci
+      - name: Slop baseline (--update refuses to add an id)
+        run: node .github/pr-quality/slop-guard.mjs --update
+      - name: Capability baselines
+        run: CAPABILITY_WRITE_BASELINES=1 npx vitest run tests/unit/capability-baselines-write.test.ts
+      - name: Assistant coverage baseline
+        run: COVERAGE_WRITE_BASELINE=1 npx vitest run tests/unit/assistant-coverage.test.ts
+      - name: Admin design-token baseline
+        run: UPDATE_BASELINE=1 npx vitest run tests/unit/admin-design-tokens.test.ts
+      - name: Prisma-in-routes baseline
+        run: UPDATE_PRISMA_BASELINE=1 npx vitest run tests/unit/no-prisma-in-routes.test.ts
+      - name: ESLint suppressions (prune the ones that no longer occur)
+        run: |
+          set -euo pipefail
+          for ws in apps/accounts apps/admin apps/api apps/orders apps/status apps/web packages/shared packages/ui; do
+            npm run lint -w "$ws" -- --prune-suppressions
+          done
+      - name: Only removals (fails when any baseline grew or an unknown file changed)
+        run: node scripts/ci/baseline-shrink-check.mjs
+      - name: Hand-edited allowlists that went stale (report, never fails the job)
+        continue-on-error: true
+        run: |
+          files="$(grep -rl "helpers/ratchet" tests apps --include='*.test.ts' | grep -v node_modules || true)"
+          # shellcheck disable=SC2086
+          npx vitest run $files --reporter=default 2>&1 | tail -n 80 | sed 's/^/    /' > "$RUNNER_TEMP/stale-report.txt" || true
+          { echo '### Stale entries still in hand-edited allowlists (remove them by hand)'; echo; cat "$RUNNER_TEMP/stale-report.txt"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Open or update the one shrink PR
+        env:
+          GH_TOKEN: ${{ secrets.BASELINE_SHRINK_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain)" ]; then echo "nothing stale, no PR"; exit 0; fi
+          git config user.name "ebda-baseline-shrink"
+          git config user.email "ops@ebda.app"
+          git checkout -B chore/baseline-shrink
+          git add -- $(git status --porcelain | cut -c4-)
+          git commit -m "chore(ratchet): nightly baseline shrink" -m "Removes only stale ratchet entries (Ruling RATCHET-ADDONLY-1)."
+          git push --force origin chore/baseline-shrink
+          cat > "$RUNNER_TEMP/body.md" <<'BODY'
+          ## What
+          Nightly baseline shrink (Ruling RATCHET-ADDONLY-1): removes ratchet entries whose violation no longer exists. Only removals; the job fails when any baseline would grow.
+
+          ## Verified
+          `scripts/ci/baseline-shrink-check.mjs` passed in the generating run: every changed file is a known baseline and none grew.
+
+          ## Not verified
+          Nothing beyond the PR's own CI.
+
+          ## Cost-if-wrong
+          A removed id that was still a real violation would show as a new violation on the next PR and fail it loudly; nothing ships unnoticed.
+
+          🤖 Generated with [Claude Code](https://claude.com/claude-code)
+          BODY
+          if gh pr view chore/baseline-shrink --json state --jq '.state' 2>/dev/null | grep -qx OPEN; then
+            echo "PR already open, branch force-updated"
+          else
+            gh pr create --base main --head chore/baseline-shrink --title "chore(ratchet): nightly baseline shrink" --body-file "$RUNNER_TEMP/body.md"
+          fi

@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { JOBS_MAP } from '@api/lib/jobs/jobs-map';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const DIR = path.resolve(__dirname, '../../apps/api/src/lib/inngest/functions');
 const STEP_CALLS = new Set(['run', 'sleep', 'sleepUntil', 'sendEvent']);
@@ -248,7 +249,7 @@ describe('workflow handlers only do I/O and read the clock inside steps', () => 
     expect(open.map(key)).toEqual([]);
   });
 
-  it('RULED has no stale entry', () => {
+  it.skipIf(!staleIsFailure())('RULED has no stale entry', () => {
     const live = auditAll().map(key);
     expect(RULED.filter(([re]) => !live.some(k => re.test(k))).map(([re]) => String(re))).toEqual(
       []

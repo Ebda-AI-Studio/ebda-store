@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { scanPrismaProductReads } from '../helpers/prisma-product-read-scan';
 import { ORIGINAL_ROOT } from '../helpers/original-repo-root';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const API_SRC = resolve(ORIGINAL_ROOT, 'apps/api/src');
 
@@ -101,10 +102,12 @@ describe('Prisma product reads on storefront paths carry the audience filter', (
         problems.push(
           `UNFILTERED ${key} x${n} (add the audience filter, or classify it with a reason)`
         );
-      else if (a.count !== n) problems.push(`COUNT ${key}: expected ${a.count}, found ${n}`);
+      else if (n > a.count) problems.push(`COUNT ${key}: expected ${a.count}, found ${n}`);
+      else if (n < a.count && staleIsFailure())
+        problems.push(`COUNT ${key}: expected ${a.count}, found ${n}`);
     }
     for (const key of Object.keys(ALLOW)) {
-      if (!found.has(key)) problems.push(`STALE allowlist entry ${key}`);
+      if (!found.has(key) && staleIsFailure()) problems.push(`STALE allowlist entry ${key}`);
     }
     expect(problems).toEqual([]);
   });
