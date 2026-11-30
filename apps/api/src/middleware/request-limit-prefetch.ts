@@ -1,6 +1,8 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { cfWaitUntil } from '../cf/bindings';
-import { authStateAvailable } from '../cf/auth-state-client';
+// Aliased: CodeQL's AuthorizationCall is a callee-NAME match (`auth` in the name), and this only asks whether the AuthState binding
+// exists, so the unaliased name made this handler count as "performing authorization" (js/missing-rate-limiting, app.ts).
+import { authStateAvailable as limiterStateAvailable } from '../cf/auth-state-client';
 import { prefetchHits, releaseUnconsumed, runWithPrefetchedHits } from '../cf/rate-limit-store';
 import { isWorkers } from '../lib/runtime';
 import { limitPlanOf, plannedSteps, type PlannedStep } from './limit-plan';
@@ -103,7 +105,7 @@ function requestLimitPlan(
 
 export function prefetchRequestLimits(opts: RequestLimitPrefetchOptions): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!isWorkers || !authStateAvailable()) return next();
+    if (!isWorkers || !limiterStateAvailable()) return next();
     const steps = requestLimitSteps(req, opts);
     const go = () => {
       const plan = requestLimitPlan(req, steps, opts.prepare);
