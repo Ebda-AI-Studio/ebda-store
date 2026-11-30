@@ -9474,7 +9474,7 @@
     "kindLabel": "Kind",
     "tooltipEnPlaceholder": "Text in English",
     "tooltipArPlaceholder": "Text in Arabic",
-    "whatsappPhoneLabel": "Phone (international, no + or spaces)",
+    "whatsappPhoneLabel": "Phone (international, e.g. +201001234567)",
     "usingStoreWhatsapp": "Using store WhatsApp: {value}",
     "whatsappMessageLabel": "Pre-filled message (optional)",
     "instagramHandleLabel": "Instagram handle (no @)",

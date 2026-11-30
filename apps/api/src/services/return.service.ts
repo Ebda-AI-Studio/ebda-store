@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { normalizePhoneForStorage } from '@ebda/shared';
+import { phoneMatchKey } from '@ebda/shared';
 import { customerRow, customerRows, isLiveCustomer, pickSelected } from '../lib/customer-directory';
 import { prisma, Prisma, ReturnStatus, ReturnType, withStore } from '@ebda/database';
 import { AppError } from '../middleware/error-handler';
@@ -433,8 +433,8 @@ export class ReturnService {
     const onOrder = (order?.shippingAddress ?? {}) as Record<string, unknown>;
     // Always run both compares (a dummy value for a missing order) so the work does not depend on the order existing.
     const phoneOk = guestFactorEquals(
-      normalizePhoneForStorage(typeof onOrder.phone === 'string' ? onOrder.phone : ''),
-      normalizePhoneForStorage(phone ?? '')
+      phoneMatchKey(typeof onOrder.phone === 'string' ? onOrder.phone : ''),
+      phoneMatchKey(phone ?? '')
     );
     const emailOk = guestFactorEquals(
       typeof onOrder.email === 'string' ? onOrder.email.trim().toLowerCase() : '',
