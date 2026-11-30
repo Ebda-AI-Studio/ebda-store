@@ -1474,7 +1474,7 @@ describe('refund beyond the charge (M13): record in full, clamp, alert, never ab
     });
   });
 
-  it('a refund within the charge raises no excess alert and books exactly the amount; a replay stays a no-op', async () => {
+  it('a refund within the charge raises no excess alert and books exactly the amount', async () => {
     const f = fx();
     const p = await f.paid(5);
     const r = await applyPaymentEvent(f.db, ev(p.ref, 'OK1', 1000));
@@ -1483,5 +1483,36 @@ describe('refund beyond the charge (M13): record in full, clamp, alert, never ab
     expect(
       f.one(`SELECT count(*) n FROM payment_events WHERE event_type = 'refund_exceeds_charge'`).n
     ).toBe(0);
+  });
+
+  it('REPLAY: the same excess event twice, and a second event with the same refund id, leave ONE excess event, no extra alert and the same clamped amount', async () => {
+    const f = fx();
+    const p = await f.paid(5);
+    const charged = f.one('SELECT amount a FROM payments').a;
+    const first = await applyPaymentEvent(f.db, ev(p.ref, 'BIG', charged + 500));
+    expect(first.alerts.filter(a => a.kind === 'refund_exceeds_charge')).toHaveLength(1);
+    const snapshot = f.one('SELECT refunded_amount a, status s, metadata m FROM payments');
+    expect(snapshot.a).toBe(charged);
+    const replay = await applyPaymentEvent(f.db, ev(p.ref, 'BIG', charged + 500, NOW + 5000));
+    const sameId = await applyPaymentEvent(
+      f.db,
+      wh({
+        providerRef: p.ref,
+        eventId: 'rw-BIG-redelivered',
+        kind: 'refund',
+        refund: { refundId: 'BIG', status: 'completed', amount: charged + 500 },
+        now: NOW + 6000,
+      })
+    );
+    for (const r of [replay, sameId]) {
+      expect(['replayed', 'ignored']).toContain(r.outcome);
+      expect(r.alerts.some(a => a.kind === 'refund_exceeds_charge')).toBe(false);
+    }
+    expect(
+      f.one(`SELECT count(*) n FROM payment_events WHERE event_type = 'refund_exceeds_charge'`).n
+    ).toBe(1);
+    const after = f.one('SELECT refunded_amount a, status s, metadata m FROM payments');
+    expect(after.a).toBe(charged);
+    expect(JSON.parse(after.m as string).refundExcessMinor).toBe(500);
   });
 });
