@@ -25,13 +25,6 @@ export const LEGAL_UPDATED = LEGAL_DOC_KEYS.map(
 
 export type { ContactFormCopy };
 
-/** A payment or shipping provider; `logo` is a file in public/logos/ (none = our own icon). */
-export interface Provider {
-  name: string;
-  logo?: string;
-  icon?: 'cash' | 'truck';
-}
-
 export interface StoryStep {
   t: string;
   d: string;
@@ -245,16 +238,6 @@ export interface Copy {
     hero: HeroFeatures;
     /** The rest of the features: a compact list. */
     items: { t: string; d: string }[];
-  };
-  providers: {
-    title: string;
-    payLabel: string;
-    pay: Provider[];
-    shipLabel: string;
-    ship: Provider[];
-    activation: string;
-    ask: string;
-    askLink: string;
   };
   pricing: {
     title: string;
@@ -552,28 +535,6 @@ export const COPY: Record<Locale, Copy> = {
         { t: 'دومين باسمك', d: 'اربط دومينك، أو خليك على <اسمك>.ebda.app.' },
         { t: 'عربي وإنجليزي', d: 'متجرك ولوحة التحكم بالعربي من الأساس، ومعاهم إنجليزي.' },
       ],
-    },
-    providers: {
-      title: 'الدفع والشحن، زي ما عملاءك متعودين.',
-      payLabel: 'الدفع',
-      pay: [
-        { name: 'الدفع عند الاستلام', icon: 'cash' },
-        { name: 'إنستاباي', logo: 'instapay' },
-        { name: 'Paymob', logo: 'paymob' },
-        { name: 'Kashier', logo: 'kashier' },
-        { name: 'FawryPay', logo: 'fawrypay' },
-      ],
-      shipLabel: 'الشحن',
-      ship: [
-        { name: 'Bosta', logo: 'bosta' },
-        { name: 'ShipBlu', logo: 'shipblu' },
-        { name: 'Mylerz', logo: 'mylerz' },
-        { name: 'Aramex', logo: 'aramex' },
-        { name: 'توصيل بنفسك', icon: 'truck' },
-      ],
-      activation: 'بتربط أي خدمة بحسابك إنت، وبنتأكد منها أول ما تحفظ.',
-      ask: 'محتاج شركة تانية؟',
-      askLink: 'قولّنا',
     },
     pricing: {
       title: 'باقة على قد متجرك.',
@@ -980,28 +941,6 @@ export const COPY: Record<Locale, Copy> = {
           d: 'Your store and dashboard are Arabic first, with English too.',
         },
       ],
-    },
-    providers: {
-      title: 'Payment and shipping, the way your customers expect.',
-      payLabel: 'Payment',
-      pay: [
-        { name: 'Cash on delivery', icon: 'cash' },
-        { name: 'InstaPay', logo: 'instapay' },
-        { name: 'Paymob', logo: 'paymob' },
-        { name: 'Kashier', logo: 'kashier' },
-        { name: 'FawryPay', logo: 'fawrypay' },
-      ],
-      shipLabel: 'Shipping',
-      ship: [
-        { name: 'Bosta', logo: 'bosta' },
-        { name: 'ShipBlu', logo: 'shipblu' },
-        { name: 'Mylerz', logo: 'mylerz' },
-        { name: 'Aramex', logo: 'aramex' },
-        { name: 'Your own delivery', icon: 'truck' },
-      ],
-      activation: 'Connect any service with your own account; we check it the moment you save.',
-      ask: 'Need another provider?',
-      askLink: 'Tell us',
     },
     pricing: {
       title: 'A plan that fits your store.',
