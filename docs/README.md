@@ -306,6 +306,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [plans/done/2026-10-21-phase-b2-souq.md](plans/done/2026-10-21-phase-b2-souq.md) - Phase B2 — Souq (general retail & electronics) Implementation Plan
 - [plans/done/2026-10-21-phase-b3-jasmine.md](plans/done/2026-10-21-phase-b3-jasmine.md) - Phase B3 — Jasmine (beauty & skincare) Implementation Plan
 - [plans/done/2026-10-21-phase-b4-lamma.md](plans/done/2026-10-21-phase-b4-lamma.md) - Phase B4 — Lamma (home food & home kitchens) Implementation Plan
+- [plans/2026-11-30-media-cors-storefront-hosts.md](plans/2026-11-30-media-cors-storefront-hosts.md) - media bucket CORS as code so the 3D viewer loads on storefront custom domains (2026-11-30)
 - [plans/2026-11-30-deploy-order.md](plans/2026-11-30-deploy-order.md) - DEPLOY-ORDER-1: the API deploy waits for accounts to be live on the same sha (2026-11-30)
 - [plans/2026-11-30-ci-lean-pr-checks.md](plans/2026-11-30-ci-lean-pr-checks.md) - CI-LEAN-1: PR pushes run related unit tests only, the full required checks run once in the merge queue, red main blocks merges except its fix
 - [plans/2026-11-24-ci-merge-queue-critical-path.md](plans/2026-11-24-ci-merge-queue-critical-path.md) - CI: shorten the merge-queue critical path (parallel + sharded heavy jobs), strict docs-only skip (2026-11-24)
