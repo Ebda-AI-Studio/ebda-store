@@ -849,27 +849,19 @@
       "recommendations": "Recommendations",
       "sections": {
         "basicInformation": "Basic Information",
-        "media": "Media",
-        "pricing": "Pricing",
+        "media": "Photos",
+        "pricing": "Price",
         "inventory": "Inventory",
         "status": "Status",
         "organization": "Organization",
         "flags": "Product Flags",
-        "seo": "Search appearance"
+        "seo": "Search appearance",
+        "sizeGuide": "Size guide"
       },
       "fields": {
-        "name": "Product Name (English)",
         "namePlaceholder": "Enter product name",
-        "nameAr": "Product Name (Arabic)",
-        "nameArPlaceholder": "ادخل اسم المنتج",
-        "description": "Description",
         "descriptionPlaceholder": "Describe your product...",
-        "descriptionAr": "Description (Arabic)",
-        "descriptionArPlaceholder": "وصف المنتج...",
-        "excerpt": "Short excerpt",
         "excerptPlaceholder": "A 1-2 sentence summary for search results and share cards...",
-        "excerptAr": "Short excerpt (Arabic)",
-        "excerptArPlaceholder": "ملخص من جملة أو جملتين لنتائج البحث وبطاقات المشاركة...",
         "mediaHint": "Drag and drop images here, or click to select",
         "mediaSizeHint": "Recommended 1000×1000 (square). Up to 10MB per file — we auto-compress for the storefront.",
         "price": "Price (EGP)",
@@ -896,9 +888,8 @@
         "featured": "Featured Product",
         "newArrival": "New Arrival",
         "bestSeller": "Best Seller",
-        "badgeLabel": "Card badge (English)",
+        "badgeLabel": "Card badge",
         "badgeLabelPlaceholder": "e.g. Offer",
-        "badgeLabelAr": "Card badge (Arabic)",
         "badgeLabelArPlaceholder": "مثلاً عرض",
         "badgeLabelHint": "Free text shown as a chip on this product's card and page. Leave empty for no badge. Max 32 characters.",
         "searchTerms": "Search words",
@@ -911,7 +902,14 @@
         "priceMinError": "The price must be more than zero.",
         "slug": "Link (slug)",
         "slugHint": "Part of the product's web address. Changing it keeps the old link working: visitors are redirected to the new one.",
-        "slugInvalid": "Use lowercase letters, numbers, Arabic letters and hyphens only."
+        "slugInvalid": "Use lowercase letters, numbers, Arabic letters and hyphens only.",
+        "nameGroup": "Product name",
+        "descriptionGroup": "Description",
+        "excerptGroup": "Short summary",
+        "metaTitleGroup": "Google title",
+        "metaDescriptionGroup": "Google description",
+        "aeoGroup": "AEO description",
+        "nameRequired": "Enter the product name."
       },
       "statusOptions": {
         "draft": "Draft",
@@ -953,13 +951,7 @@
         "aiFillEmpty": "AI fill empty",
         "aiRegenerateAll": "Regenerate all",
         "generating": "Generating…",
-        "metaTitleLabel": "Meta title ({count}/70)",
-        "metaTitleArLabel": "Meta title AR ({count}/70)",
-        "metaDescriptionLabel": "Meta description ({count}/180)",
-        "metaDescriptionArLabel": "Meta description AR ({count}/180)",
         "aeoExplanation": "<b>AEO</b> — Conversational answer-engine copy for AI search (Perplexity, Google AI Overview). Filled by \"AI fill empty\" or \"Regenerate all\" above (or the catalogue-wide AEO sweep); you can edit here.",
-        "aeoMetaDescriptionEnLabel": "AEO meta description EN ({count}/180)",
-        "aeoMetaDescriptionArLabel": "AEO meta description AR ({count}/180)",
         "generateSuccessMessage": "AI filled SEO + AEO and drafted FAQs (review the FAQ section below). Review then click Save changes.",
         "generatePartialFailureMessage": "AI generation partially failed — {failures}. The rest were applied; review then click Save changes.",
         "failureSeo": "SEO ({message})",
@@ -970,7 +962,7 @@
       },
       "facts": {
         "title": "Product details",
-        "hint": "Fabric, care, origin and more. Shown as a table on the product page.",
+        "hint": "What customers ask before they buy.",
         "presets": "Quick add",
         "add": "Add detail",
         "keyEn": "Name (English)",
@@ -985,7 +977,8 @@
         "moveUp": "Move up",
         "moveDown": "Move down",
         "remove": "Remove",
-        "needBoth": "Each detail needs a name and a value."
+        "needBoth": "Each detail needs a name and a value.",
+        "more": "More details"
       },
       "personalisation": {
         "title": "Personalisation",
@@ -1011,11 +1004,11 @@
       "balanceFailed": "Balance failed — try again",
       "balanceTitle": "Balance languages (name + description EN/AR)",
       "retryWarn": "Retry",
-      "balanced": "✓ Balanced",
+      "balanced": "Balanced",
       "balanceLanguages": "Balance languages",
       "revertFailed": "Revert failed — try again",
       "revertTitle": "Revert balance — restore originals",
-      "revert": "↩ Revert",
+      "revert": "Revert",
       "faqQuestionEnSample": "e.g. What sizes are available?",
       "faqQuestionArSample": "مثال: ما الأحجام المتوفرة؟",
       "faqAnswerEnSample": "e.g. Available in S, M, L, XL.",
@@ -1039,6 +1032,24 @@
         "confirmLabel": "Delete product",
         "done": "Product deleted",
         "failed": "We could not delete the product. Try again."
+      },
+      "dirtyBar": "You have unsaved changes",
+      "leaveDialog": {
+        "object": "Unsaved changes",
+        "consequence": "If you leave now, these changes are lost.",
+        "confirmLabel": "Leave without saving"
+      },
+      "summary": {
+        "price": "Price {price}",
+        "discount": "{pct}% off",
+        "sku": "SKU <bdi>{sku}</bdi>",
+        "stock": "{count} in stock",
+        "on": "On",
+        "off": "Off",
+        "readyToShip": "Ready to ship",
+        "leadDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}} to prepare",
+        "sizeFromCategory": "From the category",
+        "seoEmpty": "Not filled yet"
       }
     },
     "recommendations": {
@@ -6833,7 +6844,8 @@
       "regionLabel": "Save changes",
       "dirtyMessage": "You have changes that are not saved yet",
       "reset": "Undo changes",
-      "save": "Save"
+      "save": "Save",
+      "cancel": "Cancel"
     },
     "formFooter": {
       "cancel": "Cancel"
@@ -6900,6 +6912,11 @@
       "loading": "Loading the plan…",
       "loadError": "The plan could not be loaded. Open Billing to see it.",
       "assignLink": "Assign plan in Billing"
+    },
+    "bilingualField": {
+      "tagAr": "عربي",
+      "tagEn": "English",
+      "translate": "Translate"
     },
     "mfaRequiredBanner": {
       "title": "Two-factor sign-in is now required for staff",
