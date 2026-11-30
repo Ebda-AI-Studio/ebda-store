@@ -384,6 +384,16 @@ describe('marketing honesty', () => {
       expect(html).not.toMatch(/class="wa-teaser"/);
     }
   });
+  it('AI section (approved audit S4): three html before/after tiles, the other five capabilities collapsed, no raster, Western digits', () => {
+    for (const html of [ar, en]) {
+      const ai = html.match(/<section id="ainative".*?<\/section>/s)![0];
+      expect(ai.match(/class="ai-before"/g)).toHaveLength(3);
+      expect(ai.match(/class="ai-after"/g)).toHaveLength(3);
+      const more = ai.match(/<details class="ai-more">.*?<\/details>/s)![0];
+      expect(more.match(/data-ai-area=/g)).toHaveLength(5);
+      expect(ai).not.toMatch(/<img|<picture|[\u0660-\u0669]/);
+    }
+  });
   it('pricing: three stacked cards (no tab switcher that hides two prices) and the comparison collapsed in a details', () => {
     for (const html of [ar, en]) {
       const pr = html.match(/<section id="pricing".*?<\/section>/s)![0];

@@ -46,6 +46,16 @@ export function StoryScroll({
         img.loading = 'eager';
         void img.decode?.().catch(() => undefined);
       });
+      // The templates section below is `content-visibility: auto`: its first layout, paint and image decode used to land as 50-60ms frames at the
+      // end of the story scroll (4x CPU). Lay it out and decode its photos now, at idle; `.looks[data-warm]` keeps paint containment (globals.css).
+      const looks = document.getElementById('looks');
+      if (looks) {
+        looks.setAttribute('data-warm', '');
+        looks.querySelectorAll<HTMLImageElement>('img').forEach(img => {
+          img.loading = 'eager';
+          void img.decode?.().catch(() => undefined);
+        });
+      }
     };
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
     if (w.requestIdleCallback) w.requestIdleCallback(warm);
