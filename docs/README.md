@@ -308,6 +308,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [plans/done/2026-10-21-phase-b4-lamma.md](plans/done/2026-10-21-phase-b4-lamma.md) - Phase B4 — Lamma (home food & home kitchens) Implementation Plan
 - [plans/2026-11-30-deploy-order.md](plans/2026-11-30-deploy-order.md) - DEPLOY-ORDER-1: the API deploy waits for accounts to be live on the same sha (2026-11-30)
 - [plans/2026-11-30-ci-lean-pr-checks.md](plans/2026-11-30-ci-lean-pr-checks.md) - CI-LEAN-1: PR pushes run related unit tests only, the full required checks run once in the merge queue, red main blocks merges except its fix
+- [plans/2026-11-30-auth-cookie-bar-at-rest.md](plans/2026-11-30-auth-cookie-bar-at-rest.md) - the auth shell docks above the cookie bar so it never covers the consent line or submit, at rest or scrolled (2026-11-30)
 - [plans/2026-11-24-ci-merge-queue-critical-path.md](plans/2026-11-24-ci-merge-queue-critical-path.md) - CI: shorten the merge-queue critical path (parallel + sharded heavy jobs), strict docs-only skip (2026-11-24)
 - [plans/2026-11-20-admin-partial-refund-and-returns.md](plans/2026-11-20-admin-partial-refund-and-returns.md) - STORE-QA-76: merchant partial refund by line (per-line restock) and merchant-opened returns from the admin (2026-11-20)
 - [plans/2026-11-15-gsc-custom-domain-verification.md](plans/2026-11-15-gsc-custom-domain-verification.md) - GSC data for custom merchant domains: automatic META verification via the Site Verification API, then sites.add (2026-11-15)
