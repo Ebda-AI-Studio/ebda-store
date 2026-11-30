@@ -39,9 +39,10 @@ describe('account.service', () => {
     try {
       await seedCoaForStore(store.id);
       const first = await prisma.account.count({ where: { storeId: store.id } });
-      // 31 since WALLET-GL-1 added 4100 (unused store credit) and 5950 (customer goodwill)
+      // never a literal: the template grows (WALLET-GL-1: 4100, 5950; PAYOUT-ACCT-1 / PAYOUT-COD-4: 2170, 5810, 2180)
       expect(first).toBe(COA_TEMPLATE.length);
-      expect(first).toBe(31);
+      const codes = new Set(COA_TEMPLATE.map(r => r.code));
+      for (const c of ['2170', '5810', '2180']) expect(codes.has(c), c).toBe(true);
 
       // Re-running must not duplicate
       await seedCoaForStore(store.id);

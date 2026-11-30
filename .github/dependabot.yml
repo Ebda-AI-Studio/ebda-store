@@ -9,3 +9,31 @@ updates:
     directory: '/'
     schedule:
       interval: 'weekly'
+    groups:
+      actions:
+        patterns: ['*']
+
+  # Canon D07-014 / D09-058 (foundation docs/dependabot template): the npm workspaces were NOT covered before. Minor and patch updates arrive as
+  # ONE grouped weekly PR; majors are ignored here and done by hand. Dependabot PRs merge through ops/merge-gate.sh like any other PR: there is no
+  # auto-merge (patch auto-merge stays a note, not a setting, until the gate can enforce it). Not covered on purpose: spikes/* (throwaway) and
+  # packages/shared/src/foundation (vendored: only a foundation bump changes it).
+  - package-ecosystem: 'npm'
+    directories:
+      - '/'
+      - '/apps/*'
+      - '/packages/*'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-patch:
+        update-types: ['minor', 'patch']
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: 'docker'
+    directories:
+      - '/'
+      - '/apps/api'
+    schedule:
+      interval: 'weekly'

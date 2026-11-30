@@ -70,11 +70,14 @@ export function GoldPricingCard({
   product,
   facts,
   onSaved,
+  bare = false,
 }: {
   storeId: string;
   product: GoldProductFields;
   facts: ProductFact[];
   onSaved: () => void;
+  /** Inside a section card that already carries the frame and the title (the product form's disclosure). */
+  bare?: boolean;
 }) {
   const t = useT('goldRates.card');
   const [gold, setGold] = useState(product.pricingMode === 'gold_rate');
@@ -197,9 +200,14 @@ export function GoldPricingCard({
   };
 
   return (
-    <div className="rounded-md border bg-card p-6 shadow-sm" data-setting-id="gold.productPricing">
-      <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{t('body')}</p>
+    <div
+      className={bare ? undefined : 'rounded-md border bg-card p-6 shadow-sm'}
+      data-setting-id="gold.productPricing"
+    >
+      {bare ? null : <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>}
+      <p className={bare ? 'text-sm text-muted-foreground' : 'mt-1 text-sm text-muted-foreground'}>
+        {t('body')}
+      </p>
 
       <label className="mt-4 flex min-h-11 items-center gap-3 text-sm">
         <input

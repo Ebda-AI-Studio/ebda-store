@@ -60,6 +60,8 @@ const apiVars = {
   DEMO_SEED_TOKEN: 'workers-test-demo-seed-token-0123456789',
   // Ruling NZ-MONEY-2: the index-retry alarm floor (30 s in production), short so money-path.test.ts watches a retry drain.
   STORE_DO_INDEX_RETRY_MS: '500',
+  // Ruling DO-BUDGET-2: the storefront HMAC secret (workers-test/public-do-calls.test.ts signs a render with it).
+  REVALIDATE_SECRET: 'workers-test-revalidate-secret',
   // The alerts webhook bridge fails closed without a token; a sweep request carries none, so it answers 401, not 503.
   ALERTS_WEBHOOK_TOKEN: 'workers-test-alerts-token',
 };
@@ -101,13 +103,14 @@ export default defineConfig(async () => {
             E2E_DB: '0',
             TEST_PLATFORM_MIGRATIONS: platformMigrations,
             // route-sweep.test.ts: the host env does not reach workerd's process.env, so the switches travel as bindings
-            SWEEP_STRICT: process.env.SWEEP_STRICT ?? '',
+            // strict by default (CI never set it, so a 5xx or a Postgres reach never failed a build); SWEEP_STRICT=0 measures without failing
+            SWEEP_STRICT: process.env.SWEEP_STRICT ?? '1',
             SWEEP_FILTER: process.env.SWEEP_FILTER ?? '',
             ...apiVars,
             TEST_ACCOUNTS_PRIVATE_JWK: JSON.stringify(ACCOUNTS_PRIVATE_JWK),
           },
           d1Databases: { PLATFORM_DB: 'platform-db' },
-          serviceBindings: { API: 'api', S3_STUB: 'gateway-stub' },
+          serviceBindings: { API: 'api', API_ZONE: 'api-zone', S3_STUB: 'gateway-stub' },
           durableObjects: {
             // Defined in the test worker itself (workers-test/entry.ts): runDurableObjectAlarm needs that.
             TEST_SCHEDULE: { className: 'TestSchedule', useSQLite: true },
@@ -147,8 +150,8 @@ export default defineConfig(async () => {
                   }
                   async isRevoked() { return false; }
                   async revokeSession() {}
-                  async revokeUser() {}
-                  async setStatus() {}
+                  async revokeUser(id) { if (String(id).startsWith('revokefail-')) throw new Error('identity unavailable'); }
+                  async setStatus(id) { if (String(id).startsWith('statusfail-')) throw new Error('identity unavailable'); }
                   async setRole() { return true; }
                   async createUser(i) { return { id: i.id }; }
                   // as the real inviteFor: an address that already has an account answers THAT account (created: false). Here an
@@ -160,6 +163,7 @@ export default defineConfig(async () => {
                   async updateProfile(id, _i, _r, actor) {
                     // an id with this prefix is a super_admin: only that user may edit it (security tests of the admin user edit)
                     if (id.startsWith('00000000-0000-4000-8000-0000000000aa') && actor !== id) return { ok: false, code: 'FORBIDDEN_TARGET' };
+                    if (id.startsWith('nouser-')) return { ok: false, code: 'NOT_FOUND' };
                     return { ok: true };
                   }
                   async deleteStoreClients() { return { clients: 0 }; }
@@ -219,8 +223,10 @@ export default defineConfig(async () => {
                   }
                 }`,
             },
-            {
-              name: 'api',
+            // `api` is the production default (store zone flag OFF). `api-zone` is the SAME bundle with EBDA_STORE_ZONE_ENABLED=true: the
+            // post-cutover Worker (Ruling DOMAINS-1130-B), used only by workers-test/store-zone-myebda.test.ts (own DO namespaces, no queue consumers).
+            ...['api', 'api-zone'].map(name => ({
+              name,
               outboundService: 'gateway-stub',
               modulesRoot: here('./dist-cf'),
               modules: [
@@ -249,6 +255,11 @@ export default defineConfig(async () => {
               compatibilityFlags: ['nodejs_compat'],
               bindings: {
                 ...apiVars,
+                // api-zone is the post-cutover Worker, which in production runs BILLING_PROVIDER=none (wrangler.jsonc: InstaPay
+                // only), so workers-test/change-plan-card-disabled.test.ts reaches the card-off answer through it.
+                ...(name === 'api-zone'
+                  ? { EBDA_STORE_ZONE_ENABLED: 'true', BILLING_PROVIDER: 'none' }
+                  : {}),
                 // an S3-compatible endpoint answered by gateway-stub (workers-test/s3-xml.test.ts)
                 STORAGE_ENDPOINT: 'https://s3-stub.test',
                 STORAGE_ACCESS_KEY: 'k',
@@ -268,7 +279,10 @@ export default defineConfig(async () => {
                 STORE_SCHEDULE: { className: 'StoreSchedule', useSQLite: true },
               },
               workflows: {
-                JOBS_WORKFLOW: { name: 'ebda-jobs', className: 'JobWorkflow' },
+                JOBS_WORKFLOW: {
+                  name: name === 'api' ? 'ebda-jobs' : `ebda-jobs-${name}`,
+                  className: 'JobWorkflow',
+                },
               },
               // The identity service (Service Binding ACCOUNTS): the route sweep needs the account facts (MFA enrolled, active)
               // that the real one answers from D1 `ebda-identity`. A user named `super-*` is an enrolled platform admin.
@@ -282,17 +296,21 @@ export default defineConfig(async () => {
               },
               // The consumers of wrangler.jsonc, with the retry delay shortened so a test can watch a
               // message travel main queue -> retry -> dead-letter queue -> the replay list in seconds.
-              queueConsumers: {
-                'ebda-email': {
-                  maxBatchSize: 1,
-                  maxBatchTimeout: 0,
-                  maxRetries: 1,
-                  retryDelay: 1,
-                  deadLetterQueue: 'ebda-email-dlq',
-                },
-                'ebda-email-dlq': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 1 },
-              },
-            },
+              ...(name === 'api'
+                ? {
+                    queueConsumers: {
+                      'ebda-email': {
+                        maxBatchSize: 1,
+                        maxBatchTimeout: 0,
+                        maxRetries: 1,
+                        retryDelay: 1,
+                        deadLetterQueue: 'ebda-email-dlq',
+                      },
+                      'ebda-email-dlq': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 1 },
+                    },
+                  }
+                : {}),
+            })),
           ],
         },
       }),
@@ -301,9 +319,18 @@ export default defineConfig(async () => {
       // The test worker bundles workspace packages from source (as wrangler.jsonc's alias block does for the API
       // Worker); without it `@ebda/shared` resolves to ./dist/index.js, which exists only after a build.
       alias: [
-        { find: '@ebda/shared/observe', replacement: here('../../packages/shared/src/observe-kit.ts') },
-        { find: '@ebda/shared/wa-v1', replacement: here('../../packages/shared/src/foundation/contracts/wa-v1.ts') },
-        { find: '@ebda/shared/request-guard', replacement: here('../../packages/shared/src/foundation/request-guard.ts') },
+        {
+          find: '@ebda/shared/observe',
+          replacement: here('../../packages/shared/src/observe-kit.ts'),
+        },
+        {
+          find: '@ebda/shared/wa-v1',
+          replacement: here('../../packages/shared/src/foundation/contracts/wa-v1.ts'),
+        },
+        {
+          find: '@ebda/shared/request-guard',
+          replacement: here('../../packages/shared/src/foundation/request-guard.ts'),
+        },
         { find: '@ebda/shared', replacement: here('../../packages/shared/src/index.ts') },
         // the same swap as wrangler.jsonc's alias block: the SDK's DOM-free XML parser (a Worker has no DOMParser).
         // Exact match only: the stub itself imports @aws-sdk/xml-builder/dist-es/* subpaths.

@@ -11,6 +11,8 @@ import { storeDb, storeStock } from '../lib/repo-factory';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { inngest } from '../lib/inngest/client';
 import logger from '../lib/logger';
+import { sendAlert } from './alerts.service';
+import { alertCodRepost } from '../lib/accounting/cod-repost-alerts';
 import { AppError } from '../middleware/error-handler';
 import {
   parseSettlementCsv,
@@ -133,6 +135,38 @@ export class CodReconciliationService {
           )
         )
       );
+      // The statement lines are booked either way (an external money fact is never refused). What the ledger could not take
+      // is alerted (counts and codes only, never row content) and the response says truthfully that posting is pending.
+      const j = r.journal;
+      const store = { id: storeId, name: storeId };
+      if (j.skipped === 'post_failed')
+        void sendAlert({
+          level: 'p1',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.journal.pending',
+          title: 'Courier statement booked but NOT in the ledger yet',
+          body: `${j.lineCount} remittance line(s) from ${carrier} are recorded but have no journal entry (${j.skipped}${j.errorCode ? ` ${j.errorCode}` : ''}). They are retried by the next import and the nightly close.`,
+        });
+      else if (j.skipped === 'accounting_disabled')
+        void sendAlert({
+          level: 'info',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.accounting.disabled',
+          title: 'Courier statement imported while accounting is off',
+          body: `${j.lineCount} remittance line(s) from ${carrier} are recorded but not in the ledger because accounting is off for this store. They are NOT posted retroactively: lines created before the ledger started are reported, never posted.`,
+        });
+      if (r.heldDuplicates.length > 0)
+        void sendAlert({
+          level: 'info',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.suspected.duplicate',
+          title: 'Courier statement lines look like duplicates',
+          body: `${r.heldDuplicates.length} line(s) from ${carrier} repeat an earlier line (${r.heldDuplicates.filter(h => !h.matched).length} match no shipment). They are posted as unapplied receipts for review, not applied to an order.`,
+        });
+      await alertCodRepost(store, r.reposted);
       return { ...r, rejected: parsed.rejected };
     }
 

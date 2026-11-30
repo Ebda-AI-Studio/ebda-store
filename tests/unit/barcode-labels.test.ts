@@ -23,7 +23,7 @@ import {
   decodeBitmap,
   MODULE,
 } from '../../packages/shared/src/qr';
-import { storeOrigin } from '../../packages/shared/src/brand';
+import { storeOrigin } from '../../packages/shared/src/hosts/store-host';
 
 const ITEM: LabelItem = {
   name: 'Gold ring',

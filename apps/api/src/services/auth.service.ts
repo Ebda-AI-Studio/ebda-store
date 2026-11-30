@@ -10,10 +10,12 @@ import {
   getAccountState,
   getAccountsBrief,
   revokeIdentityIfManaged,
+  updateIdentityProfile,
 } from '../lib/identity-client';
 import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { hubOnD1, hubOwnedStores } from '../lib/platform-hub';
 import { shopperOneSignalPlayerIds } from './shopper-push-ids';
+import { runShopperErasure } from './shopper-erasure-flow';
 import { eraseHubUserData, exportHubUserPlatform } from './platform/hub-user-data';
 import crypto from 'crypto';
 import {
@@ -1631,6 +1633,20 @@ export class AuthService {
       const r = await route.client.call<{ user: DoCustomer }>('updateProfile', { userId, ...data });
       return CustomerAuthFlows.toProfile(r.user);
     }
+    // NZ-D23 (same gap `getProfile` closed): the Worker has no Postgres `users` row. A merchant, staff member or platform admin
+    // IS their identity-service account, so the name / phone write goes THERE (the account of record; it invalidates the live
+    // account-state cache) and the answer is the same profile `getProfile` serves. A store-less account has no store consent
+    // to revoke on a phone change (WA-CONSENT-1 is keyed on `users.store_id`). An unknown account is a 404, never a success.
+    if (postgresRemovedOnThisWorker()) {
+      const r = await updateIdentityProfile(
+        userId,
+        { firstName: data.firstName, lastName: data.lastName, phone: data.phone },
+        'self-update',
+        userId
+      );
+      if (!r.ok) throw new AppError(404, 'NOT_FOUND', 'User not found');
+      return AuthService.getProfile(userId, tenant);
+    }
     // WA-CONSENT-1: the old number's WhatsApp marketing consent ends with the number (the new one needs
     // a fresh tick and proof). For a store customer the revoke and the phone write are ONE transaction
     // holding the account's consent lock, the same lock a grant takes, so a grant can never land on a
@@ -1852,6 +1868,11 @@ export class AuthService {
     // user's 15 minute token and the refresh behind it keep working after every revocation reason handled here (password
     // change, logout everywhere, admin suspension). Fails loud: a revocation that did not reach the source is not a revocation.
     await revokeIdentityIfManaged(userId, reason);
+
+    // On the deployed Worker there is no Postgres and so no refresh-token table: the sessions ARE the identity service's, and the
+    // call above just ended them (it throws when it could not, so this point is only reached after a real revocation). The two
+    // statements below only exist for the Postgres copy of the rows.
+    if (postgresRemovedOnThisWorker()) return;
 
     // Revoke all live refresh tokens — prevents session resumption via
     // token rotation even before the access token's tv is checked.
@@ -2251,7 +2272,13 @@ export class AuthService {
    */
   static async eraseAccount(
     userId: string,
-    opts: { scopeStoreId?: string; actorId?: string; storeHint?: string | null } = {}
+    opts: {
+      scopeStoreId?: string;
+      actorId?: string;
+      storeHint?: string | null;
+      /** Force the open-order/return refusal on or off; default = the shopper's own closure (actorId === userId). The stuck-closure sweep turns it on. */
+      refuseOpen?: boolean;
+    } = {}
   ): Promise<EraseOutcome> {
     // N-9: a customer served by the StoreDO is erased there (store rows AND the auth rows), with no Postgres transaction.
     const hint = opts.storeHint ?? opts.scopeStoreId;
@@ -2919,10 +2946,31 @@ export class AuthService {
     };
   }
 
+  /**
+   * Lock a StoreDO shopper (inactive + every session revoked). The status write is the lock; the token-version push only kills a
+   * live access token early, so its failure is logged, never reported as "not locked".
+   */
+  static async lockOnDo(client: CustomerAuthClient, userId: string, source: string): Promise<void> {
+    const r = await client.call<{ tokenVersion: number }>('setStatus', {
+      userId,
+      status: 'inactive',
+    });
+    await pushTokenVersion(userId, r.tokenVersion, source).catch(err =>
+      logger.error({ err, userId }, '[auth.lock] token-version push failed; account is locked')
+    );
+  }
+
+  /** The stuck-closure sweep: make sure a half-erased shopper cannot sign in before the erasure is replayed. */
+  static async lockStuckShopper(userId: string, storeId: string): Promise<void> {
+    const route = await customerAuthRoute(storeId, { write: true });
+    if (route.kind !== 'do') return;
+    await AuthService.lockOnDo(route.client, userId, 'auth.pending-erasure-sweep.lock');
+  }
+
   private static async eraseOnDo(
     client: CustomerAuthClient,
     userId: string,
-    opts: { scopeStoreId?: string; actorId?: string }
+    opts: { scopeStoreId?: string; actorId?: string; refuseOpen?: boolean }
   ): Promise<EraseOutcome> {
     const actorId = opts.actorId ?? 'system';
     const storeId = client.storeId;
@@ -2940,19 +2988,30 @@ export class AuthService {
       key && user.phone && (await phoneOnOwnOrder(storeId, userId, user.phone, db as never))
         ? key
         : undefined;
-    const doErase = await doMoney.eraseShopper({
-      userId,
-      role: user.role,
-      email: user.email,
-      phone: user.phone,
-      smsPhoneKey: smsConsentPhoneKey(user.phone),
-      provenBuyerKey: provenKey ?? null,
-      actorId,
-      capWindowMs: SEND_CAP_WINDOW_MS,
-    });
-    const auth = await client.call<{ erased: boolean; tokenVersion: number | null }>(
-      'eraseCustomer',
-      { userId }
+    const { erase: doErase, identity: auth } = await runShopperErasure(
+      { storeId, userId },
+      {
+        erase: () =>
+          doMoney.eraseShopper({
+            userId,
+            role: user.role,
+            email: user.email,
+            phone: user.phone,
+            smsPhoneKey: smsConsentPhoneKey(user.phone),
+            provenBuyerKey: provenKey ?? null,
+            actorId,
+            capWindowMs: SEND_CAP_WINDOW_MS,
+            // the shopper's own closure refuses while an order / return is in flight; the cron and the merchant route do not
+            refuseOpen: opts.refuseOpen ?? actorId === userId,
+          }),
+        eraseIdentity: () =>
+          client.call<{ erased: boolean; tokenVersion: number | null }>('eraseCustomer', {
+            userId,
+          }),
+        // lock = inactive + every session revoked; the version is pushed so a live access token dies now, not at expiry
+        lockIdentity: () =>
+          AuthService.lockOnDo(client, userId, 'auth.eraseAccount.lock-after-partial'),
+      }
     );
     if (auth.tokenVersion !== null)
       await pushTokenVersion(userId, auth.tokenVersion, 'auth.eraseAccount.revoke-sessions');

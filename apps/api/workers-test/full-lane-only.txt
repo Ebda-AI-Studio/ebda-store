@@ -10,7 +10,6 @@ workers-test/manual-subscription-refund.test.ts
 workers-test/platform-d1.test.ts
 workers-test/public-do-calls.test.ts
 workers-test/queues-cron-realtime.test.ts
-workers-test/route-sweep.test.ts
 workers-test/s3-xml.test.ts
 workers-test/search-limiter-key.test.ts
 workers-test/store-do-spike.test.ts

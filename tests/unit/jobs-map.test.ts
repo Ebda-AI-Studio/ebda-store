@@ -1,6 +1,6 @@
 /**
  * G5: the job map is the single table of "which Cloudflare primitive runs which Inngest function".
- * It must list exactly the functions the registry contains (109 today), no more, no fewer.
+ * It must list exactly the functions the registry contains (110 today), no more, no fewer.
  */
 import ts from 'typescript';
 import { describe, it, expect } from 'vitest';
