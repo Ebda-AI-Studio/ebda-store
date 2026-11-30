@@ -454,6 +454,7 @@ export function notFound(l: Locale): string {
   );
 }
 
+// pq-allow(unused-export): the only consumer is scripts/build.ts (a build entry, not scanned as source)
 export function allPages(): Page[] {
   const out: Page[] = [];
   for (const l of ['ar', 'en'] as Locale[])
