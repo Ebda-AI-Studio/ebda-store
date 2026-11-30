@@ -74,7 +74,7 @@ jobs:
         env:
           OPENNEXT_CACHE: 'true'
           CF_SETUP_SKIP_DEPS: '1'
-          # cf-routes.cjs emits the `*.ebda.store/*` zone route only when this is true (Ruling DOMAINS-1)
+          # cf-routes.cjs emits the `*.myebda.com/*` store-zone route only when this is true (Ruling DOMAINS-1)
           EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}
         run: |
           bash scripts/cf-setup-local.sh web

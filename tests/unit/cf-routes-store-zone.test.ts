@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BRAND } from '../../packages/shared/src/brand';
 
-/** Ruling DOMAINS-1: the ebda.store zone route is emitted only after the zone exists (EBDA_STORE_ZONE_ENABLED). */
+/** Ruling DOMAINS-1: the myebda.com store-zone route is emitted only after the zone exists (EBDA_STORE_ZONE_ENABLED). */
 function webRoutes(zoneReady: boolean): { pattern: string; zone_name?: string }[] {
   const root = mkdtempSync(join(tmpdir(), 'ebda-cf-store-zone-'));
   try {
@@ -36,7 +36,8 @@ describe('storefront wildcard routes per store zone', () => {
   it('with the flag every accepted store suffix gets a wildcard in its own zone', () => {
     const r = webRoutes(true);
     expect(r).toContainEqual({ pattern: '*.ebda.app/*', zone_name: 'ebda.app' });
-    expect(r).toContainEqual({ pattern: '*.ebda.store/*', zone_name: 'ebda.store' });
+    expect(r).toContainEqual({ pattern: '*.myebda.com/*', zone_name: 'myebda.com' });
+    expect(JSON.stringify(r)).not.toContain('ebda.store');
     expect(r[r.length - 1]).toEqual({ pattern: '*/*', zone_name: BRAND.domains.marketing });
   });
 });
