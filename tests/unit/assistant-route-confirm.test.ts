@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   audit: [] as Array<Record<string, unknown>>,
   mode: 'act' as 'suggest' | 'act',
   authTime: undefined as number | undefined,
+  actionLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 
 vi.mock('@api/middleware/auth', () => ({
@@ -72,6 +73,7 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/security', () => ({
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  assistantActionLimiter: h.actionLimiter,
 }));
 vi.mock('@api/lib/repo-factory', async () => {
   const { AppError } = await import('@api/middleware/error-handler');
@@ -482,5 +484,20 @@ describe('assistant route: step-up tools (TEN-4)', () => {
     expect(res.status).toBe(200);
     const g = res.body.data.approvals[0];
     expect((await confirm(g.approvalId, g.token)).status).toBe(200);
+  });
+});
+
+describe('assistant route: the authorizing action routes carry the per-user limiter', () => {
+  it.each([
+    '/previews/:previewId/apply',
+    '/applied/:appliedId/undo',
+    '/approvals/:approvalId/confirm',
+  ])('%s runs assistantActionLimiter', path => {
+    const layer = (
+      assistantRoutes as unknown as {
+        stack: Array<{ route?: { path: string; stack: Array<{ handle: unknown }> } }>;
+      }
+    ).stack.find(l => l.route?.path === path);
+    expect(layer?.route?.stack.some(x => x.handle === h.actionLimiter)).toBe(true);
   });
 });

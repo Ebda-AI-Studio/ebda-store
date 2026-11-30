@@ -1729,6 +1729,27 @@ export const adminReadLimiter = withoutLimitPlan(
   'keyed on req.user (set by authenticate, after the request-level prefetch)'
 );
 
+// Assistant action routes (confirm / apply / undo): per USER, same 30/min ceiling as writeLimiter. writeLimiter is a planned wrapper CodeQL does not
+// recognise, and these handlers authorize (step-up), so they carry a limiter of the shape CodeQL sees (js/missing-rate-limiting).
+const ASSISTANT_ACTION_LIMIT_PER_MINUTE = 30;
+export const assistantActionLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'assistant-action'),
+    windowMs: 60 * 1000,
+    max: ASSISTANT_ACTION_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: req => `assistant-action-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}`,
+  }),
+  'keyed on req.user (set by authenticate); the global write limit still applies through writeLimiter on the same route'
+);
+
 // Stricter limiter for payment operations
 export const paymentLimiter = plannedRateLimit('payment', {
   windowMs: 60 * 1000, // 1 minute

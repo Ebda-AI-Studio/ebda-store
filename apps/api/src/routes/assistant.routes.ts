@@ -29,7 +29,7 @@ import { authenticate, authorize, rejectImpersonated } from '../middleware/auth'
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { readAuditByResource } from '../lib/audit-read';
 import { requireStoreAccess } from '../middleware/store-access';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { assistantActionLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { storeSmartLayer } from '../lib/repo-factory';
 import { MerchantForbidden } from '../mcp/run-as-merchant';
@@ -319,6 +319,7 @@ assistantRoutes.post(
 assistantRoutes.post(
   '/previews/:previewId/apply',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const previewId = z.string().uuid().parse(req.params.previewId);
@@ -359,6 +360,7 @@ assistantRoutes.post(
 assistantRoutes.post(
   '/applied/:appliedId/undo',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const appliedId = z.string().uuid().parse(req.params.appliedId);
@@ -410,6 +412,7 @@ const rejectBody = z
 assistantRoutes.post(
   '/approvals/:approvalId/confirm',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const approvalId = z.string().uuid().parse(req.params.approvalId);
