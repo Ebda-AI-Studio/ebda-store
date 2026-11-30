@@ -16,6 +16,7 @@ import affiliateRoutes from '@api/routes/affiliate.routes';
 import notificationRoutes from '@api/routes/notification.routes';
 import adminRoutes from '@api/routes/admin.routes';
 import { requireRecentLogin, STEP_UP_MAX_AGE_SECONDS } from '@api/middleware/require-mfa';
+import { isLoginRecent, STEP_UP_MAX_FUTURE_SKEW_SECONDS } from '@api/lib/step-up';
 import { rejectImpersonated } from '@api/middleware/auth';
 
 type Layer = {
@@ -98,6 +99,24 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     path: '/users/:id',
   },
   {
+    family: 'admin money-out / impersonation (STAMP-CLASSES-1)',
+    router: adminRoutes,
+    method: 'post',
+    path: '/billing/events/:id/manual-refund',
+  },
+  {
+    family: 'admin money-out / impersonation (STAMP-CLASSES-1)',
+    router: adminRoutes,
+    method: 'post',
+    path: '/billing/events/:id/refund',
+  },
+  {
+    family: 'admin money-out / impersonation (STAMP-CLASSES-1)',
+    router: adminRoutes,
+    method: 'post',
+    path: '/impersonate',
+  },
+  {
     family: 'notification channels',
     router: notificationRoutes,
     method: 'put',
@@ -128,9 +147,14 @@ describe('credential-class routes are behind requireRecentLogin (TEN-4)', () => 
     const dir = join(__dirname, '../../apps/api/src/routes');
     let found = 0;
     for (const f of readdirSync(dir))
-      if (f.endsWith('.routes.ts'))
-        found += (readFileSync(join(dir, f), 'utf8').match(/^\s*requireRecentLogin,/gm) ?? [])
-          .length;
+      if (f.endsWith('.routes.ts')) {
+        // Count every USE of the guard (one-line chains included), not imports or comments.
+        const src = readFileSync(join(dir, f), 'utf8')
+          .replace(/import[^;]*;/g, '')
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/\/\/[^\n]*/g, '');
+        found += (src.match(/\brequireRecentLogin\b/g) ?? []).length;
+      }
     expect(found).toBe(GUARDED.length);
   });
 
@@ -167,6 +191,59 @@ describe('credential-class routes are behind requireRecentLogin (TEN-4)', () => 
     const next = vi.fn();
     requireRecentLogin({} as Request, {} as Response, next);
     expect(next.mock.calls[0][0]).toMatchObject({ code: 'STEP_UP_REQUIRED' });
+  });
+});
+
+/**
+ * Order: the role gate (whatever runs before the step-up guard) must refuse a wrong-role caller FIRST, so a non-admin never learns
+ * the step-up state and the guard never replaces the role check. Run the chain with a customer on a stale sign-in: the first
+ * refusal must not be STEP_UP_REQUIRED, and the guard must not be the first handler to speak.
+ */
+describe('requireRecentLogin runs AFTER the role / auth gate on every guarded route', () => {
+  for (const g of GUARDED) {
+    it(`${g.family}: ${g.method.toUpperCase()} ${g.path}`, async () => {
+      const chain = chainOf(g.router, g.method, g.path)!;
+      const idx = chain.indexOf(requireRecentLogin as never);
+      expect(idx).toBeGreaterThan(0); // never the first handler: something authenticates / authorises before it
+      const req = {
+        user: { userId: 'u', role: 'customer' },
+        accountsAuthTime: 1,
+        headers: {},
+      } as unknown as Partial<Request>;
+      let refused: unknown = null;
+      for (let i = 0; i < idx && refused === null; i++) {
+        try {
+          const r = await Promise.race([
+            run(chain[i], req),
+            new Promise(res => setTimeout(() => res('next'), 50)),
+          ]);
+          if (r !== 'next') refused = r;
+        } catch (e) {
+          refused = e;
+        }
+      }
+      expect(refused, 'a handler before the guard must refuse a customer').not.toBeNull();
+      expect(refused).not.toMatchObject({ code: 'STEP_UP_REQUIRED' });
+    });
+  }
+});
+
+describe('isLoginRecent rejects a future auth_time beyond the skew allowance', () => {
+  const now = 1_800_000_000_000;
+  const s = now / 1000;
+  it('allowance is at most 60 s', () => {
+    expect(STEP_UP_MAX_FUTURE_SKEW_SECONDS).toBeLessThanOrEqual(60);
+  });
+  it('accepts now, a small skew ahead and the window edge', () => {
+    expect(isLoginRecent(s, now)).toBe(true);
+    expect(isLoginRecent(s + STEP_UP_MAX_FUTURE_SKEW_SECONDS, now)).toBe(true);
+    expect(isLoginRecent(s - STEP_UP_MAX_AGE_SECONDS, now)).toBe(true);
+  });
+  it('refuses beyond the skew, far future, stale, missing, NaN', () => {
+    expect(isLoginRecent(s + STEP_UP_MAX_FUTURE_SKEW_SECONDS + 1, now)).toBe(false);
+    expect(isLoginRecent(s + 86_400 * 365, now)).toBe(false);
+    expect(isLoginRecent(s - STEP_UP_MAX_AGE_SECONDS - 1, now)).toBe(false);
+    for (const t of [0, null, undefined, NaN, Infinity]) expect(isLoginRecent(t, now)).toBe(false);
   });
 });
 

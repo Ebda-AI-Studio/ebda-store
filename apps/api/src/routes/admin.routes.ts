@@ -869,6 +869,7 @@ const refundShot = multer({
 router.post(
   '/billing/events/:id/manual-refund',
   requireRole('super_admin'),
+  requireRecentLogin, // STAMP-CLASSES-1: money-out / act-as-user needs a recent sign-in
   refundShot.single('file'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -939,6 +940,7 @@ router.post(
 router.post(
   '/billing/events/:id/refund',
   requireRole('super_admin'),
+  requireRecentLogin, // STAMP-CLASSES-1: money-out / act-as-user needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { amountMinor, keepAccess } = z
@@ -3174,6 +3176,7 @@ const impersonateSchema = z.object({
 router.post(
   '/impersonate',
   requireRole('super_admin'),
+  requireRecentLogin, // STAMP-CLASSES-1: money-out / act-as-user needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = impersonateSchema.safeParse(req.body);
