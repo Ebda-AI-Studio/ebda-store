@@ -10,14 +10,14 @@ const ICONS: Record<string, string> = {
 
 /**
  * What the studio does: the three service categories of BRAND.services as a clean grid (the studio home and About), each
- * with its named sub-items. Benefit lines only. Products (Ebda Store, Ebda Chat) are a separate section.
+ * with its named sub-items (`plain` drops the icons: the home's hairline grid). Benefit lines only. Products (Ebda Store, Ebda Chat) are a separate section.
  */
-export function ServicesGrid({ locale }: { locale: Locale }) {
+export function ServicesGrid({ locale, plain = false }: { locale: Locale; plain?: boolean }) {
   return (
     <ul className="svc-grid">
       {serviceInfo(locale).map(s => (
         <li key={s.id} className="svc" data-service={s.id}>
-          {ICONS[s.id] && (
+          {!plain && ICONS[s.id] && (
             <svg
               className="svc-ic"
               viewBox="0 0 24 24"
