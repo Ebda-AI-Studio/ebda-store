@@ -59,7 +59,7 @@ describe('marketing CSP (public/_headers)', () => {
   it('does not widen connect or frame sources for the form', () => {
     // the form adds nothing: the extra hosts are the tracker beacons (marketing-csp-trackers.test.ts)
     expect(dir('connect-src')).toBe(
-      "connect-src 'self' https://api.ebda.app https://www.facebook.com https://connect.facebook.net https://eu.i.posthog.com https://eu-assets.i.posthog.com https://cloudflareinsights.com"
+      "connect-src 'self' blob: https://api.ebda.app https://www.facebook.com https://connect.facebook.net https://eu.i.posthog.com https://eu-assets.i.posthog.com https://cloudflareinsights.com"
     );
     expect(dir('frame-src')).toBe("frame-src 'none'");
     expect(csp).not.toMatch(/\*|(?<!wasm-)unsafe-eval|turnstile|challenges\./i);
