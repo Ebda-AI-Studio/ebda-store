@@ -1143,6 +1143,10 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
   const now = Date.now();
   const settled: CodStatementSettled[] = [];
   const flagged: CodStatementFlagged[] = [];
+  const maxRidBefore =
+    (db.all('SELECT COALESCE(MAX(rowid), 0) AS m FROM cod_remittances WHERE store_id = ?', [
+      storeId,
+    ])[0].m as number) ?? 0;
   const booked: BookedCodLine[] = [];
   const held: Array<{
     remittanceId: string;
@@ -1224,7 +1228,7 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
     // suspected duplicates (S3-O7) are posted like any cash but listed here so the caller flags them, matched or not
     heldDuplicates: held,
     // lines an EARLIER import booked but could not post (a failed posting, a batch held back): retried here, bounded
-    reposted: repostCodRemittances(db, storeId, { before: now, now }),
+    reposted: repostCodRemittances(db, storeId, { beforeRowid: maxRidBefore, now }),
   };
 }
 

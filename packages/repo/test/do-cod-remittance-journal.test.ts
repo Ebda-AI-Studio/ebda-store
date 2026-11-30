@@ -1,6 +1,6 @@
 // Plan 2026-11-14-gateway-payout-postings, journal shape B on the real DO schema (node:sqlite): a courier COD statement import
 // posts ONE balanced, idempotent entry in the same section (Rulings PAYOUT-COD-1..4). Accounts are integer piastres.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openSqlite } from './diff-harness';
 import { nodeSyncSql } from './node-sync-sql';
 import { ensureStockOpsSchema, runStockOp } from '../src/do/stock-ops';
@@ -333,6 +333,84 @@ describe('COD statement import posts ONE balanced entry (shape B)', () => {
     expect(r.op2('repostCodRemittances').courierPayable).toEqual([
       { carrier: 'bosta', amount: 75 },
     ]);
+  });
+
+  it('accounting on -> off -> on: the off period moves the cutover: its lines are reported, its paid order falls to 2170, a new line posts', () => {
+    const r = rig();
+    const T0 = 1_800_000_000_000;
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      clock.mockReturnValue(T0);
+      r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100)] }); // on: cutover = T0, posts
+      r.raw.exec(`UPDATE store_config SET accounting_enabled = 0 WHERE store_id = 's1'`);
+      clock.mockReturnValue(T0 + 1000);
+      // off period: the statement pays o2 (S3-O7, paid_at T0+1000) and an unknown parcel arrives; nothing posts
+      const off = r.op('s1', {
+        carrier: 'bosta',
+        rows: [row('T2', 'L2', 3000, 50), row('T9', 'L9', 700, 20)],
+      });
+      expect(off.journal).toMatchObject({ posted: false, skipped: 'accounting_disabled' });
+      r.raw.exec(`UPDATE store_config SET accounting_enabled = 1 WHERE store_id = 's1'`);
+      clock.mockReturnValue(T0 + 5000);
+      // back on: a new line posts, the two off-period lines are reported not posted
+      const next = r.op('s1', {
+        carrier: 'bosta',
+        rows: [row('T8', 'L8', 500, 5, '2026-10-02T00:00:00Z')],
+      });
+      expect(next.journal).toMatchObject({ posted: true, bank: 495, unapplied: 500 });
+      expect(next.reposted.beforeCutover).toEqual([
+        { carrier: 'bosta', lines: 2, gross: 3700, fee: 70 },
+      ]);
+      expect(next.reposted.beforeCutoverChanged).toBe(true);
+      expect(
+        r.q(
+          "SELECT 1 FROM journal_lines WHERE ref_table = 'cod_remittances' AND ref_id IN (SELECT id FROM cod_remittances WHERE line_ref IN ('L2','L9'))"
+        )
+      ).toHaveLength(0);
+      // a later line for the order paid during the off period: no sale will ever debit 1020, so its cash is unapplied
+      clock.mockReturnValue(T0 + 6000);
+      const later = r.op('s1', {
+        carrier: 'bosta',
+        rows: [row('T2', 'L2b', 100, 0, '2026-10-03T00:00:00Z')],
+      });
+      expect(later.journal).toMatchObject({ posted: true, applied: 0, unapplied: 100 });
+      expect(r.bal('s1', '1020')).toBe(-5000); // only the first statement (pre-off), whose sale the fan-out posts
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('a line from before the cutover whose order HAS a posted sale posts; one without a sale is only reported', () => {
+    const r = rig();
+    r.sale('s1', 'o3'); // sale posted: DR 1020 4000
+    r.raw
+      .exec(`INSERT INTO cod_remittances (id, store_id, shipment_id, carrier, tracking_number, line_ref, gross_amount, fee_amount, net_amount, remitted_at, source, created_at) VALUES
+      ('old-sale','s1','sh3','bosta','T3','OS',4000,0,4000,1,'csv',1), ('old-nosale','s1','sh1','bosta','T1','ON',900,0,900,1,'csv',1)`);
+    const res = r.op2('repostCodRemittances');
+    expect(res).toMatchObject({ entries: 1, lines: 1 });
+    expect(res.beforeCutover).toEqual([{ carrier: 'bosta', lines: 1, gross: 900, fee: 0 }]);
+    expect(r.bal('s1', '1020')).toBe(0);
+    expect(r.bal('s1', '1030')).toBe(4000);
+  });
+
+  it("two imports in the SAME millisecond: the earlier import's failed line is still re-posted by the next (selection by row, not time)", () => {
+    const r = rig();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+    try {
+      r.raw.exec(
+        `CREATE TRIGGER boom BEFORE INSERT ON journal_entries WHEN NEW.source = 'cod_remittance' AND NEW.source_id LIKE 'cod_import:%' BEGIN SELECT RAISE(ABORT, 'boom'); END`
+      );
+      r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100)] });
+      r.raw.exec('DROP TRIGGER boom');
+      const next = r.op('s1', {
+        carrier: 'bosta',
+        rows: [row('T2', 'L2', 3000, 50, '2026-10-02T00:00:00Z')],
+      });
+      expect(next.reposted).toMatchObject({ entries: 1, lines: 1, stillPending: 0 });
+      expect(r.bal('s1', '1030')).toBe(4900 + 2950);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('a refused parcel (gross 0, fee 25, net -25) is booked and nets inside the batch: DR 1030 875, DR 5700 125, CR 2170/1020 1000', () => {

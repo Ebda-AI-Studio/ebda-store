@@ -172,19 +172,28 @@ const none = (
  * The moment this store's ledger started taking COD remittances: recorded the FIRST time a posting path sees accounting on
  * (`do_flags.cod_ledger_since`). There is no stored "accounting enabled at" timestamp anywhere (the setting is a bare flag,
  * default on), and the sale postings only check the flag at post time; this marker is the authoritative cutover for
- * remittance postings (Ruling PAYOUT-COD-5). A line created before it is REPORTED, never posted: its order was paid while
- * accounting was off (no sale entry will exist) or before this release, and its deposit is already in the opening balance
- * or the books the merchant kept. The import that first sees accounting on sets it to its own `now`, so its own lines
- * (created at `now`) are on the posting side.
+ * remittance postings (Ruling PAYOUT-COD-5). A line created before it whose order has NO posted sale entry is REPORTED,
+ * never posted (its order was paid while accounting was off or before this release: no debit exists to clear); one whose
+ * order has a sale entry posts at any age. The import that first sees accounting on sets it to its own `now`, so its own
+ * lines (created at `now`) are on the posting side.
  */
 function ledgerSince(db: SyncSql, now: number): number {
-  db.run(
-    `INSERT INTO do_flags (name, value) VALUES ('cod_ledger_since', ?) ON CONFLICT (name) DO NOTHING`,
-    [now]
-  );
+  // Accounting was seen OFF since the last pass (`noteLedgerOff`): the cutover moves to this pass, so the off period's lines
+  // are reported and its orders (no sale entry will ever exist) fall to 2170.
+  if (flagGet(db, 'cod_ledger_off') === 1) {
+    flagSet(db, 'cod_ledger_since', now);
+    flagSet(db, 'cod_ledger_off', 0);
+  } else {
+    db.run(
+      `INSERT INTO do_flags (name, value) VALUES ('cod_ledger_since', ?) ON CONFLICT (name) DO NOTHING`,
+      [now]
+    );
+  }
   return db.all(`SELECT value FROM do_flags WHERE name = 'cod_ledger_since'`, [])[0]
     .value as number;
 }
+/** A pass that sees accounting OFF records it, so the next pass that sees it ON moves the cutover (Ruling PAYOUT-COD-5). */
+const noteLedgerOff = (db: SyncSql) => flagSet(db, 'cod_ledger_off', 1);
 const flagGet = (db: SyncSql, name: string): number | null => {
   const r = db.all('SELECT value FROM do_flags WHERE name = ?', [name])[0];
   return r ? (r.value as number) : null;
@@ -274,7 +283,10 @@ export function journalCodRemittanceImport(
   const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
     storeId,
   ])[0];
-  if (!cfg || !cfg.accounting_enabled) return none('accounting_disabled', lines.length, held);
+  if (!cfg || !cfg.accounting_enabled) {
+    noteLedgerOff(db);
+    return none('accounting_disabled', lines.length, held);
+  }
   try {
     const cod1020 = healableAccountId(db, storeId, '1020', now);
     const since = ledgerSince(db, now);
@@ -392,8 +404,8 @@ interface CodRepostResult {
 /**
  * Re-post the remittance lines no ledger line references (a posting that failed): per carrier, one entry keyed
  * `cod_repost:<first line id>`, so a retry of the same set posts once. Only lines created at or after the store's ledger
- * cutover (`ledgerSince`); older ones are reported in `beforeCutover`. Lines older than `before` only (the current
- * import's own lines are not retried in the section that just failed them). Bounded to 500 lines per run and fair: the scan
+ * cutover (`ledgerSince`); older ones are reported in `beforeCutover`. Lines at or below `beforeRowid` only (the current
+ * import's own lines, inserted after it, are not retried in the section that just failed them). Bounded to 500 lines per run and fair: the scan
  * resumes after the last line of the previous full batch (`do_flags.cod_repost_cursor`) and wraps, so a persistent failure
  * at the head never starves the lines behind it. Store-scoped, idempotent: a line a ledger line already references is never
  * picked; a line with no money (gross 0 and fee 0) is never pending. Does nothing when the store's accounting is off.
@@ -401,7 +413,7 @@ interface CodRepostResult {
 export function repostCodRemittances(
   db: SyncSql,
   storeId: string,
-  a: { before?: number; now?: number } = {}
+  a: { beforeRowid?: number; now?: number } = {}
 ): CodRepostResult {
   const out: CodRepostResult = {
     entries: 0,
@@ -416,10 +428,17 @@ export function repostCodRemittances(
   const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
     storeId,
   ])[0];
-  if (!cfg || !cfg.accounting_enabled) return out;
+  if (!cfg || !cfg.accounting_enabled) {
+    noteLedgerOff(db);
+    return out;
+  }
   const now = a.now ?? Date.now();
   const since = ledgerSince(db, now);
-  const before = a.before ?? Number.MAX_SAFE_INTEGER;
+  // the calling import's own lines are excluded BY ROW, not by time: two imports in one millisecond must not skip a line
+  const maxRid = a.beforeRowid ?? Number.MAX_SAFE_INTEGER;
+  // a line whose order has a posted sale entry is postable at any age (the ledger-based 1020 cap is exact for it)
+  const hasSale = `EXISTS (SELECT 1 FROM shipments sh JOIN journal_entries je ON je.store_id = ?1 AND je.source = 'order'
+                           AND je.source_id = sh.order_id WHERE sh.id = r.shipment_id AND sh.store_id = ?1)`;
   const unposted = `r.store_id = ?1 AND (r.gross_amount > 0 OR r.fee_amount > 0)
         AND NOT EXISTS (SELECT 1 FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
                          WHERE l.ref_table = 'cod_remittances' AND l.ref_id = r.id)`;
@@ -429,7 +448,7 @@ export function repostCodRemittances(
   out.beforeCutover = db
     .all(
       `SELECT r.carrier AS carrier, COUNT(*) AS n, SUM(r.gross_amount) AS g, SUM(r.fee_amount) AS f
-         FROM cod_remittances r WHERE ${unposted} AND r.created_at < ?2 GROUP BY r.carrier ORDER BY r.carrier`,
+         FROM cod_remittances r WHERE ${unposted} AND r.created_at < ?2 AND NOT ${hasSale} GROUP BY r.carrier ORDER BY r.carrier`,
       [storeId, since]
     )
     .map(x => ({
@@ -453,18 +472,18 @@ export function repostCodRemittances(
   // fair, bounded scan of the postable pending lines
   const cursor = flagGet(db, 'cod_repost_cursor') ?? 0;
   let rows = db.all(
-    `SELECT ${cols} FROM cod_remittances r WHERE ${unposted} AND r.created_at >= ?2 AND r.created_at < ?3 AND r.rowid > ?4
+    `SELECT ${cols} FROM cod_remittances r WHERE ${unposted} AND (r.created_at >= ?2 OR ${hasSale}) AND r.rowid <= ?3 AND r.rowid > ?4
       ORDER BY r.rowid LIMIT ${REPOST_LIMIT}`,
-    [storeId, since, before, cursor]
+    [storeId, since, maxRid, cursor]
   );
   const full = rows.length === REPOST_LIMIT;
   const lastRid = full ? (rows[rows.length - 1].rid as number) : 0;
   if (!full)
     rows = rows.concat(
       db.all(
-        `SELECT ${cols} FROM cod_remittances r WHERE ${unposted} AND r.created_at >= ?2 AND r.created_at < ?3 AND r.rowid <= ?4
+        `SELECT ${cols} FROM cod_remittances r WHERE ${unposted} AND (r.created_at >= ?2 OR ${hasSale}) AND r.rowid <= ?3 AND r.rowid <= ?4
           ORDER BY r.rowid LIMIT ${REPOST_LIMIT - rows.length}`,
-        [storeId, since, before, cursor]
+        [storeId, since, maxRid, cursor]
       )
     );
   flagSet(db, 'cod_repost_cursor', lastRid);
