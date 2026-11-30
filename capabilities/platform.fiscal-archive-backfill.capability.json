@@ -1,0 +1,41 @@
+{
+  "id": "platform.fiscal-archive-backfill",
+  "status": "live",
+  "area": "platform",
+  "version": 1,
+  "versionDate": "2026-11-30",
+  "titleAr": "ارشفة الفواتير الضريبية لمتاجر اتحذفت قبل الارشيف",
+  "titleEn": "Backfill the fiscal archive of Durable Object stores deleted before the archive existed",
+  "screens": ["(none)"],
+  "api": ["POST /admin/fiscal-archive/:storeId/backfill"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["super_admin"],
+  "policy": "forbidden",
+  "undo": {
+    "class": "none",
+    "note": "n/a"
+  },
+  "operatorReason": {
+    "code": "critical",
+    "text": "exports the fiscal documents of an already retired store into the platform archive (tax record retention); only staff can run it, read-only unless apply=1, idempotent, refuses any store that is not a retired Durable Object store",
+    "validUnderRule": true
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": [
+      "ازاي ارشف فواتير متجر اتحذف قبل ما الارشيف يتعمل؟",
+      "فين زرار ارشفة الفواتير الضريبية لمتجر محذوف؟"
+    ],
+    "en": [
+      "How do I archive the fiscal documents of a store deleted before the archive existed?",
+      "Where do I run the fiscal archive backfill?"
+    ]
+  },
+  "steps": ["Super-admin console only; dry run first (no apply flag), then apply=1."],
+  "edgeCases": [
+    "Assistant must refuse and offer a handoff request with context",
+    "Idempotent: a re-run writes nothing twice; a live or Postgres store is refused"
+  ],
+  "gaps": []
+}
