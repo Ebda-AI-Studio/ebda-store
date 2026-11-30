@@ -18,7 +18,7 @@
  */
 
 /** Not a route: Next renders `/_not-found` for it. Kept out of every sitemap and never linked. */
-export const NOT_FOUND_MARKER = 'ebda-not-found-marker';
+const NOT_FOUND_MARKER = 'ebda-not-found-marker';
 
 const SHELL = '<html id="__next_error__"';
 const PREFIX = /^\/(ar|en)(?=\/|$)/;
@@ -31,7 +31,7 @@ function isMarkerPath(pathname: string): boolean {
 /** Request headers that would make the marker answer a 304/206 instead of the page. */
 const DROP = ['if-none-match', 'if-modified-since', 'range', 'content-length'];
 
-export function markerRequest(request: Request): Request {
+function markerRequest(request: Request): Request {
   const url = new URL(request.url);
   const lang = PREFIX.exec(url.pathname)?.[1];
   url.pathname = `${lang ? `/${lang}` : ''}/${NOT_FOUND_MARKER}`;

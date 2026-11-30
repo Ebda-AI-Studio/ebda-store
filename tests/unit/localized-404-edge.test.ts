@@ -13,6 +13,7 @@ import {
   NOT_FOUND_MARKER,
 } from '../../apps/web/localized-404-edge';
 
+const NOT_FOUND_MARKER = 'ebda-not-found-marker';
 const SHELL =
   '<!DOCTYPE html><html id="__next_error__"><head><meta charSet="utf-8"/></head><body><div hidden=""></div></body></html>';
 
@@ -83,12 +84,14 @@ describe('localized 404 for a thrown notFound()', () => {
     expect(new URL(marker.url).search).toBe('');
   });
 
-  it('forwards cookies and drops conditional headers, always as a GET', () => {
-    const m = markerRequest(
+  it('forwards cookies and drops conditional headers, always as a GET', async () => {
+    seen.length = 0;
+    await run(
       get('https://s.example/en/products/x', {
         headers: { cookie: 'force-language=en', 'if-none-match': '"a"', range: 'bytes=0-9' },
       })
     );
+    const m = seen[seen.length - 1];
     expect(m.method).toBe('GET');
     expect(m.headers.get('cookie')).toBe('force-language=en');
     expect(m.headers.get('if-none-match')).toBeNull();
