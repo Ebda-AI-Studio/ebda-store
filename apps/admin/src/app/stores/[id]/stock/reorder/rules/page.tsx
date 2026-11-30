@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { Modal } from '@ebda/ui';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable } from '@/components/mobile/DataTable';
@@ -30,6 +31,7 @@ interface Rule {
 interface ProductOption {
   id: string;
   name: string;
+  nameAr?: string | null;
   sku: string | null;
 }
 interface VariantOption {
@@ -321,7 +323,7 @@ export default function ReorderRulesPage() {
                   {products.map(p => (
                     <option key={p.id} value={p.id}>
                       {p.sku ? `[${p.sku}] ` : ''}
-                      {p.name}
+                      {productLabel(p, isAr ? 'ar' : 'en')}
                     </option>
                   ))}
                 </select>

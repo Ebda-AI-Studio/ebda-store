@@ -354,10 +354,12 @@ router.get(
           where: { storeId, id: { in: productIds } },
           select: {
             id: true,
+            nameAr: true,
             allowBackorder: true,
             variants: { select: { allowBackorder: true, isActive: true } },
           },
         });
+        const nameArById = new Map(productFlags.map(p => [p.id, p.nameAr]));
         const allowBackorderById = new Map(
           productFlags.map(p => [
             p.id,
@@ -368,6 +370,7 @@ router.get(
 
         enriched = products.map(p => ({
           ...p,
+          nameAr: nameArById.get(p.id) ?? null,
           openBackorderCount: backorderCountById.get(p.id) ?? 0,
           acceptsBackorder: allowBackorderById.get(p.id) ?? false,
           reorderRule: reorderRuleById.get(p.id) ?? null,

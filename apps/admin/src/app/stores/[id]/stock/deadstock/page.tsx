@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useT } from '@/i18n/useT';
+import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { ArrowStart, ArrowEnd } from '@/components/ArrowStart';
 import { useAuth } from '@/lib/auth';
 import { apiGet, apiPost } from '@/lib/api';
@@ -17,6 +19,7 @@ import { Button } from '@/components/ui/Button';
 interface DeadstockProduct {
   id: string;
   name: string;
+  nameAr?: string | null;
   sku: string | null;
 }
 
@@ -61,6 +64,7 @@ function FlagCard({
   t: (k: string, p?: Record<string, string | number>) => string;
   tc: (k: string) => string;
 }) {
+  const locale = useLocale();
   const [running, setRunning] = useState(false);
   const [dismissing, setDismissing] = useState(false);
   const discountPct = Math.round(item.suggestedDiscountBps / 100);
@@ -83,7 +87,7 @@ function FlagCard({
     <div className="rounded-md border border-border bg-card p-4 space-y-3">
       {/* Header */}
       <div className="space-y-0.5">
-        <p className="font-medium text-sm">{item.product.name}</p>
+        <p className="font-medium text-sm">{productLabel(item.product, locale)}</p>
         {item.product.sku && (
           <p className="text-xs text-muted-foreground font-mono">{item.product.sku}</p>
         )}

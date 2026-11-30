@@ -176,9 +176,9 @@ const LEGITIMATE_DOUBLE_WRAP: Record<string, string> = {
   'app/stores/[id]/stock/dashboard/page.tsx':
     'Reads data.data/data.meta only for the reorder-suggestions and ' +
     'deadstock-flags summary calls above — same double-wrapped routes.',
-  'app/stores/[id]/stock/inventory/page.tsx':
-    'Reads data.data only for the reorder-suggestions and deadstock-flags ' +
-    'productId-set calls — same double-wrapped routes.',
+  'lib/collect-pages.ts':
+    'collectOpenStockFlags reads data.data/data.meta for the reorder-suggestions and ' +
+    'deadstock-flags calls (smart-layer.routes.ts) — same double-wrapped routes.',
   'app/stores/[id]/affiliates/page.tsx':
     'Defensively unwraps EITHER shape via `data.x ?? data.data?.x` — the ' +
     'live server (affiliate.routes.ts) single-wraps ' +

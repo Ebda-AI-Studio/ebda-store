@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { useT } from '@/i18n/useT';
@@ -25,6 +26,7 @@ interface SupplierOption {
 interface ProductOption {
   id: string;
   name: string;
+  nameAr?: string | null;
   sku: string | null;
   hasVariants?: boolean;
   variantCount?: number;
@@ -164,7 +166,7 @@ export default function NewPurchaseOrderPage() {
           {products.map(p => (
             <option key={p.id} value={p.id}>
               {p.sku ? `[${p.sku}] ` : ''}
-              {p.name}
+              {productLabel(p, isAr ? 'ar' : 'en')}
             </option>
           ))}
         </select>

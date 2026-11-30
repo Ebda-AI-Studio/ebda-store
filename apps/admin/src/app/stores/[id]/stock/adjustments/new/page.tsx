@@ -5,6 +5,8 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { HelpTip } from '@/components/HelpTip';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
+import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
 import Link from 'next/link';
@@ -19,6 +21,7 @@ import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 interface ProductOption {
   id: string;
   name: string;
+  nameAr?: string | null;
   sku: string | null;
 }
 
@@ -483,6 +486,7 @@ export default function NewStockAdjustmentPage() {
   const searchParams = useSearchParams();
   const t = useT('stock.adjustments');
   const tNew = useT('stock.adjustments.new');
+  const locale = useLocale();
   const askConfirm = useConfirm();
 
   // Pre-fill from query params (linked from inventory page)
@@ -556,7 +560,7 @@ export default function NewStockAdjustmentPage() {
             {products.map(p => (
               <option key={p.id} value={p.id}>
                 {p.sku ? `[${p.sku}] ` : ''}
-                {p.name}
+                {productLabel(p, locale)}
               </option>
             ))}
           </select>
