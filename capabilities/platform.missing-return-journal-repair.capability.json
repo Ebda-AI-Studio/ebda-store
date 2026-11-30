@@ -1,5 +1,5 @@
 {
-  "id": "platform.refund-journal-repair",
+  "id": "platform.missing-return-journal-repair",
   "status": "live",
   "area": "platform",
   "version": 1,
@@ -7,7 +7,7 @@
   "titleAr": "ترحيل قيود الاسترداد الناقصة",
   "titleEn": "Repair missing refund journal entries (accounting repair, cash/bank/manual refund returns)",
   "screens": ["(none)"],
-  "api": ["POST /admin/accounting/refund-journal-repair"],
+  "api": ["POST /admin/accounting/missing-return-journal-repair"],
   "mcpTool": null,
   "planGate": null,
   "roles": ["super_admin"],

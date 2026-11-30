@@ -249,11 +249,11 @@ const refundJournalRepairBody = z
   })
   .strict();
 
-// POST /admin/accounting/refund-journal-repair: book the refund entry of completed cash/bank/manual refund returns that have none (the
+// POST /admin/accounting/missing-return-journal-repair: book the refund entry of completed cash/bank/manual refund returns that have none (the
 // refund journal rolled back on workerd before the LIKE fix; the daily reconcile only counts them). Idempotent per refund key,
 // dry-run by default, resumable, per-return failures counted in the result.
 router.post(
-  '/accounting/refund-journal-repair',
+  '/accounting/missing-return-journal-repair',
   ...superAdmin,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
