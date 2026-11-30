@@ -15,6 +15,7 @@ import {
   withMoneyTx,
   scopeTransaction,
   withStore,
+  hasTenantContext,
 } from '@ebda/database';
 import {
   checkMinimumOrder,
@@ -626,7 +627,8 @@ export class OrderService {
         customer: {
           select: { id: true, email: true, firstName: true, lastName: true, phone: true },
         },
-        items: true,
+        // STORE-QA-8: the line's Arabic name rides the items read (lines snapshot only the English one): one read, no serial wave.
+        items: { include: { product: { select: { nameAr: true } } } },
         payments: { select: { provider: true, status: true } },
         _count: { select: { items: true } },
       }),
@@ -664,7 +666,10 @@ export class OrderService {
       const pays = ((o as { payments?: Array<{ provider: string; status: string }> }).payments ??
         []) as Array<{ provider: string; status: string }>;
       const chosen = pays.find(p => p.status === 'completed') ?? pays[0];
-      return { ...o, paymentMethod: chosen?.provider ?? null };
+      const items = (
+        (o as { items?: Array<{ product?: { nameAr?: string | null } | null }> }).items ?? []
+      ).map(i => ({ ...i, product: { nameAr: i.product?.nameAr || null } }));
+      return { ...o, items, paymentMethod: chosen?.provider ?? null };
     });
     const nextCursor =
       cursor && ordersRaw.length > limit ? (ordersRaw[limit] as { id: string }).id : undefined;
@@ -2395,7 +2400,9 @@ export class OrderService {
           // The sale's fiscal document (tax invoice or receipt) with its gap-free
           // serial, in THIS transaction: the order and its number commit or roll
           // back together (ruling MONEYB-1).
-          await FiscalDocumentService.issueSaleDocument(tx, storeId, newOrder.id);
+          await FiscalDocumentService.issueSaleDocument(tx, storeId, newOrder.id, {
+            cod: data.paymentMethod === 'cod',
+          });
 
           // Check for abandoned cart recovery
           try {
@@ -3215,7 +3222,8 @@ export class OrderService {
     // settles the COD payment the same way "Mark paid" does, so revenue, the GL
     // and the customer's order page stop showing a delivered order as unpaid.
     const codToSettle =
-      status === 'delivered' && order.paymentStatus === 'unpaid'
+      status === 'delivered' &&
+      (order.paymentStatus === 'unpaid' || order.paymentStatus === 'failed')
         ? (order.payments ?? []).find(p => p.provider === 'cod' && p.status === 'cod_pending')
         : undefined;
     if (codToSettle) {
@@ -3264,6 +3272,22 @@ export class OrderService {
         triggeredByUserId: null,
         details: { reason: 'cod_collected_on_delivery', orderNumber: order.orderNumber },
       });
+      // COD-RECEIPT-NUMBER-AT-PAYMENT-1: delivered = the cash is collected, so the receipt number is allocated now.
+      // COD-RECEIPT-ATOMIC-1: inside a request the status flip above, the payment flip and this receipt are ONE tenant
+      // transaction (`withStore` reuses it, and the guard reads the flipped state), so a failure here rolls the delivery
+      // back whole: nothing half done. A caller with no ambient transaction (a carrier or WhatsApp status event, a job) has
+      // already committed the flip statement by statement, so the cash is never undone by a receipt problem: the receipt is
+      // reported pending (alert) and the next mark-paid of the order completes it.
+      if (hasTenantContext()) await FiscalDocumentService.issueOnCodPayment(storeId, orderId);
+      else {
+        const r = await FiscalDocumentService.issueOnCodPaymentTolerant(
+          storeId,
+          orderId,
+          order.orderNumber
+        );
+        if (r.status === 'pending')
+          await FiscalDocumentService.alertCodReceiptsPending(storeId, [r]);
+      }
       // Same post-payment fan-out as "Mark paid" (journal posting); its
       // notification half is deduped by orderCreatedNotifiedAt.
       void deferAfterTenantCommit('order.codCollectedOnDelivery', () =>
@@ -4136,6 +4160,11 @@ export class OrderService {
         'A cancelled or refunded order cannot be marked paid'
       );
 
+    // A 'failed' order (a payment link attempt failed) is collectible only while its COD row is still cod_pending;
+    // refunded / partially refunded / disputed never flip.
+    if (order.paymentStatus === 'failed' && codPayment.status !== 'cod_pending')
+      throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
+
     // Only advance a still-pending order to `confirmed`; COD cash is collected AT delivery, so a
     // further-along order keeps its fulfilment progress.
     const money = await storeMoney(storeId);
@@ -4146,20 +4175,34 @@ export class OrderService {
       if (done.updated.length === 0)
         throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
       flipped = { paymentId: done.updated[0].paymentId, fromStatus: done.updated[0].fromStatus };
+      // The flip and the receipt are written in that one section; a receipt that failed there never undoes the cash, it
+      // comes back `pending` (the hourly repair issues it): report it.
+      const pendingReceipts = done.receipts.filter(r => r.status === 'pending');
+      if (pendingReceipts.length > 0)
+        await FiscalDocumentService.alertCodReceiptsPending(storeId, pendingReceipts);
     } else {
-      await prisma.$transaction([
-        prisma.payment.update({
-          where: { id: codPayment.id },
-          data: { status: 'completed', paidAt: new Date() },
-        }),
-        prisma.order.update({
-          where: { id: orderId, storeId },
+      // COD-RECEIPT-ATOMIC-1: the payment flip and the receipt are ONE unit: the request's tenant transaction when one is
+      // open for this store (`withStore` reuses it), else a single one opened here. The flip is conditional, so two admins or
+      // couriers marking the same order at once flip it once and number it once. (This used a `$transaction([...])` batch
+      // that committed on its own connection, so a later failure left the cash marked paid with no receipt.)
+      await withStore(storeId, async tx => {
+        const won = await tx.order.updateMany({
+          where: { id: orderId, storeId, paymentStatus: { in: ['unpaid', 'failed'] } },
           data: {
             paymentStatus: 'paid',
             ...(order.status === 'pending' ? { status: 'confirmed' } : {}),
           },
-        }),
-      ]);
+        });
+        if (won.count === 0)
+          throw new AppError(400, 'ALREADY_PAID', 'Order is already marked as paid');
+        await tx.payment.update({
+          where: { id: codPayment.id },
+          data: { status: 'completed', paidAt: new Date() },
+        });
+        // COD-RECEIPT-NUMBER-AT-PAYMENT-1: the cash is in, so the receipt's gapless serial is allocated now, in this same
+        // unit (a Durable Object store did this inside its own section, codMarkPaid).
+        await FiscalDocumentService.issueOnCodPayment(storeId, orderId);
+      });
     }
 
     // Append-only audit row for the COD completion.
@@ -4175,9 +4218,10 @@ export class OrderService {
       details: { reason: 'cod_marked_paid', orderNumber: order.orderNumber },
     });
 
-    // Same post-payment fanout the webhook handler fires: the accounting journal relies on it.
-    inngest
-      .send({
+    // Same post-payment fanout the webhook handler fires: the accounting journal relies on it. AFTER the request
+    // transaction commits (the flip is part of it now), so the consumer reads the order as paid.
+    void deferAfterTenantCommit('order.codMarkedPaid', () =>
+      inngest.send({
         name: 'order/created',
         data: {
           orderId,
@@ -4186,9 +4230,9 @@ export class OrderService {
           locale: undefined,
         },
       })
-      .catch((err: unknown) =>
-        logger.error({ err, orderId }, '[COD] Failed to enqueue order/created')
-      );
+    ).catch((err: unknown) =>
+      logger.error({ err, orderId }, '[COD] Failed to enqueue order/created')
+    );
 
     return { orderNumber: order.orderNumber, amount: codPayment.amount };
   }
