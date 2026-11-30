@@ -16,7 +16,9 @@ vi.mock('@/i18n/useT', () => ({
   useT: () => (k: string) => k,
 }));
 
-import { Canvas, PREVIEW_TIMEOUT_MS } from './Canvas';
+import { Canvas } from './Canvas';
+
+const PREVIEW_TIMEOUT_MS = 20_000; // mirrors Canvas
 
 const ORIGIN = 'https://shop.test';
 let clientWidth = 1480;

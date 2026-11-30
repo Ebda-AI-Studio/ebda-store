@@ -25,7 +25,7 @@ import {
 import { useT } from '@/i18n/useT';
 
 /** No `ready` from the storefront within this long = the preview did not load (B5.3). */
-export const PREVIEW_TIMEOUT_MS = 20_000;
+const PREVIEW_TIMEOUT_MS = 20_000;
 
 type Zoom = 'fit' | '100';
 

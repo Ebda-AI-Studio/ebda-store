@@ -46,7 +46,7 @@ export function clearPaneWidth(name: string): void {
 }
 
 /** Below this window width a desktop-device editor starts with the settings pane folded away (B5.3). */
-export const LAPTOP_MAX_WIDTH = 1440;
+const LAPTOP_MAX_WIDTH = 1440;
 
 /**
  * The settings pane's default when the merchant never chose: on a laptop-wide window (< 1440 px) editing the

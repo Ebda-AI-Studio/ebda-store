@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { laptopDefaultCollapsed, readPaneCollapsed, writePaneCollapsed } from './pane-width';
 
-export type PaneSide = 'start' | 'end';
+type PaneSide = 'start' | 'end';
 
 export function usePaneFold(
   selectedSectionId: string | null,
