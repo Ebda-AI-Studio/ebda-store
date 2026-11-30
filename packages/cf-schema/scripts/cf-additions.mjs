@@ -53,6 +53,7 @@ export const LATE_COLUMN_MIGRATIONS = {
   3: 'late_columns',
   7: 'billing_eta_fields',
   10: 'store_template_original',
+  18: 'trust_requests_decided_at',
   19: 'pending_billing_interval',
 };
 
@@ -61,6 +62,9 @@ export const LATE_COLUMN_MIGRATIONS = {
 export const latePrismaColumns = {
   // Ruling BILLING-INTERVAL-PENDING-1: the interval an active store picked at checkout, applied when its payment is recorded.
   StoreSubscription: { pendingBillingInterval: 19 },
+  // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the
+  // column arrives as its own numbered migration (0018, renumbered from 0013, Ruling D1-0013-2). NULL = still open, or decided before it.
+  TrustRequest: { decidedAt: 18 },
 };
 
 export const extraColumns = {

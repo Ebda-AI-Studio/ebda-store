@@ -275,8 +275,8 @@ const updateStoreAdminSchema = z.object({
     .string()
     .regex(/^[a-z0-9-]+$/)
     .max(100)
-    // A platform host (`accounts`, `wa`, `api`...) must never become a merchant store, even by a super admin's slip.
-    .refine(s => !isReservedSlug(s), 'This slug is reserved for a platform host')
+    // Reserved words are refused when the slug CHANGES (checked in PUT /stores/:id against the stored slug): an unchanged slug that was
+    // reserved after the store was created must not block editing the store.
     .optional(),
   // Ruling B1-PLAN-SOT-1: the plan tier is DERIVED from the subscription; it is never set here (a direct tier write was
   // reverted by the daily drift repair with a P1). Kept in the schema only to refuse it with a clear error.
@@ -1051,8 +1051,6 @@ router.put(
           'Set the plan through PUT /admin/stores/:id/subscription (planCode); the tier follows it'
         );
       }
-      await closeClaimsOnSlugGrant(req.user!.userId, slug);
-
       // Pre-read so a slug change can bust the OLD slug's cache key too.
       // NEON-ZERO (Ruling NZ-C-4): the store row is read and written through its own backend (DO / D1 directory), the
       // owner comes from the identity service; no Postgres `stores` read.
@@ -1063,6 +1061,13 @@ router.put(
             where: { id },
             select: { slug: true },
           });
+      // A platform host (`accounts`, `wa`, `api`...) must never become a merchant store, even by a super admin's slip. Only a CHANGE
+      // is refused: an unchanged slug is always acceptable, even if the word was reserved after the store was created.
+      if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
+        throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
+      }
+      // Only after the refusal: a refused grant must close no claim.
+      await closeClaimsOnSlugGrant(req.user!.userId, slug);
 
       const updated = await storeUpdate(prisma, {
         where: { id },

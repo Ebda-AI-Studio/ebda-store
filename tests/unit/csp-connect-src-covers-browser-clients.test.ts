@@ -24,6 +24,7 @@ const ORIGIN_OF: Record<string, string | null> = {
   NEXT_PUBLIC_ACCOUNTS_URL: 'https://accounts.ebda.app',
   NEXT_PUBLIC_MEDIA_ORIGIN: 'https://media.ebda.app',
   NEXT_PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com',
+  NEXT_PUBLIC_ADMIN_URL: null, // orders PWA: an <a href> to the admin security page (navigation, never fetched)
   NEXT_PUBLIC_SITE_URL: null, // canonical / OG links, rendered into HTML, never fetched by the browser
 };
 
