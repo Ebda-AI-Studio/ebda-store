@@ -7,6 +7,11 @@
  *
  *   GET /api/v1/internal/demo-home/:slug   -> { storeId, slug, template, look, rev, source, definition, productIdBySlug }
  *   PUT /api/v1/internal/demo-home/:slug   { baseRev, definition } -> { rev, changed }
+ *   GET /api/v1/internal/demo-home/:slug/images  -> { template, rows: [{ kind, id, url }] }   (catalogue photo URLs under demo/<template>/)
+ *   PUT /api/v1/internal/demo-home/:slug/images  { updates: [{ kind, id, from, to }] } -> { updated }   (Ruling DEMO-REGEN-1)
+ * The images channel rewrites ONLY a photo url that is already under https://media.ebda.app/demo/<this store's template>/ to
+ * another url of the same shape (`<stem>.<hash8>.<webp|mp4>`), by row id, only while the row still holds `from`: product_images.url,
+ * product_option_values.swatch_image_url and categories.image of a demo store. Nothing else is writable here.
  *
  * Dead unless the secret DEMO_SEED_TOKEN is set (wrangler secret): every path answers 404 without it, 403 on a wrong
  * bearer, and 403 NOT_DEMO for any store whose `is_demo` is false, so a merchant store can never be written here.
@@ -17,7 +22,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod/v3';
 import { runInStoreScope } from '@ebda/database';
 import { storeIdBySlug } from '../lib/definer';
-import { storeRepo } from '../lib/repo-factory';
+import { storeRepo, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
 import { getPageState, publishDraft, saveDraft } from '../services/page-builder.service';
 import { clearDemoStoreCache } from '../lib/demo-store';
@@ -90,6 +95,129 @@ router.get('/:slug', async (req: Request, res: Response, next: NextFunction) => 
       };
     });
     res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ success: true, data });
+  } catch (e) {
+    next(e);
+  }
+});
+
+const KINDS = ['productImage', 'swatch', 'category'] as const;
+type Kind = (typeof KINDS)[number];
+const IMG_PREFIX = 'https://media.ebda.app/demo/';
+
+/** The `to` shape for a store of `template`: a content-hashed file under its own prefix, nothing else. */
+function hashedUrlRe(template: string): RegExp {
+  return new RegExp(
+    `^${IMG_PREFIX.replace(/[.]/g, '\\.')}${template}/[a-z0-9-]+\\.[0-9a-f]{8}\\.(webp|mp4)$`
+  );
+}
+/** Any photo url under this template's prefix (plain or hashed): what a row may hold before and after. */
+function ownUrlRe(template: string): RegExp {
+  return new RegExp(
+    `^${IMG_PREFIX.replace(/[.]/g, '\\.')}${template}/[a-z0-9-]+(\\.[0-9a-f]{8})?\\.(webp|mp4)$`
+  );
+}
+const TEMPLATE = /^[a-z]{3,20}$/;
+
+async function imageRows(storeId: string): Promise<Array<{ kind: Kind; id: string; url: string }>> {
+  const repo = await storeRepo(storeId);
+  const products = (await repo.db.product.findMany({
+    where: { storeId },
+    select: {
+      images: { select: { id: true, url: true } },
+      options: { select: { values: { select: { id: true, swatchImageUrl: true } } } },
+    },
+  })) as Array<{
+    images: Array<{ id: string; url: string }>;
+    options: Array<{ values: Array<{ id: string; swatchImageUrl: string | null }> }>;
+  }>;
+  const cats = (await repo.db.category.findMany({
+    where: { storeId },
+    select: { id: true, image: true },
+  })) as Array<{ id: string; image: string | null }>;
+  const rows: Array<{ kind: Kind; id: string; url: string }> = [];
+  for (const p of products) {
+    for (const i of p.images) rows.push({ kind: 'productImage', id: i.id, url: i.url });
+    for (const o of p.options)
+      for (const v of o.values)
+        if (v.swatchImageUrl) rows.push({ kind: 'swatch', id: v.id, url: v.swatchImageUrl });
+  }
+  for (const c of cats) if (c.image) rows.push({ kind: 'category', id: c.id, url: c.image });
+  return rows;
+}
+
+router.get('/:slug/images', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const store = await demoStore(req.params.slug);
+    if (!store.template || !TEMPLATE.test(store.template))
+      throw new AppError(409, 'NO_TEMPLATE', 'demo store has no template');
+    const own = ownUrlRe(store.template);
+    const data = await runInStoreScope(store.id, async () => ({
+      template: store.template,
+      rows: (await imageRows(store.id)).filter(r => own.test(r.url)),
+    }));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ success: true, data });
+  } catch (e) {
+    next(e);
+  }
+});
+
+const imagesBody = z.object({
+  updates: z
+    .array(
+      z.object({
+        kind: z.enum(KINDS),
+        id: z.string().min(1).max(64),
+        from: z.string().max(300),
+        to: z.string().max(300),
+      })
+    )
+    .min(1)
+    .max(1000),
+});
+
+router.put('/:slug/images', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const store = await demoStore(req.params.slug);
+    if (!store.template || !TEMPLATE.test(store.template))
+      throw new AppError(409, 'NO_TEMPLATE', 'demo store has no template');
+    const body = imagesBody.parse(req.body);
+    const own = ownUrlRe(store.template);
+    const toRe = hashedUrlRe(store.template);
+    for (const u of body.updates)
+      if (!own.test(u.from) || !toRe.test(u.to))
+        throw new AppError(400, 'VALIDATION', `url outside demo/${store.template}/: ${u.id}`);
+    const data = await runInStoreScope(store.id, async () => {
+      const held = new Map((await imageRows(store.id)).map(r => [`${r.kind}:${r.id}`, r.url]));
+      for (const u of body.updates)
+        if (held.get(`${u.kind}:${u.id}`) !== u.from)
+          throw new AppError(
+            409,
+            'STALE',
+            `row ${u.kind}:${u.id} no longer holds the expected url`
+          );
+      const w = await storeWriter(store.id);
+      let updated = 0;
+      for (const u of body.updates) {
+        if (u.from === u.to) continue;
+        if (u.kind === 'productImage')
+          await w.productImage.update({ where: { id: u.id }, data: { url: u.to } });
+        else if (u.kind === 'swatch')
+          await w.productOptionValue.update({
+            where: { id: u.id },
+            data: { swatchImageUrl: u.to },
+          });
+        else await w.category.update({ where: { id: u.id }, data: { image: u.to } });
+        updated++;
+      }
+      return { updated };
+    });
+    clearDemoStoreCache();
+    logger.info(
+      { slug: store.slug, storeId: store.id, updated: data.updated },
+      '[demo-home] images rewritten'
+    );
     res.json({ success: true, data });
   } catch (e) {
     next(e);

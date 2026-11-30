@@ -1,0 +1,117 @@
+name: Publish demo store media to Cloudflare
+# Ruling DEMO-REGEN-1: the five demo stores' photos ship through a PR, and THIS job publishes them on merge: nobody runs an R2
+# upload or a production seed by hand. Content-hashed, add-only (scripts/storedemo/publish-demo-assets.mjs), then the demo stores'
+# photo urls are repointed through the demo operator channel (scripts/storedemo/seed-home-do.mjs, demo stores only).
+# WHAT IT CAN WRITE: R2 objects demo/<qamar|souq|jasmine|lamma|dahab>/<name>.<hash8>.<webp|mp4> in bucket ebda-media (CLOUDFLARE_API_TOKEN,
+# the same production deploy credential cf-web-deploy uses), and, via the Worker secret-guarded route (DEMO_SEED_TOKEN), the photo urls
+# and home page of the five is_demo stores. Nothing is ever deleted or overwritten. workflow_dispatch defaults to a dry run.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Upload and rewrite (false = dry run that prints the diff)'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/*-demo/assets/**'
+      - 'scripts/storedemo/demo-assets.manifest.json'
+      - 'scripts/storedemo/publish-demo-assets.mjs'
+      - 'scripts/storedemo/seed-home-do*.mjs'
+      - '.github/workflows/cf-demo-assets-deploy.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ebda-demo-assets-production
+  cancel-in-progress: false
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+  APPLY: ${{ github.event_name == 'push' || inputs.apply == true }}
+
+jobs:
+  publish:
+    name: Upload hashed demo media (add-only) and verify every URL
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 30
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Require deployment credentials
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - name: The committed manifest matches the committed files
+        run: node scripts/storedemo/demo-assets-manifest.mjs --check
+      - name: Dry run (prints what would be uploaded)
+        run: node scripts/storedemo/publish-demo-assets.mjs
+      - name: Install wrangler (the pinned root devDependency)
+        if: env.APPLY == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Deploy demo media (upload what is missing, then verify every URL by status, type and bytes)
+        if: env.APPLY == 'true'
+        timeout-minutes: 20
+        run: |
+          node scripts/storedemo/publish-demo-assets.mjs --apply
+
+  repoint:
+    name: Repoint the demo stores at the hashed files
+    needs: [publish]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 40
+    environment: production
+    env:
+      DEMO_SEED_TOKEN: ${{ secrets.DEMO_SEED_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Require the demo operator token
+        run: |
+          if [ -z "$DEMO_SEED_TOKEN" ]; then
+            echo "::error::secret DEMO_SEED_TOKEN is not set on the production environment: media is published but the demo stores still point at the old urls"
+            exit 1
+          fi
+      - name: Wait for the API Worker that serves the demo images channel (cf-api-deploy runs on the same push)
+        timeout-minutes: 25
+        run: |
+          for i in $(seq 1 50); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $DEMO_SEED_TOKEN" https://api.ebda.app/api/v1/internal/demo-home/storedemo-souq/images || true)
+            [ "$code" = "200" ] && exit 0
+            echo "images channel answered $code (attempt $i/50), waiting 30s"; sleep 30
+          done
+          echo "::error::the demo images channel never answered 200"; exit 1
+      - name: Dry run (prints the repoint diff for the five demo stores)
+        run: node scripts/storedemo/seed-home-do.mjs --api-url https://api.ebda.app --template all
+      - name: Apply (demo stores only; each write is read back)
+        if: env.APPLY == 'true'
+        run: node scripts/storedemo/seed-home-do.mjs --api-url https://api.ebda.app --template all --apply
+
+  notify-failure:
+    name: Notify on failure
+    needs: [publish, repoint]
+    if: always() && (needs.publish.result == 'failure' || needs.repoint.result == 'failure')
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 2
+    steps:
+      - name: Send Telegram alert
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
+          WORKFLOW: ${{ github.workflow }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "no telegram secrets - skip"; exit 0; }
+          curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" \
+            --data-urlencode text="DEMO MEDIA PUBLISH FAILED: ${WORKFLOW} at ${SHA:0:9}. Nothing was deleted or overwritten. ${RUN_URL}" >/dev/null || true
