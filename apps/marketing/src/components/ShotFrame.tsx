@@ -1,5 +1,4 @@
 /** A real screenshot of a real demo store in a minimal hairline frame: 1px border, small radius, no device bezel (Ruling MKT-DESIGN-V2). */
-// pq-allow(unused-export): consumed by the home, /store and vertical pages in the stacked MKT-1130 PRs
 export function ShotFrame({
   name,
   alt,
@@ -9,7 +8,7 @@ export function ShotFrame({
   eager = false,
 }: {
   /** file in public/shots without extension */
-  name: 'dahab-hero' | 'dahab-grid' | 'qamar-hero' | 'qamar-grid';
+  name: `${'dahab' | 'qamar' | 'souq' | 'jasmine' | 'lamma'}-${'hero' | 'grid'}`;
   alt: string;
   w: number;
   h: number;
