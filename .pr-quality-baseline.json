@@ -2068,6 +2068,7 @@
     "unused-export|apps/web/src/components/ui/animated-text-cycle.tsx|AnimatedTextCycleProps",
     "unused-export|apps/web/src/components/ui/flickering-footer.tsx|FlickeringGrid",
     "unused-export|apps/web/src/components/ui/flickering-footer.tsx|FlickeringGridProps",
+    "unused-export|apps/web/src/components/ui/flickering-footer.tsx|Highlight",
     "unused-export|apps/web/src/components/ui/flickering-footer.tsx|siteConfig",
     "unused-export|apps/web/src/components/ui/liquid-glass-button.tsx|LIQUID_GLASS_STYLE",
     "unused-export|apps/web/src/components/ui/liquid-glass-button.tsx|LiquidButton",
