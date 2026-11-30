@@ -19,6 +19,8 @@ const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\u061C\uFEFF]/g;
 const PHONE_PREFIX = /^\++[\d\s\-().]*/;
 const DIGIT_PREFIX = /^[\d\s\-().]+/;
 const PHONE_BODY = /^\+?[0-9]{7,15}$/;
+/** A BUSINESS line (supplier, store contact, branch): also short hotline / service numbers (Egypt 4-5 digit 15xx / 16xxx / 19xxx). */
+const PHONE_BODY_BUSINESS = /^\+?[0-9]{4,15}$/;
 /** Longest raw text accepted before normalising (a number with a pasted note stays well under this). */
 const RAW_MAX = 120;
 
@@ -72,7 +74,7 @@ export function isUnchangedLegacyPhone(input: unknown, stored: unknown): boolean
 
 type Blank = 'required' | 'undefined' | 'null';
 
-function build(blank: Blank) {
+function build(blank: Blank, body: RegExp = PHONE_BODY) {
   return z
     .string()
     .max(RAW_MAX, 'Invalid phone number')
@@ -85,7 +87,7 @@ function build(blank: Blank) {
         return blank === 'null' ? null : undefined;
       }
       const n = normalizePhone(raw);
-      if (!PHONE_BODY.test(n)) {
+      if (!body.test(n)) {
         // The raw input is NOT put in the issue: the error handler logs issues, and logs are masked (rule 32).
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid phone number' });
         return z.NEVER;
@@ -139,4 +141,23 @@ export const phoneBlankClearsSchema = z
 export function phoneMatchKey(raw: string | null | undefined): string {
   const s = normalizePhoneForStorage(String(raw ?? ''));
   return s.startsWith('00') ? `+${s.slice(2)}` : s;
+}
+
+/**
+ * BUSINESS phone fields (supplier, store contact, branch, floating-widget call button): the same normaliser, but a short hotline
+ * number (4+ digits) is a real phone there. Shopper fields (checkout, address book, profile) keep the 7-digit minimum.
+ */
+export const phoneBusinessOrBlankSchema = build(
+  'undefined',
+  PHONE_BODY_BUSINESS
+) as unknown as z.ZodEffects<z.ZodString, string | undefined, string>;
+export const phoneBusinessClearableSchema = build(
+  'null',
+  PHONE_BODY_BUSINESS
+) as unknown as z.ZodEffects<z.ZodString, string | null, string>;
+
+/** Plausible as a BUSINESS line (4-15 digits after normalising). */
+export function isPlausibleBusinessPhone(raw: string): boolean {
+  if (String(raw).length > RAW_MAX) return false;
+  return PHONE_BODY_BUSINESS.test(normalizePhone(raw));
 }

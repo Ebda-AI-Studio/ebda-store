@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { phoneClearableSchema, phoneOrBlankSchema } from './phone';
+import { phoneBusinessClearableSchema, phoneClearableSchema, phoneOrBlankSchema } from './phone';
 
 /**
  * Canonical Egypt address schema — shared across all three address Zod
@@ -78,7 +78,7 @@ export const locationInputSchema = z.object({
   countryAr: z.string().trim().max(100).nullable().optional(),
   address: z.string().trim().min(1).max(500),
   addressAr: z.string().trim().max(500).nullable().optional(),
-  phone: phoneClearableSchema.nullable().optional(),
+  phone: phoneBusinessClearableSchema.nullable().optional(),
   whatsapp: phoneClearableSchema.nullable().optional(),
   mapsUrl: httpsUrl,
   mapsEmbedUrl: httpsUrl,

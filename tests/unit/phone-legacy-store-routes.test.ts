@@ -120,8 +120,12 @@ describe('PUT /stores/:id/contact with a legacy stored number', () => {
     expect('phone' in saved).toBe(false);
     expect(saved.address).toBe('x');
   });
+  it('a hotline number is a valid BUSINESS phone (contact is not a shopper field)', async () => {
+    await request(app).put('/api/v1/stores/s1/contact').send({ phone: '19123' }).expect(200);
+    expect((h.updateContactInfo.mock.calls[0]![1] as Record<string, unknown>).phone).toBe('19123');
+  });
   it('a changed bad phone is a 400', async () => {
-    await request(app).put('/api/v1/stores/s1/contact').send({ phone: '12345' }).expect(400);
+    await request(app).put('/api/v1/stores/s1/contact').send({ phone: 'call me' }).expect(400);
     expect(h.updateContactInfo).not.toHaveBeenCalled();
   });
 });

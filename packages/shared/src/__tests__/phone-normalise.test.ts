@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   isBlankPhone,
+  isPlausibleBusinessPhone,
   isPlausiblePhone,
   isUnchangedLegacyPhone,
   normalizePhone,
   phoneClearableSchema,
   phoneOrBlankSchema,
   phoneBlankClearsSchema,
+  phoneBusinessClearableSchema,
+  phoneBusinessOrBlankSchema,
   phoneMatchKey,
   phoneSchema,
 } from '../schemas/phone';
@@ -142,5 +145,38 @@ describe('phoneMatchKey (guest lookups)', () => {
   it('different numbers differ, blank is empty', () => {
     expect(phoneMatchKey('+442079460958')).not.toBe(phoneMatchKey('+442079460959'));
     expect(phoneMatchKey('')).toBe('');
+  });
+});
+
+describe('business phone fields (supplier, store contact, branch)', () => {
+  const landlines = [
+    '02 2345 6789',
+    '+20 2 2345 6789',
+    '(02) 23456789',
+    '03 4567 890',
+    '+20 3 456 7890',
+    '0020 2 2345 6789',
+  ];
+  const hotlines = ['19123', '16123', '15999', '0100'];
+  const international = ['+44 20 7946 0958', '+1 (415) 555-2671', '0049 30 123456'];
+  it('accepts Egyptian landlines (with and without +20), hotlines and international numbers', () => {
+    for (const v of [...landlines, ...hotlines, ...international]) {
+      expect(isPlausibleBusinessPhone(v), v).toBe(true);
+      expect(phoneBusinessOrBlankSchema.safeParse(v).success, v).toBe(true);
+      expect(phoneBusinessClearableSchema.safeParse(v).success, v).toBe(true);
+    }
+  });
+  it('still refuses junk and keeps the normalised value', () => {
+    for (const v of ['call me', 'a@b.com', '123', '+++', `19123 ${'x'.repeat(200)}`]) {
+      expect(isPlausibleBusinessPhone(v), v).toBe(false);
+      expect(phoneBusinessOrBlankSchema.safeParse(v).success, v).toBe(false);
+    }
+    expect(phoneBusinessOrBlankSchema.parse('(02) 2345-6789')).toBe('0223456789');
+    expect(phoneBusinessClearableSchema.parse(' ')).toBeNull();
+    expect(phoneBusinessOrBlankSchema.parse('')).toBeUndefined();
+  });
+  it('shopper fields keep the 7-digit minimum: a hotline is not a shopper phone', () => {
+    for (const v of hotlines) expect(isPlausiblePhone(v), v).toBe(false);
+    for (const v of landlines) expect(isPlausiblePhone(v), v).toBe(true);
   });
 });

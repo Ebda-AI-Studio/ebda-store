@@ -57,6 +57,7 @@ import {
   reservedSettingsKeys,
   ECHOED_SERVER_OWNED_KEYS,
   phoneOrBlankSchema,
+  phoneBusinessOrBlankSchema,
 } from '@ebda/shared';
 import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import { preserveMaskedPixelSecrets } from '../lib/marketing-pixels-secrets';
@@ -347,6 +348,9 @@ const optionalStr = (maxLen: number) =>
 // A phone-shaped setting (G12): blank means no change, anything else is normalised and must be a real phone number.
 const optionalPhone = () =>
   z.preprocess(v => (v === null ? undefined : v), phoneOrBlankSchema.optional());
+// The floating widget's call button is a BUSINESS line: a short hotline number is fine there.
+const optionalBusinessPhone = () =>
+  z.preprocess(v => (v === null ? undefined : v), phoneBusinessOrBlankSchema.optional());
 
 // Merchants routinely paste the entire `<meta name="google-site-verification"
 // content="..." />` tag instead of just the content token. Extract the token
@@ -537,7 +541,7 @@ const floatingButtonSchema = z
     whatsappPhone: optionalPhone(),
     whatsappMessage: optionalStr(500),
     instagramHandle: optionalStr(100),
-    phoneNumber: optionalPhone(),
+    phoneNumber: optionalBusinessPhone(),
     emailAddress: optionalStr(255),
     emailSubject: optionalStr(200),
     musicUrl: optionalStr(500),

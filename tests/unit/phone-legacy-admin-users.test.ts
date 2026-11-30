@@ -21,7 +21,11 @@ vi.mock('@api/middleware/auth', () => ({
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async importOriginal => ({
+  // the real module underneath, so a limiter main adds later never breaks this file at import
+  ...(await importOriginal<typeof import('@api/middleware/security')>()),
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/middleware/tenant-context', () => ({
   userContext: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   platformUserContext: () => (_req: unknown, _res: unknown, next: () => void) => next(),
