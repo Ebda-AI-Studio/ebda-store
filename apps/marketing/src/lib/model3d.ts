@@ -1,8 +1,8 @@
 import type { Locale } from './site';
 import { STORE_HOME, absoluteUrl } from './site';
 
-/** The verticals of the 3D section (Ruling MKT-2). Qamar shows the sneaker, Souq the brass lantern, Lamma its own clay pot (MKT-13), Jasmine a serum bottle and Dahab a solitaire ring (ASSETS-AI-1: procedural models of our own). */
-export const MODEL3D_IDS = ['qamar', 'souq', 'lamma', 'jasmine', 'dahab'] as const;
+/** The verticals of the 3D section (Ruling MKT-2). Qamar shows the sneaker, Lamma its own clay pot (MKT-13), Jasmine a serum bottle and Dahab a solitaire ring (ASSETS-AI-1: procedural models of our own). */
+export const MODEL3D_IDS = ['qamar', 'lamma', 'jasmine', 'dahab'] as const;
 export type Model3dId = (typeof MODEL3D_IDS)[number];
 
 export interface Model3dDef {
@@ -36,20 +36,6 @@ export const MODEL3D: Record<Model3dId, Model3dDef> = {
       ac: '#6e1f2a',
       fd: 'Noto Naskh Arabic',
       fb: 'IBM Plex Sans Arabic',
-    },
-  },
-  souq: {
-    id: 'souq',
-    glb: '/3d/brass-diya-lantern.glb',
-    variants: [],
-    skin: {
-      look: 'souq-b',
-      bg: '#0f3b2e',
-      ink: '#f6f3ea',
-      mut: '#a9c4b6',
-      ac: '#c89b3c',
-      fd: 'Changa',
-      fb: 'Cairo',
     },
   },
   lamma: {
@@ -106,13 +92,13 @@ export const MODEL3D: Record<Model3dId, Model3dDef> = {
 
 /**
  * Still image (no extension) shown before the model loads and instead of it for reduced motion,
- * Save-Data and no WebGL: one per sneaker, serum and ring colourway, one for the lantern, one for the clay pot.
+ * Save-Data and no WebGL: one per sneaker, serum and ring colourway, one for the clay pot.
  */
 export function stillBase(id: Model3dId, variant: string | null): string {
   if (id === 'qamar') return `/3d/stills/qamar-${variant ?? 'midnight'}`;
   if (id === 'jasmine') return `/3d/stills/jasmine-${variant ?? 'rose'}`;
   if (id === 'dahab') return `/3d/stills/dahab-${variant ?? 'yellow-gold'}`;
-  return id === 'lamma' ? '/3d/stills/clay-pot' : '/3d/stills/lantern';
+  return '/3d/stills/clay-pot';
 }
 
 /** Where a phone lands after scanning the desktop QR: this page, this vertical, this section. */

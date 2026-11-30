@@ -1,11 +1,11 @@
 {
   "home": {
-    "hash": "a971578500428405",
-    "date": "2026-11-21"
+    "hash": "9d2390866c541dc8",
+    "date": "2026-11-30"
   },
   "store": {
-    "hash": "3b857235cf266c5f",
-    "date": "2026-11-21"
+    "hash": "98dc9358a354e21c",
+    "date": "2026-11-30"
   },
   "features": {
     "hash": "7e0c56197acfe864",
@@ -60,32 +60,32 @@
     "date": "2026-11-21"
   },
   "services": {
-    "hash": "e14b9e4a08f4fff1",
-    "date": "2026-11-21"
+    "hash": "604e5d2d0ed7ef8f",
+    "date": "2026-11-30"
   },
   "services/marketing": {
-    "hash": "37e254a04922fae4",
-    "date": "2026-11-21"
+    "hash": "665034be089b9a7e",
+    "date": "2026-11-30"
   },
   "services/design": {
-    "hash": "c2130cc9ac4042b3",
-    "date": "2026-11-21"
+    "hash": "886b10b10244c8cb",
+    "date": "2026-11-30"
   },
   "services/events": {
-    "hash": "4e3f914cd2eeb770",
-    "date": "2026-11-21"
+    "hash": "d8d8613b07b72556",
+    "date": "2026-11-30"
   },
   "about": {
-    "hash": "462ec40ff39cfe61",
-    "date": "2026-11-21"
+    "hash": "e0231e13683286e4",
+    "date": "2026-11-30"
   },
   "contact": {
-    "hash": "5d6e617f778bb705",
-    "date": "2026-11-21"
+    "hash": "e27680f01e71c4d4",
+    "date": "2026-11-30"
   },
   "credits": {
-    "hash": "d7c46fb893962d63",
-    "date": "2026-11-21"
+    "hash": "790f32924259c27b",
+    "date": "2026-11-30"
   },
   "support": {
     "hash": "6dad558cb48cb62e",

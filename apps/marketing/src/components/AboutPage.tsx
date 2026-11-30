@@ -20,8 +20,8 @@ import { studioJsonLd } from '../lib/seo';
 /**
  * The About page, a STUDIO page: what Ebda AI Studio is (an Egyptian studio for AI and software), what
  * it does, its two products, the doorway story, how it works, how to reach it, and one small legal-entity line. Only facts
- * the brand module and the product pages hold: no founding date, team, funding or address. Each section carries one
- * medallion from public/motifs and a gold hairline under its heading; no calligraphy and no arch (those are the home's).
+ * the brand module and the product pages hold: no founding date, team, funding or address. Each section carries a gold hairline
+ * under its heading; no ornament (Ruling BRAND-TECH-1).
  */
 export function AboutPage({ locale }: { locale: Locale }) {
   const c = COPY[locale];
@@ -47,7 +47,7 @@ export function AboutPage({ locale }: { locale: Locale }) {
           </p>
         </header>
 
-        <section className="ab-sec ab-m8" aria-labelledby="ab-do-h">
+        <section className="ab-sec" aria-labelledby="ab-do-h">
           <div className="wrap">
             <h2 className="ab-h2" id="ab-do-h">
               {p.doH}
@@ -56,7 +56,7 @@ export function AboutPage({ locale }: { locale: Locale }) {
           </div>
         </section>
 
-        <section className="ab-sec ab-mr" aria-labelledby="ab-products-h">
+        <section className="ab-sec" aria-labelledby="ab-products-h">
           <div className="wrap">
             <h2 className="ab-h2" id="ab-products-h">
               {p.productsH}
@@ -75,7 +75,7 @@ export function AboutPage({ locale }: { locale: Locale }) {
           </div>
         </section>
 
-        <section className="ab-sec ab-mq" aria-labelledby="about-story-h">
+        <section className="ab-sec" aria-labelledby="about-story-h">
           <div className="wrap ab-story">
             <h2 className="ab-h2" id="about-story-h">
               {p.storyH}
@@ -92,7 +92,7 @@ export function AboutPage({ locale }: { locale: Locale }) {
           </div>
         </section>
 
-        <section className="ab-sec ab-m8" aria-labelledby="ab-how-h">
+        <section className="ab-sec" aria-labelledby="ab-how-h">
           <div className="wrap">
             <h2 className="ab-h2" id="ab-how-h">
               {p.howH}
@@ -108,7 +108,7 @@ export function AboutPage({ locale }: { locale: Locale }) {
           </div>
         </section>
 
-        <section className="ab-sec ab-mr" aria-labelledby="about-contact-h">
+        <section className="ab-sec" aria-labelledby="about-contact-h">
           <div className="wrap ab-story">
             <h2 className="ab-h2" id="about-contact-h">
               {p.contactH}

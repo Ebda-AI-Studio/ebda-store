@@ -12,7 +12,6 @@ import { HOME_SERVICES } from '../lib/services-page';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { ServicesGrid } from './ServicesGrid';
-import { GirihPoster, WindowGirih } from './GirihPoster';
 import { JsonLd } from './JsonLd';
 import { SiteLink } from './SiteLink';
 
@@ -42,17 +41,10 @@ function Icon({ id, mirror = false }: { id: SiteNavProductId; mirror?: boolean }
 }
 
 /**
- * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and MKT-STUDIO-C-1: "living geometry". The hero is a full-bleed girih
- * lattice in Ebda gold on ivory (static SVG first, then one canvas from `/studio-pattern.js` loaded after `load`, which breathes,
- * answers the pointer and turns with scroll); Ebda Store (8-fold star) and Ebda Chat (12-point star) are windows cut into it. All text
- * is DOM, never canvas. Below the hero sits a typographic grid: big Arabic display type, gold hairlines, numbers only for the steps.
- * The Store landing itself moved, unchanged, to /store (Ruling MKT-STORE-FROZEN-1); `hash-forward.js` forwards old `/#pricing` links.
+ * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and BRAND-TECH-1: a tech-ground hero (near-black, hairline grid, gold glow),
+ * Ebda Store and Ebda Chat as two cards, then plain light sections. All text is DOM. The Store landing itself lives at /store
+ * (Ruling MKT-STORE-FROZEN-1); `hash-forward.js` forwards old `/#pricing` links.
  */
-const LOADER =
-  "(function(){var m=matchMedia('(prefers-reduced-motion: reduce)');if(m.matches)return;var c=navigator.connection;if(c&&c.saveData)return;" +
-  "function l(){var s=document.createElement('script');s.src='/studio-pattern.js';s.async=true;document.head.appendChild(s)}" +
-  "addEventListener('load',function(){window.requestIdleCallback?requestIdleCallback(l,{timeout:2000}):setTimeout(l,300)})})()";
-
 export function StudioHomePage({ locale }: { locale: Locale }) {
   const c = STUDIO_HOME[locale];
   const rtl = locale === 'ar';
@@ -69,10 +61,6 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
       <Header locale={locale} page="" />
       <main id="main" className="studio-home">
         <section className="sh-hero" aria-labelledby="sh-h1">
-          <div className="sh-art" aria-hidden="true">
-            <GirihPoster />
-            <canvas className="sh-canvas" data-pattern-canvas />
-          </div>
           <div className="wrap sh-hero-in">
             <header className="sh-head">
               <p className="sh-eyebrow">{c.eyebrow}</p>
@@ -80,8 +68,7 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
               <p className="sh-lead">{c.lead}</p>
             </header>
             <ul className="sh-windows">
-              <li className="sh-win" data-win="8">
-                <WindowGirih id="g8w" />
+              <li className="sh-win" data-win="store">
                 <div className="sh-win-in">
                   <h2>
                     <Icon id="store" />
@@ -101,8 +88,7 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                   </p>
                 </div>
               </li>
-              <li className="sh-win" data-win="12">
-                <WindowGirih id="g12w" />
+              <li className="sh-win" data-win="chat">
                 <div className="sh-win-in">
                   <h2>
                     <Icon id="whatsapp" mirror={rtl} />
@@ -274,7 +260,6 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
       </main>
       <Footer locale={locale} page="" />
       <script src="/hash-forward.js" defer />
-      <script dangerouslySetInnerHTML={{ __html: LOADER }} />
     </>
   );
 }

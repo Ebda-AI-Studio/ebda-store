@@ -13,3 +13,5 @@ Ruling MKT-ARCH-1 - the generic pointed arch (rounded-pointed profile, 56px rise
 # MKT-FOIL-1 addendum
 
 Foil contrast (Ahmad 2026-11-03): every pixel of `foil.svg` is held at 3:1 or more against the ivory grounds (`#F5F5F2`, `#FAFAFA`), measured on a rendered tile; all foil text is large (24px or bigger, or bold 18.7px or bigger).
+
+> Superseded for the marketing site by BRAND-TECH-1 (2026-11-30): the ornament layer was removed.
