@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
+import { adminReadLimiter } from '../middleware/security';
 import { listLifecycleLog } from '../services/lifecycle-emails.service';
 
 /**
@@ -17,6 +18,8 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  // per-user read limit: GETs skip the global mutation limiter
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await listLifecycleLog(req.params.storeId);

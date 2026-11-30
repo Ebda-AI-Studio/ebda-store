@@ -1,0 +1,126 @@
+/**
+ * Rate-limit coverage invariant, independent of CodeQL (js/missing-rate-limiting, 2026-11-30 class fix).
+ *
+ *  1. The GLOBAL limiter (200 mutations / 15 min / IP) is mounted with `app.use` BEFORE the API router, so every
+ *     POST/PUT/PATCH/DELETE route is behind it. (It skips GET/HEAD/OPTIONS by design, global-rate-limit-skip.test.ts.)
+ *  2. Every AUTHENTICATED GET route has its own limiter (route level or a `router.use` limiter above it) or is in the
+ *     shrink-only allow-list tests/unit/fixtures/unlimited-authenticated-gets.json. A new unlimited GET fails here; a listed
+ *     route that gained a limiter must be REMOVED from the list (the list may only shrink).
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { authenticate } from '@api/middleware/auth';
+import { limitPlanOf } from '@api/middleware/limit-plan';
+import { adminReadLimiter, writeLimiter } from '@api/middleware/security';
+import lifecycleEmailsRoutes from '@api/routes/lifecycle-emails.routes';
+import setupGuideRoutes from '@api/routes/setup-guide.routes';
+import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
+import staffRoutes from '@api/routes/staff.routes';
+
+interface Layer {
+  route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: unknown }> };
+  handle: { stack?: Layer[] } & Record<string, unknown>;
+  regexp: RegExp & { fast_slash?: boolean };
+  keys: Array<{ name: string }>;
+}
+
+const isLimiter = (h: unknown) =>
+  typeof (h as { resetKey?: unknown })?.resetKey === 'function' &&
+  typeof (h as { getKey?: unknown })?.getKey === 'function';
+
+function mountPrefix(layer: Layer): string {
+  if (layer.regexp.fast_slash) return '';
+  let i = 0;
+  return layer.regexp.source
+    .replace(/^\^/, '')
+    .replace(/\\\/\?\(\?=\\\/\|\$\)$/, '')
+    .replace(/\(\?:\(\[\^\\\/\]\+\?\)\)/g, () => `:${layer.keys[i++]?.name ?? 'param'}`)
+    .replace(/\\\//g, '/')
+    .replace(/\(\?:\/\(\[\^\/\]\+\?\)\)/g, () => `/:${layer.keys[i++]?.name ?? 'param'}`);
+}
+
+/** `GET /mount/path` of every authenticated GET with no limiter at route level or above it in its router. */
+function unlimitedAuthenticatedGets(root: Layer[]): string[] {
+  const out: string[] = [];
+  const walk = (stack: Layer[], prefix: string, inheritedIn: boolean) => {
+    let inherited = inheritedIn;
+    for (const l of stack) {
+      if (l.route) {
+        const hs = l.route.stack.map(x => x.handle);
+        if (l.route.methods.get && hs.includes(authenticate) && !inherited && !hs.some(isLimiter))
+          out.push(`GET ${prefix}${l.route.path}`);
+      } else if (Array.isArray(l.handle?.stack))
+        walk(l.handle.stack, prefix + mountPrefix(l), inherited);
+      else if (isLimiter(l.handle)) inherited = true;
+    }
+  };
+  walk(root, '', false);
+  return [...new Set(out)].sort();
+}
+
+const chainOf = (router: unknown, method: string, path: string) =>
+  (router as { stack: Layer[] }).stack
+    .find(l => l.route?.path === path && l.route.methods[method])
+    ?.route?.stack.map(h => h.handle) ?? [];
+
+describe('rate-limit coverage invariant', () => {
+  it('the global limiter is an app-level middleware ahead of the API router', async () => {
+    const { default: app } = await import('@api/app');
+    const layers = (app as unknown as { _router: { stack: Layer[] } })._router.stack;
+    const globalAt = layers.findIndex(
+      l => isLimiter(l.handle) && limitPlanOf(l.handle)?.name === 'global'
+    );
+    const apiAt = layers.findIndex(
+      l => Array.isArray(l.handle?.stack) && mountPrefix(l) === '/api/v1'
+    );
+    expect(globalAt, 'global limiter not mounted with app.use').toBeGreaterThan(-1);
+    expect(apiAt, 'API router not mounted at /api/v1').toBeGreaterThan(-1);
+    expect(globalAt).toBeLessThan(apiAt);
+  }, 60_000);
+
+  it('every authenticated GET has a limiter, except the shrink-only allow-list', async () => {
+    const { default: api } = await import('@api/routes');
+    const found = unlimitedAuthenticatedGets((api as unknown as { stack: Layer[] }).stack);
+    const allow = JSON.parse(
+      readFileSync(join(__dirname, 'fixtures/unlimited-authenticated-gets.json'), 'utf8')
+    ) as { entries: Array<{ route: string; reason: string }> };
+    const listed = allow.entries.map(e => e.route);
+    expect(allow.entries.every(e => e.reason.length > 10)).toBe(true);
+    expect(
+      found.filter(r => !listed.includes(r)),
+      'new unlimited authenticated GET'
+    ).toEqual([]);
+    expect(
+      listed.filter(r => !found.includes(r)),
+      'now limited or gone: remove from the list'
+    ).toEqual([]);
+  }, 60_000);
+
+  it('the GETs this fix closed run adminReadLimiter after the auth guards', () => {
+    for (const [router, path] of [
+      [lifecycleEmailsRoutes, '/'],
+      [setupGuideRoutes, '/:storeId/setup-guide'],
+    ] as const) {
+      const chain = chainOf(router, 'get', path);
+      const at = chain.indexOf(adminReadLimiter);
+      expect(at, path).toBeGreaterThan(chain.indexOf(authenticate));
+      expect(chain.length - at).toBe(2); // limiter, then the handler: behind authenticate/authorize/requireStoreAccess
+    }
+  });
+
+  it('the credential mutations (payment settings, staff removal) sit behind the global mutation limiter, not a per-route one', () => {
+    for (const [router, method, path] of [
+      [paymentSettingsRoutes, 'post', '/store/:storeId'],
+      [paymentSettingsRoutes, 'put', '/store/:storeId/:provider/credentials'],
+      [staffRoutes, 'delete', '/invites/:inviteId'],
+      [staffRoutes, 'delete', '/:userId'],
+    ] as const) {
+      const chain = chainOf(router, method, path);
+      expect(chain.length, path).toBeGreaterThan(0);
+      expect(chain.includes(authenticate)).toBe(true);
+      expect(chain.some(isLimiter)).toBe(false); // covered at app level (test 1), not by a duplicate
+    }
+    expect(isLimiter(writeLimiter)).toBe(true);
+  });
+});

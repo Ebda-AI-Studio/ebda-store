@@ -8,7 +8,8 @@ import { limitPlanOf, plannedSteps, type PlannedStep } from './limit-plan';
 /**
  * PERF-BATCH-1 (Ruling PERF-BATCH-1): every rate-limit hit of a request in ONE AuthState round trip per shard.
  *
- * Mounted in place of the global limiter (app.ts). Before the global limiter runs it walks the API router for the route this
+ * Mounted right BEFORE the global limiter (app.ts mounts `app.use(globalLimiter)` directly after it, so CodeQL sees the limiter as an
+ * app-level guard of the API router; this handler no longer calls it). Before the global limiter runs it walks the API router for the route this
  * request will reach (middleware/limit-plan.ts `plannedSteps`) and collects the plan of every limiter on the way: the global
  * limiter, router-level and route-level limiters (sign-in: `rl:global` + `rl:auth-ip-fail` + `rl:auth`; guest order create:
  * `rl:global` + the public family + `rl:write`). All their hits go out at once, batched per shard (cf/rate-limit-store.ts
@@ -31,7 +32,7 @@ const HELD_BODY_ERROR = Symbol('ebda.heldBodyError');
 const PUBLIC_WINDOW_MS = 60_000;
 
 interface RequestLimitPrefetchOptions {
-  /** The global limiter (its plan is read off it). */
+  /** The global limiter (its plan is read off it; app.ts mounts it right after this handler). */
   global: RequestHandler;
   /** The API router and the path it is mounted at. */
   router: unknown;
@@ -102,11 +103,11 @@ function requestLimitPlan(
 
 export function prefetchRequestLimits(opts: RequestLimitPrefetchOptions): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!isWorkers || !authStateAvailable()) return opts.global(req, res, next);
+    if (!isWorkers || !authStateAvailable()) return next();
     const steps = requestLimitSteps(req, opts);
     const go = () => {
       const plan = requestLimitPlan(req, steps, opts.prepare);
-      if (plan.hits.length === 0 && plan.peeks.length === 0) return opts.global(req, res, next);
+      if (plan.hits.length === 0 && plan.peeks.length === 0) return next();
       const hits = prefetchHits(plan.hits, plan.peeks);
       let released = false;
       const release = () => {
@@ -116,7 +117,7 @@ export function prefetchRequestLimits(opts: RequestLimitPrefetchOptions): Reques
       };
       res.once('finish', release);
       res.once('close', release);
-      runWithPrefetchedHits(hits, () => opts.global(req, res, next));
+      runWithPrefetchedHits(hits, () => next());
     };
     if (!steps.some(s => s.plan?.body)) return go();
     opts.jsonBody(req, res, (err?: unknown) => {

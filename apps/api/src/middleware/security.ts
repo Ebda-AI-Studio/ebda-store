@@ -906,7 +906,10 @@ type PlannedRateLimitOptions = Omit<
 export function plannedRateLimit(name: string, opts: PlannedRateLimitOptions): RequestHandler {
   const { keyReadsBody, ...options } = opts;
   const limiter = rateLimit({ ...options, store: makeRateLimitStore(rateLimitRedisClient, name) });
-  return withLimitPlan(limiter, {
+  // The plan is attached as a side effect and the express-rate-limit instance itself is returned: CodeQL's
+  // js/missing-rate-limiting model follows a limiter through imports and `return <the rateLimit() value>` only, so
+  // `return withLimitPlan(limiter, ...)` (a call that wraps its argument) made every planned limiter invisible to it.
+  withLimitPlan(limiter, {
     name,
     windowMs: opts.windowMs,
     key: req =>
@@ -914,6 +917,7 @@ export function plannedRateLimit(name: string, opts: PlannedRateLimitOptions): R
     skip: req => opts.skip?.(req) ?? false,
     body: keyReadsBody,
   });
+  return limiter;
 }
 
 // Strict limiter for auth endpoints.
