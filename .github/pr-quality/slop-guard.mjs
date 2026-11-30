@@ -116,7 +116,7 @@ function functions(text) {
   return allFunctions(text).filter((f) => f.len >= 160 && f.nlines >= 5 && !FRAMEWORK.has(f.name));
 }
 
-export function scan({ root, config = {}, baseRoot = null, upstream = fetchUpstream }) {
+export function scan({ root, config = {}, baseRoot = null, upstream = fetchUpstream, exemption = null }) {
   const roots = config.roots ?? ['apps', 'packages', 'src'];
   const fw = new Set([...FRAMEWORK, ...(config.frameworkExports ?? [])]);
   const viol = new Map(); // id -> description
@@ -164,7 +164,7 @@ export function scan({ root, config = {}, baseRoot = null, upstream = fetchUpstr
     }
   }
 
-  const waived = vendoredExemption(root, config, baseRoot, upstream);
+  const waived = exemption ?? vendoredExemption(root, config, baseRoot, upstream);
   if (waived.dir) {
     if (waived.note) console.log(`slop-guard: ${waived.note}`);
     for (const id of [...viol.keys()]) if (id.startsWith('unused-export|') && id.split('|')[1].startsWith(`${waived.dir}/`)) viol.delete(id);
@@ -338,24 +338,27 @@ const upstreamCache = new Map();
  * "waiver off": fail closed). Two throwaway repos in a temp dir: a blobless one (history only) proves the tag's commit is reachable from the default
  * branch; a depth-1 one reads the file bytes. Nothing from the fetched tree is executed. A tag name is matched against TAG_RE before it reaches git.
  */
-export function fetchUpstream(tag) {
+export function fetchUpstream(tag, opts = {}) {
+  // `opts` is a test seam (a local bare repo as the remote, a hook between the two fetches); the CLI never passes it, so CI always uses the github.com remote over https
+  const { remote = FOUNDATION_REMOTE, protocol = 'https', afterDataFetch = null, cache = upstreamCache } = opts;
   if (!TAG_RE.test(tag)) throw new Error(`tag ${JSON.stringify(tag)} is not vX.Y.Z`);
-  if (upstreamCache.has(tag)) return upstreamCache.get(tag);
+  if (cache.has(tag)) return cache.get(tag);
   const tmp = mkdtempSync(join(tmpdir(), 'pq-upstream-'));
-  const git = (cwd, args, opts = {}) => execFileSync('git', ['-c', 'credential.helper=', '-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-C', cwd, ...args],
+  const git = (cwd, args, opts = {}) => execFileSync('git', ['-c', 'credential.helper=', '-c', 'protocol.allow=never', '-c', `protocol.${protocol}.allow=always`, '-C', cwd, ...args],
     { encoding: opts.buf ? 'buffer' : 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' }, ...opts.exec });
   try {
     const hist = join(tmp, 'hist');
     const data = join(tmp, 'data');
     execFileSync('git', ['init', '-q', hist]); execFileSync('git', ['init', '-q', data]);
     const ref = `refs/tags/${tag}`;
-    try { git(data, ['fetch', '-q', '--depth', '1', '--no-tags', FOUNDATION_REMOTE, `+${ref}:${ref}`]); }
+    try { git(data, ['fetch', '-q', '--depth', '1', '--no-tags', remote, `+${ref}:${ref}`]); }
     catch (e) { // only git's own "no such ref" answer means the tag is absent; any other failure is the network and is reported as such
       if (/couldn't find remote ref/i.test(String(e?.stderr))) { const err = new Error(`tag ${tag} not found`); err.code = 'NO_TAG'; throw err; }
       throw e;
     }
     const commit = git(data, ['rev-parse', `${ref}^{commit}`]).trim();
-    git(hist, ['fetch', '-q', '--filter=blob:none', '--no-tags', FOUNDATION_REMOTE, `+refs/heads/${FOUNDATION_DEFAULT_BRANCH}:refs/remotes/origin/${FOUNDATION_DEFAULT_BRANCH}`, `+${ref}:${ref}`]);
+    if (afterDataFetch) afterDataFetch();
+    git(hist, ['fetch', '-q', '--filter=blob:none', '--no-tags', remote, `+refs/heads/${FOUNDATION_DEFAULT_BRANCH}:refs/remotes/origin/${FOUNDATION_DEFAULT_BRANCH}`, `+${ref}:${ref}`]);
     if (git(hist, ['rev-parse', `${ref}^{commit}`]).trim() !== commit) throw new Error('the tag moved between the two fetches');
     let onDefaultBranch = true;
     try { git(hist, ['merge-base', '--is-ancestor', commit, `refs/remotes/origin/${FOUNDATION_DEFAULT_BRANCH}`]); } catch { onDefaultBranch = false; }
@@ -366,7 +369,7 @@ export function fetchUpstream(tag) {
       files.set(m[3], git(data, ['cat-file', 'blob', m[2]], { buf: true }));
     }
     const up = { commit, onDefaultBranch, files };
-    upstreamCache.set(tag, up);
+    cache.set(tag, up);
     return up;
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
@@ -448,11 +451,13 @@ function main() {
   const cfgPath = arg('--config', join(root, '.pr-quality.json'));
   const config = (baseRoot && readCfg(baseRoot)) || (existsSync(cfgPath) ? readJsonRegular(cfgPath) : {});
   const basePath = arg('--baseline', join(root, config.baseline ?? '.pr-quality-baseline.json'));
-  const current = scan({ root, config, baseRoot });
+  // the exemption is judged ONCE per run (a hung network must not cost the 120 s fetch timeouts twice); scan and the baseline filter share the result
+  const exemption = vendoredExemption(root, config, baseRoot);
+  const current = scan({ root, config, baseRoot, exemption });
   if (a.includes('--list')) { for (const d of current.values()) console.log(d); console.log(`${current.size} violation(s)`); return; }
   // SLOP-VENDORED-1: ids the active exemption waives are ignored on BOTH sides (an old baseline entry for a waived vendored export is
   // neither "fixed but still listed" nor needed), so the exemption never forces every later PR to rewrite the baseline.
-  const waivedDir = vendoredExemption(root, config, baseRoot).dir;
+  const waivedDir = exemption.dir;
   const waivedId = (id) => !!waivedDir && id.startsWith('unused-export|') && id.split('|')[1].startsWith(`${waivedDir}/`);
   const rawBaseline = existsSync(basePath) ? readJsonRegular(basePath).ids ?? [] : null;
   const baseline = rawBaseline === null ? null : rawBaseline.filter((id) => !waivedId(id));
