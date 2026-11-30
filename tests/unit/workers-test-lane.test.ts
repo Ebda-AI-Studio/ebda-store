@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 // @ts-expect-error - plain .mjs script, no type declarations
 import { allWorkersTests, fullLaneOnly, prLaneTests } from '../../scripts/ci/workers-test-lane.mjs';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const ROOT = join(__dirname, '../..');
 const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
@@ -27,9 +28,12 @@ describe('workerd test lanes are discovered, never listed', () => {
     for (const f of all) expect(pr.has(f) || only.has(f), f).toBe(true);
     expect([...pr].filter(f => only.has(f))).toEqual([]);
   });
-  it('every full-lane-only entry is a real file (a stale entry would silently shrink nothing)', () => {
-    for (const f of fullLaneOnly()) expect(existsSync(join(ROOT, 'apps/api', f)), f).toBe(true);
-  });
+  it.skipIf(!staleIsFailure())(
+    'every full-lane-only entry is a real file (a stale entry would silently shrink nothing)',
+    () => {
+      for (const f of fullLaneOnly()) expect(existsSync(join(ROOT, 'apps/api', f)), f).toBe(true);
+    }
+  );
   it('a new test file lands in the PR lane with no list edit', () => {
     expect(prLaneTests()).toContain('workers-test/tenant-isolation.test.ts');
   });

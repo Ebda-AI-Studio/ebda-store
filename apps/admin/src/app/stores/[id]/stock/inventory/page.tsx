@@ -6,6 +6,8 @@ import { AdminLayout } from '@/components/AdminLayout';
 import { SearchInput } from '@/components/SearchInput';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { useT } from '@/i18n/useT';
+import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { apiGet, apiPost } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
@@ -14,6 +16,7 @@ import { Button } from '@/components/ui/Button';
 import { RowActions } from '@/components/RowActions';
 import { useConfirm } from '@/hooks/useConfirm';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { collectOpenStockFlags } from '@/lib/collect-pages';
 
 // ─── Select-all checkbox (indeterminate-aware) ─────────────────────────────────
 
@@ -49,6 +52,7 @@ function IndeterminateCheckbox({
 interface ProductRow {
   id: string;
   name: string;
+  nameAr?: string | null;
   sku: string | null;
   inventory: number;
   /** Variant-aware stock total from the API (variant sum for variant products, else `inventory`). */
@@ -71,15 +75,6 @@ interface ProductsResponse {
   meta: { total: number; page: number; limit: number; totalPages: number };
 }
 
-interface FlagItem {
-  productId: string;
-}
-
-interface FlagListResponse {
-  data: FlagItem[];
-  meta?: { total: number };
-}
-
 // Rows fetched per inventory page. The server allows up to 500; 100 keeps the
 // table responsive. Larger catalogues are paginated (Prev/Next below the table)
 // rather than silently truncated.
@@ -100,6 +95,7 @@ export default function StockInventoryPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const t = useT('stock.inventory');
+  const locale = useLocale();
   const tc = useT('common');
 
   // ?filter= is set when navigating from a KPI card in InventoryStatsCards.
@@ -243,24 +239,14 @@ export default function StockInventoryPage() {
   useEffect(() => {
     if (!storeId) return;
 
-    // Reorder suggestions — fetch all open, build productId set
-    apiGet<FlagListResponse>(
-      `/api/v1/stores/${storeId}/stock/reorder-suggestions?status=open&perPage=500`
-    ).then(({ data }) => {
-      if (data?.data) {
-        setSuggestedSet(new Set(data.data.map((s: FlagItem) => s.productId)));
-      }
+    // Open reorder suggestions + dead-stock flags -> productId sets for the row badges.
+    // The routes cap perPage at 100 (422 above it): collectOpenStockFlags pages through, bounded.
+    collectOpenStockFlags(storeId, 'reorder-suggestions').then(items => {
+      setSuggestedSet(new Set(items.map(s => s.productId)));
     });
-
-    // Dead-stock flags — fetch all open, build productId set
-    apiGet<FlagListResponse>(
-      `/api/v1/stores/${storeId}/stock/deadstock-flags?status=open&perPage=500`
-    ).then(({ data }) => {
-      if (data?.data) {
-        setDeadSet(new Set(data.data.map((f: FlagItem) => f.productId)));
-      }
+    collectOpenStockFlags(storeId, 'deadstock-flags').then(items => {
+      setDeadSet(new Set(items.map(f => f.productId)));
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId, search, currentPage]);
 
   // Retry handler — bumps the key so the products effect re-fires with the current search/page
@@ -443,7 +429,7 @@ export default function StockInventoryPage() {
                       checked={selectedIds.includes(p.id)}
                       onChange={() => toggleSelection(p.id)}
                       onClick={e => e.stopPropagation()}
-                      aria-label={p.name}
+                      aria-label={productLabel(p, locale)}
                       className="rounded-md border-border"
                     />
                   ),
@@ -463,7 +449,7 @@ export default function StockInventoryPage() {
                     const hasDead = deadSet.has(p.id);
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate max-w-[10rem]">{p.name}</span>
+                        <span className="truncate max-w-[10rem]">{productLabel(p, locale)}</span>
                         {hasReorder && (
                           <span className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium bg-destructive/10 text-destructive-ink shrink-0">
                             {t('badgeReorder')}
