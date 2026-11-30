@@ -1,10 +1,67 @@
 'use client';
 
-import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { useId, useState } from 'react';
 import { apiPut } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { StepFrame } from './StepFrame';
+
+/**
+ * A 56 px row with a switch at the end (B2.4). The switch is labelled by the row title and described by its line, so a
+ * screen reader hears "Cash on delivery, switch, on". The 44 px hit area is the button; the track is 24 x 44.
+ */
+function SwitchRow({
+  title,
+  description,
+  checked,
+  onChange,
+  children,
+}: {
+  title: string;
+  description: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  children?: React.ReactNode;
+}) {
+  const id = useId();
+  return (
+    <li className="rounded-lg border border-border bg-card">
+      <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-2">
+        <div className="min-w-0">
+          <p id={`${id}-title`} className="text-base font-medium text-foreground">
+            {title}
+          </p>
+          <p id={`${id}-desc`} className="text-sm text-muted-foreground">
+            {description}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={checked}
+          aria-labelledby={`${id}-title`}
+          aria-describedby={`${id}-desc`}
+          onClick={() => onChange(!checked)}
+          className="group flex h-11 w-12 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
+          <span
+            aria-hidden="true"
+            className={`relative block h-6 w-11 rounded-full transition-colors duration-150 motion-reduce:transition-none ${
+              checked ? 'bg-primary' : 'bg-muted-foreground/40'
+            }`}
+          >
+            <span
+              className={`absolute start-0.5 top-0.5 block h-5 w-5 rounded-full bg-background transition-transform duration-150 motion-reduce:transition-none ${
+                checked ? 'translate-x-5 rtl:-translate-x-5' : ''
+              }`}
+            />
+          </span>
+        </button>
+      </div>
+      {children}
+    </li>
+  );
+}
 
 export function PaymentStep({
   storeId,
@@ -18,7 +75,6 @@ export function PaymentStep({
   onDone: () => void;
 }) {
   const t = useT('onboarding.flow.payment');
-  const tFlow = useT('onboarding.flow');
   // COD is on by default; the store is seeded with it enabled.
   const [cod, setCod] = useState(initialCod);
   // InstaPay is a manual method: the customer transfers to this handle/phone and the
@@ -64,124 +120,89 @@ export function PaymentStep({
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
-      </div>
+    <StepFrame
+      step="payment"
+      onBack={onBack}
+      primary={{
+        onClick: handleNext,
+        disabled: saving || noMethod || instapayIncomplete,
+        loading: saving,
+      }}
+    >
       {error && (
         <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink">
           {error}
         </div>
       )}
       <ul className="space-y-3">
-        <li className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
-          <div>
-            <p className="text-sm font-medium text-foreground">{t('cod')}</p>
-            <p className="text-xs text-muted-foreground">{t('codDesc')}</p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={cod}
-            aria-label={t('cod')}
-            onClick={() => setCod(v => !v)}
-            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-              cod ? 'bg-primary' : 'bg-muted'
+        <SwitchRow title={t('cod')} description={t('codDesc')} checked={cod} onChange={setCod} />
+        <SwitchRow
+          title={t('instapay')}
+          description={t('instapayDesc')}
+          checked={instapay}
+          onChange={setInstapay}
+        >
+          {/* Disclosure: 200 ms height + opacity, instant under reduced motion; inert while closed so Tab skips it. */}
+          <div
+            data-state={instapay ? 'open' : 'closed'}
+            aria-hidden={!instapay}
+            {...(instapay ? {} : ({ inert: '' } as Record<string, string>))}
+            className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+              instapay ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
             }`}
           >
-            <span
-              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                cod ? 'start-[1.375rem]' : 'start-0.5'
-              }`}
-            />
-          </button>
-        </li>
-        <li className="space-y-3 rounded-lg border border-border p-3">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-foreground">{t('instapay')}</p>
-              <p className="text-xs text-muted-foreground">{t('instapayDesc')}</p>
+            <div className="overflow-hidden">
+              <div className="space-y-3 border-t border-border px-4 py-4">
+                <label className="block text-sm text-foreground">
+                  {t('handleLabel')}
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={handle}
+                    onChange={e => setHandle(e.target.value)}
+                    placeholder={t('handlePlaceholder')}
+                    autoComplete="off"
+                    className={`${FIELD_CLASSES} mt-1`}
+                  />
+                </label>
+                <label className="block text-sm text-foreground">
+                  {t('phoneLabel')}
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    inputMode="tel"
+                    value={phone}
+                    onChange={e => setPhone(e.target.value)}
+                    placeholder={t('phonePlaceholder')}
+                    autoComplete="off"
+                    className={`${FIELD_CLASSES} mt-1`}
+                  />
+                </label>
+                <label className="block text-sm text-foreground">
+                  {t('accountNameLabel')}
+                  <input
+                    type="text"
+                    value={accountName}
+                    maxLength={80}
+                    onChange={e => setAccountName(e.target.value)}
+                    className={`${FIELD_CLASSES} mt-1`}
+                  />
+                </label>
+                {instapayIncomplete && (
+                  <p className="text-sm text-destructive-ink">{t('needHandleOrPhone')}</p>
+                )}
+                <p className="text-sm text-muted-foreground">{t('manualNote')}</p>
+              </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={instapay}
-              aria-label={t('instapay')}
-              onClick={() => setInstapay(v => !v)}
-              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-                instapay ? 'bg-primary' : 'bg-muted'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                  instapay ? 'start-[1.375rem]' : 'start-0.5'
-                }`}
-              />
-            </button>
           </div>
-          {instapay && (
-            <div className="space-y-3">
-              <label className="block text-sm text-foreground">
-                {t('handleLabel')}
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={handle}
-                  onChange={e => setHandle(e.target.value)}
-                  placeholder={t('handlePlaceholder')}
-                  autoComplete="off"
-                  className={`${FIELD_CLASSES} mt-1`}
-                />
-              </label>
-              <label className="block text-sm text-foreground">
-                {t('phoneLabel')}
-                <input
-                  type="tel"
-                  dir="ltr"
-                  inputMode="tel"
-                  value={phone}
-                  onChange={e => setPhone(e.target.value)}
-                  placeholder={t('phonePlaceholder')}
-                  autoComplete="off"
-                  className={`${FIELD_CLASSES} mt-1`}
-                />
-              </label>
-              <label className="block text-sm text-foreground">
-                {t('accountNameLabel')}
-                <input
-                  type="text"
-                  value={accountName}
-                  maxLength={80}
-                  onChange={e => setAccountName(e.target.value)}
-                  className={`${FIELD_CLASSES} mt-1`}
-                />
-              </label>
-              {instapayIncomplete && (
-                <p className="text-sm text-destructive-ink">{t('needHandleOrPhone')}</p>
-              )}
-            </div>
-          )}
-        </li>
+        </SwitchRow>
       </ul>
-      <div className="rounded-lg bg-muted/50 p-3 text-sm leading-relaxed text-muted-foreground">
-        <p>{t('moreLater')}</p>
-        <p className="mt-2">{t('manualNote')}</p>
-      </div>
-      {noMethod && <p className="text-sm text-destructive-ink">{t('needOne')}</p>}
-      <div className="flex gap-3">
-        <Button type="button" variant="outline" onClick={onBack}>
-          {tFlow('back')}
-        </Button>
-        <Button
-          type="button"
-          className="flex-1"
-          disabled={saving || noMethod || instapayIncomplete}
-          onClick={handleNext}
-        >
-          {tFlow('next')}
-        </Button>
-      </div>
-    </div>
+      {noMethod && (
+        <p role="alert" className="text-sm text-destructive-ink">
+          {t('needOne')}
+        </p>
+      )}
+      <p className="text-sm text-muted-foreground">{t('moreLater')}</p>
+    </StepFrame>
   );
 }

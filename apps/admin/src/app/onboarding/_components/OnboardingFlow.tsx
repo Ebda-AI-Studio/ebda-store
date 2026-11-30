@@ -5,11 +5,10 @@ import { Button } from '@/components/ui/Button';
 import { useRouter } from 'next/navigation';
 import { apiGet } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
-import { StepIndicator } from './StepIndicator';
+import { StepFrame } from './StepFrame';
 import { PlanStep } from './PlanStep';
 import { DEFAULT_SELECTION, STATIC_PLANS } from '../../../components/billing/plans';
 import { StoreStep } from './StoreStep';
-import { BillingStep } from './BillingStep';
 import { TemplateStep } from './TemplateStep';
 import { ProductStep } from './ProductStep';
 import { PaymentStep } from './PaymentStep';
@@ -25,10 +24,9 @@ import {
 import { STEP_ORDER, type OnboardingState, type OnboardingStore, type StepKey } from './types';
 
 /**
- * Self-serve stepper: plan -> name + address -> how you will pay -> template
- * -> first product -> payment -> go live. State lives on the server (`GET /onboarding/state`), so a
- * refresh or a return visit resumes at the first unfinished point; an already
- * live store goes straight to its dashboard.
+ * Self-serve stepper, six steps: name + address -> look -> first product -> how customers pay -> plan (+ its billing
+ * half) -> go live. State lives on the server (`GET /onboarding/state`), so a refresh or a return visit resumes at
+ * the first unfinished point; an already live store goes straight to its dashboard.
  */
 export function OnboardingFlow() {
   const t = useT('onboarding.flow');
@@ -39,7 +37,10 @@ export function OnboardingFlow() {
   routerRef.current = router;
   const [state, setState] = useState<OnboardingState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [step, setStep] = useState<StepKey>('plan');
+  const [step, setStep] = useState<StepKey>('store');
+  const [paymentSaved, setPaymentSaved] = useState(false);
+  // Set when a launch-checklist row sent the merchant back to fix one step: Continue and Back return to the launch.
+  const [editing, setEditing] = useState(false);
   const [store, setStore] = useState<OnboardingStore | null>(null);
   const [lookFailed, setLookFailed] = useState(false);
   const [productCount, setProductCount] = useState(0);
@@ -73,10 +74,9 @@ export function OnboardingFlow() {
         routerRef.current.replace(`/stores/${data.store.id}`);
         return;
       }
-      // Resume: no way to pay on file yet -> billing; otherwise the template.
-      const paid =
-        !data.billing || data.billing.hasPaymentMethod || data.billing.billingMethod === 'instapay';
-      setStep(prev => (prev === 'plan' ? (paid ? 'template' : 'billing') : prev));
+      // Resume: a store exists, so the name step is done; continue at the look. (The plan + billing half is still
+      // required before publishing: go-live answers PAYMENT_METHOD_REQUIRED and the launch screen links back to it.)
+      setStep(prev => (prev === 'store' ? 'template' : prev));
     }
   }, []);
 
@@ -115,6 +115,19 @@ export function OnboardingFlow() {
         STEP_ORDER[Math.min(STEP_ORDER.length - 1, Math.max(0, STEP_ORDER.indexOf(prev) + delta))]
     );
 
+  const forward = () => {
+    if (editing) {
+      setEditing(false);
+      setStep('live');
+    } else go(1);
+  };
+  const backward = () => {
+    if (editing) {
+      setEditing(false);
+      setStep('live');
+    } else go(-1);
+  };
+
   if (loadFailed) {
     return (
       <div className="space-y-3 text-center">
@@ -138,93 +151,102 @@ export function OnboardingFlow() {
     return <VerifyGate email={state.user.email} onRefresh={load} />;
   }
 
+  if (!store) {
+    return (
+      <StoreStep
+        plan={plan}
+        onCreated={async (created, lookApplied) => {
+          setLookFailed(!lookApplied);
+          const createdBilling = await fetchBilling();
+          setStore(created);
+          setState(prev =>
+            prev ? { ...prev, store: created, codEnabled: true, billing: createdBilling } : prev
+          );
+          setStep('template');
+        }}
+      />
+    );
+  }
+  if (step === 'store') {
+    return (
+      <StepFrame step="store" primary={{ onClick: forward }}>
+        <p className="text-base font-medium text-foreground">{store.name}</p>
+        <p dir="ltr" className="text-sm text-muted-foreground">
+          {store.host}
+        </p>
+      </StepFrame>
+    );
+  }
+  if (step === 'template') {
+    return (
+      <TemplateStep
+        storeId={store.id}
+        initial={store.look}
+        lookFailed={lookFailed}
+        onBack={backward}
+        onDone={look => {
+          setStore({ ...store, look });
+          forward();
+        }}
+      />
+    );
+  }
+  if (step === 'product') {
+    return (
+      <ProductStep
+        storeId={store.id}
+        addedCount={productCount}
+        onBack={backward}
+        onAdded={setProductCount}
+        onDone={forward}
+      />
+    );
+  }
+  if (step === 'payment') {
+    return (
+      <PaymentStep
+        storeId={store.id}
+        initialCod={state.codEnabled}
+        onBack={backward}
+        onDone={() => {
+          setPaymentSaved(true);
+          forward();
+        }}
+      />
+    );
+  }
+  if (step === 'plan') {
+    return (
+      <PlanStep
+        plans={plans}
+        initial={plan}
+        storeId={store.id}
+        billing={state.billing ?? null}
+        onBillingChange={updateBilling}
+        onPlanSaved={selection => {
+          setPlan(selection);
+          // The next charge (plan, amount, date) changed with the plan.
+          void fetchBilling().then(b => updateBilling(b));
+        }}
+        onBack={backward}
+        onDone={forward}
+      />
+    );
+  }
   return (
-    <div>
-      <StepIndicator current={step} />
-      {step === 'plan' ? (
-        <PlanStep
-          plans={plans}
-          initial={plan}
-          storeId={store?.id}
-          onDone={selection => {
-            setPlan(selection);
-            // The next charge (plan, amount, date) changed with the plan.
-            if (store) void fetchBilling().then(b => updateBilling(b));
-            setStep('store');
-          }}
-        />
-      ) : !store ? (
-        <StoreStep
-          plan={plan}
-          onBack={() => setStep('plan')}
-          onCreated={async (created, lookApplied) => {
-            setLookFailed(!lookApplied);
-            const createdBilling = await fetchBilling();
-            setStore(created);
-            setState(prev =>
-              prev ? { ...prev, store: created, codEnabled: true, billing: createdBilling } : prev
-            );
-            setStep('billing');
-          }}
-        />
-      ) : step === 'store' ? (
-        <div className="space-y-4">
-          <p className="font-medium text-foreground">{store.name}</p>
-          <p dir="ltr" className="text-sm text-muted-foreground">
-            {store.host}
-          </p>
-          <div className="flex gap-3">
-            <Button type="button" variant="outline" onClick={() => setStep('plan')}>
-              {t('back')}
-            </Button>
-            <Button type="button" onClick={() => setStep('billing')}>
-              {t('next')}
-            </Button>
-          </div>
-        </div>
-      ) : step === 'billing' ? (
-        <BillingStep
-          storeId={store.id}
-          billing={state.billing ?? null}
-          plans={plans}
-          onBillingChange={updateBilling}
-          onBack={() => setStep('store')}
-          onDone={() => setStep('template')}
-        />
-      ) : step === 'template' ? (
-        <TemplateStep
-          storeId={store.id}
-          initial={store.look}
-          lookFailed={lookFailed}
-          onBack={() => setStep('billing')}
-          onDone={look => {
-            setStore({ ...store, look });
-            go(1);
-          }}
-        />
-      ) : step === 'product' ? (
-        <ProductStep
-          storeId={store.id}
-          addedCount={productCount}
-          onBack={() => go(-1)}
-          onAdded={setProductCount}
-          onDone={() => go(1)}
-        />
-      ) : step === 'payment' ? (
-        <PaymentStep
-          storeId={store.id}
-          initialCod={state.codEnabled}
-          onBack={() => go(-1)}
-          onDone={() => go(1)}
-        />
-      ) : (
-        <LiveStep
-          store={store}
-          productCount={productCount}
-          onBack={() => go(-1)}
-          onGoToBilling={() => setStep('billing')}
-        />
-      )}
-    </div>
+    <LiveStep
+      store={store}
+      productCount={productCount}
+      paymentDone={paymentSaved || state.codEnabled}
+      onBack={backward}
+      onEdit={target => {
+        setEditing(true);
+        setStep(target);
+      }}
+      onGoToBilling={() => {
+        setEditing(true);
+        setStep('plan');
+      }}
+    />
   );
 }

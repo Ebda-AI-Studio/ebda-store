@@ -116,11 +116,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Plan step -> Next -> the store step (a visitor with no store always starts at the plan). */
+/** A visitor with no store starts at the store step (B2.1: store -> look -> product -> payment -> plan -> launch). */
 async function toStoreStep() {
-  await screen.findByText('onboarding.flow.plan.title');
-  fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
   return screen.findByLabelText('onboarding.flow.store.name');
+}
+
+const primary = () =>
+  screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
+/** The store step's Continue is enabled once the link check says free. */
+async function waitCreatable() {
+  await waitFor(() => expect(primary().disabled).toBe(false), { timeout: 2000 });
+  return primary();
 }
 
 const slugChecks = () =>
@@ -146,46 +152,29 @@ describe('onboarding stepper', () => {
     expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
   });
 
-  it('resumes at billing when the store has no way to pay yet, at the template once it has one', async () => {
-    mockState({ ...verifiedNoStore, store: inactiveStore, billing: billingFixture() });
-    render(<OnboardingFlow />);
-    expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
-    cleanup();
-
-    mockState({
-      ...verifiedNoStore,
-      store: inactiveStore,
-      billing: billingFixture({ hasPaymentMethod: true, billingMethod: 'card' }),
-    });
-    render(<OnboardingFlow />);
-    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
-    cleanup();
-
-    mockState({
-      ...verifiedNoStore,
-      store: inactiveStore,
-      billing: billingFixture({ billingMethod: 'instapay' }),
-    });
-    render(<OnboardingFlow />);
-    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
+  it('resumes at the look whatever the billing state: the plan + billing half comes later, before launch', async () => {
+    for (const billing of [
+      billingFixture(),
+      billingFixture({ hasPaymentMethod: true, billingMethod: 'card' }),
+      billingFixture({ billingMethod: 'instapay' }),
+    ]) {
+      mockState({ ...verifiedNoStore, store: inactiveStore, billing });
+      render(<OnboardingFlow />);
+      expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
+      cleanup();
+    }
   });
 
-  it('starts a visitor with no store at the plan step, and sends the chosen plan with the store', async () => {
+  it('starts a visitor with no store at the store step and sends a plan carried from signup with the store', async () => {
     mockState(verifiedNoStore);
+    window.localStorage.setItem(
+      'ebda.signup.plan',
+      JSON.stringify({ planCode: 'business', interval: 'yearly' })
+    );
     apiPost.mockResolvedValueOnce({ data: { store: inactiveStore }, error: null });
     render(<OnboardingFlow />);
-    await screen.findByText('onboarding.flow.plan.title');
-    fireEvent.click(screen.getByRole('radio', { name: /Business/ }));
-    fireEvent.click(screen.getByRole('button', { name: /onboarding\.flow\.plan\.yearly/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.change(await screen.findByLabelText('onboarding.flow.store.name'), {
-      target: { value: 'My Shop' },
-    });
-    const create = await screen.findByRole('button', { name: 'onboarding.flow.store.create' });
-    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false), {
-      timeout: 2000,
-    });
-    fireEvent.click(create);
+    fireEvent.change(await toStoreStep(), { target: { value: 'My Shop' } });
+    fireEvent.click(await waitCreatable());
     await waitFor(() =>
       expect(apiPost).toHaveBeenCalledWith('/api/v1/onboarding/store', {
         name: 'My Shop',
@@ -194,8 +183,8 @@ describe('onboarding stepper', () => {
         plan: { planCode: 'business', interval: 'yearly' },
       })
     );
-    // Created -> how will you pay (billing is re-read from the state).
-    expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
+    // Created -> the look (store first, then look).
+    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
   });
 
   it('suggests an address from the name, checks availability live, and shows <slug>.ebda.app', async () => {
@@ -203,23 +192,17 @@ describe('onboarding stepper', () => {
     render(<OnboardingFlow />);
     const name = await toStoreStep();
     fireEvent.change(name, { target: { value: 'My Shop' } });
-    expect((screen.getByLabelText('onboarding.flow.store.slug') as HTMLInputElement).value).toBe(
-      'my-shop'
-    );
-    // Debounced: nothing yet, then exactly one check for the settled value.
-    expect(slugChecks()).toHaveLength(0);
-    expect(
-      await screen.findByText(
-        'onboarding.flow.store.available:{"host":"my-shop.ebda.app"}',
-        {},
-        { timeout: 2000 }
+    // The link follows the name after the 300 ms debounce, then exactly one check runs for the settled value.
+    await waitFor(() =>
+      expect((screen.getByLabelText('onboarding.flow.store.slug') as HTMLInputElement).value).toBe(
+        'my-shop'
       )
+    );
+    expect(
+      await screen.findByText('onboarding.flow.store.available', {}, { timeout: 2000 })
     ).toBeTruthy();
     expect(slugChecks()).toHaveLength(1);
-    expect(
-      (screen.getByRole('button', { name: 'onboarding.flow.store.create' }) as HTMLButtonElement)
-        .disabled
-    ).toBe(false);
+    expect(primary().disabled).toBe(false);
   });
 
   it('refuses a reserved address locally, without calling the API, and blocks create', async () => {
@@ -234,10 +217,7 @@ describe('onboarding stepper', () => {
     expect(await screen.findByText('onboarding.flow.store.reserved')).toBeTruthy();
     await new Promise(r => setTimeout(r, 600));
     expect(slugChecks()).toHaveLength(0);
-    expect(
-      (screen.getByRole('button', { name: 'onboarding.flow.store.create' }) as HTMLButtonElement)
-        .disabled
-    ).toBe(true);
+    expect(primary().disabled).toBe(true);
   });
 
   it('shows "taken" from the live check and does not create', async () => {
@@ -252,19 +232,13 @@ describe('onboarding stepper', () => {
     expect(apiPost).not.toHaveBeenCalled();
   });
 
-  it('creates the store (Arabic-first language from dir) and advances to billing, then the template', async () => {
+  it('creates the store (Arabic-first language from dir) and advances look -> product -> payment', async () => {
     mockState(verifiedNoStore);
     apiPost.mockResolvedValueOnce({ data: { store: inactiveStore }, error: null });
     document.documentElement.dir = 'rtl';
     render(<OnboardingFlow />);
-    fireEvent.change(await toStoreStep(), {
-      target: { value: 'My Shop' },
-    });
-    const create = await screen.findByRole('button', { name: 'onboarding.flow.store.create' });
-    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false), {
-      timeout: 2000,
-    });
-    fireEvent.click(create);
+    fireEvent.change(await toStoreStep(), { target: { value: 'My Shop' } });
+    fireEvent.click(await waitCreatable());
     await waitFor(() =>
       expect(apiPost).toHaveBeenCalledWith('/api/v1/onboarding/store', {
         name: 'My Shop',
@@ -273,13 +247,10 @@ describe('onboarding stepper', () => {
         plan: { planCode: 'growth', interval: 'monthly' },
       })
     );
-    // Created -> billing step (no payment option offered by this state) -> template.
-    expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.billing.continueAnyway' }));
     expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await screen.findByText('onboarding.flow.product.title');
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
     expect(
       screen
@@ -289,7 +260,7 @@ describe('onboarding stepper', () => {
     document.documentElement.dir = '';
   });
 
-  it('walks template -> product -> payment -> live with the right requests', async () => {
+  it('walks look -> product -> payment -> plan -> launch with the right requests', async () => {
     mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
     apiPost.mockImplementation(async (url: string) =>
       url.endsWith('/go-live')
@@ -340,7 +311,12 @@ describe('onboarding stepper', () => {
         images: [{ url: 'https://cdn.test/p.jpg' }],
       })
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.next' }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement).disabled
+      ).toBe(false)
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
 
     // Payment: COD on by default; the gateways are set up later in Settings > Payments.
     await screen.findByText('onboarding.flow.payment.title');
@@ -353,6 +329,18 @@ describe('onboarding stepper', () => {
         cod: true,
       })
     );
+
+    // Plan (+ billing half): choosing a card saves at once with the existing trial-plan call, then Continue.
+    await screen.findByText('onboarding.flow.plan.title');
+    fireEvent.click(screen.getByRole('radio', { name: /Business/ }));
+    await waitFor(() =>
+      expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/billing/trial-plan', {
+        planCode: 'business',
+        interval: 'monthly',
+      })
+    );
+    await waitFor(() => expect(primary().disabled).toBe(false));
+    fireEvent.click(primary());
 
     // Live: summary then publish -> link, WhatsApp share, dashboard.
     await screen.findByText('onboarding.flow.live.title');
@@ -381,13 +369,7 @@ describe('onboarding stepper', () => {
     });
     render(<OnboardingFlow />);
     fireEvent.change(await toStoreStep(), { target: { value: 'My Shop' } });
-    const create = await screen.findByRole('button', { name: 'onboarding.flow.store.create' });
-    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false), {
-      timeout: 2000,
-    });
-    fireEvent.click(create);
-    await screen.findByText('onboarding.flow.billing.title');
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.billing.continueAnyway' }));
+    fireEvent.click(await waitCreatable());
     await screen.findByText('onboarding.flow.template.title');
     expect(screen.getByText('onboarding.flow.template.lookNotApplied')).toBeTruthy();
     // Picking a look again goes through the normal PUT /look.
@@ -439,7 +421,7 @@ describe('onboarding stepper', () => {
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
     fireEvent.click(screen.getByRole('switch', { name: 'onboarding.flow.payment.cod' }));
     expect(
@@ -453,7 +435,7 @@ describe('onboarding stepper', () => {
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
     const next = () =>
       screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
@@ -479,7 +461,7 @@ describe('onboarding stepper', () => {
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
     fireEvent.click(screen.getByRole('switch', { name: 'onboarding.flow.payment.cod' }));
     fireEvent.click(screen.getByRole('switch', { name: 'onboarding.flow.payment.instapay' }));
@@ -495,7 +477,7 @@ describe('onboarding stepper', () => {
     );
   });
 
-  it('shows the localized go-live refusal and links back to the billing step', async () => {
+  it('shows the localized go-live refusal and links back to the plan + billing step', async () => {
     mockState({ ...verifiedNoStore, store: inactiveStore, codEnabled: true });
     apiPost.mockImplementation(async (url: string) =>
       url.endsWith('/go-live')
@@ -512,8 +494,10 @@ describe('onboarding stepper', () => {
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.skip' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.flow.product.later' }));
     await screen.findByText('onboarding.flow.payment.title');
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
+    await screen.findByText('onboarding.flow.plan.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await screen.findByText('onboarding.flow.live.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
@@ -522,6 +506,7 @@ describe('onboarding stepper', () => {
     expect(alert.textContent).not.toContain('publishFailed');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.addPayment' }));
     expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
+    expect(screen.getByText('onboarding.flow.plan.title')).toBeTruthy();
   });
 
   it('rejects a non-positive price before calling the API', async () => {
@@ -548,13 +533,13 @@ describe('onboarding error and navigation regressions', () => {
     render(<OnboardingFlow />);
     await screen.findByText('onboarding.flow.template.title');
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.back' }));
-    await screen.findByText('onboarding.flow.billing.title');
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.back' }));
     expect(await screen.findByText('My shop')).toBeTruthy();
     expect(screen.queryByLabelText('onboarding.flow.store.name')).toBeNull();
+    // Step 1 has no Back.
+    expect(screen.queryByRole('button', { name: 'onboarding.flow.back' })).toBeNull();
     expect(apiPost).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    expect(await screen.findByText('onboarding.flow.billing.title')).toBeTruthy();
+    expect(await screen.findByText('onboarding.flow.template.title')).toBeTruthy();
   });
   it('does not claim a failed verification resend succeeded', async () => {
     mockState({ ...verifiedNoStore, user: { ...verifiedNoStore.user, emailVerified: false } });

@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Button } from '@/components/ui/Button';
+import { Check, Circle } from 'lucide-react';
+import { Button, buttonVariants } from '@/components/ui/Button';
 import {
   buildStoreShareMessage,
   getLook,
@@ -12,7 +13,8 @@ import {
 } from '@ebda/shared';
 import { apiPost } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
-import type { OnboardingStore } from './types';
+import { StepFrame } from './StepFrame';
+import type { OnboardingStore, StepKey } from './types';
 import { useLocale } from 'next-intl';
 
 /**
@@ -39,25 +41,45 @@ interface LiveResult {
   url: string;
 }
 
+interface ChecklistRow {
+  key: string;
+  step: Extract<StepKey, 'store' | 'template' | 'product' | 'payment'>;
+  title: string;
+  value: string;
+  done: boolean;
+}
+
 export function LiveStep({
   store,
   productCount,
+  paymentDone,
   onBack,
+  onEdit,
   onGoToBilling,
 }: {
   store: OnboardingStore;
   productCount: number;
+  /** At least one customer payment method is on (the payment step saved, or the store's seeded cash on delivery). */
+  paymentDone: boolean;
   onBack: () => void;
+  /** Jump to the step a checklist row belongs to. */
+  onEdit: (step: ChecklistRow['step']) => void;
   onGoToBilling: () => void;
 }) {
   const t = useT('onboarding.flow.live');
-  const tFlow = useT('onboarding.flow');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState('');
   const [live, setLive] = useState<LiveResult | null>(null);
   const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    },
+    []
+  );
 
   async function handlePublish() {
     setError('');
@@ -82,6 +104,8 @@ export function LiveStep({
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(false), 2000);
     } catch {
       // Clipboard can be unavailable (insecure context); the link is visible anyway.
     }
@@ -89,27 +113,52 @@ export function LiveStep({
 
   if (live) {
     return (
-      <div className="space-y-4 text-center">
-        <h2 className="text-lg font-semibold text-foreground">{t('doneTitle')}</h2>
-        <p className="text-sm text-muted-foreground">{t('doneBody')}</p>
-        <a
-          href={live.url}
-          target="_blank"
-          rel="noreferrer"
-          dir="ltr"
-          className="block break-all rounded-lg bg-muted p-3 text-sm font-medium text-primary-ink"
-        >
-          {live.host}
-        </a>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <a href={live.url} target="_blank" rel="noreferrer">
-            <Button type="button" className="w-full">
-              {t('visit')}
-            </Button>
-          </a>
-          <Button type="button" variant="outline" onClick={() => handleCopy(live.url)}>
-            {copied ? t('copied') : t('copy')}
+      <div className="space-y-6 pb-2">
+        <h2 className="text-3xl font-semibold text-foreground">{t('doneTitle')}</h2>
+        <div className="flex flex-col gap-3 rounded-lg border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+          <bdi dir="ltr" className="min-w-0 break-all text-xl font-medium text-foreground">
+            {live.host}
+          </bdi>
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="shrink-0"
+            onClick={() => void handleCopy(live.url)}
+          >
+            {copied ? (
+              <>
+                <Check className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+                {t('copied')}
+              </>
+            ) : (
+              t('copy')
+            )}
           </Button>
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Link
+            href={`/stores/${live.id}`}
+            className={buttonVariants({
+              variant: 'default',
+              size: 'lg',
+              className: 'justify-center',
+            })}
+          >
+            {t('dashboard')}
+          </Link>
+          <a
+            href={live.url}
+            target="_blank"
+            rel="noreferrer"
+            className={buttonVariants({
+              variant: 'outline',
+              size: 'lg',
+              className: 'justify-center',
+            })}
+          >
+            {t('visit')}
+          </a>
           <a
             href={waMeShareLink(
               buildStoreShareMessage({
@@ -120,71 +169,101 @@ export function LiveStep({
             )}
             target="_blank"
             rel="noreferrer"
-            className="sm:col-span-2"
+            className={buttonVariants({
+              variant: 'outline',
+              size: 'lg',
+              className: 'justify-center',
+            })}
           >
-            <Button type="button" variant="outline" className="w-full">
-              {t('whatsapp')}
-            </Button>
+            {t('whatsapp')}
           </a>
         </div>
-        <Link
-          href={`/stores/${live.id}`}
-          className="block text-sm text-primary-ink hover:underline"
-        >
-          {t('dashboard')}
-        </Link>
       </div>
     );
   }
 
+  const rows: ChecklistRow[] = [
+    {
+      key: 'name',
+      step: 'store',
+      title: t('checklistName'),
+      value: store.name,
+      done: store.name.trim().length > 0,
+    },
+    {
+      key: 'look',
+      step: 'template',
+      title: t('checklistTemplate'),
+      value: chosenLookName(store.look, store.template, locale),
+      done: Boolean(store.look ?? store.template),
+    },
+    {
+      key: 'products',
+      step: 'product',
+      title: productCount > 0 ? t('checklistProduct') : '',
+      value: productCount > 0 ? String(productCount) : t('noProducts'),
+      done: productCount > 0,
+    },
+    {
+      key: 'payment',
+      step: 'payment',
+      title: t('checklistPayment'),
+      value: paymentDone ? t('paymentOn') : t('paymentOff'),
+      done: paymentDone,
+    },
+  ];
+
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-        <p dir="auto" className="text-sm text-muted-foreground">
-          {t('subtitle', { host: store.host })}
-        </p>
-      </div>
+    <StepFrame
+      step="live"
+      onBack={onBack}
+      primary={{
+        label: publishing ? t('publishing') : t('publish'),
+        onClick: handlePublish,
+        disabled: publishing,
+        loading: publishing,
+      }}
+    >
       {error && (
         <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink">
           <p>{error}</p>
           {errorCode === 'PAYMENT_METHOD_REQUIRED' && (
-            <button
-              type="button"
-              onClick={onGoToBilling}
-              className="mt-2 font-medium text-primary-ink underline"
-            >
+            <Button type="button" variant="link" className="mt-2 underline" onClick={onGoToBilling}>
               {t('addPayment')}
-            </button>
+            </Button>
           )}
         </div>
       )}
-      <dl className="divide-y divide-border rounded-lg border border-border text-sm">
-        <div className="flex justify-between gap-3 p-3">
-          <dt className="text-muted-foreground">{t('checklistName')}</dt>
-          <dd className="font-medium text-foreground">{store.name}</dd>
-        </div>
-        <div className="flex justify-between gap-3 p-3">
-          <dt className="text-muted-foreground">{t('checklistTemplate')}</dt>
-          <dd className="font-medium text-foreground">
-            {chosenLookName(store.look, store.template, locale)}
-          </dd>
-        </div>
-        <div className="flex justify-between gap-3 p-3">
-          <dt className="text-muted-foreground">{t('checklistProduct')}</dt>
-          <dd className="font-medium text-foreground">
-            {productCount > 0 ? productCount : t('noProducts')}
-          </dd>
-        </div>
-      </dl>
-      <div className="flex gap-3">
-        <Button type="button" variant="outline" onClick={onBack}>
-          {tFlow('back')}
-        </Button>
-        <Button type="button" className="flex-1" disabled={publishing} onClick={handlePublish}>
-          {publishing ? t('publishing') : t('publish')}
-        </Button>
-      </div>
-    </div>
+      <ul className="divide-y divide-border rounded-lg border border-border">
+        {rows.map(row => {
+          const Icon = row.done ? Check : Circle;
+          return (
+            <li
+              key={row.key}
+              data-done={row.done}
+              className="flex min-h-12 items-center gap-3 px-4 py-1"
+            >
+              <Icon
+                className={`h-5 w-5 shrink-0 ${row.done ? 'text-success-ink' : 'text-muted-foreground'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <p className="min-w-0 flex-1 text-base">
+                {row.title && <span className="font-medium text-foreground">{row.title} </span>}
+                <span className="text-muted-foreground">{row.value}</span>
+              </p>
+              <Button
+                type="button"
+                variant="link"
+                aria-label={`${t('edit')} ${row.title || row.value}`}
+                onClick={() => onEdit(row.step)}
+              >
+                {t('edit')}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </StepFrame>
   );
 }
