@@ -1738,8 +1738,8 @@ export const adminReadLimiter = withoutLimitPlan(
 // behind it. The number is uploadLimiter's (20/min), the existing "heavy file" class: a person downloading a few files never meets
 // it, a looping script or a held key does. Per USER and per STORE (route `storeId` / `id`; platform-admin routes have none), so a
 // store's staff do not share a bucket across stores and one user cannot drain another's.
-export const EXPORT_LIMIT_PER_MINUTE = 20;
-export const exportLimiterKey = (req: Request): string =>
+const EXPORT_LIMIT_PER_MINUTE = 20;
+const exportLimiterKey = (req: Request): string =>
   `export-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}-${req.params?.storeId ?? req.params?.id ?? 'platform'}`;
 export const exportLimiter = withoutLimitPlan(
   rateLimit({

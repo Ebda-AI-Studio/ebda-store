@@ -5,7 +5,10 @@
 import express from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { EXPORT_LIMIT_PER_MINUTE, adminReadLimiter, exportLimiter } from '@api/middleware/security';
+import { adminReadLimiter, exportLimiter } from '@api/middleware/security';
+
+/** uploadLimiter's number, the existing heavy-file class (security.ts). */
+const EXPORT_LIMIT_PER_MINUTE = 20;
 import adminRoutes from '@api/routes/admin.routes';
 import authRoutes from '@api/routes/auth.routes';
 import newsletterRoutes from '@api/routes/newsletter.routes';
