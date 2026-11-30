@@ -58,7 +58,9 @@ vi.mock('./_components/ViewInStoreLink', () => ({ ViewInStoreLink: () => null })
 vi.mock('./_components/GoldPricingCard', () => ({ GoldPricingCard: () => null }));
 vi.mock('./_components/WholesalePricingCard', () => ({ WholesalePricingCard: () => null }));
 vi.mock('./_components/ProductFaqSection', () => ({
-  ProductFaqSection: forwardRef(() => null),
+  ProductFaqSection: forwardRef(function ProductFaqSectionStub() {
+    return null;
+  }),
 }));
 vi.mock('./_components/AiFieldBadge', () => ({ AiFieldBadge: () => null }));
 vi.mock('./_components/BalanceDescriptionButton', () => ({ BalanceDescriptionButton: () => null }));
