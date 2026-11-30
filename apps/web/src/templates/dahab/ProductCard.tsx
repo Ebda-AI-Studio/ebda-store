@@ -209,12 +209,15 @@ export default function DahabProductCard({
 
       <div className="mt-3 flex flex-1 flex-col gap-1.5">
         {nameVisible && (
-          <h3 className="line-clamp-2 text-[15px] leading-snug text-foreground [overflow-wrap:anywhere]">
+          <h3 className="-my-3 line-clamp-2 py-3 text-[15px] leading-snug text-foreground [overflow-wrap:anywhere]">
             <Link
               href={href}
               prefetch={false}
               tabIndex={-1}
-              className="transition-colors hover:text-primary"
+              // 22px of text is the visible size. line-clamp clips overflow, so the h3 carries 12px of padding (cancelled by a
+              // -12px margin: no layout shift) and the invisible ::before fills it: a 44px+ tap target, 8px sideways (a one-word
+              // title stays wide enough). py-1 widens each line's own box so the gap between two title lines is link too.
+              className="relative py-1 transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] hover:text-primary"
             >
               {name}
             </Link>
