@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { measureTapTargets, MIN_TAP, type TapFinding } from './measure';
+import { CONSENT_BAR_MAX_VIEWPORT_SHARE } from '../../packages/shared/src/tracking/consent-ui';
 
 /**
  * Tap-target guard. One test per pack x locale x width; each walks the shopper pages and fails on any interactive
@@ -172,5 +173,44 @@ for (const [pack, host] of Object.entries(PACKS)) {
         ).toEqual([]);
       });
     }
+  }
+}
+
+/**
+ * Render-height budget of the cookie bar (COOKIE-UI-1, CONSENT_BAR_MAX_VIEWPORT_SHARE = 12%). The bar carries four real 44 px
+ * controls on one row, so the budget is only kept by layout: this measures the RENDERED bar at 390 px wide on a 390x844 phone,
+ * in both locales and on every pack, and fails when it is taller than the share of the viewport height.
+ */
+const BAR_VIEWPORT = { width: 390, height: 844 };
+for (const [pack, host] of Object.entries(PACKS)) {
+  for (const locale of LOCALES) {
+    test(`${pack} ${locale} 390px: cookie bar is at most ${CONSENT_BAR_MAX_VIEWPORT_SHARE * 100}% of the viewport height`, async ({
+      browser,
+    }) => {
+      const origin = `http://${host}.localhost:${PORT}`;
+      const ctx = await browser.newContext({
+        viewport: BAR_VIEWPORT,
+        hasTouch: true,
+        isMobile: true,
+        locale: locale === 'ar' ? 'ar-EG' : 'en-US',
+      });
+      await ctx.addCookies([{ name: 'force-language', value: locale, url: origin }]);
+      const page = await ctx.newPage();
+      await page.goto(`${origin}/`, { waitUntil: 'load' });
+      const bar = page.locator('[data-cookie-banner]');
+      await bar.waitFor({ state: 'visible', timeout: 30_000 });
+      await page.waitForTimeout(1500);
+      const box = await bar.boundingBox();
+      expect(box, 'cookie bar has no rendered box').not.toBeNull();
+      const budget = BAR_VIEWPORT.height * CONSENT_BAR_MAX_VIEWPORT_SHARE;
+      console.log(
+        `[${pack} ${locale} 390] cookie bar ${Math.round(box!.height * 10) / 10}px of ${budget.toFixed(1)}px budget (${((box!.height / BAR_VIEWPORT.height) * 100).toFixed(1)}%)`
+      );
+      expect(
+        box!.height,
+        `cookie bar is ${box!.height}px tall, over ${budget.toFixed(1)}px (${CONSENT_BAR_MAX_VIEWPORT_SHARE * 100}% of ${BAR_VIEWPORT.height})`
+      ).toBeLessThanOrEqual(budget);
+      await ctx.close();
+    });
   }
 }
