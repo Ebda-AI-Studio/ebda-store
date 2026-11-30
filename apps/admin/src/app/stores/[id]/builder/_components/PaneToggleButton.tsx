@@ -1,0 +1,58 @@
+'use client';
+
+/**
+ * Fold / unfold buttons for the editor's side panes (brief B5.3). Desktop only (`lg` up): below it the panes are
+ * drawers with their own close. The glyph names the screen side the pane sits on, so `side` (start/end of the
+ * reading direction) is resolved against `rtl`. Close lives in the pane's header at the edge next to the
+ * canvas; open is pinned at the canvas's top corner on that side.
+ */
+import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+
+type Side = 'start' | 'end';
+
+const onLeft = (side: Side, rtl: boolean) => (side === 'start') === !rtl;
+
+export function PaneToggleButton({
+  mode,
+  side,
+  rtl,
+  label,
+  shortcut,
+  onClick,
+  className = '',
+}: {
+  mode: 'close' | 'open';
+  side: Side;
+  rtl: boolean;
+  label: string;
+  /** The key that does the same thing, shown in the tooltip and exposed as aria-keyshortcuts. */
+  shortcut: string;
+  onClick: () => void;
+  className?: string;
+}) {
+  const left = onLeft(side, rtl);
+  const Icon =
+    mode === 'close'
+      ? left
+        ? PanelLeftClose
+        : PanelRightClose
+      : left
+        ? PanelLeftOpen
+        : PanelRightOpen;
+  return (
+    <Button
+      type="button"
+      variant={mode === 'open' ? 'outline' : 'ghost'}
+      size="icon-sm"
+      aria-label={label}
+      aria-keyshortcuts={shortcut}
+      title={`${label} (${shortcut})`}
+      data-testid={`pane-${mode}-${side}`}
+      onClick={onClick}
+      className={`max-lg:hidden ${className}`}
+    >
+      <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+    </Button>
+  );
+}

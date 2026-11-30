@@ -3,8 +3,8 @@
  * Resizable side panes (Ahmad 2026-11-15): keyboard resize stays inside the bounds, double click resets, the
  * remembered width is restored, and the handle sits on the pane's inner edge in both directions.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ResizablePane } from './ResizablePane';
 import { PANE_BOUNDS, clampPaneWidth, readPaneWidth } from '../_lib/pane-width';
 
@@ -127,5 +127,89 @@ describe('clampPaneWidth', () => {
     expect(clampPaneWidth(500, 280, 480)).toBe(480);
     expect(clampPaneWidth(450, 280, 480, 350)).toBe(350);
     expect(clampPaneWidth(450, 280, 480, 100)).toBe(280);
+  });
+});
+
+describe('ResizablePane folded (B5.3)', () => {
+  const asideOf = () => document.querySelector('aside') as HTMLElement;
+  const mountFolded = (collapsed: boolean) =>
+    render(
+      <div dir="ltr">
+        <ResizablePane
+          side="end"
+          storageKey="end"
+          {...PANE_BOUNDS.end}
+          label="resize end"
+          className=""
+          collapsed={collapsed}
+        >
+          <p>content</p>
+        </ResizablePane>
+      </div>
+    );
+
+  it('folded is 0 px wide from lg up, hidden from focus and without a resize handle', () => {
+    mountFolded(true);
+    expect(asideOf().dataset.collapsed).toBe('true');
+    expect(asideOf().className).toContain('lg:w-0');
+    expect(asideOf().className).not.toContain('lg:w-[var(--pane-w)]');
+    expect(asideOf().className).toContain('lg:invisible');
+    expect(screen.queryByTestId('pane-resizer-end')).toBeNull();
+  });
+
+  it('open keeps the saved width and the handle', () => {
+    mountFolded(false);
+    expect(asideOf().className).toContain('lg:w-[var(--pane-w)]');
+    expect(screen.getByTestId('pane-resizer-end')).toBeTruthy();
+  });
+
+  it('animates the width 250 ms around a fold, then settles hidden', () => {
+    vi.useFakeTimers();
+    window.matchMedia = ((q: string) => ({ matches: false, media: q })) as typeof window.matchMedia;
+    const r = mountFolded(false);
+    r.rerender(
+      <div dir="ltr">
+        <ResizablePane
+          side="end"
+          storageKey="end"
+          {...PANE_BOUNDS.end}
+          label="r"
+          className=""
+          collapsed
+        >
+          <p>content</p>
+        </ResizablePane>
+      </div>
+    );
+    expect(asideOf().className).toContain('lg:duration-[250ms]');
+    expect(asideOf().className).not.toContain('lg:invisible');
+    act(() => void vi.advanceTimersByTime(300));
+    expect(asideOf().className).not.toContain('lg:duration-[250ms]');
+    expect(asideOf().className).toContain('lg:invisible');
+    vi.useRealTimers();
+  });
+
+  it('under reduced motion the fold is instant: no transition class at any point', () => {
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes('reduce'),
+      media: q,
+    })) as typeof window.matchMedia;
+    const r = mountFolded(false);
+    r.rerender(
+      <div dir="ltr">
+        <ResizablePane
+          side="end"
+          storageKey="end"
+          {...PANE_BOUNDS.end}
+          label="r"
+          className=""
+          collapsed
+        >
+          <p>content</p>
+        </ResizablePane>
+      </div>
+    );
+    expect(asideOf().className).not.toContain('transition');
+    expect(asideOf().className).toContain('lg:invisible');
   });
 });

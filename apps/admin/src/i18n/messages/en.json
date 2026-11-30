@@ -10918,7 +10918,11 @@
       "start": "Structure",
       "end": "Settings",
       "resizeStart": "Resize the left panel",
-      "resizeEnd": "Resize the right panel"
+      "resizeEnd": "Resize the right panel",
+      "closeStart": "Close sections panel",
+      "closeEnd": "Close settings panel",
+      "openStart": "Open sections panel",
+      "openEnd": "Open settings panel"
     },
     "tabs": {
       "sections": "Sections",
@@ -10947,7 +10951,11 @@
     },
     "canvas": {
       "title": "Store preview",
-      "loading": "Loading preview…"
+      "loading": "Loading preview…",
+      "zoomLabel": "Preview zoom",
+      "zoomFit": "Fit",
+      "failed": "The preview did not load.",
+      "retry": "Try again"
     },
     "tree": {
       "label": "Page structure",
