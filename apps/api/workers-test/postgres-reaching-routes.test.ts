@@ -352,4 +352,43 @@ describe.skipIf(e.E2E_DB === '1')('routes that reached Postgres on the Worker', 
       expect(own.status).toBe(200);
     });
   });
+
+  describe('B7 admin push routes (status, broadcast, broadcasts)', () => {
+    it('answer from the store DO / D1 with zero Postgres reaches', async () => {
+      const owner = 'owner-b7';
+      const storeId = await createStore(owner, 'b7-shop');
+      await e.PLATFORM_DB.prepare(
+        'INSERT OR REPLACE INTO store_features (id, store_id, feature_key, enabled, enabled_at) VALUES (?1, ?2, ?3, 1, ?4)'
+      )
+        .bind('b7-feat-push', storeId, 'push_notifications', Date.now())
+        .run();
+      const token = await identityAccessToken({
+        sub: owner,
+        stores: [{ id: storeId, role: 'owner' }],
+      });
+      const h = { authorization: `Bearer ${token}`, 'x-store-id': storeId };
+      await pgReaches(true);
+      for (const [m, path, body, status] of [
+        ['GET', `/admin/stores/${storeId}/push/status`, undefined, 200],
+        ['GET', `/admin/stores/${storeId}/push/broadcasts`, undefined, 200],
+        [
+          'POST',
+          `/admin/stores/${storeId}/push/broadcast`,
+          { titleEn: 'Hi', titleAr: 'اهلا', bodyEn: 'Sale', bodyAr: 'تخفيض' },
+          409, // PUSH_CHANNEL_DISABLED: the channel is off until the merchant turns it on
+        ],
+      ] as const) {
+        const res = await call(path, {
+          method: m,
+          headers: h,
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+        const text = await res.text();
+        expect(await pgReaches(true), `${m} ${path} reaches`).toBe('');
+        expect(res.status, `${m} ${path}: ${text}`).toBe(status);
+        if (path.endsWith('/status'))
+          expect(JSON.parse(text).data).toEqual({ available: true, subscribers: 0 });
+      }
+    });
+  });
 });
