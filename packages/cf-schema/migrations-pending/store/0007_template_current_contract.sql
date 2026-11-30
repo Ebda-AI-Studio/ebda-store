@@ -1,6 +1,6 @@
 -- CONTRACT step (Ruling SKIN-DEL-10), StoreDO twin of migrations-pending/platform/0012. NOT APPLIED: outside `migrations/`,
 -- and not listed in STORE_MIGRATIONS. Gate: same three conditions as the platform file. To ship it, move it to
--- migrations/store/0007_template_current_contract.sql and add it to emitStoreMigrationsTs in scripts/generate.mjs.
+-- migrations/store/<the next free number after the last file in migrations/store, 0008 at the time of Ruling PAYOUT-SCHEMA-1>_template_current_contract.sql and add it to emitStoreMigrationsTs in scripts/generate.mjs.
 UPDATE "store_profile"
    SET "template" = CASE "template"
          WHEN 'modern' THEN 'souq'

@@ -4,6 +4,7 @@ import { SectionHeading } from './SectionHeading';
 import { getPackStyles } from './pack-styles';
 import type { TestimonialItem, TestimonialRowProps } from '../types';
 import { translations } from '../../contexts/LanguageContext';
+import { StarterSlot } from './StarterSlot';
 
 /** The review's author, or the localized "Customer" when the API has no name (null). */
 export function authorLabel(name: string | null | undefined, isRtl?: boolean): string {
@@ -78,7 +79,7 @@ export function TestimonialRow({
   sectionBgColor,
   layout,
 }: TestimonialRowProps) {
-  if (testimonials.length === 0) return null;
+  if (testimonials.length === 0) return <StarterSlot section="testimonials" pack={pack} />;
   const styles = getPackStyles(pack);
   const heading = isRtl ? (titleAr ?? title ?? 'آراء العملاء') : (title ?? 'Customer Reviews');
   if (layout === 'single')
@@ -88,6 +89,7 @@ export function TestimonialRow({
     <section className="px-4 sm:px-6 lg:px-8" dir={isRtl ? 'rtl' : 'ltr'}>
       <div className="mx-auto max-w-7xl">
         <SectionHeading
+          sectionType="testimonials"
           title={heading}
           isRtl={isRtl}
           pack={pack}

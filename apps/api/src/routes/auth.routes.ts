@@ -31,6 +31,7 @@ import {
 } from '../services/auth.service';
 import {
   authLimiter,
+  adminReadLimiter,
   refreshLimiter,
   refreshIpLimiter,
   resetEmailLimiter,
@@ -41,6 +42,7 @@ import {
   auditLog,
   generateCsrfToken,
   verifyRefreshJwt,
+  exportLimiter,
 } from '../middleware/security';
 import { isPlatformOrigin } from '../lib/cors-cache';
 import { redis } from '../services/redis.service';
@@ -52,6 +54,7 @@ import { maskEmail } from '../lib/pii-mask';
 import logger from '../lib/logger';
 import { passwordSchema } from '../services/merchant-signup.service';
 import { assertNotDemoStore } from '../services/plan-limit.service';
+import { WalletService } from '../services/wallet.service';
 import { closeNonCustomerAccount } from '../services/account-closure.service';
 import { closureDeps } from '../services/account-closure.wiring';
 import {
@@ -1061,6 +1064,24 @@ router.delete(
   }
 );
 
+// GET /auth/me/closure-preview - what closing the account will cost the shopper, read from the server whatever the store's wallet
+// feature flag says (the erase forfeits a remaining balance either way, so the confirm dialog must always be able to show it).
+router.get(
+  '/me/closure-preview',
+  authenticate,
+  adminReadLimiter,
+  rejectAdminOnMerchantOrigin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { userId, storeId } = req.user!;
+      const walletBalance = storeId ? await WalletService.getBalance(storeId, userId) : 0;
+      res.json({ success: true, data: { walletBalance } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // POST /auth/me/erase — irreversible PII anonymization (GDPR Art. 17 and
 // applicable GCC data-protection law — see docs/privacy/data-map.md).
 // Unlike DELETE /auth/me (soft-delete that
@@ -1160,6 +1181,7 @@ router.get(
   '/me/export',
   authenticate,
   rejectAdminOnMerchantOrigin,
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.userId;

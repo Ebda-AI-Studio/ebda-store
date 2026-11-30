@@ -1,11 +1,17 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, Fragment, type ReactNode } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { SearchTermsField } from '@/components/SearchTermsField';
+import { useProductSections, sectionDomId, type SectionId } from './_components/useProductSections';
 import { SlugField } from './_components/SlugField';
 import { isValidProductSlug, savedSlugIfChanged, slugForUpdate } from './_components/slug-field';
-import { Badge, Input, Textarea, Select, cn, useToast } from '@ebda/ui';
+import { Badge, Input, Select, useToast } from '@ebda/ui';
+import { Sparkles } from 'lucide-react';
+import { Disclosure } from '@/components/ui/Disclosure';
+import { BilingualField } from '@/components/ui/BilingualField';
+import { navItemClasses } from '@/components/ui/tokens';
+import { primaryContentLang } from '@/lib/primary-content-lang';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { ViewInStoreLink } from './_components/ViewInStoreLink';
 import { StickySaveBar } from '@/components/StickySaveBar';
@@ -55,7 +61,6 @@ import {
   type PersonalisationForm,
 } from './_components/PersonalisationCard';
 import { applyAiLanguagePair, applyAiSeoSuggestion } from '../../../seo/language-guard';
-import { SparkleIcon } from '@/components/SparkleIcon';
 import { queueFlashToast } from '@/lib/flash-toast';
 
 interface Product {
@@ -194,6 +199,16 @@ export default function EditProductPage() {
   }, [storeId]);
   /** Template of the store — used to show per-theme recommended upload sizes. */
   const [storeTemplate, setStoreTemplate] = useState<TemplateId | undefined>();
+  /** The store's default language decides which language of every bilingual field comes first (B7.1). */
+  const [storeSettings, setStoreSettings] = useState<{ defaultLanguage?: string } | null>(null);
+  const primaryLang = primaryContentLang({ settings: storeSettings }, locale);
+  const { open: sectionOpen, setSectionOpen, applyDefaults, reveal } = useProductSections();
+  const defaultsAppliedFor = useRef<string | null>(null);
+  const tSummary = useT('products.edit.summary');
+  const tBf = useT('components.bilingualField');
+  const tGold = useT('goldRates.card');
+  const tWholesale = useT('wholesale.pricing');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [images, setImages] = useState<string[]>([]);
   // Spec rows live beside formData (an array, not a string field); the page's
   // PUT is the single writer, FactsCard only edits this state.
@@ -282,7 +297,9 @@ export default function EditProductPage() {
           ),
           apiGet<{ categories: Category[] }>(`/api/v1/stores/${storeId}/categories`),
           // Fetch store template for per-theme upload-size hint (non-critical).
-          apiGet<{ store: { template?: TemplateId } }>(`/api/v1/admin/stores/${storeId}`),
+          apiGet<{
+            store: { template?: TemplateId; settings?: { defaultLanguage?: string } | null };
+          }>(`/api/v1/admin/stores/${storeId}`),
           // Size-guide picker options (non-critical: the picker just lists none on failure).
           apiGet<{ sizeCharts: SizeChartOption[] }>(`/api/v1/stores/${storeId}/size-charts`),
         ]);
@@ -290,6 +307,7 @@ export default function EditProductPage() {
         if (storeResult.data?.store?.template) {
           setStoreTemplate(storeResult.data.store.template);
         }
+        setStoreSettings(storeResult.data?.store?.settings ?? null);
         const st = (storeResult.data?.store ?? null) as {
           slug?: string;
           domain?: string | null;
@@ -339,6 +357,14 @@ export default function EditProductPage() {
         });
 
         setFacts(Array.isArray(p.facts) ? p.facts : []);
+        // Once per product: the effect re-runs when `t` changes, and that must not collapse what the merchant opened.
+        if (defaultsAppliedFor.current !== p.id) {
+          defaultsAppliedFor.current = p.id;
+          applyDefaults({
+            hasFacts: Array.isArray(p.facts) && p.facts.length > 0,
+            goldOn: p.pricingMode === 'gold_rate',
+          });
+        }
         setPersonalisation(personalisationForm(p.personalisation));
         setFormData({
           name: p.name || '',
@@ -398,7 +424,7 @@ export default function EditProductPage() {
     }
 
     fetchProductAndCategories();
-  }, [productId, storeId, isAuthenticated, t]);
+  }, [productId, storeId, isAuthenticated, t, applyDefaults]);
 
   // StickySaveBar (rule 5): dirty = anything differs from the snapshot taken once the product finished loading.
   const snapshot = JSON.stringify([
@@ -562,15 +588,53 @@ export default function EditProductPage() {
     if (!product || saving) return;
 
     setError(null);
+    setNameError(null);
+    // A refused save names the problem AND opens the card it lives in (B7.4): a closed section never hides it.
+    const refuse = (section: SectionId, message: string) => {
+      setError(message);
+      reveal(section);
+    };
+    // At least one name is required, in either language (NAME-PAIR-1); the empty side is the AI helper's to fill.
+    if (!formData.name.trim() && !formData.nameAr.trim()) {
+      const message = tFields('nameRequired');
+      setNameError(message);
+      refuse('basic', message);
+      return;
+    }
     // UX:PN-3 - gold-priced products never send a price; everything else needs at least 0.01.
     if (product.pricingMode !== 'gold_rate') {
       const priceNum = parseFloat(formData.price);
       if (!Number.isFinite(priceNum) || priceNum < 0.01) {
         setPriceError(tFields('priceMinError'));
+        reveal('pricing');
         return;
       }
     }
     setPriceError(null);
+    // Checked before the save starts, so a refusal never leaves the bar busy.
+    const factsPayload = facts.filter(f => f.key || f.keyAr || f.value || f.valueAr);
+    if (factsPayload.some(f => !(f.key || f.keyAr) || !(f.value || f.valueAr))) {
+      refuse('facts', tFacts('needBoth'));
+      return;
+    }
+    const leadRaw = formData.leadTimeDays.trim();
+    const leadTimeDays = leadRaw === '' ? null : Number(leadRaw);
+    if (
+      leadTimeDays !== null &&
+      (!Number.isInteger(leadTimeDays) || leadTimeDays < 0 || leadTimeDays > LEAD_TIME_MAX)
+    ) {
+      refuse('fulfilment', tFulfil('invalid', { max: LEAD_TIME_MAX }));
+      return;
+    }
+    if (formData.slug.trim() !== '' && !isValidProductSlug(formData.slug)) {
+      refuse('seo', tFields('slugInvalid'));
+      return;
+    }
+    const personal = personalisationPayload(personalisation);
+    if ('error' in personal) {
+      refuse('personalisation', tPersonal(personal.error));
+      return;
+    }
     setSaving(true);
 
     try {
@@ -610,38 +674,9 @@ export default function EditProductPage() {
         }
       }
 
-      // Drop untouched blank rows; a half-filled row is a merchant error, caught
-      // here instead of as an opaque API 400.
-      const factsPayload = facts.filter(f => f.key || f.keyAr || f.value || f.valueAr);
-      if (factsPayload.some(f => !(f.key || f.keyAr) || !(f.value || f.valueAr))) {
-        setError(tFacts('needBoth'));
-        return;
-      }
-
-      // Whole days 0..60, or empty (= ready to ship, sent as null so a stored value clears).
-      const leadRaw = formData.leadTimeDays.trim();
-      const leadTimeDays = leadRaw === '' ? null : Number(leadRaw);
-      if (
-        leadTimeDays !== null &&
-        (!Number.isInteger(leadTimeDays) || leadTimeDays < 0 || leadTimeDays > LEAD_TIME_MAX)
-      ) {
-        setError(tFulfil('invalid', { max: LEAD_TIME_MAX }));
-        return;
-      }
-
-      if (formData.slug.trim() !== '' && !isValidProductSlug(formData.slug)) {
-        setError(tFields('slugInvalid'));
-        return;
-      }
-
-      const personal = personalisationPayload(personalisation);
-      if ('error' in personal) {
-        setError(tPersonal(personal.error));
-        return;
-      }
-
       const body: Record<string, unknown> = {
-        name: formData.name,
+        // An Arabic-only product sends only nameAr; an update without `name` never changes it (NAME-PAIR-1).
+        ...(formData.name ? { name: formData.name } : {}),
         // Only a real change is sent; the API records the SlugRedirect from the old slug.
         ...slugForUpdate(formData.slug, product.slug),
         // Clearable free text (nameAr / description / descriptionAr / sku).
@@ -727,6 +762,117 @@ export default function EditProductPage() {
       label: locale === 'ar' && c.nameAr ? c.nameAr : c.name,
     })),
   ];
+
+  // Leaving without saving asks first when the form is dirty (the bar's «إلغاء»).
+  const leavePage = async () => {
+    if (dirty) {
+      const ok = await askConfirm({
+        object: t('leaveDialog.object'),
+        consequence: t('leaveDialog.consequence'),
+        confirmLabel: t('leaveDialog.confirmLabel'),
+        tone: 'default',
+      });
+      if (!ok) return;
+    }
+    router.push(returnTo);
+  };
+
+  // One line per closed section card: what is inside, so the form can stay short (B7.4).
+  const moneyLocale = locale === 'ar' ? 'ar' : 'en';
+  const joinSummary = (parts: ReactNode[]): ReactNode => {
+    const kept = parts.filter(Boolean);
+    if (kept.length === 0) return undefined;
+    return kept.map((part, i) => (
+      <Fragment key={i}>
+        {i > 0 ? ' · ' : null}
+        {part}
+      </Fragment>
+    ));
+  };
+  const regularPrice = parseFloat(formData.price);
+  const discountPct = (() => {
+    if (discountType === 'none' || !discountValue || !Number.isFinite(regularPrice)) return null;
+    const v = parseFloat(discountValue);
+    if (!Number.isFinite(v) || v <= 0) return null;
+    if (discountType === 'percentage') return v;
+    return regularPrice > 0 ? (v / regularPrice) * 100 : null;
+  })();
+  const pricingSummary = joinSummary([
+    product?.pricingMode === 'gold_rate' && product
+      ? tSummary('price', { price: formatPrice(product.price, { locale: moneyLocale }) })
+      : Number.isFinite(regularPrice) && regularPrice > 0
+        ? tSummary('price', {
+            price: formatPrice(roundToMinor(regularPrice), { locale: moneyLocale }),
+          })
+        : null,
+    discountPct ? tSummary('discount', { pct: discountPct.toFixed(1).replace(/\.0$/, '') }) : null,
+  ]);
+  const inventorySummary = joinSummary([
+    formData.sku
+      ? tSummary.rich('sku', { sku: formData.sku, bdi: chunks => <bdi dir="ltr">{chunks}</bdi> })
+      : null,
+    formData.inventory !== ''
+      ? tSummary('stock', { count: Number(formData.inventory) || 0 })
+      : null,
+  ]);
+  const fulfilmentSummary =
+    formData.leadTimeDays.trim() === ''
+      ? tSummary('readyToShip')
+      : tSummary('leadDays', { days: Number(formData.leadTimeDays) || 0 });
+  const sizeGuideSummary = formData.sizeChartId
+    ? (sizeCharts.find(c => c.id === formData.sizeChartId)?.name ?? tSummary('sizeFromCategory'))
+    : tSummary('sizeFromCategory');
+  const seoTitle =
+    primaryLang === 'ar'
+      ? formData.metaTitleAr || formData.metaTitle
+      : formData.metaTitle || formData.metaTitleAr;
+  const seoSummary = seoTitle || tSummary('seoEmpty');
+
+  /** A collapsible section card (B7.4). A plain function, not a component, so its children keep their state. */
+  const section = (id: SectionId, title: ReactNode, summary: ReactNode, body: ReactNode) => (
+    <Disclosure
+      variant="card"
+      id={sectionDomId(id)}
+      testId={`product-section-${id}`}
+      title={title}
+      summary={summary}
+      open={sectionOpen[id]}
+      onOpenChange={v => setSectionOpen(id, v)}
+    >
+      {body}
+    </Disclosure>
+  );
+  /** The provenance chip / hand-back control for one AI-writable field (renders nothing when unowned). */
+  const aiBadge = (field: string, resettable: boolean) => (
+    <AiFieldBadge
+      field={field}
+      sources={aiSources}
+      {...(resettable ? { storeId, productId: product?.id, onReset: handleAiReset } : {})}
+    />
+  );
+  /** The bilingual group's one AI helper: translate into whichever side is empty (never overwrites). */
+  const translateAssist = (
+    key: string,
+    kind: 'product-name' | 'free' | 'meta-title' | 'meta-description',
+    enField: keyof typeof formData,
+    arField: keyof typeof formData
+  ) => (
+    <AITranslateMissingButton
+      compact
+      storeId={storeId}
+      label={tBf('translate')}
+      pairs={[
+        {
+          key,
+          en: String(formData[enField] ?? ''),
+          ar: String(formData[arField] ?? ''),
+          kind,
+          onEnFilled: v => updateField(enField, v),
+          onArFilled: v => updateField(arField, v),
+        },
+      ]}
+    />
+  );
 
   if (loading) {
     return (
@@ -821,12 +967,7 @@ export default function EditProductPage() {
               role="tab"
               aria-selected={tab === id}
               onClick={() => setTab(id)}
-              className={cn(
-                'min-h-11 rounded-lg px-4 text-sm font-medium transition-colors',
-                tab === id
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted text-foreground hover:bg-muted/80'
-              )}
+              className={navItemClasses({ kind: 'tab', active: tab === id })}
             >
               {tTabs(id)}
             </button>
@@ -854,7 +995,9 @@ export default function EditProductPage() {
       <form
         ref={formRef}
         onSubmit={handleSubmit}
-        className={tab === 'overview' ? 'hidden' : undefined}
+        // Our own validation opens the card a problem is in; the browser's would stop on a control in a closed card.
+        noValidate
+        className={tab === 'overview' ? 'hidden' : 'pb-24'}
       >
         {justCreated && product && (
           <div
@@ -876,130 +1019,94 @@ export default function EditProductPage() {
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2 space-y-6">
-            <div className="rounded-md border bg-card p-6 shadow-sm">
-              <div className="mb-4 flex items-center justify-between gap-3 flex-wrap">
-                <h2 className="text-lg font-semibold text-foreground">
-                  {tSections('basicInformation')}
-                </h2>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <AITranslateMissingButton
-                    storeId={storeId}
-                    pairs={[
-                      {
-                        key: 'name',
-                        en: formData.name,
-                        ar: formData.nameAr,
-                        kind: 'product-name',
-                        onEnFilled: v => updateField('name', v),
-                        onArFilled: v => updateField('nameAr', v),
-                      },
-                      {
-                        key: 'description',
-                        en: formData.description ?? '',
-                        ar: formData.descriptionAr ?? '',
-                        kind: 'product-description',
-                        onEnFilled: v => updateField('description', v),
-                        onArFilled: v => updateField('descriptionAr', v),
-                      },
-                    ]}
-                  />
-                  <BalanceDescriptionButton
-                    storeId={storeId}
-                    productId={product?.id}
-                    onBalanced={handleBalanced}
-                  />
-                </div>
-              </div>
-              <div className="space-y-4">
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    <AiFieldBadge
-                      field="name"
-                      sources={aiSources}
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="space-y-4">
+            {section(
+              'basic',
+              tSections('basicInformation'),
+              undefined,
+              <div className="space-y-6">
+                <BilingualField
+                  label={tFields('nameGroup')}
+                  primary={primaryLang}
+                  error={nameError ?? undefined}
+                  ar={{
+                    value: formData.nameAr,
+                    onChange: v => {
+                      updateField('nameAr', v);
+                      if (nameError) setNameError(null);
+                    },
+                    placeholder: primaryLang === 'ar' ? tFields('namePlaceholder') : undefined,
+                    badge: aiBadge('nameAr', true),
+                  }}
+                  en={{
+                    value: formData.name,
+                    onChange: v => {
+                      updateField('name', v);
+                      if (nameError) setNameError(null);
+                    },
+                    placeholder: primaryLang === 'en' ? tFields('namePlaceholder') : undefined,
+                    badge: aiBadge('name', true),
+                  }}
+                  assist={translateAssist('name', 'product-name', 'name', 'nameAr')}
+                  testId="product-name-group"
+                />
+                <BilingualField
+                  label={tFields('descriptionGroup')}
+                  primary={primaryLang}
+                  multiline
+                  rows={4}
+                  ar={{
+                    value: formData.descriptionAr,
+                    onChange: v => updateField('descriptionAr', v),
+                    placeholder:
+                      primaryLang === 'ar' ? tFields('descriptionPlaceholder') : undefined,
+                    badge: aiBadge('descriptionAr', true),
+                  }}
+                  en={{
+                    value: formData.description,
+                    onChange: v => updateField('description', v),
+                    placeholder:
+                      primaryLang === 'en' ? tFields('descriptionPlaceholder') : undefined,
+                    badge: aiBadge('description', true),
+                  }}
+                  assist={
+                    <BalanceDescriptionButton
+                      compact
                       storeId={storeId}
                       productId={product?.id}
-                      onReset={handleAiReset}
+                      onBalanced={handleBalanced}
                     />
-                  </div>
-                  <Input
-                    label={tFields('name')}
-                    value={formData.name}
-                    onChange={e => updateField('name', e.target.value)}
-                    placeholder={tFields('namePlaceholder')}
-                    required
-                  />
-                </div>
+                  }
+                  testId="product-description-group"
+                />
+                <BilingualField
+                  label={tFields('excerptGroup')}
+                  primary={primaryLang}
+                  multiline
+                  rows={2}
+                  ar={{
+                    value: formData.excerptAr,
+                    onChange: v => updateField('excerptAr', v),
+                    placeholder: primaryLang === 'ar' ? tFields('excerptPlaceholder') : undefined,
+                    // No storeId/productId on purpose: `excerpt` is written by the standalone bulk-ai-excerpt sweep,
+                    // not the AI_AUTOFILL_FIELDS autopilot list, so the reset-field endpoint cannot regenerate it.
+                    // Omitting the ids keeps the badge display-only.
+                    badge: aiBadge('excerptAr', false),
+                  }}
+                  en={{
+                    value: formData.excerpt,
+                    onChange: v => updateField('excerpt', v),
+                    placeholder: primaryLang === 'en' ? tFields('excerptPlaceholder') : undefined,
+                    badge: aiBadge('excerpt', false),
+                  }}
+                  assist={translateAssist('excerpt', 'free', 'excerpt', 'excerptAr')}
+                />
                 <div>
-                  <div className="mb-1 flex justify-end">
-                    <AiFieldBadge
-                      field="nameAr"
-                      sources={aiSources}
-                      storeId={storeId}
-                      productId={product?.id}
-                      onReset={handleAiReset}
-                    />
-                  </div>
-                  <Input
-                    label={tFields('nameAr')}
-                    value={formData.nameAr}
-                    onChange={e => updateField('nameAr', e.target.value)}
-                    placeholder={tFields('nameArPlaceholder')}
-                    lang="ar"
-                    dir="rtl"
-                  />
-                </div>
-                <SlugField value={formData.slug} onChange={v => updateField('slug', v)} />
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    <AiFieldBadge
-                      field="description"
-                      sources={aiSources}
-                      storeId={storeId}
-                      productId={product?.id}
-                      onReset={handleAiReset}
-                    />
-                  </div>
-                  <Textarea
-                    label={tFields('description')}
-                    value={formData.description}
-                    onChange={e => updateField('description', e.target.value)}
-                    placeholder={tFields('descriptionPlaceholder')}
-                    rows={4}
-                  />
-                </div>
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    <AiFieldBadge
-                      field="descriptionAr"
-                      sources={aiSources}
-                      storeId={storeId}
-                      productId={product?.id}
-                      onReset={handleAiReset}
-                    />
-                  </div>
-                  <Textarea
-                    label={tFields('descriptionAr')}
-                    value={formData.descriptionAr}
-                    onChange={e => updateField('descriptionAr', e.target.value)}
-                    placeholder={tFields('descriptionArPlaceholder')}
-                    rows={4}
-                    lang="ar"
-                    dir="rtl"
-                  />
-                </div>
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    {/* searchTerms is an AI_AUTOFILL_FIELDS entry (search program P1): the
-                        autopilot fills empty search words; editing them makes them yours. */}
-                    <AiFieldBadge
-                      field="searchTerms"
-                      sources={aiSources}
-                      storeId={storeId}
-                      productId={product?.id}
-                      onReset={handleAiReset}
-                    />
+                  <div className="mb-1 flex justify-end empty:hidden">
+                    {/* searchTerms is an AI_AUTOFILL_FIELDS entry (search program P1): the autopilot fills empty
+                        search words; editing them makes them yours. */}
+                    {aiBadge('searchTerms', true)}
                   </div>
                   <SearchTermsField
                     namespace="products.edit.fields"
@@ -1007,201 +1114,170 @@ export default function EditProductPage() {
                     onChange={v => updateField('searchTerms', v)}
                   />
                 </div>
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    {/* No storeId/productId here on purpose: `excerpt` is written
-                        by the standalone bulk-ai-excerpt sweep, not the
-                        AI_AUTOFILL_FIELDS autopilot list, so the reset-field
-                        endpoint doesn't support regenerating it. Omitting the
-                        ids keeps the badge display-only (the "AI" sparkle chip
-                        still renders; the "Switch to AI" hand-back button,
-                        which would 400, never does). */}
-                    <AiFieldBadge field="excerpt" sources={aiSources} />
-                  </div>
-                  <Textarea
-                    label={tFields('excerpt')}
-                    value={formData.excerpt}
-                    onChange={e => updateField('excerpt', e.target.value)}
-                    placeholder={tFields('excerptPlaceholder')}
-                    rows={2}
-                  />
-                </div>
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    <AiFieldBadge field="excerptAr" sources={aiSources} />
-                  </div>
-                  <Textarea
-                    label={tFields('excerptAr')}
-                    value={formData.excerptAr}
-                    onChange={e => updateField('excerptAr', e.target.value)}
-                    placeholder={tFields('excerptArPlaceholder')}
-                    rows={2}
-                    lang="ar"
-                    dir="rtl"
-                  />
-                </div>
               </div>
-            </div>
+            )}
 
-            <FactsCard storeId={storeId} facts={facts} onChange={setFacts} />
-
-            <PersonalisationCard value={personalisation} onChange={setPersonalisation} />
-
-            <div className="rounded-md border bg-card p-6 shadow-sm">
-              <div className="mb-4 flex items-baseline justify-between gap-3 flex-wrap">
-                <h2 className="text-lg font-semibold text-foreground">{tSections('media')}</h2>
-                <p className="text-xs text-muted-foreground">{tFields('mediaSizeHint')}</p>
-              </div>
-              <MultiImageUpload
-                values={images}
-                onChange={setImages}
-                folder="products"
-                storeId={storeId}
-                label={tFields('mediaHint')}
-                max={10}
-                recommendedSizeHint={recommendedSizeTextForTemplate(
-                  'productPrimary',
-                  storeTemplate
-                )}
-              />
-            </div>
-
-            <div className="rounded-md border bg-card p-6 shadow-sm">
-              <h2 className="text-lg font-semibold text-foreground mb-4">{tSections('pricing')}</h2>
-              {/* Row 1: Price (regular) + Cost */}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Input
-                  label={tFields('price')}
-                  type="number"
-                  step="0.01"
-                  min={0.01}
-                  value={formData.price}
-                  onChange={e => {
-                    updateField('price', e.target.value);
-                    if (priceError) setPriceError(null);
-                  }}
-                  error={priceError ?? undefined}
-                  placeholder={tFields('pricePlaceholder')}
-                  required={product?.pricingMode !== 'gold_rate'}
-                  disabled={product?.pricingMode === 'gold_rate'}
+            {section(
+              'media',
+              tSections('media'),
+              undefined,
+              <>
+                <p className="mb-4 text-sm text-muted-foreground">{tFields('mediaSizeHint')}</p>
+                <MultiImageUpload
+                  values={images}
+                  onChange={setImages}
+                  folder="products"
+                  storeId={storeId}
+                  label={tFields('mediaHint')}
+                  max={10}
+                  recommendedSizeHint={recommendedSizeTextForTemplate(
+                    'productPrimary',
+                    storeTemplate
+                  )}
                 />
-                <Input
-                  label={tFields('costPrice')}
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={formData.costPrice}
-                  onChange={e => updateField('costPrice', e.target.value)}
-                  placeholder={tFields('pricePlaceholder')}
-                />
-              </div>
-              {/* Row 2: Discount dropdown + value input */}
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <Select
-                  label={tFields('discountLabel')}
-                  disabled={product?.pricingMode === 'gold_rate'}
-                  value={discountType}
-                  onChange={e => {
-                    setDiscountType(e.target.value as DiscountTypeUI);
-                    setDiscountValue('');
-                  }}
-                  options={[
-                    { value: 'none', label: tFields('discountNone') },
-                    { value: 'percentage', label: tFields('discountPercentage') },
-                    { value: 'fixed', label: tFields('discountFixed') },
-                  ]}
-                />
-                {discountType !== 'none' && (
+              </>
+            )}
+
+            {section(
+              'pricing',
+              tSections('pricing'),
+              pricingSummary,
+              <>
+                {/* Row 1: Price (regular) + Cost */}
+                <div className="grid gap-4 sm:grid-cols-2">
                   <Input
-                    label={
-                      discountType === 'percentage'
-                        ? tFields('discountPercentage')
-                        : tFields('discountFixed')
-                    }
+                    label={tFields('price')}
                     type="number"
-                    step={discountType === 'percentage' ? '0.01' : '0.01'}
-                    min={0}
-                    max={discountType === 'percentage' ? 100 : undefined}
-                    value={discountValue}
-                    onChange={e => setDiscountValue(e.target.value)}
-                    placeholder={
-                      discountType === 'percentage'
-                        ? tFields('discountPercentagePlaceholder')
-                        : tFields('discountValuePlaceholder')
-                    }
+                    step="0.01"
+                    min={0.01}
+                    value={formData.price}
+                    onChange={e => {
+                      updateField('price', e.target.value);
+                      if (priceError) setPriceError(null);
+                    }}
+                    error={priceError ?? undefined}
+                    placeholder={tFields('pricePlaceholder')}
+                    required={product?.pricingMode !== 'gold_rate'}
+                    disabled={product?.pricingMode === 'gold_rate'}
                   />
-                )}
-              </div>
-              {/* Row 3: Preview cell */}
-              {(() => {
-                if (discountType === 'none' || !discountValue || !formData.price) return null;
-                const regularFils = roundToMinor(parseFloat(formData.price));
-                if (!Number.isFinite(regularFils) || regularFils <= 0) return null;
+                  <Input
+                    label={tFields('costPrice')}
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={formData.costPrice}
+                    onChange={e => updateField('costPrice', e.target.value)}
+                    placeholder={tFields('pricePlaceholder')}
+                  />
+                </div>
+                {/* Row 2: Discount dropdown + value input */}
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <Select
+                    label={tFields('discountLabel')}
+                    disabled={product?.pricingMode === 'gold_rate'}
+                    value={discountType}
+                    onChange={e => {
+                      setDiscountType(e.target.value as DiscountTypeUI);
+                      setDiscountValue('');
+                    }}
+                    options={[
+                      { value: 'none', label: tFields('discountNone') },
+                      { value: 'percentage', label: tFields('discountPercentage') },
+                      { value: 'fixed', label: tFields('discountFixed') },
+                    ]}
+                  />
+                  {discountType !== 'none' && (
+                    <Input
+                      label={
+                        discountType === 'percentage'
+                          ? tFields('discountPercentage')
+                          : tFields('discountFixed')
+                      }
+                      type="number"
+                      step={discountType === 'percentage' ? '0.01' : '0.01'}
+                      min={0}
+                      max={discountType === 'percentage' ? 100 : undefined}
+                      value={discountValue}
+                      onChange={e => setDiscountValue(e.target.value)}
+                      placeholder={
+                        discountType === 'percentage'
+                          ? tFields('discountPercentagePlaceholder')
+                          : tFields('discountValuePlaceholder')
+                      }
+                    />
+                  )}
+                </div>
+                {/* Row 3: Preview cell */}
+                {(() => {
+                  if (discountType === 'none' || !discountValue || !formData.price) return null;
+                  const regularFils = roundToMinor(parseFloat(formData.price));
+                  if (!Number.isFinite(regularFils) || regularFils <= 0) return null;
 
-                let discountedFils = regularFils;
-                let pctOff = 0;
+                  let discountedFils = regularFils;
+                  let pctOff = 0;
 
-                if (discountType === 'percentage') {
-                  const pct = parseFloat(discountValue);
-                  if (!Number.isFinite(pct) || pct <= 0) return null;
-                  const basisPoints = Math.round(pct * 100);
-                  const amount = computeDiscountAmount(regularFils, 'percentage', basisPoints);
-                  discountedFils = regularFils - amount;
-                  pctOff = pct;
-                } else {
-                  const fixedFils = roundToMinor(parseFloat(discountValue));
-                  if (!Number.isFinite(fixedFils) || fixedFils <= 0) return null;
-                  const amount = computeDiscountAmount(regularFils, 'fixed', fixedFils);
-                  discountedFils = regularFils - amount;
-                  pctOff = (amount / regularFils) * 100;
-                }
+                  if (discountType === 'percentage') {
+                    const pct = parseFloat(discountValue);
+                    if (!Number.isFinite(pct) || pct <= 0) return null;
+                    const basisPoints = Math.round(pct * 100);
+                    const amount = computeDiscountAmount(regularFils, 'percentage', basisPoints);
+                    discountedFils = regularFils - amount;
+                    pctOff = pct;
+                  } else {
+                    const fixedFils = roundToMinor(parseFloat(discountValue));
+                    if (!Number.isFinite(fixedFils) || fixedFils <= 0) return null;
+                    const amount = computeDiscountAmount(regularFils, 'fixed', fixedFils);
+                    discountedFils = regularFils - amount;
+                    pctOff = (amount / regularFils) * 100;
+                  }
 
-                if (discountedFils <= 0 || discountedFils >= regularFils) return null;
+                  if (discountedFils <= 0 || discountedFils >= regularFils) return null;
 
-                return (
-                  <div className="mt-4 rounded-lg border border-border bg-muted/40 px-4 py-3">
-                    <p className="text-xs text-muted-foreground mb-1">
-                      {tFields('discountPreviewLabel')}
-                    </p>
-                    <p className="text-base font-semibold text-foreground">
-                      {formatPrice(discountedFils)}{' '}
-                      <span className="ms-2 text-sm font-normal line-through text-muted-foreground">
-                        {formatPrice(regularFils)}
-                      </span>{' '}
-                      <span className="ms-1 text-sm font-medium text-success-ink">
-                        {tFields('discountOff', { pct: pctOff.toFixed(1).replace(/\.0$/, '') })}
+                  return (
+                    <div className="mt-4 rounded-lg border border-border bg-muted/40 px-4 py-3">
+                      <p className="text-xs text-muted-foreground mb-1">
+                        {tFields('discountPreviewLabel')}
+                      </p>
+                      <p className="text-base font-semibold text-foreground">
+                        {formatPrice(discountedFils)}{' '}
+                        <span className="ms-2 text-sm font-normal line-through text-muted-foreground">
+                          {formatPrice(regularFils)}
+                        </span>{' '}
+                        <span className="ms-1 text-sm font-medium text-success-ink">
+                          {tFields('discountOff', { pct: pctOff.toFixed(1).replace(/\.0$/, '') })}
+                        </span>
+                      </p>
+                    </div>
+                  );
+                })()}
+                {/* Live profit hint — only renders when both price and cost are filled */}
+                {(() => {
+                  const sellPrice = parseFloat(formData.price);
+                  const cost = parseFloat(formData.costPrice);
+                  if (!Number.isFinite(sellPrice) || !Number.isFinite(cost) || sellPrice <= 0)
+                    return null;
+                  const margin = sellPrice - cost;
+                  const marginPct = (margin / sellPrice) * 100;
+                  const profitable = margin > 0;
+                  return (
+                    <p
+                      className={`mt-3 text-sm ${profitable ? 'text-success-ink' : 'text-destructive-ink'}`}
+                    >
+                      {tFields('profitLabel')}{' '}
+                      <span className="font-semibold">
+                        {minorToDecimalString(roundToMinor(margin))} {REGION.currency} (
+                        {marginPct.toFixed(1)}%)
                       </span>
                     </p>
-                  </div>
-                );
-              })()}
-              {/* Live profit hint — only renders when both price and cost are filled */}
-              {(() => {
-                const sellPrice = parseFloat(formData.price);
-                const cost = parseFloat(formData.costPrice);
-                if (!Number.isFinite(sellPrice) || !Number.isFinite(cost) || sellPrice <= 0)
-                  return null;
-                const margin = sellPrice - cost;
-                const marginPct = (margin / sellPrice) * 100;
-                const profitable = margin > 0;
-                return (
-                  <p
-                    className={`mt-3 text-sm ${profitable ? 'text-success-ink' : 'text-destructive-ink'}`}
-                  >
-                    {tFields('profitLabel')}{' '}
-                    <span className="font-semibold">
-                      {minorToDecimalString(roundToMinor(margin))} {REGION.currency} (
-                      {marginPct.toFixed(1)}%)
-                    </span>
-                  </p>
-                );
-              })()}
-            </div>
+                  );
+                })()}
+              </>
+            )}
 
-            <div className="rounded-md border bg-card p-6 shadow-sm">
-              <h2 className="text-lg font-semibold text-foreground mb-4">
-                {tSections('inventory')}
-              </h2>
+            {section(
+              'inventory',
+              tSections('inventory'),
+              inventorySummary,
               <div className="grid gap-4 sm:grid-cols-3">
                 <Input
                   label={tFields('sku')}
@@ -1225,188 +1301,203 @@ export default function EditProductPage() {
                   placeholder={tFields('lowStockThresholdPlaceholder')}
                 />
               </div>
-            </div>
+            )}
 
-            {product ? (
-              <GoldPricingCard
+            {section(
+              'facts',
+              tFacts('title'),
+              tFacts('hint'),
+              <FactsCard
+                bare
                 storeId={storeId}
-                product={product}
                 facts={facts}
-                onSaved={() => window.location.reload()}
+                onChange={setFacts}
+                template={storeTemplate}
+                primaryLang={primaryLang}
               />
-            ) : null}
+            )}
 
-            {product ? (
-              <WholesalePricingCard
+            {section(
+              'personalisation',
+              tPersonal('title'),
+              tSummary(personalisation.enabled ? 'on' : 'off'),
+              <PersonalisationCard bare value={personalisation} onChange={setPersonalisation} />
+            )}
+
+            {product
+              ? section(
+                  'gold',
+                  tGold('title'),
+                  tSummary(product.pricingMode === 'gold_rate' ? 'on' : 'off'),
+                  <GoldPricingCard
+                    bare
+                    storeId={storeId}
+                    product={product}
+                    facts={facts}
+                    onSaved={() => window.location.reload()}
+                  />
+                )
+              : null}
+
+            {product
+              ? section(
+                  'wholesale',
+                  tWholesale('title'),
+                  undefined,
+                  <WholesalePricingCard
+                    bare
+                    storeId={storeId}
+                    productId={product.id}
+                    priceMinor={product.price}
+                    costPriceMinor={product.costPrice ?? null}
+                    moq={product.moq ?? null}
+                    audience={product.audience ?? 'public'}
+                    vatBasis={vatBasis}
+                  />
+                )
+              : null}
+
+            {section(
+              'fulfilment',
+              tFulfil('title'),
+              fulfilmentSummary,
+              <FulfilmentCard
+                bare
+                part="lead"
+                value={formData.leadTimeDays}
+                onChange={v => updateField('leadTimeDays', v)}
                 storeId={storeId}
-                productId={product.id}
-                priceMinor={product.price}
-                costPriceMinor={product.costPrice ?? null}
-                moq={product.moq ?? null}
-                audience={product.audience ?? 'public'}
-                vatBasis={vatBasis}
+                sizeCharts={sizeCharts}
+                sizeChartId={formData.sizeChartId}
+                onSizeChartChange={v => updateField('sizeChartId', v)}
               />
-            ) : null}
+            )}
 
-            <FulfilmentCard
-              value={formData.leadTimeDays}
-              onChange={v => updateField('leadTimeDays', v)}
-              storeId={storeId}
-              sizeCharts={sizeCharts}
-              sizeChartId={formData.sizeChartId}
-              onSizeChartChange={v => updateField('sizeChartId', v)}
-            />
+            {section(
+              'sizeGuide',
+              tSections('sizeGuide'),
+              sizeGuideSummary,
+              <FulfilmentCard
+                bare
+                part="size"
+                value={formData.leadTimeDays}
+                onChange={v => updateField('leadTimeDays', v)}
+                storeId={storeId}
+                sizeCharts={sizeCharts}
+                sizeChartId={formData.sizeChartId}
+                onSizeChartChange={v => updateField('sizeChartId', v)}
+              />
+            )}
 
-            {/* SEO meta — what shows up on Google + social shares.
-                "Generate with AI" now fills SEO + AEO meta AND drafts FAQs
-                in one action (calls /ai/seo, /ai/product-meta-aeo, and the
-                FAQ section's own draft endpoint — the same endpoints the
-                bulk sweeps use, so per-product regeneration stays
-                consistent with the catalogue-wide flow). */}
-            <div className="rounded-md border bg-card p-6 shadow-sm">
-              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-foreground">{tSections('seo')}</h2>
-                  <p className="text-xs text-muted-foreground">{tSeo('hint')}</p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    onClick={() => generateAiContent('fill-empty')}
-                    disabled={seoGenerating}
-                    variant="outline"
-                    size="sm"
-                    className="gap-2 font-semibold"
-                  >
-                    <SparkleIcon />
-                    {seoGenerating ? tSeo('generating') : tSeo('aiFillEmpty')}
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => generateAiContent('overwrite')}
-                    disabled={seoGenerating}
-                    variant="outline"
-                    size="sm"
-                    className="gap-2 font-semibold"
-                  >
-                    {tSeo('aiRegenerateAll')}
-                  </Button>
-                </div>
-              </div>
-              {seoMessage && <p className="mb-3 text-xs text-muted-foreground">{seoMessage}</p>}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    <AiFieldBadge
-                      field="metaTitle"
-                      sources={aiSources}
-                      storeId={storeId}
-                      productId={product?.id}
-                      onReset={handleAiReset}
-                    />
+            {/* SEO meta: what shows up on Google + social shares. "Generate with AI" fills SEO + AEO meta AND drafts
+                FAQs in one action (the same endpoints the bulk sweeps use, so per-product regeneration stays
+                consistent with the catalogue-wide flow). The product link (slug) lives here (B7.2). */}
+            {section(
+              'seo',
+              tSections('seo'),
+              seoSummary,
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <p className="text-sm text-muted-foreground">{tSeo('hint')}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      onClick={() => generateAiContent('fill-empty')}
+                      disabled={seoGenerating}
+                      variant="outline"
+                      size="sm"
+                    >
+                      <Sparkles aria-hidden="true" strokeWidth={1.75} className="h-4 w-4" />
+                      {seoGenerating ? tSeo('generating') : tSeo('aiFillEmpty')}
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => generateAiContent('overwrite')}
+                      disabled={seoGenerating}
+                      variant="outline"
+                      size="sm"
+                    >
+                      {tSeo('aiRegenerateAll')}
+                    </Button>
                   </div>
-                  <Input
-                    label={tSeo('metaTitleLabel', { count: formData.metaTitle.length })}
-                    value={formData.metaTitle}
-                    onChange={e => updateField('metaTitle', e.target.value)}
-                    maxLength={70}
-                  />
                 </div>
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    <AiFieldBadge
-                      field="metaTitleAr"
-                      sources={aiSources}
-                      storeId={storeId}
-                      productId={product?.id}
-                      onReset={handleAiReset}
-                    />
-                  </div>
-                  <Input
-                    label={tSeo('metaTitleArLabel', { count: formData.metaTitleAr.length })}
-                    value={formData.metaTitleAr}
-                    onChange={e => updateField('metaTitleAr', e.target.value)}
-                    maxLength={70}
-                    lang="ar"
-                    dir="rtl"
-                  />
-                </div>
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    <AiFieldBadge
-                      field="metaDescription"
-                      sources={aiSources}
-                      storeId={storeId}
-                      productId={product?.id}
-                      onReset={handleAiReset}
-                    />
-                  </div>
-                  <Textarea
-                    label={tSeo('metaDescriptionLabel', {
-                      count: formData.metaDescription.length,
+                {seoMessage && <p className="text-sm text-muted-foreground">{seoMessage}</p>}
+                <SlugField value={formData.slug} onChange={v => updateField('slug', v)} />
+                <BilingualField
+                  label={tFields('metaTitleGroup')}
+                  primary={primaryLang}
+                  ar={{
+                    value: formData.metaTitleAr,
+                    onChange: v => updateField('metaTitleAr', v),
+                    maxLength: 70,
+                    badge: aiBadge('metaTitleAr', true),
+                  }}
+                  en={{
+                    value: formData.metaTitle,
+                    onChange: v => updateField('metaTitle', v),
+                    maxLength: 70,
+                    badge: aiBadge('metaTitle', true),
+                  }}
+                  assist={translateAssist('metaTitle', 'meta-title', 'metaTitle', 'metaTitleAr')}
+                />
+                <BilingualField
+                  label={tFields('metaDescriptionGroup')}
+                  primary={primaryLang}
+                  multiline
+                  rows={3}
+                  ar={{
+                    value: formData.metaDescriptionAr,
+                    onChange: v => updateField('metaDescriptionAr', v),
+                    maxLength: 180,
+                    badge: aiBadge('metaDescriptionAr', true),
+                  }}
+                  en={{
+                    value: formData.metaDescription,
+                    onChange: v => updateField('metaDescription', v),
+                    maxLength: 180,
+                    badge: aiBadge('metaDescription', true),
+                  }}
+                  assist={translateAssist(
+                    'metaDescription',
+                    'meta-description',
+                    'metaDescription',
+                    'metaDescriptionAr'
+                  )}
+                />
+                <div className="border-t border-border pt-4">
+                  <p className="mb-3 text-sm text-muted-foreground">
+                    {tSeo.rich('aeoExplanation', {
+                      b: chunks => <span className="font-medium text-foreground">{chunks}</span>,
                     })}
-                    value={formData.metaDescription}
-                    onChange={e => updateField('metaDescription', e.target.value)}
-                    maxLength={180}
+                  </p>
+                  <BilingualField
+                    label={tFields('aeoGroup')}
+                    primary={primaryLang}
+                    multiline
                     rows={3}
-                  />
-                </div>
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    <AiFieldBadge
-                      field="metaDescriptionAr"
-                      sources={aiSources}
-                      storeId={storeId}
-                      productId={product?.id}
-                      onReset={handleAiReset}
-                    />
-                  </div>
-                  <Textarea
-                    label={tSeo('metaDescriptionArLabel', {
-                      count: formData.metaDescriptionAr.length,
-                    })}
-                    value={formData.metaDescriptionAr}
-                    onChange={e => updateField('metaDescriptionAr', e.target.value)}
-                    maxLength={180}
-                    rows={3}
-                    lang="ar"
-                    dir="rtl"
+                    ar={{
+                      value: formData.metaDescriptionAeoAr,
+                      onChange: v => updateField('metaDescriptionAeoAr', v),
+                      maxLength: 180,
+                    }}
+                    en={{
+                      value: formData.metaDescriptionAeo,
+                      onChange: v => updateField('metaDescriptionAeo', v),
+                      maxLength: 180,
+                    }}
+                    assist={translateAssist(
+                      'metaDescriptionAeo',
+                      'meta-description',
+                      'metaDescriptionAeo',
+                      'metaDescriptionAeoAr'
+                    )}
                   />
                 </div>
               </div>
-              <div className="col-span-2 border-t border-border pt-4 mt-1">
-                <p className="text-xs text-muted-foreground mb-3">
-                  {tSeo.rich('aeoExplanation', {
-                    b: chunks => <span className="font-medium text-foreground">{chunks}</span>,
-                  })}
-                </p>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Textarea
-                    label={tSeo('aeoMetaDescriptionEnLabel', {
-                      count: formData.metaDescriptionAeo.length,
-                    })}
-                    value={formData.metaDescriptionAeo}
-                    onChange={e => updateField('metaDescriptionAeo', e.target.value)}
-                    maxLength={180}
-                    rows={3}
-                  />
-                  <Textarea
-                    label={tSeo('aeoMetaDescriptionArLabel', {
-                      count: formData.metaDescriptionAeoAr.length,
-                    })}
-                    value={formData.metaDescriptionAeoAr}
-                    onChange={e => updateField('metaDescriptionAeoAr', e.target.value)}
-                    maxLength={180}
-                    rows={3}
-                    lang="ar"
-                    dir="rtl"
-                  />
-                </div>
-              </div>
-            </div>
+            )}
 
-            {/* FAQ editor — rendered after product loads. Uses the existing
-                /products/:id/faqs CRUD endpoints + AI draft endpoint. */}
+            {/* FAQ editor, rendered after product loads. Uses the existing /products/:id/faqs CRUD endpoints + AI
+                draft endpoint. */}
             {product && (
               <ProductFaqSection ref={faqSectionRef} storeId={storeId} productId={product.id} />
             )}
@@ -1439,15 +1530,20 @@ export default function EditProductPage() {
             onBadgeLabelChange={value => updateField('badgeLabel', value)}
             badgeLabelAr={formData.badgeLabelAr}
             onBadgeLabelArChange={value => updateField('badgeLabelAr', value)}
+            primaryLang={primaryLang}
             storeId={storeId}
             productName={formData.name}
             productDescription={formData.description}
           />
         </div>
         <StickySaveBar
+          persistent
           dirty={dirty}
           saving={saving}
           onReset={resetForm}
+          onCancel={() => void leavePage()}
+          cancelLabel={t('actions.cancel')}
+          dirtyLabel={t('dirtyBar')}
           onSave={() => formRef.current?.requestSubmit()}
           saveLabel={t('actions.saveProduct')}
           error={error}

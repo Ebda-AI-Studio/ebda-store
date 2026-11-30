@@ -15,6 +15,7 @@ import {
 import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { hubOnD1, hubOwnedStores } from '../lib/platform-hub';
 import { shopperOneSignalPlayerIds } from './shopper-push-ids';
+import { runShopperErasure } from './shopper-erasure-flow';
 import { eraseHubUserData, exportHubUserPlatform } from './platform/hub-user-data';
 import crypto from 'crypto';
 import {
@@ -2271,7 +2272,13 @@ export class AuthService {
    */
   static async eraseAccount(
     userId: string,
-    opts: { scopeStoreId?: string; actorId?: string; storeHint?: string | null } = {}
+    opts: {
+      scopeStoreId?: string;
+      actorId?: string;
+      storeHint?: string | null;
+      /** Force the open-order/return refusal on or off; default = the shopper's own closure (actorId === userId). The stuck-closure sweep turns it on. */
+      refuseOpen?: boolean;
+    } = {}
   ): Promise<EraseOutcome> {
     // N-9: a customer served by the StoreDO is erased there (store rows AND the auth rows), with no Postgres transaction.
     const hint = opts.storeHint ?? opts.scopeStoreId;
@@ -2939,10 +2946,31 @@ export class AuthService {
     };
   }
 
+  /**
+   * Lock a StoreDO shopper (inactive + every session revoked). The status write is the lock; the token-version push only kills a
+   * live access token early, so its failure is logged, never reported as "not locked".
+   */
+  static async lockOnDo(client: CustomerAuthClient, userId: string, source: string): Promise<void> {
+    const r = await client.call<{ tokenVersion: number }>('setStatus', {
+      userId,
+      status: 'inactive',
+    });
+    await pushTokenVersion(userId, r.tokenVersion, source).catch(err =>
+      logger.error({ err, userId }, '[auth.lock] token-version push failed; account is locked')
+    );
+  }
+
+  /** The stuck-closure sweep: make sure a half-erased shopper cannot sign in before the erasure is replayed. */
+  static async lockStuckShopper(userId: string, storeId: string): Promise<void> {
+    const route = await customerAuthRoute(storeId, { write: true });
+    if (route.kind !== 'do') return;
+    await AuthService.lockOnDo(route.client, userId, 'auth.pending-erasure-sweep.lock');
+  }
+
   private static async eraseOnDo(
     client: CustomerAuthClient,
     userId: string,
-    opts: { scopeStoreId?: string; actorId?: string }
+    opts: { scopeStoreId?: string; actorId?: string; refuseOpen?: boolean }
   ): Promise<EraseOutcome> {
     const actorId = opts.actorId ?? 'system';
     const storeId = client.storeId;
@@ -2960,19 +2988,30 @@ export class AuthService {
       key && user.phone && (await phoneOnOwnOrder(storeId, userId, user.phone, db as never))
         ? key
         : undefined;
-    const doErase = await doMoney.eraseShopper({
-      userId,
-      role: user.role,
-      email: user.email,
-      phone: user.phone,
-      smsPhoneKey: smsConsentPhoneKey(user.phone),
-      provenBuyerKey: provenKey ?? null,
-      actorId,
-      capWindowMs: SEND_CAP_WINDOW_MS,
-    });
-    const auth = await client.call<{ erased: boolean; tokenVersion: number | null }>(
-      'eraseCustomer',
-      { userId }
+    const { erase: doErase, identity: auth } = await runShopperErasure(
+      { storeId, userId },
+      {
+        erase: () =>
+          doMoney.eraseShopper({
+            userId,
+            role: user.role,
+            email: user.email,
+            phone: user.phone,
+            smsPhoneKey: smsConsentPhoneKey(user.phone),
+            provenBuyerKey: provenKey ?? null,
+            actorId,
+            capWindowMs: SEND_CAP_WINDOW_MS,
+            // the shopper's own closure refuses while an order / return is in flight; the cron and the merchant route do not
+            refuseOpen: opts.refuseOpen ?? actorId === userId,
+          }),
+        eraseIdentity: () =>
+          client.call<{ erased: boolean; tokenVersion: number | null }>('eraseCustomer', {
+            userId,
+          }),
+        // lock = inactive + every session revoked; the version is pushed so a live access token dies now, not at expiry
+        lockIdentity: () =>
+          AuthService.lockOnDo(client, userId, 'auth.eraseAccount.lock-after-partial'),
+      }
     );
     if (auth.tokenVersion !== null)
       await pushTokenVersion(userId, auth.tokenVersion, 'auth.eraseAccount.revoke-sessions');

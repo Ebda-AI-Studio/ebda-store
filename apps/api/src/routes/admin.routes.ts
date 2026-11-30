@@ -32,7 +32,7 @@ import { listGrants } from '../services/billing/grants.service';
 import { hasAnyRateConfigured } from '../lib/ai-pricing';
 import { ProvisioningService } from '../services/provisioning.service';
 import { searchProductIds } from '../services/product-search.service';
-import { auditLog, auditLogStrict } from '../middleware/security';
+import { adminReadLimiter, auditLog, auditLogStrict, exportLimiter } from '../middleware/security';
 import {
   listHeldBillingWebhooks,
   listLedger,
@@ -1142,6 +1142,7 @@ router.put(
 router.get(
   '/users',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page: pageStr, limit: limitStr, role, search } = req.query;
@@ -2336,6 +2337,7 @@ router.get(
 router.get(
   '/customers',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // a DO store's read client cannot join `store` (it lives in D1): the hub attaches the name afterwards
@@ -2411,6 +2413,7 @@ router.get(
 router.get(
   '/audit-logs',
   requireRole('super_admin'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page: pageStr, limit: limitStr, action, userId, resourceType, storeId } = req.query;
@@ -2874,6 +2877,7 @@ const exportOrdersQuery = z.object({
 router.get(
   '/export/orders',
   requireRole('super_admin'),
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // a DO store's read client cannot join `store` (it lives in D1): the hub attaches the name afterwards
@@ -3011,6 +3015,7 @@ router.get(
 router.get(
   '/export/orders.xlsx',
   requireRole('super_admin'),
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // a DO store's read client cannot join `store` (it lives in D1): the hub attaches the name afterwards

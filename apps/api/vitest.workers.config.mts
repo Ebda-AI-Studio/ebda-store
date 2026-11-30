@@ -255,7 +255,11 @@ export default defineConfig(async () => {
               compatibilityFlags: ['nodejs_compat'],
               bindings: {
                 ...apiVars,
-                ...(name === 'api-zone' ? { EBDA_STORE_ZONE_ENABLED: 'true' } : {}),
+                // api-zone is the post-cutover Worker, which in production runs BILLING_PROVIDER=none (wrangler.jsonc: InstaPay
+                // only), so workers-test/change-plan-card-disabled.test.ts reaches the card-off answer through it.
+                ...(name === 'api-zone'
+                  ? { EBDA_STORE_ZONE_ENABLED: 'true', BILLING_PROVIDER: 'none' }
+                  : {}),
                 // an S3-compatible endpoint answered by gateway-stub (workers-test/s3-xml.test.ts)
                 STORAGE_ENDPOINT: 'https://s3-stub.test',
                 STORAGE_ACCESS_KEY: 'k',
