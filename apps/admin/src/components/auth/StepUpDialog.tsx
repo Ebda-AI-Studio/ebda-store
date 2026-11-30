@@ -165,7 +165,7 @@ export function StepUpDialog() {
               required
               value={code}
               onChange={e => setCode(e.target.value)}
-              className="mt-1 text-center tracking-widest"
+              className="mt-1 text-center"
               maxLength={10}
             />
           </div>
