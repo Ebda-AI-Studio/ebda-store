@@ -1059,7 +1059,7 @@ export function softDelete(
   });
 }
 
-/** PDPL erasure of the AUTH side of one customer: anonymise the account row, delete tokens and passkeys. Idempotent. */
+/** PDPL erasure of the AUTH side of one customer: anonymise the account row, delete tokens, passkeys and the closure-retry row. Idempotent. */
 export function eraseCustomer(
   db: SyncSql,
   a: { userId: string },
@@ -1079,6 +1079,9 @@ export function eraseCustomer(
     db.run(`DELETE FROM _cauth_refresh WHERE user_id = ?`, [a.userId]);
     db.run(`DELETE FROM _cauth_tokens WHERE user_id = ?`, [a.userId]);
     db.run(`DELETE FROM _cauth_passkeys WHERE user_id = ?`, [a.userId]);
+    // The stuck-closure retry state names the subject: every erasure path (sweep, manual re-run, merchant erasure, retention) ends here, so the row goes here.
+    db.run(ERASURE_RETRY_DDL, []);
+    db.run(`DELETE FROM erasure_retry WHERE user_id = ?`, [a.userId]);
     return ok({
       erased: true,
       tokenVersion: Number(

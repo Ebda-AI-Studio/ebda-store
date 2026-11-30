@@ -30,7 +30,7 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'legal-notice-send',
   // identity rows only (the erasure itself already reaches the DO half)
   'soft-deleted-user-anonymize-monthly',
-  // identity rows + the shopper's DO sign-in record through the customer-auth route (the same erasure the monthly job runs); no store table
+  // touches DO store data only through the per-store customer-auth route (each call keyed by an explicit store id); the same erasure the monthly job runs
   'pending-erasure-sweep-daily',
   // Ruling CF-JOBS-4: jobs that touch only platform (D1) rows or third parties, never a store-do table
   // third-party erasure (OneSignal, PostHog) + the CI bucket in R2, keyed by ids the event carries; the DO erasure scope is finalized by its last step (Ruling CF-OPUS-1)

@@ -6,6 +6,7 @@ import {
   ensureCustomerAuthSchema,
   pendingErasures,
   noteErasureRetry,
+  eraseCustomer,
 } from '../src/do/customer-auth';
 import { ERASURE_LEDGER_DDL } from '../src/do/erase-shopper';
 
@@ -87,5 +88,42 @@ describe('pendingErasures / noteErasureRetry', () => {
     expect(
       (pendingErasures(t.db, { limit: 5 }, NOW + 4 * H) as never as { data: unknown[] }).data
     ).toHaveLength(1);
+  });
+  const retryRows = (t: ReturnType<typeof setup>, id: string) =>
+    t.raw.prepare('SELECT user_id FROM erasure_retry WHERE user_id = ?').all(id).length;
+  it('a failed erasure keeps its retry row (the sweep still backs off and retries)', () => {
+    const t = setup();
+    t.user('u', null);
+    t.ledger('u', NOW - 5 * H);
+    noteErasureRetry(t.db, { userId: 'u', ok: false }, NOW);
+    eraseCustomer(t.db, { userId: 'nobody-else' }, NOW); // an erase that finds no account touches nothing
+    expect(retryRows(t, 'u')).toBe(1);
+  });
+  it('sweep path: a retry row is gone once the erasure lands (and the success note is a no-op)', () => {
+    const t = setup();
+    t.user('u', null);
+    t.ledger('u', NOW - 5 * H);
+    noteErasureRetry(t.db, { userId: 'u', ok: false }, NOW);
+    expect(eraseCustomer(t.db, { userId: 'u' }, NOW + 2 * H)).toMatchObject({ ok: true });
+    expect(retryRows(t, 'u')).toBe(0);
+    noteErasureRetry(t.db, { userId: 'u', ok: true }, NOW + 2 * H);
+    expect(retryRows(t, 'u')).toBe(0);
+  });
+  it('manual path: erasing WITHOUT the sweep success note leaves no retry row, and only that subject loses its row', () => {
+    const t = setup();
+    for (const id of ['u', 'other']) {
+      t.user(id, null);
+      t.ledger(id, NOW - 5 * H);
+      noteErasureRetry(t.db, { userId: id, ok: false }, NOW);
+    }
+    eraseCustomer(t.db, { userId: 'u' }, NOW + 2 * H);
+    eraseCustomer(t.db, { userId: 'u' }, NOW + 3 * H); // idempotent
+    expect(retryRows(t, 'u')).toBe(0);
+    expect(retryRows(t, 'other')).toBe(1);
+  });
+  it('an erasure on a DO that never created the retry table does not fail', () => {
+    const t = setup();
+    t.user('u', null);
+    expect(eraseCustomer(t.db, { userId: 'u' }, NOW)).toMatchObject({ ok: true });
   });
 });
