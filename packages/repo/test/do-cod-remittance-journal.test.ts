@@ -40,6 +40,8 @@ function rig(opts: { accounts?: string[]; accounting?: boolean } = {}) {
   const q = (sql: string, ...p: unknown[]) => raw.prepare(sql).all(...(p as never[])) as any[];
   const op = (store: string, a: Record<string, unknown>) =>
     runStockOp(db, store, 'importCodRemittances', a) as any;
+  const op2 = (name: string, a: Record<string, unknown> = {}) =>
+    runStockOp(db, 's1', name, a) as any;
   const sale = (store: string, orderId: string) =>
     postOrderSaleJournal(db, { storeId: store, orderId });
   /** net debit of an account over every journal line of a store */
@@ -65,7 +67,7 @@ function rig(opts: { accounts?: string[]; accounting?: boolean } = {}) {
     for (const r of rows) expect(r.d, r.id).toBe(r.c);
     return rows.length;
   };
-  return { raw, db, q, op, sale, bal, entries, everyEntryBalanced };
+  return { raw, db, q, op, op2, sale, bal, entries, everyEntryBalanced };
 }
 const row = (t: string, ref: string, gross: number, fee = 0, at = '2026-10-01T00:00:00Z') => ({
   trackingNumber: t,
@@ -171,17 +173,103 @@ describe('COD statement import posts ONE balanced entry (shape B)', () => {
     expect(r.bal('s1', '1020')).toBe(0);
   });
 
-  it('a suspected duplicate line is booked but never reaches the ledger', () => {
+  it('a suspected duplicate is posted as unapplied cash (a real deposit reaches 1030), listed as held, matched or not', () => {
     const r = rig();
-    r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100)] });
+    r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100), row('T9', 'L9', 700, 20)] });
     const out = r.op('s1', {
       carrier: 'bosta',
-      rows: [row('T1', 'L1-new-date', 5000, 100, '2026-10-05T00:00:00Z')],
+      rows: [
+        row('T1', 'L1-new-date', 5000, 100, '2026-10-05T00:00:00Z'),
+        row('T9', 'L9-new-date', 700, 20, '2026-10-05T00:00:00Z'),
+      ],
     });
-    expect(out.inserted).toBe(1);
-    expect(out.journal).toMatchObject({ posted: false, skipped: 'no_new_lines' });
+    expect(out.inserted).toBe(2);
+    expect(out.heldDuplicates.map((h: any) => [h.trackingNumber, h.matched])).toEqual([
+      ['T1', true],
+      ['T9', false],
+    ]);
+    // the order is already paid and its receivable is spent: all of it is unapplied, none touches the order again
+    expect(out.journal).toMatchObject({
+      posted: true,
+      heldForReview: 2,
+      bank: 4900 + 680,
+      fees: 120,
+      applied: 0,
+      unapplied: 5700,
+    });
+    expect(r.q("SELECT payment_status FROM orders WHERE id = 'o1'")[0].payment_status).toBe('paid');
+    expect(r.entries('s1')).toHaveLength(2);
+    expect(r.everyEntryBalanced('s1')).toBe(2);
+  });
+
+  it('the 1020 credit is capped by the open ledger balance of the order: a partial return already credited 1020', () => {
+    const r = rig();
+    r.sale('s1', 'o3'); // DR 1020 4000
+    // a partial return of 1000 credited 1020 against the order (ref orders), as returns.ts does
+    r.raw
+      .exec(`INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES ('ret1','s1','JE-ret1',1,'refund','ret1','posted');
+      INSERT INTO journal_lines (id, entry_id, account_id, debit, credit, ref_table, ref_id) VALUES ('rl1','ret1','s1-1020',0,1000,'orders','o3'),('rl2','ret1','s1-4000',1000,0,'orders','o3')`);
+    const out = r.op('s1', { carrier: 'bosta', rows: [row('T3', 'L3', 4000, 0)] });
+    expect(out.journal).toMatchObject({ applied: 3000, unapplied: 1000 });
+    expect(r.bal('s1', '1020')).toBe(0);
+    expect(r.bal('s1', '2170')).toBe(-1000);
+  });
+
+  it('a posting that failed stays pending: the response says so, the next import and the sweeper post it once, nothing twice', () => {
+    const r = rig();
+    r.raw.exec(
+      `CREATE TRIGGER boom BEFORE INSERT ON journal_entries WHEN NEW.source = 'cod_remittance' BEGIN SELECT RAISE(ABORT, 'boom'); END`
+    );
+    const bad = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T1', 'L1', 5000, 100), { ...row('T9', 'LR', 0, 25), netAmount: -25 }],
+    });
+    expect(bad.journal).toMatchObject({
+      posted: false,
+      skipped: 'post_failed',
+      postingPending: true,
+    });
+    expect(r.entries('s1')).toHaveLength(0);
+    // still failing: the sweeper reports the lines as pending, posts nothing
+    expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 0, stillPending: 2 });
+    r.raw.exec('DROP TRIGGER boom');
+    const fixed = r.op2('repostCodRemittances');
+    expect(fixed).toMatchObject({ entries: 1, lines: 2, stillPending: 0 });
     expect(r.entries('s1')).toHaveLength(1);
-    expect(r.bal('s1', '1030')).toBe(4900);
+    // RTO fee 25 and the order line: DR 1030 4900 - 25, DR 5700 125, CR 1020 5000
+    expect(r.bal('s1', '1030')).toBe(4875);
+    expect(r.bal('s1', '5700')).toBe(125);
+    expect(r.bal('s1', '1020')).toBe(-5000);
+    expect(r.everyEntryBalanced('s1')).toBe(1);
+    // idempotent
+    expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 0, lines: 0, stillPending: 0 });
+    expect(r.entries('s1')).toHaveLength(1);
+  });
+
+  it('the next import retries the lines an earlier import could not post', () => {
+    const r = rig();
+    r.raw.exec(
+      `CREATE TRIGGER boom BEFORE INSERT ON journal_entries WHEN NEW.source = 'cod_remittance' AND NEW.source_id LIKE 'cod_import:%' BEGIN SELECT RAISE(ABORT, 'boom'); END`
+    );
+    r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100)] });
+    r.raw.exec('DROP TRIGGER boom');
+    const next = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T2', 'L2', 3000, 50, '2026-10-02T00:00:00Z')],
+    });
+    expect(next.journal).toMatchObject({ posted: true, bank: 2950 });
+    expect(next.reposted).toMatchObject({ entries: 1, lines: 1, stillPending: 0 });
+    expect(r.bal('s1', '1030')).toBe(4900 + 2950);
+  });
+
+  it('lines imported while accounting was off post once it is on (as unapplied or open receivable, never twice)', () => {
+    const r = rig({ accounting: false });
+    r.op('s1', { carrier: 'bosta', rows: [row('T9', 'L9', 700, 20)] });
+    expect(r.entries('s1')).toHaveLength(0);
+    r.raw.exec(`UPDATE store_config SET accounting_enabled = 1 WHERE store_id = 's1'`);
+    expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 1, lines: 1 });
+    expect(r.bal('s1', '2170')).toBe(-700);
+    expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 0 });
   });
 
   it('a refused parcel (gross 0, fee 25, net -25) is booked and nets inside the batch: DR 1030 875, DR 5700 125, CR 2170/1020 1000', () => {

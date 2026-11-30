@@ -1,6 +1,5 @@
-import { type SyncSql } from './sync-sql';
+import { MoneyError, type SyncSql } from './sync-sql';
 import { healableAccountId, postEntry, PROVIDER_TO_CASH_CODE, type JournalLine } from './ledger';
-import { MoneyError } from './sync-sql';
 
 /**
  * Courier COD remittance postings on the StoreDO (plan docs/plans/2026-11-14-gateway-payout-postings.md, journal shape B).
@@ -8,29 +7,31 @@ import { MoneyError } from './sync-sql';
  * A courier statement import moves cash out of the COD clearing account into the bank and books the courier's fee, in ONE
  * balanced entry per import (source `cod_remittance`, sourceId `cod_import:<first new remittance id>`):
  *
- *     DR 1030 Bank Main                 sum(net)    over the NEW, non-duplicate lines
- *     DR 5700 Courier                   sum(fee)
- *     CR 1020 Cash COD                  per line: the part of its gross the order's COD receivable can absorb
- *     CR 2170 Unapplied Settlement      per line: the rest (unmatched tracking, unpaid / cancelled / refunded order, or a
- *                                       remittance bigger than what the sale debited to 1020)
+ *     DR 1030 Bank Main                 sum(net) over the lines of the import
+ *     DR 5700 Courier                   one line per remittance with a fee (so the line is traceable)
+ *     CR 1020 Cash COD                  per line: the part of its gross the order's OPEN 1020 balance can absorb
+ *     CR 2170 Unapplied Settlement      per line: the rest (unmatched tracking, unpaid / cancelled / refunded order, a sale that
+ *                                       never reached the ledger, or a remittance bigger than the open receivable)
  *
  * Rules that make it safe to call from the import section (Ruling PAYOUT-COD-1 .. 4, house rule M13 "never abort a write on
  * an external money fact: record, clamp, alert"):
- *   - it runs in the SAME section as the line inserts, so a line is never booked without its entry or the other way round;
+ *   - it runs in the SAME section as the line inserts, so a line is never booked without its entry unless the posting itself
+ *     fails; then the line stays "pending" (no ledger line references it) and `repostCodRemittances` posts it later;
  *   - a line is never refused for being unexpected: it is booked in `cod_remittances` first and only its BOOKKEEPING is
- *     clamped (the overpaying part goes to 2170, never above the order's 1020 receivable, so 1020 cannot go negative for an
- *     order because of a courier); every line's ledger lines carry `refTable 'cod_remittances'` + the remittance id, so
- *     "a line with no entry" is a query;
- *   - suspected-duplicate lines (S3-O7) never reach the ledger until the merchant confirms them;
- *   - a batch whose net is negative (the carrier invoices instead of paying) is NOT posted and is reported, never forced;
+ *     clamped: the 1020 credit never exceeds what the ledger still holds open on 1020 for that order (sale debit minus
+ *     earlier credits, partial returns and refunds included), the rest goes to 2170;
+ *   - suspected duplicates (S3-O7) are posted like any other cash (the deposit is real until the merchant says otherwise) but
+ *     always report as held for review, and their credit goes to 2170 unless the order still has open 1020 balance;
+ *   - a batch whose net is negative (the carrier invoices instead of paying) is NOT posted yet: it stays pending and is
+ *     reported (`negative_net_batch`) until the carrier-payable account is decided (plan Q5 / R-3);
  *   - a missing system account is healed from the template row; any failure inside the posting is caught and reported
  *     (`post_failed`), the import itself stands;
- *   - a store with accounting off posts nothing; replaying an import posts nothing (no new lines => no entry, and the entry
- *     is also keyed, `(store, source, source_id)`).
- * Amounts are integer piastres; every line is store-scoped.
+ *   - a store with accounting off posts nothing; replaying an import posts nothing (no new lines, and the entry is keyed).
+ * Every ledger line of a remittance carries `refTable 'cod_remittances'` + its id, so "a line with no entry" is a query.
+ * Amounts are integer piastres; every read and write is store-scoped.
  */
 
-/** A remittance line booked by THIS import (already inserted into cod_remittances in the caller's section). */
+/** A remittance line to post (inserted into cod_remittances by the caller's section). */
 export interface BookedCodLine {
   remittanceId: string;
   shipmentId: string | null;
@@ -79,6 +80,7 @@ export function buildCodRemittanceEntry(
   let fees = 0;
   let applied = 0;
   let unapplied = 0;
+  const fee: Array<{ remittanceId: string; debit: number }> = [];
   const credits: Array<{ code: '1020' | '2170'; credit: number; remittanceId: string }> = [];
   for (const l of input) {
     for (const n of [l.gross, l.fee, l.net, l.applied])
@@ -90,6 +92,7 @@ export function buildCodRemittanceEntry(
     fees += l.fee;
     applied += a;
     unapplied += l.gross - a;
+    if (l.fee > 0) fee.push({ remittanceId: l.remittanceId, debit: l.fee });
     if (a > 0) credits.push({ code: '1020', credit: a, remittanceId: l.remittanceId });
     if (l.gross - a > 0)
       credits.push({ code: '2170', credit: l.gross - a, remittanceId: l.remittanceId });
@@ -104,7 +107,8 @@ export function buildCodRemittanceEntry(
     remittanceId?: string;
   }> = [];
   if (bank > 0) lines.push({ code: '1030', debit: bank, credit: 0 });
-  if (fees > 0) lines.push({ code: '5700', debit: fees, credit: 0 });
+  for (const f of fee)
+    lines.push({ code: '5700', debit: f.debit, credit: 0, remittanceId: f.remittanceId });
   for (const c of credits)
     lines.push({ code: c.code, debit: 0, credit: c.credit, remittanceId: c.remittanceId });
   const dr = lines.reduce((s, l) => s + l.debit, 0);
@@ -122,6 +126,8 @@ interface CodRemittanceJournalResult {
     | 'zero_batch'
     | 'negative_net_batch'
     | 'post_failed';
+  /** true when lines are booked but NOT yet in the ledger and will be retried (`post_failed`, `negative_net_batch`) */
+  postingPending: boolean;
   entryId?: string;
   entryNumber?: string;
   /** DR 1030 */
@@ -132,35 +138,45 @@ interface CodRemittanceJournalResult {
   applied: number;
   /** CR 2170 */
   unapplied: number;
-  /** the lines the entry carries (the non-duplicate ones) */
+  /** the lines the entry carries */
   lineCount: number;
+  /** suspected-duplicate lines among them: posted, but held for the merchant to review */
+  heldForReview: number;
   /** set with `post_failed`: the error code, never the message (no row content in logs) */
   errorCode?: string;
 }
 
-const none = (skipped: CodRemittanceJournalResult['skipped'], lineCount = 0, errorCode?: string) =>
-  ({
-    posted: false,
-    skipped,
-    bank: 0,
-    fees: 0,
-    applied: 0,
-    unapplied: 0,
-    lineCount,
-    ...(errorCode ? { errorCode } : {}),
-  }) satisfies CodRemittanceJournalResult;
+const none = (
+  skipped: NonNullable<CodRemittanceJournalResult['skipped']>,
+  lineCount = 0,
+  heldForReview = 0,
+  errorCode?: string
+): CodRemittanceJournalResult => ({
+  posted: false,
+  skipped,
+  postingPending: skipped === 'post_failed' || skipped === 'negative_net_batch',
+  bank: 0,
+  fees: 0,
+  applied: 0,
+  unapplied: 0,
+  lineCount,
+  heldForReview,
+  ...(errorCode ? { errorCode } : {}),
+});
 
 /**
- * The 1020 receivable one remittance line may clear: the order must be paid by COD and still live, and the cap is what its
- * sale debited to 1020 (`total - wallet_amount`) minus what earlier remittance entries already credited for it (reversed
- * entries net out: their mirror lines swap debit and credit). `null` = nothing to apply (the line goes to 2170 in full).
+ * What 1020 still holds open for one remittance line's order, from the LEDGER once the sale is posted: the order must be
+ * paid by COD and live (a refunded / cancelled order's 1020 was already credited by its own entries), and the cap is the sum
+ * of `debit - credit` on 1020 over the order's own entries (the sale, partial returns, refunds: ref_table `orders`) plus the
+ * remittance credits already posted for its shipments. Before the sale is posted (the fan-out is async) the receivable the
+ * sale will debit is used instead. Reversed entries net out (the mirror lines keep the references). `null` = apply nothing.
  */
-function codReceivable(
+function openCodReceivable(
   db: SyncSql,
   storeId: string,
   shipmentId: string,
   cod1020: string
-): { orderId: string; cap: number } | null {
+): { orderId: string; open: number } | null {
   const sh = db.all('SELECT order_id FROM shipments WHERE id = ? AND store_id = ?', [
     shipmentId,
     storeId,
@@ -177,8 +193,14 @@ function codReceivable(
     [o.id]
   )[0]?.provider as string | undefined;
   if (PROVIDER_TO_CASH_CODE[provider ?? 'cod'] !== '1020') return null;
-  const credited = db.all(
-    `SELECT COALESCE(SUM(l.credit - l.debit), 0) AS s
+  const own = db.all(
+    `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS s
+       FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
+      WHERE l.account_id = ?3 AND l.ref_table = 'orders' AND l.ref_id = ?2`,
+    [storeId, o.id, cod1020]
+  )[0].s as number;
+  const remitted = db.all(
+    `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS s
        FROM journal_lines l
        JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
        JOIN cod_remittances r ON r.id = l.ref_id AND r.store_id = ?1
@@ -186,48 +208,50 @@ function codReceivable(
       WHERE l.ref_table = 'cod_remittances' AND l.account_id = ?3 AND s.order_id = ?2`,
     [storeId, o.id, cod1020]
   )[0].s as number;
-  const cap = (o.total as number) - ((o.wallet_amount as number) ?? 0) - credited;
-  return { orderId: o.id as string, cap: Math.max(cap, 0) };
+  // The sale entry is posted by the post-payment fan-out AFTER the payment (an order this very statement just paid has none
+  // yet): until it exists the receivable the sale WILL debit to 1020 is `total - wallet_amount`; once it exists the ledger
+  // is the truth (partial returns and refunds already credited it).
+  const saleExists = db.all(
+    "SELECT 1 FROM journal_entries WHERE store_id = ? AND source = 'order' AND source_id = ?",
+    [storeId, o.id]
+  )[0];
+  const base = saleExists ? own : (o.total as number) - ((o.wallet_amount as number) ?? 0) + own;
+  return { orderId: o.id as string, open: Math.max(base + remitted, 0) };
 }
 
 /**
- * Post the entry for the lines one import booked. Call it inside the import's section, after every line (and S3-O7's order
+ * Post the entry for these lines (one carrier). Call it inside the import's section, after every line (and S3-O7's order
  * settlement) is written. Never throws for a money fact: see the module comment.
  */
 export function journalCodRemittanceImport(
   db: SyncSql,
   storeId: string,
-  a: { carrier: string; lines: readonly BookedCodLine[]; now?: number }
+  a: { carrier: string; lines: readonly BookedCodLine[]; now?: number; keyPrefix?: string }
 ): CodRemittanceJournalResult {
   const now = a.now ?? Date.now();
-  const eligible = a.lines.filter(l => !l.suspectedDuplicate);
-  if (eligible.length === 0) return none('no_new_lines');
+  const lines = a.lines;
+  if (lines.length === 0) return none('no_new_lines');
+  const held = lines.filter(l => l.suspectedDuplicate).length;
   const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
     storeId,
   ])[0];
-  if (!cfg || !cfg.accounting_enabled) return none('accounting_disabled', eligible.length);
+  if (!cfg || !cfg.accounting_enabled) return none('accounting_disabled', lines.length, held);
   try {
     const cod1020 = healableAccountId(db, storeId, '1020', now);
-    const appliedPerOrder = new Map<string, number>();
-    const planLines = eligible.map(l => {
+    const openLeft = new Map<string, number>();
+    const planLines = lines.map(l => {
       let applied = 0;
-      const rec = l.shipmentId ? codReceivable(db, storeId, l.shipmentId, cod1020) : null;
+      const rec = l.shipmentId ? openCodReceivable(db, storeId, l.shipmentId, cod1020) : null;
       if (rec) {
-        const room = rec.cap - (appliedPerOrder.get(rec.orderId) ?? 0);
+        const room = openLeft.get(rec.orderId) ?? rec.open;
         applied = Math.min(l.gross, Math.max(room, 0));
-        appliedPerOrder.set(rec.orderId, (appliedPerOrder.get(rec.orderId) ?? 0) + applied);
+        openLeft.set(rec.orderId, room - applied);
       }
-      return {
-        remittanceId: l.remittanceId,
-        gross: l.gross,
-        fee: l.fee,
-        net: l.net,
-        applied,
-      };
+      return { remittanceId: l.remittanceId, gross: l.gross, fee: l.fee, net: l.net, applied };
     });
     const plan = buildCodRemittanceEntry(planLines);
     if (!plan.ok)
-      return none(plan.reason === 'no_lines' ? 'no_new_lines' : plan.reason, eligible.length);
+      return none(plan.reason === 'no_lines' ? 'no_new_lines' : plan.reason, lines.length, held);
 
     const ids = {
       '1030': healableAccountId(db, storeId, '1030', now),
@@ -239,9 +263,9 @@ export function journalCodRemittanceImport(
       '1030': `COD remittance (${a.carrier}) paid to bank`,
       '5700': `Courier fee (${a.carrier})`,
       '1020': `COD cash remitted by ${a.carrier}`,
-      '2170': `Remitted by ${a.carrier}, no paid COD order to clear yet`,
+      '2170': `Remitted by ${a.carrier}, no open COD receivable to clear yet`,
     };
-    const lines: JournalLine[] = plan.lines.map(l => ({
+    const jl: JournalLine[] = plan.lines.map(l => ({
       accountId: ids[l.code],
       debit: l.debit,
       credit: l.credit,
@@ -251,24 +275,98 @@ export function journalCodRemittanceImport(
     const r = postEntry(db, {
       storeId,
       source: 'cod_remittance',
-      sourceId: `cod_import:${eligible[0].remittanceId}`,
-      memo: `COD remittance — ${a.carrier} (${eligible.length} lines)`,
-      memoAr: `تحصيل الدفع عند الاستلام — ${a.carrier} (${eligible.length} سطر)`,
-      postedAt: Math.max(...eligible.map(l => l.remittedAt)),
-      lines,
+      sourceId: `${a.keyPrefix ?? 'cod_import'}:${lines[0].remittanceId}`,
+      memo: `COD remittance — ${a.carrier} (${lines.length} lines)`,
+      memoAr: `تحصيل الدفع عند الاستلام — ${a.carrier} (${lines.length} سطر)`,
+      postedAt: Math.max(...lines.map(l => l.remittedAt)),
+      lines: jl,
       now,
     });
     return {
       posted: r.created,
+      postingPending: false,
       entryId: r.entry.id,
       entryNumber: r.entry.entryNumber,
       bank: plan.bank,
       fees: plan.fees,
       applied: plan.applied,
       unapplied: plan.unapplied,
-      lineCount: eligible.length,
+      lineCount: lines.length,
+      heldForReview: held,
     };
   } catch (e) {
-    return none('post_failed', eligible.length, e instanceof MoneyError ? e.code : 'UNKNOWN');
+    return none('post_failed', lines.length, held, e instanceof MoneyError ? e.code : 'UNKNOWN');
   }
+}
+
+/** Most pending remittance lines one re-post reads (bounded; the next run takes the rest). */
+const REPOST_LIMIT = 500;
+
+interface CodRepostResult {
+  /** entries posted */
+  entries: number;
+  /** remittance lines they carry */
+  lines: number;
+  /** lines still pending afterwards (a persistent failure or a negative-net batch), for the alert */
+  stillPending: number;
+  /** the skip reasons that were hit, for the alert */
+  skipped: Array<NonNullable<CodRemittanceJournalResult['skipped']>>;
+}
+
+/**
+ * Re-post the remittance lines no ledger line references (a posting that failed, or a negative-net batch that is now
+ * allowed): per carrier, one entry keyed `cod_repost:<first line id>`, so a retry of the same set posts once. Lines older
+ * than `before` only (the current import's own lines are not retried in the section that just failed them). Bounded to
+ * 500 lines, store-scoped, idempotent: a line a ledger line already references is never picked. A line with no money
+ * (gross 0 and fee 0) is never pending. Does nothing when the store's accounting is off.
+ */
+export function repostCodRemittances(
+  db: SyncSql,
+  storeId: string,
+  a: { before?: number; now?: number } = {}
+): CodRepostResult {
+  const out: CodRepostResult = { entries: 0, lines: 0, stillPending: 0, skipped: [] };
+  const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
+    storeId,
+  ])[0];
+  if (!cfg || !cfg.accounting_enabled) return out;
+  const rows = db.all(
+    `SELECT r.id, r.carrier, r.shipment_id, r.gross_amount, r.fee_amount, r.net_amount, r.remitted_at, r.source
+       FROM cod_remittances r
+      WHERE r.store_id = ?1 AND (r.gross_amount > 0 OR r.fee_amount > 0) AND r.created_at < ?2
+        AND NOT EXISTS (SELECT 1 FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
+                         WHERE l.ref_table = 'cod_remittances' AND l.ref_id = r.id)
+      ORDER BY r.created_at, r.rowid LIMIT ${REPOST_LIMIT}`,
+    [storeId, a.before ?? Number.MAX_SAFE_INTEGER]
+  );
+  const byCarrier = new Map<string, BookedCodLine[]>();
+  for (const r of rows) {
+    const list = byCarrier.get(r.carrier as string) ?? [];
+    list.push({
+      remittanceId: r.id as string,
+      shipmentId: (r.shipment_id as string | null) ?? null,
+      gross: r.gross_amount as number,
+      fee: r.fee_amount as number,
+      net: r.net_amount as number,
+      remittedAt: r.remitted_at as number,
+      suspectedDuplicate: (r.source as string).endsWith(':suspected_duplicate'),
+    });
+    byCarrier.set(r.carrier as string, list);
+  }
+  for (const [carrier, lines] of byCarrier) {
+    const res = journalCodRemittanceImport(db, storeId, {
+      carrier,
+      lines,
+      now: a.now,
+      keyPrefix: 'cod_repost',
+    });
+    if (res.posted) {
+      out.entries++;
+      out.lines += lines.length;
+    } else if (res.skipped) {
+      out.stillPending += lines.length;
+      out.skipped.push(res.skipped);
+    }
+  }
+  return out;
 }

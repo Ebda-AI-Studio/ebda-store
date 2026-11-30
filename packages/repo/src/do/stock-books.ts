@@ -1,6 +1,10 @@
 import { MoneyError, type SyncSql } from './sync-sql';
 import { postEntry, systemAccountId } from './ledger';
-import { journalCodRemittanceImport, type BookedCodLine } from './payouts-journals';
+import {
+  journalCodRemittanceImport,
+  repostCodRemittances,
+  type BookedCodLine,
+} from './payouts-journals';
 import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
 
@@ -1140,6 +1144,12 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
   const settled: CodStatementSettled[] = [];
   const flagged: CodStatementFlagged[] = [];
   const booked: BookedCodLine[] = [];
+  const held: Array<{
+    remittanceId: string;
+    lineRef: string;
+    trackingNumber: string;
+    matched: boolean;
+  }> = [];
   for (const r of rows) {
     // A line whose carrier + tracking + collected + fee equal an already-booked one, whatever its date or reference, is most likely
     // the same remittance uploaded again (a statement without a date column is stamped with the upload day, which changes the
@@ -1182,6 +1192,13 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
         remittedAt: r.remittedAt,
         suspectedDuplicate: !!duplicateOf,
       });
+    if (added === 1 && duplicateOf)
+      held.push({
+        remittanceId,
+        lineRef: r.lineRef,
+        trackingNumber: r.trackingNumber,
+        matched: byTracking.has(r.trackingNumber),
+      });
     // Only a line booked NOW can settle: a re-imported line is a duplicate and changes nothing (S3-O7 idempotency).
     const shipmentId = byTracking.get(r.trackingNumber);
     if (added === 1 && shipmentId)
@@ -1204,6 +1221,10 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
     flagged,
     // plan journal shape B: ONE balanced entry for the lines this import booked, in this same section (replay: no new lines)
     journal: journalCodRemittanceImport(db, storeId, { carrier, lines: booked, now }),
+    // suspected duplicates (S3-O7) are posted like any cash but listed here so the caller flags them, matched or not
+    heldDuplicates: held,
+    // lines an EARLIER import booked but could not post (a failed posting, a batch held back): retried here, bounded
+    reposted: repostCodRemittances(db, storeId, { before: now, now }),
   };
 }
 
@@ -1321,6 +1342,11 @@ function settleCodFromStatement(
   settled.push({ orderId: o.id as string, paymentId: pay.id as string });
 }
 
+/** Post the remittance lines no ledger line references yet (idempotent, bounded, store-scoped): the sweeper's entry point. */
+function repostCodRemittancesOp(db: SyncSql, storeId: string, _a: Args) {
+  return repostCodRemittances(db, storeId);
+}
+
 export const BOOKS_OPS = {
   createStockAdjustment,
   postStockAdjustment,
@@ -1336,6 +1362,7 @@ export const BOOKS_OPS = {
   reconcileCountSession,
   bulkSetInventory,
   importCodRemittances,
+  repostCodRemittances: repostCodRemittancesOp,
   pickOrderItem,
 } as const;
 export type BooksOpName = keyof typeof BOOKS_OPS;

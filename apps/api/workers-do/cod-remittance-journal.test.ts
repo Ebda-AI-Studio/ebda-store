@@ -221,4 +221,58 @@ describe('migration 0007 on workerd with a ledger that has rows', () => {
     });
     expect(out).toEqual({ same: true, fk: 0 });
   });
+
+  it('a corrupted copy aborts the migration and rolls it back on workerd: the old table and every row stay', async () => {
+    const stub = stubFor('mig-0007-guard');
+    await op(stub, 'mig-0007-guard', 'setProduct', { productId: 'nope', quantity: 0 });
+    const m = STORE_MIGRATIONS.find(x => x.id === 'cf-0007_journal_sources')!;
+    const out = await runInDurableObject(stub, (_i, state) => {
+      const x = (q: string, ...p: unknown[]) => state.storage.sql.exec(q, ...p).toArray();
+      x(
+        `INSERT INTO accounts (id, store_id, code, name_en, type, is_system) VALUES ('a1','g','1000','c','asset',1),('a2','g','4000','r','revenue',1)`
+      );
+      for (let i = 0; i < 20; i++) {
+        x(
+          `INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES (?, 'g', ?, ?, 'order', ?, 'posted')`,
+          `e${i}`,
+          `JE-${i}`,
+          i,
+          `o${i}`
+        );
+        x(
+          `INSERT INTO journal_lines (id, entry_id, account_id, debit, credit) VALUES (?, ?, 'a1', ?, 0), (?, ?, 'a2', 0, ?)`,
+          `l${i}a`,
+          `e${i}`,
+          100 + i,
+          `l${i}b`,
+          `e${i}`,
+          100 + i
+        );
+      }
+      const snap = () =>
+        JSON.stringify([
+          x('SELECT * FROM journal_entries ORDER BY rowid'),
+          x('SELECT * FROM journal_lines ORDER BY rowid'),
+        ]);
+      const before = snap();
+      // sabotage: the restore of one line is undone, so the copy no longer matches
+      x(
+        `CREATE TRIGGER sabotage AFTER INSERT ON journal_lines WHEN NEW.id = 'l3a' BEGIN DELETE FROM journal_lines WHERE id = 'l3a'; END`
+      );
+      let threw = '';
+      try {
+        state.storage.transactionSync(() => {
+          for (const stmt of splitSql(m.sql)) state.storage.sql.exec(stmt);
+        });
+      } catch (e) {
+        threw = String((e as Error).message);
+      }
+      x('DROP TRIGGER sabotage');
+      const left = x(`SELECT name FROM sqlite_master WHERE name LIKE '%_0007'`).length;
+      return { threw, same: before === snap(), left };
+    });
+    expect(out.threw).toMatch(/_guard_0007|CHECK constraint/);
+    expect(out.same).toBe(true);
+    expect(out.left).toBe(0);
+  });
 });

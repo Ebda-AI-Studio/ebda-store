@@ -11,6 +11,7 @@ import { storeDb, storeStock } from '../lib/repo-factory';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { inngest } from '../lib/inngest/client';
 import logger from '../lib/logger';
+import { sendAlert } from './alerts.service';
 import { AppError } from '../middleware/error-handler';
 import {
   parseSettlementCsv,
@@ -133,18 +134,41 @@ export class CodReconciliationService {
           )
         )
       );
-      // The statement lines are booked either way (an external money fact is never refused); a batch the ledger could not take
-      // is reported loudly: counts and a code only, never row content.
-      if (r.journal.skipped === 'negative_net_batch' || r.journal.skipped === 'post_failed')
-        logger.error(
-          {
-            storeId,
-            carrier,
-            skipped: r.journal.skipped,
-            code: r.journal.errorCode,
-            lines: r.journal.lineCount,
-          },
-          '[cod-statement] remittance journal NOT posted: needs review'
+      // The statement lines are booked either way (an external money fact is never refused). What the ledger could not take
+      // is alerted (counts and codes only, never row content) and the response says truthfully that posting is pending.
+      const j = r.journal;
+      const store = { id: storeId, name: storeId };
+      if (j.skipped === 'post_failed' || j.skipped === 'negative_net_batch')
+        void sendAlert({
+          level: 'p1',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.journal.pending',
+          title: 'Courier statement booked but NOT in the ledger yet',
+          body: `${j.lineCount} remittance line(s) from ${carrier} are recorded but have no journal entry (${j.skipped}${j.errorCode ? ` ${j.errorCode}` : ''}). They are retried by the next import and the nightly close.`,
+        });
+      else if (j.skipped === 'accounting_disabled')
+        void sendAlert({
+          level: 'info',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.accounting.disabled',
+          title: 'Courier statement imported while accounting is off',
+          body: `${j.lineCount} remittance line(s) from ${carrier} are recorded but not in the ledger because accounting is off for this store. They post when accounting is switched on (the next import or the nightly close).`,
+        });
+      if (r.heldDuplicates.length > 0)
+        void sendAlert({
+          level: 'info',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.suspected.duplicate',
+          title: 'Courier statement lines look like duplicates',
+          body: `${r.heldDuplicates.length} line(s) from ${carrier} repeat an earlier line (${r.heldDuplicates.filter(h => !h.matched).length} match no shipment). They are posted as unapplied receipts for review, not applied to an order.`,
+        });
+      if (r.reposted.stillPending > 0)
+        logger.warn(
+          { storeId, pending: r.reposted.stillPending, skipped: r.reposted.skipped },
+          '[cod-statement] earlier remittance lines still not in the ledger'
         );
       return { ...r, rejected: parsed.rejected };
     }

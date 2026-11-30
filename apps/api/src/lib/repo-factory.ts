@@ -436,8 +436,31 @@ export interface StockClient {
       applied: number;
       unapplied: number;
       lineCount: number;
+      heldForReview: number;
+      /** lines booked but NOT yet in the ledger (`post_failed`, `negative_net_batch`): they are retried, see `reposted` */
+      postingPending: boolean;
       errorCode?: string;
     };
+    /** suspected-duplicate lines: posted like any cash, listed so the merchant reviews them (matched or not) */
+    heldDuplicates: Array<{
+      remittanceId: string;
+      lineRef: string;
+      trackingNumber: string;
+      matched: boolean;
+    }>;
+    /** lines an earlier import could not post, retried in this one */
+    reposted: {
+      entries: number;
+      lines: number;
+      stillPending: number;
+      skipped: string[];
+    };
+  }>;
+  repostCodRemittances(): Promise<{
+    entries: number;
+    lines: number;
+    stillPending: number;
+    skipped: string[];
   }>;
   bulkSetInventory(a: {
     productIds: string[];
@@ -1655,6 +1678,7 @@ export function makeStockClient(
     reconcileCountSession: (a, key) => call('reconcileCountSession', a, key),
     bulkSetInventory: a => call('bulkSetInventory', withActor(a)),
     importCodRemittances: a => call('importCodRemittances', a),
+    repostCodRemittances: () => call('repostCodRemittances', {}),
     reconcileWarehouseSku: a => call('reconcileWarehouseSku', a),
     reconcileWarehouseAll: a => call('reconcileWarehouseAll', a),
     pickOrderItem: a => call('pickOrderItem', a),
