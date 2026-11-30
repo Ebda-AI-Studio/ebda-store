@@ -272,7 +272,7 @@ export const MOMENT_SECTIONS: readonly string[] = [
   'brand-story',
 ];
 
-export type HeadingAlign = 'start' | 'center' | 'end';
+type HeadingAlign = 'start' | 'center' | 'end';
 
 /**
  * The one place a section heading's alignment is decided: the merchant's per-zone override wins,
