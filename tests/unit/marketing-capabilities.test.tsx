@@ -88,10 +88,10 @@ describe('/features', () => {
       expect(faq.mainEntity).toHaveLength(featuresFaq(locale).length);
     });
   }
-  it('home shows the capabilities section in both locales and links to /features', () => {
+  it('home folds the capabilities line into the features section and links to /features', () => {
     for (const locale of LOCALES) {
       const html = renderToStaticMarkup(<Home locale={locale} />);
-      expect(html).toMatch(/<section id="capabilities"/);
+      expect(html).toMatch(/<section id="features"/);
       expect(html).toContain(`href="${pagePath(locale, 'features')}"`);
     }
   });

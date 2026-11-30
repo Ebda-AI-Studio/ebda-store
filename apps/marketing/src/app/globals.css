@@ -860,7 +860,7 @@ html[lang='ar'] .hero-sub {
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
   .story {
     --p: 0;
-    height: 400vh;
+    height: 260vh; /* ~160vh of scroll for four steps; --stretch below assumes this value */
   }
   .story-sticky {
     position: sticky;
@@ -3282,6 +3282,7 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
    inside keeps using --fg/--muted/--line. Decoration only: the grid, glow and noise are pseudo-elements behind the content, no JS, no
    images, nothing animates. Gold is colour here (Ruling METAL-1), never a pattern. */
 .tech-ground,
+main > .hero,
 .sh-hero,
 .studio-home #products {
   --canvas: #0a0b0c;
@@ -3299,6 +3300,7 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   color-scheme: dark;
 }
 .tech-ground::before,
+main > .hero::before,
 .sh-hero::before,
 .studio-home #products::before {
   content: '';
@@ -3314,6 +3316,7 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   mask-image: linear-gradient(#000 55%, transparent);
 }
 .tech-ground::after,
+main > .hero::after,
 .sh-hero::after,
 .studio-home #products::after {
   content: '';
@@ -3326,6 +3329,7 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
 }
 .tech-ground .btn-ghost,
 .tech-ground .btn-outline,
+main > .hero .btn-ghost,
 .sh-hero .btn-ghost,
 .sh-hero .btn-outline,
 .studio-home #products .btn-ghost,
@@ -3634,4 +3638,236 @@ html[lang='ar'] .sh-statement {
   padding: 0.5rem 0;
   min-height: 44px;
   line-height: 1.5;
+}
+
+
+/* ---------- /store hero chips + payment/shipping strip (designer M1) ---------- */
+.hero-chips {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hero-chip {
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 0.9375rem;
+}
+.hero-chip-hot {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.strip {
+  border-block: 1px solid var(--line);
+  padding-block: 20px;
+}
+.strip-label {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.strip-logos {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 28px;
+}
+.strip-logos img {
+  display: block;
+  height: 28px;
+  width: auto;
+  max-width: 120px;
+  object-fit: contain;
+  opacity: 0.85;
+}
+.strip .muted {
+  margin: 0;
+}
+
+/* ---------- sticky mobile CTA (designer M1): below 900px only, after the hero ---------- */
+.sticky-cta {
+  display: none;
+}
+@media (max-width: 899px) {
+  .sticky-cta {
+    display: block;
+    position: fixed;
+    inset-inline: 16px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 40;
+    transform: translateY(140%);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform 0.3s var(--ease),
+      opacity 0.3s var(--ease);
+  }
+  .sticky-cta[data-show='true'] {
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sticky-cta .btn {
+    width: 100%;
+    justify-content: center;
+    box-shadow: 0 10px 30px -10px rgba(10, 11, 12, 0.6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sticky-cta {
+    transition: none;
+  }
+}
+
+/* ---------- AI tiles (S4): three visual tiles, the rest collapsed ---------- */
+.ai-tiles {
+  list-style: none;
+  margin: 28px 0 20px;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+@media (min-width: 900px) {
+  .ai-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.ai-tile {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.ai-tile h3 {
+  margin: 16px 0 6px;
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+.ai-tile p {
+  margin: 0;
+  color: var(--muted);
+}
+.ai-demo {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-height: 150px;
+  padding: 14px;
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--night);
+  color: #efe9dd;
+  font-size: 0.9375rem;
+}
+.ai-chip,
+.ai-hit {
+  justify-self: start;
+  padding: 4px 12px;
+  border: 1px solid rgba(239, 233, 221, 0.3);
+  border-radius: 999px;
+}
+.ai-arrow {
+  justify-self: start;
+  width: 1px;
+  height: 14px;
+  margin-inline-start: 18px;
+  background: var(--gold);
+}
+.ai-line {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(176, 141, 87, 0.18);
+  color: var(--lift);
+}
+.ai-input {
+  justify-self: start;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--gold);
+}
+.ai-bubble {
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(239, 233, 221, 0.12);
+}
+.ai-bubble-me {
+  justify-self: end;
+  background: rgba(176, 141, 87, 0.28);
+}
+.ai-more {
+  margin-top: 8px;
+}
+.ai-more > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* ---------- scroll motion (Ahmad 2026-11-30: the store page should feel smoother) ----------
+   Scroll-DRIVEN, not scroll-handled: browsers with `animation-timeline: view()` run these on the scroll timeline with no
+   JS at all; the others get the same end state from one IntersectionObserver (ScrollFx in Motion.tsx).
+   Rules: opacity + a small translateY only (no layout, so CLS stays 0, and RTL needs no mirroring), 200-500 ms feel, staggered
+   by --i, never on the hero/LCP, nothing at all under prefers-reduced-motion, never per letter. */
+@property --p {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes rv-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes story-p {
+  from {
+    --p: 0;
+  }
+  to {
+    --p: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    [data-rv] {
+      animation: rv-in linear both;
+      animation-timeline: view();
+      animation-range: entry calc(min(var(--i, 0), 4) * 6%) entry calc(50% + min(var(--i, 0), 4) * 6%);
+    }
+    @media (scripting: enabled) {
+      /* the pinned story: 260vh tall, so the pinned stretch is (260-100)/(260+100) = 44%..72% of the cover range */
+      .story {
+        animation: story-p linear both;
+        animation-timeline: view();
+        animation-range: cover 27.8% cover 72.2%;
+      }
+    }
+  }
+  @supports not (animation-timeline: view()) {
+    html.rv-js [data-rv] {
+      opacity: 0;
+      transform: translateY(24px);
+      transition:
+        opacity 0.45s var(--ease) calc(min(var(--i, 0), 4) * 70ms),
+        transform 0.45s var(--ease) calc(min(var(--i, 0), 4) * 70ms);
+    }
+    html.rv-js [data-rv].rv-in {
+      opacity: 1;
+      transform: none;
+    }
+  }
 }

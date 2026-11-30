@@ -9,6 +9,12 @@ const reducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** True where `animation-timeline: view()` exists: the story's --p and the section reveals are then pure CSS. */
+const cssScrollTimeline = () =>
+  typeof CSS !== 'undefined' &&
+  typeof CSS.supports === 'function' &&
+  CSS.supports('animation-timeline: view()');
+
 /**
  * The pinned scroll story: the Dahab store assembling inside a phone, one frame per step
  * (name + logo, products, colours + photos, first order) and then the order notifications. Five beats, scrubbed
@@ -37,7 +43,11 @@ export function StoryScroll({
     if (
       !el ||
       reducedMotion() ||
-      !window.matchMedia('(scripting: enabled) and (prefers-reduced-motion: no-preference)').matches
+      !window.matchMedia('(scripting: enabled) and (prefers-reduced-motion: no-preference)')
+        .matches ||
+      // browsers with scroll-driven animations get --p from CSS (`animation-timeline: view()`, globals.css): no scroll
+      // listener, no main-thread work per tick. The JS below is the fallback for the rest.
+      cssScrollTimeline()
     )
       return;
     // Scroll-linked, not time-triggered: one number (--p, 0..1 across the pinned stretch) is the whole state;
@@ -66,64 +76,6 @@ export function StoryScroll({
       last = -1;
       onScroll();
     };
-    // ---- desktop glide: a ~40-line rAF lerp on the wheel (Ahmad 2026-10-24). Fine pointer + hover only (never touch),
-    // never under reduced motion (this effect already returned), and only while the story is on screen. Keyboard,
-    // space bar, scrollbar drags and anchors stay native: any scroll we did not make re-syncs the target.
-    const fine =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(pointer: fine) and (hover: hover)').matches;
-    let target = window.scrollY;
-    let cur = window.scrollY;
-    let glideRaf = 0;
-    let lastT = 0;
-    const maxScroll = () => document.documentElement.scrollHeight - window.innerHeight;
-    const glide = (t: number) => {
-      // a scroll we did not make (anchor, history, scrollbar) ends the glide instead of fighting it
-      if (Math.abs(window.scrollY - cur) > 3) {
-        glideRaf = 0;
-        target = cur = window.scrollY;
-        return;
-      }
-      const dt = lastT ? Math.min(64, t - lastT) : 16;
-      lastT = t;
-      cur += (target - cur) * (1 - Math.exp(-dt / 110));
-      if (Math.abs(target - cur) < 0.4) cur = target;
-      window.scrollTo({ top: cur, behavior: 'instant' }); // the page has scroll-behavior: smooth; the glide is the easing
-      glideRaf = cur === target ? 0 : requestAnimationFrame(glide);
-    };
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.defaultPrevented || e.deltaY === 0) return; // pinch-zoom / handled elsewhere
-      // a nested vertical scroller (menu, dialog, textarea) keeps its own wheel
-      for (let n = e.target as Element | null; n && n !== document.body; n = n.parentElement) {
-        const oy = getComputedStyle(n).overflowY;
-        if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return;
-      }
-      e.preventDefault();
-      const dy =
-        e.deltaMode === 1
-          ? e.deltaY * 16
-          : e.deltaMode === 2
-            ? e.deltaY * window.innerHeight
-            : e.deltaY;
-      if (!glideRaf) {
-        cur = window.scrollY;
-        target = cur;
-        lastT = 0;
-      }
-      target = Math.min(maxScroll(), Math.max(0, target + dy));
-      if (!glideRaf) glideRaf = requestAnimationFrame(glide);
-    };
-    const resync = () => {
-      if (!glideRaf) {
-        target = cur = window.scrollY;
-      }
-    };
-    const stopGlide = () => {
-      if (glideRaf) cancelAnimationFrame(glideRaf);
-      glideRaf = 0;
-      resync();
-    };
-
     let listening = false;
     const io = new IntersectionObserver(entries => {
       const e = entries[entries.length - 1];
@@ -132,22 +84,11 @@ export function StoryScroll({
         measure();
         window.addEventListener('scroll', onScroll, { passive: true });
         window.addEventListener('resize', onResize);
-        if (fine) {
-          window.addEventListener('wheel', onWheel, { passive: false });
-          window.addEventListener('scroll', resync, { passive: true });
-          window.addEventListener('keydown', stopGlide);
-          window.addEventListener('pointerdown', stopGlide);
-        }
         onScroll();
       } else if (!e.isIntersecting && listening) {
         listening = false;
         window.removeEventListener('scroll', onScroll);
         window.removeEventListener('resize', onResize);
-        window.removeEventListener('wheel', onWheel);
-        window.removeEventListener('scroll', resync);
-        window.removeEventListener('keydown', stopGlide);
-        window.removeEventListener('pointerdown', stopGlide);
-        stopGlide();
       }
     });
     // anything above the story that changes the page height (font swap, lazy image) moves `top`: watch the body too
@@ -163,11 +104,6 @@ export function StoryScroll({
       ro?.disconnect();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('wheel', onWheel);
-      window.removeEventListener('scroll', resync);
-      window.removeEventListener('keydown', stopGlide);
-      window.removeEventListener('pointerdown', stopGlide);
-      if (glideRaf) cancelAnimationFrame(glideRaf);
       if (raf) cancelAnimationFrame(raf);
     };
   }, []);
@@ -256,4 +192,35 @@ export function Reveal({ children, className = '' }: { children: ReactNode; clas
       {children}
     </div>
   );
+}
+
+/**
+ * Section reveals for browsers WITHOUT scroll-driven animations: tags `[data-rv]` as it scrolls into view (one
+ * IntersectionObserver, no scroll handler). Browsers that have `animation-timeline: view()` do this in pure CSS and this
+ * does nothing. Reduced motion: nothing moves. Only opacity and a small translateY (so RTL is the same by construction).
+ */
+export function ScrollFx() {
+  useEffect(() => {
+    if (reducedMotion() || cssScrollTimeline() || typeof IntersectionObserver === 'undefined')
+      return;
+    const els = Array.from(document.querySelectorAll<HTMLElement>('[data-rv]'));
+    const root = document.documentElement;
+    root.classList.add('rv-js');
+    const io = new IntersectionObserver(
+      entries => {
+        for (const e of entries)
+          if (e.isIntersecting) {
+            e.target.classList.add('rv-in');
+            io.unobserve(e.target);
+          }
+      },
+      { rootMargin: '0px 0px -10% 0px' }
+    );
+    els.forEach(el => io.observe(el));
+    return () => {
+      io.disconnect();
+      root.classList.remove('rv-js');
+    };
+  }, []);
+  return null;
 }

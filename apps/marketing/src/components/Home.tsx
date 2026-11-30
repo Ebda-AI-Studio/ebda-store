@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { BRAND } from '@ebda/shared/brand';
-import { COPY, type Provider } from '../lib/content';
+import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
 import { initialLooksFragment } from '../lib/looks-initial';
@@ -17,7 +17,8 @@ import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
 import { LooksShowcase } from './LooksShowcase';
-import { Reveal, StoryScroll } from './Motion';
+import { Reveal, ScrollFx, StoryScroll } from './Motion';
+import { StickyCta } from './StickyCta';
 import { Product3D } from './Product3D';
 import { Phone } from './Devices';
 import { STORY_FRAMES } from '../lib/story-frames';
@@ -27,7 +28,7 @@ import { WhatsApp } from './WhatsApp';
 import { FeatureVisuals } from './FeatureVisuals';
 import { HomeCapabilities } from './Capabilities';
 import { AiNative } from './AiNative';
-import { FEATURES_PAGE, THEME_COPY } from '../lib/capabilities';
+import { THEME_COPY } from '../lib/capabilities';
 
 /** The hero phone shows the last story frame: the finished store. */
 const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
@@ -70,7 +71,9 @@ function Section({
   return (
     <section id={id} className={`section ${className}`.trim()} aria-labelledby={`${id}-h`}>
       <div className="wrap">
-        <h2 id={`${id}-h`}>{title}</h2>
+        <h2 id={`${id}-h`} data-rv>
+          {title}
+        </h2>
         {children}
       </div>
     </section>
@@ -105,64 +108,19 @@ export function Home({ locale }: { locale: Locale }) {
       <Section id="features" title={c.features.title}>
         <FeatureVisuals copy={c.features.hero} locale={locale} />
         <ul className="feature-list">
-          {c.features.items.map(f => (
-            <li key={f.t}>
+          {c.features.items.map((f, i) => (
+            <li key={f.t} data-rv style={{ '--i': i % 3 } as React.CSSProperties}>
               <h3>{f.t}</h3>
               <p>{f.d}</p>
             </li>
           ))}
         </ul>
+        <HomeCapabilities locale={locale} />
       </Section>
     ),
     ainative: () => (
       <Section id="ainative" title={THEME_COPY[locale].ai.title} className="ainative">
         <AiNative locale={locale} />
-      </Section>
-    ),
-    capabilities: () => (
-      <Section id="capabilities" title={FEATURES_PAGE[locale].homeTitle} className="capabilities">
-        <HomeCapabilities locale={locale} />
-      </Section>
-    ),
-    payments: () => (
-      <Section id="payments" title={c.providers.title} className="providers">
-        <dl className="rails">
-          {[
-            [c.providers.payLabel, c.providers.pay],
-            [c.providers.shipLabel, c.providers.ship],
-          ].map(([label, list]) => (
-            <div key={label as string}>
-              <dt>{label as string}</dt>
-              <dd>
-                <ul>
-                  {(list as Provider[]).map(p => (
-                    <li key={p.name} className="mark" data-logo={p.logo ?? 'icon'}>
-                      {p.logo ? (
-                        <img
-                          src={`/logos/${p.logo}.webp`}
-                          alt={p.name}
-                          height={28}
-                          width={120}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      ) : (
-                        <>
-                          <ProviderIcon kind={p.icon ?? 'cash'} />
-                          <span>{p.name}</span>
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p className="muted">
-          {c.providers.activation} {c.providers.ask}{' '}
-          <a href={`mailto:${BRAND.supportEmail}`}>{c.providers.askLink}</a>
-        </p>
       </Section>
     ),
     pricing: () => (
@@ -333,6 +291,13 @@ export function Home({ locale }: { locale: Locale }) {
             <div className="hero-copy">
               <h1 id="hero-h">{c.hero.h1}</h1>
               <p className="hero-sub">{c.hero.sub}</p>
+              <ul className="hero-chips">
+                {c.hero.chips.map((t, i) => (
+                  <li key={t} className={i === 0 ? 'hero-chip hero-chip-hot' : 'hero-chip'}>
+                    {t}
+                  </li>
+                ))}
+              </ul>
               <p className="hero-saving">{c.hero.saving}</p>
               <p className="actions">
                 <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
@@ -360,10 +325,42 @@ export function Home({ locale }: { locale: Locale }) {
             </div>
           </div>
         </section>
+        <section className="strip" aria-label={c.hero.stripLabel}>
+          <div className="wrap">
+            <p className="strip-label">{c.hero.stripLabel}</p>
+            <ul className="strip-logos">
+              {[...c.providers.pay, ...c.providers.ship].map(p => (
+                <li key={p.name} className="mark" data-logo={p.logo ?? 'icon'}>
+                  {p.logo ? (
+                    <img
+                      src={`/logos/${p.logo}.webp`}
+                      alt={p.name}
+                      height={28}
+                      width={120}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  ) : (
+                    <>
+                      <ProviderIcon kind={p.icon ?? 'cash'} />
+                      <span>{p.name}</span>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="muted small">
+              {c.providers.activation} {c.providers.ask}{' '}
+              <a href={`mailto:${BRAND.supportEmail}`}>{c.providers.askLink}</a>
+            </p>
+          </div>
+        </section>
+        <ScrollFx />
         {SECTION_ORDER.map(id => (
           <Fragment key={id}>{renderers[id]()}</Fragment>
         ))}
       </main>
+      <StickyCta label={c.hero.cta} locale={locale} />
       <Footer locale={locale} page="store" />
     </>
   );

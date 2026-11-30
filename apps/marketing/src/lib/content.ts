@@ -158,6 +158,10 @@ export interface Copy {
     /** Ruling POSITION-1: the eliminated monthly cost, from lib/positioning.ts. */
     saving: string;
     cta: string;
+    /** Short facts right under the hero line: zero commission first (designer M1). */
+    chips: string[];
+    /** The label of the payment + shipping logo strip under the hero. */
+    stripLabel: string;
   };
   /** The /credits page (Ruling MKT-12): attribution for the third-party 3D models and the illustrative photos. */
   creditsPage: {
@@ -330,6 +334,8 @@ export const COPY: Record<Locale, Copy> = {
       sub: `${PN.nameAr} بيديك لينك باسمك، ومنتجاتك، وطلباتك. كله من موبايلك.`,
       saving: heroSavingAr(PN.nameAr),
       cta: 'افتح متجرك',
+      chips: ['صفر عمولة', '14 يوم ببلاش', 'دفع وشحن مصري'],
+      stripLabel: 'بتبيع وبتقبض وبتشحن بشركات مصرية',
     },
     model3d: {
       title: 'خلّي عميلك يقلّب المنتج بإيده.',
@@ -750,6 +756,8 @@ export const COPY: Record<Locale, Copy> = {
       sub: `${PN.nameEn} gives you your own link, products and orders. All from your phone.`,
       saving: heroSavingEn(),
       cta: 'Open your store',
+      chips: ['Zero commission', '14 days free', 'Egyptian payments and shipping'],
+      stripLabel: 'Sell, get paid and ship with Egyptian companies',
     },
     model3d: {
       title: 'Let shoppers turn it in their hands.',

@@ -199,15 +199,13 @@ describe('marketing hero and structure', () => {
       }
   });
   it('renders sections in the exact required order', () => {
-    // MKT-14 (Ahmad 2026-10-14): story first, then the looks
+    // MKT-14 (Ahmad 2026-10-14): story first, then the looks; MKT-1130: payments are the strip under the hero, capabilities merge into features
     const expected = [
       'story',
       'looks',
-      'model3d',
-      'payments',
       'features',
       'ainative',
-      'capabilities',
+      'model3d',
       'pricing',
       'faq',
       'start',
@@ -274,7 +272,7 @@ describe('marketing honesty', () => {
   });
   it('presents every payment and shipping provider as available, with no "coming soon" anywhere', () => {
     for (const html of [en, ar]) {
-      const pay = html.match(/<section id="payments".*?<\/section>/s)![0];
+      const pay = html.match(/<section class="strip".*?<\/section>/s)![0];
       for (const logo of [
         'paymob',
         'kashier',
@@ -298,10 +296,11 @@ describe('marketing honesty', () => {
       [en, /coming soon/i],
       [ar, /قريبًا/],
     ] as const)
-      for (const id of ['payments', 'pricing']) {
-        expect(html.match(new RegExp(`<section id="${id}".*?</section>`, 's'))![0]).not.toMatch(
-          soon
-        );
+      for (const re of [
+        /<section class="strip".*?<\/section>/s,
+        /<section id="pricing".*?<\/section>/s,
+      ]) {
+        expect(html.match(re)![0]).not.toMatch(soon);
       }
     expect(ar).not.toContain('السعر قريب');
   });
@@ -438,7 +437,7 @@ describe('marketing honesty', () => {
       for (const k of ['editor', 'orders']) expect(f).toContain(`data-feature="${k}"`);
       expect(f).not.toContain('data-feature="ai"');
       expect(f.match(/class="fx-visual[^"]*" role="img" aria-label="[^"]+"/g)).toHaveLength(2);
-      expect(f.match(/<ul class="feature-list">.*?<\/ul>/s)![0].match(/<li>/g)).toHaveLength(3);
+      expect(f.match(/<ul class="feature-list">.*?<\/ul>/s)![0].match(/<li[ >]/g)).toHaveLength(3);
       expect(f).not.toMatch(/<svg[^>]*class="[^"]*illustration/);
     }
   });

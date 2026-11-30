@@ -31,7 +31,7 @@ describe('home: one flow, no repeats', () => {
         const title = CAPABILITIES[locale][id].t;
         // the three feature sections; pricing lists plan contents, which is a different job
         const where = sections
-          .filter(s => ['features', 'ainative', 'capabilities'].includes(s.id))
+          .filter(s => ['features', 'ainative'].includes(s.id))
           .filter(s => textOf(s.html).includes(title))
           .map(s => s.id);
         expect(where, `${id} "${title}" is in ${where.join(', ')}`).toHaveLength(
@@ -45,7 +45,9 @@ describe('home: one flow, no repeats', () => {
       const ai = sections.find(s => s.id === 'ainative')!;
       expect(ai.html).toContain('data-ai-area="ai"');
       expect(ai.html).toContain('data-ai-area="analytics"');
-      expect(sections.find(s => s.id === 'capabilities')!.html).not.toContain('data-');
+      expect(feat.html).toContain(
+        'href="' + (locale === 'ar' ? '/features' : '/en/features') + '"'
+      );
     });
   }
   it('ar: one spelling of "عشان" and the "كل اللي محتاجه" line only once', () => {

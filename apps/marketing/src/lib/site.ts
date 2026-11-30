@@ -127,11 +127,9 @@ export const absoluteUrl = (p: string) =>
 export const SECTION_ORDER = [
   'story',
   'looks',
-  'model3d',
-  'payments',
   'features',
   'ainative',
-  'capabilities',
+  'model3d',
   'pricing',
   'faq',
   'start',

@@ -29,7 +29,7 @@ export function FeatureVisuals({ copy, locale }: { copy: HeroFeatures; locale: L
   const { editor, orders } = copy;
   return (
     <ul className="fx">
-      <li className="fx-card" data-feature="editor">
+      <li className="fx-card" data-feature="editor" data-rv>
         <div className="fx-visual fx-editor" role="img" aria-label={editor.previewAlt}>
           <div className="fx-ui" dir={dir}>
             <p className="fx-label">{editor.sectionsLabel}</p>
@@ -66,7 +66,12 @@ export function FeatureVisuals({ copy, locale }: { copy: HeroFeatures; locale: L
         </div>
       </li>
 
-      <li className="fx-card" data-feature="orders">
+      <li
+        className="fx-card"
+        data-feature="orders"
+        data-rv
+        style={{ '--i': 1 } as React.CSSProperties}
+      >
         <div className="fx-visual fx-orders" role="img" aria-label={orders.chatLabel}>
           <div className="fx-ui fx-chat" dir={dir}>
             {orders.message.map(line => (
