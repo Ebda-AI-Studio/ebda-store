@@ -7,15 +7,21 @@ import { BRAND, SOCIAL_SAME_AS } from '../../packages/shared/src/brand';
 /** ebdaaistudio.com (apps/company, Ruling DOMAINS-1): the built static site. */
 const OUT = 'apps/company/out';
 const read = (p: string) => readFileSync(join(OUT, p), 'utf8');
-/** Drops every <script> block (any case), repeating until stable so a nested/overlapping tag cannot survive one pass. */
+/** Drops every <script ...>...</script ...> block (any case) by scanning, not by regex, so no closing-tag variant can survive. */
 const stripScripts = (html: string): string => {
-  let prev: string;
-  let out = html;
-  do {
-    prev = out;
-    out = out.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '');
-  } while (out !== prev);
-  return out;
+  let out = '';
+  let i = 0;
+  const lower = html.toLowerCase();
+  for (;;) {
+    const open = lower.indexOf('<script', i);
+    if (open === -1) return out + html.slice(i);
+    out += html.slice(i, open);
+    const close = lower.indexOf('</script', open);
+    if (close === -1) return out;
+    const end = lower.indexOf('>', close);
+    if (end === -1) return out;
+    i = end + 1;
+  }
 };
 const walk = (d: string): string[] =>
   readdirSync(d).flatMap(f =>
