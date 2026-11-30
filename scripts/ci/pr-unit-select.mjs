@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+/**
+ * CI-LEAN-1: which unit tests does a PULL REQUEST push need? (the merge queue runs the full suite on latest main anyway)
+ *
+ * The PR lane used to run all of tests/unit (1.6k cross-app pin files) on every code PR, and a packages/shared|database change
+ * fanned out to the whole suite on 3 shards. This picks the RELATED tests instead, for `vitest related`:
+ *   - the changed source files themselves (vitest follows the import graph to every test that reaches them), and
+ *   - every test file that REFERENCES a changed path by text (the pin tests read workflows, scripts, configs and sources with
+ *     fs, which the import graph cannot see): full path, extensionless path, and the parent directory of a file 3+ deep.
+ * FAILS CLOSED to the existing full affected-paths run (`mode=full`): a root file, any package.json / tsconfig / vitest or other
+ * *.config.* file, a prisma schema or migration, an empty/unreadable diff, a git error, or more than MAX_TESTS referenced tests.
+ *
+ * Output (key=value; also appended to $GITHUB_OUTPUT): unit_mode=related|full, unit_related=<space list>. The workflow derives the
+ * shard count from unit_mode and `all`. Node builtins only (runs in the `changes` job before any npm ci).
+ * CLI: node scripts/ci/pr-unit-select.mjs --base <sha>
+ */
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/** More referenced test files than this and the whole suite runs (a list that long is "everything" anyway). */
+export const MAX_TESTS = 400;
+const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.editorconfig$)/;
+const LEAN_ROOTS = /^(apps|packages|tests|scripts|\.github)\//;
+const CONFIG_BASENAME =
+  /(^|\/)(package\.json|package-lock\.json|tsconfig[^/]*\.json|vitest[^/]*\.[cm]?[jt]s|[^/]+\.config\.[cm]?[jt]s|\.npmrc|\.nvmrc)$/;
+const PRISMA_INPUT = /^packages\/database\/prisma\//;
+const TEST_GLOBS = [
+  '*.test.ts',
+  '*.test.tsx',
+  '*.test.mjs',
+  '*.test.js',
+  '*.spec.ts',
+  '*.spec.tsx',
+];
+
+/** Pure: changed files -> { mode, reason } before any git grep. */
+export function precheck(files) {
+  const code = files.map(f => f.trim()).filter(f => f && !DOCS_ONLY.test(f));
+  if (files.filter(f => f.trim()).length === 0) return { mode: 'full', reason: 'empty diff', code };
+  const full = code.find(
+    f => !LEAN_ROOTS.test(f) || CONFIG_BASENAME.test(f) || PRISMA_INPUT.test(f)
+  );
+  if (full) return { mode: 'full', reason: `${full} can move every test`, code };
+  return { mode: 'related', reason: '', code };
+}
+
+/** Pure: the text a test may use to point at a changed file. */
+export function needles(code) {
+  const out = new Set();
+  for (const f of code) {
+    out.add(f);
+    out.add(f.replace(/\.[cm]?[jt]sx?$/, ''));
+    const parts = f.split('/');
+    if (parts.length >= 4) out.add(parts.slice(0, -1).join('/'));
+  }
+  return [...out].filter(n => n.length >= 6);
+}
+
+export function select(files, grepTests) {
+  const pre = precheck(files);
+  if (pre.mode === 'full') return { mode: 'full', files: [], reason: pre.reason };
+  if (pre.code.length === 0) return { mode: 'related', files: [], reason: 'docs-only' };
+  const refs = grepTests(needles(pre.code));
+  if (refs.length > MAX_TESTS)
+    return { mode: 'full', files: [], reason: `${refs.length} referencing tests` };
+  return {
+    mode: 'related',
+    files: [...new Set([...pre.code, ...refs])],
+    reason: `${refs.length} referencing tests`,
+  };
+}
+
+function gitGrepTests(patterns) {
+  try {
+    return execFileSync('git', ['grep', '-l', '-F', '-f', '-', '--', ...TEST_GLOBS], {
+      input: patterns.join('\n') + '\n',
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    })
+      .split('\n')
+      .filter(Boolean);
+  } catch (e) {
+    if (e.status === 1) return []; // git grep: no match
+    throw e;
+  }
+}
+
+function main(argv) {
+  const i = argv.indexOf('--base');
+  let r;
+  try {
+    if (i < 0 || !argv[i + 1]) throw new Error('no --base');
+    const files = execFileSync('git', ['diff', '--name-only', argv[i + 1], 'HEAD'], {
+      encoding: 'utf8',
+    }).split('\n');
+    r = select(files, gitGrepTests);
+  } catch (e) {
+    r = { mode: 'full', files: [], reason: `unreadable (${e.message})` };
+  }
+  const lines = [`unit_mode=${r.mode}`, `unit_related=${r.files.join(' ')}`];
+  console.log(lines.join('\n'));
+  console.error(`pr-unit-select: ${r.mode} (${r.reason})`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
+  main(process.argv.slice(2));
