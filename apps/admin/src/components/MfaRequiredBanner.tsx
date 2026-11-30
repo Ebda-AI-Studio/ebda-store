@@ -78,28 +78,22 @@ export function MfaRequiredBanner() {
 
   return (
     <div className="px-4 pt-4 lg:px-6" data-testid="mfa-required-banner">
-      <Alert
-        variant="warning"
-        title={t('title')}
-        description={role === 'staff' ? t('bodyStaff') : t('bodyOwner')}
-        action={
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Link
-              href={SECURITY_PATH}
-              className={buttonVariants({ variant: 'default', size: 'lg' })}
-            >
-              {t('cta')}
-            </Link>
-            <button
-              type="button"
-              onClick={dismiss}
-              className={buttonVariants({ variant: 'ghost', size: 'lg' })}
-            >
-              {t('dismiss')}
-            </button>
-          </div>
-        }
-      />
+      <Alert variant="warning">
+        <p className="text-sm font-semibold">{t('title')}</p>
+        <p className="mt-1 text-sm">{role === 'staff' ? t('bodyStaff') : t('bodyOwner')}</p>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <Link href={SECURITY_PATH} className={buttonVariants({ variant: 'default', size: 'lg' })}>
+            {t('cta')}
+          </Link>
+          <button
+            type="button"
+            onClick={dismiss}
+            className={buttonVariants({ variant: 'ghost', size: 'lg' })}
+          >
+            {t('dismiss')}
+          </button>
+        </div>
+      </Alert>
     </div>
   );
 }
