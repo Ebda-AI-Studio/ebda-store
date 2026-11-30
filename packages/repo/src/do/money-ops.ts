@@ -78,6 +78,7 @@ import {
   finishReturn,
   postAmountOnlyRefundJournal,
   postPartialReturnJournal,
+  quoteOrderRefund,
   releaseReturn,
   setReturnStatus,
   setReturnTracking,
@@ -111,7 +112,7 @@ import {
   analyticsNetRevenueOp,
   analyticsOrdersByOp,
   analyticsPeriodOp,
-  analyticsRepeatBuyersOp,
+  analyticsBuyerIdentitiesOp,
   taxReportLinesOp,
   analyticsSalesOp,
   analyticsStockOp,
@@ -310,12 +311,13 @@ export type MoneyOpName =
   | 'analyticsImportFinish'
   | 'analyticsPeriod'
   | 'analyticsNetRevenue'
+  | 'analyticsRefundQuote'
   | 'analyticsNetRevenueDays'
   | 'analyticsSales'
   | 'analyticsItems'
   | 'analyticsOrdersBy'
   | 'analyticsCustomers'
-  | 'analyticsRepeatBuyers'
+  | 'analyticsBuyerIdentities'
   | 'analyticsLowStock'
   | 'analyticsStock'
   | 'analyticsCashflow'
@@ -456,12 +458,13 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsImportFinish',
   'analyticsPeriod',
   'analyticsNetRevenue',
+  'analyticsRefundQuote',
   'analyticsNetRevenueDays',
   'analyticsSales',
   'analyticsItems',
   'analyticsOrdersBy',
   'analyticsCustomers',
-  'analyticsRepeatBuyers',
+  'analyticsBuyerIdentities',
   'analyticsLowStock',
   'analyticsStock',
   'analyticsCashflow',
@@ -921,6 +924,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       storeId,
       productId: id(a.productId, 'productId'),
       variants: (a.variants as ImportVariantRow[]) ?? [],
+      userId: typeof a.userId === 'string' ? a.userId : null,
     }),
   /** Missing in-store barcodes for existing items (Ruling BARCODE-DO-1): one section replaces the advisory lock. */
   barcodeFill: (db, storeId, a) =>
@@ -1017,12 +1021,21 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   /** Merchant analytics reads (analytics-reads.ts): reads, a retry is a fresh read. */
   analyticsPeriod: (db, storeId, a) => analyticsPeriodOp(db, storeId, a),
   analyticsNetRevenue: (db, storeId, a) => analyticsNetRevenueOp(db, storeId, a),
+  /** STORE-QA-76: the admin refund / new-return dialogs' read (remaining refundable, per-line remaining qty, estimate for a selection). */
+  analyticsRefundQuote: (db, storeId, a) =>
+    quoteOrderRefund(db, {
+      storeId,
+      orderId: id(a.orderId, 'orderId'),
+      items: Array.isArray(a.items)
+        ? (a.items as { orderItemId: string; quantity: number }[])
+        : undefined,
+    }),
   analyticsNetRevenueDays: (db, storeId, a) => analyticsNetRevenueDaysOp(db, storeId, a),
   analyticsSales: (db, storeId, a) => analyticsSalesOp(db, storeId, a),
   analyticsItems: (db, storeId, a) => analyticsItemsOp(db, storeId, a),
   analyticsOrdersBy: (db, storeId, a) => analyticsOrdersByOp(db, storeId, a),
   analyticsCustomers: (db, storeId, a) => analyticsCustomersOp(db, storeId, a),
-  analyticsRepeatBuyers: (db, storeId, a) => analyticsRepeatBuyersOp(db, storeId, a),
+  analyticsBuyerIdentities: (db, storeId, a) => analyticsBuyerIdentitiesOp(db, storeId, a),
   analyticsLowStock: (db, storeId, a) => analyticsLowStockOp(db, storeId, a),
   analyticsStock: (db, storeId) => analyticsStockOp(db, storeId),
   analyticsCashflow: (db, storeId, a) => analyticsCashflowOp(db, storeId, a),
