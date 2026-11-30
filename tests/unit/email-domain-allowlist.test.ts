@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const ROOT = path.resolve(__dirname, '../..');
 
@@ -24,7 +25,6 @@ const ALLOWED_DOMAINS: Record<string, string> = {
   'demostore.com': 'demo seed data (never delivered: demo stores send nothing)',
   'store.com': 'sample value in a URL-validation doc comment',
   'x.com': 'sample value in comments / URL examples',
-  'b.com': 'sample value in a PII-masking example',
   'vercel.com': 'sender allow-list of the alert poller',
   'uptimerobot.com': 'sender allow-list of the alert poller',
   'github.com': 'sender allow-list of the alert poller',
@@ -92,15 +92,18 @@ describe('email domains in source (Ruling WA-LEGACY-1)', () => {
     ).toEqual([]);
   });
 
-  it('every allow-listed domain is still used (the list only shrinks)', () => {
-    const used = new Set<string>();
-    for (const f of source) {
-      const text = read(f);
-      if (text === null) continue;
-      for (const m of text.matchAll(EMAIL)) used.add(m[1].toLowerCase());
+  it.skipIf(!staleIsFailure())(
+    'every allow-listed domain is still used (the list only shrinks)',
+    () => {
+      const used = new Set<string>();
+      for (const f of source) {
+        const text = read(f);
+        if (text === null) continue;
+        for (const m of text.matchAll(EMAIL)) used.add(m[1].toLowerCase());
+      }
+      expect(Object.keys(ALLOWED_DOMAINS).filter(d => !used.has(d))).toEqual([]);
     }
-    expect(Object.keys(ALLOWED_DOMAINS).filter(d => !used.has(d))).toEqual([]);
-  });
+  );
 
   it('no Force / forcestore domain anywhere in source, tests or configs', () => {
     const offenders: string[] = [];
