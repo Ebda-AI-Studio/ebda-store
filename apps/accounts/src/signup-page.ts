@@ -8,7 +8,7 @@
  */
 import { BRAND, brandMarkSvg } from '../../../packages/shared/src/brand/index';
 import { safeSignInReturn } from '../../admin/src/lib/sign-in-return';
-import type { SignInLang } from './sign-in-page';
+import { legalNavHtml, type SignInLang } from './sign-in-page';
 
 export {
   SIGN_IN_CSS as SIGNUP_CSS,
@@ -172,6 +172,7 @@ export function renderSignupPage({ lang, returnTo }: SignupPageInput): string {
 <p class="aside"><button type="button" class="link" id="back">${esc(c.back)}</button></p>
 </section>
 </main>
+${legalNavHtml(lang)}
 <footer>
 <span>© ${new Date().getUTCFullYear()} ${esc(company)}</span>
 <a href="${esc(`/signup${carry(returnTo, { lang: other })}`)}" hreflang="${other}" lang="${other}">${esc(c.switchTo)}</a>

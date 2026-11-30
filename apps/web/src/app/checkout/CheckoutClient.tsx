@@ -1,5 +1,6 @@
 'use client';
 
+import { footerDisabledSlugs } from '../../templates/shared/display-helpers';
 import { focusFirstError } from '@/lib/focus-first-error';
 import { signedText } from '@/lib/bidi';
 import { randomUuid } from '@/lib/uuid';
@@ -2842,6 +2843,10 @@ export default function CheckoutClient() {
                     formatPrice={formatPrice}
                     belowMinimumOrder={belowMinimumOrder || goldPriceChanged}
                     isDemo={store.isDemo === true}
+                    disabledPolicySlugs={footerDisabledSlugs(
+                      store.disabledCmsSlugs,
+                      store.enabledFeatures
+                    )}
                     deliverySection={
                       checkoutDelivery ? (
                         <div data-error={!!deliveryWindowError}>

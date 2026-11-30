@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
+  BRAND,
   matchStoreSuffix,
   pickStudioLang,
   renderStudioPage,
@@ -9,13 +10,15 @@ import {
 } from '@ebda/shared';
 
 /**
- * A bare label under `.ebda.app` (e.g. `crm`, `erp`, `whatsapp`, `app`, `ab`) that no Worker serves, or `null`
+ * A bare label under `.ebda.app` (never the store zone; e.g. `crm`, `erp`, `whatsapp`, `app`, `ab`) that no Worker serves, or `null`
  * for anything else (IPs, junk, multi-label names, other zones), which stay a plain 404.
  */
 export function studioLabel(hostname: string): string | null {
   const host = hostname.split(':')[0].toLowerCase().replace(/\.$/, '');
   const suffix = matchStoreSuffix(host);
-  if (!suffix) return null;
+  // Only the PLATFORM zone has studio/product labels. Under the store zone (`<x>.myebda.com`) a reserved or unknown label is a
+  // plain 404 "no such store": never a studio page and never a redirect to a product host (Ruling MYEBDA-LAYOUT-1).
+  if (!suffix || suffix !== `.${BRAND.domains.marketing}`) return null;
   const label = host.slice(0, -suffix.length);
   return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label) ? label : null;
 }
