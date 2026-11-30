@@ -224,7 +224,7 @@
         "storeName": "اسم المتجر",
         "urlSlug": "معرّف الرابط",
         "slugPlaceholder": "my-store-name",
-        "slugHint": "متجرك هيبقى على: {slug}.ebda.app",
+        "slugHint": "متجرك هيبقى على: {slug}{suffix}",
         "slugHintPlaceholder": "your-slug",
         "plan": "الباقة",
         "status": "الحالة",

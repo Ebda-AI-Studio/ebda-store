@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
-  BRAND,
+  matchStoreSuffix,
   pickStudioLang,
   renderStudioPage,
   STUDIO_PAGE_HEADERS,
@@ -14,8 +14,8 @@ import {
  */
 export function studioLabel(hostname: string): string | null {
   const host = hostname.split(':')[0].toLowerCase().replace(/\.$/, '');
-  const suffix = BRAND.domains.storeSuffix;
-  if (!host.endsWith(suffix)) return null;
+  const suffix = matchStoreSuffix(host);
+  if (!suffix) return null;
   const label = host.slice(0, -suffix.length);
   return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label) ? label : null;
 }
