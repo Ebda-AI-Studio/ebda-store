@@ -65,9 +65,10 @@ export async function withLocalized404(
     const text = await page.text();
     if (text.includes(SHELL)) return passthrough();
     const headers = new Headers(page.headers);
-    headers.delete('content-length');
-    // The 404 must not be stored as a page of the requested URL by anything that keyed the marker.
-    if (!headers.has('cache-control')) headers.set('cache-control', 'private, no-store');
+    // Headers of a DIFFERENT url's render: no validators, no length, and never a shared-cache lifetime, so nothing can
+    // store this 404 as the page of the requested URL (a product created later must not stay a 404).
+    for (const h of ['content-length', 'etag', 'last-modified']) headers.delete(h);
+    headers.set('cache-control', 'private, no-store');
     return new Response(request.method === 'HEAD' ? null : text, { status: 404, headers });
   } catch {
     return passthrough();

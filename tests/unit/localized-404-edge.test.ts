@@ -7,11 +7,7 @@
  * The origin below behaves like that Next: the marker (unknown) path renders the localized page, every dynamic miss is the shell.
  */
 import { describe, it, expect } from 'vitest';
-import {
-  withLocalized404,
-  markerRequest,
-  NOT_FOUND_MARKER,
-} from '../../apps/web/localized-404-edge';
+import { withLocalized404 } from '../../apps/web/localized-404-edge';
 
 const NOT_FOUND_MARKER = 'ebda-not-found-marker';
 const SHELL =
@@ -32,7 +28,10 @@ async function nextLike(r: Request): Promise<Response> {
   const { pathname } = new URL(r.url);
   const lang = pathname.startsWith('/ar') ? 'ar' : 'en';
   if (pathname.endsWith(`/${NOT_FOUND_MARKER}`)) {
-    return new Response(page(lang), { status: 404, headers: { ...html, 'x-from': 'marker' } });
+    return new Response(page(lang), {
+      status: 404,
+      headers: { ...html, 'x-from': 'marker', 'cache-control': 'public, s-maxage=60', etag: '"m"' },
+    });
   }
   return new Response(SHELL, { status: 404, headers: html });
 }
@@ -71,6 +70,8 @@ describe('localized 404 for a thrown notFound()', () => {
     seen.length = 0;
     const res = await run(get('https://demo.ebda.app/ar/products/nope-xyz'));
     expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('etag')).toBeNull();
     expect(await res.text()).toContain('lang="ar" dir="rtl"');
     expect(new URL(seen[seen.length - 1].url).host).toBe('demo.ebda.app');
   });
@@ -102,6 +103,7 @@ describe('localized 404 for a thrown notFound()', () => {
     const res = await run(get('https://s.example/en/products/x', { method: 'HEAD' }));
     expect(res.status).toBe(404);
     expect(res.headers.get('x-from')).toBe('marker');
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
     expect(await res.text()).toBe('');
   });
 
