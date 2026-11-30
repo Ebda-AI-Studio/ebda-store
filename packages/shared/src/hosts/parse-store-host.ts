@@ -1,4 +1,4 @@
-import { BRAND, matchStoreSuffix } from '../brand';
+import { BRAND, isUntrustedStoreHost, matchStoreSuffix } from '../brand';
 import { isReservedSlug } from './reserved-slugs';
 import { validateStoreSlugFormat } from './slug';
 
@@ -124,7 +124,10 @@ export function parseStoreHost(
   const apex = BRAND.domains.marketing;
   if (host === apex) return { kind: 'platform', app: 'marketing' };
 
-  // The bare store base domain (`ebda.store`) is ours but is never a store.
+  // Under an accepted store suffix that is not trusted yet (the ebda.store zone flag is off), or the bare store base
+  // domain: never a store and never a custom domain. Fail closed, no database lookup (Ruling DOMAINS-1).
+  if (isUntrustedStoreHost(host)) return { kind: 'invalid' };
+  // The bare store base domain of a trusted zone is ours but is never a store.
   if (BRAND.domains.acceptedStoreSuffixes.some(s => host === s.slice(1))) {
     return { kind: 'platform', app: 'marketing' };
   }

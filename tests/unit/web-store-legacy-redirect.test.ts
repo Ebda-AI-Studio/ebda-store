@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { BRAND } from '../../packages/shared/src/brand';
 import { middleware } from '../../apps/web/middleware';
@@ -10,6 +10,12 @@ const legacyHost =
   BRAND.domains.storeSuffix === '.ebda.store' ? 'amelia.ebda.app' : 'amelia.ebda.store';
 
 describe('web middleware legacy store host', () => {
+  beforeEach(() => {
+    process.env.EBDA_STORE_ZONE_ENABLED = 'true';
+  });
+  afterEach(() => {
+    delete process.env.EBDA_STORE_ZONE_ENABLED;
+  });
   it('does not redirect while the flag is off', () => {
     delete process.env.LEGACY_STORE_HOST_REDIRECT;
     const res = middleware(req(legacyHost, '/ar?x=1'));

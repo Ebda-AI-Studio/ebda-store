@@ -381,39 +381,77 @@ export function storeOrigin(slug: string): string {
   return brandUrl(storeHost(slug));
 }
 
-/** The accepted store suffixes (canonical first), de-duplicated. */
-export function storeSuffixes(): string[] {
+/** The env var that arms every `.ebda.store` trust decision. Default OFF: nothing under ebda.store is trusted until Ahmad's zone is live. */
+export const STORE_ZONE_ENV = 'EBDA_STORE_ZONE_ENABLED';
+
+type EnvLike = Record<string, string | undefined>;
+const ambientEnv = (): EnvLike | undefined =>
+  typeof process !== 'undefined' ? (process.env as EnvLike) : undefined;
+
+/** True only when the env var is exactly `true`. Read per call (Workers expose env at request time, never at module scope). */
+export function storeZoneEnabled(env?: EnvLike): boolean {
+  return (env ?? ambientEnv())?.[STORE_ZONE_ENV] === 'true';
+}
+
+/**
+ * Store suffixes this deployment TRUSTS (Ruling DOMAINS-1, review of #1163): the canonical suffix, plus every accepted
+ * suffix that lives in a zone we already own (`.ebda.app`), plus the others only while `EBDA_STORE_ZONE_ENABLED=true`.
+ * With the flag off `.ebda.store` is not here, so the resolver, credentialed CORS, every CSP source list, cache purges and
+ * the redirect all ignore it. EVERY call site that trusts a store suffix reads this; none reads `acceptedStoreSuffixes`
+ * directly except the own-host guard below (which is deliberately wider, never narrower).
+ */
+export function storeSuffixes(env?: EnvLike): string[] {
   const d = BRAND.domains;
-  return [d.storeSuffix, ...d.acceptedStoreSuffixes.filter(s => s !== d.storeSuffix)];
+  const enabled = storeZoneEnabled(env);
+  const ownZone = `.${d.marketing}`;
+  const trusted = d.acceptedStoreSuffixes.filter(s => s === ownZone || enabled);
+  return [d.storeSuffix, ...trusted.filter(s => s !== d.storeSuffix)];
 }
 
-/** The accepted store suffix `host` ends with (port stripped, case-insensitive), or null. */
-export function matchStoreSuffix(host: string | null | undefined): string | null {
+const normalizeHostForSuffix = (host: string) =>
+  host.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+
+/** The TRUSTED store suffix `host` ends with (port stripped, case-insensitive), or null. */
+export function matchStoreSuffix(host: string | null | undefined, env?: EnvLike): string | null {
   if (!host) return null;
-  const h = host.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
-  return storeSuffixes().find(s => h.endsWith(s)) ?? null;
+  const h = normalizeHostForSuffix(host);
+  return storeSuffixes(env).find(s => h.endsWith(s)) ?? null;
 }
 
-/** True when `host` is a free store host under a suffix that is NOT the canonical one (the 301 source). */
-export function isLegacyStoreHost(host: string | null | undefined): boolean {
-  const m = matchStoreSuffix(host);
+/**
+ * True when `host` is the bare store base domain or sits under an accepted suffix that is NOT trusted right now
+ * (`<x>.ebda.store` while the zone flag is off). Such a host is never a store, never a custom domain: fail closed.
+ */
+export function isUntrustedStoreHost(host: string | null | undefined, env?: EnvLike): boolean {
+  if (!host) return false;
+  const h = normalizeHostForSuffix(host);
+  const trusted = storeSuffixes(env);
+  return BRAND.domains.acceptedStoreSuffixes
+    .filter(s => !trusted.includes(s))
+    .some(s => h === s.slice(1) || h.endsWith(s));
+}
+
+/** True when `host` is a free store host under a trusted suffix that is NOT the canonical one (the 301 source). */
+export function isLegacyStoreHost(host: string | null | undefined, env?: EnvLike): boolean {
+  const m = matchStoreSuffix(host, env);
   return m !== null && m !== BRAND.domains.storeSuffix;
 }
 
 /**
- * True for our own hosts: the apex, the company home, or any host under an accepted store suffix or `.ebda.app`
- * (port stripped, case-insensitive). Used as an SSRF/own-host guard, so it covers every zone we own.
+ * True for hosts we own or reserve: the apex, the company home, any host under them, and every ACCEPTED store suffix
+ * (trusted or not: this is an own-host guard, so it stays wide whatever the flag says). Used by the webhook SSRF guard and
+ * to refuse brand hosts as merchant custom domains. Port stripped, case-insensitive, one trailing dot ignored.
  */
 export function isBrandHost(host: string | null | undefined): boolean {
   if (!host) return false;
-  const h = host.toLowerCase().replace(/:\d+$/, '');
+  const h = normalizeHostForSuffix(host);
   const d = BRAND.domains;
   return (
     h === d.marketing ||
     h === d.company ||
     h.endsWith(`.${d.company}`) ||
     h.endsWith(`.${d.marketing}`) ||
-    matchStoreSuffix(h) !== null
+    d.acceptedStoreSuffixes.some(s => h === s.slice(1) || h.endsWith(s))
   );
 }
 
