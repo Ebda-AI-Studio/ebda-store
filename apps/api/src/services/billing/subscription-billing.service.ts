@@ -84,6 +84,7 @@ import {
   addIntervalAnchored,
   intervalOfPeriod,
 } from './period';
+import { CLEAR_PENDING_PLAN_CHANGE } from './pending-change';
 import { runBillingEffects, type BillingEffect } from './billing-notify';
 import {
   grantedCarryMs,
@@ -2136,7 +2137,7 @@ export async function cancelSubscription(args: {
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { cancelAtPeriodEnd: true, pendingPlanCode: null },
+      data: { cancelAtPeriodEnd: true, ...CLEAR_PENDING_PLAN_CHANGE },
     })
   );
   return { mode: 'at_period_end', effectiveAt: sub.currentPeriodEnd };
@@ -2155,7 +2156,7 @@ export async function resumeSubscription(args: { storeId: string }): Promise<voi
       where: { storeId: args.storeId },
       data: {
         cancelAtPeriodEnd: false,
-        pendingPlanCode: null,
+        ...CLEAR_PENDING_PLAN_CHANGE,
         ...(sub.pendingPlanCode && restored ? { billingInterval: restored } : {}),
       },
     })
