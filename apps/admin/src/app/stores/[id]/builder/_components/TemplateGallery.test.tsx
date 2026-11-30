@@ -25,7 +25,8 @@ vi.mock('@/i18n/useT', () => ({
   useT: () => Object.assign((k: string) => k, { has: () => true }),
 }));
 
-import { TemplateGallery, httpsOnly } from './TemplateGallery';
+import { TemplateGallery } from './TemplateGallery';
+import { httpsOnly } from '../_lib/https-only';
 
 const scrolled = vi.fn();
 beforeAll(() => {

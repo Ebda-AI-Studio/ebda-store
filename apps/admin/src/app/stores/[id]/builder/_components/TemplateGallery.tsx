@@ -26,6 +26,7 @@ import {
   pickerTabs,
   type PickerTab,
 } from '@/components/looks/LookTabs';
+import { httpsOnly } from '../_lib/https-only';
 import { useRestoreFocus } from '../_lib/use-restore-focus';
 import type { LookDesignChoice } from './LookSwitchPane';
 
@@ -329,16 +330,6 @@ function DetailPane({
       </aside>
     </>
   );
-}
-
-/** A demo link opens only over https: anything else (javascript:, http:, a malformed value) is not shown. */
-export function httpsOnly(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-  try {
-    return new URL(url).protocol === 'https:' ? url : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** The product page and mobile home crops; one that fails to load is dropped, never a broken image. */
