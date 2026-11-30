@@ -12,6 +12,7 @@ import merchantKeyRoutes from '@api/routes/merchant-key.routes';
 import agentCredentialRoutes from '@api/routes/agent-credential.routes';
 import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
 import staffRoutes from '@api/routes/staff.routes';
+import affiliateRoutes from '@api/routes/affiliate.routes';
 import notificationRoutes from '@api/routes/notification.routes';
 import { requireRecentLogin, STEP_UP_MAX_AGE_SECONDS } from '@api/middleware/require-mfa';
 
@@ -70,6 +71,12 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
   { family: 'staff', router: staffRoutes, method: 'post', path: '/' },
   { family: 'staff', router: staffRoutes, method: 'delete', path: '/invites/:inviteId' },
   { family: 'staff', router: staffRoutes, method: 'delete', path: '/:userId' },
+  {
+    family: 'affiliate payout release',
+    router: affiliateRoutes,
+    method: 'post',
+    path: '/:storeId/affiliates/:id/payouts',
+  },
   {
     family: 'notification channels',
     router: notificationRoutes,
