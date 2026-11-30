@@ -3290,34 +3290,6 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- real product screenshot in a minimal hairline frame (no device bezel) ---------- */
-.shot {
-  margin: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  background: var(--panel);
-}
-.shot img {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1280 / 760;
-}
-@media (max-width: 700px) {
-  .shot img {
-    aspect-ratio: 390 / 700; /* the phone crop (390x700 at 3x) replaces the desktop one */
-    object-fit: cover;
-  }
-}
-.shot figcaption {
-  padding: 10px 14px;
-  border-top: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-
 /* ---------- "Ebda AI at work": the signature (real HTML UI, RTL-native, scroll-stepped) ----------
    Silver = working, gold = done. Without scroll timelines, or under reduced motion, it is the finished state, static. Only
    opacity and transform animate. */
