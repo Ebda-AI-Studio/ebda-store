@@ -382,7 +382,7 @@ export function storeOrigin(slug: string): string {
 }
 
 /** The env var that arms every `.ebda.store` trust decision. Default OFF: nothing under ebda.store is trusted until Ahmad's zone is live. */
-export const STORE_ZONE_ENV = 'EBDA_STORE_ZONE_ENABLED';
+const STORE_ZONE_ENV = 'EBDA_STORE_ZONE_ENABLED';
 
 type EnvLike = Record<string, string | undefined>;
 const ambientEnv = (): EnvLike | undefined =>
