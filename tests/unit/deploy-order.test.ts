@@ -42,6 +42,41 @@ describe('the order table', () => {
         expect(order).not.toMatch(/wrangler (deploy|rollback)/);
         expect(order).not.toMatch(/npm ci/);
       });
+      const waitStep = () => {
+        const steps = order.split(/^ {6}- /m).slice(1);
+        return steps.filter(st => st.includes('scripts/ci/deploy-order.mjs'));
+      };
+      const ifLine = (block: string) => /^ {4}if: (.*)$/m.exec(block)?.[1];
+      it('exactly one wait step, and its run line cannot be swallowed', () => {
+        const [step, ...extra] = waitStep();
+        expect(step, 'wait step missing').toBeDefined();
+        expect(extra).toHaveLength(0);
+        const run = /^(?: {8})?run: (.*)$/m.exec(step)?.[1] ?? '';
+        expect(run.startsWith('node scripts/ci/deploy-order.mjs')).toBe(true);
+        expect(run).not.toMatch(/\|\||;|&&|\|\s|\btrue\b|\bexit 0\b/);
+        expect(step).not.toMatch(/^(?: {8})?if:/m);
+        expect(step).not.toMatch(/continue-on-error/);
+      });
+      it('neither the order job nor any of its steps can continue on error', () => {
+        expect(order).not.toMatch(/continue-on-error/);
+      });
+      it('the order job runs under exactly the same `if:` as the deploy job', () => {
+        expect(ifLine(order)).toBeDefined();
+        expect(ifLine(order)).toBe(ifLine(deploy));
+      });
+      it('the wait window is positive and shorter than the order job timeout', () => {
+        const window = Number(/--window (\d+)/.exec(order)?.[1]);
+        const timeoutMin = Number(/^ {4}timeout-minutes:\s*(\d+)/m.exec(order)?.[1]);
+        expect(window).toBeGreaterThan(0);
+        expect(window).toBeLessThan(timeoutMin * 60);
+        expect(window).toBeGreaterThanOrEqual(600);
+      });
+      it('notify-failure pages when the order job fails, not only the deploy', () => {
+        const n = jobBlock(text, 'notify-failure');
+        expect(n).toMatch(/^ {4}needs: \[[^\]]*\border\b[^\]]*\]/m);
+        expect(n).toMatch(/needs\.order\.result == 'failure'/);
+        expect(n).toMatch(/needs\.deploy\.result == 'failure'/);
+      });
       it.each(preds)(
         'predecessor $after reports its commit on /health and has a push.paths list',
         p => {
@@ -72,6 +107,19 @@ describe('predecessorsToWaitFor reads the predecessor workflow path list (one de
     const globs = triggerPaths(read('accounts')).filter((g: string) => g.startsWith('apps/'));
     expect(globs.length).toBeGreaterThan(0);
     for (const glob of globs) expect(run([glob.replace('**', 'x.ts')]), glob).toEqual(['accounts']);
+  });
+  it('a push changing only the accounts workflow file still triggers it (GitHub does; deploy-plan then decides)', () => {
+    expect(run(['.github/workflows/cf-accounts-deploy.yml'])).toEqual(['accounts']);
+  });
+  it('honours the plan verdict: accounts triggered but not deploying means no wait', () => {
+    const w = predecessorsToWaitFor(
+      { app: 'api', event: 'push', before: 'b'.repeat(40), sha: SHA },
+      {
+        changedFiles: () => ['apps/accounts/src/app.ts'],
+        computePlan: () => ({ deploy: false, reason: 'skip' }),
+      }
+    );
+    expect(w).toEqual([]);
   });
   it('does not wait when accounts is untouched, or on workflow_dispatch', () => {
     expect(run(['apps/api/src/x.ts'])).toEqual([]);

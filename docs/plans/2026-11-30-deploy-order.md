@@ -6,3 +6,5 @@
 - **Done:** `tests/unit/deploy-order.test.ts` green and red when the `order` job or `needs: [plan, order]` is removed; existing deploy tests green.
 
 Design: pairs live in `scripts/ci/deploy-order.json` ("X deploys after Y"). `scripts/ci/deploy-order.mjs` reads Y's `push.paths` from its own workflow file (one definition, nothing copied) plus Y's deploy-plan verdict, then polls Y's /health. A new `order` job in `cf-api-deploy.yml` runs it; `deploy` needs it. Adding admin or orders later = one JSON entry plus an `order` job.
+
+Operator: when the accounts deploy is red, re-run the accounts run for that sha, or `workflow_dispatch` the API deploy (it never waits). A refused API deploy pages through `notify-failure` like a failed deploy.

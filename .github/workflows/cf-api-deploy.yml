@@ -160,10 +160,11 @@ jobs:
 
   # OPS-5: a failed deploy used to be silent (the storefront stayed on an old build for days). Alerts the Telegram bridge;
   # no secrets configured = skip, never fail.
+  # DEPLOY-ORDER-1: an `order` failure (accounts not live on this sha in time) is an out-of-order refusal and pages like a failed deploy.
   notify-failure:
     name: Notify on deploy failure
-    needs: [deploy]
-    if: always() && needs.deploy.result == 'failure'
+    needs: [order, deploy]
+    if: always() && (needs.deploy.result == 'failure' || needs.order.result == 'failure')
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 2
     steps:
