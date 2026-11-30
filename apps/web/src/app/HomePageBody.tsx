@@ -24,6 +24,7 @@ import { emitZoneCss } from '../lib/emit-zone-css';
 import { buildThemeStyleTag } from '../lib/theme-css';
 import { canBuyNow, inStockNow } from '../lib/can-buy-now';
 import { demoHomeDefinition } from '../lib/demo-home';
+import { documentSectionRefs, unhideForFetch } from './builder-fetch-doc';
 
 /**
  * Homepage body — extracted 2026-07-12 (tenant-cacheable routing, Phase 1)
@@ -85,51 +86,6 @@ function fetchHomeCategories(
   })
     .then(r => (r.ok ? r.json() : null))
     .catch(() => null);
-}
-
-/** Refs of the document-only product sections (category slug → fetch cap, product ids),
- *  including every shop-the-look `look` block's pieces (loaded into `extraProducts`). */
-function documentSectionRefs(def: PageDefinition | undefined): {
-  categories: Array<[string, number]>;
-  productIds: string[];
-  newest: number;
-  bestSellers: number;
-  /** A document section reads the `on_sale` source (Phase B2): load the deals row. */
-  onSale: boolean;
-} {
-  const categories: Array<[string, number]> = [];
-  const productIds: string[] = [];
-  let newest = 0;
-  let bestSellers = 0;
-  let onSale = false;
-  for (const n of def?.sections ?? []) {
-    if (n.hidden === true) continue;
-    // Shop-the-look pieces and routine-step products (Phase B3) are product refs held in blocks.
-    if (n.type === 'shop-the-look' || n.type === 'steps') {
-      for (const b of n.blocks ?? []) {
-        const ids = (b.settings as { productIds?: unknown }).productIds;
-        if (b.hidden !== true && Array.isArray(ids))
-          for (const id of ids) if (typeof id === 'string') productIds.push(id);
-      }
-      continue;
-    }
-    if (n.type !== 'featured-collection' && n.type !== 'product-spotlight') continue;
-    const s = n.settings as {
-      productSource?: string;
-      categorySlug?: unknown;
-      manualProductIds?: unknown;
-    };
-    if (s.productSource === 'category' && typeof s.categorySlug === 'string' && s.categorySlug)
-      categories.push([s.categorySlug, 24]);
-    if (s.productSource === 'manual' && Array.isArray(s.manualProductIds))
-      for (const id of s.manualProductIds) if (typeof id === 'string') productIds.push(id);
-    const limit = Math.min(24, Number((n.settings as { limit?: unknown }).limit) || 8);
-    // newest is also every section's empty-match fallback, so it is always loaded.
-    newest = Math.max(newest, limit);
-    if (s.productSource === 'best_seller') bestSellers = Math.max(bestSellers, limit);
-    if (s.productSource === 'on_sale') onSale = true;
-  }
-  return { categories, productIds, newest, bestSellers, onSale };
 }
 
 async function fetchHomepageData(
@@ -498,6 +454,10 @@ export async function HomePageBody({
   // Builder canvas: the DRAFT drives everything the page fetches and the
   // chrome reads (a draft carousel must load its own products), projected
   // onto the legacy shape the fetchers understand. The demo mix is projected the same way.
+  // Data is fetched for the document with every hide flag cleared: the canvas can un-hide any
+  // section after load (live, over postMessage), and a section nobody fetched for would reappear
+  // empty. `fetchLayout` is that fetch projection only; chrome and render read the real `layout`.
+  const fetchDefinition = builderDefinition ? unhideForFetch(builderDefinition) : undefined;
   const layout = builderDefinition
     ? definitionToLayout(builderDefinition)
     : demoMixed && homeDefinition
@@ -522,12 +482,12 @@ export async function HomePageBody({
     tags,
   } = await fetchHomepageData(
     store,
-    layout,
+    fetchDefinition ? definitionToLayout(fetchDefinition) : layout,
     {
       featured: featuredPromise,
       categories: categoriesPromise,
     },
-    documentSectionRefs(builderDefinition ?? homeDefinition)
+    documentSectionRefs(fetchDefinition ?? homeDefinition)
   );
 
   const siteUrl = storeAbsoluteUrl(store, '');
