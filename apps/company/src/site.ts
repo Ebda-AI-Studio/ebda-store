@@ -7,7 +7,6 @@ export const LOCALES: readonly Locale[] = ['ar', 'en'] as const;
 export const SITE_URL = brandUrl(BRAND.domains.company);
 /** Product + legal origins on ebda.app (the products zone). */
 const PRODUCTS_URL = brandUrl(BRAND.domains.marketing);
-export const STORE_SIGNUP_URL = `${brandUrl(BRAND.domains.storeApp)}/signup`;
 export const CHAT_URL = brandUrl(BRAND.domains.whatsappApp);
 export const API_URL = brandUrl(BRAND.domains.api);
 export const CONTACT_ENDPOINT = `${API_URL}/api/v1/public/contact/enquiry`;

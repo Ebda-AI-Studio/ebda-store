@@ -20,10 +20,8 @@ import { CONTACT_FORM_COPY } from './contact-form-copy';
 import { SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
 import { LINE_UI, SERVICES_PAGE } from './services-page';
 import {
-  CHAT_URL,
   CONTACT_ENDPOINT,
   SITE_URL,
-  STORE_SIGNUP_URL,
   absoluteUrl,
   chatPageUrl,
   legalUrl,
@@ -293,7 +291,6 @@ function productPanels(l: Locale): string {
 function home(l: Locale): Page {
   const c = COPY[l],
     h = c.home;
-  const storeName = h.store.name;
   const main = `
 <section class="hero"><div class="wrap">
 <div class="hero-copy"><p class="mono-label">${h.label}</p><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p>

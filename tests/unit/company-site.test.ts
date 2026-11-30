@@ -69,7 +69,7 @@ describe('company site pages', () => {
       expect(
         html
           .replace(/<script.*?<\/script>/gs, '')
-          .replace(/<a class="ebda-social-chip".*?<\/a>/gs, ''),
+          .replace(/<a class="ebda-social-link".*?<\/a>/gs, ''),
         f
       ).not.toMatch(/cloudflare|gemini|posthog|facebook/i);
     }
@@ -153,11 +153,18 @@ describe('company site pages', () => {
     }
   });
 
-  it('social chips: official marks, only real profiles, accessible name, new tab with noopener, no X', () => {
+  it('social links: bare official marks, once per page, only real profiles, accessible name, new tab with noopener, no X', () => {
     const ar = read('contact/index.html');
+    // one social-links group per page, in the footer; no chip frame
+    for (const f of walk(OUT).filter(f => f.endsWith('.html'))) {
+      const html = readFileSync(f, 'utf8');
+      expect((html.match(/<nav class="ebda-social"/g) ?? []).length, f).toBe(1);
+      expect(html, f).not.toContain('ebda-social-chip');
+    }
+    expect(ar).not.toContain('<h2>تابعنا</h2>');
     const chips = [
       ...ar.matchAll(
-        /<a class="ebda-social-chip" href="([^"]+)" aria-label="([^"]+)" rel="me noopener" target="_blank">/g
+        /<a class="ebda-social-link" href="([^"]+)" aria-label="([^"]+)" rel="me noopener" target="_blank">/g
       ),
     ];
     const urls = chips.map(c => c[1]);
@@ -169,8 +176,9 @@ describe('company site pages', () => {
     for (const hex of ['#FF0069', '#0866FF', '#0A66C2', '#FF0000', '#25D366', '#000000'])
       expect(ar).toContain(`fill="${hex}"`);
     expect(read('site.css')).toMatch(
-      /\.ebda-social-chip\s*\{[^}]*inline-size:\s*var\(--ebda-chip-size\)/s
+      /\.ebda-social-link\s*\{[^}]*inline-size:\s*var\(--ebda-chip-size\)/s
     );
+    expect(read('site.css')).not.toMatch(/\.ebda-social-chip\s*\{/);
     expect(read('site.css')).toContain('--ebda-chip-size: 44px');
   });
 });
