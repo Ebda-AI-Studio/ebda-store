@@ -262,7 +262,7 @@
 @media (min-width: 900px) {
   .sf-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 24px;
+    gap: 32px 20px;
   }
   .sf-col-legal {
     grid-column: auto;
@@ -341,14 +341,22 @@
   white-space: nowrap;
 }
 .sf-col h2 {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: #cba873;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a9b1af;
   margin: 0 0 6px;
 }
 html[lang='ar'] .sf-col h2 {
   letter-spacing: 0;
+}
+@media (min-width: 900px) {
+  .sf-col {
+    border-inline-start: 1px solid #2f3435;
+    padding-inline-start: 20px;
+  }
 }
 .sf-col ul {
   list-style: none;

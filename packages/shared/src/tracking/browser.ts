@@ -277,7 +277,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;display:flex;align-items:center;gap:${compact ? 8 : 16}px;` +
       `background:${BRAND.colors.night};color:#fff;border-top:1px solid rgba(255,255,255,.18);` +
       `padding:${compact ? '8px 12px' : '6px 24px'};font:${compact ? '12px/1.4' : '14px/1.5'} ${BRAND.fonts.stacks.arabic}`;
-    const linkCss = `color:${BRAND.colors.gold};text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:7px 6px;margin:-7px -6px;font:inherit;cursor:pointer`; // 32px target, line box unchanged (tap-target floor)
+    const linkCss = `color:${BRAND.colors.gold};text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:13px 6px;margin:-13px -6px;font:inherit;cursor:pointer`; // 44px target, line box unchanged (tap-target floor)
     const p = doc.createElement('p');
     p.style.cssText = 'margin:0;flex:1 1 auto;min-width:0';
     p.textContent = `${t.text} `;

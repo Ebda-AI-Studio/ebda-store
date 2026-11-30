@@ -10,7 +10,7 @@ import path from 'node:path';
 // RootShell loads its fonts through next/font, which only exists inside the Next compiler.
 vi.mock('next/font/google', () => {
   const font = () => ({ className: '', variable: '', style: {} });
-  return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font };
+  return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font, IBM_Plex_Mono: font };
 });
 import { pageJsonLd } from '../../apps/marketing/src/lib/seo';
 import { SITE_URL } from '../../apps/marketing/src/lib/site';

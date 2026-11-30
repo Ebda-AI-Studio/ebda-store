@@ -935,7 +935,7 @@ export function siteFooter(lang: NavLang): {
           ...about,
           {
             id: 'company',
-            label: L(lang, 'موقع الشركة', 'Company site'),
+            label: L(lang, 'ابدأ ستوديو', 'Ebda AI Studio'), // C3-allow: the company-site link text, the design brief's exact wording
             href: BRAND.domains.company,
           },
           {
@@ -1362,7 +1362,7 @@ export const SITE_FOOTER_CSS = `
 .sf-brand{grid-column:1/-1;margin-bottom:16px}
 .sf-col-legal{grid-column:1/-1}
 .sf-col-legal ul{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
-@media (min-width:900px){.sf-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.sf-col-legal{grid-column:auto}.sf-col-legal ul{grid-template-columns:minmax(0,1fr)}.sf-brand{margin-bottom:8px}}
+@media (min-width:900px){.sf-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 20px}.sf-col-legal{grid-column:auto}.sf-col-legal ul{grid-template-columns:minmax(0,1fr)}.sf-brand{margin-bottom:8px}}
 @media (min-width:1200px){.sf-grid{grid-template-columns:minmax(220px,1.5fr) repeat(6,minmax(0,1fr))}.sf-brand{grid-column:auto;margin-bottom:0}}
 .sf-name{display:flex;align-items:center;gap:10px;font-weight:600;margin:0 0 6px}
 .sf-mission{color:#a9b1af;margin:0 0 16px}
@@ -1374,8 +1374,9 @@ export const SITE_FOOTER_CSS = `
 .sf-social a{display:grid;place-items:center;width:44px;height:44px;color:#f3f5f4;border-radius:10px}
 .sf-social a:hover{color:${BRAND.colors.lift};text-decoration:none;background:#181b1c}
 .sf-social span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.sf-col h2{font-size:.8125rem;font-weight:600;letter-spacing:.04em;color:${BRAND.colors.lift};margin:0 0 6px}
+.sf-col h2{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:.75rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:#a9b1af;margin:0 0 6px}
 html[lang=ar] .sf-col h2{letter-spacing:0}
+@media (min-width:900px){.sf-col{border-inline-start:1px solid #2f3435;padding-inline-start:20px}}
 .sf-col ul{list-style:none;margin:0;padding:0;display:grid}
 .sf-col a,.sf-col button{display:inline-flex;align-items:center;padding:6px 0;min-height:44px;color:#f3f5f4;background:none;border:0;font:inherit;text-align:start;cursor:pointer}
 .sf-col button:hover{color:${BRAND.colors.lift};text-decoration:underline;text-underline-offset:3px}

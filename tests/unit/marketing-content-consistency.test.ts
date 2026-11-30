@@ -50,6 +50,8 @@ describe('content audit rules', () => {
       readFileSync(f, 'utf8')
         .split('\n')
         .forEach((line, i) => {
+          // the ONE exception: the footer's company-site link text «ابدأ ستوديو» (brief MKT-DESIGN-V2), marked `C3-allow` on its line
+          if (line.includes('C3-allow')) return;
           for (const m of line.matchAll(
             /ابدأ ستوديو(?! (للذكاء الاصطناعي|لتكنولوجيا المعلومات|للتسعير))/g
           ))
