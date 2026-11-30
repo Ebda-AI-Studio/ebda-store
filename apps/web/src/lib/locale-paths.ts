@@ -16,7 +16,7 @@
  * Missing, empty or unparseable = no store: it only ever fails closed.
  *
  * The middleware is synchronous and has no store, so it cannot answer "which language is the default". It therefore
- * only (a) rewrites a prefixed URL, (b) 301s a prefixed non-route (`/ar/nope`) to `/nope`, and (c) marks an unprefixed indexable URL
+ * only (a) rewrites a prefixed URL, (b) serves a prefixed unknown page (`/ar/nope`) under its prefix so the 404 keeps the language (only a real unprefixed route such as `/ar/robots.txt` 301s to the plain URL), and (c) marks an unprefixed indexable URL
  * `x-locale-pending`; the root layout, which has the store, turns that into the redirect (`pendingRedirect`).
  */
 
