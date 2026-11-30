@@ -18,6 +18,7 @@ import {
   readBaseline,
   renderMarkdown,
 } from '../../scripts/editor-audit/gen-matrix';
+import { expectNoStale } from '../helpers/ratchet';
 
 const root = path.resolve(__dirname, '../..');
 const live = buildMatrix();
@@ -66,8 +67,9 @@ describe('editor matrix', () => {
     expect(unaccepted.map(r => `${r.id} ${r.status}`)).toEqual([]);
     // a fixed row must leave the baseline, so the list only shrinks
     const stale = base.filter(b => byId.get(b.id)?.status !== b.status);
-    expect(stale.map(b => `${b.id} (${b.status} -> ${byId.get(b.id)?.status ?? 'gone'})`)).toEqual(
-      []
+    expectNoStale(
+      stale.map(b => `${b.id} (${b.status} -> ${byId.get(b.id)?.status ?? 'gone'})`),
+      'a fixed row must leave scripts/editor-audit/baseline.json'
     );
     for (const b of base) expect(b.reason.length).toBeGreaterThan(10);
   });

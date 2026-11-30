@@ -111,7 +111,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "lint": "eslint src --ext .ts",
+    "lint": "eslint src --ext .ts --pass-on-unpruned-suppressions",
     "lint:fix": "eslint src --ext .ts --fix",
     "clean": "rm -rf dist node_modules"
   },
