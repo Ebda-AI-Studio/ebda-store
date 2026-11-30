@@ -13,18 +13,18 @@ import { BRAND } from '@ebda/shared/brand';
 
 const K = {
   ar: {
-    looks: 'ثلاثة أشكال جاهزة',
+    looks: 'تلات أشكال جاهزة',
     start: 'افتح متجرك',
     demo: 'شوف متجر تجريبي',
     open: 'افتح الشكل',
     note: 'صور توضيحية',
-    from: 'بتبدأ من',
+    from: 'اشتراك شهري يبدأ من',
     perMonth: 'في الشهر',
     heroAlt: 'شكل متجر تجريبي بالقالب ده',
     gridAlt: 'صفحة المنتجات في متجر تجريبي بالقالب ده',
     factsLabel: 'الأسعار والشروط',
     commission: 'عمولة على الطلبات',
-    trial: 'ببلاش',
+    trial: 'تجربة مجانية',
     proofLabel: 'ليه ابدأ ستور',
     proof: [
       {
@@ -41,7 +41,7 @@ const K = {
     demo: 'See a demo store',
     open: 'Open this look',
     note: 'Illustrative photos',
-    from: 'Plans start at',
+    from: 'Monthly plans from',
     perMonth: 'a month',
     heroAlt: 'A demo store built on this template',
     gridAlt: 'The product listing of a demo store built on this template',
@@ -107,14 +107,12 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
                 {from > 0 && (
                   <div>
                     <dt>{k.from}</dt>
-                    <dd>
-                      {egp(locale, from / 100)} <small>{k.perMonth}</small>
-                    </dd>
+                    <dd>{egp(locale, from / 100)}</dd>
                   </div>
                 )}
               </dl>
             </div>
-            <ShotFrame name={`${tpl}-hero`} alt={k.heroAlt} w={1400} h={832} eager />
+            <ShotFrame name={`${tpl}-hero`} alt={k.heroAlt} eager />
           </div>
         </div>
         <div className="wrap page vt-body">
@@ -128,18 +126,19 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
           </ul>
           <section className="page-sec" aria-labelledby="looks-h">
             <h2 id="looks-h">{k.looks}</h2>
-            <ul className="more-list">
+            <ul className="vt-looks">
               {looks.map(l => (
                 <li key={l.id}>
-                  <b>{l.name}.</b> {l.idea}{' '}
-                  <a href={l.href}>
+                  <span className="vt-look-name">{l.name}</span>
+                  <span className="vt-look-idea">{l.idea}</span>
+                  <a href={l.href} className="vt-look-open">
                     {k.open}
                     <span className="sr-only"> {l.name}</span>
                   </a>
                 </li>
               ))}
             </ul>
-            <ShotFrame name={`${tpl}-grid`} alt={k.gridAlt} w={1400} h={832} />
+            <ShotFrame name={`${tpl}-grid`} alt={k.gridAlt} />
             <p className="muted small">{k.note}</p>
           </section>
           <p className="actions">

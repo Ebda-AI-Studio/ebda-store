@@ -823,6 +823,7 @@ export const COMPARE_PAGE: Record<
     asOf: string;
     updated: string;
     verify: string;
+    evenNote: string;
     cta: string;
     allFeatures: string;
     sourcesH: string;
@@ -836,6 +837,7 @@ export const COMPARE_PAGE: Record<
     colEbda: 'ابدأ ستور',
     asOf: `المقارنة بتاريخ ${COMPARE_AS_OF_AR}.`,
     updated: 'آخر تحديث',
+    evenNote: 'الصفوف اللي بتقولك «راجع موقعهم» معناها إننا مش متأكدين، فقارن بنفسك.',
     verify:
       'معلومات المنافسين مأخوذة من اللي منشور للعامة وبتتغير. راجع موقعهم الرسمي قبل ما تقرر.',
     cta: 'افتح متجرك',
@@ -854,6 +856,7 @@ export const COMPARE_PAGE: Record<
     colEbda: 'Ebda Store',
     asOf: `Comparison as of ${COMPARE_AS_OF}.`,
     updated: 'Last updated',
+    evenNote: 'Rows that say to check their site mean we are not sure, so compare yourself.',
     verify:
       'Competitor information comes from what is publicly published and changes over time. Check their official site before you decide.',
     cta: 'Open your store',

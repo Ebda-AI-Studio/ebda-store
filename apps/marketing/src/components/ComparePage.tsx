@@ -58,7 +58,9 @@ function Table({
                   </td>
                   <td data-label={def[locale].name}>
                     {cell.text[locale]}
-                    <span className="cmp-verdict"> · {k.verdict[cell.v]}</span>
+                    {cell.v !== 'even' && (
+                      <span className="cmp-verdict"> · {k.verdict[cell.v]}</span>
+                    )}
                   </td>
                 </tr>
               );
@@ -133,6 +135,7 @@ export function ComparePage({ locale, slug }: { locale: Locale; slug: CompareSlu
         </p>
         <Table locale={locale} slug={slug} rows={rows.strength} heading={k.strongH} id="strong-h" />
         <Table locale={locale} slug={slug} rows={rows.gap} heading={k.gapH} id="gap-h" />
+        <p className="muted small">{k.evenNote}</p>
         <p className="muted small">{k.verify}</p>
         <p className="actions">
           <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
