@@ -9,6 +9,9 @@ on:
     branches: [main]
     paths:
       - 'apps/api/**'
+      # build-time assets (docs/plans/2026-11-24-help-corpus-build-time.md): the help corpus module + capability registry are generated from these
+      - 'apps/help/content/**'
+      - 'capabilities/**'
       - 'packages/**'
       - 'package.json'
       - 'package-lock.json'
@@ -78,6 +81,8 @@ jobs:
           # No Hyperdrive id any more: the Worker has no Postgres (NEON-ZERO N-17, Ruling NZ-D23).
           test -n "$EBDA_KV_CACHE_ID" || { echo "::error::EBDA_KV_CACHE_ID is not set"; exit 1; }
       - run: npm ci
+      # build-time assets (docs/plans/2026-11-24-help-corpus-build-time.md): the git-ignored help corpus + registry the tsc/vitest steps below import
+      - run: node apps/api/scripts/build-help-corpus.mjs
       - run: npm run -w packages/shared build
       - run: npm run -w packages/database build
       - run: npx tsc --noEmit -p apps/api/tsconfig.json
@@ -110,7 +115,7 @@ jobs:
         # Ruling DEPLOY-TIMEOUT-1: a hung wrangler/OpenNext R2 populate must fail the step, not hold the runner.
         timeout-minutes: 10
         working-directory: apps/api
-        run: npx wrangler deploy --config .wrangler.deploy.jsonc --var BUILD_COMMIT_SHA:$GITHUB_SHA
+        run: npx wrangler deploy --config .wrangler.deploy.jsonc --var BUILD_COMMIT_SHA:$GITHUB_SHA --var "EBDA_STORE_ZONE_ENABLED:${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}"
       - name: Verify the live API, roll back automatically if it is unhealthy
         # M-007: `wrangler deploy` can upload the new version and still exit non-zero ("Some triggers failed to deploy"). The
         # verify/rollback step MUST still run then, or a half-deployed Worker is neither verified nor rolled back.
