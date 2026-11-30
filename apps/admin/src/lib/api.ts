@@ -746,7 +746,7 @@ async function apiRequestInner<T = unknown>(
         void handleStepUpRequired(() => accountsLogout());
       if (
         typeof window !== 'undefined' &&
-        errCode === 'MFA_SETUP_REQUIRED' &&
+        (errCode === 'MFA_SETUP_REQUIRED' || errCode === 'MFA_ENROLLMENT_REQUIRED') && // staff: AUTH-PASSKEY-1
         window.location.pathname !== '/account/security'
       ) {
         window.location.assign('/account/security');
