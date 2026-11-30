@@ -15,6 +15,7 @@ import {
 } from '@ebda/shared/contact-enquiry';
 import { COPY } from './copy';
 import { SOCIAL_ICONS } from './social-icons';
+import { chatExchangeHtml, orderTicketHtml, productPanelsHtml } from './product-panel';
 import { CONTACT_FORM_COPY } from './contact-form-copy';
 import { SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
 import { LINE_UI, SERVICES_PAGE } from './services-page';
@@ -75,7 +76,7 @@ const lineName = (l: Locale, id: LineId) => {
   return l === 'ar' ? x.ar : x.en;
 };
 
-/** Social chips: only profiles Ebda AI Studio has (BRAND.sameAs list + the studio WhatsApp line). Brand-coloured glyph on a neutral 44px chip. */
+/** Social links: only profiles Ebda AI Studio has (BRAND.sameAs list + the studio WhatsApp line). Bare brand glyphs, ONE row per page (the footer). */
 const SOCIAL_HOST: [string, keyof typeof SOCIAL_ICONS][] = [
   ['instagram.com', 'instagram'],
   ['facebook.com', 'facebook'],
@@ -101,22 +102,22 @@ const SOCIAL_NAME = {
     whatsapp: 'WhatsApp',
   },
 } as const;
-function socialChips(l: Locale): string {
+function socialLinks(l: Locale): string {
   const items: { id: keyof typeof SOCIAL_ICONS; url: string }[] = [];
   for (const [host, id] of SOCIAL_HOST) {
     const url = SOCIAL_SAME_AS.find(u => new URL(u).hostname.endsWith(host));
     if (url) items.push({ id, url });
   }
   if (BRAND.contact.whatsapp) items.push({ id: 'whatsapp', url: whatsappUrl() });
-  const chip = ({ id, url }: (typeof items)[number]) => {
+  const link = ({ id, url }: (typeof items)[number]) => {
     const ic = SOCIAL_ICONS[id];
     const label =
       l === 'ar'
         ? `${SOCIAL_NAME.ar[id]} ${BRAND.company.shortNameAr}`
         : `${BRAND.company.shortNameEn} on ${SOCIAL_NAME.en[id]}`;
-    return `<a class="ebda-social-chip" href="${esc(url)}" aria-label="${esc(label)}" rel="me noopener" target="_blank"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="${ic.hex}" d="${ic.path}"/></svg></a>`;
+    return `<a class="ebda-social-link" href="${esc(url)}" aria-label="${esc(label)}" rel="me noopener" target="_blank"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="${ic.hex}" d="${ic.path}"/></svg></a>`;
   };
-  return `<nav class="ebda-social" aria-label="${l === 'ar' ? 'حساباتنا' : 'Our profiles'}">${items.map(chip).join('')}</nav>`;
+  return `<nav class="ebda-social" aria-label="${l === 'ar' ? 'حساباتنا' : 'Our profiles'}">${items.map(link).join('')}</nav>`;
 }
 
 /** System journey (design language v2.1 pattern; foundation-consumer TODO: use journeyHtml from @ebda/foundation once #201 ships, this adds the product tag). Real text in an <ol>, icons authored, no photo. */
@@ -224,7 +225,7 @@ function footer(l: Locale) {
     `<div><h2>${h}</h2><ul>${items.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('')}</ul></div>`;
   const year = new Date().getUTCFullYear();
   return `<footer class="foot"><div class="wrap foot-in">
-<div class="foot-brand"><p class="foot-name">${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</p><p>${c.tag}</p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p>${socialChips(l)}</div>
+<div class="foot-brand"><p class="foot-name">${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</p><p>${c.tag}</p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p>${socialLinks(l)}</div>
 ${col(c.studio, [
   [nav.about, pagePath(l, 'about')],
   [nav.contact, pagePath(l, 'contact')],
@@ -261,6 +262,33 @@ const ph = (name: string, alt: string, l: Locale, hero = false, sizes?: string) 
   return `<figure class="ph${hero ? ' ph-hero' : ''}"><img src="/services/${name}-640.webp" srcset="/services/${name}-640.webp 640w, /services/${name}-${w}.webp ${w}w" sizes="${sizes ?? (hero ? '(min-width: 900px) 40vw, 92vw' : '(min-width: 900px) 50vw, 92vw')}" width="${w}" height="${h}" alt="${esc(alt)}"${hero ? ' fetchpriority="high"' : ' loading="lazy" decoding="async"'}><figcaption>${LINE_UI[l].illustrative}</figcaption></figure>`;
 };
 
+/** Products band: two HTML/CSS product panels (no screenshots), design language v2.1 "Product panel". */
+function productPanels(l: Locale): string {
+  const h = COPY[l].home;
+  return productPanelsHtml([
+    {
+      name: h.store.name,
+      promise: h.store.blurb,
+      capabilities: h.store.facts.map((text, i) => ({
+        text,
+        icon: (['template', 'payment', 'sparkle'] as const)[i],
+      })),
+      live: orderTicketHtml(h.store.live),
+      cta: { label: h.store.more, href: storePageUrl(l) },
+    },
+    {
+      name: h.chat.name,
+      promise: h.chat.blurb,
+      capabilities: h.chat.facts.map((text, i) => ({
+        text,
+        icon: (['inbox', 'megaphone', 'link'] as const)[i],
+      })),
+      live: chatExchangeHtml(h.chat.live),
+      cta: { label: h.chat.more, href: chatPageUrl(l) },
+    },
+  ]);
+}
+
 /** Home */
 function home(l: Locale): Page {
   const c = COPY[l],
@@ -275,12 +303,7 @@ function home(l: Locale): Page {
 <div class="wrap"><dl class="facts">${h.facts.map(f => `<div><dt dir="ltr">${esc(f.k)}</dt><dd>${esc(f.v)}</dd></div>`).join('')}</dl></div></section>
 <section class="band-night" id="products"><div class="wrap">
 <h2>${h.productsH}</h2><p class="sub">${h.productsLead}</p>
-<div class="prod"><div class="prod-copy"><h3>${esc(storeName)}</h3><p>${esc(h.store.blurb)}</p><ul>${h.store.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
-<p class="actions"><a class="btn btn-gold" href="${STORE_SIGNUP_URL}">${h.store.cta}</a><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.store.more)}</a></p></div>
-<figure class="shot shot-night"><img src="/img/store-demo-b-800.webp" srcset="/img/store-demo-b-800.webp 800w, /img/store-demo-b-1400.webp 1400w" sizes="(min-width: 900px) 46vw, 92vw" width="1400" height="656" alt="${esc(h.storeAlt)}" loading="lazy" decoding="async"></figure></div>
-<div class="prod prod-rev"><div class="prod-copy"><h3>${esc(h.chat.name)}</h3><p>${esc(h.chat.blurb)}</p><ul>${h.chat.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
-<p class="actions"><a class="btn btn-line" href="${CHAT_URL}">${esc(h.chat.cta)}</a><a class="link-arrow" href="${chatPageUrl(l)}">${esc(h.chat.more)}</a></p></div>
-<figure class="shot shot-night"><img src="/img/chat-inbox-${l}.svg" width="640" height="420" alt="${esc(h.chat.alt)}" loading="lazy" decoding="async"></figure></div>
+${productPanels(l)}
 </div></section>
 <section class="sec" id="services"><div class="wrap"><h2>${h.servicesH}</h2><p class="sub">${h.servicesLead}</p>
 <ul class="rows">${LINE_IDS.map(id => {
@@ -486,7 +509,7 @@ function contact(l: Locale): Page {
 <div class="cf-hp" aria-hidden="true"><input type="text" name="${CONTACT_HONEYPOT_FIELD}" tabindex="-1" autocomplete="off"></div>
 <div class="cf-row cf-consent"><input id="cf-consent" name="consent" type="checkbox" required><label for="cf-consent">${f.consentBefore}<a href="${legalUrl(l, 'privacy')}">${f.consentLink}</a>${f.consentAfter}</label></div>
 <button class="btn btn-gold" type="submit">${f.submit}</button></form></div>
-<aside class="contact-side"><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p><h2>${c.followH}</h2>${socialChips(l)}</aside></div></section>`;
+<aside class="contact-side"><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p><h2>${c.whatsappH}</h2><p><a href="${esc(whatsappUrl())}" dir="ltr" rel="noopener" target="_blank">${esc(BRAND.contact.whatsapp)}</a></p></aside></div></section>`;
   const ld = [
     orgNode(l),
     {

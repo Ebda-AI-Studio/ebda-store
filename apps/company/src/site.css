@@ -301,19 +301,6 @@ p {
   gap: clamp(32px, 5vw, 72px);
   align-items: center;
 }
-.shot {
-  margin: 0;
-}
-.shot img {
-  border: 1px solid var(--hair);
-  border-radius: var(--r);
-  width: 100%;
-}
-.shot figcaption {
-  font-size: 0.8125rem;
-  color: var(--muted);
-  margin-top: 10px;
-}
 .facts {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -362,45 +349,6 @@ p {
 }
 .band-night .link-arrow:hover {
   color: var(--lift);
-}
-.prod {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: clamp(28px, 5vw, 72px);
-  align-items: center;
-  margin-top: clamp(40px, 6vw, 72px);
-  padding-top: clamp(40px, 6vw, 72px);
-  border-top: 1px solid var(--night-hair);
-}
-.prod:first-of-type {
-  margin-top: 48px;
-}
-.prod-copy h3 {
-  font-size: clamp(1.5rem, 2.4vw, 2rem);
-}
-.prod-copy > p {
-  color: var(--night-muted);
-  margin-top: 12px;
-  max-width: 46ch;
-}
-.prod-copy ul {
-  list-style: none;
-  margin: 24px 0 0;
-  padding: 0;
-  border-top: 1px solid var(--night-hair);
-}
-.prod-copy li {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--night-hair);
-}
-.prod-rev .prod-copy {
-  order: 2;
-}
-.prod-rev .shot {
-  order: 1;
-}
-.shot-night img {
-  border-color: var(--night-hair);
 }
 .rows {
   list-style: none;
@@ -805,16 +753,11 @@ details p {
   }
   .hero-grid,
   .line-hero-grid,
-  .prod,
   .split,
   .faq,
   .contact-grid,
   .close-grid {
     grid-template-columns: 1fr;
-  }
-  .prod-rev .prod-copy,
-  .prod-rev .shot {
-    order: 0;
   }
   .facts {
     grid-template-columns: 1fr;
@@ -881,29 +824,33 @@ details p {
   --ebda-text-body: 16px;
   --ebda-text-caption: 12px;
 }
-/* Social chips: brand-coloured glyph on a neutral chip, 44px target. The chip is neutral on both grounds; only the glyph carries colour. */
+/* Social links (foundation v2.1): bare brand glyph, 22px glyph on a 44px invisible tap target; hover = opacity only. */
 .ebda-social {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 0;
+  margin-inline: -11px;
 }
-.ebda-social-chip {
+.ebda-social-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   inline-size: var(--ebda-chip-size);
   block-size: var(--ebda-chip-size);
-  border-radius: var(--ebda-radius-control);
-  background: #fff;
-  border: 1px solid var(--ebda-cream-line);
-  transition: border-color var(--ebda-dur-fast) var(--ebda-ease);
+  transition: opacity var(--ebda-dur-fast) var(--ebda-ease);
 }
-.ebda-social-chip:hover {
-  border-color: var(--ebda-gold);
+.ebda-social-link svg {
+  display: block;
+  inline-size: 22px;
+  block-size: 22px;
 }
-.ebda-social-chip:focus-visible {
-  outline: 2px solid var(--ebda-lift);
-  outline-offset: 2px;
+.ebda-social-link:hover {
+  opacity: 0.7;
+}
+.ebda-social-link:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -4px;
+  border-radius: 8px;
 }
 
 /* System journey hero (v2.1): 4-5 hairline cards on the cream canvas joined by thin gold lines, lighting up in sequence (silver = in progress, gold = done).
@@ -1079,15 +1026,151 @@ details p {
 [dir='ltr'] .ebda-journey-tag {
   direction: ltr;
 }
-.ebda-social {
-  margin-top: 20px;
-}
 .foot-brand .ebda-social {
-  margin-top: 18px;
+  margin-top: 14px;
 }
-.contact-side .ebda-social {
-  margin: 6px 0 0;
+
+/* Vendored from ebda-foundation#201 components.css (FOUNDATION-CONSUMER TODO: import @ebda/foundation/components.css). */
+/* Product panel (v2.1): two hairline panels (Store + Chat) on a night band, stacked at phone width. Name + promise, 3 capability lines with a small line icon, one live
+   micro-element (order ticket / chat exchange) and a text-link CTA. HTML/CSS only: no raster, no screenshot, no glow, no gradient. Gold is the accent only. */
+.ebda-product-panels {
+  margin-block-start: 48px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
 }
-.ebda-social-chip svg {
+.ebda-product-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 28px;
+  min-inline-size: 0;
+  background: var(--night-2);
+  color: var(--cream);
+  border: 1px solid var(--night-hair);
+  border-radius: var(--r);
+  font: 400 1rem/1.7 var(--font);
+}
+.ebda-product-panel h3 {
+  margin: 0;
+  font: 600 1.5rem/1.3 var(--font);
+}
+.ebda-product-promise {
+  margin: -8px 0 0;
+  color: var(--night-muted);
+}
+.ebda-product-caps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-block-start: 1px solid var(--night-hair);
+}
+.ebda-product-caps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-block-end: 1px solid var(--night-hair);
+}
+.ebda-product-caps svg {
+  flex: none;
+  color: var(--lift);
+}
+.ebda-product-cta {
+  margin-block-start: auto;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: var(--lift);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.ebda-product-cta:hover {
+  color: var(--cream);
+}
+.ebda-ticket,
+.ebda-chat {
+  padding: 0;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.ebda-ticket p,
+.ebda-chat p {
+  margin: 0;
+}
+.ebda-ticket-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-block-end: 10px;
+  border-block-end: 1px solid var(--night-hair);
+  font-weight: 600;
+}
+.ebda-ticket [data-state] {
+  color: var(--gold);
+  font: 500 0.75rem/1.4 var(--font);
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+.ebda-ticket ul {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0;
+}
+.ebda-ticket li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+  color: var(--night-muted);
+}
+.ebda-ticket-total {
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--night-hair);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ebda-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ebda-chat-in,
+.ebda-chat-out {
+  max-inline-size: 86%;
+  padding: 10px 14px;
+  border-radius: 14px;
+}
+.ebda-chat-in {
+  align-self: flex-start;
+  border: 1px solid var(--night-hair);
+  color: var(--cream);
+  border-end-start-radius: 4px;
+}
+.ebda-chat-out {
+  align-self: flex-end;
+  background: var(--night-2);
+  border: 1px solid var(--gold);
+  border-end-end-radius: 4px;
+}
+.ebda-chat-tag {
   display: block;
+  color: var(--lift);
+  font: 500 0.75rem/1.4 var(--font);
+  margin-block-end: 2px;
+}
+@media (max-width: 768px) {
+  .ebda-product-panels {
+    grid-template-columns: 1fr;
+  }
+  .ebda-product-panel {
+    padding: 20px;
+  }
+}
+.foot-brand p {
+  text-wrap: pretty;
 }

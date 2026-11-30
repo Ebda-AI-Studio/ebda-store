@@ -74,4 +74,14 @@ write(
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 `
 );
+// Build guards (Ahmad review 2026-11-30): exactly one social-links group per page, no chip frame, no <img> inside the products band.
+for (const pg of pages) {
+  const n = (pg.html.match(/<nav class="ebda-social"/g) ?? []).length;
+  if (n !== 1) throw new Error(`${pg.path}: expected exactly one social-links group, found ${n}`);
+  if (pg.html.includes('ebda-social-chip'))
+    throw new Error(`${pg.path}: social chip frame is banned (bare glyphs only)`);
+  const band =
+    pg.html.match(/<section class="band-night" id="products">[\s\S]*?<\/section>/)?.[0] ?? '';
+  if (/<img\b/.test(band)) throw new Error(`${pg.path}: the products band must not contain <img>`);
+}
 console.log(`company site built: ${pages.length} pages -> ${out}`);

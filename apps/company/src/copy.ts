@@ -30,7 +30,6 @@ export const COPY = {
         { k: '3', v: 'خدمات على الأرض: تسويق وتصميم وفعاليات' },
         { k: 'Cairo', v: 'ستوديو مصري، والاجتماعات أونلاين' },
       ],
-      storeAlt: `متجر تجريبي على ${STORE.nameAr}`,
       journey: {
         label: 'رحلة طلب واحد',
         done: 'تم',
@@ -54,6 +53,16 @@ export const COPY = {
         ],
         cta: 'افتح متجرك',
         more: `اعرف أكتر عن ${STORE.nameAr}`,
+        live: {
+          label: 'مثال لطلب في المتجر',
+          number: '#1042',
+          items: [
+            { name: 'فستان كتان', qty: '1' },
+            { name: 'شنطة جلد', qty: '2' },
+          ],
+          total: 'الإجمالي: 2450 ج.م',
+          state: 'اتأكد الدفع',
+        },
       },
       chat: {
         name: CHAT.nameAr,
@@ -65,7 +74,12 @@ export const COPY = {
         ],
         cta: `ابدأ مع ${CHAT.nameAr}`,
         more: `اعرف أكتر عن ${CHAT.nameAr}`,
-        alt: 'صندوق رسايل واتساب في ابدأ شات: قايمة محادثات العملاء مع تاجز ورسايل جديدة.',
+        live: {
+          label: 'مثال لمحادثة على واتساب',
+          customer: 'عندكم جزمة سودا مقاس 38؟',
+          ai: 'أيوه متاحة، بـ1250 جنيه والشحن بيوصل خلال يومين. أسجلهالك؟',
+          aiTag: 'رد بالذكاء الاصطناعي',
+        },
       },
       servicesH: 'خدماتنا',
       servicesLead: 'ذكاء اصطناعي وبرمجيات واستشارات، وخدمات بننفذها بنفسنا على الأرض.',
@@ -95,7 +109,7 @@ export const COPY = {
       lead: 'قولنا محتاج إيه، وهنرد عليك خلال يوم عمل.',
       emailLead: 'أو راسلنا على',
       officeH: 'المكتب',
-      followH: 'تابعنا',
+      whatsappH: 'واتساب',
       privacy: 'سياسة الخصوصية',
     },
     footer: {
@@ -133,7 +147,6 @@ export const COPY = {
         { k: '3', v: 'services on the ground: marketing, design and events' },
         { k: 'Cairo', v: 'an Egyptian studio; meetings are online' },
       ],
-      storeAlt: `A demo store on ${STORE.nameEn}`,
       journey: {
         label: 'One order, start to finish',
         done: 'Done',
@@ -157,6 +170,16 @@ export const COPY = {
         ],
         cta: 'Open your store',
         more: `Learn more about ${STORE.nameEn}`,
+        live: {
+          label: 'An example store order',
+          number: '#1042',
+          items: [
+            { name: 'Linen dress', qty: '1' },
+            { name: 'Leather bag', qty: '2' },
+          ],
+          total: 'Total: EGP 2450',
+          state: 'Payment confirmed',
+        },
       },
       chat: {
         name: CHAT.nameEn,
@@ -168,7 +191,12 @@ export const COPY = {
         ],
         cta: `Start with ${CHAT.nameEn}`,
         more: `Learn more about ${CHAT.nameEn}`,
-        alt: 'The WhatsApp inbox in Ebda Chat: a list of customer conversations with tags and new messages.',
+        live: {
+          label: 'An example WhatsApp conversation',
+          customer: 'Do you have the black boots in size 38?',
+          ai: 'Yes, in stock at EGP 1250, and delivery takes two days. Shall I place the order?',
+          aiTag: 'AI reply',
+        },
       },
       servicesH: 'Our services',
       servicesLead:
@@ -199,7 +227,7 @@ export const COPY = {
       lead: 'Tell us what you need and we will reply within one working day.',
       emailLead: 'Or write to',
       officeH: 'Office',
-      followH: 'Follow us',
+      whatsappH: 'WhatsApp',
       privacy: 'privacy policy',
     },
     footer: {
