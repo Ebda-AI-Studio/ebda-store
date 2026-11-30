@@ -102,7 +102,10 @@ export function SectionRowMenu({
   }, [open, confirming]);
 
   useEffect(() => {
-    if (open) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    if (open)
+      menuRef.current
+        ?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')
+        ?.focus();
   }, [open, pos]);
 
   const onMenuKey = (e: React.KeyboardEvent) => {
@@ -152,7 +155,14 @@ export function SectionRowMenu({
   );
 
   return (
-    <span ref={rootRef} className="inline-flex" onKeyDown={open ? onMenuKey : undefined}>
+    <span
+      ref={rootRef}
+      className="inline-flex"
+      onKeyDown={e => {
+        // Only Escape from the trigger itself; every other key (Alt+Arrow included) passes through.
+        if (open && e.key === 'Escape' && e.target === triggerRef.current) close();
+      }}
+    >
       <Button
         ref={triggerRef}
         variant="ghost"

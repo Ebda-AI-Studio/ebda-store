@@ -98,10 +98,9 @@ const auth = async (page: Page, fallback: string): Promise<Record<string, string
 async function removeSection(page: Page, sid: string) {
   const row = page.getByTestId(`tree-row-${sid}`);
   if (!(await row.count())) return;
-  await row
-    .getByRole('button', { name: /^(حذف|Remove)/ })
-    .first()
-    .click();
+  await row.getByTestId('tree-more').click();
+  await page.getByTestId('tree-menu-delete').click();
+  await page.getByTestId('tree-menu-delete-confirm').click();
   await expect(row).toHaveCount(0);
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'saved', {
     timeout: 30_000,
@@ -324,7 +323,7 @@ test.describe('keyboard + IME on the real canvas (ar 1280)', () => {
     // keyboard on the canvas: the selected section moves with Alt+ArrowDown
     await frame.locator('body').press('Alt+ArrowDown');
     await expect.poll(async () => (await treeIds(page)).indexOf(sid)).toBe(3);
-    await expect(live(page)).toHaveText(/لتحت، بقى رقم 4 من/);
+    await expect(live(page)).toHaveText(/بقى رقم 4 من/);
     // the canvas follows the tree: the same relative order in the storefront document (a section
     // an earlier test hid is in the tree but not in the canvas)
     const canvasOrder = await frame
@@ -338,16 +337,9 @@ test.describe('keyboard + IME on the real canvas (ar 1280)', () => {
     expect(canvasOrder.filter(x => treeNow.includes(x))).toEqual(
       treeNow.filter(x => canvasOrder.includes(x))
     );
-    // the tree buttons
-    await page
-      .getByRole('button', { name: new RegExp(`^حرّك .+ لأعلى`) })
-      .first()
-      .waitFor();
-    await page
-      .getByTestId(`tree-row-${sid}`)
-      .getByRole('button', { name: /لأعلى$/ })
-      .first()
-      .click();
+    // the row's more menu (move up lives there since B5.1)
+    await page.getByTestId(`tree-row-${sid}`).getByTestId('tree-more').click();
+    await page.getByTestId('tree-menu-up').click();
     await expect.poll(async () => (await treeIds(page)).indexOf(sid)).toBe(2);
     await page.getByTestId('undo').click();
     await expect.poll(async () => (await treeIds(page)).indexOf(sid)).toBe(3);

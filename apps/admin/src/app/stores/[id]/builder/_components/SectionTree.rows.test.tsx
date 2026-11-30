@@ -102,6 +102,21 @@ describe('section row', () => {
     const r = screen.getByTestId(`tree-row-${main.id}`);
     expect(within(r).queryByTestId('tree-more')).toBeNull();
     expect(within(r).queryByRole('button', { name: /^hide:/ })).toBeNull();
+    // no move buttons either (the brief's Lock replaces the controls) ...
+    expect(within(r).queryByRole('button', { name: /^move(Up|Down)/ })).toBeNull();
+  });
+
+  it('a pinned row still moves by keyboard (Alt+Arrow) exactly as before', () => {
+    const cart = defaultPageDocument('cart');
+    const main = cart.sections.find(n => n.type === 'cart-main')!;
+    const { dispatch } = mount(cart);
+    const name = screen.getByTestId(`tree-select-${main.id}`);
+    fireEvent.keyDown(name, { key: 'ArrowDown', altKey: true });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'moveSection', id: main.id, toIndex: 1 });
+    // first row: up is a no-op
+    (dispatch as ReturnType<typeof vi.fn>).mockClear();
+    fireEvent.keyDown(name, { key: 'ArrowUp', altKey: true });
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });
 
@@ -164,6 +179,22 @@ describe('more menu', () => {
     fireEvent.click(screen.getByTestId('tree-menu-delete'));
     fireEvent.click(screen.getByTestId('tree-menu-delete-confirm'));
     expect(dispatch).toHaveBeenCalledWith({ type: 'removeSection', id });
+  });
+
+  it('opens on the first ENABLED item (the first row has Move up aria-disabled)', () => {
+    const first = base.sections[0].id;
+    mount();
+    fireEvent.click(within(screen.getByTestId(`tree-row-${first}`)).getByTestId('tree-more'));
+    expect(screen.getByTestId('tree-menu-up').getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByTestId('tree-menu-down'));
+  });
+
+  it('Alt+Arrow from the trigger while the menu is open still moves the row', () => {
+    const { dispatch } = mount();
+    const trigger = within(row()).getByTestId('tree-more');
+    fireEvent.click(trigger);
+    fireEvent.keyDown(trigger, { key: 'ArrowUp', altKey: true });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'moveSection', id, toIndex: 0 });
   });
 
   it('Alt+Arrow inside the open menu does not move the row', () => {
