@@ -149,7 +149,12 @@ test.describe.serial('visual builder on the real stack', () => {
     let target = '';
     for (const id of (await templateIds(page)).reverse()) {
       const el = frame.locator(`[data-builder-id="${id}"]`);
-      if ((await el.count()) === 1 && (await el.innerText()).trim()) {
+      // a hidden section's marker holds the placeholder bar (text too): skip it, it has no Hide button
+      if (
+        (await el.count()) === 1 &&
+        (await el.locator('[data-hidden-section]').count()) === 0 &&
+        (await el.innerText()).trim()
+      ) {
         target = id;
         break;
       }

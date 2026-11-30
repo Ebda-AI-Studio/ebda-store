@@ -195,7 +195,7 @@ test('click on a hero slide selects the slide; header and footer select their se
   await expect(page.getByTestId('field-headline')).toHaveValue('Gift boxes');
   await structure(page);
   await expect(page.getByTestId('tree-block-hero-slide-2').getByRole('button').first()).toHaveClass(
-    /ring-primary/
+    /bg-primary\/15/
   );
 
   await canvas(page).locator('[data-zone="header"]').dispatchEvent('click');
