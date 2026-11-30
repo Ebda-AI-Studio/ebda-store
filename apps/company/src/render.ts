@@ -305,7 +305,7 @@ ${productPanels(l)}
 <section class="sec" id="services"><div class="wrap"><h2>${h.servicesH}</h2><p class="sub">${h.servicesLead}</p>
 <ul class="rows">${LINE_IDS.map(id => {
     const x = SERVICE_LINE_CONTENT[id][l];
-    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}</span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span><span class="row-go" aria-hidden="true">→</span></a></li>`;
+    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}<span class="row-go" aria-hidden="true">→</span></span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span></a></li>`;
   }).join('')}</ul>
 <p class="actions"><a class="link-arrow" href="${pagePath(l, 'services')}">${h.servicesAll}</a></p></div></section>
 <section class="band-night close"><div class="wrap close-grid"><div><h2>${h.closeH}</h2><p class="sub">${h.closeP}</p></div><p class="actions"><a class="btn btn-gold" href="${pagePath(l, 'contact')}">${h.closeCta}</a></p></div></section>`;
@@ -338,7 +338,7 @@ function servicesIndex(l: Locale): Page {
     .join('');
   const lines = LINE_IDS.map(id => {
     const x = SERVICE_LINE_CONTENT[id][l];
-    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}</span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span><span class="row-go" aria-hidden="true">→</span></a></li>`;
+    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}<span class="row-go" aria-hidden="true">→</span></span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span></a></li>`;
   }).join('');
   const main = `<section class="page-hero"><div class="wrap"><h1>${esc(p.h1)}</h1><p class="lead">${esc(p.lead)}</p></div></section>
 <section class="sec"><div class="wrap"><h2>${p.coreH}</h2><p class="sub">${p.coreLead}</p><ul class="rows rows-static">${core}</ul></div></section>
@@ -489,7 +489,7 @@ function contact(l: Locale): Page {
     ids.map(t => `<option value="${t}">${esc(label(t as ContactTopicId))}</option>`).join('');
   const errs = JSON.stringify(f.errors);
   const main = `<section class="page-hero"><div class="wrap"><h1>${c.h1}</h1><p class="lead">${c.lead}</p></div></section>
-<section class="sec"><div class="wrap contact-grid"><div class="cf" id="form"
+<section class="sec sec-form"><div class="wrap contact-grid"><div class="cf" id="form"
  data-endpoint="${CONTACT_ENDPOINT}" data-lang="${l}" data-sending="${esc(f.sending)}" data-failed="${esc(f.failed)}" data-toofast="${esc(f.tooFast)}" data-ratelimited="${esc(f.rateLimited)}" data-errors="${esc(errs)}" data-sent-h="${esc(f.sentH)}" data-sent-p="${esc(f.sentP)}">
 <section class="cf-flag cf-ok" id="sent" role="status"><h2>${f.sentH}</h2><p>${f.sentP}</p></section>
 <section class="cf-flag cf-bad" id="send-failed" role="alert"><p>${f.failed} <a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></section>

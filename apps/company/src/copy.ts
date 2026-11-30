@@ -26,8 +26,7 @@ export const COPY = {
       ctaContact: 'كلّمنا',
       facts: [
         { k: '2', v: `منتجات شغالة: ${STORE.nameAr} و${CHAT.nameAr}` },
-        { k: '3', v: 'خدمات على الأرض: تسويق وتصميم وفعاليات' },
-        { k: 'Cairo', v: 'ستوديو مصري، والاجتماعات أونلاين' },
+        { k: 'القاهرة', v: 'ستوديو مصري، والاجتماعات أونلاين' },
       ],
       journey: {
         label: 'رحلة طلب واحد',
@@ -142,7 +141,6 @@ export const COPY = {
       ctaContact: 'Talk to us',
       facts: [
         { k: '2', v: `live products: ${STORE.nameEn} and ${CHAT.nameEn}` },
-        { k: '3', v: 'services on the ground: marketing, design and events' },
         { k: 'Cairo', v: 'an Egyptian studio; meetings are online' },
       ],
       journey: {
