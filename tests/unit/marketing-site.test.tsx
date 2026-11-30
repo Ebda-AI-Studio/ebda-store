@@ -149,11 +149,11 @@ describe('marketing hero and structure', () => {
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
       expect(hero).toContain(`href="${SIGNUP_URL}"`);
       expect(hero.match(/<a /g)).toHaveLength(1); // one promise, one button
-      // design v2: ONE real storefront screenshot in a hairline frame, eager; no device bezel, no pill chips
-      expect(hero.match(/class="shot"/g)).toHaveLength(1);
-      expect(hero).toContain('/shots/dahab-hero-1280.jpg');
-      expect(hero).toContain('/shots/dahab-m-hero-390.webp'); // the phone crop, never a shrunken desktop shot
-      expect(hero).toContain('fetchPriority="high"');
+      // design v2.1: the hero visual is the system journey (5 html steps), never a screenshot of a demo store
+      expect(hero.match(/<ol class="jr"/g)).toHaveLength(1);
+      expect(hero.match(/<li style="--i:\d/g)).toHaveLength(5);
+      expect(hero).not.toMatch(/<img|<picture|class="shot"|\/shots\//);
+      expect(hero).not.toMatch(/[\u0660-\u0669]/);
       expect(hero).not.toMatch(/dev-phone|hero-phone|hero-chip|dynamic-island/);
       expect(hero.match(/<dt>/g)).toHaveLength(3); // the three facts: hairline strip, plain numerals
       // the retired hero furniture is gone: particles, poster, studio kicker, slug pill
@@ -168,12 +168,9 @@ describe('marketing hero and structure', () => {
       );
       expect(html).not.toMatch(/id="story"|story-frame|story-toast|dahab-story/);
     }
-    const dev = path.resolve(__dirname, '../../apps/marketing/public/devices');
-    for (const n of [1, 2, 3, 4])
-      for (const ext of ['avif', 'webp'])
-        expect(existsSync(`${dev}/dahab-story-${n}-900.${ext}`)).toBe(true);
-    for (const old of ['dahab-story-900', 'dahab-bar-900'])
-      for (const ext of ['avif', 'webp']) expect(existsSync(`${dev}/${old}.${ext}`)).toBe(false);
+    // v2.1: no demo-store screenshots ship at all (the story frames and the /shots crops are deleted)
+    for (const dir of ['public/devices', 'public/shots', 'src/components/ShotFrame.tsx'])
+      expect(existsSync(path.resolve(__dirname, '../../apps/marketing', dir))).toBe(false);
     for (const f of [
       'src/components/Breakout.tsx',
       'src/components/NileNight.tsx',
@@ -181,11 +178,8 @@ describe('marketing hero and structure', () => {
       'scripts/storefront-capture',
     ])
       expect(existsSync(path.resolve(__dirname, '../../apps/marketing', f))).toBe(false);
-    expect(
-      existsSync(path.resolve(__dirname, '../../apps/marketing/scripts/story-frames/make.mjs'))
-    ).toBe(true);
   });
-  it('templates: five real storefront crops, each linking to its live demo store; the three looks of each stay in the content', () => {
+  it('templates: five html cards from the look tokens, each linking to its live demo store; the three looks of each stay in the content', () => {
     for (const lang of ['ar', 'en'] as const)
       for (const [tpl, { host, looks }] of Object.entries(DEMO_STORES)) {
         expect(COPY[lang].looks.items[tpl]).toHaveLength(3);
@@ -195,7 +189,8 @@ describe('marketing hero and structure', () => {
     for (const html of [ar, en]) {
       const s = html.match(/<section id="looks".*?<\/section>/s)![0];
       expect(s.match(/class="template"/g)).toHaveLength(5);
-      expect(s.match(/class="shot"/g)).toHaveLength(5);
+      expect(s.match(/class="template-card"/g)).toHaveLength(5); // html cards from the look tokens
+      expect(s).not.toMatch(/<img|class="shot"/);
       for (const t of Object.values(DEMO_STORES))
         expect(s).toContain(`href="https://${t.host}.ebda.app/"`);
       expect(s).not.toMatch(/dev-phone|role="tab"|look-badge/);

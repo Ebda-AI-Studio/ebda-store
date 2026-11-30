@@ -156,7 +156,6 @@ export interface Copy {
     /** Three facts in a hairline strip under the hero button: zero commission first (designer M1, design v2). */
     facts: { n: string; l: string }[];
     /** The hero storefront crop: alt text. */
-    shotAlt: string;
     /** The label of the payment + shipping logo strip under the hero. */
     stripLabel: string;
   };
@@ -327,7 +326,6 @@ export const COPY: Record<Locale, Copy> = {
         { n: '14', l: 'يوم ببلاش' },
         { n: 'مصري', l: 'دفع وشحن' },
       ],
-      shotAlt: 'متجر تجريبي على ابدأ ستور: صفحة رئيسية لمتجر مجوهرات',
       stripLabel: 'بتبيع وبتقبض وبتشحن بشركات مصرية',
     },
     model3d: {
@@ -737,7 +735,6 @@ export const COPY: Record<Locale, Copy> = {
         { n: '14', l: 'days free' },
         { n: 'Egyptian', l: 'payments and shipping' },
       ],
-      shotAlt: 'A demo store built with Ebda Store: the home page of a jewellery shop',
       stripLabel: 'Sell, get paid and ship with Egyptian companies',
     },
     model3d: {

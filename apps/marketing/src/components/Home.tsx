@@ -6,6 +6,7 @@ import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '.
 import { jsonLd } from '../lib/seo';
 import {
   DEMO_STORES,
+  type DemoTemplate,
   FIRST_MERCHANT,
   isDemoTemplate,
   LOGIN_URL,
@@ -19,13 +20,24 @@ import { Header } from './Header';
 import { JsonLd } from './JsonLd';
 import { Reveal, ScrollFx } from './Motion';
 import { StickyCta } from './StickyCta';
-import { ShotFrame } from './ShotFrame';
+import { Journey } from './Journey';
+import { storeJourney, templateCard } from '../lib/store-journey';
 import { ExploreLinks } from './ExploreLinks';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
 import { FeatureVisuals } from './FeatureVisuals';
 import { HomeCapabilities } from './Capabilities';
 import { AiNative } from './AiNative';
+
+function TemplateCard({ id, locale }: { id: DemoTemplate; locale: Locale }) {
+  const { sample, style } = templateCard(id, locale);
+  return (
+    <span className="template-card" style={style} aria-hidden="true">
+      <b>{sample.name[locale]}</b>
+      <span className="num">{egp(locale, sample.price)}</span>
+    </span>
+  );
+}
 
 function ProviderIcon({ kind }: { kind: 'cash' | 'truck' }) {
   return (
@@ -89,12 +101,7 @@ export function Home({ locale }: { locale: Locale }) {
                   href={`https://${DEMO_STORES[t.id].host}${BRAND.domains.storeSuffix}/`}
                   locale={locale}
                 >
-                  <ShotFrame
-                    store={t.id}
-                    kind="hero"
-                    alt={`${t.name}: ${t.kind}`}
-                    sizes="(min-width: 1280px) 400px, 33vw"
-                  />
+                  <TemplateCard id={t.id} locale={locale} />
                   <span className="template-name">{t.name}</span>
                   <span className="template-kind">{t.kind}</span>
                   <span className="template-live">{c.looks.live.link}</span>
@@ -289,8 +296,8 @@ export function Home({ locale }: { locale: Locale }) {
                 ))}
               </dl>
             </div>
-            <div className="hero-visual">
-              <ShotFrame name="dahab-hero" alt={c.hero.shotAlt} eager />
+            <div className="hero-journey">
+              <Journey {...storeJourney(locale)} />
             </div>
           </div>
         </section>
