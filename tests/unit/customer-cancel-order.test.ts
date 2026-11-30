@@ -37,7 +37,7 @@ describe('OrderService.customerCancel', () => {
       STORE,
       ORDER,
       'cancelled',
-      expect.objectContaining({ unpaidOnly: true, onlyFrom: ['pending'] })
+      expect.objectContaining({ unpaidOnly: true, codOnly: true, onlyFrom: ['pending'] })
     );
   });
 
@@ -45,6 +45,21 @@ describe('OrderService.customerCancel', () => {
     await expect(run(order({ customerId: 'someone-else' }))).rejects.toMatchObject({
       statusCode: 404,
       code: 'NOT_FOUND',
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a GUEST order (no customer on it) answers exactly like an order that does not exist', async () => {
+    const guest = await run(order({ customerId: null })).catch(e => e);
+    vi.spyOn(OrderService, 'getById').mockRejectedValue(
+      new AppError(404, 'NOT_FOUND', 'Order not found')
+    );
+    const missing = await OrderService.customerCancel(STORE, 'nope', ME).catch(e => e);
+    expect(guest).toBeInstanceOf(AppError);
+    expect({ s: guest.statusCode, c: guest.code, m: guest.message }).toEqual({
+      s: missing.statusCode,
+      c: missing.code,
+      m: missing.message,
     });
     expect(update).not.toHaveBeenCalled();
   });

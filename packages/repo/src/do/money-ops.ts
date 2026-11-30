@@ -653,6 +653,20 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       if (cur && (cur.payment_status === 'paid' || cur.payment_status === 'refunded'))
         throw new MoneyError('ORDER_ALREADY_PAID', 'the order was paid; not cancelled', 409);
     }
+    // The shopper's own cancel (Ruling T01-CANCEL-1): only an order whose EVERY payment row is cash on delivery and none captured.
+    // Decided in THIS section, not only in the service read before it: a gateway payment created for the order between that
+    // read and this write (a pending non-COD row) must block the cancel, or a webhook could later settle money on a cancelled order.
+    if (a.codOnly === true) {
+      const pays = db.all('SELECT provider, status FROM payments WHERE order_id = ?', [orderId]);
+      if (pays.some(p => p.status === 'completed'))
+        throw new MoneyError('ORDER_ALREADY_PAID', 'the order was paid; not cancelled', 409);
+      if (pays.length === 0 || pays.some(p => p.provider !== 'cod'))
+        throw new MoneyError(
+          'ORDER_NOT_CANCELLABLE',
+          'a non-COD payment exists; not cancelled',
+          409
+        );
+    }
     // A cancel that is only valid from given states (Fixes #614: a customer's WhatsApp "refused" must never cancel and
     // restock an order the merchant shipped a moment earlier). Read and decided in THIS section (the DO runs one op at a
     // time, no await between the read and the write), so a ship that lands first wins: the order is left as it is and the

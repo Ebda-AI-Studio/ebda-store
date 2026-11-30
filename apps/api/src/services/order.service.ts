@@ -3041,7 +3041,7 @@ export class OrderService {
    * and paid for on delivery (a COD payment row, never an online/InstaPay one that could still be settled). Refused with
    * 409 otherwise; a repeat on an already-cancelled order is an idempotent no-op (`changed: false`). The cancel itself is
    * the merchant's cancel: stock, coupon, loyalty and wallet are reversed by the same section (`updateStatus`), and
-   * `unpaidOnly` + `onlyFrom` make "still pending and still unpaid" part of that one atomic write.
+   * `unpaidOnly` + `codOnly` + `onlyFrom` make "still pending, unpaid and COD" part of that one atomic write on a Durable Object store.
    */
   static async customerCancel(
     storeId: string,
@@ -3072,6 +3072,7 @@ export class OrderService {
     try {
       await OrderService.updateStatus(storeId, orderId, 'cancelled', {
         unpaidOnly: true,
+        codOnly: true,
         onlyFrom: ['pending'],
         exceptionNote: 'cancelled by the shopper',
       });
@@ -3107,6 +3108,8 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      /** The shopper's own cancel: every payment row COD and none captured, decided in the DO's section (T01-CANCEL-1). */
+      codOnly?: boolean;
       /** Cancel only from these states, decided atomically on a DO store (Fixes #614); see MoneyClient.cancel. */
       onlyFrom?: string[];
       exceptionNote?: string;
@@ -3117,7 +3120,10 @@ export class OrderService {
     if (status === 'cancelled') {
       const money = await storeMoney(storeId);
       if (money) return OrderService.cancelOnDo(money, storeId, orderId, opts);
-      // Postgres store: the caller holds the row lock (lib/wa/store-events-consumer.ts), so this read is current.
+      // Postgres store (legacy path): the caller of the WhatsApp consumer holds the row lock
+      // (lib/wa/store-events-consumer.ts), so its read is current; the shopper's cancel (`customerCancel`) takes NO lock here, so on
+      // Postgres "still pending, unpaid and COD" is a read-then-write, not atomic. The atomic guarantee is the Durable Object path
+      // (Ruling T01-CANCEL-1).
       if (opts.onlyFrom || opts.unpaidOnly) {
         const cur = await (
           await storeDb(storeId)
@@ -3578,6 +3584,7 @@ export class OrderService {
     opts: {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
+      codOnly?: boolean;
       onlyFrom?: string[];
       exceptionNote?: string;
     }
@@ -3602,6 +3609,7 @@ export class OrderService {
       restoreInventory: opts.restoreInventory !== false,
       // the auto-cancel sweep: the DO refuses (ORDER_ALREADY_PAID) when a payment landed first, in the same section
       ...(opts.unpaidOnly ? { unpaidOnly: true } : {}),
+      ...(opts.codOnly ? { codOnly: true } : {}),
       ...(opts.onlyFrom ? { onlyFrom: opts.onlyFrom, exceptionNote: opts.exceptionNote } : {}),
     });
     if (r.skipped === 'status_moved')

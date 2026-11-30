@@ -472,3 +472,96 @@ describe('cancel onlyFrom: a COD refusal never cancels a shipped order (Fixes #6
     expect(r.code('cancel', { orderId: 'missing', onlyFrom: ['pending'] })).toBe('ORDER_NOT_FOUND');
   });
 });
+
+describe('cancel codOnly: the shopper cancel decides "every payment is COD and none captured" in the DO section (Ruling T01-CANCEL-1)', () => {
+  const SHOPPER = { onlyFrom: ['pending'], unpaidOnly: true, codOnly: true };
+  const withPayment = (
+    r: ReturnType<typeof rig>,
+    orderId: string,
+    provider: string,
+    status: string
+  ) => {
+    r.raw.prepare(`DELETE FROM payments WHERE order_id = ?`).run(orderId);
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, status, amount) VALUES (?, ?, ?, ?, 1500)`
+      )
+      .run(`p-${provider}-${status}`, orderId, provider, status);
+  };
+  const placed = (r: ReturnType<typeof rig>) =>
+    r.op('createOrder', r.order({ lines: [{ productId: 'sku', quantity: 2 }] }));
+  const statusOf = (r: ReturnType<typeof rig>, id: string) =>
+    (r.raw.prepare(`SELECT status FROM orders WHERE id = ?`).get(id) as { status: string }).status;
+
+  it('a COD-only pending order is cancelled; stock, coupon and wallet come back EXACTLY once and a second cancel changes nothing', () => {
+    const r = rig();
+    r.raw.exec(
+      `INSERT INTO customers (id, store_id, first_name, last_name, user_id) VALUES ('crm-cust', 's1', 'A', 'B', 'cust');
+       INSERT INTO customer_wallets (id, store_id, customer_id, balance) VALUES ('w1', 's1', 'cust', 4000);
+       INSERT INTO coupons (id, store_id, code, name, type, value, usage_limit, scope_product_ids, scope_category_ids) VALUES ('c', 's1', 'ONE', 'x', 'fixed', 100, 5, '[]', '[]')`
+    );
+    const o = r.op(
+      'createOrder',
+      r.order({
+        customerId: 'cust',
+        walletAmount: 1400,
+        couponCode: 'ONE',
+        lines: [{ productId: 'sku', quantity: 2 }],
+      })
+    );
+    withPayment(r, o.orderId, 'cod', 'cod_pending');
+    expect(r.n(`SELECT inventory n FROM products`)).toBe(8);
+    expect(r.n(`SELECT usage_count n FROM coupons`)).toBe(1);
+    expect(r.n(`SELECT balance n FROM customer_wallets`)).toBe(2600);
+
+    expect(r.op('cancel', { orderId: o.orderId, ...SHOPPER })).toMatchObject({
+      status: 'cancelled',
+      replayed: false,
+    });
+    const after = () => [
+      r.n(`SELECT inventory n FROM products`),
+      r.n(`SELECT usage_count n FROM coupons`),
+      r.n(`SELECT balance n FROM customer_wallets`),
+      r.n(`SELECT count(*) n FROM wallet_transactions`),
+    ];
+    const once = after();
+    expect(once.slice(0, 3)).toEqual([10, 0, 4000]);
+    // the second call (no key, the way a double tap arrives): the order is no longer pending, so nothing is reversed again
+    r.op('cancel', { orderId: o.orderId, ...SHOPPER });
+    expect(after()).toEqual(once);
+  });
+
+  it('a pending NON-COD payment row (a gateway link created after the service read) blocks the cancel: 409 ORDER_NOT_CANCELLABLE, order and stock untouched', () => {
+    const r = rig();
+    const o = placed(r);
+    withPayment(r, o.orderId, 'paymob', 'pending');
+    expect(r.code('cancel', { orderId: o.orderId, ...SHOPPER })).toBe('ORDER_NOT_CANCELLABLE');
+    expect(statusOf(r, o.orderId)).toBe('pending');
+    expect(r.n(`SELECT inventory n FROM products`)).toBe(8);
+  });
+
+  it('a COD order with a COD row in COMPLETED is paid: 409 ORDER_ALREADY_PAID, untouched', () => {
+    const r = rig();
+    const o = placed(r);
+    withPayment(r, o.orderId, 'cod', 'completed');
+    expect(r.code('cancel', { orderId: o.orderId, ...SHOPPER })).toBe('ORDER_ALREADY_PAID');
+    expect(statusOf(r, o.orderId)).toBe('pending');
+  });
+
+  it('an order with no payment row at all is not a COD order: refused, untouched', () => {
+    const r = rig();
+    const o = placed(r);
+    r.raw.prepare(`DELETE FROM payments WHERE order_id = ?`).run(o.orderId);
+    expect(r.code('cancel', { orderId: o.orderId, ...SHOPPER })).toBe('ORDER_NOT_CANCELLABLE');
+    expect(statusOf(r, o.orderId)).toBe('pending');
+  });
+
+  it('the auto-cancel sweep (unpaidOnly without codOnly) still cancels an order that has a pending gateway row', () => {
+    const r = rig();
+    const o = placed(r);
+    withPayment(r, o.orderId, 'paymob', 'pending');
+    expect(r.op('cancel', { orderId: o.orderId, unpaidOnly: true })).toMatchObject({
+      status: 'cancelled',
+    });
+  });
+});

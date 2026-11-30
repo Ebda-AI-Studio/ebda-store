@@ -1119,5 +1119,101 @@ describe.skipIf(e.E2E_DB === '1')(
       expect.soft(await stock(), steps.join('\n')).toBe(start + 2 * cancelled);
       expect.soft(reachReport(await pgReaches(true)), steps.join('\n')).toBe('');
     }, 120_000);
+
+    it('T01-CANCEL-1: a shopper cancels their own pending COD order through POST /stores/:storeId/my-orders/:orderId/cancel (200 once, changed:false after, another store or customer 404), Postgres absent', async () => {
+      await pgReaches(true);
+      const stockOf = async () =>
+        (
+          await doRead<Array<{ inventory: number }>>(storeId, 'Product', {
+            where: { id: productIds[0] },
+          })
+        )[0].inventory;
+      const otherCustomer = 'cust-orders-do-cancel-other';
+      const strangerCustomer = 'cust-orders-do-cancel-stranger';
+      for (const u of [otherCustomer, strangerCustomer])
+        await authState(`user:tv:${u}`, [['set', `user:tv:${u}`, '0', {}]]);
+      // a second REAL store, so "store B's customer" is a customer of a store that exists
+      const createdB = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+        method: 'POST',
+        body: JSON.stringify({
+          ownerId: 'owner-orders-do-b',
+          name: 'Orders Shop B',
+          slug: 'orders-do-shop-b',
+          operator: true,
+        }),
+      });
+      expect(createdB.status).toBe(200);
+      const storeB = ((await createdB.json()) as { id: string }).id;
+      const mine = await accessToken({
+        userId: customerId,
+        jti: 'j-orders-do-cancel-me',
+        role: 'customer',
+        storeId,
+      });
+      const bCustomer = await accessToken({
+        userId: otherCustomer,
+        jti: 'j-orders-do-cancel-b',
+        role: 'customer',
+        storeId: storeB,
+      });
+      const stranger = await accessToken({
+        userId: strangerCustomer,
+        jti: 'j-orders-do-cancel-stranger',
+        role: 'customer',
+        storeId,
+      });
+      const before = await stockOf();
+      const orderId = await paidCodOrder({ bearer: mine, phone: '+201000000303' }, productIds[0], {
+        markPaid: false,
+      });
+      const after = await stockOf();
+      expect(after, 'the order took its 2 units').toBe(before - 2);
+      const cancel = (token: string, id = orderId, store = storeId, headerStore = store) =>
+        api(`/stores/${store}/my-orders/${id}/cancel`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'x-store-id': headerStore },
+          body: '{}',
+        });
+      const state = async () =>
+        (await doRead<Array<{ status: string }>>(storeId, 'Order', { where: { id: orderId } }))[0]
+          .status;
+
+      // store B's customer, on store B's own origin, against store A's order: 404, nothing changes
+      const wrongStore = await cancel(bCustomer, orderId, storeId, storeB);
+      expect(wrongStore.status, await wrongStore.clone().text()).toBe(404);
+      // another customer of store A: the same 404 as a missing order
+      const notMine = await cancel(stranger);
+      expect(notMine.status, await notMine.clone().text()).toBe(404);
+      // the merchant is not a shopper
+      expect((await cancel(merchant.authorization.replace('Bearer ', ''))).status).toBe(403);
+      // a malformed id never reaches the order lookup
+      expect((await cancel(mine, 'not-a-uuid')).status).toBe(404);
+      expect(await state()).toBe('pending');
+      expect(await stockOf()).toBe(after);
+
+      // the owner: cancelled, stock back
+      const first = await cancel(mine);
+      const firstText = await first.text();
+      expect(first.status, firstText).toBe(200);
+      expect(JSON.parse(firstText).data).toEqual({ changed: true, status: 'cancelled' });
+      expect(await state()).toBe('cancelled');
+      expect(await stockOf()).toBe(before);
+      // the repeat is a no-op: no second restock
+      const second = await cancel(mine);
+      const secondText = await second.text();
+      expect(second.status, secondText).toBe(200);
+      expect(JSON.parse(secondText).data).toEqual({ changed: false, status: 'cancelled' });
+      expect(await stockOf()).toBe(before);
+
+      // a paid order is refused and stays as it is
+      const paidId = await paidCodOrder({ bearer: mine, phone: '+201000000304' }, productIds[0]);
+      const refused = await cancel(mine, paidId);
+      expect(refused.status, await refused.clone().text()).toBe(409);
+      expect(
+        (await doRead<Array<{ status: string }>>(storeId, 'Order', { where: { id: paidId } }))[0]
+          .status
+      ).not.toBe('cancelled');
+      expect(reachReport(await pgReaches(true))).toBe('');
+    }, 120_000);
   }
 );

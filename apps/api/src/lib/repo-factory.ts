@@ -682,6 +682,8 @@ export interface MoneyClient {
       restoreInventory?: boolean;
       note?: string;
       unpaidOnly?: boolean;
+      /** The shopper's own cancel: only while every payment row is COD and none is captured, decided in the DO's section. */
+      codOnly?: boolean;
       /** Cancel only while the order is in one of these states (checked in the DO's section, Fixes #614); otherwise the
        * order is untouched, `exceptionNote` is appended to its notes and the result says `skipped: 'status_moved'`. */
       onlyFrom?: string[];

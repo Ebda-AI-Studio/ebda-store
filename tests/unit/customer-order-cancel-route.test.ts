@@ -126,6 +126,15 @@ describe('shopper cancel: the doors in front of OrderService.customerCancel', ()
     expect(h.cancel).not.toHaveBeenCalled();
   });
 
+  it('a malformed order id is the same 404 as a missing order and never reaches the service', async () => {
+    for (const bad of ['not-a-uuid', '1', '%00', `${ORDER}x`]) {
+      const res = await post(STORE_A, { ...bearer, 'x-user': customer(STORE_A) }, bad);
+      expect(res.status, bad).toBe(404);
+      expect(res.body.error.code, bad).toBe('NOT_FOUND');
+    }
+    expect(h.cancel).not.toHaveBeenCalled();
+  });
+
   it('no token: 401 and nothing cancelled', async () => {
     const res = await post(STORE_A, bearer);
     expect(res.status).toBe(401);

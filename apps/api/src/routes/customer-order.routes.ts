@@ -1,4 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { z } from 'zod/v3';
+import { AppError } from '../middleware/error-handler';
 import { authenticate, customerUserId, rejectImpersonated } from '../middleware/auth';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { auditLog, writeLimiter } from '../middleware/security';
@@ -16,6 +18,8 @@ import { OrderService } from '../services/order.service';
  */
 const router = Router({ mergeParams: true });
 
+const orderIdSchema = z.string().uuid();
+
 // POST /stores/:storeId/my-orders/:orderId/cancel - the shopper cancels their own pending, unpaid COD order.
 // Customer-only (a guest has no account to prove ownership; they contact the store). Another customer's order is a 404.
 router.post(
@@ -26,7 +30,11 @@ router.post(
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { storeId, orderId } = req.params;
+      const { storeId } = req.params;
+      // Zod at the edge: a malformed id is the same 404 as an order that does not exist (no oracle, nothing reaches the service)
+      const parsedId = orderIdSchema.safeParse(req.params.orderId);
+      if (!parsedId.success) throw new AppError(404, 'NOT_FOUND', 'Order not found');
+      const orderId = parsedId.data;
       const customerId = customerUserId(req);
       if (!customerId) {
         res.status(403).json({
