@@ -1,8 +1,11 @@
+import type { CSSProperties } from 'react';
 import { SiteLink } from './SiteLink';
 import { COPY } from '../lib/content';
 import { PLANS, PRICING_PUBLISHED } from '../lib/plans';
 import { egp } from '../lib/demo-stores';
-import { ShotFrame } from './ShotFrame';
+import { Journey } from './Journey';
+import { verticalJourney, SAMPLE_PRODUCT } from '../lib/vertical-journeys';
+import { getLook } from '@ebda/shared';
 import { jsonLd } from '../lib/seo';
 import { DEMO_STORES, SIGNUP_URL, type Locale } from '../lib/site';
 import { VERTICALS, verticalLooks, type VerticalSlug } from '../lib/verticals';
@@ -11,17 +14,18 @@ import { Header } from './Header';
 import { JsonLd } from './JsonLd';
 import { BRAND } from '@ebda/shared/brand';
 
+const RADIUS = { none: '0', sm: '4px', md: '8px', lg: '12px', xl: '18px' } as const;
+
 const K = {
   ar: {
     looks: 'تلات أشكال جاهزة',
     start: 'افتح متجرك',
     demo: 'شوف متجر تجريبي',
     open: 'افتح الشكل',
-    note: 'صور توضيحية',
+    note: 'أمثلة توضيحية: الأسعار والمنتجات للشرح فقط.',
+    journeyLabel: 'رحلة طلب واحد من السؤال للشحن',
     from: 'اشتراك شهري يبدأ من',
     perMonth: 'في الشهر',
-    heroAlt: 'شكل متجر تجريبي بالقالب ده',
-    gridAlt: 'صفحة المنتجات في متجر تجريبي بالقالب ده',
     factsLabel: 'الأسعار والشروط',
     commission: 'عمولة على الطلبات',
     trial: 'تجربة مجانية',
@@ -40,11 +44,10 @@ const K = {
     start: 'Open your store',
     demo: 'See a demo store',
     open: 'Open this look',
-    note: 'Illustrative photos',
+    note: 'Illustrative examples: products and prices are samples.',
+    journeyLabel: 'One order, from the question to the shipment',
     from: 'Monthly plans from',
     perMonth: 'a month',
-    heroAlt: 'A demo store built on this template',
-    gridAlt: 'The product listing of a demo store built on this template',
     factsLabel: 'Pricing and terms',
     commission: 'commission on orders',
     trial: 'free trial',
@@ -69,7 +72,6 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
   const k = K[locale];
   const looks = verticalLooks(slug, locale);
   const demo = `https://${DEMO_STORES[VERTICALS[slug].template].host}${BRAND.domains.storeSuffix}/`;
-  const tpl = VERTICALS[slug].template;
   const from = PRICING_PUBLISHED
     ? Math.min(...PLANS.flatMap(p => (p.price ? [p.price.amountMinor] : [])))
     : 0;
@@ -112,7 +114,9 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
                 )}
               </dl>
             </div>
-            <ShotFrame name={`${tpl}-hero`} alt={k.heroAlt} eager />
+            <div className="vt-journey">
+              <Journey steps={verticalJourney(slug, locale)} label={k.journeyLabel} />
+            </div>
           </div>
         </div>
         <div className="wrap page vt-body">
@@ -138,7 +142,34 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
                 </li>
               ))}
             </ul>
-            <ShotFrame name={`${tpl}-grid`} alt={k.gridAlt} />
+            <ul className="vt-cards" aria-hidden="true">
+              {looks.map(l => {
+                const t = getLook(l.id)!.tokens;
+                const sp = SAMPLE_PRODUCT[slug];
+                return (
+                  <li
+                    key={l.id}
+                    style={
+                      {
+                        '--lk-page': t.page,
+                        '--lk-surface': t.surface,
+                        '--lk-ink': t.ink,
+                        '--lk-muted': t.muted,
+                        '--lk-primary': t.primary,
+                        '--lk-on': t.onPrimary,
+                        '--lk-accent': t.accent,
+                        '--lk-line': t.line,
+                        '--lk-radius': RADIUS[t.radius],
+                      } as CSSProperties
+                    }
+                  >
+                    <b>{sp.name[locale]}</b>
+                    <span className="num">{egp(locale, sp.price)}</span>
+                    <span className="vt-card-btn">{l.name}</span>
+                  </li>
+                );
+              })}
+            </ul>
             <p className="muted small">{k.note}</p>
           </section>
           <p className="actions">

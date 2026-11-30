@@ -3733,14 +3733,50 @@ html[lang='ar'] .sh-statement {
 /* ---------- /for/<vertical> (Rulings MKT-1130, MKT-DESIGN-V2): cream ground, real storefront crop in a hairline frame ---------- */
 .vt-hero-in {
   display: grid;
-  gap: clamp(28px, 4.5vw, 64px);
-  align-items: center;
+  gap: clamp(28px, 4.5vw, 56px);
   padding-block: clamp(32px, 5vw, 72px) clamp(24px, 4vw, 48px);
 }
-@media (min-width: 900px) {
-  .vt-hero-in {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  }
+.vt-hero-in {
+  grid-template-columns: minmax(0, 1fr);
+}
+.vt-journey {
+  min-inline-size: 0;
+  padding-top: var(--space-2);
+}
+/* look cards: HTML built from each look's own tokens (colours, radius), never a raster of a demo store */
+.vt-cards {
+  list-style: none;
+  margin: clamp(20px, 3vw, 32px) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.vt-cards li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--lk-page);
+  color: var(--lk-ink);
+  border: 1px solid var(--lk-line);
+  border-radius: var(--lk-radius);
+  border-block-start: 4px solid var(--lk-accent);
+}
+.vt-cards b {
+  font-weight: 600;
+}
+.vt-cards .num {
+  color: var(--lk-muted);
+}
+.vt-card-btn {
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--lk-primary);
+  color: var(--lk-on);
+  border-radius: var(--lk-radius);
+  text-align: center;
+  font-weight: 500;
 }
 .vt-copy h1 {
   margin: 0 0 clamp(14px, 2vw, 20px);
@@ -3878,7 +3914,7 @@ html[lang='en'] .vt-copy h1 {
   .cmp-sticky {
     display: block;
     position: sticky;
-    bottom: 0;
+    bottom: var(--ebda-consent-h, 0px); /* directly above the docked cookie bar, never under it */
     z-index: 20;
     padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
     background: var(--canvas);
@@ -3925,6 +3961,7 @@ html[lang='en'] .vt-copy h1 {
   color: var(--fg);
   font-weight: 600;
   text-underline-offset: 4px;
+}
 
 /* ---------- System journey (design v2.1; mirrors foundation `.ebda-journey`): the hero visual, never a demo-store screenshot ---------- */
 .jr {
