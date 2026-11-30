@@ -165,7 +165,7 @@ describe('banner', () => {
     [...bar.querySelectorAll('button')].find(b => b.textContent === 'Reject all')!.click();
     expect(t.consent()).toEqual({ v: 1, analytics: false, marketing: false });
   });
-  it('is compact on a phone (MKT-IMPECCABLE-3): tighter padding, 12px type, 44px buttons side by side', () => {
+  it('is compact on a phone (MKT-IMPECCABLE-3): tighter padding, 12px type, 44px buttons side by side, docked to the bottom edge', () => {
     const real = window.matchMedia;
     window.matchMedia = ((q: string) => ({
       matches: q === '(max-width:600px)',
@@ -173,8 +173,8 @@ describe('banner', () => {
     try {
       createTracker(CFG, window).showBanner();
       const bar = document.getElementById('ebda-consent')!;
-      expect(bar.style.padding).toBe('8px 12px');
-      expect(bar.style.bottom).toBe('8px');
+      expect(bar.style.padding).toContain('8px 16px');
+      expect(bar.style.bottom).toBe('0px');
       const buttons = [...(bar.querySelector('div') as HTMLElement).querySelectorAll('button')];
       expect(buttons).toHaveLength(2);
       for (const b of buttons) {
@@ -206,11 +206,14 @@ describe('banner', () => {
     expect(document.getElementById('ebda-consent')).toBeNull();
     expect(t.consent()).toEqual({ v: 1, analytics: true, marketing: false });
   });
-  it('keeps the roomy desktop bar when the viewport is wide', () => {
+  it('design v2.1: the bar is docked to the bottom edge at full width, never a floating card, on every viewport', () => {
     createTracker(CFG, window).showBanner();
     const bar = document.getElementById('ebda-consent')!;
-    expect(bar.style.padding).toBe('16px');
-    expect(bar.style.bottom).toBe('16px');
+    expect(bar.style.bottom).toBe('0px');
+    expect(bar.style.insetInline).toBe('0px');
+    expect(bar.style.position).toBe('fixed');
+    expect(bar.style.cssText).not.toMatch(/max-width|border-radius|box-shadow|margin-inline/);
+    expect(bar.style.flexWrap).toBe('nowrap');
   });
   it('publishes its height as --ebda-consent-h (px) while shown and removes it on either answer', () => {
     // Pre-QA sweep finding 8: the fixed bar covered the last row of the phone menu. Page chrome

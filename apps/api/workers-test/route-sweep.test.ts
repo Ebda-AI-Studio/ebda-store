@@ -9,8 +9,11 @@
  *
  *   EBDA_WORKERS_TEST_DB_URL=postgresql://u:p@127.0.0.1:1/x npx vitest run --config vitest.workers.config.mts workers-test/route-sweep.test.ts
  *
- * SWEEP_STRICT=1 turns "any failing route" into a red test; without it the sweep reports and passes (it is a measuring tool
- * until docs/cf/neon-zero-remaining.md is empty).
+ * Strict by default (vitest.workers.config.mts; SWEEP_STRICT=0 measures without failing) and on the PR lane. The sweep is SERIAL: after
+ * EACH request it reads + clears the Worker's relational-client access log (`/__dev/pg-reaches`, DEV_STATS=1), so a route that
+ * catches its own POSTGRES_REMOVED and answers 200 still fails. Also fails: any 5xx / hang, and POSTGRES_REMOVED in any answer's
+ * body. Known reaches live in the shrink-only workers-test/route-sweep-pg-allowlist.json ({route, site, class, reason}); a NEW
+ * reach fails, and an entry that stopped reaching also fails (delete it).
  */
 import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
@@ -19,6 +22,7 @@ import { DEFAULT_PLAN_SEEDS, FEATURE_KEYS_ARRAY } from '@ebda/shared';
 import { accessToken, authState } from './helpers';
 import ALL_ROUTES from './route-table.json';
 import ALL_CRONS from './cron-list.json';
+import PG_ALLOWLIST from './route-sweep-pg-allowlist.json';
 import { TEST_PASSWORD_HASH } from './fixtures/test-password-hash';
 
 const ROUTES: string[] = ALL_ROUTES as string[];
@@ -77,6 +81,10 @@ interface Result {
   code?: string;
   message?: string;
   requestId?: string;
+  /** Relational-client accesses this request caused (`/__dev/pg-reaches`), one `label @ frame` per access. */
+  reaches?: string[];
+  /** The answer's body carried POSTGRES_REMOVED. */
+  pgRemoved?: boolean;
 }
 const results: Result[] = [];
 // Every request a different client address: the sweep measures Postgres dependencies, not the rate limiter.
@@ -85,6 +93,23 @@ const freshIp = (): string => `10.${(nextIp >> 16) & 255}.${(nextIp >> 8) & 255}
 
 /** 2xx, or a 4xx that says "that thing is not there / your input is wrong" (what a sweep with empty fixtures should get). */
 const EXPECTED_4XX = new Set([400, 401, 402, 403, 404, 405, 409, 410, 413, 415, 422, 423, 429]);
+
+/**
+ * Reads and clears the Worker's relational-client access log (DEV_STATS=1). Every request is followed by one read, so the log
+ * holds exactly that request's accesses: the sweep is SERIAL for this reason (a concurrent pool could not attribute them).
+ * A route that catches its own POSTGRES_REMOVED and answers 2xx/4xx still shows up here.
+ */
+async function drainReaches(): Promise<string[]> {
+  const res = await e.API.fetch('https://api.ebda.app/__dev/pg-reaches?reset=1', {
+    headers: { 'cf-connecting-ip': freshIp() },
+  });
+  const j = (await res.json()) as { reaches: Array<{ label: string; stack: string }> };
+  return j.reaches.map(x => {
+    const frames = x.stack.split('\n').map(l => l.trim());
+    const site = frames.find(l => l.includes('/src/')) ?? frames[0] ?? '';
+    return `${x.label} @ ${site.replace(/^at /, '')}`;
+  });
+}
 
 async function hit(
   group: string,
@@ -99,6 +124,7 @@ async function hit(
   const t0 = Date.now();
   const r: Result = { group, method, route, url, status: 0, ms: 0 };
   let res: Response | undefined;
+  await drainReaches(); // nothing from an earlier step (fixture creation, a cron tick) is billed to this request
   try {
     res = await e.API.fetch(url, {
       method,
@@ -124,12 +150,16 @@ async function hit(
       } catch {
         r.message = text.slice(0, 200);
       }
+      // POSTGRES_REMOVED in the body of ANY failing answer (a 4xx that wraps it, a 5xx) is a port defect
+      if (/POSTGRES_REMOVED/.test(text)) r.pgRemoved = true;
     }
   } catch (err) {
     r.status = -1;
     r.message = String(err).slice(0, 200);
   }
   r.ms = Date.now() - t0;
+  const reaches = await drainReaches();
+  if (reaches.length) r.reaches = reaches;
   results.push(r);
   // eslint-disable-next-line no-console
   console.log('SWEEP_RESULT ' + JSON.stringify(r));
@@ -246,7 +276,7 @@ describe.skipIf(e.E2E_DB === '1')(
       const gets = (ROUTES as string[])
         .filter(r => r.startsWith('GET ') && inSubset(r))
         .map(r => r.slice(4));
-      await pool(gets, 8, async route => {
+      await pool(gets, 1, async route => {
         const isPublic = route.startsWith('/public') || route.startsWith('/stores/public');
         const isAdminNs = route.startsWith('/admin') || route.startsWith('/internal');
         const headers: Record<string, string> = isPublic
@@ -272,7 +302,7 @@ describe.skipIf(e.E2E_DB === '1')(
             r
           )
         );
-      await pool(mine, 6, async route =>
+      await pool(mine, 1, async route =>
         hit('GET-customer', 'GET', route, BASE + fill(route), {
           authorization: `Bearer ${cust}`,
           'x-store-id': storeId,
@@ -285,7 +315,7 @@ describe.skipIf(e.E2E_DB === '1')(
       const writes = (ROUTES as string[])
         .filter(r => !r.startsWith('GET ') && inSubset(r))
         .map(r => r.split(' '));
-      await pool(writes, 8, async ([method, route]) => {
+      await pool(writes, 1, async ([method, route]) => {
         const isPublic =
           route!.startsWith('/public') ||
           route!.startsWith('/stores/public') ||
@@ -862,11 +892,43 @@ describe.skipIf(e.E2E_DB === '1')(
       console.log(
         `SWEEP_SUMMARY total=${results.length} ok2xx=${results.filter(r => r.status >= 200 && r.status < 300).length} expected4xx=${results.filter(r => EXPECTED_4XX.has(r.status)).length} failing=${bad.length} odd=${odd.length}`
       );
+      // Relational-client reaches per request (the counter sees swallowed ones too) + POSTGRES_REMOVED bodies, against the
+      // SHRINK-ONLY allow-list (workers-test/route-sweep-pg-allowlist.json, one entry per `METHOD /route` with call site, class and
+      // reason). A NEW reach fails; an entry that no longer reaches also fails (delete it: the list only shrinks).
+      const keyOf = (r: Result) => `${r.method} ${r.route}`;
+      const reaching = results.filter(r => r.reaches?.length || r.pgRemoved);
+      const allowed = new Set((PG_ALLOWLIST as Array<{ route: string }>).map(x => x.route));
+      for (const r of reaching)
+        // eslint-disable-next-line no-console
+        console.log(
+          'SWEEP_PG_REACH ' +
+            JSON.stringify({ key: keyOf(r), status: r.status, code: r.code, reaches: r.reaches })
+        );
       if (e.SWEEP_STRICT === '1') {
         const lines = bad.map(r => `${r.method} ${r.route} ${r.status}`);
         // eslint-disable-next-line no-console
         if (lines.length) console.log('SWEEP_FAILING\n' + lines.join('\n'));
         expect(lines, 'routes answering 5xx or hanging').toEqual([]);
+        // the unfiltered run only: a SWEEP_FILTER subset cannot say an allow-listed route stopped reaching
+        const unexpected = [
+          ...new Set(
+            reaching
+              .filter(r => !allowed.has(keyOf(r)))
+              .map(r => `${keyOf(r)} -> ${(r.reaches ?? ['POSTGRES_REMOVED in body']).join(' | ')}`)
+          ),
+        ];
+        expect(
+          unexpected,
+          'NEW relational-client reaches (fix the route; do not extend the allow-list)'
+        ).toEqual([]);
+        if (!e.SWEEP_FILTER) {
+          const reached = new Set(reaching.map(keyOf));
+          const stale = [...allowed].filter(k => !reached.has(k));
+          expect(
+            stale,
+            'allow-list entries that no longer reach Postgres: delete them (shrink-only)'
+          ).toEqual([]);
+        }
       }
     });
   }

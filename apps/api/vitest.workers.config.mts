@@ -60,6 +60,8 @@ const apiVars = {
   DEMO_SEED_TOKEN: 'workers-test-demo-seed-token-0123456789',
   // Ruling NZ-MONEY-2: the index-retry alarm floor (30 s in production), short so money-path.test.ts watches a retry drain.
   STORE_DO_INDEX_RETRY_MS: '500',
+  // Ruling DO-BUDGET-2: the storefront HMAC secret (workers-test/public-do-calls.test.ts signs a render with it).
+  REVALIDATE_SECRET: 'workers-test-revalidate-secret',
   // The alerts webhook bridge fails closed without a token; a sweep request carries none, so it answers 401, not 503.
   ALERTS_WEBHOOK_TOKEN: 'workers-test-alerts-token',
 };
@@ -101,7 +103,8 @@ export default defineConfig(async () => {
             E2E_DB: '0',
             TEST_PLATFORM_MIGRATIONS: platformMigrations,
             // route-sweep.test.ts: the host env does not reach workerd's process.env, so the switches travel as bindings
-            SWEEP_STRICT: process.env.SWEEP_STRICT ?? '',
+            // strict by default (CI never set it, so a 5xx or a Postgres reach never failed a build); SWEEP_STRICT=0 measures without failing
+            SWEEP_STRICT: process.env.SWEEP_STRICT ?? '1',
             SWEEP_FILTER: process.env.SWEEP_FILTER ?? '',
             ...apiVars,
             TEST_ACCOUNTS_PRIVATE_JWK: JSON.stringify(ACCOUNTS_PRIVATE_JWK),
@@ -147,8 +150,8 @@ export default defineConfig(async () => {
                   }
                   async isRevoked() { return false; }
                   async revokeSession() {}
-                  async revokeUser() {}
-                  async setStatus() {}
+                  async revokeUser(id) { if (String(id).startsWith('revokefail-')) throw new Error('identity unavailable'); }
+                  async setStatus(id) { if (String(id).startsWith('statusfail-')) throw new Error('identity unavailable'); }
                   async setRole() { return true; }
                   async createUser(i) { return { id: i.id }; }
                   // as the real inviteFor: an address that already has an account answers THAT account (created: false). Here an
@@ -160,6 +163,7 @@ export default defineConfig(async () => {
                   async updateProfile(id, _i, _r, actor) {
                     // an id with this prefix is a super_admin: only that user may edit it (security tests of the admin user edit)
                     if (id.startsWith('00000000-0000-4000-8000-0000000000aa') && actor !== id) return { ok: false, code: 'FORBIDDEN_TARGET' };
+                    if (id.startsWith('nouser-')) return { ok: false, code: 'NOT_FOUND' };
                     return { ok: true };
                   }
                   async deleteStoreClients() { return { clients: 0 }; }

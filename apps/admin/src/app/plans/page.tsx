@@ -129,7 +129,7 @@ function UnitField({
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-sm text-muted-foreground"
         >
-          {unit}
+          <bdi>{unit}</bdi>
         </span>
       </div>
       {(error || help) && (
@@ -423,7 +423,9 @@ function PlansInner() {
         title={
           editing
             ? t('editTitle', {
-                name: (locale === 'ar' ? editing.nameAr : editing.nameEn) || editing.code,
+                name:
+                  (locale === 'ar' ? editing.nameAr : editing.nameEn) ||
+                  `\u2068${editing.code}\u2069`, // fallback slug is Latin inside an Arabic sentence: isolate (FSI..PDI)
               })
             : ''
         }
