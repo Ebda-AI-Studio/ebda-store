@@ -35,6 +35,7 @@ import { useAttention } from '../hooks/useAttention';
 import { SidebarFooter } from './admin-layout/SidebarFooter';
 import { ContactEbdaDialog } from './support/ContactEbdaDialog';
 import { SuspensionNotice } from './support/SuspensionNotice';
+import { MfaRequiredBanner } from './MfaRequiredBanner';
 import { TopBar } from './admin-layout/TopBar';
 import { SettingsRail } from './admin-layout/SettingsRail';
 import { DocumentTitle } from './DocumentTitle';
@@ -581,6 +582,8 @@ export function AdminLayout({
           viewStoreUrl={viewStoreUrl}
           parent={resolvedParent}
         />
+
+        <MfaRequiredBanner />
 
         {navStoreId && <SuspensionNotice storeId={navStoreId} />}
 
