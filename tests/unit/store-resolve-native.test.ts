@@ -6,7 +6,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setCfBindings, clearCfBindings } from '../../apps/api/src/cf/bindings';
 
-vi.mock('../../apps/api/src/middleware/public-limiter-keys', () => ({
+vi.mock('../../apps/api/src/middleware/public-limiter-keys', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../apps/api/src/middleware/public-limiter-keys')>()),
+  // stubbed deliberately: these tests drive the limiters with plain objects, never a verified storefront render
+  ssrWithinLocalBudget: () => false,
   publicIpKey: (r: any) => `ip:${r.ip ?? 'noip'}`,
   publicTenantKey: (r: any) => `t:${r.headers['x-store-domain'] ?? r.ip}`,
   skipPublicLimiters: () => false,

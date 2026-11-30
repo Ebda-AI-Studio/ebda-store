@@ -43,10 +43,11 @@ import {
   currentStoreId,
   prisma,
   withStore,
+  Prisma,
   type AppPrismaClient,
-  type Prisma,
 } from '@ebda/database';
 import { AppError } from '../middleware/error-handler';
+import { warnD1OnlySkips } from './store-cas-warn';
 import { backendFor, storeDo, type StoreBackend } from './store-backend';
 import { scheduleStoreDirectorySync } from './store-directory-sync';
 import { platformDb, requirePlatformDb } from './platform-db';
@@ -119,6 +120,7 @@ export type WritableModel =
   | 'etaConnection'
   | 'etaReceipt'
   | 'bulkAiJob'
+  | 'aiReplaceBackup'
   | 'deadStockFlag'
   | 'webhookEndpoint'
   | 'webhookDelivery'
@@ -420,6 +422,51 @@ export interface StockClient {
     settled: Array<{ orderId: string; paymentId: string }>;
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
     flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+    /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
+    journal: {
+      posted: boolean;
+      skipped?: 'accounting_disabled' | 'no_new_lines' | 'zero_batch' | 'post_failed';
+      entryId?: string;
+      entryNumber?: string;
+      bank: number;
+      fees: number;
+      applied: number;
+      payable: number;
+      unapplied: number;
+      lineCount: number;
+      heldForReview: number;
+      /** lines booked but NOT yet in the ledger (`post_failed`): they are retried, see `reposted` */
+      postingPending: boolean;
+      errorCode?: string;
+    };
+    /** suspected-duplicate lines: posted like any cash, listed so the merchant reviews them (matched or not) */
+    heldDuplicates: Array<{
+      remittanceId: string;
+      lineRef: string;
+      trackingNumber: string;
+      matched: boolean;
+    }>;
+    /** lines an earlier import could not post, retried in this one */
+    reposted: {
+      entries: number;
+      lines: number;
+      stillPending: number;
+      skipped: string[];
+      courierPayable: Array<{ carrier: string; amount: number }>;
+      courierPayableChanged: Array<{ carrier: string; amount: number }>;
+      beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+      beforeCutoverChanged: boolean;
+    };
+  }>;
+  repostCodRemittances(): Promise<{
+    entries: number;
+    lines: number;
+    stillPending: number;
+    skipped: string[];
+    courierPayable: Array<{ carrier: string; amount: number }>;
+    courierPayableChanged: Array<{ carrier: string; amount: number }>;
+    beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+    beforeCutoverChanged: boolean;
   }>;
   bulkSetInventory(a: {
     productIds: string[];
@@ -841,6 +888,7 @@ export interface MoneyClient {
     provenBuyerKey: string | null;
     actorId: string;
     capWindowMs: number;
+    refuseOpen?: boolean;
   }): Promise<{
     orderIds: string[];
     buyerKeys: string[];
@@ -1649,6 +1697,7 @@ export function makeStockClient(
     reconcileCountSession: (a, key) => call('reconcileCountSession', a, key),
     bulkSetInventory: a => call('bulkSetInventory', withActor(a)),
     importCodRemittances: a => call('importCodRemittances', a),
+    repostCodRemittances: () => call('repostCodRemittances', {}),
     reconcileWarehouseSku: a => call('reconcileWarehouseSku', a),
     reconcileWarehouseAll: a => call('reconcileWarehouseAll', a),
     pickOrderItem: a => call('pickOrderItem', a),
@@ -2372,6 +2421,71 @@ export async function storePatchOnDo(
   if ((await d1StoreWrite({ id: storeId }, d1StorePatch(fields))) === 0)
     throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
   return readStoreRowOnDo(storeId, args);
+}
+
+/**
+ * Compare-and-set of Store fields for the AI jobs (issue #620, Ruling NEVER-OVERWRITE-1): each field in `set` is written only if it
+ * still holds `expect[field]` (blank equivalence). A DO store does it in ONE DO transaction (`casStoreFields`) and then mirrors ONLY the
+ * written fields that live in D1; a Postgres store does one conditional `updateMany` per field. Returns the fields written.
+ */
+export async function storeCompareAndSet(
+  storeId: string,
+  expect: Record<string, unknown>,
+  set: Record<string, unknown>,
+  job?: string
+): Promise<string[]> {
+  if (Object.keys(set).length === 0) return [];
+  if (await storeWritesToDo(storeId)) {
+    const stub = storeDo(storeId) as unknown as {
+      casStoreFields(
+        storeId: string,
+        inputJson: string
+      ): Promise<
+        | { ok: true; data: { written: string[]; stale: string[]; directoryOnly: string[] } }
+        | { ok: false; code: string; status: number }
+      >;
+    };
+    const { encodeRpc } = await import('@ebda-src/repo');
+    const r = await stub.casStoreFields(storeId, encodeRpc({ expect, set }));
+    if (!r.ok)
+      throw new AppError(502, 'STORE_CAS_REFUSED', `store compare-and-set refused: ${r.code}`);
+    const { written, directoryOnly } = r.data;
+    warnD1OnlySkips(storeId, directoryOnly, job);
+    const mirror = Object.fromEntries(written.map(f => [f, set[f]]));
+    if (written.length > 0) {
+      await mirrorEntitlementToPg(storeId, mirror);
+      await d1StoreWrite({ id: storeId }, d1StorePatch(mirror));
+    }
+    return written;
+  }
+  const written: string[] = [];
+  for (const [field, value] of Object.entries(set)) {
+    const was = expect[field];
+    const blank =
+      was === null ||
+      was === undefined ||
+      (typeof was === 'string' && was.trim() === '') ||
+      (typeof was === 'object' && Object.keys(was as object).length === 0);
+    const jsonValue = typeof value === 'object' && value !== null;
+    const cond = blank
+      ? jsonValue
+        ? {
+            OR: [
+              { [field]: { equals: Prisma.DbNull } },
+              { [field]: { equals: Prisma.JsonNull } },
+              { [field]: { equals: {} } },
+            ],
+          }
+        : { OR: [{ [field]: null }, { [field]: '' }] }
+      : { [field]: jsonValue ? { equals: was } : was };
+    // storeUpdateMany copies the written settings to the DO mirror itself when it matched a row
+    const res = await storeUpdateMany(prisma, {
+      where: { id: storeId, ...cond } as never,
+      data: { [field]: value } as never,
+    });
+    if (res.count > 0) written.push(field);
+  }
+  return written;
 }
 
 async function readStoreRowOnDo(

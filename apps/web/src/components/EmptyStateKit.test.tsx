@@ -11,7 +11,10 @@ vi.mock('./StoreLink', () => ({
 vi.mock('../contexts/LanguageContext', () => ({
   useLanguage: () => ({ isRtl: true, language: 'ar', t: (_e: string, a: string) => a }),
 }));
-vi.mock('../contexts/StoreContext', () => ({ useStoreUrl: () => (p: string) => p }));
+vi.mock('../contexts/StoreContext', () => ({
+  useStoreUrl: () => (p: string) => p,
+  useStoreTemplate: () => 'qamar',
+}));
 vi.mock('../lib/api', () => ({
   api: {
     getCategories: () =>

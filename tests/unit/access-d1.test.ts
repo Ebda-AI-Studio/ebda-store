@@ -11,6 +11,11 @@ vi.mock('../../apps/api/src/services/alerts.service', () => ({
   sendAlert: vi.fn(async () => 'sent'),
 }));
 
+// AUTH-PASSKEY-1: staff access also needs an enrolled second factor; these cases are about the D1 access decision, so enrolled.
+vi.mock('../../apps/api/src/middleware/require-mfa', () => ({
+  assertStaffSecondFactor: async () => undefined,
+}));
+
 import { prisma } from '@ebda/database';
 import { clearCfBindings, setCfBindings } from '../../apps/api/src/cf/bindings';
 import {

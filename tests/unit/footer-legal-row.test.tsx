@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
  * S-01 (Qamar taste audit 2026-10-15, quality-bar § 8): every footer renders
- * the legal row — privacy · terms · returns · © — from `resolveBottomBar`.
+ * the legal row — privacy · terms · shipping · returns · © — from `resolveBottomBar`.
  * The toggles were dead (0 callers): no footer linked a policy page at all.
- * Per footer (the shared base + Dahab; every other template renders the base): the 3 hrefs
+ * Per footer (the shared base + Dahab; every other template renders the base): the 4 hrefs
  * are there when the toggles are on, and gone when they are off.
  */
 import React from 'react';
@@ -53,9 +53,9 @@ afterEach(() => {
 });
 
 describe.each(Object.entries(FOOTERS))('S-01: %s footer legal row', (_name, Footer) => {
-  it('links privacy, terms and returns, and prints ©, by default', () => {
+  it('links privacy, terms, shipping and returns, and prints ©, by default', () => {
     const { container } = render(<Footer {...base} />);
-    expect(legalHrefs(container)).toEqual(['/privacy', '/terms', '/returns']);
+    expect(legalHrefs(container)).toEqual(['/privacy', '/terms', '/shipping', '/returns']);
     expect(container.querySelector('[data-footer-legal]')!.textContent).toContain('© ');
   });
 
@@ -73,7 +73,12 @@ describe.each(Object.entries(FOOTERS))('S-01: %s footer legal row', (_name, Foot
       <Footer
         {...base}
         footerLinks={{
-          bottomBar: { privacyEnabled: false, termsEnabled: false, returnsEnabled: false },
+          bottomBar: {
+            privacyEnabled: false,
+            termsEnabled: false,
+            shippingEnabled: false,
+            returnsEnabled: false,
+          },
         }}
       />
     );
@@ -84,7 +89,7 @@ describe.each(Object.entries(FOOTERS))('S-01: %s footer legal row', (_name, Foot
 
   it('drops a link whose CMS page the merchant turned off', () => {
     const { container } = render(<Footer {...base} disabledCmsSlugs={['privacy']} />);
-    expect(legalHrefs(container)).toEqual(['/terms', '/returns']);
+    expect(legalHrefs(container)).toEqual(['/terms', '/shipping', '/returns']);
   });
 
   it('renders nothing when the merchant turned the bar off', () => {
@@ -104,7 +109,12 @@ describe.each(Object.entries(FOOTERS))('S-01: %s footer legal row', (_name, Foot
         footerLinks={{ bottomBar: { copyrightOverrideAr: '© متجر ٢٠٢٦' } }}
       />
     );
-    expect(legalHrefs(container)).toEqual(['/s/shop/privacy', '/s/shop/terms', '/s/shop/returns']);
+    expect(legalHrefs(container)).toEqual([
+      '/s/shop/privacy',
+      '/s/shop/terms',
+      '/s/shop/shipping',
+      '/s/shop/returns',
+    ]);
     const row = container.querySelector('[data-footer-legal]')!;
     expect(row.textContent).toContain('الخصوصية');
     expect(row.textContent).toContain('© متجر ٢٠٢٦');
@@ -119,7 +129,7 @@ describe.each(Object.entries(FOOTERS))('S-01: %s footer legal row', (_name, Foot
         }}
       />
     );
-    expect(legalHrefs(container)).toEqual(['/terms', '/returns']);
+    expect(legalHrefs(container)).toEqual(['/terms', '/shipping', '/returns']);
     expect(container.querySelectorAll('a[href="/privacy"]').length).toBe(1);
   });
 });

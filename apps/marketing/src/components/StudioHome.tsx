@@ -7,12 +7,9 @@ import { SIGNUP_URL, STORE_HOME, pagePath, type Locale } from '../lib/site';
 import { WHATSAPP_APP_URL } from '../lib/whatsapp-page';
 import { studioJsonLd } from '../lib/seo';
 import { comingSoonItems, comingSoonLabels } from '../lib/coming-soon';
-import { serviceLinesPublished } from '../lib/service-lines';
-import { HOME_SERVICES } from '../lib/services-page';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { ServicesGrid } from './ServicesGrid';
-import { GirihPoster, WindowGirih } from './GirihPoster';
 import { JsonLd } from './JsonLd';
 import { SiteLink } from './SiteLink';
 
@@ -42,17 +39,10 @@ function Icon({ id, mirror = false }: { id: SiteNavProductId; mirror?: boolean }
 }
 
 /**
- * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and MKT-STUDIO-C-1: "living geometry". The hero is a full-bleed girih
- * lattice in Ebda gold on ivory (static SVG first, then one canvas from `/studio-pattern.js` loaded after `load`, which breathes,
- * answers the pointer and turns with scroll); Ebda Store (8-fold star) and Ebda Chat (12-point star) are windows cut into it. All text
- * is DOM, never canvas. Below the hero sits a typographic grid: big Arabic display type, gold hairlines, numbers only for the steps.
- * The Store landing itself moved, unchanged, to /store (Ruling MKT-STORE-FROZEN-1); `hash-forward.js` forwards old `/#pricing` links.
+ * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and BRAND-TECH-1: a flat cream hero,
+ * Ebda Store and Ebda Chat as two hairline cards, then plain cream sections. All text is DOM. The Store landing itself lives at /store
+ * (Ruling MKT-STORE-FROZEN-1); `hash-forward.js` forwards old `/#pricing` links.
  */
-const LOADER =
-  "(function(){var m=matchMedia('(prefers-reduced-motion: reduce)');if(m.matches)return;var c=navigator.connection;if(c&&c.saveData)return;" +
-  "function l(){var s=document.createElement('script');s.src='/studio-pattern.js';s.async=true;document.head.appendChild(s)}" +
-  "addEventListener('load',function(){window.requestIdleCallback?requestIdleCallback(l,{timeout:2000}):setTimeout(l,300)})})()";
-
 export function StudioHomePage({ locale }: { locale: Locale }) {
   const c = STUDIO_HOME[locale];
   const rtl = locale === 'ar';
@@ -69,10 +59,6 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
       <Header locale={locale} page="" />
       <main id="main" className="studio-home">
         <section className="sh-hero" aria-labelledby="sh-h1">
-          <div className="sh-art" aria-hidden="true">
-            <GirihPoster />
-            <canvas className="sh-canvas" data-pattern-canvas />
-          </div>
           <div className="wrap sh-hero-in">
             <header className="sh-head">
               <p className="sh-eyebrow">{c.eyebrow}</p>
@@ -80,8 +66,7 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
               <p className="sh-lead">{c.lead}</p>
             </header>
             <ul className="sh-windows">
-              <li className="sh-win" data-win="8">
-                <WindowGirih id="g8w" />
+              <li className="sh-win" data-win="store">
                 <div className="sh-win-in">
                   <h2>
                     <Icon id="store" />
@@ -101,8 +86,7 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                   </p>
                 </div>
               </li>
-              <li className="sh-win" data-win="12">
-                <WindowGirih id="g12w" />
+              <li className="sh-win" data-win="chat">
                 <div className="sh-win-in">
                   <h2>
                     <Icon id="whatsapp" mirror={rtl} />
@@ -138,27 +122,6 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
             </div>
           </div>
         </section>
-
-        {serviceLinesPublished() && (
-          <section className="sh-sec sh-ground" aria-labelledby="sh-ground-h" id="on-the-ground">
-            <div className="wrap sh-grid">
-              <h2 className="sh-label" id="sh-ground-h">
-                {HOME_SERVICES[locale].h}
-              </h2>
-              <div className="sh-body">
-                <p className="sh-statement">{HOME_SERVICES[locale].p}</p>
-                <p className="actions">
-                  <PageLink
-                    href={`${pagePath(locale, 'services')}/`}
-                    className="btn btn-ghost btn-lg"
-                  >
-                    {HOME_SERVICES[locale].cta}
-                  </PageLink>
-                </p>
-              </div>
-            </div>
-          </section>
-        )}
 
         <section className="sh-sec" aria-labelledby="sh-products-h" id="products">
           <div className="wrap sh-grid">
@@ -274,7 +237,6 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
       </main>
       <Footer locale={locale} page="" />
       <script src="/hash-forward.js" defer />
-      <script dangerouslySetInnerHTML={{ __html: LOADER }} />
     </>
   );
 }

@@ -74,6 +74,7 @@ const run = (
       env: {
         ...process.env,
         MERGE_GATE_VIEW_CMD: `cat ${view}`,
+        MERGE_GATE_SKIP_RED_MAIN: '1', // no-network seam: opt out of the red-main probe explicitly
         // derive: the gate derives the list from the real workflows itself, as it does in production
         ...(over.derive ? {} : { MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ) }),
         MERGE_GATE_MAX_WAIT_S: '86400',
@@ -90,6 +91,7 @@ const run = (
       env: {
         ...process.env,
         MERGE_GATE_VIEW_CMD: `cat ${view}`,
+        MERGE_GATE_SKIP_RED_MAIN: '1', // no-network seam: opt out of the red-main probe explicitly
         // derive: the gate derives the list from the real workflows itself, as it does in production
         ...(over.derive ? {} : { MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ) }),
         MERGE_GATE_MAX_WAIT_S: '86400',
@@ -132,7 +134,11 @@ describe('merge-gate.sh default merge step (main has a merge queue)', () => {
       `#!/usr/bin/env bash\necho "$@" >> ${log}\n[ "$1" = pr ] && echo NODEID\nexit 0\n`,
       { mode: 0o755 }
     );
-    const env = { ...process.env, MERGE_GATE_VIEW_CMD: `cat ${view}` } as Record<string, string>;
+    const env = {
+      ...process.env,
+      MERGE_GATE_VIEW_CMD: `cat ${view}`,
+      MERGE_GATE_SKIP_RED_MAIN: '1',
+    } as Record<string, string>;
     delete env.MERGE_GATE_MERGE_CMD;
     const r = spawnSync(
       'bash',
