@@ -389,7 +389,7 @@ const ambientEnv = (): EnvLike | undefined =>
   typeof process !== 'undefined' ? (process.env as EnvLike) : undefined;
 
 /** True only when the env var is exactly `true`. Read per call (Workers expose env at request time, never at module scope). */
-export function storeZoneEnabled(env?: EnvLike): boolean {
+function storeZoneEnabled(env?: EnvLike): boolean {
   return (env ?? ambientEnv())?.[STORE_ZONE_ENV] === 'true';
 }
 

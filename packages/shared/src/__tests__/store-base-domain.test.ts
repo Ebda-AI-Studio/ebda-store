@@ -7,7 +7,6 @@ import {
   isBrandHost,
   isLegacyStoreHost,
   storeSuffixes,
-  storeZoneEnabled,
   matchStoreSuffix,
   legacyStoreRedirectTarget,
   legacyStoreRedirectEnabled,
@@ -144,7 +143,6 @@ describe('ebda.store is NOT trusted while EBDA_STORE_ZONE_ENABLED is off (defaul
 
   it('the trusted suffix list is only .ebda.app', () => {
     expect(storeSuffixes()).toEqual(['.ebda.app']);
-    expect(storeZoneEnabled()).toBe(false);
     expect(matchStoreSuffix('amelia.ebda.store')).toBeNull();
   });
 
@@ -165,10 +163,10 @@ describe('ebda.store is NOT trusted while EBDA_STORE_ZONE_ENABLED is off (defaul
   it('only the exact value "true" arms it', () => {
     for (const v of ['1', 'TRUE', 'yes', ' true', '']) {
       process.env.EBDA_STORE_ZONE_ENABLED = v;
-      expect(storeZoneEnabled(), v).toBe(false);
+      expect(storeSuffixes(), v).toEqual(['.ebda.app']);
     }
     process.env.EBDA_STORE_ZONE_ENABLED = 'true';
-    expect(storeZoneEnabled()).toBe(true);
+    expect(storeSuffixes()).toEqual(['.ebda.app', '.ebda.store']);
   });
 
   it('the legacy redirect never fires for an untrusted host, flag or no flag', () => {
