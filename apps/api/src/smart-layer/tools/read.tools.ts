@@ -16,6 +16,7 @@ import { hasPermission, type Role } from '../../middleware/rbac';
 import { planService } from '../../services/plan.service';
 import { SetupGuideService } from '../../services/setup-guide.service';
 import { readInStoreContext } from '../../lib/store-scoped-read';
+import { guideTools } from './guide.tools';
 import { ReadForbidden, callMerchantRead, type ReadToolName } from '../merchant-read';
 
 type Args = Record<string, unknown>;
@@ -279,5 +280,6 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       jsonSchema: js({ days: { type: 'number', enum: [7, 30, 90] } }),
       read: (ctx, a) => mcp('admin_get_funnel')(ctx, a),
     }),
+    ...guideTools(d.registry),
   ];
 }
