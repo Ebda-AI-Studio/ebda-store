@@ -105,9 +105,10 @@ describe('header nav and footer links', () => {
 describe('studio home (Ruling MKT-HOME-1)', () => {
   for (const l of LOCALES) {
     const html = renderToStaticMarkup(<StudioHomePage locale={l} />);
-    it(`${l}: Ebda Store first with its own sign-up, then Ebda Chat with its app; CRM/ERP only as named coming-soon rows; no Store sections in the nav`, () => {
-      const store = html.indexOf('data-win="store"');
-      const chat = html.indexOf('data-win="chat"');
+    it(`${l}: Ebda Store first with its own sign-up, then Ebda Chat with its app; no CRM/ERP; no Store sections in the nav`, () => {
+      const main = html.slice(html.indexOf('<main'));
+      const store = main.indexOf('href="https://store.ebda.app/signup"');
+      const chat = main.indexOf(`href="${pagePath(l, 'whatsapp')}"`);
       expect(store).toBeGreaterThan(-1);
       expect(chat).toBeGreaterThan(store);
       expect(html).toContain('href="https://store.ebda.app/signup"');

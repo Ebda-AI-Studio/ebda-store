@@ -3290,34 +3290,6 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- real product screenshot in a minimal hairline frame (no device bezel) ---------- */
-.shot {
-  margin: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  background: var(--panel);
-}
-.shot img {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1280 / 760;
-}
-@media (max-width: 700px) {
-  .shot img {
-    aspect-ratio: 390 / 700; /* the phone crop (390x700 at 3x) replaces the desktop one */
-    object-fit: cover;
-  }
-}
-.shot figcaption {
-  padding: 10px 14px;
-  border-top: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-
 /* ---------- "Ebda AI at work": the signature (real HTML UI, RTL-native, scroll-stepped) ----------
    Silver = working, gold = done. Without scroll timelines, or under reduced motion, it is the finished state, static. Only
    opacity and transform animate. */
@@ -3427,107 +3399,221 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   }
 }
 
-/* ---------- Ebda AI Studio home (Rulings MKT-HOME-1, BRAND-TECH-1): tech ground hero, light reading sections ---------- */
+/* ---------- Ebda AI Studio home (Rulings MKT-HOME-1, MKT-DESIGN-V2): cream canvas, one night band, hairlines only ---------- */
 .studio-home {
-  --sh-rule: color-mix(in srgb, var(--gold) 55%, transparent);
   color: var(--fg);
 }
 .sh-hero {
-  overflow: hidden;
-  min-height: calc(100svh - var(--sticky-h));
-  display: grid;
-  align-items: end;
+  padding-block: clamp(32px, 5vw, 80px) clamp(40px, 6vw, 88px);
 }
 .sh-hero-in {
   display: grid;
   gap: clamp(32px, 5vw, 64px);
-  padding-block: clamp(40px, 6vw, 80px) clamp(32px, 5vw, 56px);
-  width: 100%;
 }
-.sh-head {
-  position: relative;
-  max-width: 62rem;
-}
-.sh-eyebrow {
-  margin: 0 0 clamp(16px, 2.4vw, 28px);
-  font-weight: 600;
-  color: var(--accent-text);
+@media (min-width: 900px) {
+  /* headline across both columns (two lines at most), then copy beside the storefront crop */
+  .sh-hero-in {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    column-gap: clamp(32px, 5vw, 64px);
+    row-gap: 0;
+  }
+  .sh-head {
+    display: contents;
+  }
+  .studio-home h1 {
+    grid-column: 1 / -1;
+    max-width: 24em;
+    margin-bottom: clamp(24px, 3vw, 40px);
+  }
+  .sh-lead,
+  .sh-actions,
+  .sh-facts-strip {
+    grid-column: 1 / -1;
+    max-width: 46rem;
+  }
+  .sh-journey {
+    grid-column: 1 / -1;
+    grid-row: 5;
+    margin-top: clamp(24px, 3vw, 40px);
+  }
 }
 .studio-home h1 {
-  margin: 0 0 clamp(16px, 2.4vw, 28px);
-  font-size: clamp(2.5rem, 7vw, 5rem);
+  margin: 0 0 20px;
+  font-size: clamp(2rem, 1.2rem + 2.4vw, 3.25rem);
   font-weight: 600;
   line-height: 1.12;
-  max-width: 14ch;
+  text-wrap: balance;
   color: var(--fg);
 }
 html[lang='ar'] .studio-home h1 {
-  line-height: 1.25;
-  max-width: 13ch;
+  line-height: 1.3;
 }
 html[lang='en'] .studio-home h1 {
-  letter-spacing: -0.025em;
-  max-width: 19ch;
-}
-.sh-lead,
-.sh-win-p,
-.sh-trio p,
-.sh-steps p {
-  text-wrap: pretty;
+  font-size: clamp(2rem, 1.2rem + 2vw, 2.75rem);
+  letter-spacing: -0.02em;
 }
 .sh-lead {
-  margin: 0;
-  max-width: 38ch;
-  font-size: clamp(1.1rem, 2vw, 1.4rem);
-  color: color-mix(in srgb, var(--fg) 82%, transparent);
+  margin: 0 0 28px;
+  max-width: 46ch;
+  font-size: clamp(1.05rem, 1.9vw, 1.2rem);
+  color: var(--muted);
+  text-wrap: pretty;
 }
-.sh-windows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.sh-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin: 0 0 clamp(28px, 4vw, 44px);
+}
+.sh-textlink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--gold);
+  text-underline-offset: 6px;
+}
+/* the three facts: a hairline strip, Plex tabular numerals, no pills */
+.sh-facts-strip {
   display: grid;
-  gap: clamp(16px, 2.4vw, 28px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--line-strong);
 }
-@media (min-width: 760px) {
-  .sh-windows {
-    grid-template-columns: 1fr 1fr;
+.sh-facts-strip > div {
+  padding: 14px 0 0;
+  padding-inline-end: 12px;
+}
+.sh-facts-strip > div + div {
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--line);
+}
+.sh-facts-strip dt {
+  font-size: clamp(1.25rem, 2.4vw, 1.6rem);
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+.sh-facts-strip dd {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.sh-facts-strip dt.sh-fact-text {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+
+/* the signature band: copy beside the AI timeline, flat night ground */
+.sh-ai {
+  padding-block: clamp(56px, 8vw, 112px);
+}
+.sh-ai-in {
+  display: grid;
+  gap: clamp(32px, 5vw, 64px);
+  align-items: center;
+}
+@media (min-width: 900px) {
+  .sh-ai-in {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   }
 }
-.sh-win {
-  position: relative;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--panel) 80%, transparent);
-  transition: border-color 0.3s var(--ease);
-}
-.sh-win:hover,
-.sh-win:focus-within {
-  border-color: var(--gold);
-}
-.sh-win-in {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  height: 100%;
-  padding: clamp(22px, 3vw, 40px);
-}
-.sh-win h2 {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  font-size: clamp(1.7rem, 3.2vw, 2.5rem);
+.sh-ai h2 {
+  margin: 0 0 16px;
+  font-size: clamp(1.75rem, 1.1rem + 1.9vw, 2.75rem);
   font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
 }
-.sh-win h2 svg {
-  flex: none;
-  color: var(--accent-text);
+html[lang='ar'] .sh-ai h2 {
+  line-height: 1.4;
 }
-.sh-win-p {
+.sh-ai p {
   margin: 0;
-  max-width: 34ch;
+  max-width: 40ch;
   font-size: 1.125rem;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.sh-sec {
+  border-top: 1px solid var(--line);
+  padding-block: clamp(48px, 7vw, 104px);
+}
+.sh-sec:first-of-type {
+  border-top: 0;
+}
+.sh-grid {
+  display: grid;
+  gap: 28px;
+  align-items: start;
+}
+@media (min-width: 900px) {
+  .sh-grid {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    gap: 48px;
+  }
+}
+.sh-h2 {
+  margin: 0;
+  max-width: 14em;
+  font-size: clamp(1.5rem, 1.05rem + 1.4vw, 2.25rem);
+  font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+html[lang='ar'] .sh-h2 {
+  line-height: 1.45;
+}
+/* three hairline columns: the steps and the trust trio */
+.sh-cols {
+  list-style: none;
+  margin: 0 0 clamp(28px, 4vw, 44px);
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+.sh-cols li {
+  border-top: 1px solid var(--line-strong);
+  padding-block: 18px 22px;
+}
+@media (min-width: 760px) {
+  .sh-cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sh-cols li {
+    padding-inline-end: 20px;
+  }
+  .sh-cols li + li {
+    padding-inline-start: 20px;
+    border-inline-start: 1px solid var(--line);
+  }
+}
+.sh-cols h3 {
+  margin: 0 0 8px;
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.sh-cols p {
+  margin: 0;
+  max-width: 32ch;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.sh-no {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
 }
 .sh-win-saving {
   margin: 0;
@@ -3535,96 +3621,8 @@ html[lang='en'] .studio-home h1 {
   color: var(--muted);
   font-size: 0.95rem;
   line-height: 1.65;
-  text-wrap: pretty;
 }
-.sh-win .actions {
-  margin-top: 8px;
-}
-.sh-win .btn-lg {
-  min-height: 48px;
-  padding: 0 22px;
-  font-size: 1rem;
-}
-
-.sh-sec {
-  border-top: 1px solid var(--sh-rule);
-  padding-block: clamp(56px, 9vw, 128px);
-}
-.sh-grid {
-  display: grid;
-  gap: 28px;
-}
-@media (min-width: 900px) {
-  .sh-grid {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
-    gap: 48px;
-  }
-}
-.sh-label {
-  margin: 0;
-  /* 16px at 390 up to about 19px at 1440; accent-text on the ivory ground is 5.3:1 */
-  font-size: clamp(1rem, 0.6rem + 0.9vw, 1.2rem);
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--accent-text);
-}
-html[lang='en'] .sh-label {
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.sh-statement {
-  margin: 0 0 clamp(36px, 5vw, 72px);
-  max-width: 24em;
-  font-size: clamp(1.7rem, 4.2vw, 3.1rem);
-  font-weight: 500;
-  line-height: 1.3;
-  text-wrap: balance;
-}
-html[lang='ar'] .sh-statement {
-  line-height: 1.55;
-  max-width: 100%;
-}
-.sh-trio,
-.sh-steps {
-  list-style: none;
-  margin: 0 0 clamp(32px, 4vw, 56px);
-  padding: 0;
-  display: grid;
-  gap: 28px;
-}
-@media (min-width: 760px) {
-  .sh-trio,
-  .sh-steps {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 32px;
-  }
-}
-.sh-trio li,
-.sh-steps li {
-  border-top: 1px solid var(--sh-rule);
-  padding-top: 18px;
-}
-.sh-trio h3,
-.sh-steps h3 {
-  margin: 0 0 8px;
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-.sh-trio p,
-.sh-steps p {
-  margin: 0;
-  max-width: 32ch;
-  color: var(--muted);
-}
-.sh-no {
-  display: block;
-  margin-bottom: 14px;
-  font-size: clamp(2.4rem, 4vw, 3.4rem);
-  font-weight: 500;
-  line-height: 1;
-  color: var(--accent-text);
-  font-variant-numeric: tabular-nums;
-}
+/* products: hairline rows */
 .sh-rows {
   list-style: none;
   margin: 0;
@@ -3632,48 +3630,76 @@ html[lang='ar'] .sh-statement {
 }
 .sh-rows > li {
   display: grid;
-  gap: 14px 48px;
-  padding-block: 28px;
-  border-top: 1px solid var(--sh-rule);
+  gap: 14px;
+  justify-items: start;
+  padding-block: 28px 32px;
+  border-top: 1px solid var(--line-strong);
 }
 .sh-rows > li:first-child {
-  border-top: 0;
-  padding-top: 0;
-}
-@media (min-width: 760px) {
-  .sh-rows > li {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  }
-  .sh-rows > li > h3 {
-    grid-row: 1 / span 3;
-  }
+  padding-top: 24px;
 }
 .sh-rows h3 {
   margin: 0;
-  font-size: clamp(2rem, 4.4vw, 3.4rem);
+  font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 .sh-rows > li > p {
   margin: 0;
   max-width: 40ch;
   font-size: 1.125rem;
 }
+.sh-rows > li > p.sh-win-saving {
+  font-size: 0.95rem;
+}
 .sh-facts {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-width: 40ch;
+  width: min(100%, 40ch);
 }
 .sh-facts li {
   padding-block: 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--gold) 28%, transparent);
+  border-bottom: 1px solid var(--line);
   color: var(--muted);
 }
-@media (prefers-reduced-motion: reduce) {
-  .sh-win {
-    transition: none;
+/* the single coming-soon row: two names, one notify link, quieter than the live products */
+.sh-rows > li.sh-soon {
+  align-items: center;
+}
+.sh-rows .sh-soon h3 {
+  font-size: clamp(1.2rem, 2.4vw, 1.6rem);
+  color: var(--muted);
+}
+/* services: hairline grid, no icons, no panels */
+.studio-home .svc-grid {
+  gap: 0;
+  border-top: 1px solid var(--line-strong);
+}
+.studio-home .svc {
+  padding: 20px 0 24px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+@media (min-width: 1100px) {
+  .studio-home .svc {
+    padding-inline: 20px;
+    border-bottom: 0;
   }
+  .studio-home .svc:first-child {
+    padding-inline-start: 0;
+  }
+  .studio-home .svc + .svc {
+    border-inline-start: 1px solid var(--line);
+  }
+}
+.studio-home .svc-items li::before {
+  width: 8px;
+  height: 1px;
+  border-radius: 0;
+  top: 0.85em;
 }
 
 /* ---------- Ebda Chat art (Ruling MKT-CHAT-ART-1): night/gold SVG cards in the site's own palette; motion lives inside the SVG and stops under reduced motion ---------- */
@@ -3752,6 +3778,155 @@ html[lang='ar'] .sh-statement {
    the last content row, a sticky action or a form's submit and consent controls (Ahmad 2026-11-30) */
 body {
   padding-bottom: var(--ebda-consent-h, 0px);
+}
+
+/* ---------- System journey (design v2.1; mirrors foundation `.ebda-journey`): the hero visual, never a demo-store screenshot ---------- */
+.jr {
+  --step: 300ms;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: var(--space-6);
+}
+.jr > li {
+  position: relative;
+  flex: 1 1 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  color: var(--fg);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.jr svg {
+  inline-size: 24px;
+  block-size: 24px;
+  color: var(--fg);
+}
+.jr [data-state] {
+  font-size: var(--text-min);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.jr > li::before,
+.jr > li::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid;
+  opacity: 0;
+  pointer-events: none;
+}
+.jr > li::before {
+  border-color: var(--line-strong);
+  animation: jr-work calc(var(--step) * 2) calc(var(--i, 0) * var(--step)) both;
+}
+.jr > li::after {
+  border-color: var(--gold);
+  animation: jr-done var(--step) calc(var(--i, 0) * var(--step) + var(--step)) both;
+}
+.jr-line {
+  position: absolute;
+  background: var(--gold);
+  pointer-events: none;
+  inset-inline-end: calc(var(--space-6) * -1);
+  inset-block-start: 50%;
+  inline-size: var(--space-6);
+  block-size: 1px;
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: jr-line var(--step) calc(var(--i, 0) * var(--step) + var(--step)) both;
+}
+.jr-line:dir(rtl) {
+  transform-origin: right;
+}
+@keyframes jr-work {
+  0% {
+    opacity: 0;
+  }
+  30%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes jr-done {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes jr-line {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (max-width: 639px) {
+  .jr {
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+  .jr-line {
+    inset-inline-end: auto;
+    inset-inline-start: 50%;
+    inset-block-start: auto;
+    inset-block-end: calc(var(--space-5) * -1);
+    inline-size: 1px;
+    block-size: var(--space-5);
+    transform: scaleY(0);
+    transform-origin: top;
+    animation-name: jr-line-v;
+  }
+  .jr-line:dir(rtl) {
+    transform-origin: top;
+  }
+}
+@keyframes jr-line-v {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jr > li::before {
+    animation: none;
+    opacity: 0;
+  }
+  .jr > li::after {
+    animation: none;
+    opacity: 1;
+  }
+  .jr-line {
+    animation: none;
+    transform: none;
+  }
+}
+
+
+.sh-badge {
+  margin-inline-start: 8px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line-strong);
 }
 
 /* ---------- System journey (design v2.1; mirrors foundation `.ebda-journey`): the hero visual, never a demo-store screenshot ---------- */

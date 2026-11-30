@@ -1,46 +1,23 @@
 import { heroSavingAr, heroSavingEn } from '../lib/positioning';
 import { PageLink } from './PageLink';
-import { BRAND, SITE_NAV_ICONS, type SiteNavProductId } from '@ebda/shared/brand';
+import { BRAND } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
 import { STUDIO_HOME } from '../lib/studio-home';
 import { SIGNUP_URL, STORE_HOME, pagePath, type Locale } from '../lib/site';
-import { WHATSAPP_APP_URL } from '../lib/whatsapp-page';
 import { studioJsonLd } from '../lib/seo';
 import { comingSoonItems, comingSoonLabels } from '../lib/coming-soon';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { ServicesGrid } from './ServicesGrid';
+import { AiAtWork } from './AiAtWork';
+import { Journey } from './Journey';
+import { studioJourney } from '../lib/studio-journey';
 import { JsonLd } from './JsonLd';
 import { SiteLink } from './SiteLink';
 
-function Icon({ id, mirror = false }: { id: SiteNavProductId; mirror?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="28"
-      height="28"
-      aria-hidden="true"
-      focusable="false"
-      style={mirror ? { transform: 'scaleX(-1)' } : undefined}
-    >
-      {SITE_NAV_ICONS[id].map(p => (
-        <path
-          key={p.d}
-          d={p.d}
-          fill={p.fill ? 'currentColor' : 'none'}
-          stroke={p.fill ? undefined : 'currentColor'}
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      ))}
-    </svg>
-  );
-}
-
 /**
- * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and BRAND-TECH-1: a flat cream hero,
- * Ebda Store and Ebda Chat as two hairline cards, then plain cream sections. All text is DOM. The Store landing itself lives at /store
+ * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and BRAND-TECH-1: a flat cream hero with a real storefront crop,
+ * the "Ebda AI at work" night band, hairline product rows, then plain cream sections (MKT-DESIGN-V2). All text is DOM. The Store landing itself lives at /store
  * (Ruling MKT-STORE-FROZEN-1); `hash-forward.js` forwards old `/#pricing` links.
  */
 export function StudioHomePage({ locale }: { locale: Locale }) {
@@ -61,77 +38,59 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
         <section className="sh-hero" aria-labelledby="sh-h1">
           <div className="wrap sh-hero-in">
             <header className="sh-head">
-              <p className="sh-eyebrow">{c.eyebrow}</p>
               <h1 id="sh-h1">{c.h1}</h1>
               <p className="sh-lead">{c.lead}</p>
+              <p className="actions sh-actions">
+                <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
+                  {c.store.cta}
+                </SiteLink>
+                <PageLink href={pagePath(locale, 'whatsapp')} className="sh-textlink">
+                  {c.heroChat}
+                </PageLink>
+              </p>
+              <dl className="sh-facts-strip">
+                {c.facts.map(f => (
+                  <div key={f.v}>
+                    {f.k ? (
+                      <>
+                        <dt>{f.k}</dt>
+                        <dd>{f.v}</dd>
+                      </>
+                    ) : (
+                      <dt className="sh-fact-text">{f.v}</dt>
+                    )}
+                  </div>
+                ))}
+              </dl>
             </header>
-            <ul className="sh-windows">
-              <li className="sh-win" data-win="store">
-                <div className="sh-win-in">
-                  <h2>
-                    <Icon id="store" />
-                    {store}
-                  </h2>
-                  <p className="sh-win-p">{c.store.blurb}</p>
-                  <p className="sh-win-saving">
-                    {rtl ? heroSavingAr(BRAND.product.nameAr) : heroSavingEn()}
-                  </p>
-                  <p className="actions">
-                    <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
-                      {c.store.cta}
-                    </SiteLink>
-                    <PageLink href={STORE_HOME[locale]} className="btn btn-ghost btn-lg">
-                      {c.store.more}
-                    </PageLink>
-                  </p>
-                </div>
-              </li>
-              <li className="sh-win" data-win="chat">
-                <div className="sh-win-in">
-                  <h2>
-                    <Icon id="whatsapp" mirror={rtl} />
-                    {chat}
-                  </h2>
-                  <p className="sh-win-p">{c.chat.blurb}</p>
-                  <p className="actions">
-                    <SiteLink
-                      href={WHATSAPP_APP_URL}
-                      locale={locale}
-                      className="btn btn-primary btn-lg"
-                    >
-                      {c.chat.cta}
-                    </SiteLink>
-                    <PageLink href={pagePath(locale, 'whatsapp')} className="btn btn-ghost btn-lg">
-                      {c.chat.more}
-                    </PageLink>
-                  </p>
-                </div>
-              </li>
-            </ul>
+            <div className="sh-journey">
+              <Journey {...studioJourney(locale)} />
+            </div>
           </div>
         </section>
 
-        <section className="sh-sec" aria-labelledby="sh-does-h" id="studio">
-          <div className="wrap sh-grid">
-            <h2 className="sh-label" id="sh-does-h">
-              {c.does.label}
-            </h2>
-            <div className="sh-body">
-              <p className="sh-statement">{c.does.statement}</p>
-              <ServicesGrid locale={locale} />
+        <section className="band-dark sh-ai" aria-labelledby="sh-ai-h" id="ai">
+          <div className="wrap sh-ai-in">
+            <div>
+              <h2 id="sh-ai-h">{c.ai.h}</h2>
+              <p>{c.ai.p}</p>
             </div>
+            <AiAtWork locale={locale} />
           </div>
         </section>
 
         <section className="sh-sec" aria-labelledby="sh-products-h" id="products">
           <div className="wrap sh-grid">
-            <h2 className="sh-label" id="sh-products-h">
-              {c.products.label}
+            <h2 className="sh-h2" id="sh-products-h">
+              {c.products.h}
             </h2>
             <ul className="sh-body sh-rows">
               <li>
                 <h3>{store}</h3>
                 <p>{c.store.blurb}</p>
+                <p className="sh-win-saving">
+                  {rtl ? heroSavingAr(BRAND.product.nameAr) : heroSavingEn()}
+                </p>
                 <ul className="sh-facts">
                   {c.products.storeFacts.map(t => (
                     <li key={t}>{t}</li>
@@ -157,64 +116,65 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                   </PageLink>
                 </p>
               </li>
-              {comingSoonItems(locale).map(it => (
-                <li key={it.id} className="sh-soon" data-coming-soon={it.id}>
+              {comingSoonItems(locale).length > 0 && (
+                <li className="sh-soon" data-coming-soon="row">
                   <h3>
-                    {it.name} <span className="sh-badge">{comingSoonLabels(locale).label}</span>
+                    {comingSoonItems(locale)
+                      .map(it => it.name)
+                      .join(' · ')}{' '}
+                    <span className="sh-badge">{comingSoonLabels(locale).label}</span>
                   </h3>
-                  <p>{it.blurb}</p>
-                  {it.facts.length > 0 && (
-                    <ul className="sh-facts">
-                      {it.facts.map(t => (
-                        <li key={t}>{t}</li>
-                      ))}
-                    </ul>
-                  )}
                   <p className="actions">
                     <PageLink
                       href={`${pagePath(locale, 'contact')}/?topic=products#form`}
-                      className="btn btn-ghost"
+                      className="sh-textlink"
                     >
                       {comingSoonLabels(locale).notify}
-                      <span className="sv-card-sr"> — {it.name}</span>
                     </PageLink>
                   </p>
                 </li>
-              ))}
+              )}
             </ul>
+          </div>
+        </section>
+
+        <section className="sh-sec" aria-labelledby="sh-does-h" id="studio">
+          <div className="wrap sh-grid">
+            <h2 className="sh-h2" id="sh-does-h">
+              {c.does.statement}
+            </h2>
+            <div className="sh-body">
+              <ServicesGrid locale={locale} plain />
+            </div>
           </div>
         </section>
 
         <section className="sh-sec" aria-labelledby="sh-steps-h" id="start">
           <div className="wrap sh-grid">
-            <h2 className="sh-label" id="sh-steps-h">
-              {c.steps.label}
+            <h2 className="sh-h2" id="sh-steps-h">
+              {c.steps.h}
             </h2>
-            <div className="sh-body">
-              <p className="sh-statement">{c.steps.h}</p>
-              <ol className="sh-steps">
-                {c.steps.items.map((i, n) => (
-                  <li key={i.h}>
-                    <span className="sh-no" aria-hidden="true">
-                      {num(n)}
-                    </span>
-                    <h3>{i.h}</h3>
-                    <p>{i.p}</p>
-                  </li>
-                ))}
-              </ol>
-            </div>
+            <ol className="sh-body sh-cols sh-steps">
+              {c.steps.items.map((i, n) => (
+                <li key={i.h}>
+                  <span className="sh-no" aria-hidden="true">
+                    {num(n)}
+                  </span>
+                  <h3>{i.h}</h3>
+                  <p>{i.p}</p>
+                </li>
+              ))}
+            </ol>
           </div>
         </section>
 
         <section className="sh-sec sh-last" aria-labelledby="sh-trust-h" id="trust">
           <div className="wrap sh-grid">
-            <h2 className="sh-label" id="sh-trust-h">
-              {c.trust.label}
+            <h2 className="sh-h2" id="sh-trust-h">
+              {c.trust.h}
             </h2>
             <div className="sh-body">
-              <p className="sh-statement">{c.trust.h}</p>
-              <ul className="sh-trio">
+              <ul className="sh-cols">
                 {c.trust.items.map(i => (
                   <li key={i.h}>
                     <h3>{i.h}</h3>
@@ -223,10 +183,10 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                 ))}
               </ul>
               <p className="actions">
-                <PageLink href={pagePath(locale, 'contact')} className="btn btn-primary btn-lg">
+                <PageLink href={pagePath(locale, 'contact')} className="btn btn-ghost btn-lg">
                   {c.trust.contactCta}
                 </PageLink>
-                <PageLink href={pagePath(locale, 'terms')} className="btn btn-ghost btn-lg">
+                <PageLink href={pagePath(locale, 'terms')} className="sh-textlink">
                   {c.trust.legalLabel}
                 </PageLink>
               </p>
