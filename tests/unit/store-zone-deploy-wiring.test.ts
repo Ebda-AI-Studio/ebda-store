@@ -8,7 +8,7 @@ import { BRAND, storeSuffixes } from '../../packages/shared/src/brand';
 
 /**
  * Review follow-ups of #1163 (Ruling DOMAINS-1): the EBDA_STORE_ZONE_ENABLED flag must actually reach every place that decides trust,
- * and a flipped constant without it must fail loud.
+ * and the zone has no second switch.
  */
 const read = (p: string) => readFileSync(p, 'utf8');
 const jsonc = (p: string) => {
@@ -60,30 +60,33 @@ describe('deploy workflows carry the flag', () => {
   );
 });
 
-describe('a flipped constant without the env var fails loud', () => {
-  const d = BRAND.domains as { storeSuffix: string };
-  it('storeSuffixes() throws (first request on any Worker) instead of serving a half-flipped state', () => {
-    const before = d.storeSuffix;
-    d.storeSuffix = '.ebda.store';
-    try {
-      expect(() => storeSuffixes({})).toThrow(/EBDA_STORE_ZONE_ENABLED/);
-      expect(storeSuffixes({ EBDA_STORE_ZONE_ENABLED: 'true' })).toEqual([
-        '.ebda.store',
-        '.ebda.app',
-      ]);
-    } finally {
-      d.storeSuffix = before;
-    }
+describe('the store zone has ONE switch: the flag (no constant to flip)', () => {
+  it('BRAND.domains.storeSuffix stays the legacy suffix; the zone is BRAND.hosts.storeZone, trusted only by the flag', () => {
+    expect(BRAND.domains.storeSuffix).toBe('.ebda.app');
+    expect(storeSuffixes({})).toEqual(['.ebda.app']);
+    expect(storeSuffixes({ EBDA_STORE_ZONE_ENABLED: 'true' })).toEqual([
+      `.${BRAND.hosts.storeZone}`,
+      '.ebda.app',
+    ]);
   });
-  it('the route generator refuses to emit routes for a flipped constant without the flag (the deploy fails before shipping)', () => {
-    const root = mkdtempSync(join(tmpdir(), 'ebda-flip-'));
+  it('the admin BROWSER bundle gets the same repo variable at build time (store links shown in the dashboard)', () => {
+    const wf = read('.github/workflows/cf-admin-deploy.yml');
+    const build = wf.slice(
+      wf.indexOf('Build admin for Cloudflare'),
+      wf.indexOf('Record the version')
+    );
+    expect(build).toContain(
+      "NEXT_PUBLIC_EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}"
+    );
+  });
+  it('the route generator emits the zone wildcard only with the flag (a zone route for a zone not in the account fails the deploy)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ebda-flag-'));
     try {
       mkdirSync(join(root, 'scripts'), { recursive: true });
       mkdirSync(join(root, 'packages/shared/dist/brand'), { recursive: true });
-      const flipped = { ...BRAND, domains: { ...BRAND.domains, storeSuffix: '.ebda.store' } };
       writeFileSync(
         join(root, 'packages/shared/dist/brand/index.js'),
-        `exports.BRAND = ${JSON.stringify(flipped)};`
+        `exports.BRAND = ${JSON.stringify(BRAND)};`
       );
       cpSync('scripts/cf-routes.cjs', join(root, 'scripts/cf-routes.cjs'));
       const run = (env: NodeJS.ProcessEnv) =>
@@ -93,8 +96,8 @@ describe('a flipped constant without the env var fails loud', () => {
         }).toString();
       const base = { ...process.env };
       delete base.EBDA_STORE_ZONE_ENABLED;
-      expect(() => run(base)).toThrow(/half-flipped/);
-      expect(run({ ...base, EBDA_STORE_ZONE_ENABLED: 'true' })).toContain('*.ebda.store/*');
+      expect(run(base)).not.toContain('myebda.com');
+      expect(run({ ...base, EBDA_STORE_ZONE_ENABLED: 'true' })).toContain('*.myebda.com/*');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

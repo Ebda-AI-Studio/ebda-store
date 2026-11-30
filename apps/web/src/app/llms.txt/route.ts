@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { API_URL } from '../../lib/api';
 import { hidesFromSearch } from '../../lib/hide-from-search';
 import { resolvedViaCookie } from '../../lib/agent-store-resolver';
-import { storeOrigin, BRAND, resolveDefaultLanguage } from '@ebda/shared';
+import { canonicalStoreSuffix, storeOrigin, BRAND, resolveDefaultLanguage } from '@ebda/shared';
 
 import { minorToDecimalString, REGION } from '@ebda/shared';
 /**
@@ -238,7 +238,7 @@ export function buildPlatformBody(stores: PublicStore[]): string {
   return `# ${BRAND.product.nameEn} — Multi-tenant Storefront Platform
 
 > ${BRAND.product.nameEn} is the per-merchant e-commerce platform by ${BRAND.company.shortNameEn}.
-> Each merchant gets a storefront at \`<slug>${BRAND.domains.storeSuffix}\`
+> Each merchant gets a storefront at \`<slug>${canonicalStoreSuffix()}\`
 > with their own products, branding, and contact info. Customers in Egypt can browse + buy across multiple merchants from one
 > platform.
 
@@ -248,7 +248,7 @@ ${storeLines || '_No active stores yet._'}
 
 ## Per-store structure
 
-Every store lives on its own host (\`https://<slug>${BRAND.domains.storeSuffix}\`, or the merchant's custom domain) and follows the same URL pattern:
+Every store lives on its own host (\`https://<slug>${canonicalStoreSuffix()}\`, or the merchant's custom domain) and follows the same URL pattern:
 
 - \`/\` — store homepage (JSON-LD: Store, ItemList of featured products, BreadcrumbList)
 - \`/products\` — full catalogue (JSON-LD: ItemList, BreadcrumbList)
