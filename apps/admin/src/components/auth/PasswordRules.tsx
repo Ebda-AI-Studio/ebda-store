@@ -8,15 +8,16 @@ import { Button } from '@/components/ui/Button';
 import { Field, TextInput } from '@/components/ui/Field';
 
 /** The four rows of the password policy (same rules as `isStrongPassword`, which still decides validity). */
-export const PASSWORD_RULES = [
+const PASSWORD_RULES = [
   { key: 'length', test: (p: string) => p.length >= 8 },
   { key: 'case', test: (p: string) => /[A-Z]/.test(p) && /[a-z]/.test(p) },
   { key: 'number', test: (p: string) => /[0-9]/.test(p) },
   { key: 'symbol', test: (p: string) => /[^A-Za-z0-9]/.test(p) },
 ] as const;
 
-export type PasswordRuleKey = (typeof PASSWORD_RULES)[number]['key'];
+type PasswordRuleKey = (typeof PASSWORD_RULES)[number]['key'];
 
+// pq-allow(unused-export): pinned against isStrongPassword in PasswordRules.test.tsx
 export function passwordRuleStates(password: string): Record<PasswordRuleKey, boolean> {
   return {
     length: PASSWORD_RULES[0].test(password),
