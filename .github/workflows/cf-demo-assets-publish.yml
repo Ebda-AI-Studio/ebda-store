@@ -2,6 +2,9 @@ name: Publish demo store media to Cloudflare
 # Ruling DEMO-REGEN-1: the five demo stores' photos ship through a PR, and THIS job publishes them on merge: nobody runs an R2
 # upload or a production seed by hand. Content-hashed, add-only (scripts/storedemo/publish-demo-assets.mjs), then the demo stores'
 # photo urls are repointed through the demo operator channel (scripts/storedemo/seed-home-do.mjs, demo stores only).
+# On PUSH: the add-only publish runs, and the repoint is a DRY RUN only (the diff goes to the job summary). Repointing the live demo
+# stores happens ONLY from workflow_dispatch with apply=true, in the separate GitHub environment `demo-repoint` (the owner can add
+# required reviewers to that environment; this workflow does not create or configure it).
 # WHAT IT CAN WRITE: R2 objects demo/<qamar|souq|jasmine|lamma|dahab>/<name>.<hash8>.<webp|mp4> in bucket ebda-media (CLOUDFLARE_API_TOKEN,
 # the same production deploy credential cf-web-deploy uses), and, via the Worker secret-guarded route (DEMO_SEED_TOKEN), the photo urls
 # and home page of the five is_demo stores. Nothing is ever deleted or overwritten. workflow_dispatch defaults to a dry run.
@@ -27,6 +30,7 @@ concurrency:
   cancel-in-progress: false
 env:
   NODE_OPTIONS: --max-old-space-size=4096
+  # The add-only media publish may run on push; the repoint never applies on push (see job repoint-apply).
   APPLY: ${{ github.event_name == 'push' || inputs.apply == true }}
 
 jobs:
@@ -41,6 +45,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
@@ -61,8 +67,8 @@ jobs:
         run: |
           node scripts/storedemo/publish-demo-assets.mjs --apply
 
-  repoint:
-    name: Repoint the demo stores at the hashed files
+  repoint-dry:
+    name: Repoint dry run (prints the diff for the five demo stores, writes nothing)
     needs: [publish]
     if: github.ref == 'refs/heads/main'
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
@@ -72,13 +78,15 @@ jobs:
       DEMO_SEED_TOKEN: ${{ secrets.DEMO_SEED_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
       - name: Require the demo operator token
         run: |
           if [ -z "$DEMO_SEED_TOKEN" ]; then
-            echo "::error::secret DEMO_SEED_TOKEN is not set on the production environment: media is published but the demo stores still point at the old urls"
+            echo "::error::secret DEMO_SEED_TOKEN is not set on the production environment (read-only dry run needs it)"
             exit 1
           fi
       - name: Wait for the API Worker that serves the demo images channel (cf-api-deploy runs on the same push)
@@ -90,16 +98,48 @@ jobs:
             echo "images channel answered $code (attempt $i/50), waiting 30s"; sleep 30
           done
           echo "::error::the demo images channel never answered 200"; exit 1
-      - name: Dry run (prints the repoint diff for the five demo stores)
+      - name: Dry run (read-only job)
+        run: |
+          {
+            echo '### Demo repoint dry run (nothing was written)'
+            echo '```'
+            node scripts/storedemo/seed-home-do.mjs --api-url https://api.ebda.app --template all
+            echo '```'
+            echo 'To apply: run this workflow from the Actions tab (workflow_dispatch) with apply=true.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  repoint-apply:
+    name: Repoint the demo stores at the hashed files (manual, apply=true only)
+    needs: [publish]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.apply == true
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 40
+    # A separate environment on purpose: add required reviewers to `demo-repoint` to gate every live repoint.
+    environment: demo-repoint
+    env:
+      DEMO_SEED_TOKEN: ${{ secrets.DEMO_SEED_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Require the demo operator token
+        run: |
+          if [ -z "$DEMO_SEED_TOKEN" ]; then
+            echo "::error::secret DEMO_SEED_TOKEN is not set on the demo-repoint environment"
+            exit 1
+          fi
+      - name: Dry run first (the diff stays in the log next to the apply)
         run: node scripts/storedemo/seed-home-do.mjs --api-url https://api.ebda.app --template all
       - name: Apply (demo stores only; each write is read back)
-        if: env.APPLY == 'true'
         run: node scripts/storedemo/seed-home-do.mjs --api-url https://api.ebda.app --template all --apply
 
   notify-failure:
     name: Notify on failure
-    needs: [publish, repoint]
-    if: always() && (needs.publish.result == 'failure' || needs.repoint.result == 'failure')
+    needs: [publish, repoint-dry, repoint-apply]
+    if: always() && (needs.publish.result == 'failure' || needs.repoint-dry.result == 'failure' || needs.repoint-apply.result == 'failure')
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 2
     steps:

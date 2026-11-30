@@ -190,25 +190,35 @@ router.put('/:slug/images', async (req: Request, res: Response, next: NextFuncti
         throw new AppError(400, 'VALIDATION', `url outside demo/${store.template}/: ${u.id}`);
     const data = await runInStoreScope(store.id, async () => {
       const held = new Map((await imageRows(store.id)).map(r => [`${r.kind}:${r.id}`, r.url]));
-      for (const u of body.updates)
-        if (held.get(`${u.kind}:${u.id}`) !== u.from)
+      // Per-row compare-and-set, no batch transaction: a row already on `to` counts as done (a re-run after a mid-batch
+      // failure completes the rest and changes nothing twice); a row holding anything else than `from` is refused, and a row
+      // id of another store is simply not in `held` (rows are listed through THIS store only).
+      for (const u of body.updates) {
+        const cur = held.get(`${u.kind}:${u.id}`);
+        if (cur !== u.from && cur !== u.to)
           throw new AppError(
             409,
             'STALE',
             `row ${u.kind}:${u.id} no longer holds the expected url`
           );
+      }
       const w = await storeWriter(store.id);
       let updated = 0;
       for (const u of body.updates) {
-        if (u.from === u.to) continue;
+        if (u.from === u.to || held.get(`${u.kind}:${u.id}`) === u.to) continue;
+        const where = { id: u.id, ...(u.kind === 'productImage' ? { url: u.from } : {}) };
         if (u.kind === 'productImage')
-          await w.productImage.update({ where: { id: u.id }, data: { url: u.to } });
+          await w.productImage.updateMany({ where, data: { url: u.to } });
         else if (u.kind === 'swatch')
-          await w.productOptionValue.update({
-            where: { id: u.id },
+          await w.productOptionValue.updateMany({
+            where: { id: u.id, swatchImageUrl: u.from },
             data: { swatchImageUrl: u.to },
           });
-        else await w.category.update({ where: { id: u.id }, data: { image: u.to } });
+        else
+          await w.category.updateMany({
+            where: { id: u.id, storeId: store.id, image: u.from },
+            data: { image: u.to },
+          });
         updated++;
       }
       return { updated };

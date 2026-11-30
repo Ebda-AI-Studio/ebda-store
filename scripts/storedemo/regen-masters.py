@@ -3,12 +3,14 @@
 # composition and palette stay; the store's own prompt (prompts.py) restates the subject. Output: <OUT>/<store>/<stem>.jpg
 # at 2048 px long edge for the *-2k heroes and 1200 px for everything else (the encode.sh cap), aspect kept.
 #
-# Runs in CI (.github/workflows/cf-demo-masters-generate.yml, workflow_dispatch) with CLOUDFLARE_API_TOKEN +
-# CLOUDFLARE_ACCOUNT_ID from the production environment, never from a laptop shell. Stdlib only, serial, a fixed
+# Runs in CI (.github/workflows/cf-demo-masters-generate.yml, workflow_dispatch) with CF_WORKERS_AI_TOKEN (a token that can
+# only run Workers AI, NOT the production deploy token) + CLOUDFLARE_ACCOUNT_ID, never from a laptop shell. Stdlib + Pillow
+# (`uv run --with pillow python scripts/storedemo/regen-masters.py ...`), serial, a fixed
 # sleep after every success (no retry on 429: a 429 stops the run, rerun resumes because finished files are skipped).
 # Touches no production data; the token is never printed. An empty or non-image reply is a failure.
 #   python3 scripts/storedemo/regen-masters.py --out demo-masters [--stores qamar,souq] [--only name,name] [--sleep 3]
-import argparse, base64, importlib.util, json, os, re, subprocess, sys, time, urllib.error, urllib.request, uuid
+import argparse, base64, importlib.util, io, json, os, re, sys, time, urllib.error, urllib.request, uuid
+from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = '@cf/black-forest-labs/flux-2-dev'
@@ -22,9 +24,11 @@ def dims(w, h, long_edge):
     return max(16, round(w * s / 16) * 16), max(16, round(h * s / 16) * 16)
 
 
-def webp_size(path):
-    out = subprocess.run(['sips', '-g', 'pixelWidth', '-g', 'pixelHeight', path], capture_output=True, text=True, check=True).stdout
-    return int(re.search(r'pixelWidth: (\d+)', out).group(1)), int(re.search(r'pixelHeight: (\d+)', out).group(1))
+def ref_jpeg(path):
+    """The committed WebP as (width, height, JPEG bytes q95): the reference image for the model. Pillow, no OS tool."""
+    im = Image.open(path).convert('RGB')
+    buf = io.BytesIO(); im.save(buf, 'JPEG', quality=95)
+    return im.width, im.height, buf.getvalue()
 
 
 def multipart(fields, file_field, file_bytes):
@@ -52,8 +56,8 @@ def main():
     ap.add_argument('--out', required=True); ap.add_argument('--stores', default=','.join(STORES))
     ap.add_argument('--only', default=''); ap.add_argument('--sleep', type=float, default=3.0)
     a = ap.parse_args()
-    token, acct = os.environ.get('CLOUDFLARE_API_TOKEN', ''), os.environ.get('CLOUDFLARE_ACCOUNT_ID', '')
-    if not token or not acct: sys.exit('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required')
+    token, acct = os.environ.get('CF_WORKERS_AI_TOKEN', ''), os.environ.get('CLOUDFLARE_ACCOUNT_ID', '')
+    if not token or not acct: sys.exit('CF_WORKERS_AI_TOKEN (a Workers-AI-only token) and CLOUDFLARE_ACCOUNT_ID are required')
     url = f'https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/{MODEL}'
     only = {x for x in a.only.split(',') if x}
     done = failed = calls = 0
@@ -70,14 +74,12 @@ def main():
             dest = os.path.join(out_dir, stem + '.jpg')
             if os.path.exists(dest) and os.path.getsize(dest) > 20000: continue
             ref = os.path.join(d, 'assets', f)
-            rw, rh = webp_size(ref)
+            rw, rh, ref_bytes = ref_jpeg(ref)
             w, h = dims(rw, rh, 2048 if stem.endswith('-2k') else 1200)
-            tmp = dest + '.ref.jpg'
-            subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '95', ref, '--out', tmp], capture_output=True, check=True)
             prompt = STYLE + re.sub(r'\s+', ' ', m.P.get(re.sub(r'-2k$', '', stem), ''))[:600]
             try:
                 calls += 1
-                raw = render(url, token, prompt, w, h, open(tmp, 'rb').read())
+                raw = render(url, token, prompt, w, h, ref_bytes)
                 open(dest, 'wb').write(raw); done += 1
                 log.write(json.dumps({'store': store, 'asset': stem, 'model': MODEL, 'size': [w, h], 'ref': [rw, rh], 'bytes': len(raw), 'prompt': prompt}) + '\n'); log.flush()
                 print('ok', store, stem, f'{w}x{h}', len(raw), flush=True)
@@ -88,8 +90,6 @@ def main():
                 failed += 1
             except Exception as e:
                 print('err', type(e).__name__, store, stem, str(e)[:200], flush=True); failed += 1
-            finally:
-                if os.path.exists(tmp): os.remove(tmp)
     print(f'done ok={done} failed={failed} calls={calls}')
     sys.exit(1 if failed else 0)
 

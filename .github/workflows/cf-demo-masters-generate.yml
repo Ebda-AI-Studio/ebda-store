@@ -26,17 +26,23 @@ jobs:
     timeout-minutes: 240
     environment: production
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # A dedicated Workers-AI-only token: this job never borrows the production deploy token.
+      CF_WORKERS_AI_TOKEN: ${{ secrets.CF_WORKERS_AI_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       STORES: ${{ inputs.stores }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Require the Workers AI credential
         run: |
-          test -n "$CLOUDFLARE_API_TOKEN"
+          if [ -z "$CF_WORKERS_AI_TOKEN" ]; then
+            echo "::error::secret CF_WORKERS_AI_TOKEN is not set: create a Cloudflare API token that can only run Workers AI and add it as a secret on the production environment"
+            exit 1
+          fi
           test -n "$CLOUDFLARE_ACCOUNT_ID"
       - name: Render (serial, sleep after each success)
-        run: python3 scripts/storedemo/regen-masters.py --out "$RUNNER_TEMP/demo-masters" --stores "$STORES"
+        run: uv run --with pillow python scripts/storedemo/regen-masters.py --out "$RUNNER_TEMP/demo-masters" --stores "$STORES"
       - name: Upload the masters
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

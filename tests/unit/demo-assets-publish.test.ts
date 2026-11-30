@@ -4,7 +4,8 @@
  * demo/<store>/<name>.<hash8>.<ext> keys, never an overwrite), the dry-run output, and the workflow shape.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, symlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -21,6 +22,9 @@ import {
   planPublish,
   publish,
   remoteState,
+  verifyOne,
+  bustUrl,
+  wranglerGet,
   wranglerPut,
 } from '../../scripts/storedemo/publish-demo-assets.mjs';
 import { assetsFor, DEMO_SLUGS } from '../../scripts/storedemo/seed-home-do.mjs';
@@ -118,10 +122,8 @@ describe('publish guard (add-only, demo keys only)', () => {
     store: 'qamar',
     name: 'a.webp',
   };
-  const head =
-    (status: number, len = 3) =>
-    async () =>
-      new Response(null, { status, headers: { 'content-length': String(len) } });
+  const sha = (t: string) => createHash('sha256').update(t).digest('hex');
+  const withSha = { ...entry, sha256: sha('AAA') };
   it('key shape: only the five demo prefixes with a hash', () => {
     for (const bad of [
       'demo/qamar/a.webp',
@@ -142,12 +144,48 @@ describe('publish guard (add-only, demo keys only)', () => {
       planPublish({ assets: { 'evil/a.webp': { file: 'a.12345678.webp', bytes: 1 } } })
     ).toThrow(/refused/);
   });
-  it('an object already published with other bytes aborts instead of overwriting', async () => {
-    await expect(remoteState(entry as never, head(200, 9) as never)).rejects.toThrow(
-      /never overwritten/
+  it('existence is judged against R2 by body sha256: same content present, other content aborts, no key missing', async () => {
+    expect(await remoteState(withSha as never, async () => Buffer.from('AAA'))).toBe('present');
+    expect(await remoteState(withSha as never, async () => null)).toBe('missing');
+    await expect(remoteState(withSha as never, async () => Buffer.from('AAB'))).rejects.toThrow(
+      /different content.*never overwritten/
     );
-    expect(await remoteState(entry as never, head(200, 3) as never)).toBe('present');
-    expect(await remoteState(entry as never, head(404) as never)).toBe('missing');
+  });
+  it('the public host is never used for the existence check (a cached 404 cannot poison it)', () => {
+    const src = readFileSync(path.join(ROOT, 'scripts/storedemo/publish-demo-assets.mjs'), 'utf8');
+    expect(src).not.toMatch(/method: 'HEAD'/);
+    expect(src).toMatch(/r2', 'object', 'get'/);
+  });
+  it('wranglerGet: null for a missing key, throws on any other failure, refuses a key outside demo/', () => {
+    const miss = vi.fn(() => ({
+      status: 1,
+      stderr: 'The specified key does not exist. [code: 10007]',
+      stdout: '',
+    }));
+    expect(wranglerGet('demo/qamar/a.12345678.webp', miss as never)).toBeNull();
+    const boom = vi.fn(() => ({ status: 1, stderr: 'authentication error', stdout: '' }));
+    expect(() => wranglerGet('demo/qamar/a.12345678.webp', boom as never)).toThrow(
+      /get demo.*failed/
+    );
+    expect(() => wranglerGet('products/a.12345678.webp', miss as never)).toThrow(/refused/);
+  });
+  it('verify uses a cache-busting URL and compares the BODY sha256 (same length, other bytes fails)', async () => {
+    const seen: string[] = [];
+    const ok = (async (u: string) => (
+      seen.push(u),
+      new Response('AAA', { status: 200, headers: { 'content-type': 'image/webp' } })
+    )) as typeof fetch;
+    await verifyOne(withSha as never, ok);
+    expect(seen[0]).toMatch(
+      /^https:\/\/media\.ebda\.app\/demo\/qamar\/a\.12345678\.webp\?v=[0-9a-f]{12}-\d+$/
+    );
+    expect(bustUrl(withSha as never, 1)).not.toBe(bustUrl(withSha as never, 2));
+    const swapped = (async () =>
+      new Response('AAB', {
+        status: 200,
+        headers: { 'content-type': 'image/webp' },
+      })) as typeof fetch;
+    await expect(verifyOne(withSha as never, swapped)).rejects.toThrow(/body differs/);
   });
   it('wranglerPut refuses a key outside demo/ and sends immutable cache headers for a real one', () => {
     const run = vi.fn(() => ({ status: 0, stderr: '' }));
@@ -161,23 +199,28 @@ describe('publish guard (add-only, demo keys only)', () => {
     expect(args.join(' ')).toContain('ebda-media/demo/qamar/a.12345678.webp');
     expect(args).not.toContain('delete');
   });
-  it('dry run writes nothing and prints the plan; apply uploads only the missing ones and verifies all', async () => {
+  it('dry run then apply with a 4 h cached public 404: the dry run is read-only, apply uploads the missing and verifies every URL by body hash', async () => {
     const d = tmpScripts({ 'qamar-demo/assets/a.webp': 'AAA', 'qamar-demo/assets/b.webp': 'BBB' });
     const manifest = buildManifest(d);
     const keyA = `demo/qamar/${manifest.assets['qamar/a.webp'].file}`;
-    const state = new Map<string, boolean>([[keyA, true]]); // a is published, b is not
-    const fetchImpl = (async (url: string, init?: RequestInit) => {
-      const key = url.replace('https://media.ebda.app/', '');
-      const have = state.get(key) === true;
-      if (!have) return new Response(null, { status: 404 });
-      return init?.method === 'HEAD'
-        ? new Response(null, { status: 200, headers: { 'content-length': '3' } })
-        : new Response('xxx', { status: 200, headers: { 'content-type': 'image/webp' } });
+    const r2 = new Map<string, Buffer>([[keyA, Buffer.from('AAA')]]); // a is in R2, b is not
+    // A public host that caches a 404 for every exact URL it has answered 404 once (media.ebda.app: max-age 14400).
+    const cached404 = new Set<string>();
+    const fetchImpl = (async (url: string) => {
+      const base = url.split('?')[0].replace('https://media.ebda.app/', '');
+      if (cached404.has(url)) return new Response(null, { status: 404 });
+      const body = r2.get(base);
+      if (!body) return (cached404.add(url), new Response(null, { status: 404 }));
+      return new Response(body, { status: 200, headers: { 'content-type': 'image/webp' } });
     }) as typeof fetch;
-    const put = vi.fn((e: { key: string }) => void state.set(e.key, true));
+    const get = vi.fn(async (k: string) => r2.get(k) ?? null);
+    const put = vi.fn(
+      (e: { key: string; file: string }) => void r2.set(e.key, readFileSync(e.file))
+    );
     const lines: string[] = [];
     const dry = await publish(manifest, {
       apply: false,
+      get,
       fetchImpl,
       put,
       scriptsDir: d,
@@ -185,17 +228,29 @@ describe('publish guard (add-only, demo keys only)', () => {
     });
     expect(dry).toMatchObject({ uploaded: 0, planned: 1 });
     expect(put).not.toHaveBeenCalled();
+    expect(cached404.size).toBe(0); // the dry run never touched the public host
     expect(lines[0]).toContain('DRY RUN: 2 demo assets, 1 already published, 1 to upload');
     expect(lines.join('\n')).toContain('would put demo/qamar/b.');
-    const run = await publish(manifest, {
-      apply: true,
-      fetchImpl,
-      put,
-      scriptsDir: d,
-      log: () => {},
-    });
-    expect(run).toMatchObject({ uploaded: 1, verified: 2 });
+    for (const attempt of [1, 2]) {
+      // a re-run inside the cache window must work too
+      const run = await publish(manifest, {
+        apply: true,
+        get,
+        fetchImpl,
+        put,
+        scriptsDir: d,
+        log: () => {},
+      });
+      expect(run).toMatchObject({ verified: 2 });
+      expect(run.uploaded).toBe(attempt === 1 ? 1 : 0);
+    }
     expect(put).toHaveBeenCalledTimes(1);
+    rmSync(d, { recursive: true });
+  });
+  it('a symlink in an asset folder is refused by the manifest', () => {
+    const d = tmpScripts({ 'qamar-demo/assets/a.webp': 'AAA', 'outside.webp': 'SECRET' });
+    symlinkSync(path.join(d, 'outside.webp'), path.join(d, 'qamar-demo/assets/b.webp'));
+    expect(() => buildManifest(d)).toThrow(/not a regular file/);
     rmSync(d, { recursive: true });
   });
 });
@@ -260,6 +315,29 @@ describe('demo-stores-only guard on the repoint', () => {
   });
 });
 
+describe('seedImages: a row naming a file outside the manifest', () => {
+  it('is reported as unmapped in the dry run and does not block the other rows', async () => {
+    const base = 'https://media.ebda.app/demo/dahab';
+    const rows = [
+      { kind: 'productImage', id: 'i1', url: `${base}/gold-bar.webp` },
+      { kind: 'productImage', id: 'i2', url: `${base}/ghost.webp` },
+    ];
+    const http = vi.fn(async () => ({ rows }));
+    const m = loadManifest();
+    const r = await seedImages(TEMPLATE_SPECS.dahab, {
+      http,
+      apply: false,
+      base,
+      resolve: (n: string) => resolveAsset(m, 'dahab', n),
+      logicalName,
+      demoSlugs: DEMO_SLUGS,
+    });
+    expect(r.status).toBe('would-change');
+    expect(r.updates).toHaveLength(1);
+    expect(r.line).toContain('unmapped (left unchanged): ghost.webp');
+  });
+});
+
 describe('workflow', () => {
   const wf = readFileSync(path.join(ROOT, '.github/workflows/cf-demo-assets-publish.yml'), 'utf8');
   it('is add-only: no delete, no direct bucket verbs beyond the publish script', () => {
@@ -268,11 +346,22 @@ describe('workflow', () => {
   it('pins every action by full SHA, runs in production with a concurrency group and timeouts', () => {
     for (const m of wf.matchAll(/uses: (\S+)@(\S+)/g)) expect(m[2]).toMatch(/^[0-9a-f]{40}$/);
     expect(wf).toContain('environment: production');
+    for (const block of wf.split(/^ {6}- uses: actions\/checkout/m).slice(1))
+      expect(block.split('\n').slice(0, 4).join('\n')).toContain('persist-credentials: false');
     expect(wf).toContain('group: ebda-demo-assets-production');
     expect(wf).toMatch(/paths:\n(\s+- '.*\n)*\s+- 'scripts\/\*-demo\/assets\/\*\*'/);
   });
-  it('apply only on push to main or an explicit dispatch input', () => {
+  it('the media publish may run on push, but the repoint APPLY only from a dispatch with apply=true in its own environment', () => {
     expect(wf).toContain("APPLY: ${{ github.event_name == 'push' || inputs.apply == true }}");
+    const jobs = wf.split(/^jobs:\n/m)[1];
+    const dry = jobs.split(/^ {2}repoint-dry:\n/m)[1].split(/^ {2}repoint-apply:\n/m)[0];
+    const apply = jobs.split(/^ {2}repoint-apply:\n/m)[1].split(/^ {2}notify-failure:\n/m)[0];
+    expect(dry).not.toContain('--apply');
+    expect(dry).toContain('GITHUB_STEP_SUMMARY');
+    expect(apply).toContain("github.event_name == 'workflow_dispatch' && inputs.apply == true");
+    expect(apply).toContain('environment: demo-repoint');
+    expect(apply).toContain('--apply');
+    expect(wf.match(/--api-url https:\/\/api\.ebda\.app --template all --apply/g)).toHaveLength(1);
   });
 });
 
@@ -287,6 +376,16 @@ describe('masters generator (manual, artifact only)', () => {
     expect(wf).not.toMatch(/^ {2}push:|^ {2}schedule:|r2 object|wrangler|--apply/m);
     for (const m of wf.matchAll(/uses: (\S+)@(\S+)/g)) expect(m[2]).toMatch(/^[0-9a-f]{40}$/);
     expect(wf).toContain('upload-artifact');
+    for (const block of wf.split(/^ {6}- uses: actions\/checkout/m).slice(1))
+      expect(block.split('\n').slice(0, 4).join('\n')).toContain('persist-credentials: false');
+  });
+  it('reads a dedicated Workers-AI-only secret, never the production deploy token, and needs no macOS tool', () => {
+    expect(wf).toContain('secrets.CF_WORKERS_AI_TOKEN');
+    expect(wf).not.toContain('CLOUDFLARE_API_TOKEN');
+    expect(wf).toContain('::error::secret CF_WORKERS_AI_TOKEN is not set');
+    expect(wf).toContain('uv run --with pillow');
+    expect(py).toContain("'CF_WORKERS_AI_TOKEN'");
+    expect(py).not.toMatch(/sips|CLOUDFLARE_API_TOKEN/);
   });
   it('uses FLUX.2 dev, serial, sleeps after success, never prints the token, stops on 429', () => {
     expect(py).toContain('@cf/black-forest-labs/flux-2-dev');

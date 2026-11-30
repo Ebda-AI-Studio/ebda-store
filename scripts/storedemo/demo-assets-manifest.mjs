@@ -7,7 +7,7 @@
 //   node scripts/storedemo/demo-assets-manifest.mjs --write   regenerate scripts/storedemo/demo-assets.manifest.json
 //   node scripts/storedemo/demo-assets-manifest.mjs --check   exit 1 when the committed manifest is stale (CI + publish job)
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, existsSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -35,6 +35,9 @@ export function buildManifest(scriptsDir = REPO_SCRIPTS) {
     for (const name of readdirSync(dir).sort()) {
       if (name.startsWith('.')) continue;
       if (!EXT.test(name)) throw new Error(`${store}-demo/assets/${name}: not a .webp or .mp4`);
+      // A symlink or other non-regular file could publish bytes from outside the asset folder: refuse it.
+      if (!lstatSync(path.join(dir, name)).isFile())
+        throw new Error(`${store}-demo/assets/${name}: not a regular file (symlinks are refused)`);
       const bytes = readFileSync(path.join(dir, name));
       assets[`${store}/${name}`] = { file: hashedName(name, bytes), bytes: bytes.length };
     }
