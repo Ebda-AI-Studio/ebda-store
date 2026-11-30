@@ -11,6 +11,7 @@ import { useStore } from '../contexts/StoreContext';
 import { useCurrentStore } from '../hooks/useCurrentStore';
 import { useFeatures } from '../hooks/useFeatures';
 import { useLocale } from 'next-intl';
+import { Search } from 'lucide-react';
 import { useT } from '@/i18n/useT';
 import { AssistantDock } from './assistant/AssistantDock';
 import { mergeRegistryIntoPalette, registryPaletteItems } from '../lib/settings-search';
@@ -427,27 +428,16 @@ export function AdminLayout({
         variant="outline"
         type="button"
         onClick={() => window.dispatchEvent(new Event('force:open-search'))}
-        className="mx-3 mt-2 gap-2 text-muted-foreground w-[calc(100%-1.5rem)] justify-start"
+        className="mx-3 mt-2 w-[calc(100%-1.5rem)] shrink-0 justify-start gap-2 text-muted-foreground"
       >
-        <svg
-          className="h-4 w-4 shrink-0"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={1.5}
-            d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"
-          />
-        </svg>
+        <Search aria-hidden="true" strokeWidth={1.75} className="h-5 w-5 shrink-0" />
         <span className="flex-1 text-start">{tcp('trigger')}</span>
-        <kbd className="hidden shrink-0 rounded-md border border-border px-1.5 py-0.5 text-xs lg:inline-block">
-          {/* i18n-gate-allow: keyboard shortcut keycap */}
-          ⌘K
-        </kbd>
+        <bdi dir="ltr" className="hidden shrink-0 lg:inline-block">
+          <kbd className="rounded-md border border-border px-1.5 py-0.5 text-xs">
+            {/* i18n-gate-allow: keyboard shortcut keycap */}
+            ⌘K
+          </kbd>
+        </bdi>
       </Button>
       <SidebarNav
         navItems={navItems}
@@ -466,6 +456,7 @@ export function AdminLayout({
         user={user}
         onLogout={logout}
         storeId={navStoreId || null}
+        userRole={user?.role as 'super_admin' | 'store_admin' | 'staff' | 'customer' | undefined}
       />
     </>
   );

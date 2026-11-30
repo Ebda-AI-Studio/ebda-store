@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { PASSWORD_RESET_TTL_MINUTES, isValidEmail } from '@ebda/shared';
-import { PublicShell } from '../../components/onboarding/PublicShell';
+import { AuthShell } from '@/components/auth/AuthShell';
+import { Field, TextInput } from '@/components/ui/Field';
 import { AccountsError, accountsFetch } from '../../lib/accounts';
 import { useT } from '@/i18n/useT';
 
@@ -46,17 +46,27 @@ export default function ForgotPasswordPage() {
     setSentTo(value);
   }
 
+  const backLink = (
+    <Link
+      href="/login"
+      className="inline-flex min-h-11 items-center text-primary-ink underline underline-offset-4"
+    >
+      {t('backToLogin')}
+    </Link>
+  );
+
   if (sentTo) {
     return (
-      <PublicShell title={t('sentTitle')}>
+      <AuthShell title={t('sentTitle')} switchLine={backLink}>
         <p role="status" className="text-sm leading-relaxed text-muted-foreground">
           {t('sentBody', { email: sentTo, minutes: PASSWORD_RESET_TTL_MINUTES })}
         </p>
-        <p className="mt-3 text-xs text-muted-foreground">{t('sentHint')}</p>
-        <div className="mt-6 space-y-3">
+        <p className="mt-3 text-sm text-muted-foreground">{t('sentHint')}</p>
+        <div className="mt-6">
           <Button
             type="button"
             variant="outline"
+            size="lg"
             className="w-full"
             onClick={() => {
               setSentTo(null);
@@ -65,18 +75,13 @@ export default function ForgotPasswordPage() {
           >
             {t('tryAgain')}
           </Button>
-          <p className="text-center text-sm">
-            <Link href="/login" className="text-primary-ink hover:underline">
-              {t('backToLogin')}
-            </Link>
-          </p>
         </div>
-      </PublicShell>
+      </AuthShell>
     );
   }
 
   return (
-    <PublicShell title={t('title')} subtitle={t('subtitle')}>
+    <AuthShell title={t('title')} subtitle={t('subtitle')} switchLine={backLink}>
       <form className="space-y-4" onSubmit={handleSubmit} noValidate>
         {formError && (
           <div
@@ -86,31 +91,27 @@ export default function ForgotPasswordPage() {
             {formError}
           </div>
         )}
-        <Input
-          id="forgot-email"
-          name="email"
-          type="email"
-          dir="ltr"
-          label={t('email')}
-          autoComplete="email"
-          autoFocus
-          value={email}
-          onChange={e => {
-            setEmail(e.target.value);
-            setFieldError('');
-          }}
-          placeholder={t('emailPlaceholder')}
-          error={fieldError || undefined}
-        />
-        <Button type="submit" className="w-full" disabled={submitting}>
+        <Field label={t('email')} htmlFor="forgot-email" error={fieldError || undefined}>
+          <TextInput
+            id="forgot-email"
+            name="email"
+            type="email"
+            dir="ltr"
+            autoComplete="email"
+            autoFocus
+            value={email}
+            onChange={e => {
+              setEmail(e.target.value);
+              setFieldError('');
+            }}
+            placeholder={t('emailPlaceholder')}
+            aria-invalid={fieldError ? true : undefined}
+          />
+        </Field>
+        <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? t('submitting') : t('submit')}
         </Button>
-        <p className="text-center text-sm">
-          <Link href="/login" className="text-primary-ink hover:underline">
-            {t('backToLogin')}
-          </Link>
-        </p>
       </form>
-    </PublicShell>
+    </AuthShell>
   );
 }

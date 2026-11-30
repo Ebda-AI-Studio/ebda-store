@@ -63,6 +63,7 @@ vi.mock('@api/middleware/security', () => {
     resetEmailLimiter: pass,
     authEmailAddressLimiter: pass,
     writeLimiter: pass,
+    adminReadLimiter: pass,
     verifyEmailLimiter: pass,
     auditLog: h.auditLog,
     generateCsrfToken: vi.fn(() => 'csrf'),
