@@ -103,21 +103,28 @@ router.get('/:slug', async (req: Request, res: Response, next: NextFunction) => 
 
 const KINDS = ['productImage', 'swatch', 'category'] as const;
 type Kind = (typeof KINDS)[number];
-const IMG_PREFIX = 'https://media.ebda.app/demo/';
+// Already regex-escaped (a constant): the template part is validated against TEMPLATE before it is ever interpolated.
+const IMG_PREFIX_RE = '^https://media\\.ebda\\.app/demo/';
 
 /** The `to` shape for a store of `template`: a content-hashed file under its own prefix, nothing else. */
 function hashedUrlRe(template: string): RegExp {
   return new RegExp(
-    `^${IMG_PREFIX.replace(/[.]/g, '\\.')}${template}/[a-z0-9-]+\\.[0-9a-f]{8}\\.(webp|mp4)$`
+    `${IMG_PREFIX_RE}${safeTemplate(template)}/[a-z0-9-]+\\.[0-9a-f]{8}\\.(webp|mp4)$`
   );
 }
 /** Any photo url under this template's prefix (plain or hashed): what a row may hold before and after. */
 function ownUrlRe(template: string): RegExp {
   return new RegExp(
-    `^${IMG_PREFIX.replace(/[.]/g, '\\.')}${template}/[a-z0-9-]+(\\.[0-9a-f]{8})?\\.(webp|mp4)$`
+    `${IMG_PREFIX_RE}${safeTemplate(template)}/[a-z0-9-]+(\\.[0-9a-f]{8})?\\.(webp|mp4)$`
   );
 }
 const TEMPLATE = /^[a-z]{3,20}$/;
+/** The template is interpolated into a RegExp only after this check (letters only, no metacharacter can get in). */
+const safeTemplate = (t: string): string => {
+  if (!TEMPLATE.test(t))
+    throw new AppError(409, 'NO_TEMPLATE', 'demo store has no usable template');
+  return t;
+};
 
 async function imageRows(storeId: string): Promise<Array<{ kind: Kind; id: string; url: string }>> {
   const repo = await storeRepo(storeId);
