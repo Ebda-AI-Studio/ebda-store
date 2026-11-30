@@ -96,7 +96,8 @@ describe('TemplateGallery tabs (business types)', () => {
   });
 
   it('the message files carry the All tab and the pane strings in both languages', () => {
-    const pick = (m: typeof en) => (m as any).builder.look;
+    const pick = (m: typeof en) =>
+      (m as unknown as { builder: { look: Record<string, string> } }).builder.look;
     expect(pick(en).tabAll).toBe('All');
     expect(pick(ar).tabAll).toBe('الكل');
     expect(pick(ar).tryCta).toBe('جرّبه على صفحتي');
