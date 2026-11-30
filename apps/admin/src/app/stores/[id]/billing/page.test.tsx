@@ -614,6 +614,28 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(document.getElementById('plans')).toBeTruthy();
   });
 
+  it('QA-123: on a yearly plan the CURRENT plan card offers the monthly switch (and not the yearly one it already has)', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, status: 'active' },
+        availablePlans: [{ ...plans[0], code: 'growth' }],
+        plan: { code: 'growth', nameEn: 'Growth', nameAr: 'نمو', subscribedPlanCode: 'growth' },
+        billing: { ...instapayChosen, pendingPlanCode: null, billingInterval: 'yearly' },
+      })
+    );
+    render(<StoreBillingPage />);
+    // the picker opens on the store's own interval (yearly), where the current plan is "current" and offers no switch
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'intervalYearly' }).getAttribute('aria-pressed')
+      ).toBe('true')
+    );
+    expect(screen.queryByRole('button', { name: 'chooseThisPlan' })).toBeNull();
+    // on the monthly toggle the current plan card offers the monthly switch
+    fireEvent.click(screen.getByRole('button', { name: 'intervalMonthly' }));
+    expect(await screen.findByRole('button', { name: 'chooseThisPlan' })).toBeTruthy();
+  });
+
   it('QA: a yearly store opens on Yearly and "Current plan" shows only under Yearly, never under both toggles', async () => {
     mockApi(
       billing({

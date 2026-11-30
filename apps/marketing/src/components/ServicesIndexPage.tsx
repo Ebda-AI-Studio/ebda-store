@@ -38,7 +38,7 @@ export function ServicesIndexPage({ locale }: { locale: Locale }) {
           <p className="ab-lead">{p.lead}</p>
         </header>
 
-        <section className="ab-sec ab-m8" aria-labelledby="svx-core-h" id="core">
+        <section className="ab-sec" aria-labelledby="svx-core-h" id="core">
           <div className="wrap">
             <h2 className="ab-h2" id="svx-core-h">
               {p.coreH}
@@ -48,7 +48,7 @@ export function ServicesIndexPage({ locale }: { locale: Locale }) {
           </div>
         </section>
 
-        <section className="ab-sec ab-mr" aria-labelledby="svx-lines-h">
+        <section className="ab-sec" aria-labelledby="svx-lines-h">
           <div className="wrap">
             <h2 className="ab-h2" id="svx-lines-h">
               {p.linesH}
