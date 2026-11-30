@@ -1,0 +1,45 @@
+/**
+ * Guard: classes that /store and /features render must keep a CSS rule (#1160 dropped the `.rails` rules by hand
+ * in a rebase and the live provider lists shipped as bulleted logo stacks; the strip is now removed). Renders the
+ * real pages to static HTML and checks the 3D viewer section and the "and more" list exist, each with a selector.
+ */
+import { describe, it, expect } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { Home } from '../../apps/marketing/src/components/Home';
+import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
+
+const dir = path.resolve(__dirname, '../../apps/marketing/src/app');
+const css = ['globals.css', 'm3d.css']
+  .map(f => readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
+  .join('\n');
+const hasRule = (cls: string) => new RegExp(`\\.${cls}(?![\\w-])`).test(css);
+
+describe('marketing: rendered classes keep their CSS', () => {
+  for (const locale of ['ar', 'en'] as const) {
+    it(`/store ${locale}: 3D viewer section exists and is styled; no logo strip`, () => {
+      const html = renderToStaticMarkup(<Home locale={locale} />);
+      expect(html).not.toContain('class="rails"'); // the provider logo strip was removed (Ahmad 2026-11-30)
+      expect(html).toContain('id="model3d"');
+      expect(html).toContain('m3d-wrap');
+      for (const c of ['m3d-wrap']) expect(hasRule(c), `.${c}`).toBe(true);
+    });
+    it(`/features ${locale}: the "and more" list exists and is styled`, () => {
+      const html = renderToStaticMarkup(<FeaturesPage locale={locale} />);
+      expect(html).toContain('class="more-list"');
+      expect(hasRule('more-list')).toBe(true);
+    });
+  }
+  it('every classed <ul>/<ol> on /store and /features has a CSS rule (bare lists are styled by their parent)', () => {
+    for (const locale of ['ar', 'en'] as const) {
+      const html =
+        renderToStaticMarkup(<Home locale={locale} />) +
+        renderToStaticMarkup(<FeaturesPage locale={locale} />);
+      const bare = [...html.matchAll(/<(ul|ol)class="([^"]*)">/g)]
+        .filter(m => !m[2].split(' ').some(hasRule))
+        .map(m => m[0]);
+      expect(bare, `unstyled lists (${locale})`).toEqual([]);
+    }
+  });
+});
