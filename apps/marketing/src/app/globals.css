@@ -3301,6 +3301,13 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 1280 / 760;
+}
+@media (max-width: 700px) {
+  .shot img {
+    aspect-ratio: 390 / 700; /* the phone crop (390x700 at 3x) replaces the desktop one */
+    object-fit: cover;
+  }
 }
 .shot figcaption {
   padding: 10px 14px;
