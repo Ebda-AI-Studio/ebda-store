@@ -711,10 +711,11 @@ enforced CODEOWNERS here, so the controls are in code. They are enforced by test
   workflow triggered by `pull_request`, `pull_request_target` or `workflow_run` references `secrets.CLOUDFLARE_*`,
   `EBDA_MIGRATE_DATABASE_URL`, `SENTRY_AUTH_TOKEN`, `secrets: inherit` or `toJSON(secrets)`; every `cf-*-deploy.yml` must trigger
   only on push to `main` or manual dispatch; `db-backup.yml` no longer exists (Ruling NZ-17-BACKUP-1).
-- **A change to how production deploys needs a human label.** The required check "Deploy workflow changes need the
-  deploy-change label" (`.github/workflows/deploy-change-label.yml`, `scripts/ci/deploy-change-label.mjs`) fails a PR that edits
-  `cf-*-deploy.yml`, `db-backup.yml`, `scripts/ci/deploy-guard.mjs`, `scripts/ci/deploy-plan.mjs`, `scripts/ci/api-required-secrets.json`, `scripts/cf-build.sh` or
-  `scripts/ebda-cf-api-config.mjs` unless it carries the `deploy-change` label, which only a person applies after reading the diff.
+- **Only money, auth, destructive migrations and infra deletes need a human label (Decision 7, Ruling DEPLOY-LABEL-1).** The required check "Deploy workflow changes need the
+  deploy-change label" (`.github/workflows/deploy-change-label.yml`, `scripts/ci/deploy-change-label.mjs`; the check name is kept so branch protection does not change) fails a PR that touches a money
+  path, an auth path, adds a migration with DROP/RENAME/TRUNCATE, or deletes infrastructure (a wrangler config, a `cf-*-deploy.yml`, `packages/cf-migrate`, or removes a wrangler binding)
+  unless it carries the `deploy-change` label, which only a person applies after reading the diff. The ONE path list is `scripts/ci/deploy-change-paths.json`. Editing a deploy workflow, `deploy-guard.mjs`,
+  `deploy-plan.mjs`, `cf-build.sh` or `api-required-secrets.json` no longer needs the label: everything else auto-deploys on green with auto-rollback, and no PR-triggered workflow can reach a deploy secret (`deploy-secrets-never-on-pr.test.ts`).
 - **The CI Cloudflare token is `ebda-github-deploy` (`CLOUDFLARE_API_TOKEN`, production environment secret).** Checked in the
   Cloudflare dashboard on 2026-10-27 by the controller: it is scoped to **1 account (Ebda's) and 1 zone (`ebda.app`)**, never
   "all accounts" or "all zones", and carries **10 permissions**, each justified. Read vs Edit levels were not visible in that
