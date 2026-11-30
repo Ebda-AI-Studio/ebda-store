@@ -192,7 +192,7 @@ export function TemplateGallery({
                 {(['keep', 'reset'] as const).map(k => (
                   <label
                     key={k}
-                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-border px-3 text-sm sm:min-h-10"
+                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-border px-3 text-sm"
                   >
                     <input
                       type="radio"

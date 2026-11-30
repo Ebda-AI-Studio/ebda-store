@@ -38,7 +38,7 @@ describe('sidebar budget (B3.2): 9 nav items fit at 700px', () => {
     )![0],
     'h'
   );
-  const searchRow = 8 /* mt-2 */ + px(BUTTON_SIZES.md.replace('h-11', '').trim(), 'h'); // 40 from sm up
+  const searchRow = 8 /* mt-2 */ + px(BUTTON_SIZES.md, 'h'); // 44 at every width (foundation v0.4.6)
   const itemH = px(navItemClasses({ kind: 'sidebar', active: false }), 'min-h');
   const nav = read('components/admin-layout/SidebarNav.tsx');
   const navPad = 2 * px(nav.match(/<nav className="([^"]+)"/)![1], 'py');
@@ -51,7 +51,7 @@ describe('sidebar budget (B3.2): 9 nav items fit at 700px', () => {
 
   it('uses the brief numbers', () => {
     expect([header, itemH, gap, footer]).toEqual([56, 44, 4, 57]);
-    expect(searchRow).toBe(48);
+    expect(searchRow).toBe(52);
   });
   // The item count comes from the REAL store nav config: a tenth item must fail this test, not silently scroll.
   const labels = new Proxy({}, { get: (_t, k) => String(k) }) as NavLabels;
