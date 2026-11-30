@@ -6551,7 +6551,17 @@
       "wholesalePendingBadge": "{count} wholesale applications waiting",
       "navPlatformCiInsights": "Customer Intelligence",
       "navPlatformActivation": "Merchant activation",
-      "navPlatformTrustRequests": "Support and trust requests"
+      "navPlatformTrustRequests": "Support and trust requests",
+      "accountMenu": {
+        "label": "Account menu",
+        "security": "Security and account",
+        "focus": "Focus mode: orders only",
+        "themeLight": "Theme: light",
+        "themeDark": "Theme: dark",
+        "contact": "Talk to Ebda Store",
+        "logout": "Log out"
+      },
+      "allStores": "All stores"
     },
     "errorState": {
       "defaultTitle": "Something went wrong",
@@ -10131,11 +10141,10 @@
         "body": "Customers will not see a delivery fee at checkout, so you will not collect delivery fees. Add at least one delivery rate before you take orders.",
         "cta": "Add delivery rates"
       },
-      "title": "Setup guide",
-      "subtitle": "Finish these steps to get your first order.",
-      "progress": "{done} of {total} done",
+      "title": "Get your store ready for its first order",
+      "progress": "{done} of {total}",
       "loadFailed": "We could not load the setup guide.",
-      "dismiss": "Hide guide",
+      "dismiss": "Hide",
       "show": "Show the setup guide",
       "optional": "Optional",
       "done": "Done",
@@ -10144,34 +10153,44 @@
       "open": "Open",
       "items": {
         "add_product": {
-          "title": "Add a product",
-          "desc": "Add your first product with a photo and a price."
+          "title": "Add your first product",
+          "desc": "With a photo and a price.",
+          "action": "Add product"
         },
         "brand": {
-          "title": "Set your logo and colors",
-          "desc": "Make the store look like your brand."
+          "title": "Add your logo and pick your colours",
+          "desc": "So the store looks like yours.",
+          "action": "Open look"
         },
         "shipping": {
-          "title": "Set shipping zones",
-          "desc": "Tell customers where you deliver and the fee."
+          "title": "Set delivery prices",
+          "desc": "Each governorate has its price.",
+          "action": "Set prices"
         },
         "payment": {
           "title": "Choose payment methods",
-          "desc": "Cash on delivery is on. Review or add more."
+          "desc": "Cash on delivery and InstaPay.",
+          "action": "Choose"
         },
         "domain": {
           "title": "Connect your own domain",
-          "desc": "Use yourname.com instead of the free address."
+          "desc": "Optional. Your store works on its Ebda link.",
+          "action": "Connect"
         },
         "test_order": {
           "title": "Place a test order",
-          "desc": "Open your store and order something as a customer."
+          "desc": "Order from your store and see what a customer sees.",
+          "action": "Open store"
         },
         "share": {
           "title": "Share your store link",
-          "desc": "Send your link to customers on WhatsApp."
+          "desc": "On WhatsApp or Instagram.",
+          "action": "Copy link"
         }
-      }
+      },
+      "successTitle": "Your store is ready. Send the link to your customers.",
+      "successCopy": "Copy link",
+      "copied": "Copied"
     },
     "shell": {
       "eyebrow": "Made for your next chapter",
@@ -12738,14 +12757,6 @@
   },
   "launchChip": {
     "stepsLabel": "{done} of {total} steps",
-    "ordersLabel": "{done} of {goal} orders paid or delivered",
-    "openAria": "Launch readiness: {label}. Open the checklist",
-    "stepsTitle": "Get ready to launch",
-    "stepsHint": "Finish these steps so customers can start ordering.",
-    "ordersTitle": "Your first {goal} orders",
-    "ordersHint": "Share your store link with customers. This badge goes away after {goal} orders are paid or delivered (cash on delivery counts once delivered).",
-    "viewOrders": "See orders",
-    "open": "Open",
-    "done": "Done"
+    "openAria": "Store setup: {label}. Go to the setup steps"
   }
 }

@@ -1,14 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Button } from '@/components/ui/Button';
+import { ChevronRight, CircleCheck } from 'lucide-react';
+import { Button, buttonVariants } from '@/components/ui/Button';
 import {
   SETUP_GUIDE_ITEMS,
-  buildStoreShareMessage,
-  resolveDefaultLanguage,
-  waMeShareLink,
-  type WaMeLocale,
+  type SetupGuideItemState,
   type SetupGuideKey,
   type SetupGuideState,
 } from '@ebda/shared';
@@ -16,27 +14,27 @@ import { apiGet, apiPut } from '../../../../lib/api';
 import { useT } from '@/i18n/useT';
 
 /**
- * Setup-guide checklist on the store dashboard. Every row's `done` comes from
- * the API, which derives it from real store data (products, logo/colour,
- * shipping zones, ...); only `payment`, `domain` and `share` can be ticked by
- * hand. Hiding the guide persists on the store, not in the browser.
+ * Setup card, the FIRST block of the store dashboard while required steps remain (brief B3.1). Every row's `done`
+ * comes from the API, which derives it from real store data (products, logo/colour, shipping zones, ...); only
+ * `payment`, `domain` and `share` can be ticked by hand. Hiding the card persists on the store, not in the browser.
+ * The first open required row is the "next step": it carries the page's one gold button, so the page header's
+ * primary drops to outline while `onVisibleChange(true)` is in force.
  */
 export function SetupGuideCard({
   storeId,
   storeUrl,
-  storeName = '',
-  locale = resolveDefaultLanguage(undefined),
+  onVisibleChange,
 }: {
   storeId: string;
   storeUrl: string;
-  storeName?: string;
-  /** Language of the share text — the store's default language (customers read it). */
-  locale?: WaMeLocale;
+  /** True while the full card (not the success row, not hidden) is on screen. */
+  onVisibleChange?: (visible: boolean) => void;
 }) {
   const t = useT('onboarding.setupGuide');
   const [guide, setGuide] = useState<SetupGuideState | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const base = `/api/v1/stores/${storeId}/setup-guide`;
 
@@ -49,6 +47,12 @@ export function SetupGuideCard({
   useEffect(() => {
     load();
   }, [load]);
+
+  const allRequiredDone = !!guide && guide.requiredDone === guide.requiredTotal;
+  const fullCardVisible = !!guide && !guide.dismissed && !allRequiredDone;
+  useEffect(() => {
+    onVisibleChange?.(fullCardVisible);
+  }, [fullCardVisible, onVisibleChange]);
 
   async function setManual(key: SetupGuideKey, done: boolean) {
     setBusy(key);
@@ -64,6 +68,17 @@ export function SetupGuideCard({
     setBusy(null);
   }
 
+  async function copyLink(markShare: boolean) {
+    try {
+      await navigator.clipboard?.writeText(storeUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked: the link is still on the store page; do not pretend it was copied.
+    }
+    if (markShare) void setManual('share', true);
+  }
+
   if (failed) {
     return (
       <p role="alert" className="mb-6 text-sm text-muted-foreground">
@@ -73,7 +88,6 @@ export function SetupGuideCard({
   }
   if (!guide) return null;
 
-  const allRequiredDone = guide.requiredDone === guide.requiredTotal;
   // C3: with no delivery rates the storefront cannot charge for delivery. This warning stays
   // visible even when the guide is hidden or otherwise finished, until a rate exists.
   const shippingMissing = guide.items.some(i => i.key === 'shipping' && !i.done);
@@ -87,158 +101,239 @@ export function SetupGuideCard({
       <p className="mt-1 text-muted-foreground">{t('shippingWarning.body')}</p>
       <Link
         href={`/stores/${storeId}/shipping`}
-        className="mt-2 inline-flex min-h-11 items-center font-medium text-primary underline"
+        className="mt-2 inline-flex min-h-11 items-center font-medium text-primary-ink underline"
       >
         {t('shippingWarning.cta')}
       </Link>
     </div>
   ) : null;
-  if (guide.dismissed || allRequiredDone) {
-    // Finished or hidden: one quiet line, never a wall of chrome.
-    return guide.dismissed ? (
+
+  if (guide.dismissed) {
+    // Hidden after finishing: nothing. Hidden early: one quiet link to bring it back.
+    return (
       <>
         {shippingWarning}
-        <div className="mb-6">
-          <Button
-            variant="link"
-            size="sm"
-            type="button"
-            onClick={() => setDismissed(false)}
-            disabled={busy === 'dismissed'}
-          >
-            {t('show')}
-          </Button>
-        </div>
+        {allRequiredDone ? null : (
+          <div className="mb-6">
+            <Button
+              variant="link"
+              size="sm"
+              type="button"
+              onClick={() => setDismissed(false)}
+              disabled={busy === 'dismissed'}
+            >
+              {t('show')}
+            </Button>
+          </div>
+        )}
       </>
-    ) : (
-      shippingWarning
     );
   }
 
-  const percent = Math.round((guide.doneCount / guide.totalCount) * 100);
+  const dismissButton = (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="shrink-0 text-muted-foreground"
+      type="button"
+      onClick={() => setDismissed(true)}
+      disabled={busy === 'dismissed'}
+    >
+      {t('dismiss')}
+    </Button>
+  );
+
+  if (allRequiredDone) {
+    // Replaced once by a single line, until it is hidden.
+    return (
+      <>
+        {shippingWarning}
+        <section
+          id="setup-guide"
+          data-testid="setup-guide-success"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <CircleCheck
+              aria-hidden="true"
+              strokeWidth={1.75}
+              className="h-5 w-5 shrink-0 text-success-ink"
+            />
+            <p className="text-base font-medium text-foreground">{t('successTitle')}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" type="button" onClick={() => void copyLink(false)}>
+              {copied ? t('copied') : t('successCopy')}
+            </Button>
+            {dismissButton}
+          </div>
+        </section>
+      </>
+    );
+  }
+
+  const nextKey = guide.items.find(i => !i.done && !i.optional)?.key;
+
+  function rowMain(item: SetupGuideItemState, expanded: boolean): ReactNode {
+    const title = t(`items.${item.key}.title` as Parameters<typeof t>[0]);
+    const line = t(`items.${item.key}.desc` as Parameters<typeof t>[0]);
+    return (
+      <>
+        {item.done ? (
+          <CircleCheck
+            aria-hidden="true"
+            strokeWidth={1.75}
+            className="h-5 w-5 shrink-0 text-success-ink"
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="h-5 w-5 shrink-0 rounded-full border-2 border-border"
+          />
+        )}
+        <span className="min-w-0 flex-1">
+          <span
+            className={`block text-base font-medium ${item.done ? 'text-muted-foreground' : 'text-foreground'}`}
+          >
+            {title}
+            {item.optional && (
+              <span className="ms-2 inline-block whitespace-nowrap rounded-full bg-muted px-2 py-0.5 align-middle text-xs font-normal text-muted-ink">
+                {t('optional')}
+              </span>
+            )}
+            {item.done && <span className="sr-only"> {t('done')}</span>}
+          </span>
+          <span className="block text-sm text-muted-foreground">{line}</span>
+        </span>
+        {!expanded && (
+          <ChevronRight
+            aria-hidden="true"
+            strokeWidth={1.75}
+            className="h-5 w-5 shrink-0 text-muted-foreground rtl:-scale-x-100"
+          />
+        )}
+      </>
+    );
+  }
+
+  const rowClass =
+    'flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-md py-2 text-start transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
   return (
     <>
       {shippingWarning}
       <section
+        id="setup-guide"
         aria-labelledby="setup-guide-title"
-        className="mb-6 rounded-md border border-border bg-card p-4 md:p-5"
+        className="mb-6 scroll-mt-20 rounded-lg border border-border bg-card p-4 md:p-6"
       >
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 id="setup-guide-title" className="text-base font-semibold text-foreground">
-              {t('title')}
-            </h2>
-            <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="setup-guide-title" className="text-lg font-semibold text-foreground">
+            {t('title')}
+          </h2>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {t('progress', { done: guide.requiredDone, total: guide.requiredTotal })}
+            </span>
+            {dismissButton}
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="shrink-0 text-muted-foreground"
-            type="button"
-            onClick={() => setDismissed(true)}
-            disabled={busy === 'dismissed'}
-          >
-            {t('dismiss')}
-          </Button>
         </div>
 
-        <div className="mt-3 flex items-center gap-3">
-          <div
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={guide.totalCount}
-            aria-valuenow={guide.doneCount}
-            aria-label={t('progress', { done: guide.doneCount, total: guide.totalCount })}
-            className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
-          >
-            <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
-          </div>
-          <span className="text-xs text-muted-foreground">
-            {t('progress', { done: guide.doneCount, total: guide.totalCount })}
-          </span>
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={guide.requiredTotal}
+          aria-valuenow={guide.requiredDone}
+          aria-label={t('progress', { done: guide.requiredDone, total: guide.requiredTotal })}
+          className="mt-3 flex gap-1"
+        >
+          {Array.from({ length: guide.requiredTotal }, (_, i) => (
+            <span
+              key={i}
+              data-segment={i < guide.requiredDone ? 'done' : 'open'}
+              className={`h-1 flex-1 rounded-full ${i < guide.requiredDone ? 'bg-primary' : 'bg-muted'}`}
+            />
+          ))}
         </div>
 
         <ul className="mt-3 divide-y divide-border">
           {guide.items.map(item => {
             const def = SETUP_GUIDE_ITEMS.find(d => d.key === item.key)!;
-            const title = t(`items.${item.key}.title` as Parameters<typeof t>[0]);
-            const desc = t(`items.${item.key}.desc` as Parameters<typeof t>[0]);
+            const expanded = item.key === nextKey;
+            const action = t(`items.${item.key}.action` as Parameters<typeof t>[0]);
+            const href = `/stores/${storeId}/${def.href}`;
+            const main = rowMain(item, expanded);
+
+            let rowEl: ReactNode;
+            let actionEl: ReactNode = null;
+            if (item.key === 'share') {
+              rowEl = (
+                <button
+                  type="button"
+                  data-ui="row"
+                  className={rowClass}
+                  onClick={() => void copyLink(!item.done)}
+                >
+                  {main}
+                </button>
+              );
+              actionEl = (
+                <Button type="button" onClick={() => void copyLink(!item.done)}>
+                  {copied ? t('copied') : action}
+                </Button>
+              );
+            } else if (item.key === 'test_order') {
+              rowEl = (
+                <a
+                  href={storeUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-ui="row"
+                  className={rowClass}
+                >
+                  {main}
+                </a>
+              );
+              actionEl = (
+                <a href={storeUrl} target="_blank" rel="noreferrer" className={buttonVariants({})}>
+                  {action}
+                </a>
+              );
+            } else {
+              rowEl = (
+                <Link href={href} data-ui="row" className={rowClass}>
+                  {main}
+                </Link>
+              );
+              actionEl = (
+                <Link href={href} className={buttonVariants({})}>
+                  {action}
+                </Link>
+              );
+            }
+
             return (
               <li
                 key={item.key}
                 data-key={item.key}
                 data-done={item.done}
-                className="flex flex-wrap items-start gap-3 py-3 sm:flex-nowrap sm:items-center"
+                data-next={expanded ? 'true' : undefined}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1"
               >
-                <span
-                  aria-hidden="true"
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs ${
-                    item.done
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border text-transparent'
-                  }`}
-                >
-                  ✓
-                </span>
-                <div className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-auto">
-                  <p
-                    className={`text-sm font-medium ${
-                      item.done ? 'text-muted-foreground line-through' : 'text-foreground'
-                    }`}
+                {rowEl}
+                {expanded && <span className="ms-8 flex shrink-0 sm:ms-0">{actionEl}</span>}
+                {item.manual && item.key !== 'share' && !item.fromData && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="shrink-0 text-muted-foreground"
+                    disabled={busy === item.key}
+                    onClick={() => setManual(item.key, !item.done)}
                   >
-                    {title}
-                    {item.optional && (
-                      <span className="ms-2 inline-block whitespace-nowrap rounded-full bg-muted px-2 py-0.5 align-middle text-xs font-normal text-muted-foreground">
-                        {t('optional')}
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{desc}</p>
-                </div>
-                <div className="ms-8 flex flex-wrap items-center gap-2 sm:ms-0 sm:shrink-0">
-                  {item.key === 'share' ? (
-                    <a
-                      href={waMeShareLink(
-                        buildStoreShareMessage({ locale, storeName, url: storeUrl })
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={() => {
-                        if (!item.done) void setManual('share', true);
-                      }}
-                    >
-                      <Button type="button" size="sm" variant="outline">
-                        {t('open')}
-                      </Button>
-                    </a>
-                  ) : item.key === 'test_order' ? (
-                    <a href={storeUrl} target="_blank" rel="noreferrer">
-                      <Button type="button" size="sm" variant="outline">
-                        {t('open')}
-                      </Button>
-                    </a>
-                  ) : (
-                    !item.done && (
-                      <Link href={`/stores/${storeId}/${def.href}`}>
-                        <Button type="button" size="sm" variant="outline">
-                          {t('open')}
-                        </Button>
-                      </Link>
-                    )
-                  )}
-                  {item.manual && item.key !== 'share' && !item.fromData && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy === item.key}
-                      onClick={() => setManual(item.key, !item.done)}
-                    >
-                      {item.done ? t('markUndone') : t('markDone')}
-                    </Button>
-                  )}
-                </div>
+                    {item.done ? t('markUndone') : t('markDone')}
+                  </Button>
+                )}
               </li>
             );
           })}

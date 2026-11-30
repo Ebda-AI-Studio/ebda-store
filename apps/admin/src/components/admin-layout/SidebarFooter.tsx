@@ -1,10 +1,11 @@
 'use client';
 
-import { Button, buttonVariants } from '@/components/ui/Button';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import Link from 'next/link';
+import { ChevronsUpDown, Crosshair, LifeBuoy, LogOut, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useFocusMode } from '@/contexts/FocusModeContext';
 import { useT } from '@/i18n/useT';
-import { ContactEbdaButton } from '@/components/support/ContactEbdaDialog';
+import { openContactEbda } from '@/components/support/ContactEbdaDialog';
 
 interface SidebarFooterUser {
   firstName?: string | null;
@@ -17,172 +18,226 @@ interface SidebarFooterProps {
   onToggleTheme: () => void;
   user: SidebarFooterUser | null | undefined;
   onLogout: () => void;
-  /** When provided, the footer shows an "Enter focus mode" button. */
+  /** When provided, the menu offers focus mode and "talk to Ebda Store" (both need a store in scope). */
   storeId?: string | null;
+  /** Authenticated role: shown as the muted first line of the account menu. */
+  userRole?: 'super_admin' | 'store_admin' | 'staff' | 'customer';
 }
 
+const ITEM =
+  'flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-start text-sm text-foreground transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+const ICON = 'h-5 w-5 shrink-0 text-muted-foreground';
+
+/**
+ * Sidebar footer (brief B3.2): ONE 56px account row that is a menu button. The menu holds everything that used to
+ * stack above it: role line, security, focus mode, theme, contact, sign out. Arrow keys / Home / End move,
+ * Escape closes and returns focus to the row, Tab closes.
+ */
 export function SidebarFooter({
   isDark,
   onToggleTheme,
   user,
   onLogout,
   storeId,
+  userRole,
 }: SidebarFooterProps) {
   const t = useT('components.adminLayout');
-  const { enterFocusMode } = useFocusMode();
+  const { enterFocusMode, isFocused } = useFocusMode();
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const [initialFocus, setInitialFocus] = useState<'first' | 'last'>('first');
+
+  const items = useCallback(
+    () => Array.from(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []),
+    []
+  );
+
+  const close = useCallback((returnFocus: boolean) => {
+    setOpen(false);
+    if (returnFocus) trigger.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const list = items();
+    (initialFocus === 'last' ? list[list.length - 1] : list[0])?.focus();
+    const onDown = (e: MouseEvent) => {
+      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open, initialFocus, items]);
+
+  const onTriggerKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setInitialFocus(e.key === 'ArrowUp' ? 'last' : 'first');
+      setOpen(true);
+    }
+  };
+
+  const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const list = items();
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    const go = (n: number) => {
+      e.preventDefault();
+      list[(n + list.length) % list.length]?.focus();
+    };
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i < 0 ? list.length - 1 : i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(list.length - 1);
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      close(true);
+    } else if (e.key === 'Tab') close(true);
+  };
+
+  const run = (fn: () => void) => () => {
+    close(true);
+    fn();
+  };
+
+  const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ');
+  const roleLine =
+    userRole === 'super_admin'
+      ? t('superAdmin')
+      : userRole === 'staff'
+        ? t('staffBadge')
+        : userRole === 'store_admin'
+          ? t('storeAdmin')
+          : '';
 
   return (
-    <>
-      {storeId && (
-        <div className="px-4 pb-2">
-          <ContactEbdaButton className="w-full justify-start text-muted-foreground" />
-        </div>
-      )}
-      {/* Focus Mode Entry — only shown when a store is in scope */}
-      {storeId && (
-        <div className="px-4 pb-2">
-          <Button
-            variant="outline"
+    <div ref={wrap} className="relative h-14 shrink-0 border-t border-border/50">
+      <div
+        ref={menu}
+        id={menuId}
+        role="menu"
+        aria-label={t('accountMenu.label')}
+        aria-hidden={!open}
+        data-open={open ? 'true' : 'false'}
+        onKeyDown={onMenuKey}
+        className={`absolute inset-x-3 bottom-full z-40 mb-2 rounded-lg border border-border bg-card p-2 shadow-md transition-[opacity,transform,visibility] duration-200 [transition-timing-function:var(--ebda-ease)] motion-reduce:transition-none ${
+          open ? 'visible translate-y-0 opacity-100' : 'invisible translate-y-1 opacity-0'
+        }`}
+      >
+        {roleLine && (
+          <div role="presentation" className="px-3 py-2 text-sm text-muted-foreground">
+            {roleLine}
+          </div>
+        )}
+        <Link
+          href="/account/security"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={() => close(false)}
+          className={ITEM}
+        >
+          <ShieldCheck aria-hidden="true" strokeWidth={1.75} className={ICON} />
+          {t('accountMenu.security')}
+        </Link>
+        {storeId && (
+          <button
             type="button"
-            onClick={() => enterFocusMode(storeId)}
-            className="w-full gap-2 text-muted-foreground justify-start"
-            title={t('focusMode.focusModeHint')}
+            role="menuitemcheckbox"
+            aria-checked={isFocused}
+            tabIndex={-1}
+            onClick={run(() => enterFocusMode(storeId))}
+            className={`${ITEM} items-start py-2`}
           >
-            <svg
-              className="h-4 w-4 shrink-0"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              {/* Target / focus icon */}
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.75}
-                d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"
-              />
-            </svg>
-            <span className="flex-1 text-start">{t('focusMode.enterFocusMode')}</span>
-            <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-ink">
-              {t('focusMode.ordersOnly')}
+            <Crosshair aria-hidden="true" strokeWidth={1.75} className={`${ICON} mt-0.5`} />
+            <span className="min-w-0">
+              <span className="block">{t('accountMenu.focus')}</span>
+              <span className="block text-xs text-muted-foreground">
+                {t('focusMode.focusModeHint')}
+              </span>
             </span>
-          </Button>
-          <p className="mt-1.5 px-1 text-xs leading-snug text-muted-foreground">
-            {t('focusMode.focusModeHint')}
-          </p>
-        </div>
-      )}
-
-      {/* Theme toggle. The language switcher lives in the top bar only (audit G-4: it appeared twice). */}
-      <div className="flex items-center justify-end gap-2 px-4 pb-2">
-        <Button
-          variant="outline"
-          size="icon"
+          </button>
+        )}
+        <button
           type="button"
-          onClick={onToggleTheme}
-          className="justify-center text-muted-foreground"
-          aria-label={isDark ? t('switchToLight') : t('switchToDark')}
+          role="menuitem"
+          tabIndex={-1}
+          onClick={run(onToggleTheme)}
+          className={ITEM}
         >
           {isDark ? (
-            <svg
-              className="h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
-              />
-            </svg>
+            <Moon aria-hidden="true" strokeWidth={1.75} className={ICON} />
           ) : (
-            <svg
-              className="h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
-              />
-            </svg>
+            <Sun aria-hidden="true" strokeWidth={1.75} className={ICON} />
           )}
-        </Button>
+          {isDark ? t('accountMenu.themeDark') : t('accountMenu.themeLight')}
+        </button>
+        {storeId && (
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            onClick={run(() => openContactEbda())}
+            className={ITEM}
+          >
+            <LifeBuoy aria-hidden="true" strokeWidth={1.75} className={ICON} />
+            {t('accountMenu.contact')}
+          </button>
+        )}
+        <div role="separator" className="my-1 h-px bg-border" />
+        <button
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={run(onLogout)}
+          className={ITEM}
+        >
+          <LogOut aria-hidden="true" strokeWidth={1.75} className={`${ICON} rtl:-scale-x-100`} />
+          {t('accountMenu.logout')}
+        </button>
       </div>
 
-      {/* User Profile Section */}
-      <div className="border-t border-border/50 p-4">
-        <div className="flex items-center gap-3 rounded-md bg-muted/50 p-3 transition-colors hover:bg-muted">
-          <div className="flex h-10 w-10 items-center justify-center rounded-md bg-gradient-to-br from-primary/20 to-primary/10 text-sm font-bold text-primary">
-            {user?.firstName?.[0]}
-            {user?.lastName?.[0]}
-          </div>
-          <div className="flex-1 min-w-0">
-            {/* Truncate the END of the text, never the identifying part (audit G-6). An e-mail is LTR text inside an
-                RTL chip: dir=ltr keeps its start visible and the ellipsis on the right; the name follows its own script. */}
-            <p dir="auto" className="text-sm font-semibold text-foreground truncate text-start">
-              {user?.firstName} {user?.lastName}
-            </p>
-            <p
-              dir="ltr"
-              title={user?.email ?? undefined}
-              className="text-xs text-muted-foreground truncate rtl:text-right"
-            >
-              {user?.email}
-            </p>
-          </div>
-          <Link
-            href="/account/security"
-            className={buttonVariants({
-              variant: 'ghost',
-              size: 'icon',
-              className: 'justify-center',
-            })}
-            aria-label={t('security')}
-            title={t('security')}
+      <button
+        ref={trigger}
+        type="button"
+        data-ui="row"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => {
+          setInitialFocus('first');
+          setOpen(o => !o);
+        }}
+        onKeyDown={onTriggerKey}
+        className="flex h-full w-full items-center gap-3 px-4 text-start transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary-ink"
+        >
+          {user?.firstName?.[0]}
+          {user?.lastName?.[0]}
+        </span>
+        <span className="min-w-0 flex-1">
+          {/* Truncate the END of the text, never the identifying part (audit G-6): the e-mail is LTR text in an RTL
+              row, so dir=ltr keeps its start visible; the name follows its own script. */}
+          <span dir="auto" className="block truncate text-sm font-medium text-foreground">
+            {name}
+          </span>
+          <span
+            dir="ltr"
+            title={user?.email ?? undefined}
+            className="block truncate text-xs text-muted-foreground rtl:text-right"
           >
-            <svg
-              className="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"
-              />
-            </svg>
-          </Link>
-          <Button
-            variant="ghost"
-            size="icon"
-            type="button"
-            onClick={onLogout}
-            className="justify-center text-muted-foreground hover:text-destructive"
-            aria-label={t('logout')}
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-              />
-            </svg>
-          </Button>
-        </div>
-      </div>
-    </>
+            {user?.email}
+          </span>
+        </span>
+        <ChevronsUpDown
+          aria-hidden="true"
+          strokeWidth={1.75}
+          className="h-4 w-4 shrink-0 text-muted-foreground"
+        />
+      </button>
+    </div>
   );
 }
