@@ -125,6 +125,36 @@ const WORKER_CONFIG = dir =>
 const WORKER_ROOT =
   /^(package\.json|package-lock\.json|scripts\/(cf-build\.sh|cf-setup-local\.sh|assert-cf-cache-bindings\.sh))$/;
 
+/**
+ * BUILDER-E2E-PR-1 (2026-11-30): the ONE named list of paths that make the Builder E2E job run on a PULL REQUEST (it always runs in the merge
+ * queue). Three editor UI PRs (#1199, #1203, #1197) were green on PR CI and broke that suite in the queue, ejecting themselves and restarting every
+ * PR stacked behind. It is what the suite boots and imports: the admin app (`next dev` of apps/admin, driven at /stores/<id>/builder), the editor
+ * pages and components, the shared UI primitives and i18n the editor renders, packages/shared builder/looks/design (the section schemas and look
+ * catalogue the editor reads), packages/ui, the storefront templates the canvas previews, the suite itself and the workflow.
+ * Left out on purpose: apps/api (the suite uses tests/builder-e2e/mock-api.mjs, not the real API), the other admin pages, apps/marketing, docs.
+ * Pinned by tests/unit/ci-builder-e2e-on-pr.test.ts with real representative paths.
+ */
+export const BUILDER_E2E_PATHS = [
+  /^apps\/admin\/src\/app\/stores\/\[id\]\/(builder|page-builder)\//,
+  /^apps\/admin\/src\/components\/(looks|ui|section-design|admin-layout)\//,
+  /^apps\/admin\/src\/components\/(AdminLayout|Toggle|ColorField|ZoneEditor|SmartPaletteModal|NavMenuEditor|FooterLinksEditor)\.tsx$/,
+  /^apps\/admin\/src\/(i18n|hooks|styles)\//,
+  /^apps\/admin\/src\/lib\/(api|auth|csp|store-url|setting-highlight|video-upload|builder-[^/]*)\.tsx?$/,
+  /^apps\/admin\/(next\.config\.[cm]?[jt]s|package\.json|tailwind\.config\.[cm]?[jt]s|postcss\.config\.[cm]?[jt]s)$/,
+  /^apps\/web\/src\/(templates|builder)\//,
+  /^packages\/shared\/src\/(builder|looks|design|foundation|brand)\//,
+  /^packages\/ui\//,
+  /^tests\/(builder-e2e|editor-live-e2e)\//,
+  /^playwright\.(builder|editor-live)\.config\.ts$/,
+  /^scripts\/ci\/install-chromium\.sh$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+/** @returns {boolean} true when any changed file is on the Builder E2E path list */
+export function builderE2eNeeded(files) {
+  return files.some(f => BUILDER_E2E_PATHS.some(re => re.test(f)));
+}
+
 const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.editorconfig$)/;
 
 /** Integration tests that have their own CI jobs (and are excluded from the shared integration run). None since NZ-17-RLS-1. */
@@ -323,7 +353,7 @@ function git(...args) {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
 }
 
-function formatOutputs(r, integration = { integration: false, paths: [] }) {
+function formatOutputs(r, integration = { integration: false, paths: [] }, files = []) {
   const lines = {
     code: String(r.code),
     all: String(r.all),
@@ -339,6 +369,7 @@ function formatOutputs(r, integration = { integration: false, paths: [] }) {
     affected: r.workspaces.join(' '),
     integration: String(integration.integration),
     integration_paths: integration.paths === 'all' ? 'all' : integration.paths.join(' '),
+    builder_e2e: String(builderE2eNeeded(files)),
   };
   return Object.entries(lines).map(([k, v]) => `${k}=${v}`);
 }
@@ -361,7 +392,7 @@ function main(argv) {
       files = git('diff', '--name-only', base, arg('head') ?? 'HEAD').split('\n');
     }
   }
-  const lines = formatOutputs(classify(files, loadWorkspaces()), integrationPlan(files));
+  const lines = formatOutputs(classify(files, loadWorkspaces()), integrationPlan(files), files);
   console.log(lines.join('\n'));
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
 }
