@@ -21,7 +21,14 @@ import {
   REFUND_RECONCILED_EVENT,
   REFUND_RELEASED_EVENT,
 } from './payments';
-import { PROVIDER_TO_CASH_CODE, postEntry, systemAccountId, type JournalLine } from './ledger';
+import {
+  PROVIDER_TO_CASH_CODE,
+  postEntry,
+  refundJournalHeadroom,
+  systemAccountId,
+  type JournalLine,
+} from './ledger';
+import { recordClampedRefundJournal } from './refundable';
 
 /**
  * The Return row lifecycle and the partial-return journal on the StoreDO (INFRA-CF-1 last-mile R1, Ruling CF-RETURNS-1).
@@ -1717,6 +1724,21 @@ export function postAmountOnlyRefundJournal(
         `postAmountOnlyRefundJournal: sale entry for ${orderId} has no debit line`,
         409
       );
+    // the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
+    // clamp, record and alert, never abort the refund
+    const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
+    if (room < amount) {
+      recordClampedRefundJournal(db, {
+        storeId,
+        orderId,
+        wanted: amount,
+        posted: room,
+        source: `amount_only:${refundKey}`,
+        now: a.now ?? Date.now(),
+      });
+      if (room <= 0) return { posted: 0, skipped: 'clamped' };
+    }
+    const bookAmount = Math.min(amount, room);
     postEntry(db, {
       storeId,
       source: 'order',
@@ -1726,7 +1748,7 @@ export function postAmountOnlyRefundJournal(
       lines: [
         {
           accountId: systemAccountId(db, storeId, '4090'),
-          debit: amount,
+          debit: bookAmount,
           credit: 0,
           lineMemo: 'Revenue refunded (no goods returned)',
           refTable: 'orders',
@@ -1735,7 +1757,7 @@ export function postAmountOnlyRefundJournal(
         {
           accountId: cashAccountId,
           debit: 0,
-          credit: amount,
+          credit: bookAmount,
           lineMemo: `Order ${order.orderNumber} refund ${refundKey.slice('refund:'.length)}`,
           refTable: 'orders',
           refId: order.id,
