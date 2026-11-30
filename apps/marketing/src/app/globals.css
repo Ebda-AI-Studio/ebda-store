@@ -3456,12 +3456,13 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   .sh-lead,
   .sh-actions,
   .sh-facts-strip {
-    grid-column: 1;
+    grid-column: 1 / -1;
+    max-width: 46rem;
   }
-  .sh-shot {
-    grid-column: 2;
-    grid-row: 2 / span 3;
-    align-self: center;
+  .sh-journey {
+    grid-column: 1 / -1;
+    grid-row: 5;
+    margin-top: clamp(24px, 3vw, 40px);
   }
 }
 .studio-home h1 {
@@ -3534,9 +3535,7 @@ html[lang='en'] .studio-home h1 {
   font-size: 1rem;
   line-height: 1.5;
 }
-.sh-shot .shot {
-  box-shadow: none;
-}
+
 
 /* the signature band: copy beside the AI timeline, flat night ground */
 .sh-ai {
@@ -3784,6 +3783,7 @@ html[lang='ar'] .sh-h2 {
   font-weight: 500;
   color: var(--muted);
   border-bottom: 1px solid var(--line-strong);
+}
 
 /* ---------- System journey (design v2.1; mirrors foundation `.ebda-journey`): the hero visual, never a demo-store screenshot ---------- */
 .jr {

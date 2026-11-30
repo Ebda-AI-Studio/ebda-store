@@ -13,7 +13,6 @@ export interface StudioHome {
   facts: { k?: string; v: string }[];
   /** The one secondary link under the primary CTA. */
   heroChat: string;
-  shotAlt: string;
   /** The signature band: heading + lead beside the AI timeline. */
   ai: { h: string; p: string };
   store: { blurb: string; cta: string; more: string };
@@ -56,7 +55,6 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       { v: 'دفع وشحن مصري' },
     ],
     heroChat: `شوف ${CHAT_AR}`,
-    shotAlt: 'متجر دهب، واحد من قوالب ابدأ ستور، مفتوح على الصفحة الرئيسية',
     ai: {
       h: 'الذكاء الاصطناعي بيشتغل جوه متجرك.',
       p: 'بيكتب وصف منتجاتك، وبيترجمها، وبيأكد تحويلات إنستاباي من صورة التحويل. إنت بتبيع، وهو بيخلّص الباقي.',
@@ -123,7 +121,6 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       { v: 'Egyptian payments and shipping' },
     ],
     heroChat: `See ${CHAT_EN}`,
-    shotAlt: 'The Dahab store, one of the Ebda Store templates, open on its home page',
     ai: {
       h: 'The AI works inside your store.',
       p: 'It writes your product descriptions, translates them, and confirms InstaPay transfers from the screenshot. You sell, it handles the rest.',

@@ -12,7 +12,8 @@ import { Footer } from './Footer';
 import { Header } from './Header';
 import { ServicesGrid } from './ServicesGrid';
 import { AiAtWork } from './AiAtWork';
-import { ShotFrame } from './ShotFrame';
+import { Journey } from './Journey';
+import { studioJourney } from '../lib/studio-journey';
 import { JsonLd } from './JsonLd';
 import { SiteLink } from './SiteLink';
 
@@ -64,8 +65,8 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                 ))}
               </dl>
             </header>
-            <div className="sh-shot">
-              <ShotFrame name="dahab-hero" alt={c.shotAlt} eager />
+            <div className="sh-journey">
+              <Journey {...studioJourney(locale)} />
             </div>
           </div>
         </section>
