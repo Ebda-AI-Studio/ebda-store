@@ -12,7 +12,6 @@
     "og": "node scripts/make-og.mjs",
     "site-nav-js": "tsx scripts/site-nav-js.ts",
     "lastmod": "tsx scripts/lastmod.tsx",
-    "story-frames": "node scripts/story-frames/make.mjs",
     "looks": "python3 scripts/looks/export.py",
     "demo-credits": "node scripts/demo-credits.mjs",
     "check:links": "node scripts/check-links.mjs",

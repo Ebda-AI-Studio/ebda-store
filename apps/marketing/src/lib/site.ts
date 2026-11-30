@@ -110,17 +110,15 @@ export function pagePath(locale: Locale, page: PageSlug): string {
 export const absoluteUrl = (p: string) =>
   `${SITE_URL}${p === '/' ? '/' : p + '/'}`.replace(/\/\/$/, '/');
 
-/** Section ids, in page order. Ruling MKT-1 (2026-10-14): the hero is rendered by Home itself. Ruling MKT-14
- *  (Ahmad, 2026-10-14; it reversed MKT-1's looks-first order): the story scroll first (the four steps, shown
- *  once, the Dahab look building itself), then the looks to use, the live 3D product page (MKT-2),
- *  features, pricing, FAQ, close. The studio story lives on /about, not on the home page. */
+/** Section ids of /store, in page order (approved audit S3, 2026-11-30): hero + fact strip are rendered by
+ *  Home itself, then how it works (the story: the Dahab store assembling in an iPhone, Ruling STORE-IPHONE-1), the templates, everything to sell
+ *  (features + capabilities), the AI band, the 3D product page, pricing, FAQ, close. */
 export const SECTION_ORDER = [
   'story',
   'looks',
-  'model3d',
   'features',
   'ainative',
-  'capabilities',
+  'model3d',
   'pricing',
   'faq',
   'start',
