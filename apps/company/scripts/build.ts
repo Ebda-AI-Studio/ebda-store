@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRAND, brandUrl } from '@ebda/shared/brand';
 import { allPages, notFound } from '../src/render';
+import { SERVICE_LINES } from '../src/service-lines-content';
 import { CHAT_URL, SITE_URL, API_URL, absoluteUrl } from '../src/site';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,9 +43,9 @@ write(
   '.well-known/security.txt',
   `Contact: mailto:security@${BRAND.domains.marketing}\nExpires: 2027-09-30T00:00:00.000Z\nPreferred-Languages: ar, en\nCanonical: ${SITE_URL}/.well-known/security.txt\nPolicy: ${brandUrl(BRAND.domains.marketing)}/legal/\n`
 );
-const lines = BRAND.serviceLines
-  .map(l => `- [${l.nameEn}](${absoluteUrl(`/en/services/${l.id}/`)}): ${l.en}`)
-  .join('\n');
+const lines = SERVICE_LINES.map(
+  l => `- [${l.nameEn}](${absoluteUrl(`/en/services/${l.id}/`)}): ${l.en}`
+).join('\n');
 write(
   'llms.txt',
   `# ${BRAND.company.shortNameEn}\n\n> ${BRAND.company.shortNameEn} (${BRAND.company.shortNameAr}) is an Egyptian AI and software studio in Cairo. It makes software products, delivers AI, software and consulting services, and runs marketing, design and events services.\n\n## Products\n- [${BRAND.product.nameEn}](${brandUrl(BRAND.domains.marketing)}/en/store/): online store builder for sellers in Egypt\n- [${BRAND.productWhatsapp.nameEn}](${CHAT_URL}): WhatsApp inbox for sales and support\n\n## Services\n${lines}\n\n## Company\n- [About](${absoluteUrl('/en/about/')})\n- [Contact](${absoluteUrl('/en/contact/')}): ${BRAND.supportEmail}\n`

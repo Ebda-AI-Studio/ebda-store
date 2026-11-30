@@ -1,6 +1,3 @@
-import { SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
-import type { Locale } from './site';
-
 /** Interface copy of the Services index and the line pages (the lines' own copy is in service-lines-content.ts). Wording approved by Ahmad 2026-11-10 (SERVICES-IA-1, SERVICES-COPY-APPROVED-1). */
 export const SERVICES_PAGE = {
   ar: {
@@ -75,22 +72,3 @@ export const LINE_UI = {
     eyebrow: 'A service of Ebda AI Studio',
   },
 } as const;
-
-/** The short band on the studio home (published only): the on-the-ground services, linking to Services. */
-export const HOME_SERVICES = {
-  ar: {
-    h: 'وبننفذ كمان على الأرض',
-    p: 'فعاليات وتسويق وتصميم وتنفيذ البيوت: فريق بيشتغل معاك من أول مكالمة لحد التسليم.',
-    cta: 'شوف الخدمات',
-  },
-  en: {
-    h: 'We also deliver on the ground',
-    p: 'Events, marketing, and home design and build: a team that works with you from the first call to handover.',
-    cta: 'See our services',
-  },
-} as const;
-
-export const lineMeta = (id: LineId, locale: Locale) => {
-  const c = SERVICE_LINE_CONTENT[id][locale];
-  return { title: c.hero.h1, tagline: c.tagline };
-};

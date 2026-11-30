@@ -7,7 +7,7 @@
  */
 export type LineId = 'marketing' | 'design' | 'events';
 export type Td = { t: string; d: string };
-export type LineCopy = {
+type LineCopy = {
   tagline: string;
   alt: { hero: string; a: string; b: string };
   hero: { h1: string; lead: string; cta: string };
@@ -28,12 +28,25 @@ export type LineCopy = {
   next: Td[];
   closer: { h: string; p: string };
 };
-export type LineContent = {
+type LineContent = {
   id: LineId;
   images: { hero: string; a: string; b: string };
   ar: LineCopy;
   en: LineCopy;
 };
+
+/** The studio's three service lines (moved here from BRAND.serviceLines when ebda.app dropped them, Ruling MKT-1130-SERVICES-1). */
+export const SERVICE_LINES = [
+  {
+    id: 'marketing',
+    ar: 'التسويق',
+    en: 'Marketing',
+    nameAr: 'ابدأ ماركتنج',
+    nameEn: 'Ebda Marketing',
+  },
+  { id: 'design', ar: 'التصميم', en: 'Design', nameAr: 'ابدأ ديزاين', nameEn: 'Ebda Design' },
+  { id: 'events', ar: 'الفعاليات', en: 'Events', nameAr: 'ابدأ إيفنتس', nameEn: 'Ebda Events' },
+] as const;
 
 export const SERVICE_LINE_CONTENT: Record<LineId, LineContent> = {
   marketing: {

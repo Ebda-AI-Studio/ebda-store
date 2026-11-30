@@ -17,7 +17,7 @@ import { COPY } from './copy';
 import { SOCIAL_ICONS } from './social-icons';
 import { chatExchangeHtml, orderTicketHtml, productPanelsHtml } from './product-panel';
 import { CONTACT_FORM_COPY } from './contact-form-copy';
-import { SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
+import { SERVICE_LINES, SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
 import { LINE_UI, SERVICES_PAGE } from './services-page';
 import {
   CONTACT_ENDPOINT,
@@ -68,9 +68,9 @@ const SERVICE_META = {
     ],
   },
 } as const;
-const LINE_IDS = BRAND.serviceLines.map(l => l.id) as LineId[];
+const LINE_IDS = SERVICE_LINES.map(l => l.id) as LineId[];
 const lineName = (l: Locale, id: LineId) => {
-  const x = BRAND.serviceLines.find(s => s.id === id)!;
+  const x = SERVICE_LINES.find(s => s.id === id)!;
   return l === 'ar' ? x.ar : x.en;
 };
 
@@ -166,7 +166,7 @@ function orgNode(l: Locale) {
     foundingDate: BRAND.company.foundedOn,
     sameAs: SOCIAL_SAME_AS,
     email: BRAND.supportEmail,
-    makesOffer: BRAND.serviceLines.map(s => ({
+    makesOffer: SERVICE_LINES.map(s => ({
       '@type': 'Offer',
       itemOffered: {
         '@type': 'Service',
@@ -380,7 +380,7 @@ function linePage(l: Locale, id: LineId): Page {
   const name = lineName(l, id);
   const [metaTitle, metaDesc] = SERVICE_META[l][id];
   const contactHref = `${pagePath(l, 'contact')}?topic=${id}#form`;
-  const line = BRAND.serviceLines.find(s => s.id === id)!;
+  const line = SERVICE_LINES.find(s => s.id === id)!;
   const url = absoluteUrl(pagePath(l, id as PageId));
   const main = `<section class="line-hero"><div class="wrap line-hero-grid"><div>
 <p class="crumb"><a href="${pagePath(l, 'services')}">${u.back}</a> <span aria-hidden="true">/</span> <span>${esc(name)}</span></p>
