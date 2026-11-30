@@ -63,6 +63,27 @@ const LOCALE_SERVED_ROOTS: readonly string[] = [
 ];
 const SERVED_ROOTS = new Set(LOCALE_SERVED_ROOTS);
 
+/**
+ * First segments that exist as real routes WITHOUT a language prefix (APIs, file routes, internals). A prefixed URL
+ * under one of them (`/en/api/x`, `/en/robots.txt`) keeps the old answer: a redirect to the shared URL. Every OTHER
+ * prefixed non-route is a plain unknown page and is served under its prefix (Next answers the 404 in that language).
+ * Kept in step with `NOT_PAGES` of tests/unit/web-locale-prefix-never-stripped.test.ts.
+ */
+const UNPREFIXED_ROOTS = new Set([
+  'api',
+  'og',
+  'feeds',
+  'landing-preview',
+  'tenant-store',
+  'sms-unsubscribe',
+  'unsubscribe',
+  '_next',
+]);
+function isUnprefixedRoute(rest: string): boolean {
+  const first = rest.replace(/^\//, '').split('/')[0];
+  return UNPREFIXED_ROOTS.has(first) || first.includes('.');
+}
+
 /** Request headers the middleware asserts on a prefixed page, read by the root layout and the metadata helpers. */
 export const LOCALE_PATH_HEADER = 'x-locale-path';
 export const LOCALE_REST_HEADER = 'x-locale-rest';
@@ -136,7 +157,7 @@ export function prefixedPath(locale: PathLocale, rest: string): string {
 
 export type LocalePathDecision =
   | { kind: 'none' }
-  /** `/ar/nonexistent` -> `/nonexistent`: no such prefixed page, never a duplicate URL (a served route never lands here). */
+  /** `/ar/robots.txt` -> `/robots.txt`: a route that exists without a prefix (api, file routes), never a duplicate URL. */
   | { kind: 'redirect'; location: string }
   /** `/ar/products` -> serve `/products` in Arabic. */
   | { kind: 'rewrite'; locale: PathLocale; rest: string }
@@ -185,6 +206,11 @@ export function decideLocalePath(a: {
     // request falls through to a plain 404); leading slashes are otherwise collapsed so the target is always a path.
     const decoded = safeDecode(prefixed.rest);
     if (decoded.includes('\\') || /^\/\//.test(decoded)) return { kind: 'none' };
+    // An unknown page under a prefix (`/en/does-not-exist`) is served AT that URL so its 404 keeps the visitor's
+    // language (found 2026-11-30: it 301'd to `/does-not-exist` and rendered in Arabic). Only a path that really exists
+    // without a prefix is redirected to it.
+    if (!isUnprefixedRoute(decoded))
+      return { kind: 'rewrite', locale: prefixed.locale, rest: prefixed.rest };
     return { kind: 'redirect', location: prefixed.rest.replace(/^\/+/, '/') + a.search };
   }
   if (!isLocalePathRoute(a.pathname)) return { kind: 'none' };
