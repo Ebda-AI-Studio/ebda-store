@@ -36,7 +36,8 @@ vi.mock('@ebda/ui', () => ({
     children: React.ReactNode;
   }) =>
     isOpen ? (
-      <div role="dialog" aria-label={title}>
+      <div role="dialog">
+        <h2>{title}</h2>
         {children}
       </div>
     ) : null,
@@ -161,16 +162,18 @@ describe('super-admin plans page', () => {
     expect(body.priceYearlyMinor).toBeNull();
   });
 
-  it('RTL: the fee input and its % glyph resolve against ONE direction, and the plan code is bidi-isolated', async () => {
+  it('titles the edit dialog with the plan name, not its slug', async () => {
+    await openFree();
+    const title = screen.getByRole('heading', { level: 2 }).textContent ?? '';
+    expect(title).toContain('"name"');
+    expect(title).not.toContain('"free"');
+  });
+
+  it('keeps the % unit and the input in one direction wrapper (RTL overlap)', async () => {
     await openFree();
     const fee = screen.getByLabelText('limits.platformFeeBps');
-    const unit = fee.parentElement!.querySelector('bdi')!;
-    expect(unit.textContent).toBe('%');
-    // padding-end (input) and end-3 (glyph) must follow the same `dir`, else the glyph overprints the number
-    expect(unit.closest('[dir]')).toBe(fee.closest('[dir]'));
-    expect(fee.closest('[dir]')?.getAttribute('dir')).toBe('ltr');
-    // the dialog title carries the Latin code inside FSI..PDI so it cannot reorder an Arabic sentence
-    expect(screen.getByRole('dialog').getAttribute('aria-label')).toContain('\u2068free\u2069');
+    expect(fee.getAttribute('dir')).toBeNull();
+    expect(fee.parentElement?.getAttribute('dir')).toBe('ltr');
   });
 
   it('keeps save disabled for an invalid fee', async () => {

@@ -114,9 +114,8 @@ function UnitField({
       <label htmlFor={id} className="mb-2 block text-sm font-medium text-foreground">
         {label}
       </label>
-      {/* `dir` goes on the wrapper, not the input: the unit sits at `end-3` and the input pads `pe-14`, and both must
-          resolve against the SAME direction. A `dir="ltr"` input inside an RTL box padded its right edge while the unit
-          sat at the left, so the % glyph overprinted the number. */}
+      {/* `dir` goes on the wrapper, not the input: on the input alone it flips the logical `pe-14`
+          padding to the opposite side of the unit, which is placed by the parent's direction. */}
       <div className="relative" dir={dir}>
         <Input
           id={id}
@@ -136,7 +135,7 @@ function UnitField({
       {(error || help) && (
         <p
           id={noteId}
-          className={`mt-1.5 text-xs ${error ? 'text-destructive-ink' : 'text-muted-foreground'}`}
+          className={`mt-1.5 text-sm ${error ? 'text-destructive-ink' : 'text-muted-foreground'}`}
         >
           {error || help}
         </p>
@@ -320,7 +319,7 @@ function PlansInner() {
 
   if (loadError) {
     return (
-      <div className="rounded-xl border bg-card p-6 text-center">
+      <div className="rounded-md border bg-card p-6 text-center">
         <p className="text-sm text-destructive-ink">{t('loadError')}</p>
         <Button variant="link" size="sm" type="button" onClick={load} className="mt-3">
           {tCommon('retry')}
@@ -408,8 +407,8 @@ function PlansInner() {
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-muted-foreground">{t('priceHint')}</p>
-      <div className="rounded-xl border bg-card shadow-sm">
+      <p className="text-sm text-muted-foreground">{t('priceHint')}</p>
+      <div className="rounded-md border bg-card shadow-sm">
         <DataTable<PlanRow>
           ariaLabel={t('title')}
           columns={columns}
@@ -421,8 +420,15 @@ function PlansInner() {
       <Modal
         isOpen={editing !== null}
         onClose={() => setEditing(null)}
-        // the plan code is a Latin slug inside an Arabic sentence: isolate it (FSI..PDI) so it cannot reorder the title
-        title={editing ? t('editTitle', { code: `\u2068${editing.code}\u2069` }) : ''}
+        title={
+          editing
+            ? t('editTitle', {
+                name:
+                  (locale === 'ar' ? editing.nameAr : editing.nameEn) ||
+                  `\u2068${editing.code}\u2069`, // fallback slug is Latin inside an Arabic sentence: isolate (FSI..PDI)
+              })
+            : ''
+        }
         closeLabel={t('form.close')}
         size="lg"
       >
@@ -515,10 +521,10 @@ function PlansInner() {
                           setLimits(l => (l ? { ...l, [k]: Number.isNaN(n) ? 0 : n } : l));
                         }}
                       />
-                      <label className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
+                      <label className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
                         <input
                           type="checkbox"
-                          className="h-4 w-4 accent-primary"
+                          className="h-5 w-5 accent-primary"
                           aria-label={`${t(`limits.${k}`)}: ${t('unlimited')}`}
                           checked={limits[k] === null}
                           onChange={e =>
@@ -550,7 +556,7 @@ function PlansInner() {
                     />
                   ))}
                 </div>
-                <p className="text-xs text-muted-foreground">{t('form.feesHelp')}</p>
+                <p className="text-sm text-muted-foreground">{t('form.feesHelp')}</p>
               </Section>
 
               <Section title={t('form.sectionFeatures')}>

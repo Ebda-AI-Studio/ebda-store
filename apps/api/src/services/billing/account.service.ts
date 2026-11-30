@@ -23,6 +23,7 @@ import { getEntitlements } from '../plan-entitlements';
 import { bustStoreCaches } from '../store.service';
 import { featureService } from '../feature.service';
 import {
+  FREE_PLAN_CODE,
   INSTAPAY_GRACE_DAYS,
   addDays,
   addInterval,
@@ -62,6 +63,7 @@ import {
   type LedgerVat,
 } from './charge-amount';
 import { storeUpdate, storeUpdateMany } from '../../lib/repo-factory';
+import { notifyStandingChanged } from '../../lib/wa/standing-state';
 import { releaseInstapayReference, withClaimReleases } from '../../lib/instapay-ref-claim';
 
 type Tx = Prisma.TransactionClient;
@@ -152,6 +154,8 @@ async function afterStatusChange(storeId: string): Promise<void> {
   // Account status is NEVER-stale: every public resolve/slug/id cache goes.
   await bustStoreCaches(store.id, store.slug, store.domain);
   await featureService.invalidateCache(storeId).catch(() => undefined);
+  // ...and Ebda Chat's spend gate (STORE-STANDING-1, #839). The write observer sends it too; same job, it re-reads the standing.
+  await notifyStandingChanged(storeId);
 }
 
 // ─────────────────────────── store allowance ──────────────────────────────
@@ -275,6 +279,34 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
     tx.storeSubscription.findUnique({ where: { storeId: parentId } })
   );
   if (!parent) return;
+  // The parent lapsed (dunning / InstaPay grace over / cancel): its children were INCLUDED in the plan it no longer
+  // pays for, so their mirrored rows drop to free too. Without this a child kept the parent's Business row (and its
+  // features + AI) forever, because only COVERED children are synced below (#836). Only a mirror is touched: no
+  // provider, no method, no period. A later payment by the parent re-covers the children and the loop below copies the
+  // plan back.
+  if (parent.status === 'canceled') {
+    for (const child of stores.slice(1)) {
+      const { count } = await withStore(child.id, async tx => {
+        const r = await tx.storeSubscription.updateMany({
+          where: {
+            storeId: child.id,
+            provider: null,
+            billingMethod: null,
+            currentPeriodEnd: null,
+            NOT: { planCode: FREE_PLAN_CODE, status: 'canceled' },
+          },
+          data: { planCode: FREE_PLAN_CODE, status: 'canceled', pendingPlanCode: null },
+        });
+        if (r.count > 0) await storeUpdate(tx, { where: { id: child.id }, data: { plan: 'free' } });
+        return r;
+      });
+      if (count > 0) {
+        await featureService.invalidateCache(child.id).catch(() => undefined);
+        logger.info({ childId: child.id }, '[billing] child plan lapsed with its parent');
+      }
+    }
+    return;
+  }
   const featureTier = (await prisma.plan.findUnique({ where: { code: parent.planCode } }))
     ?.featureTier;
   for (const child of stores.slice(1)) {
@@ -376,9 +408,13 @@ export async function instapayDetails(storeId: string) {
   );
   if (!sub) return null;
   const planCode = sub.pendingPlanCode ?? sub.planCode;
-  const interval: BillingInterval = isInterval(sub.billingInterval)
-    ? sub.billingInterval
-    : 'monthly';
+  // BILLING-INTERVAL-PENDING-1: the payment buys the interval the merchant picked at checkout (pending on an active
+  // store), which is what the claim records; the stored `billingInterval` stays the current one until it is paid.
+  const interval: BillingInterval = isInterval(sub.pendingBillingInterval)
+    ? sub.pendingBillingInterval
+    : isInterval(sub.billingInterval)
+      ? sub.billingInterval
+      : 'monthly';
   const plan = await prisma.plan.findUnique({ where: { code: planCode } });
   const listPrice = plan
     ? interval === 'yearly'
@@ -518,11 +554,19 @@ export async function chooseInstapayPlan(args: {
     }
     const samePlan =
       sub.status !== 'canceled' && sub.status !== 'trialing' && plan.code === sub.planCode;
+    // Ruling BILLING-INTERVAL-PENDING-1: on an ACTIVE subscription the interval is a CHOICE until its payment is
+    // recorded. Writing it now would pair the old period end (e.g. a yearly grant) with the new interval's price.
+    // Everything without a live paid period (trialing, past_due, canceled) keeps writing it directly.
+    const deferInterval = sub.status === 'active';
     await tx.storeSubscription.update({
       where: { storeId: args.storeId },
       data: {
         pendingPlanCode: samePlan ? null : plan.code,
-        billingInterval: args.interval,
+        ...(deferInterval
+          ? {
+              pendingBillingInterval: args.interval === sub.billingInterval ? null : args.interval,
+            }
+          : { billingInterval: args.interval, pendingBillingInterval: null }),
         cancelAtPeriodEnd: false,
       },
     });
@@ -1081,6 +1125,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           : periodStart.getUTCDate(),
       trialEndsAt: null,
       pendingPlanCode: null,
+      pendingBillingInterval: null, // the paid interval is now the current one (BILLING-INTERVAL-PENDING-1)
       cancelAtPeriodEnd: false,
       dunningAttempts: 0,
       nextRetryAt: null,
