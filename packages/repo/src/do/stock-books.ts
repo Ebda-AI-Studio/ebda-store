@@ -1,5 +1,6 @@
 import { MoneyError, type SyncSql } from './sync-sql';
 import { postEntry, systemAccountId } from './ledger';
+import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
 
 /**
@@ -151,6 +152,8 @@ interface AdjItem {
   productId: string;
   variantId: string | null;
   newQty: number;
+  /** a cycle-count line: the variance (counted - system at scan time) IS the intent, not `newQty - live now` (INV-AUDIT-1) */
+  countDelta?: number;
 }
 
 /** createAdjustment: snapshot previous qty and unit cost per line, number the draft, insert it and its lines. */
@@ -213,7 +216,8 @@ function createAdjustmentIn(
         ])[0];
     const previousQty = (row?.inventory as number | undefined) ?? 0;
     const unitCost = (row?.cost_price as number | null | undefined) ?? 0;
-    return { ...item, previousQty, unitCost, deltaQty: item.newQty - previousQty };
+    const deltaQty = item.countDelta ?? item.newQty - previousQty;
+    return { ...item, newQty: previousQty + deltaQty, previousQty, unitCost, deltaQty };
   });
   const totalValueImpact = snapshots.reduce((s, x) => s + x.deltaQty * x.unitCost, 0);
   const id = crypto.randomUUID();
@@ -277,32 +281,57 @@ function postAdjustmentIn(
     'SELECT product_id, variant_id, previous_qty, new_qty, delta_qty FROM stock_adjustment_items WHERE adjustment_id = ? ORDER BY rowid ASC',
     [id]
   );
+  // INV-AUDIT-1: the draft's `previous_qty`/`new_qty` are a snapshot from when it was created, possibly hours ago. What the
+  // merchant decided is the DELTA; it is applied to the LIVE quantity (read here, inside the single-writer section), so units
+  // sold since the draft stay sold, and the ledger row records the live before/after.
+  const applied: { previous: number; next: number }[] = [];
   for (const item of items) {
+    const delta = item.delta_qty as number;
+    const live = item.variant_id
+      ? db.all(
+          'SELECT v.inventory AS inventory FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ? AND p.store_id = ?',
+          [item.variant_id, storeId]
+        )[0]
+      : db.all('SELECT inventory FROM products WHERE id = ? AND store_id = ?', [
+          item.product_id,
+          storeId,
+        ])[0];
+    if (!live) notFound();
+    const previous = live.inventory as number;
+    const next = previous + delta;
+    if (next < 0)
+      fail(
+        'STALE_SNAPSHOT',
+        `Stock changed since this adjustment was drafted: live ${previous}, change ${delta} would go below zero. المخزون اتغيّر من وقت ما جهّزت التسوية، والتغيير ده هيخلّي الكمية أقل من صفر. اعمل تسوية جديدة على الكمية الحالية.`,
+        409
+      );
     const changed = item.variant_id
       ? db.run(
           'UPDATE product_variants SET inventory = ?, updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM products p WHERE p.id = product_variants.product_id AND p.store_id = ?)',
-          [item.new_qty, now, item.variant_id, storeId]
+          [next, now, item.variant_id, storeId]
         ).changes
       : db.run('UPDATE products SET inventory = ?, updated_at = ? WHERE id = ? AND store_id = ?', [
-          item.new_qty,
+          next,
           now,
           item.product_id,
           storeId,
         ]).changes;
     if (changed !== 1) notFound();
+    applied.push({ previous, next });
   }
-  for (const item of items)
+  items.forEach((item, i) =>
     history(db, {
       storeId,
       productId: item.product_id as string,
       type: INVENTORY_TYPE[adj.type as string],
       quantity: item.delta_qty as number,
-      previousStock: item.previous_qty as number,
-      newStock: item.new_qty as number,
+      previousStock: applied[i].previous,
+      newStock: applied[i].next,
       reason: (adj.reason as string | null) ?? (adj.type as string),
       reference: adj.adjustment_number as string,
       createdBy: postedBy,
-    });
+    })
+  );
   const hasWarehouses =
     (db.all('SELECT count(*) AS n FROM warehouses WHERE store_id = ?', [storeId])[0].n as number) >
     0;
@@ -994,6 +1023,7 @@ export function reconcileCountSession(db: SyncSql, storeId: string, a: Args) {
         productId: l.product_id as string,
         variantId: (l.variant_id as string | null) ?? null,
         newQty: l.counted_qty as number,
+        countDelta: l.variance as number,
       })),
     });
     postAdjustmentIn(db, storeId, adj.id, reconciledBy);
@@ -1013,7 +1043,8 @@ export function reconcileCountSession(db: SyncSql, storeId: string, a: Args) {
 
 /**
  * ProductService.bulkUpdate `fields.inventory`: simple (variant-less) products only, absolute or relative, floored at 0.
- * Like Postgres it writes no history row and no warehouse shadow (a bulk edit, not a stock movement).
+ * Every change writes a movement row (INV-AUDIT-3: reason + actor; opening stock passes type 'initial'); it writes no warehouse
+ * shadow (the daily reconcile heals that, P2-6). A write that changes nothing writes no row.
  */
 export function bulkSetInventory(db: SyncSql, storeId: string, a: Args) {
   if (!Array.isArray(a.productIds) || a.productIds.length > 500) fail('BAD_ARGS', 'productIds');
@@ -1021,6 +1052,14 @@ export function bulkSetInventory(db: SyncSql, storeId: string, a: Args) {
   const mode = a.mode === 'set' || a.mode === 'adjust' ? a.mode : fail('BAD_ARGS', 'mode');
   if (typeof a.value !== 'number' || !Number.isFinite(a.value)) fail('BAD_ARGS', 'value');
   const value = Math.round(a.value as number);
+  const type =
+    a.type === undefined
+      ? 'adjustment'
+      : a.type === 'initial'
+        ? 'initial'
+        : fail('BAD_ARGS', 'type');
+  const reason = optStr(a.reason, 'reason') ?? 'Bulk inventory update';
+  const createdBy = optStr(a.userId, 'userId', 128);
   const now = Date.now();
   const rows = productIds.length
     ? db.all(
@@ -1038,6 +1077,18 @@ export function bulkSetInventory(db: SyncSql, storeId: string, a: Args) {
       r.id,
       storeId,
     ]);
+    if (next !== (r.inventory as number))
+      history(db, {
+        storeId,
+        productId: r.id as string,
+        type,
+        quantity: next - (r.inventory as number),
+        previousStock: r.inventory as number,
+        newStock: next,
+        reason,
+        reference: null,
+        createdBy,
+      });
   }
   return { updated: rows.length };
 }
@@ -1083,8 +1134,20 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
       byTracking.set(s.tracking_number as string, s.id as string); // ascending: the newest overwrites
   let inserted = 0;
   const now = Date.now();
-  for (const r of rows)
-    inserted += db.run(
+  const settled: CodStatementSettled[] = [];
+  const flagged: CodStatementFlagged[] = [];
+  for (const r of rows) {
+    // A line whose carrier + tracking + collected + fee equal an already-booked one, whatever its date or reference, is most likely
+    // the same remittance uploaded again (a statement without a date column is stamped with the upload day, which changes the
+    // line id). It is still booked in full (an external money fact is never refused) but marked, kept out of the collected sum
+    // and flagged for review, so cash that was never collected cannot pay an order.
+    const duplicateOf = db.all(
+      `SELECT 1 FROM cod_remittances WHERE store_id = ? AND carrier = ? AND tracking_number = ? AND gross_amount = ? AND fee_amount = ?
+         AND line_ref <> ? AND source NOT LIKE '%' || ? LIMIT 1`,
+      [storeId, carrier, r.trackingNumber, r.gross, r.fee, r.lineRef, SUSPECTED_DUPLICATE]
+    )[0];
+    const lineSource = duplicateOf ? `${source.slice(0, 12)}${SUSPECTED_DUPLICATE}` : source;
+    const added = db.run(
       `INSERT INTO cod_remittances (id, store_id, shipment_id, carrier, tracking_number, line_ref, batch_id, gross_amount, fee_amount, net_amount, remitted_at, source, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (store_id, carrier, line_ref) DO NOTHING`,
       [
@@ -1099,15 +1162,146 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
         r.fee,
         r.net,
         r.remittedAt,
-        source,
+        lineSource,
         now,
       ]
     ).changes;
+    inserted += added;
+    // Only a line booked NOW can settle: a re-imported line is a duplicate and changes nothing (S3-O7 idempotency).
+    const shipmentId = byTracking.get(r.trackingNumber);
+    if (added === 1 && shipmentId)
+      settleCodFromStatement(
+        db,
+        storeId,
+        shipmentId,
+        { carrier, ...r },
+        now,
+        settled,
+        flagged,
+        !!duplicateOf
+      );
+  }
   return {
     inserted,
     duplicates: rows.length - inserted,
     unmatched: rows.filter(r => !byTracking.has(r.trackingNumber)).length,
+    settled,
+    flagged,
   };
+}
+
+interface CodStatementSettled {
+  orderId: string;
+  paymentId: string;
+}
+interface CodStatementFlagged {
+  orderId: string;
+  reason: 'amount_mismatch' | 'suspected_duplicate';
+}
+/** `cod_remittances.source` suffix of a line that repeats an already-booked one (S3-O7); excluded from the collected sum. */
+const SUSPECTED_DUPLICATE = ':suspected_duplicate';
+
+/**
+ * S3-O7: a courier statement line is the proof that cash was collected. When the line's shipment is DELIVERED, its order is
+ * `delivered` and still `unpaid`, the order has a `cod_pending` payment, and the cash the statement carries for the shipment
+ * (this line plus earlier ones) equals both the payment's COD due and the shipment's `cod_amount`, the payment completes and
+ * the order turns paid, with a payment event and an order event naming the statement reference. A different amount never
+ * pays: it leaves an `cod_statement_mismatch` order event for the merchant (the line itself is already booked in full, an
+ * external money fact is never refused). Cancelled / refunded / already-paid orders and non-COD orders are left alone.
+ * Runs inside the caller's section, scoped by `store_id` on every read and write.
+ */
+function settleCodFromStatement(
+  db: SyncSql,
+  storeId: string,
+  shipmentId: string,
+  line: {
+    carrier: string;
+    trackingNumber: string;
+    lineRef: string;
+    batchId: string | null;
+    gross: number;
+  },
+  now: number,
+  settled: CodStatementSettled[],
+  flagged: CodStatementFlagged[],
+  suspectedDuplicate: boolean
+): void {
+  const sh = db.all(
+    'SELECT order_id, status, cod_amount FROM shipments WHERE id = ? AND store_id = ?',
+    [shipmentId, storeId]
+  )[0];
+  if (!sh || sh.status !== 'delivered') return;
+  const o = db.all(
+    'SELECT id, status, payment_status, order_number FROM orders WHERE id = ? AND store_id = ? AND deleted_at IS NULL',
+    [sh.order_id, storeId]
+  )[0];
+  if (!o) return;
+  const ref = {
+    statementRef: line.lineRef,
+    batchId: line.batchId,
+    carrier: line.carrier,
+    trackingNumber: line.trackingNumber,
+  };
+  // only an order still waiting for its cash is touched: a paid, cancelled or refunded one gets no event
+  if (o.status === 'cancelled' || o.status === 'refunded' || o.payment_status !== 'unpaid') return;
+  const pay = db.all(
+    "SELECT id, amount FROM payments WHERE order_id = ? AND provider = 'cod' AND status = 'cod_pending' ORDER BY created_at, id LIMIT 1",
+    [o.id]
+  )[0];
+  if (!pay) return;
+  if (suspectedDuplicate) {
+    addOrderEvent(
+      db,
+      storeId,
+      o.id as string,
+      o.status as string,
+      'cod_statement_duplicate',
+      { ...ref, statementGross: line.gross },
+      now
+    );
+    flagged.push({ orderId: o.id as string, reason: 'suspected_duplicate' });
+    return;
+  }
+  if (o.status !== 'delivered') return;
+  const due = pay.amount as number;
+  const collected = db.all(
+    "SELECT COALESCE(SUM(gross_amount), 0) AS s FROM cod_remittances WHERE store_id = ? AND shipment_id = ? AND source NOT LIKE '%' || ?",
+    [storeId, shipmentId, SUSPECTED_DUPLICATE]
+  )[0].s as number;
+  if (collected !== due || (sh.cod_amount as number) !== due) {
+    addOrderEvent(
+      db,
+      storeId,
+      o.id as string,
+      'delivered',
+      'cod_statement_mismatch',
+      { ...ref, statementGross: collected, codDue: due, shipmentCod: sh.cod_amount },
+      now
+    );
+    flagged.push({ orderId: o.id as string, reason: 'amount_mismatch' });
+    return;
+  }
+  db.run(
+    "UPDATE payments SET status = 'completed', paid_at = ?1, updated_at = ?1 WHERE id = ?2 AND status = 'cod_pending'",
+    [now, pay.id]
+  );
+  db.run(
+    "UPDATE orders SET payment_status = 'paid', updated_at = ?1 WHERE id = ?2 AND store_id = ?3 AND payment_status = 'unpaid'",
+    [now, o.id, storeId]
+  );
+  addPaymentEvent(db, {
+    storeId,
+    paymentId: pay.id as string,
+    orderId: o.id as string,
+    eventType: 'status_change',
+    from: 'cod_pending',
+    to: 'completed',
+    provider: 'cod',
+    details: { reason: 'cod_collected_per_courier_statement', orderNumber: o.order_number, ...ref },
+    now,
+  });
+  addOrderEvent(db, storeId, o.id as string, 'delivered', 'cod_paid_by_statement', ref, now);
+  settled.push({ orderId: o.id as string, paymentId: pay.id as string });
 }
 
 export const BOOKS_OPS = {
