@@ -10,7 +10,9 @@ import {
   rejectIdentityManaged,
   rejectAdminOnMerchantOrigin,
   rejectImpersonated,
+  isCrossSiteAdminRequest,
 } from '../middleware/auth';
+import { guestProbe } from '../middleware/guest-probe';
 import { isAccountsToken, verifyAccountsToken } from '../lib/accounts-token';
 import {
   customerTokenMatchesRequestStore,
@@ -44,6 +46,7 @@ import { isPlatformOrigin } from '../lib/cors-cache';
 import { redis } from '../services/redis.service';
 import { resolvePublicStoreId } from '../utils/store-helpers';
 import { customerAuthRoute } from '../lib/customer-auth';
+import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { AppError } from '../middleware/error-handler';
 import { maskEmail } from '../lib/pii-mask';
 import logger from '../lib/logger';
@@ -813,6 +816,25 @@ router.post('/logout', async (req: Request, res: Response, next: NextFunction) =
     // Read the refresh token from the body OR the cookie so a pure-browser
     // client (which never had the token in JS) still gets it revoked
     // server-side, not just cleared locally.
+    // ID-05: an identity-service session is not ended by a cross-site request (forced logout). Customers are exempt: their
+    // storefront runs on merchant domains by design.
+    {
+      const authHeader = req.headers.authorization;
+      const tok = authHeader?.startsWith('Bearer ')
+        ? authHeader.split(' ')[1]
+        : (req.cookies?.token as string | undefined);
+      if (tok && isAccountsToken(tok) && isCrossSiteAdminRequest(req)) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'ORIGIN_NOT_PERMITTED',
+            message: 'This endpoint is not available from this origin',
+          },
+        });
+        return;
+      }
+    }
+
     const refreshToken =
       (req.body?.refreshToken as string | undefined) ||
       (req.cookies?.refresh_token as string | undefined);
@@ -887,9 +909,44 @@ router.post(
   }
 );
 
+// POST /auth/impersonation/end (TEN-2)
+// Ends the impersonation session this token belongs to: its jti is denylisted for the rest of its life. Callable only WITH an
+// impersonation token (a real session gets 400), so it can never be turned against a normal login.
+router.post(
+  '/impersonation/end',
+  authenticate,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const jti = (req as Request & { tokenJti?: string }).tokenJti;
+      if (!req.user?.impersonatedBy || !jti) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'NOT_IMPERSONATING', message: 'This session is not an impersonation' },
+        });
+        return;
+      }
+      await redis.denyJti(jti, 3600);
+      await auditLog({
+        action: 'admin.impersonate.end',
+        userId: req.user.impersonatedBy,
+        resourceType: 'user',
+        resourceId: req.user.userId,
+        details: { impersonatedUserId: req.user.userId },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      clearSessionCookies(res);
+      res.json({ success: true, data: { message: 'Impersonation ended' } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // GET /auth/me
 router.get(
   '/me',
+  guestProbe,
   authenticate,
   rejectAdminOnMerchantOrigin,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -927,8 +984,9 @@ router.delete(
 
       // An identity-service account is deactivated THERE first (every session and refresh dies, sign-in is refused); if that
       // fails nothing has changed and the request fails.
-      if (req.user!.role !== 'customer' && (await isIdentityManagedUser(userId)))
-        await setAccountStatus(userId, 'inactive', 'self-delete');
+      const identityManaged =
+        req.user!.role !== 'customer' && (await isIdentityManagedUser(userId));
+      if (identityManaged) await setAccountStatus(userId, 'inactive', 'self-delete');
 
       // N-9: a customer served by the StoreDO is deactivated there (soft-delete + immediate revocation in one section).
       const delRoute = await customerAuthRoute(req.user!.storeId, { write: true });
@@ -936,6 +994,26 @@ router.delete(
         // one DO section + a cache push that must land (a swallowed Redis failure left the access token alive: review 8a)
         const { phone } = await AuthService.softDeleteCustomer(userId, delRoute.client.storeId);
         await revokeForAccount(delRoute.client.storeId, userId, phone);
+        await auditLog({
+          action: 'user.account.deleted',
+          userId,
+          resourceType: 'user',
+          resourceId: userId,
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+        clearSessionCookies(res);
+        res.json({ success: true, data: { message: 'Account deleted successfully' } });
+        return;
+      }
+
+      // The deployed Worker has no Postgres `users` row to soft-delete: for a merchant / staff / super-admin account the identity
+      // account (set inactive above: sign-in refused, every session and refresh dead) IS the closure, and the store-less account
+      // has no store consent to revoke (the WA-CONSENT-1 step below needs `users.store_id`). Nothing is attempted after the one
+      // step that can fail, so a failure leaves nothing half-applied and the call is retry-safe (setStatus is idempotent). An
+      // account this Worker cannot close (not identity-managed, not a DO shopper) is refused, never reported as closed.
+      if (postgresRemovedOnThisWorker()) {
+        if (!identityManaged) throw new AppError(404, 'NOT_FOUND', 'Account not found');
         await auditLog({
           action: 'user.account.deleted',
           userId,

@@ -55,11 +55,7 @@ import { inngest } from '../lib/inngest/client';
 import { invoiceRecipient, queueInvoiceEmail } from '../services/order-invoice-email.service';
 import logger from '../lib/logger';
 import { PaymentService } from '../services/payment-providers/payment.factory';
-import {
-  settleRefundEvent,
-  matchRefundToClaim,
-  inSettlementTx,
-} from '../services/payment-providers/refund-settle';
+import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
 import { recordPaymentEvent, recordPaymentEventForStore } from '../services/payment-event.service';
 import { storeDb, storeMoney } from '../lib/repo-factory';
 import { listAuditWithActors } from '../lib/audit-actors';
@@ -668,7 +664,11 @@ router.get(
         }
       }
 
-      const order = await OrderService.getById(storeId, id);
+      // The id segment is the order's id OR its human order number (the number printed on the
+      // invoice, the chat and the shopper email): a non-UUID resolves by number, scoped to this store.
+      const order = z.string().uuid().safeParse(id).success
+        ? await OrderService.getById(storeId, id)
+        : await OrderService.getByOrderNumber(storeId, id);
 
       // Another customer's order answers exactly like a missing one: no existence oracle.
       if (!isStoreViewer && order.customerId !== req.user?.userId) {
@@ -764,6 +764,11 @@ router.put(
       // a payment that was actually captured, and a refund on record — a
       // provider refund, or the merchant's own confirmation recorded below.
       let recordManualRefund = false;
+      // QA-96: a repeat refund of an order with nothing left to refund is a refusal the
+      // merchant can see, not a silent 200 (the first refund stays the only effect).
+      if (status === 'refunded' && previousOrder.status === 'refunded') {
+        throw alreadyRefundedError();
+      }
       if (status === 'refunded' && previousOrder.status !== 'refunded') {
         if (!hasPermission(actor.role as Role, 'orders:refund')) {
           throw new AppError(
@@ -832,7 +837,7 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
-  // accounting.invoicing is a Professional-tier addon (Egypt-compliant tax
+  // accounting.invoicing is a Professional-tier feature (Egypt-compliant tax
   // invoice + PDF). Previously ungated at every layer — every plan incl. free
   // could generate it. Gate the merchant-facing generation; the customer-facing
   // public receipt route is intentionally left open (don't 403 a paying buyer).
@@ -1477,16 +1482,14 @@ router.post(
               orderId,
             })
           ).result
-        : await inSettlementTx(storeId, () =>
-            matchRefundToClaim({
-              paymentId: payment.id,
-              storeId,
-              orderId,
-              providerRefundId: body.providerRefundId,
-              claimId: body.claimId,
-              actorUserId: user.userId,
-            })
-          );
+        : await matchRefundToClaim({
+            paymentId: payment.id,
+            storeId,
+            orderId,
+            providerRefundId: body.providerRefundId,
+            claimId: body.claimId,
+            actorUserId: user.userId,
+          });
       await auditLog({
         action: 'refund.match_claim',
         userId: user.userId,
@@ -1634,13 +1637,13 @@ router.post(
       // Update Payment.metadata with the fresh status. If the provider says the refund completed and our Payment row isn't
       // marked refunded yet (out-of-band path), promote it now.
       //
-      // The whole read-decide-write runs in ONE transaction that holds the payment row lock (`inSettlementTx` joins the
-      // ambient tenant transaction or opens one): every patch below is built from the LOCKED copy, never from the row read
-      // before the lock, so a concurrent webhook cannot interleave and have its metadata overwritten by a stale spread.
+      // Postgres path only (Node: unit tests, local dev). Every patch below is built from the copy `settleRefundEvent` re-read,
+      // never from the row read before it. No row lock (Ruling NZ-REFUND-LOCK-1): on the Worker a store takes the DO branch
+      // above, where the refund-webhook section is one `transactionSync`; a `pg` store answers 410 before reaching here.
       const updateData: Record<string, unknown> = {};
-      // the LOCKED row: everything computed from the payment after the lock (raised amount, status) uses this, never the row read before it
+      // the re-read row: everything computed from the payment (raised amount, status) uses this, never the row read before it
       const lockedHolder: { v: { refundedAmount: number; status: string } | null } = { v: null };
-      await inSettlementTx(storeId, async () => {
+      {
         const settleRes = await settleRefundEvent({
           paymentId: payment.id,
           storeId,
@@ -1708,7 +1711,7 @@ router.post(
         }
         if (!settleRes.seen) await settleRes.commit({ data: updateData });
         else await prisma.payment.update({ where: { id: payment.id }, data: updateData });
-      });
+      }
 
       // Append-only audit row. Records the refund-status refresh — fromStatus
       // is the pre-update payment status; toStatus is what we just wrote (or
@@ -1878,6 +1881,19 @@ router.post(
  * provider), is refused 409 and the claim stays open for reconciliation; the key is also the DO claim's attempt key, so a
  * second claim under it is refused even if the key store lost it.
  */
+/** QA-96: 409 with a bilingual sentence; `details.messageAr` is for the admin's localizer. */
+function alreadyRefundedError(): AppError {
+  return new AppError(
+    409,
+    'ALREADY_REFUNDED',
+    'This order has already been fully refunded. Nothing was changed. / الطلب ده اتسترد بالكامل قبل كده. مفيش حاجة اتغيّرت.',
+    {
+      messageEn: 'This order has already been fully refunded. Nothing was changed.',
+      messageAr: 'الطلب ده اتسترد بالكامل قبل كده. مفيش حاجة اتغيّرت.',
+    }
+  );
+}
+
 const refundViaProviderSchema = z.object({
   amount: z.number().int().positive().optional(),
   reason: z.string().max(500).optional(),
@@ -1927,16 +1943,7 @@ router.post(
         });
         return;
       }
-      if (target.kind === 'already_refunded') {
-        res.status(400).json({
-          success: false,
-          error: {
-            code: 'ALREADY_REFUNDED',
-            message: 'This order has already been fully refunded.',
-          },
-        });
-        return;
-      }
+      if (target.kind === 'already_refunded') throw alreadyRefundedError();
       const { order, payment } = target;
       const result = await refundThroughProvider({
         storeId,

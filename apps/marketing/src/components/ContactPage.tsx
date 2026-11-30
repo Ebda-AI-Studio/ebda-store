@@ -1,5 +1,5 @@
 import { PageLink } from './PageLink';
-import { BRAND, whatsappDisplay, whatsappUrl } from '@ebda/shared/brand';
+import { BRAND, siteFooter, whatsappDisplay, whatsappUrl } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
 import { pageJsonLd } from '../lib/seo';
 import { HOME, SECURITY_EMAIL, type Locale } from '../lib/site';
@@ -24,7 +24,7 @@ export function ContactPage({ locale }: { locale: Locale }) {
           <h1>{p.title}</h1>
           <p className="ab-lead">{p.lead}</p>
         </header>
-        <section className="ab-sec ab-m8" aria-labelledby="contact-form-h">
+        <section className="ab-sec" aria-labelledby="contact-form-h">
           <div className="wrap cf-wrap">
             <h2 className="ab-h2" id="contact-form-h">
               {p.form.h}
@@ -33,7 +33,7 @@ export function ContactPage({ locale }: { locale: Locale }) {
             <ContactForm locale={locale} lineTopics={serviceLinesBuilt()} />
           </div>
         </section>
-        <section className="ab-sec ab-mr" aria-labelledby="contact-other-h">
+        <section className="ab-sec" aria-labelledby="contact-other-h">
           <div className="wrap legal">
             <h2 className="ab-h2" id="contact-other-h">
               {p.otherH}
@@ -53,6 +53,19 @@ export function ContactPage({ locale }: { locale: Locale }) {
                   <SiteLink href={whatsappUrl()} locale={locale}>
                     <bdi dir="ltr">{whatsappDisplay()}</bdi>
                   </SiteLink>
+                </p>
+              </section>
+              <section aria-labelledby="contact-social-h">
+                <h2 id="contact-social-h">{p.socialH}</h2>
+                <p>
+                  {siteFooter(locale).brand.social.map((s, i) => (
+                    <span key={s.id}>
+                      {i > 0 ? ' · ' : null}
+                      <SiteLink href={s.href} locale={locale} aria-label={s.ariaLabel}>
+                        {s.label}
+                      </SiteLink>
+                    </span>
+                  ))}
                 </p>
               </section>
               <section aria-labelledby="contact-help-h">

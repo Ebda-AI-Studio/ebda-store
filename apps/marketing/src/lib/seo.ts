@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import {
   BRAND,
+  SOCIAL_SAME_AS,
   WHATSAPP_PACKAGES,
   officePostalAddress,
   servicesJsonLd,
@@ -72,18 +73,6 @@ const waLabel = (locale: Locale) =>
   locale === 'ar' ? BRAND.productWhatsapp.nameAr : BRAND.productWhatsapp.nameEn;
 export const whatsappBrandLine = () =>
   `${BRAND.productWhatsapp.nameEn} — ${BRAND.productWhatsapp.nameAr}, by ${BRAND.company.shortNameEn} (${BRAND.domains.marketing})`;
-const LANTERN_POSTER = {
-  url: '/ads/lantern-poster.png',
-  width: 1200,
-  height: 630,
-  alt: 'فانوس نحاس مضيء، وجملة «شوف منتجك من كل زاوية قبل ما يشتريه.»',
-};
-const LANTERN_VIDEO = {
-  url: '/ads/lantern-1080x1350.mp4',
-  width: 1080,
-  height: 1350,
-  type: 'video/mp4',
-};
 
 const OG_IMAGE = {
   url: '/og.png',
@@ -234,7 +223,6 @@ export function pageMetadata(
   const ogImage = vertical
     ? { ...OG_IMAGE, url: `/og/${vertical}.png`, alt: `${t} · ${BRAND.domains.marketing}` }
     : OG_IMAGE;
-  const lanternAd = vertical === 'electronics';
   const languages: Record<string, string> = {
     ar: pagePath('ar', page),
     en: pagePath('en', page),
@@ -257,14 +245,13 @@ export function pageMetadata(
       locale: locale === 'ar' ? 'ar_EG' : 'en_US',
       alternateLocale: locale === 'ar' ? ['en_US'] : ['ar_EG'],
       // The WhatsApp page keeps its own card.
-      images: wa ? [WA_OG_IMAGE] : lanternAd ? [LANTERN_POSTER, ogImage] : [ogImage],
-      ...(!wa && lanternAd ? { videos: [LANTERN_VIDEO] } : {}),
+      images: wa ? [WA_OG_IMAGE] : [ogImage],
     },
     twitter: {
       card: 'summary_large_image',
       title: t,
       description: d,
-      images: [wa ? WA_OG_IMAGE.url : lanternAd ? LANTERN_POSTER.url : ogImage.url],
+      images: [wa ? WA_OG_IMAGE.url : ogImage.url],
     },
     icons: {
       icon: [
@@ -306,6 +293,7 @@ export function jsonLd(
         legalName: locale === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn,
         foundingDate: BRAND.company.foundedOn,
         email: BRAND.supportEmail,
+        sameAs: SOCIAL_SAME_AS,
       },
       {
         // The product as a brand: "Ebda Store" (ابدأ ستور), made by the studio above.
@@ -398,6 +386,7 @@ export function studioJsonLd(locale: Locale) {
         legalName: locale === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn,
         foundingDate: BRAND.company.foundedOn,
         founder: FOUNDER,
+        sameAs: SOCIAL_SAME_AS,
         email: BRAND.supportEmail,
       },
       {

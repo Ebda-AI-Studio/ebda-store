@@ -1,4 +1,5 @@
-import { resolveDefaultLanguage } from '@ebda/shared';
+import { resolveDefaultLanguage, storeSuffixes } from '@ebda/shared';
+import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { buildScopedKey } from './edge-build-id';
 import {
@@ -77,7 +78,6 @@ export { urlLocaleOf };
 export const STORE_EDGE_FRESH_S = 60;
 export const STORE_EDGE_STALE_S = 21_600;
 const META = 'x-store-edge-meta';
-const APEX_SLUG_SUFFIX = '.ebda.app';
 
 /** Personalised or non-page roots (checked after any `/ar|/en` prefix is removed). */
 const BYPASS_PATH =
@@ -219,9 +219,16 @@ export function epochKeysForTag(tag: string): string[] {
   )
     return [`id/${value}`];
   const label = value.toLowerCase().replace(/^www\./, '');
-  if (kind === 'store-domain' && /^[a-z0-9.-]{1,253}$/.test(label)) return [`host/${label}`];
+  // A free store host exists under every accepted suffix (Ruling DOMAINS-1): bump the epoch of each, so a purge reaches
+  // a copy cached under either the canonical or the transition host.
+  if (kind === 'store-domain' && /^[a-z0-9.-]{1,253}$/.test(label)) {
+    const own = storeSuffixes().find(s => label.endsWith(s));
+    return own
+      ? storeSuffixes().map(s => `host/${label.slice(0, -own.length)}${s}`)
+      : [`host/${label}`];
+  }
   if (kind === 'store-slug' && /^[a-z0-9-]{1,63}$/.test(label))
-    return [`host/${label}${APEX_SLUG_SUFFIX}`];
+    return storeSuffixes().map(s => `host/${label}${s}`);
   return ['all'];
 }
 
@@ -452,6 +459,7 @@ export async function storeVerdict(
       verdicts.set(host, { v, until: now + 60_000, at: known?.at ?? 0 });
       return v;
     }
+    if (res.status === 404) noteDefinitiveMiss(host, now); // QA-90: the render path reuses this (never for 429/5xx)
     if (res.ok) {
       const store = (
         (await res.json()) as {

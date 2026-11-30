@@ -2,6 +2,7 @@
  * apps/marketing SEO surface: sitemap (both locales, hreflang, ebda.app only), robots,
  * JSON-LD (parses, offers come from PLANS) and per-page metadata with a canonical.
  */
+import { SOCIAL_SAME_AS } from '../../packages/shared/src/brand';
 import { describe, it, expect, vi } from 'vitest';
 
 // RootShell loads its fonts through next/font, which only exists inside the Next compiler.
@@ -85,7 +86,7 @@ describe('JSON-LD', () => {
       // the studio is the organization / publisher; "Ebda Store" is the product brand organization
       // whose parent is the studio; the site and the app are the product
       byType.Organization = byId['https://ebda.app/#organization'];
-      expect(byType.Organization.sameAs).toBeUndefined(); // no verified public profiles: omitted, never empty
+      expect(byType.Organization.sameAs).toEqual(SOCIAL_SAME_AS); // the official profiles, from the foundation's EBDA.social
       expect(byType.Organization.name).toBe('Ebda AI Studio');
       const brand = byId['https://ebda.app/#store'];
       expect(brand['@type']).toBe('Organization');
@@ -182,25 +183,8 @@ describe('every page exports metadata with a canonical', () => {
       // the five /for/<vertical>/ pages carry their own card (scripts/make-og-verticals.mjs): 1200x630 PNG under 300 KB
       const vertical = page?.match(/^for\/(fashion|electronics|beauty|food|jewellery)$/)?.[1];
       const card = vertical ? `/og/${vertical}.png` : wa ? '/og-whatsapp.png' : '/og.png';
-      // electronics leads with the lantern ad poster and carries the video; the vertical card follows
-      if (vertical === 'electronics') {
-        expect(meta.openGraph.images.map((i: { url: string }) => i.url)).toEqual([
-          '/ads/lantern-poster.png',
-          card,
-        ]);
-        expect(meta.openGraph.videos[0].url).toBe('/ads/lantern-1080x1350.mp4');
-        expect(
-          statSync(path.resolve(__dirname, '../../apps/marketing/public/ads/lantern-poster.png'))
-            .size
-        ).toBeLessThan(300 * 1024);
-        expect(
-          statSync(path.resolve(__dirname, '../../apps/marketing/public/ads/lantern-1080x1350.mp4'))
-            .size
-        ).toBeLessThan(4 * 1024 * 1024);
-      } else {
-        expect(meta.openGraph.images[0].url).toBe(card);
-        expect(meta.openGraph.videos).toBeUndefined();
-      }
+      expect(meta.openGraph.images[0].url).toBe(card);
+      expect(meta.openGraph.videos).toBeUndefined();
       expect(meta.twitter.images[0]).toBe(meta.openGraph.images[0].url);
       if (vertical) {
         const file = path.resolve(__dirname, `../../apps/marketing/public/og/${vertical}.png`);

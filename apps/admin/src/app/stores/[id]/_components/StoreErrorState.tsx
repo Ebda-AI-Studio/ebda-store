@@ -14,13 +14,21 @@ interface StoreErrorStateProps {
 export function StoreErrorState({ storeError, onRetry }: StoreErrorStateProps) {
   const t = useT('stores.dashboard');
   const isNotFound = storeError === 'not_found';
+  const isForbidden = storeError === 'forbidden';
+  const settled = isNotFound || isForbidden;
   return (
     <AdminLayout
-      title={isNotFound ? t('notFoundTitle') : t('errorTitle')}
-      subtitle={isNotFound ? t('notFoundSubtitle') : t('errorSubtitle')}
+      title={isForbidden ? t('forbiddenTitle') : isNotFound ? t('notFoundTitle') : t('errorTitle')}
+      subtitle={
+        isForbidden
+          ? t('forbiddenSubtitle')
+          : isNotFound
+            ? t('notFoundSubtitle')
+            : t('errorSubtitle')
+      }
     >
       <div className="text-center py-12 space-y-4">
-        {!isNotFound && (
+        {!settled && (
           <Button variant="default" size="md" type="button" onClick={onRetry}>
             {t('retry')}
           </Button>

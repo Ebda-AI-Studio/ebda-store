@@ -56,6 +56,10 @@ export interface BillingInfo {
   instapay: {
     available: boolean;
     handle: string | null;
+    /** The same InstaPay account's mobile; null/absent = none. */
+    mobile?: string | null;
+    /** A pending downgrade that is not due yet: no payee/amount is sent, show the wait notice instead. */
+    notDue?: boolean;
     reference: string | null;
     amountMinor: number | null;
     /** VAT inside `amountMinor`; null/absent = no VAT line. */
@@ -65,6 +69,10 @@ export interface BillingInfo {
     pendingClaims: number;
   };
   dueSoon: { dueAt: string; daysLeft: number } | null;
+  /** B2: the next payment is within the 7-day reminder window (or past). Absent = treat as inside (older API). */
+  inRenewalWindow?: boolean;
+  /** B2: what the current term rests on; null/absent = none. */
+  termBasis?: 'paid' | 'assigned' | 'comped' | 'trial' | null;
   overdue: boolean;
   /** InstaPay: the store pauses at this time if unpaid. */
   suspendAt: string | null;
