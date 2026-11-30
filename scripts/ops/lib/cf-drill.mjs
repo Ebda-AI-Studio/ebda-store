@@ -47,6 +47,17 @@ export function replayOrder(names, fks) {
   return order;
 }
 
+export const DO_FLAGS_RESIDUE =
+  'the import leaves one do_flags.gold_reprice=0 row the backup did not have (coverage.mjs store-do:do_flags: flags-down); every other flag is the backup row';
+/** True when do_flags differs ONLY by that one residual gold_reprice row: the backup has no gold_reprice and the restore has exactly one more row. */
+export function doFlagsResidueOnly(dump, cmp) {
+  const t = dump.find(x => x.table === 'do_flags');
+  if (!t) return cmp.got === 1 && cmp.want === 0;
+  const at = t.columns.indexOf('name');
+  if (t.rows.some(r => r[at] === 'gold_reprice')) return false;
+  return cmp.got === t.rows.length + 1;
+}
+
 /** Rows of a self-referencing table so that a row's parent row precedes it (page boundaries cannot defer a foreign key). */
 export function orderSelfRefRows(columns, pk, rows, self) {
   if (!self?.length || pk.length !== 1) return rows;
@@ -92,7 +103,11 @@ export async function restoreStoreOverHttp(post, storeId, dumpIn, batch, get) {
     fks = (await get(`${base}/__fks`)).tables;
   }
   const byName = new Map(dump.map(t => [t.table, t]));
-  for (const name of replayOrder([...byName.keys()], fks)) {
+  // do_flags goes LAST: a closed store's backup holds do_flags.closed = 1, and once that row lands the StoreDO refuses every further
+  // __import (423 STORE_CLOSED), so a closed store could never be restored (found by the 2026-11-30 drill, store b803e0b6).
+  const order = replayOrder([...byName.keys()], fks);
+  const names = [...order.filter(n => n !== 'do_flags'), ...order.filter(n => n === 'do_flags')];
+  for (const name of names) {
     const t = byName.get(name);
     const self = fks?.[name]?.self ?? [];
     const rows = orderSelfRefRows(t.columns, t.pk, t.rows, self);
@@ -304,7 +319,11 @@ export async function runDrill({ io, targets, tier = 'daily', day, now = () => D
     if (!res) continue;
     const moved = new Set(res.skippedMoved.map(m => m.table));
     const want = Object.fromEntries(Object.entries(entry.tables).filter(([t]) => !moved.has(t)));
-    const cmp = compareTables(want, res.tables, { exempt: DERIVED_QUEUE_TABLES });
+    const cmp = compareTables(want, res.tables, { exempt: DERIVED_QUEUE_TABLES }).map(c =>
+      c.table === 'do_flags' && !c.ok && doFlagsResidueOnly(dump, c)
+        ? { ...c, ok: true, exempt: DO_FLAGS_RESIDUE }
+        : c
+    );
     const bad = cmp.filter(c => !c.ok);
     const exempted = cmp.filter(c => c.exempt);
     if (exempted.length || moved.size)

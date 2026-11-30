@@ -635,6 +635,36 @@ describe('StoreDO replay order + stray tables (drill 3: FOREIGN KEY constraint f
         .map((l: string) => JSON.parse(l)[0])
     ).toEqual(['k1', 'k2', 'k3']);
   });
+  it('do_flags is replayed last, so a closed store (closed=1) is not locked out of its own restore', async () => {
+    const seen: string[] = [];
+    const post = async (p: string, body: string) => {
+      if (p.endsWith('__import')) seen.push(JSON.parse(body.split('\n')[0]).table);
+      return { tables: {}, fk: { violations: 0 } };
+    };
+    const withFlags = [
+      ...dump,
+      { table: 'do_flags', columns: ['name', 'value'], pk: ['name'], rows: [['closed', 1]] },
+      { table: 'zz_late', columns: ['id'], pk: ['id'], rows: [['x']] },
+    ];
+    const get = async (p: string) =>
+      p.endsWith('__tables')
+        ? { tables: ['a_child', 'categories', 'z_parent', 'do_flags', 'zz_late'] }
+        : { tables: fks };
+    await D.restoreStoreOverHttp(post, 's1', withFlags, 'b-test-3', get);
+    expect(seen[seen.length - 1]).toBe('do_flags');
+  });
+  it('do_flags residue: only a lone extra gold_reprice row is tolerated', () => {
+    const flags = (rows: unknown[][]) => ({
+      table: 'do_flags',
+      columns: ['name', 'value'],
+      pk: ['name'],
+      rows,
+    });
+    expect(D.doFlagsResidueOnly([flags([])], { want: 0, got: 1 })).toBe(true);
+    expect(D.doFlagsResidueOnly([flags([['closed', 1]])], { want: 1, got: 2 })).toBe(true);
+    expect(D.doFlagsResidueOnly([flags([['closed', 1]])], { want: 1, got: 3 })).toBe(false);
+    expect(D.doFlagsResidueOnly([flags([['gold_reprice', 0]])], { want: 1, got: 2 })).toBe(false);
+  });
   it('a table the target does not have is named (all of them) before anything is written', async () => {
     const writes: string[] = [];
     const post = async (p: string) => (writes.push(p), {});
