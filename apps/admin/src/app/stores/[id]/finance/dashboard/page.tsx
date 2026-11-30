@@ -565,6 +565,7 @@ export default function FinanceDashboardPage() {
                                   : 'bg-warning/10 text-warning-ink'
                               }`}
                             >
+                              {/* dynamic keys severity.* / metric.* / scope.*: every enum member is proven present in ar + en by tests/unit/admin-dynamic-i18n-keys.test.ts */}
                               {tAnomaly(`severity.${a.severity}`)}
                             </span>
                             <span className="text-sm font-medium capitalize">

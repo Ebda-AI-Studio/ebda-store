@@ -15,15 +15,28 @@ describe('journal memo display', () => {
     );
   });
   it('Arabic translates a ledger template whose stored Arabic is missing or English', () => {
-    expect(memoForLocale({ memo: 'Order refund applied', memoAr: 'refund applied' }, 'ar', t)).toBe(
-      'memoKnown.refundApplied|{}'
-    );
-    expect(memoForLocale({ memo: 'Expense — EXP-7', memoAr: null }, 'ar', t)).toBe(
-      'memoKnown.expense|{"ref":"EXP-7"}'
-    );
+    expect(
+      memoForLocale(
+        { memo: 'Order refund applied', memoAr: 'refund applied', source: 'order' },
+        'ar',
+        t
+      )
+    ).toBe('memoKnown.refundApplied|{}');
+    expect(
+      memoForLocale({ memo: 'Expense — EXP-7', memoAr: null, source: 'expense' }, 'ar', t)
+    ).toBe('memoKnown.expense|{"ref":"EXP-7"}');
   });
   it('a merchant-typed memo is data: shown as stored', () => {
     expect(memoForLocale({ memo: 'Rent for Nov', memoAr: null }, 'ar', t)).toBe('Rent for Nov');
+  });
+  it('a manual entry whose memo equals a template shows as stored', () => {
+    expect(memoForLocale({ memo: 'refund', memoAr: null, source: 'manual' }, 'ar', t)).toBe(
+      'refund'
+    );
+    expect(
+      memoForLocale({ memo: 'Reversal of rent', memoAr: null, source: 'manual' }, 'ar', t)
+    ).toBe('Reversal of rent');
+    expect(memoForLocale({ memo: 'refund', memoAr: null }, 'ar', t)).toBe('refund');
   });
   it('maps every journal source and refuses an unknown one', () => {
     expect(journalSourceKey('period_close')).toBe('sourceLabel.period_close');

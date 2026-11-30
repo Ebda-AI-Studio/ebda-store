@@ -7,6 +7,7 @@ vi.mock('@/i18n/useT', () => ({ useT: () => (key: string) => key }));
 vi.mock('@/lib/api', () => ({ apiGetQuiet, apiPost: vi.fn() }));
 
 import { SuspensionNotice } from './SuspensionNotice';
+import { invalidateSuspension } from '@/lib/suspension-read';
 
 afterEach(() => {
   cleanup();
@@ -40,5 +41,34 @@ describe('SuspensionNotice', () => {
       </>
     );
     await waitFor(() => expect(apiGetQuiet).toHaveBeenCalledTimes(1));
+  });
+
+  it('a failed read is not cached as "not suspended": the next mount asks again', async () => {
+    apiGetQuiet.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
+    const first = render(<SuspensionNotice storeId="flaky" />);
+    await waitFor(() => expect(apiGetQuiet).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    first.unmount();
+    apiGetQuiet.mockResolvedValue({
+      data: { suspended: true, kind: 'policy', reason: 'x', suspendedAt: null, appeal: null },
+      error: null,
+    });
+    render(<SuspensionNotice storeId="flaky" />);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(apiGetQuiet).toHaveBeenCalledTimes(2);
+  });
+
+  it('invalidateSuspension drops the shared read so a status flip shows at once', async () => {
+    apiGetQuiet.mockResolvedValue({ data: { suspended: false }, error: null });
+    const first = render(<SuspensionNotice storeId="flip" />);
+    await waitFor(() => expect(apiGetQuiet).toHaveBeenCalledTimes(1));
+    first.unmount();
+    invalidateSuspension('flip');
+    apiGetQuiet.mockResolvedValue({
+      data: { suspended: true, kind: 'policy', reason: 'x', suspendedAt: null, appeal: null },
+      error: null,
+    });
+    render(<SuspensionNotice storeId="flip" />);
+    expect(await screen.findByRole('alert')).toBeTruthy();
   });
 });

@@ -1,11 +1,13 @@
 /**
  * Arabic display of a journal memo. The stored memo is audit data and is never rewritten: this maps the memos the
  * ledger itself writes (a fixed set of English templates) to a catalogue key under `finance.journal.memoKnown`, and
- * anything else (a merchant's manual memo, a custom reversal reason) falls back to the stored text unchanged.
+ * anything else (a manual entry, a custom reversal reason) falls back to the stored text unchanged.
  */
 interface MemoParts {
   memo: string | null;
   memoAr?: string | null;
+  /** Journal entry source: 'manual' is a person's own memo, every other source is written by the ledger itself. */
+  source?: string;
 }
 
 interface KnownMemo {
@@ -33,6 +35,10 @@ function knownMemo(memo: string | null | undefined): KnownMemo | null {
   return null;
 }
 
+/** The catalogue keys (under `finance.journal.memoKnown`) this module can ask for. */
+// pq-allow(unused-export): read by tests/unit/admin-dynamic-i18n-keys.test.ts, which proves every key exists in ar + en
+export const MEMO_KNOWN_KEYS = TEMPLATES.map(([, key]) => key);
+
 const HAS_ARABIC = /[؀-ۿ]/;
 
 /**
@@ -46,7 +52,8 @@ export function memoForLocale(
 ): string | null {
   if (locale !== 'ar') return e.memo;
   if (e.memoAr && HAS_ARABIC.test(e.memoAr)) return e.memoAr;
-  const known = knownMemo(e.memo);
+  // only a ledger-written memo is mapped; a merchant's manual entry that happens to equal a template shows as stored
+  const known = e.source && e.source !== 'manual' ? knownMemo(e.memo) : null;
   if (known) return t(`memoKnown.${known.key}`, known.values);
   return e.memo ?? e.memoAr ?? null;
 }

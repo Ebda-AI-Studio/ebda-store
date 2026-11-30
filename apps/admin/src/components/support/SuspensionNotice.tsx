@@ -7,34 +7,8 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
-import { apiGetQuiet } from '@/lib/api';
+import { invalidateSuspension, readSuspension, type Suspension } from '@/lib/suspension-read';
 import { RequestForm } from './RequestForm';
-
-type SuspensionReply = { suspended: false } | (Suspension & { suspended: true });
-
-interface Suspension {
-  kind: 'policy' | 'billing';
-  reason: string | null;
-  suspendedAt: string | null;
-  appeal: { status: string; createdAt: string } | null;
-}
-
-/**
- * Every admin page mounts AdminLayout (the route's loading.tsx skeleton and then the page), so the same read fired twice per
- * navigation. Share one read per store for a few seconds. Staleness class BOUNDED: the banner is informational (the
- * API enforces the suspension on every write itself); the residual window is SHARE_MS after a status flip.
- */
-const SHARE_MS = 10_000;
-const reads = new Map<string, { at: number; p: Promise<Suspension | null> }>();
-function readSuspension(storeId: string): Promise<Suspension | null> {
-  const hit = reads.get(storeId);
-  if (hit && Date.now() - hit.at < SHARE_MS) return hit.p;
-  const p = apiGetQuiet<SuspensionReply>(`/api/v1/stores/${storeId}/suspension`).then(r =>
-    r.data && r.data.suspended ? r.data : null
-  );
-  reads.set(storeId, { at: Date.now(), p });
-  return p;
-}
 
 export function SuspensionNotice({ storeId }: { storeId: string }) {
   const t = useT('components.support');
@@ -72,9 +46,10 @@ export function SuspensionNotice({ storeId }: { storeId: string }) {
           <RequestForm
             mode="appeal"
             storeId={storeId}
-            onDone={() =>
-              setS({ ...s, appeal: { status: 'open', createdAt: new Date().toISOString() } })
-            }
+            onDone={() => {
+              invalidateSuspension(storeId);
+              setS({ ...s, appeal: { status: 'open', createdAt: new Date().toISOString() } });
+            }}
             onCancel={() => setForm(false)}
           />
         </div>
