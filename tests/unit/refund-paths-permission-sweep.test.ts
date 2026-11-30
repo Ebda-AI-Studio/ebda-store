@@ -56,6 +56,7 @@ vi.mock('@api/middleware/feature-gate', () => ({
 vi.mock('@api/middleware/security', () => ({
   auditLog: vi.fn().mockResolvedValue(undefined),
   writeLimiter: (_q: any, _s: any, n: any) => n(),
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
 }));
 vi.mock('@api/utils/store-helpers', () => ({ getAuthUser: (req: any) => req.user }));
 vi.mock('@api/services/order.service', () => ({

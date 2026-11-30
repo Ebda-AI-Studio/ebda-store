@@ -12,7 +12,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { isStoreAiEnabled, requireAiEnabled, setStoreAiEnabled } from '../lib/store-ai-switch';
 import { requireFeature } from '../middleware/feature-gate';
 import { AIService } from '../services/ai.service';
@@ -634,30 +634,38 @@ const replaceBackupsQuery = z.object({
   includeRestored: z.enum(['true', 'false']).optional(),
 });
 
-router.get('/replace-backups', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const q = replaceBackupsQuery.parse(req.query);
-    const data = await listReplaceBackups(req.params.storeId, {
-      productId: q.productId,
-      jobId: q.jobId,
-      includeRestored: q.includeRestored === 'true',
-    });
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ success: true, data });
-  } catch (error) {
-    next(error);
+router.get(
+  '/replace-backups',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const q = replaceBackupsQuery.parse(req.query);
+      const data = await listReplaceBackups(req.params.storeId, {
+        productId: q.productId,
+        jobId: q.jobId,
+        includeRestored: q.includeRestored === 'true',
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
-router.get('/replace-runs', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const data = await listReplaceRuns(req.params.storeId);
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ success: true, data });
-  } catch (error) {
-    next(error);
+router.get(
+  '/replace-runs',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await listReplaceRuns(req.params.storeId);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 const undoReplaceSchema = z
   .object({

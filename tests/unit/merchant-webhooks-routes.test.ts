@@ -101,6 +101,8 @@ vi.mock('@api/middleware/store-access', () => ({
     h.denyStore ? res.status(403).json({ success: false, code: 'STORE_ACCESS_DENIED' }) : next(),
 }));
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   auditLog: h.audit,
   writeLimiter: (_req: any, _res: any, next: any) => next(),
 }));
