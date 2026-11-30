@@ -23,16 +23,16 @@ export const COOKIES_EN: LegalDoc = {
     {
       h: '2. Cookies that need no consent',
       p: [
-        'ebda_consent: remembers your choice on the cookie bar (accept or reject). It is kept for 180 days. Without it we would ask you again on every page.',
-        'The merchant dashboard uses cookies and similar browser storage that are needed to sign you in and keep you signed in. They are not used for advertising.',
+        'ebda_consent: remembers your choice on the cookie bar. The bar has two switches, visit measurement (analytics) and ad measurement (marketing), and Accept turns on both, Reject turns off both. It is kept for 180 days. Without it we would ask you again on every page.',
+        'The merchant dashboard uses cookies and similar browser storage that are needed to sign you in and keep you signed in: token and refresh_token (up to 1 year) and ebda-session (30 days). It also remembers preferences such as your language and display theme. None of it is used for advertising.',
         'Our hosting provider adds a privacy-friendly web analytics beacon. It sets no cookies, does not use local storage and does not follow you across sites.',
       ],
     },
     {
       h: '3. Optional cookies, only after you press Accept',
       p: [
-        'Advertising and visit measurement (Meta Pixel and PostHog) are not loaded until you accept. If you reject, they are not loaded at all.',
-        'After you accept: ebda_attr keeps the details of the link you arrived from (the campaign and the Meta click id) for 90 days, so we can tell which ad worked. Meta may also set its own cookies, _fbc and _fbp, for the same purpose.',
+        'Visit measurement (PostHog) loads only if the analytics switch is on, and ad measurement (Meta Pixel) only if the marketing switch is on. If you reject, neither loads at all.',
+        'When either switch is on: ebda_attr keeps the details of the link you arrived from (the campaign and the Meta click id) for 90 days, so we can tell which ad worked, and our own code writes the _fbc cookie (the Meta click id, 90 days) so the pixel and our server agree on the click. PostHog keeps an anonymous visitor id in a cookie and in browser storage whose names start with ph_, for about 1 year, shared with the stores on ebda.app subdomains. When the marketing switch is on, Meta may also set its own _fbp cookie.',
         'If you then sign up, we keep those campaign details with your account, as described in section 10 of the Privacy Policy.',
       ],
     },
@@ -71,16 +71,16 @@ export const COOKIES_AR: LegalDoc = {
     {
       h: '2. ملفات لا تحتاج إلى موافقتك',
       p: [
-        'ebda_consent: يحفظ اختيارك في شريط الكوكيز (قبول أو رفض) لمدة 180 يومًا. ومن دونه كنا سنسألك في كل صفحة.',
-        'تستخدم لوحة التاجر ملفات وتخزينًا في المتصفح ضروريين لتسجيل دخولك وإبقائك مسجّلًا. ولا تُستخدم في الإعلانات.',
+        'ebda_consent: يحفظ اختيارك في شريط الكوكيز. وللشريط مفتاحان: قياس الزيارات (التحليلات) وقياس الإعلانات (التسويق)، و«قبول» يفعّلهما معًا و«رفض» يعطّلهما معًا. ويُحفظ لمدة 180 يومًا. ومن دونه كنا سنسألك في كل صفحة.',
+        'تستخدم لوحة التاجر ملفات وتخزينًا في المتصفح ضروريين لتسجيل دخولك وإبقائك مسجّلًا: token وrefresh_token (حتى سنة) وebda-session (30 يومًا). وتحفظ أيضًا تفضيلات مثل لغتك ومظهر العرض. ولا يُستخدم شيء منها في الإعلانات.',
         'يضيف مزوّد الاستضافة أداة لقياس الزيارات تحافظ على الخصوصية. ولا تضع هذه الأداة أي ملفات ارتباط ولا تستخدم التخزين المحلي ولا تتتبّعك بين المواقع.',
       ],
     },
     {
       h: '3. ملفات اختيارية، بعد الضغط على «قبول» فقط',
       p: [
-        'لا يُحمَّل قياس الإعلانات والزيارات (Meta Pixel وPostHog) إلا بعد موافقتك. وإذا رفضت فلا يُحمَّل إطلاقًا.',
-        'بعد القبول: يحفظ ملف ebda_attr بيانات الرابط الذي جئت منه (الحملة ومعرّف النقرة في Meta) لمدة 90 يومًا لنعرف أي إعلان أفاد. وقد تضع Meta ملفيها _fbc و_fbp للغرض نفسه.',
+        'لا يُحمَّل قياس الزيارات (PostHog) إلا إذا كان مفتاح التحليلات مفعّلًا، ولا يُحمَّل قياس الإعلانات (Meta Pixel) إلا إذا كان مفتاح التسويق مفعّلًا. وإذا رفضت فلا يُحمَّل أيٌّ منهما إطلاقًا.',
+        'عند تفعيل أي من المفتاحين: يحفظ ملف ebda_attr بيانات الرابط الذي جئت منه (الحملة ومعرّف النقرة في Meta) لمدة 90 يومًا لنعرف أي إعلان كان فعّالًا، ويكتب موقعنا ملف _fbc (معرّف نقرة Meta، لمدة 90 يومًا) ليتفق البكسل وخادمنا على النقرة نفسها. ويحفظ PostHog معرّف زائر مجهولًا في ملف وفي تخزين المتصفح تبدأ أسماؤهما بـ ph_ لمدة سنة تقريبًا، ويُشارك مع المتاجر على النطاقات الفرعية لـ ebda.app. وعند تفعيل مفتاح التسويق قد تضع Meta ملفها _fbp أيضًا.',
         'وإذا سجّلت حسابًا بعد ذلك نحتفظ ببيانات الحملة هذه مع حسابك، كما يرد في البند 10 من سياسة الخصوصية.',
       ],
     },

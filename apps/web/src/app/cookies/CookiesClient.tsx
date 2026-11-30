@@ -2,27 +2,49 @@
 
 import { ShopChrome } from '../../components';
 import { CookiePreferencesLink } from '../../components/CookiePreferencesLink';
-import { useStore, useStoreUrl } from '../../contexts/StoreContext';
+import Link from '../../components/StoreLink';
+import { useStore, useStoreContact, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatDate } from '../../lib/format-date';
-import Link from '../../components/StoreLink';
+import { COOKIE_INVENTORY, type CookieEntry } from './inventory';
 
 /**
  * The store's cookie notice: a platform page, not a merchant CMS page (the merchant cannot switch it off and it carries
- * no merchant-written text). It lists the cookies the storefront code really sets (names and lifetimes live in
- * ConsentContext.tsx, LanguageContext.tsx, AffiliateTracker.tsx and apps/api auth.routes.ts) and restates Privacy
- * Policy section 5. Update COOKIES_LAST_UPDATED in the SAME commit as any edit to the copy or to those cookies
- * (a rendered "today" would be a false attestation, as in PrivacyClient).
+ * no merchant-written text). The tables are rendered from ./inventory.ts, which tests/unit/legal-followups-1130.test.tsx
+ * pins to the code (every cookie / storage write in the source must be mapped to an entry). It restates Privacy Policy
+ * section 5. Update COOKIES_LAST_UPDATED in the SAME commit as any edit to the copy or the inventory (a rendered "today"
+ * would be a false attestation, as in PrivacyClient). Formal register: a named legal exemption in
+ * storefront-arabic-register.test.ts.
  */
 const COOKIES_LAST_UPDATED = new Date('2026-11-30T00:00:00Z');
 
 export default function CookiesClient() {
   const { t, language } = useLanguage();
   const { store } = useStore();
+  const { email } = useStoreContact();
   const storeUrl = useStoreUrl();
+  const ar = language === 'ar';
+  const storeName = (ar ? store.nameAr : store.name) || store.name || store.nameAr;
   const h2 = 'text-xl font-semibold text-foreground';
   const p = 'mt-2 text-muted-foreground';
-  const ul = 'mt-2 list-disc space-y-1 ps-5 text-muted-foreground';
+  const ul = 'mt-2 space-y-3 ps-5 list-disc text-muted-foreground';
+
+  const list = (entries: readonly CookieEntry[]) => (
+    <ul className={ul}>
+      {entries.map(e => (
+        <li key={e.id} data-cookie-entry={e.id}>
+          <code dir="ltr" className="font-mono text-foreground">
+            {e.name}
+          </code>
+          {': '}
+          {ar ? e.ar.what : e.en.what} {t('Kept:', 'المدة:')} {ar ? e.ar.life : e.en.life}.
+        </li>
+      ))}
+    </ul>
+  );
+  const by = (kind: CookieEntry['kind'], consent: CookieEntry['consent']) =>
+    COOKIE_INVENTORY.filter(e => e.kind === kind && e.consent === consent);
+
   return (
     <ShopChrome>
       <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
@@ -42,55 +64,67 @@ export default function CookiesClient() {
 
         <div className="mt-12 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
           <section className="mb-8">
-            <h2 className={h2}>{t('1. Cookies this store needs', '1. ملفات يحتاجها المتجر')}</h2>
-            <ul className={ul}>
-              <li>
-                {t(
-                  'force-cookie-consent: remembers your choice on the cookie bar. Kept for 1 year.',
-                  'force-cookie-consent: يحفظ اختيارك في شريط الكوكيز لمدة سنة.'
-                )}
-              </li>
-              <li>
-                {t(
-                  'force-language: remembers the language you picked. Kept for 1 year.',
-                  'force-language: يحفظ اللغة التي اخترتها لمدة سنة.'
-                )}
-              </li>
-              <li>
-                {t(
-                  'token and refresh_token: keep you signed in. They are set only if you sign in to an account, and are not readable by scripts on the page. Kept for up to 1 year.',
-                  'token وrefresh_token: يُبقيانك مسجّلًا في حسابك. ولا يوضعان إلا إذا سجّلت الدخول، ولا تستطيع نصوص الصفحة قراءتهما. ويُحفظان حتى سنة.'
-                )}
-              </li>
-              <li>
-                {t(
-                  'Your cart is kept in your browser storage on this device, not in a cookie.',
-                  'تُحفظ سلتك في تخزين المتصفح على جهازك، وليس في ملف ارتباط.'
-                )}
-              </li>
-            </ul>
+            <h2 className={h2}>{t('1. Who is responsible', '1. الجهة المسؤولة')}</h2>
+            <p className={p}>
+              {t(
+                `${storeName} decides which optional tools run on this store. Ebda Store, run by Ebda AI Studio, provides the platform and sets the cookies listed below on the store's behalf.`,
+                `${storeName} هو الذي يقرر أي أدوات اختيارية تعمل في هذا المتجر. وتوفّر ابدأ ستور، التي يشغّلها ابدأ ستوديو، المنصة وتضع الملفات المذكورة أدناه نيابة عن المتجر.`
+              )}{' '}
+              {email
+                ? t(`Questions: ${email}.`, `للاستفسار: ${email}.`)
+                : t(
+                    'Questions: use the contact page of the store.',
+                    'للاستفسار: استخدم صفحة التواصل في المتجر.'
+                  )}
+            </p>
+          </section>
+
+          <section className="mb-8">
+            <h2 className={h2}>{t('2. Cookies the store needs', '2. ملفات يحتاجها المتجر')}</h2>
+            <p className={p}>
+              {t(
+                'These are set without asking, because the store cannot work without them or because you chose the setting.',
+                'توضع هذه الملفات دون سؤالك، لأن المتجر لا يعمل من دونها أو لأنك اخترت الإعداد.'
+              )}
+            </p>
+            {list(by('cookie', 'none'))}
           </section>
 
           <section className="mb-8">
             <h2 className={h2}>
-              {t('2. Optional cookies, only after Accept', '2. ملفات اختيارية، بعد القبول فقط')}
+              {t(
+                '3. Optional: only after you press Accept',
+                '3. اختياري: بعد الضغط على «قبول» فقط'
+              )}
             </h2>
             <p className={p}>
               {t(
-                'If the store owner switched on ad measurement (for example the Meta, TikTok or Snapchat pixel), it loads only after you press Accept on the cookie bar. If you reject, it does not load. These providers set their own cookies under their own policies.',
-                'إذا فعّل صاحب المتجر قياس الإعلانات (مثل بيكسل Meta أو TikTok أو Snapchat) فلا يُحمَّل إلا بعد أن تضغط «قبول» في شريط الكوكيز. وإذا رفضت فلا يُحمَّل. وتضع هذه الجهات ملفاتها الخاصة وفق سياساتها.'
+                'If you reject, or have not chosen yet, none of the following is set or loaded. If you accept and later withdraw, they are removed.',
+                'إذا رفضت، أو لم تختر بعد، فلا يوضع ولا يُحمَّل أي مما يلي. وإذا قبلت ثم سحبت موافقتك فتُزال.'
               )}
             </p>
+            {list([...by('cookie', 'marketing'), ...by('local', 'marketing')])}
             <p className={p}>
               {t(
-                'affiliate_ref: if you arrive through an affiliate link, it remembers the referral code for 30 days so the referrer can be credited.',
-                'affiliate_ref: إذا وصلت عبر رابط إحالة فإنه يحفظ كود الإحالة لمدة 30 يومًا ليُحتسب للمُحيل.'
+                'Ad measurement tools the store owner switched on (for example the Meta, TikTok, Snapchat or Google tags) also load only after Accept, and set their own cookies under their own policies.',
+                'وأدوات قياس الإعلانات التي فعّلها صاحب المتجر (مثل وسوم Meta وTikTok وSnapchat وGoogle) لا تُحمَّل أيضًا إلا بعد «قبول»، وتضع ملفاتها الخاصة وفق سياساتها.'
               )}
             </p>
           </section>
 
           <section className="mb-8">
-            <h2 className={h2}>{t('3. Changing your choice', '3. تغيير اختيارك')}</h2>
+            <h2 className={h2}>{t('4. Browser storage', '4. تخزين المتصفح')}</h2>
+            <p className={p}>
+              {t(
+                'Besides cookies, the store keeps these items in your browser. They are not sent to anyone by themselves; some are sent with your requests to the store so it can work.',
+                'إلى جانب الملفات، يحفظ المتجر هذه العناصر في متصفحك. ولا تُرسل إلى أي جهة من تلقاء نفسها، وبعضها يُرسل مع طلباتك إلى المتجر ليعمل.'
+              )}
+            </p>
+            {list([...by('local', 'none'), ...by('session', 'none')])}
+          </section>
+
+          <section className="mb-8">
+            <h2 className={h2}>{t('5. Changing your choice', '5. تغيير اختيارك')}</h2>
             <p className={p}>
               {t(
                 'You can accept or reject again at any time:',
@@ -102,14 +136,14 @@ export default function CookiesClient() {
             </p>
             <p className={p}>
               {t(
-                'You can also delete cookies from your browser settings; the cookie bar will then ask you again.',
-                'ويمكنك أيضًا حذف الملفات من إعدادات المتصفح، فيسألك الشريط مرة أخرى.'
+                'You can also delete cookies and site data from your browser settings; the cookie bar will then ask you again.',
+                'ويمكنك أيضًا حذف الملفات وبيانات الموقع من إعدادات المتصفح، فيسألك الشريط مرة أخرى.'
               )}
             </p>
           </section>
 
           <section>
-            <h2 className={h2}>{t('4. More', '4. للمزيد')}</h2>
+            <h2 className={h2}>{t('6. More', '6. للمزيد')}</h2>
             <p className={p}>
               {t('How we handle your data is in the ', 'طريقة تعاملنا مع بياناتك في ')}
               <Link

@@ -1,0 +1,185 @@
+/**
+ * The storefront cookie notice's inventory: ONE list, rendered by CookiesClient and pinned to the code by
+ * tests/unit/legal-followups-1130.test.tsx (it scans apps/web/src for every cookie / storage write and fails on a write
+ * site that is not mapped to an id here). Add the entry in the SAME commit as the code that writes the cookie or key.
+ * `consent`: 'none' = set without asking (needed, or a preference you chose); 'marketing' = only after Accept.
+ */
+export type CookieEntry = {
+  id: string;
+  /** The exact cookie or storage key, as written by the code. */
+  name: string;
+  kind: 'cookie' | 'local' | 'session';
+  consent: 'none' | 'marketing';
+  en: { what: string; life: string };
+  ar: { what: string; life: string };
+};
+
+const YEAR = { en: '1 year', ar: 'سنة' };
+const CLEARED = { en: 'until you clear your browser data', ar: 'حتى تمسح بيانات المتصفح' };
+const TAB = { en: 'until you close the tab', ar: 'حتى تغلق التبويب' };
+
+export const COOKIE_INVENTORY: readonly CookieEntry[] = [
+  {
+    id: 'consent',
+    name: 'force-cookie-consent',
+    kind: 'cookie',
+    consent: 'none',
+    en: { what: 'Remembers your choice on the cookie bar.', life: YEAR.en },
+    ar: { what: 'يحفظ اختيارك في شريط الكوكيز.', life: YEAR.ar },
+  },
+  {
+    id: 'language-cookie',
+    name: 'force-language',
+    kind: 'cookie',
+    consent: 'none',
+    en: { what: 'Remembers the language you picked.', life: YEAR.en },
+    ar: { what: 'يحفظ اللغة التي اخترتها.', life: YEAR.ar },
+  },
+  {
+    id: 'affiliate',
+    name: 'affiliate_ref',
+    kind: 'cookie',
+    consent: 'marketing',
+    en: {
+      what: 'Set only after you press Accept. When you arrive through an affiliate link (a link with ?ref=), it keeps the referral code so the referrer can be credited. If you reject, or have not chosen yet, it is not set and the visit is not reported to the referrer. If you press Accept later on the same visit, it is set then. It holds only the referral code.',
+      life: '30 days',
+    },
+    ar: {
+      what: 'لا يوضع إلا بعد أن تضغط «قبول». عندما تصل عبر رابط إحالة (رابط يحمل ?ref=) يحفظ كود الإحالة ليُنسب الطلب إلى صاحب الرابط. وإذا رفضت، أو لم تختر بعد، فلا يوضع ولا تُبلَّغ الزيارة إلى صاحب الرابط. وإذا ضغطت «قبول» لاحقًا في الزيارة نفسها فيوضع حينها. ولا يحتوي إلا على كود الإحالة.',
+      life: '30 يومًا',
+    },
+  },
+  {
+    id: 'auth',
+    name: 'token, refresh_token',
+    kind: 'cookie',
+    consent: 'none',
+    en: {
+      what: 'Keep you signed in. Set only if you sign in to an account, by the Ebda Store service at api.ebda.app (not by the store page itself), and not readable by scripts on the page.',
+      life: 'up to 1 year',
+    },
+    ar: {
+      what: 'يُبقيانك مسجّلًا في حسابك. لا يوضعان إلا إذا سجّلت الدخول، وتضعهما خدمة ابدأ ستور على api.ebda.app (وليس صفحة المتجر نفسها)، ولا تستطيع نصوص الصفحة قراءتهما.',
+      life: 'حتى سنة',
+    },
+  },
+  {
+    id: 'posthog',
+    name: 'ph_*_posthog',
+    kind: 'cookie',
+    consent: 'marketing',
+    en: {
+      what: "Ebda AI Studio's product analytics (PostHog, hosted in the European Union). Loaded only after you press Accept. It keeps an anonymous visitor id in this cookie and in browser storage under keys that start with ph_. Your IP address is not collected.",
+      life: YEAR.en,
+    },
+    ar: {
+      what: 'تحليلات المنتج لدى ابدأ ستوديو (PostHog، مستضافة في الاتحاد الأوروبي). لا تُحمَّل إلا بعد أن تضغط «قبول». تحفظ معرّف زائر مجهولًا في هذا الملف وفي تخزين المتصفح تحت مفاتيح تبدأ بـ ph_. ولا يُجمع عنوان IP الخاص بك.',
+      life: YEAR.ar,
+    },
+  },
+  {
+    id: 'saved-checkout',
+    name: 'force:checkout:<store id>',
+    kind: 'local',
+    consent: 'none',
+    en: {
+      what: 'Only if you tick "save my info" at checkout: a copy of the details you typed (name, phone, email, address, notes) so the next order is quicker. Untick it to remove the copy. It stays on this device and is not sent anywhere by itself.',
+      life: CLEARED.en,
+    },
+    ar: {
+      what: 'فقط إذا فعّلت «احفظ بياناتي» عند الدفع: نسخة من البيانات التي كتبتها (الاسم والهاتف والبريد والعنوان والملاحظات) ليكون طلبك القادم أسرع، وإلغاء التفعيل يزيل النسخة. تبقى على هذا الجهاز ولا تُرسل إلى أي جهة من تلقاء نفسها.',
+      life: CLEARED.ar,
+    },
+  },
+  {
+    id: 'cart',
+    name: 'force-store-cart:<store id>',
+    kind: 'local',
+    consent: 'none',
+    en: { what: 'Your cart (products, quantities, bundles).', life: CLEARED.en },
+    ar: { what: 'سلتك (المنتجات والكميات والحزم).', life: CLEARED.ar },
+  },
+  {
+    id: 'language-storage',
+    name: 'force-language',
+    kind: 'local',
+    consent: 'none',
+    en: { what: 'The language you picked (a second copy of the cookie).', life: CLEARED.en },
+    ar: { what: 'اللغة التي اخترتها (نسخة ثانية من الملف).', life: CLEARED.ar },
+  },
+  {
+    id: 'session-id',
+    name: 'sessionId',
+    kind: 'local',
+    consent: 'none',
+    en: {
+      what: 'A random visitor id the store sends with your requests so your cart and checkout stay together. It is not your name or phone.',
+      life: CLEARED.en,
+    },
+    ar: {
+      what: 'معرّف عشوائي للزائر يرسله المتجر مع طلباتك ليبقى سلتك وطلبك معًا. وليس اسمك أو هاتفك.',
+      life: CLEARED.ar,
+    },
+  },
+  {
+    id: 'signin-markers',
+    name: 'csrfToken, hadSession, accessToken, refreshToken',
+    kind: 'local',
+    consent: 'none',
+    en: {
+      what: 'Used only if you sign in: a request-protection token and a sign-in marker. On iPhone and iPad the browser blocks the sign-in cookies, so the sign-in tokens are also kept here, and unlike the cookies, scripts on the page can read them.',
+      life: CLEARED.en,
+    },
+    ar: {
+      what: 'لا تُستخدم إلا إذا سجّلت الدخول: رمز حماية الطلبات وعلامة تسجيل الدخول. وعلى الآيفون والآيباد يمنع المتصفح ملفات الدخول، فتُحفظ رموز الدخول هنا أيضًا، وهذه بخلاف الملفات تستطيع نصوص الصفحة قراءتها.',
+      life: CLEARED.ar,
+    },
+  },
+  {
+    id: 'compare',
+    name: 'compareProducts:<store id>',
+    kind: 'local',
+    consent: 'none',
+    en: { what: 'The products in your compare list.', life: CLEARED.en },
+    ar: { what: 'المنتجات في قائمة المقارنة.', life: CLEARED.ar },
+  },
+  {
+    id: 'push',
+    name: 'push-dismissed, push-subscribed',
+    kind: 'local',
+    consent: 'none',
+    en: {
+      what: 'Remember that you closed the notifications prompt or turned notifications on.',
+      life: CLEARED.en,
+    },
+    ar: { what: 'تحفظ أنك أغلقت طلب الإشعارات أو فعّلتها.', life: CLEARED.ar },
+  },
+  {
+    id: 'purchase-guard',
+    name: 'force:purchase-pixel-fired:<order id>',
+    kind: 'local',
+    consent: 'marketing',
+    en: {
+      what: 'Only if ad measurement is on (after Accept): remembers that an order was already counted, so a refresh does not count it twice.',
+      life: CLEARED.en,
+    },
+    ar: {
+      what: 'فقط إذا كان قياس الإعلانات يعمل (بعد القبول): تحفظ أن الطلب احتُسب فعلًا، فلا يُحتسب مرتين إذا حدّثت الصفحة.',
+      life: CLEARED.ar,
+    },
+  },
+  {
+    id: 'tab-state',
+    name: 'checkout draft, promo code, last list, order view token, pending verification email, cart restore token',
+    kind: 'session',
+    consent: 'none',
+    en: {
+      what: 'Short-lived notes for what you are doing in this tab: the checkout form draft, a coupon code you applied, the list you came from, a token to view your order, the email waiting for verification, and a cart-restore token from a reminder link.',
+      life: TAB.en,
+    },
+    ar: {
+      what: 'ملاحظات قصيرة العمر لما تفعله في هذا التبويب: مسودة نموذج الدفع، وكود الخصم الذي طبّقته، والقائمة التي جئت منها، ورمز عرض طلبك، والبريد المنتظر للتحقق، ورمز استعادة السلة من رابط التذكير.',
+      life: TAB.ar,
+    },
+  },
+];

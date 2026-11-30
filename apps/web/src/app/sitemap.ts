@@ -28,7 +28,6 @@ const STORE_STATIC_PAGES: Array<{ path: string; priority: number; freq: 'monthly
   { path: '/returns', priority: 0.4, freq: 'monthly' },
   { path: '/privacy', priority: 0.3, freq: 'monthly' },
   { path: '/terms', priority: 0.3, freq: 'monthly' },
-  { path: '/cookies', priority: 0.2, freq: 'monthly' }, // the platform's cookie notice: always served, not a merchant CMS page
 ];
 
 type StoreListEntry = {

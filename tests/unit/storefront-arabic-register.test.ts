@@ -123,6 +123,8 @@ const LEGAL_FILES: Record<string, string> = {
   'apps/web/src/app/terms/TermsClient.tsx': 'terms of service',
   'apps/web/src/components/CookieConsentBanner.tsx': 'cookie consent notice',
   'apps/web/src/components/CookiePreferencesModal.tsx': 'cookie preferences (consent text)',
+  'apps/web/src/app/cookies/page.tsx': 'cookie notice metadata (same register as its body)',
+  'apps/web/src/app/cookies/inventory.ts': 'cookie notice inventory (LEGAL-FINAL-1130)',
   'apps/web/src/app/cookies/CookiesClient.tsx':
     'cookie notice (the cookie consent text it explains, LEGAL-FINAL-1130)',
 };
