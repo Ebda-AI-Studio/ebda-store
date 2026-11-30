@@ -18,6 +18,7 @@ import {
   serviceInfo,
   siteFooter,
   siteFooterHtml,
+  siteNavBar,
   siteNavCta,
   siteNavLogin,
   siteNavProducts,
@@ -30,6 +31,7 @@ import {
 import { renderStatusPage } from '../../apps/status/src/render';
 import { Header } from '../../apps/marketing/src/components/Header';
 import { Footer } from '../../apps/marketing/src/components/Footer';
+import { footerExploreColumns } from '../../apps/marketing/src/lib/footer-explore';
 import { ContactPage } from '../../apps/marketing/src/components/ContactPage';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
 import {
@@ -120,21 +122,14 @@ describe('brand module nav data', () => {
         );
       }
     });
-    it(`${lang}: the footer is brand + six columns (Products first, Compare, A store for, Resources, Studio, Legal), links only to pages that exist, no legal entity name`, () => {
+    it(`${lang}: the shared footer is brand + four columns (Products first, Resources, Studio, Legal), no competitor links, no legal entity name`, () => {
       const f = siteFooter(lang);
-      expect(f.columns.map(c => c.id)).toEqual([
-        'products',
-        'compare',
-        'for',
-        'resources',
-        'studio',
-        'legal',
-      ]);
+      expect(f.columns.map(c => c.id)).toEqual(['products', 'resources', 'studio', 'legal']);
       const flat = f.columns.flatMap(c => c.links);
       const col = (id: string) => f.columns.find(c => c.id === id)!.links.map(l => l.href);
-      const pre = lang === 'ar' ? ORIGIN : `${ORIGIN}/en`;
-      expect(col('compare')).toEqual(COMPARE_SLUGS.map(s => `${pre}/compare/${s}/`));
-      expect(col('for')).toEqual(FOR_SLUGS.map(s => `${pre}/for/${s}/`));
+      expect(flat.some(l => /\/compare\//.test(l.href))).toBe(false);
+      // a phone gets one «all legal pages» link in place of the long list (the desktop-only links keep the Chat documents reachable)
+      expect(f.columns.find(c => c.id === 'legal')!.links.filter(l => l.phoneOnly)).toHaveLength(1);
       // the company site is one footer link (Ruling DOMAINS-1130)
       expect(col('studio')).toContain(BRAND.domains.company);
       // the Chat documents are reachable from the footer (audit P1-4)
@@ -211,13 +206,8 @@ describe('marketing React header and footer equal the brand data and the support
           page.indexOf('<details class="nav-menu">')
         )
       );
-      expect(norm(desktop)).toEqual(
-        model([
-          ...prods.map(p => ({ href: p.href, label: `${p.label} ${p.blurb}` })),
-          ...res,
-          ...studio,
-        ])
-      );
+      // the bar is the flat row of siteNavBar (Ruling MKT-1130-NAV-2); Log in and the CTA sit in the actions block
+      expect(norm(desktop)).toEqual(model(siteNavBar(lang)));
       const groups = groupsOfMenu(menuOf(page));
       expect(groups.map(g => g.links)).toEqual([
         model(prods),
@@ -241,8 +231,19 @@ describe('marketing React header and footer equal the brand data and the support
           ...c,
           links: c.links.filter(l => !l.startsWith(lang === 'ar' ? 'إعدادات' : 'Cookie')),
         }));
-      expect(noCookie(colsOf(react))).toEqual(noCookie(colsOf(strings)));
-      expect(colsOf(react).map(c => c.title)).toEqual(siteFooter(lang).columns.map(c => c.title));
+      // the marketing footer adds two columns (Compare, A store for: Ruling DESIGN-LEAD-2, scoped to this site); every other column is the shared one
+      const own = (cols: ReturnType<typeof colsOf>) =>
+        cols.filter(c => !footerExploreColumns(lang).some(x => x.title === c.title));
+      expect(noCookie(own(colsOf(react)))).toEqual(noCookie(colsOf(strings)));
+      const extra = colsOf(react).filter(c =>
+        footerExploreColumns(lang).some(x => x.title === c.title)
+      );
+      expect(extra).toHaveLength(2);
+      expect(extra[0]!.links).toHaveLength(COMPARE_SLUGS.length);
+      expect(extra[1]!.links).toHaveLength(FOR_SLUGS.length);
+      expect(own(colsOf(react)).map(c => c.title)).toEqual(
+        siteFooter(lang).columns.map(c => c.title)
+      );
       expect(anchors(react.match(/<div class="sf-brand">[\s\S]*?<\/dl>/)![0])).toEqual(
         anchors(strings.match(/<div class="sf-brand">[\s\S]*?<\/dl>/)![0])
       );

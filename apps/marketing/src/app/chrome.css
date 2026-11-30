@@ -38,13 +38,9 @@
      from 800px    + the CTA
      from 1200px   the links sit inline, no Menu               (globals.css)
    Whatever is not in the bar is in the Menu: language and Log in as rows, the CTA in the pinned pair below. */
-@media (max-width: 799px) {
-  .header-actions .header-start {
-    display: none;
-  }
-  .nav-menu .menu-start {
-    display: flex;
-  }
+/* MKT-1130-NAV-2: the ONE gold CTA is in the bar at every width (design brief v2.1 C2), so the Menu carries no second copy of it. */
+.nav-menu .menu-start {
+  display: none;
 }
 @media (min-width: 521px) and (max-width: 679px) {
   .header-actions .lang-toggle,
@@ -233,6 +229,7 @@
 .sf {
   margin-top: 56px;
   padding-block: 44px 24px;
+  border-top: 1px solid #2f3435;
 }
 .sf a {
   color: #f3f5f4;
@@ -255,28 +252,25 @@
 .sf-col-legal {
   grid-column: 1/-1;
 }
-.sf-col-legal ul {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
+.sf-d {
+  display: none;
+}
+.sf-m {
+  display: list-item;
 }
 @media (min-width: 900px) {
   .sf-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 32px 20px;
+    grid-template-columns: minmax(220px, 1.4fr) repeat(4, minmax(0, 1fr));
+    gap: 32px 24px;
   }
   .sf-col-legal {
     grid-column: auto;
   }
-  .sf-col-legal ul {
-    grid-template-columns: minmax(0, 1fr);
+  .sf-d {
+    display: list-item;
   }
-  .sf-brand {
-    margin-bottom: 8px;
-  }
-}
-@media (min-width: 1200px) {
-  .sf-grid {
-    grid-template-columns: minmax(220px, 1.5fr) repeat(6, minmax(0, 1fr));
+  .sf-m {
+    display: none;
   }
   .sf-brand {
     grid-column: auto;
@@ -341,22 +335,10 @@
   white-space: nowrap;
 }
 .sf-col h2 {
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #a9b1af;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #cba873;
   margin: 0 0 6px;
-}
-html[lang='ar'] .sf-col h2 {
-  letter-spacing: 0;
-}
-@media (min-width: 900px) {
-  .sf-col {
-    border-inline-start: 1px solid #2f3435;
-    padding-inline-start: 20px;
-  }
 }
 .sf-col ul {
   list-style: none;
@@ -392,3 +374,22 @@ html[lang='ar'] .sf-col h2 {
   color: #a9b1af;
 }
 /* site-footer:end */
+
+/* The marketing footer carries two more columns than the shared one (Compare, A store for: lib/footer-explore.ts, Ruling DESIGN-LEAD-2 scoped
+   to this site). Brand + six columns from 1200px; three per row from 900px; two on a phone. */
+@media (min-width: 900px) {
+  .sf-grid-wide {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sf-grid-wide .sf-brand {
+    grid-column: 1/-1;
+  }
+}
+@media (min-width: 1200px) {
+  .sf-grid-wide {
+    grid-template-columns: minmax(220px, 1.4fr) repeat(6, minmax(0, 1fr));
+  }
+  .sf-grid-wide .sf-brand {
+    grid-column: auto;
+  }
+}

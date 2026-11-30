@@ -94,12 +94,12 @@ describe('marketing nav', () => {
     ] as const) {
       const wm = html.match(/<a class="wordmark".*?<\/a>/s)![0];
       expect(wm).toContain(`>${studio}</span>`);
-      const menu = html.match(/<li class="nav-products">.*?<\/details>/s)![0];
-      expect(menu).toContain(`<b>${store}</b>`);
-      expect(menu).toContain(`<b>${wa}</b>`);
-      expect(menu.match(/<a /g)).toHaveLength(2);
-      expect(menu.indexOf(`<b>${store}</b>`)).toBeLessThan(menu.indexOf(`<b>${wa}</b>`));
-      expect(menu.match(/data-coming-soon="(crm|erp)"/g)).toHaveLength(2);
+      // the bar is a flat row: Store, Chat, Pricing, Help (no mega-menu); the Menu's Products group adds the two coming-soon rows
+      const bar = html.match(/<ul class="nav-links">(.*?)<\/ul>/s)![1];
+      const names = [...bar.matchAll(/<li><a [^>]*>([^<]+)/g)].map(m => m[1]);
+      expect(names.slice(0, 2)).toEqual([store, wa]);
+      expect(names).toHaveLength(4);
+      expect(html.match(/data-coming-soon="(crm|erp)"/g)).toHaveLength(2);
     }
   });
   it('footer: the Compare and A-store-for columns link every compare and vertical page (MKT-1130-NAV-1, supersedes the 2026-10-23 no-compare note)', () => {

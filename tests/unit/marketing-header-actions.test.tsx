@@ -98,14 +98,16 @@ describe('header: ONE primary action, Open your store (Ruling MKT-1130-NAV-1)', 
       const actions = /<div class="header-actions">(.*?)<\/div><\/div><\/header>/s.exec(html)![1];
       expect(actions).not.toMatch(/data-whatsapp|wa-compact/);
     });
-    it(`${l}: Products is the first menu and the bar has three menus at most`, async () => {
+    it(`${l}: the bar is a flat row, Store, Chat, Pricing, Help, then Log in (no mega-menu; Ruling MKT-1130-NAV-2)`, async () => {
       const html = await render(l, '');
       const bar = /<ul class="nav-links">(.*?)<\/ul><details class="nav-menu">/s.exec(html)![1];
-      const tops = [
-        ...bar.matchAll(/<li class="nav-products"><details><summary[^>]*>(.*?)<\/summary>/g),
-      ].map(m => m[1]);
-      expect(tops).toHaveLength(3);
-      expect(tops[0]).toBe(l === 'ar' ? 'المنتجات' : 'Products');
+      const names = [...bar.matchAll(/<li><a [^>]*>([^<]+)/g)].map(m => m[1]);
+      expect(names).toEqual(
+        l === 'ar'
+          ? ['ابدأ ستور', 'ابدأ شات', 'الأسعار', 'المساعدة']
+          : ['Ebda Store', 'Ebda Chat', 'Pricing', 'Help']
+      );
+      expect(bar).not.toMatch(/<details/);
       expect(bar).not.toMatch(/الخدمات|Services/);
     });
     it(`${l}: an Ebda Chat page keeps its own CTA (the product's), no studio button in the bar`, async () => {
@@ -139,10 +141,9 @@ describe('header: the bar ladder is still in chrome.css (NAV-BAR-FIT-1)', () => 
     }
     throw new Error(`unclosed ${query}`);
   };
-  it('under 800px the CTA leaves the bar and shows in the Menu', () => {
-    const b = block('(max-width: 799px)');
-    expect(b).toMatch(/\.header-actions \.header-start \{ display: none; \}/);
-    expect(b).toMatch(/\.nav-menu \.menu-start \{ display: flex; \}/);
+  it('the gold CTA never leaves the bar (brief v2.1 C2): no rule hides .header-start, the Menu has no second copy', () => {
+    expect(css).not.toMatch(/\.header-actions \.header-start \{ display: none; \}/);
+    expect(css).toMatch(/\.nav-menu \.menu-start \{ display: none; \}/);
   });
   it('from 521 to 679px language and Log in leave the bar and show in the Menu, 44px tall', () => {
     const b = block('(min-width: 521px) and (max-width: 679px)');

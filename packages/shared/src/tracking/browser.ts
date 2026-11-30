@@ -274,14 +274,15 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     const compact =
       typeof win.matchMedia === 'function' && win.matchMedia('(max-width:600px)').matches;
     bar.style.cssText =
-      `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;display:flex;align-items:center;gap:${compact ? 8 : 16}px;` +
+      `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;display:flex;${compact ? 'flex-direction:column;align-items:stretch' : 'align-items:center'};gap:${compact ? 6 : 16}px;box-sizing:border-box;` +
       `background:${BRAND.colors.night};color:#fff;border-top:1px solid rgba(255,255,255,.18);` +
-      `padding:${compact ? '8px 12px' : '6px 24px'};font:${compact ? '12px/1.4' : '14px/1.5'} ${BRAND.fonts.stacks.arabic}`;
+      `padding:${compact ? '8px 12px' : '6px 24px'};padding-bottom:calc(${compact ? 8 : 6}px + env(safe-area-inset-bottom,0px));font:${compact ? '12px/1.4' : '14px/1.5'} ${BRAND.fonts.stacks.arabic}`;
     const linkCss = `color:${BRAND.colors.gold};text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:13px 6px;margin:-13px -6px;font:inherit;cursor:pointer`; // 44px target, line box unchanged (tap-target floor)
     const p = doc.createElement('p');
     p.style.cssText = 'margin:0;flex:1 1 auto;min-width:0';
     p.textContent = `${t.text} `;
-    if (config.privacyUrl) {
+    // a phone shows the sentence + Customize only (two lines at 390): the privacy link is one tap away in the footer
+    if (config.privacyUrl && !compact) {
       const a = doc.createElement('a');
       a.href = config.privacyUrl;
       a.textContent = t.more;
@@ -296,7 +297,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     p.appendChild(custom);
     const row = doc.createElement('div');
     row.style.cssText = compact
-      ? 'display:flex;gap:6px;flex:none'
+      ? 'display:flex;gap:8px;flex:none'
       : 'display:flex;gap:8px;flex-wrap:wrap;flex:none';
     // The bar is fixed over the page, so page chrome that reaches the bottom of the screen (the
     // phone menu panel) has to stop above it. Publish the bar's height on the root element as
@@ -317,7 +318,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       root.style.removeProperty('--ebda-consent-h');
     };
     // Reject and Accept are the SAME control: same size, same fill, one tap each.
-    const btnCss = `min-height:44px;padding:0 ${compact ? 10 : 18}px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer;${compact ? 'flex:1;' : ''}background:#efe9dd;color:${BRAND.colors.night};border:0`;
+    const btnCss = `min-height:44px;padding:0 ${compact ? 10 : 18}px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;min-width:${compact ? 0 : 96}px;${compact ? 'flex:1 1 0%;' : ''}background:#efe9dd;color:${BRAND.colors.night};border:0`;
     const mk = (label: string, choice: boolean) => {
       const b = doc.createElement('button');
       b.type = 'button';

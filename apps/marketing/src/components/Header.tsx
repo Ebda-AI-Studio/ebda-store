@@ -1,16 +1,15 @@
 import { PageLink } from './PageLink';
 import {
-  SITE_NAV_ICONS,
   productBar,
   siteNavCta,
   siteNavLabels,
   siteNavLogin,
+  siteNavBar,
   siteNavProducts,
   siteNavResources,
   siteNavStudio,
   studioHomeLink,
   type NavLink,
-  type SiteNavProductId,
 } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
 import { comingSoonItems, comingSoonLabels } from '../lib/coming-soon';
@@ -49,36 +48,6 @@ function NavA({
   );
 }
 
-/** The product icon (shared paths from the brand module, so docs/help/status draw the same one). */
-function ProductIcon({ id, mirror = false }: { id: SiteNavProductId; mirror?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="22"
-      height="22"
-      aria-hidden="true"
-      focusable="false"
-      style={mirror ? { transform: 'scaleX(-1)' } : undefined}
-    >
-      {SITE_NAV_ICONS[id].map(p =>
-        p.fill ? (
-          <path key={p.d} d={p.d} fill="currentColor" />
-        ) : (
-          <path
-            key={p.d}
-            d={p.d}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )
-      )}
-    </svg>
-  );
-}
-
 /**
  * The ONE header (public sites audit 2026-11-03, section 4; slimmed 2026-11-30, Ruling MKT-1130-NAV-1): the studio bar on every page
  * (wordmark to the studio home, then Products first, Resources, Studio (About, Contact), search, language, Log in and ONE primary
@@ -100,6 +69,7 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
   const products = siteNavProducts(lang);
   const resources = siteNavResources(lang);
   const studio = siteNavStudio(lang);
+  const navBar = siteNavBar(lang);
   const login = siteNavLogin(lang, kind);
   const cta = siteNavCta(lang);
   const bar = kind === 'studio' ? null : productBar(kind, lang);
@@ -107,7 +77,6 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
   const cur = (l: NavLink) => !!l.path && l.path === here;
   const soon = comingSoonItems(locale);
   const soonLabel = comingSoonLabels(locale).label;
-  const studioHere = studio.some(cur);
   const primary: NavLink = cta;
   const headerCta = !bar || kind === 'store';
   return (
@@ -119,60 +88,11 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
         </PageLink>
         <nav aria-label={t.nav} className="nav">
           <ul className="nav-links">
-            <li className="nav-products">
-              <details>
-                <summary>{t.products}</summary>
-                <ul>
-                  {products.map(p => (
-                    <li key={p.id}>
-                      <PageLink href={p.path!}>
-                        <span className="np-ico">
-                          <ProductIcon id={p.id} mirror={locale === 'ar' && p.id === 'whatsapp'} />
-                        </span>
-                        <span className="np-txt">
-                          <b>{p.label}</b>
-                          <span>{p.blurb}</span>
-                        </span>
-                      </PageLink>
-                    </li>
-                  ))}
-                  {soon.map(it => (
-                    <li key={it.id} className="np-soon" data-coming-soon={it.id}>
-                      <span className="np-txt">
-                        <b>
-                          {it.name} <em className="np-badge">{soonLabel}</em>
-                        </b>
-                        <span>{it.short}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </li>
-            <li className="nav-products">
-              <details>
-                <summary>{t.resources}</summary>
-                <ul>
-                  {resources.map(r => (
-                    <li key={r.id}>
-                      <NavA locale={locale} l={r} />
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </li>
-            <li className="nav-products">
-              <details>
-                <summary aria-current={studioHere ? 'page' : undefined}>{t.studio}</summary>
-                <ul>
-                  {studio.map(s => (
-                    <li key={s.id}>
-                      <NavA locale={locale} l={s} current={cur(s)} />
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </li>
+            {navBar.map(l => (
+              <li key={l.id}>
+                <NavA locale={locale} l={l} current={cur(l)} />
+              </li>
+            ))}
           </ul>
           <details className="nav-menu">
             <summary>

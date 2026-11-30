@@ -695,6 +695,21 @@ export function siteNavResources(lang: NavLang): (NavLink & { id: NavSite })[] {
   ];
 }
 
+/**
+ * The bar's flat link row (Ruling MKT-1130-NAV-2, design brief v2.1 C2): Ebda Store, Ebda Chat, Pricing, Help. No mega-menu; the other
+ * destinations (Resources, About, Contact, coming-soon products) live in the Menu, the footer and the pages themselves.
+ */
+export function siteNavBar(lang: NavLang): NavLink[] {
+  const [store, chat] = siteNavProducts(lang) as [SiteNavProduct, SiteNavProduct];
+  const help = siteNavResources(lang)[0]!;
+  return [
+    store,
+    chat,
+    mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/store/#pricing'),
+    { ...help, label: L(lang, 'المساعدة', 'Help') },
+  ];
+}
+
 /** The studio's own pages: About, Contact. */
 export function siteNavStudio(lang: NavLang): NavLink[] {
   return [
@@ -809,37 +824,22 @@ export function productBar(
   };
 }
 
-/**
- * The comparison and vertical landing pages the footer links (Ruling MKT-1130-NAV-1, G4): the slugs are the marketing site's
- * `COMPARE_SLUGS` / `FOR_SLUGS` (tests/unit/studio-nav-footer.test.tsx fails if a slug here has no page or a page is missing here).
- * Brand names are proper nouns, so they are the same in both languages except the Arabic spelling of the vendor.
- */
-const FOOTER_COMPARE: readonly { slug: string; ar: string; en: string }[] = [
-  { slug: 'zid', ar: 'زد', en: 'Zid' },
-  { slug: 'shopify', ar: 'شوبيفاي', en: 'Shopify' },
-  { slug: 'wuilt', ar: 'ويلت', en: 'Wuilt' },
-  { slug: 'youcan', ar: 'يوكان', en: 'YouCan' },
-  { slug: 'easyorders', ar: 'إيزي أوردرز', en: 'EasyOrders' },
-  { slug: 'expandcart', ar: 'إكسباند كارت', en: 'ExpandCart' },
-];
-const FOOTER_FOR: readonly { slug: string; ar: string; en: string }[] = [
-  { slug: 'fashion', ar: 'أزياء', en: 'Fashion' },
-  { slug: 'electronics', ar: 'إلكترونيات', en: 'Electronics' },
-  { slug: 'beauty', ar: 'عناية وجمال', en: 'Beauty' },
-  { slug: 'food', ar: 'أكل', en: 'Food' },
-  { slug: 'jewellery', ar: 'مجوهرات', en: 'Jewellery' },
-];
-
 export interface SiteFooterColumn {
-  id: 'products' | 'compare' | 'for' | 'resources' | 'studio' | 'legal';
+  id: 'products' | 'resources' | 'studio' | 'legal';
   title: string;
-  links: (NavLink & { action?: 'cookies' })[];
+  links: (NavLink & {
+    action?: 'cookies';
+    /** shown from 900px only: a phone gets the one "all legal pages" link instead (Ruling MKT-1130-NAV-2) */
+    desktopOnly?: boolean;
+    /** shown on a phone only */
+    phoneOnly?: boolean;
+  })[];
 }
 /**
  * The footer, identical on all five sites: the brand column (name, one-line mission, mailboxes, WhatsApp number) and
- * six link columns (Products with Ebda Store first, Compare, a store for ..., Resources, Studio, Legal). The Compare column
- * is approved (Ahmad 2026-11-30, Ruling MKT-1130-NAV-1; it supersedes the 2026-10-23 "no compare links" note). The legal
- * entity's full name is not here: it lives on the legal pages only (AR-STUDIO-NAME-1).
+ * four link columns (Products with Ebda Store first, Resources, Studio, Legal). No competitor compare links in the footer (Ahmad
+ * 2026-10-23, kept by Ruling DESIGN-LEAD-2 on 2026-11-30: it is on every page of five sites); the comparison and vertical pages are
+ * linked from the end of /store (ExploreLinks). The legal entity's full name is not here: it lives on the legal pages only (AR-STUDIO-NAME-1).
  */
 export function siteFooter(lang: NavLang): {
   label: string;
@@ -908,18 +908,6 @@ export function siteFooter(lang: NavLang): {
         ],
       },
       {
-        id: 'compare',
-        title: L(lang, 'قارن', 'Compare'),
-        links: FOOTER_COMPARE.map(c =>
-          m(`compare-${c.slug}`, L(lang, c.ar, c.en), `/compare/${c.slug}/`)
-        ),
-      },
-      {
-        id: 'for',
-        title: L(lang, 'متجر لـ', 'A store for'),
-        links: FOOTER_FOR.map(c => m(`for-${c.slug}`, L(lang, c.ar, c.en), `/for/${c.slug}/`)),
-      },
-      {
         id: 'resources',
         title: siteNavLabels(lang).resources,
         links: [
@@ -950,28 +938,34 @@ export function siteFooter(lang: NavLang): {
         id: 'legal',
         title: L(lang, 'قانوني', 'Legal'),
         links: [
-          m('legal', L(lang, 'الإشعار القانوني', 'Legal notice'), '/legal/'),
-          m('privacy', L(lang, 'الخصوصية', 'Privacy'), '/privacy/'),
-          m('terms', L(lang, 'الشروط', 'Terms'), '/terms/'),
-          m(
-            'merchant',
-            L(lang, 'اتفاقية التاجر لابدأ ستور', 'Ebda Store merchant agreement'),
-            '/merchant-agreement/'
-          ),
-          m('acceptable-use', L(lang, 'الاستخدام المقبول', 'Acceptable use'), '/acceptable-use/'),
-          m('refund', L(lang, 'استرداد ابدأ ستور', 'Ebda Store refunds'), '/refund/'),
-          m('data-deletion', L(lang, 'حذف البيانات', 'Data deletion'), '/legal/data-deletion/'),
-          m('chat-terms', L(lang, 'شروط ابدأ شات', 'Ebda Chat terms'), '/legal/whatsapp-terms/'),
-          m(
-            'chat-privacy',
-            L(lang, 'خصوصية ابدأ شات', 'Ebda Chat privacy'),
-            '/legal/whatsapp-privacy/'
-          ),
-          m(
-            'chat-dpa',
-            L(lang, 'اتفاقية معالجة بيانات ابدأ شات', 'Ebda Chat DPA'),
-            '/legal/whatsapp-dpa/'
-          ),
+          ...[
+            m('legal', L(lang, 'الإشعار القانوني', 'Legal notice'), '/legal/'),
+            m('privacy', L(lang, 'الخصوصية', 'Privacy'), '/privacy/'),
+            m('terms', L(lang, 'الشروط', 'Terms'), '/terms/'),
+            m(
+              'merchant',
+              L(lang, 'اتفاقية التاجر لابدأ ستور', 'Ebda Store merchant agreement'),
+              '/merchant-agreement/'
+            ),
+            m('acceptable-use', L(lang, 'الاستخدام المقبول', 'Acceptable use'), '/acceptable-use/'),
+            m('refund', L(lang, 'استرداد ابدأ ستور', 'Ebda Store refunds'), '/refund/'),
+            m('data-deletion', L(lang, 'حذف البيانات', 'Data deletion'), '/legal/data-deletion/'),
+            m('chat-terms', L(lang, 'شروط ابدأ شات', 'Ebda Chat terms'), '/legal/whatsapp-terms/'),
+            m(
+              'chat-privacy',
+              L(lang, 'خصوصية ابدأ شات', 'Ebda Chat privacy'),
+              '/legal/whatsapp-privacy/'
+            ),
+            m(
+              'chat-dpa',
+              L(lang, 'اتفاقية معالجة بيانات ابدأ شات', 'Ebda Chat DPA'),
+              '/legal/whatsapp-dpa/'
+            ),
+          ].map(l => ({ ...l, desktopOnly: true as const })),
+          {
+            ...m('legal-all', L(lang, 'كل الصفحات القانونية', 'All legal pages'), '/legal/'),
+            phoneOnly: true as const,
+          },
           {
             ...m('cookies', L(lang, 'إعدادات الكوكيز', 'Cookie settings'), '/privacy/'),
             action: 'cookies',
@@ -1027,17 +1021,13 @@ export function siteNavHtml(lang: NavLang, active: NavSite | null): string {
   const products = siteNavProducts(lang);
   const resources = siteNavResources(lang);
   const studio = siteNavStudio(lang);
+  const bar = siteNavBar(lang);
   const login = siteNavLogin(lang);
   const cta = siteNavCta(lang);
   const a = (i: NavLink, cls = '') =>
     `<a href="${esc(i.href)}"${cls ? ` class="${cls}"` : ''}${i.id === active ? ' aria-current="page"' : ''}>${esc(i.label)}</a>`;
   const li = (i: NavLink) => `<li>${a(i)}</li>`;
-  // one card per product: icon tile, full name, one-sentence blurb (the marketing header renders the same pieces in React)
-  const prod = (p: SiteNavProduct) =>
-    `<li><a href="${esc(p.href)}"><span class="np-ico">${siteNavIconSvg(p.id, lang)}</span><span class="np-txt"><b>${esc(p.label)}</b><span>${esc(p.blurb)}</span></span></a></li>`;
   const soon = siteNavComingSoon(lang);
-  const soonRow = (p: { label: string; blurb: string }) =>
-    `<li class="np-soon"><span class="np-txt"><b>${esc(p.label)} <em class="np-badge">${esc(t.comingSoon)}</em></b><span>${esc(p.blurb)}</span></span></li>`;
   const menu = (title: string, items: string) =>
     `<li class="nav-products"><details><summary>${esc(title)}</summary><ul>${items}</ul></details></li>`;
   const group = (title: string, links: NavLink[], more: { label: string }[] = []) =>
@@ -1050,9 +1040,7 @@ export function siteNavHtml(lang: NavLang, active: NavSite | null): string {
   return (
     `<nav class="top-nav" aria-label="${esc(t.nav)}">` +
     `<ul class="nav-links">` +
-    menu(t.products, products.map(prod).join('') + soon.map(soonRow).join('')) +
-    menu(t.resources, resources.map(li).join('')) +
-    menu(t.studio, studio.map(li).join('')) +
+    bar.map(li).join('') +
     `<li class="nav-end"></li>` +
     menu(login.label, login.items.map(li).join('')) +
     `<li>${a(cta, 'nav-cta')}</li>` +
@@ -1073,7 +1061,10 @@ const socialHtml = (f: ReturnType<typeof siteFooter>) =>
 
 const colHtml = (c: SiteFooterColumn) =>
   `<nav class="sf-col sf-col-${c.id}" aria-labelledby="sf-${c.id}"><h2 id="sf-${c.id}">${esc(c.title)}</h2><ul>${c.links
-    .map(l => `<li><a href="${esc(l.href)}">${esc(l.label)}</a></li>`)
+    .map(
+      l =>
+        `<li${l.desktopOnly ? ' class="sf-d"' : l.phoneOnly ? ' class="sf-m"' : ''}><a href="${esc(l.href)}">${esc(l.label)}</a></li>`
+    )
     .join('')}</ul></nav>`;
 
 /** The footer for the support sites: the same data as the marketing React `Footer`. `markHtml` is the caller's icon. */
@@ -1350,20 +1341,20 @@ export function siteMedalHtml(kind: 'm8' | 'm12' | 'mq' | 'mo' = 'm8'): string {
 
 /**
  * The footer's stylesheet, shared by marketing (inlined by its `Footer`) and docs, help and status (appended to their
- * site stylesheets). A deliberately dark band whatever the page's ground: it defines its own tokens. Brand + six link columns from
- * 1200px, three per row from 900px, two columns on a phone (the legal column spans both, in two sub-columns); logical properties, so it mirrors in Arabic.
+ * site stylesheets). A deliberately dark band whatever the page's ground: it defines its own tokens. Brand + four link columns from
+ * 900px, two columns on a phone (the legal column spans both, in two sub-columns); logical properties, so it mirrors in Arabic.
  */
 export const SITE_FOOTER_CSS = `
 .band-dark{--canvas:${BRAND.colors.night};--panel:#121415;--raise:#181b1c;--line:#2f3435;--line-strong:#6f7775;--fg:#f3f5f4;--muted:#a9b1af;--accent-text:${BRAND.colors.lift};background:${BRAND.colors.night};color:#f3f5f4}
-.sf{margin-top:56px;padding-block:44px 24px}
+.sf{margin-top:56px;padding-block:44px 24px;border-top:1px solid #2f3435}
 .sf a{color:#f3f5f4;text-decoration:none}
 .sf a:hover{color:${BRAND.colors.lift};text-decoration:underline;text-underline-offset:3px}
 .sf-grid{display:grid;gap:8px 24px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .sf-brand{grid-column:1/-1;margin-bottom:16px}
 .sf-col-legal{grid-column:1/-1}
-.sf-col-legal ul{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
-@media (min-width:900px){.sf-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 20px}.sf-col-legal{grid-column:auto}.sf-col-legal ul{grid-template-columns:minmax(0,1fr)}.sf-brand{margin-bottom:8px}}
-@media (min-width:1200px){.sf-grid{grid-template-columns:minmax(220px,1.5fr) repeat(6,minmax(0,1fr))}.sf-brand{grid-column:auto;margin-bottom:0}}
+.sf-d{display:none}
+.sf-m{display:list-item}
+@media (min-width:900px){.sf-grid{grid-template-columns:minmax(220px,1.4fr) repeat(4,minmax(0,1fr));gap:32px 24px}.sf-col-legal{grid-column:auto}.sf-d{display:list-item}.sf-m{display:none}.sf-brand{grid-column:auto;margin-bottom:0}}
 .sf-name{display:flex;align-items:center;gap:10px;font-weight:600;margin:0 0 6px}
 .sf-mission{color:#a9b1af;margin:0 0 16px}
 .sf-contact{margin:0;display:grid;gap:10px}
@@ -1374,9 +1365,7 @@ export const SITE_FOOTER_CSS = `
 .sf-social a{display:grid;place-items:center;width:44px;height:44px;color:#f3f5f4;border-radius:10px}
 .sf-social a:hover{color:${BRAND.colors.lift};text-decoration:none;background:#181b1c}
 .sf-social span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.sf-col h2{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:.75rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:#a9b1af;margin:0 0 6px}
-html[lang=ar] .sf-col h2{letter-spacing:0}
-@media (min-width:900px){.sf-col{border-inline-start:1px solid #2f3435;padding-inline-start:20px}}
+.sf-col h2{font-size:.8125rem;font-weight:600;color:${BRAND.colors.lift};margin:0 0 6px}
 .sf-col ul{list-style:none;margin:0;padding:0;display:grid}
 .sf-col a,.sf-col button{display:inline-flex;align-items:center;padding:6px 0;min-height:44px;color:#f3f5f4;background:none;border:0;font:inherit;text-align:start;cursor:pointer}
 .sf-col button:hover{color:${BRAND.colors.lift};text-decoration:underline;text-underline-offset:3px}

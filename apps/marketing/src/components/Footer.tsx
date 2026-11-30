@@ -3,6 +3,7 @@ import { SITE_SOCIAL_ICONS, siteFooter, type NavLink } from '@ebda/shared/brand'
 import { SiteLink } from './SiteLink';
 import { CookieSettingsButton } from './CookieSettingsButton';
 import { COPYRIGHT_YEAR } from '../lib/copyright-year';
+import { footerExploreColumns } from '../lib/footer-explore';
 import type { Locale, PageSlug } from '../lib/site';
 
 /**
@@ -47,7 +48,7 @@ export function Footer({ locale }: { locale: Locale; page?: PageSlug }) {
   return (
     <footer className="site-footer band-dark sf">
       <div className="wrap">
-        <div className="sf-grid">
+        <div className="sf-grid sf-grid-wide">
           <div className="sf-brand">
             <p className="sf-name">
               <img src="/icon.svg" alt="" className="sf-mark" width={24} height={24} />
@@ -81,26 +82,37 @@ export function Footer({ locale }: { locale: Locale; page?: PageSlug }) {
               ))}
             </ul>
           </div>
-          {f.columns.map(col => (
-            <nav
-              key={col.id}
-              className={`sf-col sf-col-${col.id}`}
-              aria-labelledby={`sf-${col.id}`}
-            >
-              <h2 id={`sf-${col.id}`}>{col.title}</h2>
-              <ul>
-                {col.links.map(l => (
-                  <li key={l.id}>
-                    {l.action === 'cookies' ? (
-                      <CookieSettingsButton label={l.label} />
-                    ) : (
-                      <A l={l} />
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          ))}
+          {[...f.columns.slice(0, 1), ...footerExploreColumns(locale), ...f.columns.slice(1)].map(
+            col => (
+              <nav
+                key={col.id}
+                className={`sf-col sf-col-${col.id}`}
+                aria-labelledby={`sf-${col.id}`}
+              >
+                <h2 id={`sf-${col.id}`}>{col.title}</h2>
+                <ul>
+                  {col.links.map(l => (
+                    <li
+                      key={l.id}
+                      className={
+                        'desktopOnly' in l && l.desktopOnly
+                          ? 'sf-d'
+                          : 'phoneOnly' in l && l.phoneOnly
+                            ? 'sf-m'
+                            : undefined
+                      }
+                    >
+                      {'action' in l && l.action === 'cookies' ? (
+                        <CookieSettingsButton label={l.label} />
+                      ) : (
+                        <A l={l} />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )
+          )}
         </div>
         <div className="sf-bottom">
           <p className="muted small">{f.copyright(COPYRIGHT_YEAR)}</p>

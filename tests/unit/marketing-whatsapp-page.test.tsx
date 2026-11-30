@@ -93,12 +93,15 @@ describe('Ebda Chat page', () => {
         l === 'ar' ? 'هل ابدأ شات تبع واتساب؟' : 'Is Ebda Chat part of WhatsApp?'
       );
     });
-    it(`${l}: the header Products menu lists Ebda Store and Ebda Chat`, () => {
+    it(`${l}: the header bar lists Ebda Store and Ebda Chat first`, () => {
       const h = renderToStaticMarkup(<Header locale={l} page="whatsapp" />);
-      const menu = /<li class="nav-products">.*?<\/details>/s.exec(h)![0];
-      expect(menu).toContain(l === 'ar' ? '<b>ابدأ ستور</b>' : '<b>Ebda Store</b>');
-      expect(menu).toContain(`<b>${name}</b>`);
-      expect(menu).toContain(`href="${l === 'ar' ? '' : '/en'}/whatsapp"`);
+      const bar = /<ul class="nav-links">.*?<\/ul>/s.exec(h)![0];
+      expect(bar).toContain(`>${l === 'ar' ? 'ابدأ ستور' : 'Ebda Store'}</a>`);
+      expect(bar).toContain(`>${name}</a>`);
+      expect(bar).toContain(`href="${l === 'ar' ? '' : '/en'}/whatsapp"`);
+      expect(bar.indexOf(`>${name}<`)).toBeGreaterThan(
+        bar.indexOf(l === 'ar' ? 'ابدأ ستور<' : 'Ebda Store<')
+      );
     });
   }
 });
