@@ -120,10 +120,19 @@ export function pagePath(locale: Locale, page: PageSlug): string {
 export const absoluteUrl = (p: string) =>
   `${SITE_URL}${p === '/' ? '/' : p + '/'}`.replace(/\/\/$/, '/');
 
-/** Section ids of /store, in page order (design v2.1, Ruling MKT-DESIGN-V2): hero + fact strip and the payment/shipping trust
- *  strip are rendered by Home itself, then the "Ebda AI at work" timeline band, the templates (real storefront crops), what you
- *  run from the admin, pricing, FAQ, close. The scroll story, the 3D band and the separate Chat band left /store. */
-export const SECTION_ORDER = ['ainative', 'looks', 'features', 'pricing', 'faq', 'start'] as const;
+/** Section ids of /store, in page order (approved audit S3, 2026-11-30): hero + fact strip + the payment/shipping logo strip are rendered by
+ *  Home itself, then how it works (the story: the Dahab store assembling in an iPhone, Ruling STORE-IPHONE-1), the templates, everything to sell
+ *  (features + capabilities), the AI band, the 3D product page, pricing, FAQ, close. */
+export const SECTION_ORDER = [
+  'story',
+  'looks',
+  'features',
+  'ainative',
+  'model3d',
+  'pricing',
+  'faq',
+  'start',
+] as const;
 export type SectionId = (typeof SECTION_ORDER)[number];
 
 /** The page kinds of the header: a studio page (no product bar), an Ebda Store page or an Ebda Chat page. */

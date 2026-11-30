@@ -825,7 +825,7 @@ export function productBar(
         '/store/'
       ),
       links: [
-        mlink(lang, 'story', L(lang, 'إزاي بيشتغل', 'How it works'), '/store/#ainative'),
+        mlink(lang, 'story', L(lang, 'إزاي بيشتغل', 'How it works'), '/store/#story'),
         mlink(lang, 'looks', L(lang, 'القوالب', 'Templates'), '/store/#looks'),
         mlink(lang, 'features', L(lang, 'المميزات', 'Features'), '/features/'),
         mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/store/#pricing'),

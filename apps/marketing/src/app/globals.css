@@ -45,7 +45,10 @@ html {
 }
 body {
   margin: 0;
-  padding-bottom: var(--ebda-consent-h, 0px); /* the docked cookie bar never covers the footer or a form control while it shows */
+  padding-bottom: var(
+    --ebda-consent-h,
+    0px
+  ); /* the docked cookie bar never covers the footer or a form control while it shows */
   background: var(--canvas);
   color: var(--fg);
   font-family: var(--font-sans);
@@ -152,7 +155,9 @@ ol {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: var(--canvas); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
+  background: var(
+    --canvas
+  ); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
   border-bottom: 1px solid var(--line);
 }
 .header-row {
@@ -676,8 +681,8 @@ html[lang='ar'] .hero h1 {
 }
 @media (min-width: 900px) {
   .hero-inner {
-    grid-template-columns: minmax(0, 1fr);
-    gap: clamp(32px, 4vw, 56px);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: clamp(24px, 5vw, 96px);
   }
   .hero h1 {
     font-size: clamp(2.5rem, 3.6vw, 3.5rem);
@@ -838,6 +843,272 @@ html[lang='ar'] .hero-sub {
 }
 .dev-screen {
   background: #0d0e0f;
+}
+
+/* ---------- story: the store assembles in a phone as you scroll ----------
+   Scroll-linked (Ruling MKT-STORY-1): Motion.tsx writes ONE number, --p (0..1 across the pinned stretch), and
+   everything below is a calc() of it that lands on opacity and transform only (compositor-only: no layout, no
+   paint beyond the layers). Beats: 0-.14 the phone rises and levels; frames crossfade at .30 / .50 / .70; the
+   order notifications arrive from .78. No transitions: the scroll IS the clock.
+   The DEFAULT below is the static finished store in normal flow (--p: 1): that is what no-JS, reduced-motion and
+   browsers without the `scripting` media feature get. Only `(scripting: enabled)` + no-preference pins and scrubs. */
+.story {
+  position: relative;
+  --p: 1;
+}
+.story-sticky {
+  padding-block: clamp(72px, 11vw, 132px);
+}
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .story {
+    --p: 0;
+    height: max(140vh, 1200px); /* approved audit S8: ~1,200px for the four steps (was 260vh) */
+  }
+  .story-sticky {
+    position: sticky;
+    top: var(--sticky-h); /* pins UNDER the header (and product bar), never beneath it */
+    height: calc(100svh - var(--sticky-h));
+    padding-block: 24px;
+    display: flex;
+    align-items: flex-start;
+    overflow: hidden;
+  }
+}
+.story-grid {
+  display: grid;
+  gap: 20px;
+  align-items: center;
+  width: 100%;
+}
+.story h2 {
+  font-size: clamp(1.9rem, 5.2vw, 3.4rem);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  max-width: 14ch;
+  margin-bottom: 24px;
+  text-wrap: balance;
+}
+html[lang='ar'] .story h2 {
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+.story-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 16px;
+}
+.story-steps li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 14px;
+  align-items: baseline;
+  color: var(--fg);
+}
+.story-steps li::before {
+  content: attr(data-n);
+  min-width: 1ch;
+  color: var(--accent-text);
+  font-family: var(--font-sans);
+  font-size: 1.5em;
+  font-weight: 400;
+  line-height: 1;
+}
+/* each line is "active" between --s and --e; the old line is gone (e+0.01) before the next arrives (s+0.01), so two never overlap */
+.story-steps li:nth-child(1) {
+  --s: -0.2;
+  --e: 0.28;
+}
+.story-steps li:nth-child(2) {
+  --s: 0.27;
+  --e: 0.48;
+}
+.story-steps li:nth-child(3) {
+  --s: 0.47;
+  --e: 0.68;
+}
+.story-steps li:nth-child(4) {
+  --s: 0.67;
+  --e: 1.1;
+}
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .story-steps li {
+    --act: calc(
+      clamp(0, calc((var(--p) - var(--s) - 0.01) / 0.03), 1) *
+        (1 - clamp(0, calc((var(--p) - var(--e) + 0.02) / 0.03), 1))
+    );
+    opacity: calc(
+      0.62 + 0.38 * var(--act)
+    ); /* inactive steps stay >= 4.5:1 (AA, Ruling A11Y-WINS-1); 0.38 measured below it */
+    transform: translateY(calc((1 - var(--act)) * 8px));
+    will-change: opacity, transform;
+  }
+  /* the dimmed (inactive) steps blend with the canvas, so their small text uses the full ink: muted ink at 62% fails AA.
+     `.story .` outranks the later plain `.story-step-d { color: muted }` rule, which was silently winning (axe 2.78:1 on /en/). */
+  .story .story-step-d {
+    color: var(--fg);
+  }
+}
+.story-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  perspective: 1400px;
+}
+/* one frame per step, stacked: each later frame fades in over the one beneath it as --p crosses its mark */
+.story-frame,
+.hero-frame {
+  position: absolute;
+  inset: 0;
+  opacity: 1;
+}
+.story-frame[data-f='2'] {
+  --t: 0.27;
+}
+.story-frame[data-f='3'] {
+  --t: 0.47;
+}
+.story-frame[data-f='4'] {
+  --t: 0.67;
+}
+.story-frame:not([data-f='1']) {
+  opacity: clamp(0, calc((var(--p) - var(--t)) / 0.06), 1);
+  will-change: opacity;
+}
+.story-frame img,
+.hero-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+.story-phone {
+  --w: min(300px, 70vw);
+}
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .story-phone {
+    --w: min(300px, 62vw, calc((100svh - var(--sticky-h) - 195px) / 2.07));
+    --in: clamp(0, calc(var(--p) / 0.14), 1);
+    transform: translateY(calc((1 - var(--in)) * 70px + var(--p) * -12px))
+      rotateX(calc((1 - var(--in)) * 10deg)) scale(calc(0.94 + 0.06 * var(--in)));
+    will-change: transform;
+  }
+}
+.story-screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.story-toasts {
+  position: absolute;
+  top: calc(var(--w) * 0.11);
+  inset-inline: 4%;
+  z-index: 8;
+  display: grid;
+  gap: 0.45em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  /* 12px floor (Ruling MKT-IMPECCABLE-3): the phone scales, the notification text must stay legible (sub-line 11px) */
+  font-size: max(12px, calc(var(--w) * 0.04));
+}
+.story-toast {
+  --tt: clamp(0, calc((var(--p) - (0.78 + var(--i) * 0.045)) / 0.06), 1);
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  padding: 0.7em 0.8em;
+  border-radius: 1.2em;
+  background: rgba(
+    28,
+    28,
+    30,
+    0.96
+  ); /* opaque enough that no backdrop blur is needed: a blur re-rasterised every scroll tick (51-60ms long task at 4x CPU throttle) */
+  color: #fff;
+  line-height: 1.3;
+  border: 1px solid rgba(255, 255, 255, 0.12); /* no big blurred shadow: it was re-rasterised on every toast step */
+  contain: layout paint;
+  /* each arrives a beat after the one before it, driven by --p like everything else */
+  transform: translateY(calc((1 - var(--tt)) * -140%)) scale(calc(0.96 + 0.04 * var(--tt)));
+  opacity: var(--tt);
+  will-change: transform, opacity;
+}
+.toast-mark {
+  flex: none;
+  width: 2.3em;
+  height: 2.3em;
+  border-radius: 0.65em;
+  position: relative;
+  background: var(--night);
+  box-shadow: inset 0 0 0 1px rgba(203, 168, 115, 0.6);
+}
+.toast-mark::after {
+  content: '';
+  position: absolute;
+  inset: 38% 28% 20%;
+  border-radius: 50%;
+  background: var(--lift);
+}
+.story-toast strong,
+.story-toast span span {
+  display: block;
+}
+.story-toast span span {
+  opacity: 0.8;
+  font-size: max(
+    var(--text-min),
+    0.92em
+  ); /* the sub-line was 11.04px in the 300px phone: 12px floor */
+}
+@media (min-width: 900px) {
+  .story-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 48px;
+  }
+}
+@media (max-width: 899px) and (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .story .story-grid {
+    grid-template-rows: auto 1fr;
+    height: 100%;
+    align-content: center;
+  }
+  .story h2 {
+    font-size: 1.6rem;
+    margin-bottom: 8px;
+  }
+  /* one line at a time: all four share a cell and cross-fade with --act */
+  .story .story-steps {
+    display: grid;
+  }
+  .story .story-steps li {
+    grid-area: 1 / 1;
+    opacity: var(--act);
+  }
+}
+
+.story-step-t {
+  grid-column: 2;
+  font-size: clamp(1.15rem, 2.2vw, 1.5rem);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.story-step-d {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+.story-steps li::before {
+  grid-row: 1 / span 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-phone {
+    transform: none;
+  }
 }
 
 /* ---------- looks: pick a template, then one of its three looks, in phones ---------- */
@@ -3423,20 +3694,33 @@ html[lang='ar'] .sh-statement {
   margin: 1rem 0 0.5rem;
 }
 .explore ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--space-3);
   list-style: none;
   margin: 0;
   padding: 0;
 }
+/* approved audit S10: «متجر لكل نوع نشاط» and «قارن» are two visible rows of cards, not 12px text links */
 .explore a {
-  display: inline-block;
-  padding: 0.5rem 0;
-  min-height: 44px;
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  font-weight: 500;
   line-height: 1.5;
+  text-decoration: none;
 }
-
+.explore a:hover {
+  border-color: var(--line-strong);
+}
+.explore h3 {
+  font-size: 1.125rem;
+}
 
 /* ---------- /store payment/shipping strip (designer M1) ---------- */
 .strip {
@@ -3564,7 +3848,15 @@ html[lang='ar'] .sh-statement {
     [data-rv] {
       animation: rv-in linear both;
       animation-timeline: view();
-      animation-range: entry calc(min(var(--i, 0), 4) * 6%) entry calc(50% + min(var(--i, 0), 4) * 6%);
+      animation-range: entry calc(min(var(--i, 0), 4) * 6%) entry
+        calc(50% + min(var(--i, 0), 4) * 6%);
+    }
+    @media (scripting: enabled) {
+      .story {
+        animation: story-p linear both;
+        animation-timeline: view();
+        animation-range: cover calc(100svh - var(--sticky-h)) cover calc(100% - 100svh);
+      }
     }
   }
   @supports not (animation-timeline: view()) {
@@ -3632,27 +3924,6 @@ html[lang='ar'] .sh-statement {
   gap: 4px;
   color: inherit;
   text-decoration: none;
-}
-.template-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
-  padding: var(--space-4);
-  background: var(--lk-page);
-  color: var(--lk-ink);
-  border: 1px solid var(--lk-line);
-  border-block-start: 4px solid var(--lk-accent);
-  border-radius: var(--lk-radius);
-}
-.template-card b {
-  font-weight: 600;
-}
-.template-card .num {
-  color: var(--lk-muted);
-}
-.hero-journey {
-  min-inline-size: 0;
 }
 .template-name {
   font-size: 1.2rem;
@@ -3820,4 +4091,81 @@ p,
 dd,
 li {
   text-wrap: pretty;
+}
+
+/* hero phone (Ruling STORE-IPHONE-1): desktop only, the finished store in the same iPhone the story below builds */
+.hero-visual {
+  display: none;
+}
+@media (min-width: 900px) {
+  .hero-visual {
+    display: grid;
+    align-items: center;
+    justify-items: start;
+    padding-inline-start: clamp(0px, 3vw, 48px);
+  }
+  .hero-phone {
+    --w: min(300px, calc((100svh - 190px) / 2.07));
+  }
+}
+
+/* monthly / yearly switch (approved audit S6): the section carries data-billing, the cards hold both prices */
+.billing {
+  display: inline-flex;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel);
+}
+.billing button {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.billing button[aria-checked='true'] {
+  background: var(--fg);
+  color: var(--canvas);
+}
+.billing-save {
+  margin-inline-start: var(--space-2);
+  font-size: var(--text-min);
+  color: var(--accent-text);
+}
+.billing button[aria-checked='true'] .billing-save {
+  color: var(--lift);
+}
+[data-bill='year'] {
+  display: none;
+}
+#pricing[data-billing='year'] [data-bill='year'] {
+  display: inline;
+}
+#pricing[data-billing='year'] [data-bill='month'] {
+  display: none;
+}
+
+/* the story's --p on the scroll timeline (browsers with `animation-timeline: view()`; the others get --p from StoryScroll's rAF fallback).
+   Registered as a number so it interpolates; it lives on .story and inherits to the frames, phone, steps and toasts, which turn it into opacity and
+   transform only. The range is the pinned stretch: from the story's top reaching the pinned header (cover 100svh - --sticky-h) to its bottom
+   reaching the viewport bottom (cover 100% - 100svh), whatever the story's height is. Reduced motion / no JS = the finished store in flow (--p: 1). */
+@property --p {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes story-p {
+  from {
+    --p: 0;
+  }
+  to {
+    --p: 1;
+  }
 }

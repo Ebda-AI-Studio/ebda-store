@@ -5,10 +5,7 @@ import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
 import { jsonLd } from '../lib/seo';
 import {
-  DEMO_STORES,
-  type DemoTemplate,
   FIRST_MERCHANT,
-  isDemoTemplate,
   LOGIN_URL,
   SECTION_ORDER,
   SIGNUP_URL,
@@ -18,10 +15,14 @@ import {
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
-import { Reveal, ScrollFx } from './Motion';
+import { Reveal, ScrollFx, StoryScroll } from './Motion';
 import { StickyCta } from './StickyCta';
-import { Journey } from './Journey';
-import { storeJourney, templateCard } from '../lib/store-journey';
+import { LooksShowcase } from './LooksShowcase';
+import { Product3D } from './Product3D';
+import { BillingToggle } from './BillingToggle';
+import { Phone } from './Devices';
+import { STORY_FRAMES } from '../lib/story-frames';
+import { initialLooksFragment } from '../lib/looks-initial';
 import { ExploreLinks } from './ExploreLinks';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
@@ -29,15 +30,8 @@ import { FeatureVisuals } from './FeatureVisuals';
 import { HomeCapabilities } from './Capabilities';
 import { AiNative } from './AiNative';
 
-function TemplateCard({ id, locale }: { id: DemoTemplate; locale: Locale }) {
-  const { sample, style } = templateCard(id, locale);
-  return (
-    <span className="template-card" style={style} aria-hidden="true">
-      <b>{sample.name[locale]}</b>
-      <span className="num">{egp(locale, sample.price)}</span>
-    </span>
-  );
-}
+/** The hero phone shows the last story frame: the finished store. */
+const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
 
 function ProviderIcon({ kind }: { kind: 'cash' | 'truck' }) {
   return (
@@ -88,28 +82,28 @@ function Section({
 
 export function Home({ locale }: { locale: Locale }) {
   const c = COPY[locale];
+  const rtl = locale === 'ar';
+  // yearly saving across the plans (annual total vs 12 monthly payments), shown on the yearly toggle; 0 when pricing is unpublished
+  const yearlySaving = PRICING_PUBLISHED
+    ? Math.min(
+        ...PLANS.flatMap(p =>
+          p.price ? [Math.round(100 - (p.annualMinor / (12 * p.price.amountMinor)) * 100)] : []
+        )
+      )
+    : 0;
   const renderers: Record<SectionId, () => React.ReactNode> = {
+    story: () => (
+      <StoryScroll
+        title={c.story.title}
+        steps={c.story.steps}
+        toasts={c.story.toasts}
+        phoneLabel={c.story.phoneLabel}
+      />
+    ),
     looks: () => (
-      <Section id="looks" title={c.looks.title} className="templates-sec">
+      <Section id="looks" title={c.looks.title} className="looks">
         <p className="lead">{c.looks.lead}</p>
-        <ul className="templates">
-          {c.looks.templates.map((t, i) => (
-            <li key={t.id} data-rv style={{ '--i': i % 3 } as React.CSSProperties}>
-              {isDemoTemplate(t.id) && (
-                <SiteLink
-                  className="template"
-                  href={`https://${DEMO_STORES[t.id].host}${BRAND.domains.storeSuffix}/`}
-                  locale={locale}
-                >
-                  <TemplateCard id={t.id} locale={locale} />
-                  <span className="template-name">{t.name}</span>
-                  <span className="template-kind">{t.kind}</span>
-                  <span className="template-live">{c.looks.live.link}</span>
-                </SiteLink>
-              )}
-            </li>
-          ))}
-        </ul>
+        <LooksShowcase copy={c.looks} rtl={rtl} initialHtml={initialLooksFragment()} />
       </Section>
     ),
     features: () => (
@@ -127,10 +121,17 @@ export function Home({ locale }: { locale: Locale }) {
       </Section>
     ),
     ainative: () => <AiNative locale={locale} />,
+    model3d: () => (
+      <Section id="model3d" title={c.model3d.title} className="model3d">
+        <p className="lead">{c.model3d.lead}</p>
+        <Product3D copy={c.model3d} locale={locale} />
+      </Section>
+    ),
     pricing: () => (
       <Section id="pricing" title={c.pricing.title}>
         <p className="lead">{c.pricing.lead}</p>
         <p className="pricing-saving">{c.hero.saving}</p>
+        {PRICING_PUBLISHED && <BillingToggle locale={locale} saving={yearlySaving} />}
         <Reveal className="plans-wrap">
           <ul className="plans">
             {PLANS.map((p, i) => (
@@ -144,12 +145,20 @@ export function Home({ locale }: { locale: Locale }) {
                 <h3>{p.name[locale]}</h3>
                 <p className="muted plan-tag">{p.tagline[locale]}</p>
                 <p className="price">
-                  {PRICING_PUBLISHED && p.price
-                    ? egp(locale, p.price.amountMinor / 100)
-                    : PRICING_PLACEHOLDER[locale]}
-                  <span className="per"> {c.pricing.perMonth}</span>
+                  <span data-bill="month">
+                    {PRICING_PUBLISHED && p.price
+                      ? egp(locale, p.price.amountMinor / 100)
+                      : PRICING_PLACEHOLDER[locale]}
+                    <span className="per"> {c.pricing.perMonth}</span>
+                  </span>
+                  {PRICING_PUBLISHED && p.price && (
+                    <span data-bill="year">
+                      {egp(locale, p.annualMinor / 100)}
+                      <span className="per"> {locale === 'ar' ? 'في السنة' : 'a year'}</span>
+                    </span>
+                  )}
                 </p>
-                <p className="muted small">
+                <p className="muted small" data-bill="month">
                   {c.pricing.annual}: {egp(locale, p.annualMinor / 100)}
                 </p>
                 <ul className="plan-features">
@@ -296,8 +305,23 @@ export function Home({ locale }: { locale: Locale }) {
                 ))}
               </dl>
             </div>
-            <div className="hero-journey">
-              <Journey {...storeJourney(locale)} />
+            {/* Desktop only (CSS): the finished store in the same phone the story below builds, so the first screen shows the product (Ruling STORE-IPHONE-1). */}
+            <div className="hero-visual" aria-hidden="true">
+              <Phone className="hero-phone">
+                <div className="story-screen">
+                  <picture className="hero-frame">
+                    <source type="image/avif" srcSet={`/devices/${HERO_FRAME.name}.avif`} />
+                    <img
+                      src={`/devices/${HERO_FRAME.name}.webp`}
+                      width={HERO_FRAME.w}
+                      height={HERO_FRAME.h}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </picture>
+                </div>
+              </Phone>
             </div>
           </div>
         </section>

@@ -68,14 +68,14 @@ describe('marketing nav', () => {
     // drops the slash outside a Next build (trailingSlash is a build flag), so compare without it and pin the data separately.
     const bare = (h: string) => h.replace(/\/(#|$)/, '$1');
     expect(links.map(m => bare(m[1]))).toEqual([
-      '/en/store#ainative',
+      '/en/store#story',
       '/en/store#looks',
       '/en/features',
       '/en/store#pricing',
       '/en/store#faq',
     ]);
     expect(productBar('store', 'en').links.map(l => l.path)).toEqual([
-      '/en/store/#ainative',
+      '/en/store/#story',
       '/en/store/#looks',
       '/en/features/',
       '/en/store/#pricing',
@@ -149,27 +149,30 @@ describe('marketing hero and structure', () => {
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
       expect(hero).toContain(`href="${SIGNUP_URL}"`);
       expect(hero.match(/<a /g)).toHaveLength(1); // one promise, one button
-      // design v2.1: the hero visual is the system journey (5 html steps), never a screenshot of a demo store
-      expect(hero.match(/<ol class="jr"/g)).toHaveLength(1);
-      expect(hero.match(/<li style="--i:\d/g)).toHaveLength(5);
-      expect(hero).not.toMatch(/<img|<picture|class="shot"|\/shots\//);
-      expect(hero).not.toMatch(/[\u0660-\u0669]/);
-      expect(hero).not.toMatch(/dev-phone|hero-phone|hero-chip|dynamic-island/);
+      // Ruling STORE-IPHONE-1: /store keeps its iPhone (the hero phone shows the finished store); no raster crop of a demo store, no pill chips
+      expect(hero).toContain('hero-phone');
+      expect(hero).toContain('/devices/dahab-story-4-900.webp');
+      expect(hero).not.toMatch(/class="shot"|\/shots\/|hero-chip|dynamic-island/);
       expect(hero.match(/<dt>/g)).toHaveLength(3); // the three facts: hairline strip, plain numerals
       // the retired hero furniture is gone: particles, poster, studio kicker, slug pill
       expect(hero).not.toMatch(/nile|hero-poster|hero-brand|slug-pill|<canvas/);
       expect(hero).not.toMatch(/ابدأ ستوديو للذكاء|Ebda AI Studio/);
     }
   });
-  it('the retired sections and their assets are gone; the scroll story left /store (design v2.1)', () => {
+  it('the retired sections are gone; the iPhone story stays and its frames ship (approved audit S8, Ruling STORE-IPHONE-1)', () => {
     for (const html of [ar, en]) {
       expect(html).not.toMatch(
         /id="breakout"|id="about"|id="how"|bo-ring|steps4|story-strip|story-bar/
       );
-      expect(html).not.toMatch(/id="story"|story-frame|story-toast|dahab-story/);
+      expect(html).toContain('id="story"');
+      for (const n of [1, 2, 3, 4]) expect(html).toContain(`/devices/dahab-story-${n}-900.webp`);
     }
-    // v2.1: no demo-store screenshots ship at all (the story frames and the /shots crops are deleted)
-    for (const dir of ['public/devices', 'public/shots', 'src/components/ShotFrame.tsx'])
+    const dev = path.resolve(__dirname, '../../apps/marketing/public/devices');
+    for (const n of [1, 2, 3, 4])
+      for (const ext of ['avif', 'webp'])
+        expect(existsSync(`${dev}/dahab-story-${n}-900.${ext}`)).toBe(true);
+    // the /shots crops of the v2 grid are gone (the templates are the picker below)
+    for (const dir of ['public/shots', 'src/components/ShotFrame.tsx'])
       expect(existsSync(path.resolve(__dirname, '../../apps/marketing', dir))).toBe(false);
     for (const f of [
       'src/components/Breakout.tsx',
@@ -179,29 +182,59 @@ describe('marketing hero and structure', () => {
     ])
       expect(existsSync(path.resolve(__dirname, '../../apps/marketing', f))).toBe(false);
   });
-  it('templates: five html cards from the look tokens, each linking to its live demo store; the three looks of each stay in the content', () => {
+  it('templates: five demo stores stay linked and the three looks of each stay in the content', () => {
     for (const lang of ['ar', 'en'] as const)
       for (const [tpl, { host, looks }] of Object.entries(DEMO_STORES)) {
         expect(COPY[lang].looks.items[tpl]).toHaveLength(3);
         expect(looks).toHaveLength(3);
         expect(host.startsWith('storedemo')).toBe(true);
       }
-    for (const html of [ar, en]) {
-      const s = html.match(/<section id="looks".*?<\/section>/s)![0];
-      expect(s.match(/class="template"/g)).toHaveLength(5);
-      expect(s.match(/class="template-card"/g)).toHaveLength(5); // html cards from the look tokens
-      expect(s).not.toMatch(/<img|class="shot"/);
-      for (const t of Object.values(DEMO_STORES))
-        expect(s).toContain(`href="https://${t.host}.ebda.app/"`);
-      expect(s).not.toMatch(/dev-phone|role="tab"|look-badge/);
+  });
+  it('shows the looks picker: 5 template tabs, Qamar rendered, every phone labelled illustrative', () => {
+    for (const [html, badge] of [
+      [ar, 'صور توضيحية'],
+      [en, 'Illustrative'],
+    ] as const) {
+      const s = html.match(/<section id="looks".*?<section id="features"/s)![0];
+      expect(s.match(/role="tab"/g)).toHaveLength(5);
+      expect(s).toContain('role="tablist"');
+      expect(s).toMatch(
+        /aria-selected="true"[^>]*id="looks-tab-qamar"|id="looks-tab-qamar"[^>]*aria-selected="true"/
+      );
+      expect(s.match(new RegExp(`<span class="look-badge">${badge}</span>`, 'g'))).toHaveLength(3);
+      for (const l of ['a', 'b', 'c']) expect(s).toContain(`id="ph-qamar-${l}"`);
+      // photos are files, never inlined
+      expect(s).toContain('/looks/img/qa__hero.webp');
+      expect(s).not.toContain('base64');
+      // one "open the live store" link per look (Qamar is the rendered tab), and #demo kept as an anchor here
+      for (const l of ['atelier', 'lookbook', 'vitrine'])
+        expect(s).toContain(`href="https://storedemo.ebda.app/?look=qamar.${l}"`);
+      expect(s).toContain('id="demo"');
     }
+    expect(en).toContain('Every template ships in Arabic and English');
+    // the looks fetch is extensionless: Workers Static Assets 307-redirect /looks/x.html to /looks/x
+    const showcase = readFileSync(
+      path.resolve(__dirname, '../../apps/marketing/src/components/LooksShowcase.tsx'),
+      'utf8'
+    );
+    expect(showcase).toContain('fetch(`/looks/${id}`)');
+    expect(showcase).not.toMatch(/fetch\([^)]*\.html/);
   });
   it('renders sections in the exact required order', () => {
-    // design v2.1 (MKT-DESIGN-V2): AI timeline band, templates, admin/features, pricing, FAQ, close; payments are the strip under the hero
-    const expected = ['ainative', 'looks', 'features', 'pricing', 'faq', 'start'];
+    // approved audit S3: how it works (story), templates, everything to sell, AI, 3D, pricing, FAQ, close; payments are the strip under the hero
+    const expected = [
+      'story',
+      'looks',
+      'features',
+      'ainative',
+      'model3d',
+      'pricing',
+      'faq',
+      'start',
+    ];
     expect([...SECTION_ORDER]).toEqual(expected);
     for (const html of [ar, en]) {
-      const ids = [...html.matchAll(/<section id="([a-z0-9]+)" class="section[" ]/g)].map(
+      const ids = [...html.matchAll(/<section id="([a-z0-9]+)" class="(?:section|story)[" ]/g)].map(
         m => m[1]
       );
       expect(ids).toEqual(expected);
@@ -344,9 +377,11 @@ describe('marketing honesty', () => {
         expect(h).not.toMatch(/Ahmad|أحمد|Sharaf|شرف/);
       }
   });
-  it('the 3D viewer, the story and the Chat band are not on /store any more (the viewer lives on /features)', () => {
+  it('the 3D band and the story stay on /store (approved audit S3); the Chat band is not here', () => {
     for (const html of [ar, en]) {
-      expect(html).not.toMatch(/id="model3d"|m3d-swatch|id="story"|class="wa-teaser"/);
+      expect(html).toMatch(/id="model3d"/);
+      expect(html).toContain('id="story"');
+      expect(html).not.toMatch(/class="wa-teaser"/);
     }
   });
   it('pricing: three stacked cards (no tab switcher that hides two prices) and the comparison collapsed in a details', () => {

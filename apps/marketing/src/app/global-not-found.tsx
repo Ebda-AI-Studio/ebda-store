@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Footer } from '@/components/Footer';
 import { Header } from '@/components/Header';
 import { SiteLink } from '@/components/SiteLink';
+import { Phone } from '@/components/Devices';
 import { NotFoundLang } from '@/components/NotFoundLang';
 import { RootShell } from '@/components/RootShell';
 import { BRAND } from '@ebda/shared/brand';
@@ -79,6 +80,19 @@ function Body({ locale }: { locale: Locale }) {
         locale={locale}
         aria-label={c.phoneCaption}
       >
+        <Phone className="nf-phone-frame">
+          <picture>
+            <source srcSet="/devices/dahab-story-4-900.avif" type="image/avif" />
+            <source srcSet="/devices/dahab-story-4-900.webp" type="image/webp" />
+            <img
+              src="/devices/dahab-story-4-900.webp"
+              alt=""
+              width={900}
+              height={1930}
+              loading="lazy"
+            />
+          </picture>
+        </Phone>
         <span>{c.phoneCaption}</span>
       </SiteLink>
     </div>
