@@ -1,6 +1,6 @@
 'use client';
 
-import { isMfaEnrollmentRequired } from '@/lib/mfa-enrollment';
+import { adminSecurityUrl, isMfaEnrollmentRequired } from '@/lib/mfa-enrollment';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
@@ -42,6 +42,7 @@ export default function OrderDetailPage() {
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [confirmRefundOpen, setConfirmRefundOpen] = useState(false);
 
@@ -49,12 +50,16 @@ export default function OrderDetailPage() {
     if (!storeId || !orderId) return;
     setIsLoading(true);
     setError(null);
+    setMfaRequired(false);
     try {
       const { data, error: apiError } = await apiGet<{ order: OrderDetail }>(
         `/api/v1/stores/${storeId}/orders/${orderId}`
       );
       if (apiError) {
-        setError(apiError.message || t.detail.notFound);
+        // An unenrolled staff member is refused 403 MFA_ENROLLMENT_REQUIRED: say so (ar+en, with the enrol link), never "not found".
+        const mfa = isMfaEnrollmentRequired(apiError);
+        setMfaRequired(mfa);
+        setError(mfa ? t.orders.mfaRequired : apiError.message || t.detail.notFound);
       } else if (data?.order) {
         setOrder(data.order);
       } else {
@@ -65,7 +70,7 @@ export default function OrderDetailPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [storeId, orderId, t.detail.notFound]);
+  }, [storeId, orderId, t.detail.notFound, t.orders.mfaRequired]);
 
   useEffect(() => {
     fetchOrder();
@@ -93,7 +98,12 @@ export default function OrderDetailPage() {
         parsed.data
       );
       if (apiError) {
-        notify(apiError.message || t.detail.notFound, 'error');
+        notify(
+          isMfaEnrollmentRequired(apiError)
+            ? t.orders.mfaRequired
+            : apiError.message || t.orders.error,
+          'error'
+        );
       } else {
         notify(t.detail.statusUpdated, 'success');
         await fetchOrder();
@@ -122,7 +132,10 @@ export default function OrderDetailPage() {
         `/api/v1/stores/${storeId}/orders/${order.id}/status`,
         parsed.data
       );
-      if (apiError) return apiError.message || t.detail.actions.manualRefundFailed;
+      if (apiError)
+        return isMfaEnrollmentRequired(apiError)
+          ? t.orders.mfaRequired
+          : apiError.message || t.detail.actions.manualRefundFailed;
       notify(t.detail.statusUpdated, 'success');
       await fetchOrder();
       return null;
@@ -196,13 +209,22 @@ export default function OrderDetailPage() {
         {error && !isLoading && (
           <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center text-sm text-destructive-ink">
             <p>{error}</p>
-            <button
-              type="button"
-              onClick={fetchOrder}
-              className="mt-4 inline-flex h-11 min-w-[44px] items-center rounded-full border border-destructive/30 px-5 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
-            >
-              {t.orders.retry}
-            </button>
+            {mfaRequired ? (
+              <a
+                href={adminSecurityUrl()}
+                className="mt-4 inline-flex h-11 min-w-[44px] items-center rounded-full border border-destructive/30 px-5 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
+              >
+                {t.orders.mfaAction}
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={fetchOrder}
+                className="mt-4 inline-flex h-11 min-w-[44px] items-center rounded-full border border-destructive/30 px-5 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
+              >
+                {t.orders.retry}
+              </button>
+            )}
           </div>
         )}
 
