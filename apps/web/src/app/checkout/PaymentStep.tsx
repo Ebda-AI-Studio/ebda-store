@@ -5,6 +5,7 @@ import { Button } from '@ebda/ui';
 import { getPaymentIcon, DEFAULT_PAYMENT_PROVIDERS } from '../../components/PaymentIcons';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import type { PaymentProvider } from './types';
+import { StoreAnchor } from '../../components/StoreLink';
 import { DemoCheckoutNotice } from '../../components/demo/DemoCheckoutNotice';
 import {
   shippingSummaryLines,
@@ -279,6 +280,34 @@ export default function PaymentStep({
           </Button>
         )}
       </div>
+      {!isDemo && (
+        // LEGAL-FINAL-1130 (G3): the store's own policy pages, reachable at the point of purchase. Text only (no
+        // blocking checkbox); each link opens in a new tab so the cart and the form are never lost.
+        <p
+          data-testid="checkout-legal-notice"
+          className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
+        >
+          <span>{t('By placing your order you accept:', 'بتأكيد طلبك إنت بتوافق على:')}</span>
+          {[
+            { path: '/terms', label: t('Terms', 'الشروط والأحكام') },
+            { path: '/returns', label: t('Returns & Refunds', 'الإرجاع والاسترداد') },
+            { path: '/shipping', label: t('Shipping', 'سياسة الشحن') },
+            { path: '/privacy', label: t('Privacy', 'سياسة الخصوصية') },
+          ].map((l, i) => (
+            <span key={l.path} className="inline-flex items-center gap-x-2">
+              {i > 0 && <span aria-hidden="true">·</span>}
+              <StoreAnchor
+                href={l.path}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 min-w-11 items-center text-primary underline underline-offset-4"
+              >
+                {l.label}
+              </StoreAnchor>
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   );
 }

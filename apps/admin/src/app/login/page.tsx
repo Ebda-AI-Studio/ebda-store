@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useLocale } from 'next-intl';
+import { LEGAL_DOC_TITLE, legalPolicyUrl } from '@ebda/shared';
 import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useAuth, postLoginDestination, goAfterSignIn, type MfaChallenge } from '../../lib/auth';
@@ -32,6 +34,7 @@ export default function LoginPage() {
     return t(product === 'chat' ? (`${key}Chat` as const) : key);
   };
   const tSignup = useT('onboarding.signup');
+  const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const router = useRouter();
   const {
     login,
@@ -436,6 +439,24 @@ export default function LoginPage() {
           )}
 
           <p className="mt-8 text-center text-xs text-muted-foreground">{tp('footer')}</p>
+          <nav
+            aria-label={locale === 'ar' ? 'الوثائق القانونية' : 'Legal'}
+            className="mt-2 flex flex-wrap items-center justify-center gap-x-2 text-xs text-muted-foreground"
+          >
+            {(['terms', 'privacy'] as const).map((key, i) => (
+              <span key={key} className="inline-flex items-center gap-x-2">
+                {i > 0 && <span aria-hidden="true">·</span>}
+                <a
+                  href={legalPolicyUrl(key, locale)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 min-w-11 items-center text-primary-ink underline underline-offset-4"
+                >
+                  {LEGAL_DOC_TITLE[key][locale]}
+                </a>
+              </span>
+            ))}
+          </nav>
         </div>
       </div>
 

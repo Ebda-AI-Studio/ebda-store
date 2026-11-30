@@ -711,12 +711,14 @@ export default function ReturnsClient() {
                   'تكاليف الشحن الأصلية غير قابلة للاسترداد (ما لم يكن المنتج معيباً)'
                 )}
               </li>
-              <li>
-                {t(
-                  'Sale items are final sale and cannot be returned',
-                  'العناصر المخفضة نهائية ولا يمكن إرجاعها'
-                )}
-              </li>
+              {returnPolicyKind(store.returnWindowDays) === 'undeclared' && (
+                <li>
+                  {t(
+                    'Under the Egyptian Consumer Protection Law (No. 181 of 2018) you can return or exchange an item within 14 days of receiving it, without giving a reason and at no cost. This does not apply to items that cannot be returned by their nature or packaging, perishable goods, items you have altered, custom-made items, and books, newspapers or software.',
+                    'وفقاً لقانون حماية المستهلك المصري (رقم 181 لسنة 2018) يحق لك إرجاع المنتج أو استبداله خلال 14 يوماً من استلامه، دون إبداء سبب ودون أي تكلفة. ولا ينطبق ذلك على المنتجات التي لا يمكن إرجاعها بطبيعتها أو بسبب عبوتها، والسلع سريعة التلف، والمنتجات التي غيّرتها، والمنتجات المصنوعة حسب الطلب، والكتب والصحف والبرامج.'
+                  )}
+                </li>
+              )}
             </ul>
           </section>
 
