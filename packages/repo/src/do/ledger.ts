@@ -1,5 +1,5 @@
 import { MoneyError, type SyncSql } from './sync-sql';
-import { recordClampedRefundJournal, refundableBalance } from './refundable';
+import { MANUAL_RETURN_METHODS, recordClampedRefundJournal, refundableBalance } from './refundable';
 
 /**
  * General ledger on the StoreDO (INFRA-CF-1 PR D2b-3, Ruling CF-LEDGER-1). Port of
@@ -695,8 +695,10 @@ function postExactRefundJournal(
     for (const l of db.all(
       `SELECT l.account_id, l.debit, l.credit FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
         WHERE e.store_id = ?1 AND e.status = 'posted' AND e.source = 'order'
-          AND (e.source_id = ?2 OR (e.source_id LIKE ?3 AND e.source_id NOT LIKE '%:reversal'))`,
-      [storeId, `${orderId}:cogs`, `${orderId}:partial:%:cogs`]
+          AND (e.source_id = ?2 OR (substr(e.source_id, 1, length(?3)) = ?3 AND substr(e.source_id, -5) = ':cogs'
+               AND e.source_id NOT LIKE '%:reversal'))`,
+      // no LIKE pattern built from the id: workerd refuses one over 50 bytes and `<uuid>:partial:%:cogs` is 51
+      [storeId, `${orderId}:cogs`, `${orderId}:partial:`]
     ))
       net.set(
         l.account_id as string,
@@ -822,6 +824,61 @@ export function countRefundJournalExcess(
     if (reversed > refunded) ids.push(orderId);
   }
   return { orders: ids.length, sample: ids.slice(0, 20) };
+}
+
+/**
+ * Detection (daily reconcile): MISSING refund journals. A completed cash / bank / manual refund return of an order that
+ * still stands (not cancelled or refunded, sale entry posted) must have its `<orderId>:partial:<returnId>` entry (or the
+ * `:cogs` variant); one without it is money refunded and never booked (live defect, the refund entry was rolled back).
+ * Returns finished inside `graceMs` are skipped: their refund event may still be queued. Excess is counted separately.
+ */
+export function countRefundJournalMissing(
+  db: SyncSql,
+  storeId: string,
+  graceMs = 3_600_000,
+  now = Date.now()
+): { returns: number; sample: string[] } {
+  const rows = db.all(
+    `SELECT r.order_id AS order_id, r.id AS id FROM returns r JOIN orders o ON o.id = r.order_id
+      WHERE r.store_id = ?1 AND r.status = 'completed' AND r.type IN ('return', 'refund') AND r.refund_amount > 0
+        AND r.refund_method IN (?2, ?3, ?4) AND r.updated_at <= ?5
+        AND o.deleted_at IS NULL AND o.status NOT IN ('cancelled', 'refunded')
+        AND EXISTS (SELECT 1 FROM journal_entries s WHERE s.store_id = r.store_id AND s.source = 'order'
+                     AND s.source_id = r.order_id AND s.status = 'posted')
+        AND NOT EXISTS (SELECT 1 FROM journal_entries e WHERE e.store_id = r.store_id AND e.source = 'order'
+                         AND e.source_id IN (r.order_id || ':partial:' || r.id, r.order_id || ':partial:' || r.id || ':cogs'))
+      ORDER BY r.updated_at LIMIT 2000`,
+    [storeId, ...MANUAL_RETURN_METHODS, now - graceMs]
+  );
+  return {
+    returns: rows.length,
+    sample: rows.slice(0, 20).map(r => `${r.order_id as string}:partial:${r.id as string}`),
+  };
+}
+
+/**
+ * Detection (daily reconcile): refunds whose loyalty clawback never ran. A completed refund return of an order that earned
+ * points (and is big enough to take back at least 1 point) with no `refund-revoke:<earnId>` / `:p:<key>` adjust row.
+ * Prefix compare by substr, never a LIKE built from the id (workerd refuses a pattern over 50 bytes).
+ */
+export function countRefundLoyaltyMissing(
+  db: SyncSql,
+  storeId: string,
+  graceMs = 3_600_000,
+  now = Date.now()
+): { orders: number; sample: string[] } {
+  const rows = db.all(
+    `SELECT DISTINCT r.order_id AS order_id FROM returns r JOIN orders o ON o.id = r.order_id
+       JOIN loyalty_transactions t ON t.store_id = r.store_id AND t.order_id = r.order_id AND t.type = 'earn_purchase' AND t.points > 0
+      WHERE r.store_id = ?1 AND r.status = 'completed' AND r.type IN ('return', 'refund') AND r.refund_amount > 0
+        AND r.updated_at <= ?2 AND o.deleted_at IS NULL AND o.total > 0 AND r.refund_amount * t.points >= o.total
+        AND NOT EXISTS (SELECT 1 FROM loyalty_transactions a WHERE a.store_id = r.store_id AND a.order_id = r.order_id
+                         AND a.type = 'adjust' AND a.points < 0
+                         AND substr(a.description, 1, length('refund-revoke:' || t.id)) = 'refund-revoke:' || t.id)
+      ORDER BY r.updated_at LIMIT 2000`,
+    [storeId, now - graceMs]
+  );
+  return { orders: rows.length, sample: rows.slice(0, 20).map(r => r.order_id as string) };
 }
 
 export interface TrialBalanceRow {
