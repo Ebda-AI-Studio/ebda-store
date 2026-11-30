@@ -76,6 +76,16 @@ const h = vi.hoisted(() => ({
       nextKey: null,
     })),
     reconcileWarehouseSku: vi.fn(async () => ({ reconciled: true, diff: 0 })),
+    repostCodRemittances: vi.fn(async () => ({
+      entries: 0,
+      lines: 0,
+      stillPending: 0,
+      skipped: [] as string[],
+      courierPayable: [] as Array<{ carrier: string; amount: number }>,
+      courierPayableChanged: [] as Array<{ carrier: string; amount: number }>,
+      beforeCutover: [] as Array<{ carrier: string; lines: number; gross: number; fee: number }>,
+      beforeCutoverChanged: false,
+    })),
   },
   reconcileSku: vi.fn(async () => ({ reconciled: false, diff: 0 })),
   sendConfirmation: vi.fn(async () => undefined),
@@ -479,6 +489,27 @@ describe('accounting jobs on a DO store', () => {
     h.money.trialBalance.mockResolvedValueOnce({ debit: 120, credit: 100 });
     expect(await run()).toEqual({ stores: 1, drifts: 1 });
     expect(h.sendAlert).toHaveBeenCalledWith(expect.objectContaining({ level: 'p0' }));
+  });
+  it('the daily close re-posts courier remittance lines per DO store and alerts P1 for lines still not in the ledger', async () => {
+    const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
+    h.sendAlert.mockClear();
+    await run();
+    expect(h.stock.repostCodRemittances).toHaveBeenCalled();
+    expect(h.sendAlert).not.toHaveBeenCalled();
+    h.stock.repostCodRemittances.mockResolvedValueOnce({
+      entries: 0,
+      lines: 0,
+      stillPending: 2,
+      skipped: ['post_failed'],
+      courierPayable: [],
+      courierPayableChanged: [],
+      beforeCutover: [],
+      beforeCutoverChanged: false,
+    });
+    await run();
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cron.cod-remittance-repost' })
+    );
   });
 });
 

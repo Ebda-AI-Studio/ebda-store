@@ -1381,7 +1381,7 @@ CREATE TABLE IF NOT EXISTS "journal_entries" (
   "created_at" INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER)),
   CONSTRAINT "journal_entries_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "journal_entries_reversed_by_id_fkey" FOREIGN KEY ("reversed_by_id") REFERENCES "journal_entries" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT "journal_entries_source_chk" CHECK ("source" IN ('order', 'refund', 'purchase_order', 'expense', 'stock_adjustment', 'manual', 'period_close', 'opening_balance')),
+  CONSTRAINT "journal_entries_source_chk" CHECK ("source" IN ('order', 'refund', 'purchase_order', 'expense', 'stock_adjustment', 'manual', 'period_close', 'opening_balance', 'gateway_payout', 'cod_remittance', 'bank_import')),
   CONSTRAINT "journal_entries_status_chk" CHECK ("status" IN ('posted', 'reversed', 'draft'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "journal_entries_reversed_by_id_key" ON "journal_entries" ("reversed_by_id");

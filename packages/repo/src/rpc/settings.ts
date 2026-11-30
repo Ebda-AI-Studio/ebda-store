@@ -79,6 +79,14 @@ export function applyStoreSettings(
         `INSERT INTO "store_config" ("store_id", ${sets.store_config.map(([c]) => `"${c}"`).join(', ')}) VALUES (?, ${sets.store_config.map(() => '?').join(', ')}) ON CONFLICT ("store_id") DO UPDATE SET ${sets.store_config.map(([c]) => `"${c}" = excluded."${c}"`).join(', ')}`,
         [storeId, ...sets.store_config.map(([, v]) => v)]
       );
+    // Accounting switched OFF: record it in the same transaction so the courier-remittance cutover moves when it is switched
+    // back on, even if no import or re-post saw the off period (Ruling PAYOUT-COD-5; payouts-journals.ts `ledgerSince`).
+    const acc = sets.store_config.find(([c]) => c === 'accounting_enabled');
+    if (acc && Number(acc[1]) === 0)
+      sql.run(
+        `INSERT INTO "do_flags" ("name", "value") VALUES ('cod_ledger_off', 1) ON CONFLICT ("name") DO UPDATE SET "value" = 1`,
+        []
+      );
   };
   if (sql.transactionSync && !opts.inTransaction) sql.transactionSync(run);
   else run();

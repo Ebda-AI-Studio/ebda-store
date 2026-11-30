@@ -4088,6 +4088,9 @@ enum JournalEntrySource {
   manual
   period_close
   opening_balance
+  gateway_payout
+  cod_remittance
+  bank_import
 }
 
 enum JournalEntryStatus {
