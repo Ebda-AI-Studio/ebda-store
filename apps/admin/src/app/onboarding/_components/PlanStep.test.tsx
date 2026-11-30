@@ -2,8 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const { apiPut } = vi.hoisted(() => ({ apiPut: vi.fn() }));
-vi.mock('../../../lib/api', () => ({ apiPut }));
+const { apiPut, apiGet, apiPost } = vi.hoisted(() => ({
+  apiPut: vi.fn(),
+  apiGet: vi.fn(),
+  apiPost: vi.fn(),
+}));
+vi.mock('../../../lib/api', () => ({ apiPut, apiGet, apiPost }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
 vi.mock('@/i18n/useT', () => {
   const useT = (ns?: string) => (key: string, vars?: Record<string, unknown>) =>
@@ -13,9 +17,12 @@ vi.mock('@/i18n/useT', () => {
 
 import { PlanStep } from './PlanStep';
 import { STATIC_PLANS } from '../../../components/billing/plans';
+import { billingFixture } from '../../../components/billing/fixtures';
+import type { BillingInfo } from '../../../components/billing/types';
 
 const stored = new Map<string, string>();
 beforeEach(() => {
+  apiPut.mockResolvedValue({ data: {}, error: null });
   stored.clear();
   Object.defineProperty(window, 'localStorage', {
     configurable: true,
@@ -30,74 +37,113 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const plan = (name: RegExp) => screen.getByRole('radio', { name });
+const plan = (name: RegExp) => screen.getByRole('radio', { name }) as HTMLInputElement;
+const card = (code: string) => document.querySelector(`[data-plan="${code}"]`) as HTMLElement;
+
+function setup(
+  billing: BillingInfo | null = billingFixture({ trialCardMode: 'pay_at_trial_end' })
+) {
+  const props = {
+    onDone: vi.fn(),
+    onBack: vi.fn(),
+    onPlanSaved: vi.fn(),
+    onBillingChange: vi.fn(),
+  };
+  render(
+    <PlanStep
+      plans={STATIC_PLANS}
+      initial={{ planCode: 'growth', interval: 'monthly' }}
+      storeId="s1"
+      billing={billing}
+      {...props}
+    />
+  );
+  return props;
+}
 
 describe('PlanStep', () => {
   it('shows the three public plans with the locked EGP prices, monthly then annual', () => {
     expect(STATIC_PLANS.map(p => p.code)).toEqual(['basic', 'growth', 'business']);
-    render(
-      <PlanStep
-        plans={STATIC_PLANS}
-        initial={{ planCode: 'growth', interval: 'monthly' }}
-        onDone={vi.fn()}
-      />
-    );
+    setup();
     expect(screen.getByText(/onboarding.flow.plan.trialNote/)).toBeTruthy();
-    expect(plan(/Basic/).textContent).toContain('EGP 1,490.00');
-    expect(plan(/Growth/).textContent).toContain('EGP 3,490.00');
-    expect(plan(/Business/).textContent).toContain('EGP 9,990.00');
-    expect(plan(/Growth/).getAttribute('aria-checked')).toBe('true');
+    expect(card('basic').textContent).toContain('EGP 1,490.00');
+    expect(card('growth').textContent).toContain('EGP 3,490.00');
+    expect(card('business').textContent).toContain('EGP 9,990.00');
+    expect(plan(/Growth/).checked).toBe(true);
+    expect(card('basic').textContent).toContain('onboarding.flow.plan.perMonth');
 
     fireEvent.click(screen.getByRole('button', { name: /onboarding\.flow\.plan\.yearly/ }));
     // Annual = 25% off: nine monthly payments for twelve months.
-    expect(plan(/Basic/).textContent).toContain('EGP 13,410.00');
-    expect(plan(/Basic/).textContent).toContain('onboarding.flow.plan.perYear');
+    expect(card('basic').textContent).toContain('EGP 13,410.00');
+    expect(card('basic').textContent).toContain('onboarding.flow.plan.perYear');
   });
 
-  it('before a store exists: keeps the choice in state + storage, sends no request', async () => {
-    const onDone = vi.fn();
-    render(
-      <PlanStep
-        plans={STATIC_PLANS}
-        initial={{ planCode: 'growth', interval: 'monthly' }}
-        onDone={onDone}
-      />
-    );
+  it('card anatomy matches marketing pricing: name, price, who it is for, four lines with a check, a radio', () => {
+    setup();
+    const growth = card('growth');
+    expect(growth.querySelector('input[type="radio"]')).toBeTruthy();
+    expect(growth.textContent).toContain('Growth');
+    expect(growth.textContent).toContain('onboarding.flow.plan.who.growth');
+    const lines = growth.querySelectorAll('li');
+    expect(lines).toHaveLength(4);
+    for (const li of lines) expect(li.querySelector('svg')).toBeTruthy();
+    // Lines come from the plan's real limits (same four as the marketing card).
+    expect(lines[0]!.textContent).toContain('onboarding.flow.plan.feat.orders');
+    // Phones: Growth first. Desktop: the catalogue order.
+    expect(growth.className).toContain('max-md:order-first');
+    expect(card('basic').className).not.toContain('max-md:order-first');
+    // No "most popular" pill: marketing does not show one.
+    expect(growth.textContent).not.toMatch(/popular|الأكتر اختيارًا/);
+  });
+
+  it('selecting a card saves at once with the existing trial-plan call and remembers it', async () => {
+    const { onPlanSaved } = setup();
     fireEvent.click(plan(/Business/));
-    fireEvent.click(screen.getByRole('button', { name: /onboarding\.flow\.plan\.yearly/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
     await waitFor(() =>
-      expect(onDone).toHaveBeenCalledWith({ planCode: 'business', interval: 'yearly' })
+      expect(onPlanSaved).toHaveBeenCalledWith({ planCode: 'business', interval: 'monthly' })
     );
-    expect(apiPut).not.toHaveBeenCalled();
-    expect(JSON.parse(stored.get('ebda.signup.plan')!)).toEqual({
-      planCode: 'business',
-      interval: 'yearly',
-    });
-  });
-
-  it('with a store: saves via PUT trial-plan, and shows the error when the trial is over', async () => {
-    const onDone = vi.fn();
-    apiPut.mockResolvedValueOnce({ data: null, error: { code: 'NOT_TRIALING', status: 409 } });
-    render(
-      <PlanStep
-        plans={STATIC_PLANS}
-        initial={{ planCode: 'growth', interval: 'monthly' }}
-        storeId="s1"
-        onDone={onDone}
-      />
-    );
-    fireEvent.click(plan(/Basic/));
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('onboarding.flow.plan.notTrialing');
     expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/billing/trial-plan', {
-      planCode: 'basic',
+      planCode: 'business',
       interval: 'monthly',
     });
-    expect(onDone).not.toHaveBeenCalled();
+    expect(JSON.parse(stored.get('ebda.signup.plan')!)).toEqual({
+      planCode: 'business',
+      interval: 'monthly',
+    });
+    expect(plan(/Business/).checked).toBe(true);
+  });
 
-    apiPut.mockResolvedValueOnce({ data: {}, error: null });
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.next' }));
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
+  it('shows the error and keeps the previous plan when the trial is over', async () => {
+    apiPut.mockResolvedValueOnce({ data: null, error: { code: 'NOT_TRIALING', status: 409 } });
+    const { onPlanSaved } = setup();
+    fireEvent.click(plan(/Basic/));
+    expect((await screen.findByRole('alert')).textContent).toBe('onboarding.flow.plan.notTrialing');
+    expect(onPlanSaved).not.toHaveBeenCalled();
+    expect(plan(/Growth/).checked).toBe(true);
+  });
+
+  it('the billing half sits under the cards, titled as the merchant own subscription, never as customer payments', () => {
+    setup();
+    const heading = screen.getByRole('heading', { name: 'onboarding.flow.billing.title' });
+    expect(heading.tagName).toBe('H3');
+    expect(screen.getByText('onboarding.flow.billing.subtitle')).toBeTruthy();
+    // Plan cards come first in the document, the billing half after them.
+    const cards = card('growth');
+    expect(cards.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The customer-payment step has its own, different title key.
+    expect(screen.queryByText('onboarding.flow.payment.title')).toBeNull();
+  });
+
+  it('Continue unlocks once a way to pay is in place (or none can be offered), and goes forward', () => {
+    const { onDone } = setup(billingFixture());
+    const next = screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    cleanup();
+    const again = setup(billingFixture({ hasPaymentMethod: true, billingMethod: 'card' }));
+    const next2 = screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
+    expect(next2.disabled).toBe(false);
+    fireEvent.click(next2);
+    expect(again.onDone).toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
   });
 });
