@@ -67,31 +67,72 @@ describe('Builder E2E on pull requests (BUILDER-E2E-PR-1)', () => {
     expect(ci.jobs['merge-queue-gate'].needs).toContain('builder-e2e');
   });
 
-  it('the filter covers the editor, the builder, the templates, shared builder/looks and the suite', () => {
-    const must = [
+  // One sample per path group: deleting a group from BUILDER_E2E_PATHS leaves its sample unmatched and fails here.
+  const SAMPLES: Record<string, string[]> = {
+    'admin builder + page-builder': [
       'apps/admin/src/app/stores/[id]/builder/page.tsx',
       'apps/admin/src/app/stores/[id]/builder/_components/PreviewPane.tsx',
+      'apps/admin/src/app/stores/[id]/page-builder/page.tsx',
+    ],
+    'admin looks / ui / section-design': [
       'apps/admin/src/components/looks/LookPicker.tsx',
       'apps/admin/src/components/ui/Button.tsx',
       'apps/admin/src/components/section-design/FontsCard.tsx',
-      'apps/web/src/templates/dahab/Hero.tsx',
+    ],
+    'admin i18n messages': [
+      'apps/admin/src/i18n/messages/en.json',
+      'apps/admin/src/i18n/messages/ar.json',
+    ],
+    'admin middleware, layout, providers': [
+      'apps/admin/src/middleware.ts',
+      'apps/admin/src/app/layout.tsx',
+      'apps/admin/src/contexts/NotificationContext.tsx',
+      'apps/admin/src/components/AdminLayout.tsx',
+    ],
+    'admin config': ['apps/admin/next.config.ts', 'apps/admin/package.json'],
+    'storefront templates': ['apps/web/src/templates/dahab/Hero.tsx'],
+    'shared builder/looks': [
       'packages/shared/src/builder/sections.ts',
       'packages/shared/src/looks/catalog.ts',
-      'packages/ui/src/components/Button.tsx',
+    ],
+    'shared outside builder/looks': [
+      'packages/shared/src/design.ts',
+      'packages/shared/src/index.ts',
+    ],
+    'ui package': ['packages/ui/src/components/Button.tsx'],
+    'database package (built by the job)': ['packages/database/prisma/schema.prisma'],
+    'root manifests': ['package.json', 'package-lock.json', 'tsconfig.base.json'],
+    'suite + playwright config': [
       'tests/builder-e2e/builder.e2e.ts',
       'playwright.builder.config.ts',
-      '.github/workflows/ci.yml',
-    ];
-    for (const f of must) expect(builderE2eNeeded([f]), f).toBe(true);
-    expect(BUILDER_E2E_PATHS.length).toBeGreaterThan(0);
+    ],
+    'chromium installer + the selector script': [
+      'scripts/ci/install-chromium.sh',
+      'scripts/ci-affected.mjs',
+    ],
+    'the workflow': ['.github/workflows/ci.yml'],
+  };
+
+  it.each(Object.entries(SAMPLES))('the filter covers: %s', (_group, files) => {
+    for (const f of files) expect(builderE2eNeeded([f]), f).toBe(true);
+  });
+
+  it('every path group in the list has a sample (a new or deleted group cannot slip by)', () => {
+    const all = Object.values(SAMPLES).flat();
+    for (const re of BUILDER_E2E_PATHS)
+      expect(
+        all.some(f => re.test(f)),
+        String(re)
+      ).toBe(true);
   });
 
   it('the filter does not fire for unrelated changes', () => {
     for (const f of [
       'docs/ebda/ci.md',
       'apps/api/src/routes/orders.ts',
+      'apps/api/src/routes/builder.ts',
       'apps/marketing/src/app/page.tsx',
-      'apps/admin/src/app/stores/[id]/orders/page.tsx',
+      'apps/orders/src/app/page.tsx',
       'README.md',
     ])
       expect(builderE2eNeeded([f]), f).toBe(false);
