@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   actor: { userId: 'owner-a', role: 'store_admin' } as any,
   ensure: vi.fn(),
+  mailFail: false,
+  revokeFails: false,
 }));
 
 vi.mock('@ebda/database', () => {
@@ -50,8 +52,12 @@ vi.mock('@ebda/database', () => {
             (where.email === undefined || i.email === where.email)
         ) ?? null,
       updateMany: async ({ where, data }: any) => {
+        // the undelivered-mail revoke targets one row by id: let a test make exactly that write fail
+        if (h.revokeFails && where.id !== undefined && data.status === 'revoked')
+          throw new Error('d1 unavailable');
         const hit = h.invites.filter(
           i =>
+            (where.storeId === undefined || i.storeId === where.storeId) &&
             (where.id === undefined || i.id === where.id) &&
             (where.email === undefined || i.email === where.email) &&
             i.status === where.status &&
@@ -155,7 +161,10 @@ vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: async () => h.featureOn },
 }));
 vi.mock('@api/services/platform-mailer', () => ({
-  sendStaffInviteEmail: async (d: any) => void h.mails.push(d),
+  sendStaffInviteEmail: async (d: any) => {
+    if (h.mailFail) throw new Error('mail transport down');
+    h.mails.push(d);
+  },
 }));
 vi.mock('@api/lib/after-tenant-commit', () => ({
   deferAfterTenantCommit: async (_n: string, fn: any) => fn(),
@@ -200,6 +209,8 @@ beforeEach(() => {
   h.seatLocked = false;
   h.order = [];
   h.actor = { userId: 'owner-a', role: 'store_admin' };
+  h.mailFail = false;
+  h.revokeFails = false;
 });
 
 describe('POST /stores/:id/staff: an invite never binds to an existing identity', () => {
@@ -228,6 +239,60 @@ describe('POST /stores/:id/staff: an invite never binds to an existing identity'
     expect(h.mails).toHaveLength(1);
     expect(h.mails[0].acceptUrl).toMatch(/^https:\/\/admin\.example\/accept-invite#token=/);
     expect(h.mails[0].setPasswordUrl).toBeNull();
+  });
+
+  describe('undelivered acceptance mail (INVITE_EMAIL_FAILED)', () => {
+    const existingIdentity = () =>
+      h.invite.mockResolvedValue({
+        id: 'victim-id',
+        created: false,
+        emailVerified: false,
+        role: 'store_admin',
+      });
+    const otherStoreInvite = () =>
+      h.invites.push({
+        id: 'other-store-invite',
+        storeId: 'store-b',
+        email: EMAIL,
+        status: 'pending',
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+
+    it('answers 502, revokes the invite it just created (by id), leaves another store untouched, leaks no link', async () => {
+      existingIdentity();
+      otherStoreInvite();
+      h.mailFail = true;
+      const res = await add();
+      expect(res.status).toBe(502);
+      expect(res.body.error.code).toBe('INVITE_EMAIL_FAILED');
+      expect(res.text).not.toMatch(/token|accept-invite|https?:\/\//i);
+      const mine = h.invites.filter(i => i.storeId === 'store-a');
+      expect(mine).toHaveLength(1);
+      expect(mine[0]).toMatchObject({ status: 'revoked', email: EMAIL });
+      expect(mine.filter(i => i.status === 'pending')).toHaveLength(0);
+      expect(h.invites.find(i => i.id === 'other-store-invite')?.status).toBe('pending');
+      expect(h.staffCreates).toEqual([]);
+    });
+
+    it('still answers 502 when the revoke itself fails (and does not throw a different error)', async () => {
+      existingIdentity();
+      h.mailFail = true;
+      h.revokeFails = true;
+      const res = await add();
+      expect(res.status).toBe(502);
+      expect(res.body.error.code).toBe('INVITE_EMAIL_FAILED');
+      expect(res.text).not.toMatch(/d1 unavailable|token|accept-invite/i);
+    });
+
+    it('a retry after the failure completes: a fresh pending invite and a delivered mail', async () => {
+      existingIdentity();
+      h.mailFail = true;
+      expect((await add()).status).toBe(502);
+      h.mailFail = false;
+      expect((await add()).status).toBe(202);
+      expect(h.invites.filter(i => i.status === 'pending')).toHaveLength(1);
+      expect(h.mails).toHaveLength(1);
+    });
   });
 
   it('defence in depth: an identity that claims created but answers with a different id is refused', async () => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { invalidateSuspension } from '@/lib/suspension-read';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Modal, useToast } from '@ebda/ui';
@@ -315,6 +316,7 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
     if (apiErr) {
       toastError(t('toasts.statusChangeFailed'), apiErr.message);
     } else {
+      invalidateSuspension(storeId);
       toastSuccess(
         newStatus === 'suspended' ? t('toasts.storeSuspended') : t('toasts.storeReactivated'),
         t('toasts.storeStatusDescription', {
