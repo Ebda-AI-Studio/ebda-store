@@ -1,5 +1,5 @@
 // Renders the live 3D viewer (from the built site) to transparent stills: one per sneaker
-// colourway and one for the lantern. They are the poster shown before the model loads and the
+// colourway. They are the poster shown before the model loads and the
 // whole picture for reduced motion, Save-Data and no-WebGL visitors.
 //   npm run build -w apps/marketing && npm run start -w apps/marketing   (serves out/ on :3005)
 //   BASE=http://localhost:3005 node apps/marketing/scripts/3d/make-stills.mjs   (from the repo root)
@@ -67,11 +67,6 @@ for (const v of ['midnight', 'beach', 'street']) {
   await page.waitForTimeout(900);
   await shoot(`qamar-${v}`);
 }
-await page.evaluate(() => document.getElementById('m3d-tab-souq').click());
-await page.waitForTimeout(400); // the chip drops data-ready; the new model sets it again on load
-await page.waitForSelector('.m3d-media[data-ready]', { state: 'attached', timeout: 60_000 });
-await page.waitForTimeout(900);
-await shoot('lantern');
 await page.evaluate(() => document.getElementById('m3d-tab-lamma').click());
 await page.waitForTimeout(400);
 await page.waitForSelector('.m3d-media[data-ready]', { state: 'attached', timeout: 60_000 });

@@ -1,4 +1,4 @@
-/* The /contact enquiry form: the About page's quiet light art (medallion + gold hairline from about.css), no new motifs.
+/* The /contact enquiry form: the About page's plain sections and gold hairline from about.css.
    Logical properties only, so Arabic RTL and English LTR share one layout. Errors never rely on colour alone: text
    plus a leading mark; focus is the global :focus-visible ring. */
 .cf-lead,

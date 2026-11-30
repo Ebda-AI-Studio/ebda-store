@@ -12,8 +12,6 @@ import { Header } from './Header';
 import { JsonLd } from './JsonLd';
 import { Reveal } from './Motion';
 
-const MOTIFS = ['ab-m8', 'ab-mr', 'ab-mq', 'ab-m8'] as const;
-
 /** A generated photograph with its "illustrative" caption (the pictures are not real projects). */
 function Photo({
   id,
@@ -113,7 +111,7 @@ export function ServiceLinePage({ locale, id }: { locale: Locale; id: LineId }) 
           </div>
         </section>
 
-        <section className={`ab-sec ${MOTIFS[0]}`} aria-labelledby="sv-what-h" id="what">
+        <section className="ab-sec" aria-labelledby="sv-what-h" id="what">
           <div className="wrap">
             <h2 className="ab-h2" id="sv-what-h">
               {u.whatH}
@@ -139,7 +137,7 @@ export function ServiceLinePage({ locale, id }: { locale: Locale; id: LineId }) 
           </div>
         </section>
 
-        <section className={`ab-sec ${MOTIFS[1]}`} aria-labelledby="sv-how-h" id="how">
+        <section className="ab-sec" aria-labelledby="sv-how-h" id="how">
           <div className="wrap sv-split">
             <div>
               <h2 className="ab-h2" id="sv-how-h">
@@ -173,7 +171,7 @@ export function ServiceLinePage({ locale, id }: { locale: Locale; id: LineId }) 
           </div>
         </section>
 
-        <section className={`ab-sec ${MOTIFS[2]}`} aria-labelledby="sv-why-h" id="why">
+        <section className="ab-sec" aria-labelledby="sv-why-h" id="why">
           <div className="wrap">
             <h2 className="ab-h2" id="sv-why-h">
               {u.whyH}
@@ -203,7 +201,7 @@ export function ServiceLinePage({ locale, id }: { locale: Locale; id: LineId }) 
           </div>
         </section>
 
-        <section className={`ab-sec ${MOTIFS[3]} faq`} aria-labelledby="sv-faq-h" id="faq">
+        <section className="ab-sec faq" aria-labelledby="sv-faq-h" id="faq">
           <div className="wrap sv-faq">
             <div>
               <h2 className="ab-h2" id="sv-faq-h">
