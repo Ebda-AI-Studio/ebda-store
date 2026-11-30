@@ -1853,6 +1853,11 @@ export class AuthService {
     // change, logout everywhere, admin suspension). Fails loud: a revocation that did not reach the source is not a revocation.
     await revokeIdentityIfManaged(userId, reason);
 
+    // On the deployed Worker there is no Postgres and so no refresh-token table: the sessions ARE the identity service's, and the
+    // call above just ended them (it throws when it could not, so this point is only reached after a real revocation). The two
+    // statements below only exist for the Postgres copy of the rows.
+    if (postgresRemovedOnThisWorker()) return;
+
     // Revoke all live refresh tokens — prevents session resumption via
     // token rotation even before the access token's tv is checked.
     //

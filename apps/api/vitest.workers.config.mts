@@ -148,7 +148,7 @@ export default defineConfig(async () => {
                   }
                   async isRevoked() { return false; }
                   async revokeSession() {}
-                  async revokeUser() {}
+                  async revokeUser(id) { if (String(id).startsWith('revokefail-')) throw new Error('identity unavailable'); }
                   async setStatus() {}
                   async setRole() { return true; }
                   async createUser(i) { return { id: i.id }; }

@@ -162,4 +162,28 @@ describe.skipIf(e.E2E_DB === '1')('routes that reached Postgres on the Worker', 
       expect(await pgReaches()).toBe('');
     });
   });
+
+  describe('B2 POST /auth/logout-all (store-less account)', () => {
+    const logoutAll = async (userId: string) => {
+      await authState(`user:tv:${userId}`, [['set', `user:tv:${userId}`, '0', {}]]);
+      const token = await accessToken({ userId, jti: `j-${userId}`, role: 'store_admin' });
+      return call('/auth/logout-all', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+      });
+    };
+    it('answers 200 once the identity service revoked the sessions, with zero Postgres reaches', async () => {
+      await pgReaches(true);
+      const res = await logoutAll('merchant-logoutall');
+      const text = await res.text();
+      expect(await pgReaches(), 'relational reaches').toBe('');
+      expect(res.status, text).toBe(200);
+    });
+    it('answers an error (never success) when the identity revocation fails', async () => {
+      await pgReaches(true);
+      const res = await logoutAll('revokefail-logoutall');
+      expect(res.status).toBeGreaterThanOrEqual(500);
+      expect(await res.text()).not.toContain('All sessions revoked');
+    });
+  });
 });
