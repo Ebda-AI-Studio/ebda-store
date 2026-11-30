@@ -115,21 +115,33 @@ describe('setup card', () => {
     );
   });
 
-  it('offers manual ticks only where the API allows them (never on data-derived items)', async () => {
+  it('offers manual ticks only where the API allows them: next step, optional row, undo (never on data-derived items)', async () => {
+    const upToShipping = ['add_product', 'brand', 'shipping'];
+    apiGet.mockResolvedValue({ data: guide(upToShipping), error: null });
+    render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
+    await screen.findByText('onboarding.setupGuide.items.payment.title');
+    const mark = 'onboarding.setupGuide.markDone';
+    const undo = 'onboarding.setupGuide.markUndone';
+    // data-derived rows: no tick, done or not
+    expect(row('add_product').textContent).not.toContain(undo);
+    expect(row('brand').textContent).not.toContain(mark);
+    expect(row('test_order').textContent).not.toContain(mark);
+    // payment is the next step and manual; domain is manual and optional
+    expect(row('payment').textContent).toContain(mark);
+    expect(row('domain').textContent).toContain(mark);
+    cleanup();
+    // payment open but not next: not offered (it would bury the one action)
     apiGet.mockResolvedValue({ data: guide(['add_product']), error: null });
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     await screen.findByText('onboarding.setupGuide.items.brand.title');
-    const mark = 'onboarding.setupGuide.markDone';
-    expect(row('add_product').textContent).not.toContain(mark);
-    expect(row('brand').textContent).not.toContain(mark);
-    expect(row('shipping').textContent).not.toContain(mark);
-    expect(row('payment').textContent).toContain(mark);
+    expect(row('payment').textContent).not.toContain(mark);
     expect(row('domain').textContent).toContain(mark);
   });
 
   it('ticks a manual item through the API and re-renders from the answer', async () => {
-    apiGet.mockResolvedValue({ data: guide([]), error: null });
-    apiPut.mockResolvedValue({ data: guide(['payment']), error: null });
+    const upToShipping = ['add_product', 'brand', 'shipping'];
+    apiGet.mockResolvedValue({ data: guide(upToShipping), error: null });
+    apiPut.mockResolvedValue({ data: guide([...upToShipping, 'payment']), error: null });
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     await screen.findByText('onboarding.setupGuide.items.payment.title');
     fireEvent.click(within(row('payment')).getByText('onboarding.setupGuide.markDone'));
@@ -139,6 +151,8 @@ describe('setup card', () => {
       })
     );
     await waitFor(() => expect(row('payment').dataset.done).toBe('true'));
+    // the done manual row now offers the undo
+    expect(row('payment').textContent).toContain('onboarding.setupGuide.markUndone');
   });
 
   it('copying the store link marks "share" done through the API', async () => {
@@ -205,6 +219,16 @@ describe('setup card', () => {
     expect(seen[seen.length - 1]).toBe(false);
     fireEvent.click(screen.getByText('onboarding.setupGuide.dismiss'));
     await waitFor(() => expect(container.textContent).toBe(''));
+  });
+
+  it('the card is the first block; the missing-delivery-rates warning follows it', async () => {
+    apiGet.mockResolvedValue({ data: guide(['add_product']), error: null });
+    const { container } = render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
+    await screen.findByTestId('shipping-missing-warning');
+    expect(container.firstElementChild?.id).toBe('setup-guide');
+    expect(container.lastElementChild?.getAttribute('data-testid')).toBe(
+      'shipping-missing-warning'
+    );
   });
 
   it('renders an error line on failure', async () => {

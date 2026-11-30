@@ -112,7 +112,6 @@ export function SetupGuideCard({
     // Hidden after finishing: nothing. Hidden early: one quiet link to bring it back.
     return (
       <>
-        {shippingWarning}
         {allRequiredDone ? null : (
           <div className="mb-6">
             <Button
@@ -126,6 +125,7 @@ export function SetupGuideCard({
             </Button>
           </div>
         )}
+        {shippingWarning}
       </>
     );
   }
@@ -147,7 +147,6 @@ export function SetupGuideCard({
     // Replaced once by a single line, until it is hidden.
     return (
       <>
-        {shippingWarning}
         <section
           id="setup-guide"
           data-testid="setup-guide-success"
@@ -168,6 +167,7 @@ export function SetupGuideCard({
             {dismissButton}
           </div>
         </section>
+        {shippingWarning}
       </>
     );
   }
@@ -221,7 +221,6 @@ export function SetupGuideCard({
 
   return (
     <>
-      {shippingWarning}
       <section
         id="setup-guide"
         aria-labelledby="setup-guide-title"
@@ -263,6 +262,13 @@ export function SetupGuideCard({
             const action = t(`items.${item.key}.action` as Parameters<typeof t>[0]);
             const href = `/stores/${storeId}/${def.href}`;
             const main = rowMain(item, expanded);
+            // A manual tick is offered on the next step, on the optional row (never "next") and to undo a done one:
+            // not on every open row, which would bury the one action.
+            const showManual =
+              item.manual &&
+              item.key !== 'share' &&
+              !item.fromData &&
+              (expanded || item.optional || item.done);
 
             let rowEl: ReactNode;
             let actionEl: ReactNode = null;
@@ -321,24 +327,29 @@ export function SetupGuideCard({
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1"
               >
                 {rowEl}
-                {expanded && <span className="ms-8 flex shrink-0 sm:ms-0">{actionEl}</span>}
-                {item.manual && item.key !== 'share' && !item.fromData && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="shrink-0 text-muted-foreground"
-                    disabled={busy === item.key}
-                    onClick={() => setManual(item.key, !item.done)}
-                  >
-                    {item.done ? t('markUndone') : t('markDone')}
-                  </Button>
+                {(expanded || showManual) && (
+                  <span className="ms-8 flex shrink-0 items-center gap-2 sm:ms-0">
+                    {expanded && actionEl}
+                    {showManual && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="shrink-0 text-muted-foreground"
+                        disabled={busy === item.key}
+                        onClick={() => setManual(item.key, !item.done)}
+                      >
+                        {item.done ? t('markUndone') : t('markDone')}
+                      </Button>
+                    )}
+                  </span>
                 )}
               </li>
             );
           })}
         </ul>
       </section>
+      {shippingWarning}
     </>
   );
 }
