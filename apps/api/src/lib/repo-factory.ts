@@ -867,6 +867,10 @@ export interface MoneyClient {
     missing: number;
     /** orders whose refund journals moved more than their refund records (daily reconcile) */
     refundExcess?: { orders: number; sample: string[] };
+    /** completed cash/bank/manual refund returns with no refund journal entry (daily reconcile) */
+    refundMissing?: { returns: number; sample: string[] };
+    /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
+    refundLoyaltyMissing?: { orders: number; sample: string[] };
     countedAt: number;
   }>;
   journalRefund(

@@ -103,6 +103,11 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/^2 banned bundle input/);
   });
+  it('the barcode shape masks may not re-enter worker.js (design note docs/design/api-bundle-barcode-masks-lazy-module.md)', () => {
+    const problems = bannedInputProblems(meta(['src/cf/modules/barcode-shape-masks.mjs']));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/barcode shape masks/);
+  });
   it('a metafile without worker.js never passes', () => {
     expect(bannedInputProblems({ outputs: {} })).toHaveLength(1);
   });

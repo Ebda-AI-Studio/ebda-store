@@ -44,6 +44,8 @@ import {
   postOrderSaleJournal,
   postRefundJournal,
   countRefundJournalExcess,
+  countRefundJournalMissing,
+  countRefundLoyaltyMissing,
   repairMissingSaleJournals,
 } from './ledger';
 import { applyWalletEntry, type WalletEntryType } from './refund';
@@ -1008,6 +1010,8 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         paidBeforeMs: dayStart - maxAgeHours * 3_600_000,
       }),
       refundExcess: countRefundJournalExcess(db, storeId),
+      refundMissing: countRefundJournalMissing(db, storeId),
+      refundLoyaltyMissing: countRefundLoyaltyMissing(db, storeId),
       countedAt: Date.now(),
     };
   },

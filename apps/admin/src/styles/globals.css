@@ -162,9 +162,18 @@
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    /* The docked cookie bar publishes its height as --ebda-consent-h while it shows (0 otherwise): a field scrolled or tabbed into
-       view stops above it instead of landing underneath. */
-    scroll-padding-bottom: var(--ebda-consent-h, 0px);
+  }
+}
+
+/* Auth pages while the docked cookie bar shows: the shell is the viewport minus the bar (AuthShell), so on a short desktop window the
+   vertical rhythm tightens by 32px above the submit (16 column + 16 body) and the sign-up submit stays above the bar without scrolling
+   where it would be visible without the bar (1440 x 900). Only while `#ebda-consent` exists; unlayered on purpose (beats the utilities). */
+@media (min-width: 1024px) and (max-height: 960px) {
+  html:has(#ebda-consent) [data-testid='auth-form-column'] {
+    padding-block: 16px;
+  }
+  html:has(#ebda-consent) [data-testid='auth-form-body'] {
+    padding-block: 16px;
   }
 }
 

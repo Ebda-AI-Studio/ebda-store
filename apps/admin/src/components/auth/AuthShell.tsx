@@ -17,6 +17,10 @@ const STEP_KEYS = ['store', 'product', 'payment'] as const;
  * >= 1024px two columns 50 / 50 (cream form column + the night panel); below it the form column alone, gutter 16, content 24 from the top.
  * Form column, top to bottom, identical on every page: top row (lockup + language switcher), title, one subtitle, the form with no card,
  * one switch line, the footer row pinned to the bottom. `PublicShell` stays for onboarding and the gate pages.
+ * The shell is exactly as tall as the viewport minus the docked cookie bar (`#ebda-consent`, fixed to the bottom edge, which publishes its
+ * height as `--ebda-consent-h` while it shows, 0 once answered), and the form column scrolls INSIDE that area. So the bar sits on real space
+ * the layout gave it: it never overlays the consent line, the submit button or the footer links, at rest or at any scroll position, and it
+ * is still a visible, answerable choice (nothing hidden or auto-dismissed).
  */
 export function AuthShell({
   title,
@@ -52,19 +56,19 @@ export function AuthShell({
       id="admin-main-content"
       tabIndex={-1}
       data-testid="auth-shell"
-      className="flex min-h-dvh flex-col bg-background outline-none lg:flex-row"
+      className="flex h-[calc(100dvh-var(--ebda-consent-h,0px))] flex-col overflow-hidden bg-background outline-none lg:flex-row"
     >
       <DocumentTitle title={docTitle ?? title} />
       <div
         data-testid="auth-form-column"
-        className="flex min-h-dvh flex-1 flex-col px-4 pt-6 lg:px-8 lg:py-8"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-6 lg:px-8 lg:py-8"
       >
         <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col">
           <header className="flex h-10 items-center justify-between gap-4">
             <SignInBrand product={product} />
             <AdminLanguageSwitcher />
           </header>
-          <div className="flex flex-1 flex-col py-8 lg:justify-center">
+          <div data-testid="auth-form-body" className="flex flex-1 flex-col py-8 lg:justify-center">
             <h1 className="text-3xl font-semibold leading-[44px] text-foreground">{title}</h1>
             {subtitle && (
               <p className="mt-2 text-pretty text-base text-muted-foreground">{subtitle}</p>
@@ -107,14 +111,6 @@ export function AuthShell({
               </a>
             </nav>
           </footer>
-          {/* The docked cookie bar (`#ebda-consent`, fixed to the bottom edge) publishes its height as --ebda-consent-h while
-              it shows. This spacer ends the column above it, so the bar never covers the consent line, the submit button or the
-              footer links; it is 0 once the visitor answers. The bar stays a real choice: nothing is hidden or auto-dismissed. */}
-          <div
-            aria-hidden="true"
-            data-testid="auth-consent-spacer"
-            className="h-[var(--ebda-consent-h,0px)] shrink-0"
-          />
         </div>
       </div>
 
