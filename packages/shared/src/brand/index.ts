@@ -814,7 +814,7 @@ export function productBar(
  * `COMPARE_SLUGS` / `FOR_SLUGS` (tests/unit/studio-nav-footer.test.tsx fails if a slug here has no page or a page is missing here).
  * Brand names are proper nouns, so they are the same in both languages except the Arabic spelling of the vendor.
  */
-export const FOOTER_COMPARE: readonly { slug: string; ar: string; en: string }[] = [
+const FOOTER_COMPARE: readonly { slug: string; ar: string; en: string }[] = [
   { slug: 'zid', ar: 'زد', en: 'Zid' },
   { slug: 'shopify', ar: 'شوبيفاي', en: 'Shopify' },
   { slug: 'wuilt', ar: 'ويلت', en: 'Wuilt' },
@@ -822,7 +822,7 @@ export const FOOTER_COMPARE: readonly { slug: string; ar: string; en: string }[]
   { slug: 'easyorders', ar: 'إيزي أوردرز', en: 'EasyOrders' },
   { slug: 'expandcart', ar: 'إكسباند كارت', en: 'ExpandCart' },
 ];
-export const FOOTER_FOR: readonly { slug: string; ar: string; en: string }[] = [
+const FOOTER_FOR: readonly { slug: string; ar: string; en: string }[] = [
   { slug: 'fashion', ar: 'أزياء', en: 'Fashion' },
   { slug: 'electronics', ar: 'إلكترونيات', en: 'Electronics' },
   { slug: 'beauty', ar: 'عناية وجمال', en: 'Beauty' },
