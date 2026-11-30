@@ -6,7 +6,9 @@ import { cleanup, render, waitFor } from '@testing-library/react';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
 vi.mock('@ebda/ui', () => ({ useToast: () => ({ error: vi.fn() }) }));
-vi.mock('@/i18n/useT', () => ({ useT: () => (k: string) => k }));
+// stable `t`: the real useT is memoised, and a fresh function per render re-runs the load effect (iframe unmounts mid-assert)
+const stableT = (k: string) => k;
+vi.mock('@/i18n/useT', () => ({ useT: () => stableT }));
 vi.mock('@/components/ui/Button', () => ({
   Button: (p: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...p} />,
 }));

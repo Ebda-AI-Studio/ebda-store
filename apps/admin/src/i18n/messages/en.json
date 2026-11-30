@@ -7722,7 +7722,7 @@
         "qtyLabel": "Reorder qty",
         "supplierLabel": "Suggested supplier",
         "urgency": "Urgency",
-        "urgencyDays": "{days} days",
+        "urgencyDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}}",
         "draftPo": "Draft PO",
         "dismiss": "Dismiss",
         "variantLabel": "Variant"
