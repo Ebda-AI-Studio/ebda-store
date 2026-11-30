@@ -1,19 +1,28 @@
 {
-  "_doc": "The ONE list behind the `deploy-change` label (Decision 7 / D07-008, Ruling DEPLOY-LABEL-1): a PR needs the label only when it touches money, auth, a destructive migration or deletes infrastructure. Every other change auto-deploys on green. Entries are JS regular expressions matched against repo-relative paths; test files never count.",
+  "_doc": "The ONE list behind the `deploy-change` label (Decision 7 / D07-008, Ruling DEPLOY-LABEL-1): a PR needs the label only when it touches money, auth, a destructive migration or deletes infrastructure. Every other change auto-deploys on green. Entries are JS regular expressions matched against repo-relative paths; test files never count. A deleted or renamed-away money/auth file counts too (the old path is reported as D).",
   "testFile": "(^|/)(__tests__|test|tests)/|\\.(test|spec)\\.[cm]?[jt]sx?$",
   "money": [
     "^apps/api/src/services/billing/",
     "^apps/api/src/services/(order-provider-refund|order-refund-gating|order-refunded-total|payment-confirm|invoice|onboarding-instapay)\\.service\\.ts$|^apps/api/src/services/(order-refund-gating|order-refunded-total|payment-confirm|onboarding-instapay)\\.ts$",
     "^apps/api/src/lib/(order-refunds|refund-methods|money-idempotency|payment-line-items|instapay-[a-z-]+)\\.ts$",
     "^apps/api/src/routes/(payment|payment-settings|payment-abandonments|billing-webhook|wallet|webhook)\\.routes\\.ts$",
-    "^packages/shared/src/(money|tax)[a-z-]*\\.ts$"
+    "^packages/shared/src/(money|tax)[a-z-]*\\.ts$",
+    "^packages/repo/src/do/(payments|refund|money-ops|checkout|ledger|refundable)[^/]*\\.ts$",
+    "^apps/api/src/services/payment-providers/",
+    "^apps/api/src/services/payment-event\\.service\\.ts$",
+    "^apps/api/src/services/accounting/posting/",
+    "^apps/api/src/lib/inngest/functions/(payment-|refund-)"
   ],
   "auth": [
     "^apps/accounts/src/",
     "^apps/accounts/migrations/",
     "^apps/api/src/services/(auth\\.service|login-gate|mfa\\.service|passkey\\.service|customer-auth-flows)\\.ts$",
     "^apps/api/src/lib/(accounts-token|customer-auth|auth-sensitivity|staff-invite-token|staff-role-conflict|storefront-auth-link)\\.ts$",
-    "^apps/api/src/routes/(auth|mfa|passkey)\\.routes\\.ts$"
+    "^apps/api/src/routes/(auth|mfa|passkey)\\.routes\\.ts$",
+    "^apps/api/src/middleware/(auth|rbac|require-mfa)\\.ts$",
+    "^packages/repo/src/do/customer-auth\\.ts$",
+    "^apps/api/src/mcp/[^/]*-auth\\.ts$",
+    "^apps/api/src/cf/auth-state"
   ],
   "destructiveMigration": {
     "paths": ["(^|/)migrations/.+\\.sql$"],

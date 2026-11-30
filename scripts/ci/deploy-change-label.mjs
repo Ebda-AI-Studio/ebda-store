@@ -24,6 +24,9 @@ export function protectedChanges(changes, readAdded = () => '', removedLines = (
   for (const { file, status } of changes) {
     if (any(CONFIG.testFile, file)) continue;
     if (status === 'D') {
+      // A deleted (or renamed-away: --no-renames reports the old path as D) money/auth file is as protected as an edited one.
+      if (any(CONFIG.money, file)) out.push({ file, kind: 'money' });
+      if (any(CONFIG.auth, file)) out.push({ file, kind: 'auth' });
       if (any(CONFIG.infraDelete.deletedFiles, file)) out.push({ file, kind: 'infra-delete' });
       continue;
     }
