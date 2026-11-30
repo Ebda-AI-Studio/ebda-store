@@ -7,6 +7,7 @@ import { ImageUpload } from '../../../components/ImageUpload';
 import { adminUiLocale, apiPost } from '../../../lib/api';
 import { egpToPiastres } from '../../../lib/onboarding-validation';
 import { useT } from '@/i18n/useT';
+import { StepFrame } from './StepFrame';
 
 export function ProductStep({
   storeId,
@@ -24,7 +25,6 @@ export function ProductStep({
   onDone: () => void;
 }) {
   const t = useT('onboarding.flow.product');
-  const tFlow = useT('onboarding.flow');
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('10');
@@ -73,77 +73,81 @@ export function ProductStep({
   }
 
   return (
-    <form onSubmit={handleAdd} className="space-y-4" noValidate>
-      <div>
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
-      </div>
-      {formError && (
-        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink">
-          {formError}
-        </div>
-      )}
-      {justAdded && (
-        <p role="status" className="rounded-lg bg-success/10 p-3 text-sm text-success-ink">
-          {t('added', { name: justAdded })}
-        </p>
-      )}
-      <Input
-        id="product-name"
-        label={t('name')}
-        value={name}
-        onChange={e => {
-          setName(e.target.value);
-          setErrors(prev => ({ ...prev, name: undefined }));
-        }}
-        placeholder={t('namePlaceholder')}
-        error={errors.name}
-      />
-      <Input
-        id="product-price"
-        label={t('price')}
-        dir="ltr"
-        inputMode="decimal"
-        value={price}
-        onChange={e => {
-          setPrice(e.target.value);
-          setErrors(prev => ({ ...prev, price: undefined }));
-        }}
-        placeholder={t('pricePlaceholder')}
-        error={errors.price}
-      />
-      <Input
-        id="product-stock"
-        label={t('stock')}
-        dir="ltr"
-        inputMode="numeric"
-        value={stock}
-        onChange={e => {
-          setStock(e.target.value);
-          setErrors(prev => ({ ...prev, stock: undefined }));
-        }}
-        error={errors.stock}
-      />
-      <ImageUpload
-        label={t('photo')}
-        value={photo}
-        onUpload={setPhoto}
-        onRemove={() => setPhoto('')}
-        folder="products"
-        storeId={storeId}
-        aspectRatio="1/1"
-      />
-      <Button type="submit" variant="outline" className="w-full" disabled={adding}>
-        {adding ? t('adding') : t('add')}
-      </Button>
-      <div className="flex gap-3">
-        <Button type="button" variant="outline" onClick={onBack}>
-          {tFlow('back')}
+    <StepFrame
+      step="product"
+      onBack={onBack}
+      primary={{ onClick: onDone, disabled: addedCount === 0 }}
+      secondary={
+        addedCount === 0 ? (
+          <Button type="button" variant="ghost" size="lg" onClick={onDone}>
+            {t('later')}
+          </Button>
+        ) : undefined
+      }
+    >
+      <form onSubmit={handleAdd} className="space-y-4" noValidate>
+        {formError && (
+          <div
+            role="alert"
+            className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink"
+          >
+            {formError}
+          </div>
+        )}
+        {justAdded && (
+          <p role="status" className="rounded-lg bg-success/10 p-3 text-sm text-success-ink">
+            {t('added', { name: justAdded })}
+          </p>
+        )}
+        <Input
+          id="product-name"
+          label={t('name')}
+          value={name}
+          onChange={e => {
+            setName(e.target.value);
+            setErrors(prev => ({ ...prev, name: undefined }));
+          }}
+          placeholder={t('namePlaceholder')}
+          error={errors.name}
+        />
+        <Input
+          id="product-price"
+          label={t('price')}
+          dir="ltr"
+          inputMode="decimal"
+          value={price}
+          onChange={e => {
+            setPrice(e.target.value);
+            setErrors(prev => ({ ...prev, price: undefined }));
+          }}
+          placeholder={t('pricePlaceholder')}
+          error={errors.price}
+        />
+        <Input
+          id="product-stock"
+          label={t('stock')}
+          dir="ltr"
+          inputMode="numeric"
+          value={stock}
+          onChange={e => {
+            setStock(e.target.value);
+            setErrors(prev => ({ ...prev, stock: undefined }));
+          }}
+          error={errors.stock}
+        />
+        <ImageUpload
+          label={t('photo')}
+          value={photo}
+          onUpload={setPhoto}
+          onRemove={() => setPhoto('')}
+          folder="products"
+          storeId={storeId}
+          aspectRatio="1/1"
+        />
+        <Button type="submit" variant="outline" className="w-full" disabled={adding}>
+          {adding ? t('adding') : t('add')}
         </Button>
-        <Button type="button" className="flex-1" onClick={onDone}>
-          {addedCount > 0 ? tFlow('next') : tFlow('skip')}
-        </Button>
-      </div>
-    </form>
+      </form>
+    </StepFrame>
   );
 }

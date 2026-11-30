@@ -7,24 +7,26 @@ import type { Locale } from './site';
  */
 export interface StudioHome {
   meta: { title: string; desc: string };
-  eyebrow: string;
   h1: string;
   lead: string;
-  productsH: string;
+  /** The three facts under the hero CTA, as a hairline strip: zero commission first. A fact with no `k` is plain text. */
+  facts: { k?: string; v: string }[];
+  /** The one secondary link under the primary CTA. */
+  heroChat: string;
+  /** The signature band: heading + lead beside the AI timeline. */
+  ai: { h: string; p: string };
   store: { blurb: string; cta: string; more: string };
   chat: { blurb: string; cta: string; more: string };
   account: string;
   /** What the studio does: one statement; the three services are BRAND.services. */
   does: {
-    label: string;
     statement: string;
   };
   /** The products, one row each with three short facts. */
-  products: { label: string; storeFacts: string[]; chatFacts: string[] };
+  products: { h: string; storeFacts: string[]; chatFacts: string[] };
   /** The order is real here (account, then product, then selling), so these are numbered. */
-  steps: { label: string; h: string; items: { h: string; p: string }[] };
+  steps: { h: string; items: { h: string; p: string }[] };
   trust: {
-    label: string;
     h: string;
     items: { h: string; p: string }[];
     contactCta: string;
@@ -45,10 +47,18 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       title: `${STUDIO_AR}: ${STORE_AR} و${CHAT_AR}`,
       desc: `${STUDIO_AR} بيعمل برامج للتجار في مصر: ${STORE_AR} لمتجرك أونلاين، و${CHAT_AR} لعملائك على واتساب. حساب واحد للاتنين.`,
     },
-    eyebrow: STUDIO_AR,
-    h1: 'متجرك وعملاؤك في مكان واحد.',
-    lead: `${STORE_AR} بيفتحلك متجر أونلاين، و${CHAT_AR} بيكلّم عملاءك على واتساب. بتدخل للاتنين بنفس الحساب.`,
-    productsH: 'منتجاتنا',
+    h1: 'افتح متجرك أونلاين في دقايق، بصفر عمولة.',
+    lead: `${STORE_AR} بيديك متجر بالعربي بشكل يشبهك، ودفع وشحن مصري، و${CHAT_AR} بيرد على عملائك على واتساب. بنفس الحساب.`,
+    facts: [
+      { k: '0%', v: 'عمولة على طلباتك' },
+      { k: '14', v: 'يوم ببلاش' },
+      { v: 'دفع وشحن مصري' },
+    ],
+    heroChat: `شوف ${CHAT_AR}`,
+    ai: {
+      h: 'الذكاء الاصطناعي بيشتغل جوه متجرك.',
+      p: 'بيكتب وصف منتجاتك، وبيترجمها، وبيأكد تحويلات إنستاباي من صورة التحويل. إنت بتبيع، وهو بيخلّص الباقي.',
+    },
     store: {
       blurb: 'متجرك أونلاين في دقايق، بالعربي وبشكل يشبهك.',
       cta: 'افتح متجرك',
@@ -61,11 +71,10 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
     },
     account: `حساب واحد للاتنين: نفس الإيميل والباسورد بيدخلوك على ${STORE_AR} و${CHAT_AR}.`,
     does: {
-      label: 'اللي بنعمله',
       statement: 'ستوديو مصري بيبني أدوات وخدمات لأصحاب الشغل، عشان يبيعوا أكتر ويتعبوا أقل.',
     },
     products: {
-      label: 'منتجاتنا',
+      h: 'منتجين وحساب واحد.',
       storeFacts: [
         'قوالب جاهزة بالعربي',
         'دفع وشحن من مكان واحد',
@@ -78,7 +87,6 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       ],
     },
     steps: {
-      label: 'إزاي تبدأ',
       h: 'تلات خطوات وتبدأ.',
       items: [
         { h: 'اعمل حسابك', p: 'بإيميلك بس، وبنفس الحساب تدخل على المنتجين.' },
@@ -87,7 +95,6 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       ],
     },
     trust: {
-      label: 'ثقة وتواصل',
       h: 'شركة مصرية، وبتتكلم معاك بالعربي.',
       items: [
         { h: 'حساب واحد', p: 'بتدخل على ابدأ ستور وابدأ شات بنفس الحساب.' },
@@ -106,10 +113,18 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       title: `${STUDIO_EN}: ${STORE_EN} and ${CHAT_EN}`,
       desc: `${STUDIO_EN} builds software for merchants in Egypt: ${STORE_EN} for your online store and ${CHAT_EN} for your customers on WhatsApp. One account for both.`,
     },
-    eyebrow: STUDIO_EN,
-    h1: 'Your store and your customers, in one place.',
-    lead: `${STORE_EN} opens your online store, and ${CHAT_EN} talks to your customers on WhatsApp. You sign in to both with the same account.`,
-    productsH: 'Our products',
+    h1: 'Open your online store in minutes, with zero commission.',
+    lead: `${STORE_EN} gives you a store in Arabic in your own style, with Egyptian payments and shipping, and ${CHAT_EN} answers your customers on WhatsApp. One account.`,
+    facts: [
+      { k: '0%', v: 'commission on your orders' },
+      { k: '14', v: 'days free' },
+      { v: 'Egyptian payments and shipping' },
+    ],
+    heroChat: `See ${CHAT_EN}`,
+    ai: {
+      h: 'The AI works inside your store.',
+      p: 'It writes your product descriptions, translates them, and confirms InstaPay transfers from the screenshot. You sell, it handles the rest.',
+    },
     store: {
       blurb: 'Your online store in minutes, in Arabic and in your own style.',
       cta: 'Open your store',
@@ -122,12 +137,11 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
     },
     account: `One account for both: the same email and password sign you in to ${STORE_EN} and ${CHAT_EN}.`,
     does: {
-      label: 'What we do',
       statement:
         'An Egyptian studio that builds tools and services for business owners, so they sell more and work less.',
     },
     products: {
-      label: 'Our products',
+      h: 'Two products, one account.',
       storeFacts: [
         'Ready-made templates in Arabic',
         'Payments and shipping in one place',
@@ -140,7 +154,6 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       ],
     },
     steps: {
-      label: 'How to start',
       h: 'Three steps and you are live.',
       items: [
         {
@@ -158,7 +171,6 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       ],
     },
     trust: {
-      label: 'Trust and contact',
       h: 'An Egyptian company that speaks your language.',
       items: [
         { h: 'One account', p: 'You sign in to Ebda Store and Ebda Chat with the same account.' },
