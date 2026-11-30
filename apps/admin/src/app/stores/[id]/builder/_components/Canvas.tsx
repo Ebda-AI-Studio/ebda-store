@@ -297,6 +297,7 @@ export function Canvas({
           aria-expanded={menuOpen}
           aria-label={`${t('zoomLabel')}: ${percent}%`}
           data-testid="canvas-zoom"
+          data-ui="canvas"
           onClick={() => setMenuOpen(o => !o)}
           className="pointer-events-auto relative inline-flex h-6 items-center rounded-full border border-border bg-card px-2.5 text-xs font-medium tabular-nums text-foreground transition-colors duration-150 before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-[''] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:before:hidden"
         >
