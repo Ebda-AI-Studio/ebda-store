@@ -4,6 +4,7 @@ import {
   BRAND_STORE_APP_URL,
   validateStoreSlug,
   whatsappUrl,
+  matchStoreSuffix,
 } from '@ebda/shared';
 import type { ResolvedStore } from './store-resolver';
 import { DEMO_HOSTS } from './demo-hosts';
@@ -61,8 +62,8 @@ export function unknownHostLinks(
 export function signupSlugForHost(host: string | null | undefined): string | null {
   if (!host) return null;
   const bare = host.split(':')[0].toLowerCase().replace(/\.$/, '');
-  const suffix = BRAND.domains.storeSuffix;
-  if (!bare.endsWith(suffix)) return null;
+  const suffix = matchStoreSuffix(bare);
+  if (!suffix) return null;
   const label = bare.slice(0, -suffix.length);
   if (!label || label.includes('.')) return null;
   const valid = validateStoreSlug(label);

@@ -8,7 +8,8 @@ import { AdminLayout } from '../../../../components/AdminLayout';
 import { useConfirm } from '../../../../hooks/useConfirm';
 import { Alert } from '../../../../components/Alert';
 import { apiGet, apiPost, apiPut } from '../../../../lib/api';
-import { useCurrentStore } from '../../../../hooks/useCurrentStore';
+import { isForbiddenError, useCurrentStore } from '../../../../hooks/useCurrentStore';
+import { StoreForbiddenNotice } from '../../../../components/StoreForbiddenNotice';
 import { useT } from '@/i18n/useT';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { BRAND } from '@ebda/shared';
@@ -26,7 +27,7 @@ export default function StoreDomainPage() {
   const storeId = params?.id as string;
   const t = useT('domain.page');
   const askConfirm = useConfirm();
-  const { store, isLoading, refetch: refetchStore } = useCurrentStore(storeId);
+  const { store, isLoading, error: storeError, refetch: refetchStore } = useCurrentStore(storeId);
 
   // ----- Domain section state -----
   const [isEditing, setIsEditing] = useState(false);
@@ -263,7 +264,11 @@ export default function StoreDomainPage() {
     return (
       <AdminLayout title={t('title')} subtitle={t('subtitle')} mode="store_admin" storeId={storeId}>
         <div className="mx-auto max-w-4xl p-6">
-          <p className="text-muted-foreground">{t('storeNotFound')}</p>
+          {isForbiddenError(storeError) ? (
+            <StoreForbiddenNotice />
+          ) : (
+            <p className="text-muted-foreground">{t('storeNotFound')}</p>
+          )}
         </div>
       </AdminLayout>
     );
@@ -403,7 +408,7 @@ export default function StoreDomainPage() {
                 // no records at all (undefined/null), not when it returned an
                 // empty array (matches the original `.map() || fallback` behavior).
                 const dnsRows: DnsRecordRow[] = domainStatus?.dnsRecords ?? [
-                  { type: 'CNAME', name: domain, value: `cf${BRAND.domains.storeSuffix}` },
+                  { type: 'CNAME', name: domain, value: BRAND.hosts.customDomainTarget },
                 ];
                 const dnsColumns: DataTableColumn<DnsRecordRow>[] = [
                   {

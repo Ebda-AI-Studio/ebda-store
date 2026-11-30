@@ -147,6 +147,8 @@
       "loadingSubtitle": "Loading...",
       "notFoundTitle": "Store Not Found",
       "notFoundSubtitle": "The requested store could not be found",
+      "forbiddenTitle": "This page is not available to you",
+      "forbiddenSubtitle": "You are not allowed to do this. Ask the store owner for access.",
       "errorTitle": "Error Loading Store",
       "errorSubtitle": "A network error occurred while loading this store",
       "retry": "Retry",
@@ -224,7 +226,7 @@
         "storeName": "Store Name",
         "urlSlug": "URL Slug",
         "slugPlaceholder": "my-store-name",
-        "slugHint": "Your store will be at: {slug}.ebda.app",
+        "slugHint": "Your store will be at: {slug}{suffix}",
         "slugHintPlaceholder": "your-slug",
         "plan": "Plan",
         "status": "Status",
@@ -8567,7 +8569,11 @@
       "seeResults": "See what your store has now",
       "undoHint": "Not happy? Undo the language fix"
     },
-    "fillOnlyNote": "This tool only fills what is empty. It never overwrites what you or the AI already wrote."
+    "fillOnlyNote": "This tool only fills what is empty. It never overwrites what you or the AI already wrote.",
+    "estimate": {
+      "upTo": "{count, plural, one {Up to {count, number, latn} AI call} other {Up to {count, number, latn} AI calls}} for this run",
+      "none": "This run uses no AI calls"
+    }
   },
   "account": {
     "security": {
@@ -8845,6 +8851,11 @@
       "ENQUEUE_FAILED": "The email could not be queued",
       "unsubscribed_by_link": "Unsubscribed from an email link"
     },
+    "colTest": "Test",
+    "testSend": "Send test to me",
+    "testSending": "Sending...",
+    "testSent": "Test email sent to {to}. It carries the real unsubscribe link.",
+    "testSendFailed": "Could not send the test email. Only the store owner can send it.",
     "loadFailed": "Could not load the email log."
   },
   "paymentAbandonments": {
@@ -9770,6 +9781,8 @@
       "instapay": "InstaPay",
       "useInstapay": "Pay by InstaPay",
       "handle": "InstaPay address",
+      "notDue": "Your plan change starts when your current plan ends, so there is nothing to transfer yet. The payment details appear 7 days before then.",
+      "mobile": "InstaPay mobile number (same account)",
       "amount": "Exact amount",
       "reference": "Your reference",
       "copy": "Copy",
@@ -9819,6 +9832,8 @@
     "taxInvoiceSeller": "Tax invoices issued by {name}, tax registration number {trn}.",
     "instapay": {
       "handle": "InstaPay address",
+      "notDue": "Your plan change starts when your current plan ends, so there is nothing to transfer yet. The payment details appear 7 days before then.",
+      "mobile": "InstaPay mobile number (same account)",
       "amount": "Exact amount",
       "reference": "Your reference",
       "copy": "Copy",
@@ -10739,6 +10754,7 @@
     },
     "deletedStore": "Deleted store",
     "viewDocuments": "View documents",
+    "loadMore": "Load more",
     "loading": "Loading…",
     "loadFailed": "Could not load the archive. Please try again.",
     "empty": "No archived documents yet.",
@@ -11301,7 +11317,8 @@
       "FIELDS_CORRECTED": "Details were changed after the automatic read",
       "SAME_IMAGE_USED_BEFORE": "This image was used before",
       "AI_UNAVAILABLE": "Automatic read was unavailable",
-      "SUSPICIOUS_TEXT": "Text on the image reads like an instruction, not a receipt"
+      "SUSPICIOUS_TEXT": "Text on the image reads like an instruction, not a receipt",
+      "PAYMENT_NOT_DUE": "Plan change is not due yet: the transfer is held until 7 days before the current plan ends"
     },
     "review": {
       "status": {
