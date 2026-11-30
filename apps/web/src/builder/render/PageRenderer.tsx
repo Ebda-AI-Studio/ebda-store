@@ -25,6 +25,7 @@ import {
   sectionToLegacy,
 } from '@ebda/shared';
 import { EmptyHeroSlideHint, EmptySectionHint, type EmptySectionKind } from './EmptySectionHint';
+import { HIDDEN_SECTION_STYLES, HiddenSectionPlaceholder } from './HiddenSectionPlaceholder';
 import { ImageTextSection, type ImageTextSettings } from '../sections/ImageTextSection';
 import { NewsletterSection, type NewsletterSettings } from '../sections/NewsletterSection';
 import {
@@ -342,6 +343,15 @@ export function PageRenderer({
   const { language } = useLanguage();
   const { addItem } = useCart();
   const storeUrl = useStoreUrl();
+  // Editor canvas only: which sections were hidden on the previous render, so a section the merchant
+  // just hid/showed animates (200 ms) and nothing animates on load. Null until the first commit.
+  const prevHiddenRef = React.useRef<Set<string> | null>(null);
+  const hiddenNow = editorMode
+    ? definition.sections.filter(n => n.hidden === true).map(n => n.id)
+    : null;
+  React.useEffect(() => {
+    prevHiddenRef.current = hiddenNow ? new Set(hiddenNow) : null;
+  });
 
   const isRtl = language === 'ar';
   const T = getHomepageTemplate(templateId);
@@ -1447,9 +1457,15 @@ export function PageRenderer({
         const rendered = new Set<string>();
         let extraIdx = 0;
         const body: React.ReactNode[] = [];
+        const prevHidden = prevHiddenRef.current;
         const mark = (id: string, node: React.ReactNode) =>
           editorMode ? (
-            <div key={`builder:${id}`} data-builder-id={id} style={{ display: 'contents' }}>
+            <div
+              key={`builder:${id}`}
+              data-builder-id={id}
+              data-builder-revealed={prevHidden?.has(id) ? 'true' : undefined}
+              style={{ display: 'contents' }}
+            >
               {node}
             </div>
           ) : (
@@ -1459,6 +1475,23 @@ export function PageRenderer({
         for (const section of renderableSections(definition).sections) {
           const def = getSectionDefinition(section.type);
           if (!def || def.group !== 'template') continue;
+          if (editorMode && section.hidden === true) {
+            // Builder preview only: a hidden section leaves a selectable placeholder bar. The public
+            // render (editorMode false) never reaches this and still emits nothing for it.
+            if (def.legacyKey === 'extraCarousels') extraIdx++;
+            body.push(
+              <SectionErrorBoundary key={section.id} section={section.id}>
+                {mark(
+                  section.id,
+                  <HiddenSectionPlaceholder
+                    section={section}
+                    animate={prevHidden !== null && !prevHidden.has(section.id)}
+                  />
+                )}
+              </SectionErrorBoundary>
+            );
+            continue;
+          }
           if (def.legacyKey === null) {
             // Document-only sections render straight from the document.
             if (section.hidden === true) continue;
@@ -1545,7 +1578,10 @@ export function PageRenderer({
       {body}
     </>
   ) : editorMode ? (
-    <EditorModeProvider value>{body}</EditorModeProvider>
+    <EditorModeProvider value>
+      <style data-builder-hidden-style>{HIDDEN_SECTION_STYLES}</style>
+      {body}
+    </EditorModeProvider>
   ) : (
     body
   );

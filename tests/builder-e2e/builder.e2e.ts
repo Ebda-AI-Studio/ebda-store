@@ -106,29 +106,23 @@ test('add, reorder (keyboard + buttons), duplicate, hide, delete, autosave', asy
   await page.getByTestId('tree-select-image-text-1').press('Alt+ArrowUp');
   expect((await templateIds(page)).indexOf('image-text-1')).toBe(at - 1);
   // button reorder
-  await page
-    .getByRole('button', {
-      name: L('حرّك صورة مع نص لأعلى', 'Move Image with text up'),
-      exact: true,
-    })
-    .click();
+  await page.getByTestId('tree-row-image-text-1').getByTestId('tree-more').click();
+  await page.getByTestId('tree-menu-up').click();
   expect((await templateIds(page)).indexOf('image-text-1')).toBe(at - 2);
 
   // duplicate, hide, delete
-  await page
-    .getByRole('button', { name: L('تكرار صورة مع نص', 'Duplicate Image with text'), exact: true })
-    .first()
-    .click();
+  await page.getByTestId('tree-row-image-text-1').getByTestId('tree-more').click();
+  await page.getByTestId('tree-menu-duplicate').click();
   await structure(page);
   await expect(page.getByTestId('tree-row-image-text-2')).toBeVisible();
   await page
     .getByTestId('tree-row-image-text-2')
-    .getByRole('button', { name: L('إخفاء صورة مع نص', 'Hide Image with text'), exact: true })
+    .getByRole('button', { name: L('اخفي صورة مع نص', 'Hide Image with text'), exact: true })
     .click();
-  await page
-    .getByTestId('tree-row-image-text-1')
-    .getByRole('button', { name: L('حذف صورة مع نص', 'Remove Image with text'), exact: true })
-    .click();
+  // delete asks once, inline in the more menu
+  await page.getByTestId('tree-row-image-text-1').getByTestId('tree-more').click();
+  await page.getByTestId('tree-menu-delete').click();
+  await page.getByTestId('tree-menu-delete-confirm').click();
   await expect(page.getByTestId('tree-row-image-text-1')).toHaveCount(0);
 
   // autosave reaches the API as a validated draft
@@ -512,7 +506,7 @@ test('publish flushes the draft and publishes it', async ({ page }) => {
   await structure(page);
   await page
     .getByTestId('tree-row-hero')
-    .getByRole('button', { name: L('إخفاء البانر الرئيسي', 'Hide Hero banner'), exact: true })
+    .getByRole('button', { name: L('اخفي البانر الرئيسي', 'Hide Hero banner'), exact: true })
     .click();
   await page.getByTestId('publish').click();
   await expect.poll(async () => (await state(page)).publishes).toBe(1);
@@ -616,7 +610,7 @@ test('a concurrent edit shows the conflict choice; "keep mine" saves over it exp
   await structure(page);
   await page
     .getByTestId('tree-row-hero')
-    .getByRole('button', { name: L('إخفاء البانر الرئيسي', 'Hide Hero banner'), exact: true })
+    .getByRole('button', { name: L('اخفي البانر الرئيسي', 'Hide Hero banner'), exact: true })
     .click();
   await expect(page.getByTestId('conflict-banner')).toBeVisible({ timeout: 15_000 });
   const savesBefore = (await state(page)).saves;
@@ -710,11 +704,11 @@ test('cart page: sections only, the main block is pinned, the canvas loads /cart
   // pinned: a lock, no hide and no remove on the main block; the other row keeps both
   const main = page.getByTestId('tree-row-cart-main');
   await expect(page.getByTestId('tree-pinned-cart-main')).toBeVisible();
-  await expect(main.getByRole('button', { name: /^(إخفاء|Hide) /u })).toHaveCount(0);
-  await expect(main.getByRole('button', { name: /^(حذف|Remove) /u })).toHaveCount(0);
+  await expect(main.getByRole('button', { name: /^(اخفي|Hide) /u })).toHaveCount(0);
+  await expect(main.getByTestId('tree-more')).toHaveCount(0);
   const recs = page.getByTestId('tree-row-cart-recommendations');
-  await expect(recs.getByRole('button', { name: /^(إخفاء|Hide) /u })).toHaveCount(1);
-  await expect(recs.getByRole('button', { name: /^(حذف|Remove) /u })).toHaveCount(1);
+  await expect(recs.getByRole('button', { name: /^(اخفي|Hide) /u })).toHaveCount(1);
+  await expect(recs.getByTestId('tree-more')).toHaveCount(1);
   // the theme belongs to the home document only
   // (sections, ai, history: the AI tab exists since #271) and no theme tab
   await expect(page.getByRole('tab')).toHaveCount(3);

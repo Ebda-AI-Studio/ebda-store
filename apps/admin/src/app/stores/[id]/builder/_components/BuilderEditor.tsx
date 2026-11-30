@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLocale } from 'next-intl';
 import { useToast } from '@ebda/ui';
+import { Redo2, Undo2 } from 'lucide-react';
 import {
   BRAND,
   effectiveTheme,
@@ -122,7 +123,7 @@ export function BuilderEditor({
 }) {
   const t = useT('builder');
   const locale = useLocale();
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { success: toastSuccess, error: toastError, addToast } = useToast();
   const b = useBuilderDocument(storeId, pageKey);
   const isHome = pageKey === 'home';
   const [store, setStore] = useState<StoreInfo | null>(null);
@@ -302,10 +303,21 @@ export function BuilderEditor({
       if (r?.createdId && (action.type === 'addBlock' || action.type === 'duplicateBlock'))
         setSelection({ sectionId: action.sectionId, blockId: r.createdId });
       if (action.type === 'removeSection' && selection?.sectionId === action.id) setSelection(null);
+      if (action.type === 'removeSection' && r && !r.rejected) {
+        // Delete rides the existing undo stack: the toast's button is the same undo as the top bar's.
+        const gone = docRef.current ? locateSection(docRef.current, action.id)?.node : undefined;
+        const def = gone ? getSectionDefinition(gone.type) : undefined;
+        const ar = locale === 'ar';
+        addToast({
+          type: 'success',
+          title: t('tree.removed', { name: (ar ? def?.labelAr : def?.labelEn) ?? '' }),
+          action: { label: t('tree.undoRemoved'), onClick: () => b.undo() },
+        });
+      }
       return r;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reasons is derived from t
-    [b.dispatch, selection, toastError]
+    [b.dispatch, selection, toastError, addToast, locale]
   );
 
   // The latest document, read by the canvas message handler without re-subscribing it.
@@ -614,7 +626,7 @@ export function BuilderEditor({
       say(
         t(move.direction === 'up' ? 'live.movedUp' : 'live.movedDown', {
           name: nameOf(move.node.type),
-          pos: move.pos,
+          n: move.pos,
           total: move.total,
         })
       );
@@ -972,7 +984,7 @@ export function BuilderEditor({
           className="max-lg:ms-auto"
           data-testid="undo"
         >
-          ↶
+          <Undo2 className="h-4 w-4 rtl:-scale-x-100" strokeWidth={1.75} aria-hidden="true" />
         </Button>
         <Button
           variant="ghost"
@@ -984,7 +996,7 @@ export function BuilderEditor({
           title={t('redo')}
           data-testid="redo"
         >
-          ↷
+          <Redo2 className="h-4 w-4 rtl:-scale-x-100" strokeWidth={1.75} aria-hidden="true" />
         </Button>
         <span
           role="status"
@@ -996,8 +1008,8 @@ export function BuilderEditor({
         </span>
         {isHome && (
           <Button
-            variant={galleryOpen ? 'soft' : 'outline'}
-            size="sm"
+            variant="outline"
+            size="md"
             type="button"
             onClick={() => setGalleryOpen(true)}
             aria-haspopup="dialog"
@@ -1008,7 +1020,7 @@ export function BuilderEditor({
           </Button>
         )}
         <Button
-          size="sm"
+          size="md"
           type="button"
           onClick={() => void publish()}
           disabled={b.publishing || b.saveState === 'conflict'}

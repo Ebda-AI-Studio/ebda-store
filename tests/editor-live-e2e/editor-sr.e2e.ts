@@ -240,13 +240,11 @@ for (const lang of ['ar', 'en'] as const) {
       await row(mover).click();
       await row(mover).focus();
       await page.keyboard.press('Alt+ArrowDown');
-      await expect(live(page)).toHaveText(
-        L(/اتنقل القسم .+ لتحت، بقى رقم 4 من/, /Moved .+ down, now 4 of/)
-      );
+      await expect(live(page)).toHaveText(L(/.+ بقى رقم 4 من/, /.+ is now 4 of/));
       await expect(row(mover)).toBeFocused(); // the focus stays on the row that moved
 
       await page.getByTestId('undo').click();
-      await expect(live(page)).toHaveText(L(/لفوق، بقى رقم 3 من/, /up, now 3 of/));
+      await expect(live(page)).toHaveText(L(/بقى رقم 3 من/, /is now 3 of/));
 
       // the last section that can be hidden: an earlier test may have left one hidden ("Show"), a
       // pinned one has no hide button at all
@@ -255,7 +253,7 @@ for (const lang of ['ar', 'en'] as const) {
         if (
           await page
             .getByTestId(`tree-row-${sid}`)
-            .getByRole('button', { name: L(/^إخفاء/, /^Hide/) })
+            .getByRole('button', { name: L(/^اخفي/, /^Hide/) })
             .count()
         ) {
           victim = sid;
@@ -264,18 +262,16 @@ for (const lang of ['ar', 'en'] as const) {
       }
       await page
         .getByTestId(`tree-row-${victim}`)
-        .getByRole('button', { name: L(/^إخفاء/, /^Hide/) })
+        .getByRole('button', { name: L(/^اخفي/, /^Hide/) })
         .first()
         .click();
       await expect(live(page)).toHaveText(L(/اتخبّى القسم/, /^Hid /));
       await page.getByTestId('undo').click();
       await expect(live(page)).toHaveText(L(/اتظهر القسم/, /^Showed /));
 
-      await page
-        .getByTestId(`tree-row-${victim}`)
-        .getByRole('button', { name: L(/^حذف/, /^Remove/) })
-        .first()
-        .click();
+      await page.getByTestId(`tree-row-${victim}`).getByTestId('tree-more').click();
+      await page.getByTestId('tree-menu-delete').click();
+      await page.getByTestId('tree-menu-delete-confirm').click();
       await expect(live(page)).toHaveText(
         L(/اتحذف القسم .+ فاضل \d+ قسم/, /^Removed .+ sections left/)
       );

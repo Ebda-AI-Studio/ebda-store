@@ -2,11 +2,11 @@
 
 /**
  * The accessible disclosure that replaces native <details> in the editor (plan F7): a real button with
- * `aria-expanded` / `aria-controls`, a chevron that rotates (no left/right so it needs no RTL flip), a 150ms ease-out
+ * `aria-expanded` / `aria-controls`, a lucide ChevronDown that rotates 180° over 200ms (no left/right so it needs no RTL flip), a 150ms ease-out
  * height change, off under `prefers-reduced-motion`. Controlled (`open` + `onOpenChange`) or uncontrolled.
  */
 import { useId, useState, type ReactNode } from 'react';
-import { Chevron } from './Field';
+import { ChevronDown } from 'lucide-react';
 import { cn } from '@ebda/ui/cn';
 
 export function Disclosure({
@@ -56,10 +56,11 @@ export function Disclosure({
           <span>{title}</span>
           {badge}
         </span>
-        <Chevron
+        <ChevronDown
           aria-hidden="true"
+          strokeWidth={1.75}
           className={cn(
-            'h-4 w-4 shrink-0 text-muted-ink transition-transform duration-150 motion-reduce:transition-none',
+            'h-4 w-4 shrink-0 text-muted-ink transition-transform duration-200 motion-reduce:transition-none',
             isOpen && 'rotate-180'
           )}
         />

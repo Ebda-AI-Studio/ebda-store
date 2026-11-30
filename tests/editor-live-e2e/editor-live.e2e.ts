@@ -157,7 +157,7 @@ test.describe.serial('visual builder on the real stack', () => {
     expect(target).not.toBe('');
     await page
       .getByTestId(`tree-row-${target}`)
-      .getByRole('button', { name: /^إخفاء / })
+      .getByRole('button', { name: /^اخفي / })
       .click();
     // a hidden section renders nothing (a legacy-backed one keeps an empty marker)
     const marker = frame.locator(`[data-builder-id="${target}"]`);

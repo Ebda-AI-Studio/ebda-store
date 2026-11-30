@@ -10941,8 +10941,8 @@
       "removed": "Removed {name}, {total} sections left",
       "hidden": "Hid {name}",
       "shown": "Showed {name}",
-      "movedUp": "Moved {name} up, now {pos} of {total}",
-      "movedDown": "Moved {name} down, now {pos} of {total}"
+      "movedUp": "{name} is now {n} of {total}",
+      "movedDown": "{name} is now {n} of {total}"
     },
     "canvas": {
       "title": "Store preview",
@@ -10962,7 +10962,17 @@
       "hide": "Hide {name}",
       "duplicate": "Duplicate {name}",
       "remove": "Remove {name}",
-      "pinned": "{name} is the core of this page, it can move but not be removed"
+      "pinned": "This section is fixed in the template",
+      "hiddenTag": "Hidden",
+      "more": "Options for {name}",
+      "menuUp": "Move up",
+      "menuDown": "Move down",
+      "menuDuplicate": "Duplicate",
+      "menuDelete": "Delete",
+      "menuDeleteConfirm": "Sure? Delete",
+      "menuDeleteCancel": "Cancel",
+      "removed": "Removed {name}",
+      "undoRemoved": "Undo"
     },
     "addSection": {
       "title": "Add a section",

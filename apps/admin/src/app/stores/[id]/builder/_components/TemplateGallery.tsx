@@ -12,6 +12,7 @@
 import { Button } from '@/components/ui/Button';
 import { navItemClasses } from '@/components/ui/tokens';
 import { useEffect, useId, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import { useLocale } from 'next-intl';
 import {
   TEMPLATE_FAMILIES,
@@ -154,7 +155,7 @@ export function TemplateGallery({
                     />
                     {isCurrent && (
                       <span className="absolute start-2 top-2 inline-flex h-6 items-center gap-1 rounded-full bg-card px-2 text-xs font-semibold text-primary-ink shadow-sm">
-                        <span aria-hidden="true">✓</span>
+                        <Check className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                         {t('currentBadge')}
                       </span>
                     )}
