@@ -110,7 +110,7 @@ export function pagePath(locale: Locale, page: PageSlug): string {
 export const absoluteUrl = (p: string) =>
   `${SITE_URL}${p === '/' ? '/' : p + '/'}`.replace(/\/\/$/, '/');
 
-/** Section ids of /store, in page order (approved audit S3, 2026-11-30): hero + fact strip + the payment/shipping logo strip are rendered by
+/** Section ids of /store, in page order (approved audit S3, 2026-11-30): hero + fact strip are rendered by
  *  Home itself, then how it works (the story: the Dahab store assembling in an iPhone, Ruling STORE-IPHONE-1), the templates, everything to sell
  *  (features + capabilities), the AI band, the 3D product page, pricing, FAQ, close. */
 export const SECTION_ORDER = [

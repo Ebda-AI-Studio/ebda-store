@@ -14,6 +14,7 @@ import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
 import staffRoutes from '@api/routes/staff.routes';
 import affiliateRoutes from '@api/routes/affiliate.routes';
 import notificationRoutes from '@api/routes/notification.routes';
+import adminRoutes from '@api/routes/admin.routes';
 import { requireRecentLogin, STEP_UP_MAX_AGE_SECONDS } from '@api/middleware/require-mfa';
 import { rejectImpersonated } from '@api/middleware/auth';
 
@@ -77,6 +78,24 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     router: affiliateRoutes,
     method: 'post',
     path: '/:storeId/affiliates/:id/payouts',
+  },
+  {
+    family: 'admin users (role change / owner invite / removal)',
+    router: adminRoutes,
+    method: 'post',
+    path: '/users',
+  },
+  {
+    family: 'admin users (role change / owner invite / removal)',
+    router: adminRoutes,
+    method: 'put',
+    path: '/users/:id',
+  },
+  {
+    family: 'admin users (role change / owner invite / removal)',
+    router: adminRoutes,
+    method: 'delete',
+    path: '/users/:id',
   },
   {
     family: 'notification channels',

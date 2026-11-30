@@ -1932,42 +1932,6 @@ html[lang='ar'] .legal-doc p {
   padding-top: 24px;
   border-top: 1px solid var(--line);
 }
-.mark img {
-  display: block;
-  height: 26px;
-  width: auto;
-  max-width: 140px;
-  object-fit: contain;
-  /* one ink for every mark; the brand colours return on hover */
-  filter: brightness(0);
-  opacity: 0.72;
-  transition:
-    filter 0.35s var(--ease),
-    opacity 0.35s var(--ease);
-}
-.mark[data-logo='instapay'] img {
-  height: 34px;
-}
-.mark[data-logo='aramex'] img {
-  height: 21px;
-}
-.mark[data-logo='paymob'] img,
-.mark[data-logo='kashier'] img {
-  height: 24px;
-}
-.mark:hover img {
-  filter: none;
-  opacity: 1;
-}
-.mark-icon {
-  color: var(--accent-text);
-}
-@media (prefers-reduced-motion: reduce) {
-  .mark img {
-    transition: none;
-  }
-}
-
 /* ---------- full plan comparison, collapsed behind a summary ---------- */
 .compare-details {
   margin-top: 40px;

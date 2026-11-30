@@ -1,5 +1,4 @@
 import { Fragment } from 'react';
-import { BRAND } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
@@ -32,30 +31,6 @@ import { AiNative } from './AiNative';
 
 /** The hero phone shows the last story frame: the finished store. */
 const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
-
-function ProviderIcon({ kind }: { kind: 'cash' | 'truck' }) {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className="mark-icon">
-      {kind === 'cash' ? (
-        <path
-          d="M3 7h18v10H3zM7 7a4 4 0 0 1-4 4m14-4a4 4 0 0 0 4 4M7 17a4 4 0 0 0-4-4m14 4a4 4 0 0 1 4-4M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-      ) : (
-        <path
-          d="M2 6h12v10H2zM14 9h4l3 3v4h-7M6.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-      )}
-    </svg>
-  );
-}
 
 function Section({
   id,
@@ -323,45 +298,6 @@ export function Home({ locale }: { locale: Locale }) {
                 </div>
               </Phone>
             </div>
-          </div>
-        </section>
-        <section className="strip" aria-label={c.hero.stripLabel}>
-          <div className="wrap">
-            {(
-              [
-                [c.providers.payLabel, c.providers.pay],
-                [c.providers.shipLabel, c.providers.ship],
-              ] as const
-            ).map(([label, list]) => (
-              <div key={label} className="strip-row">
-                <p className="strip-label">{label}</p>
-                <ul className="strip-logos">
-                  {list.map(p => (
-                    <li key={p.name} className="mark" data-logo={p.logo ?? 'icon'}>
-                      {p.logo ? (
-                        <img
-                          src={`/logos/${p.logo}.webp`}
-                          alt={p.name}
-                          height={28}
-                          width={96}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      ) : (
-                        <>
-                          <ProviderIcon kind={p.icon ?? 'cash'} />
-                          <span>{p.name}</span>
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-            <p className="muted small">
-              {c.providers.activation} {c.providers.ask}{' '}
-              <a href={`mailto:${BRAND.supportEmail}`}>{c.providers.askLink}</a>
-            </p>
           </div>
         </section>
         <ScrollFx />

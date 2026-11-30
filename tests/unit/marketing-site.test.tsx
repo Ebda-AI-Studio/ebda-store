@@ -295,25 +295,10 @@ describe('marketing honesty', () => {
     expect(section(en)).toContain('Start with Growth');
     expect(section(ar)).toContain('ابدأ بباقة النمو');
   });
-  it('presents every payment and shipping provider as available, with no "coming soon" anywhere', () => {
+  it('has no payment/shipping logo strip (Ahmad 2026-11-30) and no "coming soon" in pricing', () => {
     for (const html of [en, ar]) {
-      const pay = html.match(/<section class="strip".*?<\/section>/s)![0];
-      for (const logo of [
-        'paymob',
-        'kashier',
-        'fawrypay',
-        'instapay',
-        'bosta',
-        'shipblu',
-        'mylerz',
-        'aramex',
-      ])
-        expect(pay).toContain(`/logos/${logo}.webp`);
-      // Transparent marks in one ink: no tiles or cards behind them.
-      expect(pay).not.toMatch(/class="plate/);
-      expect(pay).toMatch(/Cash on delivery|الدفع عند الاستلام/);
-      expect(pay).toMatch(/Your own delivery|توصيل بنفسك/);
-      expect(pay).toContain('mailto:ahlan@ebda.app');
+      expect(html).not.toContain('id="payments"');
+      expect(html).not.toContain('/logos/');
     }
     // "coming soon" now exists, honestly, for registry items (capability-registry.ts), but never in the
     // payments or pricing sections, and never as the pricing placeholder
@@ -321,11 +306,10 @@ describe('marketing honesty', () => {
       [en, /coming soon/i],
       [ar, /قريبًا/],
     ] as const)
-      for (const re of [
-        /<section class="strip".*?<\/section>/s,
-        /<section id="pricing".*?<\/section>/s,
-      ]) {
-        expect(html.match(re)![0]).not.toMatch(soon);
+      for (const id of ['pricing']) {
+        expect(html.match(new RegExp(`<section id="${id}".*?</section>`, 's'))![0]).not.toMatch(
+          soon
+        );
       }
     expect(ar).not.toContain('السعر قريب');
   });

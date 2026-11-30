@@ -125,6 +125,10 @@ export const BANNED_BUNDLE_INPUTS = [
     re: /node_modules\/zod\/v4\/locales\/(?!en\.js$|index\.js$)[^/]+$/,
     why: 'zod non-English locales (a value import of the `zod` root namespace; apps/api/src/cf/stubs/zod-root.ts, Ruling BUNDLE-BUDGET-9)',
   },
+  {
+    re: /\/cf\/modules\/barcode-shape-masks\.mjs$/,
+    why: 'the barcode shape masks (94 KB of base64) bundled into worker.js; they ship as apps/api/src/cf/modules/barcode-shape-masks.mjs, loaded on first use (design note docs/design/api-bundle-barcode-masks-lazy-module.md)',
+  },
 ];
 
 /** Verdict on the esbuild metafile of the dry-run: one problem per banned input class present in worker.js. */

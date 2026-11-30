@@ -23,7 +23,7 @@ const one = (stub: Stub, sql: string) =>
 const now = Date.now();
 
 /** Delivered COD order: 2 tees at 5000 (10000) + 6000 shipping = 16000, paid, with its sale + COGS entries posted. */
-async function seed(store: string) {
+async function seed(store: string, oid = 'o1') {
   const stub = stubFor(store);
   await op(stub, store, 'cancel', { orderId: 'nope' }); // binds the store (a refusal, nothing written)
   await runInDurableObject(stub, (_i, s) => {
@@ -39,17 +39,20 @@ async function seed(store: string) {
     );
     x(
       `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, discount, tax, shipping, total, wallet_amount, shipping_address, billing_address, delivered_at, updated_at, created_at)
-       VALUES ('o1', ?, 'cust', 'ORD-1', 'delivered', 'paid', 10000, 0, 0, 6000, 16000, 0, '{}', '{}', ?, ?, ?)`,
+       VALUES (?, ?, 'cust', 'ORD-1', 'delivered', 'paid', 10000, 0, 0, 6000, 16000, 0, '{}', '{}', ?, ?, ?)`,
+      oid,
       store,
       now - 1000,
       now - 1000,
       now - 5000
     );
     x(
-      `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total, cost_price) VALUES ('i1', 'o1', 'p1', 'Tee', 2, 5000, 10000, 2000)`
+      `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total, cost_price) VALUES ('i1', ?, 'p1', 'Tee', 2, 5000, 10000, 2000)`,
+      oid
     );
     x(
-      `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES ('pay1', 'o1', 'cod', 'completed', 16000, ?, ?)`,
+      `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES ('pay1', ?, 'cod', 'completed', 16000, ?, ?)`,
+      oid,
       now,
       now
     );
@@ -72,15 +75,15 @@ async function seed(store: string) {
         t
       );
   });
-  expect(val(await op(stub, store, 'journalSale', { orderId: 'o1' })).posted).toBe(true);
+  expect(val(await op(stub, store, 'journalSale', { orderId: oid })).posted).toBe(true);
   return stub;
 }
 
 /** A completed cash return of `qty` units of the tee (what a refund by line records). */
-async function returnLine(stub: Stub, store: string, qty: number): Promise<string> {
+async function returnLine(stub: Stub, store: string, qty: number, oid = 'o1'): Promise<string> {
   const returnId = val(
     await op(stub, store, 'returnCreate', {
-      orderId: 'o1',
+      orderId: oid,
       customerId: 'cust',
       type: 'return',
       reason: 'wrong size',
@@ -217,5 +220,140 @@ describe('refund journal books exactly the refunded amount (workerd + DO)', () =
       expect(await net(stub, '4010')).toBe(6000);
       await balanced(stub);
     }
+  });
+
+  // Live defect (P1): the COGS lookup used `LIKE '<orderId>:partial:%:cogs'`, 51 bytes for a uuid order id; workerd rejects a
+  // LIKE pattern over 50 bytes, the throw rolled the whole transaction back and the refund booked nothing. Short test ids
+  // ('o1') never reached the limit, so this case uses real uuids.
+  it('real 36-char uuid order id: every line returned (shipping kept) books 12000 refund plus the COGS reversal, once', async () => {
+    const store = 'rj-uuid';
+    const oid = crypto.randomUUID();
+    const stub = await seed(store, oid);
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(`UPDATE orders SET total = 18000, shipping = 8000 WHERE id = ?`, oid);
+      s.storage.sql.exec(`UPDATE payments SET amount = 18000 WHERE order_id = ?`, oid);
+    });
+    // seed() booked the sale at 16000; re-book it at the 18000 order total
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(`DELETE FROM journal_lines`);
+      s.storage.sql.exec(`DELETE FROM journal_entries`);
+    });
+    val(await op(stub, store, 'journalSale', { orderId: oid }));
+    // return all lines, refund 12000 of 18000 (shipping kept): the returns row carries the refunded amount
+    const returnId = await returnLine(stub, store, 2, oid);
+    await runInDurableObject(stub, (_i, s) =>
+      s.storage.sql.exec(`UPDATE returns SET refund_amount = 12000 WHERE id = ?`, returnId)
+    );
+    expect(oid).toHaveLength(36);
+    const call = async () => val(await op(stub, store, 'journalRefund', { orderId: oid }));
+    await call();
+    const entries = (suffix: string) =>
+      runInDurableObject(
+        stub,
+        (_i, s) =>
+          s.storage.sql
+            .exec(
+              `SELECT id FROM journal_entries WHERE source_id = ?`,
+              `${oid}:partial:${returnId}${suffix}`
+            )
+            .toArray().length
+      );
+    expect(await entries('')).toBe(1);
+    const refund = await runInDurableObject(stub, (_i, s) =>
+      s.storage.sql
+        .exec(
+          `SELECT a.code AS code, l.debit AS debit, l.credit AS credit FROM journal_lines l
+             JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id
+            WHERE e.source_id = ? ORDER BY l.debit DESC`,
+          `${oid}:partial:${returnId}`
+        )
+        .toArray()
+    );
+    expect(refund.reduce((t, r) => t + Number(r.debit), 0)).toBe(12000);
+    expect(refund.find(r => Number(r.credit) === 12000)?.code).toBe('1020');
+    // split by what the sale booked: 10000 items + 2000 of the 8000 shipping
+    expect(refund.filter(r => Number(r.debit) > 0).map(r => [r.code, Number(r.debit)])).toEqual([
+      ['4000', 10000],
+      ['4010', 2000],
+    ]);
+    const cogs = await one(
+      stub,
+      `SELECT COUNT(*) AS n FROM journal_entries WHERE source_id = '${oid}:partial:settle:cogs'`
+    );
+    expect(cogs).toBe(1);
+    const total = () => one(stub, `SELECT COUNT(*) AS n FROM journal_entries`);
+    const before = await total();
+    await call();
+    expect(await total()).toBe(before);
+    await balanced(stub);
+  });
+
+  it('root cause on workerd: a 51-byte LIKE pattern (uuid + ":partial:%:cogs") is refused', async () => {
+    const stub = stubFor('rj-like-limit');
+    const run = (len: number) =>
+      runInDurableObject(
+        stub,
+        (_i, st) => st.storage.sql.exec(`SELECT 'x' LIKE ? AS n`, 'a'.repeat(len)).one().n
+      );
+    expect(await run(50)).toBe(0);
+    await expect(run(36 + ':partial:%:cogs'.length)).rejects.toThrow(/pattern too complex/);
+  });
+
+  // Same limit, second site (loyalty.ts partialRevoked): `LIKE 'refund-revoke:<earnTxId>:p:%'` was 54 bytes for a uuid earn id and
+  // ran on the second refund of an order that earned points (a partial revoke row exists), so the refund op threw instead of taking the points back.
+  it('real uuid ids: a refund takes back the points the order earned (no 50-byte LIKE failure)', async () => {
+    const store = 'rj-loyalty';
+    const oid = crypto.randomUUID();
+    const stub = await seed(store, oid);
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(
+        `UPDATE store_config SET loyalty_enabled = 1, loyalty_settings = ? WHERE store_id = ?`,
+        JSON.stringify({
+          pointsPerEgp: 1,
+          expirationMonths: 12,
+          minRedeemPoints: 1,
+          maxRedeemPercent: 100,
+        }),
+        store
+      );
+      s.storage.sql.exec(
+        `INSERT OR IGNORE INTO customers (id, store_id, first_name, last_name) VALUES ('cust', ?, 'A', 'B')`,
+        store
+      );
+    });
+    const earned = val(
+      await op(stub, store, 'loyaltyEarn', {
+        customerId: 'cust',
+        orderId: oid,
+        featureEnabled: true,
+      })
+    );
+    expect(earned.pointsEarned).toBeGreaterThan(0);
+    // a first partial refund already took 10 points (the LIKE only runs when an adjust row exists for the order)
+    await runInDurableObject(stub, (_i, s) => {
+      const earn = s.storage.sql
+        .exec(
+          `SELECT id FROM loyalty_transactions WHERE order_id = ? AND type = 'earn_purchase'`,
+          oid
+        )
+        .one().id as string;
+      s.storage.sql.exec(
+        `INSERT INTO loyalty_transactions (id, store_id, customer_id, order_id, type, points, description, created_at)
+         VALUES (?, ?, 'cust', ?, 'adjust', -10, ?, ?)`,
+        crypto.randomUUID(),
+        store,
+        oid,
+        `refund-revoke:${earn}:p:ret-1`,
+        now
+      );
+      s.storage.sql.exec(
+        `UPDATE loyalty_points SET points = points - 10 WHERE customer_id = 'cust'`
+      );
+    });
+    const rev = val(await op(stub, store, 'loyaltyReverseEarned', { orderId: oid }));
+    expect(rev.pointsReversed).toBe(earned.pointsEarned - 10);
+    expect(
+      await one(stub, `SELECT points AS n FROM loyalty_points WHERE customer_id = 'cust'`)
+    ).toBe(0);
   });
 });
