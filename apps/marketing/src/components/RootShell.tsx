@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import Script from 'next/script';
-import { IBM_Plex_Mono, IBM_Plex_Sans_Arabic } from 'next/font/google';
+import { IBM_Plex_Sans_Arabic } from 'next/font/google';
 import { BRAND } from '@ebda/shared/brand';
 import { type Locale } from '../lib/site';
 import { EbdaTracking } from './EbdaTracking';
@@ -22,14 +22,6 @@ const plex = IBM_Plex_Sans_Arabic({
   weight: ['400', '500', '600'],
 });
 
-/** The technical cue (eyebrows, numbers, step times): IBM Plex Mono 400/500, self-hosted like the sans (Ruling MKT-DESIGN-V2). */
-const mono = IBM_Plex_Mono({
-  subsets: ['latin'],
-  variable: '--nf-mono',
-  display: 'swap',
-  weight: ['400', '500'],
-});
-
 /** Brand tokens come from BRAND (single source of truth); everything else lives in globals.css. */
 const tokens = {
   '--night': BRAND.colors.night,
@@ -37,7 +29,6 @@ const tokens = {
   '--lift': BRAND.colors.lift,
   '--font-ar': 'var(--nf-ar), ui-sans-serif, system-ui, sans-serif',
   '--font-sans': 'var(--nf-ar), ui-sans-serif, system-ui, sans-serif',
-  '--font-mono': 'var(--nf-mono), ui-monospace, SFMono-Regular, Menlo, monospace',
 } as CSSProperties;
 
 /** `<html>` shell per locale (Arabic RTL default, English LTR). */
@@ -51,7 +42,7 @@ export function RootShell({ locale, children }: { locale: Locale; children: Reac
       // animated, races the router's own scrollIntoView and a page can open at its footer.
       data-scroll-behavior="smooth"
       style={tokens}
-      className={`${plex.variable} ${mono.variable}`}
+      className={plex.variable}
     >
       <body>
         {children}
