@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { applyD1Migrations } from 'cloudflare:test';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
-import { accessToken, authState } from './helpers';
+import { accessToken, authState, identityAccessToken } from './helpers';
 
 const e = env as unknown as {
   API: { fetch(u: string, i?: RequestInit): Promise<Response> };
@@ -123,7 +123,8 @@ describe.skipIf(e.E2E_DB === '1')('S3-M1 manual subscription refund / void', () 
     storeId = ((await made.json()) as { id: string }).id;
     for (const u of ['super-msr', 'owner-msr'])
       await authState(`user:tv:${u}`, [['set', `user:tv:${u}`, '0', {}]]);
-    su = await accessToken({ userId: 'super-msr', jti: 'j-msr-su', role: 'super_admin' });
+    // fresh super admin identity session: the refund routes sit behind requireRecentLogin (STAMP-CLASSES-1)
+    su = await identityAccessToken({ sub: 'super-msr', stores: [], pa: 'super_admin' });
     adminTok = await accessToken({
       userId: 'owner-msr',
       jti: 'j-msr-o',
