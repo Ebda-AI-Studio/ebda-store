@@ -532,7 +532,7 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
           { ...plans[0], code: 'growth' },
         ],
         plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
-        billing: { ...instapayChosen, pendingPlanCode: null, billingInterval: 'monthly' },
+        billing: { ...instapayChosen, pendingPlanCode: null },
       })
     );
     apiPost.mockImplementation(async (url: string) => ({
