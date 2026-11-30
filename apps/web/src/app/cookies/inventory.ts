@@ -41,11 +41,11 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     kind: 'cookie',
     consent: 'marketing',
     en: {
-      what: 'Set only after you press Accept. When you arrive through an affiliate link (a link with ?ref=), it keeps the referral code so the referrer can be credited. If you reject, or have not chosen yet, it is not set and the visit is not reported to the referrer. If you press Accept later on the same visit, it is set then. It holds only the referral code.',
+      what: 'Set only after you press Accept. When you arrive through an affiliate link (a link with ?ref=), it keeps the referral code on this device, and the visit through the link is reported to the referrer. If you reject, or have not chosen yet, it is not set and the visit is not reported. If you press Accept on the same visit, it is set then, even if you have clicked on since. It holds only the referral code.',
       life: '30 days',
     },
     ar: {
-      what: 'لا يوضع إلا بعد أن تضغط «قبول». عندما تصل عبر رابط إحالة (رابط يحمل ?ref=) يحفظ كود الإحالة ليُنسب الطلب إلى صاحب الرابط. وإذا رفضت، أو لم تختر بعد، فلا يوضع ولا تُبلَّغ الزيارة إلى صاحب الرابط. وإذا ضغطت «قبول» لاحقًا في الزيارة نفسها فيوضع حينها. ولا يحتوي إلا على كود الإحالة.',
+      what: 'لا يوضع إلا بعد أن تضغط «قبول». عندما تصل عبر رابط إحالة (رابط يحمل ?ref=) يحفظ كود الإحالة على هذا الجهاز، وتُبلَّغ الزيارة عبر الرابط إلى صاحب الرابط. وإذا رفضت، أو لم تختر بعد، فلا يوضع ولا تُبلَّغ الزيارة. وإذا ضغطت «قبول» في الزيارة نفسها فيوضع حينها، حتى لو انتقلت إلى صفحة أخرى. ولا يحتوي إلا على كود الإحالة.',
       life: '30 يومًا',
     },
   },
@@ -61,6 +61,20 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     ar: {
       what: 'يُبقيانك مسجّلًا في حسابك. لا يوضعان إلا إذا سجّلت الدخول، وتضعهما خدمة ابدأ ستور على api.ebda.app (وليس صفحة المتجر نفسها)، ولا تستطيع نصوص الصفحة قراءتهما.',
       life: 'حتى سنة',
+    },
+  },
+  {
+    id: 'preview-draft',
+    name: 'force-preview-draft',
+    kind: 'cookie',
+    consent: 'none',
+    en: {
+      what: 'Set only when the store owner previews unpublished changes inside the store editor, so the preview shows the draft. A shopper does not get it, and it is not readable by scripts on the page.',
+      life: '1 hour',
+    },
+    ar: {
+      what: 'لا يوضع إلا عندما يعاين صاحب المتجر تعديلات غير منشورة داخل محرر المتجر، ليعرض المعاينة المسودة. ولا يصل إلى المتسوق، ولا تستطيع نصوص الصفحة قراءته.',
+      life: 'ساعة واحدة',
     },
   },
   {
@@ -174,11 +188,11 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     kind: 'session',
     consent: 'none',
     en: {
-      what: 'Short-lived notes for what you are doing in this tab: the checkout form draft, a coupon code you applied, the list you came from, a token to view your order, the email waiting for verification, and a cart-restore token from a reminder link.',
+      what: 'Short-lived notes for what you are doing in this tab, kept in this tab only and never sent anywhere by themselves: the checkout form draft (it holds the name, phone, email and address you have typed so far), a coupon code you applied, the list you came from, a token to view your order, the email waiting for verification, and a cart-restore token from a reminder link.',
       life: TAB.en,
     },
     ar: {
-      what: 'ملاحظات قصيرة العمر لما تفعله في هذا التبويب: مسودة نموذج الدفع، وكود الخصم الذي طبّقته، والقائمة التي جئت منها، ورمز عرض طلبك، والبريد المنتظر للتحقق، ورمز استعادة السلة من رابط التذكير.',
+      what: 'ملاحظات قصيرة العمر لما تفعله في هذا التبويب، تبقى في هذا التبويب فقط ولا تُرسل إلى أي جهة من تلقاء نفسها: مسودة نموذج الدفع (وفيها الاسم والهاتف والبريد والعنوان الذي كتبته حتى الآن)، وكود الخصم الذي طبّقته، والقائمة التي جئت منها، ورمز عرض طلبك، والبريد المنتظر للتحقق، ورمز استعادة السلة من رابط التذكير.',
       life: TAB.ar,
     },
   },

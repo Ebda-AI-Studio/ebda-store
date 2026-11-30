@@ -216,7 +216,19 @@ describe('storefront /cookies is pinned to the code (source-derived)', () => {
         used.add(id);
       }
     used.add('auth'); // set by the API, scanned below
+    used.add('preview-draft'); // set by the middleware, scanned below
     expect([...ids].filter(i => !used.has(i))).toEqual([]); // no inventory entry without a writer
+  });
+
+  it('middleware cookie writes (force-language, force-preview-draft) are mapped too', () => {
+    const mw = readFileSync(path.join(ROOT, 'apps/web/middleware.ts'), 'utf8');
+    expect(mw.match(/\.cookies\.set\(/g)?.length).toBe(5);
+    expect(mw.match(/cookies\.set\('force-language'/g)?.length).toBe(3);
+    expect(mw.match(/cookies\.set\('force-preview-draft'/g)?.length).toBe(2);
+    expect(mw).toContain('maxAge: 3600'); // preview-draft: 1 hour
+    const byId = Object.fromEntries(COOKIE_INVENTORY.map(e => [e.id, e]));
+    expect(byId['preview-draft'].en.life).toBe('1 hour');
+    expect(byId['preview-draft'].name).toBe('force-preview-draft');
   });
 
   it('API res.cookie sites are exactly the listed ones (the auth cookies the page names)', () => {
@@ -234,6 +246,7 @@ describe('storefront /cookies is pinned to the code (source-derived)', () => {
         .filter(([, v]) => v.ids.includes(e.id))
         .map(([f]) => f);
       if (e.id === 'auth') files.push('apps/api/src/routes/auth.routes.ts');
+      if (e.id === 'preview-draft') files.push('apps/web/middleware.ts');
       const src = files.map(f => readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
       for (const piece of e.name.split(',').map(x => x.trim())) {
         const key = base(piece);
@@ -304,6 +317,7 @@ describe('storefront /cookies indexability', () => {
   it('is noindex, left out of the sitemap, and served under both prefixes (LOCALE_SERVED_ROOTS)', async () => {
     const page = readFileSync(path.join(ROOT, WEB, 'app/cookies/page.tsx'), 'utf8');
     expect(page).toContain('robots: { index: false, follow: true }');
+    expect(page).toContain('alternates: undefined'); // noindex: no canonical / hreflang from the helper either
     const map = readFileSync(path.join(ROOT, WEB, 'app/sitemap.ts'), 'utf8');
     expect(map).not.toContain("'/cookies'");
     const lp = await import('../../apps/web/src/lib/locale-paths');

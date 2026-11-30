@@ -12,6 +12,8 @@ export function generateMetadata(): Promise<Metadata> {
     // A platform notice served under both language prefixes like cart/checkout (LOCALE_SERVED_ROOTS): it is linked from
     // every footer but is not a landing page, so it stays out of the sitemap and out of the index (nothing to canonicalise).
     robots: { index: false, follow: true },
+    // noindex: no canonical or hreflang either (the helper would add them on a locale-prefixed request)
+    alternates: undefined,
   });
 }
 

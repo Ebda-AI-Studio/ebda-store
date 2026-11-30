@@ -21,13 +21,39 @@ const AFFILIATE_COOKIE = 'affiliate_ref';
 // pq-allow(unused-export): pinned against the cookie notice in tests/unit/legal-followups-1130.test.tsx
 export const AFFILIATE_COOKIE_DAYS = 30;
 
-/** A code seen before consent. Memory only: it dies with the page. */
+/** A code seen before consent, with the store it was seen on. Memory only: it dies with the page. */
 let pendingRef: string | null = null;
+let pendingStoreId: string | null = null;
 
 /** Test hook: forget the in-memory code. */
 // pq-allow(unused-export): test seam, imported by tests/unit/affiliate-consent.test.tsx
 export function __resetPendingAffiliateRef(): void {
   pendingRef = null;
+  pendingStoreId = null;
+}
+
+function register(storeId: string, ref: string): void {
+  // keepalive: the first Accept reloads the page right after, and a plain fetch would be cancelled by the reload.
+  fetch(`${API_URL}/public/${storeId}/affiliates/track?ref=${encodeURIComponent(ref)}`, {
+    method: 'GET',
+    keepalive: true,
+  }).catch(() => {});
+}
+
+/**
+ * Called by ConsentContext.setConsent when the shopper presses Accept, BEFORE its page reload: the in-memory code would
+ * not survive the reload, so a code seen earlier in the visit (an in-app navigation since ?ref) is written now. Only ever
+ * called on Accept; nothing was stored before.
+ */
+export function flushPendingAffiliateRef(): void {
+  if (typeof document === 'undefined' || !pendingRef || !pendingStoreId) return;
+  const ref = pendingRef;
+  const storeId = pendingStoreId;
+  pendingRef = null;
+  pendingStoreId = null;
+  if (hasCookie()) return;
+  writeAffiliateCookie(ref);
+  register(storeId, ref);
 }
 
 function hasCookie(): boolean {
@@ -65,20 +91,22 @@ export function useAffiliateReferral(): void {
     if (!marketing) {
       // Withdrawn or rejected: the cookie goes. A code in the URL is held in memory for a later Accept.
       if (decided && hasCookie()) clearAffiliateCookie();
-      if (urlRef) pendingRef = urlRef;
+      if (urlRef) {
+        pendingRef = urlRef;
+        pendingStoreId = storeId;
+      }
       return;
     }
     const ref = urlRef ?? pendingRef;
     if (!ref) return;
     if (hasCookie()) {
       pendingRef = null;
+      pendingStoreId = null;
       return; // already tracked: keep the first code for its 30 days
     }
     writeAffiliateCookie(ref);
     pendingRef = null;
-    // Register the click server-side (fire-and-forget); tracking must never break the page.
-    fetch(`${API_URL}/public/${storeId}/affiliates/track?ref=${encodeURIComponent(ref)}`, {
-      method: 'GET',
-    }).catch(() => {});
+    pendingStoreId = null;
+    register(storeId, ref); // fire-and-forget; tracking must never break the page
   }, [storeId, urlRef, marketing, decided]);
 }
