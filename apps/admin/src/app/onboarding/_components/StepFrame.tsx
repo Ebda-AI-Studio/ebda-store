@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { STEP_ORDER, type StepKey } from './types';
 
-export interface StepPrimary {
+interface StepPrimary {
   /** Defaults to `onboarding.flow.next` (Continue). */
   label?: string;
   onClick?: () => void;
