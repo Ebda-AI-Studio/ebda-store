@@ -224,7 +224,7 @@
         "storeName": "Store Name",
         "urlSlug": "URL Slug",
         "slugPlaceholder": "my-store-name",
-        "slugHint": "Your store will be at: {slug}.ebda.app",
+        "slugHint": "Your store will be at: {slug}{suffix}",
         "slugHintPlaceholder": "your-slug",
         "plan": "Plan",
         "status": "Status",
