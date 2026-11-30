@@ -45,9 +45,9 @@ export async function bulkCollectCodPostgres(
     const flipped: CodBulkResult['flipped'] = [];
     const receipts: CodReceiptOutcome[] = [];
     for (const o of payable) {
-      if (o.paymentStatus !== 'paid') {
+      if (o.paymentStatus === 'unpaid') {
         const won = await tx.order.updateMany({
-          where: { id: o.id, storeId, paymentStatus: { not: 'paid' } },
+          where: { id: o.id, storeId, paymentStatus: 'unpaid' },
           data: {
             paymentStatus: 'paid',
             ...(o.status === 'pending' ? { status: 'confirmed' } : {}),
@@ -66,7 +66,7 @@ export async function bulkCollectCodPostgres(
         receipts.push(
           await FiscalDocumentService.issueOnCodPaymentTolerant(storeId, o.id, o.orderNumber)
         );
-      } else if (!numbered.has(o.id)) {
+      } else if (o.paymentStatus === 'paid' && !numbered.has(o.id)) {
         receipts.push(
           await FiscalDocumentService.issueOnCodPaymentTolerant(storeId, o.id, o.orderNumber)
         );

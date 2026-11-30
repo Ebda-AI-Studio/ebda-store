@@ -623,3 +623,25 @@ describe('COD-RECEIPT-ATOMIC-1: the receipt names the payment that settled the o
     expect(codReceiptStaleCountOp(r.db, 's1', { paidBeforeMs: 5000, sinceMs: 0 }).missing).toBe(1);
   });
 });
+
+describe('COD-RECEIPT-ATOMIC-1: mark-paid only flips an order that is still unpaid', () => {
+  it('a refunded, disputed or failed payment state is never turned back into paid, and gets no receipt', () => {
+    const r = rig();
+    for (const state of ['refunded', 'disputed', 'failed']) {
+      const o = r.order();
+      r.raw
+        .prepare(
+          `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at) VALUES (?, ?, 'cod', 'cod', 'cod_pending', 1140, 'EGP', 1, 1)`
+        )
+        .run(`pay-${o}`, o);
+      r.raw.prepare('UPDATE orders SET payment_status = ? WHERE id = ?').run(state, o);
+      const out = r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: [o] }));
+      expect(out.updated).toHaveLength(0);
+      expect(out.receipts).toHaveLength(0);
+      expect(
+        (r.raw.prepare('SELECT payment_status p FROM orders WHERE id = ?').get(o) as any).p
+      ).toBe(state);
+    }
+    expect(r.docs()).toHaveLength(0);
+  });
+});

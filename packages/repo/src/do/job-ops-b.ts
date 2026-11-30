@@ -565,7 +565,9 @@ export function codMarkPaidOp(
           );
         continue;
       }
-      if (!p) continue;
+      // only an order still waiting for its cash is flipped: a refunded / partially refunded / failed payment state is never
+      // turned back into paid by a mark-paid
+      if (!p || o.payment_status !== 'unpaid') continue;
       db.run(
         "UPDATE payments SET status = 'completed', paid_at = ?1, updated_at = ?1 WHERE id = ?2",
         [now, p.id]

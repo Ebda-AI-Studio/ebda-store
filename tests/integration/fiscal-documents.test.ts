@@ -672,4 +672,22 @@ describe.skipIf(!hasDb)('COD receipt at collection is atomic with the cash — i
     expect((await docsOf(s.storeId, bad.id))[0].serial).toBe(before + 3);
     expect(await counter()).toBe(before + 3);
   });
+
+  it('bulk mark-paid never turns a refunded, disputed or failed order back into paid, and numbers nothing for it', async () => {
+    const o = await codOrder();
+    await prisma.order.update({
+      where: { id: o.id },
+      data: { paymentStatus: 'disputed' },
+    });
+    const rows = await prisma.order.findMany({
+      where: { id: o.id },
+      include: { payments: { where: { provider: 'cod' } } },
+    });
+    const before = await counter();
+    const out = await runInTenantContext(s.storeId, () => bulkCollectCodPostgres(s.storeId, rows));
+    expect(out.flipped).toHaveLength(0);
+    expect(out.receipts).toHaveLength(0);
+    expect((await state(o.id)).paymentStatus).toBe('disputed');
+    expect(await counter()).toBe(before);
+  });
 });

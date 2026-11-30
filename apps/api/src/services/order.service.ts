@@ -4106,7 +4106,7 @@ export class OrderService {
       // that committed on its own connection, so a later failure left the cash marked paid with no receipt.)
       await withStore(storeId, async tx => {
         const won = await tx.order.updateMany({
-          where: { id: orderId, storeId, paymentStatus: { not: 'paid' } },
+          where: { id: orderId, storeId, paymentStatus: 'unpaid' },
           data: {
             paymentStatus: 'paid',
             ...(order.status === 'pending' ? { status: 'confirmed' } : {}),

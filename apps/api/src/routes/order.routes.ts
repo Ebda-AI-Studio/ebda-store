@@ -1194,7 +1194,9 @@ router.post(
           storeId,
           status: { notIn: ['cancelled', 'refunded'] },
         },
-        include: { payments: { where: { provider: 'cod' } } },
+        include: {
+          payments: { where: { provider: 'cod' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+        },
       });
 
       // Filter to only COD orders
