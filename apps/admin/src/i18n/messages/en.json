@@ -224,7 +224,7 @@
         "storeName": "Store Name",
         "urlSlug": "URL Slug",
         "slugPlaceholder": "my-store-name",
-        "slugHint": "Your store will be at: {slug}.ebda.app",
+        "slugHint": "Your store will be at: {slug}{suffix}",
         "slugHintPlaceholder": "your-slug",
         "plan": "Plan",
         "status": "Status",
@@ -1653,6 +1653,7 @@
         "confirmInstapay": "Payment received"
       },
       "loading": "Loading order…",
+      "loadErrorTitle": "Couldn’t open this order",
       "errors": {
         "fetchFailed": "Failed to load order",
         "statusUpdateFailed": "Failed to update status"
@@ -4571,8 +4572,8 @@
         "PROVIDER_REFUND_INDETERMINATE": "The refund reached the payment provider, but the return could not be completed. Do NOT refund it again: check the provider dashboard, then complete the return with \"Already refunded — record only\".",
         "REFUND_ALREADY_ISSUED": "A refund for this return was already sent to the payment provider. Check the provider dashboard, then complete the return with \"Already refunded — record only\".",
         "RETURN_ALREADY_COMPLETING": "This return is already being completed. Refresh the page before trying again.",
+        "RETURN_ORDER_BUSY": "Another return on this order is being completed right now. Wait a moment, refresh the page, then try again.",
         "PARTIAL_REFUND_EXCEEDS_PAYMENT": "Part of this payment was already refunded outside this return, so what is left is less than this return is worth. Complete it with store credit or bank transfer and settle the difference with the customer.",
-        "GUEST_STORE_CREDIT": "This is a guest return with no wallet to credit. Refund it to the original method or by bank transfer.",
         "PARTIAL_REFUND_NOTHING_TO_REFUND": "Every item in this return was already refunded by an earlier return.",
         "PAYMENT_FULLY_REFUNDED": "This payment has already been refunded in full.",
         "NO_COMPLETED_PAYMENT": "This order has no online payment to refund. Choose store credit or bank transfer.",
@@ -6923,7 +6924,27 @@
       "totalCount": "{total} entries",
       "loadFailed": "Could not load journal entries. Try again.",
       "entryNotFound": "This entry was not found.",
-      "loadEntryFailed": "Could not load the entry. Try again."
+      "loadEntryFailed": "Could not load the entry. Try again.",
+      "memoKnown": {
+        "refundApplied": "Refund applied",
+        "reversalOf": "Reversal of {ref}",
+        "sale": "Sale — Order {ref}",
+        "cogs": "COGS — Order {ref}",
+        "expense": "Expense — {ref}",
+        "poReceive": "PO receive — {ref}",
+        "stockAdjustment": "Stock adjustment — {ref}",
+        "openingBalance": "Opening balance — inventory carried forward"
+      },
+      "sourceLabel": {
+        "order": "Order",
+        "refund": "Refund",
+        "purchase_order": "Purchase order",
+        "expense": "Expense",
+        "stock_adjustment": "Stock adjustment",
+        "manual": "Manual",
+        "period_close": "Period close",
+        "opening_balance": "Opening balance"
+      }
     },
     "newEntry": {
       "title": "New Manual Journal Entry",
@@ -7003,7 +7024,12 @@
         "open": "Unacknowledged",
         "p0": "Critical only"
       },
-      "empty": "No anomalies detected."
+      "empty": "No anomalies detected.",
+      "scope": {
+        "store": "Store",
+        "category": "Category",
+        "product": "Product"
+      }
     },
     "expenses": {
       "title": "Expenses",
@@ -9646,6 +9672,12 @@
     "checkoutError": "Could not start the payment",
     "changeError": "Could not change the plan",
     "upgradedToast": "Plan upgraded",
+    "changePlanObject": "Change to the {plan} plan",
+    "confirmUpgradeProrated": "The new plan starts now. Your card is charged {amount} (VAT included): the difference for the {days} days left in the period you already paid. Your renewal date stays the same.",
+    "confirmUpgradeFull": "The new plan starts now. Your card is charged its full price, {amount} (VAT included), and a new billing period starts today. Nothing was paid for your current term, so there is no difference to credit.",
+    "confirmChangeAtPeriodEnd": "The new plan starts on {date}, at the end of the period you already paid. Nothing is charged now and nothing is refunded.",
+    "confirmUpgradeAction": "Upgrade and pay",
+    "confirmChangeAction": "Change plan",
     "upgradeDeclined": "The charge was declined. Your plan was not changed.",
     "upgradePending": "The payment is being confirmed.",
     "scheduledToast": "Change scheduled for the end of the current period.",
@@ -9704,9 +9736,19 @@
       "switchingInterval": "Switching to {interval} billing from {date}, once your payment is confirmed",
       "instapayDueNoAmount": "InstaPay payment due by {date} for {plan}",
       "returnsToFree": "Your plan returns to Free if it is not paid by then.",
+      "renewsOn": "Renews on",
+      "renewsOnLine": "{plan} renews on {date}: {amount} ({interval}) by InstaPay",
+      "renewsOnNoAmount": "{plan} renews on {date}",
       "nextRenewal": "Next renewal",
       "renewalLine": "Next renewal on {date}: {amount} {interval} for {plan}",
-      "renewalNoAmount": "Next renewal on {date} for {plan}"
+      "renewalNoAmount": "Next renewal on {date} for {plan}",
+      "termBasis": "Current term",
+      "basis": {
+        "paid": "Paid",
+        "assigned": "Assigned by the Ebda Store team (no payment)",
+        "comped": "Free from the Ebda Store team",
+        "trial": "Free trial"
+      }
     },
     "pay": {
       "title": "Payment method",

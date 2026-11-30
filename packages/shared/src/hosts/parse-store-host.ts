@@ -1,4 +1,4 @@
-import { BRAND } from '../brand';
+import { BRAND, isUntrustedStoreHost, matchStoreSuffix } from '../brand';
 import { isReservedSlug } from './reserved-slugs';
 import { validateStoreSlugFormat } from './slug';
 
@@ -17,7 +17,8 @@ export type PlatformApp =
 /**
  * What a request `Host` is for.
  *
- *  - `subdomain` — a store's free address, `<slug>.ebda.app`.
+ *  - `subdomain` — a store's free address, `<slug>` under ANY accepted store suffix (`BRAND.hosts.acceptedStoreSuffixes`:
+ *                  `.ebda.app` and `.ebda.store`; the slug is the identity, the suffix never is).
  *  - `custom`    — anything else that is a well-formed public hostname: a merchant
  *                  custom domain candidate. The resolver still has to find it in the
  *                  database; a miss is a 404.
@@ -123,7 +124,16 @@ export function parseStoreHost(
   const apex = BRAND.domains.marketing;
   if (host === apex) return { kind: 'platform', app: 'marketing' };
 
-  const brandLabel = storeLabel(host, BRAND.domains.storeSuffix);
+  // Under an accepted store suffix that is not trusted yet (the ebda.store zone flag is off), or the bare store base
+  // domain: never a store and never a custom domain. Fail closed, no database lookup (Ruling DOMAINS-1).
+  if (isUntrustedStoreHost(host)) return { kind: 'invalid' };
+  // The bare store base domain of a trusted zone is ours but is never a store.
+  if (BRAND.hosts.acceptedStoreSuffixes.some(s => host === s.slice(1))) {
+    return { kind: 'platform', app: 'marketing' };
+  }
+
+  const matchedSuffix = matchStoreSuffix(host);
+  const brandLabel = matchedSuffix === null ? null : storeLabel(host, matchedSuffix);
   if (brandLabel !== null) {
     // `www.ebda.app` is the marketing site's alias, not a reserved-and-dead label.
     if (brandLabel === 'www') return { kind: 'platform', app: 'marketing' };

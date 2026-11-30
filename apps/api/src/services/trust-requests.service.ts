@@ -203,6 +203,7 @@ export async function closeAppealsOnReactivation(db: TrustDb, storeId: string): 
 }
 
 interface SuspensionView {
+  suspended: true;
   kind: 'policy' | 'billing';
   reason: string | null;
   suspendedAt: string | null;
@@ -221,7 +222,18 @@ async function suspendedStore(db: TrustDb, storeId: string) {
   return store;
 }
 
-export async function getSuspension(db: TrustDb, storeId: string): Promise<SuspensionView> {
+/**
+ * GET /stores/:storeId/suspension. A store that exists and is NOT suspended answers `{ suspended: false }` (200), so a
+ * healthy store's admin pages do not log a 404 on every load; a store that does not exist is still a 404 (the route's
+ * tenant guard refuses a caller that may not see it before this runs). The suspended payload is unchanged plus `suspended: true`.
+ */
+export async function getSuspension(
+  db: TrustDb,
+  storeId: string
+): Promise<SuspensionView | { suspended: false }> {
+  const exists = await db.store.findUnique({ where: { id: storeId }, select: { status: true } });
+  if (!exists) throw new AppError(404, 'NOT_FOUND', 'Store not found');
+  if (exists.status !== 'suspended') return { suspended: false };
   const store = await suspendedStore(db, storeId);
   const appeal = await db.trustRequest.findFirst({
     where: { storeId, kind: 'suspension_appeal' },
@@ -232,6 +244,7 @@ export async function getSuspension(db: TrustDb, storeId: string): Promise<Suspe
     : null;
   if (store.billingSuspendedReason) {
     return {
+      suspended: true,
       kind: 'billing',
       reason: store.billingSuspendedReason,
       suspendedAt: store.billingSuspendedAt?.toISOString() ?? null,
@@ -243,6 +256,7 @@ export async function getSuspension(db: TrustDb, storeId: string): Promise<Suspe
     orderBy: { createdAt: 'desc' },
   });
   return {
+    suspended: true,
     kind: 'policy',
     reason: note?.message ?? null,
     suspendedAt: note?.createdAt.toISOString() ?? null,

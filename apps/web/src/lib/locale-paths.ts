@@ -20,6 +20,8 @@
  * `x-locale-pending`; the root layout, which has the store, turns that into the redirect (`pendingRedirect`).
  */
 
+import { matchStoreSuffix } from '@ebda/shared';
+
 export type PathLocale = 'ar' | 'en';
 
 /** The first path segments that get a language prefix (the home is the empty path). */
@@ -104,10 +106,13 @@ export function localePathsOn(
   return stores.has(ALL_STORES) || stores.has(storeKey.toLowerCase());
 }
 
-/** The allowlist identity of a host: the slug of `<slug>.ebda.app`, the hostname of a custom domain. */
-export function storeKeyForHost(host: string, suffix = '.ebda.app'): string {
+/** The allowlist identity of a host: the slug of a free store host (any accepted suffix), the hostname of a custom domain. */
+export function storeKeyForHost(
+  host: string,
+  suffix: string | null = matchStoreSuffix(host)
+): string {
   const h = host.toLowerCase().split(':')[0];
-  return h.endsWith(suffix) ? h.slice(0, -suffix.length) : h;
+  return suffix && h.endsWith(suffix) ? h.slice(0, -suffix.length) : h;
 }
 
 /** `/ar`, `/ar/`, `/ar/products` -> { locale: 'ar', rest: '/' | '/products' }; anything else null. */
