@@ -51,6 +51,13 @@ const h = vi.hoisted(() => ({
       }> => ({ repaired: [], failed: [] })
     ),
     journalStaleCount: vi.fn(async () => ({ missing: 0, countedAt: Date.now() })),
+    codReceiptStaleCount: vi.fn(async () => ({ missing: 0, countedAt: Date.now() })),
+    codReceiptRepair: vi.fn(
+      async (): Promise<{
+        repaired: Array<{ orderId: string; orderNumber: string; status: string }>;
+        failed: Array<{ orderId: string; orderNumber: string; status: string; error?: string }>;
+      }> => ({ repaired: [], failed: [] })
+    ),
     journalRefund: vi.fn(async () => ({ reversed: 2 })),
     orderNotifyClaim: vi.fn(async () => ({ claimed: true })),
     statusFanoutClaim: vi.fn(async () => ({ claimed: true })),
@@ -342,6 +349,47 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
     h.sendAlert.mockClear();
     h.money.journalStaleCount.mockResolvedValueOnce({
       missing: 3,
+      countedAt: Date.now() - 60 * 60_000,
+    });
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).not.toHaveBeenCalled();
+  });
+  it('COD-RECEIPT-ATOMIC-1: a collected COD order with no receipt is completed on the DO tick (info), one that still fails pages P1', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.codReceiptRepair.mockResolvedValueOnce({
+      repaired: [{ orderId: 'o1', orderNumber: 'ORD-1', status: 'issued' }],
+      failed: [{ orderId: 'o2', orderNumber: 'ORD-2', status: 'pending', error: 'boom' }],
+    });
+    const r = await handleOrderCreatedStuckSweep(step, alarm);
+    expect(r.codReceiptsRepaired).toBe(1);
+    const arg = h.money.codReceiptRepair.mock.calls[0]![0] as unknown as { paidAfterMs: number };
+    expect(Date.now() - arg.paidAfterMs).toBeGreaterThanOrEqual(30 * 86_400_000 - 5_000);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'info', source: 'cod.receipt.repaired' })
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cod.receipt.pending' })
+    );
+  });
+  it('COD-RECEIPT-ATOMIC-1: pending receipts older than the repair window keep paging P1 once a day (never silent)', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.codReceiptStaleCount.mockResolvedValueOnce({ missing: 2, countedAt: Date.now() });
+    await handleOrderCreatedStuckSweep(step, alarm);
+    const day = new Date().toISOString().slice(0, 10);
+    expect(h.money.codReceiptStaleCount).toHaveBeenCalledWith(
+      expect.objectContaining({ day }),
+      `cod-receipt-stale:${day}`
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'cod.receipt.stale',
+        context: expect.objectContaining({ count: 2 }),
+      })
+    );
+    h.sendAlert.mockClear();
+    h.money.codReceiptStaleCount.mockResolvedValueOnce({
+      missing: 2,
       countedAt: Date.now() - 60 * 60_000,
     });
     await handleOrderCreatedStuckSweep(step, alarm);
