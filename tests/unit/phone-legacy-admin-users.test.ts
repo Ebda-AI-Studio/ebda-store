@@ -20,6 +20,7 @@ vi.mock('@api/middleware/auth', () => ({
 }));
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_req: any, _res: any, next: any) => next(),
+  requireRecentLogin: (_req: any, _res: any, next: any) => next(),
 }));
 vi.mock('@api/middleware/security', async importOriginal => ({
   // the real module underneath, so a limiter main adds later never breaks this file at import
