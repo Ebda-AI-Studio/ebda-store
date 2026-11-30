@@ -36,6 +36,7 @@ vi.mock('@api/middleware/security', () => {
     authEmailAddressLimiter: pass,
     verifyEmailLimiter: pass,
     writeLimiter: pass,
+    adminReadLimiter: pass,
     passkeyBeginLimiter: pass,
     passkeyFinishLimiter: pass,
     passkeyStepUpLimiter: pass,

@@ -54,6 +54,7 @@ vi.mock('@api/middleware/security', () => ({
   resetEmailLimiter: (_req: any, _res: any, next: any) => next(),
   authEmailAddressLimiter: (_req: any, _res: any, next: any) => next(),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
+  adminReadLimiter: (_req: any, _res: any, next: any) => next(),
   // #1863: /verify-email got its own limiter instead of sharing authLimiter's
   // <ip>-unknown bucket with /reset-password.
   verifyEmailLimiter: (_req: any, _res: any, next: any) => next(),
