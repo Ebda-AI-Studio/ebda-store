@@ -201,15 +201,6 @@ export const BRAND = {
      * business/ebda/plans/2026-11-30-domains-company-and-storefronts.md.
      */
     storeSuffix: '.ebda.app',
-    /** Every suffix tenant resolution accepts as a free store host, during the transition and after (canonical first is NOT required). */
-    acceptedStoreSuffixes: ['.ebda.app', '.ebda.store'],
-    /** Cloudflare-for-SaaS fallback origin: the CNAME target of a merchant's custom domain. Stays in the ebda.app zone whatever the storeSuffix is. */
-    customDomainTarget: 'cf.ebda.app',
-    /**
-     * The company home (Ebda AI Studio: who we are, services, links to the products). Its own zone; never serves a store.
-     * Read before adding: ONE definition.
-     */
-    company: 'ebdaaistudio.com',
     docs: 'docs.ebda.app',
     help: 'help.ebda.app',
     status: 'status.ebda.app',
@@ -219,6 +210,19 @@ export const BRAND = {
     whatsappApp: 'wa.ebda.app',
     /** The shared Ebda AI Studio sign-in (ID-1). */
     accounts: 'accounts.ebda.app',
+  },
+  /**
+   * Host policy added by Ruling DOMAINS-1 (2026-11-30), kept OUT of `domains` because `domains` is parity-checked against the vendored
+   * foundation `EBDA.domains` (tests/unit/foundation-brand-parity.test.ts, Ruling FDN-VENDOR-1).
+   * Foundation-consumer follow-up: move these three into ebda-foundation `EBDA.domains`, re-vendor, then fold this object back into `domains`.
+   */
+  hosts: {
+    /** Every suffix tenant resolution may accept as a free store host. Whether a non-`.ebda.app` one is TRUSTED is `storeSuffixes()` (EBDA_STORE_ZONE_ENABLED). */
+    acceptedStoreSuffixes: ['.ebda.app', '.ebda.store'],
+    /** Cloudflare-for-SaaS fallback origin: the CNAME target of a merchant's custom domain. Stays in the ebda.app zone whatever `domains.storeSuffix` is. */
+    customDomainTarget: 'cf.ebda.app',
+    /** The company home (Ebda AI Studio: who we are, services, links to the products). Its own zone; never serves a store. ONE definition. */
+    company: 'ebdaaistudio.com',
   },
   /**
    * The ONE public contact address (footer, contact page). hello@, ahlan@, privacy@ and security@ all receive mail
@@ -404,7 +408,14 @@ export function storeSuffixes(env?: EnvLike): string[] {
   const d = BRAND.domains;
   const enabled = storeZoneEnabled(env);
   const ownZone = `.${d.marketing}`;
-  const trusted = d.acceptedStoreSuffixes.filter(s => s === ownZone || enabled);
+  // A flipped constant without the env var must not silently trust (or silently drop) a zone: fail loud on the first request
+  // and at deploy-config generation (scripts/cf-routes.cjs), never serve a half-flipped state.
+  if (d.storeSuffix !== ownZone && !enabled) {
+    throw new Error(
+      `BRAND.domains.storeSuffix is ${d.storeSuffix} but ${STORE_ZONE_ENV} is not "true": set the variable on this Worker (web, api and admin) before flipping the constant`
+    );
+  }
+  const trusted = BRAND.hosts.acceptedStoreSuffixes.filter(s => s === ownZone || enabled);
   return [d.storeSuffix, ...trusted.filter(s => s !== d.storeSuffix)];
 }
 
@@ -426,7 +437,7 @@ export function isUntrustedStoreHost(host: string | null | undefined, env?: EnvL
   if (!host) return false;
   const h = normalizeHostForSuffix(host);
   const trusted = storeSuffixes(env);
-  return BRAND.domains.acceptedStoreSuffixes
+  return BRAND.hosts.acceptedStoreSuffixes
     .filter(s => !trusted.includes(s))
     .some(s => h === s.slice(1) || h.endsWith(s));
 }
@@ -445,13 +456,14 @@ export function isLegacyStoreHost(host: string | null | undefined, env?: EnvLike
 export function isBrandHost(host: string | null | undefined): boolean {
   if (!host) return false;
   const h = normalizeHostForSuffix(host);
-  const d = BRAND.domains;
+  const apex = BRAND.domains.marketing;
+  const company = BRAND.hosts.company;
   return (
-    h === d.marketing ||
-    h === d.company ||
-    h.endsWith(`.${d.company}`) ||
-    h.endsWith(`.${d.marketing}`) ||
-    d.acceptedStoreSuffixes.some(s => h === s.slice(1) || h.endsWith(s))
+    h === apex ||
+    h === company ||
+    h.endsWith(`.${company}`) ||
+    h.endsWith(`.${apex}`) ||
+    BRAND.hosts.acceptedStoreSuffixes.some(s => h === s.slice(1) || h.endsWith(s))
   );
 }
 

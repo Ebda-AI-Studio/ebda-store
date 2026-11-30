@@ -9,7 +9,7 @@ import {
   storeSuffixes,
   matchStoreSuffix,
   legacyStoreRedirectTarget,
-  legacyStoreRedirectEnabled,
+  legacyStoreRedirectStatus,
 } from '../index';
 
 const setZone = (on: boolean) => {
@@ -29,7 +29,7 @@ describe('storefront base domain (one setting), zone flag ON', () => {
   });
 
   it('the canonical suffix is always among the accepted ones', () => {
-    expect(BRAND.domains.acceptedStoreSuffixes).toContain(BRAND.domains.storeSuffix);
+    expect(BRAND.hosts.acceptedStoreSuffixes).toContain(BRAND.domains.storeSuffix);
   });
 
   it('resolver accepts BOTH ebda.app and ebda.store hosts', () => {
@@ -64,9 +64,10 @@ describe('legacy store host 301 (zone flag ON)', () => {
   const canonicalHost = `amelia${BRAND.domains.storeSuffix}`;
 
   it('is off unless the flag is exactly "true"', () => {
-    expect(legacyStoreRedirectEnabled({})).toBe(false);
-    expect(legacyStoreRedirectEnabled({ LEGACY_STORE_HOST_REDIRECT: '1' })).toBe(false);
-    expect(legacyStoreRedirectEnabled({ LEGACY_STORE_HOST_REDIRECT: 'true' })).toBe(true);
+    expect(legacyStoreRedirectStatus({})).toBeNull();
+    expect(legacyStoreRedirectStatus({ LEGACY_STORE_HOST_REDIRECT: '1' })).toBeNull();
+    expect(legacyStoreRedirectStatus({ LEGACY_STORE_HOST_REDIRECT: 'true' })).toBe(301);
+    expect(legacyStoreRedirectStatus({ LEGACY_STORE_HOST_REDIRECT: 'temporary' })).toBe(302);
     expect(base(legacy, '/', '', 'GET', false)).toBeNull();
   });
 

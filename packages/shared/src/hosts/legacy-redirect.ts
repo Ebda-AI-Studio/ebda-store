@@ -46,7 +46,14 @@ export function legacyStoreRedirectTarget(input: {
   }
 }
 
-/** The env flag name that turns the legacy 301 on (string `'true'` only; anything else keeps it off). */
+/**
+ * `LEGACY_STORE_HOST_REDIRECT`: `temporary` = answer 302 (use for the first week: a 301 is cached by browsers for good and a rollback of the
+ * flag cannot undo it), `true` = answer 301 (permanent, the end state). Anything else keeps the redirect off.
+ */
 const LEGACY_STORE_HOST_REDIRECT_ENV = 'LEGACY_STORE_HOST_REDIRECT';
-export const legacyStoreRedirectEnabled = (env: Record<string, string | undefined>): boolean =>
-  env[LEGACY_STORE_HOST_REDIRECT_ENV] === 'true';
+export const legacyStoreRedirectStatus = (
+  env: Record<string, string | undefined>
+): 301 | 302 | null => {
+  const v = env[LEGACY_STORE_HOST_REDIRECT_ENV];
+  return v === 'true' ? 301 : v === 'temporary' ? 302 : null;
+};

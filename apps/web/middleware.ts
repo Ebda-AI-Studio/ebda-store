@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   newCspNonce,
-  legacyStoreRedirectEnabled,
+  legacyStoreRedirectStatus,
   legacyStoreRedirectTarget,
   parseStoreHost,
   storeHost,
@@ -635,14 +635,15 @@ function routeStorefront(request: NextRequest) {
 
   // Safety net for the worker-entry redirect (same pure rule, same flag; Ruling DOMAINS-1): a free store host on the old
   // base domain 301s to the canonical host, keeping path + query. Machine/API paths and non-GET are never redirected.
+  const legacyStatus = legacyStoreRedirectStatus(process.env);
   const legacyTarget = legacyStoreRedirectTarget({
     host: hostname,
     pathname: request.nextUrl.pathname,
     search: request.nextUrl.search,
     method: request.method,
-    enabled: legacyStoreRedirectEnabled(process.env),
+    enabled: legacyStatus !== null,
   });
-  if (legacyTarget) return NextResponse.redirect(legacyTarget, 301);
+  if (legacyTarget) return NextResponse.redirect(legacyTarget, legacyStatus ?? 301);
 
   // www → apex canonical 301: for CUSTOM store domains, and for the platform's
   // own `www.ebda.app`. The www custom hostname is enrolled in

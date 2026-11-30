@@ -88,13 +88,23 @@ describe('web middleware: an ebda.store host is a 404, never a store, while the 
     for (const h of ['amelia.ebda.store', 'ebda.store', 'a.b.ebda.store'])
       expect(get(h).status, h).toBe(404);
   });
-  it('an unknown <slug> on either suffix never defaults to a store (it reaches the resolver, which 404s on a miss)', () => {
+  it('an unknown <slug> on either suffix is handed to the resolver as exactly that slug (a miss 404s there), never defaulted to another store', () => {
     setZone(true);
     for (const h of ['no-such-store.ebda.store', 'no-such-store.ebda.app']) {
       const res = get(h);
-      expect(res.headers.get('x-middleware-rewrite') ?? '', h).not.toMatch(
-        /tenant-store\/(?!no-such-store)/
-      );
+      expect(res.status, h).toBe(200); // passes through to the resolver, which answers the 404 on a miss
+      const forwarded = (k: string) => res.headers.get(`x-middleware-request-${k}`);
+      expect(forwarded('x-is-platform'), h).toBe('false');
+      // the identity forwarded is the canonical host of THE SAME slug on both suffixes (one tenant namespace)
+      expect(forwarded('x-store-identifier'), h).toBe('no-such-store.ebda.app');
+      expect(forwarded('x-store-domain'), h).toBe('no-such-store.ebda.app');
+      expect(forwarded('x-original-host'), h).toBe(h);
     }
+  });
+  it('with the flag off an ebda.store host forwards NO store identity at all', () => {
+    setZone(false);
+    const res = get('no-such-store.ebda.store');
+    expect(res.status).toBe(404);
+    expect(res.headers.get('x-middleware-request-x-store-identifier')).toBeNull();
   });
 });

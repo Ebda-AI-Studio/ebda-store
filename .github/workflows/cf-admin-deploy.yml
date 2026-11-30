@@ -74,6 +74,7 @@ jobs:
         env:
           OPENNEXT_CACHE: 'false'
           CF_SETUP_SKIP_DEPS: '1'
+          EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}
         run: |
           bash scripts/cf-setup-local.sh admin
           bash scripts/assert-cf-cache-bindings.sh admin

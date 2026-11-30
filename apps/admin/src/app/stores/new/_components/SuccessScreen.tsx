@@ -32,7 +32,7 @@ export function SuccessScreen({ store, owner }: SuccessScreenProps) {
   // Same fallback semantics as the original `.map() || fallback`: only shown
   // when the API returned no records at all (undefined/null), not an empty array.
   const dnsRows: DnsRecordRow[] = domainStatus?.dnsRecords ?? [
-    { type: 'CNAME', name: store.domain ?? '', value: BRAND.domains.customDomainTarget },
+    { type: 'CNAME', name: store.domain ?? '', value: BRAND.hosts.customDomainTarget },
   ];
   const dnsColumns: DataTableColumn<DnsRecordRow>[] = [
     {

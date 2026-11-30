@@ -17,7 +17,7 @@ export type PlatformApp =
 /**
  * What a request `Host` is for.
  *
- *  - `subdomain` — a store's free address, `<slug>` under ANY accepted store suffix (`BRAND.domains.acceptedStoreSuffixes`:
+ *  - `subdomain` — a store's free address, `<slug>` under ANY accepted store suffix (`BRAND.hosts.acceptedStoreSuffixes`:
  *                  `.ebda.app` and `.ebda.store`; the slug is the identity, the suffix never is).
  *  - `custom`    — anything else that is a well-formed public hostname: a merchant
  *                  custom domain candidate. The resolver still has to find it in the
@@ -128,7 +128,7 @@ export function parseStoreHost(
   // domain: never a store and never a custom domain. Fail closed, no database lookup (Ruling DOMAINS-1).
   if (isUntrustedStoreHost(host)) return { kind: 'invalid' };
   // The bare store base domain of a trusted zone is ours but is never a store.
-  if (BRAND.domains.acceptedStoreSuffixes.some(s => host === s.slice(1))) {
+  if (BRAND.hosts.acceptedStoreSuffixes.some(s => host === s.slice(1))) {
     return { kind: 'platform', app: 'marketing' };
   }
 

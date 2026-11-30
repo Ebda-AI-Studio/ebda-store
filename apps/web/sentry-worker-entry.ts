@@ -47,7 +47,7 @@ import {
   scrubSentryEvent,
 } from '@ebda/shared';
 import { companyHostRoute } from './company-host-route';
-import { legacyStoreRedirectEnabled, legacyStoreRedirectTarget } from '@ebda/shared';
+import { legacyStoreRedirectStatus, legacyStoreRedirectTarget } from '@ebda/shared';
 import { edgeLocaleRedirect, type RedirectCache } from './locale-redirect-edge';
 import { DEMO_EDGE_API_URL, isDemoStoreHost, serveDemoEdge } from './demo-edge-cache';
 import { edgeBuildId } from './edge-build-id';
@@ -140,17 +140,22 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   }
   // A free store host on the OLD base domain (flag-gated, GET/HEAD, never machine paths): 301 to the canonical host before
   // any render or edge-cache read (Ruling DOMAINS-1).
+  const legacyStatus = legacyStoreRedirectStatus(env as Record<string, string | undefined>);
   const legacy = legacyStoreRedirectTarget({
     host: hostname,
     pathname,
     search,
     method: request.method,
-    enabled: legacyStoreRedirectEnabled(env as Record<string, string | undefined>),
+    enabled: legacyStatus !== null,
   });
   if (legacy) {
+    // 302 (`LEGACY_STORE_HOST_REDIRECT=temporary`, week one) is not cached by browsers; 301 (`true`) is permanent.
     return new Response(null, {
-      status: 301,
-      headers: { location: legacy, 'cache-control': 'public, max-age=3600' },
+      status: legacyStatus ?? 301,
+      headers: {
+        location: legacy,
+        'cache-control': legacyStatus === 302 ? 'no-store' : 'public, max-age=3600',
+      },
     });
   }
   // An old unprefixed URL of a locale-path store: an empty-body redirect here, never a render (Ruling

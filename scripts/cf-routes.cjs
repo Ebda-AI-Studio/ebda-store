@@ -31,7 +31,12 @@ if (app === 'web') {
   // 301, `<slug>.ebda.store` is the new home). A route naming a zone that is not in the account FAILS the deploy, so a
   // zone other than the main one is emitted only once EBDA_STORE_ZONE_ENABLED=true (set after the zone is added).
   const storeZoneReady = process.env.EBDA_STORE_ZONE_ENABLED === 'true';
-  const storeRoutes = BRAND.domains.acceptedStoreSuffixes
+  if (BRAND.domains.storeSuffix !== `.${zone}` && !storeZoneReady) {
+    throw new Error(
+      `BRAND.domains.storeSuffix is ${BRAND.domains.storeSuffix} but EBDA_STORE_ZONE_ENABLED is not true: refusing to generate routes for a half-flipped state`
+    );
+  }
+  const storeRoutes = BRAND.hosts.acceptedStoreSuffixes
     .map(suffix => ({ pattern: `*${suffix}/*`, zone_name: suffix.slice(1) }))
     .filter(r => r.zone_name === zone || storeZoneReady);
   routes = [...storeRoutes, { pattern: '*/*', zone_name: zone }];
