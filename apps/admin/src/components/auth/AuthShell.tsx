@@ -107,6 +107,14 @@ export function AuthShell({
               </a>
             </nav>
           </footer>
+          {/* The docked cookie bar (`#ebda-consent`, fixed to the bottom edge) publishes its height as --ebda-consent-h while
+              it shows. This spacer ends the column above it, so the bar never covers the consent line, the submit button or the
+              footer links; it is 0 once the visitor answers. The bar stays a real choice: nothing is hidden or auto-dismissed. */}
+          <div
+            aria-hidden="true"
+            data-testid="auth-consent-spacer"
+            className="h-[var(--ebda-consent-h,0px)] shrink-0"
+          />
         </div>
       </div>
 
