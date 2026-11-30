@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   newCspNonce,
+  legacyStoreRedirectStatus,
+  legacyStoreRedirectTarget,
   parseStoreHost,
   storeHost,
   type ParsedStoreHost,
@@ -26,6 +28,7 @@ import {
   localePathsOn,
   type PathLocale,
 } from './src/lib/locale-paths';
+import { applyHostSecurityHeaders } from './host-security-headers';
 import { applyOrderLinkHeaders } from './src/lib/order-link-headers';
 
 /**
@@ -611,6 +614,9 @@ export function middleware(request: NextRequest) {
   headers.set('Content-Security-Policy', csp);
   const response = routeStorefront(new NextRequest(request, { headers }));
   applyOrderLinkHeaders(request.nextUrl.pathname, response.headers);
+  // Ruling HSTS-HOST-CLASS-1: host-class HSTS (+ baseline on redirects). The Worker wrapper sets the same value again as
+  // the last layer; both SET, so there is never a second header.
+  applyHostSecurityHeaders(response.headers, request.nextUrl.host, response.status);
   // The studio pages (ebda.app help/status hosts) already carry their own, stricter CSP: keep it.
   if (!response.headers.has('Content-Security-Policy')) {
     response.headers.set('Content-Security-Policy', csp);
@@ -638,6 +644,18 @@ function routeStorefront(request: NextRequest) {
   // multi-label name under `.ebda.app` or any malformed Host is never a store
   // and never a page: 404, with no store lookup and nothing cacheable.
   if (parsedHost.kind === 'invalid') return unservedHostResponse(request, hostname);
+
+  // Safety net for the worker-entry redirect (same pure rule, same flag; Ruling DOMAINS-1): a free store host on the old
+  // base domain 301s to the canonical host, keeping path + query. Machine/API paths and non-GET are never redirected.
+  const legacyStatus = legacyStoreRedirectStatus(process.env);
+  const legacyTarget = legacyStoreRedirectTarget({
+    host: hostname,
+    pathname: request.nextUrl.pathname,
+    search: request.nextUrl.search,
+    method: request.method,
+    enabled: legacyStatus !== null,
+  });
+  if (legacyTarget) return NextResponse.redirect(legacyTarget, legacyStatus ?? 301);
 
   // www → apex canonical 301: for CUSTOM store domains, and for the platform's
   // own `www.ebda.app`. The www custom hostname is enrolled in
