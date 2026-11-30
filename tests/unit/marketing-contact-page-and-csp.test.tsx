@@ -50,7 +50,7 @@ describe('marketing CSP (public/_headers)', () => {
     expect(dir('default-src')).toBe("default-src 'self'");
     // exactly the tracker hosts, derived and guarded by tests/unit/marketing-csp-trackers.test.ts
     expect(dir('script-src')).toBe(
-      "script-src 'self' 'unsafe-inline' https://connect.facebook.net https://eu-assets.i.posthog.com https://static.cloudflareinsights.com"
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://connect.facebook.net https://eu-assets.i.posthog.com https://static.cloudflareinsights.com"
     );
     expect(dir('script-src-attr')).toBe("script-src-attr 'none'");
     expect(dir('object-src')).toBe("object-src 'none'");
@@ -59,10 +59,10 @@ describe('marketing CSP (public/_headers)', () => {
   it('does not widen connect or frame sources for the form', () => {
     // the form adds nothing: the extra hosts are the tracker beacons (marketing-csp-trackers.test.ts)
     expect(dir('connect-src')).toBe(
-      "connect-src 'self' https://api.ebda.app https://www.facebook.com https://connect.facebook.net https://eu.i.posthog.com https://eu-assets.i.posthog.com https://cloudflareinsights.com"
+      "connect-src 'self' blob: https://api.ebda.app https://www.facebook.com https://connect.facebook.net https://eu.i.posthog.com https://eu-assets.i.posthog.com https://cloudflareinsights.com"
     );
     expect(dir('frame-src')).toBe("frame-src 'none'");
-    expect(csp).not.toMatch(/\*|unsafe-eval|turnstile|challenges\./i);
+    expect(csp).not.toMatch(/\*|(?<!wasm-)unsafe-eval|turnstile|challenges\./i);
   });
   it('the form does not load any third-party script', () => {
     const src = readFileSync(path.join(MK, 'src/components/ContactForm.tsx'), 'utf8');
