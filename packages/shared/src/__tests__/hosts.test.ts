@@ -108,10 +108,6 @@ describe('RESERVED_SLUGS — the single source of truth', () => {
         'payment',
         'payments',
         'bank',
-        'paymob',
-        'kashier',
-        'fawry',
-        'instapay',
         'official',
         'verified',
       ].sort()

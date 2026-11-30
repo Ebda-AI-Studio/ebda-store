@@ -355,9 +355,17 @@ describe('custom domains that can never be claimed', () => {
   });
 });
 
+describe('payment BRAND names stay protected, not reserved (a verified owner can still be granted one)', () => {
+  it.each(['paymob', 'kashier', 'fawry', 'instapay'])('%s', w => {
+    expect(isReservedSlug(w)).toBe(false);
+    expect(validateStoreSlug(w)).toMatchObject({ ok: false, code: 'SLUG_PROTECTED' });
+    expect(validateStoreSlug(w, { allowProtected: true })).toEqual({ ok: true, slug: w });
+  });
+});
+
 describe('look-alike auth and payment words are reserved on the zone', () => {
   const ADDED =
-    `login signin signup signon logout auth sso oauth secure verify account acc0unts password wallet payment payments bank paymob kashier fawry instapay official verified`.split(
+    `login signin signup signon logout auth sso oauth secure verify account acc0unts password wallet payment payments bank official verified`.split(
       ' '
     );
   it.each([false, true])('flag %s: refused as a slug and as a zone host', on => {

@@ -63,7 +63,7 @@ const STORE_ZONE_RESERVED_LABELS = [
   'dev',
   'preview',
   'demo',
-  // look-alike / auth / payment words: anyone picks a label on this zone, so a label that reads as sign-in or checkout must not be claimable
+  // look-alike / auth / payment words (generic ones only: payment BRAND names stay in the protected list, so a verified brand owner can still be granted theirs by a super_admin): anyone picks a label on this zone, so a label that reads as sign-in or checkout must not be claimable
   'login',
   'signin',
   'signup',
@@ -81,10 +81,6 @@ const STORE_ZONE_RESERVED_LABELS = [
   'payment',
   'payments',
   'bank',
-  'paymob',
-  'kashier',
-  'fawry',
-  'instapay',
   'official',
   'verified',
 ] as const;
