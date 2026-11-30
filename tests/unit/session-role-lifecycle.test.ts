@@ -134,6 +134,8 @@ const STEP_UP: Array<[string, string, string]> = [
   ['payment-settings.routes.ts', 'post', '/store/:storeId'],
 ];
 const NO_IMPERSONATION: Array<[string, string, string]> = [
+  ['staff.routes.ts', 'delete', '/:userId'],
+  ['staff.routes.ts', 'delete', '/invites/:inviteId'],
   ['notification.routes.ts', 'put', NOTIF],
   ['notification.routes.ts', 'delete', NOTIF],
   ['merchant-key.routes.ts', 'put', '/:id/integrations/merchant-mcp/write-switch'],

@@ -1050,8 +1050,6 @@ router.put(
           'Set the plan through PUT /admin/stores/:id/subscription (planCode); the tier follows it'
         );
       }
-      await closeClaimsOnSlugGrant(req.user!.userId, slug);
-
       // Pre-read so a slug change can bust the OLD slug's cache key too.
       // NEON-ZERO (Ruling NZ-C-4): the store row is read and written through its own backend (DO / D1 directory), the
       // owner comes from the identity service; no Postgres `stores` read.
@@ -1067,6 +1065,8 @@ router.put(
       if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
         throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
       }
+      // Only after the refusal: a refused grant must close no claim.
+      await closeClaimsOnSlugGrant(req.user!.userId, slug);
 
       const updated = await storeUpdate(prisma, {
         where: { id },

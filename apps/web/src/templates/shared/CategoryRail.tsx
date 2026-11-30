@@ -5,6 +5,7 @@ import { useStore } from '../../contexts/StoreContext';
 import { SectionHeading } from './SectionHeading';
 import { pickLocalizedName } from './display-helpers';
 import type { CategoryStripProps } from '../types';
+import { StarterSlot } from './StarterSlot';
 
 /**
  * Category rail (`category-grid` layout `rail`, Phase B2, Souq Catalogue): one horizontal snap row
@@ -36,7 +37,8 @@ export function CategoryRail({
   sectionBgColor,
 }: CategoryStripProps) {
   const { store } = useStore();
-  if (!categories || categories.length === 0) return null;
+  if (!categories || categories.length === 0)
+    return <StarterSlot section="categories" pack={pack} />;
   return (
     <section
       className="px-4 sm:px-6 lg:px-8"
@@ -46,6 +48,7 @@ export function CategoryRail({
     >
       <div className="mx-auto min-w-0 max-w-7xl">
         <SectionHeading
+          sectionType="category-grid"
           title={title}
           titleAr={titleAr}
           kicker={kicker}

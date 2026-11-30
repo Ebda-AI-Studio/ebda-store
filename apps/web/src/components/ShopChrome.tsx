@@ -26,6 +26,7 @@ import { ReactNode } from 'react';
 import { StickyHeaderOffset } from './StickyHeaderOffset';
 import { StickyBrowseCartBar } from './commerce/StickyBrowseCartBar';
 import { CardStepperProvider } from '../templates/shared/card-stepper-context';
+import { footerDisabledSlugs } from '../templates/shared/display-helpers';
 
 /**
  * Heights the placeholder reserves until the template chunk arrives, measured on the demo stores at a 393 px
@@ -621,16 +622,4 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
   );
 }
 
-/**
- * The slugs whose footer legal link is off: the CMS pages the merchant turned
- * off, plus `returns` when the store's returns feature is switched off (its
- * request form needs the feature). Unknown features (`undefined`) keep it.
- */
-export function footerDisabledSlugs(
-  disabledCmsSlugs: string[] | undefined,
-  enabledFeatures: string[] | undefined
-): string[] | undefined {
-  if (!Array.isArray(enabledFeatures) || enabledFeatures.includes('returns'))
-    return disabledCmsSlugs;
-  return [...(disabledCmsSlugs ?? []), 'returns'];
-}
+export { footerDisabledSlugs };
