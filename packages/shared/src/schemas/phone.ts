@@ -157,6 +157,7 @@ export const phoneBusinessClearableSchema = build(
 ) as unknown as z.ZodEffects<z.ZodString, string | null, string>;
 
 /** Plausible as a BUSINESS line (4-15 digits after normalising). */
+// pq-allow(unused-export): test seam, imported by packages/shared/src/__tests__/phone-normalise.test.ts (the schemas are the production use)
 export function isPlausibleBusinessPhone(raw: string): boolean {
   if (String(raw).length > RAW_MAX) return false;
   return PHONE_BODY_BUSINESS.test(normalizePhone(raw));
