@@ -19,6 +19,8 @@ import { useNotifications, useUiRefresh } from '@/contexts/NotificationContext';
 import type { Period, ResolvedDateRange } from '../../analytics/_components/types';
 import { resolveDateRange } from '../../analytics/_components/types';
 import { withNumerals } from '@ebda/shared';
+import { useLocale } from 'next-intl';
+import { journalSourceKey, memoForLocale } from '@/lib/journal-memo';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -36,6 +38,7 @@ interface JournalEntry {
   postedAt: string;
   source: string;
   memo: string | null;
+  memoAr?: string | null;
   status: 'posted' | 'reversed' | 'draft';
   lines: JournalLine[];
 }
@@ -111,6 +114,7 @@ export default function JournalListPage() {
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('finance.journal');
+  const locale = useLocale();
   const tNew = useT('finance.newEntry');
   const tc = useT('common');
   const router = useRouter();
@@ -201,7 +205,11 @@ export default function JournalListPage() {
       header: t('source'),
       hideOnMobile: true,
       cell: entry => (
-        <span className="text-muted-foreground capitalize">{entry.source.replace(/_/g, ' ')}</span>
+        <span className="text-muted-foreground">
+          {journalSourceKey(entry.source)
+            ? t(journalSourceKey(entry.source) as string)
+            : entry.source.replace(/_/g, ' ')}
+        </span>
       ),
     },
     {
@@ -210,9 +218,9 @@ export default function JournalListPage() {
       cell: entry => (
         <span
           className="block max-w-[12rem] truncate text-muted-foreground"
-          title={entry.memo ?? undefined}
+          title={memoForLocale(entry, locale, t) ?? undefined}
         >
-          {entry.memo ?? '—'}
+          {memoForLocale(entry, locale, t) ?? '—'}
         </span>
       ),
     },

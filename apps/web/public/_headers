@@ -3,7 +3,9 @@
 # file itself is never served (Workers Static Assets convention).
 /*
   X-Content-Type-Options: nosniff
-  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+# No Strict-Transport-Security here (Ruling HSTS-HOST-CLASS-1): a static value cannot tell our zones from a merchant's own
+# domain, and `includeSubDomains; preload` is not ours to ask for there. HTML and every Worker response get the per-host
+# value from host-security-headers.ts.
 
 # SEO-4: content-hashed build output never changes under the same URL (staleness class: NEVER-changes).
 /_next/static/*

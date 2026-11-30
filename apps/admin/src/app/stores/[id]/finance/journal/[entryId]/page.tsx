@@ -10,7 +10,9 @@ import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/lib/auth';
-import { minorToMajor } from '@/lib/format';
+import { intlLocaleForUi, minorToMajor } from '@/lib/format';
+import { journalSourceKey, memoForLocale } from '@/lib/journal-memo';
+import { useLocale } from 'next-intl';
 import { withNumerals } from '@ebda/shared';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -57,6 +59,7 @@ export default function JournalDetailPage() {
   const storeId = params?.id as string;
   const entryId = params?.entryId as string;
   const t = useT('finance.journal');
+  const locale = useLocale();
 
   const [entry, setEntry] = useState<JournalEntry | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -114,21 +117,20 @@ export default function JournalDetailPage() {
 
   const totalDr = entry.lines.reduce((s, l) => s + l.debit, 0);
   const totalCr = entry.lines.reduce((s, l) => s + l.credit, 0);
+  const sourceKey = journalSourceKey(entry.source);
+  const sourceLabel = sourceKey ? t(sourceKey) : entry.source.replace(/_/g, ' ');
 
   return (
     <AdminLayout
       parent={{ label: t('title'), href: backHref }}
       title={entry.entryNumber}
-      subtitle={`${new Date(entry.postedAt).toLocaleString(undefined, withNumerals())} · ${entry.source.replace(/_/g, ' ')}`}
+      subtitle={`${new Date(entry.postedAt).toLocaleString(intlLocaleForUi(), withNumerals())} · ${sourceLabel}`}
     >
       <div className="max-w-3xl space-y-5">
         {/* Entry header card */}
         <div className="rounded-md border border-border bg-card p-5 space-y-2">
-          {entry.memo && <p className="text-sm text-foreground">{entry.memo}</p>}
-          {entry.memoAr && (
-            <p className="text-sm text-muted-foreground" dir="rtl">
-              {entry.memoAr}
-            </p>
+          {memoForLocale(entry, locale, t) && (
+            <p className="text-sm text-foreground">{memoForLocale(entry, locale, t)}</p>
           )}
 
           {/* Reversal notices */}
