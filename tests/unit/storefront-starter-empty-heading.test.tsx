@@ -82,7 +82,6 @@ describe('StarterSlot is owner/preview only', () => {
       'templates/shared/CategoryTiles.tsx',
       'templates/shared/CategoryRail.tsx',
       'templates/shared/TestimonialRow.tsx',
-      'templates/shared/HeroSlider.tsx',
       'builder/sections/FeaturedCollectionSection.tsx',
       'builder/sections/CollectionListSection.tsx',
     ])

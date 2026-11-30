@@ -82,6 +82,7 @@ export function CategoryTiles({
     >
       <div className="mx-auto max-w-7xl">
         <SectionHeading
+          sectionType="category-grid"
           title={title}
           titleAr={titleAr}
           kicker={kicker}

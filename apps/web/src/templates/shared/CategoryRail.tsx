@@ -48,6 +48,7 @@ export function CategoryRail({
     >
       <div className="mx-auto min-w-0 max-w-7xl">
         <SectionHeading
+          sectionType="category-grid"
           title={title}
           titleAr={titleAr}
           kicker={kicker}

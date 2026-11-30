@@ -153,6 +153,7 @@ export function FeaturedCollectionSection({
     >
       <div className={spacing.innerContainerClass}>
         <SectionHeader
+          sectionType="featured-collection"
           title={pick(settings.heading, settings.headingAr)}
           subtitle={pick(settings.subheading, settings.subheadingAr) || undefined}
           linkLabel={button || t('View all', 'عرض الكل')}

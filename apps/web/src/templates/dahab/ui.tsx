@@ -53,6 +53,7 @@ export function DahabSectionHeading({
   actionLabel,
   actionHref,
   align,
+  sectionType,
   id,
 }: {
   title: string;
@@ -61,13 +62,15 @@ export function DahabSectionHeading({
   actionHref?: string;
   /** Only a merchant override or a moment section passes this; otherwise the pack decides. */
   align?: 'start' | 'center';
+  /** Builder section type; a moment section (MOMENT_SECTIONS) may centre by default. */
+  sectionType?: string;
   id?: string;
 }) {
   // Canvas only: the title is the section's `title` setting (see SectionHeading).
   const editorMode = useEditorMode();
   const { isRtl } = useLanguage();
   if (!title && !subtitle) return null;
-  const centered = headingAlign('dahab', undefined, align) === 'center';
+  const centered = headingAlign('dahab', sectionType, align) === 'center';
   return (
     <div className={cx('mb-8 sm:mb-10', centered && 'text-center')}>
       <div

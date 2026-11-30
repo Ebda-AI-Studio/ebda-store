@@ -85,6 +85,7 @@ export function CategoryStrip({
     <section className="px-4 sm:px-6 lg:px-8" dir={isRtl ? 'rtl' : 'ltr'} data-zone="categories">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
+          sectionType="category-grid"
           title={title}
           titleAr={titleAr}
           kicker={kicker}

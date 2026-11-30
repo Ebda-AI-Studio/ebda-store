@@ -5,7 +5,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { IMAGE_STANDARDS } from '@ebda/shared';
 import { HeroBanner } from './HeroBanner';
 import type { HeroSliderProps } from '../types';
-import { StarterSlot } from './StarterSlot';
 
 /**
  * Autoplay hero slider — pagination dots, no arrows (per Storefront spec).
@@ -87,7 +86,9 @@ export function HeroSlider({
     };
   }, [autoplayMs, slides.length]);
 
-  if (slides.length === 0) return <StarterSlot section="hero" pack={pack} />;
+  // The hero starter slot is owned by PageRenderer (it knows the first slide to select); a second
+  // one here duplicated it in slider mode.
+  if (slides.length === 0) return null;
   if (slides.length === 1) {
     return (
       <HeroBanner

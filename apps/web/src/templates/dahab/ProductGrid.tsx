@@ -38,7 +38,7 @@ export default function DahabProductGrid({
   const isRtl = isRtlProp ?? ctxIsRtl;
   return (
     <div className={DAHAB_CONTAINER} data-zone="products">
-      <DahabSectionHeading title={pick(isRtl, title, titleAr)} />
+      <DahabSectionHeading sectionType="product-carousel" title={pick(isRtl, title, titleAr)} />
       {products.length > 0 ? (
         <div
           data-part="product-grid"

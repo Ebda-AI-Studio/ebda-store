@@ -23,8 +23,6 @@ export function EmptyStateKit({
 }: {
   title: string;
   body?: string;
-  /** Ignored since B4.2 (the pack empty state carries no icon); kept so callers still compile. */
-  icon?: ReactNode;
   /** Label of the "browse all" way out (default "Browse all products"). */
   browseLabel?: string;
   /** Extra actions (e.g. a sign-in link) rendered before the generic ones. */

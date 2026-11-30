@@ -4,6 +4,7 @@ import type { ProductGridProps } from '../types';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { getGridColsClass, getDisplayTitle, fitDesktopColumns } from '../shared';
 import ProductCard from './ProductCard';
+import { useStore } from '../../contexts/StoreContext';
 import EmptyState from './EmptyState';
 import { headingAlign } from '../shared/pack-styles';
 
@@ -24,6 +25,7 @@ export default function MinimalProductGrid({
   onRemoveFromWishlist,
 }: ProductGridProps) {
   const { isRtl: ctxIsRtl, t } = useLanguage();
+  const { store } = useStore();
   const isRtl = isRtlProp ?? ctxIsRtl;
   const displayTitle = getDisplayTitle(isRtl, title, titleAr);
   const gridCols = getGridColsClass(fitDesktopColumns(products.length, columns) as 2 | 3 | 4 | 5);
@@ -38,7 +40,7 @@ export default function MinimalProductGrid({
         {displayTitle && (
           <h2
             className={`text-sm tracking-[0.2em] uppercase text-muted-foreground mb-10 sm:mb-12 md:mb-16 ${
-              headingAlign('base') === 'center' ? 'text-center' : 'text-start'
+              headingAlign(store.template) === 'center' ? 'text-center' : 'text-start'
             }`}
           >
             {displayTitle}

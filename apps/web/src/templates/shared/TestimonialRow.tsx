@@ -89,6 +89,7 @@ export function TestimonialRow({
     <section className="px-4 sm:px-6 lg:px-8" dir={isRtl ? 'rtl' : 'ltr'}>
       <div className="mx-auto max-w-7xl">
         <SectionHeading
+          sectionType="testimonials"
           title={heading}
           isRtl={isRtl}
           pack={pack}

@@ -167,7 +167,7 @@ export function CollectionListSection({
           <div className={spacing.innerContainerClass}>
             {/* Bands run edge to edge, so the heading follows the pack's heading alignment
                 (start on qamar) and lines up with the band labels. */}
-            <SectionHeader title={title} editTitle={editTitle} />
+            <SectionHeader sectionType="collection-list" title={title} editTitle={editTitle} />
           </div>
         )}
         {/* VT-01 (W2a): photo-led occasion tiles. Below md each band gives its inline-end half
@@ -250,7 +250,7 @@ export function CollectionListSection({
       style={sectionBgStyle(settings.bgColor, store.theme)}
     >
       <div className={spacing.innerContainerClass}>
-        <SectionHeader title={title} editTitle={editTitle} />
+        <SectionHeader sectionType="collection-list" title={title} editTitle={editTitle} />
         <ul className={`grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 ${COLS[cols] ?? COLS[4]}`}>
           {tiles.map(tile => (
             <li key={tile.id} {...(editorMode ? { 'data-builder-block': tile.id } : undefined)}>

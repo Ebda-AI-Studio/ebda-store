@@ -279,6 +279,7 @@ function SharedProductCarousel({
     <section className="px-4 sm:px-6 lg:px-8" dir={isRtl ? 'rtl' : 'ltr'} data-zone="products">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
+          sectionType="product-carousel"
           title={title}
           titleAr={titleAr}
           kicker={kicker}

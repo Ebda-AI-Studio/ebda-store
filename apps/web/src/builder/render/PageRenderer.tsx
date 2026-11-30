@@ -823,6 +823,7 @@ export function PageRenderer({
                     }
                   >
                     <SectionHeader
+                      sectionType="category-grid"
                       title={
                         isRtl
                           ? layout.categories.titleAr || layout.categories.title
