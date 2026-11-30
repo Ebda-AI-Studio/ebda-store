@@ -15,7 +15,7 @@
     "GET/POST /stores/:storeId/categories",
     "PUT .../categories/:id",
     "DELETE .../categories/:id",
-    "POST .../categories/:id/restore",
+    "POST /stores/:storeId/categories/:categoryId/restore",
     "PUT .../categories/reorder",
     "PUT .../categories/:id/products/reorder",
     "PUT .../products/new-arrivals/reorder",
