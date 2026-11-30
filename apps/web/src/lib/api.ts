@@ -1594,11 +1594,11 @@ class ApiClient {
   }
 
   /** The signed-in shopper cancels their own pending, unpaid COD order (Ruling T01-CANCEL-1). */
-  async cancelOrder(orderId: string) {
-    return this.request<{ changed: boolean; status: string }>(`/public/orders/${orderId}/cancel`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
+  async cancelOrder(storeId: string, orderId: string) {
+    return this.request<{ changed: boolean; status: string }>(
+      `/stores/${storeId}/my-orders/${orderId}/cancel`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
   }
 
   /**

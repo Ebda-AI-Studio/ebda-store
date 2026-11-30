@@ -231,7 +231,7 @@ export default function OrderDetailClient() {
   }
 
   async function cancelThisOrder() {
-    if (cancelling) return;
+    if (cancelling || !order) return;
     if (
       !window.confirm(
         t('Cancel this order? This cannot be undone.', 'تلغي الطلب ده؟ مفيش رجوع بعد كده.')
@@ -241,7 +241,7 @@ export default function OrderDetailClient() {
     setCancelError(null);
     setCancelling(true);
     try {
-      const result = await api.cancelOrder(orderId);
+      const result = await api.cancelOrder(order.storeId, orderId);
       if (result.success) await fetchOrder();
       else
         setCancelError(
