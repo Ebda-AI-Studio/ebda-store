@@ -271,7 +271,11 @@ describe('refund journal books exactly the refunded amount (workerd + DO)', () =
     );
     expect(refund.reduce((t, r) => t + Number(r.debit), 0)).toBe(12000);
     expect(refund.find(r => Number(r.credit) === 12000)?.code).toBe('1020');
-    expect(refund.find(r => Number(r.debit) === 12000)?.code).toBe('4000');
+    // split by what the sale booked: 10000 items + 2000 of the 8000 shipping
+    expect(refund.filter(r => Number(r.debit) > 0).map(r => [r.code, Number(r.debit)])).toEqual([
+      ['4000', 10000],
+      ['4010', 2000],
+    ]);
     const cogs = await one(
       stub,
       `SELECT COUNT(*) AS n FROM journal_entries WHERE source_id = '${oid}:partial:settle:cogs'`
@@ -292,11 +296,11 @@ describe('refund journal books exactly the refunded amount (workerd + DO)', () =
         (_i, st) => st.storage.sql.exec(`SELECT 'x' LIKE ? AS n`, 'a'.repeat(len)).one().n
       );
     expect(await run(50)).toBe(0);
-    expect(() => run(36 + ':partial:%:cogs'.length)).rejects.toThrow(/pattern too complex/);
+    await expect(run(36 + ':partial:%:cogs'.length)).rejects.toThrow(/pattern too complex/);
   });
 
   // Same limit, second site (loyalty.ts partialRevoked): `LIKE 'refund-revoke:<earnTxId>:p:%'` was 54 bytes for a uuid earn id and
-  // ran on EVERY refund of an order that earned points, so the refund op threw instead of taking the points back.
+  // ran on the second refund of an order that earned points (a partial revoke row exists), so the refund op threw instead of taking the points back.
   it('real uuid ids: a refund takes back the points the order earned (no 50-byte LIKE failure)', async () => {
     const store = 'rj-loyalty';
     const oid = crypto.randomUUID();
@@ -325,8 +329,29 @@ describe('refund journal books exactly the refunded amount (workerd + DO)', () =
       })
     );
     expect(earned.pointsEarned).toBeGreaterThan(0);
+    // a first partial refund already took 10 points (the LIKE only runs when an adjust row exists for the order)
+    await runInDurableObject(stub, (_i, s) => {
+      const earn = s.storage.sql
+        .exec(
+          `SELECT id FROM loyalty_transactions WHERE order_id = ? AND type = 'earn_purchase'`,
+          oid
+        )
+        .one().id as string;
+      s.storage.sql.exec(
+        `INSERT INTO loyalty_transactions (id, store_id, customer_id, order_id, type, points, description, created_at)
+         VALUES (?, ?, 'cust', ?, 'adjust', -10, ?, ?)`,
+        crypto.randomUUID(),
+        store,
+        oid,
+        `refund-revoke:${earn}:p:ret-1`,
+        now
+      );
+      s.storage.sql.exec(
+        `UPDATE loyalty_points SET points = points - 10 WHERE customer_id = 'cust'`
+      );
+    });
     const rev = val(await op(stub, store, 'loyaltyReverseEarned', { orderId: oid }));
-    expect(rev.pointsReversed).toBe(earned.pointsEarned);
+    expect(rev.pointsReversed).toBe(earned.pointsEarned - 10);
     expect(
       await one(stub, `SELECT points AS n FROM loyalty_points WHERE customer_id = 'cust'`)
     ).toBe(0);
