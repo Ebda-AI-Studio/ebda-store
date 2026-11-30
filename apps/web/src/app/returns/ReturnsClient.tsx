@@ -528,10 +528,12 @@ export default function ReturnsClient() {
   // No window declared by the merchant: the default shows only the statutory right (CPL 181/2018 Art 17) and none of
   // the merchant-style conditions (packaging, receipt, shipping), which apply only to a policy the merchant set.
   const declared = returnPolicyKind(store.returnWindowDays) !== 'undeclared';
+  // legal-register:start - the statutory returns statement stays formal (Ruling FU46-Y02b)
   const statutoryBody = t(
     'Under the Egyptian Consumer Protection Law (No. 181 of 2018) you can return or exchange an item within 14 days of receiving it, without giving a reason. This does not apply to items that cannot be returned by their nature or packaging, perishable goods, items you have altered, custom-made items, and books, newspapers or software.',
     'وفقاً لقانون حماية المستهلك المصري (رقم 181 لسنة 2018) يحق لك إرجاع المنتج أو استبداله خلال 14 يوماً من استلامه دون إبداء سبب. ولا ينطبق ذلك على المنتجات التي لا يمكن إرجاعها بطبيعتها أو بسبب عبوتها، والسلع سريعة التلف، والمنتجات التي غيّرتها، والمنتجات المصنوعة حسب الطلب، والكتب والصحف والبرامج.'
   );
+  // legal-register:end
   const returnsEmail = email || t('our support team', 'فريق الدعم');
   return (
     <ShopChrome>
