@@ -51,11 +51,11 @@ export const ELEVATION = {
 } as const;
 
 /**
- * A text field / select on the control scale: 44px on phones, 40px from sm (CONTROL.mdPhone / CONTROL.md), control radius,
+ * A text field / select on the control scale: 44px at every width (CONTROL.md, foundation v0.4.6 Decision 40), control radius,
  * 16px text on phones (no iOS zoom). Hand-built inputs at 30-42px with other radii were audit P1-1; use this or `@ebda/ui` Input.
  */
 export const FIELD_CLASSES =
-  'h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:h-10 sm:text-sm placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60';
+  'h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60';
 
 /** A multi-line field: same border, radius, padding rhythm and focus ring as FIELD_CLASSES, grows from 96px, 16px text on phones. */
 export const TEXTAREA_CLASSES =
@@ -69,10 +69,10 @@ const NAV_BASE =
 const NAV_SIZE: Record<NavKind, string> = {
   // 44px, icon tile + label, full row.
   sidebar: 'min-h-11 w-full gap-3 px-3 font-medium',
-  // 44px on phones, 40px from md up; sized to its label inside a scroll strip.
-  tab: 'min-h-11 md:min-h-10 shrink-0 whitespace-nowrap px-3',
-  // 40px list row in the settings rail.
-  rail: 'min-h-10 w-full px-3',
+  // 44px at every width (NAV.tab); sized to its label inside a scroll strip.
+  tab: 'min-h-11 md:min-h-11 shrink-0 whitespace-nowrap px-3',
+  // 44px list row in the settings rail (NAV.rail).
+  rail: 'min-h-11 w-full px-3',
 };
 
 /**
