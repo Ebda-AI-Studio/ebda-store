@@ -53,9 +53,12 @@ vi.mock('@api/services/auth.service', () => ({
   },
   GENERIC_RESEND_VERIFICATION_RESULT: { success: true, message: '' },
 }));
-vi.mock('@api/middleware/security', () => {
+vi.mock('@api/middleware/security', async importOriginal => {
+  // spread the real module so a limiter main adds later (adminReadLimiter ...) never breaks this file at import
+  const actual = await importOriginal<typeof import('@api/middleware/security')>();
   const pass = (_q: any, _s: any, n: any) => n();
   return {
+    ...actual,
     authLimiter: pass,
     authIpFailureLimiter: pass,
     authIpAllLimiter: pass,
@@ -64,6 +67,7 @@ vi.mock('@api/middleware/security', () => {
     resetEmailLimiter: pass,
     authEmailAddressLimiter: pass,
     writeLimiter: pass,
+    adminReadLimiter: pass,
     verifyEmailLimiter: pass,
     auditLog: vi.fn(),
     generateCsrfToken: vi.fn(() => 'csrf'),
