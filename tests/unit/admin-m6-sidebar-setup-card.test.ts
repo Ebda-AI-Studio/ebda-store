@@ -108,7 +108,12 @@ const EN_ROWS: Row[] = [
   ['brand', 'Add your logo and pick your colours', 'So the store looks like yours.', 'Open look'],
   ['shipping', 'Set delivery prices', 'Each governorate has its price.', 'Set prices'],
   ['payment', 'Choose payment methods', 'Cash on delivery and InstaPay.', 'Choose'],
-  ['domain', 'Connect your own domain', 'Optional. Your store works on its Ebda link.', 'Connect'],
+  [
+    'domain',
+    'Connect your own domain',
+    'Optional. Your store works on its Ebda Store link.',
+    'Connect',
+  ],
   [
     'test_order',
     'Place a test order',

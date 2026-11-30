@@ -10174,7 +10174,7 @@
         },
         "domain": {
           "title": "Connect your own domain",
-          "desc": "Optional. Your store works on its Ebda link.",
+          "desc": "Optional. Your store works on its Ebda Store link.",
           "action": "Connect"
         },
         "test_order": {
