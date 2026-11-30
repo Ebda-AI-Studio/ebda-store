@@ -7,6 +7,16 @@ import { BRAND, SOCIAL_SAME_AS } from '../../packages/shared/src/brand';
 /** ebdaaistudio.com (apps/company, Ruling DOMAINS-1): the built static site. */
 const OUT = 'apps/company/out';
 const read = (p: string) => readFileSync(join(OUT, p), 'utf8');
+/** Drops every <script> block (any case), repeating until stable so a nested/overlapping tag cannot survive one pass. */
+const stripScripts = (html: string): string => {
+  let prev: string;
+  let out = html;
+  do {
+    prev = out;
+    out = out.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '');
+  } while (out !== prev);
+  return out;
+};
 const walk = (d: string): string[] =>
   readdirSync(d).flatMap(f =>
     statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]
@@ -67,9 +77,7 @@ describe('company site pages', () => {
       for (const s of scripts) expect(s, f).toContain('src="/contact.js"');
       // visible copy only: the Organization `sameAs` list legitimately holds the studio's social profile URLs
       expect(
-        html
-          .replace(/<script.*?<\/script>/gs, '')
-          .replace(/<a class="ebda-social-link".*?<\/a>/gs, ''),
+        stripScripts(html).replace(/<a class="ebda-social-link".*?<\/a>/gs, ''),
         f
       ).not.toMatch(/cloudflare|gemini|posthog|facebook/i);
     }
@@ -107,11 +115,9 @@ describe('company site pages', () => {
   });
 
   it('English pages use no Arabic text, and the legal links go to the ebda.app documents', () => {
-    expect(
-      read('en/index.html')
-        .replace(/<script.*?<\/script>/gs, '')
-        .replace(/<a class="lang".*?<\/a>/g, '')
-    ).not.toMatch(/[؀-ۿ]/);
+    expect(stripScripts(read('en/index.html')).replace(/<a class="lang".*?<\/a>/g, '')).not.toMatch(
+      /[؀-ۿ]/
+    );
     expect(read('index.html')).toContain('https://ebda.app/privacy/');
     expect(read('en/index.html')).toContain('https://ebda.app/en/legal/');
   });
