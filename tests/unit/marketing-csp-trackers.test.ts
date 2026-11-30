@@ -41,6 +41,8 @@ describe('marketing CSP allows the tracker hosts', () => {
     expect(directive('connect-src')).toContain(host());
   });
   it('keeps the floor: no wildcard script host, no unsafe-eval', () => {
-    expect(directive('script-src').join(' ')).not.toMatch(/\*|unsafe-eval/);
+    // Token-exact: 'wasm-unsafe-eval' (WebAssembly compile for the 3D viewer, QA-109) is allowed; eval() never is.
+    expect(directive('script-src').join(' ')).not.toMatch(/\*/);
+    expect(directive('script-src')).not.toContain("'unsafe-eval'");
   });
 });
