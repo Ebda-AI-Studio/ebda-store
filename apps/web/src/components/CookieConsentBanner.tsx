@@ -97,28 +97,33 @@ export function CookieConsentBanner() {
     >
       <div className="mx-auto max-w-7xl px-4 py-2 sm:px-6 md:py-4 lg:px-8">
         <div className="flex flex-col gap-1.5 md:flex-row md:items-center md:justify-between md:gap-6">
-          <p
-            id="cookie-banner-body"
-            className="text-xs leading-snug text-muted-foreground md:text-sm md:leading-relaxed"
-          >
-            {c.text}{' '}
-            <Link
-              href={storeUrl('/privacy')}
-              prefetch={false}
-              className="underline hover:text-foreground"
+          <div>
+            <p
+              id="cookie-banner-body"
+              className="text-xs leading-snug text-muted-foreground md:text-sm md:leading-relaxed"
             >
-              {c.more}
-            </Link>
-            {' · '}
-            <button
-              type="button"
-              data-consent="customize"
-              onClick={openPreferences}
-              className="underline underline-offset-4 hover:text-foreground"
-            >
-              {c.customize}
-            </button>
-          </p>
+              {c.text}
+            </p>
+            {/* The two secondary controls get their own row so each is a real 44 px target (no exemption for consent
+                controls, Ruling TAP-44-1); they stay plain underlined links, not buttons. */}
+            <div className="flex flex-wrap items-center gap-x-5 text-xs text-muted-foreground md:text-sm">
+              <Link
+                href={storeUrl('/privacy')}
+                prefetch={false}
+                className="inline-flex min-h-11 min-w-11 items-center underline hover:text-foreground"
+              >
+                {c.more}
+              </Link>
+              <button
+                type="button"
+                data-consent="customize"
+                onClick={openPreferences}
+                className="inline-flex min-h-11 min-w-11 items-center underline underline-offset-4 hover:text-foreground"
+              >
+                {c.customize}
+              </button>
+            </div>
+          </div>
 
           {/* Reject and Accept are the SAME control (same fill, size, weight, one tap each): a regulator
               reads an accept-in-brand-colour / reject-outline pair as a dark pattern. Both take the neutral

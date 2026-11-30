@@ -193,14 +193,14 @@ export default function RegisterClient() {
                   {t('I agree to the', 'أوافق على')}{' '}
                   <Link
                     href={storeUrl('/terms')}
-                    className="text-primary underline underline-offset-2"
+                    className="relative text-primary underline underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3.5 before:content-['']"
                   >
                     {t('Terms of Service', 'الشروط والأحكام')}
                   </Link>{' '}
                   {t('and', 'و')}{' '}
                   <Link
                     href={storeUrl('/privacy')}
-                    className="text-primary underline underline-offset-2"
+                    className="relative text-primary underline underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3.5 before:content-['']"
                   >
                     {t('Privacy Policy', 'سياسة الخصوصية')}
                   </Link>

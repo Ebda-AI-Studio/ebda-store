@@ -216,8 +216,9 @@ export default function DahabProductCard({
               tabIndex={-1}
               // 22px of text is the visible size. line-clamp clips overflow, so the h3 carries 12px of padding (cancelled by a
               // -12px margin: no layout shift) and the invisible ::before fills it: a 44px+ tap target, 8px sideways (a one-word
-              // title stays wide enough). py-1 widens each line's own box so the gap between two title lines is link too.
-              className="relative py-1 transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] hover:text-primary"
+              // title stays wide enough). The ::before reaches 12px up (the mt-3 gap above) and 6px down (the gap-1.5 below), never
+              // into the next element; py-1 widens the padding box that the ::before measures from.
+              className="relative py-1 transition-colors before:absolute before:-inset-x-2 before:-top-3 before:-bottom-1.5 before:content-[''] hover:text-primary"
             >
               {name}
             </Link>

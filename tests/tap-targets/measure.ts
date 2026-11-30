@@ -70,15 +70,20 @@ export async function measureTapTargets(page: Page, min = MIN_TAP): Promise<TapF
     };
     /** An inline text link inside running copy: the one structural exemption (WCAG 2.5.8 inline exception). */
     const inlineInCopy = (el: HTMLElement) => {
-      if (el.tagName !== 'A' && el.tagName !== 'BUTTON') return false;
+      // Only an <a> inside a <p> of prose (a button is never exempt), and never a consent control (cookie banner / preferences modal).
+      if (el.tagName !== 'A') return false;
+      if (el.closest('[data-cookie-banner], [data-cookie-modal], [data-consent]')) return false;
+      if (el.parentElement?.tagName !== 'P') return false;
+      // prose = the <p> also carries at least two words of its own text around the link (a bare link in a <p> is not a sentence)
       if (!getComputedStyle(el).display.startsWith('inline')) return false;
       const parent = el.parentElement;
       if (!parent) return false;
       let siblingText = 0;
       parent.childNodes.forEach(n => {
-        if (n.nodeType === Node.TEXT_NODE) siblingText += (n.textContent || '').trim().length;
+        if (n.nodeType === Node.TEXT_NODE)
+          siblingText += (n.textContent || '').trim().split(/\s+/).filter(Boolean).length;
       });
-      return siblingText >= 3;
+      return siblingText >= 2;
     };
     /** Contiguous hit extent through the element along `axis`, best of three probe lines (25 / 50 / 75 %): a wrapped inline link has holes at its centre. */
     const probe = (el: HTMLElement, r: DOMRect, axis: 'x' | 'y') => {
@@ -125,12 +130,10 @@ export async function measureTapTargets(page: Page, min = MIN_TAP): Promise<TapF
         }
       }
       // A caption <label for=...>: the tap lands on the control it names, which is measured on its own box.
+      // The control it names is measured on its own box (so an undersized control is still reported, once, as itself).
       if (el.tagName === 'LABEL') {
         const ctl = (el as HTMLLabelElement).control;
-        if (ctl) {
-          const cr = ctl.getBoundingClientRect();
-          if (cr.width >= min && cr.height >= min) continue;
-        }
+        if (ctl && !el.contains(ctl)) continue;
       }
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       r = el.getBoundingClientRect();
@@ -140,15 +143,14 @@ export async function measureTapTargets(page: Page, min = MIN_TAP): Promise<TapF
       if (top && top !== el && !el.contains(top)) {
         if (el.tagName === 'A') {
           const cover = top.closest('a[href]');
-          if (cover && (cover as HTMLAnchorElement).href === (el as HTMLAnchorElement).href)
-            continue;
+          if (cover && (cover as HTMLAnchorElement).href === (el as HTMLAnchorElement).href) {
+            const cr = cover.getBoundingClientRect();
+            if (cr.width >= min && cr.height >= min) continue;
+          }
         }
-        // Behind an open drawer / dialog / fixed overlay: not tappable at all in that state, so not a hit-area question.
-        let overlay = false;
-        for (let p: Element | null = top; p && p !== document.body; p = p.parentElement) {
-          if (getComputedStyle(p).position === 'fixed') overlay = true;
-        }
-        if (overlay) continue;
+        // Behind an open modal drawer / dialog: not tappable at all in that state, so not a hit-area question.
+        // Only a modal layer counts (open <dialog> or aria-modal=true); the sticky header, bottom tab bar and cookie banner do not.
+        if (top.closest('dialog[open], [aria-modal="true"]')) continue;
       }
       const hitWidth = r.width >= min ? r.width : probe(el, r, 'x');
       const hitHeight = r.height >= min ? r.height : probe(el, r, 'y');

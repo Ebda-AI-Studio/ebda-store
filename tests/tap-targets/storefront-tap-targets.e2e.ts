@@ -3,8 +3,8 @@ import { measureTapTargets, MIN_TAP, type TapFinding } from './measure';
 
 /**
  * Tap-target guard. One test per pack x locale x width; each walks the shopper pages and fails on any interactive
- * element with a measured hit area under 44 px, unless it is on ALLOW (named reason) or is structurally exempt
- * (an inline text link in running copy, decided in measure.ts).
+ * element with a measured hit area under 44 px, unless it is on ALLOW (named reason, empty today) or is structurally exempt
+ * (an <a> inside a <p> of prose, decided in measure.ts; consent controls never; every exempted element is printed).
  */
 const PACKS = {
   qamar: 'storedemo',
@@ -14,19 +14,16 @@ const PACKS = {
   dahab: 'storedemo-dahab',
 } as const;
 const PORT = process.env.TAP_PORT ?? '3400';
-/** 390 is the guarded phone width for every pack; 500 (the width of the live finding) runs on the two packs with the most distinct chrome. */
-const WIDTHS_FOR = (pack: string) => (pack === 'qamar' || pack === 'dahab' ? [390, 500] : [390]);
+/** 390 is the guarded phone width and 1280 the guarded desktop width for every pack; 500 (the width of the live finding) runs on the two packs with the most distinct chrome. */
+const WIDTHS_FOR = (pack: string) =>
+  pack === 'qamar' || pack === 'dahab' ? [390, 500, 1280] : [390, 1280];
 /** Pack-independent pages (forms, legal, content) are walked on two packs only: their markup does not change per pack. */
 const SHARED_PAGES_ON = new Set(['qamar', 'dahab']);
 const LOCALES = ['en', 'ar'] as const;
 
 /** Explicit exceptions. Every entry has a named reason; `match` is tested against `label | path`. */
 export const ALLOW: Array<{ match: RegExp; reason: string }> = [
-  {
-    match: /Customize/,
-    reason:
-      'cookie-consent banner copy button: consent code is outside this change (owner rule: presentation fixes only, no consent code)',
-  },
+  // Deliberately empty for consent controls: the cookie banner and preferences modal are held to 44 px like everything else.
 ];
 
 async function fixtureLinks(page: Page, host: string): Promise<string[]> {
@@ -50,7 +47,7 @@ for (const [pack, host] of Object.entries(PACKS)) {
         const ctx = await browser.newContext({
           viewport: { width, height: 844 },
           hasTouch: true,
-          isMobile: true,
+          isMobile: width < 768,
           locale: locale === 'ar' ? 'ar-EG' : 'en-US',
         });
         await ctx.addCookies([
@@ -64,10 +61,14 @@ for (const [pack, host] of Object.entries(PACKS)) {
         const page = await ctx.newPage();
         const origin = `http://${host}.localhost:${PORT}`;
         const failures: string[] = [];
+        const exempted: string[] = [];
         const check = async (name: string) => {
           const found: TapFinding[] = await measureTapTargets(page);
           for (const f of found) {
-            if (f.exempt) continue;
+            if (f.exempt) {
+              exempted.push(`${name}: ${f.label} | ${f.path}`);
+              continue;
+            }
             const hay = `${f.label} | ${f.path}`;
             if (ALLOW.some(a => a.match.test(hay))) continue;
             failures.push(
@@ -81,6 +82,10 @@ for (const [pack, host] of Object.entries(PACKS)) {
         };
 
         const products = await fixtureLinks(page, host);
+        expect(
+          products.length,
+          'no product fixture links found: the seed is broken, not the page'
+        ).toBeGreaterThan(0);
         const corePages: Array<[string, string]> = [
           ['home', '/'],
           ['products', '/products'],
@@ -110,16 +115,29 @@ for (const [pack, host] of Object.entries(PACKS)) {
           await check(name);
         }
 
+        // cookie preferences modal (opened from the banner's Customize control): toggle, cancel, save, close
+        await go('/');
+        const customize = page.locator('[data-consent="customize"]').first();
+        expect(
+          await customize.count(),
+          'cookie banner Customize control not found on home'
+        ).toBeGreaterThan(0);
+        await customize.click();
+        await page.waitForTimeout(700);
+        await check('cookie preferences modal');
+
         // cart + checkout with one line in it
         await go(products[0] ?? '/products');
         const add = page
           .locator('button', { hasText: /add to cart|أضف إلى السلة|اضف للسلة|أضف للسلة/i })
           .first();
-        if (await add.count()) {
-          await add.click().catch(() => undefined);
-          await page.waitForTimeout(1500);
-          await check('product after add to cart (drawer / toast)');
-        }
+        expect(
+          await add.count(),
+          'add-to-cart button not found on the product page'
+        ).toBeGreaterThan(0);
+        await add.click();
+        await page.waitForTimeout(1500);
+        await check('product after add to cart (drawer / toast)');
         await go('/cart');
         await check('cart');
         await go('/checkout');
@@ -130,12 +148,17 @@ for (const [pack, host] of Object.entries(PACKS)) {
         const menu = page
           .locator('button[aria-label*="menu" i], button[aria-label*="القائمة"]')
           .first();
-        if (await menu.count()) {
-          await menu.click().catch(() => undefined);
+        if (width < 768) {
+          expect(await menu.count(), 'mobile menu button not found').toBeGreaterThan(0);
+          await menu.click();
           await page.waitForTimeout(700);
           await check('home + mobile menu open');
         }
         await ctx.close();
+        // The structural exemption (an <a> inside a <p> of prose, never a consent control) is printed so it cannot silently grow.
+        console.log(
+          `[${pack} ${locale} ${width}] exempt prose links: ${exempted.length}${exempted.length ? `\n  ${Array.from(new Set(exempted)).join('\n  ')}` : ''}`
+        );
 
         if (process.env.TAP_REPORT) {
           console.log(
