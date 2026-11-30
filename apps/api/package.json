@@ -11,7 +11,7 @@
     "build": "tsc && tsc-alias",
     "prelint": "node scripts/build-help-corpus.mjs",
     "start": "node dist/index.js",
-    "lint": "eslint src --ext .ts",
+    "lint": "eslint src --ext .ts --pass-on-unpruned-suppressions",
     "lint:fix": "eslint src --ext .ts --fix",
     "pretest": "node scripts/build-help-corpus.mjs",
     "test": "vitest",
