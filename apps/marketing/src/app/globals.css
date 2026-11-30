@@ -1,16 +1,16 @@
-/* Ebda marketing — a quiet light canvas. The page is a neutral off-white (chroma 0, not a warm
-   paper) and the brand gold is an accent only: the primary button, active states and small
-   marks. The colour on the page comes from the merchants' stores in the looks phones. Brand
+/* Ebda marketing — a warm cream canvas (the brand cream #FAF8F3, Ruling MKT-DESIGN-V2) with one or two night bands where the
+   product UI sits. No gradients, grids or glows behind anything. The brand gold is an accent only: the primary button, active
+   states and one rule line. The colour on the page comes from the merchants' own stores in real screenshots. Brand
    colours (--night, --gold, --lift) and font stacks are injected from BRAND on <html>; the rest
    are neutrals. Contrast of every text pair is recorded in docs/plans/done/2026-10-14-marketing-levelup.md. */
 :root {
-  --canvas: #fafafa;
-  --panel: #ffffff;
-  --raise: #f2f2f2;
-  --line: #e2e3e3;
-  --line-strong: #868b8c;
-  --fg: #121314;
-  --muted: #575c5d;
+  --canvas: #faf8f3;
+  --panel: #fffdf9;
+  --raise: #f1eee6;
+  --line: #e4dfd3;
+  --line-strong: #85806f;
+  --fg: #14130f;
+  --muted: #58554b;
   /* gold as TEXT would fail AA at body size, so the text form is the brand gold mixed toward black */
   --accent-text: color-mix(in srgb, var(--gold) 70%, #000);
   --radius: 14px;
@@ -151,8 +151,7 @@ ol {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: color-mix(in srgb, var(--canvas) 90%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--canvas); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
   border-bottom: 1px solid var(--line);
 }
 .header-row {
@@ -3277,71 +3276,159 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   max-width: min(100%, 62ch);
 }
 
-/* ---------- Tech ground (Ruling BRAND-TECH-1, Ahmad 2026-11-30): near-black, a hairline grid, one gold glow, fine noise ----------
-   Replaces the old ornament layer. Dark bands (home hero, products band, Chat head) re-point the shared neutrals so every component
-   inside keeps using --fg/--muted/--line. Decoration only: the grid, glow and noise are pseudo-elements behind the content, no JS, no
-   images, nothing animates. Gold is colour here (Ruling METAL-1), never a pattern. */
-.tech-ground,
-.sh-hero,
-.studio-home #products {
-  --canvas: #0a0b0c;
-  --panel: #15140f;
-  --raise: #1a1916;
-  --line: #2c2a26;
-  --line-strong: #8a8579;
-  --fg: #efe9dd;
-  --muted: #b3ad9f;
-  --accent-text: var(--lift);
-  position: relative;
-  isolation: isolate;
-  background: var(--canvas);
-  color: var(--fg);
-  color-scheme: dark;
-}
-.tech-ground::before,
-.sh-hero::before,
-.studio-home #products::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(60% 55% at 78% 0%, rgba(176, 141, 87, 0.2), transparent 70%),
-    linear-gradient(to right, rgba(239, 233, 221, 0.06) 1px, transparent 1px) 0 0 / 72px 72px,
-    linear-gradient(to bottom, rgba(239, 233, 221, 0.06) 1px, transparent 1px) 0 0 / 72px 72px;
-  -webkit-mask-image: linear-gradient(#000 55%, transparent);
-  mask-image: linear-gradient(#000 55%, transparent);
-}
-.tech-ground::after,
-.sh-hero::after,
-.studio-home #products::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0.07;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-.tech-ground .btn-ghost,
-.tech-ground .btn-outline,
-.sh-hero .btn-ghost,
-.sh-hero .btn-outline,
-.studio-home #products .btn-ghost,
-.studio-home #products .btn-outline {
+/* ---------- Night band = `.band-dark` (chrome.css; Rulings BRAND-TECH-1, MKT-DESIGN-V2): a flat deep ground for the product UI ----------
+   One or two per page, never the whole page. Flat colour only: no grid, glow, noise or gradient. The band re-points the shared
+   neutrals so every component inside keeps using --fg/--muted/--line. Gold is colour here (Ruling METAL-1), never a pattern. */
+.band-dark .btn-ghost,
+.band-dark .btn-outline {
   color: var(--fg);
   border-color: var(--line-strong);
 }
+.mono,
+.eyebrow-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.eyebrow-mono {
+  margin: 0 0 16px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ---------- real product screenshot in a minimal hairline frame (no device bezel) ---------- */
+.shot {
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--panel);
+}
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.shot figcaption {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+/* ---------- "Ebda AI at work": the signature (real HTML UI, RTL-native, scroll-stepped) ----------
+   Silver = working, gold = done. Without scroll timelines, or under reduced motion, it is the finished state, static. Only
+   opacity and transform animate. */
+.aiw {
+  max-width: 640px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  overflow: hidden;
+}
+.aiw-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.aiw-steps {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0;
+}
+.aiw-step {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.aiw-step:last-child {
+  border-bottom: 0;
+}
+.aiw-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--gold);
+  background: var(--gold);
+}
+.aiw-dot::after {
+  content: '';
+  position: absolute;
+  inset: 2px 3px 3px;
+  border-inline-end: 2px solid var(--night);
+  border-bottom: 2px solid var(--night);
+  transform: rotate(40deg) scale(0.9);
+}
+.aiw-text {
+  font-size: 1rem;
+  color: var(--fg);
+}
+.aiw-t {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+@keyframes aiw-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes aiw-done {
+  from {
+    background: transparent;
+    border-color: #8a8579; /* silver: working */
+  }
+  to {
+    background: var(--gold);
+    border-color: var(--gold);
+  }
+}
+@keyframes aiw-tick {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .aiw-step {
+      animation: aiw-in linear both;
+      animation-timeline: view();
+      animation-range: entry calc(var(--i) * 8%) entry calc(40% + var(--i) * 8%);
+    }
+    .aiw-dot {
+      animation: aiw-done linear both;
+      animation-timeline: view();
+      animation-range: entry calc(30% + var(--i) * 10%) entry calc(60% + var(--i) * 10%);
+    }
+    .aiw-dot::after {
+      animation: aiw-tick linear both;
+      animation-timeline: view();
+      animation-range: entry calc(50% + var(--i) * 10%) entry calc(60% + var(--i) * 10%);
+    }
+  }
+}
 
 /* ---------- Ebda AI Studio home (Rulings MKT-HOME-1, BRAND-TECH-1): tech ground hero, light reading sections ---------- */
-body:has(.studio-home) {
-  --canvas: #f5f5f2;
-  --panel: #fbfbf9;
-  --raise: #ecebe6;
-  --line: #ddd6c8;
-  --fg: #14130f;
-}
 .studio-home {
   --sh-rule: color-mix(in srgb, var(--gold) 55%, transparent);
   color: var(--fg);
