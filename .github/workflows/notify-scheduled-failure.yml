@@ -20,6 +20,12 @@ on:
       dry-run:
         type: boolean
         default: false
+    # Explicit, not `secrets: inherit`: gitleaks.yml also runs on pull requests and must never inherit deploy secrets.
+    secrets:
+      TELEGRAM_BOT_TOKEN:
+        required: false
+      TELEGRAM_ALERT_CHAT_ID:
+        required: false
   workflow_dispatch:
     inputs:
       workflow-name:

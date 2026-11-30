@@ -78,6 +78,7 @@ describe('scheduled workflows alert on failure', () => {
     expect(src).not.toMatch(/pull_request_target/);
     expect(src).toMatch(/github\.repository_owner == 'Ebda-AI-Studio'/);
     expect(src).toMatch(/dry-run/);
+    expect(scheduled.map(f => read(f)).join('\n')).not.toMatch(/secrets:\s*inherit/);
     expect(src).not.toMatch(/echo[^\n]*TELEGRAM_BOT_TOKEN/);
     expect(src).toMatch(/^permissions:\s*\n\s+contents: read/m);
   });

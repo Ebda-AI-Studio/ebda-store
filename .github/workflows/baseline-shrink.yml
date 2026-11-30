@@ -112,4 +112,6 @@ jobs:
       workflow-name: Baseline shrink
       result: ${{ needs.shrink.result }}
       dry-run: ${{ github.ref != 'refs/heads/main' }}
-    secrets: inherit
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
