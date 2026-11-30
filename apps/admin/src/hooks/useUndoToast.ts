@@ -6,7 +6,7 @@ import { apiPost } from '@/lib/api';
 import { useT } from '@/i18n/useT';
 
 /** How long the Undo stays on screen (UX audit #6: 5 to 10 s). */
-export const UNDO_TOAST_MS = 8000;
+const UNDO_TOAST_MS = 8000;
 
 interface UndoDeleteOptions {
   /** The success toast the delete already showed ("Product deleted"). */
