@@ -84,3 +84,45 @@ export function requireRecentLogin(req: Request, _res: Response, next: NextFunct
   }
   next();
 }
+
+/**
+ * AUTH-PASSKEY-1 (canon decision 46): a STAFF member (a non-owner team member) must have an enrolled second factor (TOTP or a
+ * passkey, both enrolled through the identity service) before acting on a store. `requireStoreAccess` calls this for the staff
+ * branch only; owners and super admins are unchanged (their own gates, above). Enrolment itself needs no new endpoint: the
+ * identity service's `/mfa/enroll*` and `/passkey/register*` already take a staff token behind the password step-up and the
+ * SECOND_FACTOR throttle. Reads the identity service (the account authority), reusing the answer `authenticate` already fetched
+ * this request; fails CLOSED (an unreadable account is a 503 from the client, never a pass). Not cached across requests beyond
+ * the identity layer's own 30 s positive cache, so a fresh enrolment takes effect within that window.
+ */
+export async function assertStaffSecondFactor(
+  req: Request | undefined,
+  userId: string
+): Promise<void> {
+  const known = req ? liveIdentityMemo(req).value?.account : undefined;
+  let enrolled: boolean;
+  if (known) enrolled = known.mfaEnabled || known.hasPasskey === true;
+  else if (cfBindings()?.ACCOUNTS) {
+    const a = await getAccountState(userId);
+    enrolled = !!a && (a.mfaEnabled || a.hasPasskey === true);
+  } else {
+    // Node / local dev (no identity binding): the Postgres rows, read as the user.
+    enrolled = await withUser(userId, async tx => {
+      const u = await tx.user.findUnique({ where: { id: userId }, select: { mfaEnabled: true } });
+      if (u?.mfaEnabled) return true;
+      return (await tx.passkeyCredential.count({ where: { userId } })) > 0;
+    });
+  }
+  if (!enrolled) {
+    throw new AppError(
+      403,
+      'MFA_ENROLLMENT_REQUIRED',
+      'Set up two-factor sign-in (an authenticator app or a passkey) before working on this store',
+      {
+        enrollAt: '/account/security',
+        messageEn:
+          'Set up two-factor sign-in (an authenticator app or a passkey) before working on this store.',
+        messageAr: 'فعّل التحقق بخطوتين (تطبيق مصادقة أو مفتاح مرور) قبل ما تشتغل على المتجر ده.',
+      }
+    );
+  }
+}

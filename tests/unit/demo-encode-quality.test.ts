@@ -35,3 +35,22 @@ describe('hero-hires/encode.sh', () => {
     expect(src).toContain('-sharp_yuv');
   });
 });
+
+// Ruling DEMO-REGEN-1 (size budgets): product photos stay <= 1200 px on the long edge and 140 KB; the 2048 px hero stills
+// (hero-hires/encode.sh, 400 KB budget, above the 300 KB default the ruling allows) are never tightened below that.
+describe.each(['qamar', 'souq', 'jasmine', 'lamma', 'dahab'])('%s-demo/encode.sh budgets', t => {
+  const src = readFileSync(path.join(scripts, `${t}-demo`, 'encode.sh'), 'utf8');
+  it('pins the 1200 px cap and the 140 KB product budget', () => {
+    expect(src).toMatch(/-gt 1200/);
+    expect(src).toMatch(/sips -Z 1200/);
+    expect(src).toMatch(/max=\$\(\(140 \* 1024\)\)/);
+  });
+});
+describe('hero-hires budgets', () => {
+  const src = readFileSync(path.join(scripts, 'hero-hires', 'encode.sh'), 'utf8');
+  it('keeps the 2048 px stills within a budget of at least 300 KB', () => {
+    const kb = Number(/-le \$\(\((\d+) \* 1024\)\)/.exec(src)?.[1]);
+    expect(kb).toBeGreaterThanOrEqual(300);
+    expect(readFileSync(path.join(scripts, 'hero-hires', 'hires.py'), 'utf8')).toMatch(/2048/);
+  });
+});

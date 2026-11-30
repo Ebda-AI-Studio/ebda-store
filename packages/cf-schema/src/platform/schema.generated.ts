@@ -687,6 +687,7 @@ export const trustRequests = sqliteTable('trust_requests', {
   evidenceUrl: text('evidence_url'),
   status: text('status').notNull().default('open'),
   rejectedAt: integer('rejected_at', { mode: 'timestamp_ms' }),
+  decidedAt: integer('decided_at', { mode: 'timestamp_ms' }),
   capDay: text('cap_day'),
   capSlot: integer('cap_slot'),
   grantedLimit: integer('granted_limit'),
