@@ -17,6 +17,7 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { expectNoStale } from '../helpers/ratchet';
 
 const ROOT = join(__dirname, '../../apps/api/src/routes');
 const API_SRC = join(__dirname, '../../apps/api/src');
@@ -153,6 +154,6 @@ describe('no new prisma.<x> call anywhere in the Worker source (NEON-ZERO ratche
 
   it('the baseline names no file that no longer has a call (it only ever shrinks)', () => {
     const stale = Object.keys(baseline).filter(f => !nonRoute.has(f));
-    expect(stale, 'rerun with UPDATE_PRISMA_BASELINE=1 to drop them').toEqual([]);
+    expectNoStale(stale, 'rerun with UPDATE_PRISMA_BASELINE=1 to drop them');
   });
 });
