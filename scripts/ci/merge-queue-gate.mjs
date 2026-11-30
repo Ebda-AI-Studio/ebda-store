@@ -27,8 +27,14 @@ export function verdict(event, needs, opts = {}) {
   if (opts.marketing === 'false') lightSkippable.add('worker-dry-run');
   // CI-SCOPE-2: the Builder E2E shards are skipped on purpose when nothing the builder / storefront / admin render path depends on changed.
   if (opts.builder === 'false') lightSkippable.add('builder-e2e');
-  if (event === 'pull_request')
+  if (event === 'pull_request') {
+    // BUILDER-E2E-PR-1: Builder E2E runs on a PR that touches the editor paths; a failed or cancelled run makes the PR red. `skipped` (no
+    // editor path in the diff) and an absent job are fine.
+    const b = needs?.['builder-e2e']?.result;
+    if (b === 'failure' || b === 'cancelled')
+      return { ok: false, message: `pull request: builder-e2e=${b}` };
     return { ok: true, message: 'pull request: the full lane runs on the merge group' };
+  }
   if (event !== 'merge_group')
     return {
       ok: false,

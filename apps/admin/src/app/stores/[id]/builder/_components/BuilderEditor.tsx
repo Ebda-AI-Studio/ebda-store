@@ -16,7 +16,9 @@
 import { Button } from '@/components/ui/Button';
 import { navItemClasses } from '@/components/ui/tokens';
 import { ResizablePane } from './ResizablePane';
+import { PaneToggleButton } from './PaneToggleButton';
 import { PANE_BOUNDS } from '../_lib/pane-width';
+import { usePaneFold } from '../_lib/use-pane-fold';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLocale } from 'next-intl';
@@ -149,7 +151,22 @@ export function BuilderEditor({
     }
     setViewportState(initialViewport(stored, window.innerWidth));
   }, []);
+
   const [selection, setSelection] = useState<Selection | null>(null);
+  // B5.3 preview space: fold the side panes (saved choice, laptop default, `[` / `]`, unfold on select).
+  const {
+    folded,
+    toggle: togglePane,
+    reveal: revealPane,
+  } = usePaneFold(selection?.sectionId ?? null, () => {
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(VIEWPORT_KEY);
+    } catch {
+      /* storage blocked */
+    }
+    return initialViewport(stored, window.innerWidth);
+  });
   // Keyboard path (Task 13): a request for the canvas to take focus, and the live-region text.
   const [focusRequest, setFocusRequest] = useState<{
     sectionId: string;
@@ -266,13 +283,14 @@ export function BuilderEditor({
     if (target.tab) {
       setTab(target.tab);
       setDrawer('start');
+      revealPane('start');
     }
     if (target.selection) {
       setSelection(target.selection);
       setDrawer('end');
     }
     setFocusField(target.field);
-  }, [b.doc, deepLink, isHome]);
+  }, [b.doc, deepLink, isHome, revealPane]);
   useEffect(() => {
     if (!focusField) return;
     return locateAndHighlight(focusField);
@@ -387,6 +405,7 @@ export function BuilderEditor({
         // Esc in the canvas: back to the tree row of what is selected (the tree is the outline).
         setTab('sections');
         setDrawer('start');
+        revealPane('start');
         const sel = selectionRef.current;
         // Below lg the tree lives in a drawer that mounts and takes its own focus a frame or two
         // later, so one rAF can lose the race (the tree row was still hidden): retry until the row
@@ -444,7 +463,7 @@ export function BuilderEditor({
       }
       dispatch(intent.action, intent.coalesce);
     },
-    [dispatch, locale, runAiFill]
+    [dispatch, locale, runAiFill, revealPane]
   );
 
   // Undo / redo shortcuts (leave native text undo alone inside inputs).
@@ -674,30 +693,46 @@ export function BuilderEditor({
 
   const startPane = (
     <div className="flex h-full flex-col">
-      <div
-        role="tablist"
-        aria-label={t('panes.start')}
-        onKeyDown={e => rovingKeyDown(e, 'tab')}
-        className="flex overflow-x-auto border-b border-border px-1"
-      >
-        {(isHome
-          ? (['sections', 'theme', 'ai', 'history'] as const)
-          : (['sections', 'ai', 'history'] as const)
-        ).map(k => (
-          <button
-            key={k}
-            role="tab"
-            type="button"
-            id={`builder-tab-${k}`}
-            aria-selected={tab === k}
-            aria-controls="builder-tabpanel"
-            tabIndex={tab === k ? 0 : -1}
-            onClick={() => setTab(k)}
-            className={navItemClasses({ kind: 'tab', active: tab === k, className: 'my-1 flex-1' })}
-          >
-            {t(`tabs.${k}`)}
-          </button>
-        ))}
+      <div className="flex items-center border-b border-border">
+        <div
+          role="tablist"
+          aria-label={t('panes.start')}
+          onKeyDown={e => rovingKeyDown(e, 'tab')}
+          className="flex min-w-0 flex-1 overflow-x-auto px-1"
+        >
+          {(isHome
+            ? (['sections', 'theme', 'ai', 'history'] as const)
+            : (['sections', 'ai', 'history'] as const)
+          ).map(k => (
+            <button
+              key={k}
+              role="tab"
+              type="button"
+              id={`builder-tab-${k}`}
+              aria-selected={tab === k}
+              aria-controls="builder-tabpanel"
+              tabIndex={tab === k ? 0 : -1}
+              onClick={() => setTab(k)}
+              className={navItemClasses({
+                kind: 'tab',
+                active: tab === k,
+                className: 'my-1 flex-1',
+              })}
+            >
+              {t(`tabs.${k}`)}
+            </button>
+          ))}
+        </div>
+        <PaneToggleButton
+          mode="close"
+          side="start"
+          rtl={locale === 'ar'}
+          label={t('panes.closeStart')}
+          shortcut="["
+          controls="builder-sections-pane"
+          onClick={() => togglePane('start')}
+          className="mx-1"
+        />
       </div>
       <div
         role="tabpanel"
@@ -817,7 +852,7 @@ export function BuilderEditor({
   );
 
   // Nothing selected: the page's own settings (background, spacing, filters, image shapes...).
-  const endPane = lookPreview ? (
+  const endPaneBody = lookPreview ? (
     <LookSwitchPane
       preview={lookPreview}
       busy={lookBusy}
@@ -873,6 +908,22 @@ export function BuilderEditor({
       }}
     />
   );
+  const endPane = (
+    <div className="flex h-full flex-col">
+      <div className="flex shrink-0 items-center border-b border-border px-1 py-1 max-lg:hidden">
+        <PaneToggleButton
+          mode="close"
+          side="end"
+          rtl={locale === 'ar'}
+          label={t('panes.closeEnd')}
+          shortcut="]"
+          controls="builder-settings"
+          onClick={() => togglePane('end')}
+        />
+      </div>
+      <div className="min-h-0 flex-1 [&>*]:h-full">{endPaneBody}</div>
+    </div>
+  );
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground" data-testid="builder">
@@ -892,6 +943,7 @@ export function BuilderEditor({
           type="button"
           onClick={() => {
             setDrawer('end');
+            revealPane('end');
             requestAnimationFrame(() => document.getElementById('builder-settings')?.focus());
           }}
           className="font-semibold"
@@ -1126,6 +1178,8 @@ export function BuilderEditor({
           {...PANE_BOUNDS.start}
           label={t('panes.resizeStart')}
           asideRef={startRef}
+          id="builder-sections-pane"
+          collapsed={folded.start}
           aria-label={t('panes.start')}
           className={`${drawer === 'start' ? 'absolute inset-y-0 start-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-e border-border bg-card lg:relative lg:flex lg:shadow-none`}
         >
@@ -1135,8 +1189,23 @@ export function BuilderEditor({
         <main
           id="admin-main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 outline-none lg:min-w-[400px]"
+          className="relative min-w-0 flex-1 outline-none lg:min-w-[400px]"
         >
+          {(['start', 'end'] as const)
+            .filter(side => folded[side])
+            .map(side => (
+              <PaneToggleButton
+                key={side}
+                mode="open"
+                side={side}
+                rtl={locale === 'ar'}
+                label={t(side === 'start' ? 'panes.openStart' : 'panes.openEnd')}
+                shortcut={side === 'start' ? '[' : ']'}
+                controls={side === 'start' ? 'builder-sections-pane' : 'builder-settings'}
+                onClick={() => togglePane(side)}
+                className={`absolute top-1 z-10 ${side === 'start' ? 'start-2' : 'end-2'}`}
+              />
+            ))}
           <Canvas
             storefrontUrl={getBuilderPreviewOrigin(store)}
             path={canvasPath}
@@ -1156,6 +1225,7 @@ export function BuilderEditor({
           {...PANE_BOUNDS.end}
           label={t('panes.resizeEnd')}
           asideRef={endRef}
+          collapsed={folded.end}
           id="builder-settings"
           tabIndex={-1}
           aria-label={t('panes.end')}
