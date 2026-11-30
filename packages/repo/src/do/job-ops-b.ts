@@ -569,8 +569,8 @@ export function codMarkPaidOp(
       // turned back into paid by a mark-paid
       if (
         !p ||
-        p.status !== 'cod_pending' ||
-        (o.payment_status !== 'unpaid' && o.payment_status !== 'failed')
+        (o.payment_status !== 'unpaid' &&
+          !(o.payment_status === 'failed' && p.status === 'cod_pending'))
       )
         continue;
       db.run(

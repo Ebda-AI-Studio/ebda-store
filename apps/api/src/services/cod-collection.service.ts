@@ -47,8 +47,8 @@ export async function bulkCollectCodPostgres(
     for (const o of payable) {
       // 'failed' too: a gateway attempt on a payment link failed while the COD row stays cod_pending, the cash is still due
       if (
-        (o.paymentStatus === 'unpaid' || o.paymentStatus === 'failed') &&
-        o.payments[0].status === 'cod_pending'
+        o.paymentStatus === 'unpaid' ||
+        (o.paymentStatus === 'failed' && o.payments[0].status === 'cod_pending')
       ) {
         const won = await tx.order.updateMany({
           where: { id: o.id, storeId, paymentStatus: { in: ['unpaid', 'failed'] } },
