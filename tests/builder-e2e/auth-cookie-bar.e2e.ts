@@ -154,6 +154,14 @@ test.describe('cookie bar vs the auth pages', () => {
 
       // AT REST: nothing scrolled, no scrollIntoView helper
       await check('at rest', true);
+      {
+        const b = await boxOf(page, '#ebda-consent');
+        const c = await boxOf(page, '[data-testid="auth-form-column"]');
+        const sb = hasSubmit ? await boxOf(page, 'button[type="submit"]') : null;
+        console.log(
+          `AT-REST ${info.project.name} ${path.split('?')[0]} barTop=${b.y.toFixed(1)} colBottom=${(c.y + c.height).toFixed(1)} submitBottom=${sb ? (sb.y + sb.height).toFixed(1) : 'n/a'} overlapPx=${Math.max(0, c.y + c.height - b.y).toFixed(1)}`
+        );
+      }
       // the submit is above the bar at rest whenever the viewport minus the bar can hold it
       if (hasSubmit) {
         const bar = await boxOf(page, '#ebda-consent');
