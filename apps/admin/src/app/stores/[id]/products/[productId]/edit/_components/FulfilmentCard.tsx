@@ -24,6 +24,12 @@ interface Props {
   /** '' = inherit the category's chart. */
   sizeChartId: string;
   onSizeChartChange: (next: string) => void;
+  /**
+   * Which part to render. The product form shows them as two sections («التجهيز» and «دليل المقاسات», B7.4); each
+   * sits in a card that carries the frame and the title, so `bare` drops both.
+   */
+  part?: 'both' | 'lead' | 'size';
+  bare?: boolean;
 }
 
 export function FulfilmentCard({
@@ -33,36 +39,46 @@ export function FulfilmentCard({
   sizeCharts,
   sizeChartId,
   onSizeChartChange,
+  part = 'both',
+  bare = false,
 }: Props) {
   const t = useT('products.edit.fulfilment');
   return (
-    <div className="rounded-md border bg-card p-6 shadow-sm">
-      <div className="mb-4">
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-        <p className="text-xs text-muted-foreground">{t('hint')}</p>
-      </div>
-      <div className="max-w-[240px]">
-        <Input
-          label={t('leadTime')}
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={LEAD_TIME_MAX}
-          step={1}
-          value={value}
-          onChange={e => onChange(e.target.value)}
-          placeholder={t('placeholder')}
-        />
-      </div>
-      <div className="mt-4 max-w-sm">
-        <SizeChartSelect
-          kind="product"
-          storeId={storeId}
-          charts={sizeCharts}
-          value={sizeChartId}
-          onChange={onSizeChartChange}
-        />
-      </div>
+    <div className={bare ? undefined : 'rounded-md border bg-card p-6 shadow-sm'}>
+      {part !== 'size' && (
+        <>
+          <div className="mb-4">
+            {bare ? null : <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>}
+            <p className={bare ? 'text-sm text-muted-foreground' : 'text-xs text-muted-foreground'}>
+              {t('hint')}
+            </p>
+          </div>
+          <div className="max-w-[240px]">
+            <Input
+              label={t('leadTime')}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={LEAD_TIME_MAX}
+              step={1}
+              value={value}
+              onChange={e => onChange(e.target.value)}
+              placeholder={t('placeholder')}
+            />
+          </div>
+        </>
+      )}
+      {part !== 'lead' && (
+        <div className={part === 'both' ? 'mt-4 max-w-sm' : 'max-w-sm'}>
+          <SizeChartSelect
+            kind="product"
+            storeId={storeId}
+            charts={sizeCharts}
+            value={sizeChartId}
+            onChange={onSizeChartChange}
+          />
+        </div>
+      )}
     </div>
   );
 }

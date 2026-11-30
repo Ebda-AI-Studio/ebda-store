@@ -117,11 +117,21 @@ describe('the page', () => {
 
 describe('product: an allowlist that names the product, never the raw value', () => {
   it('whatsapp and chat name Ebda Chat; store names Ebda Store; absent or unknown is the generic studio sign-in', async () => {
-    expect((await page('?product=whatsapp&lang=en')).html).toContain(
-      '<h1>Sign in to Ebda Chat</h1>'
-    );
-    expect((await page('?product=chat')).html).toContain('<h1>تسجيل الدخول لابدأ شات</h1>');
-    expect((await page('?product=store&lang=en')).html).toContain('<h1>Sign in to Ebda Store</h1>');
+    // One title for the whole family (glossary B1.4); the product is named by the lockup and the document title.
+    const lockup = (html: string) =>
+      /<a class="brand"[^>]*>.*?<span>([^<]*)<\/span>/.exec(html)?.[1];
+    const wa = await page('?product=whatsapp&lang=en');
+    expect(wa.html).toContain('<h1>Sign in</h1>');
+    expect(wa.html).toContain('<title>Sign in to Ebda Chat');
+    expect(lockup(wa.html)).toBe('Ebda Chat');
+    const chat = await page('?product=chat');
+    expect(chat.html).toContain('<h1>تسجيل الدخول</h1>');
+    expect(chat.html).toContain('<title>تسجيل الدخول لابدأ شات');
+    expect(lockup(chat.html)).toBe('ابدأ شات');
+    const store = await page('?product=store&lang=en');
+    expect(store.html).toContain('<h1>Sign in</h1>');
+    expect(store.html).toContain('<title>Sign in to Ebda Store');
+    expect(lockup(store.html)).toBe('Ebda Store');
     expect((await page('?lang=en')).html).toContain('<h1>Sign in</h1>');
     const odd = await page('?product=%3Cimg%20src%3Dx%3Eevilproduct&lang=en');
     expect(odd.html).toContain('<h1>Sign in</h1>');
