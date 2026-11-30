@@ -2,6 +2,7 @@
  * Ruling NZ-BACKUP-1: the off-Cloudflare backup + restore drill. wrangler, age and R2 are replaced by fakes; the pipeline, tiers,
  * skip-if-unchanged, size guard, checksums and the drill's negative controls run for real.
  */
+import { TableDigest } from '../../../packages/cf-migrate/src/canon.mjs';
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -653,17 +654,51 @@ describe('StoreDO replay order + stray tables (drill 3: FOREIGN KEY constraint f
     await D.restoreStoreOverHttp(post, 's1', withFlags, 'b-test-3', get);
     expect(seen[seen.length - 1]).toBe('do_flags');
   });
-  it('do_flags residue: only a lone extra gold_reprice row is tolerated', () => {
-    const flags = (rows: unknown[][]) => ({
-      table: 'do_flags',
-      columns: ['name', 'value'],
-      pk: ['name'],
-      rows,
-    });
-    expect(D.doFlagsResidueOnly([flags([])], { want: 0, got: 1 })).toBe(true);
-    expect(D.doFlagsResidueOnly([flags([['closed', 1]])], { want: 1, got: 2 })).toBe(true);
-    expect(D.doFlagsResidueOnly([flags([['closed', 1]])], { want: 1, got: 3 })).toBe(false);
-    expect(D.doFlagsResidueOnly([flags([['gold_reprice', 0]])], { want: 1, got: 2 })).toBe(false);
+  it('do_flags: backup + exactly gold_reprice=0 passes; a flipped closed flag or gold_reprice=1 fails', async () => {
+    const cols = ['name', 'value'];
+    const mk = async (rows: unknown[][]) => {
+      const d = new TableDigest();
+      for (const r of rows) await d.add(cols, r, ['name']);
+      return d.finish();
+    };
+    const dumpFlags = [{ table: 'do_flags', columns: cols, pk: ['name'], rows: [['closed', 1]] }];
+    const entry = { do_flags: await mk([['closed', 1]]) };
+    const run = (rows: unknown[][]) =>
+      mk(rows).then(g => D.compareRestoredStore(entry, { do_flags: g }, dumpFlags));
+    expect(
+      (
+        await run([
+          ['closed', 1],
+          ['gold_reprice', 0],
+        ])
+      ).every((c: any) => c.ok)
+    ).toBe(true);
+    expect((await run([['closed', 1]])).every((c: any) => c.ok)).toBe(true);
+    expect(
+      (
+        await run([
+          ['closed', 0],
+          ['gold_reprice', 0],
+        ])
+      ).every((c: any) => c.ok)
+    ).toBe(false);
+    expect(
+      (
+        await run([
+          ['closed', 1],
+          ['gold_reprice', 1],
+        ])
+      ).every((c: any) => c.ok)
+    ).toBe(false);
+    expect(
+      (
+        await run([
+          ['closed', 1],
+          ['gold_reprice', 0],
+          ['x', 1],
+        ])
+      ).every((c: any) => c.ok)
+    ).toBe(false);
   });
   it('a table the target does not have is named (all of them) before anything is written', async () => {
     const writes: string[] = [];
