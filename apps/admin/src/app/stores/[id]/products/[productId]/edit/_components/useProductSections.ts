@@ -23,6 +23,7 @@ export const SECTION_IDS = [
 ] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
+// pq-allow(unused-export): test seam, imported by useProductSections.test.tsx
 export function defaultOpenSections(
   o: { hasFacts?: boolean; goldOn?: boolean } = {}
 ): Record<SectionId, boolean> {

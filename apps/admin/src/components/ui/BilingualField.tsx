@@ -16,7 +16,7 @@ import { FIELD_CLASSES, TEXTAREA_CLASSES } from './tokens';
 
 export type BilingualLang = 'ar' | 'en';
 
-export interface BilingualSide {
+interface BilingualSide {
   value: string;
   onChange: (next: string) => void;
   placeholder?: string;

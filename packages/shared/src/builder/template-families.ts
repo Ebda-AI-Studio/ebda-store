@@ -197,6 +197,7 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
 ];
 
 /** Today's six quick-add details, for a store whose template matches no family. Saved rows are never renamed. */
+// pq-allow(unused-export): test seam, imported by tests/unit/template-fact-presets.test.ts
 export const DEFAULT_FACT_PRESETS: readonly FactPreset[] = [
   { key: 'Fabric', keyAr: 'الخامة' },
   { key: 'Care', keyAr: 'العناية' },
