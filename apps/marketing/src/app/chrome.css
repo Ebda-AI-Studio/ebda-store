@@ -38,13 +38,9 @@
      from 800px    + the CTA
      from 1200px   the links sit inline, no Menu               (globals.css)
    Whatever is not in the bar is in the Menu: language and Log in as rows, the CTA in the pinned pair below. */
-@media (max-width: 799px) {
-  .header-actions .header-start {
-    display: none;
-  }
-  .nav-menu .menu-start {
-    display: flex;
-  }
+/* MKT-1130-NAV-2: the ONE gold CTA is in the bar at every width (design brief v2.1 C2), so the Menu carries no second copy of it. */
+.nav-menu .menu-start {
+  display: none;
 }
 @media (min-width: 521px) and (max-width: 679px) {
   .header-actions .lang-toggle,
@@ -233,6 +229,7 @@
 .sf {
   margin-top: 56px;
   padding-block: 44px 24px;
+  border-top: 1px solid #2f3435;
 }
 .sf a {
   color: #f3f5f4;
@@ -245,18 +242,39 @@
 }
 .sf-grid {
   display: grid;
-  gap: 32px 24px;
+  gap: 8px 24px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .sf-brand {
   grid-column: 1/-1;
+  margin-bottom: 16px;
+}
+.sf-col-legal {
+  grid-column: 1/-1;
+}
+.sf-d {
+  display: none;
+}
+.sf-m {
+  display: list-item;
 }
 @media (min-width: 900px) {
   .sf-grid {
     grid-template-columns: minmax(220px, 1.4fr) repeat(4, minmax(0, 1fr));
+    gap: 32px 24px;
+  }
+  .sf-col-legal {
+    grid-column: auto;
+  }
+  .sf-d {
+    display: list-item;
+  }
+  .sf-m {
+    display: none;
   }
   .sf-brand {
     grid-column: auto;
+    margin-bottom: 0;
   }
 }
 .sf-name {
@@ -282,32 +300,45 @@
 .sf-contact dd {
   margin: 0;
 }
+.sf-contact a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .sf-social {
   list-style: none;
-  margin: 16px 0 0;
+  margin: 12px 0 0;
   padding: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
+  flex-wrap: nowrap;
+  gap: 4px;
 }
 .sf-social a {
-  display: inline-block;
-  padding: 10px 0;
-  min-height: 44px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
   color: #f3f5f4;
+  border-radius: 10px;
 }
 .sf-social a:hover {
   color: #cba873;
+  text-decoration: none;
+  background: #181b1c;
+}
+.sf-social span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .sf-col h2 {
   font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
   color: #cba873;
-  margin: 0 0 10px;
-}
-html[lang='ar'] .sf-col h2 {
-  letter-spacing: 0;
+  margin: 0 0 6px;
 }
 .sf-col ul {
   list-style: none;
@@ -317,8 +348,9 @@ html[lang='ar'] .sf-col h2 {
 }
 .sf-col a,
 .sf-col button {
-  display: inline-block;
-  padding: 9px 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 0;
   min-height: 44px;
   color: #f3f5f4;
   background: none;
@@ -341,5 +373,23 @@ html[lang='ar'] .sf-col h2 {
   margin: 0;
   color: #a9b1af;
 }
-
 /* site-footer:end */
+
+/* The marketing footer carries two more columns than the shared one (Compare, A store for: lib/footer-explore.ts, Ruling DESIGN-LEAD-2 scoped
+   to this site). Brand + six columns from 1200px; three per row from 900px; two on a phone. */
+@media (min-width: 900px) {
+  .sf-grid-wide {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sf-grid-wide .sf-brand {
+    grid-column: 1/-1;
+  }
+}
+@media (min-width: 1200px) {
+  .sf-grid-wide {
+    grid-template-columns: minmax(220px, 1.4fr) repeat(6, minmax(0, 1fr));
+  }
+  .sf-grid-wide .sf-brand {
+    grid-column: auto;
+  }
+}

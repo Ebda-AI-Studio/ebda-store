@@ -6892,6 +6892,13 @@
       "loading": "Loading the plan…",
       "loadError": "The plan could not be loaded. Open Billing to see it.",
       "assignLink": "Assign plan in Billing"
+    },
+    "mfaRequiredBanner": {
+      "title": "Two-factor sign-in is now required for staff",
+      "bodyOwner": "Staff on your stores can't use the admin or Orders until they turn on two-factor sign-in. Turn it on for your own account too, so it stays protected.",
+      "bodyStaff": "You can't use the admin or Orders until you turn on two-factor sign-in. It takes about a minute.",
+      "cta": "Set up two-factor",
+      "dismiss": "Hide for now"
     }
   },
   "finance": {
