@@ -8,6 +8,7 @@
 export const STEP_UP_MAX_AGE_SECONDS = 30 * 60;
 
 /** Clock skew tolerated between the identity service and this API; an `auth_time` further in the future is refused. */
+// pq-allow(unused-export): test seam, imported by tests/unit/step-up-guarded-routes.test.ts
 export const STEP_UP_MAX_FUTURE_SKEW_SECONDS = 60;
 
 /**
