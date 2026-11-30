@@ -10,7 +10,7 @@ const MACHINE_PATH =
   /^\/(api|_next|\.well-known|feeds|webhooks?|og|health|healthz|robots\.txt|sitemap[^/]*|llms(-full)?\.txt|favicon\.ico|manifest\.webmanifest|sw\.js)(\/|$|\.)/;
 
 /** True for a path the legacy redirect must leave alone. Also true for any `//`-led or non-absolute path (never a redirect input). */
-export function isMachinePath(pathname: string): boolean {
+function isMachinePath(pathname: string): boolean {
   if (!pathname.startsWith('/') || pathname.startsWith('//')) return true;
   return MACHINE_PATH.test(pathname);
 }
@@ -47,6 +47,6 @@ export function legacyStoreRedirectTarget(input: {
 }
 
 /** The env flag name that turns the legacy 301 on (string `'true'` only; anything else keeps it off). */
-export const LEGACY_STORE_HOST_REDIRECT_ENV = 'LEGACY_STORE_HOST_REDIRECT';
+const LEGACY_STORE_HOST_REDIRECT_ENV = 'LEGACY_STORE_HOST_REDIRECT';
 export const legacyStoreRedirectEnabled = (env: Record<string, string | undefined>): boolean =>
   env[LEGACY_STORE_HOST_REDIRECT_ENV] === 'true';

@@ -9,7 +9,6 @@ import {
   matchStoreSuffix,
   legacyStoreRedirectTarget,
   legacyStoreRedirectEnabled,
-  isMachinePath,
 } from '../index';
 
 const base = (host: string, pathname = '/', search = '', method = 'GET', enabled = true) =>
@@ -95,11 +94,8 @@ describe('legacy store host 301', () => {
       '/manifest.webmanifest',
       '/sw.js',
     ]) {
-      expect(isMachinePath(p)).toBe(true);
       expect(base(legacy, p)).toBeNull();
     }
-    expect(isMachinePath('/apple')).toBe(false);
-    expect(isMachinePath('/ar/products')).toBe(false);
   });
 
   it('is not an open redirect: path tricks stay on the canonical host', () => {
@@ -108,6 +104,7 @@ describe('legacy store host 301', () => {
       if (t !== null) expect(new URL(t).host).toBe(canonicalHost);
     }
     expect(base(legacy, '//evil.com')).toBeNull();
+    expect(base(legacy, '/apple')).not.toBeNull();
   });
 });
 
