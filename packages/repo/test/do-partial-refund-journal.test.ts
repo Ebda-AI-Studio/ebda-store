@@ -7,7 +7,13 @@ import { openSqlite } from './diff-harness';
 import { nodeSyncSql } from './node-sync-sql';
 import { ensureMoneyOpsSchema, runMoneyOp } from '../src/do/money-ops';
 import { ensurePaymentSchema } from '../src/do/payments';
-import { countRefundJournalExcess, refundJournalHeadroom, trialBalance } from '../src/do/ledger';
+import {
+  countRefundJournalExcess,
+  countRefundJournalMissing,
+  countRefundLoyaltyMissing,
+  refundJournalHeadroom,
+  trialBalance,
+} from '../src/do/ledger';
 import { takeMoneyAlerts } from '../src/do/refundable';
 
 const DAY = 86_400_000;
@@ -273,5 +279,63 @@ describe('daily reconcile: refund journals that exceed the refund records', () =
     cancelled.op('journalRefund', { orderId: 'o1' });
     cancelled.x(`UPDATE orders SET status = 'cancelled'`);
     expect(countRefundJournalExcess(cancelled.db, 's1').orders).toBe(0);
+  });
+});
+
+describe('daily reconcile: completed refund returns with no refund journal (MISSING, not only excess)', () => {
+  it('counts a cash return whose `:partial:` entry is absent, ignores a booked one, a recent one and a cancelled order', () => {
+    const f = fixture('cod');
+    const returnId = f.refundOnlyLine('cash');
+    f.op('journalRefund', { orderId: 'o1' });
+    expect(countRefundJournalMissing(f.db, 's1', 0)).toEqual({ returns: 0, sample: [] });
+    // the live defect: the refund entry was rolled back, nothing booked
+    f.x(
+      `DELETE FROM journal_lines WHERE entry_id IN (SELECT id FROM journal_entries WHERE source_id LIKE 'o1:partial:%')`
+    );
+    f.x(`DELETE FROM journal_entries WHERE source_id LIKE 'o1:partial:%'`);
+    expect(countRefundJournalMissing(f.db, 's1', 0)).toEqual({
+      returns: 1,
+      sample: [`o1:partial:${returnId}`],
+    });
+    // the daily reconcile op carries it (the sweep alerts on it): grace is the default hour, so age the return first
+    f.x(`UPDATE returns SET updated_at = updated_at - 7200000`);
+    expect(
+      f.op('journalStaleCount', { day: '2026-11-30', maxAgeHours: 24 }).refundMissing.returns
+    ).toBe(1);
+    f.x(`UPDATE returns SET updated_at = updated_at + 7200000`);
+    // a return finished a moment ago may still have its event queued: inside the grace window it is not counted
+    expect(countRefundJournalMissing(f.db, 's1', 3_600_000).returns).toBe(0);
+    // a cancelled / refunded order is reversed whole, not by a `:partial:` entry
+    f.x(`UPDATE orders SET status = 'cancelled'`);
+    expect(countRefundJournalMissing(f.db, 's1', 0).returns).toBe(0);
+  });
+});
+
+describe('daily reconcile: refunds whose loyalty clawback never ran', () => {
+  it('counts an order that earned points and kept them after a cash refund; clear once revoked', () => {
+    const f = fixture('cod');
+    f.x(
+      `INSERT OR REPLACE INTO store_config (store_id, accounting_enabled, loyalty_enabled, loyalty_settings) VALUES ('s1', 1, 1, ?)`,
+      JSON.stringify({
+        pointsPerEgp: 1,
+        expirationMonths: 12,
+        minRedeemPoints: 1,
+        maxRedeemPercent: 100,
+      })
+    );
+    f.x(
+      `INSERT OR IGNORE INTO customers (id, store_id, first_name, last_name) VALUES ('cust', 's1', 'A', 'B')`
+    );
+    f.op('loyaltyEarn', { customerId: 'cust', orderId: 'o1', featureEnabled: true });
+    expect(
+      f.q(`SELECT points FROM loyalty_transactions WHERE type = 'earn_purchase'`)[0].points
+    ).toBeGreaterThan(0);
+    f.refundOnlyLine('cash');
+    // the live defect: the clawback threw, so no revoke row exists
+    f.x(`DELETE FROM loyalty_transactions WHERE type = 'adjust'`);
+    expect(countRefundLoyaltyMissing(f.db, 's1', 0)).toEqual({ orders: 1, sample: ['o1'] });
+    expect(countRefundLoyaltyMissing(f.db, 's1', 3_600_000).orders).toBe(0); // inside the grace window
+    f.op('loyaltyReverseEarned', { orderId: 'o1' });
+    expect(countRefundLoyaltyMissing(f.db, 's1', 0).orders).toBe(0);
   });
 });
