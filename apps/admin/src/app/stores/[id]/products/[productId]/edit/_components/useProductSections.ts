@@ -8,6 +8,7 @@
  */
 import { useCallback, useState } from 'react';
 
+// pq-allow(unused-export): test seam, imported by useProductSections.test.tsx
 export const SECTION_IDS = [
   'basic',
   'media',
