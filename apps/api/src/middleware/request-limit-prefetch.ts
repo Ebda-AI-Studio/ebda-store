@@ -1,7 +1,9 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { cfWaitUntil } from '../cf/bindings';
-// Aliased: CodeQL's AuthorizationCall is a callee-NAME match (`auth` in the name), and this only asks whether the AuthState binding
-// exists, so the unaliased name made this handler count as "performing authorization" (js/missing-rate-limiting, app.ts).
+// Aliased on purpose: CodeQL's `AuthorizationCall` is a callee-NAME match (any call whose name contains "auth", "login" or "verify"),
+// not a data-flow fact. This only asks whether the AuthState binding exists, so under its own name this handler counted as
+// "performing authorization" for js/missing-rate-limiting. It is not an authorization handler and must stay one that never
+// answers 401/403 and never reads `req.user` (pinned by tests/unit/request-limit-prefetch-not-auth.test.ts).
 import { authStateAvailable as limiterStateAvailable } from '../cf/auth-state-client';
 import { prefetchHits, releaseUnconsumed, runWithPrefetchedHits } from '../cf/rate-limit-store';
 import { isWorkers } from '../lib/runtime';

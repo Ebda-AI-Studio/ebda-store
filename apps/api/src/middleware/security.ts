@@ -1733,6 +1733,33 @@ export const adminReadLimiter = withoutLimitPlan(
   'keyed on req.user (set by authenticate, after the request-level prefetch)'
 );
 
+// Bulk exports, personal-data dumps, cross-store listings and document downloads (a GET skips the global limiter). Its OWN counter
+// (`export`): adminReadLimiter is one shared 120/min bucket for page-load reads, and an export must neither spend it nor hide
+// behind it. The number is uploadLimiter's (20/min), the existing "heavy file" class: a person downloading a few files never meets
+// it, a looping script or a held key does. Per USER and per STORE (route `storeId` / `id`; platform-admin routes have none), so a
+// store's staff do not share a bucket across stores and one user cannot drain another's.
+export const EXPORT_LIMIT_PER_MINUTE = 20;
+export const exportLimiterKey = (req: Request): string =>
+  `export-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}-${req.params?.storeId ?? req.params?.id ?? 'platform'}`;
+export const exportLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'export'),
+    windowMs: 60 * 1000,
+    max: EXPORT_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many export requests, please slow down.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: exportLimiterKey,
+    validate: { keyGeneratorIpFallback: false },
+  }),
+  'keyed on req.user and the route store (set by authenticate / the router, after the request-level prefetch)'
+);
+
 // Stricter limiter for payment operations
 export const paymentLimiter = plannedRateLimit('payment', {
   windowMs: 60 * 1000, // 1 minute

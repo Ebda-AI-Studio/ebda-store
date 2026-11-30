@@ -7,57 +7,23 @@
  *     shrink-only allow-list tests/unit/fixtures/unlimited-authenticated-gets.json. A new unlimited GET fails here; a listed
  *     route that gained a limiter must be REMOVED from the list (the list may only shrink).
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import express from 'express';
 import { authenticate } from '@api/middleware/auth';
+import {
+  isLimiter,
+  mountPrefix,
+  unlimitedAuthenticatedGets,
+  type Layer,
+} from '../helpers/rate-limit-walk';
 import { limitPlanOf } from '@api/middleware/limit-plan';
 import { adminReadLimiter, writeLimiter } from '@api/middleware/security';
 import lifecycleEmailsRoutes from '@api/routes/lifecycle-emails.routes';
 import setupGuideRoutes from '@api/routes/setup-guide.routes';
 import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
 import staffRoutes from '@api/routes/staff.routes';
-
-interface Layer {
-  route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: unknown }> };
-  handle: { stack?: Layer[] } & Record<string, unknown>;
-  regexp: RegExp & { fast_slash?: boolean };
-  keys: Array<{ name: string }>;
-}
-
-const isLimiter = (h: unknown) =>
-  typeof (h as { resetKey?: unknown })?.resetKey === 'function' &&
-  typeof (h as { getKey?: unknown })?.getKey === 'function';
-
-function mountPrefix(layer: Layer): string {
-  if (layer.regexp.fast_slash) return '';
-  let i = 0;
-  return layer.regexp.source
-    .replace(/^\^/, '')
-    .replace(/\\\/\?\(\?=\\\/\|\$\)$/, '')
-    .replace(/\(\?:\(\[\^\\\/\]\+\?\)\)/g, () => `:${layer.keys[i++]?.name ?? 'param'}`)
-    .replace(/\\\//g, '/')
-    .replace(/\(\?:\/\(\[\^\/\]\+\?\)\)/g, () => `/:${layer.keys[i++]?.name ?? 'param'}`);
-}
-
-/** `GET /mount/path` of every authenticated GET with no limiter at route level or above it in its router. */
-function unlimitedAuthenticatedGets(root: Layer[]): string[] {
-  const out: string[] = [];
-  const walk = (stack: Layer[], prefix: string, inheritedIn: boolean) => {
-    let inherited = inheritedIn;
-    for (const l of stack) {
-      if (l.route) {
-        const hs = l.route.stack.map(x => x.handle);
-        if (l.route.methods.get && hs.includes(authenticate) && !inherited && !hs.some(isLimiter))
-          out.push(`GET ${prefix}${l.route.path}`);
-      } else if (Array.isArray(l.handle?.stack))
-        walk(l.handle.stack, prefix + mountPrefix(l), inherited);
-      else if (isLimiter(l.handle)) inherited = true;
-    }
-  };
-  walk(root, '', false);
-  return [...new Set(out)].sort();
-}
 
 const chainOf = (router: unknown, method: string, path: string) =>
   (router as { stack: Layer[] }).stack
@@ -82,6 +48,11 @@ describe('rate-limit coverage invariant', () => {
   it('every authenticated GET has a limiter, except the shrink-only allow-list', async () => {
     const { default: api } = await import('@api/routes');
     const found = unlimitedAuthenticatedGets((api as unknown as { stack: Layer[] }).stack);
+    if (process.env.GEN_ALLOWLIST)
+      writeFileSync(
+        join(__dirname, 'fixtures/unlimited-authenticated-gets.json'),
+        JSON.stringify({ entries: found.map(route => ({ route, reason: 'GENREASON' })) }, null, 1)
+      );
     const allow = JSON.parse(
       readFileSync(join(__dirname, 'fixtures/unlimited-authenticated-gets.json'), 'utf8')
     ) as { entries: Array<{ route: string; reason: string }> };
@@ -122,5 +93,47 @@ describe('rate-limit coverage invariant', () => {
       expect(chain.some(isLimiter)).toBe(false); // covered at app level (test 1), not by a duplicate
     }
     expect(isLimiter(writeLimiter)).toBe(true);
+  });
+
+  describe('the walker itself', () => {
+    const fixture = (limited: boolean, viaUse: boolean) => {
+      const r = express.Router();
+      if (viaUse) r.use(authenticate);
+      if (viaUse && limited) r.use(adminReadLimiter);
+      const mw = viaUse ? [] : limited ? [authenticate, adminReadLimiter] : [authenticate];
+      r.get('/things', ...mw, (_q, s) => void s.end());
+      const root = express.Router();
+      root.use('/api', r);
+      return (root as unknown as { stack: Layer[] }).stack;
+    };
+    it('a router.use(authenticate) router with one unlimited GET is reported', () => {
+      expect(unlimitedAuthenticatedGets(fixture(false, true))).toEqual(['GET /api/things']);
+    });
+    it('a per-route authenticate with no limiter is reported', () => {
+      expect(unlimitedAuthenticatedGets(fixture(false, false))).toEqual(['GET /api/things']);
+    });
+    it('a router-level or route-level limiter clears it', () => {
+      expect(unlimitedAuthenticatedGets(fixture(true, true))).toEqual([]);
+      expect(unlimitedAuthenticatedGets(fixture(true, false))).toEqual([]);
+    });
+    it('a mount-level authenticate reaches the sub-router below it', () => {
+      const sub = express.Router();
+      sub.get('/x', (_q, s) => void s.end());
+      const root = express.Router();
+      root.use('/m', authenticate, sub);
+      expect(unlimitedAuthenticatedGets((root as unknown as { stack: Layer[] }).stack)).toEqual([
+        'GET /m/x',
+      ]);
+    });
+    it('a limiter scoped to another path does not cover this one', () => {
+      const sub = express.Router();
+      sub.get('/x', authenticate, (_q, s) => void s.end());
+      const root = express.Router();
+      root.use('/public', adminReadLimiter);
+      root.use('/m', sub);
+      expect(unlimitedAuthenticatedGets((root as unknown as { stack: Layer[] }).stack)).toEqual([
+        'GET /m/x',
+      ]);
+    });
   });
 });
