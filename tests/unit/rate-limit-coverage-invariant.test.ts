@@ -7,7 +7,7 @@
  *     shrink-only allow-list tests/unit/fixtures/unlimited-authenticated-gets.json. A new unlimited GET fails here; a listed
  *     route that gained a limiter must be REMOVED from the list (the list may only shrink).
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import express from 'express';
@@ -30,6 +30,8 @@ const chainOf = (router: unknown, method: string, path: string) =>
     .find(l => l.route?.path === path && l.route.methods[method])
     ?.route?.stack.map(h => h.handle) ?? [];
 
+const ALLOW_LIST_CAP = 327;
+
 describe('rate-limit coverage invariant', () => {
   it('the global limiter is an app-level middleware ahead of the API router', async () => {
     const { default: app } = await import('@api/app');
@@ -48,15 +50,13 @@ describe('rate-limit coverage invariant', () => {
   it('every authenticated GET has a limiter, except the shrink-only allow-list', async () => {
     const { default: api } = await import('@api/routes');
     const found = unlimitedAuthenticatedGets((api as unknown as { stack: Layer[] }).stack);
-    if (process.env.GEN_ALLOWLIST)
-      writeFileSync(
-        join(__dirname, 'fixtures/unlimited-authenticated-gets.json'),
-        JSON.stringify({ entries: found.map(route => ({ route, reason: 'GENREASON' })) }, null, 1)
-      );
     const allow = JSON.parse(
       readFileSync(join(__dirname, 'fixtures/unlimited-authenticated-gets.json'), 'utf8')
     ) as { entries: Array<{ route: string; reason: string }> };
     const listed = allow.entries.map(e => e.route);
+    // Hard cap = today's count. The list may only SHRINK: lower this number in every PR that limits a route.
+    expect(listed.length).toBeLessThanOrEqual(ALLOW_LIST_CAP);
+    expect(new Set(listed).size).toBe(listed.length);
     expect(allow.entries.every(e => e.reason.length > 10)).toBe(true);
     expect(
       found.filter(r => !listed.includes(r)),

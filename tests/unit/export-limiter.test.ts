@@ -29,9 +29,6 @@ const chainOf = (router: unknown, path: string) =>
     ?.route?.stack.map(h => h.handle) ?? [];
 
 const EXPORTS: Array<[string, unknown, string]> = [
-  ['admin users', adminRoutes, '/users'],
-  ['admin customers', adminRoutes, '/customers'],
-  ['admin audit logs', adminRoutes, '/audit-logs'],
   ['admin export orders', adminRoutes, '/export/orders'],
   ['admin export orders xlsx', adminRoutes, '/export/orders.xlsx'],
   ['me export', authRoutes, '/me/export'],
@@ -47,6 +44,9 @@ const EXPORTS: Array<[string, unknown, string]> = [
   ['area rates export', shippingRoutes, '/:storeId/shipping/area-rates/export.xlsx'],
 ];
 const READS: Array<[string, unknown, string]> = [
+  ['admin users list', adminRoutes, '/users'],
+  ['admin customers list', adminRoutes, '/customers'],
+  ['admin audit logs list', adminRoutes, '/audit-logs'],
   ['agent key', agentCredentialRoutes, '/:id/integrations/agent-key'],
   ['merchant keys', merchantKeyRoutes, '/:id/integrations/merchant-keys'],
   ['webhooks list', merchantWebhooksRoutes, '/'],
