@@ -3384,64 +3384,16 @@ html[lang='en'] .studio-home h1 {
   max-width: 19ch;
 }
 .sh-lead,
-.sh-win-p,
+.sh-win-saving,
 .sh-trio p,
 .sh-steps p {
   text-wrap: pretty;
 }
 .sh-lead {
-  margin: 0;
-  max-width: 38ch;
-  font-size: clamp(1.1rem, 2vw, 1.4rem);
+  margin: 0 0 22px;
+  max-width: 40ch;
+  font-size: clamp(1.1rem, 2vw, 1.3rem);
   color: color-mix(in srgb, var(--fg) 82%, transparent);
-}
-.sh-windows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: clamp(16px, 2.4vw, 28px);
-}
-@media (min-width: 760px) {
-  .sh-windows {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-.sh-win {
-  position: relative;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--panel) 80%, transparent);
-  transition: border-color 0.3s var(--ease);
-}
-.sh-win:hover,
-.sh-win:focus-within {
-  border-color: var(--gold);
-}
-.sh-win-in {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  height: 100%;
-  padding: clamp(22px, 3vw, 40px);
-}
-.sh-win h2 {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  font-size: clamp(1.7rem, 3.2vw, 2.5rem);
-  font-weight: 600;
-}
-.sh-win h2 svg {
-  flex: none;
-  color: var(--accent-text);
-}
-.sh-win-p {
-  margin: 0;
-  max-width: 34ch;
-  font-size: 1.125rem;
 }
 .sh-win-saving {
   margin: 0;
@@ -3449,15 +3401,73 @@ html[lang='en'] .studio-home h1 {
   color: var(--muted);
   font-size: 0.95rem;
   line-height: 1.65;
-  text-wrap: pretty;
 }
-.sh-win .actions {
-  margin-top: 8px;
+.sh-chips {
+  list-style: none;
+  margin: 0 0 28px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-.sh-win .btn-lg {
-  min-height: 48px;
-  padding: 0 22px;
-  font-size: 1rem;
+.sh-chip {
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 0.9375rem;
+  color: var(--fg);
+}
+.sh-chip-hot {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 18%, transparent);
+  color: var(--lift);
+  font-weight: 600;
+}
+.sh-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin: 0;
+}
+.sh-textlink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--gold);
+  text-underline-offset: 6px;
+}
+.sh-shot {
+  display: grid;
+  justify-items: center;
+}
+.sh-phone {
+  --w: min(240px, 62vw);
+}
+@media (min-width: 900px) {
+  .sh-hero-in {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+    align-items: center;
+  }
+  .sh-phone {
+    --w: min(300px, calc((100svh - 190px) / 2.07));
+  }
+}
+.sh-thumb {
+  display: block;
+  width: 72px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--panel);
+}
+.sh-thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .sh-sec {
@@ -3584,11 +3594,6 @@ html[lang='ar'] .sh-statement {
   border-bottom: 1px solid color-mix(in srgb, var(--gold) 28%, transparent);
   color: var(--muted);
 }
-@media (prefers-reduced-motion: reduce) {
-  .sh-win {
-    transition: none;
-  }
-}
 
 /* ---------- Ebda Chat art (Ruling MKT-CHAT-ART-1): night/gold SVG cards in the site's own palette; motion lives inside the SVG and stops under reduced motion ---------- */
 .wa-art-hero img {
@@ -3634,4 +3639,13 @@ html[lang='ar'] .sh-statement {
   padding: 0.5rem 0;
   min-height: 44px;
   line-height: 1.5;
+}
+
+/* the single coming-soon row: two names, one notify link, quieter than the live products */
+.sh-rows > li.sh-soon {
+  align-items: center;
+}
+.sh-rows .sh-soon h3 {
+  font-size: clamp(1.2rem, 2.4vw, 1.6rem);
+  color: var(--muted);
 }

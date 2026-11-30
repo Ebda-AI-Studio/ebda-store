@@ -1,10 +1,9 @@
 import { heroSavingAr, heroSavingEn } from '../lib/positioning';
 import { PageLink } from './PageLink';
-import { BRAND, SITE_NAV_ICONS, type SiteNavProductId } from '@ebda/shared/brand';
+import { BRAND } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
 import { STUDIO_HOME } from '../lib/studio-home';
 import { SIGNUP_URL, STORE_HOME, pagePath, type Locale } from '../lib/site';
-import { WHATSAPP_APP_URL } from '../lib/whatsapp-page';
 import { studioJsonLd } from '../lib/seo';
 import { comingSoonItems, comingSoonLabels } from '../lib/coming-soon';
 import { serviceLinesPublished } from '../lib/service-lines';
@@ -12,33 +11,12 @@ import { HOME_SERVICES } from '../lib/services-page';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { ServicesGrid } from './ServicesGrid';
+import { Phone } from './Devices';
+import { STORY_FRAMES } from '../lib/story-frames';
 import { JsonLd } from './JsonLd';
 import { SiteLink } from './SiteLink';
 
-function Icon({ id, mirror = false }: { id: SiteNavProductId; mirror?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="28"
-      height="28"
-      aria-hidden="true"
-      focusable="false"
-      style={mirror ? { transform: 'scaleX(-1)' } : undefined}
-    >
-      {SITE_NAV_ICONS[id].map(p => (
-        <path
-          key={p.d}
-          d={p.d}
-          fill={p.fill ? 'currentColor' : 'none'}
-          stroke={p.fill ? undefined : 'currentColor'}
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      ))}
-    </svg>
-  );
-}
+const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
 
 /**
  * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and BRAND-TECH-1: a tech-ground hero (near-black, hairline grid, gold glow),
@@ -66,50 +44,38 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
               <p className="sh-eyebrow">{c.eyebrow}</p>
               <h1 id="sh-h1">{c.h1}</h1>
               <p className="sh-lead">{c.lead}</p>
+              <ul className="sh-chips">
+                {c.chips.map((t, i) => (
+                  <li key={t} className={i === 0 ? 'sh-chip sh-chip-hot' : 'sh-chip'}>
+                    {t}
+                  </li>
+                ))}
+              </ul>
+              <p className="actions sh-actions">
+                <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
+                  {c.store.cta}
+                </SiteLink>
+                <PageLink href={pagePath(locale, 'whatsapp')} className="sh-textlink">
+                  {c.heroChat}
+                </PageLink>
+              </p>
             </header>
-            <ul className="sh-windows">
-              <li className="sh-win" data-win="store">
-                <div className="sh-win-in">
-                  <h2>
-                    <Icon id="store" />
-                    {store}
-                  </h2>
-                  <p className="sh-win-p">{c.store.blurb}</p>
-                  <p className="sh-win-saving">
-                    {rtl ? heroSavingAr(BRAND.product.nameAr) : heroSavingEn()}
-                  </p>
-                  <p className="actions">
-                    <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
-                      {c.store.cta}
-                    </SiteLink>
-                    <PageLink href={STORE_HOME[locale]} className="btn btn-ghost btn-lg">
-                      {c.store.more}
-                    </PageLink>
-                  </p>
+            <div className="sh-shot" role="img" aria-label={c.phoneAlt}>
+              <Phone className="sh-phone">
+                <div className="story-screen">
+                  <picture className="hero-frame">
+                    <source type="image/avif" srcSet={`/devices/${HERO_FRAME.name}.avif`} />
+                    <img
+                      src={`/devices/${HERO_FRAME.name}.webp`}
+                      width={HERO_FRAME.w}
+                      height={HERO_FRAME.h}
+                      alt=""
+                      decoding="async"
+                    />
+                  </picture>
                 </div>
-              </li>
-              <li className="sh-win" data-win="chat">
-                <div className="sh-win-in">
-                  <h2>
-                    <Icon id="whatsapp" mirror={rtl} />
-                    {chat}
-                  </h2>
-                  <p className="sh-win-p">{c.chat.blurb}</p>
-                  <p className="actions">
-                    <SiteLink
-                      href={WHATSAPP_APP_URL}
-                      locale={locale}
-                      className="btn btn-primary btn-lg"
-                    >
-                      {c.chat.cta}
-                    </SiteLink>
-                    <PageLink href={pagePath(locale, 'whatsapp')} className="btn btn-ghost btn-lg">
-                      {c.chat.more}
-                    </PageLink>
-                  </p>
-                </div>
-              </li>
-            </ul>
+              </Phone>
+            </div>
           </div>
         </section>
 
@@ -155,6 +121,9 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
               <li>
                 <h3>{store}</h3>
                 <p>{c.store.blurb}</p>
+                <p className="sh-win-saving">
+                  {rtl ? heroSavingAr(BRAND.product.nameAr) : heroSavingEn()}
+                </p>
                 <ul className="sh-facts">
                   {c.products.storeFacts.map(t => (
                     <li key={t}>{t}</li>
@@ -180,30 +149,24 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                   </PageLink>
                 </p>
               </li>
-              {comingSoonItems(locale).map(it => (
-                <li key={it.id} className="sh-soon" data-coming-soon={it.id}>
+              {comingSoonItems(locale).length > 0 && (
+                <li className="sh-soon" data-coming-soon="row">
                   <h3>
-                    {it.name} <span className="sh-badge">{comingSoonLabels(locale).label}</span>
+                    {comingSoonItems(locale)
+                      .map(it => it.name)
+                      .join(' · ')}{' '}
+                    <span className="sh-badge">{comingSoonLabels(locale).label}</span>
                   </h3>
-                  <p>{it.blurb}</p>
-                  {it.facts.length > 0 && (
-                    <ul className="sh-facts">
-                      {it.facts.map(t => (
-                        <li key={t}>{t}</li>
-                      ))}
-                    </ul>
-                  )}
                   <p className="actions">
                     <PageLink
                       href={`${pagePath(locale, 'contact')}/?topic=products#form`}
                       className="btn btn-ghost"
                     >
                       {comingSoonLabels(locale).notify}
-                      <span className="sv-card-sr"> — {it.name}</span>
                     </PageLink>
                   </p>
                 </li>
-              ))}
+              )}
             </ul>
           </div>
         </section>
@@ -221,6 +184,20 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                     <span className="sh-no" aria-hidden="true">
                       {num(n)}
                     </span>
+                    <picture className="sh-thumb" aria-hidden="true">
+                      <source
+                        type="image/avif"
+                        srcSet={`/devices/${STORY_FRAMES[n + 1].name}.avif`}
+                      />
+                      <img
+                        src={`/devices/${STORY_FRAMES[n + 1].name}.webp`}
+                        width={STORY_FRAMES[n + 1].w}
+                        height={STORY_FRAMES[n + 1].h}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    </picture>
                     <h3>{i.h}</h3>
                     <p>{i.p}</p>
                   </li>

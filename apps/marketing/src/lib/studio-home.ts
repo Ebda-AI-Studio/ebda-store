@@ -10,6 +10,11 @@ export interface StudioHome {
   eyebrow: string;
   h1: string;
   lead: string;
+  /** Short facts under the hero line: zero commission first. */
+  chips: string[];
+  /** The one secondary link under the primary CTA. */
+  heroChat: string;
+  phoneAlt: string;
   productsH: string;
   store: { blurb: string; cta: string; more: string };
   chat: { blurb: string; cta: string; more: string };
@@ -45,9 +50,12 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       title: `${STUDIO_AR}: ${STORE_AR} و${CHAT_AR}`,
       desc: `${STUDIO_AR} بيعمل برامج للتجار في مصر: ${STORE_AR} لمتجرك أونلاين، و${CHAT_AR} لعملائك على واتساب. حساب واحد للاتنين.`,
     },
-    eyebrow: STUDIO_AR,
-    h1: 'متجرك وعملاؤك في مكان واحد.',
-    lead: `${STORE_AR} بيفتحلك متجر أونلاين، و${CHAT_AR} بيكلّم عملاءك على واتساب. بتدخل للاتنين بنفس الحساب.`,
+    eyebrow: STORE_AR,
+    h1: 'افتح متجرك أونلاين في دقايق، بصفر عمولة.',
+    lead: `${STORE_AR} بيديك متجر بالعربي بشكل يشبهك، ودفع وشحن مصري، و${CHAT_AR} بيرد على عملائك على واتساب. بنفس الحساب.`,
+    chips: ['صفر عمولة', '14 يوم ببلاش', 'دفع وشحن مصري'],
+    heroChat: `شوف ${CHAT_AR}`,
+    phoneAlt: 'متجر جاهز على الموبايل',
     productsH: 'منتجاتنا',
     store: {
       blurb: 'متجرك أونلاين في دقايق، بالعربي وبشكل يشبهك.',
@@ -106,9 +114,12 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       title: `${STUDIO_EN}: ${STORE_EN} and ${CHAT_EN}`,
       desc: `${STUDIO_EN} builds software for merchants in Egypt: ${STORE_EN} for your online store and ${CHAT_EN} for your customers on WhatsApp. One account for both.`,
     },
-    eyebrow: STUDIO_EN,
-    h1: 'Your store and your customers, in one place.',
-    lead: `${STORE_EN} opens your online store, and ${CHAT_EN} talks to your customers on WhatsApp. You sign in to both with the same account.`,
+    eyebrow: STORE_EN,
+    h1: 'Open your online store in minutes, with zero commission.',
+    lead: `${STORE_EN} gives you a store in Arabic in your own style, with Egyptian payments and shipping, and ${CHAT_EN} answers your customers on WhatsApp. One account.`,
+    chips: ['Zero commission', '14 days free', 'Egyptian payments and shipping'],
+    heroChat: `See ${CHAT_EN}`,
+    phoneAlt: 'A finished store on a phone',
     productsH: 'Our products',
     store: {
       blurb: 'Your online store in minutes, in Arabic and in your own style.',
