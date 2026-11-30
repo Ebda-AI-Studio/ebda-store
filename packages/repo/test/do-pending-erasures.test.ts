@@ -30,14 +30,29 @@ function setup() {
         `INSERT INTO erasure_ledger (user_id, store_id, scope, created_at) VALUES (?, 's1', '{}', ?)`
       )
       .run(id, createdAt);
+  const status = () =>
+    (pendingErasures(db, { limit: 50 }, NOW) as { data: Array<{ userId: string; status: string }> })
+      .data;
   const ids = () =>
     (pendingErasures(db, { limit: 50 }, NOW) as { data: Array<{ userId: string }> }).data.map(
       r => r.userId
     );
-  return { db, user, ledger, ids };
+  return { db, raw, user, ledger, ids, status };
 }
 
 describe('pendingErasures / noteErasureRetry', () => {
+  it('reports the account status so the sweep can lock a still-active one', () => {
+    const t = setup();
+    t.user('live', null);
+    t.ledger('live', NOW - H);
+    t.user('locked', null);
+    t.ledger('locked', NOW - H);
+    t.raw.prepare(`UPDATE _cauth_users SET status = 'inactive' WHERE id = 'locked'`).run();
+    expect(Object.fromEntries(t.status().map(r => [r.userId, r.status]))).toEqual({
+      live: 'active',
+      locked: 'inactive',
+    });
+  });
   it('lists only a ledgered, unerased, old-enough account', () => {
     const t = setup();
     t.user('stuck', null);

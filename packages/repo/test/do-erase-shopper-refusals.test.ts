@@ -77,4 +77,12 @@ describe('eraseShopper refusals', () => {
     order(x, 'pending');
     expect(() => eraseShopper(db, input({ refuseOpen: false }))).not.toThrow();
   });
+  it('a REPLAY (ledger row exists) still refuses a new open order placed after the first attempt, and erases nothing', () => {
+    const { db, x, n } = setup();
+    eraseShopper(db, input()); // first attempt: no open order, ledger saved
+    expect(n(`SELECT COUNT(*) AS n FROM erasure_ledger WHERE user_id = 'a'`)).toBe(1);
+    order(x, 'pending'); // the shopper ordered again before the identity half landed
+    expect(() => eraseShopper(db, input({ actorId: 'system' }))).toThrow(/open order/);
+    expect(n(`SELECT COUNT(*) AS n FROM orders WHERE customer_id = 'a'`)).toBe(1);
+  });
 });

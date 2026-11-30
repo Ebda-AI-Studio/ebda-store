@@ -641,26 +641,26 @@ const ERASURE_RETRY_DDL = `CREATE TABLE IF NOT EXISTS erasure_retry (
 
 /**
  * Accounts whose store half is erased (a ledger row exists) but whose sign-in record is not (`erased_at` NULL), and whose retry
- * backoff has elapsed. The sweep re-runs the whole erasure for each (idempotent). Ids + try count only.
+ * backoff has elapsed. The sweep re-runs the whole erasure for each (idempotent), locking any still-active one first. Ids, try count, status only.
  */
 export function pendingErasures(
   db: SyncSql,
   a: { limit: number },
   now = Date.now()
-): Res<Array<{ userId: string; tries: number }>> {
+): Res<Array<{ userId: string; tries: number; status: string }>> {
   db.run(ERASURE_LEDGER_DDL, []);
   db.run(ERASURE_RETRY_DDL, []);
   return ok(
     db
       .all(
-        `SELECT u.id AS id, COALESCE(r.tries, 0) AS tries
+        `SELECT u.id AS id, COALESCE(r.tries, 0) AS tries, u.status AS status
            FROM erasure_ledger l JOIN _cauth_users u ON u.id = l.user_id
            LEFT JOIN erasure_retry r ON r.user_id = u.id
           WHERE u.erased_at IS NULL AND l.created_at < ? AND COALESCE(r.next_at, 0) <= ?
           LIMIT ?`,
         [now - PENDING_ERASURE_MIN_AGE_MS, now, Math.min(Math.max(1, a.limit | 0), 500)]
       )
-      .map(r => ({ userId: r.id as string, tries: Number(r.tries) }))
+      .map(r => ({ userId: r.id as string, tries: Number(r.tries), status: String(r.status) }))
   );
 }
 

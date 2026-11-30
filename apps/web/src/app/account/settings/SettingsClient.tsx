@@ -26,6 +26,7 @@ export default function SettingsClient() {
   // remaining balance either way, so the shopper must always see it.
   const [walletBalance, setWalletBalance] = useState(0);
   const [previewLoaded, setPreviewLoaded] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [forfeitAck, setForfeitAck] = useState(false);
   const [, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -283,6 +284,22 @@ export default function SettingsClient() {
       default:
         return t('Failed to delete account. Please try again.', 'حذف الحساب منفعش. جرّب تاني.');
     }
+  }
+
+  /** Reads the wallet balance the closure forfeits. Fails CLOSED: until it succeeds the delete button stays disabled. */
+  function loadClosurePreview() {
+    setForfeitAck(false);
+    setPreviewLoaded(false);
+    setPreviewFailed(false);
+    setWalletBalance(0);
+    void api
+      .get<{ walletBalance: number }>('/auth/me/closure-preview')
+      .then(r => {
+        if (!r.success || typeof r.data?.walletBalance !== 'number') throw new Error('preview');
+        setWalletBalance(r.data.walletBalance);
+        setPreviewLoaded(true);
+      })
+      .catch(() => setPreviewFailed(true));
   }
 
   async function handleDeleteAccount() {
@@ -587,15 +604,8 @@ export default function SettingsClient() {
             <Button
               variant="destructive"
               onClick={() => {
-                setForfeitAck(false);
-                setPreviewLoaded(false);
-                setWalletBalance(0);
                 setShowDeleteConfirm(true);
-                void api
-                  .get<{ walletBalance: number }>('/auth/me/closure-preview')
-                  .then(r => setWalletBalance(r.success ? (r.data?.walletBalance ?? 0) : 0))
-                  .catch(() => undefined)
-                  .finally(() => setPreviewLoaded(true));
+                loadClosurePreview();
               }}
               isLoading={isDeleting}
             >
@@ -618,6 +628,22 @@ export default function SettingsClient() {
                 'اسمك وبريدك الإلكتروني وتليفونك وعناوينك هيتخفوا نهائي. سجلات طلباتك القديمة (من غير بيانات شخصية) هتفضل موجودة عشان الالتزامات الضريبية حسب القانون. وهنخرّجك من حسابك على طول. الخطوة دي مالهاش رجوع.'
               )}
             </p>
+            {previewFailed && (
+              <div
+                role="alert"
+                className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-destructive/40 p-3 text-sm text-foreground"
+              >
+                <span>
+                  {t(
+                    'We could not check your wallet balance, so you cannot delete the account yet.',
+                    'معرفناش نتأكد من رصيد محفظتك، فمش هينفع تمسح الحساب دلوقتي.'
+                  )}
+                </span>
+                <Button variant="outline" onClick={loadClosurePreview}>
+                  {t('Retry', 'حاول تاني')}
+                </Button>
+              </div>
+            )}
             {walletBalance > 0 && (
               <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-destructive/40 p-3">
                 <input

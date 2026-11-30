@@ -399,13 +399,21 @@ export const pendingErasureSweep: JobDef = inngest.createFunction(
         list: async storeId => {
           const route = await customerAuthRoute(storeId, { write: false });
           return route.kind === 'do'
-            ? route.client.call<Array<{ userId: string; tries: number }>>('pendingErasures', {
-                limit: 100,
-              })
+            ? route.client.call<Array<{ userId: string; tries: number; status: string }>>(
+                'pendingErasures',
+                {
+                  limit: 100,
+                }
+              )
             : [];
         },
+        lock: (storeId, userId) => AuthService.lockStuckShopper(userId, storeId),
         erase: (storeId, userId) =>
-          AuthService.eraseAccount(userId, { actorId: 'system', storeHint: storeId }),
+          AuthService.eraseAccount(userId, {
+            actorId: 'system',
+            storeHint: storeId,
+            refuseOpen: true,
+          }),
         note: async (storeId, userId, ok) => {
           const route = await customerAuthRoute(storeId, { write: true });
           return route.kind === 'do'

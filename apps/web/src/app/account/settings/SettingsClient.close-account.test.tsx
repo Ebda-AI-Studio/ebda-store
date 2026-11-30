@@ -102,4 +102,27 @@ describe('SettingsClient close account', () => {
       expect(text).not.toContain('|');
     }
   );
+  it.each([
+    ['en', /could not check your wallet balance/],
+    ['ar', /معرفناش نتأكد من رصيد/],
+  ] as const)(
+    '%s: a failed closure preview fails CLOSED (error shown, delete stays disabled), a retry recovers',
+    async (lang, re) => {
+      h.lang.current = lang;
+      h.get.mockRejectedValueOnce(new Error('network'));
+      await openDialog();
+      expect((await screen.findByRole('alert')).textContent).toMatch(re);
+      expect(confirmBtn().disabled).toBe(true);
+      h.get.mockResolvedValueOnce({ success: true, data: { walletBalance: 0 } });
+      fireEvent.click(screen.getByRole('button', { name: /retry|حاول تاني/i }));
+      await waitFor(() => expect(confirmBtn().disabled).toBe(false));
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
+  );
+  it('a preview answered with success:false also fails closed', async () => {
+    h.get.mockResolvedValue({ success: false, error: { code: 'X', message: 'x' } });
+    await openDialog();
+    await screen.findByRole('alert');
+    expect(confirmBtn().disabled).toBe(true);
+  });
 });

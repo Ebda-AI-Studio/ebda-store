@@ -6,7 +6,8 @@ import { sweepPendingErasures, PENDING_ERASURE_ALERT_AFTER } from '../pending-er
 
 const mk = (o: Partial<Parameters<typeof sweepPendingErasures>[0]> = {}) => ({
   storeIds: async () => ['s1'],
-  list: async () => [{ userId: 'u1', tries: 0 }],
+  list: async () => [{ userId: 'u1', tries: 0, status: 'inactive' }],
+  lock: vi.fn(async () => undefined),
   erase: vi.fn(async () => undefined),
   note: vi.fn(async (_s: string, _u: string, ok: boolean) => ({ tries: ok ? 0 : 1 })),
   alert: vi.fn(async () => ({}) as never),
@@ -44,8 +45,8 @@ describe('sweepPendingErasures', () => {
       list: vi.fn(async (s: string) => {
         if (s === 'bad') throw new Error('down');
         return [
-          { userId: 'u1', tries: 0 },
-          { userId: 'u2', tries: 0 },
+          { userId: 'u1', tries: 0, status: 'inactive' },
+          { userId: 'u2', tries: 0, status: 'inactive' },
         ];
       }),
       erase: vi.fn(async (_s: string, u: string) => {
@@ -53,5 +54,52 @@ describe('sweepPendingErasures', () => {
       }),
     });
     expect(await sweepPendingErasures(d)).toMatchObject({ found: 2, erased: 1, failed: 1 });
+  });
+  it('a locked account is erased without a lock call', async () => {
+    const d = mk();
+    await sweepPendingErasures(d);
+    expect(d.lock).not.toHaveBeenCalled();
+  });
+  it('a still-active account is locked BEFORE the erase replays', async () => {
+    const order: string[] = [];
+    const d = mk({
+      list: async () => [{ userId: 'u1', tries: 0, status: 'active' }],
+      lock: vi.fn(async () => void order.push('lock')),
+      erase: vi.fn(async () => void order.push('erase')),
+    });
+    expect(await sweepPendingErasures(d)).toMatchObject({ erased: 1, failed: 0 });
+    expect(order).toEqual(['lock', 'erase']);
+  });
+  it('a lock that fails means the account is NOT erased, a try is counted', async () => {
+    const d = mk({
+      list: async () => [{ userId: 'u1', tries: 0, status: 'active' }],
+      lock: vi.fn(async () => Promise.reject(new Error('do down'))),
+    });
+    expect(await sweepPendingErasures(d)).toMatchObject({ erased: 0, failed: 1 });
+    expect(d.erase).not.toHaveBeenCalled();
+    expect(d.note).toHaveBeenCalledWith('s1', 'u1', false);
+  });
+  it('an account with a new open order/return is refused: P1 on the FIRST try, no erase success, no retry-row clear', async () => {
+    const refusal = Object.assign(new Error('open order'), { code: 'ACCOUNT_HAS_OPEN_ORDERS' });
+    const d = mk({ erase: vi.fn(async () => Promise.reject(refusal)) });
+    expect(await sweepPendingErasures(d)).toMatchObject({ erased: 0, failed: 1, alerted: 1 });
+    expect(d.note).toHaveBeenCalledTimes(1);
+    expect(d.note).toHaveBeenCalledWith('s1', 'u1', false);
+    const a = (d.alert as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(a.level).toBe('p1');
+    expect(a.title).toMatch(/refused/);
+    expect(JSON.stringify(a)).not.toMatch(/@/);
+  });
+  it('a throw from the success note is NOT an erase failure (no try, no P1)', async () => {
+    const d = mk({
+      note: vi.fn(async (_s: string, _u: string, ok: boolean) => {
+        if (ok) throw new Error('note down');
+        return { tries: PENDING_ERASURE_ALERT_AFTER };
+      }),
+    });
+    expect(await sweepPendingErasures(d)).toEqual({ found: 1, erased: 1, failed: 0, alerted: 0 });
+    expect(d.note).toHaveBeenCalledTimes(1);
+    expect(d.note).not.toHaveBeenCalledWith('s1', 'u1', false);
+    expect(d.alert).not.toHaveBeenCalled();
   });
 });
