@@ -18,6 +18,8 @@ describe('safeSignInReturn: accepted', () => {
     'https://orders.ebda.app/orders',
     'https://ebda.app/whatsapp',
     'https://WA.EBDA.APP/inbox', // host is case-insensitive
+    'https://chat.ebda.app/inbox',
+    'https://chat.ebda.app/',
     'https://wa.ebda.app:443/inbox', // the default https port is no "other port"
   ])('%s', url => {
     const out = safeSignInReturn(url);
