@@ -687,6 +687,7 @@ export const trustRequests = sqliteTable('trust_requests', {
   evidenceUrl: text('evidence_url'),
   status: text('status').notNull().default('open'),
   rejectedAt: integer('rejected_at', { mode: 'timestamp_ms' }),
+  decidedAt: integer('decided_at', { mode: 'timestamp_ms' }),
   capDay: text('cap_day'),
   capSlot: integer('cap_slot'),
   grantedLimit: integer('granted_limit'),
@@ -696,7 +697,6 @@ export const trustRequests = sqliteTable('trust_requests', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
     .notNull()
     .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
-  decidedAt: integer('decided_at', { mode: 'timestamp_ms' }),
 });
 
 export const webhookEvents = sqliteTable('webhook_events', {

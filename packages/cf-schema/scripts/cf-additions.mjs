@@ -62,6 +62,9 @@ export const LATE_COLUMN_MIGRATIONS = {
 export const latePrismaColumns = {
   // Ruling BILLING-INTERVAL-PENDING-1: the interval an active store picked at checkout, applied when its payment is recorded.
   StoreSubscription: { pendingBillingInterval: 19 },
+  // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the
+  // column arrives as its own numbered migration (0018, renumbered from 0013, Ruling D1-0013-2). NULL = still open, or decided before it.
+  TrustRequest: { decidedAt: 18 },
 };
 
 export const extraColumns = {
@@ -132,15 +135,6 @@ export const extraColumns = {
       optional: true,
       since: 10,
       note: 'the template before 0009 remapped a retired skin (revert path); NULL = never remapped or not recorded',
-    }),
-  ],
-  // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the
-  // column arrives as its own numbered migration rather than by editing 0012. NULL = still open, or decided before 0018 (renumbered from 0013, Ruling D1-0013-2).
-  TrustRequest: [
-    f('decidedAt', 'DateTime', {
-      optional: true,
-      since: 18,
-      note: 'when the request left status open (resolved or rejected); NULL = open, or decided before this column existed',
     }),
   ],
   Customer: [
