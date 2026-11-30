@@ -52,6 +52,7 @@ import {
   findWidenedHits,
 } from '../helpers/admin-i18n-heuristic';
 import KNOWN_DEBT from './admin-i18n-known-debt.json';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const ADMIN_SRC = resolve(__dirname, '../../apps/admin/src');
 
@@ -367,7 +368,7 @@ describe('admin i18n: widened-shape ratchet over the 81 files (issue 2182)', () 
 
   // The ratchet only shrinks if a translated string's entry is deleted: an
   // entry whose string is gone would silently re-admit that exact string.
-  it.each(Object.keys({ ...debt, ...WIDENED_FILE_ALLOWLIST }))(
+  it.skipIf(!staleIsFailure()).each(Object.keys({ ...debt, ...WIDENED_FILE_ALLOWLIST }))(
     '%s: every known-debt / allowlisted widened entry still matches (delete stale ones)',
     relativePath => {
       const source = readFileSync(resolve(ADMIN_SRC, relativePath), 'utf8');

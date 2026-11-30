@@ -36,6 +36,7 @@ import {
   stripComments,
   type GuardRule,
 } from '@ebda/shared/design';
+import { expectNoStale } from '../helpers/ratchet';
 
 const SRC = join(__dirname, '../../apps/admin/src');
 const BASELINE = join(__dirname, 'admin-design-tokens.baseline.json');
@@ -299,6 +300,6 @@ describe('admin design tokens', () => {
       }
     }
     expect(grew, 'outside the design tokens (see components/ui/tokens.ts)').toEqual([]);
-    expect(stale, 'baseline is stale: UPDATE_BASELINE=1 vitest run this file').toEqual([]);
+    expectNoStale(stale, 'baseline is stale: UPDATE_BASELINE=1 vitest run this file');
   });
 });

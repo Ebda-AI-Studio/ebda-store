@@ -17,6 +17,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve, relative, dirname } from 'node:path';
 import ts from 'typescript';
 import { scanPriceReads, scanSource, type PriceRead } from '../helpers/price-read-scan';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const API_SRC = process.env.B2B_API_SRC ?? resolve(__dirname, '../../apps/api/src');
 
@@ -453,7 +454,8 @@ const NON_MONEY: Category[] = ['retail-display', 'catalog-read', 'admin-display'
 /** Pure evaluation of scanned reads against an allow-list: returns human-readable violations (empty = clean). */
 export function evaluatePriceReads(
   hits: readonly PriceRead[],
-  allow: Record<string, AllowEntry>
+  allow: Record<string, AllowEntry>,
+  strictStale = staleIsFailure()
 ): string[] {
   const out: string[] = [];
   const counts = new Map<string, number>();
@@ -470,11 +472,12 @@ export function evaluatePriceReads(
     const want = e.reads[symbol!];
     if (want === undefined)
       out.push(`${file}: new symbol "${symbol}" reads a price (${n}x), not in the allow-list`);
-    else if (want !== n) out.push(`${file}#${symbol}: ${n} price reads, allow-list pins ${want}`);
+    else if (n > want || (n < want && strictStale))
+      out.push(`${file}#${symbol}: ${n} price reads, allow-list pins ${want}`);
   }
   for (const [file, e] of Object.entries(allow)) {
     for (const symbol of Object.keys(e.reads)) {
-      if (!counts.has(`${file}#${symbol}`))
+      if (strictStale && !counts.has(`${file}#${symbol}`))
         out.push(`${file}#${symbol}: allow-listed but no longer reads a price (remove it)`);
     }
   }
@@ -645,10 +648,32 @@ describe('B2B (M-4): every known bypass is PLANTED and goes red', () => {
   });
 
   it('an allow-listed symbol that stops reading a price must be removed (no stale entries)', () => {
-    const v = evaluatePriceReads([], {
-      'services/x.ts': { category: 'writer', reason: 'a stale entry', reads: { f: 1 } },
-    });
+    const v = evaluatePriceReads(
+      [],
+      {
+        'services/x.ts': { category: 'writer', reason: 'a stale entry', reads: { f: 1 } },
+      },
+      true
+    );
     expect(v.join()).toMatch(/allow-listed but no longer reads a price/);
+  });
+
+  it('RATCHET-ADDONLY-1: fewer reads than pinned is stale (passes by default, fails strict); more always fails', () => {
+    const allow = {
+      'services/x.ts': { category: 'writer', reason: 'r', reads: { f: 2 } },
+    } as never;
+    const hit = (n: number) =>
+      Array.from({ length: n }, () => ({
+        file: 'services/x.ts',
+        symbol: 'f',
+        name: 'price',
+        kind: 'k',
+      }));
+    expect(evaluatePriceReads(hit(3) as never, allow, false).length).toBe(1); // growth fails in both modes
+    expect(evaluatePriceReads(hit(3) as never, allow, true).length).toBe(1);
+    expect(evaluatePriceReads(hit(1) as never, allow, false)).toEqual([]); // stale: notice only
+    expect(evaluatePriceReads(hit(1) as never, allow, true).length).toBe(1); // strict: fails
+    expect(evaluatePriceReads([], allow, false)).toEqual([]);
   });
 });
 

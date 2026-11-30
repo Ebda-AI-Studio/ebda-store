@@ -26,6 +26,7 @@ import {
   urlsInString,
   type R2ReferenceDb,
 } from '../../apps/api/src/lib/r2-references';
+import { staleIsFailure } from '../helpers/ratchet';
 
 // ─── schema parsing ──────────────────────────────────────────────────────────
 
@@ -204,14 +205,17 @@ describe('R2 reference registry covers the schema', () => {
     ).toEqual([]);
   });
 
-  it('the allowlist has no stale, duplicate-with-registry or reasonless entries', () => {
-    const flagged = new Set(FLAGGED.map(id));
-    for (const [k, reason] of Object.entries(NOT_R2_REFERENCES)) {
-      expect(flagged.has(k), `${k} is no longer a flagged schema column`).toBe(true);
-      expect(REGISTERED.has(k), `${k} is both registered and allowlisted`).toBe(false);
-      expect(reason.trim().length, `${k} needs a reason`).toBeGreaterThan(10);
+  it.skipIf(!staleIsFailure())(
+    'the allowlist has no stale, duplicate-with-registry or reasonless entries',
+    () => {
+      const flagged = new Set(FLAGGED.map(id));
+      for (const [k, reason] of Object.entries(NOT_R2_REFERENCES)) {
+        expect(flagged.has(k), `${k} is no longer a flagged schema column`).toBe(true);
+        expect(REGISTERED.has(k), `${k} is both registered and allowlisted`).toBe(false);
+        expect(reason.trim().length, `${k} needs a reason`).toBeGreaterThan(10);
+      }
     }
-  });
+  );
 });
 
 // ─── 2. every entry is a real column the raw SQL can address ────────────────

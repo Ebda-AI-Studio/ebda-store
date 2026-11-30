@@ -2,8 +2,10 @@
 // Mechanical slop guards with a baseline that can only shrink (os/standard/pr-quality.md).
 //   rules: no-any | no-console | todo-no-issue | emoji-copy | duplicate-helper | unused-export
 // Every violation gets a stable id (rule|file|content-hash, NOT a line number). The baseline is the set of ids that existed when
-// the guard was adopted. A PR fails when it adds an id the baseline lacks, and ALSO when the baseline holds an id that no longer
-// exists (a fixed violation must leave the baseline in the same PR, so its slot cannot be reused by a later regression).
+// the guard was adopted. A PR fails when it adds an id the baseline lacks. Ruling RATCHET-ADDONLY-1: a STALE baseline id (a violation that
+// no longer exists) is only a notice on a PR; it fails with --strict-stale (or RATCHET_STRICT_STALE=1), which the nightly baseline-shrink job
+// runs before it rewrites the baseline with --update. In --base-root mode the PR's own copy of the baseline is no longer judged: the PR's
+// ACTUAL violations are judged against the BASE branch's baseline, so a PR can neither be failed by, nor hide behind, its own baseline edits.
 //   node slop-guard.mjs [--root DIR] [--config FILE] [--baseline FILE] [--update] [--list]
 //   --update  rewrite the baseline to the current set; REFUSES when that would add an id
 //   --base-root DIR  (CI) DIR is a checkout of the BASE branch. The guard code runs from DIR, the PR is only scanned (--root). The ratchet is
@@ -335,6 +337,7 @@ function main() {
   const baseline = rawBaseline === null ? null : rawBaseline.filter((id) => !waivedId(id));
   if (baseline === null && !a.includes('--update')) { console.error(`slop-guard: no baseline at ${basePath}; create it once with --update --init`); process.exit(1); }
   const { added, stale } = compare(current, baseline ?? []);
+  const strictStale = a.includes('--strict-stale') || process.env.RATCHET_STRICT_STALE === '1';
   if (a.includes('--update')) {
     if (added.length && !(baseline === null && a.includes('--init'))) { console.error(`slop-guard: refusing to update: ${added.length} NEW violation(s) would enter the baseline (it can only shrink):`); for (const id of added) console.error(`  ${current.get(id)}`); process.exit(1); }
     writeFileSync(basePath, JSON.stringify({ note: 'ids of known violations; may only shrink (ci/pr-quality/slop-guard.mjs)', ids: [...current.keys()].sort() }, null, 1) + '\n');
@@ -343,7 +346,10 @@ function main() {
   }
   let bad = 0;
   for (const id of added) { console.error(`slop-guard: NEW ${current.get(id)}`); bad++; }
-  for (const id of stale) { console.error(`slop-guard: FIXED but still in the baseline: ${id}  (run: node ${relative(root, process.argv[1])} --update)`); bad++; }
+  for (const id of stale) {
+    if (strictStale) { console.error(`slop-guard: FIXED but still in the baseline: ${id}  (run: node ${relative(root, process.argv[1])} --update)`); bad++; }
+    else console.log(`slop-guard: notice: FIXED but still in the baseline (the nightly baseline-shrink job removes it): ${id}`);
+  }
   if (baseRoot) {
     const bpRel = config.baseline ?? '.pr-quality-baseline.json';
     const bp = join(baseRoot, bpRel);
@@ -354,7 +360,8 @@ function main() {
     const unchanged = (id) => { const src = mb && sourceOfId(id, mb); return MB.has(id) && !!src && !mb.touched.has(src); };
     if (existsSync(bp)) {
       const B = new Set((readJsonRegular(bp).ids ?? []).filter((id) => !waivedId(id)));
-      for (const id of baseline ?? []) if (!B.has(id) && !unchanged(id)) { console.error(`slop-guard: the PR baseline holds an id the base branch's does not (it can only shrink): ${id}`); bad++; }
+      // RATCHET-ADDONLY-1: the PR's own baseline copy is not judged. An id it holds that the base lacks is harmless unless it is a real
+      // current violation, and that case is the NEW-vs-base check below (it fails there with the same merge-base exception).
       for (const id of current.keys()) if (!B.has(id) && !unchanged(id)) { console.error(`slop-guard: NEW vs the base branch's baseline: ${current.get(id)}`); bad++; }
     }
     for (const g of eslintGrowth(root, baseRoot, config.roots, mb)) { console.error(`slop-guard: eslint suppressions grew vs the base branch (they can only shrink): ${g}`); bad++; }

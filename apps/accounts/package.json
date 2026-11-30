@@ -10,7 +10,7 @@
     "build": "wrangler deploy --dry-run --outdir dist",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint src test scripts --ext .ts,.mjs",
+    "lint": "eslint src test scripts --ext .ts,.mjs --pass-on-unpruned-suppressions",
     "lint:fix": "eslint src test scripts --ext .ts,.mjs --fix",
     "clean": "rm -rf dist node_modules"
   },

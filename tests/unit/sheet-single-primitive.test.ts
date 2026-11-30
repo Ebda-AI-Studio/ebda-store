@@ -14,6 +14,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const ROOT = join(__dirname, '../..');
 const WEB = join(ROOT, 'apps/web/src');
@@ -118,10 +119,13 @@ describe('R-04: one Sheet primitive, no ad-hoc dialogs in the storefront', () =>
     }
   });
 
-  it('every allowlisted file still has the pattern it is allowed (no stale entries)', () => {
-    for (const [f, name] of Object.entries(ALLOWED)) {
-      const re = PATTERNS.find(([n]) => n === name)![1];
-      expect(re.test(readFileSync(join(ROOT, f), 'utf8')), f).toBe(true);
+  it.skipIf(!staleIsFailure())(
+    'every allowlisted file still has the pattern it is allowed (no stale entries)',
+    () => {
+      for (const [f, name] of Object.entries(ALLOWED)) {
+        const re = PATTERNS.find(([n]) => n === name)![1];
+        expect(re.test(readFileSync(join(ROOT, f), 'utf8')), f).toBe(true);
+      }
     }
-  });
+  );
 });

@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const APP = path.resolve(__dirname, '../../apps/marketing');
 const BANNED =
@@ -45,7 +46,7 @@ describe('no provider or technology names in shipped marketing copy', () => {
       expect(hit, `${rel(f)} names "${hit?.[0]}"`).toBeNull();
     });
   }
-  it('every allowlisted file still needs its exception', () => {
+  it.skipIf(!staleIsFailure())('every allowlisted file still needs its exception', () => {
     for (const k of Object.keys(ALLOWED))
       expect(readFileSync(path.join(APP, k), 'utf8')).toMatch(BANNED);
   });

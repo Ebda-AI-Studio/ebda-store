@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkModelBypass } from '../../packages/shared/src/foundation/smart-layer-bypass';
 import { readConfig } from '../helpers/capability-facts';
 import { bypassFiles, idsOf, judge, loadBaseline } from '../helpers/capability-guard';
+import { expectNoStale } from '../helpers/ratchet';
 
 const cfg = readConfig();
 
@@ -19,7 +20,10 @@ describe('Smart Layer bypass: no direct model call outside the Smart Layer', () 
 
   it('the bypass baseline contains only ids that currently violate', () => {
     const current = new Set(idsOf(checkModelBypass(files, cfg)));
-    expect(loadBaseline('bypass').filter(id => !current.has(id))).toEqual([]);
+    expectNoStale(
+      loadBaseline('bypass').filter(id => !current.has(id)),
+      'bypass baseline holds ids that no longer violate'
+    );
   });
 
   it('a deliberately added model call fails (mutation proof)', () => {
