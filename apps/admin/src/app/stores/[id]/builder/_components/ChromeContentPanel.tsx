@@ -356,7 +356,7 @@ export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChang
       {kind === 'header' && (
         <>
           <div className="space-y-2" data-testid="chrome-logo">
-            <p className="text-xs font-semibold text-foreground">{t('chromeLogoTitle')}</p>
+            <p className="text-sm font-semibold text-foreground">{t('chromeLogoTitle')}</p>
             <LogoPicker
               key={`logo-${liveVersion}`}
               storeId={storeId}
