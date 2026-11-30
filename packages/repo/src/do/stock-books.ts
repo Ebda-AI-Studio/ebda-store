@@ -2,6 +2,7 @@ import { MoneyError, type SyncSql } from './sync-sql';
 import { postEntry, systemAccountId } from './ledger';
 import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
+import { issueCodReceiptTolerant } from './fiscal';
 
 /**
  * The accounting and scan stock flows on the StoreDO (INFRA-CF-1 R7, Ruling CF-R7-1). They were `postgresOnly` in the flip
@@ -1301,6 +1302,9 @@ function settleCodFromStatement(
     now,
   });
   addOrderEvent(db, storeId, o.id as string, 'delivered', 'cod_paid_by_statement', ref, now);
+  // COD-RECEIPT-ATOMIC-1: the cash is collected, so the receipt is issued in this same section (tolerant: a failure is a
+  // pending receipt for the hourly repair, never an aborted statement import)
+  issueCodReceiptTolerant(db, storeId, o.id as string, o.order_number as string, now);
   settled.push({ orderId: o.id as string, paymentId: pay.id as string });
 }
 

@@ -51,6 +51,7 @@ const h = vi.hoisted(() => ({
       }> => ({ repaired: [], failed: [] })
     ),
     journalStaleCount: vi.fn(async () => ({ missing: 0, countedAt: Date.now() })),
+    codReceiptStaleCount: vi.fn(async () => ({ missing: 0, countedAt: Date.now() })),
     codReceiptRepair: vi.fn(
       async (): Promise<{
         repaired: Array<{ orderId: string; orderNumber: string; status: string }>;
@@ -359,6 +360,30 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
     expect(h.sendAlert).toHaveBeenCalledWith(
       expect.objectContaining({ level: 'p1', source: 'cod.receipt.pending' })
     );
+  });
+  it('COD-RECEIPT-ATOMIC-1: pending receipts older than the repair window keep paging P1 once a day (never silent)', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.codReceiptStaleCount.mockResolvedValueOnce({ missing: 2, countedAt: Date.now() });
+    await handleOrderCreatedStuckSweep(step, alarm);
+    const day = new Date().toISOString().slice(0, 10);
+    expect(h.money.codReceiptStaleCount).toHaveBeenCalledWith(
+      expect.objectContaining({ day }),
+      `cod-receipt-stale:${day}`
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'cod.receipt.stale',
+        context: expect.objectContaining({ count: 2 }),
+      })
+    );
+    h.sendAlert.mockClear();
+    h.money.codReceiptStaleCount.mockResolvedValueOnce({
+      missing: 2,
+      countedAt: Date.now() - 60 * 60_000,
+    });
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).not.toHaveBeenCalled();
   });
   it('nothing missing: no alert; the platform cron tick (no store) never calls the DO', async () => {
     h.doDb.order.findMany.mockResolvedValue([]);

@@ -1120,7 +1120,7 @@ describe.skipIf(e.E2E_DB === '1')(
       expect.soft(reachReport(await pgReaches(true)), steps.join('\n')).toBe('');
     }, 120_000);
 
-    it('COD-RECEIPT-ATOMIC-1: bulk mark-paid numbers each order once inside the DO section (no Postgres), a re-run adds nothing, a bad id is skipped', async () => {
+    it('COD-RECEIPT-ATOMIC-1: bulk mark-paid numbers each order once inside the DO section (no Postgres), a re-run adds nothing', async () => {
       await pgReaches(true);
       const pid = productIds[0];
       const ids: string[] = [];
@@ -1159,6 +1159,15 @@ describe.skipIf(e.E2E_DB === '1')(
       const again = await bulk();
       expect(again).toMatchObject({ updated: 0, receiptsIssued: 0, receiptsPending: [] });
       for (const [i, id] of ids.entries()) expect((await docsOf(id))[0].number).toBe(numbers[i]);
+      // STORE-QA-8: the list rides the Arabic name on the items read (no extra wave): every line carries `product.nameAr`
+      const list = await api(`/stores/${storeId}/orders?limit=5`, { headers: merchant });
+      expect(list.status).toBe(200);
+      const rows = (await list.json()) as {
+        data: { orders: Array<{ items: Array<{ product?: object }> }> };
+      };
+      const lines = rows.data.orders.flatMap(o => o.items);
+      expect(lines.length).toBeGreaterThan(0);
+      for (const l of lines) expect(l.product).toHaveProperty('nameAr');
       expect.soft(reachReport(await pgReaches(true))).toBe('');
     }, 120_000);
   }

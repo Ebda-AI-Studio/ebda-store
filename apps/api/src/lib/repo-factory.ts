@@ -935,6 +935,11 @@ export interface MoneyClient {
     /** The receipt outcome of every order it collected or completed: `pending` = recorded as paid, receipt not issued (COD-RECEIPT-ATOMIC-1). */
     receipts: CodReceiptResult[];
   }>;
+  /** Paid COD orders older than the repair window that still hold no receipt (keyed per UTC day, COD-RECEIPT-ATOMIC-1). */
+  codReceiptStaleCount(
+    a: { day: string; paidBeforeMs: number; sinceMs: number },
+    key?: string
+  ): Promise<{ missing: number; countedAt: number }>;
   /** Issue the receipts of COD orders collected since `paidAfterMs` that hold no sale document (COD-RECEIPT-ATOMIC-1); idempotent per order. */
   codReceiptRepair(a: { paidAfterMs: number; take?: number }): Promise<{
     repaired: CodReceiptResult[];
@@ -1725,6 +1730,7 @@ export function makeMoneyClient(
     abandonStamp: a => call('abandonStamp', a),
     codMarkPaid: a => call('codMarkPaid', a),
     codReceiptRepair: a => call('codReceiptRepair', a),
+    codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
     orderStamp: a => call('orderStamp', a),
     orderAnonymize: a => call('orderAnonymize', a),

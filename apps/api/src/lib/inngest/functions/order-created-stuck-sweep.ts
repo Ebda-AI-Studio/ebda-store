@@ -295,13 +295,24 @@ async function repairMissingCodReceipts(
   if (!storeId) return 0;
   const r = await step.run('repair-missing-cod-receipts', async () => {
     const money = await storeMoney(storeId);
-    if (!money) return { repaired: [], failed: [] };
-    return money.codReceiptRepair({
-      paidAfterMs: Date.now() - COD_RECEIPT_REPAIR_MAX_AGE_DAYS * 86_400_000,
-      take: SWEEP_TAKE,
-    });
+    if (!money) return { repaired: [], failed: [], staleMissing: 0 };
+    const now = Date.now();
+    const windowStart = now - COD_RECEIPT_REPAIR_MAX_AGE_DAYS * 86_400_000;
+    const fixed = await money.codReceiptRepair({ paidAfterMs: windowStart, take: SWEEP_TAKE });
+    // A receipt that keeps failing must not go silent when it ages out of the repair window: count them once a UTC day
+    // (keyed op: a same-day replay returns the stored count with its original countedAt) and page. Only orders paid since
+    // receipts could be pending at all (one year) count.
+    const day = new Date(now).toISOString().slice(0, 10);
+    const stale = await money.codReceiptStaleCount(
+      { day, paidBeforeMs: windowStart, sinceMs: windowStart - 365 * 86_400_000 },
+      `cod-receipt-stale:${day}`
+    );
+    return {
+      ...fixed,
+      staleMissing: now - stale.countedAt < STALE_COUNT_FRESH_MS ? stale.missing : 0,
+    };
   });
-  if (r.repaired.length === 0 && r.failed.length === 0) return 0;
+  if (r.repaired.length === 0 && r.failed.length === 0 && r.staleMissing === 0) return 0;
   await step.run('alert-cod-receipt-repairs', async () => {
     const store = { id: storeId, name: await storeNameOf(storeId) };
     if (r.repaired.length > 0)
@@ -313,6 +324,20 @@ async function repairMissingCodReceipts(
         title: 'Receipts completed for collected cash-on-delivery orders',
         body: `${r.repaired.length} collected COD order(s) had no receipt number and were issued one now.`,
         context: { storeId, orders: r.repaired.slice(0, 20).map(o => o.orderNumber) },
+      }).catch(() => undefined);
+    if (r.staleMissing > 0)
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'cod.receipt.stale',
+        title:
+          'Collected cash-on-delivery orders older than the repair window have no receipt number',
+        body:
+          `${r.staleMissing} COD order(s) collected more than ${COD_RECEIPT_REPAIR_MAX_AGE_DAYS} days ago still have no ` +
+          `receipt number. The hourly repair only reaches ${COD_RECEIPT_REPAIR_MAX_AGE_DAYS} days back, so they stay ` +
+          `missing until issued by hand or the window is widened for one run. Reported once a day.`,
+        context: { storeId, count: r.staleMissing },
       }).catch(() => undefined);
     if (r.failed.length > 0) {
       logger.error(

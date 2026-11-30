@@ -136,6 +136,7 @@ import {
   orderStampOp,
   codMarkPaidOp,
   codReceiptRepairOp,
+  codReceiptStaleCountOp,
   r2ReferencesOp,
   usageCountsOp,
   vectorCommitOp,
@@ -233,6 +234,7 @@ export type MoneyOpName =
   | 'abandonStamp'
   | 'codMarkPaid'
   | 'codReceiptRepair'
+  | 'codReceiptStaleCount'
   | 'trialBalance'
   | 'periodGlCredits'
   | 'accountTotals'
@@ -381,6 +383,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'abandonStamp',
   'codMarkPaid',
   'codReceiptRepair',
+  'codReceiptStaleCount',
   'trialBalance',
   'periodGlCredits',
   'accountTotals',
@@ -1012,6 +1015,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   orderStamp: (db, storeId, a) => orderStampOp(db, storeId, a),
   codMarkPaid: (db, storeId, a) => codMarkPaidOp(db, storeId, a),
   codReceiptRepair: (db, storeId, a) => codReceiptRepairOp(db, storeId, a),
+  codReceiptStaleCount: (db, storeId, a) => codReceiptStaleCountOp(db, storeId, a),
   usageCounts: (db, storeId, a) => usageCountsOp(db, storeId, a),
   /** Per-store analytics on the DO (Ruling NZ-AN-1): see `analytics-ops.ts`. */
   searchLogRecord: (db, storeId, a) => searchLogRecordOp(db, storeId, a),

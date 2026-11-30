@@ -373,7 +373,7 @@ export class FiscalDocumentService {
       title: 'Collected cash-on-delivery orders have no receipt number',
       body:
         `${pending.length} COD order(s) are recorded as paid but have no receipt number yet (first error: ` +
-        `${pending[0]?.error ?? 'unknown'}). Marking them paid again completes the receipts.`,
+        `${pending[0]?.error ?? 'unknown'}). Sending them to bulk mark-paid again completes the receipts (single mark-paid refuses an order that is already paid).`,
       context: { storeId, orders: pending.slice(0, 20).map(o => o.orderNumber) },
     }).catch(() => undefined);
   }

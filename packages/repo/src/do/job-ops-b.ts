@@ -1,6 +1,6 @@
 // Store-side statements for the non-money background jobs (INFRA-CF-1, Ruling CF-JOBS-4). Same rules as job-ops.ts: each is
 // scoped by the `store_id` the DO holds, never by the caller.
-import { issueSaleDocument } from './fiscal';
+import { issueCodReceiptTolerant, type CodReceiptResult } from './fiscal';
 import { MoneyError, type SyncSql } from './sync-sql';
 import { orderNetRevenueSql, refundJoinsSql, revenueOrderPredicateSql } from '../revenue';
 import {
@@ -499,42 +499,6 @@ export function vectorStaleOp(db: SyncSql, storeId: string): { stale: boolean } 
   return { stale: hasStaleVectors(db, storeId) };
 }
 
-/** One order's receipt outcome at collection: `issued` (it holds the number now, or already did) or `pending` (not issued). */
-export interface CodReceiptResult {
-  orderId: string;
-  orderNumber: string;
-  status: 'issued' | 'pending';
-  number?: string;
-  error?: string;
-}
-
-/**
- * Issue the RCT- receipt of a COD order whose cash is already recorded as collected, in its OWN savepoint: a failure rolls back
- * only the receipt (no serial burnt, no half document) and is REPORTED, never thrown, so the cash fact that was just recorded
- * is never aborted by a receipt problem (money-fact rule: record, report). A `pending` order is exactly "paid COD order with
- * no sale document", which `codReceiptRepairOp` and a re-run of bulk mark-paid both find and complete. Idempotent per order.
- */
-function issueCodReceiptTolerant(
-  db: SyncSql,
-  storeId: string,
-  orderId: string,
-  orderNumber: string,
-  now: number
-): CodReceiptResult {
-  try {
-    const doc = db.transactionSync(() => issueSaleDocument(db, { storeId, orderId, now }));
-    if (!doc) return { orderId, orderNumber, status: 'pending', error: 'receipt not yet due' };
-    return { orderId, orderNumber, status: 'issued', number: doc.number };
-  } catch (err) {
-    return {
-      orderId,
-      orderNumber,
-      status: 'pending',
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
 const hasSaleDoc = (db: SyncSql, storeId: string, orderId: string): boolean =>
   db.all(
     "SELECT 1 AS x FROM fiscal_documents WHERE store_id = ? AND order_id = ? AND doc_type IN ('tax_invoice', 'receipt') LIMIT 1",
@@ -626,7 +590,9 @@ export function codMarkPaidOp(
  * Repair of the "pending receipt" state (COD-RECEIPT-ATOMIC-1): COD orders whose cash is recorded as collected in
  * `[paidAfterMs, now]` but that hold no sale document are issued their receipt, each in its own savepoint. Keyed by order id and
  * idempotent: running it twice (or racing a bulk re-run, which the Durable Object serialises) issues one serial per order.
- * The pending state needs no extra column: it IS "payment_status paid + COD payment + no tax_invoice/receipt row".
+ * The pending state needs no extra column: it IS "order paid + a COD payment row + no tax_invoice/receipt row", dated by ANY
+ * completed payment (a COD order paid through a gateway payment link keeps its COD row `cod_pending`). The scan starts from
+ * the recent completed payments, never from every order.
  */
 export function codReceiptRepairOp(
   db: SyncSql,
@@ -639,11 +605,11 @@ export function codReceiptRepairOp(
   const now = Date.now();
   const rows = db.all(
     `SELECT o.id, o.order_number
-       FROM orders o
+       FROM (SELECT DISTINCT order_id FROM payments WHERE status = 'completed' AND paid_at >= ?2) c
+       JOIN orders o ON o.id = c.order_id
       WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND o.payment_status = 'paid'
         AND o.status NOT IN ('cancelled', 'refunded')
-        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider = 'cod'
-                       AND p.status = 'completed' AND p.paid_at >= ?2)
+        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider = 'cod')
         AND NOT EXISTS (SELECT 1 FROM fiscal_documents f WHERE f.store_id = o.store_id AND f.order_id = o.id
                            AND f.doc_type IN ('tax_invoice', 'receipt'))
       ORDER BY o.created_at, o.id
@@ -657,4 +623,33 @@ export function codReceiptRepairOp(
     (out.status === 'issued' ? repaired : failed).push(out);
   }
   return { repaired, failed };
+}
+
+/**
+ * Detection past the repair window (COD-RECEIPT-ATOMIC-1): paid COD orders, paid before `paidBeforeMs`, that STILL hold no sale
+ * document. A receipt that keeps failing must never become a silent state when it ages out of the repair window: the sweep
+ * pages on this count once a day (the op is keyed per UTC day, like the journal stale count). Only orders paid on or after
+ * `sinceMs` count, so orders from before receipts existed never page.
+ */
+export function codReceiptStaleCountOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+): { missing: number; countedAt: number } {
+  const before = Number(a.paidBeforeMs);
+  const since = Number(a.sinceMs);
+  if (!Number.isFinite(before) || !Number.isFinite(since))
+    throw new MoneyError('BAD_ARGS', 'paidBeforeMs/sinceMs', 400);
+  const row = db.all(
+    `SELECT COUNT(*) AS n
+       FROM (SELECT DISTINCT order_id FROM payments WHERE status = 'completed' AND paid_at < ?2 AND paid_at >= ?3) c
+       JOIN orders o ON o.id = c.order_id
+      WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND o.payment_status = 'paid'
+        AND o.status NOT IN ('cancelled', 'refunded')
+        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider = 'cod')
+        AND NOT EXISTS (SELECT 1 FROM fiscal_documents f WHERE f.store_id = o.store_id AND f.order_id = o.id
+                           AND f.doc_type IN ('tax_invoice', 'receipt'))`,
+    [storeId, before, since]
+  )[0];
+  return { missing: Number(row?.n ?? 0), countedAt: Date.now() };
 }

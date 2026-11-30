@@ -6,33 +6,6 @@ import en from '../../apps/admin/src/i18n/messages/en.json';
 
 const read = (p: string) => readFileSync(p, 'utf8');
 
-describe('STORE-QA-8 order list Arabic names: one PK query, two columns, no join', () => {
-  it('productArabicNames issues exactly one findMany selecting only id + nameAr', async () => {
-    vi.mock('@ebda/database', async importOriginal => ({ ...(await importOriginal<object>()) }));
-    const { productArabicNames } = await import('../../apps/api/src/services/order.service');
-    const findMany = vi.fn(async () => [
-      { id: 'p1', nameAr: 'خاتم' },
-      { id: 'p2', nameAr: null },
-    ]);
-    const m = await productArabicNames({ product: { findMany } }, 's1', [
-      'p1',
-      'p1',
-      'p2',
-      null,
-      undefined,
-    ]);
-    expect(findMany).toHaveBeenCalledTimes(1);
-    expect(findMany).toHaveBeenCalledWith({
-      where: { storeId: 's1', id: { in: ['p1', 'p2'] } },
-      select: { id: true, nameAr: true },
-    });
-    expect([...m]).toEqual([['p1', 'خاتم']]);
-    const none = vi.fn();
-    await productArabicNames({ product: { findMany: none } }, 's1', [null]);
-    expect(none).not.toHaveBeenCalled();
-  });
-});
-
 describe('STORE-QA-67 receipts', () => {
   it('an unpaid COD document prints as an order confirmation, Arabic prints ج.م', () => {
     const src = read('apps/api/src/services/invoice.service.ts');

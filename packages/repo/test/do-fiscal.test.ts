@@ -11,7 +11,9 @@ import {
   settleFiscalOnReversal,
 } from '../src/do/fiscal';
 import { MoneyError } from '../src/do/sync-sql';
-import { codMarkPaidOp, codReceiptRepairOp } from '../src/do/job-ops-b';
+import { codMarkPaidOp, codReceiptRepairOp, codReceiptStaleCountOp } from '../src/do/job-ops-b';
+import { ensurePaymentSchema } from '../src/do/payments';
+import { importCodRemittances } from '../src/do/stock-books';
 import { changeOrderStatus } from '../src/do/order-status';
 
 function rig() {
@@ -399,3 +401,138 @@ describe('COD-RECEIPT-ATOMIC-1: the cash flip and the receipt are one unit, and 
     expect(r.counter('receipt')).toBe(1);
   });
 });
+
+describe('COD-RECEIPT-ATOMIC-1: every DO path that turns a COD order paid issues the receipt', () => {
+  const codRow = (r: ReturnType<typeof rig>, orderId: string) =>
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at) VALUES (?, ?, 'cod', 'cod', 'cod_pending', 1140, 'EGP', 1, 1)`
+      )
+      .run(`pay-${orderId}`, orderId);
+  const op = (r: ReturnType<typeof rig>, name: string, args: Record<string, unknown>) =>
+    runMoneyOp(r.db, 's1', name as never, args) as any;
+
+  it('a COD order paid through a gateway payment link gets its receipt in the webhook section (no hourly repair needed)', () => {
+    const r = rig();
+    ensurePaymentSchema(r.db);
+    const o = r.order();
+    codRow(r, o);
+    op(r, 'paymentCreate', {
+      orderId: o,
+      provider: 'paymob',
+      amount: 1140,
+      transactionId: 'tx-link',
+    });
+    expect(r.docs()).toHaveLength(0);
+    const out = op(r, 'paymentWebhook', {
+      input: {
+        provider: 'paymob',
+        eventId: 'evt-link',
+        providerRef: 'tx-link',
+        kind: 'payment',
+        status: 'completed',
+        amount: 1140,
+        currency: 'EGP',
+      },
+      confirmed: null,
+    });
+    expect(out.alerts ?? []).toEqual([]);
+    expect(r.docs().map(d => [d.order_id, d.number])).toEqual([[o, 'RCT-000001']]);
+    // a replayed webhook issues nothing more
+    op(r, 'paymentWebhook', {
+      input: {
+        provider: 'paymob',
+        eventId: 'evt-link-2',
+        providerRef: 'tx-link',
+        kind: 'payment',
+        status: 'completed',
+        amount: 1140,
+        currency: 'EGP',
+      },
+      confirmed: null,
+    });
+    expect(r.docs()).toHaveLength(1);
+  });
+
+  it('the repair finds a payment-link COD order whose COD row stays cod_pending (dated by the completed gateway payment)', () => {
+    const r = rig();
+    const o = r.order();
+    codRow(r, o);
+    r.raw.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(o);
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, paid_at, created_at, updated_at) VALUES ('gw', ?, 'paymob', 'card', 'completed', 1140, 'EGP', 5000, 1, 1)`
+      )
+      .run(o);
+    expect(codReceiptRepairOp(r.db, 's1', { paidAfterMs: 0 }).repaired.map(x => x.orderId)).toEqual(
+      [o]
+    );
+  });
+
+  it('a courier statement that pays a COD order issues its receipt in the same section', () => {
+    const r = rig();
+    const o = r.order();
+    codRow(r, o);
+    r.raw.prepare("UPDATE orders SET status = 'delivered' WHERE id = ?").run(o);
+    r.raw
+      .prepare(
+        `INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES ('sh1','s1',?,'bosta','T1','delivered',1140,'{}','{}')`
+      )
+      .run(o);
+    const out = importCodRemittances(r.db, 's1', {
+      carrier: 'bosta',
+      rows: [
+        {
+          trackingNumber: 'T1',
+          lineRef: 'L1',
+          grossAmount: 1140,
+          feeAmount: 0,
+          netAmount: 1140,
+          remittedAt: new Date('2026-10-01T00:00:00Z'),
+        },
+      ],
+    });
+    expect(out.settled).toHaveLength(1);
+    expect(r.docs().map(d => [d.order_id, d.number])).toEqual([[o, 'RCT-000001']]);
+  });
+
+  it('an order refunded while its receipt is pending still gets its sale document, then the refund document', () => {
+    const r = rig();
+    const o = r.order();
+    codRow(r, o);
+    r.raw
+      .prepare("UPDATE orders SET payment_status = 'refunded', status = 'refunded' WHERE id = ?")
+      .run(o);
+    r.raw
+      .prepare("UPDATE payments SET status = 'completed', paid_at = 5 WHERE order_id = ?")
+      .run(o);
+    expect(r.docs()).toHaveLength(0);
+    const refund = r.db.transactionSync(() =>
+      issueRefundDocument(r.db, {
+        storeId: 's1',
+        orderId: o,
+        refundRef: 'ref-1',
+        amount: 'remaining',
+        now: 9,
+      })
+    );
+    expect(refund).toMatchObject({ docType: 'refund_receipt' });
+    expect(r.docs().map(d => d.doc_type)).toEqual(['receipt', 'refund_receipt']);
+    expect(r.docs().reduce((n, d) => n + d.serial, 0)).toBe(2);
+  });
+
+  it('a receipt that keeps failing is counted once it ages out of the repair window (never a silent state)', () => {
+    const r = rig();
+    const o = r.order();
+    codRow(r, o);
+    r.raw.prepare('UPDATE orders SET total = 9999 WHERE id = ?').run(o);
+    collectOne(r, o);
+    r.raw.prepare('UPDATE payments SET paid_at = 1000 WHERE order_id = ?').run(o);
+    expect(codReceiptRepairOp(r.db, 's1', { paidAfterMs: 5000 }).repaired).toHaveLength(0); // out of the window
+    expect(codReceiptStaleCountOp(r.db, 's1', { paidBeforeMs: 5000, sinceMs: 0 }).missing).toBe(1);
+    expect(codReceiptStaleCountOp(r.db, 's1', { paidBeforeMs: 500, sinceMs: 0 }).missing).toBe(0);
+  });
+});
+function collectOne(r: ReturnType<typeof rig>, id: string) {
+  return r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: [id] }));
+}

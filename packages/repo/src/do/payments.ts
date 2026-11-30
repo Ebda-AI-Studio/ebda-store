@@ -31,6 +31,7 @@ import {
   selectOpenExecutedClaims,
 } from '../../../shared/src/refunds/refund-settlement';
 import { cancelOrder, refundOrder } from './refund';
+import { issueCodReceiptTolerant, orderHasCodPayment } from './fiscal';
 import { assertRefundable, refundableBalance } from './refundable';
 import { approveSubmittedReceipts, ensureReceiptSchema } from './instapay-receipts';
 import { MoneyError, type SyncSql } from './sync-sql';
@@ -1297,6 +1298,26 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
         { via: 'payment_webhook', provider: input.provider },
         now
       );
+  }
+  // COD-RECEIPT-ATOMIC-1: a COD order paid through a gateway (a merchant payment link) never passes the COD settle paths, so its
+  // receipt is issued here, in this same section; a failure is recorded as pending (never aborts the capture) and alerted.
+  if (
+    status === 'completed' &&
+    orderPay === 'paid' &&
+    !orderWasPaid &&
+    !blockedTransition &&
+    !failureOnSettledOrder &&
+    orderHasCodPayment(db, o.id)
+  ) {
+    const r = issueCodReceiptTolerant(db, input.storeId, o.id, o.order_number, now);
+    if (r.status === 'pending')
+      alerts.push({
+        kind: 'cod_receipt_pending',
+        paymentId: p.id,
+        orderId: o.id,
+        body: `Order ${o.order_number}: the ${input.provider} payment captured the cash of a cash-on-delivery order but its receipt number was not issued (${r.error ?? 'unknown'}). The hourly repair retries it.`,
+        context: { error: r.error },
+      });
   }
   if (status === 'completed' && !orderWasPaid && !blockedTransition) postCommit.push('order_paid');
   else if (

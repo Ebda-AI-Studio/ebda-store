@@ -427,7 +427,7 @@ const saleDoc = (db: SyncSql, storeId: string, orderId: string): DocRow | undefi
 export function issueSaleDocument(
   db: SyncSql,
   /** `cod`: placement of a cash-on-delivery order (its payment row is created later, so it cannot be read here yet). */
-  a: { storeId: string; orderId: string; now: number; cod?: boolean }
+  a: { storeId: string; orderId: string; now: number; cod?: boolean; collected?: boolean }
 ): { id: string; number: string; docType: SaleDocType } | null {
   const { storeId, orderId, now } = a;
   const existing = saleDoc(db, storeId, orderId);
@@ -461,7 +461,13 @@ export function issueSaleDocument(
   // Ruling COD-RECEIPT-NUMBER-AT-PAYMENT-1: a receipt says money was received. An unpaid cash-on-delivery order gets NO
   // receipt number at placement (its order number is its confirmation number); the RCT- serial is allocated when the cash is
   // collected, by the settle paths calling this again. A tax invoice is a tax document, not a payment proof: it still issues now.
-  if (!isTaxInvoice && (a.cod === true || order.hasCodPayment) && order.paymentStatus !== 'paid')
+  // `collected`: the caller knows the cash was taken although the order has since moved on (refunded): the receipt is due.
+  if (
+    !isTaxInvoice &&
+    (a.cod === true || order.hasCodPayment) &&
+    order.paymentStatus !== 'paid' &&
+    a.collected !== true
+  )
     return null;
   const taxable =
     order.taxableAmount ??
@@ -557,6 +563,56 @@ export function cancelSaleDocument(
   return { number: doc.number };
 }
 
+/** One COD order's receipt outcome at collection: `issued` (it holds the number now, or already did) or `pending`. */
+export interface CodReceiptResult {
+  orderId: string;
+  orderNumber: string;
+  status: 'issued' | 'pending';
+  number?: string;
+  error?: string;
+}
+
+/** A COD payment row that is neither open nor dead: the cash was collected (it may have been refunded since). */
+const orderHadCodCash = (db: SyncSql, orderId: string): boolean =>
+  db.all(
+    "SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' AND status NOT IN ('cod_pending', 'cancelled', 'failed', 'expired') LIMIT 1",
+    [orderId]
+  ).length > 0;
+
+/** Any payment row of the order is cash on delivery. */
+export const orderHasCodPayment = (db: SyncSql, orderId: string): boolean =>
+  db.all("SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' LIMIT 1", [orderId])
+    .length > 0;
+
+/**
+ * Issue the RCT- receipt of an order whose cash was just recorded, in its OWN savepoint: a failure rolls back only the
+ * receipt (no serial burnt, no half document) and is REPORTED, never thrown, so the cash fact is never aborted by a receipt
+ * problem (money-fact rule: record, report). A `pending` order is exactly "paid + COD payment row + no sale document", which
+ * the hourly repair and a re-submitted bulk mark-paid both complete. Idempotent per order. Every DO path that turns an order
+ * paid calls this inside its own section: mark-paid, delivered, a gateway webhook on a COD order (payment link), a courier
+ * statement.
+ */
+export function issueCodReceiptTolerant(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  orderNumber: string,
+  now: number
+): CodReceiptResult {
+  try {
+    const doc = db.transactionSync(() => issueSaleDocument(db, { storeId, orderId, now }));
+    if (!doc) return { orderId, orderNumber, status: 'pending', error: 'receipt not yet due' };
+    return { orderId, orderNumber, status: 'issued', number: doc.number };
+  } catch (err) {
+    return {
+      orderId,
+      orderNumber,
+      status: 'pending',
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 /**
  * The credit note (tax invoice) or refund receipt (receipt) of a refund. `refundRef` is the idempotency key of the refund
  * event: the same refund never gets two documents. The amount is capped at what is still un-credited on the sale document and
@@ -580,7 +636,18 @@ export function issueRefundDocument(
     [storeId, a.refundRef]
   )[0];
   if (dup) return { number: dup.number as string, docType: dup.doc_type as RefundDocType };
-  const sale = saleDoc(db, storeId, orderId);
+  let sale = saleDoc(db, storeId, orderId);
+  if (!sale && orderHadCodCash(db, orderId)) {
+    // The cash of a COD order was collected but its receipt is still pending (a failed issue not repaired yet) and the order is
+    // now being refunded: the sale document must exist before a refund document can credit it. Issue it now (same section);
+    // if that cannot be done the refund is still recorded without a document, as for a legacy order (never aborted).
+    try {
+      db.transactionSync(() => issueSaleDocument(db, { storeId, orderId, now, collected: true }));
+    } catch {
+      return null;
+    }
+    sale = saleDoc(db, storeId, orderId);
+  }
   if (!sale) return null;
   const prior = db.all(
     `SELECT total_amount, vat_amount FROM fiscal_documents WHERE store_id = ? AND order_id = ? AND doc_type IN ${REFUND_TYPES}`,
