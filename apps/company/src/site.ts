@@ -3,8 +3,8 @@ import { BRAND, brandUrl } from '@ebda/shared/brand';
 export type Locale = 'ar' | 'en';
 export const LOCALES: readonly Locale[] = ['ar', 'en'] as const;
 
-/** The company origin, from the ONE domain setting (BRAND.domains.company). */
-export const SITE_URL = brandUrl(BRAND.domains.company);
+/** The company origin, from the ONE domain setting (BRAND.hosts.company). */
+export const SITE_URL = brandUrl(BRAND.hosts.company);
 /** Product + legal origins on ebda.app (the products zone). */
 const PRODUCTS_URL = brandUrl(BRAND.domains.marketing);
 export const CHAT_URL = brandUrl(BRAND.domains.whatsappApp);

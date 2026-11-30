@@ -104,7 +104,7 @@ function isPlainFormPost(req: Request): boolean {
 
 /** The page a no-JS post lands on: a FIXED origin chosen from an enum (`site=company` = ebdaaistudio.com), never a client URL. */
 function landingUrl(lang: unknown, anchor: 'sent' | 'send-failed', site?: unknown): string {
-  const origin = site === 'company' ? brandUrl(BRAND.domains.company) : BRAND_MARKETING_URL;
+  const origin = site === 'company' ? brandUrl(BRAND.hosts.company) : BRAND_MARKETING_URL;
   return `${origin}${lang === 'en' ? '/en' : ''}/contact/#${anchor}`;
 }
 

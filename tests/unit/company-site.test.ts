@@ -32,8 +32,8 @@ describe('company site pages', () => {
     const en = read(`en/${p}index.html`);
     expect(ar).toContain('<html lang="ar" dir="rtl">');
     expect(en).toContain('<html lang="en" dir="ltr">');
-    expect(ar).toContain(`<link rel="canonical" href="https://${BRAND.domains.company}/${p}">`);
-    expect(en).toContain(`hreflang="ar" href="https://${BRAND.domains.company}/${p}"`);
+    expect(ar).toContain(`<link rel="canonical" href="https://${BRAND.hosts.company}/${p}">`);
+    expect(en).toContain(`hreflang="ar" href="https://${BRAND.hosts.company}/${p}"`);
   });
 
   it('serves the exact service paths ebda.app will 301 to', () => {
@@ -99,10 +99,10 @@ describe('company site pages', () => {
 
   it('sitemap, robots, llms.txt and security.txt are present and point at the company origin', () => {
     expect(read('sitemap.xml').match(/<loc>/g)).toHaveLength(PATHS.length * 2);
-    expect(read('robots.txt')).toContain(`Sitemap: https://${BRAND.domains.company}/sitemap.xml`);
+    expect(read('robots.txt')).toContain(`Sitemap: https://${BRAND.hosts.company}/sitemap.xml`);
     expect(read('llms.txt')).toContain(BRAND.company.shortNameEn);
     expect(read('.well-known/security.txt')).toContain(
-      `https://${BRAND.domains.company}/.well-known/security.txt`
+      `https://${BRAND.hosts.company}/.well-known/security.txt`
     );
   });
 
