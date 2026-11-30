@@ -685,6 +685,9 @@ describe('a courier receipt parked on 2170 is applied once the order is paid (st
     r.raw.exec(`
       INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address)
         VALUES ('u1','s1','91','shipped','unpaid',${total},${total},'{}','{}');
+      INSERT OR IGNORE INTO products (id, store_id, name, slug, price, inventory, track_inventory) VALUES ('pu1','s1','Abaya','abaya-u',16000,10,0);
+      INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total)
+        VALUES ('iu1','u1','pu1','Abaya',1,${total},${total});
       INSERT INTO payments (id, order_id, provider, status, amount) VALUES ('pu1','u1','cod','cod_pending',${total});
       INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address)
         VALUES ('shu1','s1','u1','bosta','TU1','out_for_delivery',${total},'{}','{}');`);
@@ -886,6 +889,8 @@ describe('a courier receipt parked on 2170 is applied once the order is paid (st
     };
     r.raw.exec(`
       INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES ('${U.o}','s1','92','shipped','unpaid',16000,16000,'{}','{}');
+      INSERT OR IGNORE INTO products (id, store_id, name, slug, price, inventory, track_inventory) VALUES ('pu1','s1','Abaya','abaya-u',16000,10,0);
+      INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total) VALUES ('iu2','${U.o}','pu1','Abaya',1,16000,16000);
       INSERT INTO payments (id, order_id, provider, status, amount) VALUES ('${U.p}','${U.o}','cod','cod_pending',16000);
       INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES ('${U.s}','s1','${U.o}','bosta','TU2','out_for_delivery',16000,'{}','{}');`);
     r.op('s1', { carrier: 'bosta', rows: [row('TU2', 'LU9', 16000, 1500)] });
