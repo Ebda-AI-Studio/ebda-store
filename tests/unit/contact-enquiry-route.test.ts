@@ -199,6 +199,15 @@ describe('form post without JavaScript', () => {
     expect(m.send).toHaveBeenCalledTimes(1);
   });
 
+  it('site=company lands on the company site; any other value stays on ebda.app (fixed origins, never client URLs)', async () => {
+    const ok = await form({ ...fields, site: 'company' });
+    expect(ok.headers.location).toBe('https://ebdaaistudio.com/en/contact/#sent');
+    const bad = await form({ ...fields, site: 'https://evil.example' });
+    expect(bad.headers.location).toBe('https://ebda.app/en/contact/#sent');
+    const failed = await form({ ...fields, site: 'company', email: 'nope', lang: 'ar' });
+    expect(failed.headers.location).toBe('https://ebdaaistudio.com/contact/#send-failed');
+  });
+
   it('303s to the failure anchor when the send fails or the data is invalid', async () => {
     m.send.mockRejectedValue(new Error('x'));
     const failed = await form({ ...fields, lang: 'ar' });

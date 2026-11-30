@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import express, { Router, type Request, type Response } from 'express';
 import { z } from 'zod/v3';
-import { BRAND_MARKETING_URL } from '@ebda/shared/brand';
+import { BRAND, BRAND_MARKETING_URL, brandUrl } from '@ebda/shared/brand';
 import {
   CONTACT_HONEYPOT_FIELD,
   CONTACT_LIMITS,
@@ -102,8 +102,10 @@ function isPlainFormPost(req: Request): boolean {
   );
 }
 
-function landingUrl(lang: unknown, anchor: 'sent' | 'send-failed'): string {
-  return `${BRAND_MARKETING_URL}${lang === 'en' ? '/en' : ''}/contact/#${anchor}`;
+/** The page a no-JS post lands on: a FIXED origin chosen from an enum (`site=company` = ebdaaistudio.com), never a client URL. */
+function landingUrl(lang: unknown, anchor: 'sent' | 'send-failed', site?: unknown): string {
+  const origin = site === 'company' ? brandUrl(BRAND.domains.company) : BRAND_MARKETING_URL;
+  return `${origin}${lang === 'en' ? '/en' : ''}/contact/#${anchor}`;
 }
 
 function fail(
@@ -115,7 +117,14 @@ function fail(
   fields?: Record<string, ContactFieldError>
 ): void {
   if (isPlainFormPost(req)) {
-    res.redirect(303, landingUrl((req.body as { lang?: unknown })?.lang, 'send-failed'));
+    res.redirect(
+      303,
+      landingUrl(
+        (req.body as { lang?: unknown })?.lang,
+        'send-failed',
+        (req.body as { site?: unknown })?.site
+      )
+    );
     return;
   }
   res.setHeader('Cache-Control', 'no-store');
@@ -206,7 +215,7 @@ router.post(
 
 function respondSent(req: Request, res: Response, requestId: string, lang: string): void {
   if (isPlainFormPost(req)) {
-    res.redirect(303, landingUrl(lang, 'sent'));
+    res.redirect(303, landingUrl(lang, 'sent', (req.body as { site?: unknown })?.site));
     return;
   }
   res.setHeader('Cache-Control', 'no-store');

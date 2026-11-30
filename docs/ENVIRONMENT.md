@@ -201,6 +201,10 @@ The optional automatic gold rate needs **no key, token or env var**. The `gold-r
 
 Roughly 240 requests a month across these hosts. The `ENVIRONMENT` smoke test boots with all four unreachable: the cron fails loud **at run time** (a P1 alert, nothing written), never at boot. A paid metals API was rejected (Ahmad: no paid plan; the free plan of the usual one forbids commercial use), so there is deliberately no `METALS_API_KEY`. Provider names appear only in `apps/api/src/services/gold-rate/feed/**`, this file, `docs/RULINGS.md` and the admin attribution link (`tests/unit/gold-provider-name-gate.test.ts`).
 
+## Company site (Cloudflare Worker `ebda-company`, static export, `apps/company`)
+
+ebdaaistudio.com (Ruling DOMAINS-1): the Ebda AI Studio home, the studio's on-the-ground services (`/services`, `/services/{design,events,marketing}`), About and Contact, Arabic at the root and English under `/en`. No env vars and no secrets: the origin comes from `BRAND.domains.company`, the enquiry form posts to the public endpoint on `BRAND.domains.api` (`POST /api/v1/public/contact/enquiry`; the API allows the company origin in CORS and, for a no-JS post with `site=company`, redirects back to the company `/contact/`). Build: `npm run build -w apps/company` (writes `apps/company/out`, tested by `tests/unit/company-site.test.ts`). Deploy: manual `npx wrangler deploy` from `apps/company` with the personal Cloudflare account selected, after the zone is in that account (steps: plan 2026-11-30-domains-company-and-storefronts.md, section A).
+
 ## Admin (Cloudflare Worker `ebda-admin`)
 
 - `NEXT_PUBLIC_API_URL` — the live API host, `https://api.ebda.app` (Cloudflare custom domain in front of the Railway API service; the old raw `api-production-c058.up.railway.app` hostname 404s — corrected 2026-09-02)
