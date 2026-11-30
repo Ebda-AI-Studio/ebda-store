@@ -33,12 +33,31 @@ const BANNED = [
   'أنشئ كلمة مرور',
 ];
 const MARKS = /[ً-ٰٟـ]/g;
-const textOf = (html: string) =>
-  html
-    .replace(/<script[\s\S]*?<\/script>/g, m => (m.includes('application/json') ? m : ''))
-    .replace(/<svg[\s\S]*?<\/svg>/g, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(MARKS, '');
+/** Visible text read with the runtime's own HTML parser (HTMLRewriter), not by stripping tags with regexes. Script and svg text is skipped. */
+async function textOf(html: string): Promise<string> {
+  const out: string[] = [];
+  let skip = 0;
+  const hide = {
+    element(e: { onEndTag(h: () => void): void }) {
+      skip += 1;
+      e.onEndTag(() => {
+        skip -= 1;
+      });
+    },
+  };
+  await new HTMLRewriter()
+    .on('script', hide)
+    .on('svg', hide)
+    .on('style', hide)
+    .onDocument({
+      text(t) {
+        if (skip === 0) out.push(t.text);
+      },
+    })
+    .transform(new Response(html))
+    .text();
+  return out.join(' ').replace(MARKS, '');
+}
 const banned = (s: string) =>
   BANNED.filter(b =>
     new RegExp(
@@ -96,14 +115,14 @@ describe('the shell: same structure and order on both pages', () => {
 
 describe('vocabulary (glossary B1.4): no "never" string, the table strings verbatim', () => {
   for (const lang of ['ar', 'en'] as const) {
-    it(`${lang}: sign-in (all products, MFA step included) and sign-up carry no banned variant`, () => {
+    it(`${lang}: sign-in (all products, MFA step included) and sign-up carry no banned variant`, async () => {
       const pages = [
         signIn(lang, 'store'),
         signIn(lang, 'chat'),
         signIn(lang, 'studio'),
         signUp(lang),
       ];
-      for (const html of pages) expect(banned(textOf(html))).toEqual([]);
+      for (const html of pages) expect(banned(await textOf(html))).toEqual([]);
       // the script's sentences too
       for (const html of pages) {
         const json = /id="messages">([^<]*)</.exec(html)![1]!;
