@@ -66,6 +66,7 @@ export function FooterLegalRow({
     { on: bar.termsEnabled, path: '/terms', label: t('Terms', 'الشروط والأحكام') },
     { on: bar.shippingEnabled, path: '/shipping', label: t('Shipping', 'الشحن') },
     { on: bar.returnsEnabled, path: '/returns', label: t('Returns', 'الإرجاع') },
+    { on: true, path: '/cookies', label: t('Cookies', 'الكوكيز') },
   ]
     .map(l => ({ ...l, href: `${urlPrefix}${l.path}` }))
     .filter(l => l.on && !inColumns.has(pathOf(l.href)));

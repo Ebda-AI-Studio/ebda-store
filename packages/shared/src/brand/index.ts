@@ -1069,6 +1069,7 @@ export function siteFooter(lang: NavLang): {
             ),
             m('acceptable-use', L(lang, 'الاستخدام المقبول', 'Acceptable use'), '/acceptable-use/'),
             m('refund', L(lang, 'استرداد ابدأ ستور', 'Ebda Store refunds'), '/refund/'),
+            m('cookie-notice', L(lang, 'إشعار الكوكيز', 'Cookie notice'), '/cookies/'),
             m('data-deletion', L(lang, 'حذف البيانات', 'Data deletion'), '/legal/data-deletion/'),
             m('chat-terms', L(lang, 'شروط ابدأ شات', 'Ebda Chat terms'), '/legal/whatsapp-terms/'),
             m(
@@ -1087,7 +1088,7 @@ export function siteFooter(lang: NavLang): {
             phoneOnly: true as const,
           },
           {
-            ...m('cookies', L(lang, 'إعدادات الكوكيز', 'Cookie settings'), '/privacy/'),
+            ...m('cookies', L(lang, 'إعدادات الكوكيز', 'Cookie settings'), '/cookies/'),
             action: 'cookies',
           },
         ],

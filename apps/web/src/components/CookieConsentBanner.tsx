@@ -103,7 +103,7 @@ export function CookieConsentBanner() {
           >
             {c.text}{' '}
             <Link
-              href={storeUrl('/privacy')}
+              href={storeUrl('/cookies')}
               prefetch={false}
               className="underline hover:text-foreground"
             >
