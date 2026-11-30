@@ -537,6 +537,7 @@ export async function chooseInstapay(storeId: string) {
 }
 
 /** QA-123 (b): what the merchant sees for a pending downgrade that is not due yet: no amount, no payee, no QR. */
+// pq-allow(unused-export): test seam, imported by tests/unit/qa123-billing-plan-change.test.ts
 export function maskIfNotDue<
   T extends {
     notDue: boolean;
@@ -603,6 +604,7 @@ export async function chooseInstapayPlan(args: {
 // ───────────────────────────── period rule ────────────────────────────────
 
 /** Reminders start this many days before the due date; a downgrade payment is accepted from then on (QA-123). */
+// pq-allow(unused-export): test seam, imported by tests/unit/qa123-billing-plan-change.test.ts
 export const DOWNGRADE_PAYMENT_WINDOW_DAYS = 7;
 
 /**
@@ -611,6 +613,7 @@ export const DOWNGRADE_PAYMENT_WINDOW_DAYS = 7;
  * began a year ahead (period rule, Ruling EBDA-MONEYA-6 starts an early payer at the current end). Upgrades are
  * unaffected (their tier gain at once is the accepted MONEYA-6 behaviour). Pure.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/qa123-billing-plan-change.test.ts
 export function downgradePaymentNotDue(
   sub: {
     status: string;

@@ -124,6 +124,7 @@ export interface FlagInput {
  * (`normalizeEgyptianMobile`: 01207761882 / +201207761882 / 201207761882 / Arabic-Indic digits all agree). A last-10-digits
  * match let a foreign number that merely ends the same pass; anything that is not an Egyptian mobile or an address is null.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/qa123-billing-plan-change.test.ts
 export function comparableReceiver(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const v = toAsciiDigits(raw).trim().toLowerCase();
