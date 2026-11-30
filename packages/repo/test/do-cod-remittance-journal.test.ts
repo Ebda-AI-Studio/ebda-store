@@ -293,15 +293,61 @@ describe('COD statement import posts ONE balanced entry (shape B)', () => {
     expect(r.everyEntryBalanced('s1')).toBeGreaterThan(1);
   });
 
-  it('a batch whose net is negative is booked line by line but NOT posted (flagged), never forced', () => {
+  it('a batch whose net is negative posts its shortfall to 2180 Courier Payable: 3 refused parcels, fee 50 each -> DR 5700 150, CR 2180 150', () => {
     const r = rig();
     const out = r.op('s1', {
       carrier: 'bosta',
-      rows: [{ ...row('T9', 'LRTO', 0, 25), netAmount: -25 }],
+      rows: ['T7', 'T8', 'T9'].map((t, i) => ({ ...row(t, `LRTO${i}`, 0, 50), netAmount: -50 })),
     });
-    expect(out.inserted).toBe(1);
-    expect(out.journal).toMatchObject({ posted: false, skipped: 'negative_net_batch' });
-    expect(r.entries('s1')).toHaveLength(0);
+    expect(out.inserted).toBe(3);
+    expect(out.journal).toMatchObject({
+      posted: true,
+      bank: 0,
+      fees: 150,
+      payable: 150,
+      applied: 0,
+      unapplied: 0,
+    });
+    expect(r.bal('s1', '5700')).toBe(150);
+    expect(r.bal('s1', '2180')).toBe(-150);
+    expect(r.bal('s1', '1030')).toBe(0); // the bank is never credited for money that has not left it
+    expect(r.everyEntryBalanced('s1')).toBe(1);
+    // visible: the sweeper lists the carrier with an open payable balance
+    expect(r.op2('repostCodRemittances').courierPayable).toEqual([
+      { carrier: 'bosta', amount: 150 },
+    ]);
+  });
+
+  it('a mixed batch nets: gross 100 fee 100 + refused fee 225 -> net -225, DR 5700 325, CR 1020 100, CR 2180 225', () => {
+    const r = rig();
+    r.sale('s1', 'o3');
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T3', 'L3', 100, 100), { ...row('T9', 'LRTO', 0, 225), netAmount: -225 }],
+    });
+    // gross 100 fee 100 net 0, RTO net -225: batch net -225 -> DR 5700 325, CR 1020 100, CR 2180 225
+    expect(out.journal).toMatchObject({
+      posted: true,
+      bank: 0,
+      fees: 325,
+      applied: 100,
+      payable: 225,
+    });
+    expect(r.everyEntryBalanced('s1')).toBeGreaterThan(1);
+  });
+
+  it('a negative-net batch held by an earlier release (lines, no entry) is picked up by the sweeper', () => {
+    const r = rig();
+    r.raw.exec(
+      `INSERT INTO cod_remittances (id, store_id, carrier, tracking_number, line_ref, gross_amount, fee_amount, net_amount, remitted_at, source, created_at) VALUES ('held1','s1','bosta','T9','LH',0,50,-50,1,'csv',1)`
+    );
+    expect(r.op2('repostCodRemittances')).toMatchObject({
+      entries: 1,
+      lines: 1,
+      courierPayable: [{ carrier: 'bosta', amount: 50 }],
+    });
+    expect(r.bal('s1', '2180')).toBe(-50);
+    expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 0 });
   });
 
   it('a negative net with cash collected is still a bad row', () => {
@@ -415,7 +461,7 @@ describe('buildCodRemittanceEntry (pure)', () => {
 
 describe('account template parity', () => {
   it('the DO heal rows equal the COA_TEMPLATE rows for every code they share (name, Arabic name, type)', () => {
-    for (const code of ['1020', '1030', '2170', '5700', '5810']) {
+    for (const code of ['1020', '1030', '2170', '2180', '5700', '5810']) {
       const t = COA_TEMPLATE.find(x => x.code === code)!;
       expect(HEALABLE_ACCOUNT_CODES[code], code).toEqual({
         nameEn: t.nameEn,

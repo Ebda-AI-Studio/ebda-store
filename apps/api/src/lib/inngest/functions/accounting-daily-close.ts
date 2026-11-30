@@ -88,6 +88,15 @@ export const accountingDailyClose: JobDef = inngest.createFunction(
             title: `Courier remittance lines not in the ledger — ${store.name}`,
             body: `${r.stillPending} remittance line(s) are still not in the ledger after the nightly re-post (${r.skipped.join(', ')}).`,
           });
+        if (r.courierPayable.length > 0)
+          await sendAlert({
+            level: 'info',
+            scope: 'store',
+            store: { id: store.id, name: store.name, slug: store.slug ?? undefined },
+            source: 'cron.cod-courier-payable',
+            title: `Open courier payable — ${store.name}`,
+            body: `Courier fees exceeded collected cash; the store owes: ${r.courierPayable.map(c => `${c.carrier} ${c.amount} piastres`).join(', ')}. Clear it when the courier deducts it from a payout.`,
+          });
         return r;
       });
     }

@@ -530,6 +530,7 @@ const HEALABLE_ACCOUNTS: Record<string, { nameEn: string; nameAr: string; type: 
     nameAr: 'مبالغ محصلة بانتظار الربط',
     type: 'liability',
   },
+  '2180': { nameEn: 'Courier Payable', nameAr: 'مستحقات شركة الشحن', type: 'liability' },
   '5700': { nameEn: 'Courier', nameAr: 'شحن وتوصيل', type: 'expense' },
   '5810': { nameEn: 'Payment Gateway Fees', nameAr: 'رسوم بوابات الدفع', type: 'expense' },
 };

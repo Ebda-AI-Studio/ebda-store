@@ -138,7 +138,7 @@ export class CodReconciliationService {
       // is alerted (counts and codes only, never row content) and the response says truthfully that posting is pending.
       const j = r.journal;
       const store = { id: storeId, name: storeId };
-      if (j.skipped === 'post_failed' || j.skipped === 'negative_net_batch')
+      if (j.skipped === 'post_failed')
         void sendAlert({
           level: 'p1',
           scope: 'store',

@@ -22,8 +22,8 @@ import { healableAccountId, postEntry, PROVIDER_TO_CASH_CODE, type JournalLine }
  *     earlier credits, partial returns and refunds included), the rest goes to 2170;
  *   - suspected duplicates (S3-O7) are posted like any other cash (the deposit is real until the merchant says otherwise) but
  *     always report as held for review, and their credit goes to 2170 unless the order still has open 1020 balance;
- *   - a batch whose net is negative (the carrier invoices instead of paying) is NOT posted yet: it stays pending and is
- *     reported (`negative_net_batch`) until the carrier-payable account is decided (plan Q5 / R-3);
+ *   - a batch whose net is negative (the courier's fees exceed what it collected) posts its shortfall as CR 2180 Courier
+ *     Payable (Ruling PAYOUT-COD-4); the bank is never credited for money that has not left it;
  *   - a missing system account is healed from the template row; any failure inside the posting is caught and reported
  *     (`post_failed`), the import itself stands;
  *   - a store with accounting off posts nothing; replaying an import posts nothing (no new lines, and the entry is keyed).
@@ -59,13 +59,15 @@ type CodRemittanceEntryPlan =
       applied: number;
       unapplied: number;
       lines: Array<{
-        code: '1030' | '5700' | '1020' | '2170';
+        code: '1030' | '5700' | '1020' | '2170' | '2180';
         debit: number;
         credit: number;
         remittanceId?: string;
       }>;
+      /** CR 2180: the shortfall of a batch whose net is negative (0 otherwise) */
+      payable: number;
     }
-  | { ok: false; reason: 'no_lines' | 'negative_net_batch' | 'zero_batch' };
+  | { ok: false; reason: 'no_lines' | 'zero_batch' };
 
 /**
  * The pure shape of shape B: no database, asserts DR = CR. Zero-amount lines are not emitted (a journal line is debit XOR
@@ -97,11 +99,13 @@ export function buildCodRemittanceEntry(
     if (l.gross - a > 0)
       credits.push({ code: '2170', credit: l.gross - a, remittanceId: l.remittanceId });
   }
-  if (bank < 0) return { ok: false, reason: 'negative_net_batch' };
   if (bank === 0 && fees === 0 && applied === 0 && unapplied === 0)
     return { ok: false, reason: 'zero_batch' };
+  // A negative batch net (the courier's fees exceed what it collected) is a debt to the courier, not money out of the
+  // bank: bank stays 0 and the shortfall is a credit to 2180 so DR 5700 (all fees) = CR 1020/2170 (all gross) + CR 2180.
+  const payable = bank < 0 ? -bank : 0;
   const lines: Array<{
-    code: '1030' | '5700' | '1020' | '2170';
+    code: '1030' | '5700' | '1020' | '2170' | '2180';
     debit: number;
     credit: number;
     remittanceId?: string;
@@ -111,22 +115,19 @@ export function buildCodRemittanceEntry(
     lines.push({ code: '5700', debit: f.debit, credit: 0, remittanceId: f.remittanceId });
   for (const c of credits)
     lines.push({ code: c.code, debit: 0, credit: c.credit, remittanceId: c.remittanceId });
+  if (payable > 0)
+    lines.push({ code: '2180', debit: 0, credit: payable, remittanceId: input[0].remittanceId });
   const dr = lines.reduce((s, l) => s + l.debit, 0);
   const cr = lines.reduce((s, l) => s + l.credit, 0);
   if (dr !== cr) throw new MoneyError('JOURNAL_UNBALANCED', `DR=${dr} CR=${cr}`, 400);
-  return { ok: true, bank, fees, applied, unapplied, lines };
+  return { ok: true, bank: Math.max(bank, 0), fees, applied, unapplied, payable, lines };
 }
 
 interface CodRemittanceJournalResult {
   posted: boolean;
   /** why nothing was posted: a normal skip or a flagged one the caller must report */
-  skipped?:
-    | 'accounting_disabled'
-    | 'no_new_lines'
-    | 'zero_batch'
-    | 'negative_net_batch'
-    | 'post_failed';
-  /** true when lines are booked but NOT yet in the ledger and will be retried (`post_failed`, `negative_net_batch`) */
+  skipped?: 'accounting_disabled' | 'no_new_lines' | 'zero_batch' | 'post_failed';
+  /** true when lines are booked but NOT yet in the ledger and will be retried (`post_failed`) */
   postingPending: boolean;
   entryId?: string;
   entryNumber?: string;
@@ -136,6 +137,8 @@ interface CodRemittanceJournalResult {
   fees: number;
   /** CR 1020 */
   applied: number;
+  /** CR 2180: the courier is owed this much (a batch whose net is negative) */
+  payable: number;
   /** CR 2170 */
   unapplied: number;
   /** the lines the entry carries */
@@ -154,10 +157,11 @@ const none = (
 ): CodRemittanceJournalResult => ({
   posted: false,
   skipped,
-  postingPending: skipped === 'post_failed' || skipped === 'negative_net_batch',
+  postingPending: skipped === 'post_failed',
   bank: 0,
   fees: 0,
   applied: 0,
+  payable: 0,
   unapplied: 0,
   lineCount,
   heldForReview,
@@ -254,6 +258,7 @@ export function journalCodRemittanceImport(
       return none(plan.reason === 'no_lines' ? 'no_new_lines' : plan.reason, lines.length, held);
 
     const ids = {
+      '2180': plan.payable > 0 ? healableAccountId(db, storeId, '2180', now) : '',
       '1030': healableAccountId(db, storeId, '1030', now),
       '5700': healableAccountId(db, storeId, '5700', now),
       '1020': cod1020,
@@ -264,6 +269,7 @@ export function journalCodRemittanceImport(
       '5700': `Courier fee (${a.carrier})`,
       '1020': `COD cash remitted by ${a.carrier}`,
       '2170': `Remitted by ${a.carrier}, no open COD receivable to clear yet`,
+      '2180': `Owed to ${a.carrier}: its fees exceed what it collected in this statement`,
     };
     const jl: JournalLine[] = plan.lines.map(l => ({
       accountId: ids[l.code],
@@ -290,6 +296,7 @@ export function journalCodRemittanceImport(
       bank: plan.bank,
       fees: plan.fees,
       applied: plan.applied,
+      payable: plan.payable,
       unapplied: plan.unapplied,
       lineCount: lines.length,
       heldForReview: held,
@@ -297,6 +304,29 @@ export function journalCodRemittanceImport(
   } catch (e) {
     return none('post_failed', lines.length, held, e instanceof MoneyError ? e.code : 'UNKNOWN');
   }
+}
+
+/**
+ * Open 2180 balance per carrier (credit minus debit over lines that reference a remittance line of that carrier). The slice
+ * does NOT clear it automatically: a statement shows a deduction only as a negative line inside its own batch (already
+ * netted), so a cross-batch deduction cannot be recognised from the fixtures; it stays open and visible (PAYOUT-COD-4).
+ */
+function openCourierPayable(
+  db: SyncSql,
+  storeId: string
+): Array<{ carrier: string; amount: number }> {
+  return db
+    .all(
+      `SELECT r.carrier AS carrier, SUM(l.credit - l.debit) AS amount
+         FROM journal_lines l
+         JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
+         JOIN accounts a ON a.id = l.account_id AND a.store_id = ?1 AND a.code = '2180'
+         JOIN cod_remittances r ON r.id = l.ref_id AND r.store_id = ?1
+        WHERE l.ref_table = 'cod_remittances'
+        GROUP BY r.carrier HAVING SUM(l.credit - l.debit) > 0 ORDER BY r.carrier`,
+      [storeId]
+    )
+    .map(x => ({ carrier: x.carrier as string, amount: x.amount as number }));
 }
 
 /** Most pending remittance lines one re-post reads (bounded; the next run takes the rest). */
@@ -307,8 +337,10 @@ interface CodRepostResult {
   entries: number;
   /** remittance lines they carry */
   lines: number;
-  /** lines still pending afterwards (a persistent failure or a negative-net batch), for the alert */
+  /** lines still pending afterwards (a persistent failure), for the alert */
   stillPending: number;
+  /** what the store owes each courier on 2180 right now (open balances only), for the nightly alert */
+  courierPayable: Array<{ carrier: string; amount: number }>;
   /** the skip reasons that were hit, for the alert */
   skipped: Array<NonNullable<CodRemittanceJournalResult['skipped']>>;
 }
@@ -325,7 +357,13 @@ export function repostCodRemittances(
   storeId: string,
   a: { before?: number; now?: number } = {}
 ): CodRepostResult {
-  const out: CodRepostResult = { entries: 0, lines: 0, stillPending: 0, skipped: [] };
+  const out: CodRepostResult = {
+    entries: 0,
+    lines: 0,
+    stillPending: 0,
+    skipped: [],
+    courierPayable: [],
+  };
   const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
     storeId,
   ])[0];
@@ -368,5 +406,6 @@ export function repostCodRemittances(
       out.skipped.push(res.skipped);
     }
   }
+  out.courierPayable = openCourierPayable(db, storeId);
   return out;
 }

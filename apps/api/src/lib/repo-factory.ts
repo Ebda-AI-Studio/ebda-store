@@ -423,21 +423,17 @@ export interface StockClient {
     /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
     journal: {
       posted: boolean;
-      skipped?:
-        | 'accounting_disabled'
-        | 'no_new_lines'
-        | 'zero_batch'
-        | 'negative_net_batch'
-        | 'post_failed';
+      skipped?: 'accounting_disabled' | 'no_new_lines' | 'zero_batch' | 'post_failed';
       entryId?: string;
       entryNumber?: string;
       bank: number;
       fees: number;
       applied: number;
+      payable: number;
       unapplied: number;
       lineCount: number;
       heldForReview: number;
-      /** lines booked but NOT yet in the ledger (`post_failed`, `negative_net_batch`): they are retried, see `reposted` */
+      /** lines booked but NOT yet in the ledger (`post_failed`): they are retried, see `reposted` */
       postingPending: boolean;
       errorCode?: string;
     };
@@ -454,6 +450,7 @@ export interface StockClient {
       lines: number;
       stillPending: number;
       skipped: string[];
+      courierPayable: Array<{ carrier: string; amount: number }>;
     };
   }>;
   repostCodRemittances(): Promise<{
@@ -461,6 +458,7 @@ export interface StockClient {
     lines: number;
     stillPending: number;
     skipped: string[];
+    courierPayable: Array<{ carrier: string; amount: number }>;
   }>;
   bulkSetInventory(a: {
     productIds: string[];

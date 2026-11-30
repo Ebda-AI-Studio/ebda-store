@@ -51,6 +51,14 @@ export const COA_TEMPLATE: CoaTemplateRow[] = [
     nameAr: 'مبالغ محصلة بانتظار الربط',
     type: 'liability',
   },
+  // What the store owes a courier when a statement batch nets negative (refused-parcel fees above what it collected),
+  // Ruling PAYOUT-COD-4. 2180 sits after 2170 with the other current liabilities and was free.
+  {
+    code: '2180',
+    nameEn: 'Courier Payable',
+    nameAr: 'مستحقات شركة الشحن',
+    type: 'liability',
+  },
   { code: '3000', nameEn: "Owner's Equity", nameAr: 'حقوق الملكية', type: 'equity' },
   { code: '3100', nameEn: "Owner's Draws", nameAr: 'سحوبات المالك', type: 'equity' },
   { code: '4000', nameEn: 'Sales Revenue', nameAr: 'إيرادات المبيعات', type: 'revenue' },
