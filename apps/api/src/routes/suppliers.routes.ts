@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod/v3';
-import { phoneOrBlankSchema } from '@ebda/shared';
+import { phoneClearableSchema, phoneOrBlankSchema } from '@ebda/shared';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
@@ -40,7 +40,7 @@ const createSchema = z.object({
 export const updateSchema = createSchema.partial().extend({
   nameAr: z.string().max(200).nullable().optional(),
   contactName: z.string().max(200).nullable().optional(),
-  phone: phoneOrBlankSchema.nullable().optional(),
+  phone: phoneClearableSchema.nullable().optional(),
   email: z.string().email().nullable().optional(),
   notes: z.string().nullable().optional(),
   notesAr: z.string().nullable().optional(),

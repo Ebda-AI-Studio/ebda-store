@@ -57,11 +57,11 @@ import {
   catalogueItemId,
   fromMinor,
   REGION,
-  isValidEgyptianMobile,
   WHATSAPP_OPTIN_LABEL,
   WHATSAPP_OPTIN_NOTE,
 } from '@ebda/shared';
 import { GovernorateAreaSelect } from './_components/GovernorateAreaSelect';
+import { checkoutPhoneError, serverPhoneError } from './_lib/phoneField';
 import { DeliverySection } from './_components/DeliverySection';
 import { saveCheckoutInfo, loadCheckoutInfo, clearCheckoutInfo } from './_lib/savedCheckout';
 import { handlePaymentCreateResult } from './_lib/paymentResult';
@@ -963,19 +963,9 @@ export default function CheckoutClient() {
       );
     }
 
-    // Phone validation (Egypt format)
-    if (!formData.phone.trim()) {
-      errors.phone = t('Phone number is required', 'رقم الموبايل مطلوب');
-    } else {
-      // Egyptian mobile: 010/011/012/015 + 8 digits, with or without the
-      // trunk 0 / +20 (Eastern Arabic digits accepted). One shared rule.
-      if (!isValidEgyptianMobile(formData.phone)) {
-        errors.phone = t(
-          'Please enter a valid Egyptian mobile number (e.g. 01012345678)',
-          'اكتب رقم موبايل مصري صحيح (مثال: 01012345678)'
-        );
-      }
-    }
+    // Phone: the same shared rule the API applies (normalise, then 7-15 digits; any country).
+    const phoneError = checkoutPhoneError(formData.phone, t);
+    if (phoneError) errors.phone = phoneError;
 
     // Governorate + Area validation
     if (!formData.governorate) {
@@ -1801,7 +1791,9 @@ export default function CheckoutClient() {
             // better than the generic "Something went wrong" toast.
             const rawMsg = msgs[0];
             let translated = rawMsg;
-            if (/email/i.test(rawMsg)) {
+            if (localField === 'phone') {
+              translated = serverPhoneError(rawMsg, t);
+            } else if (/email/i.test(rawMsg)) {
               translated = t('Please enter a valid email address', 'اكتب بريد إلكتروني صحيح');
             } else if (/required|min|too small|expected/i.test(rawMsg)) {
               translated = t('This field is required', 'الخانة دي مطلوبة');

@@ -59,6 +59,7 @@ import {
 } from '../services/account-closure-guard';
 
 import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED, phoneOrBlankSchema } from '@ebda/shared';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 const router = Router();
 
 // LAUNCH-RL: IP-wide bucket in front of the per-IP+email authLimiter (email rotation cannot bypass it).
@@ -1187,7 +1188,11 @@ router.put(
         phone: phoneOrBlankSchema.optional(),
       });
 
-      const data = updateSchema.parse(req.body);
+      // A legacy phone that no longer meets the rule, sent back unchanged with a name-only edit, is not a phone change.
+      const body = await omitUnchangedLegacyPhones(req.body, ['phone'], () =>
+        AuthService.getProfile(req.user!.userId, { storeId: req.user!.storeId })
+      );
+      const data = updateSchema.parse(body);
       const user = await AuthService.updateProfile(req.user!.userId, data, {
         storeId: req.user!.storeId,
       });

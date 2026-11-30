@@ -54,8 +54,9 @@ import {
   normalizeStoredBottomBar,
   reservedSettingsKeys,
   ECHOED_SERVER_OWNED_KEYS,
-  phoneSchema,
+  phoneOrBlankSchema,
 } from '@ebda/shared';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import { preserveMaskedPixelSecrets } from '../lib/marketing-pixels-secrets';
 import { floatingWidgetLinkIssues } from '../lib/floating-widget-links';
 import { themeSchema } from '../lib/theme-schema';
@@ -339,9 +340,9 @@ const lookPreviewBody = lookBody.omit({ revisionToken: true });
 // Helpers that coerce empty strings and nulls to undefined before validation
 const optionalStr = (maxLen: number) =>
   z.preprocess(v => (v === '' || v === null ? undefined : v), z.string().max(maxLen).optional());
-// A phone-shaped setting (G12): blank means no change, anything else must be a real phone number.
+// A phone-shaped setting (G12): blank means no change, anything else is normalised and must be a real phone number.
 const optionalPhone = () =>
-  z.preprocess(v => (v === '' || v === null ? undefined : v), phoneSchema.optional());
+  z.preprocess(v => (v === null ? undefined : v), phoneOrBlankSchema.optional());
 
 // Merchants routinely paste the entire `<meta name="google-site-verification"
 // content="..." />` tag instead of just the content token. Extract the token
@@ -1246,7 +1247,11 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const contact = contactSchema.parse(req.body);
+      // An old phone that no longer meets the rule, sent back unchanged by the contact form, is not a phone change.
+      const body = await omitUnchangedLegacyPhones(req.body, ['phone', 'phoneAr'], () =>
+        StoreService.getById(id)
+      );
+      const contact = contactSchema.parse(body);
 
       const store = await StoreService.updateContactInfo(id, contact);
 

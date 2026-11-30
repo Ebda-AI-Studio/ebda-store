@@ -53,4 +53,8 @@ describe('clearablePhone (G12 + STORE-QA-60)', () => {
     expect(p.safeParse({ phone: 'call me' }).success).toBe(false);
     expect(p.safeParse({ phone: '+201012345678' }).success).toBe(true);
   });
+  it('is normalised: Arabic digits, spaces and an extension are dropped from what is stored', () => {
+    expect(p.parse({ phone: '٠١٠٠ ١٢٣-٤٥٦٧ ext 2' }).phone).toBe('01001234567');
+    expect(p.parse({ phone: '0020 100 123 4567' }).phone).toBe('+201001234567');
+  });
 });
