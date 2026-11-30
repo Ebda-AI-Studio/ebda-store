@@ -153,7 +153,7 @@ export type LocalePathDecision =
  * answering in the store's default language; `/ar/<file>` and `/en/<file>` answer in their own, with the URL's language on the
  * request (`x-locale-path`) and no cookie (a crawler sends none, and a Set-Cookie would stop the edge caching the file).
  */
-export const MACHINE_FILE_PATHS: ReadonlySet<string> = new Set([
+const MACHINE_FILE_PATHS: ReadonlySet<string> = new Set([
   '/llms.txt',
   '/feeds/products.json',
   '/feeds/google.xml',
