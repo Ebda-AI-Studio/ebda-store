@@ -4085,6 +4085,11 @@ export class OrderService {
         'A cancelled or refunded order cannot be marked paid'
       );
 
+    // A 'failed' order (a payment link attempt failed) is collectible only while its COD row is still cod_pending;
+    // refunded / partially refunded / disputed never flip.
+    if (order.paymentStatus === 'failed' && codPayment.status !== 'cod_pending')
+      throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
+
     // Only advance a still-pending order to `confirmed`; COD cash is collected AT delivery, so a
     // further-along order keeps its fulfilment progress.
     const money = await storeMoney(storeId);
