@@ -2,7 +2,7 @@
 
 /**
  * The editor's ONE form-control vocabulary (plan docs/plans/2026-11-15-editor-premium-ux.md, finding F16, RC3).
- * Heights come from `CONTROL_HEIGHT` (44px on phones, 40px from `sm:` up), the radius is `rounded-md`, the label
+ * Heights come from `CONTROL_HEIGHT` (44px at every width, foundation v0.4.6), the radius is `rounded-md`, the label
  * sits above the control, the hint is one quiet line. Logical CSS only, so everything mirrors in Arabic.
  *
  * Layout inside a pane is decided by the pane, never by the window (Ruling EPUX-1): these primitives are
