@@ -3,7 +3,8 @@
  * workflow wires its outputs into the unit job, and the red-main refusal sits in the merge-gate wrapper.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import yaml from 'js-yaml';
@@ -89,6 +90,36 @@ describe('pr-unit-select: scope = what the full unit job runs (derived, not copi
       configExcludes(readFileSync(path.join(ROOT, 'vitest.config.ts'), 'utf8'))
     );
     expect(scope.excludes).toContain('apps/api/workers-test/**');
+  });
+  it('unitRoots reads exactly the real full-lane roots (no flags, no templated junk)', () => {
+    const roots = unitRoots(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
+    expect(roots).toEqual([
+      'tests/unit',
+      'packages/shared/src',
+      'packages/database/src',
+      'packages/ui/src',
+      'packages/cf-schema',
+      'packages/cf-migrate',
+      'packages/repo',
+      'apps/web',
+      'apps/admin/src',
+      'apps/orders',
+    ]);
+    expect(roots.join(' ')).not.toMatch(/[{}$]|matrix|--/);
+  });
+  it('unitRoots throws when the parse finds nothing, and the selector then falls back to full', () => {
+    expect(() => unitRoots('jobs:\n  test-unit-shard:\n    steps: []\n')).toThrow();
+    expect(() => unitRoots('jobs:\n  other:\n')).toThrow();
+    // a repo whose ci.yml yields no roots: loadScope throws, and main() turns any throw into mode=full
+    const dir = mkdtempSync(path.join(tmpdir(), 'unit-scope-'));
+    try {
+      mkdirSync(path.join(dir, '.github/workflows'), { recursive: true });
+      writeFileSync(path.join(dir, '.github/workflows/ci.yml'), 'jobs:\n  other:\n');
+      writeFileSync(path.join(dir, 'vitest.config.ts'), 'export default {};\n');
+      expect(() => loadScope(dir)).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
   it('a changed source whose only related tests are integration tests yields no integration test', () => {
     const grep = () => [

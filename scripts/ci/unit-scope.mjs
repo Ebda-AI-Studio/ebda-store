@@ -21,7 +21,10 @@ export function unitRoots(ciText, jobId = 'test-unit-shard') {
   const job = next < 0 ? rest : rest.slice(0, next);
   const m = job.match(/^\s*run:\s*npx vitest run ([^\n]+)$/m);
   if (!m) throw new Error(`no "npx vitest run" step in job ${jobId}`);
-  const roots = m[1].split(/\s+/).filter(t => t && !t.startsWith('-'));
+  // path arguments end at the first flag; anything templated (`${{ ... }}`, `$VAR`) is never a root
+  const tokens = m[1].split(/\s+/).filter(Boolean);
+  const cut = tokens.findIndex(t => t.startsWith('--'));
+  const roots = (cut < 0 ? tokens : tokens.slice(0, cut)).filter(t => !/[{}$]/.test(t));
   if (roots.length === 0) throw new Error(`no path roots in job ${jobId}`);
   return roots;
 }
