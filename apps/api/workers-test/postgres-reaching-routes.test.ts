@@ -292,4 +292,64 @@ describe.skipIf(e.E2E_DB === '1')('routes that reached Postgres on the Worker', 
       expect(await pgReaches(), 'relational reaches').toBe('');
     });
   });
+
+  describe('B6 a deleted store answers 404 on every store-scoped route', () => {
+    it('store -> delete -> GET store + two other store-scoped routes are 404; a live store is 200; another tenant is refused', async () => {
+      const ownerA = 'owner-b6-a';
+      const ownerB = 'owner-b6-b';
+      const live = await createStore(ownerA, 'b6-live'); // first = the billing parent, which cannot be deleted
+      const doomed = await createStore(ownerA, 'b6-doomed');
+      const other = await createStore(ownerB, 'b6-other');
+      const ta = await identityAccessToken({
+        sub: ownerA,
+        stores: [
+          { id: doomed, role: 'owner' },
+          { id: live, role: 'owner' },
+        ],
+      });
+      const tb = await identityAccessToken({ sub: ownerB, stores: [{ id: other, role: 'owner' }] });
+      const asA = (id: string) => ({ authorization: `Bearer ${ta}`, 'x-store-id': id });
+      const routes = (id: string) => [
+        `/stores/${id}`,
+        `/stores/${id}/products`,
+        `/stores/${id}/categories`,
+      ];
+
+      for (const r of routes(live)) {
+        const ok = await call(r, { headers: asA(live) });
+        expect(ok.status, `${r} before: ${await ok.clone().text()}`).toBe(200);
+      }
+      const del = await call(`/stores/${doomed}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${su}`, 'x-store-id': doomed },
+      });
+      expect(del.status, await del.clone().text()).toBeLessThan(300);
+      await pgReaches(true);
+      for (const r of routes(doomed)) {
+        const res = await call(r, { headers: asA(doomed) });
+        const body = await res.text();
+        expect(res.status, `${r}: ${body}`).toBe(404);
+        expect(await pgReaches(true), `${r} reaches`).toBe('');
+      }
+      // the deletion itself stays re-runnable (anonymisation / identity erase retry): the gate does not 404 it
+      const again = await call(`/stores/${doomed}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${su}`, 'x-store-id': doomed },
+      });
+      expect(await again.clone().text()).not.toContain('STORE_NOT_FOUND');
+      for (const r of routes(live)) {
+        const ok = await call(r, { headers: asA(live) });
+        expect(ok.status, `${r} after: ${await ok.clone().text()}`).toBe(200);
+      }
+      // another tenant's store is still refused for a caller who does not own it (as before the fix)
+      const cross = await call(`/stores/${other}`, {
+        headers: { authorization: `Bearer ${ta}`, 'x-store-id': other },
+      });
+      expect([403, 404]).toContain(cross.status);
+      const own = await call(`/stores/${other}`, {
+        headers: { authorization: `Bearer ${tb}`, 'x-store-id': other },
+      });
+      expect(own.status).toBe(200);
+    });
+  });
 });
