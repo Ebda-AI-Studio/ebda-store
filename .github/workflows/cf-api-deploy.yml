@@ -53,8 +53,30 @@ jobs:
           BEFORE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
         run: node scripts/ci/deploy-plan.mjs --app api --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA"
-  deploy:
+  # Ruling DEPLOY-ORDER-1: accounts (identity) must be live on THIS sha before the API deploys, when one push changes both
+  # (store#1191: the API enforced staff 2FA before the accounts enrolment page existed). Pairs: scripts/ci/deploy-order.json.
+  # Fails (never skips silently) if accounts is not live within the window; no build here, only a checkout and /health polls.
+  order:
+    name: Wait for the Workers this one deploys after
     needs: [plan]
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Wait until accounts serves this commit (when this push also deploys it)
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: node scripts/ci/deploy-order.mjs --app api --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA" --window 1080
+  deploy:
+    needs: [plan, order]
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 20
