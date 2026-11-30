@@ -1,0 +1,339 @@
+// Plan 2026-11-14-gateway-payout-postings, journal shape B on the real DO schema (node:sqlite): a courier COD statement import
+// posts ONE balanced, idempotent entry in the same section (Rulings PAYOUT-COD-1..4). Accounts are integer piastres.
+import { describe, expect, it } from 'vitest';
+import { openSqlite } from './diff-harness';
+import { nodeSyncSql } from './node-sync-sql';
+import { ensureStockOpsSchema, runStockOp } from '../src/do/stock-ops';
+import { postOrderSaleJournal, reverseEntry, HEALABLE_ACCOUNT_CODES } from '../src/do/ledger';
+import { buildCodRemittanceEntry } from '../src/do/payouts-journals';
+import { COA_TEMPLATE } from '../../../apps/api/src/services/accounting/coa-template';
+
+const SEEDED = ['1000', '1020', '1030', '1200', '2100', '4000', '4010', '5000', '5700'];
+
+function rig(opts: { accounts?: string[]; accounting?: boolean } = {}) {
+  const raw = openSqlite();
+  const db = nodeSyncSql(raw);
+  ensureStockOpsSchema(db);
+  for (const s of ['s1', 's2'])
+    raw.exec(
+      `INSERT OR REPLACE INTO store_config (store_id, accounting_enabled) VALUES ('${s}', ${opts.accounting === false ? 0 : 1})`
+    );
+  for (const s of ['s1', 's2'])
+    for (const code of opts.accounts ?? SEEDED)
+      raw.exec(
+        `INSERT INTO accounts (id, store_id, code, name_en, type, is_system) VALUES ('${s}-${code}', '${s}', '${code}', '${code}', 'asset', 1)`
+      );
+  // s1: o1 5000 / o2 3000 delivered unpaid COD; o3 4000 already paid by COD (sale posted); o4 cancelled; s2 mirrors o1 with the SAME tracking
+  raw.exec(`
+    INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES
+      ('o1','s1','1','delivered','unpaid',5000,5000,'{}','{}'), ('o2','s1','2','delivered','unpaid',3000,3000,'{}','{}'),
+      ('o3','s1','3','delivered','paid',4000,4000,'{}','{}'), ('o4','s1','4','cancelled','unpaid',2000,2000,'{}','{}'),
+      ('x1','s2','11','delivered','unpaid',5000,5000,'{}','{}');
+    INSERT INTO payments (id, order_id, provider, status, amount) VALUES
+      ('p1','o1','cod','cod_pending',5000), ('p2','o2','cod','cod_pending',3000), ('p3','o3','cod','completed',4000),
+      ('p4','o4','cod','cod_pending',2000), ('px','x1','cod','cod_pending',5000);
+    INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES
+      ('sh1','s1','o1','bosta','T1','delivered',5000,'{}','{}'), ('sh2','s1','o2','bosta','T2','delivered',3000,'{}','{}'),
+      ('sh3','s1','o3','bosta','T3','delivered',4000,'{}','{}'), ('sh4','s1','o4','bosta','T4','delivered',2000,'{}','{}'),
+      ('shx','s2','x1','bosta','T1','delivered',5000,'{}','{}');
+  `);
+  const q = (sql: string, ...p: unknown[]) => raw.prepare(sql).all(...(p as never[])) as any[];
+  const op = (store: string, a: Record<string, unknown>) =>
+    runStockOp(db, store, 'importCodRemittances', a) as any;
+  const sale = (store: string, orderId: string) =>
+    postOrderSaleJournal(db, { storeId: store, orderId });
+  /** net debit of an account over every journal line of a store */
+  const bal = (store: string, code: string): number =>
+    q(
+      `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS b FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+         JOIN accounts a ON a.id = l.account_id WHERE e.store_id = ? AND a.code = ?`,
+      store,
+      code
+    )[0].b as number;
+  const entries = (store: string, source = 'cod_remittance') =>
+    q(
+      'SELECT * FROM journal_entries WHERE store_id = ? AND source = ? ORDER BY rowid',
+      store,
+      source
+    );
+  /** DR = CR on EVERY entry of the store */
+  const everyEntryBalanced = (store: string) => {
+    const rows = q(
+      `SELECT e.id, SUM(l.debit) AS d, SUM(l.credit) AS c FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id WHERE e.store_id = ? GROUP BY e.id`,
+      store
+    );
+    for (const r of rows) expect(r.d, r.id).toBe(r.c);
+    return rows.length;
+  };
+  return { raw, db, q, op, sale, bal, entries, everyEntryBalanced };
+}
+const row = (t: string, ref: string, gross: number, fee = 0, at = '2026-10-01T00:00:00Z') => ({
+  trackingNumber: t,
+  lineRef: ref,
+  grossAmount: gross,
+  feeAmount: fee,
+  netAmount: gross - fee,
+  remittedAt: new Date(at),
+});
+
+describe('COD statement import posts ONE balanced entry (shape B)', () => {
+  it('worked example: 2 unpaid delivered orders (5000, 3000) + 1 paid (4000), fees 100/50/40 -> DR 1030 7810, DR 5700 190, CR 1020 8000... and 1020 ties to the order ledger', () => {
+    const r = rig();
+    r.sale('s1', 'o3'); // already paid by COD: sale DR 1020 4000
+    // the statement pays o1, o2 (S3-O7 marks them paid) and remits o3
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T1', 'L1', 5000, 100), row('T2', 'L2', 3000, 50), row('T3', 'L3', 4000, 40)],
+    });
+    expect(out.settled.map((s: any) => s.orderId).sort()).toEqual(['o1', 'o2']);
+    expect(out.journal.posted).toBe(true);
+    expect(out.journal).toMatchObject({ fees: 190, applied: 12000, unapplied: 0, lineCount: 3 });
+    expect(out.journal.bank).toBe(11810);
+    const e = r.entries('s1');
+    expect(e).toHaveLength(1);
+    expect(e[0].source_id).toMatch(/^cod_import:/);
+    expect(r.bal('s1', '1030')).toBe(11810);
+    expect(r.bal('s1', '5700')).toBe(190);
+    expect(r.bal('s1', '1020')).toBe(4000 - 12000); // o3's sale debit minus the statement credit; o1/o2 sales are posted next
+    // the fan-out posts the sale of the two orders the statement paid (here inline): then 1020 is exactly zero
+    r.sale('s1', 'o1');
+    r.sale('s1', 'o2');
+    expect(r.bal('s1', '1020')).toBe(0);
+    expect(r.bal('s1', '2170')).toBe(0);
+    expect(r.everyEntryBalanced('s1')).toBeGreaterThan(3);
+  });
+
+  it('replaying the same statement posts nothing (no new lines, no new entry, balances unchanged)', () => {
+    const r = rig();
+    const rows = [row('T1', 'L1', 5000, 100), row('T2', 'L2', 3000)];
+    r.op('s1', { carrier: 'bosta', rows });
+    const before = {
+      n: r.entries('s1').length,
+      bank: r.bal('s1', '1030'),
+      lines: r.q('SELECT count(*) AS n FROM journal_lines')[0].n,
+    };
+    const again = r.op('s1', { carrier: 'bosta', rows });
+    expect(again.inserted).toBe(0);
+    expect(again.journal).toMatchObject({ posted: false, skipped: 'no_new_lines' });
+    expect(r.entries('s1')).toHaveLength(before.n);
+    expect(r.bal('s1', '1030')).toBe(before.bank);
+    expect(r.q('SELECT count(*) AS n FROM journal_lines')[0].n).toBe(before.lines);
+  });
+
+  it('a partly new file posts only the new lines, once', () => {
+    const r = rig();
+    r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000)] });
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T1', 'L1', 5000), row('T2', 'L2', 3000)],
+    });
+    expect(out.journal).toMatchObject({ posted: true, bank: 3000, lineCount: 1 });
+    expect(r.entries('s1')).toHaveLength(2);
+  });
+
+  it('unknown tracking and an order that is not paid (cancelled) are recorded in full and credited to 2170, never refused', () => {
+    const r = rig();
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T9', 'L9', 700, 20), row('T4', 'L4', 2000)],
+    });
+    expect(out.inserted).toBe(2);
+    expect(out.journal).toMatchObject({
+      posted: true,
+      bank: 2680,
+      fees: 20,
+      applied: 0,
+      unapplied: 2700,
+    });
+    expect(r.bal('s1', '2170')).toBe(-2700);
+    expect(r.bal('s1', '1020')).toBe(0);
+    // every line is traceable: line -> ledger line by ref
+    expect(
+      r.q(
+        `SELECT count(*) AS n FROM cod_remittances c WHERE NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.ref_table = 'cod_remittances' AND l.ref_id = c.id)`
+      )[0].n
+    ).toBe(0);
+  });
+
+  it('a remittance bigger than the order receivable is clamped: 1020 never exceeds what the sale debited, the rest goes to 2170', () => {
+    const r = rig();
+    r.sale('s1', 'o3'); // 1020 +4000
+    const out = r.op('s1', { carrier: 'bosta', rows: [row('T3', 'L3', 4600, 0)] });
+    expect(out.journal).toMatchObject({ applied: 4000, unapplied: 600 });
+    expect(r.bal('s1', '1020')).toBe(0);
+    expect(r.bal('s1', '2170')).toBe(-600);
+    // a later line for the same order: the receivable is spent, everything goes to 2170
+    const more = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T3', 'L3b', 100, 0, '2026-10-02T00:00:00Z')],
+    });
+    expect(more.journal).toMatchObject({ applied: 0, unapplied: 100 });
+    expect(r.bal('s1', '1020')).toBe(0);
+  });
+
+  it('a suspected duplicate line is booked but never reaches the ledger', () => {
+    const r = rig();
+    r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100)] });
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T1', 'L1-new-date', 5000, 100, '2026-10-05T00:00:00Z')],
+    });
+    expect(out.inserted).toBe(1);
+    expect(out.journal).toMatchObject({ posted: false, skipped: 'no_new_lines' });
+    expect(r.entries('s1')).toHaveLength(1);
+    expect(r.bal('s1', '1030')).toBe(4900);
+  });
+
+  it('a refused parcel (gross 0, fee 25, net -25) is booked and nets inside the batch: DR 1030 875, DR 5700 125, CR 2170/1020 1000', () => {
+    const r = rig();
+    r.sale('s1', 'o3');
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T3', 'L3', 1000, 100), { ...row('T9', 'LRTO', 0, 25), netAmount: -25 }],
+    });
+    expect(out.inserted).toBe(2);
+    expect(out.journal).toMatchObject({
+      posted: true,
+      bank: 875,
+      fees: 125,
+      applied: 1000,
+      unapplied: 0,
+    });
+    expect(
+      r.q("SELECT net_amount FROM cod_remittances WHERE line_ref = 'LRTO'")[0].net_amount
+    ).toBe(-25);
+    expect(r.everyEntryBalanced('s1')).toBeGreaterThan(1);
+  });
+
+  it('a batch whose net is negative is booked line by line but NOT posted (flagged), never forced', () => {
+    const r = rig();
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [{ ...row('T9', 'LRTO', 0, 25), netAmount: -25 }],
+    });
+    expect(out.inserted).toBe(1);
+    expect(out.journal).toMatchObject({ posted: false, skipped: 'negative_net_batch' });
+    expect(r.entries('s1')).toHaveLength(0);
+  });
+
+  it('a negative net with cash collected is still a bad row', () => {
+    const r = rig();
+    expect(() =>
+      r.op('s1', { carrier: 'bosta', rows: [{ ...row('T1', 'L1', 100, 200), netAmount: -100 }] })
+    ).toThrow();
+  });
+
+  it('accounting off: lines are booked, no entry', () => {
+    const r = rig({ accounting: false });
+    const out = r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000)] });
+    expect(out.inserted).toBe(1);
+    expect(out.journal).toMatchObject({ posted: false, skipped: 'accounting_disabled' });
+    expect(r.q('SELECT count(*) AS n FROM journal_entries')[0].n).toBe(0);
+  });
+
+  it('a chart that lacks 1020 / 1030 / 5700 / 2170 is healed, the import does not abort', () => {
+    const r = rig({ accounts: ['1000'] });
+    const out = r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100)] });
+    expect(out.journal.posted).toBe(true);
+    expect(
+      r
+        .q(
+          "SELECT code FROM accounts WHERE store_id = 's1' AND code IN ('1020','1030','5700','2170') ORDER BY code"
+        )
+        .map(a => a.code)
+    ).toEqual(['1020', '1030', '2170', '5700']);
+  });
+
+  it('a failure inside the posting is reported, the import and its lines stand', () => {
+    const r = rig();
+    r.raw.exec(
+      `CREATE TRIGGER boom BEFORE INSERT ON journal_entries WHEN NEW.source = 'cod_remittance' BEGIN SELECT RAISE(ABORT, 'boom'); END`
+    );
+    const out = r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100)] });
+    expect(out.inserted).toBe(1);
+    expect(out.journal).toMatchObject({ posted: false, skipped: 'post_failed' });
+    expect(r.q('SELECT count(*) AS n FROM cod_remittances')[0].n).toBe(1);
+    expect(r.q("SELECT payment_status FROM orders WHERE id = 'o1'")[0].payment_status).toBe('paid');
+  });
+
+  it('two stores: the import into s1 never reads or posts into s2 (same carrier + tracking T1 exists in both)', () => {
+    const r = rig();
+    r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100)] });
+    expect(r.q("SELECT payment_status FROM orders WHERE id = 'x1'")[0].payment_status).toBe(
+      'unpaid'
+    );
+    expect(r.q("SELECT count(*) AS n FROM journal_entries WHERE store_id = 's2'")[0].n).toBe(0);
+    expect(r.q("SELECT count(*) AS n FROM cod_remittances WHERE store_id = 's2'")[0].n).toBe(0);
+    // s1's entry touches only s1 accounts
+    expect(
+      r.q(
+        `SELECT DISTINCT a.store_id AS s FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id WHERE e.source = 'cod_remittance'`
+      )
+    ).toEqual([{ s: 's1' }]);
+    expect(r.bal('s2', '1030')).toBe(0);
+    // and the same line_ref imported by s2 is its own line + entry
+    const b = r.op('s2', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100)] });
+    expect(b.inserted).toBe(1);
+    expect(r.entries('s2')).toHaveLength(1);
+  });
+
+  it('a wrongly imported batch reverses cleanly (the new source passes the CHECK): every balance returns to zero', () => {
+    const r = rig();
+    r.op('s1', { carrier: 'bosta', rows: [row('T9', 'L9', 700, 20)] });
+    const e = r.entries('s1')[0];
+    const rev = reverseEntry(r.db, { storeId: 's1', entryId: e.id as string });
+    expect(rev.reversed).toBe(true);
+    for (const c of ['1030', '5700', '2170', '1020']) expect(r.bal('s1', c)).toBe(0);
+    expect(r.entries('s1')).toHaveLength(2);
+    expect(r.everyEntryBalanced('s1')).toBe(2);
+  });
+});
+
+describe('buildCodRemittanceEntry (pure)', () => {
+  it('DR = CR, integers, no zero lines, for 1000 random batches', () => {
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+    for (let i = 0; i < 1000; i++) {
+      const lines = Array.from({ length: 1 + rnd(8) }, (_, k) => {
+        const gross = rnd(3) === 0 ? 0 : rnd(100000);
+        const fee = Math.min(rnd(5000), gross + 5000);
+        const g = gross === 0 ? 0 : gross;
+        const f = g === 0 ? rnd(300) : Math.min(fee, g);
+        return { remittanceId: `r${k}`, gross: g, fee: f, net: g - f, applied: rnd(g + 1000) };
+      });
+      const plan = buildCodRemittanceEntry(lines);
+      if (!plan.ok) {
+        expect(['negative_net_batch', 'zero_batch']).toContain(plan.reason);
+        continue;
+      }
+      const dr = plan.lines.reduce((s, l) => s + l.debit, 0);
+      const cr = plan.lines.reduce((s, l) => s + l.credit, 0);
+      expect(dr).toBe(cr);
+      for (const l of plan.lines) {
+        expect(Number.isSafeInteger(l.debit + l.credit)).toBe(true);
+        expect(l.debit + l.credit).toBeGreaterThan(0);
+        expect(l.debit > 0 !== l.credit > 0).toBe(true);
+      }
+      expect(plan.applied + plan.unapplied).toBe(lines.reduce((s, l) => s + l.gross, 0));
+    }
+  });
+  it('an applied amount above gross is clamped to gross', () => {
+    const p = buildCodRemittanceEntry([
+      { remittanceId: 'a', gross: 100, fee: 0, net: 100, applied: 999 },
+    ]);
+    expect(p).toMatchObject({ ok: true, applied: 100, unapplied: 0 });
+  });
+});
+
+describe('account template parity', () => {
+  it('the DO heal rows equal the COA_TEMPLATE rows for every code they share (name, Arabic name, type)', () => {
+    for (const code of ['1020', '1030', '2170', '5700', '5810']) {
+      const t = COA_TEMPLATE.find(x => x.code === code)!;
+      expect(HEALABLE_ACCOUNT_CODES[code], code).toEqual({
+        nameEn: t.nameEn,
+        nameAr: t.nameAr,
+        type: t.type,
+      });
+    }
+  });
+});

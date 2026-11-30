@@ -420,6 +420,24 @@ export interface StockClient {
     settled: Array<{ orderId: string; paymentId: string }>;
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
     flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+    /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
+    journal: {
+      posted: boolean;
+      skipped?:
+        | 'accounting_disabled'
+        | 'no_new_lines'
+        | 'zero_batch'
+        | 'negative_net_batch'
+        | 'post_failed';
+      entryId?: string;
+      entryNumber?: string;
+      bank: number;
+      fees: number;
+      applied: number;
+      unapplied: number;
+      lineCount: number;
+      errorCode?: string;
+    };
   }>;
   bulkSetInventory(a: {
     productIds: string[];

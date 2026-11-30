@@ -133,6 +133,19 @@ export class CodReconciliationService {
           )
         )
       );
+      // The statement lines are booked either way (an external money fact is never refused); a batch the ledger could not take
+      // is reported loudly: counts and a code only, never row content.
+      if (r.journal.skipped === 'negative_net_batch' || r.journal.skipped === 'post_failed')
+        logger.error(
+          {
+            storeId,
+            carrier,
+            skipped: r.journal.skipped,
+            code: r.journal.errorCode,
+            lines: r.journal.lineCount,
+          },
+          '[cod-statement] remittance journal NOT posted: needs review'
+        );
       return { ...r, rejected: parsed.rejected };
     }
 

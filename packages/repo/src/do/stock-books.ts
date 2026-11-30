@@ -1,5 +1,6 @@
 import { MoneyError, type SyncSql } from './sync-sql';
 import { postEntry, systemAccountId } from './ledger';
+import { journalCodRemittanceImport, type BookedCodLine } from './payouts-journals';
 import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
 
@@ -1111,9 +1112,11 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
   const rows = list(a.rows, 'rows', 5000).map(r => {
     const gross = int(r.grossAmount, 'grossAmount', 0);
     const fee = int(r.feeAmount, 'feeAmount', 0);
-    const net = int(r.netAmount, 'netAmount', 0);
+    const net = int(r.netAmount, 'netAmount');
     // the table's own CHECK would refuse it with an opaque constraint error: answer it as a bad row instead
     if (net !== gross - fee) fail('BAD_ARGS', 'netAmount must equal grossAmount - feeAmount');
+    // a refused / returned parcel costs the merchant a fee with no cash (gross 0, net = -fee): booked, never refused (plan P0-3)
+    if (net < 0 && gross !== 0) fail('BAD_ARGS', 'netAmount is negative only for a zero-cash line');
     return {
       trackingNumber: str(r.trackingNumber, 'trackingNumber'),
       lineRef: str(r.lineRef, 'lineRef'),
@@ -1136,6 +1139,7 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
   const now = Date.now();
   const settled: CodStatementSettled[] = [];
   const flagged: CodStatementFlagged[] = [];
+  const booked: BookedCodLine[] = [];
   for (const r of rows) {
     // A line whose carrier + tracking + collected + fee equal an already-booked one, whatever its date or reference, is most likely
     // the same remittance uploaded again (a statement without a date column is stamped with the upload day, which changes the
@@ -1147,11 +1151,12 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
       [storeId, carrier, r.trackingNumber, r.gross, r.fee, r.lineRef, SUSPECTED_DUPLICATE]
     )[0];
     const lineSource = duplicateOf ? `${source.slice(0, 12)}${SUSPECTED_DUPLICATE}` : source;
+    const remittanceId = crypto.randomUUID();
     const added = db.run(
       `INSERT INTO cod_remittances (id, store_id, shipment_id, carrier, tracking_number, line_ref, batch_id, gross_amount, fee_amount, net_amount, remitted_at, source, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (store_id, carrier, line_ref) DO NOTHING`,
       [
-        crypto.randomUUID(),
+        remittanceId,
         storeId,
         byTracking.get(r.trackingNumber) ?? null,
         carrier,
@@ -1167,6 +1172,16 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
       ]
     ).changes;
     inserted += added;
+    if (added === 1)
+      booked.push({
+        remittanceId,
+        shipmentId: byTracking.get(r.trackingNumber) ?? null,
+        gross: r.gross,
+        fee: r.fee,
+        net: r.net,
+        remittedAt: r.remittedAt,
+        suspectedDuplicate: !!duplicateOf,
+      });
     // Only a line booked NOW can settle: a re-imported line is a duplicate and changes nothing (S3-O7 idempotency).
     const shipmentId = byTracking.get(r.trackingNumber);
     if (added === 1 && shipmentId)
@@ -1187,6 +1202,8 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
     unmatched: rows.filter(r => !byTracking.has(r.trackingNumber)).length,
     settled,
     flagged,
+    // plan journal shape B: ONE balanced entry for the lines this import booked, in this same section (replay: no new lines)
+    journal: journalCodRemittanceImport(db, storeId, { carrier, lines: booked, now }),
   };
 }
 

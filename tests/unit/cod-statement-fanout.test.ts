@@ -41,6 +41,15 @@ beforeEach(() => {
     unmatched: 0,
     settled: [{ orderId: 'o1', paymentId: 'p1' }],
     flagged: [],
+    journal: {
+      posted: false,
+      skipped: 'accounting_disabled',
+      bank: 0,
+      fees: 0,
+      applied: 0,
+      unapplied: 0,
+      lineCount: 0,
+    },
   });
 });
 
@@ -65,6 +74,15 @@ describe('COD statement fan-out', () => {
       unmatched: 0,
       settled: [],
       flagged: [],
+      journal: {
+        posted: false,
+        skipped: 'accounting_disabled',
+        bank: 0,
+        fees: 0,
+        applied: 0,
+        unapplied: 0,
+        lineCount: 0,
+      },
     });
     const { CodReconciliationService } = await import('@api/services/cod-reconciliation.service');
     await new CodReconciliationService().importSettlement('s1', 'bosta', CSV);

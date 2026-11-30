@@ -521,7 +521,27 @@ const HEALABLE_ACCOUNTS: Record<string, { nameEn: string; nameAr: string; type: 
   },
   '4100': { nameEn: 'Unused Store Credit', nameAr: 'رصيد متجر غير مستخدم', type: 'revenue' },
   '5950': { nameEn: 'Customer Goodwill', nameAr: 'مجاملة العملاء', type: 'expense' },
+  // Courier remittance / gateway payout postings (Ruling PAYOUT-ACCT-1): the names equal COA_TEMPLATE's (a test pins it), and a
+  // statement import never aborts because a store's chart lacks one of the accounts it needs.
+  '1020': { nameEn: 'Cash COD', nameAr: 'كاش الدفع عند الاستلام', type: 'asset' },
+  '1030': { nameEn: 'Bank Main', nameAr: 'بنك رئيسي', type: 'asset' },
+  '2170': {
+    nameEn: 'Unapplied Settlement Receipts',
+    nameAr: 'مبالغ محصلة بانتظار الربط',
+    type: 'liability',
+  },
+  '5700': { nameEn: 'Courier', nameAr: 'شحن وتوصيل', type: 'expense' },
+  '5810': { nameEn: 'Payment Gateway Fees', nameAr: 'رسوم بوابات الدفع', type: 'expense' },
 };
+/** The accounts `healableAccountId` can create (exported for the template-parity test). */
+// pq-allow(unused-export): read by the template-parity test (packages/repo/test/do-cod-remittance-journal.test.ts)
+export const HEALABLE_ACCOUNT_CODES: Readonly<
+  Record<string, { nameEn: string; nameAr: string; type: string }>
+> = HEALABLE_ACCOUNTS;
+
+/** The system account `code` of a store, created from the template row when the store's chart lacks it. */
+export const healableAccountId = (db: SyncSql, storeId: string, code: string, now: number) =>
+  walletAccountId(db, storeId, code, now);
 
 function walletAccountId(db: SyncSql, storeId: string, code: string, now: number): string {
   const h = HEALABLE_ACCOUNTS[code];

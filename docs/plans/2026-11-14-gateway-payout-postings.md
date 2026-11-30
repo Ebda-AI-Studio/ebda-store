@@ -2,6 +2,16 @@
 
 Prerequisite (step 0) of the three AI finance plans: `2026-11-14-ai-transaction-categorising.md`, `2026-11-14-ai-bank-reconciliation.md`, `2026-11-14-sales-forecasting.md`. Source: accounting audit D-11 and rank 3 (`business/ebda/audits/2026-11-14-accounting-audit.md`). Rulings proposed here are stubs for Ahmad, not decisions.
 
+## Status (2026-11-30)
+
+**Slice 1 delivered** (branch `feat/gateway-payout-postings-1`; Rulings PAYOUT-SCHEMA-1, PAYOUT-ACCT-1, PAYOUT-COD-1..3):
+
+- P0-1 partial: migration `0007_journal_sources.sql` (data-preserving `journal_entries` rebuild widening `source`; `bank_transactions.match_status` is NOT rebuilt yet), Prisma enum `JournalEntrySource` + PG enum migration, accounts 2170 / 5810 in `COA_TEMPLATE` and the DO self-heal (with 1020, 1030, 5700). `0008_payouts.sql` is NOT shipped: this slice needs no new table (ledger lines reference `cod_remittances` rows).
+- P0-2 partial: `packages/repo/src/do/payouts-journals.ts` (`buildCodRemittanceEntry` pure, `journalCodRemittanceImport`) for shape B only.
+- P0-3 partial: the COD import posts shape B in the same section (Ruling PAYOUT-COD-1 replaces the Inngest step + `needs_post` sweeper), RTO lines accepted (PAYOUT-COD-3), negative-net batches flagged, clamp to 2170 (PAYOUT-COD-2).
+
+**Remaining, in order:** P0-3 rest (the `2170` -> `1020` re-class when an order later turns paid; a merchant "undo this import" action = `reverseEntry` on the batch entry, which the widened CHECK already allows); P0-1 rest (`bank_transactions` rebuild with plan 2, `gateway_payouts` tables); P0-0 discovery; P0-4/P0-5 gateway importer and posting (shape A, needs real exports); P0-6 admin UI and clearing tile; P0-7 integrity cron.
+
 ## Finish line
 
 - **Must work:** a Paymob / Kashier / Fawry / Geidea payout (net of fees, batched, T+n) and a courier COD statement each produce ONE balanced journal entry that moves money out of the clearing account (1000 / 1010 / 1020) into the bank (1030) and books the fee to an expense, so a bank deposit has a ledger line of the same amount to match, and the clearing balances equal "paid but not yet settled".
