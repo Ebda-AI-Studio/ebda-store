@@ -92,7 +92,7 @@ export default function PaymentStep({
   const { language, t } = useLanguage();
   const policyLinks = [
     { path: '/terms', label: t('Terms', 'الشروط والأحكام') },
-    { path: '/returns', label: t('Returns & Refunds', 'الإرجاع والاسترداد') },
+    { path: '/returns', label: t('Returns & refunds', 'الإرجاع والاسترداد') },
     { path: '/shipping', label: t('Shipping', 'سياسة الشحن') },
     { path: '/privacy', label: t('Privacy', 'سياسة الخصوصية') },
   ].filter(l => !disabledPolicySlugs?.includes(l.path.slice(1)));
