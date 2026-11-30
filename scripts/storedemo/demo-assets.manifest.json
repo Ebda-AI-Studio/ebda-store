@@ -1,0 +1,601 @@
+{
+  "version": 1,
+  "assets": {
+    "qamar/beaded-evening-dress-1.webp": {
+      "file": "beaded-evening-dress-1.34a8e4f9.webp",
+      "bytes": 44028
+    },
+    "qamar/beaded-evening-dress-2.webp": {
+      "file": "beaded-evening-dress-2.2f0ad6d2.webp",
+      "bytes": 107264
+    },
+    "qamar/break-atelier.webp": {
+      "file": "break-atelier.401397fa.webp",
+      "bytes": 17380
+    },
+    "qamar/chiffon-scarf-1.webp": {
+      "file": "chiffon-scarf-1.ea8efc10.webp",
+      "bytes": 9530
+    },
+    "qamar/chiffon-scarf-2.webp": {
+      "file": "chiffon-scarf-2.78ff4a19.webp",
+      "bytes": 23952
+    },
+    "qamar/classic-black-abaya-1.webp": {
+      "file": "classic-black-abaya-1.9f627fb7.webp",
+      "bytes": 9288
+    },
+    "qamar/classic-black-abaya-2.webp": {
+      "file": "classic-black-abaya-2.95410fca.webp",
+      "bytes": 33040
+    },
+    "qamar/cotton-scarf-set-1.webp": {
+      "file": "cotton-scarf-set-1.63907657.webp",
+      "bytes": 15956
+    },
+    "qamar/cotton-scarf-set-2.webp": {
+      "file": "cotton-scarf-set-2.71b90039.webp",
+      "bytes": 65910
+    },
+    "qamar/crepe-abaya-sale-1.webp": {
+      "file": "crepe-abaya-sale-1.683c0925.webp",
+      "bytes": 8796
+    },
+    "qamar/crepe-abaya-sale-2.webp": {
+      "file": "crepe-abaya-sale-2.3b425a56.webp",
+      "bytes": 34628
+    },
+    "qamar/embroidered-kaftan-1.webp": {
+      "file": "embroidered-kaftan-1.7cccb08c.webp",
+      "bytes": 16248
+    },
+    "qamar/embroidered-kaftan-2.webp": {
+      "file": "embroidered-kaftan-2.d00862f8.webp",
+      "bytes": 76126
+    },
+    "qamar/evening-gown-rose-1.webp": {
+      "file": "evening-gown-rose-1.1835f20d.webp",
+      "bytes": 15382
+    },
+    "qamar/evening-gown-rose-2.webp": {
+      "file": "evening-gown-rose-2.59aee96d.webp",
+      "bytes": 53724
+    },
+    "qamar/hand-embroidered-abaya-1.webp": {
+      "file": "hand-embroidered-abaya-1.d48ae230.webp",
+      "bytes": 18388
+    },
+    "qamar/hand-embroidered-abaya-2.webp": {
+      "file": "hand-embroidered-abaya-2.7109a73a.webp",
+      "bytes": 101380
+    },
+    "qamar/hero-1080.mp4": {
+      "file": "hero-1080.8305cd3c.mp4",
+      "bytes": 585640
+    },
+    "qamar/hero-540.mp4": {
+      "file": "hero-540.d049bb3b.mp4",
+      "bytes": 184951
+    },
+    "qamar/hero-atelier-2k.webp": {
+      "file": "hero-atelier-2k.e1402c2d.webp",
+      "bytes": 48302
+    },
+    "qamar/hero-vitrine-2k.webp": {
+      "file": "hero-vitrine-2k.092db9dc.webp",
+      "bytes": 45396
+    },
+    "qamar/linen-abaya-1.webp": {
+      "file": "linen-abaya-1.7964d39b.webp",
+      "bytes": 18890
+    },
+    "qamar/linen-abaya-2.webp": {
+      "file": "linen-abaya-2.f1bf9ea3.webp",
+      "bytes": 93164
+    },
+    "qamar/linen-kaftan-1.webp": {
+      "file": "linen-kaftan-1.4645176b.webp",
+      "bytes": 11236
+    },
+    "qamar/linen-kaftan-2.webp": {
+      "file": "linen-kaftan-2.f4defb80.webp",
+      "bytes": 67066
+    },
+    "qamar/look-1.webp": {
+      "file": "look-1.d1ffc384.webp",
+      "bytes": 29150
+    },
+    "qamar/look-2.webp": {
+      "file": "look-2.7599634f.webp",
+      "bytes": 25528
+    },
+    "qamar/look-3.webp": {
+      "file": "look-3.f3579e29.webp",
+      "bytes": 38412
+    },
+    "qamar/lookbook-1-2k.webp": {
+      "file": "lookbook-1-2k.ec48f7be.webp",
+      "bytes": 63222
+    },
+    "qamar/lookbook-2-2k.webp": {
+      "file": "lookbook-2-2k.17888b3e.webp",
+      "bytes": 48270
+    },
+    "qamar/lookbook-3-2k.webp": {
+      "file": "lookbook-3-2k.9cb2acc2.webp",
+      "bytes": 61802
+    },
+    "qamar/occasion-engagement.webp": {
+      "file": "occasion-engagement.3214f99c.webp",
+      "bytes": 38080
+    },
+    "qamar/occasion-evening.webp": {
+      "file": "occasion-evening.9221dedd.webp",
+      "bytes": 15108
+    },
+    "qamar/occasion-wedding.webp": {
+      "file": "occasion-wedding.49e0c124.webp",
+      "bytes": 48526
+    },
+    "qamar/open-front-abaya-1.webp": {
+      "file": "open-front-abaya-1.9b3d5eea.webp",
+      "bytes": 10704
+    },
+    "qamar/open-front-abaya-2.webp": {
+      "file": "open-front-abaya-2.2f5bab60.webp",
+      "bytes": 23308
+    },
+    "qamar/pleated-dress-1.webp": {
+      "file": "pleated-dress-1.f8985838.webp",
+      "bytes": 8290
+    },
+    "qamar/pleated-dress-2.webp": {
+      "file": "pleated-dress-2.72baa07e.webp",
+      "bytes": 27690
+    },
+    "qamar/satin-midi-dress-1.webp": {
+      "file": "satin-midi-dress-1.c0dcce71.webp",
+      "bytes": 16980
+    },
+    "qamar/satin-midi-dress-2.webp": {
+      "file": "satin-midi-dress-2.d138240f.webp",
+      "bytes": 23338
+    },
+    "qamar/silk-shawl-1.webp": {
+      "file": "silk-shawl-1.d64bf37e.webp",
+      "bytes": 9348
+    },
+    "qamar/silk-shawl-2.webp": {
+      "file": "silk-shawl-2.b9b79d53.webp",
+      "bytes": 31454
+    },
+    "qamar/swatch-rose-linen.webp": {
+      "file": "swatch-rose-linen.601c1f5a.webp",
+      "bytes": 13718
+    },
+    "qamar/swatch-teal-linen.webp": {
+      "file": "swatch-teal-linen.81f093a4.webp",
+      "bytes": 36028
+    },
+    "qamar/tulle-engagement-dress-1.webp": {
+      "file": "tulle-engagement-dress-1.3da6d0f1.webp",
+      "bytes": 24950
+    },
+    "qamar/tulle-engagement-dress-2.webp": {
+      "file": "tulle-engagement-dress-2.4fc5e6eb.webp",
+      "bytes": 40994
+    },
+    "qamar/velvet-kaftan-1.webp": {
+      "file": "velvet-kaftan-1.13896a2c.webp",
+      "bytes": 11042
+    },
+    "qamar/velvet-kaftan-2.webp": {
+      "file": "velvet-kaftan-2.b0937051.webp",
+      "bytes": 21392
+    },
+    "qamar/wedding-guest-kaftan-1.webp": {
+      "file": "wedding-guest-kaftan-1.fdc0c49d.webp",
+      "bytes": 20144
+    },
+    "qamar/wedding-guest-kaftan-2.webp": {
+      "file": "wedding-guest-kaftan-2.2e128e49.webp",
+      "bytes": 37948
+    },
+    "souq/air-fryer.webp": {
+      "file": "air-fryer.792c95f6.webp",
+      "bytes": 12178
+    },
+    "souq/budget-phone.webp": {
+      "file": "budget-phone.4346cded.webp",
+      "bytes": 6548
+    },
+    "souq/earbuds.webp": {
+      "file": "earbuds.e367e79b.webp",
+      "bytes": 6780
+    },
+    "souq/fitness-band.webp": {
+      "file": "fitness-band.efc66360.webp",
+      "bytes": 11476
+    },
+    "souq/headphones.webp": {
+      "file": "headphones.4adbfd6b.webp",
+      "bytes": 13916
+    },
+    "souq/hero-night-2k.webp": {
+      "file": "hero-night-2k.18887934.webp",
+      "bytes": 117670
+    },
+    "souq/hero-showroom-2k.webp": {
+      "file": "hero-showroom-2k.22f97ff7.webp",
+      "bytes": 15448
+    },
+    "souq/kettle.webp": {
+      "file": "kettle.d426daf6.webp",
+      "bytes": 11458
+    },
+    "souq/monitor.webp": {
+      "file": "monitor.e5d2521d.webp",
+      "bytes": 6452
+    },
+    "souq/power-bank.webp": {
+      "file": "power-bank.4a514d32.webp",
+      "bytes": 14074
+    },
+    "souq/refurbished-phone.webp": {
+      "file": "refurbished-phone.fc962e51.webp",
+      "bytes": 10076
+    },
+    "souq/smartphone.webp": {
+      "file": "smartphone.8795344e.webp",
+      "bytes": 8646
+    },
+    "souq/smartwatch.webp": {
+      "file": "smartwatch.28a2b099.webp",
+      "bytes": 8216
+    },
+    "souq/speaker.webp": {
+      "file": "speaker.63e35ea4.webp",
+      "bytes": 22766
+    },
+    "souq/student-laptop.webp": {
+      "file": "student-laptop.68f28161.webp",
+      "bytes": 5570
+    },
+    "souq/tablet.webp": {
+      "file": "tablet.a26a5504.webp",
+      "bytes": 6928
+    },
+    "souq/tv-43.webp": {
+      "file": "tv-43.fe173286.webp",
+      "bytes": 5466
+    },
+    "souq/tv-55.webp": {
+      "file": "tv-55.ed7411b8.webp",
+      "bytes": 5336
+    },
+    "souq/ultrabook.webp": {
+      "file": "ultrabook.8115eec0.webp",
+      "bytes": 13714
+    },
+    "souq/used-phone.webp": {
+      "file": "used-phone.b84e49bc.webp",
+      "bytes": 6244
+    },
+    "souq/washing-machine.webp": {
+      "file": "washing-machine.276fb6c6.webp",
+      "bytes": 18204
+    },
+    "jasmine/argan-hair-oil.webp": {
+      "file": "argan-hair-oil.c69d8dd2.webp",
+      "bytes": 7856
+    },
+    "jasmine/ceramide-moisturiser.webp": {
+      "file": "ceramide-moisturiser.53b4f1da.webp",
+      "bytes": 5192
+    },
+    "jasmine/cream-blush.webp": {
+      "file": "cream-blush.c0bc3bf5.webp",
+      "bytes": 9856
+    },
+    "jasmine/creamy-cleanser.webp": {
+      "file": "creamy-cleanser.dd7c8210.webp",
+      "bytes": 4750
+    },
+    "jasmine/gel-moisturiser.webp": {
+      "file": "gel-moisturiser.0e5453d1.webp",
+      "bytes": 6446
+    },
+    "jasmine/gentle-cleanser.webp": {
+      "file": "gentle-cleanser.81038c52.webp",
+      "bytes": 4778
+    },
+    "jasmine/hero-apothecary-2k.webp": {
+      "file": "hero-apothecary-2k.9b5b4307.webp",
+      "bytes": 71960
+    },
+    "jasmine/hero-bloom-2k.webp": {
+      "file": "hero-bloom-2k.d8f643c6.webp",
+      "bytes": 45424
+    },
+    "jasmine/hero-clinic-2k.webp": {
+      "file": "hero-clinic-2k.62189c3c.webp",
+      "bytes": 25516
+    },
+    "jasmine/hyaluronic-serum.webp": {
+      "file": "hyaluronic-serum.0056e0f3.webp",
+      "bytes": 5598
+    },
+    "jasmine/lip-balm.webp": {
+      "file": "lip-balm.78dbde52.webp",
+      "bytes": 3706
+    },
+    "jasmine/lip-oil.webp": {
+      "file": "lip-oil.0fc55cba.webp",
+      "bytes": 8462
+    },
+    "jasmine/mascara.webp": {
+      "file": "mascara.8385e8e5.webp",
+      "bytes": 6782
+    },
+    "jasmine/matte-lipstick.webp": {
+      "file": "matte-lipstick.09bad11e.webp",
+      "bytes": 15146
+    },
+    "jasmine/micellar-water.webp": {
+      "file": "micellar-water.1b173095.webp",
+      "bytes": 6048
+    },
+    "jasmine/musk-mist.webp": {
+      "file": "musk-mist.cb2e62c4.webp",
+      "bytes": 4538
+    },
+    "jasmine/niacinamide-serum.webp": {
+      "file": "niacinamide-serum.983422d2.webp",
+      "bytes": 4192
+    },
+    "jasmine/oud-rose-perfume.webp": {
+      "file": "oud-rose-perfume.a16070c7.webp",
+      "bytes": 8200
+    },
+    "jasmine/retinol-night-cream.webp": {
+      "file": "retinol-night-cream.afacd893.webp",
+      "bytes": 6138
+    },
+    "jasmine/shampoo.webp": {
+      "file": "shampoo.8e73163c.webp",
+      "bytes": 4146
+    },
+    "jasmine/sonic-face-brush.webp": {
+      "file": "sonic-face-brush.5f5eb7b9.webp",
+      "bytes": 14060
+    },
+    "jasmine/spot-patches.webp": {
+      "file": "spot-patches.3a81e6c6.webp",
+      "bytes": 5340
+    },
+    "jasmine/sunscreen.webp": {
+      "file": "sunscreen.862148d4.webp",
+      "bytes": 7544
+    },
+    "jasmine/vitamin-c-serum.webp": {
+      "file": "vitamin-c-serum.17e8e102.webp",
+      "bytes": 6698
+    },
+    "lamma/apples.webp": {
+      "file": "apples.b091aec4.webp",
+      "bytes": 21078
+    },
+    "lamma/arugula.webp": {
+      "file": "arugula.f70a989a.webp",
+      "bytes": 24898
+    },
+    "lamma/baladi-bread.webp": {
+      "file": "baladi-bread.b20133d8.webp",
+      "bytes": 76374
+    },
+    "lamma/baladi-yogurt.webp": {
+      "file": "baladi-yogurt.7265fbf7.webp",
+      "bytes": 13876
+    },
+    "lamma/basbousa-qishta.webp": {
+      "file": "basbousa-qishta.6069d541.webp",
+      "bytes": 17712
+    },
+    "lamma/bechamel-pasta.webp": {
+      "file": "bechamel-pasta.16790c22.webp",
+      "bytes": 36356
+    },
+    "lamma/black-tea.webp": {
+      "file": "black-tea.f73234fc.webp",
+      "bytes": 36274
+    },
+    "lamma/brown-lentils.webp": {
+      "file": "brown-lentils.353f9b25.webp",
+      "bytes": 21840
+    },
+    "lamma/chocolate-cake.webp": {
+      "file": "chocolate-cake.d553557b.webp",
+      "bytes": 24598
+    },
+    "lamma/cooking-oil.webp": {
+      "file": "cooking-oil.3d692dcf.webp",
+      "bytes": 8014
+    },
+    "lamma/cucumbers.webp": {
+      "file": "cucumbers.078b99bb.webp",
+      "bytes": 19816
+    },
+    "lamma/eggplant.webp": {
+      "file": "eggplant.dbf65b7d.webp",
+      "bytes": 17040
+    },
+    "lamma/egyptian-rice.webp": {
+      "file": "egyptian-rice.bcae40e0.webp",
+      "bytes": 7226
+    },
+    "lamma/fresh-milk.webp": {
+      "file": "fresh-milk.8ce18cb3.webp",
+      "bytes": 5558
+    },
+    "lamma/green-pepper.webp": {
+      "file": "green-pepper.4d8f416a.webp",
+      "bytes": 18598
+    },
+    "lamma/hero-table-2k.webp": {
+      "file": "hero-table-2k.4a497f06.webp",
+      "bytes": 149842
+    },
+    "lamma/kahk-eid.webp": {
+      "file": "kahk-eid.07554040.webp",
+      "bytes": 37486
+    },
+    "lamma/kofta-grilled.webp": {
+      "file": "kofta-grilled.5a0389c0.webp",
+      "bytes": 46684
+    },
+    "lamma/kunafa-nabulsi.webp": {
+      "file": "kunafa-nabulsi.9c6c86ec.webp",
+      "bytes": 62704
+    },
+    "lamma/lentil-soup.webp": {
+      "file": "lentil-soup.af4cbc14.webp",
+      "bytes": 72316
+    },
+    "lamma/mahshi-koronb.webp": {
+      "file": "mahshi-koronb.0ca1bf96.webp",
+      "bytes": 50454
+    },
+    "lamma/maker.webp": {
+      "file": "maker.2c51f0d3.webp",
+      "bytes": 121254
+    },
+    "lamma/minced-beef.webp": {
+      "file": "minced-beef.14af422a.webp",
+      "bytes": 30210
+    },
+    "lamma/molokhia-chicken.webp": {
+      "file": "molokhia-chicken.1d284506.webp",
+      "bytes": 72016
+    },
+    "lamma/okra-tagine.webp": {
+      "file": "okra-tagine.414e5885.webp",
+      "bytes": 119552
+    },
+    "lamma/potatoes.webp": {
+      "file": "potatoes.d30bd924.webp",
+      "bytes": 18528
+    },
+    "lamma/rumi-cheese.webp": {
+      "file": "rumi-cheese.005db631.webp",
+      "bytes": 9550
+    },
+    "lamma/tomatoes.webp": {
+      "file": "tomatoes.4749f46b.webp",
+      "bytes": 13370
+    },
+    "lamma/waraq-enab.webp": {
+      "file": "waraq-enab.6dd5bd76.webp",
+      "bytes": 49484
+    },
+    "lamma/whole-chicken.webp": {
+      "file": "whole-chicken.9f7e6529.webp",
+      "bytes": 16288
+    },
+    "dahab/anklet.webp": {
+      "file": "anklet.75ac0f68.webp",
+      "bytes": 7868
+    },
+    "dahab/bangle-plain.webp": {
+      "file": "bangle-plain.12fd6052.webp",
+      "bytes": 8260
+    },
+    "dahab/bracelet-charm.webp": {
+      "file": "bracelet-charm.6c43a8c4.webp",
+      "bytes": 9100
+    },
+    "dahab/bracelet-tennis.webp": {
+      "file": "bracelet-tennis.bc61e864.webp",
+      "bytes": 8992
+    },
+    "dahab/earrings-drop.webp": {
+      "file": "earrings-drop.12fa4de8.webp",
+      "bytes": 5334
+    },
+    "dahab/earrings-hoop.webp": {
+      "file": "earrings-hoop.32591a7a.webp",
+      "bytes": 7652
+    },
+    "dahab/earrings-pearl.webp": {
+      "file": "earrings-pearl.503f741b.webp",
+      "bytes": 6528
+    },
+    "dahab/gift-box.webp": {
+      "file": "gift-box.3e93622c.webp",
+      "bytes": 24410
+    },
+    "dahab/gift-card.webp": {
+      "file": "gift-card.8b2dcd6f.webp",
+      "bytes": 13896
+    },
+    "dahab/gold-bar.webp": {
+      "file": "gold-bar.446b959a.webp",
+      "bytes": 3808
+    },
+    "dahab/gold-coin.webp": {
+      "file": "gold-coin.faa48cde.webp",
+      "bytes": 12358
+    },
+    "dahab/hero-giftbox-2k.webp": {
+      "file": "hero-giftbox-2k.21e67a7d.webp",
+      "bytes": 29728
+    },
+    "dahab/hero-workshop-2k.webp": {
+      "file": "hero-workshop-2k.adee6dc0.webp",
+      "bytes": 182222
+    },
+    "dahab/hero-worn-2k.webp": {
+      "file": "hero-worn-2k.99633b84.webp",
+      "bytes": 57710
+    },
+    "dahab/necklace-chain.webp": {
+      "file": "necklace-chain.7802b8ec.webp",
+      "bytes": 11430
+    },
+    "dahab/necklace-name.webp": {
+      "file": "necklace-name.35451cfe.webp",
+      "bytes": 8438
+    },
+    "dahab/necklace-pearl.webp": {
+      "file": "necklace-pearl.3154cd2f.webp",
+      "bytes": 10552
+    },
+    "dahab/pendant-heart.webp": {
+      "file": "pendant-heart.17500381.webp",
+      "bytes": 8162
+    },
+    "dahab/ring-engraved.webp": {
+      "file": "ring-engraved.98a665d8.webp",
+      "bytes": 7340
+    },
+    "dahab/ring-signet.webp": {
+      "file": "ring-signet.4964d1c0.webp",
+      "bytes": 4638
+    },
+    "dahab/ring-silver.webp": {
+      "file": "ring-silver.2cab180d.webp",
+      "bytes": 5400
+    },
+    "dahab/ring-solitaire.webp": {
+      "file": "ring-solitaire.a7230d94.webp",
+      "bytes": 6428
+    },
+    "dahab/set-bridal.webp": {
+      "file": "set-bridal.b7df0a47.webp",
+      "bytes": 8278
+    },
+    "dahab/set-mini.webp": {
+      "file": "set-mini.a66a9f41.webp",
+      "bytes": 5314
+    }
+  }
+}

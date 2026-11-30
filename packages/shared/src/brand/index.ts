@@ -25,6 +25,16 @@ const SOCIAL_PROFILES: readonly { id: string; label: string; url: string }[] = [
 /** Organization JSON-LD `sameAs`: the same list, as URLs. */
 export const SOCIAL_SAME_AS: string[] = SOCIAL_PROFILES.map(a => a.url);
 
+/**
+ * THE store zone (Rulings DOMAINS-1130-B, MYEBDA-LAYOUT-1): the DNS zone of merchant storefronts and customer pages,
+ * `<slug>.myebda.com`. Defined ONCE, here; every list below (accepted suffixes, own zones for HSTS, cf-routes, CSP, CORS,
+ * cache purges, the brand-host guard) derives from it. NOT trusted until `EBDA_STORE_ZONE_ENABLED=true`. `ebda.store` was
+ * never bought and must never appear anywhere as a trusted host.
+ */
+const STORE_ZONE = 'myebda.com';
+/** The pre-myebda free store suffix (the platform zone). Always served; the canonical suffix while the zone flag is off. */
+const LEGACY_STORE_SUFFIX = '.ebda.app';
+
 export const BRAND = {
   name: 'Ebda AI Studio',
   nameAr: 'ابدأ ستوديو للذكاء الاصطناعي',
@@ -195,12 +205,12 @@ export const BRAND = {
     api: 'api.ebda.app',
     orders: 'orders.ebda.app',
     /**
-     * THE storefront base domain setting (Ruling DOMAINS-1, 2026-11-30): the suffix of every merchant's free store host
-     * (`<slug>${storeSuffix}`). Every URL builder reads this. TO FLIP to ebda.store once the zone is live: change this ONE
-     * value to '.ebda.store' (the old suffix stays accepted below and 301s behind LEGACY_STORE_HOST_REDIRECT). Plan:
-     * business/ebda/plans/2026-11-30-domains-company-and-storefronts.md.
+     * The LEGACY free-store suffix (`<slug>.ebda.app`), kept at '.ebda.app' (foundation parity). It is the canonical suffix only
+     * while `EBDA_STORE_ZONE_ENABLED` is off; URL builders must call `canonicalStoreSuffix()` / `storeHost()`, never read this
+     * for a link. Flag on: the canonical suffix becomes `BRAND.hosts.storeZone` and this one stays served (and 301s when
+     * LEGACY_STORE_HOST_REDIRECT is set). Plan: business/ebda/plans/2026-11-30-domains-company-and-storefronts.md.
      */
-    storeSuffix: '.ebda.app',
+    storeSuffix: LEGACY_STORE_SUFFIX,
     docs: 'docs.ebda.app',
     help: 'help.ebda.app',
     status: 'status.ebda.app',
@@ -217,10 +227,19 @@ export const BRAND = {
    * Foundation-consumer follow-up: move these three into ebda-foundation `EBDA.domains`, re-vendor, then fold this object back into `domains`.
    */
   hosts: {
-    /** Every suffix tenant resolution may accept as a free store host. Whether a non-`.ebda.app` one is TRUSTED is `storeSuffixes()` (EBDA_STORE_ZONE_ENABLED). */
-    acceptedStoreSuffixes: ['.ebda.app', '.ebda.store'],
+    /** The store zone host (`myebda.com`), the ONE definition. Trusted only while EBDA_STORE_ZONE_ENABLED=true. */
+    storeZone: STORE_ZONE,
+    /** Where the bare store zone (`myebda.com`) sends a visitor: it is not a store. The platform's Ebda Store page. ONE value. */
+    storeZoneApexRedirect: 'https://ebda.app/',
+    /** Every suffix tenant resolution may accept as a free store host: the legacy suffix and the store zone. Whether the zone is TRUSTED is `storeSuffixes()` (EBDA_STORE_ZONE_ENABLED). */
+    acceptedStoreSuffixes: [LEGACY_STORE_SUFFIX, `.${STORE_ZONE}`],
     /** Cloudflare-for-SaaS fallback origin: the CNAME target of a merchant's custom domain. Stays in the ebda.app zone whatever `domains.storeSuffix` is. */
     customDomainTarget: 'cf.ebda.app',
+    /**
+     * Hostnames that are NOT ours and NOT trusted anywhere, but must never be claimable as a merchant custom domain either (a
+     * third party who buys one could otherwise attach it to a store and look official). The `.store` zone was planned and never bought.
+     */
+    unclaimableCustomDomains: ['ebda.store'],
     /** The company home (Ebda AI Studio: who we are, services, links to the products). Its own zone; never serves a store. ONE definition. */
     company: 'ebdaaistudio.com',
   },
@@ -375,48 +394,44 @@ export function brandAppIconSvg(): string {
   );
 }
 
-/** Free storefront hostname for a slug on the canonical base domain: `<slug>${BRAND.domains.storeSuffix}`. */
-export function storeHost(slug: string): string {
-  return `${slug.trim().toLowerCase()}${BRAND.domains.storeSuffix}`;
-}
-
-/** Free storefront origin for a slug: `https://<slug>.ebda.app`. */
-export function storeOrigin(slug: string): string {
-  return brandUrl(storeHost(slug));
-}
-
-/** The env var that arms every `.ebda.store` trust decision. Default OFF: nothing under ebda.store is trusted until Ahmad's zone is live. */
-const STORE_ZONE_ENV = 'EBDA_STORE_ZONE_ENABLED';
-
 type EnvLike = Record<string, string | undefined>;
-const ambientEnv = (): EnvLike | undefined =>
-  typeof process !== 'undefined' ? (process.env as EnvLike) : undefined;
 
-/** True only when the env var is exactly `true`. Read per call (Workers expose env at request time, never at module scope). */
+/**
+ * The ONE reader of `EBDA_STORE_ZONE_ENABLED` (Ruling DOMAINS-1130-B). `true` exactly; anything else is off. Read per call
+ * (Workers expose env at request time, never at module scope). `env` is the explicit Worker env (tests, route generation);
+ * without it the ambient `process.env` is read with LITERAL property accesses so a Next build can inline them into the
+ * admin browser bundle (`NEXT_PUBLIC_EBDA_STORE_ZONE_ENABLED`, set from the same repo variable by cf-admin-deploy).
+ */
 function storeZoneEnabled(env?: EnvLike): boolean {
-  return (env ?? ambientEnv())?.[STORE_ZONE_ENV] === 'true';
+  if (env) return env.EBDA_STORE_ZONE_ENABLED === 'true';
+  if (typeof process === 'undefined') return false;
+  return (
+    process.env.EBDA_STORE_ZONE_ENABLED === 'true' ||
+    process.env.NEXT_PUBLIC_EBDA_STORE_ZONE_ENABLED === 'true'
+  );
 }
 
 /**
- * Store suffixes this deployment TRUSTS (Ruling DOMAINS-1, review of #1163): the canonical suffix, plus every accepted
- * suffix that lives in a zone we already own (`.ebda.app`), plus the others only while `EBDA_STORE_ZONE_ENABLED=true`.
- * With the flag off `.ebda.store` is not here, so the resolver, credentialed CORS, every CSP source list, cache purges and
- * the redirect all ignore it. EVERY call site that trusts a store suffix reads this; none reads `acceptedStoreSuffixes`
- * directly except the own-host guard below (which is deliberately wider, never narrower).
+ * The suffix every GENERATED store link uses (emails, sitemaps, canonicals, QR, feeds, purge epochs): the store zone while
+ * `EBDA_STORE_ZONE_ENABLED=true`, otherwise the legacy suffix. Flag off = nothing about the new zone is generated.
+ */
+export function canonicalStoreSuffix(env?: EnvLike): string {
+  return storeZoneEnabled(env) ? `.${BRAND.hosts.storeZone}` : BRAND.domains.storeSuffix;
+}
+
+/**
+ * Store suffixes this deployment TRUSTS (Rulings DOMAINS-1130-B, BASE-DOMAIN-HOLD-1): the canonical suffix first, then every
+ * other accepted suffix that lives in a zone we already serve (`.ebda.app`, always), plus the store zone only while
+ * `EBDA_STORE_ZONE_ENABLED=true`. With the flag off the store zone is not here, so the resolver, credentialed CORS, every
+ * CSP source list, cache purges and the redirect all ignore it. EVERY call site that trusts a store suffix reads this; none
+ * reads `acceptedStoreSuffixes` directly except the own-host guard below (deliberately wider, never narrower).
  */
 export function storeSuffixes(env?: EnvLike): string[] {
-  const d = BRAND.domains;
   const enabled = storeZoneEnabled(env);
-  const ownZone = `.${d.marketing}`;
-  // A flipped constant without the env var must not silently trust (or silently drop) a zone: fail loud on the first request
-  // and at deploy-config generation (scripts/cf-routes.cjs), never serve a half-flipped state.
-  if (d.storeSuffix !== ownZone && !enabled) {
-    throw new Error(
-      `BRAND.domains.storeSuffix is ${d.storeSuffix} but ${STORE_ZONE_ENV} is not "true": set the variable on this Worker (web, api and admin) before flipping the constant`
-    );
-  }
-  const trusted = BRAND.hosts.acceptedStoreSuffixes.filter(s => s === ownZone || enabled);
-  return [d.storeSuffix, ...trusted.filter(s => s !== d.storeSuffix)];
+  const alwaysOn = BRAND.domains.storeSuffix;
+  const trusted = BRAND.hosts.acceptedStoreSuffixes.filter(s => s === alwaysOn || enabled);
+  const canonical = canonicalStoreSuffix(env);
+  return [canonical, ...trusted.filter(s => s !== canonical)];
 }
 
 const normalizeHostForSuffix = (host: string) =>
@@ -430,8 +445,8 @@ export function matchStoreSuffix(host: string | null | undefined, env?: EnvLike)
 }
 
 /**
- * True when `host` is the bare store base domain or sits under an accepted suffix that is NOT trusted right now
- * (`<x>.ebda.store` while the zone flag is off). Such a host is never a store, never a custom domain: fail closed.
+ * True when `host` is the bare store zone or sits under an accepted suffix that is NOT trusted right now
+ * (`<x>.myebda.com` while the zone flag is off). Such a host is never a store, never a custom domain: fail closed.
  */
 export function isUntrustedStoreHost(host: string | null | undefined, env?: EnvLike): boolean {
   if (!host) return false;
@@ -442,10 +457,23 @@ export function isUntrustedStoreHost(host: string | null | undefined, env?: EnvL
     .some(s => h === s.slice(1) || h.endsWith(s));
 }
 
-/** True when `host` is a free store host under a trusted suffix that is NOT the canonical one (the 301 source). */
+/** True when `host` is a free store host under a trusted suffix that is NOT the canonical one (the legacy-redirect source). */
 export function isLegacyStoreHost(host: string | null | undefined, env?: EnvLike): boolean {
   const m = matchStoreSuffix(host, env);
-  return m !== null && m !== BRAND.domains.storeSuffix;
+  return m !== null && m !== canonicalStoreSuffix(env);
+}
+
+/**
+ * Every DNS zone Ebda owns, derived from the brand config (platform zone, every accepted store suffix's zone, the company
+ * host). Independent of the zone flag: HSTS on a host we do not serve yet is harmless, and the list must not shrink when
+ * the flag is unset. The ONE list for HSTS (`hosts/hsts.ts`).
+ */
+export function ownZones(): string[] {
+  return [
+    BRAND.domains.marketing,
+    ...BRAND.hosts.acceptedStoreSuffixes.map(s => s.slice(1)),
+    BRAND.hosts.company,
+  ].filter((z, i, all) => all.indexOf(z) === i);
 }
 
 /**
@@ -456,15 +484,15 @@ export function isLegacyStoreHost(host: string | null | undefined, env?: EnvLike
 export function isBrandHost(host: string | null | undefined): boolean {
   if (!host) return false;
   const h = normalizeHostForSuffix(host);
-  const apex = BRAND.domains.marketing;
-  const company = BRAND.hosts.company;
-  return (
-    h === apex ||
-    h === company ||
-    h.endsWith(`.${company}`) ||
-    h.endsWith(`.${apex}`) ||
-    BRAND.hosts.acceptedStoreSuffixes.some(s => h === s.slice(1) || h.endsWith(s))
-  );
+  return ownZones().some(zone => h === zone || h.endsWith(`.${zone}`));
+}
+
+/** True when `host` can never be a merchant custom domain: any brand host, or the explicitly unclaimable names (and their subdomains). */
+export function isUnclaimableCustomDomain(host: string | null | undefined): boolean {
+  if (!host) return false;
+  if (isBrandHost(host)) return true;
+  const h = normalizeHostForSuffix(host);
+  return BRAND.hosts.unclaimableCustomDomains.some(z => h === z || h.endsWith(`.${z}`));
 }
 
 /** RFC 5322 `From:` value, e.g. `Ebda Store <no-reply@ebda.app>` (store mail) or `Ebda AI Studio <...>` (account mail). */

@@ -6227,7 +6227,8 @@
       "subtitleChat": "سجّل دخولك وكمّل على ابدأ شات.",
       "footerChat": "ابدأ شات",
       "brandTitleChat": "ابدأ شات",
-      "brandSubtitleChat": "ردّ على عملائك على واتساب من مكان واحد، وكل المحادثات مع فريقك."
+      "brandSubtitleChat": "ردّ على عملائك على واتساب من مكان واحد، وكل المحادثات مع فريقك.",
+      "legalNavLabel": "الوثائق القانونية"
     },
     "forgot": {
       "title": "استرجاع كلمة السر",
@@ -7737,7 +7738,7 @@
         "qtyLabel": "الكمية المقترحة",
         "supplierLabel": "المورد المقترح",
         "urgency": "الاستعجالية",
-        "urgencyDays": "{days} أيام",
+        "urgencyDays": "{days, plural, one {يوم واحد} two {يومين} few {{days, number, latn} أيام} many {{days, number, latn} يوم} other {{days, number, latn} يوم}}",
         "draftPo": "إنشاء أمر شراء",
         "dismiss": "تجاهل",
         "variantLabel": "المتغير"
@@ -8865,6 +8866,11 @@
       "ENQUEUE_FAILED": "الرسالة ماتحطتش في الطابور",
       "unsubscribed_by_link": "ألغيت الاشتراك من لينك في رسالة"
     },
+    "colTest": "تجربة",
+    "testSend": "ابعتلي تجربة",
+    "testSending": "بنبعت...",
+    "testSent": "اتبعتت رسالة تجربة على {to}. فيها لينك إلغاء الاشتراك الحقيقي.",
+    "testSendFailed": "مقدرناش نبعت رسالة التجربة. صاحب المتجر بس هو اللي يقدر يبعتها.",
     "loadFailed": "مقدرناش نحمّل سجل الرسائل."
   },
   "paymentAbandonments": {
@@ -10763,6 +10769,7 @@
     },
     "deletedStore": "متجر محذوف",
     "viewDocuments": "عرض المستندات",
+    "loadMore": "حمّل أكتر",
     "loading": "جارٍ التحميل…",
     "loadFailed": "معرفناش نحمّل الأرشيف. جرّب تاني.",
     "empty": "مفيش مستندات مؤرشفة لسه.",
@@ -11046,7 +11053,10 @@
       "pickCategory": "اختر فئة",
       "removeProduct": "إزالة المنتج",
       "searchProducts": "ابحث عن منتج",
-      "headerContentNote": "روابط القائمة بتتحفظ في المسودة وبتظهر لعملاءك لما تنشر. الشعار بيتغيّر من الهوية البصرية.",
+      "headerContentNote": "الشعار وروابط القائمة بتتحفظ في المسودة وبتظهر لعملاءك لما تنشر.",
+      "chromeLogoTitle": "الشعار",
+      "chromeLogoEn": "الشعار الإنجليزي",
+      "chromeLogoAr": "الشعار العربي",
       "footerContentNote": "روابط التذييل بتتحفظ في المسودة وبتظهر لعملاءك لما تنشر.",
       "chromeMenuTitle": "روابط القائمة",
       "chromeUtilityTitle": "روابط الشريط العلوي",
@@ -12526,6 +12536,7 @@
       "store": "المتجر",
       "summary": "الطلب",
       "created": "تاريخ الإنشاء",
+      "decided": "تاريخ القرار",
       "open": "فتح"
     },
     "detail": {

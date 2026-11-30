@@ -800,7 +800,7 @@ async function apiRequestInner<T = unknown>(
       // TEN-4: STEP_UP_REQUIRED is handled by apiRequest (confirm in place, retry once); it never ends the session here.
       if (
         typeof window !== 'undefined' &&
-        errCode === 'MFA_SETUP_REQUIRED' &&
+        (errCode === 'MFA_SETUP_REQUIRED' || errCode === 'MFA_ENROLLMENT_REQUIRED') && // staff: AUTH-PASSKEY-1
         window.location.pathname !== '/account/security'
       ) {
         window.location.assign('/account/security');

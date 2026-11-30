@@ -60,6 +60,8 @@ const apiVars = {
   DEMO_SEED_TOKEN: 'workers-test-demo-seed-token-0123456789',
   // Ruling NZ-MONEY-2: the index-retry alarm floor (30 s in production), short so money-path.test.ts watches a retry drain.
   STORE_DO_INDEX_RETRY_MS: '500',
+  // Ruling DO-BUDGET-2: the storefront HMAC secret (workers-test/public-do-calls.test.ts signs a render with it).
+  REVALIDATE_SECRET: 'workers-test-revalidate-secret',
   // The alerts webhook bridge fails closed without a token; a sweep request carries none, so it answers 401, not 503.
   ALERTS_WEBHOOK_TOKEN: 'workers-test-alerts-token',
 };
@@ -108,7 +110,7 @@ export default defineConfig(async () => {
             TEST_ACCOUNTS_PRIVATE_JWK: JSON.stringify(ACCOUNTS_PRIVATE_JWK),
           },
           d1Databases: { PLATFORM_DB: 'platform-db' },
-          serviceBindings: { API: 'api', S3_STUB: 'gateway-stub' },
+          serviceBindings: { API: 'api', API_ZONE: 'api-zone', S3_STUB: 'gateway-stub' },
           durableObjects: {
             // Defined in the test worker itself (workers-test/entry.ts): runDurableObjectAlarm needs that.
             TEST_SCHEDULE: { className: 'TestSchedule', useSQLite: true },
@@ -221,8 +223,10 @@ export default defineConfig(async () => {
                   }
                 }`,
             },
-            {
-              name: 'api',
+            // `api` is the production default (store zone flag OFF). `api-zone` is the SAME bundle with EBDA_STORE_ZONE_ENABLED=true: the
+            // post-cutover Worker (Ruling DOMAINS-1130-B), used only by workers-test/store-zone-myebda.test.ts (own DO namespaces, no queue consumers).
+            ...['api', 'api-zone'].map(name => ({
+              name,
               outboundService: 'gateway-stub',
               modulesRoot: here('./dist-cf'),
               modules: [
@@ -251,6 +255,7 @@ export default defineConfig(async () => {
               compatibilityFlags: ['nodejs_compat'],
               bindings: {
                 ...apiVars,
+                ...(name === 'api-zone' ? { EBDA_STORE_ZONE_ENABLED: 'true' } : {}),
                 // an S3-compatible endpoint answered by gateway-stub (workers-test/s3-xml.test.ts)
                 STORAGE_ENDPOINT: 'https://s3-stub.test',
                 STORAGE_ACCESS_KEY: 'k',
@@ -270,7 +275,10 @@ export default defineConfig(async () => {
                 STORE_SCHEDULE: { className: 'StoreSchedule', useSQLite: true },
               },
               workflows: {
-                JOBS_WORKFLOW: { name: 'ebda-jobs', className: 'JobWorkflow' },
+                JOBS_WORKFLOW: {
+                  name: name === 'api' ? 'ebda-jobs' : `ebda-jobs-${name}`,
+                  className: 'JobWorkflow',
+                },
               },
               // The identity service (Service Binding ACCOUNTS): the route sweep needs the account facts (MFA enrolled, active)
               // that the real one answers from D1 `ebda-identity`. A user named `super-*` is an enrolled platform admin.
@@ -284,17 +292,21 @@ export default defineConfig(async () => {
               },
               // The consumers of wrangler.jsonc, with the retry delay shortened so a test can watch a
               // message travel main queue -> retry -> dead-letter queue -> the replay list in seconds.
-              queueConsumers: {
-                'ebda-email': {
-                  maxBatchSize: 1,
-                  maxBatchTimeout: 0,
-                  maxRetries: 1,
-                  retryDelay: 1,
-                  deadLetterQueue: 'ebda-email-dlq',
-                },
-                'ebda-email-dlq': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 1 },
-              },
-            },
+              ...(name === 'api'
+                ? {
+                    queueConsumers: {
+                      'ebda-email': {
+                        maxBatchSize: 1,
+                        maxBatchTimeout: 0,
+                        maxRetries: 1,
+                        retryDelay: 1,
+                        deadLetterQueue: 'ebda-email-dlq',
+                      },
+                      'ebda-email-dlq': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 1 },
+                    },
+                  }
+                : {}),
+            })),
           ],
         },
       }),

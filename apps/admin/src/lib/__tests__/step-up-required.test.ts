@@ -281,3 +281,10 @@ describe('review follow-ups (impersonation, refresh subject, backstop)', () => {
     await expect(requestStepUp()).resolves.toBe('cancelled');
   });
 });
+
+describe('MFA_ENROLLMENT_REQUIRED (AUTH-PASSKEY-1)', () => {
+  it('has an Arabic and an English message', () => {
+    expect(ERROR_AR.MFA_ENROLLMENT_REQUIRED).toMatch(/[؀-ۿ]/);
+    expect(ERROR_EN.MFA_ENROLLMENT_REQUIRED).toMatch(/^[A-Za-z]/);
+  });
+});
