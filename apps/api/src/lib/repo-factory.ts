@@ -422,6 +422,51 @@ export interface StockClient {
     settled: Array<{ orderId: string; paymentId: string }>;
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
     flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+    /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
+    journal: {
+      posted: boolean;
+      skipped?: 'accounting_disabled' | 'no_new_lines' | 'zero_batch' | 'post_failed';
+      entryId?: string;
+      entryNumber?: string;
+      bank: number;
+      fees: number;
+      applied: number;
+      payable: number;
+      unapplied: number;
+      lineCount: number;
+      heldForReview: number;
+      /** lines booked but NOT yet in the ledger (`post_failed`): they are retried, see `reposted` */
+      postingPending: boolean;
+      errorCode?: string;
+    };
+    /** suspected-duplicate lines: posted like any cash, listed so the merchant reviews them (matched or not) */
+    heldDuplicates: Array<{
+      remittanceId: string;
+      lineRef: string;
+      trackingNumber: string;
+      matched: boolean;
+    }>;
+    /** lines an earlier import could not post, retried in this one */
+    reposted: {
+      entries: number;
+      lines: number;
+      stillPending: number;
+      skipped: string[];
+      courierPayable: Array<{ carrier: string; amount: number }>;
+      courierPayableChanged: Array<{ carrier: string; amount: number }>;
+      beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+      beforeCutoverChanged: boolean;
+    };
+  }>;
+  repostCodRemittances(): Promise<{
+    entries: number;
+    lines: number;
+    stillPending: number;
+    skipped: string[];
+    courierPayable: Array<{ carrier: string; amount: number }>;
+    courierPayableChanged: Array<{ carrier: string; amount: number }>;
+    beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+    beforeCutoverChanged: boolean;
   }>;
   bulkSetInventory(a: {
     productIds: string[];
@@ -1645,6 +1690,7 @@ export function makeStockClient(
     reconcileCountSession: (a, key) => call('reconcileCountSession', a, key),
     bulkSetInventory: a => call('bulkSetInventory', withActor(a)),
     importCodRemittances: a => call('importCodRemittances', a),
+    repostCodRemittances: () => call('repostCodRemittances', {}),
     reconcileWarehouseSku: a => call('reconcileWarehouseSku', a),
     reconcileWarehouseAll: a => call('reconcileWarehouseAll', a),
     pickOrderItem: a => call('pickOrderItem', a),
