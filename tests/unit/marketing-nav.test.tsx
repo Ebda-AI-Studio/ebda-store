@@ -105,7 +105,7 @@ describe('header nav and footer links', () => {
 describe('studio home (Ruling MKT-HOME-1)', () => {
   for (const l of LOCALES) {
     const html = renderToStaticMarkup(<StudioHomePage locale={l} />);
-    it(`${l}: Ebda Store first with its own sign-up, then Ebda Chat with its app; no CRM/ERP; no Store sections in the nav`, () => {
+    it(`${l}: Ebda Store first with its own sign-up, then Ebda Chat with its app; CRM/ERP only as named coming-soon rows; no Store sections in the nav`, () => {
       const store = html.indexOf('data-win="store"');
       const chat = html.indexOf('data-win="chat"');
       expect(store).toBeGreaterThan(-1);
@@ -113,7 +113,10 @@ describe('studio home (Ruling MKT-HOME-1)', () => {
       expect(html).toContain('href="https://store.ebda.app/signup"');
       expect(html).toContain(`href="${STORE_HOME[l]}"`);
       expect(html).toContain(`href="${pagePath(l, 'whatsapp')}"`);
-      expect(html).not.toMatch(/CRM|ERP/);
+      // CRM and ERP are the only products ever shown as coming soon, always by their full names (Ruling COMING-SOON-CRM-ERP-ONLY-1)
+      expect(html).toContain('data-coming-soon="crm"');
+      expect(html).toContain('data-coming-soon="erp"');
+      expect(html).not.toMatch(/(?<!(?:Ebda |ابدأ ))(?:CRM|ERP)/);
       expect(html).not.toMatch(/href="(\/en)?\/?#(story|looks|pricing|faq)"/);
       expect(html).toContain('/hash-forward.js');
     });
