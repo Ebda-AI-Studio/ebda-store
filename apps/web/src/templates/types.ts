@@ -1051,7 +1051,7 @@ export interface EmptyStateProps {
   ctaLabelAr?: string;
   ctaHref?: string;
   onCtaClick?: () => void;
-  /** Optional render-prop for a custom icon. Default: each template's own empty icon. */
+  /** Ignored: the empty state carries no icon (brief B4.2). Kept so existing callers still compile. */
   icon?: ReactNode;
   isRtl?: boolean;
 }

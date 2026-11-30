@@ -23,6 +23,9 @@ import {
 import { scan, compare, eslintGrowth } from '../../.github/pr-quality/slop-guard.mjs';
 import { growth } from '../../.github/pr-quality/capability-ratchet.mjs';
 
+// the default-mode assertions below must not inherit the nightly job's strict mode
+delete process.env.RATCHET_STRICT_STALE;
+
 const GOOD =
   '## Verified\nnpm test green, 14 new tests\n\n## Not verified\nThe live deploy\n\n## Cost-if-wrong\nA red check until the secret exists\n';
 
@@ -146,9 +149,18 @@ describe('slop-guard', () => {
     expect(run('--update').status).toBe(1); // cannot launder it into the baseline
     writeFileSync(join(root, 'apps/a/src/x.ts'), 'const a = 1;\nexport const u = a;\n');
     writeFileSync(join(root, 'apps/a/src/z.ts'), 'const q = 1;\nexport const r = q;\n');
+    // Ruling RATCHET-ADDONLY-1: a stale id is a notice by default, a failure only when strict
     const stale = run();
-    expect(stale.status).toBe(1);
-    expect(stale.stderr).toMatch(/FIXED but still in the baseline/);
+    expect(stale.status).toBe(0);
+    expect(stale.stdout).toMatch(/notice: FIXED but still in the baseline/);
+    const strict = run('--strict-stale');
+    expect(strict.status).toBe(1);
+    expect(strict.stderr).toMatch(/FIXED but still in the baseline/);
+    const viaEnv = spawnSync('node', [cli, '--root', root], {
+      encoding: 'utf8',
+      env: { ...process.env, RATCHET_STRICT_STALE: '1' },
+    });
+    expect(viaEnv.status).toBe(1);
     expect(run('--update').status).toBe(0);
     expect(run().status).toBe(0);
     expect(JSON.parse(readFileSync(join(root, '.pr-quality-baseline.json'), 'utf8')).ids).toEqual(
@@ -188,6 +200,18 @@ describe('base-branch enforcement', () => {
     const r = guard(pr, b.root);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/baseline holds an id the base branch's does not|NEW vs the base/);
+  });
+  it('a PR that fixes a violation but leaves the stale id in its own baseline passes (RATCHET-ADDONLY-1)', () => {
+    const b = seed(2);
+    const files = { ...b.files };
+    delete files['apps/a/src/f1.ts'];
+    delete files['apps/a/src/g1.ts'];
+    const pr = repo(files); // baseline file untouched: still lists the fixed id
+    expect(guard(pr, b.root).status).toBe(0);
+    const strict = spawnSync('node', [cli, '--root', pr, '--base-root', b.root, '--strict-stale'], {
+      encoding: 'utf8',
+    });
+    expect(strict.status).toBe(1);
   });
   it('a PR that fixes a violation and shrinks its baseline passes', () => {
     const b = seed(2);
@@ -236,7 +260,7 @@ describe('base-branch enforcement', () => {
       const pr = repo(mb.files);
       const r = runMb(pr, tip, mbTree(mb.files, ['apps/a/src/f1.ts']));
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/holds an id the base branch's does not/);
+      expect(r.stderr).toMatch(/NEW vs the base branch's baseline/);
     });
     it('a PR that ADDS an id still fails', () => {
       const { mb, tip } = setup();

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { jobDataClass } from '../../apps/api/src/lib/jobs/job-data';
 import fs from 'node:fs';
 import path from 'node:path';
+import { expectNoStale, staleIsFailure } from '../helpers/ratchet';
 
 /**
  * Ruling CF-NOTIFY-1 (class sweep): a model whose WRITES moved to the Durable Object (`DO_WRITABLE_MODELS`) must have its
@@ -111,10 +112,21 @@ describe('readers of DO-writable models go through the repo (Ruling CF-NOTIFY-1)
       }
     const sorted = (o: Record<string, Record<string, number>>) =>
       Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
-    expect(
-      sorted(now),
-      'route a new reader through storeDb / storeRepo, or review it into the baseline with a kind and a reason'
-    ).toEqual(sorted(expected));
+    const msg =
+      'route a new reader through storeDb / storeRepo, or review it into the baseline with a kind and a reason';
+    // growth: a reader (file, model) that is new or above its recorded count always fails
+    const grew: string[] = [];
+    const shrunk: string[] = [];
+    for (const f of new Set([...Object.keys(now), ...Object.keys(expected)]))
+      for (const m of new Set([...Object.keys(now[f] ?? {}), ...Object.keys(expected[f] ?? {})])) {
+        const n = now[f]?.[m] ?? 0;
+        const was = expected[f]?.[m] ?? 0;
+        if (n > was) grew.push(`${f} ${m}: ${n} > baseline ${was}`);
+        if (n < was) shrunk.push(`${f} ${m}: ${n} < baseline ${was}`);
+      }
+    expect(grew, msg).toEqual([]);
+    if (staleIsFailure()) expect(sorted(now), msg).toEqual(sorted(expected));
+    else expectNoStale(shrunk, msg);
   });
 
   it('every baseline entry carries a real reason and its kind holds against the code', () => {

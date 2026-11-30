@@ -11,6 +11,7 @@
     "GET /auth/me/export",
     "POST /auth/me/erase",
     "POST /auth/me/close-account",
+    "GET /auth/me/closure-preview",
     "DELETE /auth/me"
   ],
   "mcpTool": null,
