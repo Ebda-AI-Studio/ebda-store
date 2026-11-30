@@ -119,6 +119,7 @@ export function ssrWithinLocalBudget(req: Request): boolean {
  * per isolate: 600/min/isolate (10/s, a store revalidating many pages at once stays under it; a runaway loop does not).
  * Never keyed on the egress address (every store shares it) and never exempt. Residual: N isolates each allow the cap.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/ssr-client-ip.test.ts
 export const SSR_BACKGROUND_PER_STORE_CAP = 600;
 export function ssrBackgroundOverCap(host: string | undefined): boolean {
   return bump(
