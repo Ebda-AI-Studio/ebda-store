@@ -140,4 +140,51 @@ describe.skipIf(e.E2E_DB === '1')('keep my plan clears the scheduled change, D1 
     expect(business.priceYearlyMinor).toBe(8_991_000);
     expect(body.data.billing.instapay.amountMinor).toBe(business.priceYearlyMinor);
   });
+  it('cancel at period end clears BOTH pending columns (the interval pick is not left to price a canceled plan)', async () => {
+    await e.PLATFORM_DB.prepare(
+      `UPDATE store_subscriptions SET cancel_at_period_end = 0, pending_plan_code = NULL, pending_billing_interval = NULL WHERE store_id = ?1`
+    )
+      .bind(storeId)
+      .run();
+    const pick = await call('POST', '/instapay-plan', { planCode: 'basic', interval: 'monthly' });
+    expect(pick.status, await pick.clone().text()).toBe(200);
+    expect(await subRow()).toMatchObject({
+      pending_plan_code: 'basic',
+      pending_billing_interval: 'monthly',
+    });
+    const cancel = await call('POST', '/cancel');
+    expect(cancel.status, await cancel.clone().text()).toBe(200);
+    expect(await subRow()).toMatchObject({
+      pending_plan_code: null,
+      pending_billing_interval: null,
+    });
+    const flag = await e.PLATFORM_DB.prepare(
+      'SELECT cancel_at_period_end AS c FROM store_subscriptions WHERE store_id = ?1'
+    )
+      .bind(storeId)
+      .first<{ c: number }>();
+    expect(flag?.c).toBe(1);
+  });
+
+  it('a card plan change after a stale InstaPay interval pick schedules the plan and drops the pick; the state shown follows', async () => {
+    await e.PLATFORM_DB.prepare(
+      `UPDATE store_subscriptions SET cancel_at_period_end = 0, provider = 'stub', provider_payment_method_ref = 'tok-resume',
+         billing_method = 'card', pending_plan_code = NULL, pending_billing_interval = 'monthly' WHERE store_id = ?1`
+    )
+      .bind(storeId)
+      .run();
+    const r = await call('POST', '/change-plan', { planCode: 'basic', expectedAmountMinor: 0 });
+    expect(r.status, await r.clone().text()).toBe(200);
+    expect(await subRow()).toMatchObject({
+      billing_interval: 'yearly',
+      pending_plan_code: 'basic',
+      pending_billing_interval: null,
+    });
+    const state = await call('GET', '/');
+    const body = (await state.json()) as {
+      data: { billing: { pendingBillingInterval: string | null; pendingPlanCode: string | null } };
+    };
+    expect(body.data.billing.pendingBillingInterval).toBeNull();
+    expect(body.data.billing.pendingPlanCode).toBe('basic');
+  });
 });

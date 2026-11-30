@@ -378,7 +378,7 @@ async function applyUpgradeSuccess(
         ),
         billingAnchorDay: now.getUTCDate(),
         trialEndsAt: null,
-        pendingPlanCode: null,
+        ...CLEAR_PENDING_PLAN_CHANGE,
         cancelAtPeriodEnd: false,
         dunningAttempts: 0,
         nextRetryAt: null,
@@ -394,7 +394,7 @@ async function applyUpgradeSuccess(
     data: {
       planCode: row.planCode,
       status: 'active',
-      pendingPlanCode: null,
+      ...CLEAR_PENDING_PLAN_CHANGE,
       cancelAtPeriodEnd: false,
       dunningAttempts: 0,
       nextRetryAt: null,
@@ -2113,7 +2113,8 @@ export async function changePlan(args: {
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { pendingPlanCode, cancelAtPeriodEnd: false },
+      // a card switch carries no interval: an earlier InstaPay interval pick dies with the schedule it belonged to
+      data: { ...CLEAR_PENDING_PLAN_CHANGE, pendingPlanCode, cancelAtPeriodEnd: false },
     })
   );
   return { mode: 'scheduled', effectiveAt: sub.currentPeriodEnd ?? now, planCode: plan.code };
