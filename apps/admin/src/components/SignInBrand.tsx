@@ -12,7 +12,6 @@ export function SignInBrand({ product: which = 'store' }: { product?: 'store' | 
   const isAr = useLocale() === 'ar';
   const p = which === 'chat' ? BRAND.productWhatsapp : BRAND.product;
   const name = isAr ? p.nameAr : p.nameEn;
-  // `null` = not resolved yet: keep the line's width (invisible store name) rather than show a name that may be wrong.
   const unresolved = which === null;
   return (
     <a
@@ -36,12 +35,12 @@ export function SignInBrand({ product: which = 'store' }: { product?: 'store' | 
         className="hidden dark:block"
         unoptimized
       />
-      <span
-        className={`whitespace-nowrap text-lg font-semibold text-foreground${unresolved ? ' invisible' : ''}`}
-        aria-hidden={unresolved || undefined}
-      >
-        {unresolved ? BRAND.product.nameEn : name}
-      </span>
+      {unresolved ? (
+        // Not known yet: no name at all (a Chat visitor must never see the Store first), only the line's reserved width.
+        <span aria-hidden="true" className="inline-block h-7 w-24" />
+      ) : (
+        <span className="whitespace-nowrap text-lg font-semibold text-foreground">{name}</span>
+      )}
     </a>
   );
 }

@@ -20,14 +20,16 @@ describe('SignInBrand lockup', () => {
     expect(a.getAttribute('href')).toMatch(/^https:\/\/ebda\.app/);
     expect(a.querySelectorAll('[data-mark]')).toHaveLength(2);
   });
-  it('English and Chat names; an unresolved product keeps the width but hides the name', () => {
+  it('English and Chat names; an unresolved product names no product (mark and reserved width only)', () => {
     locale.value = 'en';
     const en = render(<SignInBrand product="chat" />);
     expect(en.getByTestId('auth-lockup').textContent).toBe('Ebda Chat');
     cleanup();
     const pending = render(<SignInBrand product={null} />);
-    const name = pending.getByTestId('auth-lockup').querySelector('span.invisible');
-    expect(name?.getAttribute('aria-hidden')).toBe('true');
+    const lockup = pending.getByTestId('auth-lockup');
+    expect(lockup.textContent).toBe('');
+    expect(lockup.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+    expect(lockup.className).toContain('whitespace-nowrap');
     locale.value = 'ar';
   });
 });
