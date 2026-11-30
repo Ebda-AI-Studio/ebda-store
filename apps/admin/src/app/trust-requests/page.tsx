@@ -234,7 +234,7 @@ function Inner() {
                     <td className="pe-3 text-sm text-muted-foreground" dir="ltr">
                       {when(r.createdAt)}
                     </td>
-                    <td className="pe-3 text-xs text-muted-foreground" dir="ltr">
+                    <td className="pe-3 text-sm text-muted-foreground" dir="ltr">
                       {r.decidedAt ? when(r.decidedAt) : '—'}
                     </td>
                     <td>
