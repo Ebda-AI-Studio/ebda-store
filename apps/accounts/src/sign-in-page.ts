@@ -10,6 +10,7 @@
  * allowlist function (Ruling SIGNIN-RETURN-1, imported, not copied), and only the validated URL reaches the page.
  */
 import { BRAND, brandMarkSvg } from '../../../packages/shared/src/brand/index';
+import { LEGAL_DOC_TITLE, legalPolicyUrl } from '../../../packages/shared/src/legal/index';
 import { safeSignInReturn } from '../../admin/src/lib/sign-in-return';
 
 export type SignInLang = 'ar' | 'en';
@@ -40,6 +41,13 @@ const esc = (s: string): string =>
     /[&<>"']/g,
     ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!
   );
+
+/** Terms + Privacy links for the entry screens (LEGAL-FINAL-1130 G20); opens the marketing pages in a new tab. */
+export function legalNavHtml(lang: SignInLang): string {
+  const link = (key: 'terms' | 'privacy'): string =>
+    `<a href="${legalPolicyUrl(key, lang)}" target="_blank" rel="noopener noreferrer">${esc(LEGAL_DOC_TITLE[key][lang])}</a>`;
+  return `<nav class="legal" aria-label="${lang === 'ar' ? 'الوثائق القانونية' : 'Legal'}">${link('terms')}<span aria-hidden="true"> · </span>${link('privacy')}</nav>`;
+}
 
 const COPY = {
   ar: {
@@ -231,6 +239,7 @@ ${signupLinkHtml(c, product, returnTo, showChatSignup)}
 <p class="aside"><button type="button" class="link" id="mfa-back">${esc(c.back)}</button></p>
 </section>
 </main>
+${legalNavHtml(lang)}
 <footer>
 <span>© ${new Date().getUTCFullYear()} ${esc(company)}</span>
 <a href="${esc(`/login${carry(product, returnTo, { lang: other })}`)}" hreflang="${other}" lang="${other}">${esc(c.switchTo)}</a>
@@ -286,6 +295,8 @@ button[disabled]{opacity:.7;cursor:progress}
 .link{background:none;border:0;padding:0;color:var(--lift);font:inherit;text-decoration:underline;text-underline-offset:.22em;cursor:pointer;min-block-size:44px}
 .aside{margin:16px 0 0;font-size:.95rem}
 .alert{margin:0 0 16px;padding:12px 14px;border:1px solid #5c2b2b;background:#1f1213;color:var(--bad);border-radius:12px}
+nav.legal{max-inline-size:440px;inline-size:100%;margin-inline:auto;padding:0 16px;font-size:.875rem;display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
+nav.legal a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--lift);text-underline-offset:.22em}
 footer{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:.875rem;border-top:1px solid var(--line)}
 [hidden]{display:none!important}
 .hp{position:absolute;inset-inline-start:-9999px;inline-size:1px;block-size:1px;overflow:hidden}

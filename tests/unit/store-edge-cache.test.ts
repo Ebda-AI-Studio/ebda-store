@@ -268,7 +268,17 @@ describe('purge tag mapping and the resolver verdict', () => {
   it('maps store tags to epoch keys', () => {
     expect(epochKeysForTag(`products:${ID_A}`)).toEqual([`id/${ID_A}`]);
     expect(epochKeysForTag('store-domain:WWW.Shop.com')).toEqual(['host/shop.com']);
+    // myebda.com is trusted only with EBDA_STORE_ZONE_ENABLED=true (Ruling DOMAINS-1)
     expect(epochKeysForTag('store-slug:shop-a')).toEqual(['host/shop-a.ebda.app']);
+    process.env.EBDA_STORE_ZONE_ENABLED = 'true';
+    try {
+      expect(epochKeysForTag('store-slug:shop-a')).toEqual([
+        'host/shop-a.myebda.com',
+        'host/shop-a.ebda.app',
+      ]);
+    } finally {
+      delete process.env.EBDA_STORE_ZONE_ENABLED;
+    }
     expect(epochKeysForTag('store-domain:evil/../x')).toEqual(['all']);
     expect(epochKeysForTag('weird')).toEqual(['all']);
   });

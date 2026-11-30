@@ -21,6 +21,7 @@ import { useAuth } from '../../../../../lib/auth';
 import { apiGet, apiPost } from '../../../../../lib/api';
 import { productTextFields } from '../../../../../lib/product-payload';
 import { sanitizeReturnTo } from '../../../../../lib/return-to';
+import { primaryContentLang } from '../../../../../lib/primary-content-lang';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
 
@@ -65,7 +66,8 @@ export default function NewProductPage() {
   const [storeLang, setStoreLang] = useState<'ar' | 'en' | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [priceError, setPriceError] = useState<string | null>(null);
-  const arFirst = (storeLang ?? (uiLocale === 'ar' ? 'ar' : 'en')) === 'ar';
+  const arFirst =
+    primaryContentLang({ settings: { defaultLanguage: storeLang } }, uiLocale) === 'ar';
 
   const [formData, setFormData] = useState({
     name: '',

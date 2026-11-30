@@ -218,15 +218,19 @@ describe('brand disambiguation', () => {
   it('brandLine is the one agreed string', () => {
     expect(brandLine()).toBe('Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app)');
   });
-  it('JSON-LD names Ebda Store with Ebda AI Studio as parent, url ebda.app', () => {
+  it('JSON-LD names Ebda Store as a Brand of the one studio Organization (MKT-1130-SCHEMA-1)', () => {
     for (const locale of LOCALES) {
       const g = jsonLd(locale)['@graph'] as {
         '@type': string;
+        '@id'?: string;
         name?: string;
-        parentOrganization?: unknown;
+        brand?: { '@id': string };
       }[];
-      const brand = g.find(n => n.name === 'Ebda Store' && n['@type'] === 'Organization');
-      expect(brand?.parentOrganization).toBeTruthy();
+      const brand = g.find(n => n.name === 'Ebda Store' && n['@type'] === 'Brand');
+      expect(brand?.['@id']).toBeTruthy();
+      const orgs = g.filter(n => n['@type'] === 'Organization');
+      expect(orgs).toHaveLength(1);
+      expect(orgs[0]!.brand?.['@id']).toBe(brand!['@id']);
     }
   });
 });

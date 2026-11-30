@@ -9,6 +9,8 @@
 import { withStore, withUser } from '@ebda/database';
 import { storesForUser } from './identity-directory';
 import { getAccountsBrief } from './identity-client';
+import { AppError } from '../middleware/error-handler';
+import { assertStaffSecondFactor } from '../middleware/require-mfa';
 import { gateRead, inAccessScope, onAccessD1 } from '../services/platform/access-d1';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -37,7 +39,19 @@ function assertUuid(...ids: string[]): void {
 export async function memberRole(storeId: string, userId: string): Promise<MemberRole | null> {
   assertUuid(storeId, userId);
   const stores = await storesForUser(userId);
-  return stores.find(s => s.id === storeId)?.role ?? null;
+  const role = stores.find(s => s.id === storeId)?.role ?? null;
+  // AUTH-PASSKEY-1 (Ruling MFA-SCOPE-1): the Chat / WhatsApp-assistant staff path gets the same second-factor gate as the
+  // admin, Orders and MCP staff paths. A staff member with no enrolled factor is not a member here (callers answer FORBIDDEN);
+  // an unreadable account propagates as an error (fail closed, never a pass). Owners are untouched.
+  if (role === STAFF) {
+    try {
+      await assertStaffSecondFactor(undefined, userId);
+    } catch (e) {
+      if (e instanceof AppError && e.code === 'MFA_ENROLLMENT_REQUIRED') return null;
+      throw e;
+    }
+  }
+  return role;
 }
 
 /**

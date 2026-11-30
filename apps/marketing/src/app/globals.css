@@ -45,10 +45,7 @@ html {
 }
 body {
   margin: 0;
-  padding-bottom: var(
-    --ebda-consent-h,
-    0px
-  ); /* the docked cookie bar never covers the footer or a form control while it shows */
+  padding-bottom: var(--ebda-consent-h, 0px); /* the docked cookie bar never covers the footer or a form control while it shows */
   background: var(--canvas);
   color: var(--fg);
   font-family: var(--font-sans);
@@ -155,9 +152,7 @@ ol {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: var(
-    --canvas
-  ); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
+  background: var(--canvas); /* the same ground as the section under it, hairline below (MKT-DESIGN-V2) */
   border-bottom: 1px solid var(--line);
 }
 .header-row {
@@ -392,11 +387,6 @@ html[lang='en'] .wm-name {
 }
 /* The Menu's start button (an <a> in the pinned pair) is hidden only where the bar shows its own: chrome.css shows it
    (display:flex) up to 799px. The two ranges never overlap, so neither rule depends on which stylesheet loads last. */
-@media (min-width: 800px) {
-  .nav-menu .menu-start {
-    display: none;
-  }
-}
 .header-actions {
   display: flex;
   align-items: center;
@@ -405,6 +395,9 @@ html[lang='en'] .wm-name {
 }
 .lang-toggle,
 .link-login {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--fg);
   text-decoration: none;
   padding: 6px 4px;
@@ -545,13 +538,15 @@ html[lang='en'] .wm-name {
 }
 
 @media (max-width: 440px) {
-  /* The studio wordmark + search + menu leave no room for the start button (clipped 43px off-screen at 390, 25px at 360,
-     Ruling MKT-IMPECCABLE-3): on a phone it lives in the menu, and the page's own hero button is on the first screen. */
+  /* The gold CTA stays in the bar on a phone (brief v2.1 C2): the WhatsApp icon already left the bar, search steps into the Menu's
+     place by going away here (the page has its own search in the Menu), and the button is compact. */
   .header-actions .header-start {
+    padding: 0 12px;
+    font-size: 0.875rem;
+  }
+  .header-actions .hs {
     display: none;
   }
-  /* No .menu-start rule here: it is an <a> now, not a list row (a list-item display would be wrong for it), and
-     chrome.css already shows it as flex at every width up to 799px. */
 }
 
 @media (max-width: 400px) {
@@ -3312,6 +3307,115 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- "Ebda AI at work": the signature (real HTML UI, RTL-native, scroll-stepped) ----------
+   Silver = working, gold = done. Without scroll timelines, or under reduced motion, it is the finished state, static. Only
+   opacity and transform animate. */
+.aiw {
+  max-width: 640px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  overflow: hidden;
+}
+.aiw-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.aiw-steps {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0;
+}
+.aiw-step {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.aiw-step:last-child {
+  border-bottom: 0;
+}
+.aiw-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--gold);
+  background: var(--gold);
+}
+.aiw-dot::after {
+  content: '';
+  position: absolute;
+  inset: 2px 3px 3px;
+  border-inline-end: 2px solid var(--night);
+  border-bottom: 2px solid var(--night);
+  transform: rotate(40deg) scale(0.9);
+}
+.aiw-text {
+  font-size: 1rem;
+  color: var(--fg);
+}
+.aiw-t {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+@keyframes aiw-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes aiw-done {
+  from {
+    background: transparent;
+    border-color: #8a8579; /* silver: working */
+  }
+  to {
+    background: var(--gold);
+    border-color: var(--gold);
+  }
+}
+@keyframes aiw-tick {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .aiw-step {
+      animation: aiw-in linear both;
+      animation-timeline: view();
+      animation-range: entry calc(var(--i) * 8%) entry calc(40% + var(--i) * 8%);
+    }
+    .aiw-dot {
+      animation: aiw-done linear both;
+      animation-timeline: view();
+      animation-range: entry calc(30% + var(--i) * 10%) entry calc(60% + var(--i) * 10%);
+    }
+    .aiw-dot::after {
+      animation: aiw-tick linear both;
+      animation-timeline: view();
+      animation-range: entry calc(50% + var(--i) * 10%) entry calc(60% + var(--i) * 10%);
+    }
+  }
+}
+
 /* ---------- Ebda AI Studio home (Rulings MKT-HOME-1, BRAND-TECH-1): tech ground hero, light reading sections ---------- */
 .studio-home {
   --sh-rule: color-mix(in srgb, var(--gold) 55%, transparent);
@@ -3587,10 +3691,22 @@ html[lang='ar'] .sh-statement {
 .explore {
   margin-block: 2rem 0;
   text-align: start;
+  border-top: 1px solid var(--line);
+}
+/* two hairline rows (DESIGN v2.1 C3): a label, then 14px ink links; no pills, no underline until hover */
+.explore-row {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  gap: 0.25rem 1.5rem;
+  align-items: baseline;
+  padding-block: 0.75rem;
+  border-bottom: 1px solid var(--line);
 }
 .explore h3 {
-  font-size: 1rem;
-  margin: 1rem 0 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin: 0;
+  color: var(--muted);
 }
 .explore ul {
   display: grid;
@@ -3637,259 +3753,38 @@ html[lang='ar'] .sh-statement {
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 14px 12px;
-}
-.strip-logos img {
-  display: block;
-  height: 28px;
-  width: 96px; /* a fixed box, the logo contained inside: no layout shift when the images arrive */
-  object-fit: contain;
-  object-position: center;
-  opacity: 0.85;
-}
-.strip .muted {
-  margin: 0;
-}
-
-/* ---------- sticky mobile CTA (designer M1): below 900px only, after the hero ---------- */
-.sticky-cta {
-  display: none;
-}
-@media (max-width: 899px) {
-  .sticky-cta {
-    display: block;
-    position: fixed;
-    inset-inline: 16px;
-    /* docks above the cookie bar (it publishes its height as --ebda-consent-h while shown), never over it */
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--ebda-consent-h, 0px));
-    z-index: 40;
-    transform: translateY(140%);
-    opacity: 0;
-    pointer-events: none;
-    transition:
-      transform 0.3s var(--ease),
-      opacity 0.3s var(--ease);
-  }
-  .sticky-cta[data-show='true'] {
-    transform: none;
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .sticky-cta .btn {
-    width: 100%;
-    justify-content: center;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sticky-cta {
-    transition: none;
-  }
-}
-
-/* ---------- AI band (design v2): flat night band, the timeline beside a short heading ---------- */
-.ainative .section h2,
-.ainative h2 {
-  margin-bottom: 16px;
-}
-.ainative .lead {
-  margin-bottom: 0;
-}
-.pricing-saving {
-  max-width: 62ch;
-  margin: 0 0 32px;
-  color: var(--fg);
-  line-height: 1.7;
-}
-.ai-more {
-  margin-top: 8px;
-}
-/* AI tiles (approved audit S4): three before / after cards on the night band, hairline, no shadow, no gradient */
-.ai-tiles {
-  list-style: none;
-  margin: var(--space-6) 0 var(--space-3);
-  padding: 0;
-  display: grid;
-  gap: var(--space-4);
-}
-@media (min-width: 900px) {
-  .ai-tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-.ai-tiles > li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-}
-.ai-tiles h3 {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-.ai-ba {
-  display: grid;
-  gap: var(--space-3);
-}
-.ai-before,
-.ai-after {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-}
-.ai-before {
-  border: 1px dashed var(--line-strong);
-  color: var(--muted);
-}
-.ai-after {
-  border: 1px solid var(--gold);
-  color: var(--fg);
-}
-.ai-before p,
-.ai-after p {
-  margin: 0;
-  line-height: 1.6;
-}
-.ai-tag {
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--muted);
-}
-.ai-after .ai-tag {
-  color: var(--accent-text);
-}
-.ai-note {
-  margin: 0 0 var(--space-3);
-}
-.ai-more > summary {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  font-weight: 600;
-}
-
-/* ---------- scroll motion (Ahmad 2026-11-30: the store page should feel smoother) ----------
-   Scroll-DRIVEN, not scroll-handled: browsers with `animation-timeline: view()` run these on the scroll timeline with no
-   JS at all; the others get the same end state from one IntersectionObserver (ScrollFx in Motion.tsx).
-   Rules: opacity + a small translateY only (no layout, so CLS stays 0, and RTL needs no mirroring), 200-500 ms feel, staggered
-   by --i, never on the hero/LCP, nothing at all under prefers-reduced-motion, never per letter. */
-@keyframes rv-in {
-  from {
-    opacity: 0;
-    transform: translateY(24px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    [data-rv] {
-      animation: rv-in linear both;
-      animation-timeline: view();
-      animation-range: entry calc(min(var(--i, 0), 4) * 6%) entry
-        calc(50% + min(var(--i, 0), 4) * 6%);
-    }
-    @media (scripting: enabled) {
-      .story {
-        animation: story-p linear both;
-        animation-timeline: view();
-        animation-range: cover calc(100svh - var(--sticky-h)) cover calc(100% - 100svh);
-      }
-    }
-  }
-  @supports not (animation-timeline: view()) {
-    html.rv-js [data-rv] {
-      opacity: 0;
-      transform: translateY(24px);
-      transition:
-        opacity 0.45s var(--ease) calc(min(var(--i, 0), 4) * 70ms),
-        transform 0.45s var(--ease) calc(min(var(--i, 0), 4) * 70ms);
-    }
-    html.rv-js [data-rv].rv-in {
-      opacity: 1;
-      transform: none;
-    }
-  }
-}
-
-/* ---------- /store trust strip: payment row + shipping row under the hero (design v2.1 B2) ---------- */
-.strip-row {
-  display: grid;
-  gap: 8px 24px;
-  align-items: center;
-  padding-block: 8px;
-}
-@media (min-width: 900px) {
-  .strip-row {
-    grid-template-columns: 5rem 1fr;
-  }
-}
-.strip-row .strip-label {
-  margin: 0;
-  font-weight: 600;
-  color: var(--fg);
-}
-.strip-row .strip-logos {
-  margin: 0;
-}
-
-/* ---------- /store templates: five real storefront crops, each links to its live demo store ---------- */
-.templates {
+  gap: 0 1.5rem;
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: 32px 20px;
 }
-@media (min-width: 640px) {
-  .templates {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (min-width: 1040px) {
-  .templates {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .templates > li {
-    grid-column: span 2;
-  }
-  .templates > li:nth-child(n + 4) {
-    grid-column: span 3;
-  }
-}
-.template {
-  display: grid;
-  gap: 4px;
-  color: inherit;
+.explore a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.875rem;
+  color: var(--fg);
   text-decoration: none;
 }
-.template-name {
-  font-size: 1.2rem;
-  font-weight: 600;
-}
-.template-kind {
-  color: var(--muted);
-}
-.template-live {
-  margin-top: 6px;
-  color: var(--accent-text);
-  font-weight: 600;
+.explore a:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.template:hover .template-live {
-  color: var(--fg);
+@media (max-width: 640px) {
+  .explore-row {
+    grid-template-columns: 1fr;
+  }
+  .explore ul {
+    gap: 0 1.25rem;
+  }
 }
-.chat-line {
-  margin: 20px 0 0;
+
+/* the cookie bar is fixed to the bottom edge: the page reserves its height (published by the tracker as --ebda-consent-h) so it never covers
+   the last content row, a sticky action or a form's submit and consent controls (Ahmad 2026-11-30) */
+body {
+  padding-bottom: var(--ebda-consent-h, 0px);
 }
 
 /* ---------- System journey (design v2.1; mirrors foundation `.ebda-journey`): the hero visual, never a demo-store screenshot ---------- */
@@ -4029,89 +3924,5 @@ html[lang='ar'] .sh-statement {
   .jr-line {
     animation: none;
     transform: none;
-  }
-}
-
-/* no one-word last lines in running copy (impeccable straggler) */
-p,
-dd,
-li {
-  text-wrap: pretty;
-}
-
-/* hero phone (Ruling STORE-IPHONE-1): desktop only, the finished store in the same iPhone the story below builds */
-.hero-visual {
-  display: none;
-}
-@media (min-width: 900px) {
-  .hero-visual {
-    display: grid;
-    align-items: center;
-    justify-items: start;
-    padding-inline-start: clamp(0px, 3vw, 48px);
-  }
-  .hero-phone {
-    --w: min(300px, calc((100svh - 190px) / 2.07));
-  }
-}
-
-/* monthly / yearly switch (approved audit S6): the section carries data-billing, the cards hold both prices */
-.billing {
-  display: inline-flex;
-  gap: var(--space-1);
-  margin: 0 0 var(--space-5);
-  padding: var(--space-1);
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--panel);
-}
-.billing button {
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-.billing button[aria-checked='true'] {
-  background: var(--fg);
-  color: var(--canvas);
-}
-.billing-save {
-  margin-inline-start: var(--space-2);
-  font-size: var(--text-min);
-  color: var(--accent-text);
-}
-.billing button[aria-checked='true'] .billing-save {
-  color: var(--lift);
-}
-[data-bill='year'] {
-  display: none;
-}
-#pricing[data-billing='year'] [data-bill='year'] {
-  display: inline;
-}
-#pricing[data-billing='year'] [data-bill='month'] {
-  display: none;
-}
-
-/* the story's --p on the scroll timeline (browsers with `animation-timeline: view()`; the others get --p from StoryScroll's rAF fallback).
-   Registered as a number so it interpolates; it lives on .story and inherits to the frames, phone, steps and toasts, which turn it into opacity and
-   transform only. The range is the pinned stretch: from the story's top reaching the pinned header (cover 100svh - --sticky-h) to its bottom
-   reaching the viewport bottom (cover 100% - 100svh), whatever the story's height is. Reduced motion / no JS = the finished store in flow (--p: 1). */
-@property --p {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 1;
-}
-@keyframes story-p {
-  from {
-    --p: 0;
-  }
-  to {
-    --p: 1;
   }
 }

@@ -161,7 +161,7 @@ EOF
   "name": "ebda-$app",
   "main": "${MAIN_ENTRY}",
   "compatibility_date": "${COMPAT_DATE}",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
 ${ROUTES_JSON}
   "version_metadata": { "binding": "CF_VERSION_METADATA" },

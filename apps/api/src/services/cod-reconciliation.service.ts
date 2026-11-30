@@ -8,6 +8,11 @@
  */
 import { prisma } from '@ebda/database';
 import { storeDb, storeStock } from '../lib/repo-factory';
+import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
+import { inngest } from '../lib/inngest/client';
+import logger from '../lib/logger';
+import { sendAlert } from './alerts.service';
+import { alertCodRepost } from '../lib/accounting/cod-repost-alerts';
 import { AppError } from '../middleware/error-handler';
 import {
   parseSettlementCsv,
@@ -88,7 +93,14 @@ export class CodReconciliationService {
       );
     }
     if (parsed.rows.length === 0) {
-      return { inserted: 0, duplicates: 0, unmatched: 0, rejected: parsed.rejected };
+      return {
+        inserted: 0,
+        duplicates: 0,
+        unmatched: 0,
+        settled: [],
+        flagged: [],
+        rejected: parsed.rejected,
+      };
     }
 
     // A store on its Durable Object keeps its remittance lines there, beside the shipments they reference (Ruling CF-R7-2):
@@ -108,6 +120,53 @@ export class CodReconciliationService {
           remittedAt: x.remittedAt,
         })),
       });
+      // S3-O7: the same post-payment fan-out as a COD order paid on delivery (journal posting); idempotent per order.
+      // Deferred to the request's commit (a scope exists on the route) and awaited, so it is neither fired inside an open
+      // transaction nor dropped when the response returns (same as order.service's codCollectedOnDelivery).
+      await Promise.all(
+        r.settled.map(o =>
+          deferAfterTenantCommit('cod.statementSettled', () =>
+            inngest.send({
+              name: 'order/created',
+              data: { orderId: o.orderId, storeId, paymentMethod: 'cod', locale: undefined },
+            })
+          ).catch((err: unknown) =>
+            logger.error({ err, orderId: o.orderId }, '[cod-statement] fan-out enqueue failed')
+          )
+        )
+      );
+      // The statement lines are booked either way (an external money fact is never refused). What the ledger could not take
+      // is alerted (counts and codes only, never row content) and the response says truthfully that posting is pending.
+      const j = r.journal;
+      const store = { id: storeId, name: storeId };
+      if (j.skipped === 'post_failed')
+        void sendAlert({
+          level: 'p1',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.journal.pending',
+          title: 'Courier statement booked but NOT in the ledger yet',
+          body: `${j.lineCount} remittance line(s) from ${carrier} are recorded but have no journal entry (${j.skipped}${j.errorCode ? ` ${j.errorCode}` : ''}). They are retried by the next import and the nightly close.`,
+        });
+      else if (j.skipped === 'accounting_disabled')
+        void sendAlert({
+          level: 'info',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.accounting.disabled',
+          title: 'Courier statement imported while accounting is off',
+          body: `${j.lineCount} remittance line(s) from ${carrier} are recorded but not in the ledger because accounting is off for this store. They are NOT posted retroactively: lines created before the ledger started are reported, never posted.`,
+        });
+      if (r.heldDuplicates.length > 0)
+        void sendAlert({
+          level: 'info',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.suspected.duplicate',
+          title: 'Courier statement lines look like duplicates',
+          body: `${r.heldDuplicates.length} line(s) from ${carrier} repeat an earlier line (${r.heldDuplicates.filter(h => !h.matched).length} match no shipment). They are posted as unapplied receipts for review, not applied to an order.`,
+        });
+      await alertCodRepost(store, r.reposted);
       return { ...r, rejected: parsed.rejected };
     }
 
@@ -140,6 +199,9 @@ export class CodReconciliationService {
       inserted: created.count,
       duplicates: parsed.rows.length - created.count,
       unmatched: parsed.rows.filter(r => !byTracking.has(r.trackingNumber)).length,
+      // S3-O7 settles on the StoreDO only (Postgres is removed in production); the same shape keeps the two backends in parity
+      settled: [],
+      flagged: [],
       rejected: parsed.rejected,
     };
   }

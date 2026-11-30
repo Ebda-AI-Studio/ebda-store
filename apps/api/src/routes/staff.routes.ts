@@ -29,6 +29,7 @@ import { RESET_TOKEN_TTL_MINUTES, storeAppOrigin } from '../services/auth.servic
 import { sendStaffInviteEmail } from '../services/platform-mailer';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { listStaffWithUsers, removeStaffFromStore } from '../services/staff-members.service';
+import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import logger from '../lib/logger';
 
 const router = Router({ mergeParams: true });
@@ -179,9 +180,13 @@ router.post(
                 },
               })
             );
-          // The Postgres profile row is a shadow of the identity (never authoritative). After the cutover it must not
-          // block the invite when Postgres is down; the identity service already holds the account.
-          if (d1Access)
+          // The Postgres profile row is a shadow of the identity (never authoritative). On the deployed Worker there is no
+          // Postgres at all (NZ-D23, same rule as identity-shadow.ts): the identity service holds the whole account and the
+          // membership row below is D1, so the write is SKIPPED, not attempted-and-swallowed (an attempt raises the
+          // POSTGRES_REMOVED P1 on every first invite). After the cutover with Postgres present it must not block the invite.
+          if (postgresRemovedOnThisWorker()) {
+            // nothing to write: no profile table on this runtime
+          } else if (d1Access)
             await createShadow().catch(err =>
               logger.warn({ err: (err as Error).message }, 'staff shadow profile not written')
             );
@@ -243,6 +248,7 @@ router.post(
           });
         });
         const token = signStaffInviteToken({ email: inviteEmail, storeId, jti: inviteId });
+        let mailFailed = false;
         await sendStaffInviteEmail(
           {
             email: input.email,
@@ -254,7 +260,26 @@ router.post(
             expiresInMinutes: STAFF_INVITE_TTL_MINUTES,
           },
           'ar'
-        ).catch(err => logger.error({ err }, 'staff-invite acceptance mail failed'));
+        ).catch(err => {
+          mailFailed = true;
+          logger.error({ err }, 'staff-invite acceptance mail failed');
+        });
+        if (mailFailed) {
+          // Never leave a pending row whose link was never delivered: revoke it (retry = invite again) and tell the owner.
+          await inAccessScope(storeId, tx =>
+            tx.staffInvite.updateMany({
+              where: { id: inviteId, storeId, status: 'pending' },
+              data: { status: 'revoked', decidedAt: new Date() },
+            })
+          ).catch(err =>
+            logger.error({ err, inviteId }, 'staff-invite: could not revoke undelivered invite')
+          );
+          throw new AppError(
+            502,
+            'INVITE_EMAIL_FAILED',
+            'The invitation e-mail could not be sent. Try again in a moment.'
+          );
+        }
         await auditLog({
           action: 'staff.invited',
           userId: req.user!.userId,
@@ -324,13 +349,19 @@ router.post(
       void deferAfterTenantCommit(
         'staff.invite.notify',
         async () => {
-          // Language is a nicety: a failed profile read (Postgres down after the cutover) falls back to the default.
-          const existingUser = await withUser(staffUser.id, tx =>
-            tx.user.findUnique({ where: { id: staffUser.id }, select: { language: true } })
-          ).catch(() => null);
-          const language = (existingUser?.language as 'en' | 'ar' | undefined) ?? undefined;
           // A brand-new account already received its invitation (with the set-password code) from the identity service.
           if (staffUser.created) return;
+          // Language is a nicety. Without Postgres (the Worker) it comes from the identity service, which owns the account;
+          // a failed read (Postgres down after the cutover) falls back to the default.
+          const language = (
+            postgresRemovedOnThisWorker()
+              ? (await getAccountState(staffUser.id).catch(() => null))?.language
+              : (
+                  await withUser(staffUser.id, tx =>
+                    tx.user.findUnique({ where: { id: staffUser.id }, select: { language: true } })
+                  ).catch(() => null)
+                )?.language
+          ) as 'en' | 'ar' | undefined;
           const setPasswordUrl = null;
           await sendStaffInviteEmail(
             {
@@ -426,6 +457,8 @@ router.delete(
   '/invites/:inviteId',
   authenticate,
   requireMfaEnrolled, // BE:S-11
+  // Removing access (and revoking an invite) is a credential-class change: not from an impersonated session, like adding staff.
+  rejectImpersonated,
   requireRecentLogin, // TEN-4: credential-class change needs a recent sign-in
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -462,6 +495,8 @@ router.delete(
   '/:userId',
   authenticate,
   requireMfaEnrolled, // BE:S-11
+  // Removing access (and revoking an invite) is a credential-class change: not from an impersonated session, like adding staff.
+  rejectImpersonated,
   requireRecentLogin, // TEN-4: credential-class change needs a recent sign-in
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
