@@ -19,6 +19,7 @@ export function PaneToggleButton({
   rtl,
   label,
   shortcut,
+  controls,
   onClick,
   className = '',
 }: {
@@ -28,6 +29,8 @@ export function PaneToggleButton({
   label: string;
   /** The key that does the same thing, shown in the tooltip and exposed as aria-keyshortcuts. */
   shortcut: string;
+  /** id of the pane this button folds / unfolds (aria-controls). */
+  controls: string;
   onClick: () => void;
   className?: string;
 }) {
@@ -46,6 +49,8 @@ export function PaneToggleButton({
       variant={mode === 'open' ? 'outline' : 'ghost'}
       size="icon-sm"
       aria-label={label}
+      aria-controls={controls}
+      aria-expanded={mode === 'close'}
       aria-keyshortcuts={shortcut}
       title={`${label} (${shortcut})`}
       data-testid={`pane-${mode}-${side}`}

@@ -154,6 +154,8 @@ describe('ResizablePane folded (B5.3)', () => {
     expect(asideOf().className).toContain('lg:w-0');
     expect(asideOf().className).not.toContain('lg:w-[var(--pane-w)]');
     expect(asideOf().className).toContain('lg:invisible');
+    // mounted folded (saved choice / laptop default): no transition, so nothing animates shut on load
+    expect(asideOf().className).not.toContain('transition');
     expect(screen.queryByTestId('pane-resizer-end')).toBeNull();
   });
 

@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 /**
  * B5.3 pane folding: saved choice persists (and a throwing localStorage never breaks it), the laptop default
- * applies only without a saved choice, `[` / `]` fold the panes but never while typing, and selecting a
- * section unfolds the settings pane.
+ * applies on the FIRST render and only without a saved choice, `[` / `]` fold the panes but never while typing,
+ * composing, repeating or over a dialog, selecting a section unfolds the settings pane, and focus follows the
+ * fold (never lost to <body>) with aria-expanded / aria-controls on the buttons.
  */
+import React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, renderHook } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { usePaneFold } from './use-pane-fold';
+import { PaneToggleButton } from '../_components/PaneToggleButton';
 import { laptopDefaultCollapsed, readPaneCollapsed, writePaneCollapsed } from './pane-width';
 
 function storage(throwing = false) {
@@ -27,12 +30,17 @@ function storage(throwing = false) {
 }
 const setWidth = (w: number) =>
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
+const key = (el: Element | Document, init: KeyboardEventInit) =>
+  act(() => void fireEvent.keyDown(el, init));
 
 beforeEach(() => {
   storage();
   setWidth(1512);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  document.body.innerHTML = '';
+});
 
 describe('laptopDefaultCollapsed', () => {
   const base = { windowWidth: 1280, device: 'desktop' as const, hasSelection: false };
@@ -69,14 +77,23 @@ describe('usePaneFold', () => {
     renderHook(({ s }) => usePaneFold(s, () => 'desktop'), { initialProps: { s: sel } });
 
   it('opens both panes on a 1512 window', () => {
-    const { result } = mount();
-    expect(result.current.folded).toEqual({ start: false, end: false });
+    expect(mount().result.current.folded).toEqual({ start: false, end: false });
   });
 
-  it('starts the settings pane folded on a 1280 laptop, and the saved choice wins', () => {
+  it('the laptop rule is already in the FIRST render (no open-then-shut flash)', () => {
     setWidth(1280);
-    expect(mount().result.current.folded).toEqual({ start: false, end: true });
-    cleanup();
+    const seen: boolean[] = [];
+    function Probe() {
+      seen.push(usePaneFold(null, () => 'desktop').folded.end);
+      return null;
+    }
+    render(<Probe />);
+    expect(seen[0]).toBe(true);
+    expect(seen.every(Boolean)).toBe(true);
+  });
+
+  it('a saved choice wins over the laptop default', () => {
+    setWidth(1280);
     writePaneCollapsed('end', false);
     expect(mount().result.current.folded.end).toBe(false);
     cleanup();
@@ -86,7 +103,7 @@ describe('usePaneFold', () => {
     expect(mount().result.current.folded).toEqual({ start: true, end: true });
   });
 
-  it('toggle saves the choice; a blocked storage still folds for the session', () => {
+  it('toggle saves the choice once, outside any state updater; blocked storage still folds', () => {
     const m = storage();
     const { result } = mount();
     act(() => result.current.toggle('start'));
@@ -101,29 +118,43 @@ describe('usePaneFold', () => {
 
   it('[ and ] toggle the sections and settings panes', () => {
     const { result } = mount();
-    act(() => void fireEvent.keyDown(document.body, { key: '[' }));
+    key(document.body, { key: '[' });
     expect(result.current.folded).toEqual({ start: true, end: false });
-    act(() => void fireEvent.keyDown(document.body, { key: ']' }));
+    key(document.body, { key: ']' });
     expect(result.current.folded).toEqual({ start: true, end: true });
-    act(() => void fireEvent.keyDown(document.body, { key: '[' }));
+    key(document.body, { key: '[' });
     expect(result.current.folded.start).toBe(false);
   });
 
-  it('ignores the shortcuts while typing in a field, with a modifier, or on a phone', () => {
+  it('ignores the shortcuts in fields, editors, IME, repeat, modifiers, phones and over a dialog', () => {
     const { result } = mount();
-    const input = document.createElement('input');
-    const area = document.createElement('textarea');
-    const edit = document.createElement('div');
-    edit.setAttribute('contenteditable', 'true');
-    document.body.append(input, area, edit);
-    for (const el of [input, area, edit]) act(() => void fireEvent.keyDown(el, { key: '[' }));
-    act(() => void fireEvent.keyDown(document.body, { key: '[', metaKey: true }));
-    setWidth(390);
-    act(() => void fireEvent.keyDown(document.body, { key: ']' }));
+    const mk = (tag: string, attrs: Record<string, string> = {}) => {
+      const el = document.createElement(tag);
+      for (const k in attrs) el.setAttribute(k, attrs[k]);
+      document.body.append(el);
+      return el;
+    };
+    const blockers = [
+      mk('input'),
+      mk('textarea'),
+      mk('select'),
+      mk('div', { contenteditable: 'true' }),
+      mk('div', { contenteditable: 'plaintext-only' }),
+      mk('div', { contenteditable: '' }),
+      mk('div', { role: 'textbox' }),
+    ];
+    for (const el of blockers) key(el, { key: '[' });
+    key(document.body, { key: '[', isComposing: true });
+    key(document.body, { key: '[', repeat: true });
+    key(document.body, { key: '[', metaKey: true });
     expect(result.current.folded).toEqual({ start: false, end: false });
-    input.remove();
-    area.remove();
-    edit.remove();
+    const dlg = mk('div', { 'aria-modal': 'true' });
+    key(document.body, { key: '[' });
+    expect(result.current.folded.start).toBe(false);
+    dlg.remove();
+    setWidth(390);
+    key(document.body, { key: ']' });
+    expect(result.current.folded).toEqual({ start: false, end: false });
   });
 
   it('selecting a section unfolds the settings pane without saving', () => {
@@ -134,5 +165,77 @@ describe('usePaneFold', () => {
     rerender({ s: 'sec-1' });
     expect(result.current.folded.end).toBe(false);
     expect(m.has('ebda.builder.pane.end.collapsed')).toBe(false);
+  });
+});
+
+describe('fold buttons: aria and focus', () => {
+  function Shell() {
+    const { folded, toggle } = usePaneFold(null, () => 'desktop');
+    return (
+      <div dir="ltr">
+        <aside id="sections" data-resizable-pane="start">
+          <PaneToggleButton
+            mode="close"
+            side="start"
+            rtl={false}
+            label="Close sections"
+            shortcut="["
+            controls="sections"
+            onClick={() => toggle('start')}
+          />
+        </aside>
+        <main>
+          {folded.start && (
+            <PaneToggleButton
+              mode="open"
+              side="start"
+              rtl={false}
+              label="Open sections"
+              shortcut="["
+              controls="sections"
+              onClick={() => toggle('start')}
+            />
+          )}
+          <input data-testid="field" />
+        </main>
+      </div>
+    );
+  }
+
+  it('close = aria-expanded true, open = false, both aria-controls the pane id', () => {
+    render(<Shell />);
+    const close = screen.getByTestId('pane-close-start');
+    expect(close.getAttribute('aria-expanded')).toBe('true');
+    expect(close.getAttribute('aria-controls')).toBe('sections');
+    fireEvent.click(close);
+    const open = screen.getByTestId('pane-open-start');
+    expect(open.getAttribute('aria-expanded')).toBe('false');
+    expect(open.getAttribute('aria-controls')).toBe('sections');
+  });
+
+  it('after closing, focus lands on the open button; after opening, back on the close button', () => {
+    render(<Shell />);
+    screen.getByTestId('pane-close-start').focus();
+    fireEvent.click(screen.getByTestId('pane-close-start'));
+    expect(document.activeElement).toBe(screen.getByTestId('pane-open-start'));
+    fireEvent.click(screen.getByTestId('pane-open-start'));
+    expect(document.activeElement).toBe(screen.getByTestId('pane-close-start'));
+  });
+
+  it('the [ key moves focus too when it was inside the pane, but leaves focus elsewhere alone', () => {
+    render(<Shell />);
+    screen.getByTestId('pane-close-start').focus();
+    key(document.activeElement!, { key: '[' });
+    expect(document.activeElement).toBe(screen.getByTestId('pane-open-start'));
+    fireEvent.click(screen.getByTestId('pane-open-start'));
+    const field = screen.getByTestId('field');
+    cleanup();
+    render(<Shell />);
+    const f2 = screen.getByTestId('field');
+    f2.focus();
+    expect(field).toBeTruthy();
+    // typing field: shortcut ignored entirely, focus stays
+    key(f2, { key: '[' });
+    expect(document.activeElement).toBe(f2);
   });
 });

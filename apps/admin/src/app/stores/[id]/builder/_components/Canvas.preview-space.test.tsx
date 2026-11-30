@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { BUILDER_PROTOCOL, layoutToDefinition, resolveLayoutSettings } from '@ebda/shared';
 
 vi.mock('next-intl', () => {
@@ -90,28 +90,33 @@ describe('fit readout', () => {
     mount();
     expect(region().className).toContain('overflow-x-hidden');
     expect(region().className).not.toContain('overflow-x-auto');
-    fireEvent.click(screen.getByTestId('canvas-zoom'));
-    expect(screen.getByRole('menu')).toBeTruthy();
     fireEvent.click(screen.getByTestId('zoom-100'));
-    expect(screen.queryByRole('menu')).toBeNull();
     expect(region().className).toContain('overflow-x-auto');
     expect(region().dataset.zoom).toBe('100');
     expect(screen.getByTestId('canvas-zoom').textContent).toBe('100%');
-    fireEvent.click(screen.getByTestId('canvas-zoom'));
     fireEvent.click(screen.getByTestId('zoom-fit'));
     expect(region().className).toContain('overflow-x-hidden');
     expect(screen.getByTestId('canvas-zoom').textContent).toBe('63%');
     clientWidth = 1480;
   });
 
-  it('the menu offers Fit (checked by default) and 100%, and Escape closes it', () => {
+  it('is a labelled group of two toggle buttons (Fit pressed by default), keyboard-operable', async () => {
     mount();
-    fireEvent.click(screen.getByTestId('canvas-zoom'));
-    const items = screen.getAllByRole('menuitemradio');
-    expect(items.map(i => i.textContent)).toEqual(['zoomFit', '100%']);
-    expect(items[0].getAttribute('aria-checked')).toBe('true');
-    fireEvent.keyDown(document, { key: 'Escape' });
+    const group = screen.getByRole('group');
+    expect(group.getAttribute('aria-label')).toBe('zoomLabel');
+    const [fit, full] = within(group).getAllByRole('button');
+    expect(fit.textContent).toBe('zoomFit');
+    expect(full.textContent).toBe('100%');
+    expect(fit.getAttribute('aria-pressed')).toBe('true');
+    expect(full.getAttribute('aria-pressed')).toBe('false');
+    // plain buttons: reachable by Tab and activated by Enter / Space (native), no hidden popup
+    expect(full.tabIndex).toBe(0);
     expect(screen.queryByRole('menu')).toBeNull();
+    full.focus();
+    fireEvent.click(full); // what Enter / Space dispatch on a native button
+    expect(full.getAttribute('aria-pressed')).toBe('true');
+    expect(fit.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(full);
   });
 });
 
@@ -139,6 +144,9 @@ describe('preview loading and failure', () => {
     const before = r.container.querySelector('iframe');
     fireEvent.click(screen.getByTestId('canvas-retry'));
     expect(r.container.querySelector('iframe')).not.toBe(before);
+    // a cache-busting param on the retry URL; the first load has none
+    expect(before!.getAttribute('src')).not.toContain('_retry');
+    expect(r.container.querySelector('iframe')!.getAttribute('src')).toContain('_retry=1');
     expect(screen.getByTestId('canvas-skeleton')).toBeTruthy();
     expect(screen.queryByTestId('canvas-failed')).toBeNull();
     ready();

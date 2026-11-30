@@ -729,6 +729,7 @@ export function BuilderEditor({
           rtl={locale === 'ar'}
           label={t('panes.closeStart')}
           shortcut="["
+          controls="builder-sections-pane"
           onClick={() => togglePane('start')}
           className="mx-1"
         />
@@ -916,6 +917,7 @@ export function BuilderEditor({
           rtl={locale === 'ar'}
           label={t('panes.closeEnd')}
           shortcut="]"
+          controls="builder-settings"
           onClick={() => togglePane('end')}
         />
       </div>
@@ -1176,6 +1178,7 @@ export function BuilderEditor({
           {...PANE_BOUNDS.start}
           label={t('panes.resizeStart')}
           asideRef={startRef}
+          id="builder-sections-pane"
           collapsed={folded.start}
           aria-label={t('panes.start')}
           className={`${drawer === 'start' ? 'absolute inset-y-0 start-0 z-20 flex w-80 max-w-[85vw] shadow-xl' : 'hidden'} flex-col border-e border-border bg-card lg:relative lg:flex lg:shadow-none`}
@@ -1198,8 +1201,9 @@ export function BuilderEditor({
                 rtl={locale === 'ar'}
                 label={t(side === 'start' ? 'panes.openStart' : 'panes.openEnd')}
                 shortcut={side === 'start' ? '[' : ']'}
+                controls={side === 'start' ? 'builder-sections-pane' : 'builder-settings'}
                 onClick={() => togglePane(side)}
-                className={`absolute top-2 z-10 ${side === 'start' ? 'start-2' : 'end-2'}`}
+                className={`absolute top-1 z-10 ${side === 'start' ? 'start-2' : 'end-2'}`}
               />
             ))}
           <Canvas
