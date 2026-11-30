@@ -159,11 +159,12 @@ describe('manifest — API manifest branch picks the Arabic members under ar (#2
 // to the per-IP store-miss budget. The URL is checked against the API's generated route table, not against a string typed here.
 describe('manifest — the per-store manifest is fetched from a route the API really serves', () => {
   it('GET <API>/stores/public/<storeId>/manifest.json, which is in the route table', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { resolve } = await import('node:path');
-    const routes = JSON.parse(
-      readFileSync(resolve(__dirname, '../../../../api/workers-test/route-table.json'), 'utf8')
-    ) as string[];
+    // Non-literal specifier: the helper imports the API router (`@api/routes`), which the web tsconfig has no path for; vitest resolves it.
+    const helper = '../../../../../tests/helpers/route-table';
+    const { buildRouteTable } = (await import(/* @vite-ignore */ helper)) as {
+      buildRouteTable: () => Promise<string[]>;
+    };
+    const routes = await buildRouteTable();
     storeRef.current = makeStore();
     cookieRef.lang = 'en';
     const spy = vi.fn(async () => ({ ok: false }));

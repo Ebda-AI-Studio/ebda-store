@@ -2,8 +2,10 @@
 // Mechanical slop guards with a baseline that can only shrink (os/standard/pr-quality.md).
 //   rules: no-any | no-console | todo-no-issue | emoji-copy | duplicate-helper | unused-export
 // Every violation gets a stable id (rule|file|content-hash, NOT a line number). The baseline is the set of ids that existed when
-// the guard was adopted. A PR fails when it adds an id the baseline lacks, and ALSO when the baseline holds an id that no longer
-// exists (a fixed violation must leave the baseline in the same PR, so its slot cannot be reused by a later regression).
+// the guard was adopted. A PR fails when it adds an id the baseline lacks. Ruling RATCHET-ADDONLY-1: a STALE baseline id (a violation that
+// no longer exists) is only a notice on a PR; it fails with --strict-stale (or RATCHET_STRICT_STALE=1), which the nightly baseline-shrink job
+// runs before it rewrites the baseline with --update. In --base-root mode the PR's own copy of the baseline is no longer judged: the PR's
+// ACTUAL violations are judged against the BASE branch's baseline, so a PR can neither be failed by, nor hide behind, its own baseline edits.
 //   node slop-guard.mjs [--root DIR] [--config FILE] [--baseline FILE] [--update] [--list]
 //   --update  rewrite the baseline to the current set; REFUSES when that would add an id
 //   --base-root DIR  (CI) DIR is a checkout of the BASE branch. The guard code runs from DIR, the PR is only scanned (--root). The ratchet is
@@ -25,7 +27,7 @@
 //   duplicate-helper has its own narrow escape (Ruling SLOP-TWIN-1): `// pq-allow(duplicate-helper): twin of <path>` above BOTH copies, each pointing at the
 //   other; honoured only while the twin file exists, has the same function with an identical body, and points back.
 import { readFileSync, readdirSync, lstatSync, existsSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve, sep, isAbsolute, posix } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
@@ -112,7 +114,7 @@ function functions(text) {
   return allFunctions(text).filter((f) => f.len >= 160 && f.nlines >= 5 && !FRAMEWORK.has(f.name));
 }
 
-export function scan({ root, config = {} }) {
+export function scan({ root, config = {}, baseRoot = null }) {
   const roots = config.roots ?? ['apps', 'packages', 'src'];
   const fw = new Set([...FRAMEWORK, ...(config.frameworkExports ?? [])]);
   const viol = new Map(); // id -> description
@@ -160,7 +162,7 @@ export function scan({ root, config = {} }) {
     }
   }
 
-  const waived = vendoredExemption(root, config);
+  const waived = vendoredExemption(root, config, baseRoot);
   if (waived.dir) {
     for (const id of [...viol.keys()]) if (id.startsWith('unused-export|') && id.split('|')[1].startsWith(`${waived.dir}/`)) viol.delete(id);
   } else if ((config.ruleExemptions ?? []).length) {
@@ -254,11 +256,32 @@ function* filesUnder(root, dir) {
  * Valid only when: exactly one entry { rule: 'unused-export', path === foundation.lock.json "dir", reason, requires === the lock's parity test and it
  * exists }, AND every file the lock names under `dir` has the locked sha256, AND no file under `dir` is outside the lock.
  */
-export function vendoredExemption(root, config = {}) {
+/** A lock-supplied relative path is data from the PR: reject absolute, backslash, empty and any `..` segment before it touches the file system. */
+function safeRel(rel) {
+  if (typeof rel !== 'string' || rel === '' || isAbsolute(rel) || rel.includes('\\') || rel.includes('\0')) return false;
+  const n = posix.normalize(rel);
+  return !(n === '..' || n.startsWith('../') || n.split('/').includes('..')) && !isAbsolute(n);
+}
+const inside = (parent, child) => child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
+
+/**
+ * `baseRoot` (CI and the pre-push hook pass --base-root): the exemption is only trusted while the PR's foundation.lock.json is BYTE-IDENTICAL to the base
+ * branch's. The lock is data the PR controls; read from the PR root alone, a PR could edit the lock and the vendored files together and waive its own
+ * code. A real foundation bump therefore does not get the waiver on its own PR (its new vendored exports must be justified inline or land after the lock
+ * is on the base), which is the conservative side. No base lock = nothing to trust = no exemption.
+ */
+export function vendoredExemption(root, config = {}, baseRoot = null) {
   const entries = config.ruleExemptions ?? [];
   if (entries.length === 0) return { dir: null, why: 'none configured' };
   const lockPath = join(root, 'foundation.lock.json');
   if (!existsSync(lockPath)) return { dir: null, why: 'no foundation.lock.json' };
+  if (baseRoot) {
+    const baseLock = join(baseRoot, 'foundation.lock.json');
+    if (!existsSync(baseLock)) return { dir: null, why: 'the base branch has no foundation.lock.json to trust' };
+    if (!readFileSync(baseLock).equals(readFileSync(lockPath))) {
+      return { dir: null, why: "foundation.lock.json differs from the base branch's (the lock is PR-controlled; a bump gets no waiver on its own PR)" };
+    }
+  }
   let lock;
   try { lock = readJsonRegular(lockPath); } catch (e) { return { dir: null, why: String(e.message) }; }
   if (entries.length !== 1) return { dir: null, why: 'exactly one exemption is allowed' };
@@ -266,7 +289,18 @@ export function vendoredExemption(root, config = {}) {
   if (x.rule !== 'unused-export') return { dir: null, why: `rule ${x.rule}: only unused-export may be exempted` };
   if (typeof x.reason !== 'string' || x.reason.trim().length < 10) return { dir: null, why: 'a real reason is required' };
   if (x.path !== lock.dir) return { dir: null, why: `path ${x.path} is not exactly the vendored folder ${lock.dir}` };
+  // path safety: dir, parity and every entry stay inside the checkout (and entries under dir stay inside dir) before anything is stat'ed or read
+  const rootAbs = resolve(root);
+  if (!safeRel(lock.dir) || !inside(rootAbs, resolve(rootAbs, lock.dir))) return { dir: null, why: 'foundation.lock.json "dir" is not a safe path inside the repo' };
+  const dirAbs = resolve(rootAbs, lock.dir);
+  if (!safeRel(lock.parity) || !inside(rootAbs, resolve(rootAbs, lock.parity))) return { dir: null, why: 'foundation.lock.json "parity" is not a safe path inside the repo' };
   if (x.requires !== lock.parity || !existsSync(join(root, x.requires))) return { dir: null, why: 'the parity test is missing' };
+  for (const rel of Object.keys(lock.files ?? {})) {
+    if (!safeRel(rel)) return { dir: null, why: `foundation.lock.json entry ${JSON.stringify(rel)} is not a safe relative path` };
+    const abs = resolve(rootAbs, rel);
+    if (!inside(rootAbs, abs)) return { dir: null, why: `foundation.lock.json entry ${rel} escapes the repo` };
+    if (rel.startsWith(`${lock.dir}/`) && !inside(dirAbs, abs)) return { dir: null, why: `foundation.lock.json entry ${rel} escapes ${lock.dir}` };
+  }
   for (const [rel, want] of Object.entries(lock.files ?? {})) {
     if (!rel.startsWith(`${lock.dir}/`) && rel !== lock.parity) continue;
     const p = join(root, rel);
@@ -293,16 +327,17 @@ function main() {
   const cfgPath = arg('--config', join(root, '.pr-quality.json'));
   const config = (baseRoot && readCfg(baseRoot)) || (existsSync(cfgPath) ? readJsonRegular(cfgPath) : {});
   const basePath = arg('--baseline', join(root, config.baseline ?? '.pr-quality-baseline.json'));
-  const current = scan({ root, config });
+  const current = scan({ root, config, baseRoot });
   if (a.includes('--list')) { for (const d of current.values()) console.log(d); console.log(`${current.size} violation(s)`); return; }
   // SLOP-VENDORED-1: ids the active exemption waives are ignored on BOTH sides (an old baseline entry for a waived vendored export is
   // neither "fixed but still listed" nor needed), so the exemption never forces every later PR to rewrite the baseline.
-  const waivedDir = vendoredExemption(root, config).dir;
+  const waivedDir = vendoredExemption(root, config, baseRoot).dir;
   const waivedId = (id) => !!waivedDir && id.startsWith('unused-export|') && id.split('|')[1].startsWith(`${waivedDir}/`);
   const rawBaseline = existsSync(basePath) ? readJsonRegular(basePath).ids ?? [] : null;
   const baseline = rawBaseline === null ? null : rawBaseline.filter((id) => !waivedId(id));
   if (baseline === null && !a.includes('--update')) { console.error(`slop-guard: no baseline at ${basePath}; create it once with --update --init`); process.exit(1); }
   const { added, stale } = compare(current, baseline ?? []);
+  const strictStale = a.includes('--strict-stale') || process.env.RATCHET_STRICT_STALE === '1';
   if (a.includes('--update')) {
     if (added.length && !(baseline === null && a.includes('--init'))) { console.error(`slop-guard: refusing to update: ${added.length} NEW violation(s) would enter the baseline (it can only shrink):`); for (const id of added) console.error(`  ${current.get(id)}`); process.exit(1); }
     writeFileSync(basePath, JSON.stringify({ note: 'ids of known violations; may only shrink (ci/pr-quality/slop-guard.mjs)', ids: [...current.keys()].sort() }, null, 1) + '\n');
@@ -311,7 +346,10 @@ function main() {
   }
   let bad = 0;
   for (const id of added) { console.error(`slop-guard: NEW ${current.get(id)}`); bad++; }
-  for (const id of stale) { console.error(`slop-guard: FIXED but still in the baseline: ${id}  (run: node ${relative(root, process.argv[1])} --update)`); bad++; }
+  for (const id of stale) {
+    if (strictStale) { console.error(`slop-guard: FIXED but still in the baseline: ${id}  (run: node ${relative(root, process.argv[1])} --update)`); bad++; }
+    else console.log(`slop-guard: notice: FIXED but still in the baseline (the nightly baseline-shrink job removes it): ${id}`);
+  }
   if (baseRoot) {
     const bpRel = config.baseline ?? '.pr-quality-baseline.json';
     const bp = join(baseRoot, bpRel);
@@ -322,7 +360,8 @@ function main() {
     const unchanged = (id) => { const src = mb && sourceOfId(id, mb); return MB.has(id) && !!src && !mb.touched.has(src); };
     if (existsSync(bp)) {
       const B = new Set((readJsonRegular(bp).ids ?? []).filter((id) => !waivedId(id)));
-      for (const id of baseline ?? []) if (!B.has(id) && !unchanged(id)) { console.error(`slop-guard: the PR baseline holds an id the base branch's does not (it can only shrink): ${id}`); bad++; }
+      // RATCHET-ADDONLY-1: the PR's own baseline copy is not judged. An id it holds that the base lacks is harmless unless it is a real
+      // current violation, and that case is the NEW-vs-base check below (it fails there with the same merge-base exception).
       for (const id of current.keys()) if (!B.has(id) && !unchanged(id)) { console.error(`slop-guard: NEW vs the base branch's baseline: ${current.get(id)}`); bad++; }
     }
     for (const g of eslintGrowth(root, baseRoot, config.roots, mb)) { console.error(`slop-guard: eslint suppressions grew vs the base branch (they can only shrink): ${g}`); bad++; }
