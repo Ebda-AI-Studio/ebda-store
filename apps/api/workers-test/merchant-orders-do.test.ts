@@ -934,10 +934,10 @@ describe.skipIf(e.E2E_DB === '1')(
           headers: { authorization: `Bearer ${su}` },
           body: JSON.stringify({ status: to }),
         });
-      const ai = async () => {
+      const ai = async (headers: Record<string, string> = merchant) => {
         const r = await api(`/stores/${storeId}/ai/seo`, {
           method: 'POST',
-          headers: merchant,
+          headers,
           body: JSON.stringify({ kind: 'store' }),
         });
         return { status: r.status, body: await r.text() };
@@ -945,9 +945,14 @@ describe.skipIf(e.E2E_DB === '1')(
       const sus = await status('suspended');
       expect(sus.status, await sus.clone().text()).toBe(200);
       try {
+        // TEN-1: a suspended store is read-only for a merchant, so the access layer refuses the AI POST first (STORE_SUSPENDED) ...
         const refused = await ai();
         expect(refused.status, refused.body).toBe(403);
-        expect(refused.body).toContain('STORE_AI_SUSPENDED');
+        expect(refused.body).toContain('STORE_SUSPENDED');
+        // ... and the AI gate itself still refuses a super admin, who passes the read-only layer
+        const refusedSu = await ai({ authorization: `Bearer ${su}` });
+        expect(refusedSu.status, refusedSu.body).toBe(403);
+        expect(refusedSu.body).toContain('STORE_AI_SUSPENDED');
       } finally {
         const act = await status('active');
         expect(act.status, await act.clone().text()).toBe(200);
@@ -955,6 +960,7 @@ describe.skipIf(e.E2E_DB === '1')(
       // reactivated: the very next call is no longer refused for the suspension (it goes on to the model / its own checks)
       const after = await ai();
       expect(after.body).not.toContain('STORE_AI_SUSPENDED');
+      expect(after.body).not.toContain('STORE_SUSPENDED');
     }, 120_000);
     it('STORE-QA-74: a refund is in the NEXT revenue read (finance Net sales / analytics were stale until the TTL)', async () => {
       await pgReaches(true);
