@@ -8,6 +8,8 @@ import { nodeSyncSql } from './node-sync-sql';
 import { ensureStockOpsSchema, runStockOp } from '../src/do/stock-ops';
 import { postOrderSaleJournal, reverseEntry, HEALABLE_ACCOUNT_CODES } from '../src/do/ledger';
 import { buildCodRemittanceEntry } from '../src/do/payouts-journals';
+import { changeOrderStatus } from '../src/do/order-status';
+import { codMarkPaidOp } from '../src/do/job-ops-b';
 import { COA_TEMPLATE } from '../../../apps/api/src/services/accounting/coa-template';
 
 const SEEDED = ['1000', '1020', '1030', '1200', '2100', '4000', '4010', '5000', '5700'];
@@ -674,5 +676,149 @@ describe('account template parity', () => {
         type: t.type,
       });
     }
+  });
+});
+
+describe('a courier receipt parked on 2170 is applied once the order is paid (statement BEFORE delivery)', () => {
+  /** a shipped, unpaid COD order with its out-for-delivery shipment (the statement does not pay it: not delivered yet) */
+  const shipped = (r: ReturnType<typeof rig>, total = 16000) =>
+    r.raw.exec(`
+      INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address)
+        VALUES ('u1','s1','91','shipped','unpaid',${total},${total},'{}','{}');
+      INSERT INTO payments (id, order_id, provider, status, amount) VALUES ('pu1','u1','cod','cod_pending',${total});
+      INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address)
+        VALUES ('shu1','s1','u1','bosta','TU1','out_for_delivery',${total},'{}','{}');`);
+  const deliver = (r: ReturnType<typeof rig>) =>
+    changeOrderStatus(r.db, { storeId: 's1', orderId: 'u1', status: 'delivered' });
+  const open = (r: ReturnType<typeof rig>) =>
+    r.op('s1', { carrier: 'bosta', rows: [row('TU1', 'LU1', 16000, 1500)] });
+  const balances = (r: ReturnType<typeof rig>) => ({
+    b1020: r.bal('s1', '1020'),
+    b1030: r.bal('s1', '1030'),
+    b2170: r.bal('s1', '2170'),
+  });
+
+  it('statement first: parked on 2170; delivery + sale clears 2170 against 1020 exactly once, entries balance', () => {
+    const r = rig();
+    shipped(r);
+    const out = open(r);
+    expect(out.settled).toEqual([]);
+    expect(out.journal).toMatchObject({ unapplied: 16000, applied: 0 });
+    expect(balances(r)).toEqual({ b1020: 0, b1030: 14500, b2170: -16000 });
+    expect(r.q("SELECT payment_status FROM orders WHERE id = 'u1'")[0].payment_status).toBe(
+      'unpaid'
+    ); // not paid before delivery: by design
+    deliver(r);
+    const sale = r.sale('s1', 'u1') as any;
+    expect(sale).toMatchObject({ posted: true, codReceiptApplied: 16000 });
+    expect(balances(r)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    r.everyEntryBalanced('s1');
+    const applyEntries = r.entries('s1').filter(e => String(e.source_id).startsWith('cod_apply:'));
+    expect(applyEntries).toHaveLength(1);
+    // the same event twice: sale again, re-import the same file
+    expect((r.sale('s1', 'u1') as any).codReceiptApplied).toBeUndefined();
+    const again = open(r);
+    expect(again).toMatchObject({ inserted: 0, receiptsApplied: [] });
+    expect(again.journal).toMatchObject({ posted: false, skipped: 'no_new_lines' });
+    expect(balances(r)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    expect(r.entries('s1').filter(e => String(e.source_id).startsWith('cod_apply:'))).toHaveLength(
+      1
+    );
+  });
+
+  it('delivery first, statement second is unchanged: the statement credits 1020 directly, no apply entry', () => {
+    const r = rig();
+    shipped(r);
+    deliver(r);
+    r.raw.exec("UPDATE shipments SET status = 'delivered' WHERE id = 'shu1'");
+    r.sale('s1', 'u1');
+    expect(balances(r)).toEqual({ b1020: 16000, b1030: 0, b2170: 0 });
+    const out = open(r);
+    expect(out.journal).toMatchObject({ applied: 16000, unapplied: 0 });
+    expect(out.receiptsApplied).toEqual([]);
+    expect(balances(r)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    expect(r.entries('s1').filter(e => String(e.source_id).startsWith('cod_apply:'))).toHaveLength(
+      0
+    );
+    r.everyEntryBalanced('s1');
+  });
+
+  it('statement first, then Mark paid (single, and the same order again): applied once', () => {
+    const r = rig();
+    shipped(r);
+    open(r);
+    const first = codMarkPaidOp(r.db, 's1', { orderIds: ['u1'] });
+    expect(first.updated).toHaveLength(1);
+    expect((r.sale('s1', 'u1') as any).codReceiptApplied).toBe(16000);
+    expect(codMarkPaidOp(r.db, 's1', { orderIds: ['u1'] }).updated).toEqual([]);
+    r.sale('s1', 'u1');
+    expect(balances(r)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    r.everyEntryBalanced('s1');
+  });
+
+  it('a sale posted before the apply existed: re-importing the file heals it, the detector (read-only) lists it first', () => {
+    const r = rig();
+    shipped(r);
+    open(r);
+    deliver(r);
+    // the pre-fix state: the sale entry exists, nothing applied the parked receipt
+    r.raw.exec(`
+      INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES ('sale-u1','s1','JE-X',1,'order','u1','posted');
+      INSERT INTO journal_lines (id, entry_id, account_id, debit, credit, ref_table, ref_id) VALUES
+        ('sl-a','sale-u1','s1-1020',16000,0,'orders','u1'), ('sl-b','sale-u1','s1-4000',0,16000,'orders','u1');`);
+    expect(balances(r)).toEqual({ b1020: 16000, b1030: 14500, b2170: -16000 });
+    const lines = () => r.q('SELECT count(*) AS n FROM journal_lines')[0].n;
+    const before = lines();
+    const det = r.op2('codUnappliedReceipts');
+    expect(det).toEqual({
+      orders: [{ orderId: 'u1', unapplied: 16000, open: 16000, apply: 16000 }],
+      total: 16000,
+      truncated: false,
+    });
+    expect(lines()).toBe(before); // read-only
+    const again = open(r);
+    expect(again.receiptsApplied).toEqual([{ orderId: 'u1', amount: 16000 }]);
+    expect(balances(r)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    expect(r.op2('codUnappliedReceipts').orders).toEqual([]);
+    expect(open(r).receiptsApplied).toEqual([]);
+    r.everyEntryBalanced('s1');
+  });
+
+  it('amount mismatch: lower statement applies the statement amount only; higher applies the receivable only, the rest stays on 2170', () => {
+    const low = rig();
+    shipped(low);
+    low.op('s1', { carrier: 'bosta', rows: [row('TU1', 'LU1', 10000, 0)] });
+    deliver(low);
+    expect((low.sale('s1', 'u1') as any).codReceiptApplied).toBe(10000);
+    expect(low.bal('s1', '1020')).toBe(6000); // the courier still owes 60.00 on this order
+    expect(low.bal('s1', '2170')).toBe(0);
+    low.everyEntryBalanced('s1');
+
+    const high = rig();
+    shipped(high);
+    high.op('s1', { carrier: 'bosta', rows: [row('TU1', 'LU1', 20000, 0)] });
+    deliver(high);
+    expect((high.sale('s1', 'u1') as any).codReceiptApplied).toBe(16000);
+    expect(high.bal('s1', '1020')).toBe(0); // never past zero
+    expect(high.bal('s1', '2170')).toBe(-4000); // the excess stays visible
+    high.sale('s1', 'u1');
+    expect(high.bal('s1', '2170')).toBe(-4000);
+    high.everyEntryBalanced('s1');
+  });
+
+  it('a suspected duplicate line is never applied; accounting off posts nothing; store 2 is untouched', () => {
+    const r = rig();
+    shipped(r);
+    r.op('s1', { carrier: 'bosta', rows: [row('TU1', 'LU1', 16000, 1500)] });
+    r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('TU1', 'LU2', 16000, 1500, '2026-10-02T00:00:00Z')],
+    });
+    expect(r.bal('s1', '2170')).toBe(-32000);
+    deliver(r);
+    r.sale('s1', 'u1');
+    expect(r.bal('s1', '2170')).toBe(-16000); // the duplicate stays for review
+    expect(r.bal('s1', '1020')).toBe(0);
+    expect(r.bal('s2', '2170')).toBe(0);
   });
 });
