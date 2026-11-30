@@ -440,7 +440,7 @@ export default function LoginPage() {
 
           <p className="mt-8 text-center text-xs text-muted-foreground">{tp('footer')}</p>
           <nav
-            aria-label={locale === 'ar' ? 'الوثائق القانونية' : 'Legal'}
+            aria-label={t('legalNavLabel')}
             className="mt-2 flex flex-wrap items-center justify-center gap-x-2 text-xs text-muted-foreground"
           >
             {(['terms', 'privacy'] as const).map((key, i) => (
