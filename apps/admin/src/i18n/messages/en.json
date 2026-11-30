@@ -6167,6 +6167,21 @@
     "next": "Next"
   },
   "auth": {
+    "stepUp": {
+      "title": "Confirm it is you to continue",
+      "description": "For your security, this change needs a recent sign-in. Enter your password and we will carry on right here. You stay on this page and nothing you typed is lost.",
+      "descriptionMfa": "One more step for your security. Enter the 6-digit code from your authenticator app, or one of your backup codes.",
+      "signedInAs": "Signed in as {email}",
+      "password": "Password",
+      "code": "Verification code",
+      "confirm": "Confirm",
+      "confirming": "Confirming...",
+      "notNow": "Not now",
+      "close": "Close",
+      "failed": "We could not confirm it right now. Try again in a moment.",
+      "differentAccount": "That sign-in belongs to a different account, so it was not used. Confirm with the account you are signed in with.",
+      "passkeyOnly": "This account confirms with a passkey. Sign out, sign in again with your passkey, then repeat the change."
+    },
     "login": {
       "stepUpRequired": "To confirm this change, sign in again. We will bring you back to the page afterwards.",
       "sessionEnded": "Your session ended because the password was changed or you signed out on another device. Please sign in again.",
@@ -6211,7 +6226,8 @@
       "subtitleChat": "Sign in and carry on in Ebda Chat.",
       "footerChat": "Ebda Chat",
       "brandTitleChat": "Ebda Chat",
-      "brandSubtitleChat": "Reply to your customers on WhatsApp from one place, with your whole team."
+      "brandSubtitleChat": "Reply to your customers on WhatsApp from one place, with your whole team.",
+      "legalNavLabel": "Legal documents"
     },
     "forgot": {
       "title": "Reset your password",
@@ -7729,7 +7745,7 @@
         "qtyLabel": "Reorder qty",
         "supplierLabel": "Suggested supplier",
         "urgency": "Urgency",
-        "urgencyDays": "{days} days",
+        "urgencyDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}}",
         "draftPo": "Draft PO",
         "dismiss": "Dismiss",
         "variantLabel": "Variant"
@@ -8579,6 +8595,45 @@
     "estimate": {
       "upTo": "{count, plural, one {Up to {count, number, latn} AI call} other {Up to {count, number, latn} AI calls}} for this run",
       "none": "This run uses no AI calls"
+    },
+    "replaceConsequenceUndo": "What is already there will be replaced with new AI text. The old value is saved first, so you can undo it from the undo history on this page.",
+    "undo": {
+      "title": "Undo history",
+      "intro": "Every change an AI tool made over something that was already there. Undo puts the old value back, unless you edited that field after the run. History is kept 90 days.",
+      "productTitle": "AI changes you can undo",
+      "productIntro": "The AI replaced these values on this product. Undo puts the old one back, unless you edited the field since. History is kept 90 days.",
+      "loading": "Loading…",
+      "empty": "Nothing to undo. When you tick “Replace what's already there” on a tool, the old values show up here.",
+      "errorLoad": "Could not load the undo history. Try again in a moment.",
+      "errorUndo": "Could not undo. Try again in a moment.",
+      "restored": "Restored {count} value(s).",
+      "refused": "{count} value(s) were left as they are because you changed them after the AI run.",
+      "you": "You",
+      "team": "Team member",
+      "storeItem": "Category",
+      "before": "Before",
+      "after": "After",
+      "undone": "Undone",
+      "undoChange": "Undo",
+      "undoRun": "Undo this run",
+      "undoProduct": "Undo all on this product",
+      "showChanges": "Show changes",
+      "hideChanges": "Hide changes",
+      "runCounts": "{changed} changed, {undone} undone",
+      "tools": {
+        "translate_ar": "Translate to Arabic",
+        "translate_en": "Translate to English",
+        "categorize": "Put products in categories",
+        "image_alt": "Describe product images"
+      },
+      "fields": {
+        "name": "Name (English)",
+        "nameAr": "Name (Arabic)",
+        "description": "Description (English)",
+        "descriptionAr": "Description (Arabic)",
+        "alt": "Image description",
+        "categories": "Categories"
+      }
     }
   },
   "account": {
@@ -11062,7 +11117,10 @@
       "pickCategory": "Choose a category",
       "removeProduct": "Remove product",
       "searchProducts": "Search products",
-      "headerContentNote": "Menu links are saved to your draft and go live when you publish. The logo is set in Branding.",
+      "headerContentNote": "The logo and menu links are saved to your draft and go live when you publish.",
+      "chromeLogoTitle": "Logo",
+      "chromeLogoEn": "English logo",
+      "chromeLogoAr": "Arabic logo",
       "footerContentNote": "Footer links are saved to your draft and go live when you publish.",
       "chromeMenuTitle": "Menu links",
       "chromeUtilityTitle": "Top bar links",
@@ -12542,6 +12600,7 @@
       "store": "Store",
       "summary": "Request",
       "created": "Created",
+      "decided": "Decided",
       "open": "Open"
     },
     "detail": {

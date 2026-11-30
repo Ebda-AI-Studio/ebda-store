@@ -1,7 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { BRAND } from '@ebda/shared';
+import { useLocale } from 'next-intl';
+import { BRAND, legalPolicyUrl } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import AdminLanguageSwitcher from '@/components/AdminLanguageSwitcher';
 import { DocumentTitle } from '@/components/DocumentTitle';
@@ -41,6 +42,7 @@ export function AuthShell({
   const tl = useT('auth.login');
   const ts = useT('onboarding.signup.steps');
   const tf = useT('onboarding.shell');
+  const locale = useLocale() === 'ar' ? 'ar' : 'en';
 
   const panelTitle = product === 'chat' ? tl('brandTitleChat') : tl('brandTitle');
   const panelBody = product === 'chat' ? tl('brandSubtitleChat') : tl('brandSubtitle');
@@ -76,19 +78,23 @@ export function AuthShell({
           </div>
           <footer>
             <nav
-              aria-label={tf('support')}
+              aria-label={tl('legalNavLabel')}
               className="flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground"
             >
               <a
                 className="inline-flex min-h-11 items-center hover:text-foreground"
-                href={BRAND.legalUrls.terms}
+                href={legalPolicyUrl('terms', locale)}
+                target="_blank"
+                rel="noopener noreferrer"
               >
                 {tf('terms')}
               </a>
               <span aria-hidden="true">·</span>
               <a
                 className="inline-flex min-h-11 items-center hover:text-foreground"
-                href={BRAND.legalUrls.privacy}
+                href={legalPolicyUrl('privacy', locale)}
+                target="_blank"
+                rel="noopener noreferrer"
               >
                 {tf('privacy')}
               </a>

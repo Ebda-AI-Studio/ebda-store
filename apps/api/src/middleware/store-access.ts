@@ -2,6 +2,7 @@ import { upgradePlanFor } from '@ebda/shared';
 import { Request, Response, NextFunction } from 'express';
 import { withStore, type Prisma } from '@ebda/database';
 import { AppError } from './error-handler';
+import { assertStaffSecondFactor } from './require-mfa';
 import { auditLog } from './security';
 import { gateRead, onAccessD1 } from '../services/platform/access-d1';
 import { sendOnboardingHelpToCi } from '../lib/ci/emit';
@@ -202,6 +203,8 @@ export async function requireStoreAccess(
         throw new AppError(403, 'FORBIDDEN', 'You do not have access to this store');
       }
 
+      // AUTH-PASSKEY-1: staff need an enrolled second factor (403 MFA_ENROLLMENT_REQUIRED until they have one).
+      await assertStaffSecondFactor(req, user.userId);
       req.store = store;
       return next();
     }
@@ -258,6 +261,14 @@ export async function checkStoreAccess(
           })
         );
     if (membership) {
+      // AUTH-PASSKEY-1: same gate as requireStoreAccess (mixed-audience routes call this instead of the middleware).
+      try {
+        await assertStaffSecondFactor(undefined, user.userId);
+      } catch (e) {
+        if (e instanceof AppError && e.code === 'MFA_ENROLLMENT_REQUIRED')
+          return { ok: false, status: e.statusCode, code: e.code, message: e.message };
+        throw e;
+      }
       return { ok: true, store };
     }
   }

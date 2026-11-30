@@ -28,18 +28,49 @@ const m = vi.hoisted(() => ({
   catFindMany: vi.fn(),
   prodFindMany: vi.fn(),
   prodFind: vi.fn(),
-  prodUpdate: vi.fn(),
+  proc: vi.fn(),
   jobFind: vi.fn(),
   jobUpdate: vi.fn(),
 }));
 vi.mock('@ebda/database', () => ({
   runInStoreScope: (_s: string, fn: () => unknown) => fn(),
-  prisma: {
+  hasTenantContext: () => false,
+  runInTenantContext: (_s: string, fn: () => unknown) => fn(),
+  prisma: {},
+}));
+// The sweep reads through `storeDb` and writes through `storeWriter` (issue #620, Ruling NEVER-OVERWRITE-1): a product's SEO is written by
+// the guarded `guardedAiWrite` procedure on the store's DO, in ONE transaction, with `fillOnly` and the baseline the job read. The
+// writer here records exactly what that procedure is asked to write.
+vi.mock('../../apps/api/src/lib/repo-factory', () => ({
+  storeDb: async () => ({
     store: { findUnique: m.storeFind },
     category: { findMany: m.catFindMany },
-    product: { findMany: m.prodFindMany, findUnique: m.prodFind, update: m.prodUpdate },
-    bulkAiJob: { findUnique: m.jobFind, update: m.jobUpdate },
-  },
+    product: { findMany: m.prodFindMany, findUnique: m.prodFind },
+    bulkAiJob: { findUnique: m.jobFind },
+  }),
+  storeRepo: async () => ({ backend: 'do' }),
+  storeCompareAndSet: vi.fn(),
+  storeWriter: async () => ({
+    bulkAiJob: { update: m.jobUpdate },
+    $proc: (name: string, args: Record<string, unknown>) => ({ name, args }),
+    $transaction: async (ops: Array<{ name: string; args: Record<string, unknown> }>) => {
+      const out: unknown[] = [];
+      for (const op of ops) {
+        m.proc(op.name, op.args);
+        out.push({
+          found: true,
+          written: Object.keys((op.args.writes as Record<string, unknown>) ?? {}),
+          stale: [],
+          categoryCount: 0,
+        });
+      }
+      return out;
+    },
+  }),
+}));
+vi.mock('../../apps/api/src/lib/search/reindex', () => ({
+  requestStoreReindex: vi.fn().mockResolvedValue(undefined),
+  touchesEmbedDoc: () => false,
 }));
 
 let handler: (a: {
@@ -109,18 +140,26 @@ beforeEach(() => {
 });
 
 describe.each([false, true])('bulk-ai-seo product write (force=%s)', force => {
-  it('fills only the empty fields and keeps the merchant text byte-for-byte', async () => {
+  it('writes ONLY the empty fields (guarded, fill-only) and never touches the merchant text', async () => {
     m.prodFindMany.mockResolvedValue([{ id: 'p1' }]);
     m.prodFind.mockResolvedValue(
       product({ metaTitle: '  Merchant title  ', metaDescriptionAr: 'وصف التاجر' })
     );
     await run(force);
-    expect(m.prodUpdate).toHaveBeenCalledTimes(1);
-    const data = m.prodUpdate.mock.calls[0][0].data;
-    expect(data.metaTitle).toBe('  Merchant title  '.trim());
-    expect(data.metaDescriptionAr).toBe('وصف التاجر');
-    expect(data.metaTitleAr).toBe(SUGGESTION.titleAr);
-    expect(data.metaDescription).toBe(SUGGESTION.description);
+    expect(m.proc).toHaveBeenCalledTimes(1);
+    const [name, args] = m.proc.mock.calls[0] as [string, Record<string, any>];
+    expect(name).toBe('guardedAiWrite');
+    // fill-only even under `force`: the merchant's own fields are not even offered to the writer
+    expect(args.fillOnly).toBe(true);
+    expect(args.writes).toEqual({
+      metaTitleAr: SUGGESTION.titleAr,
+      metaDescription: SUGGESTION.description,
+    });
+    // the baseline is what the job read, byte for byte: the write only lands while the column still holds it (a merchant edit during the AI wait wins)
+    expect(args.baseline).toMatchObject({
+      metaTitleAr: null,
+      metaDescription: null,
+    });
   });
 });
 
@@ -132,7 +171,7 @@ describe('bulk-ai-seo skip rule', () => {
     );
     await run(false);
     expect(mockSuggestSeo).not.toHaveBeenCalled();
-    expect(m.prodUpdate).not.toHaveBeenCalled();
+    expect(m.proc).not.toHaveBeenCalled();
   });
 
   it('with force, a fully filled product is re-sent to the AI but every merchant field is still kept', async () => {
@@ -141,12 +180,8 @@ describe('bulk-ai-seo skip rule', () => {
       product({ metaTitle: 'a', metaTitleAr: 'b', metaDescription: 'c', metaDescriptionAr: 'd' })
     );
     await run(true);
-    const data = m.prodUpdate.mock.calls[0][0].data;
-    expect(data).toEqual({
-      metaTitle: 'a',
-      metaTitleAr: 'b',
-      metaDescription: 'c',
-      metaDescriptionAr: 'd',
-    });
+    // every field is the merchant's: the AI is asked (force re-sends it) but NOTHING is written
+    expect(mockSuggestSeo).toHaveBeenCalled();
+    expect(m.proc).not.toHaveBeenCalled();
   });
 });

@@ -457,6 +457,8 @@ router.delete(
   '/invites/:inviteId',
   authenticate,
   requireMfaEnrolled, // BE:S-11
+  // Removing access (and revoking an invite) is a credential-class change: not from an impersonated session, like adding staff.
+  rejectImpersonated,
   requireRecentLogin, // TEN-4: credential-class change needs a recent sign-in
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -493,6 +495,8 @@ router.delete(
   '/:userId',
   authenticate,
   requireMfaEnrolled, // BE:S-11
+  // Removing access (and revoking an invite) is a credential-class change: not from an impersonated session, like adding staff.
+  rejectImpersonated,
   requireRecentLogin, // TEN-4: credential-class change needs a recent sign-in
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,

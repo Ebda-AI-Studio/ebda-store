@@ -91,9 +91,10 @@ describe('signup page', () => {
   it('links the Arabic documents with their short labels in the ar locale', () => {
     localeRef.value = 'ar';
     render(<SignupPage />);
-    const links = screen
-      .getAllByRole('link')
-      .filter(a => LEGAL_PATHS.test(a.getAttribute('href') ?? ''));
+    // Only the consent row's five documents (the footer row also links Terms and Privacy).
+    const links = Array.from(
+      screen.getByRole('checkbox').closest('label')!.querySelectorAll('a')
+    ).filter(a => LEGAL_PATHS.test(a.getAttribute('href') ?? ''));
     expect(links.map(a => a.getAttribute('href'))).toEqual([
       'https://ebda.app/terms/',
       'https://ebda.app/privacy/',

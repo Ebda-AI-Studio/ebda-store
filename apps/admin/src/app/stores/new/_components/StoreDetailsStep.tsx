@@ -2,7 +2,7 @@
 
 import { Input } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
-import { STORE_HOST_SUFFIX } from '@/lib/store-url';
+import { storeHostSuffix } from '@/lib/store-url';
 import type { FormData } from './types';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
@@ -65,7 +65,7 @@ export function StoreDetailsStep({
               dir="ltr"
               className="flex items-center bg-muted px-3 text-sm text-muted-foreground border-s"
             >
-              {STORE_HOST_SUFFIX}
+              {storeHostSuffix()}
             </span>
           </div>
           {validationErrors.storeSlug && (

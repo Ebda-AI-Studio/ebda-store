@@ -105,6 +105,10 @@
 </li>
 <li>
 <span aria-hidden="true">·</span>
+<a href="/shipping">الشحن</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
 <a href="/returns">الإرجاع</a>
 </li>
 </ul>
@@ -325,6 +329,10 @@
 <li>
 <span aria-hidden="true">·</span>
 <a href="/terms">Terms</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
+<a href="/shipping">Shipping</a>
 </li>
 <li>
 <span aria-hidden="true">·</span>
