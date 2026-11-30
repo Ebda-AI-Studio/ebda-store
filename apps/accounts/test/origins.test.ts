@@ -2,9 +2,10 @@
 import { describe, it, expect } from 'vitest';
 import { call, login, seedUser } from './helpers';
 
-const WA = 'https://wa.ebda.app';
-
-describe('wa.ebda.app origin', () => {
+describe.each([
+  ['wa.ebda.app', 'https://wa.ebda.app'],
+  ['chat.ebda.app', 'https://chat.ebda.app'],
+])('%s origin', (_host, WA) => {
   it('may fetch a whatsapp-audience token with the session cookie, with CORS headers for exactly that origin', async () => {
     const u = await seedUser();
     const s = await login(u);
@@ -33,6 +34,7 @@ describe('wa.ebda.app origin', () => {
     ['a look-alike prefix', 'https://evilwa.ebda.app'],
     ['plain http', 'http://wa.ebda.app'],
     ['a different port', 'https://wa.ebda.app:8443'],
+    ['a look-alike chat host', 'https://chat.ebda.app.evil.com'],
     ['an unlisted sibling', 'https://crm.ebda.app'],
     ['the parent domain', 'https://ebda.app'],
   ])('refuses %s (%s)', async (_n, origin) => {
