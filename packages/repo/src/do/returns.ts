@@ -21,7 +21,15 @@ import {
   REFUND_RECONCILED_EVENT,
   REFUND_RELEASED_EVENT,
 } from './payments';
-import { PROVIDER_TO_CASH_CODE, postEntry, systemAccountId, type JournalLine } from './ledger';
+import {
+  PROVIDER_TO_CASH_CODE,
+  clampLinesToRoom,
+  postEntry,
+  refundJournalHeadroom,
+  systemAccountId,
+  type JournalLine,
+} from './ledger';
+import { recordClampedRefundJournal } from './refundable';
 
 /**
  * The Return row lifecycle and the partial-return journal on the StoreDO (INFRA-CF-1 last-mile R1, Ruling CF-RETURNS-1).
@@ -1606,7 +1614,23 @@ export function postPartialReturnJournal(
           refId: order.id,
         });
       entryLines.push(...creditLines);
-      if (creditTotal > 0) {
+      // the refund-reversal invariant (ledger.ts refundJournalHeadroom): this return can never reverse more than the sale
+      // still has booked, whichever order the refund events ran in. Clamp, record, alert; never abort.
+      const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
+      const wantedDebit = entryLines.reduce((s, l) => s + l.debit, 0);
+      let postLines = entryLines;
+      if (wantedDebit > room) {
+        recordClampedRefundJournal(db, {
+          storeId,
+          orderId,
+          wanted: wantedDebit,
+          posted: room,
+          source: `partial_return:${refundKey}`,
+          now: a.now ?? Date.now(),
+        });
+        postLines = clampLinesToRoom(entryLines, room);
+      }
+      if (creditTotal > 0 && postLines.length > 0) {
         postEntry(db, {
           storeId,
           source: 'order',
@@ -1615,7 +1639,7 @@ export function postPartialReturnJournal(
           memoAr: isBackorderCancel
             ? `إلغاء بند طلب مسبق — طلب ${order.orderNumber}`
             : `مرتجع جزئي — طلب ${order.orderNumber}`,
-          lines: entryLines,
+          lines: postLines,
           now: a.now,
         });
         posted += 1;
@@ -1717,6 +1741,21 @@ export function postAmountOnlyRefundJournal(
         `postAmountOnlyRefundJournal: sale entry for ${orderId} has no debit line`,
         409
       );
+    // the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
+    // clamp, record and alert, never abort the refund
+    const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
+    if (room < amount) {
+      recordClampedRefundJournal(db, {
+        storeId,
+        orderId,
+        wanted: amount,
+        posted: room,
+        source: `amount_only:${refundKey}`,
+        now: a.now ?? Date.now(),
+      });
+      if (room <= 0) return { posted: 0, skipped: 'clamped' };
+    }
+    const bookAmount = Math.min(amount, room);
     postEntry(db, {
       storeId,
       source: 'order',
@@ -1726,7 +1765,7 @@ export function postAmountOnlyRefundJournal(
       lines: [
         {
           accountId: systemAccountId(db, storeId, '4090'),
-          debit: amount,
+          debit: bookAmount,
           credit: 0,
           lineMemo: 'Revenue refunded (no goods returned)',
           refTable: 'orders',
@@ -1735,7 +1774,7 @@ export function postAmountOnlyRefundJournal(
         {
           accountId: cashAccountId,
           debit: 0,
-          credit: amount,
+          credit: bookAmount,
           lineMemo: `Order ${order.orderNumber} refund ${refundKey.slice('refund:'.length)}`,
           refTable: 'orders',
           refId: order.id,

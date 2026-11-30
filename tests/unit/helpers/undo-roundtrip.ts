@@ -24,6 +24,7 @@ export const roundTripCtx = (over: Partial<TurnCtx> = {}): TurnCtx => ({
   locale: 'en',
   now: 1_800_000_000_000,
   conversationId: 'c',
+  authTime: Math.floor(Date.now() / 1000), // TEN-4: a fresh sign-in
   releaseId: 'r',
   ...over,
 });

@@ -162,6 +162,9 @@
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* The docked cookie bar publishes its height as --ebda-consent-h while it shows (0 otherwise): a field scrolled or tabbed into
+       view stops above it instead of landing underneath. */
+    scroll-padding-bottom: var(--ebda-consent-h, 0px);
   }
 }
 

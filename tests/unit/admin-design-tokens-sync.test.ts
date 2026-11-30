@@ -87,7 +87,7 @@ describe('admin consumes the foundation tokens', () => {
       Number(from.match(new RegExp(`(?:^| )${cls}-(\\d+)(?= |$)`))![1]) * 4;
     expect(px('min-h', navItemClasses({ kind: 'sidebar', active: false }))).toBe(NAV.sidebar);
     expect(
-      px('min-h', navItemClasses({ kind: 'tab', active: false }).replace('md:min-h-10', ''))
+      px('min-h', navItemClasses({ kind: 'tab', active: false }).replace('md:min-h-11', ''))
     ).toBe(NAV.tabPhone);
     expect(navItemClasses({ kind: 'tab', active: false })).toContain(`md:min-h-${NAV.tab / 4}`);
     expect(px('min-h', navItemClasses({ kind: 'rail', active: false }))).toBe(NAV.rail);
@@ -120,10 +120,11 @@ describe('admin consumes the foundation tokens', () => {
 });
 
 describe('shared field classes', () => {
-  it('FIELD_CLASSES sit on the control scale: 44 on phones, 40 from sm, control radius, 16px text on phones', async () => {
+  it('FIELD_CLASSES sit on the control scale: 44 at every width, control radius, 16px text on phones', async () => {
     const { FIELD_CLASSES } = await import('../../apps/admin/src/components/ui/tokens');
     expect(FIELD_CLASSES).toContain(`h-${CONTROL.mdPhone / 4}`);
-    expect(FIELD_CLASSES).toContain(`sm:h-${CONTROL.md / 4}`);
+    expect(CONTROL.md).toBe(CONTROL.mdPhone); // foundation v0.4.6: no desktop shrink
+    expect(FIELD_CLASSES).not.toMatch(/\bsm:h-\d+/);
     expect(FIELD_CLASSES).toContain('rounded-md');
     expect(FIELD_CLASSES).toContain('text-base');
   });

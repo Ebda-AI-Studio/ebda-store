@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   store: { text: 'old', v: 1 },
   audit: [] as Array<Record<string, unknown>>,
   mode: 'act' as 'suggest' | 'act',
+  authTime: undefined as number | undefined,
+  actionLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 
 vi.mock('@api/middleware/auth', () => ({
@@ -34,12 +36,13 @@ vi.mock('@api/middleware/auth', () => ({
       ? res.status(403).json({ success: false, error: { code: 'IMPERSONATION_FORBIDDEN' } })
       : next(),
   authenticate: (
-    req: { user?: unknown; headers: Record<string, string | undefined> },
+    req: { user?: unknown; accountsAuthTime?: number; headers: Record<string, string | undefined> },
     res: { status(n: number): { json(b: unknown): void } },
     next: () => void
   ) => {
     if (!h.user) return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED' } });
     req.user = h.user;
+    req.accountsAuthTime = h.authTime; // the token's auth_time; undefined = an old / non-identity token
     next();
   },
   authorize:
@@ -70,6 +73,7 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/security', () => ({
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  assistantActionLimiter: h.actionLimiter,
 }));
 vi.mock('@api/lib/repo-factory', async () => {
   const { AppError } = await import('@api/middleware/error-handler');
@@ -229,6 +233,7 @@ beforeEach(() => {
   h.audit.length = 0;
   h.mode = 'act';
   grant = undefined;
+  h.authTime = undefined;
 });
 
 describe('assistant route: confirm and reject (C2)', () => {
@@ -378,5 +383,121 @@ describe('assistant route: confirm and reject (C2)', () => {
       controls: controls(),
     } as never);
     expect((await confirm(grant!.approvalId, grant!.token)).status).toBe(200);
+  });
+});
+
+// TEN-4: a step-up tool through the REAL routes. Refusals come back as 403 STEP_UP_REQUIRED BEFORE any approval / preview / undo claim is touched.
+describe('assistant route: step-up tools (TEN-4)', () => {
+  const nowSec = () => Math.floor(Date.now() / 1000);
+  const STALE = nowSec() - 31 * 60 - 60;
+  const stepConfirm = makeAnnounce({ policy: 'confirm', stepUp: true });
+  const stepPreview = makeAnnounce({ policy: 'preview', stepUp: true });
+  const turn = async (tool: unknown) => {
+    configureAssistant({
+      ai: scripted('new'),
+      controls: controls(),
+      changeTools: [tool],
+    } as never);
+    return request(app)
+      .post(`/stores/${A}/assistant/turn`)
+      .send({ conversationId: CONV, text: 'set announcement bar text', locale: 'ar' });
+  };
+  const apply = (id: string) =>
+    request(app).post(`/stores/${A}/assistant/previews/${id}/apply`).send({});
+  const undo = (id: string) =>
+    request(app).post(`/stores/${A}/assistant/applied/${id}/undo`).send({});
+  const stale403 = (res: { status: number; body: { error?: { code?: string } } }) => {
+    expect(res.status).toBe(403);
+    expect(res.body.error?.code).toBe('STEP_UP_REQUIRED');
+  };
+
+  it('turn: a stale session gets 403 STEP_UP_REQUIRED, no card, no state change (never a silent tool_failed)', async () => {
+    h.authTime = STALE;
+    stale403(await turn(stepConfirm));
+    h.authTime = undefined;
+    stale403(await turn(stepConfirm));
+    expect(h.store.text).toBe('old');
+    expect(rowsOf('sl_approvals')).toEqual([]);
+  });
+
+  it('turn: a fresh session gets the card', async () => {
+    h.authTime = nowSec();
+    const res = await turn(stepConfirm);
+    expect(res.status).toBe(200);
+    expect(res.body.data.previews[0].policy).toBe('confirm');
+  });
+
+  it('confirm: stale or missing auth_time -> 403 before the approval is claimed; after a fresh sign-in the same approval applies', async () => {
+    h.authTime = nowSec();
+    const res = await turn(stepConfirm);
+    const g = res.body.data.approvals[0];
+    const before = JSON.stringify(rowsOf('sl_approvals'));
+    for (const t of [STALE, undefined, 0]) {
+      h.authTime = t;
+      stale403(await confirm(g.approvalId, g.token));
+    }
+    expect(JSON.stringify(rowsOf('sl_approvals'))).toBe(before); // approval untouched
+    expect(rowsOf('sl_decisions')).toEqual([]);
+    expect(h.store.text).toBe('old');
+    h.authTime = nowSec();
+    const ok = await confirm(g.approvalId, g.token);
+    expect(ok.status).toBe(200);
+    expect(ok.body.data.status).toBe('applied');
+    expect(h.store.text).toBe('new');
+  });
+
+  it('apply: stale or missing auth_time -> 403 before the preview is claimed; fresh applies', async () => {
+    h.authTime = nowSec();
+    const res = await turn(stepPreview);
+    const id = res.body.data.previews[0].previewId as string;
+    const before = JSON.stringify(rowsOf('sl_previews'));
+    for (const t of [STALE, undefined]) {
+      h.authTime = t;
+      stale403(await apply(id));
+    }
+    expect(JSON.stringify(rowsOf('sl_previews'))).toBe(before);
+    expect(h.store.text).toBe('old');
+    h.authTime = nowSec();
+    expect((await apply(id)).status).toBe(200);
+    expect(h.store.text).toBe('new');
+  });
+
+  it('undo: stale auth_time -> 403 and the applied row is not undone; fresh undoes', async () => {
+    h.authTime = nowSec();
+    const res = await turn(stepPreview);
+    const applied = await apply(res.body.data.previews[0].previewId);
+    expect(applied.status).toBe(200);
+    const appliedId = rowsOf('sl_applied')[0]!.id as string;
+    const before = JSON.stringify(rowsOf('sl_applied'));
+    h.authTime = STALE;
+    stale403(await undo(appliedId));
+    expect(JSON.stringify(rowsOf('sl_applied'))).toBe(before);
+    expect(h.store.text).toBe('new');
+    h.authTime = nowSec();
+    expect((await undo(appliedId)).status).toBe(200);
+    expect(h.store.text).toBe('old');
+  });
+
+  it('a tool without stepUp is unaffected by a stale session', async () => {
+    h.authTime = STALE;
+    const res = await turn(makeAnnounce({ policy: 'confirm' }));
+    expect(res.status).toBe(200);
+    const g = res.body.data.approvals[0];
+    expect((await confirm(g.approvalId, g.token)).status).toBe(200);
+  });
+});
+
+describe('assistant route: the authorizing action routes carry the per-user limiter', () => {
+  it.each([
+    '/previews/:previewId/apply',
+    '/applied/:appliedId/undo',
+    '/approvals/:approvalId/confirm',
+  ])('%s runs assistantActionLimiter', path => {
+    const layer = (
+      assistantRoutes as unknown as {
+        stack: Array<{ route?: { path: string; stack: Array<{ handle: unknown }> } }>;
+      }
+    ).stack.find(l => l.route?.path === path);
+    expect(layer?.route?.stack.some(x => x.handle === h.actionLimiter)).toBe(true);
   });
 });

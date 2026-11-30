@@ -526,6 +526,7 @@ const mcpSwitch = change<{ enabled: boolean }>({
     'enabled',
   ]),
   policy: 'confirm',
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   undo: 'reversible',
   // PUT .../integrations/merchant-mcp/write-switch: authorize('store_admin', ...) + requireFeature('merchant_mcp')
   gate: { roles: OWNER, feature: 'merchant_mcp' },
@@ -567,6 +568,7 @@ const staffRemove = change<{ email: string }>({
     ['email']
   ),
   policy: 'confirm',
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   deletes: true,
   // the registry says reversible (remove, then invite again); there is no invite tool, so the tool is declared irreversible (the stricter class)
   undo: 'irreversible',

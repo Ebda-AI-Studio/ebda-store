@@ -54,11 +54,11 @@ export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 
 export const BUTTON_SIZES: Record<ButtonSize, string> = {
   sm: `h-8 px-3 text-[13px] ${PHONE_HIT_AREA}`,
-  md: 'h-11 px-4 text-sm sm:h-10',
-  lg: 'h-11 px-5 text-base',
+  md: 'h-11 px-4 text-sm',
+  lg: 'h-12 px-5 text-base',
   'icon-sm': `h-8 w-8 text-sm ${PHONE_HIT_AREA}`,
-  icon: 'h-11 w-11 text-sm sm:h-10 sm:w-10',
-  'icon-lg': 'h-11 w-11 text-sm',
+  icon: 'h-11 w-11 text-sm',
+  'icon-lg': 'h-12 w-12 text-sm',
 };
 
 export function buttonVariants({

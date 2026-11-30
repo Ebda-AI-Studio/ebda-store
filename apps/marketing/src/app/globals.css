@@ -2435,8 +2435,14 @@ html[data-nf='en'] .nf-body[data-l='en'] {
   background: var(--raise);
 }
 .cmp tbody th {
-  font-weight: 600;
+  font-weight: 500;
+  font-size: 0.875rem;
+  color: var(--muted);
   width: 22%;
+}
+.cmp td:nth-child(2) {
+  font-weight: 500;
+  color: var(--fg);
 }
 .cmp tr:last-child th,
 .cmp tr:last-child td {
@@ -2475,7 +2481,7 @@ html[data-nf='en'] .nf-body[data-l='en'] {
   .cmp tbody th {
     width: auto;
     margin-bottom: 8px;
-    font-size: 1.05rem;
+    font-size: 0.875rem;
   }
   .cmp td {
     margin-top: 6px;
@@ -3769,6 +3775,16 @@ li {
   }
   to {
     --p: 1;
+  }
+}
+
+/* /compare column accents; .cmp is shared with /features and /whatsapp, so these two stay global (the rest of the compare page is compare.css) */
+.cmp thead th:nth-child(2) {
+  box-shadow: inset 0 2px 0 var(--gold);
+}
+@media (max-width: 759px) {
+  .cmp tr td:nth-child(2) {
+    font-weight: 600;
   }
 }
 
