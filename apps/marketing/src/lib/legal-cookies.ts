@@ -43,7 +43,7 @@ export const COOKIES_EN: LegalDoc = {
       ],
     },
     {
-      h: '5. Ebda stores',
+      h: '5. Stores on Ebda Store',
       p: [
         'The stores that merchants run on Ebda Store have their own cookie bar and their own cookie notice at /cookies on the store.',
       ],
@@ -91,7 +91,7 @@ export const COOKIES_AR: LegalDoc = {
       ],
     },
     {
-      h: '5. متاجر ابدأ',
+      h: '5. المتاجر على ابدأ ستور',
       p: [
         'للمتاجر التي يشغّلها التجار على ابدأ ستور شريط كوكيز خاص بها وإشعار كوكيز خاص بها على الرابط /cookies في المتجر.',
       ],
