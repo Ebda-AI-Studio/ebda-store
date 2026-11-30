@@ -55,6 +55,13 @@ describe('renderBarcodePng', () => {
     });
   }
 
+  it('node specifier branch: the real masks module loads and a shaped PNG (mask size, not plain) comes back', async () => {
+    const out = await renderBarcodePng({ value: REAL[0]!, shape: 'palm' });
+    expect(out.shape).toBe('palm');
+    expect(out.width).toBe(720);
+    expect(out.height).toBe(883);
+  });
+
   it('billing: the palm payment number decodes', async () => {
     const value = billingPaymentNumber('3f2a91c4-7b1e-4d0a-9c55-0e8a1f2b3c4d');
     const out = await renderBarcodePng({ value, shape: EBDA_BILLING_BARCODE_SHAPE });

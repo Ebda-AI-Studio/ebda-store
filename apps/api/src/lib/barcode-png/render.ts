@@ -33,12 +33,22 @@ let masksPromise: Promise<ShapeMasks> | undefined;
  */
 function loadShapeMasks(): Promise<ShapeMasks> {
   masksPromise ??= (async () => {
-    const nav = (globalThis as { navigator?: { userAgent?: string } }).navigator;
-    const spec =
-      nav?.userAgent === 'Cloudflare-Workers'
-        ? './cf/modules/barcode-shape-masks.mjs'
-        : '../../cf/modules/barcode-shape-masks.mjs';
-    return ((await import(/* @vite-ignore */ spec)) as { default: ShapeMasks }).default;
+    // Variable specifiers are left alone by the bundler. In the deployed bundle render.ts lives inside the root-level worker.js,
+    // so the module is './cf/modules/...'; unbundled (node, the vitest workers pool) it is relative to this file. Try both
+    // (no user-agent sniffing); a missing module fails both and rejects with the first error.
+    const specs = [
+      './cf/modules/barcode-shape-masks.mjs',
+      '../../cf/modules/barcode-shape-masks.mjs',
+    ];
+    let first: unknown;
+    for (const spec of specs) {
+      try {
+        return ((await import(/* @vite-ignore */ spec)) as { default: ShapeMasks }).default;
+      } catch (err) {
+        first ??= err;
+      }
+    }
+    throw first;
   })().catch(err => {
     masksPromise = undefined; // a failed load is retried, not cached
     throw err;

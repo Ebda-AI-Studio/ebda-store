@@ -2,7 +2,7 @@
 
 > Section: "Worker dry-run (api)" gzip ceiling (2026-11-30)
 
-**Design note (not a Ruling). Controller default: ceiling unchanged (8,600,000 raw / 2,350,000 gzip); trim by lazy module. The barcode shape masks leave `worker.js` as their own Worker module; no ceiling moves (8,600,000 B raw / 2,350,000 B gzip stay.**
+**Design note (not a Ruling). Controller default: ceiling unchanged (8,600,000 raw / 2,350,000 gzip); trim by lazy module. The barcode shape masks leave `worker.js` as their own Worker module; no ceiling moves (8,600,000 B raw / 2,350,000 B gzip stay).**
 
 What failed. PR #998 measured 2,356,034 B gzip against the 2,350,000 B ceiling. Main itself measures 8,531,084 B raw / 2,341,656 B gzip (local dry-run, 2026-11-30): 8 KB of headroom, so every API PR was one small change from red. Growth since BUNDLE-BUDGET-12 (2,219,318 B gzip) is spread over many feature merges, not one.
 
