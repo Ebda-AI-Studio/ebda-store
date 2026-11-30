@@ -27,7 +27,7 @@ describe('tap-targets job', () => {
     const steps: Array<{ run?: string }> = job.steps;
     const all = steps.map(s => s.run ?? '').join('\n');
     expect(all).toContain('playwright test -c playwright.taptargets.config.ts');
-    expect(all).not.toMatch(/pkill|killall/);
+    expect(all).toContain('kill "$(cat "$RUNNER_TEMP/$f.pid")"');
   });
 
   it.each([
