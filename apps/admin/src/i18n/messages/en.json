@@ -6245,7 +6245,8 @@
       "signIn": "Sign in",
       "rateLimited": "Too many attempts. Please try again in a little while.",
       "generic": "We could not update your password. Please try again.",
-      "backToLogin": "Back to sign in"
+      "backToLogin": "Back to sign in",
+      "passwordRejected": "That password was not accepted. Check the requirements below and try again."
     },
     "passwordRules": {
       "length": "8 characters or more",
@@ -9910,7 +9911,7 @@
       "signIn": "Sign in",
       "errors": {
         "nameRequired": "Enter your name",
-        "emailInvalid": "Enter a valid email address",
+        "emailInvalid": "Enter a valid email",
         "phoneInvalid": "Enter a valid Egyptian mobile number, or leave it empty",
         "emailDisposable": "Please use a permanent email address, not a temporary one",
         "tooFast": "Please wait a moment and submit again",

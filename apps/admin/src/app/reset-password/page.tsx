@@ -77,9 +77,11 @@ export default function ResetPasswordPage() {
       if (e instanceof AccountsError && e.code === 'INVALID_CODE') {
         forgetEmailedLink();
         setPhase('invalid');
-      } else if (e instanceof AccountsError && e.code === 'VALIDATION_ERROR')
+      } else if (e instanceof AccountsError && e.code === 'VALIDATION_ERROR') {
+        // The server refused a password the client rules passed: say so in words as well as on the rows.
         setErrors({ password: true });
-      else
+        setFormError(t('passwordRejected'));
+      } else
         setFormError(
           e instanceof AccountsError && e.status === 429 ? t('rateLimited') : t('generic')
         );

@@ -63,7 +63,7 @@ export function AuthShell({
             <AdminLanguageSwitcher />
           </header>
           <div className="flex flex-1 flex-col py-8 lg:justify-center">
-            <h1 className="text-3xl font-semibold leading-11 text-foreground">{title}</h1>
+            <h1 className="text-3xl font-semibold leading-[44px] text-foreground">{title}</h1>
             {subtitle && (
               <p className="mt-2 text-pretty text-base text-muted-foreground">{subtitle}</p>
             )}
@@ -114,15 +114,19 @@ export function AuthShell({
                 </span>
                 <div>
                   <p className="text-base font-semibold">{ts(`${key}.title`)}</p>
-                  <p className="mt-1 text-pretty text-sm text-white/70">{ts(`${key}.body`)}</p>
+                  <p className="mt-1 text-pretty text-sm text-[color-mix(in_srgb,var(--ebda-cream)_70%,transparent)]">
+                    {ts(`${key}.body`)}
+                  </p>
                 </div>
               </li>
             ))}
           </ol>
-        ) : (
+        ) : product === null ? null : (
           <>
             <p className="text-2xl font-semibold">{panelTitle}</p>
-            <p className="mt-2 text-base text-white/70">{panelBody}</p>
+            <p className="mt-2 text-base text-[color-mix(in_srgb,var(--ebda-cream)_70%,transparent)]">
+              {panelBody}
+            </p>
           </>
         )}
       </NileSidePanel>

@@ -28,10 +28,13 @@ export function NileSidePanel({ children }: { children: ReactNode }) {
   const wide = useWideEnoughForNile();
   return (
     <div data-testid="nile-side-panel" className="relative hidden w-0 flex-1 lg:block">
-      <div className="absolute inset-0 bg-[#0A0B0C]">
+      <div className="absolute inset-0 bg-[var(--ebda-night)]">
         {wide && <NileNight />}
-        <div className="absolute inset-0 bg-[#0A0B0C]/55" aria-hidden="true" />
-        <div className="relative flex h-full items-center px-12 text-white">
+        <div
+          className="absolute inset-0 bg-[color-mix(in_srgb,var(--ebda-night)_55%,transparent)]"
+          aria-hidden="true"
+        />
+        <div className="relative flex h-full items-center px-12 text-[var(--ebda-cream)]">
           <div className="w-full max-w-[360px] text-start">{children}</div>
         </div>
       </div>

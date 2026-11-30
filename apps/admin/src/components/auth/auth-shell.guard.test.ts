@@ -20,6 +20,19 @@ describe('F3: the four auth routes use AuthShell', () => {
   }
 });
 
+describe('B1.1: shell details', () => {
+  it('the title carries the brief 44px leading with a class that exists, the panel is empty until the product is known, and the night/cream come from foundation tokens', () => {
+    const shell = read('components/auth/AuthShell.tsx');
+    expect(shell).toContain('leading-[44px]');
+    expect(shell).not.toContain('leading-11');
+    expect(shell).toContain('product === null ? null');
+    const panel = read('app/login/_components/NileSidePanel.tsx');
+    expect(panel).toContain('--ebda-night');
+    expect(panel).toContain('--ebda-cream');
+    expect(panel).not.toMatch(/#[0-9A-Fa-f]{6}/);
+  });
+});
+
 describe('B1.2: the lockup', () => {
   it('is one line (nowrap), the mark + product name only, and links to the marketing site', () => {
     const src = read('components/SignInBrand.tsx');

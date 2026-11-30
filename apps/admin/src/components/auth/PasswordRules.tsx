@@ -2,6 +2,7 @@
 
 import { forwardRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Check, Circle, Eye, EyeOff, X } from 'lucide-react';
+import { useLocale } from 'next-intl';
 import { cn } from '@ebda/ui/cn';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
@@ -69,8 +70,8 @@ export function PasswordRules({
 }
 
 /**
- * A password field with the show / hide button inside its end (UIUX B1.5). The input is forced LTR (a password is Latin, symbols
- * must not reorder), so the wrapper is LTR too and "end" is the field's own end.
+ * A password field with the show / hide button inside its logical end (UIUX B1.5): right in English, left in Arabic.
+ * Only the input is forced LTR (a password is Latin, symbols must not reorder); the wrapper follows the page direction.
  */
 export const PasswordField = forwardRef<
   HTMLInputElement,
@@ -82,9 +83,12 @@ export const PasswordField = forwardRef<
 >(({ label, error, id, className, ...rest }, ref) => {
   const t = useT('auth.passwordRules');
   const [shown, setShown] = useState(false);
+  // The input is LTR on its own (Latin password, symbols must not reorder) while the button sits at the page's logical end:
+  // left in Arabic, so the input's padding goes on its start (LTR left) there, on its end (right) in English.
+  const pad = useLocale() === 'ar' ? 'ps-12' : 'pe-12';
   return (
     <Field label={label} htmlFor={id} error={error}>
-      <div dir="ltr" className="relative">
+      <div className="relative">
         <TextInput
           {...rest}
           ref={ref}
@@ -92,7 +96,7 @@ export const PasswordField = forwardRef<
           type={shown ? 'text' : 'password'}
           dir="ltr"
           aria-invalid={error ? true : rest['aria-invalid']}
-          className={cn('pe-12', className)}
+          className={cn(pad, className)}
         />
         <Button
           type="button"

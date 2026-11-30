@@ -6,7 +6,6 @@
   "G3": {
     "app/layout.tsx": 2,
     "app/login/_components/NileNight.tsx": 1,
-    "app/login/_components/NileSidePanel.tsx": 2,
     "app/stores/[id]/announcement/page.tsx": 2,
     "app/stores/[id]/branding/_components/BrandPreview.tsx": 1,
     "app/stores/[id]/branding/_components/types.ts": 16,

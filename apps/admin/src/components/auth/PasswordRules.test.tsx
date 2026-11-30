@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 
+const locale = vi.hoisted(() => ({ value: 'en' }));
+vi.mock('next-intl', () => ({ useLocale: () => locale.value }));
 vi.mock('@/i18n/useT', () => ({
   useT: (ns?: string) => (key: string) => `${ns ? `${ns}.` : ''}${key}`,
 }));
@@ -70,6 +72,19 @@ describe('PasswordRules', () => {
     render(<PasswordRules id="r" password="abcdefgh" submitted />);
     expect(states()).toEqual(['met', 'failed', 'failed', 'failed']);
     expect(document.querySelectorAll('.text-destructive-ink')).toHaveLength(3);
+  });
+
+  it('the show / hide button sits at the logical end: the wrapper is not forced LTR, only the input is; padding follows the locale', () => {
+    render(<PasswordField id="p" label="pw" />);
+    const input = screen.getByLabelText('pw');
+    expect(input.getAttribute('dir')).toBe('ltr');
+    expect(input.parentElement?.getAttribute('dir')).toBeNull();
+    expect(input.className).toContain('pe-12');
+    cleanup();
+    locale.value = 'ar';
+    render(<PasswordField id="p" label="pw" />);
+    expect(screen.getByLabelText('pw').className).toContain('ps-12');
+    locale.value = 'en';
   });
 
   it('the show / hide button toggles the input type and its label', () => {
