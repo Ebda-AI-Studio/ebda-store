@@ -10,7 +10,7 @@ import path from 'node:path';
 // RootShell loads its fonts through next/font, which only exists inside the Next compiler.
 vi.mock('next/font/google', () => {
   const font = () => ({ className: '', variable: '', style: {} });
-  return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font };
+  return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font, IBM_Plex_Mono: font };
 });
 // the /services routes answer notFound() unless the lines are built (SERVICES-IA-1); the flag is read when the page renders
 vi.hoisted(() => vi.stubEnv('EBDA_SERVICE_LINES', 'on'));

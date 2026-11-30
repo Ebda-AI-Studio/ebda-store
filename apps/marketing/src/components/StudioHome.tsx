@@ -19,8 +19,8 @@ import { SiteLink } from './SiteLink';
 const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
 
 /**
- * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and BRAND-TECH-1: a tech-ground hero (near-black, hairline grid, gold glow),
- * Ebda Store and Ebda Chat as two cards, then plain light sections. All text is DOM. The Store landing itself lives at /store
+ * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and BRAND-TECH-1: a flat cream hero,
+ * Ebda Store and Ebda Chat as two hairline cards, then plain cream sections. All text is DOM. The Store landing itself lives at /store
  * (Ruling MKT-STORE-FROZEN-1); `hash-forward.js` forwards old `/#pricing` links.
  */
 export function StudioHomePage({ locale }: { locale: Locale }) {
