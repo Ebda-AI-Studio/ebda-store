@@ -555,7 +555,8 @@ describe('services (BRAND.services): studio home and About render all three, sep
         }
       }
       expect(home).toContain('id="products"');
-      expect(home.indexOf('id="studio"')).toBeLessThan(home.indexOf('id="products"'));
+      // Store first, the studio's services below the products (design direction v2.1, C1)
+      expect(home.indexOf('id="products"')).toBeLessThan(home.indexOf('id="studio"'));
       // the CTA to /contact on About
       expect(about).toContain(lang === 'ar' ? 'كلّمنا عن مشروعك' : 'Tell us about your project');
       expect(about).toMatch(lang === 'ar' ? /href="\/contact"/ : /href="\/en\/contact"/);

@@ -11,16 +11,14 @@ import { HOME_SERVICES } from '../lib/services-page';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { ServicesGrid } from './ServicesGrid';
-import { Phone } from './Devices';
-import { STORY_FRAMES } from '../lib/story-frames';
+import { AiAtWork } from './AiAtWork';
+import { ShotFrame } from './ShotFrame';
 import { JsonLd } from './JsonLd';
 import { SiteLink } from './SiteLink';
 
-const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
-
 /**
- * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and BRAND-TECH-1: a flat cream hero,
- * Ebda Store and Ebda Chat as two hairline cards, then plain cream sections. All text is DOM. The Store landing itself lives at /store
+ * The Ebda AI Studio home (`/`, `/en`), Rulings MKT-HOME-1 and BRAND-TECH-1: a flat cream hero with a real storefront crop,
+ * the "Ebda AI at work" night band, hairline product rows, then plain cream sections (MKT-DESIGN-V2). All text is DOM. The Store landing itself lives at /store
  * (Ruling MKT-STORE-FROZEN-1); `hash-forward.js` forwards old `/#pricing` links.
  */
 export function StudioHomePage({ locale }: { locale: Locale }) {
@@ -41,16 +39,8 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
         <section className="sh-hero" aria-labelledby="sh-h1">
           <div className="wrap sh-hero-in">
             <header className="sh-head">
-              <p className="sh-eyebrow">{c.eyebrow}</p>
               <h1 id="sh-h1">{c.h1}</h1>
               <p className="sh-lead">{c.lead}</p>
-              <ul className="sh-chips">
-                {c.chips.map((t, i) => (
-                  <li key={t} className={i === 0 ? 'sh-chip sh-chip-hot' : 'sh-chip'}>
-                    {t}
-                  </li>
-                ))}
-              </ul>
               <p className="actions sh-actions">
                 <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
                   {c.store.cta}
@@ -59,63 +49,35 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                   {c.heroChat}
                 </PageLink>
               </p>
+              <dl className="sh-facts-strip">
+                {c.facts.map(f => (
+                  <div key={f.v}>
+                    <dt>{f.k}</dt>
+                    <dd>{f.v}</dd>
+                  </div>
+                ))}
+              </dl>
             </header>
-            <div className="sh-shot" role="img" aria-label={c.phoneAlt}>
-              <Phone className="sh-phone">
-                <div className="story-screen">
-                  <picture className="hero-frame">
-                    <source type="image/avif" srcSet={`/devices/${HERO_FRAME.name}.avif`} />
-                    <img
-                      src={`/devices/${HERO_FRAME.name}.webp`}
-                      width={HERO_FRAME.w}
-                      height={HERO_FRAME.h}
-                      alt=""
-                      decoding="async"
-                    />
-                  </picture>
-                </div>
-              </Phone>
+            <div className="sh-shot">
+              <ShotFrame name="dahab-hero" alt={c.shotAlt} w={1400} h={832} eager />
             </div>
           </div>
         </section>
 
-        <section className="sh-sec" aria-labelledby="sh-does-h" id="studio">
-          <div className="wrap sh-grid">
-            <h2 className="sh-label" id="sh-does-h">
-              {c.does.label}
-            </h2>
-            <div className="sh-body">
-              <p className="sh-statement">{c.does.statement}</p>
-              <ServicesGrid locale={locale} />
+        <section className="band-dark sh-ai" aria-labelledby="sh-ai-h" id="ai">
+          <div className="wrap sh-ai-in">
+            <div>
+              <h2 id="sh-ai-h">{c.ai.h}</h2>
+              <p>{c.ai.p}</p>
             </div>
+            <AiAtWork locale={locale} />
           </div>
         </section>
-
-        {serviceLinesPublished() && (
-          <section className="sh-sec sh-ground" aria-labelledby="sh-ground-h" id="on-the-ground">
-            <div className="wrap sh-grid">
-              <h2 className="sh-label" id="sh-ground-h">
-                {HOME_SERVICES[locale].h}
-              </h2>
-              <div className="sh-body">
-                <p className="sh-statement">{HOME_SERVICES[locale].p}</p>
-                <p className="actions">
-                  <PageLink
-                    href={`${pagePath(locale, 'services')}/`}
-                    className="btn btn-ghost btn-lg"
-                  >
-                    {HOME_SERVICES[locale].cta}
-                  </PageLink>
-                </p>
-              </div>
-            </div>
-          </section>
-        )}
 
         <section className="sh-sec" aria-labelledby="sh-products-h" id="products">
           <div className="wrap sh-grid">
-            <h2 className="sh-label" id="sh-products-h">
-              {c.products.label}
+            <h2 className="sh-h2" id="sh-products-h">
+              {c.products.h}
             </h2>
             <ul className="sh-body sh-rows">
               <li>
@@ -160,7 +122,7 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                   <p className="actions">
                     <PageLink
                       href={`${pagePath(locale, 'contact')}/?topic=products#form`}
-                      className="btn btn-ghost"
+                      className="sh-textlink"
                     >
                       {comingSoonLabels(locale).notify}
                     </PageLink>
@@ -171,50 +133,64 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
           </div>
         </section>
 
-        <section className="sh-sec" aria-labelledby="sh-steps-h" id="start">
+        <section className="sh-sec" aria-labelledby="sh-does-h" id="studio">
           <div className="wrap sh-grid">
-            <h2 className="sh-label" id="sh-steps-h">
-              {c.steps.label}
+            <h2 className="sh-h2" id="sh-does-h">
+              {c.does.statement}
             </h2>
             <div className="sh-body">
-              <p className="sh-statement">{c.steps.h}</p>
-              <ol className="sh-steps">
-                {c.steps.items.map((i, n) => (
-                  <li key={i.h}>
-                    <span className="sh-no" aria-hidden="true">
-                      {num(n)}
-                    </span>
-                    <picture className="sh-thumb" aria-hidden="true">
-                      <source
-                        type="image/avif"
-                        srcSet={`/devices/${STORY_FRAMES[n + 1].name}.avif`}
-                      />
-                      <img
-                        src={`/devices/${STORY_FRAMES[n + 1].name}.webp`}
-                        width={STORY_FRAMES[n + 1].w}
-                        height={STORY_FRAMES[n + 1].h}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    </picture>
-                    <h3>{i.h}</h3>
-                    <p>{i.p}</p>
-                  </li>
-                ))}
-              </ol>
+              <ServicesGrid locale={locale} plain />
             </div>
+          </div>
+        </section>
+
+        {serviceLinesPublished() && (
+          <section className="sh-sec" aria-labelledby="sh-ground-h" id="on-the-ground">
+            <div className="wrap sh-grid">
+              <h2 className="sh-h2" id="sh-ground-h">
+                {HOME_SERVICES[locale].h}
+              </h2>
+              <div className="sh-body">
+                <p className="sh-lead">{HOME_SERVICES[locale].p}</p>
+                <p className="actions">
+                  <PageLink
+                    href={`${pagePath(locale, 'services')}/`}
+                    className="btn btn-ghost btn-lg"
+                  >
+                    {HOME_SERVICES[locale].cta}
+                  </PageLink>
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className="sh-sec" aria-labelledby="sh-steps-h" id="start">
+          <div className="wrap sh-grid">
+            <h2 className="sh-h2" id="sh-steps-h">
+              {c.steps.h}
+            </h2>
+            <ol className="sh-body sh-cols sh-steps">
+              {c.steps.items.map((i, n) => (
+                <li key={i.h}>
+                  <span className="sh-no" aria-hidden="true">
+                    {num(n)}
+                  </span>
+                  <h3>{i.h}</h3>
+                  <p>{i.p}</p>
+                </li>
+              ))}
+            </ol>
           </div>
         </section>
 
         <section className="sh-sec sh-last" aria-labelledby="sh-trust-h" id="trust">
           <div className="wrap sh-grid">
-            <h2 className="sh-label" id="sh-trust-h">
-              {c.trust.label}
+            <h2 className="sh-h2" id="sh-trust-h">
+              {c.trust.h}
             </h2>
             <div className="sh-body">
-              <p className="sh-statement">{c.trust.h}</p>
-              <ul className="sh-trio">
+              <ul className="sh-cols">
                 {c.trust.items.map(i => (
                   <li key={i.h}>
                     <h3>{i.h}</h3>
@@ -223,10 +199,10 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                 ))}
               </ul>
               <p className="actions">
-                <PageLink href={pagePath(locale, 'contact')} className="btn btn-primary btn-lg">
+                <PageLink href={pagePath(locale, 'contact')} className="btn btn-ghost btn-lg">
                   {c.trust.contactCta}
                 </PageLink>
-                <PageLink href={pagePath(locale, 'terms')} className="btn btn-ghost btn-lg">
+                <PageLink href={pagePath(locale, 'terms')} className="sh-textlink">
                   {c.trust.legalLabel}
                 </PageLink>
               </p>

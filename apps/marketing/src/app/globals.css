@@ -3428,94 +3428,71 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq
   }
 }
 
-/* ---------- Ebda AI Studio home (Rulings MKT-HOME-1, BRAND-TECH-1): tech ground hero, light reading sections ---------- */
+/* ---------- Ebda AI Studio home (Rulings MKT-HOME-1, MKT-DESIGN-V2): cream canvas, one night band, hairlines only ---------- */
 .studio-home {
-  --sh-rule: color-mix(in srgb, var(--gold) 55%, transparent);
   color: var(--fg);
 }
 .sh-hero {
-  overflow: hidden;
-  min-height: calc(100svh - var(--sticky-h));
-  display: grid;
-  align-items: end;
+  padding-block: clamp(32px, 5vw, 80px) clamp(40px, 6vw, 88px);
 }
 .sh-hero-in {
   display: grid;
   gap: clamp(32px, 5vw, 64px);
-  padding-block: clamp(40px, 6vw, 80px) clamp(32px, 5vw, 56px);
-  width: 100%;
 }
-.sh-head {
-  position: relative;
-  max-width: 62rem;
-}
-.sh-eyebrow {
-  margin: 0 0 clamp(16px, 2.4vw, 28px);
-  font-weight: 600;
-  color: var(--accent-text);
+@media (min-width: 900px) {
+  /* headline across both columns (two lines at most), then copy beside the storefront crop */
+  .sh-hero-in {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    column-gap: clamp(32px, 5vw, 64px);
+    row-gap: 0;
+  }
+  .sh-head {
+    display: contents;
+  }
+  .studio-home h1 {
+    grid-column: 1 / -1;
+    max-width: 24em;
+    margin-bottom: clamp(24px, 3vw, 40px);
+  }
+  .sh-lead,
+  .sh-actions,
+  .sh-facts-strip {
+    grid-column: 1;
+  }
+  .sh-shot {
+    grid-column: 2;
+    grid-row: 2 / span 3;
+    align-self: center;
+  }
 }
 .studio-home h1 {
-  margin: 0 0 clamp(16px, 2.4vw, 28px);
-  font-size: clamp(2.5rem, 7vw, 5rem);
+  margin: 0 0 20px;
+  font-size: clamp(2rem, 1.2rem + 2.4vw, 3.25rem);
   font-weight: 600;
   line-height: 1.12;
-  max-width: 14ch;
+  text-wrap: balance;
   color: var(--fg);
 }
 html[lang='ar'] .studio-home h1 {
-  line-height: 1.25;
-  max-width: 13ch;
+  line-height: 1.3;
 }
 html[lang='en'] .studio-home h1 {
-  letter-spacing: -0.025em;
-  max-width: 19ch;
-}
-.sh-lead,
-.sh-win-saving,
-.sh-trio p,
-.sh-steps p {
-  text-wrap: pretty;
+  font-size: clamp(2rem, 1.2rem + 2vw, 2.75rem);
+  letter-spacing: -0.02em;
 }
 .sh-lead {
-  margin: 0 0 22px;
-  max-width: 40ch;
-  font-size: clamp(1.1rem, 2vw, 1.3rem);
-  color: color-mix(in srgb, var(--fg) 82%, transparent);
-}
-.sh-win-saving {
-  margin: 0;
-  max-width: 40ch;
-  color: var(--muted);
-  font-size: 0.95rem;
-  line-height: 1.65;
-}
-.sh-chips {
-  list-style: none;
   margin: 0 0 28px;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.sh-chip {
-  padding: 6px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  font-size: 0.9375rem;
-  color: var(--fg);
-}
-.sh-chip-hot {
-  border-color: var(--gold);
-  background: color-mix(in srgb, var(--gold) 18%, transparent);
-  color: var(--lift);
-  font-weight: 600;
+  max-width: 46ch;
+  font-size: clamp(1.05rem, 1.9vw, 1.2rem);
+  color: var(--muted);
+  text-wrap: pretty;
 }
 .sh-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 24px;
-  margin: 0;
+  margin: 0 0 clamp(28px, 4vw, 44px);
 }
 .sh-textlink {
   display: inline-flex;
@@ -3526,116 +3503,152 @@ html[lang='en'] .studio-home h1 {
   text-decoration-color: var(--gold);
   text-underline-offset: 6px;
 }
-.sh-shot {
+/* the three facts: a hairline strip, Plex tabular numerals, no pills */
+.sh-facts-strip {
   display: grid;
-  justify-items: center;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--line-strong);
 }
-.sh-phone {
-  --w: min(240px, 62vw);
+.sh-facts-strip > div {
+  padding: 14px 0 0;
+  padding-inline-end: 12px;
+}
+.sh-facts-strip > div + div {
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--line);
+}
+.sh-facts-strip dt {
+  font-size: clamp(1.25rem, 2.4vw, 1.6rem);
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+.sh-facts-strip dd {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.sh-shot .shot {
+  box-shadow: none;
+}
+
+/* the signature band: copy beside the AI timeline, flat night ground */
+.sh-ai {
+  padding-block: clamp(56px, 8vw, 112px);
+}
+.sh-ai-in {
+  display: grid;
+  gap: clamp(32px, 5vw, 64px);
+  align-items: center;
 }
 @media (min-width: 900px) {
-  .sh-hero-in {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
-    align-items: center;
-  }
-  .sh-phone {
-    --w: min(300px, calc((100svh - 190px) / 2.07));
+  .sh-ai-in {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   }
 }
-.sh-thumb {
-  display: block;
-  width: 72px;
-  margin-bottom: 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--panel);
+.sh-ai h2 {
+  margin: 0 0 16px;
+  font-size: clamp(1.75rem, 1.1rem + 1.9vw, 2.75rem);
+  font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
 }
-.sh-thumb img {
-  display: block;
-  width: 100%;
-  height: auto;
+html[lang='ar'] .sh-ai h2 {
+  line-height: 1.4;
+}
+.sh-ai p {
+  margin: 0;
+  max-width: 40ch;
+  font-size: 1.125rem;
+  color: var(--muted);
+  text-wrap: pretty;
 }
 
 .sh-sec {
-  border-top: 1px solid var(--sh-rule);
-  padding-block: clamp(56px, 9vw, 128px);
+  border-top: 1px solid var(--line);
+  padding-block: clamp(48px, 7vw, 104px);
+}
+.sh-sec:first-of-type {
+  border-top: 0;
 }
 .sh-grid {
   display: grid;
   gap: 28px;
+  align-items: start;
 }
 @media (min-width: 900px) {
   .sh-grid {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
     gap: 48px;
   }
 }
-.sh-label {
+.sh-h2 {
   margin: 0;
-  /* 16px at 390 up to about 19px at 1440; accent-text on the ivory ground is 5.3:1 */
-  font-size: clamp(1rem, 0.6rem + 0.9vw, 1.2rem);
+  max-width: 14em;
+  font-size: clamp(1.5rem, 1.05rem + 1.4vw, 2.25rem);
   font-weight: 600;
-  line-height: 1.4;
-  color: var(--accent-text);
-}
-html[lang='en'] .sh-label {
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.sh-statement {
-  margin: 0 0 clamp(36px, 5vw, 72px);
-  max-width: 24em;
-  font-size: clamp(1.7rem, 4.2vw, 3.1rem);
-  font-weight: 500;
-  line-height: 1.3;
+  line-height: 1.2;
   text-wrap: balance;
 }
-html[lang='ar'] .sh-statement {
-  line-height: 1.55;
-  max-width: 100%;
+html[lang='ar'] .sh-h2 {
+  line-height: 1.45;
 }
-.sh-trio,
-.sh-steps {
+/* three hairline columns: the steps and the trust trio */
+.sh-cols {
   list-style: none;
-  margin: 0 0 clamp(32px, 4vw, 56px);
+  margin: 0 0 clamp(28px, 4vw, 44px);
   padding: 0;
   display: grid;
-  gap: 28px;
+  gap: 0;
+}
+.sh-cols li {
+  border-top: 1px solid var(--line-strong);
+  padding-block: 18px 22px;
 }
 @media (min-width: 760px) {
-  .sh-trio,
-  .sh-steps {
+  .sh-cols {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 32px;
+  }
+  .sh-cols li {
+    padding-inline-end: 20px;
+  }
+  .sh-cols li + li {
+    padding-inline-start: 20px;
+    border-inline-start: 1px solid var(--line);
   }
 }
-.sh-trio li,
-.sh-steps li {
-  border-top: 1px solid var(--sh-rule);
-  padding-top: 18px;
-}
-.sh-trio h3,
-.sh-steps h3 {
+.sh-cols h3 {
   margin: 0 0 8px;
-  font-size: 1.25rem;
+  font-size: 1.2rem;
   font-weight: 600;
+  line-height: 1.5;
 }
-.sh-trio p,
-.sh-steps p {
+.sh-cols p {
   margin: 0;
   max-width: 32ch;
   color: var(--muted);
+  text-wrap: pretty;
 }
 .sh-no {
   display: block;
-  margin-bottom: 14px;
-  font-size: clamp(2.4rem, 4vw, 3.4rem);
+  margin-bottom: 12px;
+  font-size: 1.5rem;
   font-weight: 500;
   line-height: 1;
   color: var(--accent-text);
   font-variant-numeric: tabular-nums;
 }
+.sh-win-saving {
+  margin: 0;
+  max-width: 40ch;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.65;
+}
+/* products: hairline rows */
 .sh-rows {
   list-style: none;
   margin: 0;
@@ -3643,43 +3656,76 @@ html[lang='ar'] .sh-statement {
 }
 .sh-rows > li {
   display: grid;
-  gap: 14px 48px;
-  padding-block: 28px;
-  border-top: 1px solid var(--sh-rule);
+  gap: 14px;
+  justify-items: start;
+  padding-block: 28px 32px;
+  border-top: 1px solid var(--line-strong);
 }
 .sh-rows > li:first-child {
-  border-top: 0;
-  padding-top: 0;
-}
-@media (min-width: 760px) {
-  .sh-rows > li {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  }
-  .sh-rows > li > h3 {
-    grid-row: 1 / span 3;
-  }
+  padding-top: 24px;
 }
 .sh-rows h3 {
   margin: 0;
-  font-size: clamp(2rem, 4.4vw, 3.4rem);
+  font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 .sh-rows > li > p {
   margin: 0;
   max-width: 40ch;
   font-size: 1.125rem;
 }
+.sh-rows > li > p.sh-win-saving {
+  font-size: 0.95rem;
+}
 .sh-facts {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-width: 40ch;
+  width: min(100%, 40ch);
 }
 .sh-facts li {
   padding-block: 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--gold) 28%, transparent);
+  border-bottom: 1px solid var(--line);
   color: var(--muted);
+}
+/* the single coming-soon row: two names, one notify link, quieter than the live products */
+.sh-rows > li.sh-soon {
+  align-items: center;
+}
+.sh-rows .sh-soon h3 {
+  font-size: clamp(1.2rem, 2.4vw, 1.6rem);
+  color: var(--muted);
+}
+/* services: hairline grid, no icons, no panels */
+.studio-home .svc-grid {
+  gap: 0;
+  border-top: 1px solid var(--line-strong);
+}
+.studio-home .svc {
+  padding: 20px 0 24px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+@media (min-width: 1100px) {
+  .studio-home .svc {
+    padding-inline: 20px;
+    border-bottom: 0;
+  }
+  .studio-home .svc:first-child {
+    padding-inline-start: 0;
+  }
+  .studio-home .svc + .svc {
+    border-inline-start: 1px solid var(--line);
+  }
+}
+.studio-home .svc-items li::before {
+  width: 8px;
+  height: 1px;
+  border-radius: 0;
+  top: 0.85em;
 }
 
 /* ---------- Ebda Chat art (Ruling MKT-CHAT-ART-1): night/gold SVG cards in the site's own palette; motion lives inside the SVG and stops under reduced motion ---------- */
@@ -3728,11 +3774,11 @@ html[lang='ar'] .sh-statement {
   line-height: 1.5;
 }
 
-/* the single coming-soon row: two names, one notify link, quieter than the live products */
-.sh-rows > li.sh-soon {
-  align-items: center;
-}
-.sh-rows .sh-soon h3 {
-  font-size: clamp(1.2rem, 2.4vw, 1.6rem);
+
+.sh-badge {
+  margin-inline-start: 8px;
+  font-size: 0.8125rem;
+  font-weight: 500;
   color: var(--muted);
+  border-bottom: 1px solid var(--line-strong);
 }

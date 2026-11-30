@@ -29,7 +29,6 @@ const AI_AT_WORK = {
  * (working) to gold (done) as it scrolls in (CSS scroll timeline; the static finished state without it or under reduced motion).
  * Illustrative of the store's AI features (writing, translation, InstaPay confirmation), not a live feed.
  */
-// pq-allow(unused-export): consumed by the home and /store in the stacked MKT-1130 PRs
 export function AiAtWork({ locale }: { locale: Locale }) {
   const c = AI_AT_WORK[locale];
   return (
