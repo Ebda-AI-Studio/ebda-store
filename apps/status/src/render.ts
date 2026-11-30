@@ -332,13 +332,7 @@ export function migrationNote(s: Snapshot, t: { migrationNote: string }): string
     : '';
 }
 
-export function renderStatusPage(
-  s: Snapshot,
-  lang: Lang,
-  origin: string,
-  /** The Services dropdown + coming-soon Products rows (SERVICES-IA-1): the Worker var EBDA_SERVICE_LINES=on. */
-  serviceLines = false
-): string {
+export function renderStatusPage(s: Snapshot, lang: Lang, origin: string): string {
   const t = T[lang];
   const home = lang === 'ar' ? '/' : '/en';
   const alt = lang === 'ar' ? '/en' : '/';
@@ -368,7 +362,7 @@ ${socialHead(t, lang, origin, home)}
 <a class="skip" href="#main">${esc(t.skip)}</a>
 <header class="site-header"><div class="wrap header-row">
 ${siteWordmarkHtml({ lang, href: home, siteLabel: t.site, markHtml: brandMarkSvg({ size: 28, cls: 'wm-mk' }) })}
-${siteNavHtml(lang, 'status', serviceLines)}
+${siteNavHtml(lang, 'status')}
 ${searchForm(lang)}
 <a class="lang" href="${alt}" hreflang="${t.otherLang.lang}" lang="${t.otherLang.lang}">${t.otherLang.label}</a>
 </div></header>

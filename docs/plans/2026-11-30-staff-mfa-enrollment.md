@@ -52,3 +52,15 @@ accounts first (adds `hasPasskey`), then api. Skew: api before accounts treats p
 
 tests/unit/staff-second-factor-gate.test.ts (no factor, TOTP, passkey, null account, old accounts, owner untouched, checkStoreAccess);
 accounts rpc.test.ts (workerd+D1) hasPasskey; admin step-up-required.test.ts keys en+ar.
+
+## Follow-ups (feat/staff-mfa-followups, Rulings MFA-SCOPE-1 + MFA-CUTOVER-1)
+
+- Chat / WhatsApp-assistant: `memberRole` (lib/store-members.ts) applies `assertStaffSecondFactor`; an unenrolled staff member is
+  not a member there (the bridge answers FORBIDDEN), an unreadable account throws (fail closed). Supersedes the "accepted, out of
+  scope" line above for the staff path.
+- Orders order detail: 403 MFA_ENROLLMENT_REQUIRED shows the ar+en enrol message and a 44 px link to admin `/account/security`
+  (load, status update, manual refund); never "Order not found".
+- Orders deploy bakes `NEXT_PUBLIC_ADMIN_URL=https://store.ebda.app` (public value, no secret).
+- MCP: unenrolled staff key = the byte-identical 404 (silent, MFA-CUTOVER-1); an identity outage = 503 IDENTITY_UNAVAILABLE.
+- Notice: the staff invite email now says two-factor is required (ar+en). NOT built: a one-off broadcast to existing owners and
+  staff (no event marks "becomes required"; it needs a cross-tenant send run by the deploy job, not an agent).

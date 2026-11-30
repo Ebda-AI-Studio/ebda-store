@@ -17,7 +17,12 @@ const DIR = join(SRC, 'lib/inngest/functions');
 const MODELS = new Set(['product', 'category', 'productImage', 'store']);
 const WRITES = new Set(['update', 'updateMany', 'upsert']);
 /** The guarded layer itself (the only code allowed to write these tables on behalf of the AI). */
-const GUARDED_LAYER = 'services/ai-autofill.service.ts';
+const GUARDED_LAYERS = [
+  'services/ai-autofill.service.ts',
+  // AITOOLS-4: the merchant's replace run: a conditional compare-and-set swap (matches only the value the job read) in ONE
+  // transaction with its undo backup row; never an unconditional overwrite.
+  'services/catalogue-replace-backup.service.ts',
+];
 
 const keyOf = (e: ts.Expression): string | undefined =>
   ts.isIdentifier(e) ? e.text : ts.isStringLiteralLike(e) ? e.text : undefined;
@@ -77,7 +82,7 @@ function reachable(): string[] {
       if (!spec.startsWith('.')) return;
       const p = resolve(dirname(f), spec);
       const file = [`${p}.ts`, join(p, 'index.ts')].find(existsSync);
-      if (!file || file.endsWith(GUARDED_LAYER)) return;
+      if (!file || GUARDED_LAYERS.some(l => file.endsWith(l))) return;
       if (Object.keys(NOT_SCANNED).some(k => file.endsWith(k))) return;
       if (/\/(services|lib\/ai)\//.test(file) && !aiJobs.includes(file)) out.add(file);
     });

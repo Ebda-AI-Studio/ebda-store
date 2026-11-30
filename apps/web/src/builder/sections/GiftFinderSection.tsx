@@ -125,7 +125,7 @@ export function GiftFinderSection({
       style={sectionBgStyle(settings.bgColor, store.theme)}
     >
       <div className={spacing.innerContainerClass}>
-        {title && <SectionHeader title={title} center editTitle={editTitle} />}
+        {title && <SectionHeader sectionType="gift-finder" title={title} editTitle={editTitle} />}
         <div className="mx-auto max-w-3xl space-y-6">
           {occasions.length > 0 && (
             <div role="group" aria-labelledby="gift-occasions">
