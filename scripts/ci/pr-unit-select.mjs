@@ -10,13 +10,18 @@
  * FAILS CLOSED to the existing full affected-paths run (`mode=full`): a root file, any package.json / tsconfig / vitest or other
  * *.config.* file, a prisma schema or migration, an empty/unreadable diff, a git error, or more than MAX_TESTS referenced tests.
  *
- * Output (key=value; also appended to $GITHUB_OUTPUT): unit_mode=related|full, unit_related=<space list>. The workflow derives the
+ * SCOPE: only tests the FULL unit job runs may be listed (scripts/ci/unit-scope.mjs derives the roots from ci.yml and the excludes from
+ * vitest.config.ts); the run itself uses scripts/ci/vitest.pr-related.config.ts, so tests/integration can never reach the unit job.
+ * DOCS: a code+docs diff feeds the doc paths into the reference search too (doc-pin tests read docs/*.md by path); docs-only runs nothing.
+ *
+ * Output (key=value; also appended to $GITHUB_OUTPUT): unit_mode=related|full, unit_related=<NEWLINE-separated list, heredoc form>. The workflow derives the
  * shard count from unit_mode and `all`. Node builtins only (runs in the `changes` job before any npm ci).
  * CLI: node scripts/ci/pr-unit-select.mjs --base <sha>
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { loadScope, inUnitScope } from './unit-scope.mjs';
 
 /** More referenced test files than this and the whole suite runs (a list that long is "everything" anyway). */
 export const MAX_TESTS = 400;
@@ -34,15 +39,19 @@ const TEST_GLOBS = [
   '*.spec.tsx',
 ];
 
+const isTestFile = f => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
+
 /** Pure: changed files -> { mode, reason } before any git grep. */
 export function precheck(files) {
-  const code = files.map(f => f.trim()).filter(f => f && !DOCS_ONLY.test(f));
-  if (files.filter(f => f.trim()).length === 0) return { mode: 'full', reason: 'empty diff', code };
+  const all = files.map(f => f.trim()).filter(Boolean);
+  const code = all.filter(f => !DOCS_ONLY.test(f));
+  const docs = all.filter(f => DOCS_ONLY.test(f));
+  if (all.length === 0) return { mode: 'full', reason: 'empty diff', code, docs };
   const full = code.find(
     f => !LEAN_ROOTS.test(f) || CONFIG_BASENAME.test(f) || PRISMA_INPUT.test(f)
   );
-  if (full) return { mode: 'full', reason: `${full} can move every test`, code };
-  return { mode: 'related', reason: '', code };
+  if (full) return { mode: 'full', reason: `${full} can move every test`, code, docs };
+  return { mode: 'related', reason: '', code, docs };
 }
 
 /** Pure: the text a test may use to point at a changed file. */
@@ -57,16 +66,17 @@ export function needles(code) {
   return [...out].filter(n => n.length >= 6);
 }
 
-export function select(files, grepTests) {
+export function select(files, grepTests, scope = loadScope()) {
   const pre = precheck(files);
   if (pre.mode === 'full') return { mode: 'full', files: [], reason: pre.reason };
   if (pre.code.length === 0) return { mode: 'related', files: [], reason: 'docs-only' };
-  const refs = grepTests(needles(pre.code));
+  const refs = grepTests(needles([...pre.code, ...pre.docs])).filter(f => inUnitScope(f, scope));
   if (refs.length > MAX_TESTS)
     return { mode: 'full', files: [], reason: `${refs.length} referencing tests` };
   return {
     mode: 'related',
-    files: [...new Set([...pre.code, ...refs])],
+    // a changed test file outside the unit scope (e.g. tests/integration) is not a unit test either
+    files: [...new Set([...pre.code.filter(f => !isTestFile(f) || inUnitScope(f, scope)), ...refs])],
     reason: `${refs.length} referencing tests`,
   };
 }
@@ -91,14 +101,15 @@ function main(argv) {
   let r;
   try {
     if (i < 0 || !argv[i + 1]) throw new Error('no --base');
-    const files = execFileSync('git', ['diff', '--name-only', argv[i + 1], 'HEAD'], {
+    const files = execFileSync('git', ['diff', '--name-only', '--no-renames', argv[i + 1], 'HEAD'], {
       encoding: 'utf8',
     }).split('\n');
     r = select(files, gitGrepTests);
   } catch (e) {
     r = { mode: 'full', files: [], reason: `unreadable (${e.message})` };
   }
-  const lines = [`unit_mode=${r.mode}`, `unit_related=${r.files.join(' ')}`];
+  // newline-separated so a path with spaces or brackets survives intact (GITHUB_OUTPUT multi-line form)
+  const lines = [`unit_mode=${r.mode}`, 'unit_related<<UNIT_RELATED_EOF', ...r.files, 'UNIT_RELATED_EOF'];
   console.log(lines.join('\n'));
   console.error(`pr-unit-select: ${r.mode} (${r.reason})`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);

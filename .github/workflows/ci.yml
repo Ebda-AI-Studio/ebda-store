@@ -450,8 +450,12 @@ jobs:
         run: |
           if [ "$UNIT_MODE" = related ]; then
             # CI-LEAN-1: single shard, related tests only (scripts/ci/pr-unit-select.mjs); the merge queue runs the full suite
-            # shellcheck disable=SC2086 # the list is split into file arguments on purpose
-            npx vitest related --run $UNIT_RELATED --passWithNoTests --reporter=verbose --retry=0
+            # The list is NEWLINE-separated (paths may hold spaces or [brackets]): read it into an array, never word-split it. The PR config is
+            # vitest.config.ts narrowed to the roots the full unit job runs, so tests/integration can never be pulled in.
+            related=()
+            while IFS= read -r f; do [ -n "$f" ] && related+=("$f"); done <<<"$UNIT_RELATED"
+            if [ "${#related[@]}" -eq 0 ]; then echo "no related unit tests to run"; exit 0; fi
+            npx vitest related --run "${related[@]}" --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --reporter=verbose --retry=0
           else
             npx vitest run $UNIT_PATHS --shard=${{ matrix.shard }}/$UNIT_SHARDS --reporter=verbose --retry=0
           fi

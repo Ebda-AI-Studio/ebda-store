@@ -5,8 +5,8 @@
 #   --workflows defaults to THIS checkout's .github/workflows (the required checks come from the Store's own workflows)
 #   RED MAIN (Ruling CI-LEAN-1): while an issue labelled `ci-main-red` is open (opened by ci.yml's notify-failure when the full lane is red on
 #                       main) the gate REFUSES (exit 3) every PR except one labelled `fixes-main-red`. A gh error also refuses (exit 2).
-#                       MERGE_GATE_SKIP_RED_MAIN=1 bypasses it; MERGE_GATE_RED_MAIN_CMD (prints "<open-issue-count> <fix-label:true|false>") and
-#                       MERGE_GATE_VIEW_CMD (test seam: no network) replace the live probe.
+#                       MERGE_GATE_SKIP_RED_MAIN=1 (exactly 1, loud) bypasses it; MERGE_GATE_RED_MAIN_CMD (prints "<open-issue-count> <fix-label:true|false>")
+#                       replaces the live probe. MERGE_GATE_VIEW_CMD alone does NOT skip it (a no-network seam must opt out explicitly).
 #   MERGE_GATE_MERGE_CMD defaults to scripts/ci/merge-queue-enqueue.sh: main has a merge queue, so a plain direct merge call is refused and the
 #                       final step must ENQUEUE the PR pinned to the verified head. An explicit MERGE_GATE_MERGE_CMD still wins.
 # usage: scripts/ci/merge-gate.sh <pr> <expected-head-sha> [options]   (options, test seams and exit codes: see scripts/foundation/merge-gate.sh)
@@ -14,13 +14,21 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 has_repo=0; has_wf=0
 for a in "$@"; do
-  case "$a" in --repo) has_repo=1 ;; --workflows) has_wf=1 ;; *) ;; esac
+  case "$a" in
+    --repo) has_repo=1 ;; --workflows) has_wf=1 ;;
+    --repo=*|--workflows=*) echo "merge-gate: the '$a' form is not supported (the vendored gate takes '--repo OWNER/NAME' as two words); refusing" >&2; exit 64 ;;
+    *) ;;
+  esac
 done
 extra=()
 repo_arg=Ebda-AI-Studio/ebda-store
 prev=""
 for a in "$@"; do [ "$prev" = --repo ] && repo_arg="$a"; prev="$a"; done
-if [ -z "${MERGE_GATE_SKIP_RED_MAIN:-}" ] && { [ -n "${MERGE_GATE_RED_MAIN_CMD:-}" ] || [ -z "${MERGE_GATE_VIEW_CMD:-}" ]; }; then
+# Only the exact value 1 skips (0, "false", "" all RUN the check), and a skip is loud. Test seams that avoid the network (MERGE_GATE_VIEW_CMD)
+# do NOT skip it implicitly: they set MERGE_GATE_SKIP_RED_MAIN=1 or supply MERGE_GATE_RED_MAIN_CMD.
+if [ "${MERGE_GATE_SKIP_RED_MAIN:-}" = 1 ]; then
+  echo "merge-gate: WARNING red-main check SKIPPED (MERGE_GATE_SKIP_RED_MAIN=1); main may be RED" >&2
+else
   if [ -n "${MERGE_GATE_RED_MAIN_CMD:-}" ]; then probe="$(eval "$MERGE_GATE_RED_MAIN_CMD")" || probe=""
   else
     probe="$(printf '%s %s' \

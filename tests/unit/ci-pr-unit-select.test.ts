@@ -9,6 +9,8 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 // @ts-expect-error - plain .mjs script, no type declarations
 import { precheck, needles, select, MAX_TESTS } from '../../scripts/ci/pr-unit-select.mjs';
+// @ts-expect-error - plain .mjs script, no type declarations
+import { loadScope, inUnitScope, unitRoots, configExcludes } from '../../scripts/ci/unit-scope.mjs';
 
 const ROOT = path.resolve(__dirname, '../..');
 const ci = yaml.load(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as any;
@@ -75,6 +77,69 @@ describe('pr-unit-select: related selection', () => {
   });
 });
 
+describe('pr-unit-select: scope = what the full unit job runs (derived, not copied)', () => {
+  const scope = loadScope();
+  it('roots come from the full lane, excludes from vitest.config.ts', () => {
+    expect(scope.roots).toEqual(
+      unitRoots(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'))
+    );
+    expect(scope.roots).toContain('tests/unit');
+    expect(scope.roots).not.toContain('tests/integration');
+    expect(scope.excludes).toEqual(
+      configExcludes(readFileSync(path.join(ROOT, 'vitest.config.ts'), 'utf8'))
+    );
+    expect(scope.excludes).toContain('apps/api/workers-test/**');
+  });
+  it('a changed source whose only related tests are integration tests yields no integration test', () => {
+    const grep = () => [
+      'tests/integration/warehouse/reconcile-endpoint.test.ts',
+      'apps/api/src/__tests__/x.test.ts',
+    ];
+    const r = select(['apps/api/src/lib/warehouse.ts'], grep);
+    expect(r.mode).toBe('related');
+    expect(r.files.filter((f: string) => f.includes('integration'))).toEqual([]);
+    expect(r.files).toEqual(['apps/api/src/lib/warehouse.ts']);
+  });
+  it('a changed integration test file is not listed for the unit job either; unit ones are', () => {
+    const r = select(['tests/integration/a.test.ts', 'tests/unit/b.test.ts'], none);
+    expect(r.files).toEqual(['tests/unit/b.test.ts']);
+  });
+  it('inUnitScope honours roots and the config excludes', () => {
+    expect(inUnitScope('tests/unit/a.test.ts', scope)).toBe(true);
+    expect(inUnitScope('tests/integration/a.test.ts', scope)).toBe(false);
+    expect(inUnitScope('apps/web/src/a.test.tsx', scope)).toBe(true);
+    expect(inUnitScope('apps/accounts/src/a.test.ts', scope)).toBe(false);
+    expect(inUnitScope('packages/repo/workers-test/a.test.ts', scope)).toBe(false);
+  });
+});
+
+describe('pr-unit-select: code + docs, renames, safe list passing', () => {
+  it('docs paths feed the reference search when the diff also has code', () => {
+    let seen: string[] = [];
+    const grep = (n: string[]) => {
+      seen = n;
+      return n.includes('docs/README.md') ? ['tests/unit/rulings-index.test.ts'] : [];
+    };
+    const r = select(['apps/api/src/x.ts', 'docs/README.md'], grep);
+    expect(seen).toContain('docs/README.md');
+    expect(r.files).toContain('tests/unit/rulings-index.test.ts');
+    expect(r.files).not.toContain('docs/README.md');
+  });
+  it('the CLI diff uses --no-renames so a rename lists the old AND new path', () => {
+    expect(readFileSync(path.join(ROOT, 'scripts/ci/pr-unit-select.mjs'), 'utf8')).toContain(
+      "'--no-renames'"
+    );
+  });
+  it('the CLI emits the list newline-separated in GITHUB_OUTPUT heredoc form', () => {
+    const r = spawnSync('node', ['scripts/ci/pr-unit-select.mjs', '--base', 'HEAD'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_OUTPUT: '' },
+    });
+    expect(r.stdout).toContain('unit_related<<UNIT_RELATED_EOF');
+  });
+});
+
 describe('workflow wiring', () => {
   it('changes runs the selector and exposes its outputs; the unit job reads them', () => {
     expect(ci.jobs.changes.steps.some((s: any) => s.id === 'unit-select')).toBe(true);
@@ -85,7 +150,10 @@ describe('workflow wiring', () => {
     const step = ci.jobs.unit.steps.find((s: any) =>
       String(s.run).includes('vitest run $UNIT_PATHS')
     );
-    expect(step.run).toContain('vitest related --run $UNIT_RELATED');
+    expect(step.run).toContain('vitest related --run "${related[@]}"');
+    expect(step.run).toContain('--config scripts/ci/vitest.pr-related.config.ts');
+    // never an unquoted word-split of the list
+    expect(step.run).not.toMatch(/vitest related --run \$UNIT_RELATED/);
     expect(step.env.UNIT_MODE).toContain('needs.changes.outputs.unit_mode');
     // related mode is ONE shard: the matrix, the name and UNIT_SHARDS all drop to 1
     for (const v of [ci.jobs.unit.strategy.matrix.shard, ci.jobs.unit.name, step.env.UNIT_SHARDS])
@@ -140,5 +208,70 @@ describe('red main blocks merges except its fix (merge-gate wrapper)', () => {
   });
   it('an unreadable state refuses (exit 2), never fails open', () => {
     expect(run('echo boom').status).toBe(2);
+  });
+});
+
+describe('red-main check opt-out is explicit (merge-gate wrapper)', () => {
+  const gate = (env: Record<string, string>, extra: string[] = []) =>
+    spawnSync(
+      'bash',
+      [
+        'scripts/ci/merge-gate.sh',
+        '7',
+        'abcdef1234567890',
+        '--dry-run',
+        '--repo',
+        'o/r',
+        '--polls',
+        '1',
+        '--interval',
+        '0',
+        ...extra,
+      ],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 20000,
+        env: {
+          ...process.env,
+          MERGE_GATE_VIEW_CMD: 'echo {}',
+          MERGE_GATE_MAX_TICKS: '1',
+          MERGE_GATE_MAX_WAIT_S: '1',
+          MERGE_GATE_REQUIRED_JSON: '["x"]',
+          MERGE_GATE_SKIP_RED_MAIN: '',
+          MERGE_GATE_RED_MAIN_CMD: '',
+          ...env,
+        },
+      }
+    );
+  it('SKIP_RED_MAIN=0 does NOT skip the check (only the exact value 1 does)', () => {
+    const r = gate({ MERGE_GATE_SKIP_RED_MAIN: '0', MERGE_GATE_RED_MAIN_CMD: 'echo 1 false' });
+    expect(r.status).toBe(3);
+    expect(r.stderr).toContain('main is RED');
+  });
+  it('SKIP_RED_MAIN=1 skips with a loud line', () => {
+    const r = gate({ MERGE_GATE_SKIP_RED_MAIN: '1', MERGE_GATE_RED_MAIN_CMD: 'echo 1 false' });
+    expect(r.stderr).toContain('red-main check SKIPPED');
+    expect(r.stderr).not.toContain('main is RED');
+  });
+  it('MERGE_GATE_VIEW_CMD alone no longer skips the check', () => {
+    const r = gate({ MERGE_GATE_RED_MAIN_CMD: 'echo boom' });
+    expect(r.status).toBe(2);
+    const r2 = gate({ MERGE_GATE_RED_MAIN_CMD: 'echo 1 false' }); // seam set, probe says red
+    expect(r2.status).toBe(3);
+  });
+  it('--repo=X is rejected loudly (exit 64), never silently mis-parsed', () => {
+    const r = spawnSync(
+      'bash',
+      ['scripts/ci/merge-gate.sh', '7', 'abcdef1234567890', '--repo=o/r'],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 20000,
+        env: { ...process.env, MERGE_GATE_SKIP_RED_MAIN: '1' },
+      }
+    );
+    expect(r.status).toBe(64);
+    expect(r.stderr).toContain('not supported');
   });
 });
