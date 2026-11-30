@@ -27,6 +27,8 @@ vi.mock('@ebda/database', () => ({
     },
   },
 }));
+// The plan gate (`assertStoreAiPlan`, asked right after the suspension check) has its own tests in ai-plan-gate.test.ts; here the plan allows AI.
+vi.mock('@api/lib/ai-plan-gate', () => ({ assertStoreAiPlan: async () => undefined }));
 vi.mock('@api/lib/definer', () => ({
   countAiUsage: async () => {
     h.counts++;

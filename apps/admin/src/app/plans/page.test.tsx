@@ -169,6 +169,20 @@ describe('super-admin plans page', () => {
     expect(title).not.toContain('"free"');
   });
 
+  it('isolates the slug fallback (FSI..PDI) when a plan has no display name', async () => {
+    apiGet.mockResolvedValue({
+      data: {
+        plans: [{ ...base, code: 'legacy', nameEn: '', nameAr: '', limits: { ...lim } }],
+      },
+      error: null,
+    });
+    render(<PlansPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'edit' }));
+    await screen.findByRole('dialog');
+    const title = screen.getByRole('heading', { level: 2 }).textContent ?? '';
+    expect(title).toContain('\u2068legacy\u2069');
+  });
+
   it('keeps the % unit and the input in one direction wrapper (RTL overlap)', async () => {
     await openFree();
     const fee = screen.getByLabelText('limits.platformFeeBps');
