@@ -18,7 +18,8 @@ vi.mock('../../lib/demo-store', () => ({ clearDemoStoreCache: () => undefined })
 vi.mock('../../lib/logger', () => ({ default: { warn: () => undefined, info: () => undefined } }));
 
 async function app() {
-  const router = (await import('../demo-home.routes')).default;
+  // NodeNext types a default export of a CJS-style module as the namespace; the runtime value is the express Router.
+  const router = (await import('../demo-home.routes.js')).default as unknown as express.Router;
   const a = express();
   a.use(express.json());
   a.use('/internal/demo-home', router);
