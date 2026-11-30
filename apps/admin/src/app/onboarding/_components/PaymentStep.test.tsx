@@ -50,6 +50,9 @@ describe('PaymentStep', () => {
     expect(region.getAttribute('aria-hidden')).toBe('true');
     expect(region.className).toContain('duration-200');
     expect(region.className).toContain('motion-reduce:transition-none');
+    // Not focusable while closed: inert (React 18 string attribute) hides the three fields from Tab.
+    expect(region.querySelectorAll('input')).toHaveLength(3);
+    expect(region.matches('[inert]')).toBe(true);
     fireEvent.click(insta());
     expect(region.getAttribute('data-state')).toBe('open');
     expect(region.hasAttribute('inert')).toBe(false);

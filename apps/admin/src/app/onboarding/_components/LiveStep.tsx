@@ -4,13 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Check, Circle } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/Button';
-import {
-  buildStoreShareMessage,
-  getLook,
-  TEMPLATE_FAMILIES,
-  resolveDefaultLanguage,
-  waMeShareLink,
-} from '@ebda/shared';
+import { buildStoreShareMessage, getLook, TEMPLATE_FAMILIES, waMeShareLink } from '@ebda/shared';
 import { apiPost } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { StepFrame } from './StepFrame';
@@ -162,7 +156,7 @@ export function LiveStep({
           <a
             href={waMeShareLink(
               buildStoreShareMessage({
-                locale: resolveDefaultLanguage(undefined),
+                locale,
                 storeName: live.name,
                 url: live.url,
               })

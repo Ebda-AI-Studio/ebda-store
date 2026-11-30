@@ -165,6 +165,44 @@ describe('onboarding stepper', () => {
     }
   });
 
+  it('resumes at the first unfinished step in the new order, from the persisted state', async () => {
+    const done = { ...inactiveStore, look: BUILT.id };
+    const paid = billingFixture({ hasPaymentMethod: true, billingMethod: 'card' });
+    const cases: [string, Record<string, unknown>, string][] = [
+      ['fresh store', { store: inactiveStore, productCount: 0, codEnabled: true }, 'template'],
+      ['look picked, no product', { store: done, productCount: 0, codEnabled: true }, 'product'],
+      ['product, no payment', { store: done, productCount: 1, codEnabled: false }, 'payment'],
+      [
+        'all but billing',
+        { store: done, productCount: 1, codEnabled: true, billing: billingFixture() },
+        'plan',
+      ],
+      [
+        'everything done',
+        { store: done, productCount: 1, codEnabled: true, billing: paid },
+        'live',
+      ],
+    ];
+    for (const [, state, step] of cases) {
+      mockState({ ...verifiedNoStore, ...state });
+      render(<OnboardingFlow />);
+      expect(await screen.findByText(`onboarding.flow.${step}.title`)).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it('the hosted card-save return (?card=return) lands on the plan step so the card is confirmed', async () => {
+    window.history.replaceState(null, '', '/onboarding?card=return');
+    try {
+      mockState({ ...verifiedNoStore, store: inactiveStore, billing: billingFixture() });
+      render(<OnboardingFlow />);
+      expect(await screen.findByText('onboarding.flow.plan.title')).toBeTruthy();
+      expect(screen.getByText('onboarding.flow.billing.title')).toBeTruthy();
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('starts a visitor with no store at the store step and sends a plan carried from signup with the store', async () => {
     mockState(verifiedNoStore);
     window.localStorage.setItem(

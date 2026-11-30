@@ -23,6 +23,19 @@ import {
 } from '../../../components/billing/types';
 import { STEP_ORDER, type OnboardingState, type OnboardingStore, type StepKey } from './types';
 
+/** The first step a returning merchant has not finished, from the server state. */
+function firstUnfinishedStep(data: OnboardingState, search: string): StepKey {
+  if (new URLSearchParams(search).get('card') === 'return') return 'plan';
+  const store = data.store;
+  if (!store) return 'store';
+  if (!store.look) return 'template';
+  if (data.productCount === 0) return 'product';
+  if (!data.codEnabled) return 'payment';
+  const paid =
+    !data.billing || data.billing.hasPaymentMethod || data.billing.billingMethod === 'instapay';
+  return paid ? 'live' : 'plan';
+}
+
 /**
  * Self-serve stepper, six steps: name + address -> look -> first product -> how customers pay -> plan (+ its billing
  * half) -> go live. State lives on the server (`GET /onboarding/state`), so a refresh or a return visit resumes at
@@ -74,9 +87,12 @@ export function OnboardingFlow() {
         routerRef.current.replace(`/stores/${data.store.id}`);
         return;
       }
-      // Resume: a store exists, so the name step is done; continue at the look. (The plan + billing half is still
-      // required before publishing: go-live answers PAYMENT_METHOD_REQUIRED and the launch screen links back to it.)
-      setStep(prev => (prev === 'store' ? 'template' : prev));
+      // Resume at the first unfinished step in the new order (store -> look -> product -> payment -> plan -> launch),
+      // from the persisted state. The hosted card-save return lands on the plan step, where the billing half mounts
+      // and confirms the card (useCardReturn); without that the card would never be confirmed.
+      setStep(prev =>
+        prev === 'store' ? firstUnfinishedStep(data, window.location.search) : prev
+      );
     }
   }, []);
 

@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 
 const apiPost = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/api', () => ({ apiPost }));
-vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+const locale = vi.hoisted(() => ({ value: 'en' }));
+vi.mock('next-intl', () => ({ useLocale: () => locale.value }));
 vi.mock('next/link', () => ({
   default: ({
     href,
@@ -31,6 +32,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.useRealTimers();
+  locale.value = 'en';
 });
 
 const store = {
@@ -45,11 +47,11 @@ const store = {
   planCode: 'growth',
 };
 
-function setup(over: { productCount?: number; paymentDone?: boolean } = {}) {
+function setup(over: { productCount?: number; paymentDone?: boolean; storeName?: string } = {}) {
   const onEdit = vi.fn();
   render(
     <LiveStep
-      store={store}
+      store={{ ...store, name: over.storeName ?? store.name }}
       productCount={over.productCount ?? 2}
       paymentDone={over.paymentDone ?? true}
       onBack={vi.fn()}
@@ -131,6 +133,25 @@ describe('LiveStep after publish', () => {
     );
     expect(gold).toHaveLength(1);
     expect(document.querySelector('canvas,img,[data-confetti]')).toBeNull();
+  });
+
+  it('the WhatsApp message follows the UI language and is percent-encoded (Arabic store name)', async () => {
+    locale.value = 'ar';
+    setup({ storeName: 'متجر منى' });
+    apiPost.mockResolvedValue({
+      data: { store: { id: 's1', name: 'متجر منى', host: store.host, url: store.url } },
+      error: null,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+    await screen.findByText('onboarding.flow.live.doneTitle');
+    const href = screen
+      .getByRole('link', { name: 'onboarding.flow.live.whatsapp' })
+      .getAttribute('href')!;
+    expect(href.startsWith('https://wa.me/?text=')).toBe(true);
+    const text = decodeURIComponent(href.slice('https://wa.me/?text='.length));
+    expect(text).toContain('متجري الجديد «متجر منى»');
+    expect(text).toContain('https://mona.ebda.app');
+    expect(href).not.toMatch(/[^\x00-\x7f]/);
   });
 
   it('Copy link copies the URL, turns to "Copied" with a check, and back after 2 s', async () => {

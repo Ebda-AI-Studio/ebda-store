@@ -142,6 +142,7 @@ export function PaymentStep({
           checked={instapay}
           onChange={setInstapay}
         >
+          {/* React 18 only passes `inert` through as a string attribute (hence the cast); React 19 takes a boolean. */}
           {/* Disclosure: 200 ms height + opacity, instant under reduced motion; inert while closed so Tab skips it. */}
           <div
             data-state={instapay ? 'open' : 'closed'}
