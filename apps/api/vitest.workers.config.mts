@@ -149,7 +149,7 @@ export default defineConfig(async () => {
                   async isRevoked() { return false; }
                   async revokeSession() {}
                   async revokeUser(id) { if (String(id).startsWith('revokefail-')) throw new Error('identity unavailable'); }
-                  async setStatus() {}
+                  async setStatus(id) { if (String(id).startsWith('statusfail-')) throw new Error('identity unavailable'); }
                   async setRole() { return true; }
                   async createUser(i) { return { id: i.id }; }
                   // as the real inviteFor: an address that already has an account answers THAT account (created: false). Here an

@@ -182,8 +182,56 @@ describe.skipIf(e.E2E_DB === '1')('routes that reached Postgres on the Worker', 
     it('answers an error (never success) when the identity revocation fails', async () => {
       await pgReaches(true);
       const res = await logoutAll('revokefail-logoutall');
-      expect(res.status).toBeGreaterThanOrEqual(500);
-      expect(await res.text()).not.toContain('All sessions revoked');
+      const body = await res.text();
+      expect(res.status, body).toBe(503);
+      expect(body).toContain('IDENTITY_UNAVAILABLE');
+      expect(body).not.toContain('All sessions revoked');
+    });
+  });
+
+  describe('B3 DELETE /auth/me (store-less account)', () => {
+    const del = async (userId: string, jti = `j-${userId}`) => {
+      await authState(`user:tv:${userId}`, [['set', `user:tv:${userId}`, '0', {}]]);
+      const token = await accessToken({ userId, jti, role: 'store_admin' });
+      return call('/auth/me', { method: 'DELETE', headers: { authorization: `Bearer ${token}` } });
+    };
+    const deletedAudit = async (userId: string): Promise<number> =>
+      ((
+        await e.PLATFORM_DB.prepare(
+          "SELECT count(*) AS n FROM platform_audit_log WHERE action = 'user.account.deleted' AND actor_id = ?1"
+        )
+          .bind(userId)
+          .all<{ n: number }>()
+      ).results ?? [])[0]!.n;
+    it('closes the account at the identity service, audits it, answers 200: zero Postgres reaches', async () => {
+      await pgReaches(true);
+      const res = await del('merchant-delme');
+      const text = await res.text();
+      expect(await pgReaches(), 'relational reaches').toBe('');
+      expect(res.status, text).toBe(200);
+      expect(await deletedAudit('merchant-delme')).toBe(1);
+    });
+    it('fails with NO closure record when the identity step fails (nothing is half-applied)', async () => {
+      await pgReaches(true);
+      const res = await del('statusfail-delme');
+      const body = await res.text();
+      expect(res.status, body).toBe(503);
+      expect(body).toContain('IDENTITY_UNAVAILABLE');
+      expect(await deletedAudit('statusfail-delme')).toBe(0);
+    });
+    it('an owner of a live billed store still gets 409 and nothing is changed', async () => {
+      const storeId = await createStore('owner-delme', 'delme-shop');
+      await e.PLATFORM_DB.prepare(
+        "UPDATE store_subscriptions SET plan_code = 'growth', status = 'active' WHERE store_id = ?1"
+      )
+        .bind(storeId)
+        .run();
+      const res = await del('owner-delme');
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+        'OWNER_HAS_LIVE_BILLED_STORE'
+      );
+      expect(await deletedAudit('owner-delme')).toBe(0);
     });
   });
 });
