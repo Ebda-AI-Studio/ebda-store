@@ -1224,7 +1224,12 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
     settled,
     flagged,
     // plan journal shape B: ONE balanced entry for the lines this import booked, in this same section (replay: no new lines)
-    journal: journalCodRemittanceImport(db, storeId, { carrier, lines: booked, now }),
+    journal: journalCodRemittanceImport(db, storeId, {
+      carrier,
+      lines: booked,
+      now,
+      settledOrderIds: settled.map(o => o.orderId),
+    }),
     // suspected duplicates (S3-O7) are posted like any cash but listed here so the caller flags them, matched or not
     heldDuplicates: held,
     // lines an EARLIER import booked but could not post (a failed posting, a batch held back): retried here, bounded

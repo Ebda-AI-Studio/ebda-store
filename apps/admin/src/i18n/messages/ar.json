@@ -6945,7 +6945,10 @@
         "stock_adjustment": "تسوية مخزون",
         "manual": "يدوي",
         "period_close": "قفل الفترة",
-        "opening_balance": "رصيد افتتاحي"
+        "opening_balance": "رصيد افتتاحي",
+        "gateway_payout": "تسوية بوابة الدفع",
+        "cod_remittance": "تحويل شركة الشحن",
+        "bank_import": "استيراد بنكي"
       }
     },
     "newEntry": {

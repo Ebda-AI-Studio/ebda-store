@@ -216,7 +216,7 @@ function openCodReceivable(
   storeId: string,
   shipmentId: string,
   cod1020: string,
-  since: number
+  settledNow: ReadonlySet<string>
 ): { orderId: string; open: number } | null {
   const sh = db.all('SELECT order_id FROM shipments WHERE id = ? AND store_id = ?', [
     shipmentId,
@@ -253,15 +253,15 @@ function openCodReceivable(
   // yet): until it exists the receivable the sale WILL debit to 1020 is `total - wallet_amount`; once it exists the ledger
   // is the truth (partial returns and refunds already credited it).
   const saleExists = db.all(
-    "SELECT 1 FROM journal_entries WHERE store_id = ? AND source = 'order' AND source_id = ?",
+    "SELECT 1 FROM journal_entries WHERE store_id = ? AND source = 'order' AND source_id = ? AND status = 'posted'",
     [storeId, o.id]
   )[0];
-  // With no sale entry the receivable is only assumed when the sale CAN still post: the order was paid after this store's
-  // ledger started taking COD (an order paid while accounting was off never gets a sale, so its cash is unapplied: 2170).
-  const paidAt = ((pay?.paid_at ?? pay?.created_at) as number | null) ?? 0;
+  // With no sale entry the receivable is assumed ONLY for an order THIS import just settled (the statement paid it now with
+  // accounting on, so the fan-out will post its sale and debit 1020); any other order without a posted sale (paid while
+  // accounting was off, or before the ledger) gets its cash credited to 2170, never to a 1020 that was never debited.
   const base = saleExists
     ? own
-    : paidAt >= since
+    : settledNow.has(o.id as string)
       ? (o.total as number) - ((o.wallet_amount as number) ?? 0) + own
       : 0;
   return { orderId: o.id as string, open: Math.max(base + remitted, 0) };
@@ -274,7 +274,14 @@ function openCodReceivable(
 export function journalCodRemittanceImport(
   db: SyncSql,
   storeId: string,
-  a: { carrier: string; lines: readonly BookedCodLine[]; now?: number; keyPrefix?: string }
+  a: {
+    carrier: string;
+    lines: readonly BookedCodLine[];
+    now?: number;
+    keyPrefix?: string;
+    /** orders the calling import just settled (S3-O7): the only ones whose not-yet-posted sale may be assumed */
+    settledOrderIds?: readonly string[];
+  }
 ): CodRemittanceJournalResult {
   const now = a.now ?? Date.now();
   const lines = a.lines;
@@ -289,12 +296,13 @@ export function journalCodRemittanceImport(
   }
   try {
     const cod1020 = healableAccountId(db, storeId, '1020', now);
-    const since = ledgerSince(db, now);
+    ledgerSince(db, now); // records / moves the cutover (reporting and the postable rule of the re-post)
+    const settledNow = new Set(a.settledOrderIds ?? []);
     const openLeft = new Map<string, number>();
     const planLines = lines.map(l => {
       let applied = 0;
       const rec = l.shipmentId
-        ? openCodReceivable(db, storeId, l.shipmentId, cod1020, since)
+        ? openCodReceivable(db, storeId, l.shipmentId, cod1020, settledNow)
         : null;
       if (rec) {
         const room = openLeft.get(rec.orderId) ?? rec.open;
@@ -437,7 +445,7 @@ export function repostCodRemittances(
   // the calling import's own lines are excluded BY ROW, not by time: two imports in one millisecond must not skip a line
   const maxRid = a.beforeRowid ?? Number.MAX_SAFE_INTEGER;
   // a line whose order has a posted sale entry is postable at any age (the ledger-based 1020 cap is exact for it)
-  const hasSale = `EXISTS (SELECT 1 FROM shipments sh JOIN journal_entries je ON je.store_id = ?1 AND je.source = 'order'
+  const hasSale = `EXISTS (SELECT 1 FROM shipments sh JOIN journal_entries je ON je.store_id = ?1 AND je.source = 'order' AND je.status = 'posted'
                            AND je.source_id = sh.order_id WHERE sh.id = r.shipment_id AND sh.store_id = ?1)`;
   const unposted = `r.store_id = ?1 AND (r.gross_amount > 0 OR r.fee_amount > 0)
         AND NOT EXISTS (SELECT 1 FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1

@@ -168,6 +168,50 @@ describe('COD statement journal on workerd', () => {
   });
 });
 
+describe('accounting off -> on and the no-sale fallback on workerd (Ruling PAYOUT-COD-5)', () => {
+  it('the DO settings write records the off period; a gap-paid order goes to 2170, only an order this import settles credits 1020 unsold', async () => {
+    const a = await seed('cod-j-gap', 400);
+    const store = 'cod-j-gap';
+    // the first statement sets the cutover
+    const first = val<any>(
+      await op(a, store, 'importCodRemittances', { carrier: 'bosta', rows: [row('T9', 'L9', 100)] })
+    );
+    expect(first.journal.posted).toBe(true);
+    // accounting switched off then on again through the real DO settings write, with NO import in between
+    expect(await a.applySettings(store, encodeRpc({ accountingEnabled: false }))).toMatchObject({
+      ok: true,
+    });
+    expect(
+      (
+        await sql<{ value: number }>(a, `SELECT value FROM do_flags WHERE name = 'cod_ledger_off'`)
+      )[0].value
+    ).toBe(1);
+    expect(await a.applySettings(store, encodeRpc({ accountingEnabled: true }))).toMatchObject({
+      ok: true,
+    });
+    // the gap: order 1 is paid (no sale entry will ever exist)
+    await runInDurableObject(a, (_i, s) => {
+      s.storage.sql.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = 'cod-j-gap-o1'`);
+      s.storage.sql.exec(
+        `UPDATE payments SET status = 'completed', paid_at = ? WHERE id = 'cod-j-gap-p1'`,
+        Date.now()
+      );
+    });
+    await new Promise(r => setTimeout(r, 20));
+    const out = val<any>(
+      await op(a, store, 'importCodRemittances', {
+        carrier: 'bosta',
+        rows: [row('T1', 'L1', 5000), row('T2', 'L2', 3000)],
+      })
+    );
+    // o0 settled by this import -> 1020 (its sale will post); o1 paid in the gap -> 2170
+    expect(out.settled.map((x: any) => x.orderId)).toEqual(['cod-j-gap-o0']);
+    expect(out.journal).toMatchObject({ posted: true, applied: 5000, unapplied: 3000 });
+    expect(await bal(a, store, '1020')).toBe(-5000);
+    expect(await bal(a, store, '2170')).toBe(-3100); // the first statement's unknown parcel (100) + the gap order (3000)
+  });
+});
+
 describe('migration 0007 on workerd with a ledger that has rows', () => {
   it('rebuilds journal_entries keeping every entry, line, reversal link and bank match; new sources accepted', async () => {
     const stub = stubFor('mig-0007');

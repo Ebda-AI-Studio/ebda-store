@@ -6945,7 +6945,10 @@
         "stock_adjustment": "Stock adjustment",
         "manual": "Manual",
         "period_close": "Period close",
-        "opening_balance": "Opening balance"
+        "opening_balance": "Opening balance",
+        "gateway_payout": "Gateway payout",
+        "cod_remittance": "Courier remittance",
+        "bank_import": "Bank import"
       }
     },
     "newEntry": {

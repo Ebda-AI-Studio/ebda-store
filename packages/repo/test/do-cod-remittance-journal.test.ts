@@ -1,7 +1,9 @@
 // Plan 2026-11-14-gateway-payout-postings, journal shape B on the real DO schema (node:sqlite): a courier COD statement import
 // posts ONE balanced, idempotent entry in the same section (Rulings PAYOUT-COD-1..4). Accounts are integer piastres.
 import { describe, expect, it, vi } from 'vitest';
-import { openSqlite } from './diff-harness';
+import { META, openSqlite } from './diff-harness';
+import { nodeSqlRunner } from './node-sql';
+import { applyStoreSettings } from '../src/rpc/settings';
 import { nodeSyncSql } from './node-sync-sql';
 import { ensureStockOpsSchema, runStockOp } from '../src/do/stock-ops';
 import { postOrderSaleJournal, reverseEntry, HEALABLE_ACCOUNT_CODES } from '../src/do/ledger';
@@ -233,14 +235,15 @@ describe('COD statement import posts ONE balanced entry (shape B)', () => {
     // still failing: the sweeper reports the lines as pending, posts nothing
     expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 0, stillPending: 2 });
     r.raw.exec('DROP TRIGGER boom');
+    r.sale('s1', 'o1'); // the post-payment fan-out posts the sale meanwhile: DR 1020 5000
     const fixed = r.op2('repostCodRemittances');
     expect(fixed).toMatchObject({ entries: 1, lines: 2, stillPending: 0 });
     expect(r.entries('s1')).toHaveLength(1);
     // RTO fee 25 and the order line: DR 1030 4900 - 25, DR 5700 125, CR 1020 5000
     expect(r.bal('s1', '1030')).toBe(4875);
     expect(r.bal('s1', '5700')).toBe(125);
-    expect(r.bal('s1', '1020')).toBe(-5000);
-    expect(r.everyEntryBalanced('s1')).toBe(1);
+    expect(r.bal('s1', '1020')).toBe(0);
+    expect(r.everyEntryBalanced('s1')).toBeGreaterThan(0);
     // idempotent
     expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 0, lines: 0, stillPending: 0 });
     expect(r.entries('s1')).toHaveLength(1);
@@ -411,6 +414,67 @@ describe('COD statement import posts ONE balanced entry (shape B)', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('only an order THIS import just settled gets the no-sale 1020 credit; an order paid earlier with no sale goes to 2170', () => {
+    const r = rig();
+    // o2: paid by hand a while ago, no sale entry, no payment in this import
+    r.raw.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = 'o2'`);
+    r.raw.exec(
+      `UPDATE payments SET status = 'completed', paid_at = ${Date.now() + 1000} WHERE id = 'p2'`
+    );
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T1', 'L1', 5000, 100), row('T2', 'L2', 3000, 50)],
+    });
+    expect(out.settled.map((s: any) => s.orderId)).toEqual(['o1']);
+    // o1 (settled now) -> 1020 5000; o2 (no sale, not settled now) -> 2170 3000
+    expect(out.journal).toMatchObject({ applied: 5000, unapplied: 3000 });
+    expect(r.bal('s1', '1020')).toBe(-5000);
+    expect(r.bal('s1', '2170')).toBe(-3000);
+  });
+
+  it('toggling accounting off through the settings write records the off period: off -> on with NO import -> a gap-paid order goes to 2170', () => {
+    const r = rig();
+    const T0 = 1_800_000_000_000;
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      clock.mockReturnValue(T0);
+      r.op('s1', { carrier: 'bosta', rows: [row('T9', 'L9', 100)] }); // cutover T0
+      // the DO settings write (applyStoreSettings) sets accounting_enabled = 0
+      const meta = META as never;
+      applyStoreSettings(nodeSqlRunner(r.raw), meta, 's1', { accountingEnabled: false });
+      expect(r.q("SELECT value FROM do_flags WHERE name = 'cod_ledger_off'")[0].value).toBe(1);
+      applyStoreSettings(nodeSqlRunner(r.raw), meta, 's1', { accountingEnabled: true });
+      // the gap: o2 paid (no sale entry), no import saw the off period
+      r.raw.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = 'o2'`);
+      r.raw.exec(
+        `UPDATE payments SET status = 'completed', paid_at = ${T0 + 1000} WHERE id = 'p2'`
+      );
+      clock.mockReturnValue(T0 + 5000);
+      const out = r.op('s1', {
+        carrier: 'bosta',
+        rows: [row('T2', 'L2', 3000, 0, '2026-10-02T00:00:00Z')],
+      });
+      expect(out.journal).toMatchObject({ applied: 0, unapplied: 3000 });
+      expect(r.bal('s1', '1020')).toBe(0);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('a REVERSED sale does not count as a sale: its line is not postable by the pre-cutover rule', () => {
+    const r = rig();
+    r.sale('s1', 'o3');
+    const e = r.q("SELECT id FROM journal_entries WHERE source = 'order' AND source_id = 'o3'")[0];
+    reverseEntry(r.db, { storeId: 's1', entryId: e.id as string });
+    r.raw.exec(`UPDATE journal_entries SET status = 'reversed' WHERE id = '${e.id}'`);
+    r.raw.exec(
+      `INSERT INTO cod_remittances (id, store_id, shipment_id, carrier, tracking_number, line_ref, gross_amount, fee_amount, net_amount, remitted_at, source, created_at) VALUES ('old-rev','s1','sh3','bosta','T3','OR',4000,0,4000,1,'csv',1)`
+    );
+    const res = r.op2('repostCodRemittances');
+    expect(res).toMatchObject({ entries: 0 });
+    expect(res.beforeCutover).toEqual([{ carrier: 'bosta', lines: 1, gross: 4000, fee: 0 }]);
   });
 
   it('a refused parcel (gross 0, fee 25, net -25) is booked and nets inside the batch: DR 1030 875, DR 5700 125, CR 2170/1020 1000', () => {
