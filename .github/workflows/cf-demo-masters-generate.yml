@@ -1,0 +1,47 @@
+name: Generate demo store masters (manual)
+# Ruling DEMO-REGEN-1: re-render the five demo stores' photos at full quality with Workers AI FLUX.2 [dev]
+# (scripts/storedemo/regen-masters.py). Manual only, from the Actions tab AFTER this workflow is on main. It writes NOTHING to
+# any bucket or store: the masters leave only as a workflow artifact. Stores are rendered serially with a sleep after
+# each success; a 401/403/429 stops the run and a rerun resumes (finished files are skipped inside one run only).
+on:
+  workflow_dispatch:
+    inputs:
+      stores:
+        description: 'Comma list: qamar,souq,jasmine,lamma,dahab'
+        type: string
+        default: 'qamar,souq,jasmine,lamma,dahab'
+permissions:
+  contents: read
+concurrency:
+  group: ebda-demo-masters
+  cancel-in-progress: false
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+
+jobs:
+  masters:
+    name: Render the masters and upload them as an artifact
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 240
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      STORES: ${{ inputs.stores }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require the Workers AI credential
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - name: Render (serial, sleep after each success)
+        run: python3 scripts/storedemo/regen-masters.py --out "$RUNNER_TEMP/demo-masters" --stores "$STORES"
+      - name: Upload the masters
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-masters
+          path: ${{ runner.temp }}/demo-masters
+          retention-days: 30
+          if-no-files-found: ignore

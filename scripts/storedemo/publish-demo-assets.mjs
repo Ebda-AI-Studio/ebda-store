@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Ruling DEMO-REGEN-1: publish the committed demo media to the public media bucket, content-hashed and ADD-ONLY.
-// Runs ONLY from .github/workflows/cf-demo-assets-deploy.yml (production environment, the deploy credential); nobody runs it by hand.
+// Runs ONLY from .github/workflows/cf-demo-assets-publish.yml (production environment, the deploy credential); nobody runs it by hand.
 //
 // What it can write: objects `demo/<qamar|souq|jasmine|lamma|dahab>/<stem>.<hash8>.<webp|mp4>` in bucket `ebda-media`, with
 // Content-Type and `Cache-Control: public, max-age=31536000, immutable`. It never deletes and never overwrites: a key that

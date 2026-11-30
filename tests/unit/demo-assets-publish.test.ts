@@ -261,7 +261,7 @@ describe('demo-stores-only guard on the repoint', () => {
 });
 
 describe('workflow', () => {
-  const wf = readFileSync(path.join(ROOT, '.github/workflows/cf-demo-assets-deploy.yml'), 'utf8');
+  const wf = readFileSync(path.join(ROOT, '.github/workflows/cf-demo-assets-publish.yml'), 'utf8');
   it('is add-only: no delete, no direct bucket verbs beyond the publish script', () => {
     expect(wf).not.toMatch(/object delete|r2 bucket|rclone|aws s3/);
   });
@@ -273,5 +273,26 @@ describe('workflow', () => {
   });
   it('apply only on push to main or an explicit dispatch input', () => {
     expect(wf).toContain("APPLY: ${{ github.event_name == 'push' || inputs.apply == true }}");
+  });
+});
+
+describe('masters generator (manual, artifact only)', () => {
+  const wf = readFileSync(
+    path.join(ROOT, '.github/workflows/cf-demo-masters-generate.yml'),
+    'utf8'
+  );
+  const py = readFileSync(path.join(ROOT, 'scripts/storedemo/regen-masters.py'), 'utf8');
+  it('is workflow_dispatch only and writes to no bucket or store', () => {
+    expect(wf).toMatch(/^on:\n {2}workflow_dispatch:/m);
+    expect(wf).not.toMatch(/^ {2}push:|^ {2}schedule:|r2 object|wrangler|--apply/m);
+    for (const m of wf.matchAll(/uses: (\S+)@(\S+)/g)) expect(m[2]).toMatch(/^[0-9a-f]{40}$/);
+    expect(wf).toContain('upload-artifact');
+  });
+  it('uses FLUX.2 dev, serial, sleeps after success, never prints the token, stops on 429', () => {
+    expect(py).toContain('@cf/black-forest-labs/flux-2-dev');
+    expect(py).toContain('time.sleep(a.sleep)');
+    expect(py).toMatch(/401, 403, 429/);
+    expect(py).not.toMatch(/print\([^)]*token/i);
+    expect(py).not.toMatch(/ThreadPool|concurrent|asyncio/);
   });
 });

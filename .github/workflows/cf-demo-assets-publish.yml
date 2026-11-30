@@ -19,7 +19,7 @@ on:
       - 'scripts/storedemo/demo-assets.manifest.json'
       - 'scripts/storedemo/publish-demo-assets.mjs'
       - 'scripts/storedemo/seed-home-do*.mjs'
-      - '.github/workflows/cf-demo-assets-deploy.yml'
+      - '.github/workflows/cf-demo-assets-publish.yml'
 permissions:
   contents: read
 concurrency:
