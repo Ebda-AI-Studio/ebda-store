@@ -85,4 +85,26 @@ describe('eraseShopper refusals', () => {
     expect(() => eraseShopper(db, input({ actorId: 'system' }))).toThrow(/open order/);
     expect(n(`SELECT COUNT(*) AS n FROM orders WHERE customer_id = 'a'`)).toBe(1);
   });
+  it('a replay ignores an open RETURN that predates the ledger row (returns keep customer_id) and completes', () => {
+    const { db, x, n } = setup();
+    order(x, 'delivered');
+    x(
+      `INSERT INTO returns (id, store_id, order_id, customer_id, return_number, type, status, reason, refund_amount, created_at, updated_at) VALUES ('r1','s1','o1','a','R-1','return','approved','x',100,1,1)`
+    );
+    // merchant/cron erase (refuseOpen off) leaves the open return behind and a ledger row
+    eraseShopper(db, input({ refuseOpen: false }));
+    x(`UPDATE erasure_ledger SET created_at = 1000 WHERE user_id = 'a'`);
+    expect(() => eraseShopper(db, input({ actorId: 'system' }))).not.toThrow();
+    expect(n(`SELECT COUNT(*) AS n FROM returns WHERE id = 'r1'`)).toBe(1);
+  });
+  it('a replay refuses a return opened AFTER the ledger row', () => {
+    const { db, x } = setup();
+    order(x, 'delivered');
+    eraseShopper(db, input({ refuseOpen: false }));
+    x(`UPDATE erasure_ledger SET created_at = 1000 WHERE user_id = 'a'`);
+    x(
+      `INSERT INTO returns (id, store_id, order_id, customer_id, return_number, type, status, reason, refund_amount, created_at, updated_at) VALUES ('r2','s1','o1','a','R-2','return','approved','x',100,5000,5000)`
+    );
+    expect(() => eraseShopper(db, input({ actorId: 'system' }))).toThrow(/open return/);
+  });
 });

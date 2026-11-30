@@ -147,14 +147,27 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
   return db.transactionSync(() => {
     // -1. expected refusals, decided BEFORE the ledger or any other write (a refusal leaves nothing behind)
     if (a.refuseOpen) {
-      const n = (sql: string) => Number(db.all(sql, [storeId, userId])[0]?.n ?? 0);
+      // A replay (ledger row exists) counts only activity AFTER the closure began: returns keep customer_id through the erase, so a
+      // pre-closure open return must not block the sweep forever. The first closure (no ledger row) refuses on everything.
+      const hasLedger =
+        db.all(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'erasure_ledger'`, [])
+          .length > 0;
+      const since = Number(
+        (hasLedger
+          ? db.all('SELECT created_at FROM erasure_ledger WHERE user_id = ? AND store_id = ?', [
+              userId,
+              storeId,
+            ])[0]?.created_at
+          : undefined) ?? -1
+      );
+      const n = (sql: string) => Number(db.all(sql, [storeId, userId, since])[0]?.n ?? 0);
       if (
-        n(`SELECT COUNT(*) AS n FROM orders WHERE store_id = ? AND customer_id = ?
+        n(`SELECT COUNT(*) AS n FROM orders WHERE store_id = ? AND customer_id = ? AND created_at > ?
              AND status IN (${OPEN_ORDER_STATUSES.map(x => `'${x}'`).join(',')})`) > 0
       )
         throw new MoneyError('ACCOUNT_HAS_OPEN_ORDERS', 'shopper has an open order', 409);
       if (
-        n(`SELECT COUNT(*) AS n FROM returns WHERE store_id = ? AND customer_id = ?
+        n(`SELECT COUNT(*) AS n FROM returns WHERE store_id = ? AND customer_id = ? AND created_at > ?
              AND status IN (${OPEN_RETURN_STATUSES.map(x => `'${x}'`).join(',')})`) > 0
       )
         throw new MoneyError(

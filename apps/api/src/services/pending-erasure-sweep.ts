@@ -53,7 +53,7 @@ export async function sweepPendingErasures(deps: PendingErasureDeps) {
       let erased = false;
       try {
         // A live account is never erased: lock first (also covers a lock that failed at closure time).
-        if (status !== 'inactive') await deps.lock(storeId, userId);
+        if (status === 'active') await deps.lock(storeId, userId);
         await deps.erase(storeId, userId);
         erased = true;
       } catch (err) {

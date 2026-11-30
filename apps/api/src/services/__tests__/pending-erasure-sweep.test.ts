@@ -102,4 +102,9 @@ describe('sweepPendingErasures', () => {
     expect(d.note).not.toHaveBeenCalledWith('s1', 'u1', false);
     expect(d.alert).not.toHaveBeenCalled();
   });
+  it('a suspended account is already locked: no lock write (the suspension is kept), erased', async () => {
+    const d = mk({ list: async () => [{ userId: 'u1', tries: 0, status: 'suspended' }] });
+    expect(await sweepPendingErasures(d)).toMatchObject({ erased: 1, failed: 0 });
+    expect(d.lock).not.toHaveBeenCalled();
+  });
 });
