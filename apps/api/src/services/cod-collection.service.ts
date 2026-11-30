@@ -45,7 +45,7 @@ export async function bulkCollectCodPostgres(
     const flipped: CodBulkResult['flipped'] = [];
     const receipts: CodReceiptOutcome[] = [];
     for (const o of payable) {
-      // 'failed' too: a gateway attempt on a payment link failed while the COD row stays cod_pending, the cash is still due
+      // 'failed' too, only while the COD row is still cod_pending: a payment link attempt failed, the cash is still due
       if (
         o.paymentStatus === 'unpaid' ||
         (o.paymentStatus === 'failed' && o.payments[0].status === 'cod_pending')
