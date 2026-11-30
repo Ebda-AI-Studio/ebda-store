@@ -69,7 +69,11 @@ describe('logSweepRun', () => {
 
 describe('an empty run of each stuck sweep still logs its summary line', () => {
   it.each([
-    ['order-created-stuck-sweep', orderCreatedStuckSweep, { swept: 0, resent: 0, alerted: 0 }],
+    [
+      'order-created-stuck-sweep',
+      orderCreatedStuckSweep,
+      { swept: 0, resent: 0, alerted: 0, journalsRepaired: 0 },
+    ],
     [
       'order-status-fanout-stuck-sweep',
       orderStatusFanoutStuckSweep,
