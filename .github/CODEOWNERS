@@ -40,3 +40,37 @@ wrangler.jsonc                      @voidengineer-911
 /apps/api/src/services/accounting/posting/ @voidengineer-911
 /apps/api/src/cf/auth-state*             @voidengineer-911
 /apps/api/src/mcp/                       @voidengineer-911
+
+# money and auth files named in scripts/ci/deploy-change-paths.json (tests/unit/codeowners.test.ts reads that file: a listed path without an owner here fails the build)
+/apps/api/src/lib/*refund*                          @voidengineer-911
+/apps/api/src/lib/money-idempotency.ts              @voidengineer-911
+/apps/api/src/lib/payment-line-items.ts             @voidengineer-911
+/apps/api/src/lib/instapay-*                        @voidengineer-911
+/apps/api/src/lib/accounts-token.ts                 @voidengineer-911
+/apps/api/src/lib/customer-auth.ts                  @voidengineer-911
+/apps/api/src/lib/auth-sensitivity.ts               @voidengineer-911
+/apps/api/src/lib/staff-invite-token.ts             @voidengineer-911
+/apps/api/src/lib/staff-role-conflict.ts            @voidengineer-911
+/apps/api/src/lib/storefront-auth-link.ts           @voidengineer-911
+/apps/api/src/lib/inngest/functions/refund-*        @voidengineer-911
+/apps/api/src/lib/inngest/functions/payment-*       @voidengineer-911
+/apps/api/src/routes/payment*.routes.ts             @voidengineer-911
+/apps/api/src/routes/billing-webhook.routes.ts      @voidengineer-911
+/apps/api/src/routes/webhook.routes.ts              @voidengineer-911
+/apps/api/src/routes/wallet.routes.ts               @voidengineer-911
+/apps/api/src/routes/auth.routes.ts                 @voidengineer-911
+/apps/api/src/routes/mfa.routes.ts                  @voidengineer-911
+/apps/api/src/routes/passkey.routes.ts              @voidengineer-911
+/apps/api/src/services/invoice.service.ts           @voidengineer-911
+/apps/api/src/services/onboarding-instapay.ts       @voidengineer-911
+/apps/api/src/services/order-provider-refund.service.ts @voidengineer-911
+/apps/api/src/services/order-refund-gating.ts       @voidengineer-911
+/apps/api/src/services/order-refunded-total.ts      @voidengineer-911
+/apps/api/src/services/payment-confirm.service.ts   @voidengineer-911
+/apps/api/src/services/payment-event.service.ts     @voidengineer-911
+/apps/api/src/services/auth.service.ts              @voidengineer-911
+/apps/api/src/services/customer-auth-flows.ts       @voidengineer-911
+/apps/api/src/services/login-gate.ts                @voidengineer-911
+/apps/api/src/services/mfa.service.ts               @voidengineer-911
+/apps/api/src/services/passkey.service.ts           @voidengineer-911
+/packages/shared/src/tax*                           @voidengineer-911

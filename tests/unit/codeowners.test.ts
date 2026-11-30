@@ -115,6 +115,22 @@ describe('CODEOWNERS', () => {
       expect(explicit(rules, p), `${p} only covered by *`).toBe(true);
     }
   });
+  it('every tracked money/auth file named in scripts/ci/deploy-change-paths.json has an explicit owner pattern (the two lists cannot drift)', () => {
+    const cfg = JSON.parse(read('scripts/ci/deploy-change-paths.json')) as {
+      money: string[];
+      auth: string[];
+      testFile: string;
+    };
+    const res = [...cfg.money, ...cfg.auth].map(x => new RegExp(x));
+    const isTest = new RegExp(cfg.testFile);
+    const listed = files.filter(f => !isTest.test(f) && res.some(r => r.test(f)));
+    expect(listed.length).toBeGreaterThan(100);
+    const bare = listed.filter(f => !explicit(rules, f) || ownersOf(rules, f).join() !== OWNER);
+    expect(
+      bare,
+      'money/auth files with only the * catch-all (add an explicit CODEOWNERS pattern)'
+    ).toEqual([]);
+  });
   it('every migration is owned by an explicit pattern', () => {
     const m = files.filter(f => /^packages\/(cf-schema|database)\//.test(f));
     expect(m.length).toBeGreaterThan(10);
