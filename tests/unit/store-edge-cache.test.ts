@@ -268,7 +268,10 @@ describe('purge tag mapping and the resolver verdict', () => {
   it('maps store tags to epoch keys', () => {
     expect(epochKeysForTag(`products:${ID_A}`)).toEqual([`id/${ID_A}`]);
     expect(epochKeysForTag('store-domain:WWW.Shop.com')).toEqual(['host/shop.com']);
-    expect(epochKeysForTag('store-slug:shop-a')).toEqual(['host/shop-a.ebda.app']);
+    expect(epochKeysForTag('store-slug:shop-a')).toEqual([
+      'host/shop-a.ebda.app',
+      'host/shop-a.ebda.store',
+    ]);
     expect(epochKeysForTag('store-domain:evil/../x')).toEqual(['all']);
     expect(epochKeysForTag('weird')).toEqual(['all']);
   });

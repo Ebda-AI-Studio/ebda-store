@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { NextRequest } from 'next/server';
+import { BRAND } from '../../packages/shared/src/brand';
+import { middleware } from '../../apps/web/middleware';
+
+/** Ruling DOMAINS-1: the middleware safety net for the legacy store host 301 (flag off by default). */
+const req = (host: string, path: string, method = 'GET') =>
+  new NextRequest(`https://${host}${path}`, { method, headers: { host } });
+const legacyHost =
+  BRAND.domains.storeSuffix === '.ebda.store' ? 'amelia.ebda.app' : 'amelia.ebda.store';
+
+describe('web middleware legacy store host', () => {
+  it('does not redirect while the flag is off', () => {
+    delete process.env.LEGACY_STORE_HOST_REDIRECT;
+    const res = middleware(req(legacyHost, '/ar?x=1'));
+    expect(res.headers.get('location')).toBeNull();
+  });
+  it('301s GET page paths with path+query, never API/machine paths or POST', () => {
+    process.env.LEGACY_STORE_HOST_REDIRECT = 'true';
+    try {
+      const res = middleware(req(legacyHost, '/ar/products/x?a=1'));
+      expect(res.status).toBe(301);
+      expect(res.headers.get('location')).toBe(
+        `https://amelia${BRAND.domains.storeSuffix}/ar/products/x?a=1`
+      );
+      for (const p of ['/robots.txt', '/sitemap.xml', '/.well-known/security.txt']) {
+        expect(middleware(req(legacyHost, p)).status).not.toBe(301);
+      }
+      expect(middleware(req(legacyHost, '/cart', 'POST')).status).not.toBe(301);
+    } finally {
+      delete process.env.LEGACY_STORE_HOST_REDIRECT;
+    }
+  });
+});

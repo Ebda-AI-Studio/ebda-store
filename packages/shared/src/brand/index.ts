@@ -194,7 +194,22 @@ export const BRAND = {
     storeApp: 'store.ebda.app',
     api: 'api.ebda.app',
     orders: 'orders.ebda.app',
+    /**
+     * THE storefront base domain setting (Ruling DOMAINS-1, 2026-11-30): the suffix of every merchant's free store host
+     * (`<slug>${storeSuffix}`). Every URL builder reads this. TO FLIP to ebda.store once the zone is live: change this ONE
+     * value to '.ebda.store' (the old suffix stays accepted below and 301s behind LEGACY_STORE_HOST_REDIRECT). Plan:
+     * business/ebda/plans/2026-11-30-domains-company-and-storefronts.md.
+     */
     storeSuffix: '.ebda.app',
+    /** Every suffix tenant resolution accepts as a free store host, during the transition and after (canonical first is NOT required). */
+    acceptedStoreSuffixes: ['.ebda.app', '.ebda.store'],
+    /** Cloudflare-for-SaaS fallback origin: the CNAME target of a merchant's custom domain. Stays in the ebda.app zone whatever the storeSuffix is. */
+    customDomainTarget: 'cf.ebda.app',
+    /**
+     * The company home (Ebda AI Studio: who we are, services, links to the products). Its own zone; never serves a store.
+     * Read before adding: ONE definition.
+     */
+    company: 'ebdaaistudio.com',
     docs: 'docs.ebda.app',
     help: 'help.ebda.app',
     status: 'status.ebda.app',
@@ -356,7 +371,7 @@ export function brandAppIconSvg(): string {
   );
 }
 
-/** Free storefront hostname for a slug: `<slug>.ebda.app`. */
+/** Free storefront hostname for a slug on the canonical base domain: `<slug>${BRAND.domains.storeSuffix}`. */
 export function storeHost(slug: string): string {
   return `${slug.trim().toLowerCase()}${BRAND.domains.storeSuffix}`;
 }
@@ -366,11 +381,40 @@ export function storeOrigin(slug: string): string {
   return brandUrl(storeHost(slug));
 }
 
-/** True for `ebda.app` itself or any `*.ebda.app` host (port stripped, case-insensitive). */
+/** The accepted store suffixes (canonical first), de-duplicated. */
+export function storeSuffixes(): string[] {
+  const d = BRAND.domains;
+  return [d.storeSuffix, ...d.acceptedStoreSuffixes.filter(s => s !== d.storeSuffix)];
+}
+
+/** The accepted store suffix `host` ends with (port stripped, case-insensitive), or null. */
+export function matchStoreSuffix(host: string | null | undefined): string | null {
+  if (!host) return null;
+  const h = host.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+  return storeSuffixes().find(s => h.endsWith(s)) ?? null;
+}
+
+/** True when `host` is a free store host under a suffix that is NOT the canonical one (the 301 source). */
+export function isLegacyStoreHost(host: string | null | undefined): boolean {
+  const m = matchStoreSuffix(host);
+  return m !== null && m !== BRAND.domains.storeSuffix;
+}
+
+/**
+ * True for our own hosts: the apex, the company home, or any host under an accepted store suffix or `.ebda.app`
+ * (port stripped, case-insensitive). Used as an SSRF/own-host guard, so it covers every zone we own.
+ */
 export function isBrandHost(host: string | null | undefined): boolean {
   if (!host) return false;
   const h = host.toLowerCase().replace(/:\d+$/, '');
-  return h === BRAND.domains.marketing || h.endsWith(BRAND.domains.storeSuffix);
+  const d = BRAND.domains;
+  return (
+    h === d.marketing ||
+    h === d.company ||
+    h.endsWith(`.${d.company}`) ||
+    h.endsWith(`.${d.marketing}`) ||
+    matchStoreSuffix(h) !== null
+  );
 }
 
 /** RFC 5322 `From:` value, e.g. `Ebda Store <no-reply@ebda.app>` (store mail) or `Ebda AI Studio <...>` (account mail). */
