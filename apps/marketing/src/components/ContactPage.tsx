@@ -24,7 +24,7 @@ export function ContactPage({ locale }: { locale: Locale }) {
           <h1>{p.title}</h1>
           <p className="ab-lead">{p.lead}</p>
         </header>
-        <section className="ab-sec ab-m8" aria-labelledby="contact-form-h">
+        <section className="ab-sec" aria-labelledby="contact-form-h">
           <div className="wrap cf-wrap">
             <h2 className="ab-h2" id="contact-form-h">
               {p.form.h}
@@ -33,7 +33,7 @@ export function ContactPage({ locale }: { locale: Locale }) {
             <ContactForm locale={locale} lineTopics={serviceLinesBuilt()} />
           </div>
         </section>
-        <section className="ab-sec ab-mr" aria-labelledby="contact-other-h">
+        <section className="ab-sec" aria-labelledby="contact-other-h">
           <div className="wrap legal">
             <h2 className="ab-h2" id="contact-other-h">
               {p.otherH}
