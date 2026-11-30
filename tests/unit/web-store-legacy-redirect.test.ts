@@ -36,4 +36,15 @@ describe('web middleware legacy store host', () => {
       delete process.env.LEGACY_STORE_HOST_REDIRECT;
     }
   });
+  it('never redirects a store whose slug is reserved on the zone (it keeps serving on the legacy host)', () => {
+    process.env.LEGACY_STORE_HOST_REDIRECT = 'true';
+    try {
+      const res = middleware(req('shop.ebda.app', '/ar/products/x'));
+      expect(res.status).not.toBe(301);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('x-middleware-request-x-store-identifier')).toBe('shop.ebda.app');
+    } finally {
+      delete process.env.LEGACY_STORE_HOST_REDIRECT;
+    }
+  });
 });

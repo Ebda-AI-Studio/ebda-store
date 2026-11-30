@@ -15,6 +15,31 @@ describe('scripts/check-reserved-store-slugs.cjs', () => {
     expect(r.stdout.trim()).toMatch(/^SELECT slug FROM stores WHERE deleted_at IS NULL/);
     expect(r.stdout).not.toMatch(/\b(UPDATE|DELETE|INSERT)\b/i);
   });
+  it('prints the read-only custom-domain SELECT and flags a brand host held as domain or pending_domain', () => {
+    const q = run(['--sql-domains']);
+    expect(q.stdout).toMatch(/^SELECT slug, domain, pending_domain FROM stores/);
+    expect(q.stdout).not.toMatch(/\b(UPDATE|DELETE|INSERT)\b/i);
+    const rows = JSON.stringify([
+      {
+        results: [
+          { slug: 'amelia', domain: 'ameliaaurum.com', pending_domain: null },
+          { slug: 'a', domain: 'myebda.com', pending_domain: null },
+          { slug: 'b', domain: null, pending_domain: 'shop.MYEBDA.com' },
+          { slug: 'c', domain: 'ebda.store', pending_domain: null },
+          { slug: 'd', domain: 'ebda.app', pending_domain: null },
+        ],
+      },
+    ]);
+    const r = run([], rows);
+    expect(r.status).toBe(1);
+    expect(JSON.parse(r.stdout).claimedBrandHosts.map((x: { slug: string }) => x.slug)).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
+    expect(run([], JSON.stringify([{ slug: 'amelia', domain: 'ameliaaurum.com' }])).status).toBe(0);
+  });
   it('exits 0 for ordinary slugs and 1 with the offenders for newly reserved ones (lines or wrangler JSON)', () => {
     expect(run([], 'amelia\npecanbee\n').status).toBe(0);
     const bad = run([], 'amelia\nshop\ndemo\napi\n');

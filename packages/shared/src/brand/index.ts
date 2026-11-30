@@ -235,6 +235,11 @@ export const BRAND = {
     acceptedStoreSuffixes: [LEGACY_STORE_SUFFIX, `.${STORE_ZONE}`],
     /** Cloudflare-for-SaaS fallback origin: the CNAME target of a merchant's custom domain. Stays in the ebda.app zone whatever `domains.storeSuffix` is. */
     customDomainTarget: 'cf.ebda.app',
+    /**
+     * Hostnames that are NOT ours and NOT trusted anywhere, but must never be claimable as a merchant custom domain either (a
+     * third party who buys one could otherwise attach it to a store and look official). The `.store` zone was planned and never bought.
+     */
+    unclaimableCustomDomains: ['ebda.store'],
     /** The company home (Ebda AI Studio: who we are, services, links to the products). Its own zone; never serves a store. ONE definition. */
     company: 'ebdaaistudio.com',
   },
@@ -414,16 +419,6 @@ export function canonicalStoreSuffix(env?: EnvLike): string {
   return storeZoneEnabled(env) ? `.${BRAND.hosts.storeZone}` : BRAND.domains.storeSuffix;
 }
 
-/** Free storefront hostname for a slug on the canonical base domain: `<slug>${canonicalStoreSuffix()}`. */
-export function storeHost(slug: string, env?: EnvLike): string {
-  return `${slug.trim().toLowerCase()}${canonicalStoreSuffix(env)}`;
-}
-
-/** Free storefront origin for a slug: `https://<slug>.ebda.app` (flag off) or `https://<slug>.myebda.com` (flag on). */
-export function storeOrigin(slug: string, env?: EnvLike): string {
-  return brandUrl(storeHost(slug, env));
-}
-
 /**
  * Store suffixes this deployment TRUSTS (Rulings DOMAINS-1130-B, BASE-DOMAIN-HOLD-1): the canonical suffix first, then every
  * other accepted suffix that lives in a zone we already serve (`.ebda.app`, always), plus the store zone only while
@@ -490,6 +485,14 @@ export function isBrandHost(host: string | null | undefined): boolean {
   if (!host) return false;
   const h = normalizeHostForSuffix(host);
   return ownZones().some(zone => h === zone || h.endsWith(`.${zone}`));
+}
+
+/** True when `host` can never be a merchant custom domain: any brand host, or the explicitly unclaimable names (and their subdomains). */
+export function isUnclaimableCustomDomain(host: string | null | undefined): boolean {
+  if (!host) return false;
+  if (isBrandHost(host)) return true;
+  const h = normalizeHostForSuffix(host);
+  return BRAND.hosts.unclaimableCustomDomains.some(z => h === z || h.endsWith(`.${z}`));
 }
 
 /** RFC 5322 `From:` value, e.g. `Ebda Store <no-reply@ebda.app>` (store mail) or `Ebda AI Studio <...>` (account mail). */

@@ -1,5 +1,7 @@
-import { isLegacyStoreHost, storeHost } from '../brand';
+import { isLegacyStoreHost } from '../brand';
 import { parseStoreHost } from './parse-store-host';
+import { isReservedSlug } from './reserved-slugs';
+import { storeHost } from './store-host';
 
 /**
  * Paths that are never redirected off a legacy store host (Ruling DOMAINS-1): machine endpoints, assets and anything an
@@ -34,6 +36,8 @@ export function legacyStoreRedirectTarget(input: {
   if (!isLegacyStoreHost(input.host)) return null;
   const parsed = parseStoreHost(input.host);
   if (parsed.kind !== 'subdomain') return null;
+  // A slug reserved on the new zone has no zone host (it 404s there): that store keeps serving on its legacy host, never redirected.
+  if (isReservedSlug(parsed.slug)) return null;
   if (isMachinePath(input.pathname)) return null;
   const targetHost = storeHost(parsed.slug);
   try {

@@ -69,6 +69,10 @@ describe('merchant custom domains can never be our own hosts', () => {
         'shop.myebda.com',
         'a.b.myebda.com',
         'admin.myebda.com',
+        // never bought, trusted nowhere, and not claimable either (a third party who buys it must not look official)
+        'ebda.store',
+        'EBDA.STORE',
+        'shop.ebda.store',
         'ebdaaistudio.com',
         'www.ebdaaistudio.com',
         'services.ebdaaistudio.com',
@@ -84,8 +88,8 @@ describe('merchant custom domains can never be our own hosts', () => {
     );
     expect(parseCustomDomain('evil-myebda.com')).toBe('evil-myebda.com');
     expect(parseCustomDomain('myebda.com.evil.example')).toBe('myebda.com.evil.example');
-    // ebda.store was never bought: not ours, not trusted; as a merchant's own domain it is just a domain they must prove they own
-    expect(parseCustomDomain('ebda.store')).toBe('ebda.store');
+    // look-alikes of the unclaimable name are ordinary domains
+    expect(parseCustomDomain('evil-ebda.store')).toBe('evil-ebda.store');
   });
 });
 

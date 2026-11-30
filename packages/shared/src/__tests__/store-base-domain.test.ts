@@ -11,6 +11,8 @@ import {
   matchStoreSuffix,
   ownZones,
   isReservedSlug,
+  isUnclaimableCustomDomain,
+  storefrontOrigin,
   validateStoreSlug,
   legacyStoreRedirectTarget,
   legacyStoreRedirectStatus,
@@ -39,7 +41,7 @@ describe('storefront base domain (one setting), zone flag ON', () => {
       `.${BRAND.hosts.storeZone}`,
     ]);
     expect(BRAND.hosts.storeZone).toBe('myebda.com');
-    expect(JSON.stringify(BRAND)).not.toContain('ebda.store');
+    expect(BRAND.hosts.acceptedStoreSuffixes.join()).not.toContain('ebda.store');
   });
 
   it('resolver accepts BOTH ebda.app and myebda.com hosts', () => {
@@ -313,5 +315,57 @@ describe('reserved first-level words (MYEBDA-LAYOUT-1)', () => {
     }
     expect(isReservedSlug('preview-abc')).toBe(true);
     expect(parseStoreHost('amelia.myebda.com').kind).toBe('subdomain');
+  });
+});
+
+describe('a store whose slug is reserved on the zone never gets a zone host (flag on)', () => {
+  beforeEach(() => setZone(true));
+  it('the legacy redirect leaves it alone, and every generated host stays on the legacy host', () => {
+    expect(base('shop.ebda.app', '/ar')).toBeNull();
+    expect(base('demo.ebda.app', '/ar/cart')).toBeNull();
+    expect(base('amelia.ebda.app', '/ar')).toBe('https://amelia.myebda.com/ar');
+    expect(storeHost('shop')).toBe('shop.ebda.app');
+    expect(storeOrigin('Shop ')).toBe('https://shop.ebda.app');
+    expect(storefrontOrigin({ slug: 'shop' })).toBe('https://shop.ebda.app');
+    expect(storefrontOrigin({ slug: 'shop', domain: 'shop.example.com' })).toBe(
+      'https://shop.example.com'
+    );
+    expect(storeHost('amelia')).toBe('amelia.myebda.com');
+  });
+  it('flag off: both kinds of slug stay on the legacy host', () => {
+    setZone(false);
+    expect(storeHost('shop')).toBe('shop.ebda.app');
+    expect(storeHost('amelia')).toBe('amelia.ebda.app');
+  });
+});
+
+describe('custom domains that can never be claimed', () => {
+  it('brand hosts and the unbought .store zone (and subdomains), case-insensitively', () => {
+    for (const h of [
+      'ebda.store',
+      'EBDA.STORE',
+      'x.ebda.store',
+      'myebda.com',
+      'a.myebda.com',
+      'ebda.app',
+    ])
+      expect(isUnclaimableCustomDomain(h), h).toBe(true);
+    for (const h of ['evil-ebda.store', 'ebda.stores', 'mystore.com', 'myebda.com.evil.com'])
+      expect(isUnclaimableCustomDomain(h), h).toBe(false);
+  });
+});
+
+describe('look-alike auth and payment words are reserved on the zone', () => {
+  const ADDED =
+    `login signin signup signon logout auth sso oauth secure verify account acc0unts password wallet payment payments bank paymob kashier fawry instapay official verified`.split(
+      ' '
+    );
+  it.each([false, true])('flag %s: refused as a slug and as a zone host', on => {
+    setZone(on);
+    for (const w of ADDED) {
+      expect(isReservedSlug(w), w).toBe(true);
+      expect(validateStoreSlug(w).ok, w).toBe(false);
+      expect(parseStoreHost(`${w}.myebda.com`), w).toEqual({ kind: 'invalid' });
+    }
   });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   RESERVED_SLUGS,
   isReservedSlug,
+  isLegacyReservedSlug,
   validateStoreSlug,
   validateStoreSlugFormat,
   storeSlugSchema,
@@ -64,6 +65,55 @@ describe('RESERVED_SLUGS — the single source of truth', () => {
         'quote',
         'quote-studio',
         'chat',
+        // store zone (MYEBDA-LAYOUT-1): reserved for new slugs and on <slug>.myebda.com; the legacy host keeps resolving them
+        'email',
+        'smtp',
+        'mx',
+        'ns',
+        'ns1',
+        'ns2',
+        'img',
+        'shop',
+        'my',
+        'ebda',
+        'go',
+        'link',
+        'pay',
+        'checkout',
+        'security',
+        'abuse',
+        'postmaster',
+        'hostmaster',
+        'webmaster',
+        'root',
+        'test',
+        'staging',
+        'dev',
+        'preview',
+        'demo',
+        'login',
+        'signin',
+        'signup',
+        'signon',
+        'logout',
+        'auth',
+        'sso',
+        'oauth',
+        'secure',
+        'verify',
+        'account',
+        'acc0unts',
+        'password',
+        'wallet',
+        'payment',
+        'payments',
+        'bank',
+        'paymob',
+        'kashier',
+        'fawry',
+        'instapay',
+        'official',
+        'verified',
       ].sort()
     );
   });
@@ -79,7 +129,7 @@ describe('RESERVED_SLUGS — the single source of truth', () => {
     }
   );
 
-  it.each(['previews', 'preview', 'my-preview-shop', 'previewshop'])(
+  it.each(['previews', 'my-preview-shop', 'previewshop'])(
     'prefix rule does not over-match %s',
     slug => {
       expect(isReservedSlug(slug)).toBe(false);
@@ -92,7 +142,7 @@ describe('RESERVED_SLUGS — the single source of truth', () => {
     expect(isReservedSlug(` ${slug} `)).toBe(true);
   });
 
-  it.each(['amelia', 'ebda', 'shop', 'apps', 'app-store', 'my-api', '', null, undefined])(
+  it.each(['amelia', 'apps', 'app-store', 'my-api', '', null, undefined])(
     'isReservedSlug(%j) is false',
     slug => {
       expect(isReservedSlug(slug as string | null | undefined)).toBe(false);
@@ -281,7 +331,8 @@ describe('parseStoreHost', () => {
   });
 
   it('every reserved label under our suffix is never a store subdomain', () => {
-    for (const label of RESERVED_SLUGS) {
+    // Under the LEGACY suffix only the pre-myebda list is reserved (a store holding a newly reserved word keeps resolving there).
+    for (const label of RESERVED_SLUGS.filter(l => isLegacyReservedSlug(l))) {
       const parsed = parseStoreHost(`${label}.ebda.app`);
       expect(parsed.kind).not.toBe('subdomain');
       expect(parsed.kind).not.toBe('custom');

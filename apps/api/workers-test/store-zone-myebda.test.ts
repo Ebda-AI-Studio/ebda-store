@@ -205,6 +205,18 @@ describe('the built Worker, flag ON: two stores, one zone', () => {
   });
 });
 
+describe('the built Worker, flag ON: a store whose slug is reserved on the zone', () => {
+  it('keeps serving on its legacy host and is a 404 on the zone host (never given a zone link)', async () => {
+    const id = await createStore(e.API_ZONE, 'owner-zone-shop', 'Old Shop', 'shop');
+    const legacy = await resolveHost(e.API_ZONE, 'shop.ebda.app');
+    expect(legacy.status).toBe(200);
+    expect(await legacy.text()).toContain(id);
+    expect((await resolveHost(e.API_ZONE, 'shop.myebda.com')).status).toBe(404);
+    expect(await corsOrigin(e.API_ZONE, 'https://shop.ebda.app')).toBe('https://shop.ebda.app');
+    expect(await corsOrigin(e.API_ZONE, 'https://shop.myebda.com')).toBeNull();
+  });
+});
+
 describe('reserved words and HSTS on the production runtime', () => {
   it('a reserved word is refused as a slug and resolves to no store on the zone', () => {
     process.env.EBDA_STORE_ZONE_ENABLED = 'true';

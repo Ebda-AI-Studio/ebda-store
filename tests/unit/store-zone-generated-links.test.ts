@@ -43,3 +43,19 @@ describe.each([
     if (!on) expect(body).not.toContain('myebda.com');
   });
 });
+
+describe.each([false, true])(
+  'flag %s: a store whose slug is reserved on the zone keeps the legacy host everywhere',
+  on => {
+    it('storefront origin, admin links and the preview frame never name a host the zone refuses', () => {
+      setZone(on);
+      expect(storefrontOrigin({ slug: 'shop' })).toBe('https://shop.ebda.app');
+      expect(getStoreHref({ slug: 'shop' })).toBe('https://shop.ebda.app');
+      expect(getStorePublicHost({ slug: 'shop' })).toBe('shop.ebda.app');
+      expect(getBuilderPreviewOrigin({ slug: 'shop' })).toBe('https://shop.ebda.app');
+      const body = buildPlatformBody([{ slug: 'shop', name: 'Shop', description: 'x' } as never]);
+      expect(body).toContain('https://shop.ebda.app');
+      expect(body).not.toContain('https://shop.myebda.com');
+    });
+  }
+);
