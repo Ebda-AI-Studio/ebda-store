@@ -729,6 +729,8 @@ export interface MoneyClient {
       restoreInventory?: boolean;
       note?: string;
       unpaidOnly?: boolean;
+      /** The shopper's own cancel: only while every payment row is COD and none is captured, decided in the DO's section. */
+      codOnly?: boolean;
       /** Cancel only while the order is in one of these states (checked in the DO's section, Fixes #614); otherwise the
        * order is untouched, `exceptionNote` is appended to its notes and the result says `skipped: 'status_moved'`. */
       onlyFrom?: string[];
@@ -852,7 +854,16 @@ export interface MoneyClient {
   journalStaleCount(
     a: { day: string; maxAgeHours: number },
     key?: string
-  ): Promise<{ missing: number; countedAt: number }>;
+  ): Promise<{
+    missing: number;
+    /** orders whose refund journals moved more than their refund records (daily reconcile) */
+    refundExcess?: { orders: number; sample: string[] };
+    /** completed cash/bank/manual refund returns with no refund journal entry (daily reconcile) */
+    refundMissing?: { returns: number; sample: string[] };
+    /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
+    refundLoyaltyMissing?: { orders: number; sample: string[] };
+    countedAt: number;
+  }>;
   journalRefund(
     a: { orderId: string; reason?: string },
     key?: string
