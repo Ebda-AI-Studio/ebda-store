@@ -57,15 +57,16 @@ export const AI_RUN_TOOLS = [
   'aeo-all',
   'geo-all',
 ] as const;
+// pq-allow(unused-export): imported by tests/unit/ai-run-estimate.test.ts
 export type AiRunTool = (typeof AI_RUN_TOOLS)[number];
 
 /** Row counts, each taken with the scope the tool uses (see TOOL_SCOPES). */
-export interface RunCounts {
+interface RunCounts {
   products: number;
   categories: number;
 }
 
-export interface RunOptions {
+interface RunOptions {
   /** FAQs requested by faq-aeo / aeo-all (the route clamps it to 1..20, default 8). */
   faqCount?: number;
   /** HowTos requested by howto-aeo (default 3). */
@@ -73,10 +74,10 @@ export interface RunOptions {
 }
 
 export const DEFAULT_FAQ_COUNT = 8;
-export const DEFAULT_HOWTO_COUNT = 3;
+const DEFAULT_HOWTO_COUNT = 3;
 export const MAX_FAQ_COUNT = 20;
 
-export type AiRunLeaf = Exclude<AiRunTool, 'aeo-all' | 'geo-all'>;
+type AiRunLeaf = Exclude<AiRunTool, 'aeo-all' | 'geo-all'>;
 type Leaf = AiRunLeaf;
 
 /** The scopes a leaf tool counts (null = the tool does not look at that table). */
@@ -104,7 +105,7 @@ export const TOOL_SCOPES: Record<
 };
 
 /** Every leaf tool a master sweep starts. */
-export const MASTER_TOOLS: Record<'aeo-all' | 'geo-all', Leaf[]> = {
+const MASTER_TOOLS: Record<'aeo-all' | 'geo-all', Leaf[]> = {
   'aeo-all': ['faq-aeo', 'howto-aeo', 'meta-aeo'],
   'geo-all': ['llms-txt', 'citation-copy', 'brand-facts'],
 };
