@@ -21,6 +21,7 @@ import { readMarketingConsentFromCookie } from './consent-cookie';
  * pixels at all, so marking up front would lose the order for good once the
  * shopper accepts cookies and the page reloads.
  */
+// pq-allow(unused-export): imported by tests/unit/purchase-guard-consent.test.ts
 export const PURCHASE_GUARD_KEY_PREFIX = 'force:purchase-pixel-fired:';
 const KEY_PREFIX = PURCHASE_GUARD_KEY_PREFIX;
 const firedThisPage = new Set<string>();

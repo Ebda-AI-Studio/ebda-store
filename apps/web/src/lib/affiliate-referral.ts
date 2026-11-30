@@ -18,12 +18,14 @@ import { useConsent } from '../contexts/ConsentContext';
 import { API_URL } from './api';
 
 export const AFFILIATE_COOKIE = 'affiliate_ref';
+// pq-allow(unused-export): pinned against the cookie notice in tests/unit/legal-followups-1130.test.tsx
 export const AFFILIATE_COOKIE_DAYS = 30;
 
 /** A code seen before consent. Memory only: it dies with the page. */
 let pendingRef: string | null = null;
 
 /** Test hook: forget the in-memory code. */
+// pq-allow(unused-export): test seam, imported by tests/unit/affiliate-consent.test.tsx
 export function __resetPendingAffiliateRef(): void {
   pendingRef = null;
 }
