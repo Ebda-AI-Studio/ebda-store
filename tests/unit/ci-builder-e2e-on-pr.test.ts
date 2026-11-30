@@ -74,7 +74,7 @@ describe('Builder E2E on pull requests (BUILDER-E2E-PR-1)', () => {
       'apps/admin/src/components/looks/LookPicker.tsx',
       'apps/admin/src/components/ui/Button.tsx',
       'apps/admin/src/components/section-design/FontsCard.tsx',
-      'apps/web/src/templates/classic/Hero.tsx',
+      'apps/web/src/templates/dahab/Hero.tsx',
       'packages/shared/src/builder/sections.ts',
       'packages/shared/src/looks/catalog.ts',
       'packages/ui/src/components/Button.tsx',
