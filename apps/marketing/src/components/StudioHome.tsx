@@ -65,7 +65,7 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
               </dl>
             </header>
             <div className="sh-shot">
-              <ShotFrame name="dahab-hero" alt={c.shotAlt} w={1400} h={832} eager />
+              <ShotFrame name="dahab-hero" alt={c.shotAlt} eager />
             </div>
           </div>
         </section>
