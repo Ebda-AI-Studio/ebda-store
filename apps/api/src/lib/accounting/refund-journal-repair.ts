@@ -24,7 +24,7 @@ import { decodeCursor } from '../wa/buyer-key-backfill';
 import logger from '../logger';
 import { storeMoney, storeRepo } from '../repo-factory';
 
-export interface RefundRepairStoreReport {
+interface RefundRepairStoreReport {
   storeId: string;
   scanned: number;
   /** returns with no refund entry: would be (dry run) / were handled */
@@ -40,7 +40,7 @@ export interface RefundRepairStoreReport {
   storeSkipped: 'gone' | 'not_do' | 'error' | null;
   done: boolean;
 }
-export interface RefundRepairResult {
+interface RefundRepairResult {
   dryRun: boolean;
   stores: RefundRepairStoreReport[];
   totals: {
