@@ -11,7 +11,8 @@ import {
   settleFiscalOnReversal,
 } from '../src/do/fiscal';
 import { MoneyError } from '../src/do/sync-sql';
-import { codMarkPaidOp } from '../src/do/job-ops-b';
+import { codMarkPaidOp, codReceiptRepairOp } from '../src/do/job-ops-b';
+import { changeOrderStatus } from '../src/do/order-status';
 
 function rig() {
   const raw = openSqlite();
@@ -273,5 +274,128 @@ describe('COD-RECEIPT-NUMBER-AT-PAYMENT-1: the receipt number exists only once t
     const o = r.order({ paid: true });
     cod(r, o);
     expect(r.issue(o)).toMatchObject({ number: 'RCT-000001' });
+  });
+});
+
+describe('COD-RECEIPT-ATOMIC-1: the cash flip and the receipt are one unit, and a receipt problem never loses the cash', () => {
+  const cod = (r: ReturnType<typeof rig>, orderId: string) =>
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at) VALUES (?, ?, 'cod', 'cod', 'cod_pending', 1140, 'EGP', 1, 1)`
+      )
+      .run(`pay-${orderId}`, orderId);
+  const paid = (r: ReturnType<typeof rig>, id: string) =>
+    (r.raw.prepare('SELECT payment_status p FROM orders WHERE id = ?').get(id) as any).p;
+  const collect = (r: ReturnType<typeof rig>, ids: string[]) =>
+    r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: ids }));
+
+  it('a COD order that cannot balance is refused at PLACEMENT, so it never reaches collection', () => {
+    const r = rig();
+    const bad = r.order({ total: 9999 });
+    expect(() =>
+      r.db.transactionSync(() =>
+        issueSaleDocument(r.db, { storeId: 's1', orderId: bad, now: 1, cod: true })
+      )
+    ).toThrowError(MoneyError);
+  });
+
+  it('bulk with one failing order: the others are receipted, the failing one is recorded paid + pending, then a re-run completes it once', () => {
+    const r = rig();
+    const a = r.order();
+    const bad = r.order();
+    const c = r.order();
+    for (const o of [a, bad, c]) cod(r, o);
+    // the order's total drifts after placement (the failure the receipt cannot absorb)
+    r.raw.prepare('UPDATE orders SET total = 9999 WHERE id = ?').run(bad);
+    const first = collect(r, [a, bad, c]);
+    expect(first.updated.map(u => u.orderId)).toEqual([a, bad, c]); // the cash is recorded for ALL three
+    expect(first.receipts.map(x => [x.orderId, x.status, x.number])).toEqual([
+      [a, 'issued', 'RCT-000001'],
+      [bad, 'pending', undefined],
+      [c, 'issued', 'RCT-000002'], // no serial burnt by the failure: gapless
+    ]);
+    expect(paid(r, bad)).toBe('paid');
+    expect(r.docs().map(d => d.order_id)).toEqual([a, c]);
+    // fixed, and the admin re-submits the same bulk: a, c are not flipped again and not renumbered; bad gets its receipt
+    r.raw.prepare('UPDATE orders SET total = 1140 WHERE id = ?').run(bad);
+    const again = collect(r, [a, bad, c]);
+    expect(again.updated).toHaveLength(0);
+    expect(again.receipts.map(x => [x.orderId, x.status, x.number])).toEqual([
+      [bad, 'issued', 'RCT-000003'],
+    ]);
+    expect(collect(r, [a, bad, c]).receipts).toHaveLength(0);
+    expect(r.docs().map(d => d.number)).toEqual(['RCT-000001', 'RCT-000002', 'RCT-000003']);
+  });
+
+  it('the repair finds exactly the paid COD orders with no receipt; running it twice issues one serial each', () => {
+    const r = rig();
+    const bad = r.order();
+    const ok = r.order();
+    cod(r, bad);
+    cod(r, ok);
+    r.raw.prepare('UPDATE orders SET total = 9999 WHERE id = ?').run(bad);
+    collect(r, [bad, ok]);
+    // still broken: reported failed, nothing issued, no serial burnt
+    expect(codReceiptRepairOp(r.db, 's1', { paidAfterMs: 0 })).toMatchObject({
+      repaired: [],
+      failed: [{ orderId: bad, status: 'pending' }],
+    });
+    expect(r.counter('receipt')).toBe(1);
+    r.raw.prepare('UPDATE orders SET total = 1140 WHERE id = ?').run(bad);
+    const fixed = codReceiptRepairOp(r.db, 's1', { paidAfterMs: 0 });
+    expect(fixed.repaired.map(x => [x.orderId, x.number])).toEqual([[bad, 'RCT-000002']]);
+    expect(codReceiptRepairOp(r.db, 's1', { paidAfterMs: 0 })).toEqual({
+      repaired: [],
+      failed: [],
+    });
+    expect(r.docs()).toHaveLength(2);
+  });
+
+  it('double submit: two collections of the same order flip once and issue one receipt', () => {
+    const r = rig();
+    const o = r.order();
+    cod(r, o);
+    const one = collect(r, [o]);
+    const two = collect(r, [o]);
+    expect(one.updated).toHaveLength(1);
+    expect(two.updated).toHaveLength(0);
+    expect(r.docs().map(d => d.number)).toEqual(['RCT-000001']);
+  });
+
+  it('an outer rollback leaves no flip, no document and no burnt serial (no orphan number)', () => {
+    const r = rig();
+    const o = r.order();
+    cod(r, o);
+    expect(() =>
+      r.db.transactionSync(() => {
+        codMarkPaidOp(r.db, 's1', { orderIds: [o] });
+        throw new Error('request failed after the section');
+      })
+    ).toThrow('request failed');
+    expect(paid(r, o)).toBe('unpaid');
+    expect(r.docs()).toHaveLength(0);
+    expect(r.counter('receipt')).toBe(0);
+    expect(collect(r, [o]).receipts[0]).toMatchObject({ status: 'issued', number: 'RCT-000001' });
+  });
+
+  it('delivered: the status change, the cash and the receipt are one section; a failing receipt rolls the delivery back whole', () => {
+    const r = rig();
+    const ok = r.order();
+    const bad = r.order();
+    cod(r, ok);
+    cod(r, bad);
+    for (const o of [ok, bad])
+      r.raw.prepare("UPDATE orders SET status = 'shipped' WHERE id = ?").run(o);
+    r.raw.prepare('UPDATE orders SET total = 9999 WHERE id = ?').run(bad);
+    const deliver = (id: string) =>
+      changeOrderStatus(r.db, { storeId: 's1', orderId: id, status: 'delivered' } as never);
+    deliver(ok);
+    expect(r.docs().map(d => [d.order_id, d.number])).toEqual([[ok, 'RCT-000001']]);
+    expect(() => deliver(bad)).toThrowError(MoneyError);
+    const row = r.raw
+      .prepare('SELECT status s, payment_status p FROM orders WHERE id = ?')
+      .get(bad) as any;
+    expect(row).toEqual({ s: 'shipped', p: 'unpaid' }); // nothing half done
+    expect(r.counter('receipt')).toBe(1);
   });
 });

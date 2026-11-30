@@ -51,6 +51,12 @@ const h = vi.hoisted(() => ({
       }> => ({ repaired: [], failed: [] })
     ),
     journalStaleCount: vi.fn(async () => ({ missing: 0, countedAt: Date.now() })),
+    codReceiptRepair: vi.fn(
+      async (): Promise<{
+        repaired: Array<{ orderId: string; orderNumber: string; status: string }>;
+        failed: Array<{ orderId: string; orderNumber: string; status: string; error?: string }>;
+      }> => ({ repaired: [], failed: [] })
+    ),
     journalRefund: vi.fn(async () => ({ reversed: 2 })),
     orderNotifyClaim: vi.fn(async () => ({ claimed: true })),
     statusFanoutClaim: vi.fn(async () => ({ claimed: true })),
@@ -336,6 +342,23 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
     });
     await handleOrderCreatedStuckSweep(step, alarm);
     expect(h.sendAlert).not.toHaveBeenCalled();
+  });
+  it('COD-RECEIPT-ATOMIC-1: a collected COD order with no receipt is completed on the DO tick (info), one that still fails pages P1', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.codReceiptRepair.mockResolvedValueOnce({
+      repaired: [{ orderId: 'o1', orderNumber: 'ORD-1', status: 'issued' }],
+      failed: [{ orderId: 'o2', orderNumber: 'ORD-2', status: 'pending', error: 'boom' }],
+    });
+    const r = await handleOrderCreatedStuckSweep(step, alarm);
+    expect(r.codReceiptsRepaired).toBe(1);
+    const arg = h.money.codReceiptRepair.mock.calls[0]![0] as unknown as { paidAfterMs: number };
+    expect(Date.now() - arg.paidAfterMs).toBeGreaterThanOrEqual(30 * 86_400_000 - 5_000);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'info', source: 'cod.receipt.repaired' })
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cod.receipt.pending' })
+    );
   });
   it('nothing missing: no alert; the platform cron tick (no store) never calls the DO', async () => {
     h.doDb.order.findMany.mockResolvedValue([]);

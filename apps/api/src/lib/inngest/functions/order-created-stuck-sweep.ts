@@ -68,6 +68,9 @@ const SWEEP_TAKE = 200;
 const JOURNAL_REPAIR_MAX_AGE_HOURS = Number(process.env.JOURNAL_REPAIR_MAX_AGE_HOURS) || 72;
 // A stale count whose countedAt is older than this came from an earlier tick today (a keyed replay): already reported.
 const STALE_COUNT_FRESH_MS = 10 * 60_000;
+// COD-RECEIPT-ATOMIC-1: a COD order whose cash was recorded but whose receipt failed (a "pending receipt") is completed when
+// it was collected inside this window. Bounded so a store never gets receipts back-issued for ancient history.
+const COD_RECEIPT_REPAIR_MAX_AGE_DAYS = Number(process.env.COD_RECEIPT_REPAIR_MAX_AGE_DAYS) || 30;
 
 /** Minimal shape of the Inngest `step` this handler uses (kept for unit tests). */
 interface SweepStep {
@@ -81,8 +84,15 @@ interface SweepStep {
 export async function handleOrderCreatedStuckSweep(
   step: SweepStep,
   event?: { data?: unknown }
-): Promise<{ swept: number; resent: number; alerted: number; journalsRepaired: number }> {
+): Promise<{
+  swept: number;
+  resent: number;
+  alerted: number;
+  journalsRepaired: number;
+  codReceiptsRepaired: number;
+}> {
   const journalsRepaired = await repairMissingJournals(step, event);
+  const codReceiptsRepaired = await repairMissingCodReceipts(step, event);
   const cutoff = new Date(Date.now() - STUCK_ORDER_NOTIFY_MINUTES * 60_000);
   const floorCutoff = new Date(Date.now() - STUCK_ORDER_MAX_AGE_MINUTES * 60_000);
 
@@ -110,7 +120,8 @@ export async function handleOrderCreatedStuckSweep(
     })
   );
 
-  if (stuck.length === 0) return { swept: 0, resent: 0, alerted: 0, journalsRepaired };
+  if (stuck.length === 0)
+    return { swept: 0, resent: 0, alerted: 0, journalsRepaired, codReceiptsRepaired };
 
   let resent = 0;
   await step.run('resend-order-created', async () => {
@@ -170,7 +181,13 @@ export async function handleOrderCreatedStuckSweep(
     );
   }
 
-  return { swept: stuck.length, resent, alerted: veryStale.length, journalsRepaired };
+  return {
+    swept: stuck.length,
+    resent,
+    alerted: veryStale.length,
+    journalsRepaired,
+    codReceiptsRepaired,
+  };
 }
 
 /**
@@ -257,6 +274,60 @@ async function repairMissingJournals(
           `${r.failed.length} paid order(s) have no sale journal entry and posting ` +
           `it failed (first error: ${r.failed[0]?.error ?? 'unknown'}). The ledger is short by these sales ` +
           `until fixed; the next hourly tick retries.`,
+        context: { storeId, orders: r.failed.slice(0, 20).map(o => o.orderNumber) },
+      }).catch(() => undefined);
+    }
+  });
+  return r.repaired.length;
+}
+
+/**
+ * COD-RECEIPT-ATOMIC-1: complete the receipt of every COD order whose cash is recorded but that holds no sale document (a
+ * receipt that failed after the cash was collected, e.g. in a bulk mark-paid). A Durable Object store's tick only: the receipt
+ * and its gapless serial live in that store's DO. Idempotent per order (an issued order is never selected again), each order in
+ * its own savepoint. A repair is reported (info); an order that still cannot be issued pages (P1) and is retried next tick.
+ */
+async function repairMissingCodReceipts(
+  step: SweepStep,
+  event: { data?: unknown } | undefined
+): Promise<number> {
+  const storeId = alarmStoreId(event);
+  if (!storeId) return 0;
+  const r = await step.run('repair-missing-cod-receipts', async () => {
+    const money = await storeMoney(storeId);
+    if (!money) return { repaired: [], failed: [] };
+    return money.codReceiptRepair({
+      paidAfterMs: Date.now() - COD_RECEIPT_REPAIR_MAX_AGE_DAYS * 86_400_000,
+      take: SWEEP_TAKE,
+    });
+  });
+  if (r.repaired.length === 0 && r.failed.length === 0) return 0;
+  await step.run('alert-cod-receipt-repairs', async () => {
+    const store = { id: storeId, name: await storeNameOf(storeId) };
+    if (r.repaired.length > 0)
+      await sendAlert({
+        level: 'info',
+        scope: 'store',
+        store,
+        source: 'cod.receipt.repaired',
+        title: 'Receipts completed for collected cash-on-delivery orders',
+        body: `${r.repaired.length} collected COD order(s) had no receipt number and were issued one now.`,
+        context: { storeId, orders: r.repaired.slice(0, 20).map(o => o.orderNumber) },
+      }).catch(() => undefined);
+    if (r.failed.length > 0) {
+      logger.error(
+        { storeId, failed: r.failed },
+        '[order-created-stuck-sweep] COD receipts pending'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'cod.receipt.pending',
+        title: 'Collected cash-on-delivery orders have no receipt number',
+        body:
+          `${r.failed.length} COD order(s) are recorded as paid but still have no receipt number and issuing it ` +
+          `failed (first error: ${r.failed[0]?.error ?? 'unknown'}). The next hourly tick retries.`,
         context: { storeId, orders: r.failed.slice(0, 20).map(o => o.orderNumber) },
       }).catch(() => undefined);
     }

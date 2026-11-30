@@ -273,6 +273,10 @@ function documentHeading(
   isTax: boolean
 ): { title: string; number: string; issuedAt: Date; cancelled: boolean } {
   const sale = docs?.sale;
+  // money was received (or has been refunded since): the one list both headings below read
+  const moneyReceived = ['paid', 'refunded', 'partially_refunded'].includes(
+    (order as { paymentStatus?: string }).paymentStatus ?? ''
+  );
   if (sale?.number) {
     return {
       // STORE-QA-67: a receipt says money was received. Since COD-RECEIPT-NUMBER-AT-PAYMENT-1 an unpaid COD order has no
@@ -281,9 +285,7 @@ function documentHeading(
       title:
         sale.docType === 'tax_invoice'
           ? labels.taxInvoice
-          : ['paid', 'refunded', 'partially_refunded'].includes(
-                (order as { paymentStatus?: string }).paymentStatus ?? ''
-              )
+          : moneyReceived
             ? labels.receipt
             : labels.orderConfirmation,
       number: sale.number,
@@ -296,9 +298,7 @@ function documentHeading(
     // CONFIRMATION numbered by its order number; the RCT- receipt exists only once the cash is in
     title: isTax
       ? labels.taxInvoice
-      : ['paid', 'refunded', 'partially_refunded'].includes(
-            (order as { paymentStatus?: string }).paymentStatus ?? ''
-          )
+      : moneyReceived
         ? labels.orderSummary
         : labels.orderConfirmation,
     number: `${labels.orderNo} ${order.orderNumber}`,

@@ -1,4 +1,6 @@
 import { prisma, withStore, type Prisma } from '@ebda/database';
+import { withSavepoint } from '../lib/savepoint';
+import { sendAlert } from './alerts.service';
 import { RETENTION_YEARS } from '../config/retention';
 import { priceLineLabel, struckListPrice } from '../lib/order-pricing';
 import { groupOrderLinesForDisplay, mulDivRound, orderAddressLines } from '@ebda/shared';
@@ -132,7 +134,7 @@ type SaleOrder = Prisma.OrderGetPayload<{
   include: {
     items: { include: { product: { select: { nameAr: true } } } };
     appliedPromotion: { select: { name: true; nameAr: true } };
-    payments: { select: { provider: true; method: true }; take: 1 };
+    payments: { select: { provider: true; method: true } };
   };
 }>;
 
@@ -302,15 +304,78 @@ function buyerName(order: { shippingAddress: unknown; billingAddress: unknown })
   return `${first} ${last}`.trim();
 }
 
+/** One COD order's receipt outcome at collection: `pending` = the cash is recorded as collected but no receipt was issued. */
+export interface CodReceiptOutcome {
+  orderId: string;
+  orderNumber: string;
+  status: 'issued' | 'pending';
+  number?: string;
+  error?: string;
+}
+
 export class FiscalDocumentService {
   /**
-   * COD-RECEIPT-NUMBER-AT-PAYMENT-1: the cash of a cash-on-delivery order was just collected (marked paid, bulk-marked paid
-   * or delivered), so its receipt's gapless serial is allocated now, in its own store-scoped transaction. Idempotent.
+   * COD-RECEIPT-NUMBER-AT-PAYMENT-1 / COD-RECEIPT-ATOMIC-1: the cash of a cash-on-delivery order was just collected, so its
+   * receipt's gapless serial is allocated now, INSIDE the transaction that recorded the collection: `withStore` reuses the
+   * request's tenant transaction when one is open for this store (and opens exactly one otherwise), so the payment flip and the
+   * serial commit or roll back together, and the real guard (`paymentStatus === 'paid'`) reads the real, flipped state.
+   * Idempotent per order and safe under concurrency: the order row is locked first, so two couriers marking the same order paid
+   * at once serialise here and the second one finds the first one's document (one serial, never two).
    */
   static async issueOnCodPayment(storeId: string, orderId: string) {
-    return withStore(storeId, tx =>
-      FiscalDocumentService.issueSaleDocument(tx, storeId, orderId, { cod: true, paid: true })
-    );
+    return withStore(storeId, async tx => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId} AND store_id = ${storeId} FOR UPDATE`;
+      return FiscalDocumentService.issueSaleDocument(tx, storeId, orderId, { cod: true });
+    });
+  }
+
+  /**
+   * The same issue for a batch caller that must never lose a cash fact to a receipt problem (bulk mark-paid): the receipt runs
+   * in its OWN savepoint, so a failure rolls back only that receipt (no serial burnt) and is returned as `pending`, never
+   * thrown. A `pending` order is exactly "paid COD order with no sale document", which a re-run of bulk mark-paid completes.
+   */
+  static async issueOnCodPaymentTolerant(
+    storeId: string,
+    orderId: string,
+    orderNumber: string
+  ): Promise<CodReceiptOutcome> {
+    try {
+      const doc = await withSavepoint(() =>
+        FiscalDocumentService.issueOnCodPayment(storeId, orderId)
+      );
+      if (!doc) return { orderId, orderNumber, status: 'pending', error: 'receipt not yet due' };
+      return { orderId, orderNumber, status: 'issued', number: doc.number ?? undefined };
+    } catch (err) {
+      logger.error(
+        { err, storeId, orderId },
+        '[FISCAL] COD receipt not issued; order left pending'
+      );
+      return {
+        orderId,
+        orderNumber,
+        status: 'pending',
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  /** Page an operator about COD orders recorded as paid that hold no receipt number (best effort, never throws). */
+  static async alertCodReceiptsPending(
+    storeId: string,
+    pending: CodReceiptOutcome[]
+  ): Promise<void> {
+    if (pending.length === 0) return;
+    await sendAlert({
+      level: 'p1',
+      scope: 'store',
+      store: { id: storeId, name: storeId },
+      source: 'cod.receipt.pending',
+      title: 'Collected cash-on-delivery orders have no receipt number',
+      body:
+        `${pending.length} COD order(s) are recorded as paid but have no receipt number yet (first error: ` +
+        `${pending[0]?.error ?? 'unknown'}). Marking them paid again completes the receipts.`,
+      context: { storeId, orders: pending.slice(0, 20).map(o => o.orderNumber) },
+    }).catch(() => undefined);
   }
 
   /**
@@ -323,11 +388,8 @@ export class FiscalDocumentService {
     tx: Prisma.TransactionClient,
     storeId: string,
     orderId: string,
-    /**
-     * `cod`: the order is cash on delivery (its payment row may not exist yet at placement). `paid`: the caller has just
-     * collected the cash in a transaction this read may not see yet, so the receipt is due now.
-     */
-    opts: { cod?: boolean; paid?: boolean } = {}
+    /** `cod`: the order is cash on delivery (its payment row may not exist yet at placement). */
+    opts: { cod?: boolean } = {}
   ) {
     const existing = await tx.fiscalDocument.findFirst({
       where: { storeId, orderId, docType: { in: [...SALE_TYPES] } },
@@ -339,7 +401,7 @@ export class FiscalDocumentService {
       include: {
         items: { include: { product: { select: { nameAr: true } } } },
         appliedPromotion: { select: { name: true, nameAr: true } },
-        payments: { select: { provider: true, method: true }, take: 1 },
+        payments: { select: { provider: true, method: true }, orderBy: { createdAt: 'asc' } },
       },
     })) as SaleOrder | null;
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
@@ -350,12 +412,6 @@ export class FiscalDocumentService {
     if (!store) throw new AppError(404, 'NOT_FOUND', 'Store not found');
 
     const isTaxInvoice = !!order.sellerTaxRegistrationNumber;
-    // Ruling COD-RECEIPT-NUMBER-AT-PAYMENT-1: a receipt says money was received. An unpaid cash-on-delivery order gets NO
-    // receipt number at placement (its order number is its confirmation number); the RCT- serial is allocated when the cash is
-    // collected (the settle paths call this again, idempotently). A tax invoice is a tax document, not proof of payment: it
-    // still issues at placement.
-    const isCod = opts.cod === true || order.payments[0]?.provider === 'cod';
-    if (!isTaxInvoice && isCod && !opts.paid && order.paymentStatus !== 'paid') return null;
     const docType = isTaxInvoice ? 'tax_invoice' : 'receipt';
     const { lines, discounts } = buildSaleLines(order);
     const off = documentBalance({
@@ -365,6 +421,8 @@ export class FiscalDocumentService {
       taxIncludedInPrice: order.taxIncludedInPrice,
       total: order.total,
     });
+    // The balance is checked BEFORE the cash-on-delivery deferral below: an order whose total does not match its lines is
+    // refused at PLACEMENT exactly as before, so it can never reach the collection step with a document that cannot issue.
     if (off !== 0) {
       logger.error(
         { storeId, orderId, off, total: order.total },
@@ -376,6 +434,14 @@ export class FiscalDocumentService {
         'The order total does not match its lines; the invoice was not issued'
       );
     }
+    // Ruling COD-RECEIPT-NUMBER-AT-PAYMENT-1: a receipt says money was received. An unpaid cash-on-delivery order gets NO
+    // receipt number at placement (its order number is its confirmation number); the RCT- serial is allocated when the cash is
+    // collected (the settle paths call this again, idempotently). A tax invoice is a tax document, not proof of payment: it
+    // still issues at placement. The guard reads the order's REAL payment state: the collecting caller flips it in the same
+    // transaction first (COD-RECEIPT-ATOMIC-1), so nothing here is forced.
+    // ANY cod payment row marks the order cash-on-delivery (a failed online attempt before the COD row does not hide it)
+    const isCod = opts.cod === true || order.payments.some(p => p.provider === 'cod');
+    if (!isTaxInvoice && isCod && order.paymentStatus !== 'paid') return null;
     const taxable =
       order.taxableAmount ??
       Math.max(

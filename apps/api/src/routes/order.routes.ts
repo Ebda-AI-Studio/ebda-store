@@ -1,5 +1,7 @@
 import { readAuditByResource } from '../lib/audit-read';
-import { FiscalDocumentService } from '../services/fiscal-document.service';
+import { FiscalDocumentService, type CodReceiptOutcome } from '../services/fiscal-document.service';
+import { bulkCollectCodPostgres } from '../services/cod-collection.service';
+import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { Router, Request, Response, NextFunction } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { z } from 'zod/v3';
@@ -1188,17 +1190,18 @@ router.post(
         .object({ orderIds: z.array(z.string().uuid()).min(1).max(50) })
         .parse(req.body);
 
-      // Fetch all orders with their COD payments
+      // Fetch the requested orders with their COD payments. Already-paid orders are fetched too: a re-run of this request
+      // completes the receipt of an order whose cash was recorded but whose receipt failed (COD-RECEIPT-ATOMIC-1).
       const orders = await db.order.findMany({
         where: {
           id: { in: orderIds },
           storeId,
-          paymentStatus: { not: 'paid' },
+          status: { notIn: ['cancelled', 'refunded'] },
         },
         include: { payments: { where: { provider: 'cod' } } },
       });
 
-      // Filter to only COD orders with pending payments
+      // Filter to only COD orders
       const codOrders = orders.filter(o => o.payments.length > 0);
 
       if (codOrders.length === 0) {
@@ -1209,46 +1212,32 @@ router.post(
         return;
       }
 
-      // Build update operations. As in single mark-paid: only advance a
-      // still-pending order to `confirmed`; never regress a further-along
+      // As in single mark-paid: only advance a still-pending order to `confirmed`; never regress a further-along
       // (processing/shipped/delivered) order that's being paid after fulfilment.
       const money = await storeMoney(storeId);
-      // The orders that were actually flipped, with the payment row and prior status that were flipped. On a Durable Object
-      // store this is the section's answer (an order that was paid / cancelled in the meantime is skipped there); events,
-      // fan-out and counts below come from it, never from the requested list.
-      let flippedOrders = codOrders.map(o => ({
-        order: o,
-        paymentId: o.payments[0].id,
-        fromStatus: o.payments[0].status as string,
-      }));
+      // The orders whose cash was actually recorded now, with the payment row and prior status that were flipped, and the
+      // receipt outcome of every order the call numbered. Audit, fan-out and counts below come from these, never from the
+      // requested list.
+      let flipped: Array<{ orderId: string; paymentId: string; fromStatus: string }>;
+      let receipts: CodReceiptOutcome[];
       if (money) {
-        // Durable Object store (Ruling NZ-A-2): the whole batch in ONE section there.
+        // Durable Object store (Ruling NZ-A-2): the whole batch in ONE section there, each order's flip and receipt in it.
         const done = await money.codMarkPaid({ orderIds: codOrders.map(o => o.id) });
-        const byOrder = new Map(done.updated.map(u => [u.orderId, u]));
-        flippedOrders = codOrders.flatMap(o => {
-          const u = byOrder.get(o.id);
-          return u ? [{ order: o, paymentId: u.paymentId, fromStatus: u.fromStatus }] : [];
-        });
+        flipped = done.updated;
+        receipts = done.receipts;
       } else {
-        const updates = codOrders.flatMap(order => [
-          prisma.payment.update({
-            where: { id: order.payments[0].id },
-            data: { status: 'completed', paidAt: new Date() },
-          }),
-          prisma.order.update({
-            where: { id: order.id, storeId },
-            data: {
-              paymentStatus: 'paid',
-              ...(order.status === 'pending' ? { status: 'confirmed' } : {}),
-            },
-          }),
-        ]);
-
-        await prisma.$transaction(updates);
-        // COD-RECEIPT-NUMBER-AT-PAYMENT-1: the cash is in, so each receipt's gapless serial is allocated now (a Durable Object
-        // store did this inside its codMarkPaid section).
-        for (const o of codOrders) await FiscalDocumentService.issueOnCodPayment(storeId, o.id);
+        // Postgres store: every flip and receipt in ONE transaction (the request's), see the service.
+        ({ flipped, receipts } = await bulkCollectCodPostgres(storeId, codOrders));
       }
+      const byOrder = new Map(codOrders.map(o => [o.id, o]));
+      const flippedOrders = flipped.flatMap(f => {
+        const order = byOrder.get(f.orderId);
+        return order ? [{ order, paymentId: f.paymentId, fromStatus: f.fromStatus }] : [];
+      });
+      // A receipt that could not be issued never undoes the cash: the order stays recorded as paid, is listed as pending in
+      // the answer, raises an alert, and the next mark-paid of it (or the hourly repair on a Durable Object store) issues it.
+      const pending = receipts.filter(r => r.status === 'pending');
+      if (pending.length > 0) await FiscalDocumentService.alertCodReceiptsPending(storeId, pending);
 
       // Append-only audit rows — one per payment flipped. Fire-and-forget
       // (Promise.allSettled) so a transient log-write failure on one row
@@ -1272,23 +1261,21 @@ router.post(
       // Fire one order/created event per updated order so the accounting journal
       // receives the paid notification. Promise.allSettled so
       // one failed enqueue doesn't block the response or the others.
-      await Promise.allSettled(
-        flippedOrders.map(({ order: o }) =>
-          inngest
-            .send({
-              name: 'order/created',
-              data: {
-                orderId: o.id,
-                storeId: o.storeId,
-                paymentMethod: o.payments[0].provider,
-                locale: undefined,
-              },
-            })
-            .catch((err: unknown) =>
-              logger.error({ err, orderId: o.id }, '[COD bulk] Failed to enqueue order/created')
-            )
-        )
-      );
+      // AFTER the request transaction commits (the flip is part of it now), so the accounting consumer reads the order as paid.
+      for (const { order: o } of flippedOrders)
+        void deferAfterTenantCommit('order.codBulkMarkedPaid', () =>
+          inngest.send({
+            name: 'order/created',
+            data: {
+              orderId: o.id,
+              storeId: o.storeId,
+              paymentMethod: o.payments[0].provider,
+              locale: undefined,
+            },
+          })
+        ).catch((err: unknown) =>
+          logger.error({ err, orderId: o.id }, '[COD bulk] Failed to enqueue order/created')
+        );
 
       await auditLog({
         action: 'order.cod_bulk_marked_paid',
@@ -1297,6 +1284,8 @@ router.post(
         details: {
           count: flippedOrders.length,
           orderNumbers: flippedOrders.map(f => f.order.orderNumber).join(', '),
+          receiptsIssued: receipts.length - pending.length,
+          receiptsPending: pending.map(p => p.orderNumber).join(', '),
         },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
@@ -1310,6 +1299,10 @@ router.post(
           message: `${flippedOrders.length} order(s) marked as paid`,
           updated: flippedOrders.length,
           skipped: orderIds.length - flippedOrders.length,
+          // COD-RECEIPT-ATOMIC-1: the truth per order. `receiptsPending` lists the orders recorded as paid whose receipt
+          // number is not issued yet; sending them again completes it.
+          receiptsIssued: receipts.length - pending.length,
+          receiptsPending: pending.map(p => ({ orderId: p.orderId, orderNumber: p.orderNumber })),
         },
       });
     } catch (error) {

@@ -471,6 +471,15 @@ export interface DoLoyaltyPointsRow {
 export type DoReceipt = import('@ebda-src/repo').InstapayReceiptRow;
 
 /** Money operations of the StoreDO (Ruling CF-MONEY-1); each takes an optional idempotency key. */
+/** One COD order's receipt outcome at collection (mirrors `CodReceiptResult` in packages/repo job-ops-b). */
+export interface CodReceiptResult {
+  orderId: string;
+  orderNumber: string;
+  status: 'issued' | 'pending';
+  number?: string;
+  error?: string;
+}
+
 export interface MoneyClient {
   loyaltyEarn(
     a: { customerId: string; orderId: string; featureEnabled: boolean },
@@ -915,6 +924,13 @@ export interface MoneyClient {
   /** COD mark-paid (single and bulk) in ONE section; skips paid / cancelled / refunded / non-COD orders (Ruling NZ-A-2). */
   codMarkPaid(a: { orderIds: string[] }): Promise<{
     updated: Array<{ orderId: string; paymentId: string; fromStatus: string; orderNumber: string }>;
+    /** The receipt outcome of every order it collected or completed: `pending` = recorded as paid, receipt not issued (COD-RECEIPT-ATOMIC-1). */
+    receipts: CodReceiptResult[];
+  }>;
+  /** Issue the receipts of COD orders collected since `paidAfterMs` that hold no sale document (COD-RECEIPT-ATOMIC-1); idempotent per order. */
+  codReceiptRepair(a: { paidAfterMs: number; take?: number }): Promise<{
+    repaired: CodReceiptResult[];
+    failed: CodReceiptResult[];
   }>;
   /** Stamp an order once for a job (`reviewRequestSentAt`): false when an earlier run already did (Ruling CF-JOBS-4). */
   orderStamp(a: { orderId: string; stamp: 'reviewRequestSentAt' }): Promise<{ stamped: boolean }>;
@@ -1700,6 +1716,7 @@ export function makeMoneyClient(
     paymentEventRecord: a => call('paymentEventRecord', a),
     abandonStamp: a => call('abandonStamp', a),
     codMarkPaid: a => call('codMarkPaid', a),
+    codReceiptRepair: a => call('codReceiptRepair', a),
     trialBalance: () => call('trialBalance', {}),
     orderStamp: a => call('orderStamp', a),
     orderAnonymize: a => call('orderAnonymize', a),

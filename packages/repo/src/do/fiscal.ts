@@ -185,6 +185,8 @@ interface SaleOrder {
   items: SaleItem[];
   paymentStatus: string;
   paymentProvider: string | null;
+  /** any payment row of the order is cash on delivery (not only the first) */
+  hasCodPayment: boolean;
 }
 
 export function buildSaleLines(order: SaleOrder): {
@@ -379,6 +381,10 @@ function loadSaleOrder(db: SyncSql, storeId: string, orderId: string): SaleOrder
       : null,
     items,
     paymentProvider: (pay?.provider as string | undefined) ?? null,
+    hasCodPayment:
+      db.all("SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' LIMIT 1", [
+        orderId,
+      ]).length > 0,
     paymentStatus: (o.payment_status as string | undefined) ?? 'unpaid',
   };
 }
@@ -435,15 +441,6 @@ export function issueSaleDocument(
   if (!store) throw new MoneyError('STORE_NOT_FOUND', 'Store not found', 404);
 
   const isTaxInvoice = !!order.sellerTaxRegistrationNumber;
-  // Ruling COD-RECEIPT-NUMBER-AT-PAYMENT-1: a receipt says money was received. An unpaid cash-on-delivery order gets NO
-  // receipt number at placement (its order number is its confirmation number); the RCT- serial is allocated when the cash is
-  // collected, by the settle paths calling this again. A tax invoice is a tax document, not a payment proof: it still issues now.
-  if (
-    !isTaxInvoice &&
-    (a.cod === true || order.paymentProvider === 'cod') &&
-    order.paymentStatus !== 'paid'
-  )
-    return null;
   const docType: SaleDocType = isTaxInvoice ? 'tax_invoice' : 'receipt';
   const { lines, discounts } = buildSaleLines(order);
   const off = documentBalance({
@@ -453,12 +450,19 @@ export function issueSaleDocument(
     taxIncludedInPrice: order.taxIncludedInPrice,
     total: order.total,
   });
+  // The balance is checked BEFORE the cash-on-delivery deferral below, so an order whose total does not match its lines is
+  // refused at PLACEMENT exactly as before: it can never reach the collection step with a document that cannot be issued.
   if (off !== 0)
     throw new MoneyError(
       'INVOICE_UNBALANCED',
       'The order total does not match its lines; the invoice was not issued',
       500
     );
+  // Ruling COD-RECEIPT-NUMBER-AT-PAYMENT-1: a receipt says money was received. An unpaid cash-on-delivery order gets NO
+  // receipt number at placement (its order number is its confirmation number); the RCT- serial is allocated when the cash is
+  // collected, by the settle paths calling this again. A tax invoice is a tax document, not a payment proof: it still issues now.
+  if (!isTaxInvoice && (a.cod === true || order.hasCodPayment) && order.paymentStatus !== 'paid')
+    return null;
   const taxable =
     order.taxableAmount ??
     Math.max(
