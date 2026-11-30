@@ -6167,6 +6167,21 @@
     "next": "Next"
   },
   "auth": {
+    "stepUp": {
+      "title": "Confirm it is you to continue",
+      "description": "For your security, this change needs a recent sign-in. Enter your password and we will carry on right here. You stay on this page and nothing you typed is lost.",
+      "descriptionMfa": "One more step for your security. Enter the 6-digit code from your authenticator app, or one of your backup codes.",
+      "signedInAs": "Signed in as {email}",
+      "password": "Password",
+      "code": "Verification code",
+      "confirm": "Confirm",
+      "confirming": "Confirming...",
+      "notNow": "Not now",
+      "close": "Close",
+      "failed": "We could not confirm it right now. Try again in a moment.",
+      "differentAccount": "That sign-in belongs to a different account, so it was not used. Confirm with the account you are signed in with.",
+      "passkeyOnly": "This account confirms with a passkey. Sign out, sign in again with your passkey, then repeat the change."
+    },
     "login": {
       "stepUpRequired": "To confirm this change, sign in again. We will bring you back to the page afterwards.",
       "sessionEnded": "Your session ended because the password was changed or you signed out on another device. Please sign in again.",
