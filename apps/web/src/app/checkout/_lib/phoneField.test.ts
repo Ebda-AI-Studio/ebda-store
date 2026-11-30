@@ -58,3 +58,15 @@ describe('CheckoutClient wiring (the form is not mounted in tests, so the contra
     expect(src).not.toMatch(/isValidEgyptianMobile/);
   });
 });
+
+describe('checkoutPhoneError length cap', () => {
+  it('refuses what the server would 400 on (more than 120 characters)', () => {
+    expect(checkoutPhoneError(`01001234567 ${'x'.repeat(200)}`, en)).toBe(
+      'Please enter a valid phone number (e.g. 01012345678)'
+    );
+  });
+  it('accepts a bracketed country code', () => {
+    expect(checkoutPhoneError('(+20) 100 123 4567', en)).toBeUndefined();
+    expect(checkoutPhoneError('+20 (0) 100 123 4567', en)).toBeUndefined();
+  });
+});

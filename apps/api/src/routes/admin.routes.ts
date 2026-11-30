@@ -48,6 +48,7 @@ import {
   suggestManualPeriod,
 } from '../services/billing/account.service';
 import multer from 'multer';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 import {
   INSTAPAY_RECEIPT_MAX_BYTES,
   JWT_AUDIENCE,
@@ -1449,7 +1450,15 @@ router.put(
         // N-9: names the store of a customer that exists only in its StoreDO (no Postgres row to find)
         storeId: z.string().uuid().optional(),
       });
-      const data = schema.parse(req.body);
+      // An old phone that no longer meets the rule, sent back unchanged with another edit, is not a phone change.
+      const body = await omitUnchangedLegacyPhones(req.body, ['phone'], async () =>
+        (await hubOnD1())
+          ? { phone: (await getAccountState(id))?.phone }
+          : asPlatformOperator(req.user!.userId, () =>
+              prisma.user.findUnique({ where: { id }, select: { phone: true } })
+            )
+      );
+      const data = schema.parse(body);
 
       // NEON-ZERO (Ruling NZ-C-4): with the platform families on D1 the account is the identity service's record
       // (customers are never reachable by id alone: they live in their store's DO and are edited from that store).

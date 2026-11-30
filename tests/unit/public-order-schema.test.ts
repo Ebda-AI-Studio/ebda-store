@@ -138,6 +138,9 @@ describe('public checkout phone (normalise, then validate)', () => {
     ['0100 123 4567 ext 2', '01001234567'],
     ['01001234567 داخلي ٢', '01001234567'],
     ['+1 (415) 555-2671', '+14155552671'],
+    ['(+20) 100 123 4567', '+201001234567'],
+    ['+20 (0) 100 123 4567', '+201001234567'],
+    ['0044 20 7946 0958', '+442079460958'],
   ];
   for (const [typed, stored] of MESSY) {
     it(`accepts ${JSON.stringify(typed)} and carries ${stored} on`, () => {

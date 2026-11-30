@@ -112,11 +112,12 @@ describe('PUT /auth/me with a legacy stored phone', () => {
     expect(JSON.stringify(res.body)).toMatch(/phone/i);
     expect(h.updateProfile).not.toHaveBeenCalled();
   });
-  it('a messy valid phone is stored normalised; a blank is not stored at all (never an empty string)', async () => {
+  it('a messy valid phone is stored normalised; a blank CLEARS it (the service gets an empty string, so the consent tied to the number is revoked)', async () => {
     await request(app).put('/api/v1/auth/me').send({ phone: '٠١٠٠ ١٢٣-٤٥٦٧ ext 2' }).expect(200);
     expect(h.updateProfile.mock.calls[0]![1]).toEqual({ phone: '01001234567' });
+    h.updateProfile.mockClear();
     await request(app).put('/api/v1/auth/me').send({ phone: '   ' }).expect(200);
-    expect(h.updateProfile.mock.calls[1]![1]).toEqual({});
+    expect(h.updateProfile.mock.calls[0]![1]).toEqual({ phone: '' });
   });
 });
 

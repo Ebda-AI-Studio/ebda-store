@@ -204,24 +204,26 @@ describe.skipIf(e.E2E_DB === '1')('checkout phone on a Durable Object store (PR 
   // the same cart each time: the phone must not move a line or a total
   let baseline: { subtotal: number; total: number } | null = null;
   const CASES: Array<[string, string, string]> = [
-    ['(a) Arabic-Indic digits', '٠١٠٠١٢٣٤٥٦٧', '01001234567'],
-    ['(b) spaces and dashes', '0100 123-4568', '01001234568'],
-    ['(c) 0020 prefix', '0020 100 123 4569', '+201001234569'],
-    ['(c) +20 prefix', '+20 (100) 123 4570', '+201001234570'],
-    ['(f) an extension after the number', '01001234571 ext 2', '01001234571'],
+    ['(a) Arabic-Indic digits', '٠١٠٠١٢٣٤٥٦٧', '+201001234567'],
+    ['(a) Eastern Arabic digits', '۰۱۰۰۱۲۳۴۵۶۸', '+201001234568'],
+    ['(b) spaces and dashes', '0100 123-4569', '+201001234569'],
+    ['(c) 0020 prefix', '0020 100 123 4570', '+201001234570'],
+    ['(c) +20 prefix', '+20 (100) 123 4571', '+201001234571'],
+    ['(c) bracketed country code', '(+20) 100 123 4572', '+201001234572'],
+    ['(c) trunk zero after the country code', '+20 (0) 100 123 4573', '+201001234573'],
+    ['(f) an extension after the number', '01001234574 ext 2', '+201001234574'],
+    ['(g) an international number (+1)', '+1 (415) 555-2671', '+14155552671'],
+    ['(g) an international number typed 00', '0044 20 7946 0958', '+442079460958'],
   ];
   for (const [label, typed, stored] of CASES) {
-    it(`${label}: ${JSON.stringify(typed)} places the order and stores ${stored}`, async () => {
+    it(`${label}: ${JSON.stringify(typed)} places the order (201/200) and stores ${stored}`, async () => {
       const res = await place(typed);
       const text = await res.text();
       expect(res.status, text).toBeLessThan(300);
       const id = orderIdOf(text);
       const o = await rowOf(id);
-      // order storage turns an Egyptian mobile into E.164 (ruling MONEYB-7); what matters is it is the NORMALISED number
-      const phone = o.shippingAddress.phone ?? '';
-      expect(phone.replace(/^\+20/, '0')).toBe(stored.replace(/^\+20/, '0'));
-      expect(phone).toMatch(/^\+?[0-9]+$/);
-      expect(phone).not.toMatch(/ext|\s|-|[٠-٩]/);
+      // schema output (+?digits) then order storage (Egyptian mobile to E.164): the NORMALISED number is what the order stores
+      expect(o.shippingAddress.phone).toBe(stored);
       // lines and totals are the same as every other order for this cart
       const items = await itemsOf(id);
       expect(items.map(i => [i.quantity, i.price, i.total])).toEqual([[2, 5000, 10000]]);
@@ -243,9 +245,14 @@ describe.skipIf(e.E2E_DB === '1')('checkout phone on a Durable Object store (PR 
     }
   }, 60_000);
 
-  it('(e) a clearly invalid phone is a field-level 400 on shippingAddress.phone and no order is made', async () => {
+  const stockOf = async () =>
+    (await doRead<{ inventory: number }>(storeId, 'Product', { where: { id: productId } }))[0]!
+      .inventory;
+
+  it('(e) a clearly invalid phone is a field-level 400 on shippingAddress.phone: no order, no stock taken', async () => {
     const before = (await doRead<{ id: string }>(storeId, 'Order', { where: { storeId } })).length;
-    for (const bad of ['12345', 'call me', 'a@b.com']) {
+    const stockBefore = await stockOf();
+    for (const bad of ['12345', 'call me', 'a@b.com', `01001234567 ${'x'.repeat(200)}`]) {
       const res = await place(bad);
       const text = await res.text();
       expect(res.status, text).toBe(400);
@@ -253,9 +260,71 @@ describe.skipIf(e.E2E_DB === '1')('checkout phone on a Durable Object store (PR 
         error: { code: string; details: Record<string, string[]> };
       };
       expect(body.error.code).toBe('VALIDATION_ERROR');
-      expect(body.error.details['shippingAddress.phone']).toEqual(['Invalid phone number']);
+      expect(body.error.details['shippingAddress.phone']).toHaveLength(1);
+      expect(body.error.details['shippingAddress.phone']![0]).toBe('Invalid phone number');
+      // the raw input never rides in the error body
+      expect(text).not.toContain('call me');
     }
     const after = (await doRead<{ id: string }>(storeId, 'Order', { where: { storeId } })).length;
     expect(after).toBe(before);
+    expect(await stockOf()).toBe(stockBefore);
+  }, 60_000);
+
+  it('/orders/quote accepts the same messy phone and refuses a hopeless one with the same field error', async () => {
+    const h = { 'x-store-id': storeId, 'x-session-id': `sess-phone-do-quote-${++nSession}` };
+    const add = await api('/public/cart/items', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ productId, quantity: 2 }),
+    });
+    expect(add.status, await add.clone().text()).toBeLessThan(300);
+    const quote = (phone: string) =>
+      api('/public/orders/quote', {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ paymentMethod: 'cod', shippingAddress: { country: 'EG', phone } }),
+      });
+    const ok = await quote('(+20) 100 123 4575');
+    expect(ok.status, await ok.clone().text()).toBeLessThan(300);
+    const bad = await quote('12345');
+    expect(bad.status).toBe(400);
+    const body = (await bad.json()) as { error: { details: Record<string, string[]> } };
+    expect(body.error.details['shippingAddress.phone']).toEqual(['Invalid phone number']);
+  }, 60_000);
+
+  it('the billing address phone is normalised the same way', async () => {
+    const h: Record<string, string> = {
+      'x-store-id': storeId,
+      'x-session-id': `sess-phone-do-${++nSession}`,
+    };
+    await api('/public/cart/items', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ productId, quantity: 2 }),
+    });
+    const addr = {
+      firstName: 'Nour',
+      lastName: 'Buyer',
+      address1: '1 Test St',
+      city: 'Cairo',
+      country: 'EG',
+    };
+    const res = await api('/public/orders', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({
+        paymentMethod: 'cod',
+        shippingAddress: { ...addr, phone: '01001234576' },
+        billingAddress: { ...addr, phone: '٠١٠٠ ١٢٣ ٤٥٧٧' },
+      }),
+    });
+    const text = await res.text();
+    expect(res.status, text).toBeLessThan(300);
+    const row = (
+      await doRead<{ id: string; billingAddress: { phone?: string } }>(storeId, 'Order', {
+        where: { storeId, id: orderIdOf(text) },
+      })
+    )[0]!;
+    expect(row.billingAddress.phone).toBe('+201001234577');
   }, 60_000);
 });

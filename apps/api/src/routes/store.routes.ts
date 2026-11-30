@@ -1345,7 +1345,35 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const floatingWidget = floatingWidgetSchema.parse(req.body);
+      // The editor sends every button back: an old number that no longer meets the rule, unchanged, must not block the save.
+      const rawWidget = (req.body ?? {}) as { buttons?: unknown };
+      let storedButtons: Map<string, Record<string, unknown>> | null = null;
+      const loadStored = async (btnId: unknown) => {
+        if (!storedButtons) {
+          const st = await StoreService.getById(id);
+          const list = (st.settings as { floatingWidget?: { buttons?: unknown } } | null)
+            ?.floatingWidget?.buttons;
+          storedButtons = new Map(
+            (Array.isArray(list) ? list : [])
+              .filter((b): b is Record<string, unknown> => !!b && typeof b === 'object')
+              .map(b => [String((b as { id?: unknown }).id), b])
+          );
+        }
+        return storedButtons.get(String(btnId));
+      };
+      const widgetBody = Array.isArray(rawWidget.buttons)
+        ? {
+            ...rawWidget,
+            buttons: await Promise.all(
+              rawWidget.buttons.map(b =>
+                omitUnchangedLegacyPhones(b, ['whatsappPhone', 'phoneNumber'], () =>
+                  loadStored((b as { id?: unknown } | null)?.id)
+                )
+              )
+            ),
+          }
+        : rawWidget;
+      const floatingWidget = floatingWidgetSchema.parse(widgetBody);
 
       const store = await StoreService.updateFloatingWidget(
         id,

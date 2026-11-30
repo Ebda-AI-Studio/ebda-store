@@ -9393,7 +9393,7 @@
     "kindLabel": "النوع",
     "tooltipEnPlaceholder": "النص بالإنجليزي",
     "tooltipArPlaceholder": "النص بالعربي",
-    "whatsappPhoneLabel": "الهاتف (دولي، بدون + أو مسافات)",
+    "whatsappPhoneLabel": "الهاتف (دولي، مثال: +201001234567)",
     "usingStoreWhatsapp": "باستخدام واتساب المتجر: {value}",
     "whatsappMessageLabel": "رسالة معبأة مسبقاً (اختياري)",
     "instagramHandleLabel": "معرّف إنستغرام (بدون @)",

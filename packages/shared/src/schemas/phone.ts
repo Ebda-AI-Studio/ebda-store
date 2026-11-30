@@ -1,5 +1,6 @@
 import { z } from 'zod/v3';
 import { toAsciiDigits } from '../ascii-digits';
+import { normalizePhoneForStorage } from '../region';
 
 /**
  * The ONE phone rule for every user-typed phone field (admin profile/staff/suppliers/locations, storefront
@@ -31,16 +32,27 @@ export function isBlankPhone(raw: unknown): boolean {
  * `0100 123 4567 ext 2` -> `01001234567`; `0020100...` -> `+20100...`; `٠١٠٠...` -> `0100...`.
  */
 export function normalizePhone(raw: string): string {
-  const s = toAsciiDigits(String(raw)).replace(INVISIBLE, '').trim();
+  // Leading brackets/separators are dropped first, so "(+20) 100 ..." and "(0020) 100 ..." read like "+20 ..." / "0020 ...".
+  const s = toAsciiDigits(String(raw))
+    .replace(INVISIBLE, '')
+    .trim()
+    .replace(/^[\s\-().]+/, '');
   const run = (PHONE_PREFIX.exec(s) ?? DIGIT_PREFIX.exec(s))?.[0] ?? '';
   const digits = run.replace(/\D/g, '');
   if (!digits) return '';
-  if (run.startsWith('+')) return `+${digits}`;
-  return digits.startsWith('00') ? `+${digits.slice(2)}` : digits;
+  const out = run.startsWith('+')
+    ? `+${digits}`
+    : digits.startsWith('00')
+      ? `+${digits.slice(2)}`
+      : digits;
+  // "+20 (0) 100 ..." / "+20 0100 ...": the trunk 0 after the Egypt code is not part of the number (no Egyptian number starts +200).
+  return out.replace(/^\+200/, '+20');
 }
 
 /** Plausible after normalising: an optional `+` and 7-15 digits. */
 export function isPlausiblePhone(raw: string): boolean {
+  // the SAME length cap the schemas apply before normalising, so client and server agree
+  if (String(raw).length > RAW_MAX) return false;
   return PHONE_BODY.test(normalizePhone(raw));
 }
 
@@ -63,7 +75,7 @@ type Blank = 'required' | 'undefined' | 'null';
 function build(blank: Blank) {
   return z
     .string()
-    .max(RAW_MAX)
+    .max(RAW_MAX, 'Invalid phone number')
     .transform((raw, ctx): string | undefined | null => {
       if (isBlankPhone(raw)) {
         if (blank === 'required') {
@@ -74,12 +86,8 @@ function build(blank: Blank) {
       }
       const n = normalizePhone(raw);
       if (!PHONE_BODY.test(n)) {
-        // The raw input rides in the issue params so a rejection can be explained (never in the message).
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Invalid phone number',
-          params: { phoneInput: raw.slice(0, 40) },
-        });
+        // The raw input is NOT put in the issue: the error handler logs issues, and logs are masked (rule 32).
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid phone number' });
         return z.NEVER;
       }
       return n;
@@ -106,3 +114,29 @@ export const phoneClearableSchema = build('null') as unknown as z.ZodEffects<
   string | null,
   string
 >;
+
+/**
+ * A phone on an edit path whose service treats `''` as "remove the number" (the customer profile): blank is sent on as `''`
+ * (so the number is cleared and the consent tied to it is revoked), anything else is normalised and must be plausible.
+ */
+export const phoneBlankClearsSchema = z
+  .string()
+  .max(RAW_MAX, 'Invalid phone number')
+  .transform((raw, ctx): string => {
+    if (isBlankPhone(raw)) return '';
+    const n = normalizePhone(raw);
+    if (!PHONE_BODY.test(n)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid phone number' });
+      return z.NEVER;
+    }
+    return n;
+  });
+
+/**
+ * The form two phones are COMPARED in (guest lookups): the stored form, with a leading `00` read as `+`, so a foreign number
+ * typed `0044...` matches an order that stored `+44...` and an older order that stored `0044...`. Stored history is not rewritten.
+ */
+export function phoneMatchKey(raw: string | null | undefined): string {
+  const s = normalizePhoneForStorage(String(raw ?? ''));
+  return s.startsWith('00') ? `+${s.slice(2)}` : s;
+}

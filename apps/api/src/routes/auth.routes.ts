@@ -59,7 +59,7 @@ import {
   OWNER_HAS_BILLED_STORE_MESSAGE_AR,
 } from '../services/account-closure-guard';
 
-import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED, phoneOrBlankSchema } from '@ebda/shared';
+import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED, phoneBlankClearsSchema } from '@ebda/shared';
 import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 const router = Router();
 
@@ -1207,7 +1207,8 @@ router.put(
           z.string().min(1, 'First name is required').optional()
         ),
         lastName: z.string().optional(),
-        phone: phoneOrBlankSchema.optional(),
+        // '' removes the number (the old contract): AuthService.updateProfile then revokes the consent tied to it.
+        phone: phoneBlankClearsSchema.optional(),
       });
 
       // A legacy phone that no longer meets the rule, sent back unchanged with a name-only edit, is not a phone change.
