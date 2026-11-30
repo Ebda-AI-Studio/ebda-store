@@ -184,7 +184,7 @@ const WEB_WRITES: Record<string, { n: number; ids: string[] }> = {
   [`${WEB}/contexts/ConsentContext.tsx`]: { n: 1, ids: ['consent'] },
   [`${WEB}/contexts/LanguageContext.tsx`]: { n: 2, ids: ['language-cookie', 'language-storage'] },
   [`${WEB}/lib/affiliate-referral.ts`]: { n: 2, ids: ['affiliate'] },
-  [`${WEB}/lib/posthog-purge.ts`]: { n: 1, ids: ['posthog'] },
+  [`${WEB}/lib/posthog-purge.ts`]: { n: 1, ids: ['posthog', 'purchase-guard'] },
   [`${WEB}/contexts/CartContext.tsx`]: { n: 2, ids: ['cart'] },
   [`${WEB}/app/auth/register/RegisterClient.tsx`]: { n: 1, ids: ['tab-state'] },
   [`${WEB}/app/checkout/CheckoutClient.tsx`]: { n: 2, ids: ['tab-state'] },
@@ -285,6 +285,11 @@ describe('storefront /cookies is pinned to the code (source-derived)', () => {
         sections.findIndex(sec => sec.querySelector(`[data-cookie-entry="${id}"]`));
       expect(sectionOf('affiliate')).toBe(sectionOf('posthog'));
       expect(sectionOf('affiliate')).not.toBe(sectionOf('consent'));
+      expect(sectionOf('purchase-guard')).toBe(sectionOf('posthog'));
+      // the saved checkout form is an opt-in choice: its own section, neither "needed" nor "after Accept"
+      expect(sectionOf('saved-checkout')).not.toBe(sectionOf('consent'));
+      expect(sectionOf('saved-checkout')).not.toBe(sectionOf('posthog'));
+      expect(sectionOf('saved-checkout')).not.toBe(sectionOf('cart'));
       expect(text).toContain(l === 'ar' ? 'متجر' : 'Shop'); // the merchant is named
       expect(text).toContain('api.ebda.app');
       const controls = [...container.querySelectorAll('a, button')];

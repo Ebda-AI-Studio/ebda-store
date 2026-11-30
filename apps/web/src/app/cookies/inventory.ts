@@ -2,14 +2,14 @@
  * The storefront cookie notice's inventory: ONE list, rendered by CookiesClient and pinned to the code by
  * tests/unit/legal-followups-1130.test.tsx (it scans apps/web/src for every cookie / storage write and fails on a write
  * site that is not mapped to an id here). Add the entry in the SAME commit as the code that writes the cookie or key.
- * `consent`: 'none' = set without asking (needed, or a preference you chose); 'marketing' = only after Accept.
+ * `consent`: 'none' = needed, set without asking; 'marketing' = only after Accept; 'optin' = only if the shopper ticks the box.
  */
 export type CookieEntry = {
   id: string;
   /** The exact cookie or storage key, as written by the code. */
   name: string;
   kind: 'cookie' | 'local' | 'session';
-  consent: 'none' | 'marketing';
+  consent: 'none' | 'marketing' | 'optin';
   en: { what: string; life: string };
   ar: { what: string; life: string };
 };
@@ -81,13 +81,13 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     id: 'saved-checkout',
     name: 'force:checkout:<store id>',
     kind: 'local',
-    consent: 'none',
+    consent: 'optin',
     en: {
-      what: 'Only if you tick "save my info" at checkout: a copy of the details you typed (name, phone, email, address, notes) so the next order is quicker. Untick it to remove the copy. It stays on this device and is not sent anywhere by itself.',
+      what: 'Only if you tick "save my info" at checkout (it is off by default): a copy of the details you typed (name, phone, email, address, notes) so the next order is quicker. It is written when you place the order with the box ticked; placing an order with the box unticked removes the copy. It stays on this device and is not sent anywhere by itself.',
       life: CLEARED.en,
     },
     ar: {
-      what: 'فقط إذا فعّلت «احفظ بياناتي» عند الدفع: نسخة من البيانات التي كتبتها (الاسم والهاتف والبريد والعنوان والملاحظات) ليكون طلبك القادم أسرع، وإلغاء التفعيل يزيل النسخة. تبقى على هذا الجهاز ولا تُرسل إلى أي جهة من تلقاء نفسها.',
+      what: 'فقط إذا فعّلت «احفظ بياناتي» عند الدفع (وهو غير مفعّل افتراضيًا): نسخة من البيانات التي كتبتها (الاسم والهاتف والبريد والعنوان والملاحظات) ليكون طلبك القادم أسرع. وتُكتب عند إتمام الطلب والخانة مفعّلة، وإتمام طلب والخانة غير مفعّلة يزيل النسخة. تبقى على هذا الجهاز ولا تُرسل إلى أي جهة من تلقاء نفسها.',
       life: CLEARED.ar,
     },
   },

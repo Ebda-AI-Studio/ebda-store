@@ -103,7 +103,7 @@ export default function CookiesClient() {
                 'إذا رفضت، أو لم تختر بعد، فلا يوضع ولا يُحمَّل أي مما يلي. وإذا قبلت ثم سحبت موافقتك فتُزال.'
               )}
             </p>
-            {list([...by('cookie', 'marketing'), ...by('local', 'marketing')])}
+            {list(COOKIE_INVENTORY.filter(e => e.consent === 'marketing'))}
             <p className={p}>
               {t(
                 'Ad measurement tools the store owner switched on (for example the Meta, TikTok, Snapchat or Google tags) also load only after Accept, and set their own cookies under their own policies.',
@@ -124,7 +124,18 @@ export default function CookiesClient() {
           </section>
 
           <section className="mb-8">
-            <h2 className={h2}>{t('5. Changing your choice', '5. تغيير اختيارك')}</h2>
+            <h2 className={h2}>{t('5. Saved only if you ask', '5. لا يُحفظ إلا بطلبك')}</h2>
+            <p className={p}>
+              {t(
+                'This is your choice, not something the store needs, and it is off until you turn it on.',
+                'هذا اختيارك أنت وليس مما يحتاجه المتجر، وهو غير مفعّل حتى تفعّله.'
+              )}
+            </p>
+            {list(COOKIE_INVENTORY.filter(e => e.consent === 'optin'))}
+          </section>
+
+          <section className="mb-8">
+            <h2 className={h2}>{t('6. Changing your choice', '6. تغيير اختيارك')}</h2>
             <p className={p}>
               {t(
                 'You can accept or reject again at any time:',
@@ -143,7 +154,7 @@ export default function CookiesClient() {
           </section>
 
           <section>
-            <h2 className={h2}>{t('6. More', '6. للمزيد')}</h2>
+            <h2 className={h2}>{t('7. More', '7. للمزيد')}</h2>
             <p className={p}>
               {t('How we handle your data is in the ', 'طريقة تعاملنا مع بياناتك في ')}
               <Link

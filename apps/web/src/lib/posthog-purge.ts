@@ -22,6 +22,11 @@ export function purgePostHogStorage(win: Window = window): void {
       const k = win.localStorage.key(i);
       if (k && k.startsWith('ph_')) keys.push(k);
     }
+    // The other marketing-gated key the storefront keeps (the once-per-order purchase guard).
+    for (let i = 0; i < win.localStorage.length; i++) {
+      const k = win.localStorage.key(i);
+      if (k && k.startsWith('force:purchase-pixel-fired:')) keys.push(k);
+    }
     for (const k of keys) win.localStorage.removeItem(k);
   } catch {
     // storage blocked: nothing to remove

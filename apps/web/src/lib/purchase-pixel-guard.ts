@@ -1,3 +1,5 @@
+import { readMarketingConsentFromCookie } from './consent-cookie';
+
 /**
  * Once-per-order guard for the browser Purchase pixel (#1346).
  *
@@ -19,7 +21,8 @@
  * pixels at all, so marking up front would lose the order for good once the
  * shopper accepts cookies and the page reloads.
  */
-const KEY_PREFIX = 'force:purchase-pixel-fired:';
+export const PURCHASE_GUARD_KEY_PREFIX = 'force:purchase-pixel-fired:';
+const KEY_PREFIX = PURCHASE_GUARD_KEY_PREFIX;
 const firedThisPage = new Set<string>();
 
 /** True when this order's Purchase pixel already reached a pixel library. */
@@ -38,6 +41,9 @@ export function hasPurchasePixelFired(orderId: string): boolean {
 export function markPurchasePixelFired(orderId: string): void {
   if (!orderId) return;
   firedThisPage.add(orderId);
+  // Written to the device ONLY while marketing consent is Accept (Ruling CONSENT-AFFILIATE-1): Reject or no choice keeps
+  // the in-memory guard only. The cookie is read here, not trusted from "a pixel was present".
+  if (!readMarketingConsentFromCookie()) return;
   try {
     window.localStorage.setItem(KEY_PREFIX + orderId, String(Date.now()));
   } catch {
