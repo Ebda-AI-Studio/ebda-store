@@ -624,24 +624,99 @@ describe('COD-RECEIPT-ATOMIC-1: the receipt names the payment that settled the o
   });
 });
 
-describe('COD-RECEIPT-ATOMIC-1: mark-paid only flips an order that is still unpaid', () => {
-  it('a refunded, disputed or failed payment state is never turned back into paid, and gets no receipt', () => {
+describe('COD-RECEIPT-ATOMIC-1: mark-paid flips an order whose cash is still due, never a refunded one', () => {
+  const codRow = (r: ReturnType<typeof rig>, o: string) =>
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at) VALUES (?, ?, 'cod', 'cod', 'cod_pending', 1140, 'EGP', 1, 1)`
+      )
+      .run(`pay-${o}`, o);
+  const pstatus = (r: ReturnType<typeof rig>, o: string) =>
+    (r.raw.prepare('SELECT payment_status p FROM orders WHERE id = ?').get(o) as any).p;
+
+  it('a refunded or disputed payment state is never turned back into paid, and gets no receipt', () => {
     const r = rig();
-    for (const state of ['refunded', 'disputed', 'failed']) {
+    for (const state of ['refunded', 'disputed']) {
       const o = r.order();
-      r.raw
-        .prepare(
-          `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at) VALUES (?, ?, 'cod', 'cod', 'cod_pending', 1140, 'EGP', 1, 1)`
-        )
-        .run(`pay-${o}`, o);
+      codRow(r, o);
       r.raw.prepare('UPDATE orders SET payment_status = ? WHERE id = ?').run(state, o);
       const out = r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: [o] }));
       expect(out.updated).toHaveLength(0);
       expect(out.receipts).toHaveLength(0);
-      expect(
-        (r.raw.prepare('SELECT payment_status p FROM orders WHERE id = ?').get(o) as any).p
-      ).toBe(state);
+      expect(pstatus(r, o)).toBe(state);
     }
     expect(r.docs()).toHaveLength(0);
+  });
+
+  /** unpaid COD order -> merchant payment link -> the gateway attempt FAILS: order `failed`, COD row still cod_pending */
+  function failedLinkOrder(r: ReturnType<typeof rig>) {
+    ensurePaymentSchema(r.db);
+    const o = r.order();
+    codRow(r, o);
+    runMoneyOp(r.db, 's1', 'paymentCreate' as never, {
+      orderId: o,
+      provider: 'paymob',
+      amount: 1140,
+      transactionId: `tx-${o}`,
+    });
+    runMoneyOp(r.db, 's1', 'paymentWebhook' as never, {
+      input: {
+        provider: 'paymob',
+        eventId: `ev-${o}`,
+        providerRef: `tx-${o}`,
+        kind: 'payment',
+        status: 'failed',
+        amount: 1140,
+        currency: 'EGP',
+      },
+      confirmed: null,
+    });
+    expect(pstatus(r, o)).toBe('failed');
+    return o;
+  }
+
+  it('failed payment-link attempt, then mark-paid: the cash is recorded and the receipt issued (never stuck)', () => {
+    const r = rig();
+    const o = failedLinkOrder(r);
+    const out = r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: [o] }));
+    expect(out.updated).toHaveLength(1);
+    expect(out.receipts[0]).toMatchObject({ status: 'issued', number: 'RCT-000001' });
+    expect(pstatus(r, o)).toBe('paid');
+  });
+
+  it('failed payment-link attempt, then delivered: the COD cash is settled and numbered', () => {
+    const r = rig();
+    const o = failedLinkOrder(r);
+    r.raw.prepare("UPDATE orders SET status = 'shipped' WHERE id = ?").run(o);
+    changeOrderStatus(r.db, { storeId: 's1', orderId: o, status: 'delivered' } as never);
+    expect(pstatus(r, o)).toBe('paid');
+    expect(r.docs().map(d => d.order_id)).toEqual([o]);
+  });
+
+  it('failed payment-link attempt, then a courier statement: the COD cash is settled and numbered', () => {
+    const r = rig();
+    const o = failedLinkOrder(r);
+    r.raw.prepare("UPDATE orders SET status = 'delivered' WHERE id = ?").run(o);
+    r.raw
+      .prepare(
+        `INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES ('shf','s1',?,'bosta','TF','delivered',1140,'{}','{}')`
+      )
+      .run(o);
+    const out = importCodRemittances(r.db, 's1', {
+      carrier: 'bosta',
+      rows: [
+        {
+          trackingNumber: 'TF',
+          lineRef: 'LF',
+          grossAmount: 1140,
+          feeAmount: 0,
+          netAmount: 1140,
+          remittedAt: new Date('2026-10-01T00:00:00Z'),
+        },
+      ],
+    });
+    expect(out.settled).toHaveLength(1);
+    expect(pstatus(r, o)).toBe('paid');
+    expect(r.docs().map(d => d.order_id)).toEqual([o]);
   });
 });

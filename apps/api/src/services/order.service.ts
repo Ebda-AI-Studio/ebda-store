@@ -3149,7 +3149,8 @@ export class OrderService {
     // settles the COD payment the same way "Mark paid" does, so revenue, the GL
     // and the customer's order page stop showing a delivered order as unpaid.
     const codToSettle =
-      status === 'delivered' && order.paymentStatus === 'unpaid'
+      status === 'delivered' &&
+      (order.paymentStatus === 'unpaid' || order.paymentStatus === 'failed')
         ? (order.payments ?? []).find(p => p.provider === 'cod' && p.status === 'cod_pending')
         : undefined;
     if (codToSettle) {
@@ -4106,7 +4107,7 @@ export class OrderService {
       // that committed on its own connection, so a later failure left the cash marked paid with no receipt.)
       await withStore(storeId, async tx => {
         const won = await tx.order.updateMany({
-          where: { id: orderId, storeId, paymentStatus: 'unpaid' },
+          where: { id: orderId, storeId, paymentStatus: { in: ['unpaid', 'failed'] } },
           data: {
             paymentStatus: 'paid',
             ...(order.status === 'pending' ? { status: 'confirmed' } : {}),

@@ -1244,7 +1244,13 @@ function settleCodFromStatement(
     trackingNumber: line.trackingNumber,
   };
   // only an order still waiting for its cash is touched: a paid, cancelled or refunded one gets no event
-  if (o.status === 'cancelled' || o.status === 'refunded' || o.payment_status !== 'unpaid') return;
+  // ('failed' too: a gateway attempt on a payment link failed while the COD row stayed cod_pending, the cash is still due)
+  if (
+    o.status === 'cancelled' ||
+    o.status === 'refunded' ||
+    (o.payment_status !== 'unpaid' && o.payment_status !== 'failed')
+  )
+    return;
   const pay = db.all(
     "SELECT id, amount FROM payments WHERE order_id = ? AND provider = 'cod' AND status = 'cod_pending' ORDER BY created_at, id LIMIT 1",
     [o.id]
@@ -1287,7 +1293,7 @@ function settleCodFromStatement(
     [now, pay.id]
   );
   db.run(
-    "UPDATE orders SET payment_status = 'paid', updated_at = ?1 WHERE id = ?2 AND store_id = ?3 AND payment_status = 'unpaid'",
+    "UPDATE orders SET payment_status = 'paid', updated_at = ?1 WHERE id = ?2 AND store_id = ?3 AND payment_status IN ('unpaid', 'failed')",
     [now, o.id, storeId]
   );
   addPaymentEvent(db, {

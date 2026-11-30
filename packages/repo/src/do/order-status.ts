@@ -58,7 +58,7 @@ export function changeOrderStatus(
       );
     // Paid on delivery (MONEYB-7): a COD parcel handed over IS the cash collected.
     const cod =
-      a.status === 'delivered' && o.payment_status === 'unpaid'
+      a.status === 'delivered' && (o.payment_status === 'unpaid' || o.payment_status === 'failed')
         ? db.all(
             "SELECT id FROM payments WHERE order_id = ? AND provider = 'cod' AND status = 'cod_pending' ORDER BY created_at, id LIMIT 1",
             [a.orderId]
