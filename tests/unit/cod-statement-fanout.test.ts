@@ -33,6 +33,16 @@ vi.mock('@api/lib/after-tenant-commit', () => ({
   },
 }));
 
+const REPOSTED = {
+  entries: 0,
+  lines: 0,
+  stillPending: 0,
+  skipped: [],
+  courierPayable: [],
+  courierPayableChanged: [],
+  beforeCutover: [],
+  beforeCutoverChanged: false,
+};
 const CSV = 'tracking_number,collected,fee,date,reference\nT1,50.00,0.00,2026-10-01,L1';
 
 beforeEach(() => {
@@ -57,7 +67,7 @@ beforeEach(() => {
       postingPending: false,
     },
     heldDuplicates: [],
-    reposted: { entries: 0, lines: 0, stillPending: 0, skipped: [] },
+    reposted: REPOSTED,
   });
 });
 
@@ -94,7 +104,7 @@ describe('COD statement fan-out', () => {
         postingPending: false,
       },
       heldDuplicates: [],
-      reposted: { entries: 0, lines: 0, stillPending: 0, skipped: [] },
+      reposted: REPOSTED,
     });
     const { CodReconciliationService } = await import('@api/services/cod-reconciliation.service');
     await new CodReconciliationService().importSettlement('s1', 'bosta', CSV);

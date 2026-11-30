@@ -451,6 +451,9 @@ export interface StockClient {
       stillPending: number;
       skipped: string[];
       courierPayable: Array<{ carrier: string; amount: number }>;
+      courierPayableChanged: Array<{ carrier: string; amount: number }>;
+      beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+      beforeCutoverChanged: boolean;
     };
   }>;
   repostCodRemittances(): Promise<{
@@ -459,6 +462,9 @@ export interface StockClient {
     stillPending: number;
     skipped: string[];
     courierPayable: Array<{ carrier: string; amount: number }>;
+    courierPayableChanged: Array<{ carrier: string; amount: number }>;
+    beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+    beforeCutoverChanged: boolean;
   }>;
   bulkSetInventory(a: {
     productIds: string[];

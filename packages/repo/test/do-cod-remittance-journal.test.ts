@@ -262,14 +262,77 @@ describe('COD statement import posts ONE balanced entry (shape B)', () => {
     expect(r.bal('s1', '1030')).toBe(4900 + 2950);
   });
 
-  it('lines imported while accounting was off post once it is on (as unapplied or open receivable, never twice)', () => {
+  it('accounting switched on AFTER 3 statement lines exist: nothing posts for them, they are reported (count + total per carrier) once', () => {
     const r = rig({ accounting: false });
-    r.op('s1', { carrier: 'bosta', rows: [row('T9', 'L9', 700, 20)] });
-    expect(r.entries('s1')).toHaveLength(0);
+    r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T9', 'L9', 700, 20), row('T8', 'L8', 300), row('T7', 'L7', 100, 10)],
+    });
+    r.raw.exec('UPDATE cod_remittances SET created_at = created_at - 100000');
     r.raw.exec(`UPDATE store_config SET accounting_enabled = 1 WHERE store_id = 's1'`);
-    expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 1, lines: 1 });
-    expect(r.bal('s1', '2170')).toBe(-700);
-    expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 0 });
+    const first = r.op2('repostCodRemittances');
+    expect(first).toMatchObject({ entries: 0, lines: 0, beforeCutoverChanged: true });
+    expect(first.beforeCutover).toEqual([{ carrier: 'bosta', lines: 3, gross: 1100, fee: 30 }]);
+    expect(r.entries('s1')).toHaveLength(0);
+    // reported once: the same set does not alert again
+    expect(r.op2('repostCodRemittances').beforeCutoverChanged).toBe(false);
+    // a line created after the cutover posts
+    const next = r.op('s1', {
+      carrier: 'bosta',
+      rows: [row('T6', 'L6', 500, 5, '2026-10-02T00:00:00Z')],
+    });
+    expect(next.journal).toMatchObject({ posted: true, bank: 495 });
+    expect(r.bal('s1', '1030')).toBe(495);
+    expect(r.op2('repostCodRemittances')).toMatchObject({ entries: 0, stillPending: 0 });
+    expect(r.bal('s1', '1030')).toBe(495);
+  });
+
+  it('an order paid before the ledger started that shows up in a later statement: its cash is unapplied (2170), 1020 untouched', () => {
+    const r = rig();
+    r.raw.exec(`UPDATE payments SET paid_at = 1000, created_at = 1000 WHERE id = 'p3'`); // o3 paid long before, no sale entry
+    const out = r.op('s1', { carrier: 'bosta', rows: [row('T3', 'L3', 4000, 0)] });
+    expect(out.journal).toMatchObject({ posted: true, applied: 0, unapplied: 4000 });
+    expect(r.bal('s1', '1020')).toBe(0);
+    expect(r.bal('s1', '2170')).toBe(-4000);
+  });
+
+  it('a pending set bigger than the bound is not starved: 501 lines, the first 500 keep failing, the 501st still posts', () => {
+    const r = rig();
+    const ins = r.raw.prepare(
+      `INSERT INTO cod_remittances (id, store_id, carrier, tracking_number, line_ref, gross_amount, fee_amount, net_amount, remitted_at, source, created_at) VALUES (?, 's1', ?, ?, ?, 100, 0, 100, 1, 'csv', ?)`
+    );
+    const t0 = Date.now() + 1000;
+    for (let i = 0; i < 500; i++) ins.run(`bad${i}`, 'badcarrier', `T${i}`, `B${i}`, t0);
+    ins.run('good1', 'goodcarrier', 'TG', 'G1', t0);
+    r.raw.exec(
+      `CREATE TRIGGER nobad BEFORE INSERT ON journal_entries WHEN NEW.memo LIKE '%badcarrier%' BEGIN SELECT RAISE(ABORT, 'no'); END`
+    );
+    const run1 = r.op2('repostCodRemittances', { now: t0 });
+    expect(run1).toMatchObject({ entries: 0, stillPending: 500 });
+    const run2 = r.op2('repostCodRemittances', { now: t0 });
+    expect(run2.entries).toBe(1);
+    expect(
+      r.q("SELECT 1 FROM journal_lines WHERE ref_table = 'cod_remittances' AND ref_id = 'good1'")
+    ).toHaveLength(1);
+  });
+
+  it('the courier payable is reported when it CHANGES, not every run', () => {
+    const r = rig();
+    const imp = r.op('s1', {
+      carrier: 'bosta',
+      rows: [{ ...row('T9', 'LR1', 0, 50), netAmount: -50 }],
+    });
+    // the import's own re-post pass reports the new open balance once
+    expect(imp.reposted.courierPayableChanged).toEqual([{ carrier: 'bosta', amount: 50 }]);
+    expect(r.op2('repostCodRemittances').courierPayableChanged).toEqual([]);
+    r.op('s1', {
+      carrier: 'bosta',
+      rows: [{ ...row('T8', 'LR2', 0, 25, '2026-10-02T00:00:00Z'), netAmount: -25 }],
+    });
+    // the import's own repost already consumed the change; the open total is 75 and the next run reports nothing new
+    expect(r.op2('repostCodRemittances').courierPayable).toEqual([
+      { carrier: 'bosta', amount: 75 },
+    ]);
   });
 
   it('a refused parcel (gross 0, fee 25, net -25) is booked and nets inside the batch: DR 1030 875, DR 5700 125, CR 2170/1020 1000', () => {
@@ -339,7 +402,7 @@ describe('COD statement import posts ONE balanced entry (shape B)', () => {
   it('a negative-net batch held by an earlier release (lines, no entry) is picked up by the sweeper', () => {
     const r = rig();
     r.raw.exec(
-      `INSERT INTO cod_remittances (id, store_id, carrier, tracking_number, line_ref, gross_amount, fee_amount, net_amount, remitted_at, source, created_at) VALUES ('held1','s1','bosta','T9','LH',0,50,-50,1,'csv',1)`
+      `INSERT INTO cod_remittances (id, store_id, carrier, tracking_number, line_ref, gross_amount, fee_amount, net_amount, remitted_at, source, created_at) VALUES ('held1','s1','bosta','T9','LH',0,50,-50,1,'csv',${Date.now() + 1000})`
     );
     expect(r.op2('repostCodRemittances')).toMatchObject({
       entries: 1,

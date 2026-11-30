@@ -4,6 +4,7 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { storeFilter } from '../../jobs/store-scope';
 import { sendAlert } from '../../../services/alerts.service';
+import { alertCodRepost } from '../../accounting/cod-repost-alerts';
 import { storeMoney, storeStock } from '../../repo-factory';
 
 import { REGION } from '@ebda/shared';
@@ -79,24 +80,7 @@ export const accountingDailyClose: JobDef = inngest.createFunction(
         const stock = await storeStock(store.id);
         if (!stock) return null;
         const r = await stock.repostCodRemittances();
-        if (r.stillPending > 0)
-          await sendAlert({
-            level: 'p1',
-            scope: 'store',
-            store: { id: store.id, name: store.name, slug: store.slug ?? undefined },
-            source: 'cron.cod-remittance-repost',
-            title: `Courier remittance lines not in the ledger — ${store.name}`,
-            body: `${r.stillPending} remittance line(s) are still not in the ledger after the nightly re-post (${r.skipped.join(', ')}).`,
-          });
-        if (r.courierPayable.length > 0)
-          await sendAlert({
-            level: 'info',
-            scope: 'store',
-            store: { id: store.id, name: store.name, slug: store.slug ?? undefined },
-            source: 'cron.cod-courier-payable',
-            title: `Open courier payable — ${store.name}`,
-            body: `Courier fees exceeded collected cash; the store owes: ${r.courierPayable.map(c => `${c.carrier} ${c.amount} piastres`).join(', ')}. Clear it when the courier deducts it from a payout.`,
-          });
+        await alertCodRepost({ id: store.id, name: store.name, slug: store.slug ?? undefined }, r);
         return r;
       });
     }

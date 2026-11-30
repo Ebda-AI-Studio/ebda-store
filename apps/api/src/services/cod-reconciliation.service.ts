@@ -12,6 +12,7 @@ import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { inngest } from '../lib/inngest/client';
 import logger from '../lib/logger';
 import { sendAlert } from './alerts.service';
+import { alertCodRepost } from '../lib/accounting/cod-repost-alerts';
 import { AppError } from '../middleware/error-handler';
 import {
   parseSettlementCsv,
@@ -154,7 +155,7 @@ export class CodReconciliationService {
           store,
           source: 'cod.remittance.accounting.disabled',
           title: 'Courier statement imported while accounting is off',
-          body: `${j.lineCount} remittance line(s) from ${carrier} are recorded but not in the ledger because accounting is off for this store. They post when accounting is switched on (the next import or the nightly close).`,
+          body: `${j.lineCount} remittance line(s) from ${carrier} are recorded but not in the ledger because accounting is off for this store. They are NOT posted retroactively: lines created before the ledger started are reported, never posted.`,
         });
       if (r.heldDuplicates.length > 0)
         void sendAlert({
@@ -165,11 +166,7 @@ export class CodReconciliationService {
           title: 'Courier statement lines look like duplicates',
           body: `${r.heldDuplicates.length} line(s) from ${carrier} repeat an earlier line (${r.heldDuplicates.filter(h => !h.matched).length} match no shipment). They are posted as unapplied receipts for review, not applied to an order.`,
         });
-      if (r.reposted.stillPending > 0)
-        logger.warn(
-          { storeId, pending: r.reposted.stillPending, skipped: r.reposted.skipped },
-          '[cod-statement] earlier remittance lines still not in the ledger'
-        );
+      await alertCodRepost(store, r.reposted);
       return { ...r, rejected: parsed.rejected };
     }
 
