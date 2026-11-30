@@ -9,16 +9,16 @@
 import { apiGet } from './api';
 
 /** The smallest `perPage` cap any list route enforces (smart-layer: `.max(100)`). */
-export const SAFE_PER_PAGE = 100;
+const SAFE_PER_PAGE = 100;
 /** Upper bound on requests per walk: 10 x 100 = 1000 rows, then the walk stops (decorative lists only). */
-export const MAX_PAGES = 10;
+const MAX_PAGES = 10;
 
-export interface PageResult<T> {
+interface PageResult<T> {
   items: T[];
   totalPages: number;
 }
 
-export async function collectPages<T>(
+async function collectPages<T>(
   getPage: (page: number, perPage: number) => Promise<PageResult<T> | null>,
   maxPages: number = MAX_PAGES
 ): Promise<T[]> {
