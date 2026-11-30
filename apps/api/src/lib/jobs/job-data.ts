@@ -21,6 +21,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'gmail-alert-poller',
   'alerts-failure-watch',
   'audit-log-archive-weekly',
+  // storefront cache purge by store id over the service binding: no store table is read (#663)
+  'storefront-order-purge',
   'billing-renewal-daily',
   // reads the webhook inbox (a platform table) and re-sends events; it never opens a store table (Ruling CF-JOBS-4)
   'payment-webhook-stuck-sweep',
@@ -30,6 +32,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'legal-notice-send',
   // identity rows only (the erasure itself already reaches the DO half)
   'soft-deleted-user-anonymize-monthly',
+  // touches DO store data only through the per-store customer-auth route (each call keyed by an explicit store id); the same erasure the monthly job runs
+  'pending-erasure-sweep-daily',
   // Ruling CF-JOBS-4: jobs that touch only platform (D1) rows or third parties, never a store-do table
   // third-party erasure (OneSignal, PostHog) + the CI bucket in R2, keyed by ids the event carries; the DO erasure scope is finalized by its last step (Ruling CF-OPUS-1)
   'account-erased-propagation',

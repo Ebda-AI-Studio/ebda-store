@@ -79,6 +79,14 @@ export function applyStoreSettings(
         `INSERT INTO "store_config" ("store_id", ${sets.store_config.map(([c]) => `"${c}"`).join(', ')}) VALUES (?, ${sets.store_config.map(() => '?').join(', ')}) ON CONFLICT ("store_id") DO UPDATE SET ${sets.store_config.map(([c]) => `"${c}" = excluded."${c}"`).join(', ')}`,
         [storeId, ...sets.store_config.map(([, v]) => v)]
       );
+    // Accounting switched OFF: record it in the same transaction so the courier-remittance cutover moves when it is switched
+    // back on, even if no import or re-post saw the off period (Ruling PAYOUT-COD-5; payouts-journals.ts `ledgerSince`).
+    const acc = sets.store_config.find(([c]) => c === 'accounting_enabled');
+    if (acc && Number(acc[1]) === 0)
+      sql.run(
+        `INSERT INTO "do_flags" ("name", "value") VALUES ('cod_ledger_off', 1) ON CONFLICT ("name") DO UPDATE SET "value" = 1`,
+        []
+      );
   };
   if (sql.transactionSync && !opts.inTransaction) sql.transactionSync(run);
   else run();
@@ -87,7 +95,16 @@ export function applyStoreSettings(
 
 /** The JSON columns `patchStoreSettings` merges key by key (Prisma `Store` field names). */
 export const PATCHABLE_JSON_FIELDS = ['settings', 'theme', 'socialLinks'] as const;
-export type JsonKeyPatch = { set?: Record<string, unknown>; remove?: string[] };
+export type JsonKeyPatch = {
+  set?: Record<string, unknown>;
+  remove?: string[];
+  /**
+   * One level deeper: for each top-level key, merge these keys INTO the object stored there (a `null` value deletes that
+   * nested key), inside the same synchronous transaction. `settings.contact` uses it, so a save of addressUrl never
+   * overwrites a contact key another writer set meanwhile (#739 review). Applied after `set` / `remove`.
+   */
+  merge?: Record<string, Record<string, unknown>>;
+};
 
 /**
  * BE:F-2 / BE:F-3: the DO's atomic settings PATCH. The service used to read `settings` (or `theme`,
@@ -127,6 +144,19 @@ export function patchStoreSettings(
           ...(patch.set ?? {}),
         };
         for (const k of patch.remove ?? []) delete next[k];
+        for (const [k, sub] of Object.entries(patch.merge ?? {})) {
+          const curSub = next[k];
+          const merged: Record<string, unknown> = {
+            ...(curSub && typeof curSub === 'object' && !Array.isArray(curSub)
+              ? (curSub as Record<string, unknown>)
+              : {}),
+          };
+          for (const [sk, sv] of Object.entries(sub ?? {})) {
+            if (sv === null) delete merged[sk];
+            else merged[sk] = sv;
+          }
+          next[k] = merged;
+        }
         fields[n] = next;
       }
     }

@@ -42,6 +42,8 @@ vi.mock('@api/middleware/rbac', () => ({
   requirePermission: () => (_r: any, _s: any, n: any) => n(),
 }));
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_r: any, _s: any, n: any) => n(),
 }));

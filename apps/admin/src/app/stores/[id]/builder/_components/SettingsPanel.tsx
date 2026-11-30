@@ -17,6 +17,7 @@
  */
 import { Button } from '@/components/ui/Button';
 import { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import { rovingKeyDown } from '../_lib/roving';
 import { useLocale } from 'next-intl';
 import {
@@ -835,7 +836,7 @@ function ProductListPicker({
               onClick={() => onChange(value.filter(v => v !== id))}
               className="text-muted-foreground hover:text-foreground"
             >
-              ✕
+              <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </li>
         ))}

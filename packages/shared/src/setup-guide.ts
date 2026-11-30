@@ -62,9 +62,6 @@ export interface SetupGuideState {
   paidOrders?: number;
 }
 
-/** Salla-style launch goal: the top-bar chip stays until the store has this many paid orders. */
-export const FIRST_PAID_ORDERS_GOAL = 5;
-
 export function isSetupGuideKey(v: unknown): v is SetupGuideKey {
   return typeof v === 'string' && (SETUP_GUIDE_KEYS as readonly string[]).includes(v);
 }

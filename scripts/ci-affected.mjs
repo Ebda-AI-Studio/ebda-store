@@ -125,6 +125,33 @@ const WORKER_CONFIG = dir =>
 const WORKER_ROOT =
   /^(package\.json|package-lock\.json|scripts\/(cf-build\.sh|cf-setup-local\.sh|assert-cf-cache-bindings\.sh))$/;
 
+/**
+ * BUILDER-E2E-PR-1 (2026-11-30): the ONE named list of paths that make the Builder E2E job run on a PULL REQUEST (it always runs in the merge
+ * queue). Three editor UI PRs (#1199, #1203, #1197) were green on PR CI and broke that suite in the queue, ejecting themselves and restarting every
+ * PR stacked behind. The suite runs the WHOLE admin app (`next dev` of apps/admin, driven at /stores/<id>/builder, shell + i18n + middleware
+ * included) and builds all of packages/shared, so those match as whole trees, not as an editor-only subset.
+ * Included: apps/admin/**, packages/shared/**, packages/ui/**, packages/database/** (built by the job), the storefront templates the canvas previews,
+ * root package.json / lockfile / tsconfig, the suite dirs, the builder playwright config, the chromium installer, this script and the workflow.
+ * Left out on purpose: apps/api (the suite uses tests/builder-e2e/mock-api.mjs, not the real API), the other apps (marketing, orders, docs, ...), docs.
+ * Pinned by tests/unit/ci-builder-e2e-on-pr.test.ts with real representative paths, one per group.
+ */
+export const BUILDER_E2E_PATHS = [
+  /^apps\/admin\//,
+  /^apps\/web\/src\/(templates|builder)\//,
+  /^packages\/(shared|ui|database)\//,
+  /^(package\.json|package-lock\.json|tsconfig(\.base)?\.json)$/,
+  /^tests\/(builder-e2e|editor-live-e2e)\//,
+  /^playwright\.(builder|editor-live)\.config\.ts$/,
+  /^scripts\/ci\/install-chromium\.sh$/,
+  /^scripts\/ci-affected\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+/** @returns {boolean} true when any changed file is on the Builder E2E path list */
+export function builderE2eNeeded(files) {
+  return files.some(f => BUILDER_E2E_PATHS.some(re => re.test(f)));
+}
+
 const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.editorconfig$)/;
 
 /** Integration tests that have their own CI jobs (and are excluded from the shared integration run). None since NZ-17-RLS-1. */
@@ -323,7 +350,7 @@ function git(...args) {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
 }
 
-function formatOutputs(r, integration = { integration: false, paths: [] }) {
+function formatOutputs(r, integration = { integration: false, paths: [] }, files = []) {
   const lines = {
     code: String(r.code),
     all: String(r.all),
@@ -339,6 +366,7 @@ function formatOutputs(r, integration = { integration: false, paths: [] }) {
     affected: r.workspaces.join(' '),
     integration: String(integration.integration),
     integration_paths: integration.paths === 'all' ? 'all' : integration.paths.join(' '),
+    builder_e2e: String(builderE2eNeeded(files)),
   };
   return Object.entries(lines).map(([k, v]) => `${k}=${v}`);
 }
@@ -361,7 +389,7 @@ function main(argv) {
       files = git('diff', '--name-only', base, arg('head') ?? 'HEAD').split('\n');
     }
   }
-  const lines = formatOutputs(classify(files, loadWorkspaces()), integrationPlan(files));
+  const lines = formatOutputs(classify(files, loadWorkspaces()), integrationPlan(files), files);
   console.log(lines.join('\n'));
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
 }

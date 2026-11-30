@@ -33,6 +33,7 @@ vi.mock('@api/middleware/auth', () => ({
 }));
 vi.mock('@api/middleware/security', () => ({
   writeLimiter: (_q: unknown, _s: unknown, next: () => void) => next(),
+  adminReadLimiter: (_q: unknown, _s: unknown, next: () => void) => next(),
   auditLog: async () => undefined,
 }));
 vi.mock('@api/middleware/feature-gate', () => ({

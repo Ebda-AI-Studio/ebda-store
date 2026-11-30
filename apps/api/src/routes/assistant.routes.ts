@@ -29,11 +29,12 @@ import { authenticate, authorize, rejectImpersonated } from '../middleware/auth'
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { readAuditByResource } from '../lib/audit-read';
 import { requireStoreAccess } from '../middleware/store-access';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { assistantActionLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { storeSmartLayer } from '../lib/repo-factory';
 import { MerchantForbidden } from '../mcp/run-as-merchant';
-import { gateOf } from '../smart-layer/tools/kit';
+import { gateOf, needsStepUp } from '../smart-layer/tools/kit';
+import { hasRecentLogin, stepUpAppError, type SessionTurnCtx } from '../smart-layer/step-up';
 import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
@@ -97,7 +98,7 @@ async function engineFor(
   req: Request,
   locale: 'ar' | 'en',
   conversationId: string
-): Promise<{ adapter: SmartLayerAdapter; ctx: TurnCtx }> {
+): Promise<{ adapter: SmartLayerAdapter; ctx: SessionTurnCtx }> {
   const storeId = req.params.storeId!;
   const user = getAuthUser(req);
   // The journal lives on the store's own Durable Object: a store not on its DO has no assistant (503, never a fallback).
@@ -125,6 +126,7 @@ async function engineFor(
       now: Date.now(),
       conversationId,
       releaseId: await release,
+      authTime: (req as Request & { accountsAuthTime?: number }).accountsAuthTime,
     },
   };
 }
@@ -211,6 +213,7 @@ assistantRoutes.post(
         { text: body.text },
         { onApprovalToken: t => approvals.push(t) }
       );
+      if (ctx.stepUpRefused) throw stepUpAppError(); // a step-up tool refused a stale sign-in: same 403 the HTTP twins give, the admin re-logs in
       res.setHeader('Cache-Control', 'private, no-store');
       res.json({
         success: true,
@@ -316,6 +319,7 @@ assistantRoutes.post(
 assistantRoutes.post(
   '/previews/:previewId/apply',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const previewId = z.string().uuid().parse(req.params.previewId);
@@ -327,6 +331,9 @@ assistantRoutes.post(
         locale,
         ownConversation(getAuthUser(req).userId, 'action')
       );
+      const pv = await adapter.storage.getPreview(storeId, previewId);
+      const pvTool = pv ? adapter.tools().find(t => t.name === pv.tool) : undefined;
+      if (pvTool && needsStepUp(pvTool) && !hasRecentLogin(ctx)) throw stepUpAppError();
       const out = await applyPreview(adapter, ctx, previewId);
       res.setHeader('Cache-Control', 'private, no-store');
       if (out.status === 'applied')
@@ -353,6 +360,7 @@ assistantRoutes.post(
 assistantRoutes.post(
   '/applied/:appliedId/undo',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const appliedId = z.string().uuid().parse(req.params.appliedId);
@@ -364,6 +372,11 @@ assistantRoutes.post(
         locale,
         ownConversation(getAuthUser(req).userId, 'action')
       );
+      const rec = await adapter.storage.getApplied(storeId, appliedId);
+      const undoTool = rec
+        ? adapter.tools().find(t => t.name === (rec.inverse?.tool ?? rec.tool))
+        : undefined;
+      if (undoTool && needsStepUp(undoTool) && !hasRecentLogin(ctx)) throw stepUpAppError();
       const tokens: ApprovalToken[] = [];
       const out = await undoApplied(adapter, ctx, appliedId, {
         onApprovalToken: t => tokens.push(t),
@@ -399,6 +412,7 @@ const rejectBody = z
 assistantRoutes.post(
   '/approvals/:approvalId/confirm',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const approvalId = z.string().uuid().parse(req.params.approvalId);
@@ -432,6 +446,7 @@ assistantRoutes.post(
           throw actionError('forbidden');
         }
       }
+      if (tool && needsStepUp(tool) && !hasRecentLogin(ctx)) throw stepUpAppError(); // before the approval is touched: sign in again, then press again
       const tokens: ApprovalToken[] = [];
       const out = await confirmApproval(adapter, ctx, approvalId, body.token, {
         onApprovalToken: t => tokens.push(t),

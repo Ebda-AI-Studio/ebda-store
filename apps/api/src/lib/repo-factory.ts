@@ -422,6 +422,51 @@ export interface StockClient {
     settled: Array<{ orderId: string; paymentId: string }>;
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
     flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+    /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
+    journal: {
+      posted: boolean;
+      skipped?: 'accounting_disabled' | 'no_new_lines' | 'zero_batch' | 'post_failed';
+      entryId?: string;
+      entryNumber?: string;
+      bank: number;
+      fees: number;
+      applied: number;
+      payable: number;
+      unapplied: number;
+      lineCount: number;
+      heldForReview: number;
+      /** lines booked but NOT yet in the ledger (`post_failed`): they are retried, see `reposted` */
+      postingPending: boolean;
+      errorCode?: string;
+    };
+    /** suspected-duplicate lines: posted like any cash, listed so the merchant reviews them (matched or not) */
+    heldDuplicates: Array<{
+      remittanceId: string;
+      lineRef: string;
+      trackingNumber: string;
+      matched: boolean;
+    }>;
+    /** lines an earlier import could not post, retried in this one */
+    reposted: {
+      entries: number;
+      lines: number;
+      stillPending: number;
+      skipped: string[];
+      courierPayable: Array<{ carrier: string; amount: number }>;
+      courierPayableChanged: Array<{ carrier: string; amount: number }>;
+      beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+      beforeCutoverChanged: boolean;
+    };
+  }>;
+  repostCodRemittances(): Promise<{
+    entries: number;
+    lines: number;
+    stillPending: number;
+    skipped: string[];
+    courierPayable: Array<{ carrier: string; amount: number }>;
+    courierPayableChanged: Array<{ carrier: string; amount: number }>;
+    beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+    beforeCutoverChanged: boolean;
   }>;
   bulkSetInventory(a: {
     productIds: string[];
@@ -684,6 +729,8 @@ export interface MoneyClient {
       restoreInventory?: boolean;
       note?: string;
       unpaidOnly?: boolean;
+      /** The shopper's own cancel: only while every payment row is COD and none is captured, decided in the DO's section. */
+      codOnly?: boolean;
       /** Cancel only while the order is in one of these states (checked in the DO's section, Fixes #614); otherwise the
        * order is untouched, `exceptionNote` is appended to its notes and the result says `skipped: 'status_moved'`. */
       onlyFrom?: string[];
@@ -807,7 +854,12 @@ export interface MoneyClient {
   journalStaleCount(
     a: { day: string; maxAgeHours: number },
     key?: string
-  ): Promise<{ missing: number; countedAt: number }>;
+  ): Promise<{
+    missing: number;
+    /** orders whose refund journals moved more than their refund records (daily reconcile) */
+    refundExcess?: { orders: number; sample: string[] };
+    countedAt: number;
+  }>;
   journalRefund(
     a: { orderId: string; reason?: string },
     key?: string
@@ -843,6 +895,7 @@ export interface MoneyClient {
     provenBuyerKey: string | null;
     actorId: string;
     capWindowMs: number;
+    refuseOpen?: boolean;
   }): Promise<{
     orderIds: string[];
     buyerKeys: string[];
@@ -1159,6 +1212,18 @@ export interface MoneyClient {
     poId: string;
     clearedBackorders: Array<Record<string, unknown>>;
   }): Promise<{ posted: boolean; skipped?: string; entries: number }>;
+  /** Reverse a manual entry with a reason and the actor (ACCT-AUDIT-9); once only, manual entries only. */
+  journalReverseManual(a: {
+    entryId: string;
+    reason: string;
+    actor: string | null;
+  }): Promise<{ reversalId: string }>;
+  /** Input VAT (account 1300) claimed in a period, for the tax return (ACCT-AUDIT-10). */
+  taxInputTotal(a: { fromMs: number; toMs: number }): Promise<{ inputTax: number }>;
+  /** Re-post journals whose trigger was lost (ACCT-AUDIT-5); idempotent, bounded per run. */
+  journalRepostMissing(a: {
+    includeExpenses?: boolean;
+  }): Promise<{ expenses: number; stockAdjustments: number; purchaseOrders: number }>;
   /**
    * Finance admin (Ruling NZ-FEAT-1): a manual adjusting entry (balanced, active store accounts, one section), the ledger side of a
    * bank reconciliation difference, and the on-hand / disabled-variant stock value of the finance dashboard.
@@ -1639,6 +1704,7 @@ export function makeStockClient(
     reconcileCountSession: (a, key) => call('reconcileCountSession', a, key),
     bulkSetInventory: a => call('bulkSetInventory', withActor(a)),
     importCodRemittances: a => call('importCodRemittances', a),
+    repostCodRemittances: () => call('repostCodRemittances', {}),
     reconcileWarehouseSku: a => call('reconcileWarehouseSku', a),
     reconcileWarehouseAll: a => call('reconcileWarehouseAll', a),
     pickOrderItem: a => call('pickOrderItem', a),
@@ -1752,7 +1818,10 @@ export function makeMoneyClient(
     journalExpense: a => call('journalExpense', a),
     journalStockAdjustment: a => call('journalStockAdjustment', a),
     journalPoReceive: a => call('journalPoReceive', a),
+    journalRepostMissing: a => call('journalRepostMissing', a),
     journalManual: (a, key) => call('journalManual', a, key),
+    journalReverseManual: a => call('journalReverseManual', a),
+    taxInputTotal: a => call('taxInputTotal', a),
     backorderCancel: (a, key) => call('backorderCancel', a, key),
     bankLedgerSide: a => call('bankLedgerSide', a),
     stockValue: () => call('stockValue', {}),

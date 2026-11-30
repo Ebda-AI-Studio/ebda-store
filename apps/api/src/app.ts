@@ -468,6 +468,10 @@ app.use(
     },
   })
 );
+// The global limiter runs here, directly after the prefetch handler (which no longer calls it): same place in the chain, same
+// counts. Mounted with `app.use` so CodeQL's js/missing-rate-limiting sees an express-rate-limit instance guarding every
+// route installed after it (a limiter called from inside another middleware is invisible to it).
+app.use(globalLimiter);
 
 // Subscription-billing webhooks (SP5 task 3): raw body for HMAC, mounted BEFORE
 // the generic payment webhooks and the JSON parser.

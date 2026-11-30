@@ -4,6 +4,8 @@ import { COPY } from '../lib/content';
 import { pageJsonLd } from '../lib/seo';
 import { HOME, SECURITY_EMAIL, type Locale } from '../lib/site';
 import { ContactForm } from './ContactForm';
+import '@/app/about.css';
+import '@/app/contact.css';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';

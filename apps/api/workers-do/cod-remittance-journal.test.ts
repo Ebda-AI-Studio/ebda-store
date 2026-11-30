@@ -1,0 +1,322 @@
+import { describe, expect, it } from 'vitest';
+import { env, runInDurableObject } from 'cloudflare:test';
+import { decodeRpc, encodeRpc, splitSql } from '@ebda-src/repo';
+import { STORE_MIGRATIONS } from '@ebda-src/cf-schema';
+import type { StoreDO } from '../src/cf/store-do/store-do';
+
+// Plan 2026-11-14-gateway-payout-postings, journal shape B, on REAL workerd (StoreDO SQLite): a courier COD statement import
+// posts ONE balanced entry in the import's own section; a replay posts nothing; the clearing account ties to the order
+// ledger; two stores never mix; and migration 0007 (the journal_entries CHECK rebuild) keeps every ledger row on workerd.
+// No Postgres is reachable from a StoreDO (it has no relational client at all): the HTTP-level zero-reach probe is in
+// workers-test/cod-statement-journal.test.ts.
+const e = env as unknown as { STORE_DO: DurableObjectNamespace<StoreDO> };
+const stubFor = (name: string) => e.STORE_DO.get(e.STORE_DO.idFromName(name));
+type Stub = ReturnType<typeof stubFor>;
+type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
+const op = async (stub: Stub, store: string, name: string, args: object) =>
+  (await stub.stockOp(store, name, encodeRpc(args))) as Answer;
+const val = <T>(a: Answer): T => {
+  if (!a.ok) throw new Error(`op failed: ${a.code}`);
+  return decodeRpc<T>(a.json);
+};
+const sql = <T = Record<string, unknown>>(stub: Stub, text: string, ...p: unknown[]) =>
+  runInDurableObject(stub, (_i, s) => s.storage.sql.exec(text, ...p).toArray() as unknown as T[]);
+
+const CODES = ['1000', '1020', '1030', '1200', '2100', '4000', '4010', '5000', '5700'];
+const row = (t: string, ref: string, gross: number, fee = 0) => ({
+  trackingNumber: t,
+  lineRef: ref,
+  grossAmount: gross,
+  feeAmount: fee,
+  netAmount: gross - fee,
+  remittedAt: new Date('2026-10-01T00:00:00Z'),
+});
+
+async function seed(store: string, orderBase: number) {
+  const stub = stubFor(store);
+  await op(stub, store, 'setProduct', { productId: 'nope', quantity: 0 }); // binds the store
+  await runInDurableObject(stub, (_i, state) => {
+    const x = (q: string, ...p: unknown[]) => state.storage.sql.exec(q, ...p);
+    x(`INSERT OR REPLACE INTO store_config (store_id, accounting_enabled) VALUES (?, 1)`, store);
+    for (const code of CODES)
+      x(
+        `INSERT INTO accounts (id, store_id, code, name_en, type, is_system) VALUES (?, ?, ?, ?, 'asset', 1)`,
+        `${store}-${code}`,
+        store,
+        code,
+        code
+      );
+    for (const [i, total] of [5000, 3000].entries()) {
+      const o = `${store}-o${i}`;
+      x(
+        `INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES (?, ?, ?, 'delivered', 'unpaid', ?, ?, '{}', '{}')`,
+        o,
+        store,
+        String(orderBase + i),
+        total,
+        total
+      );
+      x(
+        `INSERT INTO payments (id, order_id, provider, status, amount) VALUES (?, ?, 'cod', 'cod_pending', ?)`,
+        `${store}-p${i}`,
+        o,
+        total
+      );
+      x(
+        `INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES (?, ?, ?, 'bosta', ?, 'delivered', ?, '{}', '{}')`,
+        `${store}-sh${i}`,
+        store,
+        o,
+        `T${i + 1}`,
+        total
+      );
+    }
+  });
+  return stub;
+}
+const bal = async (stub: Stub, store: string, code: string) =>
+  (
+    await sql<{ b: number }>(
+      stub,
+      `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS b FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id WHERE e.store_id = ? AND a.code = ?`,
+      store,
+      code
+    )
+  )[0].b;
+
+describe('COD statement journal on workerd', () => {
+  it('posts one balanced entry, replay posts nothing, two stores never mix', async () => {
+    const a = await seed('cod-j-a', 100);
+    const b = await seed('cod-j-b', 200);
+    const out = val<any>(
+      await op(a, 'cod-j-a', 'importCodRemittances', {
+        carrier: 'bosta',
+        rows: [row('T1', 'L1', 5000, 100), row('T2', 'L2', 3000, 50), row('T9', 'L9', 700, 20)],
+      })
+    );
+    expect(out.settled).toHaveLength(2);
+    // orders 0/1 applied to 1020 (8000), the unknown tracking to 2170 (700); bank 7850+680, fees 170
+    expect(out.journal).toMatchObject({
+      posted: true,
+      bank: 8530,
+      fees: 170,
+      applied: 8000,
+      unapplied: 700,
+    });
+    expect(await bal(a, 'cod-j-a', '1030')).toBe(8530);
+    expect(await bal(a, 'cod-j-a', '5700')).toBe(170);
+    expect(await bal(a, 'cod-j-a', '1020')).toBe(-8000);
+    expect(await bal(a, 'cod-j-a', '2170')).toBe(-700);
+    const bal2 = await sql<{ id: string; d: number; c: number }>(
+      a,
+      `SELECT e.id, SUM(l.debit) AS d, SUM(l.credit) AS c FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id GROUP BY e.id`
+    );
+    expect(bal2).toHaveLength(1);
+    expect(bal2[0].d).toBe(bal2[0].c);
+
+    // the order/created fan-out posts the two sales (what Inngest does in production): 1020 ties to zero
+    for (const [i, total] of [5000, 3000].entries())
+      await runInDurableObject(
+        a,
+        (_i, s) =>
+          s.storage.sql.exec(
+            `INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES (?, 'cod-j-a', ?, 1, 'order', ?, 'posted')`,
+            `sale${i}`,
+            `JE-sale${i}`,
+            `cod-j-a-o${i}`
+          ) &&
+          s.storage.sql.exec(
+            `INSERT INTO journal_lines (id, entry_id, account_id, debit, credit) VALUES (?, ?, 'cod-j-a-1020', ?, 0), (?, ?, 'cod-j-a-4000', 0, ?)`,
+            `sl${i}a`,
+            `sale${i}`,
+            total,
+            `sl${i}b`,
+            `sale${i}`,
+            total
+          )
+      );
+    expect(await bal(a, 'cod-j-a', '1020')).toBe(0);
+
+    // replay
+    const again = val<any>(
+      await op(a, 'cod-j-a', 'importCodRemittances', {
+        carrier: 'bosta',
+        rows: [row('T1', 'L1', 5000, 100), row('T2', 'L2', 3000, 50), row('T9', 'L9', 700, 20)],
+      })
+    );
+    expect(again.inserted).toBe(0);
+    expect(again.journal).toMatchObject({ posted: false, skipped: 'no_new_lines' });
+    expect(
+      (await sql(a, `SELECT 1 FROM journal_entries WHERE source = 'cod_remittance'`)).length
+    ).toBe(1);
+    expect(await bal(a, 'cod-j-a', '1030')).toBe(8530);
+
+    // store B untouched by A's import
+    expect((await sql(b, `SELECT 1 FROM journal_entries`)).length).toBe(0);
+    expect((await sql(b, `SELECT payment_status FROM orders WHERE id = 'cod-j-b-o0'`))[0]).toEqual({
+      payment_status: 'unpaid',
+    });
+    const bOut = val<any>(
+      await op(b, 'cod-j-b', 'importCodRemittances', {
+        carrier: 'bosta',
+        rows: [row('T1', 'L1', 5000, 100)],
+      })
+    );
+    expect(bOut.journal).toMatchObject({ posted: true, bank: 4900 });
+    expect(await bal(a, 'cod-j-a', '1030')).toBe(8530);
+    expect(await bal(b, 'cod-j-b', '1030')).toBe(4900);
+  });
+});
+
+describe('accounting off -> on and the no-sale fallback on workerd (Ruling PAYOUT-COD-5)', () => {
+  it('the DO settings write records the off period; a gap-paid order goes to 2170, only an order this import settles credits 1020 unsold', async () => {
+    const a = await seed('cod-j-gap', 400);
+    const store = 'cod-j-gap';
+    // the first statement sets the cutover
+    const first = val<any>(
+      await op(a, store, 'importCodRemittances', { carrier: 'bosta', rows: [row('T9', 'L9', 100)] })
+    );
+    expect(first.journal.posted).toBe(true);
+    // accounting switched off then on again through the real DO settings write, with NO import in between
+    expect(await a.applySettings(store, encodeRpc({ accountingEnabled: false }))).toMatchObject({
+      ok: true,
+    });
+    expect(
+      (
+        await sql<{ value: number }>(a, `SELECT value FROM do_flags WHERE name = 'cod_ledger_off'`)
+      )[0].value
+    ).toBe(1);
+    expect(await a.applySettings(store, encodeRpc({ accountingEnabled: true }))).toMatchObject({
+      ok: true,
+    });
+    // the gap: order 1 is paid (no sale entry will ever exist)
+    await runInDurableObject(a, (_i, s) => {
+      s.storage.sql.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = 'cod-j-gap-o1'`);
+      s.storage.sql.exec(
+        `UPDATE payments SET status = 'completed', paid_at = ? WHERE id = 'cod-j-gap-p1'`,
+        Date.now()
+      );
+    });
+    await new Promise(r => setTimeout(r, 20));
+    const out = val<any>(
+      await op(a, store, 'importCodRemittances', {
+        carrier: 'bosta',
+        rows: [row('T1', 'L1', 5000), row('T2', 'L2', 3000)],
+      })
+    );
+    // o0 settled by this import -> 1020 (its sale will post); o1 paid in the gap -> 2170
+    expect(out.settled.map((x: any) => x.orderId)).toEqual(['cod-j-gap-o0']);
+    expect(out.journal).toMatchObject({ posted: true, applied: 5000, unapplied: 3000 });
+    expect(await bal(a, store, '1020')).toBe(-5000);
+    expect(await bal(a, store, '2170')).toBe(-3100); // the first statement's unknown parcel (100) + the gap order (3000)
+  });
+});
+
+describe('migration 0007 on workerd with a ledger that has rows', () => {
+  it('rebuilds journal_entries keeping every entry, line, reversal link and bank match; new sources accepted', async () => {
+    const stub = stubFor('mig-0007');
+    await op(stub, 'mig-0007', 'setProduct', { productId: 'nope', quantity: 0 });
+    const m = STORE_MIGRATIONS.find(x => x.id === 'cf-0007_journal_sources')!;
+    const out = await runInDurableObject(stub, (_i, state) => {
+      const x = (q: string, ...p: unknown[]) => state.storage.sql.exec(q, ...p).toArray();
+      x(
+        `INSERT INTO accounts (id, store_id, code, name_en, type, is_system) VALUES ('a1','mig-0007','1000','c','asset',1),('a2','mig-0007','4000','r','revenue',1)`
+      );
+      for (let i = 0; i < 400; i++) {
+        x(
+          `INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES (?, 'mig-0007', ?, ?, 'order', ?, 'posted')`,
+          `e${i}`,
+          `JE-${i}`,
+          i,
+          `o${i}`
+        );
+        x(
+          `INSERT INTO journal_lines (id, entry_id, account_id, debit, credit) VALUES (?, ?, 'a1', ?, 0), (?, ?, 'a2', 0, ?)`,
+          `l${i}a`,
+          `e${i}`,
+          100 + i,
+          `l${i}b`,
+          `e${i}`,
+          100 + i
+        );
+      }
+      x(`UPDATE journal_entries SET status = 'reversed', reversed_by_id = 'e1' WHERE id = 'e0'`);
+      x(
+        `INSERT INTO bank_statements (id, store_id, gl_account_id, file_name) VALUES ('bs1','mig-0007','a1','f.csv')`
+      );
+      x(
+        `INSERT INTO bank_transactions (id, statement_id, store_id, date, description, amount_fils, direction, row_hash, matched_journal_entry_id, match_status) VALUES ('bt1','bs1','mig-0007',1,'d',10,'credit','rh','e2','auto_matched')`
+      );
+      const snap = () => ({
+        e: x('SELECT * FROM journal_entries ORDER BY rowid'),
+        l: x('SELECT * FROM journal_lines ORDER BY rowid'),
+        b: x('SELECT matched_journal_entry_id FROM bank_transactions'),
+      });
+      const before = JSON.stringify(snap());
+      // exactly what the DO runner does: one transaction, statement by statement
+      state.storage.transactionSync(() => {
+        for (const stmt of splitSql(m.sql)) state.storage.sql.exec(stmt);
+      });
+      const after = JSON.stringify(snap());
+      x(
+        `INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES ('c1','mig-0007','JE-c1',1,'cod_remittance','c1','posted')`
+      );
+      return { same: before === after, fk: x('PRAGMA foreign_key_check').length };
+    });
+    expect(out).toEqual({ same: true, fk: 0 });
+  });
+
+  it('a corrupted copy aborts the migration and rolls it back on workerd: the old table and every row stay', async () => {
+    const stub = stubFor('mig-0007-guard');
+    await op(stub, 'mig-0007-guard', 'setProduct', { productId: 'nope', quantity: 0 });
+    const m = STORE_MIGRATIONS.find(x => x.id === 'cf-0007_journal_sources')!;
+    const out = await runInDurableObject(stub, (_i, state) => {
+      const x = (q: string, ...p: unknown[]) => state.storage.sql.exec(q, ...p).toArray();
+      x(
+        `INSERT INTO accounts (id, store_id, code, name_en, type, is_system) VALUES ('a1','g','1000','c','asset',1),('a2','g','4000','r','revenue',1)`
+      );
+      for (let i = 0; i < 20; i++) {
+        x(
+          `INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES (?, 'g', ?, ?, 'order', ?, 'posted')`,
+          `e${i}`,
+          `JE-${i}`,
+          i,
+          `o${i}`
+        );
+        x(
+          `INSERT INTO journal_lines (id, entry_id, account_id, debit, credit) VALUES (?, ?, 'a1', ?, 0), (?, ?, 'a2', 0, ?)`,
+          `l${i}a`,
+          `e${i}`,
+          100 + i,
+          `l${i}b`,
+          `e${i}`,
+          100 + i
+        );
+      }
+      const snap = () =>
+        JSON.stringify([
+          x('SELECT * FROM journal_entries ORDER BY rowid'),
+          x('SELECT * FROM journal_lines ORDER BY rowid'),
+        ]);
+      const before = snap();
+      // sabotage: the restore of one line is undone, so the copy no longer matches
+      x(
+        `CREATE TRIGGER sabotage AFTER INSERT ON journal_lines WHEN NEW.id = 'l3a' BEGIN DELETE FROM journal_lines WHERE id = 'l3a'; END`
+      );
+      let threw = '';
+      try {
+        state.storage.transactionSync(() => {
+          for (const stmt of splitSql(m.sql)) state.storage.sql.exec(stmt);
+        });
+      } catch (e) {
+        threw = String((e as Error).message);
+      }
+      x('DROP TRIGGER sabotage');
+      const left = x(`SELECT name FROM sqlite_master WHERE name LIKE '%_0007'`).length;
+      return { threw, same: before === snap(), left };
+    });
+    expect(out.threw).toMatch(/_guard_0007|CHECK constraint/);
+    expect(out.same).toBe(true);
+    expect(out.left).toBe(0);
+  });
+});

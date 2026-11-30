@@ -1,0 +1,76 @@
+# CODEOWNERS (canon D05-044, D07-007), from ebda-foundation docs/codeowners/ebda-store.CODEOWNERS. tests/unit/codeowners.test.ts fails if a critical path loses its owner.
+# Paths follow the repo layout measured 2026-11-30 (apps/api/src/{middleware,routes,services}, packages/{database,cf-schema}); trim any that no longer exist.
+# "Require review from Code Owners" is a ruleset setting on the repo's main-protection ruleset, changed separately by Ahmad.
+
+*                                   @voidengineer-911
+
+# workflows, dependabot, PR template, this file (a PR cannot widen its own gate)
+/.github/                           @voidengineer-911
+
+# merge, deploy, CI and foundation scripts
+/scripts/ci/                        @voidengineer-911
+/scripts/foundation/                @voidengineer-911
+/scripts/cf/                        @voidengineer-911
+/scripts/check-action-pins.sh       @voidengineer-911
+/foundation.lock.json               @voidengineer-911
+
+# schema and migrations (expand-only, canon D07-021)
+/packages/cf-schema/                @voidengineer-911
+/packages/database/                 @voidengineer-911
+
+# auth, tenant scope, payments, webhooks (canon D05-025, D09-033, D09-050)
+/apps/api/src/middleware/           @voidengineer-911
+/apps/api/src/**/auth*              @voidengineer-911
+/apps/api/src/**/*payment*          @voidengineer-911
+/apps/api/src/**/*webhook*          @voidengineer-911
+/apps/accounts/                     @voidengineer-911
+
+# Worker deploy config
+wrangler.jsonc                      @voidengineer-911
+
+# money and auth in the Durable Object and API layers (the same set as scripts/ci/deploy-change-paths.json)
+/packages/repo/src/do/payments*.ts       @voidengineer-911
+/packages/repo/src/do/refund*.ts         @voidengineer-911
+/packages/repo/src/do/money-ops.ts       @voidengineer-911
+/packages/repo/src/do/checkout.ts        @voidengineer-911
+/packages/repo/src/do/ledger.ts          @voidengineer-911
+/packages/repo/src/do/customer-auth.ts   @voidengineer-911
+/apps/api/src/services/billing/          @voidengineer-911
+/apps/api/src/services/payment-providers/ @voidengineer-911
+/apps/api/src/services/accounting/posting/ @voidengineer-911
+/apps/api/src/cf/auth-state*             @voidengineer-911
+/apps/api/src/mcp/                       @voidengineer-911
+
+# money and auth files named in scripts/ci/deploy-change-paths.json (tests/unit/codeowners.test.ts reads that file: a listed path without an owner here fails the build)
+/apps/api/src/lib/*refund*                          @voidengineer-911
+/apps/api/src/lib/money-idempotency.ts              @voidengineer-911
+/apps/api/src/lib/payment-line-items.ts             @voidengineer-911
+/apps/api/src/lib/instapay-*                        @voidengineer-911
+/apps/api/src/lib/accounts-token.ts                 @voidengineer-911
+/apps/api/src/lib/customer-auth.ts                  @voidengineer-911
+/apps/api/src/lib/auth-sensitivity.ts               @voidengineer-911
+/apps/api/src/lib/staff-invite-token.ts             @voidengineer-911
+/apps/api/src/lib/staff-role-conflict.ts            @voidengineer-911
+/apps/api/src/lib/storefront-auth-link.ts           @voidengineer-911
+/apps/api/src/lib/inngest/functions/refund-*        @voidengineer-911
+/apps/api/src/lib/inngest/functions/payment-*       @voidengineer-911
+/apps/api/src/routes/payment*.routes.ts             @voidengineer-911
+/apps/api/src/routes/billing-webhook.routes.ts      @voidengineer-911
+/apps/api/src/routes/webhook.routes.ts              @voidengineer-911
+/apps/api/src/routes/wallet.routes.ts               @voidengineer-911
+/apps/api/src/routes/auth.routes.ts                 @voidengineer-911
+/apps/api/src/routes/mfa.routes.ts                  @voidengineer-911
+/apps/api/src/routes/passkey.routes.ts              @voidengineer-911
+/apps/api/src/services/invoice.service.ts           @voidengineer-911
+/apps/api/src/services/onboarding-instapay.ts       @voidengineer-911
+/apps/api/src/services/order-provider-refund.service.ts @voidengineer-911
+/apps/api/src/services/order-refund-gating.ts       @voidengineer-911
+/apps/api/src/services/order-refunded-total.ts      @voidengineer-911
+/apps/api/src/services/payment-confirm.service.ts   @voidengineer-911
+/apps/api/src/services/payment-event.service.ts     @voidengineer-911
+/apps/api/src/services/auth.service.ts              @voidengineer-911
+/apps/api/src/services/customer-auth-flows.ts       @voidengineer-911
+/apps/api/src/services/login-gate.ts                @voidengineer-911
+/apps/api/src/services/mfa.service.ts               @voidengineer-911
+/apps/api/src/services/passkey.service.ts           @voidengineer-911
+/packages/shared/src/tax*                           @voidengineer-911

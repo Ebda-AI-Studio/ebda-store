@@ -35,6 +35,7 @@ import {
   excelMoneyFormat,
   BRAND,
   storefrontOrigin,
+  phoneOrBlankSchema,
 } from '@ebda/shared';
 import { COUPON_OVERRIDE_AUDIT_ACTION } from '../lib/coupon-override';
 
@@ -48,7 +49,7 @@ const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
 import { hasCapturedPayment } from '../services/order-refund-gating';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { auditLog, writeLimiter, exportLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
@@ -189,6 +190,7 @@ router.get(
   requirePermission('orders:read'),
   // SEC-14: the order sheet carries every customer's name, phone and address.
   requirePermission('customers:export'),
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -518,7 +520,7 @@ const addressSchema = z.object({
   floor: z.string().max(50).optional(),
   apartment: z.string().max(50).optional(),
   country: z.string().trim().min(2).max(60),
-  phone: z.string().max(40).optional(),
+  phone: phoneOrBlankSchema.optional(),
   email: z.string().email().optional().or(z.literal('')),
 });
 
