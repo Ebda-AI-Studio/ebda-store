@@ -11,7 +11,8 @@ import { Home } from '../../apps/marketing/src/components/Home';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 
 const dir = path.resolve(__dirname, '../../apps/marketing/src/app');
-const css = ['globals.css', 'm3d.css']
+// the stylesheets /store and /features load: global, the site chrome (header/footer nav), the 3D viewer
+const css = ['globals.css', 'chrome.css', 'm3d.css']
   .map(f => readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
   .join('\n');
 const hasRule = (cls: string) => new RegExp(`\\.${cls}(?![\\w-])`).test(css);
@@ -36,9 +37,10 @@ describe('marketing: rendered classes keep their CSS', () => {
       const html =
         renderToStaticMarkup(<Home locale={locale} />) +
         renderToStaticMarkup(<FeaturesPage locale={locale} />);
-      const bare = [...html.matchAll(/<(ul|ol)class="([^"]*)">/g)]
-        .filter(m => !m[2].split(' ').some(hasRule))
-        .map(m => m[0]);
+      const lists = [...html.matchAll(/<(ul|ol)\s[^>]*?class="([^"]*)"/g)];
+      // must actually see classed lists, or this check passes vacuously (it did: the first regex had no space)
+      expect(lists.length, `classed lists found (${locale})`).toBeGreaterThan(0);
+      const bare = lists.filter(m => !m[2].split(' ').some(hasRule)).map(m => m[0]);
       expect(bare, `unstyled lists (${locale})`).toEqual([]);
     }
   });
