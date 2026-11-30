@@ -110,6 +110,7 @@ describe.skipIf(!hasDb)('InstaPay receipts (money batch A)', () => {
         lastName: tag,
         role: role as never,
         emailVerified: true,
+        mfaEnabled: role === 'staff', // AUTH-PASSKEY-1: staff need a second factor to act on a store
       },
     });
     users.push(u.id);

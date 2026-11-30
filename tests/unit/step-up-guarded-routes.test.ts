@@ -15,6 +15,7 @@ import staffRoutes from '@api/routes/staff.routes';
 import affiliateRoutes from '@api/routes/affiliate.routes';
 import notificationRoutes from '@api/routes/notification.routes';
 import { requireRecentLogin, STEP_UP_MAX_AGE_SECONDS } from '@api/middleware/require-mfa';
+import { rejectImpersonated } from '@api/middleware/auth';
 
 type Layer = {
   route?: {
@@ -148,4 +149,51 @@ describe('credential-class routes are behind requireRecentLogin (TEN-4)', () => 
     requireRecentLogin({} as Request, {} as Response, next);
     expect(next.mock.calls[0][0]).toMatchObject({ code: 'STEP_UP_REQUIRED' });
   });
+});
+
+describe('staff removal / invite revoke refuse an impersonated session BEFORE the step-up check', () => {
+  const impersonated = { user: { impersonatedBy: 'support-1' } } as Partial<Request>;
+  const owner = { user: {} } as Partial<Request>;
+  const callGuard = (h: (...a: unknown[]) => unknown, req: Partial<Request>) => {
+    let status = 0;
+    let body: unknown;
+    const res = {
+      status(s: number) {
+        status = s;
+        return this;
+      },
+      json(b: unknown) {
+        body = b;
+        return this;
+      },
+    } as unknown as Response;
+    const next = vi.fn();
+    void h(req, res, next);
+    return { status, body, nexted: next.mock.calls.length === 1 };
+  };
+
+  for (const [method, p] of [
+    ['delete', '/invites/:inviteId'],
+    ['delete', '/:userId'],
+  ] as const) {
+    describe(`${method.toUpperCase()} ${p}`, () => {
+      const chain = chainOf(staffRoutes, method, p)!;
+      it('mounts rejectImpersonated before requireRecentLogin (same order as adding staff)', () => {
+        const a = chain.indexOf(rejectImpersonated as never);
+        const b = chain.indexOf(requireRecentLogin as never);
+        expect(a).toBeGreaterThan(-1);
+        expect(a).toBeLessThan(b);
+      });
+      it('an impersonated session gets 403 IMPERSONATION_FORBIDDEN', () => {
+        const r = callGuard(chain[chain.indexOf(rejectImpersonated as never)], impersonated);
+        expect(r.status).toBe(403);
+        expect(r.body).toMatchObject({ error: { code: 'IMPERSONATION_FORBIDDEN' } });
+        expect(r.nexted).toBe(false);
+      });
+      it('a normal owner passes through unchanged', () => {
+        const r = callGuard(chain[chain.indexOf(rejectImpersonated as never)], owner);
+        expect(r.nexted).toBe(true);
+      });
+    });
+  }
 });
