@@ -536,3 +536,90 @@ describe('COD-RECEIPT-ATOMIC-1: every DO path that turns a COD order paid issues
 function collectOne(r: ReturnType<typeof rig>, id: string) {
   return r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: [id] }));
 }
+
+describe('COD-RECEIPT-ATOMIC-1: the receipt names the payment that settled the order; a refund without a document is never silent', () => {
+  const codRow = (r: ReturnType<typeof rig>, orderId: string) =>
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at) VALUES (?, ?, 'cod', 'cod', 'cod_pending', 1140, 'EGP', 1, 1)`
+      )
+      .run(`pay-${orderId}`, orderId);
+  const method = (r: ReturnType<typeof rig>, orderId: string) =>
+    JSON.parse(
+      (r.raw.prepare('SELECT payload FROM fiscal_documents WHERE order_id = ?').get(orderId) as any)
+        .payload
+    ).paymentMethod;
+
+  it('link-paid COD order: the receipt shows the gateway; cash-collected: cod; statement-settled: cod', () => {
+    const r = rig();
+    ensurePaymentSchema(r.db);
+    const link = r.order();
+    codRow(r, link);
+    runMoneyOp(r.db, 's1', 'paymentCreate' as never, {
+      orderId: link,
+      provider: 'paymob',
+      amount: 1140,
+      transactionId: 'tx-m',
+    });
+    runMoneyOp(r.db, 's1', 'paymentWebhook' as never, {
+      input: {
+        provider: 'paymob',
+        eventId: 'e-m',
+        providerRef: 'tx-m',
+        kind: 'payment',
+        status: 'completed',
+        amount: 1140,
+        currency: 'EGP',
+      },
+      confirmed: null,
+    });
+    expect(method(r, link)).toBe('paymob');
+    const cash = r.order();
+    codRow(r, cash);
+    r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: [cash] }));
+    expect(method(r, cash)).toBe('cod');
+    const stmt = r.order();
+    codRow(r, stmt);
+    r.raw.prepare("UPDATE orders SET status = 'delivered' WHERE id = ?").run(stmt);
+    r.raw
+      .prepare(
+        `INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES ('shm','s1',?,'bosta','TM','delivered',1140,'{}','{}')`
+      )
+      .run(stmt);
+    importCodRemittances(r.db, 's1', {
+      carrier: 'bosta',
+      rows: [
+        {
+          trackingNumber: 'TM',
+          lineRef: 'LM',
+          grossAmount: 1140,
+          feeAmount: 0,
+          netAmount: 1140,
+          remittedAt: new Date('2026-10-01T00:00:00Z'),
+        },
+      ],
+    });
+    expect(method(r, stmt)).toBe('cod');
+  });
+
+  it('a refund whose pending sale document cannot be issued reports it, and the daily count keeps it (refunded orders included)', () => {
+    const r = rig();
+    const o = r.order();
+    codRow(r, o);
+    r.raw
+      .prepare('UPDATE orders SET total = 9999, payment_status = ?, status = ? WHERE id = ?')
+      .run('refunded', 'refunded', o);
+    r.raw
+      .prepare("UPDATE payments SET status = 'completed', paid_at = 1000 WHERE order_id = ?")
+      .run(o);
+    const out = runMoneyOp(r.db, 's1', 'fiscalRefund' as never, {
+      orderId: o,
+      refundRef: 'ref-x',
+      amount: 'remaining',
+    }) as any;
+    expect(out.document).toBeNull();
+    expect(out.refundWithoutDocument).toMatchObject({ orderId: o });
+    expect(r.docs()).toHaveLength(0);
+    expect(codReceiptStaleCountOp(r.db, 's1', { paidBeforeMs: 5000, sinceMs: 0 }).missing).toBe(1);
+  });
+});

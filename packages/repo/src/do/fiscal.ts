@@ -349,9 +349,12 @@ function loadSaleOrder(db: SyncSql, storeId: string, orderId: string): SaleOrder
   const promo = o.applied_promotion_id
     ? db.all('SELECT name, name_ar FROM promotions WHERE id = ?', [o.applied_promotion_id])[0]
     : undefined;
-  const pay = db.all('SELECT provider FROM payments WHERE order_id = ? ORDER BY rowid LIMIT 1', [
-    orderId,
-  ])[0];
+  // The payment that actually settled the order (a completed one, oldest first), else the first row (placement, before any
+  // settlement): a COD order paid through a gateway payment link must not print `cod` on its immutable receipt.
+  const pay = db.all(
+    "SELECT provider FROM payments WHERE order_id = ? ORDER BY (status = 'completed') DESC, rowid LIMIT 1",
+    [orderId]
+  )[0];
   return {
     orderNumber: o.order_number as string,
     createdAt: num(o.created_at),
@@ -628,6 +631,8 @@ export function issueRefundDocument(
     amount: number | 'remaining';
     reason?: string | null;
     now: number;
+    /** called when a COD order's pending sale document could not be issued at refund time */
+    onRefundWithoutDocument?: (x: { orderId: string; error: string }) => void;
   }
 ): { number: string; docType: RefundDocType } | null {
   const { storeId, orderId, now } = a;
@@ -643,7 +648,13 @@ export function issueRefundDocument(
     // if that cannot be done the refund is still recorded without a document, as for a legacy order (never aborted).
     try {
       db.transactionSync(() => issueSaleDocument(db, { storeId, orderId, now, collected: true }));
-    } catch {
+    } catch (err) {
+      // The order is about to be refunded, which every repair and count of pending receipts skips: report it HERE, with the
+      // ids only (no buyer data), and let the daily stale count include it.
+      a.onRefundWithoutDocument?.({
+        orderId,
+        error: err instanceof Error ? err.message : String(err),
+      });
       return null;
     }
     sale = saleDoc(db, storeId, orderId);

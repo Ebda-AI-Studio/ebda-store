@@ -642,10 +642,11 @@ export function codReceiptStaleCountOp(
     throw new MoneyError('BAD_ARGS', 'paidBeforeMs/sinceMs', 400);
   const row = db.all(
     `SELECT COUNT(*) AS n
-       FROM (SELECT DISTINCT order_id FROM payments WHERE status = 'completed' AND paid_at < ?2 AND paid_at >= ?3) c
+       FROM (SELECT DISTINCT order_id FROM payments WHERE status IN ('completed', 'refunded', 'partially_refunded') AND paid_at < ?2 AND paid_at >= ?3) c
        JOIN orders o ON o.id = c.order_id
-      WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND o.payment_status = 'paid'
-        AND o.status NOT IN ('cancelled', 'refunded')
+      WHERE o.store_id = ?1 AND o.deleted_at IS NULL
+        AND ((o.payment_status = 'paid' AND o.status NOT IN ('cancelled', 'refunded'))
+             OR o.payment_status IN ('refunded', 'partially_refunded') OR o.status = 'refunded')
         AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider = 'cod')
         AND NOT EXISTS (SELECT 1 FROM fiscal_documents f WHERE f.store_id = o.store_id AND f.order_id = o.id
                            AND f.doc_type IN ('tax_invoice', 'receipt'))`,

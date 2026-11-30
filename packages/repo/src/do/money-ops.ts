@@ -1115,16 +1115,19 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       (a.optionValueIds as string[] | undefined) ?? []
     ),
   /** The credit note / refund receipt of a refund event (order-refunded fanout), keyed per refund: see `issueRefundDocument`. */
-  fiscalRefund: (db, storeId, a) => ({
-    document: issueRefundDocument(db, {
+  fiscalRefund: (db, storeId, a) => {
+    let refundWithoutDocument: { orderId: string; error: string } | null = null;
+    const document = issueRefundDocument(db, {
       storeId,
       orderId: id(a.orderId, 'orderId'),
       refundRef: id(a.refundRef, 'refundRef'),
       amount: a.amount === 'remaining' ? 'remaining' : typeof a.amount === 'number' ? a.amount : 0,
       reason: typeof a.reason === 'string' ? a.reason : null,
       now: Date.now(),
-    }),
-  }),
+      onRefundWithoutDocument: x => (refundWithoutDocument = x),
+    });
+    return { document, refundWithoutDocument };
+  },
   /** A sale cancelled before any money was taken keeps its number, marked cancelled (MONEYB-1). */
   fiscalCancelSale: (db, storeId, a) => ({
     document: cancelSaleDocument(db, {

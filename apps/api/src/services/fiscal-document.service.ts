@@ -134,7 +134,7 @@ type SaleOrder = Prisma.OrderGetPayload<{
   include: {
     items: { include: { product: { select: { nameAr: true } } } };
     appliedPromotion: { select: { name: true; nameAr: true } };
-    payments: { select: { provider: true; method: true } };
+    payments: { select: { provider: true; method: true; status: true } };
   };
 }>;
 
@@ -359,6 +359,25 @@ export class FiscalDocumentService {
     }
   }
 
+  /**
+   * A COD order was refunded while its sale document was still pending and the document could not be issued at refund time:
+   * the order is now refunded (repairs skip it), so say so loudly. Ids only, no buyer data. Best effort, never throws.
+   */
+  static async alertRefundWithoutDocument(
+    storeId: string,
+    x: { orderId: string; error: string }
+  ): Promise<void> {
+    await sendAlert({
+      level: 'p1',
+      scope: 'store',
+      store: { id: storeId, name: storeId },
+      source: 'cod.receipt.refund_without_document',
+      title: 'Refunded cash-on-delivery order has no sale or refund document',
+      body: `Order ${x.orderId} was refunded while its receipt was still pending and the receipt could not be issued (${x.error}). It has neither a sale nor a refund document; the daily count keeps reporting it.`,
+      context: { storeId, orderId: x.orderId },
+    }).catch(() => undefined);
+  }
+
   /** Page an operator about COD orders recorded as paid that hold no receipt number (best effort, never throws). */
   static async alertCodReceiptsPending(
     storeId: string,
@@ -401,7 +420,10 @@ export class FiscalDocumentService {
       include: {
         items: { include: { product: { select: { nameAr: true } } } },
         appliedPromotion: { select: { name: true, nameAr: true } },
-        payments: { select: { provider: true, method: true }, orderBy: { createdAt: 'asc' } },
+        payments: {
+          select: { provider: true, method: true, status: true },
+          orderBy: { createdAt: 'asc' },
+        },
       },
     })) as SaleOrder | null;
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
@@ -487,7 +509,9 @@ export class FiscalDocumentService {
         taxIncludedInPrice: order.taxIncludedInPrice,
         total: order.total,
       },
-      paymentMethod: order.payments[0]?.provider ?? null,
+      // the payment that actually settled the order (a completed one), else the first row (see the Durable Object twin)
+      paymentMethod:
+        (order.payments.find(p => p.status === 'completed') ?? order.payments[0])?.provider ?? null,
     };
     return tx.fiscalDocument.create({
       data: {

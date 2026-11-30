@@ -827,7 +827,11 @@ export interface MoneyClient {
   fiscalRefund(
     a: { orderId: string; refundRef: string; amount: number | 'remaining'; reason?: string | null },
     key?: string
-  ): Promise<{ document: { number: string; docType: string } | null }>;
+  ): Promise<{
+    document: { number: string; docType: string } | null;
+    /** a COD order's pending sale document could not be issued at refund time (COD-RECEIPT-ATOMIC-1) */
+    refundWithoutDocument: { orderId: string; error: string } | null;
+  }>;
   /** A sale cancelled before any money was taken keeps its number, marked cancelled. */
   fiscalCancelSale(
     a: { orderId: string },
