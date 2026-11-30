@@ -55,7 +55,6 @@ import {
   SECOND_FACTOR,
   type Budget,
 } from './throttle';
-import { sendCodeOverWhatsApp } from './whatsapp-otp';
 import { issueOtp, OTP_TTL_MINUTES, verifyOtp, type OtpType, type PendingSignup } from './otp';
 import * as passkeys from './passkeys';
 import { newSecret, sealCurrent, totpUri, unsealAny, verifyTotp } from './totp';
@@ -522,13 +521,7 @@ export async function issueAndMail(
 ): Promise<void> {
   const code = await issueOtp(env.DB, user, type, pending, opts.ttlMinutes);
   if (!code) return;
-  // The WhatsApp channel (ID-WA-OTP-1) is only for a password-reset code going to a VERIFIED, non-platform-admin account's own phone. Signup verification and
-  // invitations stay email-only (the phone is not yet proven to belong to the mailbox owner); factor enrolment stays email-only (Ruling ID-15 makes the e-mailed code
-  // the proof of mailbox control); a platform admin's recovery stays email-only.
-  const whatsapp =
-    kind === 'password_reset' && user.role !== 'super_admin'
-      ? sendCodeOverWhatsApp(env, user, code)
-      : Promise.resolve('skipped' as const);
+  // Codes go by email only (Decision 46: no WhatsApp OTP; passkey + email code).
   const mail = (async () => {
     if (!env.MAILER) return;
     try {
@@ -545,8 +538,7 @@ export async function issueAndMail(
       console.error(JSON.stringify({ msg: 'otp mail failed', kind, error: (e as Error).message }));
     }
   })();
-  // Neither channel waits for or can fail the other; sendCodeOverWhatsApp never rejects.
-  await Promise.all([mail, whatsapp]);
+  await mail;
 }
 
 /**
@@ -1488,10 +1480,10 @@ export function createApp() {
   });
 
   // ---- account phone (Ruling PHONE-CHANGE-1) ----
-  // The phone is the WhatsApp reset-code destination (ID-WA-OTP-1), so changing it is a recovery-channel change: a stolen
+  // Changing the phone is still a sensitive profile change: a stolen
   // access token alone must not be enough. Same step-up as /mfa/disable: the current password, plus a TOTP code when the
-  // account has a second factor, and a per-user throttle. Interim: the new number is NOT proven by a code sent to it (the
-  // WhatsApp channel is flag-off); the re-authentication is the proof. Send the code to the new number here when it is on.
+  // account has a second factor, and a per-user throttle. The new number is NOT proven by a code sent to it;
+  // the re-authentication is the proof.
   app.post('/phone', async c => {
     const { user, sid } = await bearerAuth(c);
     const body = await json(
