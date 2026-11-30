@@ -34,6 +34,7 @@ import { AccountsError, accountsLogout, accountsToken, establishApiSession } fro
 import { armProactiveRefresh, disarmProactiveRefresh, grantExpiryMs } from './proactive-refresh';
 import { handleSessionEnded } from './session-ended';
 import { bodyIsResendable, requestStepUp } from './step-up';
+import { isImpersonationSession, tokenSubject } from './token-claims';
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -203,11 +204,14 @@ function claimSessionProbe(): boolean {
 }
 
 let lastGrant: { token: string; expiresAt: number } | null = null;
+/** Whose session this page is signed in as (the `sub` of the grant it signed in with): a refresh may never switch it. */
+let signedInSubject: string | null = null;
 
 /** Remember the newest grant and schedule the next renewal ~60 s before it expires (P0 logout audit). */
 export function rememberGrant(grant: { access_token: string; expires_at?: number }): void {
   const expiresAt = grantExpiryMs(grant);
   lastGrant = { token: grant.access_token, expiresAt };
+  signedInSubject = tokenSubject(grant.access_token) ?? signedInSubject;
   if (typeof window !== 'undefined') {
     armProactiveRefresh(expiresAt, { refresh: () => refreshAccessToken() });
   }
@@ -229,6 +233,13 @@ export function refreshAccessToken(): Promise<string | null> {
     // is kept in JS. (The evidence / per-tab-probe gate for anonymous visitors (#2163) stays in the callers, as before.)
     try {
       const grant = await accountsToken();
+      // The identity cookie is shared by every tab: if it now belongs to a DIFFERENT account than this page signed in as, never
+      // re-establish the Store session for it (the UI would show one person and act as another). Visible session end instead.
+      const sub = tokenSubject(grant.access_token);
+      if (signedInSubject && sub !== signedInSubject) {
+        handleSessionEnded();
+        return null;
+      }
       await establishApiSession(grant.access_token);
       markSessionEvidence();
       rememberGrant(grant);
@@ -289,6 +300,7 @@ export function clearStoredSession(): void {
   if (typeof window === 'undefined') return;
   disarmProactiveRefresh();
   lastGrant = null;
+  signedInSubject = null;
   localStorage.removeItem('accessToken');
   localStorage.removeItem('refreshToken');
   // The session is over: nothing is left to refresh, so the next anonymous
@@ -617,6 +629,23 @@ export async function apiRequest<T = unknown>(
     result.error?.code === 'STEP_UP_REQUIRED' &&
     result.error.status === 403
   ) {
+    // A support "view as" session has no auth_time, so the guarded routes always ask; the password they would ask for is the
+    // MERCHANT's. Never prompt: say it is unavailable while viewing as, and leave the session as it is.
+    if (isImpersonationSession()) {
+      return {
+        data: null,
+        error: {
+          code: 'IMPERSONATION_FORBIDDEN',
+          message: resolveErrorMessage({
+            code: 'IMPERSONATION_FORBIDDEN',
+            status: 403,
+            serverMessage: '',
+            locale: adminUiLocale(),
+          }),
+          status: 403,
+        },
+      };
+    }
     const outcome = await requestStepUp(startedAt);
     if (outcome === 'confirmed') {
       result = bodyIsResendable(options.body)

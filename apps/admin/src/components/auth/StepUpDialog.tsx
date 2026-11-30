@@ -34,6 +34,8 @@ export function StepUpDialog() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const firstFieldRef = useRef<HTMLInputElement>(null);
+  // A synchronous guard: two submits in the same tick (double tap, Enter + click) must make ONE sign-in call.
+  const submittingRef = useRef(false);
 
   const reset = useCallback(() => {
     setPassword('');
@@ -44,15 +46,23 @@ export function StepUpDialog() {
     setBusy(false);
   }, []);
 
-  useEffect(
-    () =>
-      registerStepUpHost(settle => {
-        settleRef.current = settle;
-        reset();
-        setOpen(true);
-      }),
-    [reset]
-  );
+  // Host only while someone is signed in: with nobody to confirm, a prompt would be invisible and never settle. When the host goes
+  // away (sign-out, unmount) an open prompt settles as cancelled.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    const unregister = registerStepUpHost(settle => {
+      settleRef.current = settle;
+      reset();
+      setOpen(true);
+    });
+    return () => {
+      unregister();
+      const pending = settleRef.current;
+      settleRef.current = null;
+      pending?.('cancelled');
+    };
+  }, [reset, userId]);
 
   const close = useCallback(
     (outcome: StepUpOutcome) => {
@@ -79,7 +89,8 @@ export function StepUpDialog() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || !user) return;
+    if (submittingRef.current || !user) return;
+    submittingRef.current = true;
     setBusy(true);
     setError('');
     try {
@@ -102,6 +113,7 @@ export function StepUpDialog() {
       else setError(t('failed'));
       setCode('');
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   }

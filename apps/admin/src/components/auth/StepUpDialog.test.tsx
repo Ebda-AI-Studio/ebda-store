@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   accountsLoginMfa: vi.fn(),
   accountsLogout: vi.fn(),
   establishApiSession: vi.fn(),
+  accountsRevokeOwnSession: vi.fn(),
+  user: { id: 'u1', email: 'owner@shop.co' } as { id: string; email: string } | null,
   rememberGrant: vi.fn(),
   markSessionEvidence: vi.fn(),
   FakeAccountsError: class extends Error {
@@ -27,6 +29,7 @@ vi.mock('../../lib/accounts', () => ({
   accountsLogin: m.accountsLogin,
   accountsLoginMfa: m.accountsLoginMfa,
   accountsLogout: m.accountsLogout,
+  accountsRevokeOwnSession: m.accountsRevokeOwnSession,
   establishApiSession: m.establishApiSession,
 }));
 vi.mock('../../lib/api', () => ({
@@ -34,7 +37,7 @@ vi.mock('../../lib/api', () => ({
   markSessionEvidence: m.markSessionEvidence,
 }));
 vi.mock('../../lib/auth', () => ({
-  useAuth: () => ({ user: { id: 'u1', email: 'owner@shop.co' } }),
+  useAuth: () => ({ user: m.user }),
 }));
 vi.mock('../../i18n/useT', () => ({
   useT: (ns: string) => (k: string) => `${ns}.${k}`,
@@ -53,9 +56,11 @@ beforeEach(() => {
     m.accountsLoginMfa,
     m.accountsLogout,
     m.establishApiSession,
+    m.accountsRevokeOwnSession,
     m.rememberGrant,
     m.markSessionEvidence,
   ].forEach(f => f.mockReset());
+  m.user = { id: 'u1', email: 'owner@shop.co' };
 });
 afterEach(cleanup);
 
@@ -120,6 +125,7 @@ describe('StepUpDialog', () => {
 
   it('a token for a DIFFERENT account is refused: the Store session is not replaced and the prompt stays open', async () => {
     m.accountsLogin.mockResolvedValue(grant('someone-else'));
+    m.accountsRevokeOwnSession.mockResolvedValue({});
     const outcome = open();
     let settled = false;
     void outcome.then(() => (settled = true));
@@ -143,5 +149,67 @@ describe('StepUpDialog', () => {
     expect(alert.textContent).toBe('auth.login.invalidCredentials');
     await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
     expect(m.accountsLogout).not.toHaveBeenCalled();
+  });
+
+  it('a mismatched token discards THAT session (revoke with its own bearer), never logs out, never replaces the Store session', async () => {
+    const other = grant('someone-else');
+    m.accountsLogin.mockResolvedValue(other);
+    m.accountsRevokeOwnSession.mockResolvedValue({});
+    open();
+    fireEvent.change(screen.getByLabelText('auth.stepUp.password'), {
+      target: { value: 'pw-123456' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'auth.stepUp.confirm' }));
+    await screen.findByRole('alert');
+    expect(m.accountsRevokeOwnSession).toHaveBeenCalledTimes(1);
+    expect(m.accountsRevokeOwnSession).toHaveBeenCalledWith(other.access_token);
+    expect(m.establishApiSession).not.toHaveBeenCalled();
+    expect(m.accountsLogout).not.toHaveBeenCalled();
+  });
+
+  it('a second-factor-only account shows the passkey note and never touches the Store session', async () => {
+    m.accountsLogin.mockResolvedValue({ secondFactorRequired: true });
+    open();
+    fireEvent.change(screen.getByLabelText('auth.stepUp.password'), {
+      target: { value: 'pw-123456' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'auth.stepUp.confirm' }));
+    await screen.findByText('auth.stepUp.passkeyOnly');
+    expect(m.establishApiSession).not.toHaveBeenCalled();
+    expect(m.accountsLogout).not.toHaveBeenCalled();
+  });
+
+  it('a double submit in the same tick makes ONE sign-in call', async () => {
+    m.accountsLogin.mockResolvedValue(grant('u1'));
+    m.establishApiSession.mockResolvedValue({});
+    const outcome = open();
+    fireEvent.change(screen.getByLabelText('auth.stepUp.password'), {
+      target: { value: 'pw-123456' },
+    });
+    const form = screen.getByRole('dialog');
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await expect(outcome).resolves.toBe('confirmed');
+    expect(m.accountsLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('with nobody signed in the dialog is NOT the host: a step-up settles cancelled at once, no invisible prompt', async () => {
+    m.user = null;
+    render(<StepUpDialog />);
+    await expect(requestStepUp()).resolves.toBe('cancelled');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('when the signed-in user goes away while the prompt is open, it settles cancelled', async () => {
+    const { rerender } = render(<StepUpDialog />);
+    let p!: Promise<string>;
+    act(() => {
+      p = requestStepUp();
+    });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    m.user = null;
+    rerender(<StepUpDialog />);
+    await expect(p).resolves.toBe('cancelled');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

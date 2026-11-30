@@ -207,3 +207,77 @@ describe('STEP_UP_REQUIRED handling', () => {
     }
   });
 });
+
+const jwtFor = (claims: Record<string, unknown>) =>
+  `h.${btoa(JSON.stringify(claims)).replace(/=/g, '')}.s`;
+
+describe('review follow-ups (impersonation, refresh subject, backstop)', () => {
+  it('a "view as" session never gets the prompt: unavailable message, original session untouched, one request', async () => {
+    const { apiPost, registerStepUpHost } = await load();
+    let opened = 0;
+    registerStepUpHost(() => void (opened += 1));
+    localStorage.setItem('accessToken', jwtFor({ sub: 'merchant', impersonatedBy: 'support-1' }));
+    queue.push({ status: 403, body: stale });
+    const res = await apiPost('/stores/s1/staff', {});
+    expect(res.error?.code).toBe('IMPERSONATION_FORBIDDEN');
+    expect(res.error?.message).toBe(ERROR_EN.IMPERSONATION_FORBIDDEN);
+    expect(opened).toBe(0);
+    expect(calls).toHaveLength(1);
+    noLogout();
+  });
+
+  it('a refresh whose identity cookie now belongs to ANOTHER account never re-establishes the Store session', async () => {
+    const { rememberGrant, refreshAccessToken, clearStoredSession } = await load();
+    rememberGrant({ access_token: jwtFor({ sub: 'A' }), expires_at: Date.now() + 900_000 });
+    queue.push({
+      status: 200,
+      body: {
+        success: true,
+        data: { access_token: jwtFor({ sub: 'B' }), expires_at: Date.now() + 900_000 },
+      },
+    });
+    expect(await refreshAccessToken()).toBeNull();
+    expect(calls.filter(c => /\/auth\/session/.test(c.url))).toEqual([]);
+    expect(String(assign.mock.calls[0]?.[0])).toMatch(/^\/login\?.*ended=1$/);
+    clearStoredSession();
+  });
+
+  it('a refresh for the SAME account still establishes the Store session', async () => {
+    const { rememberGrant, refreshAccessToken, clearStoredSession } = await load();
+    rememberGrant({ access_token: jwtFor({ sub: 'A' }), expires_at: Date.now() + 900_000 });
+    queue.push(
+      {
+        status: 200,
+        body: {
+          success: true,
+          data: { access_token: jwtFor({ sub: 'A' }), expires_at: Date.now() + 900_000 },
+        },
+      },
+      { status: 200, body: { success: true, data: { user: { id: 'A' } } } }
+    );
+    expect(await refreshAccessToken()).not.toBeNull();
+    expect(calls.filter(c => /\/auth\/session/.test(c.url))).toHaveLength(1);
+    clearStoredSession();
+  });
+
+  it('a prompt nobody answers settles as cancelled after the backstop, so the next step-up is not stuck', async () => {
+    vi.useFakeTimers();
+    try {
+      const { requestStepUp, registerStepUpHost, STEP_UP_PROMPT_TIMEOUT_MS } = await load();
+      registerStepUpHost(() => undefined); // an invisible dialog that never answers
+      const first = requestStepUp();
+      await vi.advanceTimersByTimeAsync(STEP_UP_PROMPT_TIMEOUT_MS + 1);
+      await expect(first).resolves.toBe('cancelled');
+      const second = requestStepUp(Date.now() + 1);
+      await vi.advanceTimersByTimeAsync(STEP_UP_PROMPT_TIMEOUT_MS + 1);
+      await expect(second).resolves.toBe('cancelled');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('with no host registered it settles cancelled at once', async () => {
+    const { requestStepUp } = await load();
+    await expect(requestStepUp()).resolves.toBe('cancelled');
+  });
+});

@@ -19,6 +19,10 @@ let host: StepUpHost | null = null;
 let inFlight: Promise<StepUpOutcome> | null = null;
 let lastConfirmedAt = 0;
 
+/** Backstop: a prompt nobody answers (dialog gone, tab abandoned) settles as cancelled so later step-ups are never stuck behind it. */
+// pq-allow(unused-export): test seam, imported by lib/__tests__/step-up-required.test.ts
+export const STEP_UP_PROMPT_TIMEOUT_MS = 10 * 60_000;
+
 /** The dialog calls this on mount; the returned function unregisters it. */
 export function registerStepUpHost(h: StepUpHost): () => void {
   host = h;
@@ -39,12 +43,15 @@ export function requestStepUp(startedAt: number = Date.now()): Promise<StepUpOut
   if (!open) return Promise.resolve('cancelled');
   inFlight = new Promise<StepUpOutcome>(resolve => {
     let settled = false;
-    open(outcome => {
+    const settle = (outcome: StepUpOutcome) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       if (outcome === 'confirmed') lastConfirmedAt = Date.now();
       resolve(outcome);
-    });
+    };
+    const timer = setTimeout(() => settle('cancelled'), STEP_UP_PROMPT_TIMEOUT_MS);
+    open(settle);
   }).finally(() => {
     inFlight = null;
   });

@@ -7,7 +7,14 @@
  * Only the signed-in account can be confirmed: the email is the current user's, and the minted token's subject must equal the
  * current user's id before the Store session is replaced.
  */
-import { accountsLogin, accountsLoginMfa, establishApiSession, type AccessGrant } from './accounts';
+import {
+  accountsLogin,
+  accountsLoginMfa,
+  accountsRevokeOwnSession,
+  establishApiSession,
+  type AccessGrant,
+} from './accounts';
+import { tokenSubject } from './token-claims';
 import { markSessionEvidence, rememberGrant } from './api';
 
 export type ReauthStep =
@@ -22,22 +29,13 @@ export class StepUpAccountMismatch extends Error {
   }
 }
 
-/** The `sub` claim of an identity token (read only to compare accounts; the API verifies the signature). */
-function tokenSubject(token: string): string | null {
-  try {
-    const part = token.split('.')[1];
-    if (!part) return null;
-    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
-    const json = atob(b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), '='));
-    const sub = (JSON.parse(json) as { sub?: unknown }).sub;
-    return typeof sub === 'string' ? sub : null;
-  } catch {
-    return null;
-  }
-}
-
 async function finish(grant: AccessGrant, expectedUserId: string): Promise<ReauthStep> {
-  if (tokenSubject(grant.access_token) !== expectedUserId) throw new StepUpAccountMismatch();
+  if (tokenSubject(grant.access_token) !== expectedUserId) {
+    // The identity sign-in already set ITS cookie for the other account. Discard that session (the bearer's own, nothing else)
+    // so no later refresh can re-establish the Store session for it; the Store session was never touched.
+    await accountsRevokeOwnSession(grant.access_token).catch(() => undefined);
+    throw new StepUpAccountMismatch();
+  }
   await establishApiSession(grant.access_token);
   markSessionEvidence();
   rememberGrant(grant);

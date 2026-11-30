@@ -19,6 +19,7 @@ export const ERROR_AR: Record<string, string> = {
   STEP_UP_REQUIRED: 'لأمانك، لازم تأكّد إنك إنت قبل التغيير ده. ماحصلش أي تغيير وإنت لسه داخل.',
   STEP_UP_CONFIRMED_RETRY:
     'اتأكّدنا إنك إنت. دوس على الزرار تاني عشان تكمّل، وكل اللي كتبته لسه موجود.',
+  IMPERSONATION_FORBIDDEN: 'الإجراء ده مش متاح وإنت بتتصفّح بحساب العميل.',
   NOT_FOUND: 'مش لاقيين اللي بتدوّر عليه. ممكن يكون اتمسح أو اتنقل.',
   FORBIDDEN: 'مش مسموحلك تعمل ده. كلّم صاحب المتجر لو محتاج الصلاحية.',
   SERVER_ERROR: 'حصلت مشكلة عندنا. جرّب تاني بعد شوية.',
@@ -37,6 +38,7 @@ export const ERROR_EN: Record<string, string> = {
     'For your security, confirm it is you before this change. Nothing was changed and you are still signed in.',
   STEP_UP_CONFIRMED_RETRY:
     'Confirmed. Press the button once more to finish; everything you typed is still here.',
+  IMPERSONATION_FORBIDDEN: 'This action is not available while you are viewing as another account.',
   NOT_FOUND: 'We could not find what you were looking for. It may have been deleted or moved.',
   FORBIDDEN: 'You are not allowed to do this. Ask the store owner for access.',
   SERVER_ERROR: 'Something went wrong on our side. Try again in a moment.',
