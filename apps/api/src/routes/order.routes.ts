@@ -49,7 +49,7 @@ const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
 import { hasCapturedPayment } from '../services/order-refund-gating';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { auditLog, writeLimiter, exportLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
@@ -190,6 +190,7 @@ router.get(
   requirePermission('orders:read'),
   // SEC-14: the order sheet carries every customer's name, phone and address.
   requirePermission('customers:export'),
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;

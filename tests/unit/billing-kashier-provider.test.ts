@@ -353,7 +353,7 @@ describe('provider selection', () => {
   it('BILLING_PROVIDER=none is the explicit InstaPay-only choice: card billing refuses cleanly', () => {
     expect(() =>
       resolveBillingProviderName({ NODE_ENV: 'production', BILLING_PROVIDER: 'none' })
-    ).toThrow(/Card billing is disabled/);
+    ).toThrow(expect.objectContaining({ statusCode: 409, code: 'CARD_BILLING_DISABLED' }));
     expect(() =>
       assertBillingConfigAtBoot({ NODE_ENV: 'production', BILLING_PROVIDER: 'none' })
     ).not.toThrow();

@@ -42,6 +42,7 @@ import {
   auditLog,
   generateCsrfToken,
   verifyRefreshJwt,
+  exportLimiter,
 } from '../middleware/security';
 import { isPlatformOrigin } from '../lib/cors-cache';
 import { redis } from '../services/redis.service';
@@ -1181,6 +1182,7 @@ router.get(
   '/me/export',
   authenticate,
   rejectAdminOnMerchantOrigin,
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.userId;
