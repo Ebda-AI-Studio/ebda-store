@@ -6395,6 +6395,18 @@
     "roleLabel": "الدور"
   },
   "components": {
+    "unsavedGuard": {
+      "object": "تسيب الصفحة دي؟",
+      "consequence": "فيه تغييرات لسه ما اتحفظتش. لو خرجت دلوقتي هتضيع.",
+      "confirmLabel": "اخرج من غير حفظ"
+    },
+    "undoDelete": {
+      "undo": "تراجع",
+      "restoredTitle": "اتسترجع",
+      "restoredBody": "{name} رجع تاني.",
+      "failedTitle": "ماقدرناش نتراجع",
+      "failedBody": "{name} لسه محذوف. حاول تاني."
+    },
     "commandPalette": {
       "title": "لوحة الأوامر",
       "placeholder": "ابحث في الصفحات والمنتجات والطلبات والعملاء…",

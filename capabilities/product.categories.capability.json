@@ -15,6 +15,7 @@
     "GET/POST /stores/:storeId/categories",
     "PUT .../categories/:id",
     "DELETE .../categories/:id",
+    "POST .../categories/:id/restore",
     "PUT .../categories/reorder",
     "PUT .../categories/:id/products/reorder",
     "PUT .../products/new-arrivals/reorder",
@@ -28,7 +29,7 @@
   "policy": "preview",
   "undo": {
     "class": "reversible",
-    "note": "yes (reorder back); delete = confirm"
+    "note": "yes (reorder back); delete = confirm, then an 8 s Undo (POST .../categories/:id/restore)"
   },
   "helpArticle": "ai-switch-and-category-suggestions",
   "questions": {

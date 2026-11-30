@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 interface StickySaveBarProps {
   /** The form has unsaved changes. The bar renders nothing while this is false. */
@@ -48,15 +48,7 @@ export function StickySaveBar({
 }: StickySaveBarProps) {
   const t = useT('components.stickySaveBar');
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsavedChangesGuard(dirty);
 
   if (!dirty && !persistent) return null;
   return (

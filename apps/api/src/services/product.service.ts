@@ -1499,6 +1499,37 @@ export class ProductService {
     );
   }
 
+  /**
+   * Undo a soft delete (the admin's "Undo" toast). `delete` keeps the row, images and child rows, and the
+   * (storeId, slug) / (storeId, sku) unique keys still hold the deleted row, so clearing `deletedAt` cannot collide
+   * with a newer product. A deleted product stops counting toward `maxProducts`, so the plan ceiling is re-checked.
+   */
+  static async restore(storeId: string, productId: string) {
+    const writer = await storeWriter(storeId);
+    const existing = await writer.product.findFirst({
+      where: { id: productId, storeId, deletedAt: { not: null } },
+      select: { id: true },
+    });
+    if (!existing) throw new AppError(404, 'NOT_FOUND', 'Product not found or not deleted');
+    await assertWithinLimit(storeId, 'maxProducts');
+
+    await writer.product.update({
+      where: { id: productId, storeId },
+      data: { deletedAt: null },
+    });
+
+    await this.invalidateStoreProductCache(storeId);
+    await requestStoreReindex(storeId, 'product-restore');
+    await sendEventAfterCommit(
+      'product.restore',
+      {
+        name: 'product.upserted' as any,
+        data: { storeId, productId, op: 'update', changedFields: ['deletedAt'] },
+      },
+      { ifUnhookable: 'send' }
+    );
+  }
+
   static async updateInventory(storeId: string, productId: string, quantity: number) {
     const before = await this.getById(storeId, productId);
 

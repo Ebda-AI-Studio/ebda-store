@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { useToast } from '@ebda/ui';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { Button } from '@/components/ui/Button';
 import { recommendedSizeTextForTemplate, slugify, type TemplateId } from '@ebda/shared';
 import { arrayMove } from '@dnd-kit/sortable';
@@ -70,6 +71,7 @@ export default function StoreCategoriesPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const { success: toastSuccess, error: showError } = useToast();
+  const { undoableDelete } = useUndoToast();
 
   /** Template of the store — used to show per-theme recommended upload sizes. */
   const [storeTemplate, setStoreTemplate] = useState<TemplateId | undefined>();
@@ -407,7 +409,14 @@ export default function StoreCategoriesPage() {
         `/api/v1/stores/${storeId}/categories/${deleteTarget.id}`
       );
       if (!deleteError) {
-        toastSuccess(t('toastDeletedTitle'), t('toastDeletedBody', { name: deleteTarget.name }));
+        // Categories are soft-deleted: offer a short Undo (POST .../restore).
+        undoableDelete({
+          title: t('toastDeletedTitle'),
+          message: t('toastDeletedBody', { name: deleteTarget.name }),
+          name: deleteTarget.name,
+          restoreEndpoint: `/api/v1/stores/${storeId}/categories/${deleteTarget.id}/restore`,
+          onRestored: fetchCategories,
+        });
         await fetchCategories();
       } else {
         showError(t('errorTitle'), deleteError.message || t('deleteFailed'));

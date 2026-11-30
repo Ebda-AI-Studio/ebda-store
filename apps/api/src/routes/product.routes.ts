@@ -948,6 +948,32 @@ router.delete(
   }
 );
 
+// POST /stores/:storeId/products/:id/restore - Undo a delete (the admin's "Undo" toast)
+router.post(
+  '/:id/restore',
+  authenticate,
+  requirePermission('products:delete'),
+  requireStoreAccess,
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, id } = req.params;
+      await ProductService.restore(storeId, id);
+      await auditLog({
+        action: 'product.restored',
+        userId: req.user!.userId,
+        resourceType: 'product',
+        resourceId: id,
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data: { message: 'Product restored successfully' } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // ===== Product FAQ CRUD =====
 
 const productFaqSchema = z.object({
