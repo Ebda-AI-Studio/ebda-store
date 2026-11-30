@@ -147,6 +147,8 @@
       "loadingSubtitle": "Loading...",
       "notFoundTitle": "Store Not Found",
       "notFoundSubtitle": "The requested store could not be found",
+      "forbiddenTitle": "This page is not available to you",
+      "forbiddenSubtitle": "You are not allowed to do this. Ask the store owner for access.",
       "errorTitle": "Error Loading Store",
       "errorSubtitle": "A network error occurred while loading this store",
       "retry": "Retry",
