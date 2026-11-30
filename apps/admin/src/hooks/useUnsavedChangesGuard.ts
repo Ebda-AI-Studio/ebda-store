@@ -12,6 +12,9 @@ import { useT } from '@/i18n/useT';
  * "Stay" keeps the form; "Leave" proceeds. Programmatic `router.push` calls are NOT intercepted (the app router has no
  * hook for them), so a page that navigates itself after Save simply clears `dirty` first.
  */
+/** The pending "drop the sentinel" timer; a guard that re-arms (autosave toggles `dirty` often) cancels it and reuses the entry. */
+let pendingPop: ReturnType<typeof setTimeout> | null = null;
+
 export function useUnsavedChangesGuard(dirty: boolean): void {
   const t = useT('components.unsavedGuard');
   // Always the latest copy without re-subscribing every listener on each render.
@@ -74,7 +77,13 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
 
     // Back / swipe-back: park one sentinel entry so the first Back lands on a same-URL entry we can intercept.
     const sentinel = { __unsavedGuard: true };
-    window.history.pushState(sentinel, '', window.location.href);
+    if (pendingPop) {
+      clearTimeout(pendingPop);
+      pendingPop = null;
+    }
+    const alreadyParked = (window.history.state as { __unsavedGuard?: boolean } | null)
+      ?.__unsavedGuard;
+    if (!alreadyParked) window.history.pushState(sentinel, '', window.location.href);
     let sentinelActive = true;
     const onPopState = () => {
       if (!sentinelActive || bypass) return;
@@ -97,13 +106,20 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
       window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('click', onClick, true);
       window.removeEventListener('popstate', onPopState);
-      // Saved / reset while the sentinel is still on top: drop it so Back is not a dead press.
-      if (
-        sentinelActive &&
-        (window.history.state as { __unsavedGuard?: boolean } | null)?.__unsavedGuard
-      ) {
-        bypass = true;
-        window.history.back();
+      // Saved / reset while the sentinel is still on top: drop it so Back is not a dead press. Deferred, and only when
+      // the URL did not change: a save that is followed by a navigation (the page switcher) REPLACES the sentinel
+      // entry itself, and a `history.back()` fired first would land that navigation on the previous page.
+      if (sentinelActive) {
+        const startHref = window.location.href;
+        pendingPop = setTimeout(() => {
+          pendingPop = null;
+          if (
+            window.location.href === startHref &&
+            (window.history.state as { __unsavedGuard?: boolean } | null)?.__unsavedGuard
+          ) {
+            window.history.back();
+          }
+        }, 300);
       }
     };
   }, [dirty]);

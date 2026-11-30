@@ -15,6 +15,7 @@
  */
 import { Button } from '@/components/ui/Button';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
+import { ConfirmHost } from '@/hooks/useConfirm';
 import { navItemClasses } from '@/components/ui/tokens';
 import { ResizablePane } from './ResizablePane';
 import { PaneToggleButton } from './PaneToggleButton';
@@ -1309,6 +1310,8 @@ export function BuilderEditor({
           }}
         />
       )}
+      {/* The editor is full-screen (no AdminLayout), so it hosts the confirm dialog the unsaved-changes guard opens. */}
+      <ConfirmHost />
     </div>
   );
 }

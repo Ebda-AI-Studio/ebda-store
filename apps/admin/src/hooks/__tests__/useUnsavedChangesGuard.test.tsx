@@ -83,4 +83,30 @@ describe('useUnsavedChangesGuard', () => {
     fireEvent.click(getByTestId('same'));
     expect(requestConfirm).not.toHaveBeenCalled();
   });
+
+  it('re-arming (autosave toggles dirty) reuses one sentinel entry instead of stacking Back presses', () => {
+    const { rerender } = render(<Probe dirty />);
+    const len = window.history.length;
+    rerender(<Probe dirty={false} />);
+    rerender(<Probe dirty />);
+    rerender(<Probe dirty={false} />);
+    rerender(<Probe dirty />);
+    expect(window.history.length).toBe(len);
+  });
+
+  it('does not pop history when a navigation replaced the entry after the form went clean', () => {
+    vi.useFakeTimers();
+    try {
+      const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+      const { rerender } = render(<Probe dirty />);
+      rerender(<Probe dirty={false} />);
+      // the page switcher: save first, then router.replace to another URL (replaces the sentinel entry)
+      window.history.replaceState({}, '', '/stores/s1/builder?x=1');
+      vi.advanceTimersByTime(400);
+      expect(back).not.toHaveBeenCalled();
+      back.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
