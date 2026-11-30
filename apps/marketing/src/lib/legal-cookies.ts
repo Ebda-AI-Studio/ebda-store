@@ -25,7 +25,7 @@ export const COOKIES_EN: LegalDoc = {
       p: [
         'ebda_consent: remembers your choice on the cookie bar (accept or reject). It is kept for 180 days. Without it we would ask you again on every page.',
         'The merchant dashboard uses cookies and similar browser storage that are needed to sign you in and keep you signed in. They are not used for advertising.',
-        'Our hosting provider adds a web analytics beacon (Cloudflare Web Analytics). It sets no cookies, does not use local storage and does not follow you across sites.',
+        'Our hosting provider adds a privacy-friendly web analytics beacon. It sets no cookies, does not use local storage and does not follow you across sites.',
       ],
     },
     {
@@ -73,7 +73,7 @@ export const COOKIES_AR: LegalDoc = {
       p: [
         'ebda_consent: يحفظ اختيارك في شريط الكوكيز (قبول أو رفض) لمدة 180 يومًا. ومن دونه كنا سنسألك في كل صفحة.',
         'تستخدم لوحة التاجر ملفات وتخزينًا في المتصفح ضروريين لتسجيل دخولك وإبقائك مسجّلًا. ولا تُستخدم في الإعلانات.',
-        'يضيف مزوّد الاستضافة أداة لقياس الزيارات (Cloudflare Web Analytics). ولا تضع هذه الأداة أي ملفات ارتباط ولا تستخدم التخزين المحلي ولا تتتبّعك بين المواقع.',
+        'يضيف مزوّد الاستضافة أداة لقياس الزيارات تحافظ على الخصوصية. ولا تضع هذه الأداة أي ملفات ارتباط ولا تستخدم التخزين المحلي ولا تتتبّعك بين المواقع.',
       ],
     },
     {

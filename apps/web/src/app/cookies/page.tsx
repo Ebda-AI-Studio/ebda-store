@@ -7,7 +7,7 @@ export function generateMetadata(): Promise<Metadata> {
     title: ['Cookie notice', 'إشعار ملفات تعريف الارتباط'],
     description: [
       'The cookies this store sets, which ones are optional, and how to change your choice.',
-      'ملفات تعريف الارتباط التي يضعها هذا المتجر، وأيها اختياري، وكيف تغيّر اختيارك.',
+      'الملفات اللي بيحطها المتجر في متصفحك، والاختياري منها، وإزاي تغيّر اختيارك.',
     ],
   });
 }

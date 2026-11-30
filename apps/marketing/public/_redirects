@@ -95,6 +95,8 @@
 /en/legal/whatsapp-dpa /en/legal/whatsapp-dpa/ 308
 /refund /refund/ 308
 /en/refund /en/refund/ 308
+/cookies /cookies/ 308
+/en/cookies /en/cookies/ 308
 
 # Audit M-164: /pricing and /compare are linked from outside but are Store landing sections. The compare-plans table lives in #pricing.
 # Targets carry the trailing slash (/store/#pricing), so each is ONE hop (public sites audit 2026-11-03, P1-9).
@@ -165,6 +167,8 @@
 /ar/privacy/ /privacy/ 308
 /ar/refund /refund/ 308
 /ar/refund/ /refund/ 308
+/ar/cookies /cookies/ 308
+/ar/cookies/ /cookies/ 308
 /ar/store /store/ 308
 /ar/store/ /store/ 308
 /ar/support /support/ 308
