@@ -667,10 +667,11 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
           409
         );
       // A carrier booking is a parcel (and a paid label) in the world: only a shipment that never became one lets the shopper
-      // cancel and restock. `cancelled`, `failed` and `creation_failed` (the booking never happened) are safe; every other state
-      // (created, picked_up, in_transit, out_for_delivery, delivered, returned) means the merchant must stop the parcel first.
+      // cancel and restock. Safe: `cancelled` and `creation_failed` (the booking never happened). Everything else blocks, including
+      // `failed`, which in the carrier adapters means DELIVERY failed (lost, damaged, undeliverable, awaiting action): the parcel may
+      // still be with the courier, so restocking would create stock that is not on the shelf.
       const live = db.all(
-        "SELECT status FROM shipments WHERE order_id = ? AND status NOT IN ('cancelled', 'failed', 'creation_failed')",
+        "SELECT status FROM shipments WHERE order_id = ? AND status NOT IN ('cancelled', 'creation_failed')",
         [orderId]
       );
       if (live.length > 0)

@@ -564,7 +564,15 @@ describe('cancel codOnly: the shopper cancel decides "every payment is COD and n
       )
       .run(`sh-${status}`, orderId, status);
 
-  it.each(['created', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'returned'])(
+  it.each([
+    'created',
+    'picked_up',
+    'in_transit',
+    'out_for_delivery',
+    'delivered',
+    'returned',
+    'failed',
+  ])(
     'a pending COD order with a %s shipment is NOT cancellable by the shopper (a live parcel / paid label): 409, nothing restocked',
     status => {
       const r = rig();
@@ -577,8 +585,8 @@ describe('cancel codOnly: the shopper cancel decides "every payment is COD and n
     }
   );
 
-  it.each(['cancelled', 'failed', 'creation_failed'])(
-    'a %s shipment (never became a parcel) does not block the shopper cancel',
+  it.each(['cancelled', 'creation_failed'])(
+    'a %s shipment (never became a live parcel) does not block the shopper cancel',
     status => {
       const r = rig();
       const o = placed(r);
@@ -709,5 +717,30 @@ describe('admin manual order shipping on the DO (Ruling T01-SHIP-1): a failed lo
     corruptZone(r);
     const o = r.op('createAdminOrder', admin({ shippingOverride: 2500 }));
     expect(shippingOf(r, o.orderId)).toBe(2500);
+  });
+});
+
+describe('DO storefront checkout shipping failure (Ruling T01-SHIP-1b)', () => {
+  const buyer = (city: string) => ({
+    lines: [{ productId: 'sku', quantity: 1 }],
+    shippingAddress: { name: 'A', phone: '01012345678', city },
+  });
+  it('a corrupt zone row refuses checkout with the retryable SHIPPING_UNAVAILABLE (503) and writes nothing', () => {
+    const r = rig();
+    r.raw.exec(
+      `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', 's1', 'Cairo', '[1,2]', 5000)`
+    );
+    expect(r.code('createOrder', buyer('Cairo'))).toBe('SHIPPING_UNAVAILABLE');
+    expect(r.n(`SELECT count(*) n FROM orders`)).toBe(0);
+    expect(r.n(`SELECT inventory n FROM products`)).toBe(10);
+  });
+  it('bad buyer input (an over-long area) stays INVALID_INPUT, not SHIPPING_UNAVAILABLE', () => {
+    const r = rig();
+    expect(r.code('createOrder', buyer('x'.repeat(300)))).toBe('INVALID_INPUT');
+  });
+  it('a store with no rates still sells at 0 shipping', () => {
+    const r = rig();
+    const o = r.op('createOrder', buyer('Cairo'));
+    expect(r.n(`SELECT shipping n FROM orders WHERE id = '${o.orderId}'`)).toBe(0);
   });
 });
