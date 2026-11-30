@@ -1,29 +1,32 @@
 'use client';
 
 /**
- * The template gallery (plan F44, F58-F61, F25; Ruling EPUX-3): a sheet over the editor, not a mode of the
- * 320px inspector. One tab per built template family, a card per look with its picture, name and one line of who
- * it is for, the current look marked, and a detail panel with the idea, the colours/fonts choice and "Preview on my
- * page". The registry (`LOOKS`, `status`) is the only source of looks, so a template that ships appears here with no
- * edit. The big live preview is the existing one: the proposal is rendered over the merchant's OWN content in the
- * canvas (`/look/preview`), and nothing is written until Apply.
- * Native <dialog>: focus trap, Escape, focus returns to the button that opened it.
+ * The template gallery (brief B6, plan F44/F58-F61/F25, Ruling EPUX-3): a sheet over the editor.
+ * «All» + one tab per built business type, a card per look (the same `LookTabs` / `LookResults` the
+ * onboarding picker uses), the current look marked. The details pane does NOT exist until a look is
+ * picked: before a pick the grid owns the full width (4 columns from 1280 px); a pick slides the pane in
+ * from the end side (mirrored in RTL; a bottom sheet on phones) and the grid returns to 3 columns. The
+ * pane shows what the card does not (the idea, the product page and mobile home crops when shipped, a
+ * demo link) and the keep / reset choice with the one primary button. The registry (`LOOKS`, `status`) is
+ * the only source of looks. The big live preview is the existing one: the proposal is rendered over the
+ * merchant's OWN content in the canvas (`/look/preview`), and nothing is written until Apply.
+ * Native <dialog>: focus trap, Escape (closes the pane first, then the gallery), focus returns to the
+ * button that opened it. Focus moves into the pane on a pick and back to the card when it closes.
  */
 import { Button } from '@/components/ui/Button';
-import { navItemClasses } from '@/components/ui/tokens';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { useLocale } from 'next-intl';
-import {
-  TEMPLATE_FAMILIES,
-  builtLookTemplates,
-  getLook,
-  looksForTemplate,
-  type LookId,
-  type LookTemplate,
-} from '@ebda/shared';
+import { ExternalLink, X } from 'lucide-react';
+import { TEMPLATE_FAMILIES, getLook, type LookId } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { LookResults } from '@/components/looks/LookCard';
+import {
+  LookTabs,
+  defaultPickerTab,
+  pickerTabs,
+  type PickerTab,
+} from '@/components/looks/LookTabs';
 import { useRestoreFocus } from '../_lib/use-restore-focus';
-import { rovingKeyDown } from '../_lib/roving';
 import type { LookDesignChoice } from './LookSwitchPane';
 
 export function TemplateGallery({
@@ -46,26 +49,50 @@ export function TemplateGallery({
     ref.current?.showModal();
   }, []);
 
-  const current = getLook(currentLook);
-  const tabs: LookTemplate[] = [...builtLookTemplates()];
-  if (current && !tabs.includes(current.template)) tabs.push(current.template);
-  const [family, setFamily] = useState<LookTemplate>(() => current?.template ?? tabs[0]!);
+  const tabs = pickerTabs(currentLook);
+  const [tab, setTab] = useState<PickerTab>(() => defaultPickerTab(currentLook));
   const [picked, setPicked] = useState<LookId | null>(null);
   const [design, setDesign] = useState<LookDesignChoice>('keep');
+  const cards = useRef(new Map<string, HTMLButtonElement | null>());
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusPane = useRef(false);
 
-  const familyLabel = (id: LookTemplate) => {
-    const f = TEMPLATE_FAMILIES.find(x => x.id === id);
-    return f ? (locale === 'ar' ? f.labelAr : f.labelEn) : id;
-  };
-  const looks = looksForTemplate(family).filter(l => l.status === 'built' || l.id === currentLook);
   const detail = getLook(picked);
-  const canPreview = !!picked && picked !== currentLook && !busy;
+  const panelId = `${uid}-panel`;
+
+  // Focus moves into the pane when a look is picked (not on every re-render of the same pick).
+  useEffect(() => {
+    if (picked && focusPane.current) {
+      focusPane.current = false;
+      headingRef.current?.focus();
+    }
+  }, [picked]);
+
+  function pick(id: LookId) {
+    focusPane.current = true;
+    setPicked(id);
+    // Picking the same card again: the pane is already open, so put focus into it directly.
+    if (id === picked) {
+      focusPane.current = false;
+      headingRef.current?.focus();
+    }
+  }
+  function closePane() {
+    const was = picked;
+    setPicked(null);
+    if (was) requestAnimationFrame(() => cards.current.get(was)?.focus());
+  }
 
   return (
     <dialog
       ref={ref}
       onClose={onClose}
-      onCancel={onClose}
+      onCancel={e => {
+        if (picked) {
+          e.preventDefault();
+          closePane();
+        } else onClose();
+      }}
       dir={locale === 'ar' ? 'rtl' : 'ltr'}
       aria-labelledby={`${uid}-title`}
       className="m-auto flex max-h-[calc(100dvh-2rem)] w-[min(72rem,calc(100vw-2rem))] flex-col rounded-lg border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60"
@@ -76,153 +103,240 @@ export function TemplateGallery({
           <h2 id={`${uid}-title`} className="text-lg font-semibold">
             {t('galleryTitle')}
           </h2>
-          <p className="mt-1 text-sm text-muted-ink">{t('galleryIntro')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('galleryIntro')}</p>
         </div>
         <Button
           variant="ghost"
-          size="sm"
+          size="icon"
           type="button"
           onClick={onClose}
+          aria-label={t('closeLabel')}
           data-testid="gallery-close"
         >
-          {t('close')}
+          <X className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
         </Button>
       </div>
 
-      <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_20rem] lg:overflow-hidden">
-        <div className="min-w-0 space-y-4 p-5 lg:overflow-y-auto">
-          <div
-            role="tablist"
-            aria-label={t('families')}
-            onKeyDown={e => rovingKeyDown(e, 'tab')}
-            className="flex gap-1 overflow-x-auto rounded-md bg-muted p-1"
-          >
-            {tabs.map(id => (
-              <button
-                key={id}
-                data-ui="nav"
-                type="button"
-                role="tab"
-                id={`${uid}-tab-${id}`}
-                aria-selected={family === id}
-                aria-controls={`${uid}-panel`}
-                tabIndex={family === id ? 0 : -1}
-                onClick={() => setFamily(id)}
-                className={navItemClasses({ kind: 'tab', active: family === id })}
-              >
-                {familyLabel(id)}
-              </button>
-            ))}
-          </div>
-
-          <div
-            id={`${uid}-panel`}
-            role="radiogroup"
-            aria-labelledby={`${uid}-tab-${family}`}
-            className="grid grid-cols-2 gap-4 md:grid-cols-3"
-          >
-            {looks.map(look => {
-              const name = look.name[locale];
-              const isCurrent = look.id === currentLook;
-              const on = picked === look.id;
-              return (
-                <label
-                  key={look.id}
-                  className={`group relative flex cursor-pointer flex-col gap-2 rounded-lg border p-2 transition-colors duration-150 focus-within:ring-2 focus-within:ring-ring motion-reduce:transition-none ${
-                    on ? 'border-primary bg-primary/10' : 'border-border hover:bg-muted/40'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name={`${uid}-look`}
-                    value={look.id}
-                    checked={on}
-                    onChange={() => setPicked(look.id)}
-                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                    aria-label={isCurrent ? `${name}, ${t('currentBadge')}` : name}
-                  />
-                  <span className="relative block">
-                    {/* A fixed first-screen crop (360px wide webp); next/image adds nothing for a static asset. */}
-                    <img
-                      src={`/looks/${look.id}.webp`}
-                      alt=""
-                      width={360}
-                      height={450}
-                      loading="lazy"
-                      decoding="async"
-                      className="aspect-[4/5] w-full rounded-md border border-border bg-muted object-cover object-top"
-                    />
-                    {isCurrent && (
-                      <span className="absolute start-2 top-2 inline-flex h-6 items-center gap-1 rounded-full bg-card px-2 text-xs font-semibold text-primary-ink shadow-sm">
-                        <span aria-hidden="true">✓</span>
-                        {t('currentBadge')}
-                      </span>
-                    )}
-                  </span>
-                  <span className="block text-sm font-semibold">{name}</span>
-                  <span className="block text-xs leading-5 text-muted-ink">
-                    {look.forWhom[locale]}
-                  </span>
-                </label>
-              );
-            })}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="min-w-0 flex-1 space-y-4 overflow-y-auto p-5" data-testid="gallery-grid">
+          <LookTabs
+            tabs={tabs}
+            active={tab}
+            onChange={setTab}
+            locale={locale}
+            idPrefix={uid}
+            panelId={panelId}
+            label={t('families')}
+          />
+          <div id={panelId} role="tabpanel" aria-labelledby={`${uid}-tab-${tab}`}>
+            <LookResults
+              tab={tab}
+              tabs={tabs}
+              locale={locale}
+              keepId={currentLook}
+              currentId={currentLook}
+              pickedId={picked}
+              onPick={pick}
+              wide={!detail}
+              cardRef={(id, el) => cards.current.set(id, el)}
+            />
           </div>
         </div>
 
-        <aside
-          aria-label={t('detailLabel')}
-          className="space-y-4 border-t border-border bg-background p-5 lg:overflow-y-auto lg:border-s lg:border-t-0"
-          data-testid="gallery-detail"
-        >
-          {detail ? (
-            <>
-              <img
-                src={`/looks/${detail.id}.webp`}
-                alt=""
-                width={360}
-                height={450}
-                className="mx-auto aspect-[4/5] w-full max-w-[16rem] rounded-md border border-border object-cover object-top"
-              />
-              <div>
-                <h3 className="text-base font-semibold">{detail.name[locale]}</h3>
-                <p className="mt-1 text-sm text-muted-ink">{detail.idea[locale]}</p>
-              </div>
-              <fieldset className="space-y-1" disabled={busy}>
-                <legend className="mb-1 text-sm font-medium">{t('design')}</legend>
-                {(['keep', 'reset'] as const).map(k => (
-                  <label
-                    key={k}
-                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-border px-3 text-sm sm:min-h-10"
-                  >
-                    <input
-                      type="radio"
-                      name={`${uid}-design`}
-                      checked={design === k}
-                      onChange={() => setDesign(k)}
-                    />
-                    <span>{t(k)}</span>
-                  </label>
-                ))}
-              </fieldset>
-              <Button
-                type="button"
-                className="w-full font-semibold"
-                disabled={!canPreview}
-                onClick={() => picked && onPreview(picked, design)}
-                data-testid="look-preview"
-              >
-                {busy ? t('previewing') : t('previewCta')}
-              </Button>
-              {picked === currentLook && (
-                <p className="text-sm text-muted-ink">{t('alreadyCurrent')}</p>
-              )}
-              <p className="text-sm leading-5 text-muted-ink">{t('previewNote')}</p>
-            </>
-          ) : (
-            <p className="text-sm text-muted-ink">{t('pickPrompt')}</p>
-          )}
-        </aside>
+        {detail && (
+          <DetailPane
+            key="pane"
+            look={detail}
+            locale={locale}
+            uid={uid}
+            current={detail.id === currentLook}
+            busy={busy}
+            design={design}
+            onDesign={setDesign}
+            onTry={() => !busy && onPreview(detail.id, design)}
+            onClose={closePane}
+            headingRef={headingRef}
+          />
+        )}
       </div>
     </dialog>
+  );
+}
+
+function DetailPane({
+  look,
+  locale,
+  uid,
+  current,
+  busy,
+  design,
+  onDesign,
+  onTry,
+  onClose,
+  headingRef,
+}: {
+  look: NonNullable<ReturnType<typeof getLook>>;
+  locale: 'ar' | 'en';
+  uid: string;
+  current: boolean;
+  busy: boolean;
+  design: LookDesignChoice;
+  onDesign: (d: LookDesignChoice) => void;
+  onTry: () => void;
+  onClose: () => void;
+  headingRef: RefObject<HTMLHeadingElement>;
+}) {
+  const t = useT('builder.look');
+  const family = TEMPLATE_FAMILIES.find(f => f.id === look.template);
+  const [entered, setEntered] = useState(false);
+  const swipe = useRef<number | null>(null);
+  // Mounted off-screen, then slid in on the next frame (transform + opacity only; instant under reduced motion).
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setEntered(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  const onDown = (e: PointerEvent) => {
+    swipe.current = e.clientY;
+  };
+  const onUp = (e: PointerEvent) => {
+    if (swipe.current !== null && e.clientY - swipe.current > 48) onClose();
+    swipe.current = null;
+  };
+
+  return (
+    <>
+      {/* Phones: the dim backdrop behind the sheet; a tap closes it. */}
+      <button
+        data-ui="handle"
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 z-10 bg-black/40 lg:hidden"
+      />
+      <aside
+        aria-label={t('detailLabel')}
+        data-testid="gallery-detail"
+        data-entered={entered}
+        className={`flex min-h-0 flex-col overflow-y-auto bg-card transition-[transform,opacity] duration-[250ms] ease-[var(--ebda-ease)] motion-reduce:translate-x-0 motion-reduce:translate-y-0 motion-reduce:opacity-100 motion-reduce:transition-none max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:max-h-[85dvh] max-lg:rounded-t-lg max-lg:border-t max-lg:border-border max-lg:shadow-xl lg:w-80 lg:shrink-0 lg:border-s lg:border-border lg:bg-background ${
+          entered
+            ? 'translate-y-0 opacity-100 lg:translate-x-0'
+            : 'max-lg:translate-y-full lg:translate-x-full lg:rtl:-translate-x-full opacity-0'
+        }`}
+      >
+        <button
+          data-ui="handle"
+          type="button"
+          onPointerDown={onDown}
+          onPointerUp={onUp}
+          onClick={onClose}
+          aria-label={t('closeLabel')}
+          className="flex h-11 w-full shrink-0 touch-none items-center justify-center lg:hidden"
+        >
+          <span className="h-1.5 w-12 rounded-full bg-muted-foreground/30" />
+        </button>
+        <div className="space-y-4 p-5 max-lg:pt-0">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3
+                ref={headingRef}
+                tabIndex={-1}
+                className="text-lg font-semibold text-foreground focus:outline-none"
+              >
+                {look.name[locale]}
+              </h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {family ? (locale === 'ar' ? family.verticalAr : family.verticalEn) : ''}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              type="button"
+              onClick={onClose}
+              aria-label={t('closeLabel')}
+              className="-me-2 max-lg:hidden"
+              data-testid="pane-close"
+            >
+              <X className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+            </Button>
+          </div>
+
+          <p className="line-clamp-4 text-sm text-foreground">{look.idea[locale]}</p>
+
+          {look.paneCrops && (
+            <div className="grid grid-cols-2 gap-2">
+              {(['product', 'mobile'] as const).map(kind => (
+                <img
+                  key={kind}
+                  src={`/looks/${look.id}-${kind}.webp`}
+                  alt={t(kind === 'product' ? 'cropProduct' : 'cropMobile')}
+                  loading="lazy"
+                  decoding="async"
+                  className="aspect-[4/5] w-full rounded-md border border-border bg-muted object-cover object-top"
+                />
+              ))}
+            </div>
+          )}
+
+          {look.demoUrl && (
+            <a
+              href={look.demoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-1.5 text-sm text-primary-ink underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              {t('demoLink')}
+              <ExternalLink
+                className="h-4 w-4"
+                strokeWidth={1.75}
+                aria-hidden="true"
+                data-testid="demo-icon"
+              />
+            </a>
+          )}
+
+          <fieldset className="space-y-1" disabled={busy}>
+            <legend className="mb-1 text-sm font-medium text-foreground">
+              {t('galleryDesign')}
+            </legend>
+            {(['keep', 'reset'] as const).map(k => (
+              <label
+                key={k}
+                className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-border px-3 text-sm sm:min-h-10"
+              >
+                <input
+                  type="radio"
+                  className="accent-primary"
+                  name={`${uid}-design`}
+                  checked={design === k}
+                  onChange={() => onDesign(k)}
+                />
+                <span>{t(k === 'keep' ? 'galleryKeep' : 'galleryReset')}</span>
+              </label>
+            ))}
+          </fieldset>
+
+          {current ? (
+            <p className="text-sm text-muted-foreground" data-testid="pane-current">
+              {t('thisIsCurrent')}
+            </p>
+          ) : (
+            <Button
+              type="button"
+              size="lg"
+              className="w-full font-semibold"
+              aria-busy={busy || undefined}
+              onClick={onTry}
+              data-testid="look-preview"
+            >
+              {busy ? t('previewing') : t('tryCta')}
+            </Button>
+          )}
+          <p className="text-sm text-muted-foreground">{t('nothingChanges')}</p>
+        </div>
+      </aside>
+    </>
   );
 }

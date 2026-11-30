@@ -4,7 +4,7 @@ import { cleanup, render, screen, fireEvent, within } from '@testing-library/rea
 import { LOOKS, builtLookTemplates, builtLooks, getLook } from '@ebda/shared';
 import { LookPicker } from './LookPicker';
 
-vi.mock('../../i18n/useT', () => ({
+vi.mock('@/i18n/useT', () => ({
   useT: () => Object.assign((key: string) => key, { has: () => true }),
 }));
 
@@ -18,24 +18,29 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
   it('renders one tab per BUILT template, in registry order, with the registry labels', () => {
     render(<LookPicker value={null} onChange={() => {}} locale="en" />);
     expect(screen.getByRole('tablist')).toBeTruthy();
-    expect(tabs()).toHaveLength(builtLookTemplates().length);
-    expect(tabs()[0]!.textContent).toBe('Qamar');
-    expect(tabs().map(t => t.textContent)).toContain('Souq');
-    expect(tabs().map(t => t.textContent)).toContain('Jasmine');
-    expect(tabs().map(t => t.textContent)).toContain('Lamma');
-    // Phase B5: Dahab is built, and last (Ruling B5-25: Qamar stays the default first tab).
-    expect(tabs().map(t => t.textContent)).toEqual(['Qamar', 'Souq', 'Jasmine', 'Lamma', 'Dahab']);
-    expect(activeTab()).toBe(tabs()[0]);
+    expect(tabs()).toHaveLength(builtLookTemplates().length + 1);
+    // Brief B6: «All» first, then the business-type tabs (tabEn), registry order (Qamar stays first).
+    expect(tabs().map(t => t.textContent)).toEqual([
+      'tabAll',
+      'Fashion',
+      'Retail and electronics',
+      'Beauty',
+      'Food',
+      'Jewellery',
+    ]);
+    expect(activeTab()).toBe(tabs()[0]); // no look yet: All
   });
 
   it('offers only built looks under the active tab', () => {
     render(<LookPicker value={null} onChange={() => {}} locale="en" />);
+    expect(screen.getAllByRole('radio')).toHaveLength(builtLooks().length); // All
+    fireEvent.click(screen.getByRole('tab', { name: 'Fashion' }));
     const built = builtLooks().filter(l => l.template === FIRST);
     expect(screen.getAllByRole('radio')).toHaveLength(built.length);
     for (const l of built) {
       const card = screen.getByRole('radio', { name: new RegExp(l.name.en) });
       expect(within(card).getByText(l.forWhom.en)).toBeTruthy();
-      expect(within(card).getByText(l.idea.en)).toBeTruthy();
+      expect(within(card).getByText('familyLine')).toBeTruthy();
     }
   });
 
@@ -45,7 +50,6 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
     const l = builtLooks()[0]!;
     const card = screen.getByRole('radio', { name: new RegExp(l.name.ar) });
     expect(within(card).getByText(l.forWhom.ar)).toBeTruthy();
-    expect(within(card).getByText(l.idea.ar)).toBeTruthy();
   });
 
   it('tabs control a tabpanel that wraps the radiogroup and is labelled by the active tab', () => {
@@ -53,7 +57,7 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
     const panel = screen.getByRole('tabpanel');
     expect(activeTab().getAttribute('aria-controls')).toBe(panel.id);
     expect(panel.getAttribute('aria-labelledby')).toBe(activeTab().id);
-    expect(within(panel).getByRole('radiogroup')).toBeTruthy();
+    expect(within(panel).getAllByRole('radiogroup').length).toBeGreaterThan(0);
   });
 
   it('is LTR in English', () => {
@@ -71,7 +75,7 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
 
   it('opens on the tab of the current value and marks it checked', () => {
     render(<LookPicker value="qamar.vitrine" onChange={() => {}} locale="en" />);
-    expect(activeTab().textContent).toBe('Qamar');
+    expect(activeTab().textContent).toBe('Fashion');
     const l = getLook('qamar.vitrine')!;
     expect(
       screen.getByRole('radio', { name: new RegExp(l.name.en) }).getAttribute('aria-checked')
@@ -97,23 +101,25 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
           .getByRole('radio', { name: new RegExp(current.name.en) })
           .getAttribute('aria-checked')
       ).toBe('true');
-      expect(tabs()).toHaveLength(builtTemplates);
+      expect(tabs()).toHaveLength(builtTemplates + 1);
     } finally {
       (current as { status: string }).status = before;
     }
   });
 
-  it('every look thumbnail has alt text equal to the look name, on every tab', () => {
+  it('every look thumbnail is decorative (the card text names it) and points at its look, on every tab', () => {
     render(<LookPicker value={null} onChange={() => {}} locale="ar" />);
     for (let i = 0; i < tabs().length; i++) {
       fireEvent.click(tabs()[i]!);
-      const imgs = screen.getAllByRole('img');
-      expect(imgs.length).toBeGreaterThan(0);
-      for (const img of imgs) {
-        const look = LOOKS.find(l => l.name.ar === img.getAttribute('alt'));
-        expect(look, `alt ${img.getAttribute('alt')}`).toBeTruthy();
-        expect(look!.status).toBe('built');
-        expect(img.getAttribute('src')).toBe(`/looks/${look!.id}.webp`);
+      const cards = screen.getAllByRole('radio');
+      expect(cards.length).toBeGreaterThan(0);
+      for (const c of cards) {
+        const look = LOOKS.find(l => l.id === c.getAttribute('data-look'))!;
+        expect(look.status).toBe('built');
+        expect(c.textContent).toContain(look.name.ar);
+        const img = c.querySelector('img')!;
+        expect(img.getAttribute('alt')).toBe('');
+        expect(img.getAttribute('src')).toBe(`/looks/${look.id}.webp`);
       }
     }
   });
@@ -126,12 +132,12 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
     try {
       dahab.forEach(l => ((l as { status: string }).status = 'designed'));
       render(<LookPicker value={null} onChange={() => {}} locale="en" />);
-      expect(screen.queryByRole('tab', { name: 'Dahab' })).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'Jewellery' })).toBeNull();
       cleanup();
       (dahab[0] as { status: string }).status = 'built';
       render(<LookPicker value={null} onChange={() => {}} locale="en" />);
-      expect(screen.getByRole('tab', { name: 'Dahab' })).toBeTruthy();
-      expect(tabs()).toHaveLength(builtLookTemplates().length);
+      expect(screen.getByRole('tab', { name: 'Jewellery' })).toBeTruthy();
+      expect(tabs()).toHaveLength(builtLookTemplates().length + 1);
     } finally {
       dahab.forEach((l, i) => ((l as { status: string }).status = before[i]!));
     }

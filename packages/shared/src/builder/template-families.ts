@@ -24,6 +24,12 @@ export interface TemplateFamily {
   labelAr: string;
   verticalEn: string;
   verticalAr: string;
+  /**
+   * The short business-type label the template picker's tabs show (brief B6, single source: the admin
+   * gallery and the onboarding picker both read it). `verticalEn/Ar` is the longer description.
+   */
+  tabEn: string;
+  tabAr: string;
   /** Registry section types the family composes, in page order. */
   sectionTypes: readonly string[];
   /** Section types it needs that are not in the registry yet (empty since Phase 2). */
@@ -39,6 +45,8 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
     labelAr: 'سوق',
     verticalEn: 'General retail and electronics',
     verticalAr: 'متجر عام وإلكترونيات',
+    tabEn: 'Retail and electronics',
+    tabAr: 'تجزئة وإلكترونيات',
     sectionTypes: [
       'announcement',
       'header',
@@ -61,6 +69,8 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
     labelAr: 'دهب',
     verticalEn: 'Jewellery and handmade',
     verticalAr: 'مجوهرات ومشغولات يدوية',
+    tabEn: 'Jewellery',
+    tabAr: 'مجوهرات',
     // Phase 3 pilot (2026-10-07): the first family built to completion, with
     // its own component skin (`TemplateId` 'dahab') and theme defaults
     // (`TEMPLATE_THEMES.dahab`). docs/ebda/templates/dahab.md.
@@ -93,6 +103,8 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
     labelAr: 'قمر',
     verticalEn: 'Fashion and boutiques',
     verticalAr: 'أزياء وبوتيكات',
+    tabEn: 'Fashion',
+    tabAr: 'أزياء',
     sectionTypes: [
       'header',
       'hero',
@@ -112,6 +124,8 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
     labelAr: 'لمّة',
     verticalEn: 'Food and home kitchens',
     verticalAr: 'أكل ومطبخ بيتي',
+    tabEn: 'Food',
+    tabAr: 'أكل',
     sectionTypes: [
       'announcement',
       'header',
@@ -135,6 +149,8 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
     labelAr: 'ياسمين',
     verticalEn: 'Beauty and skincare',
     verticalAr: 'جمال وعناية بالبشرة',
+    tabEn: 'Beauty',
+    tabAr: 'جمال وعناية',
     sectionTypes: [
       'hero',
       'category-grid',
