@@ -1,4 +1,4 @@
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { resolvedStoreId } from '../utils/resolved-store';
 import { trustedSsrRequests } from '../cf/ssr-client-ip';
@@ -111,4 +111,29 @@ export function ssrWithinLocalBudget(req: Request): boolean {
   const cold = !ipHot && !tenantHot;
   decided.set(real, cold);
   return cold;
+}
+
+/**
+ * Ruling DO-BUDGET-2b: cap for storefront renders with NO shopper (background revalidation) whose v2 `none` signature verified.
+ * One bucket per store host (the signed `x-store-domain`; host-less signed reads share `nohost`), fixed 60 s window, in memory
+ * per isolate: 600/min/isolate (10/s, a store revalidating many pages at once stays under it; a runaway loop does not).
+ * Never keyed on the egress address (every store shares it) and never exempt. Residual: N isolates each allow the cap.
+ */
+export const SSR_BACKGROUND_PER_STORE_CAP = 600;
+export function ssrBackgroundOverCap(host: string | undefined): boolean {
+  return bump(
+    `bg:${(host ?? '').toLowerCase().slice(0, 253) || 'nohost'}`,
+    SSR_BACKGROUND_PER_STORE_CAP
+  );
+}
+
+/** Answers 429 (true) when this verified no-shopper render's store bucket is over its cap. Called from app.ts (Workers only). */
+export function applySsrBackgroundLimit(req: Request, res: Response): boolean {
+  if (!ssrBackgroundOverCap(req.headers['x-store-domain'] as string | undefined)) return false;
+  res.setHeader('Retry-After', '60');
+  res.status(429).json({
+    success: false,
+    error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+  });
+  return true;
 }

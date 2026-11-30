@@ -18,7 +18,7 @@ import { isIP } from '../lib/safe-fetch';
 export const CLIENT_IP_HEADER = 'x-ebda-client-ip';
 export const SSR_AUTH_HEADER = 'x-ebda-ssr-auth';
 /** Signed by the storefront for a render with no shopper behind it (background revalidation): no per-address bucket. */
-/** Retired (DO-BUDGET-2): `none` is no longer honoured, an unknown client address gets full limiting. */
+/** v1 `none` is retired (DO-BUDGET-2). Only the v2 signature over `none` is believed, and only as a per-store bucket (DO-BUDGET-2b). */
 export const NO_SHOPPER_ADDRESS = 'none';
 /** v2: ts.hex(HMAC(HKDF(REVALIDATE_SECRET, info), method|path+query|store host|address|ts)); the only thing that grants {@link TRUSTED_SSR_HEADER}. */
 export const SSR_V2_HEADER = 'x-ebda-ssr-v2';
@@ -38,6 +38,12 @@ export const NO_CLIENT_ADDRESS_HEADER = 'x-ebda-no-client-address';
 export const TRUSTED_SSR_HEADER = 'x-ebda-trusted-ssr';
 /** Express requests whose storefront signature verified (set by app.ts from {@link TRUSTED_SSR_HEADER}, Workers only). */
 export const trustedSsrRequests = new WeakSet<object>();
+/**
+ * Ruling DO-BUDGET-2b: set by this module ONLY when a v2 signature over the address `none` verified (a storefront render with no
+ * shopper: background revalidation). app.ts deletes it and charges the request to its store's own bucket
+ * (`ssrBackgroundOverCap`, middleware/public-limiter-keys.ts), never to the egress address every store shares, never exempt.
+ */
+export const SSR_BACKGROUND_HEADER = 'x-ebda-ssr-background';
 const SIGNING_CONTEXT = 'ebda-ssr-client-ip.v1\n';
 const PUBLIC_PREFIX = '/api/v1/public';
 
@@ -200,6 +206,7 @@ export async function resolveClientAddress(
   headers.delete(NO_CLIENT_ADDRESS_HEADER);
   headers.delete(TRUSTED_SSR_HEADER);
   headers.delete(SSR_V2_HEADER);
+  headers.delete(SSR_BACKGROUND_HEADER);
   const v2 = incoming.headers.get(SSR_V2_HEADER)?.trim() ?? '';
   const url = new URL(incoming.url);
 
@@ -235,7 +242,32 @@ export async function resolveClientAddress(
       // a WebCrypto failure is a "no": the address Cloudflare saw stands
     }
   }
+  if (
+    !claimed &&
+    v2 &&
+    typeof secret === 'string' &&
+    secret.length > 0 &&
+    isForwardableRead(incoming.method, url.pathname)
+  ) {
+    try {
+      // No shopper: the v2 marker signs the literal address `none`. The egress address Cloudflare saw is NOT used as a key.
+      if (
+        await verifySsrV2(secret, v2, {
+          method: incoming.method,
+          pathAndQuery: url.pathname + url.search,
+          host: incoming.headers.get('x-store-domain') ?? '',
+          ip: NO_SHOPPER_ADDRESS,
+        })
+      ) {
+        ip = null;
+        headers.set(SSR_BACKGROUND_HEADER, '1');
+      }
+    } catch {
+      // a "no": today's fallback (the address Cloudflare saw) stands
+    }
+  }
   const hadInternal =
+    incoming.headers.has(SSR_BACKGROUND_HEADER) ||
     incoming.headers.has(CLIENT_IP_HEADER) ||
     incoming.headers.has(SSR_AUTH_HEADER) ||
     incoming.headers.has(NO_CLIENT_ADDRESS_HEADER) ||

@@ -15,6 +15,7 @@ import {
   CLIENT_IP_HEADER,
   NO_CLIENT_ADDRESS_HEADER,
   SSR_AUTH_HEADER,
+  SSR_BACKGROUND_HEADER,
   SSR_FORWARD_ROUTES,
   SSR_V2_HEADER,
   TRUSTED_SSR_HEADER,
@@ -25,7 +26,13 @@ import {
   shouldWarnNoSecret,
 } from '@api/cf/ssr-client-ip';
 import { publicLimiter, storeResolveLimiter } from '@api/middleware/security';
-import { isTrustedSsr, ssrWithinLocalBudget } from '@api/middleware/public-limiter-keys';
+import {
+  SSR_BACKGROUND_PER_STORE_CAP,
+  applySsrBackgroundLimit,
+  isTrustedSsr,
+  ssrBackgroundOverCap,
+  ssrWithinLocalBudget,
+} from '@api/middleware/public-limiter-keys';
 import {
   __resetForTests as resetStorefront,
   installApiFetchForwarding,
@@ -263,7 +270,7 @@ describe('storefront: API-origin fetches carry the signed shopper address (apps/
     expect(await arrive('/api/v1/public/products?page=3', SECRET)).toBe(false);
   });
 
-  it('adds neither header with no secret; with no shopper address it forwards nothing', async () => {
+  it('adds neither header with no secret; with no shopper address it forwards only a v2 `none` marker (no address, no v1)', async () => {
     const withIp = new Request('https://storedemo.ebda.app/', {
       headers: { 'cf-connecting-ip': '203.0.113.7' },
     });
@@ -272,8 +279,10 @@ describe('storefront: API-origin fetches carry the signed shopper address (apps/
     await withClientAddress(noIp, SECRET, () => fetch(`${API}/api/v1/public/store/resolve`));
     expect(seen[0].headers.has(CLIENT_IP_HEADER)).toBe(false);
     expect(seen[0].headers.has(SSR_AUTH_HEADER)).toBe(false);
+    expect(seen[0].headers.has(SSR_V2_HEADER)).toBe(false); // no secret: nothing signed
     expect(seen[1].headers.has(CLIENT_IP_HEADER)).toBe(false);
     expect(seen[1].headers.has(SSR_AUTH_HEADER)).toBe(false);
+    expect(seen[1].headers.has(SSR_V2_HEADER)).toBe(true);
   });
 
   it('does not follow a redirect with the signed headers unless the caller asked to', async () => {
@@ -380,6 +389,14 @@ describe('limiters key on the resolved address (real storefront wrapper -> API r
       next();
     });
     app.set('trust proxy', 1); // as the Worker's Express: X-Forwarded-For is set by worker.ts only
+    // app.ts: a verified no-shopper render is limited per store (Ruling DO-BUDGET-2b).
+    app.use((req, res, next) => {
+      if (req.headers[SSR_BACKGROUND_HEADER] !== undefined) {
+        delete req.headers[SSR_BACKGROUND_HEADER];
+        if (applySsrBackgroundLimit(req, res)) return;
+      }
+      next();
+    });
     // app.ts: the Worker's no-address marker leaves req.ip empty (workers-test/search-limiter-key.test.ts proves the
     // whole chain on workerd).
     app.use((req, _res, next) => {
@@ -406,6 +423,10 @@ describe('limiters key on the resolved address (real storefront wrapper -> API r
       const xff = request.headers.get('x-forwarded-for');
       const marker = request.headers.get(NO_CLIENT_ADDRESS_HEADER);
       const out: Record<string, string> = {};
+      const storeDomain = request.headers.get('x-store-domain');
+      if (storeDomain) out['x-store-domain'] = storeDomain;
+      const bg = request.headers.get(SSR_BACKGROUND_HEADER);
+      if (bg) out[SSR_BACKGROUND_HEADER] = bg;
       if (xff) out['x-forwarded-for'] = xff;
       if (marker) out[NO_CLIENT_ADDRESS_HEADER] = marker;
       return realFetch(base + new URL(url).pathname, { headers: out });
@@ -419,10 +440,16 @@ describe('limiters key on the resolved address (real storefront wrapper -> API r
   });
 
   /** One server-side API fetch made while rendering for `shopper` (null = no shopper: background revalidation). */
-  async function renderFor(shopper: string | null, path: string): Promise<Response> {
+  async function renderFor(
+    shopper: string | null,
+    path: string,
+    host = 'storedemo.ebda.app'
+  ): Promise<Response> {
     const headers: Record<string, string> = shopper ? { 'cf-connecting-ip': shopper } : {};
     const incoming = new Request('https://storedemo.ebda.app/', { headers });
-    return withClientAddress(incoming, SECRET, () => fetch(`${API}${path}`));
+    return withClientAddress(incoming, SECRET, () =>
+      fetch(`${API}${path}`, { headers: { 'x-store-domain': host } })
+    );
   }
   const remaining = (r: Response) => Number(r.headers.get('ratelimit-remaining'));
 
@@ -443,12 +470,16 @@ describe('limiters key on the resolved address (real storefront wrapper -> API r
     expect((await renderFor('203.0.113.62', '/api/v1/public/store/resolve')).status).toBe(200);
   });
 
-  it('a storefront render with no shopper is fully limited (counted in the storefront egress bucket, never exempt)', async () => {
-    const statuses: number[] = [];
-    for (let i = 0; i < 31; i++)
-      statuses.push((await renderFor(null, '/api/v1/public/store/resolve')).status);
-    expect(statuses.slice(0, 30).every(c => c === 200)).toBe(true);
-    expect(statuses[30]).toBe(429);
+  it('background renders of store A never throttle store B: 100 resolves for A, then B is still served (not one shared egress bucket)', async () => {
+    const a: number[] = [];
+    for (let i = 0; i < 100; i++)
+      a.push((await renderFor(null, '/api/v1/public/store/resolve', 'bg-a.ebda.app')).status);
+    expect(a.every(c => c === 200)).toBe(true); // the old behaviour 429'd the 31st
+    expect((await renderFor(null, '/api/v1/public/store/resolve', 'bg-b.ebda.app')).status).toBe(
+      200
+    );
+    // and a shopper's own bucket is untouched by background traffic
+    expect((await renderFor('203.0.113.77', '/api/v1/public/store/resolve')).status).toBe(200);
   });
 
   it.each([
@@ -620,6 +651,101 @@ describe('Ruling DO-BUDGET-2 (v2): only a fresh, request-bound, derived-key sign
       'other-secret'
     );
     expect(trusted(r)).toBe(false);
+  });
+
+  describe('Ruling DO-BUDGET-2b: a render with no shopper is charged to its own store', () => {
+    // `none` is the signed address of a render with no shopper; the API sees only the egress address and the v2 header.
+    const bg = async (
+      sig: string | null,
+      o: { host?: string; path?: string; method?: string } = {}
+    ) => {
+      const h: Record<string, string> = {
+        'cf-connecting-ip': WORKER_EGRESS,
+        'x-store-domain': o.host ?? HOST,
+      };
+      if (sig) h[SSR_V2_HEADER] = sig;
+      return resolveClientAddress(apiRequest(o.path ?? path, h, o.method ?? 'GET'), SECRET);
+    };
+    const isBg = (r: { request: Request }) => r.request.headers.get(SSR_BACKGROUND_HEADER) === '1';
+
+    it('a fresh signed `none` marker has NO address (never the egress address) and is marked for the per-store bucket, not trusted', async () => {
+      const r = await bg(await v2({ ip: 'none' }));
+      expect(isBg(r)).toBe(true);
+      expect(r).toMatchObject({ ip: null, forwarded: false });
+      expect(r.request.headers.get(NO_CLIENT_ADDRESS_HEADER)).toBe('1');
+      expect(r.request.headers.has('x-forwarded-for')).toBe(false);
+      expect(trusted(r)).toBe(false); // never the exempt/local-budget path
+      expect(r.request.headers.has(SSR_V2_HEADER)).toBe(false);
+    });
+
+    it("unsigned, wrongly signed or forged no-IP requests do not get the per-store bucket (today's egress fallback)", async () => {
+      for (const sig of [
+        null,
+        'garbage',
+        `${Date.now()}.${'0'.repeat(64)}`,
+        await v2({ ip: addr }), // a shopper signature is not a `none` signature
+      ]) {
+        const r = await bg(sig);
+        expect(isBg(r)).toBe(false);
+        expect(r).toMatchObject({ ip: WORKER_EGRESS, forwarded: false });
+      }
+      // a typed marker header is stripped, never believed
+      const typed = await resolveClientAddress(
+        apiRequest(path, { 'cf-connecting-ip': WORKER_EGRESS, [SSR_BACKGROUND_HEADER]: '1' }),
+        SECRET
+      );
+      expect(isBg(typed)).toBe(false);
+      expect(typed.ip).toBe(WORKER_EGRESS);
+      // v1 `none` (the retired replayable bypass) is not a background marker either
+      const v1none = await resolveClientAddress(
+        apiRequest(path, {
+          'cf-connecting-ip': WORKER_EGRESS,
+          [CLIENT_IP_HEADER]: 'none',
+          [SSR_AUTH_HEADER]: await signClientIp(SECRET, 'none'),
+        }),
+        SECRET
+      );
+      expect(isBg(v1none)).toBe(false);
+    });
+
+    it('is bound to path, method, store host and secret; other requests never get the bucket', async () => {
+      const sig = await v2({ ip: 'none' });
+      expect(isBg(await bg(sig, { path: '/api/v1/public/products' }))).toBe(false);
+      expect(isBg(await bg(sig, { host: 'other.ebda.app' }))).toBe(false);
+      expect(isBg(await bg(sig, { method: 'POST' }))).toBe(false);
+      expect(
+        isBg(
+          await resolveClientAddress(
+            apiRequest(path, { 'x-store-domain': HOST, [SSR_V2_HEADER]: sig }),
+            undefined
+          )
+        )
+      ).toBe(false);
+    });
+
+    it('replay: valid at -59 s, rejected at -61 s and for a future stamp', async () => {
+      expect(isBg(await bg(await v2({ ip: 'none' }, Date.now() - 59_000)))).toBe(true);
+      expect(isBg(await bg(await v2({ ip: 'none' }, Date.now() - 61_000)))).toBe(false);
+      expect(isBg(await bg(await v2({ ip: 'none' }, Date.now() + 61_000)))).toBe(false);
+    });
+
+    it('the per-store cap limits (never unlimited), per host, and answers 429 with Retry-After', () => {
+      const host = `cap-${Math.random()}.ebda.app`;
+      let over = 0;
+      for (let i = 0; i < SSR_BACKGROUND_PER_STORE_CAP; i++) if (ssrBackgroundOverCap(host)) over++;
+      expect(over).toBe(0);
+      expect(ssrBackgroundOverCap(host)).toBe(true);
+      expect(ssrBackgroundOverCap(`${host}.other`)).toBe(false); // another store is untouched
+      const headers: Record<string, string> = {};
+      const res = {
+        setHeader: (k: string, v: string) => void (headers[k] = v),
+        status: (c: number) => ({ json: () => void (headers.status = String(c)) }),
+      };
+      expect(
+        applySsrBackgroundLimit({ headers: { 'x-store-domain': host } } as never, res as never)
+      ).toBe(true);
+      expect(headers).toMatchObject({ 'Retry-After': '60', status: '429' });
+    });
   });
 
   it('isTrustedSsr is WeakSet membership: a header on the Express request means nothing', () => {

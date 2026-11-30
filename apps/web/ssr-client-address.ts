@@ -22,7 +22,8 @@ const SIGNING_CONTEXT = 'ebda-ssr-client-ip.v1\n';
 const NEXT_PATCH_SYMBOL = Symbol.for('next-patch');
 
 interface Forward {
-  ip: string;
+  /** The shopper address, or null for a render with no shopper (background revalidation: v2 `none` marker only). */
+  ip: string | null;
   /** v1: HMAC(REVALIDATE_SECRET, address). Forwards the address only; never an exemption. */
   auth: string;
   secret: string;
@@ -143,8 +144,13 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
     if (!fwd || originOf(input) !== apiOrigin) return inner(input, init);
     const base = init?.headers ?? (input instanceof Request ? input.headers : undefined);
     const headers = new Headers(base);
-    headers.set(CLIENT_IP_HEADER, fwd.ip);
-    headers.set(SSR_AUTH_HEADER, fwd.auth);
+    // A shopper render forwards the address (v1 + v2). A render with no shopper forwards ONLY a v2 signature over the address
+    // `none`: bound to method + path + host + time, it makes the API key the request on THIS store's own bucket instead of the
+    // storefront Worker's shared egress address (Ruling DO-BUDGET-2b). Never an exemption, never replayable (+-60 s).
+    if (fwd.ip !== null) {
+      headers.set(CLIENT_IP_HEADER, fwd.ip);
+      headers.set(SSR_AUTH_HEADER, fwd.auth);
+    }
     try {
       const url = new URL(
         typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -155,7 +161,7 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
           method: init?.method ?? (input instanceof Request ? input.method : 'GET'),
           pathAndQuery: url.pathname + url.search,
           host: headers.get('x-store-domain') ?? '',
-          ip: fwd.ip,
+          ip: fwd.ip ?? NO_SHOPPER_ADDRESS,
         })
       );
     } catch {
@@ -176,10 +182,11 @@ export async function withClientAddress<T>(
   fn: () => Promise<T>
 ): Promise<T> {
   if (typeof secret !== 'string' || secret.length === 0) return store.run(null, fn);
-  // A request with no shopper behind it (background revalidation) forwards NOTHING: an unknown client address gets full
-  // limiting at the API (Ruling DO-BUDGET-2: the old signed `none` was a replayable limiter bypass).
+  // A request with no shopper behind it (background revalidation) forwards no address and no v1 signature (the old signed
+  // `none` was a replayable limiter bypass, Ruling DO-BUDGET-2). It forwards a request-bound v2 `none` marker, so the API
+  // limits it per STORE, not on the egress address every store shares (Ruling DO-BUDGET-2b).
   const ip = request.headers.get('cf-connecting-ip')?.trim();
-  if (!ip) return store.run(null, fn);
+  if (!ip) return store.run({ ip: null, auth: '', secret }, fn);
   const auth = await signClientIp(secret, ip);
   return store.run({ ip, auth, secret }, fn);
 }
