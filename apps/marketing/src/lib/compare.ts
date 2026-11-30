@@ -821,6 +821,7 @@ export const COMPARE_PAGE: Record<
     colWhat: string;
     colEbda: string;
     asOf: string;
+    updated: string;
     verify: string;
     cta: string;
     allFeatures: string;
@@ -834,6 +835,7 @@ export const COMPARE_PAGE: Record<
     colWhat: 'الموضوع',
     colEbda: 'ابدأ ستور',
     asOf: `المقارنة بتاريخ ${COMPARE_AS_OF_AR}.`,
+    updated: 'آخر تحديث',
     verify:
       'معلومات المنافسين مأخوذة من اللي منشور للعامة وبتتغير. راجع موقعهم الرسمي قبل ما تقرر.',
     cta: 'افتح متجرك',
@@ -851,6 +853,7 @@ export const COMPARE_PAGE: Record<
     colWhat: 'Topic',
     colEbda: 'Ebda Store',
     asOf: `Comparison as of ${COMPARE_AS_OF}.`,
+    updated: 'Last updated',
     verify:
       'Competitor information comes from what is publicly published and changes over time. Check their official site before you decide.',
     cta: 'Open your store',
