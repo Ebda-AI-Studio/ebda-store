@@ -572,7 +572,7 @@ jobs:
     name: Storefront tap targets (44 px)
     needs: [tested-tree, changes]
     if: always() && !cancelled() && needs.tested-tree.result == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true'
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON) }} # GitHub-hosted (public repo); no self-hosted / umbra fallback
+    runs-on: ${{ fromJSON(contains(github.event.pull_request.labels.*.name, 'ci-umbra') && '["self-hosted","umbra-ebda"]' || vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     timeout-minutes: ${{ (contains(vars.EBDA_RUNS_ON, 'ubuntu') && !contains(github.event.pull_request.labels.*.name, 'ci-umbra')) && 50 || 110 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     services:
       postgres:
