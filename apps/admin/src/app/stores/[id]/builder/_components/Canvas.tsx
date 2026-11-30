@@ -247,7 +247,7 @@ export function Canvas({
         aria-label={t('zoomLabel')}
         className="absolute bottom-4 end-4 z-10 inline-flex h-6 items-center rounded-full border border-border bg-card text-xs font-medium tabular-nums text-foreground"
       >
-        <span data-testid="canvas-zoom" className="px-2.5 text-muted-foreground">
+        <span data-testid="canvas-zoom" className="px-2.5">
           <bdi dir="ltr">{`${percent}%`}</bdi>
         </span>
         {(['fit', '100'] as const).map(z => (
@@ -259,7 +259,7 @@ export function Canvas({
             data-ui="canvas"
             onClick={() => setZoom(z)}
             className={`relative inline-flex h-6 items-center rounded-full px-2.5 transition-colors duration-150 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:before:hidden ${
-              zoom === z ? 'bg-primary/15 text-primary-ink' : 'text-foreground hover:bg-accent'
+              zoom === z ? 'bg-primary/15 text-foreground' : 'text-foreground hover:bg-accent'
             }`}
           >
             {z === 'fit' ? t('zoomFit') : <bdi dir="ltr">100%</bdi>}

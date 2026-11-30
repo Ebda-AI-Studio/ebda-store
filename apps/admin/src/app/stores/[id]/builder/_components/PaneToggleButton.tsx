@@ -4,7 +4,8 @@
  * Fold / unfold buttons for the editor's side panes (brief B5.3). Desktop only (`lg` up): below it the panes are
  * drawers with their own close. The glyph names the screen side the pane sits on, so `side` (start/end of the
  * reading direction) is resolved against `rtl`. Close lives in the pane's header at the edge next to the
- * canvas; open is pinned at the canvas's top corner on that side.
+ * canvas; open is pinned at the canvas's top corner on that side. Open is the only way back to a folded pane
+ * with a pointer, so it is a full 44 px target (the close buttons keep the 32 px chrome size).
  */
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -47,7 +48,7 @@ export function PaneToggleButton({
     <Button
       type="button"
       variant={mode === 'open' ? 'outline' : 'ghost'}
-      size="icon-sm"
+      size={mode === 'open' ? 'icon-lg' : 'icon-sm'}
       aria-label={label}
       aria-controls={controls}
       aria-expanded={mode === 'close'}
