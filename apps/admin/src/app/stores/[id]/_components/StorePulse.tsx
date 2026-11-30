@@ -46,7 +46,7 @@ export function PeriodSwitch({
           aria-checked={value === p}
           onClick={() => onChange(p)}
           className={cn(
-            'min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+            'min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
             value === p
               ? 'bg-card text-foreground shadow-sm'
               : 'text-muted-foreground hover:text-foreground'

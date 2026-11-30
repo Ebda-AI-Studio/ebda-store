@@ -246,7 +246,7 @@ describe('admin button system', () => {
 
   it('the primitive keeps the agreed scale', () => {
     const src = readFileSync(join(SRC, PRIMITIVE), 'utf8');
-    for (const s of ['sm: `h-8', "md: 'h-11", "lg: 'h-11", "'icon-sm': `h-8 w-8"])
+    for (const s of ['sm: `h-8', "md: 'h-11", "lg: 'h-12", "'icon-sm': `h-8 w-8"])
       expect(src).toContain(s);
     const scale = src.slice(
       src.indexOf('const BASE'),

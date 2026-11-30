@@ -101,6 +101,7 @@ const ctx = (role = 'store_admin'): TurnCtx => ({
   locale: 'ar',
   now: 1_800_000_000_000,
   conversationId: 'c1',
+  authTime: Math.floor(Date.now() / 1000), // TEN-4: a fresh sign-in (step-up tools refuse a stale or missing one)
   releaseId: 'r',
 });
 const tool = (n: string): ToolSpec => accountBillingTools().find(t => t.name === n)!;

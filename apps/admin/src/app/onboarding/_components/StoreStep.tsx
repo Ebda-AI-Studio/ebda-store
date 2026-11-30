@@ -211,7 +211,7 @@ export function StoreStep({
               spellCheck={false}
               aria-describedby="store-slug-help store-slug-status"
               aria-invalid={problemKey ? true : undefined}
-              className="h-11 min-w-0 flex-1 bg-transparent text-base placeholder:text-muted-foreground focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:h-10 sm:text-sm"
+              className="h-11 min-w-0 flex-1 bg-transparent text-base placeholder:text-muted-foreground focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:text-sm"
             />
             <bdi dir="ltr" className="shrink-0 text-base text-muted-foreground sm:text-sm">
               {canonicalStoreSuffix()}

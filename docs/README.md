@@ -19,9 +19,11 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [CHANGELOG-2026-11-09-admin-audit-closure-ux.md](CHANGELOG-2026-11-09-admin-audit-closure-ux.md) - Admin audit closure, UX rows (2026-11-09)
 - [CHANGELOG-2026-11-16-studio-social-links.md](CHANGELOG-2026-11-16-studio-social-links.md) - Ebda AI Studio social links on the marketing site (2026-11-16)
 - [CHANGELOG-2026-11-12-session-role-lifecycle.md](CHANGELOG-2026-11-12-session-role-lifecycle.md) - Session and role lifecycle fixes (ID-02/05/06/07/08, TEN-2/3/4)
+- [CHANGELOG-2026-11-11-t01-order-money-edges.md](CHANGELOG-2026-11-11-t01-order-money-edges.md) - T01 order money edges (2026-11-11)
 - [admin-routes-triage-2026-11-11.md](admin-routes-triage-2026-11-11.md) - Triage of the 89 routes with no admin caller (F-9-prune)
 - [CHANGELOG-2026-11-09-admin-audit-closure-p2-api-web.md](CHANGELOG-2026-11-09-admin-audit-closure-p2-api-web.md) - Admin audit closure, API and storefront rows (2026-11-09)
 - [CHANGELOG-2026-11-09-admin-audit-closure-p2-store-do.md](CHANGELOG-2026-11-09-admin-audit-closure-p2-store-do.md) - Atomic StoreDO settings patch (2026-11-09)
+- [CHANGELOG-2026-11-12-suspended-store-readonly.md](CHANGELOG-2026-11-12-suspended-store-readonly.md) - A suspended store is read-only in the admin API (TEN-1, TEN-6) (2026-11-12)
 - [CHANGELOG-2026-11-04-admin-fix-pass-t5.md](CHANGELOG-2026-11-04-admin-fix-pass-t5.md) - Admin fix pass, T5 UI catalog + sales (2026-11-04)
 - [DB-BACKUP-RESTORE.md](DB-BACKUP-RESTORE.md) - Database backup, restore & disaster recovery
 - [DB-INDEX-MIGRATIONS.md](DB-INDEX-MIGRATIONS.md) - DB index migrations — lock procedure
@@ -472,6 +474,8 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [plans/done/2026-11-12-storage-limit-enforce.md](plans/done/2026-11-12-storage-limit-enforce.md) - S3-X8: enforce maxStorageMb on the four upload routes, usage from the R2 listing (60 s bounded-stale)
 - [plans/2026-11-11-batch-limiter-and-resolve-calls.md](plans/2026-11-11-batch-limiter-and-resolve-calls.md) - PERF-BATCH-1: batch the limiter calls, parallelise the cold store resolve
 - [plans/2026-11-12-auto-recommendations.md](plans/2026-11-12-auto-recommendations.md) - Automatic product recommendations: merchant picks, then bought-together, then similar items (Vectorize), cap 8, merchant switch
+- [plans/2026-11-11-workers-caching-html.md](plans/2026-11-11-workers-caching-html.md) - Plan only: storefront HTML on Workers Caching instead of caches.default (Ruling WEB-COLD-3)
 - [proposals/do-budget-brain-watcher.md](proposals/do-budget-brain-watcher.md) - Proposal: brain watcher do-budget (projected DO month > 1M, names top class)
 - [plans/2026-11-24-help-corpus-build-time.md](plans/2026-11-24-help-corpus-build-time.md) - HELP-CORPUS-BUILD-1: the help corpus module and capability registry are build-time outputs, never committed; every consumer generates them first
 - [plans/2026-11-30-staff-mfa-enrollment.md](plans/2026-11-30-staff-mfa-enrollment.md) - AUTH-PASSKEY-1: staff need an enrolled second factor (TOTP or passkey) before acting on a store; 403 MFA_ENROLLMENT_REQUIRED, enrolment reuses the identity service
+- [plans/2026-11-30-partial-refund-journal.md](plans/2026-11-30-partial-refund-journal.md) - A refund journal reverses exactly the refunded amount (not the whole sale), clamped to the booked sale with a daily excess check

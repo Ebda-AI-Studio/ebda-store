@@ -203,7 +203,14 @@ async function repairMissingJournals(
   if (!storeId) return 0;
   const r = await step.run('repair-missing-journals', async () => {
     const money = await storeMoney(storeId);
-    if (!money) return { repaired: [], failed: [], staleMissing: 0 };
+    if (!money)
+      return {
+        repaired: [],
+        failed: [],
+        staleMissing: 0,
+        refundExcess: 0,
+        refundExcessSample: [] as string[],
+      };
     const now = Date.now();
     const fixed = await money.journalRepairSales({
       paidAfterMs: now - JOURNAL_REPAIR_MAX_AGE_HOURS * 3_600_000,
@@ -218,9 +225,20 @@ async function repairMissingJournals(
       `journal-stale:${day}`
     );
     const freshCount = now - stale.countedAt < STALE_COUNT_FRESH_MS;
-    return { ...fixed, staleMissing: freshCount ? stale.missing : 0 };
+    return {
+      ...fixed,
+      staleMissing: freshCount ? stale.missing : 0,
+      refundExcess: freshCount ? (stale.refundExcess?.orders ?? 0) : 0,
+      refundExcessSample: freshCount ? (stale.refundExcess?.sample ?? []) : [],
+    };
   });
-  if (r.repaired.length === 0 && r.failed.length === 0 && r.staleMissing === 0) return 0;
+  if (
+    r.repaired.length === 0 &&
+    r.failed.length === 0 &&
+    r.staleMissing === 0 &&
+    r.refundExcess === 0
+  )
+    return 0;
   await step.run('alert-journal-repairs', async () => {
     const store = { id: storeId, name: await storeNameOf(storeId) };
     if (r.repaired.length > 0) {
@@ -257,6 +275,23 @@ async function repairMissingJournals(
           `entry. The hourly repair only reaches ${JOURNAL_REPAIR_MAX_AGE_HOURS} h back, so these stay missing until ` +
           `booked by hand (or the window is widened for one run). Reported once a day.`,
         context: { storeId, count: r.staleMissing },
+      }).catch(() => undefined);
+    }
+    if (r.refundExcess > 0) {
+      logger.error(
+        { storeId, count: r.refundExcess },
+        '[order-created-stuck-sweep] refund journals moved more than the refund records'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'journal.reconcile.refund_excess',
+        title: 'Books: refund journals reversed more than the refunds recorded',
+        body:
+          `${r.refundExcess} order(s) have refund journal entries that reverse more than their recorded refunds ` +
+          `(a partial refund booked as a whole-sale reversal). Post a correcting entry for each; ledger rows are never edited. Reported once a day.`,
+        context: { storeId, count: r.refundExcess, orders: r.refundExcessSample },
       }).catch(() => undefined);
     }
     if (r.failed.length > 0) {
