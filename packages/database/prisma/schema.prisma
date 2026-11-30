@@ -5742,6 +5742,8 @@ model TrustRequest {
   status      String   @default("open")
   // set by the super-admin reject route; the merchant's appeal cooldown keys on it (never on updated_at)
   rejectedAt  DateTime? @map("rejected_at")
+  // when the request left `open` (resolved or rejected, incl. the reactivation and granted-address closes); NULL = still open, or decided before this column existed
+  decidedAt   DateTime? @map("decided_at")
   // support requests only: claim one of 5 slots per store per UTC day through a partial UNIQUE (store_id, cap_day,
   // cap_slot); a lost race is a unique violation, so the daily cap is atomic on Postgres and D1 alike
   capDay      String?  @map("cap_day")
