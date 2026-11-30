@@ -204,28 +204,43 @@ router.put('/:slug/images', async (req: Request, res: Response, next: NextFuncti
       }
       const w = await storeWriter(store.id);
       let updated = 0;
+      let skipped = 0;
+      const changed = (r: unknown) => (r as { count?: number } | null)?.count ?? 0;
       for (const u of body.updates) {
-        if (u.from === u.to || held.get(`${u.kind}:${u.id}`) === u.to) continue;
-        const where = { id: u.id, ...(u.kind === 'productImage' ? { url: u.from } : {}) };
+        if (u.from === u.to || held.get(`${u.kind}:${u.id}`) === u.to) {
+          skipped++; // already on the new url
+          continue;
+        }
+        let n: number;
         if (u.kind === 'productImage')
-          await w.productImage.updateMany({ where, data: { url: u.to } });
+          n = changed(
+            await w.productImage.updateMany({
+              where: { id: u.id, url: u.from },
+              data: { url: u.to },
+            })
+          );
         else if (u.kind === 'swatch')
-          await w.productOptionValue.updateMany({
-            where: { id: u.id, swatchImageUrl: u.from },
-            data: { swatchImageUrl: u.to },
-          });
+          n = changed(
+            await w.productOptionValue.updateMany({
+              where: { id: u.id, swatchImageUrl: u.from },
+              data: { swatchImageUrl: u.to },
+            })
+          );
         else
-          await w.category.updateMany({
-            where: { id: u.id, storeId: store.id, image: u.from },
-            data: { image: u.to },
-          });
-        updated++;
+          n = changed(
+            await w.category.updateMany({
+              where: { id: u.id, storeId: store.id, image: u.from },
+              data: { image: u.to },
+            })
+          );
+        if (n > 0) updated += n;
+        else skipped++; // matched no row (changed under us): the next run's read-back decides
       }
-      return { updated };
+      return { updated, skipped };
     });
     clearDemoStoreCache();
     logger.info(
-      { slug: store.slug, storeId: store.id, updated: data.updated },
+      { slug: store.slug, storeId: store.id, updated: data.updated, skipped: data.skipped },
       '[demo-home] images rewritten'
     );
     res.json({ success: true, data });

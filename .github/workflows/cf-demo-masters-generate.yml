@@ -36,13 +36,21 @@ jobs:
           persist-credentials: false
       - name: Require the Workers AI credential
         run: |
+          set -euo pipefail
           if [ -z "$CF_WORKERS_AI_TOKEN" ]; then
             echo "::error::secret CF_WORKERS_AI_TOKEN is not set: create a Cloudflare API token that can only run Workers AI and add it as a secret on the production environment"
             exit 1
           fi
           test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - name: Install Pillow (pinned) in a throwaway venv
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check pillow==11.3.0
       - name: Render (serial, sleep after each success)
-        run: uv run --with pillow python scripts/storedemo/regen-masters.py --out "$RUNNER_TEMP/demo-masters" --stores "$STORES"
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/venv/bin/python" scripts/storedemo/regen-masters.py --out "$RUNNER_TEMP/demo-masters" --stores "$STORES"
       - name: Upload the masters
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

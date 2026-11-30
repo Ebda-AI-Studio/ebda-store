@@ -25,6 +25,7 @@ import {
   verifyOne,
   bustUrl,
   wranglerGet,
+  wranglerBin,
   wranglerPut,
 } from '../../scripts/storedemo/publish-demo-assets.mjs';
 import { assetsFor, DEMO_SLUGS } from '../../scripts/storedemo/seed-home-do.mjs';
@@ -113,6 +114,8 @@ describe('reference resolution', () => {
   });
 });
 
+const BIN = () => '/repo/node_modules/.bin/wrangler';
+
 describe('publish guard (add-only, demo keys only)', () => {
   const entry = {
     key: 'demo/qamar/a.12345678.webp',
@@ -162,12 +165,12 @@ describe('publish guard (add-only, demo keys only)', () => {
       stderr: 'The specified key does not exist. [code: 10007]',
       stdout: '',
     }));
-    expect(wranglerGet('demo/qamar/a.12345678.webp', miss as never)).toBeNull();
+    expect(wranglerGet('demo/qamar/a.12345678.webp', miss as never, BIN)).toBeNull();
     const boom = vi.fn(() => ({ status: 1, stderr: 'authentication error', stdout: '' }));
-    expect(() => wranglerGet('demo/qamar/a.12345678.webp', boom as never)).toThrow(
+    expect(() => wranglerGet('demo/qamar/a.12345678.webp', boom as never, BIN)).toThrow(
       /get demo.*failed/
     );
-    expect(() => wranglerGet('products/a.12345678.webp', miss as never)).toThrow(/refused/);
+    expect(() => wranglerGet('products/a.12345678.webp', miss as never, BIN)).toThrow(/refused/);
   });
   it('verify uses a cache-busting URL and compares the BODY sha256 (same length, other bytes fails)', async () => {
     const seen: string[] = [];
@@ -190,9 +193,9 @@ describe('publish guard (add-only, demo keys only)', () => {
   it('wranglerPut refuses a key outside demo/ and sends immutable cache headers for a real one', () => {
     const run = vi.fn(() => ({ status: 0, stderr: '' }));
     expect(() =>
-      wranglerPut({ ...entry, key: 'products/x.12345678.webp' } as never, run as never)
+      wranglerPut({ ...entry, key: 'products/x.12345678.webp' } as never, run as never, BIN)
     ).toThrow(/refused/);
-    wranglerPut(entry as never, run as never);
+    wranglerPut(entry as never, run as never, BIN);
     const args = (run.mock.calls[0] as unknown[])[1] as string[];
     expect(args).toContain('--cache-control');
     expect(args.join(' ')).toContain('immutable');
@@ -351,6 +354,34 @@ describe('workflow', () => {
     expect(wf).toContain('group: ebda-demo-assets-production');
     expect(wf).toMatch(/paths:\n(\s+- '.*\n)*\s+- 'scripts\/\*-demo\/assets\/\*\*'/);
   });
+  it('installs the pinned wrangler BEFORE the dry run (unconditionally) and no script can fetch one with npx', () => {
+    const publish = wf.split(/^ {2}publish:\n/m)[1].split(/^ {2}repoint-dry:\n/m)[0];
+    const install = publish.indexOf('npm ci --ignore-scripts');
+    const dry = publish.indexOf('publish-demo-assets.mjs\n');
+    expect(install).toBeGreaterThan(-1);
+    expect(dry).toBeGreaterThan(install);
+    expect(publish.slice(publish.lastIndexOf('- name:', install), install)).not.toMatch(/\bif:/);
+    const src = readFileSync(path.join(ROOT, 'scripts/storedemo/publish-demo-assets.mjs'), 'utf8');
+    expect(src).not.toMatch(/['"]npx['"]/);
+    expect(src).toContain('node_modules');
+    expect(() => wranglerBin(() => false)).toThrow(/pinned wrangler not found.*never uses npx/);
+  });
+  it('every multi-line run block starts with set -euo pipefail', () => {
+    for (const f of ['cf-demo-assets-publish.yml', 'cf-demo-masters-generate.yml']) {
+      const text = readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8');
+      const blocks = [...text.matchAll(/^ +run: \|\n( +)(.*)\n/gm)];
+      expect(blocks.length).toBeGreaterThan(2);
+      for (const b of blocks) expect(b[2], f).toBe('set -euo pipefail');
+    }
+  });
+  it('the repoint dry run is SKIPPED with a notice (exit 0) when DEMO_SEED_TOKEN is absent, and fails for real otherwise', () => {
+    const dry = wf.split(/^ {2}repoint-dry:\n/m)[1].split(/^ {2}repoint-apply:\n/m)[0];
+    expect(dry).toContain('::notice::DEMO_SEED_TOKEN is not set');
+    expect(dry).not.toMatch(/::error::secret DEMO_SEED_TOKEN/);
+    expect(dry.match(/steps\.tok\.outputs\.have == 'true'/g)).toHaveLength(2);
+    expect(dry).toContain('|| { cat "$RUNNER_TEMP/repoint-dry.txt"; exit 1; }');
+    expect(dry).not.toMatch(/\| tee/);
+  });
   it('the media publish may run on push, but the repoint APPLY only from a dispatch with apply=true in its own environment', () => {
     expect(wf).toContain("APPLY: ${{ github.event_name == 'push' || inputs.apply == true }}");
     const jobs = wf.split(/^jobs:\n/m)[1];
@@ -383,7 +414,9 @@ describe('masters generator (manual, artifact only)', () => {
     expect(wf).toContain('secrets.CF_WORKERS_AI_TOKEN');
     expect(wf).not.toContain('CLOUDFLARE_API_TOKEN');
     expect(wf).toContain('::error::secret CF_WORKERS_AI_TOKEN is not set');
-    expect(wf).toContain('uv run --with pillow');
+    expect(wf).not.toMatch(/\buv run\b/);
+    expect(wf).toContain('python3 -m venv');
+    expect(wf).toMatch(/pillow==\d+\.\d+\.\d+/);
     expect(py).toContain("'CF_WORKERS_AI_TOKEN'");
     expect(py).not.toMatch(/sips|CLOUDFLARE_API_TOKEN/);
   });

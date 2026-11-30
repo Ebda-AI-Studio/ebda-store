@@ -52,19 +52,20 @@ jobs:
           node-version: '22'
       - name: Require deployment credentials
         run: |
+          set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - name: Install the pinned wrangler (the scripts call node_modules/.bin/wrangler, never npx)
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: The committed manifest matches the committed files
         run: node scripts/storedemo/demo-assets-manifest.mjs --check
       - name: Dry run (prints what would be uploaded)
         run: node scripts/storedemo/publish-demo-assets.mjs
-      - name: Install wrangler (the pinned root devDependency)
-        if: env.APPLY == 'true'
-        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Deploy demo media (upload what is missing, then verify every URL by status, type and bytes)
         if: env.APPLY == 'true'
         timeout-minutes: 20
         run: |
+          set -euo pipefail
           node scripts/storedemo/publish-demo-assets.mjs --apply
 
   repoint-dry:
@@ -83,15 +84,21 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
-      - name: Require the demo operator token
+      - name: Is the demo operator token configured?
+        id: tok
         run: |
+          set -euo pipefail
           if [ -z "$DEMO_SEED_TOKEN" ]; then
-            echo "::error::secret DEMO_SEED_TOKEN is not set on the production environment (read-only dry run needs it)"
-            exit 1
+            echo "::notice::DEMO_SEED_TOKEN is not set on the production environment: the repoint dry run is SKIPPED. Add it (same value as the API Worker secret) to enable the diff."
+            echo "have=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Wait for the API Worker that serves the demo images channel (cf-api-deploy runs on the same push)
+        if: steps.tok.outputs.have == 'true'
         timeout-minutes: 25
         run: |
+          set -euo pipefail
           for i in $(seq 1 50); do
             code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $DEMO_SEED_TOKEN" https://api.ebda.app/api/v1/internal/demo-home/storedemo-souq/images || true)
             [ "$code" = "200" ] && exit 0
@@ -99,14 +106,20 @@ jobs:
           done
           echo "::error::the demo images channel never answered 200"; exit 1
       - name: Dry run (read-only job)
+        if: steps.tok.outputs.have == 'true'
+        shell: bash
         run: |
+          set -euo pipefail
+          # the dry run's own exit status decides the step (a failure must not be hidden behind the summary writer)
+          node scripts/storedemo/seed-home-do.mjs --api-url https://api.ebda.app --template all > "$RUNNER_TEMP/repoint-dry.txt" 2>&1 || { cat "$RUNNER_TEMP/repoint-dry.txt"; exit 1; }
+          cat "$RUNNER_TEMP/repoint-dry.txt"
           {
             echo '### Demo repoint dry run (nothing was written)'
             echo '```'
-            node scripts/storedemo/seed-home-do.mjs --api-url https://api.ebda.app --template all
+            cat "$RUNNER_TEMP/repoint-dry.txt"
             echo '```'
             echo 'To apply: run this workflow from the Actions tab (workflow_dispatch) with apply=true.'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   repoint-apply:
     name: Repoint the demo stores at the hashed files (manual, apply=true only)
@@ -127,6 +140,7 @@ jobs:
           node-version: '22'
       - name: Require the demo operator token
         run: |
+          set -euo pipefail
           if [ -z "$DEMO_SEED_TOKEN" ]; then
             echo "::error::secret DEMO_SEED_TOKEN is not set on the demo-repoint environment"
             exit 1
@@ -151,6 +165,7 @@ jobs:
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -euo pipefail
           [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "no telegram secrets - skip"; exit 0; }
           curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" \

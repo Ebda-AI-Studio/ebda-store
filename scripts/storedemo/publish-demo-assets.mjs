@@ -13,6 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,6 +24,16 @@ import {
   buildManifest,
   serialise,
 } from './demo-assets-manifest.mjs';
+
+/** The repo's pinned wrangler (root devDependency). Never `npx`: that can download an unpinned latest from the network with the token in env. */
+export const WRANGLER_BIN = path.resolve(REPO_SCRIPTS, '..', 'node_modules', '.bin', 'wrangler');
+export function wranglerBin(exists = existsSync) {
+  if (!exists(WRANGLER_BIN))
+    throw new Error(
+      `pinned wrangler not found at ${WRANGLER_BIN}: run npm ci --ignore-scripts first (this script never uses npx)`
+    );
+  return WRANGLER_BIN;
+}
 
 export const BUCKET = 'ebda-media';
 export const PUBLIC_BASE = 'https://media.ebda.app';
@@ -88,20 +99,16 @@ export async function verifyOne(entry, fetchImpl = fetch) {
 }
 
 /** Read one object from R2 through wrangler (`--remote`): bytes, or null when the key does not exist; any other failure throws. */
-export function wranglerGet(key, run = spawnSync) {
+export function wranglerGet(key, run = spawnSync, bin = wranglerBin) {
   if (!KEY_RE.test(key)) throw new Error(`refused: ${key}`);
   const dir = mkdtempSync(path.join(tmpdir(), 'r2get-'));
   const out = path.join(dir, 'obj');
   try {
-    const r = run(
-      'npx',
-      ['wrangler', 'r2', 'object', 'get', `${BUCKET}/${key}`, '--file', out, '--remote'],
-      {
-        encoding: 'utf8',
-        timeout: 120_000,
-        env: process.env,
-      }
-    );
+    const r = run(bin(), ['r2', 'object', 'get', `${BUCKET}/${key}`, '--file', out, '--remote'], {
+      encoding: 'utf8',
+      timeout: 120_000,
+      env: process.env,
+    });
     if (r.status === 0) return readFileSync(out);
     const err = `${r.stderr ?? ''}${r.stdout ?? ''}`;
     if (/specified key does not exist|NoSuchKey|10007/i.test(err)) return null;
@@ -111,12 +118,11 @@ export function wranglerGet(key, run = spawnSync) {
   }
 }
 
-export function wranglerPut(entry, run = spawnSync) {
+export function wranglerPut(entry, run = spawnSync, bin = wranglerBin) {
   if (!KEY_RE.test(entry.key)) throw new Error(`refused: ${entry.key}`);
   const r = run(
-    'npx',
+    bin(),
     [
-      'wrangler',
       'r2',
       'object',
       'put',

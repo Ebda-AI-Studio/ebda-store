@@ -157,14 +157,14 @@ describe.skipIf(e.E2E_DB === '1')('demo images channel on real rows', () => {
     }));
     // the batch stopped after the first two rows
     const first = await http('PUT', P(a.slug), { updates: upd.slice(0, 2) });
-    expect(first.updated).toBe(2);
+    expect(first).toMatchObject({ updated: 2, skipped: 0 });
     // re-run of the WHOLE batch: the two done rows are not written again, the other two are
     const again = await http('PUT', P(a.slug), { updates: upd });
-    expect(again.updated).toBe(2);
+    expect(again).toMatchObject({ updated: 2, skipped: 2 });
     const after = (await http('GET', P(a.slug))).rows as Array<{ id: string; url: string }>;
     for (const u of upd) expect(after.find(r => r.id === u.id)!.url).toBe(u.to);
     const third = await http('PUT', P(a.slug), { updates: upd });
-    expect(third.updated).toBe(0);
+    expect(third).toMatchObject({ updated: 0, skipped: 4 });
   });
 
   it('seedImages end to end: dry run lists the diff, apply repoints, a second run is unchanged, unmapped files are reported not fatal', async () => {
