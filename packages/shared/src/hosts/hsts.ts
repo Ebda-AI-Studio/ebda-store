@@ -11,15 +11,15 @@ import { BRAND } from '../brand';
  */
 
 /** Every DNS zone Ebda owns. A host is "ours" when it IS one of these or sits under one. The ONE list for HSTS. */
-export const OWN_ZONES: readonly string[] = [
+const OWN_ZONES: readonly string[] = [
   BRAND.domains.marketing, // ebda.app (also covers every `<slug>.ebda.app`, see BRAND.domains.storeSuffix)
   'myebda.com', // merchant storefronts + customer pages (Ahmad 2026-11-30)
   'ebdaaistudio.com', // the company site
 ];
 
-export const HSTS_OWN_ZONE = 'max-age=31536000; includeSubDomains; preload';
+const HSTS_OWN_ZONE = 'max-age=31536000; includeSubDomains; preload';
 /** Merchant-owned custom domains and anything unknown: no includeSubDomains, no preload. */
-export const HSTS_CUSTOM_DOMAIN = 'max-age=31536000';
+const HSTS_CUSTOM_DOMAIN = 'max-age=31536000';
 
 /** Lower-case, strip one port and one trailing dot. Never throws; garbage in, garbage out (and never "ours"). */
 function bareHost(raw: string | null | undefined): string {
@@ -32,7 +32,7 @@ function bareHost(raw: string | null | undefined): string {
 }
 
 /** True for one of OUR zones or any host under one. `ebda.app.evil.com` and `xebda.app` are NOT ours. */
-export function isOwnZoneHost(host: string | null | undefined): boolean {
+function isOwnZoneHost(host: string | null | undefined): boolean {
   const h = bareHost(host);
   if (!h) return false;
   return OWN_ZONES.some(zone => h === zone || h.endsWith(`.${zone}`));

@@ -6,13 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NextRequest } from 'next/server';
-import {
-  HSTS_CUSTOM_DOMAIN,
-  HSTS_OWN_ZONE,
-  hstsValueForHost,
-  isOwnZoneHost,
-  OWN_ZONES,
-} from '@ebda/shared';
+import { hstsValueForHost } from '@ebda/shared';
 import { middleware } from '../../apps/web/middleware';
 import { withHostSecurityHeaders } from '../../apps/web/host-security-headers';
 
@@ -20,11 +14,6 @@ const OWN = 'max-age=31536000; includeSubDomains; preload';
 const CUSTOM = 'max-age=31536000';
 
 describe('hstsValueForHost', () => {
-  it('constants are the exact strings', () => {
-    expect(HSTS_OWN_ZONE).toBe(OWN);
-    expect(HSTS_CUSTOM_DOMAIN).toBe(CUSTOM);
-    expect(OWN_ZONES).toEqual(['ebda.app', 'myebda.com', 'ebdaaistudio.com']);
-  });
   it.each([
     'ebda.app',
     'store.ebda.app',
@@ -38,7 +27,6 @@ describe('hstsValueForHost', () => {
     'storedemo.ebda.app:443',
     'ebda.app.',
   ])('own zone: %s', host => {
-    expect(isOwnZoneHost(host)).toBe(true);
     expect(hstsValueForHost(host)).toBe(OWN);
   });
   it.each([
@@ -56,7 +44,6 @@ describe('hstsValueForHost', () => {
     null,
     undefined,
   ])('custom or unknown: %s', host => {
-    expect(isOwnZoneHost(host)).toBe(false);
     expect(hstsValueForHost(host)).toBe(CUSTOM);
   });
 });
