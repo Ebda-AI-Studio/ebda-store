@@ -133,14 +133,14 @@ export function ReplaceHistory(props: Props) {
               {c.productName ?? t('storeItem')} · {fieldLabel(c.field)}
             </p>
             {c.field !== 'categories' && (
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p className="mt-0.5 text-sm text-muted-foreground">
                 <span>{t('before')}: </span>
                 <bdi>{clip(c.previousValue)}</bdi>
                 <span> → {t('after')}: </span>
                 <bdi>{clip(c.newValue)}</bdi>
               </p>
             )}
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="mt-0.5 text-sm text-muted-foreground">
               {toolLabel(c.tool)} · {formatDateTime(c.createdAt)} · {who(c.userId)}
             </p>
           </div>
@@ -167,7 +167,7 @@ export function ReplaceHistory(props: Props) {
 
   return (
     <section
-      className="mt-6 rounded-xl border bg-card p-5 shadow-sm"
+      className="mt-6 rounded-lg border bg-card p-5 shadow-sm"
       aria-labelledby={`undo-${props.mode}-title`}
       data-testid="replace-history"
     >
@@ -209,7 +209,7 @@ export function ReplaceHistory(props: Props) {
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
                   <div className="min-w-0 text-sm">
                     <p className="font-medium text-foreground">{toolLabel(r.tool)}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                       {formatDateTime(r.at)} · {who(r.userId)} ·{' '}
                       {t('runCounts', { changed: r.changed, undone: r.undone })}
                     </p>
