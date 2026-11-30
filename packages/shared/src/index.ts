@@ -15,6 +15,7 @@ export * from './search';
 export * from './catalogue';
 export * from './auth-policy';
 export * from './hosts';
+export * from './hosts/hsts';
 export * from './abuse';
 export * from './types';
 export * from './utils';

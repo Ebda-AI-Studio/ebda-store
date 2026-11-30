@@ -57,6 +57,7 @@ import {
   storeVerdict,
   type R2Like,
 } from './store-edge-cache';
+import { withHostSecurityHeaders } from './host-security-headers';
 import { installApiFetchForwarding, withClientAddress } from './ssr-client-address';
 
 // Ruling RL-SSR-IP-6: server-side fetches to the API carry the shopper's signed address (ssr-client-address.ts).
@@ -116,9 +117,11 @@ function warnNoBuildId(): void {
  */
 const baseHandler = {
   fetch(request: Request, env: WorkerEnv, ctx: unknown): Promise<Response> {
+    // Ruling HSTS-HOST-CLASS-1: the LAST layer on every response this Worker returns (pages, redirects, route handlers,
+    // 404s, health, the company proxy), so the HSTS value is the host-class one and appears once.
     return withClientAddress(request, env.REVALIDATE_SECRET, () =>
       handleRequest(request, env, ctx)
-    );
+    ).then(res => withHostSecurityHeaders(res, request.url));
   },
 };
 
