@@ -47,6 +47,8 @@ interface Props {
   audience: 'public' | 'wholesale_only';
   /** The store's tax basis, for the price label ('inclusive' = prices already contain VAT). */
   vatBasis: 'inclusive' | 'exclusive' | null;
+  /** Inside a section card that already carries the frame and the title (the product form's disclosure). */
+  bare?: boolean;
 }
 
 export function WholesalePricingCard(props: Props) {
@@ -178,10 +180,17 @@ export function WholesalePricingCard(props: Props) {
   };
 
   return (
-    <div className="rounded-md border bg-card p-6 shadow-sm" data-testid="wholesale-pricing-card">
+    <div
+      className={props.bare ? undefined : 'rounded-md border bg-card p-6 shadow-sm'}
+      data-testid="wholesale-pricing-card"
+    >
       <div className="mb-4">
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-        <p className="text-xs text-muted-foreground">
+        {props.bare ? null : (
+          <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
+        )}
+        <p
+          className={props.bare ? 'text-sm text-muted-foreground' : 'text-xs text-muted-foreground'}
+        >
           {t('hint')}{' '}
           {props.vatBasis
             ? t(props.vatBasis === 'inclusive' ? 'vatInclusive' : 'vatExclusive')

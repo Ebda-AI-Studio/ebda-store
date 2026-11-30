@@ -1,21 +1,20 @@
-import { BRAND } from '../brand';
+import { ownZones } from '../brand';
 
 /**
  * Ruling HSTS-HOST-CLASS-1: the HSTS value depends on WHO OWNS the host.
  *
  * The storefront Worker (apps/web) serves three host classes: our own store hosts (`<slug>.ebda.app`,
- * soon `<slug>.myebda.com`), platform hosts, and MERCHANT-OWNED custom domains (Cloudflare for SaaS, catch-all zone route).
+ * `<slug>.myebda.com`), platform hosts, and MERCHANT-OWNED custom domains (Cloudflare for SaaS, catch-all zone route).
  * `includeSubDomains` + `preload` on a merchant's own domain would force HTTPS on every subdomain the merchant owns
  * (mail, an old shop) and ask browsers to hard-code their whole domain: not ours to ask for, and months to undo.
  * So only OUR zones get the strong value; every other host gets `max-age` alone.
  */
 
-/** Every DNS zone Ebda owns. A host is "ours" when it IS one of these or sits under one. The ONE list for HSTS. */
-const OWN_ZONES: readonly string[] = [
-  BRAND.domains.marketing, // ebda.app (also covers every `<slug>.ebda.app`, see BRAND.domains.storeSuffix)
-  'myebda.com', // merchant storefronts + customer pages (Ahmad 2026-11-30)
-  'ebdaaistudio.com', // the company site
-];
+/**
+ * Every DNS zone Ebda owns, derived from the brand config (`ownZones()`: platform zone, store zone, company host; Rulings
+ * DOMAINS-1130-B, HSTS-HOST-CLASS-1). A host is "ours" when it IS one of these or sits under one. No literal list here.
+ */
+const OWN_ZONES: readonly string[] = ownZones();
 
 const HSTS_OWN_ZONE = 'max-age=31536000; includeSubDomains; preload';
 /** Merchant-owned custom domains and anything unknown: no includeSubDomains, no preload. */

@@ -114,6 +114,7 @@ jobs:
       has_build_apps: ${{ steps.affected.outputs.has_build_apps }}
       integration: ${{ steps.affected.outputs.integration }}
       integration_paths: ${{ steps.affected.outputs.integration_paths }}
+      builder_e2e: ${{ steps.affected.outputs.builder_e2e }}
       all: ${{ steps.affected.outputs.all }}
       unit_mode: ${{ steps.unit-select.outputs.unit_mode }}
       unit_related: ${{ steps.unit-select.outputs.unit_related }}
@@ -505,16 +506,18 @@ jobs:
   # Arabic (RTL) and English at 390 / 820 / 1280, against the in-memory API
   # (tests/builder-e2e/mock-api.mjs) and a contract fake of the storefront
   # canvas. No database, no network beyond localhost. Main lane (nightly /
-  # dispatch, like test-e2e): PRs stay lint + typecheck + affected unit
-  # (docs/ebda/ci.md budget); run it locally before a PR with
+  # dispatch, like test-e2e) and the merge queue; on a PR only when the diff touches
+  # the editor paths (BUILDER_E2E_PATHS). Run it locally before a PR with
   # `npx playwright test -c playwright.builder.config.ts`.
   builder-e2e:
     name: ${{ format('Builder E2E (ar/en x 390/820/1280) shard {0}/2', matrix.shard) }}
     # CRITICAL-PATH-1: it does not wait for Build (the job installs and builds what it needs itself, no artifact comes from Build), so it starts with the
     # unit shards instead of after an 11 min Build; 2 shards of the 192 tests (Playwright --shard) halve its 18.5 min. The job id stays for the
     # `Merge queue gate`; the check names are not branch-ruleset requirements (only Repo guards, API Worker boots on workerd and the gate are).
-    needs: [tested-tree]
-    if: github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')
+    # BUILDER-E2E-PR-1: also on a PULL REQUEST whose diff is on BUILDER_E2E_PATHS (scripts/ci-affected.mjs, output `builder_e2e` of the `changes` job);
+    # otherwise skipped on a PR. `always()` because `changes` only exists on a PR (skipped elsewhere); every other event keeps its old condition.
+    needs: [tested-tree, changes]
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && needs.changes.outputs.builder_e2e == 'true') || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
     strategy:
       fail-fast: false
       matrix:
@@ -1855,23 +1858,25 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
       - name: Private TMPDIR per runner
         # same rule as every Node job here (tests/unit/ci-private-tmpdir.test.ts): two runners on one VM share /tmp
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
       - name: Verdict
         env:
           EVENT: ${{ github.event_name }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          if [ "$EVENT" = pull_request ]; then echo "merge-queue-gate: pull request: the full lane runs on the merge group"; exit 0; fi
+          # BUILDER-E2E-PR-1: a pull request is a plain success unless its Builder E2E failed (the verdict script knows); the Node steps above
+          # only run for it when builder-e2e failed or was cancelled, so an ordinary PR keeps the instant success.
+          if [ "$EVENT" = pull_request ] && [ "${{ needs.builder-e2e.result }}" != failure ] && [ "${{ needs.builder-e2e.result }}" != cancelled ]; then echo "merge-queue-gate: pull request: the full lane runs on the merge group"; exit 0; fi
           node scripts/ci/merge-queue-gate.mjs
 
   notify-failure:

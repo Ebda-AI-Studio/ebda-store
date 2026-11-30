@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
-import { validateStoreSlug } from '@ebda/shared';
+import { canonicalStoreSuffix, validateStoreSlug } from '@ebda/shared';
 import { storeCreatedEventId } from '@ebda/shared';
 import { apiGet, apiPost } from '../../../lib/api';
 import { getEbdaTracker } from '../../../lib/ebda-tracker';
-import { suggestSlug } from '../../../lib/onboarding-validation';
+import { suggestStoreLinks } from './store-link';
+import { StepFrame } from './StepFrame';
+import { Check } from 'lucide-react';
 import { useT } from '@/i18n/useT';
 import type { PlanSelection } from '../../../components/billing/types';
 import {
@@ -36,19 +38,16 @@ const REASON_KEY = {
   SLUG_INVALID_HYPHEN: 'invalid',
 } as const;
 
-const DEBOUNCE_MS = 400;
+const DEBOUNCE_MS = 300;
 
 export function StoreStep({
   plan,
-  onBack,
   onCreated,
 }: {
-  /** The plan chosen in the plan step; sent so the trial is billed for it on day 15. */
+  /** A plan carried from the marketing site / signup page, sent so the trial is billed for it on day 15. */
   plan?: PlanSelection;
-  onBack?: () => void;
   onCreated: (store: OnboardingStore, lookApplied: boolean) => void;
 }) {
-  const tFlow = useT('onboarding.flow');
   const t = useT('onboarding.flow.store');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -100,11 +99,25 @@ export function StoreStep({
     return () => clearTimeout(timer);
   }, [slug]);
 
+  // While the merchant has not edited the link himself, it follows the name (debounced 300 ms).
+  useEffect(() => {
+    if (slugTouched) return;
+    const timer = setTimeout(() => setSlug(suggestStoreLinks(name)[0] ?? ''), DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [name, slugTouched]);
+
   function handleName(value: string) {
     setName(value);
     setNameError('');
-    if (!slugTouched) setSlug(suggestSlug(value));
   }
+
+  // Alternatives for a taken link: the same integration point as the first suggestion.
+  const alternatives =
+    slugUi.kind === 'problem' && slugUi.key === 'taken'
+      ? suggestStoreLinks(name)
+          .filter(s => s !== slug)
+          .slice(0, 2)
+      : [];
 
   function handleSlug(value: string) {
     setSlugTouched(true);
@@ -148,78 +161,121 @@ export function StoreStep({
     onCreated(data.store, data.lookApplied !== false);
   }
 
+  const problemKey = slugUi.kind === 'problem' ? slugUi.key : null;
   return (
-    <form onSubmit={handleCreate} className="space-y-4" noValidate>
-      <div>
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
-      </div>
-      {formError && (
-        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink">
-          {formError}
-        </div>
-      )}
-      <Input
-        id="store-name"
-        label={t('name')}
-        value={name}
-        onChange={e => handleName(e.target.value)}
-        placeholder={t('namePlaceholder')}
-        error={nameError || undefined}
-        autoComplete="organization"
-      />
-      <div>
+    <StepFrame
+      step="store"
+      primary={{
+        formId: 'store-form',
+        disabled: creating || slugUi.kind !== 'available',
+        loading: creating,
+      }}
+    >
+      <form id="store-form" onSubmit={handleCreate} className="space-y-5" noValidate>
+        {formError && (
+          <div
+            role="alert"
+            className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink"
+          >
+            {formError}
+          </div>
+        )}
         <Input
-          id="store-slug"
-          label={t('slug')}
-          dir="ltr"
-          value={slug}
-          onChange={e => handleSlug(e.target.value)}
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          aria-describedby="store-slug-status"
+          id="store-name"
+          label={t('name')}
+          value={name}
+          onChange={e => handleName(e.target.value)}
+          placeholder={t('namePlaceholder')}
+          error={nameError || undefined}
+          autoComplete="organization"
         />
-        <p id="store-slug-status" role="status" aria-live="polite" className="mt-1 min-h-5 text-sm">
-          {slugUi.kind === 'checking' && (
-            <span className="text-muted-foreground">{t('checking')}</span>
+        <div>
+          <label htmlFor="store-slug" className="block text-sm font-medium text-foreground">
+            {t('slug')}
+          </label>
+          <p id="store-slug-help" className="mb-2 text-sm text-muted-foreground">
+            {t('slugHelp')}
+          </p>
+          <div
+            dir="ltr"
+            data-testid="store-link-group"
+            className="flex items-center rounded-md bg-background px-3 ring-1 ring-inset ring-input focus-within:ring-2 focus-within:ring-primary"
+          >
+            <input
+              id="store-slug"
+              dir="ltr"
+              value={slug}
+              onChange={e => handleSlug(e.target.value)}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-describedby="store-slug-help store-slug-status"
+              aria-invalid={problemKey ? true : undefined}
+              className="h-11 min-w-0 flex-1 bg-transparent text-base placeholder:text-muted-foreground focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:h-10 sm:text-sm"
+            />
+            <bdi dir="ltr" className="shrink-0 text-base text-muted-foreground sm:text-sm">
+              {canonicalStoreSuffix()}
+            </bdi>
+          </div>
+          <div
+            id="store-slug-status"
+            role="status"
+            aria-live="polite"
+            className="mt-2 min-h-6 text-sm"
+          >
+            {slugUi.kind === 'checking' && (
+              <span className="text-muted-foreground">{t('checking')}</span>
+            )}
+            {slugUi.kind === 'available' && (
+              <span className="inline-flex items-center gap-1 text-success-ink">
+                <Check className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                {t('available')}
+              </span>
+            )}
+            {problemKey === 'taken' && (
+              <span className="text-destructive-ink">
+                {alternatives.length > 0 ? t('takenTry') : t('taken')}
+              </span>
+            )}
+            {problemKey && problemKey !== 'taken' && (
+              <span className="text-destructive-ink">{t(problemKey)}</span>
+            )}
+            {alternatives.length > 0 && (
+              <span className="mt-2 flex flex-wrap gap-2">
+                {alternatives.map(alt => (
+                  <Button
+                    key={alt}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSlugTouched(true);
+                      setSlug(alt);
+                    }}
+                  >
+                    <bdi dir="ltr">{alt}</bdi>
+                  </Button>
+                ))}
+              </span>
+            )}
+          </div>
+          {problemKey === 'protected' && ask !== 'slug' && (
+            <Button type="button" variant="outline" className="mt-2" onClick={() => setAsk('slug')}>
+              {t('claimAddress')}
+            </Button>
           )}
-          {slugUi.kind === 'available' && (
-            <span dir="auto" className="text-success-ink">
-              {t('available', { host: slugUi.host })}
-            </span>
-          )}
-          {slugUi.kind === 'problem' && (
-            <span className="text-destructive-ink">{t(slugUi.key)}</span>
-          )}
-        </p>
-        <p className="text-xs text-muted-foreground">{t('slugHelp')}</p>
-        {slugUi.kind === 'problem' && slugUi.key === 'protected' && ask !== 'slug' && (
-          <Button type="button" variant="outline" className="mt-2" onClick={() => setAsk('slug')}>
-            {t('claimAddress')}
-          </Button>
-        )}
-      </div>
-      {ask && (
-        <div className="rounded-lg border border-border p-4">
-          <RequestForm
-            mode={ask}
-            slug={slug}
-            onDone={() => undefined}
-            onCancel={() => setAsk(null)}
-          />
         </div>
-      )}
-      <div className="flex gap-3">
-        {onBack && (
-          <Button type="button" variant="outline" onClick={onBack}>
-            {tFlow('back')}
-          </Button>
+        {ask && (
+          <div className="rounded-lg border border-border p-4">
+            <RequestForm
+              mode={ask}
+              slug={slug}
+              onDone={() => undefined}
+              onCancel={() => setAsk(null)}
+            />
+          </div>
         )}
-        <Button type="submit" className="flex-1" disabled={creating || slugUi.kind !== 'available'}>
-          {creating ? t('creating') : t('create')}
-        </Button>
-      </div>
-    </form>
+      </form>
+    </StepFrame>
   );
 }

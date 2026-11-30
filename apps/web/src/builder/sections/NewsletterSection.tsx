@@ -18,6 +18,7 @@ import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { sectionBgStyle } from '../../templates/shared/section-bg';
 import { sectionSpacingClasses } from '../../templates/shared/section-spacing';
+import { headingAlign } from '../../templates/shared/pack-styles';
 import { api } from '../../lib/api';
 import { demoRefusalText } from '../../lib/demo-refusal';
 import type { SectionPaddingMaxWidthVisibility } from '@ebda/shared';
@@ -82,7 +83,11 @@ export function NewsletterSection({
       className={`bg-[hsl(var(--bg-section-alt))] ${spacing.wrapperClass}`}
       style={sectionBgStyle(settings.bgColor, store.theme)}
     >
-      <div className={`${spacing.innerContainerClass} max-w-2xl text-center`}>
+      <div
+        className={`${spacing.innerContainerClass} max-w-2xl ${
+          headingAlign(store.template, 'newsletter') === 'center' ? 'text-center' : 'text-start'
+        }`}
+      >
         {heading && (
           <h2
             className="text-2xl font-semibold tracking-tight text-foreground"

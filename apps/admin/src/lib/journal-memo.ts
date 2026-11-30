@@ -67,6 +67,9 @@ const SOURCES = new Set([
   'manual',
   'period_close',
   'opening_balance',
+  'gateway_payout',
+  'cod_remittance',
+  'bank_import',
 ]);
 
 /** Catalogue key (under `finance.journal`) for a journal entry source, or null for an unknown value. */

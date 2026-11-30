@@ -62,12 +62,12 @@ afterEach(() => {
 });
 
 describe('admin /login Nile panel', () => {
-  it('uses 768px as the phone/tablet line', () => {
-    expect(NILE_PANEL_MIN_WIDTH).toBe(768);
+  it('uses 1024px as the single-column / two-column line (UIUX B1.1)', () => {
+    expect(NILE_PANEL_MIN_WIDTH).toBe(1024);
   });
 
-  for (const width of [390, 600, 767]) {
-    it(`does not mount NileNight at ${width}px (phone): the form is the first thing in <main>`, () => {
+  for (const width of [390, 600, 767, 820, 1023]) {
+    it(`does not mount NileNight at ${width}px (below 1024): the form is the first thing in <main>`, () => {
       setViewport(width);
       const { container } = render(<LoginPage />);
       expect(container.querySelector('canvas')).toBeNull();
@@ -76,12 +76,12 @@ describe('admin /login Nile panel', () => {
     });
   }
 
-  for (const width of [768, 820, 1024, 1440]) {
+  for (const width of [1024, 1280, 1440]) {
     it(`mounts NileNight in a side panel beside the form at ${width}px`, () => {
       setViewport(width);
       const { container } = render(<LoginPage />);
       const main = container.querySelector('main#admin-main-content')!;
-      expect(main.className).toContain('md:flex-row');
+      expect(main.className).toContain('lg:flex-row');
       const [form, panel] = Array.from(main.children);
       expect(form.querySelector('input[type="email"]')).not.toBeNull();
       expect(panel.getAttribute('data-testid')).toBe('nile-side-panel');

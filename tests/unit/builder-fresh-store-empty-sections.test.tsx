@@ -142,7 +142,9 @@ describe('editor canvas of a brand-new store', () => {
     for (const kind of ['categories', 'newArrivals', 'bestSellers', 'testimonials']) {
       expect(html).toContain(`data-empty-section="${kind}"`);
     }
-    expect(html).toContain('Add categories and they will appear here.');
+    // categories/products/testimonials show the starter slot (B4.1); brand story keeps its hint
+    expect(html).toContain('Your categories will show here.');
+    expect(html).toContain('Only you can see this');
     expect(html).toContain('Only you see this in the editor.');
   });
 
@@ -152,7 +154,7 @@ describe('editor canvas of a brand-new store', () => {
 
   it('hints in Egyptian Arabic', () => {
     const ar = render({ empty: true, editorMode: true, language: 'ar' });
-    expect(ar).toContain('ضيف أقسام وهتظهر هنا.');
+    expect(ar).toContain('أقسام متجرك هتظهر هنا.');
   });
 });
 

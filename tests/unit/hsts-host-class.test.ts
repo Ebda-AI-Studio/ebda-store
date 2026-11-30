@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NextRequest } from 'next/server';
-import { hstsValueForHost } from '@ebda/shared';
+import { BRAND, hstsValueForHost, ownZones } from '@ebda/shared';
 import { middleware } from '../../apps/web/middleware';
 import { withHostSecurityHeaders } from '../../apps/web/host-security-headers';
 
@@ -127,5 +127,33 @@ describe('no static HSTS left in apps/web', () => {
     expect(read('apps/web/sentry-worker-entry.ts')).toMatch(
       /withHostSecurityHeaders\(res, request\.url\)/
     );
+  });
+});
+
+describe('OWN_ZONES is derived from the brand config (Ruling DOMAINS-1130-B)', () => {
+  it('is the platform zone, every store suffix zone and the company host: no second list', () => {
+    expect(ownZones()).toEqual([
+      ...new Set([
+        BRAND.domains.marketing,
+        ...BRAND.hosts.acceptedStoreSuffixes.map(s => s.slice(1)),
+        BRAND.hosts.company,
+      ]),
+    ]);
+    expect(ownZones()).toEqual(['ebda.app', 'myebda.com', 'ebdaaistudio.com']);
+    for (const zone of ownZones()) {
+      expect(hstsValueForHost(zone), zone).toBe(OWN);
+      expect(hstsValueForHost(`x.${zone}`), zone).toBe(OWN);
+    }
+  });
+  it('hsts.ts holds no zone literal and no ebda.store (it is not ours)', () => {
+    const src = readFileSync(join(__dirname, '../../packages/shared/src/hosts/hsts.ts'), 'utf8')
+      .split('\n')
+      .filter(
+        l => !l.trim().startsWith('*') && !l.trim().startsWith('//') && !l.trim().startsWith('/*')
+      )
+      .join('\n');
+    expect(src).not.toMatch(/myebda|ebdaaistudio|ebda\.app|ebda\.store/);
+    expect(hstsValueForHost('ebda.store')).toBe(CUSTOM);
+    expect(hstsValueForHost('shop.ebda.store')).toBe(CUSTOM);
   });
 });

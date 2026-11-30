@@ -84,7 +84,7 @@ import { lookupStoreCached } from '../lib/store-directory';
 import { redis } from '../services/redis.service';
 import { previewTokenKey } from '../lib/builder-preview-token';
 import {
-  isReservedSlug,
+  isLegacyReservedSlug,
   storefrontOrigin,
   CONTACT_HONEYPOT_FIELD,
   normalizeArabicSearch,
@@ -2453,7 +2453,7 @@ router.get('/stores/:slugOrId', async (req: Request, res: Response, next: NextFu
 
     // A reserved label (`app`, `api`, `www`, …) is never a store: answer 404
     // without touching the cache or the database.
-    if (!isUuid && isReservedSlug(slugOrId)) {
+    if (!isUuid && isLegacyReservedSlug(slugOrId)) {
       res.status(404).json({
         success: false,
         error: { code: 'STORE_NOT_FOUND', message: 'Store not found' },
