@@ -1,4 +1,5 @@
-import { brandUrl, storeOrigin } from '../brand';
+import { brandUrl } from '../brand';
+import { storeOrigin } from './store-host';
 
 /**
  * The public origin of a store's storefront: its custom domain when it has

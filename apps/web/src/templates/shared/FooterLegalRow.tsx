@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The footer's legal row (S-01, quality-bar § 8): privacy · terms · returns · ©.
+ * The footer's legal row (S-01, quality-bar § 8): privacy · terms · shipping · returns · ©.
  *
  * Every skin footer (minimal, classic, modern, elegant, bold) and Dahab renders
  * it, so a shopper can always reach the store's own policy pages. The
@@ -64,6 +64,7 @@ export function FooterLegalRow({
   const links = [
     { on: bar.privacyEnabled, path: '/privacy', label: t('Privacy', 'الخصوصية') },
     { on: bar.termsEnabled, path: '/terms', label: t('Terms', 'الشروط والأحكام') },
+    { on: bar.shippingEnabled, path: '/shipping', label: t('Shipping', 'الشحن') },
     { on: bar.returnsEnabled, path: '/returns', label: t('Returns', 'الإرجاع') },
   ]
     .map(l => ({ ...l, href: `${urlPrefix}${l.path}` }))

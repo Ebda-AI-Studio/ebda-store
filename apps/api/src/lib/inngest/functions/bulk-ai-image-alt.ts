@@ -1,5 +1,6 @@
 import type { JobDef } from '../../jobs/types';
-import { storeWriter } from '../../../lib/repo-factory';
+import { writeBulkRowFields } from '../../../services/ai-autofill.service';
+import { replaceTextWithBackup } from '../../../services/catalogue-replace-backup.service';
 import { lazyStoreDb, lazyStoreWriter } from '../../jobs/store-db';
 import { prisma, runInStoreScope } from '@ebda/database';
 import { config } from '../../../config';
@@ -94,6 +95,9 @@ const bulkAiImageAltFn = inngest.createFunction(
       logger.warn('bulk-ai/image-alt-requested fired without ids');
       return;
     }
+    // NEVER-OVERWRITE-1 (Ruling RF-833-2): this sweep never replaces merchant-written content, whatever a caller sends. The
+    // `force` flag on the event or the job row is ignored; only empty fields are filled.
+    const force = false as boolean;
 
     return runInStoreScope(storeId, async () => {
       // the store's backend (Ruling CF-JOBS-4): Postgres (`prisma`) or its Durable Object
@@ -140,7 +144,7 @@ const bulkAiImageAltFn = inngest.createFunction(
         const result: BatchResult = await step.run(`batch-${i}`, async () => {
           const currentJob = await sdb.bulkAiJob.findUnique({
             where: { id: jobId, storeId },
-            select: { status: true },
+            select: { status: true, userId: true },
           });
           if (currentJob?.status === 'cancelled') {
             return {
@@ -188,7 +192,9 @@ const bulkAiImageAltFn = inngest.createFunction(
               continue;
             }
 
-            const missingAlt = product.images.filter(img => !img.alt?.trim());
+            const missingAlt = force
+              ? product.images
+              : product.images.filter(img => !img.alt?.trim());
             if (missingAlt.length === 0) {
               bSkipped++;
               bProcessed++;
@@ -216,13 +222,30 @@ const bulkAiImageAltFn = inngest.createFunction(
                   `image-alt:${image.id}`
                 );
 
-                await (
-                  await storeWriter(storeId)
-                ).productImage.update({
-                  where: { id: image.id },
-                  data: { alt },
-                });
-                productFilled++;
+                if (image.alt?.trim()) {
+                  // replace run: the previous alt is backed up in the same atomic write
+                  const out = await replaceTextWithBackup(
+                    {
+                      storeId,
+                      userId: currentJob?.userId ?? null,
+                      jobId,
+                      tool: 'image_alt',
+                    },
+                    {
+                      entityKind: 'product_image',
+                      entityId: image.id,
+                      productId: product.id,
+                      field: 'alt',
+                      previous: image.alt,
+                      next: alt,
+                    }
+                  );
+                  if (out === 'replaced') productFilled++;
+                } else {
+                  // fill-only: guarded write, a merchant edit made during the AI wait wins (NEVER-OVERWRITE-1)
+                  await writeBulkRowFields(storeId, 'productImage', image.id, image, { alt });
+                  productFilled++;
+                }
               } catch (err) {
                 if (isAiQuotaCapError(err)) {
                   logger.warn(

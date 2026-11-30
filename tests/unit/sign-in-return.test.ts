@@ -78,3 +78,22 @@ describe('signInProduct', () => {
       expect(signInProduct(v as string | null | undefined)).toBe('store');
   });
 });
+
+describe('safeSignInReturn: the store zone is never a return host (Ruling MYEBDA-LAYOUT-1)', () => {
+  it.each([
+    'https://myebda.com/',
+    'https://shop.myebda.com/ar',
+    'https://admin.myebda.com/login',
+    'https://accounts.myebda.com/',
+    'https://store.myebda.com/',
+    'https://store.ebda.app.myebda.com/',
+    'https://myebda.com.evil.com/',
+    'https://ebda.store/',
+    'https://store.ebda.store/',
+  ])('refuses %s', raw => {
+    expect(safeSignInReturn(raw)).toBeNull();
+  });
+  it('the allowlist names no store-zone host', () => {
+    expect(RETURN_HOSTS.some(h => h.includes('myebda') || h.includes('ebda.store'))).toBe(false);
+  });
+});
