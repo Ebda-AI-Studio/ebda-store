@@ -202,6 +202,7 @@ export default function EditProductPage() {
   const [storeSettings, setStoreSettings] = useState<{ defaultLanguage?: string } | null>(null);
   const primaryLang = primaryContentLang({ settings: storeSettings }, locale);
   const { open: sectionOpen, setSectionOpen, applyDefaults, reveal } = useProductSections();
+  const defaultsAppliedFor = useRef<string | null>(null);
   const tSummary = useT('products.edit.summary');
   const tBf = useT('components.bilingualField');
   const tGold = useT('goldRates.card');
@@ -355,10 +356,14 @@ export default function EditProductPage() {
         });
 
         setFacts(Array.isArray(p.facts) ? p.facts : []);
-        applyDefaults({
-          hasFacts: Array.isArray(p.facts) && p.facts.length > 0,
-          goldOn: p.pricingMode === 'gold_rate',
-        });
+        // Once per product: the effect re-runs when `t` changes, and that must not collapse what the merchant opened.
+        if (defaultsAppliedFor.current !== p.id) {
+          defaultsAppliedFor.current = p.id;
+          applyDefaults({
+            hasFacts: Array.isArray(p.facts) && p.facts.length > 0,
+            goldOn: p.pricingMode === 'gold_rate',
+          });
+        }
         setPersonalisation(personalisationForm(p.personalisation));
         setFormData({
           name: p.name || '',

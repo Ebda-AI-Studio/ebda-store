@@ -84,10 +84,10 @@ export function StickySaveBar({
           <span />
         )}
         <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={onCancel ?? onReset} disabled={saving}>
+          <Button type="button" variant="ghost" onClick={onCancel ?? onReset} disabled={saving}>
             {onCancel ? (cancelLabel ?? t('cancel')) : t('reset')}
           </Button>
-          <Button onClick={onSave} disabled={saving} isLoading={saving}>
+          <Button type="button" onClick={onSave} disabled={saving} isLoading={saving}>
             {saveLabel ?? t('save')}
           </Button>
         </div>

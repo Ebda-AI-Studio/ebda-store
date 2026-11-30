@@ -64,45 +64,91 @@ export function BalanceDescriptionButton({
     </svg>
   );
 
-  return (
-    <div className="flex items-center gap-1.5">
-      {/* Balance button */}
+  const balance = async () => {
+    setBusyBalance(true);
+    setFailedBalance(false);
+    const { data, error } = await apiPost<{
+      balanced: boolean;
+      sides: Record<string, string>;
+      name: string;
+      nameAr: string;
+      description: string;
+      descriptionAr: string;
+    }>(`/api/v1/stores/${storeId}/ai/products/${productId}/ai/balance-description`, {});
+    setBusyBalance(false);
+    if (error || !data) {
+      setFailedBalance(true);
+      return;
+    }
+    setBalanced(true);
+    onBalanced?.(data.name, data.nameAr, data.description, data.descriptionAr);
+  };
+
+  const revert = async () => {
+    setBusyRevert(true);
+    setFailedRevert(false);
+    const { data, error } = await apiPost<{
+      reverted: boolean;
+      name: string;
+      nameAr: string;
+      description: string;
+      descriptionAr: string;
+    }>(`/api/v1/stores/${storeId}/ai/products/${productId}/ai/revert-balance`, {});
+    setBusyRevert(false);
+    if (error || !data) {
+      setFailedRevert(true);
+      return;
+    }
+    setBalanced(false);
+    onBalanced?.(data.name, data.nameAr, data.description, data.descriptionAr);
+  };
+
+  // The group's ONE assist (B7.2): after a balance the same button turns into Revert, and back again.
+  if (compact) {
+    const reverting = balanced;
+    const busy = reverting ? busyRevert : busyBalance;
+    const failed = reverting ? failedRevert : failedBalance;
+    return (
       <Button
         type="button"
         disabled={busyBalance || busyRevert}
-        onClick={async () => {
-          setBusyBalance(true);
-          setFailedBalance(false);
-          const { data, error } = await apiPost<{
-            balanced: boolean;
-            sides: Record<string, string>;
-            name: string;
-            nameAr: string;
-            description: string;
-            descriptionAr: string;
-          }>(`/api/v1/stores/${storeId}/ai/products/${productId}/ai/balance-description`, {});
-          setBusyBalance(false);
-          if (error || !data) {
-            setFailedBalance(true);
-            return;
-          }
-          setBalanced(true);
-          onBalanced?.(data.name, data.nameAr, data.description, data.descriptionAr);
-        }}
+        onClick={() => void (reverting ? revert() : balance())}
+        title={
+          failed
+            ? t(reverting ? 'revertFailed' : 'balanceFailed')
+            : t(reverting ? 'revertTitle' : 'balanceTitle')
+        }
+        variant="ghost"
+        size="sm"
+        data-state={reverting ? 'revert' : 'balance'}
+        className={failed ? 'text-destructive-ink' : undefined}
+      >
+        {busy ? (
+          <SpinIcon />
+        ) : (
+          <Sparkles aria-hidden="true" strokeWidth={1.75} className="h-4 w-4" />
+        )}
+        <span>
+          {busy ? '…' : failed ? t('retryWarn') : t(reverting ? 'revert' : 'balanceLanguages')}
+        </span>
+      </Button>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <Button
+        type="button"
+        disabled={busyBalance || busyRevert}
+        onClick={() => void balance()}
         title={failedBalance ? t('balanceFailed') : t('balanceTitle')}
-        variant={compact ? 'ghost' : 'outline'}
+        variant="outline"
         size="sm"
         className={
           failedBalance ? 'text-destructive-ink' : balanced ? 'text-success-ink' : undefined
         }
       >
-        {busyBalance ? (
-          <SpinIcon />
-        ) : compact ? (
-          <Sparkles aria-hidden="true" strokeWidth={1.75} className="h-4 w-4" />
-        ) : (
-          <BalanceIcon />
-        )}
+        {busyBalance ? <SpinIcon /> : <BalanceIcon />}
         <span>
           {busyBalance
             ? '…'
@@ -113,32 +159,13 @@ export function BalanceDescriptionButton({
                 : t('balanceLanguages')}
         </span>
       </Button>
-
-      {/* Revert button — only shown after a balance has been applied */}
       {balanced && (
         <Button
           type="button"
           disabled={busyBalance || busyRevert}
-          onClick={async () => {
-            setBusyRevert(true);
-            setFailedRevert(false);
-            const { data, error } = await apiPost<{
-              reverted: boolean;
-              name: string;
-              nameAr: string;
-              description: string;
-              descriptionAr: string;
-            }>(`/api/v1/stores/${storeId}/ai/products/${productId}/ai/revert-balance`, {});
-            setBusyRevert(false);
-            if (error || !data) {
-              setFailedRevert(true);
-              return;
-            }
-            setBalanced(false);
-            onBalanced?.(data.name, data.nameAr, data.description, data.descriptionAr);
-          }}
+          onClick={() => void revert()}
           title={failedRevert ? t('revertFailed') : t('revertTitle')}
-          variant={compact ? 'ghost' : 'outline'}
+          variant="outline"
           size="sm"
           className={failedRevert ? 'text-destructive-ink' : undefined}
         >
