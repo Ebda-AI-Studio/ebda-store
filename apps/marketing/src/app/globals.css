@@ -1575,45 +1575,6 @@ html[lang='ar'] .story h2 {
   margin: 0;
 }
 
-/* ---------- payment + shipping rails ---------- */
-.rails {
-  display: grid;
-  margin: 0 0 28px;
-}
-.rails > div {
-  display: grid;
-  gap: 14px;
-  padding-block: 24px;
-  border-top: 1px solid var(--line);
-}
-.rails > div:last-child {
-  border-bottom: 1px solid var(--line);
-}
-@media (min-width: 760px) {
-  .rails > div {
-    grid-template-columns: 10rem 1fr;
-    align-items: center;
-  }
-}
-.rails dt {
-  color: var(--accent-text);
-  font-weight: 600;
-  font-size: 1.15rem;
-}
-.rails dd {
-  margin: 0;
-}
-.rails ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-}
-.rails li {
-  font-weight: 600;
-}
-
 /* pricing cards rise in, staggered, once they scroll into view (visible without it) */
 @media (prefers-reduced-motion: no-preference) {
   .plans-wrap.in .plan {
@@ -1990,23 +1951,6 @@ html[lang='ar'] .legal-doc p {
 .legal-back {
   padding-top: 24px;
   border-top: 1px solid var(--line);
-}
-
-/* ---------- provider marks: transparent, monochrome, one baseline ---------- */
-.rails ul {
-  align-items: center;
-  gap: 18px 36px;
-}
-.rails li.mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  color: var(--fg);
-  font-weight: 600;
 }
 .mark img {
   display: block;
@@ -3691,22 +3635,10 @@ html[lang='ar'] .sh-statement {
 .explore {
   margin-block: 2rem 0;
   text-align: start;
-  border-top: 1px solid var(--line);
-}
-/* two hairline rows (DESIGN v2.1 C3): a label, then 14px ink links; no pills, no underline until hover */
-.explore-row {
-  display: grid;
-  grid-template-columns: 9rem 1fr;
-  gap: 0.25rem 1.5rem;
-  align-items: baseline;
-  padding-block: 0.75rem;
-  border-bottom: 1px solid var(--line);
 }
 .explore h3 {
-  font-size: 0.875rem;
-  font-weight: 600;
-  margin: 0;
-  color: var(--muted);
+  font-size: 1rem;
+  margin: 1rem 0 0.5rem;
 }
 .explore ul {
   display: grid;
@@ -3753,32 +3685,242 @@ html[lang='ar'] .sh-statement {
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1.5rem;
+  align-items: center;
+  gap: 14px 12px;
+}
+.strip-logos img {
+  display: block;
+  height: 28px;
+  width: 96px; /* a fixed box, the logo contained inside: no layout shift when the images arrive */
+  object-fit: contain;
+  object-position: center;
+  opacity: 0.85;
+}
+.strip .muted {
+  margin: 0;
+}
+
+/* ---------- sticky mobile CTA (designer M1): below 900px only, after the hero ---------- */
+.sticky-cta {
+  display: none;
+}
+@media (max-width: 899px) {
+  .sticky-cta {
+    display: block;
+    position: fixed;
+    inset-inline: 16px;
+    /* docks above the cookie bar (it publishes its height as --ebda-consent-h while shown), never over it */
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--ebda-consent-h, 0px));
+    z-index: 40;
+    transform: translateY(140%);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform 0.3s var(--ease),
+      opacity 0.3s var(--ease);
+  }
+  .sticky-cta[data-show='true'] {
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sticky-cta .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sticky-cta {
+    transition: none;
+  }
+}
+
+/* ---------- AI band (design v2): flat night band, the timeline beside a short heading ---------- */
+.ainative .section h2,
+.ainative h2 {
+  margin-bottom: 16px;
+}
+.ainative .lead {
+  margin-bottom: 0;
+}
+.pricing-saving {
+  max-width: 62ch;
+  margin: 0 0 32px;
+  color: var(--fg);
+  line-height: 1.7;
+}
+.ai-more {
+  margin-top: 8px;
+}
+/* AI tiles (approved audit S4): three before / after cards on the night band, hairline, no shadow, no gradient */
+.ai-tiles {
+  list-style: none;
+  margin: var(--space-6) 0 var(--space-3);
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+@media (min-width: 900px) {
+  .ai-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.ai-tiles > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+.ai-tiles h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.ai-ba {
+  display: grid;
+  gap: var(--space-3);
+}
+.ai-before,
+.ai-after {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+}
+.ai-before {
+  border: 1px dashed var(--line-strong);
+  color: var(--muted);
+}
+.ai-after {
+  border: 1px solid var(--gold);
+  color: var(--fg);
+}
+.ai-before p,
+.ai-after p {
+  margin: 0;
+  line-height: 1.6;
+}
+.ai-tag {
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--muted);
+}
+.ai-after .ai-tag {
+  color: var(--accent-text);
+}
+.ai-note {
+  margin: 0 0 var(--space-3);
+}
+.ai-more > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* ---------- scroll motion (Ahmad 2026-11-30: the store page should feel smoother) ----------
+   Scroll-DRIVEN, not scroll-handled: browsers with `animation-timeline: view()` run these on the scroll timeline with no
+   JS at all; the others get the same end state from one IntersectionObserver (ScrollFx in Motion.tsx).
+   Rules: opacity + a small translateY only (no layout, so CLS stays 0, and RTL needs no mirroring), 200-500 ms feel, staggered
+   by --i, never on the hero/LCP, nothing at all under prefers-reduced-motion, never per letter. */
+@keyframes rv-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    [data-rv] {
+      animation: rv-in linear both;
+      animation-timeline: view();
+      animation-range: entry calc(min(var(--i, 0), 4) * 6%) entry
+        calc(50% + min(var(--i, 0), 4) * 6%);
+    }
+    @media (scripting: enabled) {
+      .story {
+        animation: story-p linear both;
+        animation-timeline: view();
+        animation-range: cover calc(100svh - var(--sticky-h)) cover calc(100% - 100svh);
+      }
+    }
+  }
+  @supports not (animation-timeline: view()) {
+    html.rv-js [data-rv] {
+      opacity: 0;
+      transform: translateY(24px);
+      transition:
+        opacity 0.45s var(--ease) calc(min(var(--i, 0), 4) * 70ms),
+        transform 0.45s var(--ease) calc(min(var(--i, 0), 4) * 70ms);
+    }
+    html.rv-js [data-rv].rv-in {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* ---------- /store trust strip: payment row + shipping row under the hero (design v2.1 B2) ---------- */
+.strip-row {
+  display: grid;
+  gap: 8px 24px;
+  align-items: center;
+  padding-block: 8px;
+}
+@media (min-width: 900px) {
+  .strip-row {
+    grid-template-columns: 5rem 1fr;
+  }
+}
+.strip-row .strip-label {
+  margin: 0;
+  font-weight: 600;
+  color: var(--fg);
+}
+.strip-row .strip-logos {
+  margin: 0;
+}
+
+/* ---------- /store templates: five real storefront crops, each links to its live demo store ---------- */
+.templates {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: 32px 20px;
 }
-.explore a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  font-size: 0.875rem;
-  color: var(--fg);
+@media (min-width: 640px) {
+  .templates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1040px) {
+  .templates {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .templates > li {
+    grid-column: span 2;
+  }
+  .templates > li:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+}
+.template {
+  display: grid;
+  gap: 4px;
+  color: inherit;
   text-decoration: none;
 }
-.explore a:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-@media (max-width: 640px) {
-  .explore-row {
-    grid-template-columns: 1fr;
-  }
-  .explore ul {
-    gap: 0 1.25rem;
-  }
+.chat-line {
+  margin: 20px 0 0;
 }
 
 /* the cookie bar is fixed to the bottom edge: the page reserves its height (published by the tracker as --ebda-consent-h) so it never covers
@@ -3924,5 +4066,89 @@ body {
   .jr-line {
     animation: none;
     transform: none;
+  }
+}
+
+/* no one-word last lines in running copy (impeccable straggler) */
+p,
+dd,
+li {
+  text-wrap: pretty;
+}
+
+/* hero phone (Ruling STORE-IPHONE-1): desktop only, the finished store in the same iPhone the story below builds */
+.hero-visual {
+  display: none;
+}
+@media (min-width: 900px) {
+  .hero-visual {
+    display: grid;
+    align-items: center;
+    justify-items: start;
+    padding-inline-start: clamp(0px, 3vw, 48px);
+  }
+  .hero-phone {
+    --w: min(300px, calc((100svh - 190px) / 2.07));
+  }
+}
+
+/* monthly / yearly switch (approved audit S6): the section carries data-billing, the cards hold both prices */
+.billing {
+  display: inline-flex;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel);
+}
+.billing button {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.billing button[aria-checked='true'] {
+  background: var(--fg);
+  color: var(--canvas);
+}
+.billing-save {
+  margin-inline-start: var(--space-2);
+  font-size: var(--text-min);
+  color: var(--accent-text);
+}
+.billing button[aria-checked='true'] .billing-save {
+  color: var(--lift);
+}
+[data-bill='year'] {
+  display: none;
+}
+#pricing[data-billing='year'] [data-bill='year'] {
+  display: inline;
+}
+#pricing[data-billing='year'] [data-bill='month'] {
+  display: none;
+}
+
+/* the story's --p on the scroll timeline (browsers with `animation-timeline: view()`; the others get --p from StoryScroll's rAF fallback).
+   Registered as a number so it interpolates; it lives on .story and inherits to the frames, phone, steps and toasts, which turn it into opacity and
+   transform only. The range is the pinned stretch: from the story's top reaching the pinned header (cover 100svh - --sticky-h) to its bottom
+   reaching the viewport bottom (cover 100% - 100svh), whatever the story's height is. Reduced motion / no JS = the finished store in flow (--p: 1). */
+@property --p {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes story-p {
+  from {
+    --p: 0;
+  }
+  to {
+    --p: 1;
   }
 }
