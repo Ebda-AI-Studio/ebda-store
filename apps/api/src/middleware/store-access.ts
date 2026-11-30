@@ -2,6 +2,7 @@ import { upgradePlanFor } from '@ebda/shared';
 import { Request, Response, NextFunction } from 'express';
 import { withStore, type Prisma } from '@ebda/database';
 import { AppError } from './error-handler';
+import { assertStaffSecondFactor } from './require-mfa';
 import { auditLog } from './security';
 import { gateRead, onAccessD1 } from '../services/platform/access-d1';
 import { sendOnboardingHelpToCi } from '../lib/ci/emit';
@@ -30,6 +31,11 @@ async function gateForRequest(req: Request, storeId: string, userId: string): Pr
   const g = await gateRead(storeId, userId); // resolved value shared, never the promise (workerd)
   m.set(k, g);
   return g;
+}
+
+/** `DELETE /stores/:id` (the route's own path), the one call a deleted store still answers. */
+function isStoreDeleteRetry(req: Request): boolean {
+  return req.method === 'DELETE' && req.route?.path === '/:id' && !req.params.storeId;
 }
 
 /**
@@ -81,6 +87,12 @@ export async function requireStoreAccess(
         });
 
     if (!store) {
+      throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+    }
+    // A DELETED store (its directory row retired, data retained for the legal period) no longer resolves on any store-scoped
+    // route: 404 for every role, before any handler reads the store. One exception: the DELETE of the store itself, which is
+    // idempotent and is how a half-finished deletion (anonymisation, identity erase) is re-run.
+    if ('deletedAt' in store && store.deletedAt && !isStoreDeleteRetry(req)) {
       throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
     }
 
@@ -191,6 +203,8 @@ export async function requireStoreAccess(
         throw new AppError(403, 'FORBIDDEN', 'You do not have access to this store');
       }
 
+      // AUTH-PASSKEY-1: staff need an enrolled second factor (403 MFA_ENROLLMENT_REQUIRED until they have one).
+      await assertStaffSecondFactor(req, user.userId);
       req.store = store;
       return next();
     }
@@ -228,7 +242,7 @@ export async function checkStoreAccess(
   const store = onD1
     ? (d1Gate?.store ?? null)
     : await readStoreForAccess(storeId, { id: true, ownerId: true, status: true });
-  if (!store) {
+  if (!store || ('deletedAt' in store && store.deletedAt)) {
     return { ok: false, status: 404, code: 'STORE_NOT_FOUND', message: 'Store not found' };
   }
   if (user.role === 'super_admin') {
@@ -247,6 +261,14 @@ export async function checkStoreAccess(
           })
         );
     if (membership) {
+      // AUTH-PASSKEY-1: same gate as requireStoreAccess (mixed-audience routes call this instead of the middleware).
+      try {
+        await assertStaffSecondFactor(undefined, user.userId);
+      } catch (e) {
+        if (e instanceof AppError && e.code === 'MFA_ENROLLMENT_REQUIRED')
+          return { ok: false, status: e.statusCode, code: e.code, message: e.message };
+        throw e;
+      }
       return { ok: true, store };
     }
   }
