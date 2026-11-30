@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest';
+import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
+import { decodeRpc, encodeRpc } from '@ebda-src/repo';
+import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
+import type { StoreDO } from '../src/cf/store-do/store-do';
+import { setCfBindings, type CfBindings } from '../src/cf/bindings';
+import { runRefundJournalRepair } from '../src/lib/accounting/refund-journal-repair';
+
+// Refunds recorded BEFORE the LIKE fix have the sale + COGS entries and no refund entry. The repair books them through the refund
+// job's own money ops, idempotent per refund key. Real workerd + real StoreDO, uuid store / order ids (the length that broke prod).
+const e = env as unknown as {
+  PLATFORM_DB: D1Database;
+  TEST_PLATFORM_MIGRATIONS: unknown[];
+  STORE_DO: DurableObjectNamespace<StoreDO>;
+};
+const STORE = '5d1c0e5a-7b1e-4c52-9a53-0a1b2c3d4e5f';
+const ORD_ALL = '085246e3-1111-4aaa-8bbb-000000000001'; // every line returned (shipping kept)
+const ORD_PART = '0a7c91d2-2222-4aaa-8bbb-000000000002'; // one of two units returned
+const ORD_BAD = '0b8d02e3-3333-4aaa-8bbb-000000000003'; // a return the money op cannot route
+const stub = e.STORE_DO.get(e.STORE_DO.idFromName(STORE));
+type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
+const op = async (name: string, args: object, key?: string) =>
+  (await stub.moneyOp(STORE, name, encodeRpc(args), key)) as Answer;
+const val = <T = any>(a: Answer): T => {
+  if (!a.ok) throw new Error(`refused ${a.code}`);
+  return decodeRpc<T>(a.json);
+};
+const sql = <T>(q: string, ...a: unknown[]) =>
+  runInDurableObject(stub, (_i, s) => s.storage.sql.exec(q, ...a).toArray() as T[]);
+const run = <T>(f: () => Promise<T>) =>
+  runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+const now = Date.now();
+const refundEntries = async () =>
+  (
+    await sql<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM journal_entries WHERE source_id LIKE '%:partial:%'`
+    )
+  )[0]!.n;
+const refundDebit = async (orderId: string) =>
+  (
+    await sql<{ n: number }>(
+      `SELECT COALESCE(SUM(l.debit), 0) AS n FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+        WHERE substr(e.source_id, 1, ?) = ? AND e.source_id NOT LIKE '%:cogs' AND e.status = 'posted'`,
+      orderId.length + 9,
+      `${orderId}:partial:`
+    )
+  )[0]!.n;
+
+async function seedOrder(orderId: string, n: number) {
+  await sql(
+    `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, discount, tax, shipping, total, wallet_amount, shipping_address, billing_address, delivered_at, updated_at, created_at)
+     VALUES (?, ?, 'cust', ?, 'delivered', 'paid', 10000, 0, 0, 6000, 16000, 0, '{}', '{}', ?, ?, ?)`,
+    orderId,
+    STORE,
+    `ORD-${n}`,
+    now - 1000,
+    now - 1000,
+    now - 5000
+  );
+  await sql(
+    `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total, cost_price) VALUES (?, ?, 'p1', 'Tee', 2, 5000, 10000, 2000)`,
+    `item-${n}`,
+    orderId
+  );
+  await sql(
+    `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES (?, ?, 'cod', 'completed', 16000, ?, ?)`,
+    `pay-${n}`,
+    orderId,
+    now,
+    now
+  );
+  expect(val(await op('journalSale', { orderId })).posted).toBe(true);
+}
+/** A completed cash return finished long enough ago, with its refund journal NEVER posted (the pre-fix state). */
+async function completedReturn(orderId: string, n: number, qty: number): Promise<string> {
+  const returnId = val(
+    await op('returnCreate', {
+      orderId,
+      customerId: 'cust',
+      type: 'return',
+      reason: 'wrong size',
+      items: [{ orderItemId: `item-${n}`, productId: 'p1', productName: 'Tee', quantity: qty }],
+    })
+  ).returnId as string;
+  val(await op('returnStatus', { returnId, status: 'approved', userId: 'u1' }));
+  val(await op('returnStatus', { returnId, status: 'received', userId: 'u1' }));
+  val(await op('returnClaim', { returnId, refundMethod: 'cash' }));
+  val(await op('returnFinish', { returnId, refundMethod: 'cash', userId: 'u1' }));
+  return returnId;
+}
+const repair = (dryRun: boolean) => run(() => runRefundJournalRepair({ dryRun, storeId: STORE }));
+
+describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
+  let rAll = '';
+  let rPart = '';
+  let rBad = '';
+
+  it('fixture: sale + COGS posted, completed cash returns, NO refund entries', async () => {
+    setCfBindings(e as unknown as CfBindings);
+    await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
+    await e.PLATFORM_DB.prepare(
+      "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, 'rr', 'rr', 'owner', 'do', 'active', ?2, ?2)"
+    )
+      .bind(STORE, now)
+      .run();
+    await stub.seed({
+      store: { id: STORE, slug: 'rr', name: 'rr', currency: 'EGP', createdAt: now, updatedAt: now },
+      products: [],
+    });
+    await sql(
+      `INSERT OR IGNORE INTO store_profile (store_id, name, slug, owner_id) VALUES (?, 'Shop', 'rr', 'owner')`,
+      STORE
+    );
+    await sql(
+      `INSERT OR REPLACE INTO store_config (store_id, accounting_enabled) VALUES (?, 1)`,
+      STORE
+    );
+    await sql(
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status, cost_price) VALUES ('p1', ?, 'Tee', 'tee', 5000, 30, 'active', 2000)`,
+      STORE
+    );
+    await sql(
+      `INSERT INTO customers (id, store_id, first_name, last_name, user_id) VALUES ('crm-cust', ?, 'A', 'B', 'cust')`,
+      STORE
+    );
+    for (const [c, t] of [
+      ['1020', 'asset'],
+      ['1200', 'asset'],
+      ['2100', 'liability'],
+      ['2150', 'liability'],
+      ['4000', 'revenue'],
+      ['4010', 'revenue'],
+      ['4090', 'revenue'],
+      ['5000', 'expense'],
+    ])
+      await sql(
+        `INSERT INTO accounts (id, store_id, code, name_en, type, is_system) VALUES ('a' || ?, ?, ?, ?, ?, 1)`,
+        c,
+        STORE,
+        c,
+        c,
+        t
+      );
+    await seedOrder(ORD_ALL, 1);
+    await seedOrder(ORD_PART, 2);
+    await seedOrder(ORD_BAD, 3);
+    rAll = await completedReturn(ORD_ALL, 1, 2);
+    rPart = await completedReturn(ORD_PART, 2, 1);
+    rBad = await completedReturn(ORD_BAD, 3, 1);
+    // ORD_BAD: its return has no lines, so the item-level op has nothing to route
+    await sql(`DELETE FROM return_items WHERE return_id = ?`, rBad);
+    await sql(`UPDATE returns SET updated_at = ?`, now - 7_200_000); // past the detector's grace
+    expect(await refundEntries()).toBe(0);
+  });
+
+  it('dry run lists the three candidates and writes nothing', async () => {
+    const r = await repair(true);
+    expect(r.totals).toMatchObject({ candidates: 3, repaired: 0, errors: 0 });
+    expect(r.stores[0]!.keys.sort()).toEqual(
+      [
+        `${ORD_ALL}:partial:${rAll}`,
+        `${ORD_PART}:partial:${rPart}`,
+        `${ORD_BAD}:partial:${rBad}`,
+      ].sort()
+    );
+    expect(await refundEntries()).toBe(0);
+  });
+
+  it('apply books each refund with its own amount; the unroutable one is surfaced, not hidden, and does not stop the rest', async () => {
+    const r = await repair(false);
+    expect(r.totals.candidates).toBe(3);
+    expect(r.totals.repaired).toBe(2);
+    expect(r.totals.unresolved + r.totals.errors).toBe(1);
+    expect(await refundDebit(ORD_ALL)).toBe(10000);
+    expect(await refundDebit(ORD_PART)).toBe(5000);
+    expect(await refundDebit(ORD_BAD)).toBe(0);
+    expect(
+      (await sql<{ n: number }>(`SELECT SUM(debit) - SUM(credit) AS n FROM journal_lines`))[0]!.n
+    ).toBe(0);
+  });
+
+  it('run twice posts once: a rerun finds only the still-unroutable return and writes nothing new', async () => {
+    const before = await refundEntries();
+    const r = await repair(false);
+    expect(r.totals.repaired).toBe(0);
+    expect(r.totals.candidates).toBe(1);
+    expect(await refundEntries()).toBe(before);
+    expect(await refundDebit(ORD_ALL)).toBe(10000);
+    expect(await refundDebit(ORD_PART)).toBe(5000);
+  });
+});
