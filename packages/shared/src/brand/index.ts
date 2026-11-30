@@ -702,7 +702,7 @@ export interface NavLink {
   href: string;
   path?: string;
 }
-export type SiteNavProductId = 'store' | 'whatsapp';
+type SiteNavProductId = 'store' | 'whatsapp';
 export interface SiteNavProduct extends NavLink {
   id: SiteNavProductId;
   blurb: string;
@@ -712,7 +712,7 @@ export interface SiteNavProduct extends NavLink {
  * The Products menu icons (24x24, drawn once, stroked in the panel's gold on a night tile). `fill: true` paths are
  * solid. The marketing header renders the same paths in React, the support sites through `siteNavIconSvg`.
  */
-export const SITE_NAV_ICONS: Record<SiteNavProductId, readonly { d: string; fill?: boolean }[]> = {
+const SITE_NAV_ICONS: Record<SiteNavProductId, readonly { d: string; fill?: boolean }[]> = {
   store: [
     {
       d: 'M4 9.5 5.5 4h13L20 9.5M4 9.5a2.67 2.67 0 0 0 5.33 0 2.67 2.67 0 0 0 5.34 0 2.67 2.67 0 0 0 5.33 0M5.5 12.6V20h13v-7.4M10 20v-4.6h4V20',
