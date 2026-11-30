@@ -2,7 +2,6 @@
 
 import { Button } from '@/components/ui/Button';
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../../components/AdminLayout';
@@ -10,6 +9,7 @@ import { StickySaveBar } from '../../../../components/StickySaveBar';
 import { apiGet, apiPut } from '../../../../lib/api';
 import { ColorField } from '../../../../components/ColorField';
 import { useFeatures } from '../../../../hooks/useFeatures';
+import { FeatureUpgradeGate } from '../../../../components/FeatureUpgradeGate';
 import { useT } from '@/i18n/useT';
 import type {
   FloatingButton,
@@ -177,22 +177,7 @@ export default function FloatingWidgetPage() {
   }
 
   if (!featureEnabled) {
-    return (
-      <AdminLayout title={t('pageTitle')} subtitle={t('premiumSubtitle')}>
-        <div className="max-w-xl rounded-lg border border-border bg-card p-8 text-center">
-          <h2 className="mb-2 text-lg font-semibold text-foreground">
-            {t('featureNotEnabledTitle')}
-          </h2>
-          <p className="mb-4 text-sm text-muted-foreground">{t('featureNotEnabledBody')}</p>
-          <Link
-            href={`/stores/${storeId}/billing/addons`}
-            className="text-sm font-medium text-primary underline"
-          >
-            {t('featureNotEnabledCta')}
-          </Link>
-        </div>
-      </AdminLayout>
-    );
+    return <FeatureUpgradeGate featureKey="floating_widget" storeId={storeId} />;
   }
 
   return (

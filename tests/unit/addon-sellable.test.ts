@@ -8,6 +8,7 @@ import {
   PLAN_BASELINE,
   addonFeatureKeys,
   addonSkuForFeature,
+  NEVER_SOLD_FEATURES,
   canBuyFeatureOnPlan,
   type FeatureKey,
 } from '@ebda/shared';
@@ -18,7 +19,8 @@ const sold = addonFeatureKeys();
 describe('computed sellable set', () => {
   it('is exactly the Business baseline minus the never-sold and hidden features', () => {
     const expected = (PLAN_BASELINE.enterprise as readonly FeatureKey[]).filter(
-      k => !FEATURE_REGISTRY[k].hidden && k !== 'whatsapp' && k !== 'agent_checkout_open_writes'
+      // customer_intelligence joined the Business baseline on main (#847) but is an owner self-toggle, never sold (CI-10)
+      k => !FEATURE_REGISTRY[k].hidden && !NEVER_SOLD_FEATURES.has(k)
     );
     expect([...sold].sort()).toEqual([...expected].sort());
   });
