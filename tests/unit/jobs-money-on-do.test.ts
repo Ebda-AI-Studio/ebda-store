@@ -397,6 +397,15 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
     });
     await handleOrderCreatedStuckSweep(step, alarm);
     expect(h.sendAlert).not.toHaveBeenCalled();
+    // The key is per UTC day, so the arguments must be too (prod alert 2026-12-02: arguments built from `now` made the second
+    // tick of the day a refused key reuse, "key used for another operation"). Both ticks send the SAME, day-aligned window.
+    const [first, second] = h.money.codReceiptStaleCount.mock.calls.slice(-2) as unknown as [
+      [{ paidBeforeMs: number; sinceMs: number }, string],
+      [{ paidBeforeMs: number; sinceMs: number }, string],
+    ];
+    expect(second).toEqual(first);
+    expect(first[0].paidBeforeMs % 86_400_000).toBe(0);
+    expect(first[0].sinceMs % 86_400_000).toBe(0);
   });
   it('nothing missing: no alert; the platform cron tick (no store) never calls the DO', async () => {
     h.doDb.order.findMany.mockResolvedValue([]);
