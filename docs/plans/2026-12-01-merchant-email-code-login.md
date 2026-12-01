@@ -55,6 +55,34 @@ Either way the routes, threat model, tests and step-up behaviour below are ident
 - Replay / race: the existing `verifyOtp` claim-then-compare and used_at compare-and-set (two parallel verifies: one wins).
 - Session: `amr = 'email'`; `hasSecondFactor` stays false, so no `pa`, and a super admin can never be minted this way.
 
+### Honest comparison with today (Opus addition c)
+
+A mailbox compromise ALREADY allows a password reset today (`/password/forgot` mails a code that sets a new password, and a reset
+session is a password session with a fresh `auth_time`). A code-only session is strictly weaker than that: no `auth_time`, no
+credential change without the password or a <5-min passkey session. So this adds no new takeover path as long as the credential
+rule below holds; what it adds is a way into the dashboard (read, ordinary edits) for whoever holds the mailbox, which a reset
+already gave them with more power. It does not remove the password; a merchant can still use it.
+
+### Credential management rule (Opus addition a)
+
+Every credential endpoint goes through `requirePassword`: with a password sent it is checked (throttled); with none, only a session
+whose `amr` has `hwk` and is <5 min old passes (#1258). It never looks at `auth_time`, so changing the auth_time logic later cannot
+open it. A code session (`amr` email) has neither, so it is refused 403 STEP_UP_REQUIRED on: MFA enrol, MFA enrol code, recovery
+codes regenerate, MFA disable, phone change, passkey add, passkey remove. A test per endpoint (no password and a wrong password).
+Password change is not an identity-service endpoint: the Store API `/auth/change-password` re-asks the CURRENT password, so a code
+session cannot use it without knowing it. I found no merchant e-mail-change endpoint in the identity service; the Store API side was
+not audited beyond `/auth/change-password` and is listed under Not verified.
+
+### Request limiter (Opus addition b)
+
+`/login/code/request` copies `/password/forgot`: per-IP and per-address counters keyed on what the caller TYPED, never on whether the
+account exists; always 202 with the same body; the lookup, the code and the send run in `waitUntil` after the response. A workerd
+test sends 5 requests for a known and an unknown address and requires identical statuses and bodies, 429 on the 4th for both.
+
+### Decisions taken
+
+Storage: Option B (a new `login_codes` table, Opus ruling). Staff excluded, UI in a separate PR (Opus ruling).
+
 ## Step-up interaction (the one design decision to review)
 
 `mintFor` stamps `auth_time` from the session creation. For a session whose `amr` has none of `pwd`, `otp`, `hwk` it omits
