@@ -50,7 +50,7 @@ export async function issueLoginCode(
       .bind(user.id, id, iso(now)),
     db.prepare(`DELETE FROM login_codes WHERE id = ?1 AND sent = 0`).bind(id),
   ]);
-  return (res[1].meta.changes ?? 0) === 1 ? code : null;
+  return (res[1].meta.changes ?? 0) > 0 ? code : null;
 }
 
 /** Consumes the code on success. A wrong guess counts against the live code; the 5th burns it. */
@@ -87,5 +87,5 @@ export async function verifyLoginCode(
     .prepare(`UPDATE login_codes SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL`)
     .bind(live.id, iso())
     .run();
-  return (res.meta.changes ?? 0) === 1;
+  return (res.meta.changes ?? 0) > 0;
 }

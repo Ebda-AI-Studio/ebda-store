@@ -166,10 +166,9 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
   } else {
     // Fail closed: a kind this function does not know must never default to a reset link (the old fall-through did). The `never`
     // check makes a new member of the kind union a compile error until it has its own branch above.
-    const unknown: never = m.kind;
-    console.error(
-      JSON.stringify({ msg: 'sendCodeMail: unknown kind refused', kind: String(unknown) })
-    );
+    const _exhaustive: never = m.kind;
+    void _exhaustive;
+    console.error(JSON.stringify({ msg: 'sendCodeMail: unknown kind refused' }));
     throw new Error('sendCodeMail: unknown kind');
   }
 }
