@@ -101,12 +101,23 @@ export function TopBar({
                 goBackLabel={t('goBack')}
               />
             )}
-            <TitleTag className="truncate text-xl font-semibold text-foreground">{title}</TitleTag>
-            {/* Subtitle hides on mobile — repeats info that's already
-                clear from the page context and ate header height when
-                actions had to share the row. */}
+            {/* Vertical rhythm (PAGE-HEADER-BACK-1): breadcrumb 16 + 2, title 28 + 2, subtitle 20 = 68,
+                plus py-1 = 76 px with every line present, so the bar stays under ~80 px and never clips. */}
+            <TitleTag
+              className={`truncate text-xl leading-7 font-semibold text-foreground ${parent ? 'mt-0.5' : ''}`}
+            >
+              {title}
+            </TitleTag>
+            {/* The subtitle stays on every width (self-service merchants need the explanation); it is clamped to ONE
+                line, with the full text in the title attribute. */}
             {subtitle && (
-              <p className="hidden truncate text-sm text-muted-foreground lg:block">{subtitle}</p>
+              <p
+                data-header-subtitle
+                title={subtitle}
+                className="mt-0.5 line-clamp-1 text-sm leading-5 text-muted-foreground"
+              >
+                {subtitle}
+              </p>
             )}
           </div>
         </div>

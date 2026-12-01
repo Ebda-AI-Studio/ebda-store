@@ -17,8 +17,9 @@ interface PageBackControlProps {
  * The page header's ONE back control (PAGE-HEADER-BACK-1, ebda-foundation design/components.md "Page header").
  * A sub-page with a parent shows the breadcrumb link (`parent`) and no back icon button; a page without a parent
  * may show one back icon button; never both. The arrow is `ArrowStart`, so it points to the inline-start edge
- * (right in RTL, left in LTR). The breadcrumb text stays 12px; its 44px hit area comes from the `after`
- * pseudo-element, so the header does not grow for it.
+ * (right in RTL, left in LTR). The breadcrumb text stays 12px; its 44px hit area (4 up to the bar's top edge,
+ * 24 down over the title's first line: 4 + 16 + 24) comes from the `after` pseudo-element, so the bar does
+ * not grow for it.
  */
 export function PageBackControl({
   parent,
@@ -31,7 +32,7 @@ export function PageBackControl({
       <Link
         href={parent.href}
         data-back-control="breadcrumb"
-        className="relative flex items-center gap-1 text-xs text-muted-foreground after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] hover:text-foreground"
+        className="relative flex items-center gap-1 text-xs text-muted-foreground after:absolute after:-top-1 after:-bottom-6 after:inset-x-0 after:content-[''] hover:text-foreground"
       >
         <ArrowStart className="h-3 w-3" />
         {parent.label}
