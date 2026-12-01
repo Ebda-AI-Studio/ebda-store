@@ -35,11 +35,20 @@ for (const origin of HOSTS) {
           url: origin,
         },
       ]);
-      await page.goto(`${origin}/${lang}/auth/login`, { waitUntil: 'domcontentloaded' });
+      // Sign in the way a shopper does: from the account guard's redirect. The app's OWN client navigation must land
+      // on /account (SHOPPER-SIGNOUT-1: the password form used to skip the AuthProvider and the guard bounced the
+      // shopper back to sign-in). A page.goto('/account') here would remount the provider and hide that bug.
+      await page.goto(`${origin}/${lang}/auth/login?redirect=%2Faccount`, {
+        waitUntil: 'domcontentloaded',
+      });
       await page.locator('input[type="email"]').fill(EMAIL!);
       await page.locator('input[type="password"]').fill(PASSWORD!);
       await page.locator('form button[type="submit"]').first().click();
+      await page.waitForURL(/\/account(\?|$)/, { timeout: 15_000 });
       await page.waitForLoadState('networkidle').catch(() => {});
+      expect(page.url(), 'signed in: the app itself landed on the account page').not.toMatch(
+        /\/auth\/login/
+      );
 
       // The session cookies must be FIRST-PARTY on this host (host-only), never on the API host.
       const cookies = await page.context().cookies(origin);
