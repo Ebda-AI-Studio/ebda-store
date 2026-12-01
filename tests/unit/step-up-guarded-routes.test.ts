@@ -15,6 +15,7 @@ import staffRoutes from '@api/routes/staff.routes';
 import affiliateRoutes from '@api/routes/affiliate.routes';
 import notificationRoutes from '@api/routes/notification.routes';
 import adminRoutes from '@api/routes/admin.routes';
+import { assistantAdminRoutes } from '@api/routes/assistant.routes';
 import { requireRecentLogin, STEP_UP_MAX_AGE_SECONDS } from '@api/middleware/require-mfa';
 import {
   adminUserEditNeedsStepUp,
@@ -78,6 +79,12 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
   { family: 'staff', router: staffRoutes, method: 'post', path: '/' },
   { family: 'staff', router: staffRoutes, method: 'delete', path: '/invites/:inviteId' },
   { family: 'staff', router: staffRoutes, method: 'delete', path: '/:userId' },
+  {
+    family: 'assistant platform flags',
+    router: assistantAdminRoutes,
+    method: 'put',
+    path: '/flags',
+  },
   {
     family: 'affiliate payout release',
     router: affiliateRoutes,

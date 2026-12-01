@@ -26,7 +26,7 @@ import {
   type TurnCtx,
 } from '@ebda/shared/smart-layer';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
-import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { readAuditByResource } from '../lib/audit-read';
 import { requireStoreAccess } from '../middleware/store-access';
 import { assistantActionLimiter, auditLog, writeLimiter } from '../middleware/security';
@@ -517,9 +517,13 @@ assistantAdminRoutes.get('/flags', async (_req: Request, res: Response, next: Ne
   }
 });
 
+// Step-up: the global kill, the rollout mode and the killed tools change what EVERY merchant's assistant may do. A stale session (older than the
+// step-up window) is refused 403 STEP_UP_REQUIRED; the admin panel asks for a fresh confirmation in place and retries (lib/step-up.ts).
 assistantAdminRoutes.put(
   '/flags',
+  authorize('super_admin'), // already on the router; repeated so the step-up never runs before a role check (tests/unit/step-up-guarded-routes.test.ts)
   writeLimiter,
+  requireRecentLogin,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const b = flagsBody.parse(req.body);

@@ -25,6 +25,7 @@ import { Toggle } from '../../components/Toggle';
 import { apiGet, apiPut } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
+import { AssistantFlagsPanel } from '../../components/AssistantFlagsPanel';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 function PlatformSettingsInner() {
@@ -200,6 +201,7 @@ export default function PlatformSettingsPage() {
     <AdminLayout title={t('title')} subtitle={t('subtitle')} mode="super_admin">
       <RequireSuperAdmin>
         <PlatformSettingsInner />
+        <AssistantFlagsPanel />
       </RequireSuperAdmin>
     </AdminLayout>
   );
