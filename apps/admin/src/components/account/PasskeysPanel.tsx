@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { withNumerals } from '@ebda/shared';
 import { AccountsError, accountsFetch, accountsToken } from '../../lib/accounts';
 import { isPasskeyCancel, passkeyRegistration, passkeysSupported } from '../../lib/passkeys';
+import { requestStepUp } from '../../lib/step-up';
 import { useT } from '../../i18n/useT';
 
 /**
@@ -74,13 +75,17 @@ export function PasskeysPanel({
   const pending = useRef<Action | null>(null);
   // The identity service asks for the password (and a TOTP code when TOTP is on) with EACH sensitive call; they are held only
   // for the one retry after the step-up form and then dropped.
+  // `{}` (no password) = confirmed with a passkey through the shared step-up dialog: the identity service then accepts the
+  // passkey-verified session itself in place of the password.
   const creds = useRef<{
-    password: string;
+    password?: string;
     code?: string;
     emailCode?: string;
     enrolmentToken?: string;
   } | null>(null);
   const [askStepUp, setAskStepUp] = useState(false);
+  // One passkey attempt per action: if it still ends in STEP_UP_REQUIRED the password form below takes over (no loop).
+  const passkeyTried = useRef(false);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [stepUpError, setStepUpError] = useState('');
@@ -137,6 +142,26 @@ export function PasskeysPanel({
       await action();
     } catch (e) {
       const err = e as Partial<ApiError> & { name?: string };
+      // A passkey on this host: confirm with it through the SAME dialog every other step-up uses, then retry with no password.
+      if (
+        err.code === 'STEP_UP_REQUIRED' &&
+        !creds.current &&
+        !passkeyTried.current &&
+        passkeysSupported() &&
+        items?.some(i => !i.needsReenrol)
+      ) {
+        passkeyTried.current = true;
+        try {
+          if ((await requestStepUp()) === 'confirmed') {
+            creds.current = {};
+            await run(action);
+          }
+        } finally {
+          passkeyTried.current = false;
+          creds.current = null;
+        }
+        return;
+      }
       if (
         err.code === 'STEP_UP_REQUIRED' ||
         err.code === 'MFA_REQUIRED' ||
