@@ -189,6 +189,50 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(changed[0].meta).toContain('"to":"store_admin"');
     }, 60_000);
 
+    // Live finding 2026-12-01 (verifier #28): a NAME-only edit was blocked by the step-up dialog because the whole PUT sat behind
+    // requireRecentLogin. The step-up now guards only a credential-class change, decided in the handler.
+    const staleHeaders = async () => ({
+      authorization: `Bearer ${await identityAccessToken({ sub: superId, stores: [], pa: 'super_admin', authTime: Math.floor(Date.now() / 1000) - 3_600 })}`,
+    });
+    const putStale = async (id: string, body: unknown) =>
+      call(`/admin/users/${id}`, {
+        method: 'PUT',
+        headers: await staleHeaders(),
+        body: JSON.stringify(body),
+      });
+
+    it('a NAME-only edit saves on a stale sign-in: 200, no step-up', async () => {
+      const loaded = await call(`/admin/users/${staffId}`, { headers: superHeaders });
+      const u = ((await loaded.json()) as { data: { user: Record<string, string> } }).data.user;
+      // the real form body for a name edit: names + the loaded e-mail (equal = no change)
+      const res = await putStale(staffId, {
+        firstName: 'Nadia',
+        lastName: u.lastName,
+        email: u.email,
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(await res.clone().text()).not.toContain('STEP_UP_REQUIRED');
+    }, 60_000);
+
+    it('a role change, a status change and an e-mail change each answer 403 STEP_UP_REQUIRED on a stale sign-in, and write nothing', async () => {
+      const before = (await auditRows(staffId)).length;
+      for (const body of [
+        { role: 'store_admin' },
+        { status: 'suspended' },
+        { email: 'someone-else@exit-test.invalid' },
+        { firstName: 'Nadia', status: 'inactive' },
+        // a tenant selector is not a free field: naming a store needs the step-up like role / status
+        { firstName: 'Nadia', storeId: '00000000-0000-4000-8000-000000000001' },
+      ]) {
+        const res = await putStale(staffId, body);
+        expect(res.status, JSON.stringify(body)).toBe(403);
+        expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+          'STEP_UP_REQUIRED'
+        );
+      }
+      expect((await auditRows(staffId)).length).toBe(before);
+    }, 60_000);
+
     it('an unknown user id is a 404', async () => {
       const res = await put('nouser-1', { firstName: 'Nobody' });
       expect(res.status).toBe(404);
