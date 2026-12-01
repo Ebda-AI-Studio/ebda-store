@@ -19,6 +19,8 @@ const val = <T>(a: Answer): T => {
   if (!a.ok) throw new Error(`op failed: ${a.code}`);
   return decodeRpc<T>(a.json);
 };
+const mop = async (stub: Stub, store: string, name: string, args: object) =>
+  (await stub.moneyOp(store, name, encodeRpc(args))) as Answer;
 const sql = <T = Record<string, unknown>>(stub: Stub, text: string, ...p: unknown[]) =>
   runInDurableObject(stub, (_i, s) => s.storage.sql.exec(text, ...p).toArray() as unknown as T[]);
 
@@ -209,6 +211,202 @@ describe('accounting off -> on and the no-sale fallback on workerd (Ruling PAYOU
     expect(out.journal).toMatchObject({ posted: true, applied: 5000, unapplied: 3000 });
     expect(await bal(a, store, '1020')).toBe(-5000);
     expect(await bal(a, store, '2170')).toBe(-3100); // the first statement's unknown parcel (100) + the gap order (3000)
+  });
+});
+
+describe('a receipt parked on 2170 is applied once the order is paid, on workerd (real StoreDO)', () => {
+  // a shipped, unpaid COD order (statement does not pay it before delivery); `total` is the COD due
+  async function shipped(store: string, total = 16000) {
+    const stub = await seed(store, 900);
+    await runInDurableObject(stub, (_i, state) => {
+      const x = (q: string, ...p: unknown[]) => state.storage.sql.exec(q, ...p);
+      x(
+        `INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES ('u1', ?, '991', 'shipped', 'unpaid', ?, ?, '{}', '{}')`,
+        store,
+        total,
+        total
+      );
+      x(
+        `INSERT INTO payments (id, order_id, provider, status, amount) VALUES ('pu1', 'u1', 'cod', 'cod_pending', ?)`,
+        total
+      );
+      x(
+        `INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES ('shu1', ?, 'u1', 'bosta', 'TU1', 'out_for_delivery', ?, '{}', '{}')`,
+        store,
+        total
+      );
+    });
+    return stub;
+  }
+  const statement = (stub: Stub, store: string, gross: number, ref = 'LU1') =>
+    op(stub, store, 'importCodRemittances', {
+      carrier: 'bosta',
+      rows: [row('TU1', ref, gross, 1500)],
+    });
+  const balances = async (stub: Stub, store: string) => ({
+    b1020: await bal(stub, store, '1020'),
+    b1030: await bal(stub, store, '1030'),
+    b2170: await bal(stub, store, '2170'),
+  });
+  const unbalanced = (stub: Stub) =>
+    sql(
+      stub,
+      `SELECT e.id FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id GROUP BY e.id HAVING SUM(l.debit) <> SUM(l.credit)`
+    );
+  const applyEntries = async (stub: Stub) =>
+    (await sql(stub, `SELECT 1 FROM journal_entries WHERE source_id LIKE 'cod_apply:%'`)).length;
+  // the order is paid on delivery exactly like the status op does; the fan-out then posts the sale (journalSale)
+  const deliverSql = (stub: Stub) =>
+    runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(
+        `UPDATE orders SET status = 'delivered', payment_status = 'paid' WHERE id = 'u1'`
+      );
+      s.storage.sql.exec(
+        `UPDATE payments SET status = 'completed', paid_at = ? WHERE id = 'pu1'`,
+        Date.now()
+      );
+    });
+
+  it('statement first, then delivered: 2170 and 1020 clear once; the same event twice and a re-import change nothing', async () => {
+    const store = 'cod-apply-1';
+    const a = await shipped(store);
+    const out = val<any>(await statement(a, store, 16000));
+    expect(out.settled).toEqual([]);
+    expect(out.journal).toMatchObject({ unapplied: 16000, applied: 0 });
+    expect(await balances(a, store)).toEqual({ b1020: 0, b1030: 14500, b2170: -16000 });
+    await deliverSql(a);
+    const sale = val<any>(await mop(a, store, 'journalSale', { orderId: 'u1' }));
+    expect(sale).toMatchObject({ posted: true, codReceiptApplied: 16000 });
+    expect(await balances(a, store)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    expect(await applyEntries(a)).toBe(1);
+    // same event twice
+    expect(val<any>(await mop(a, store, 'journalSale', { orderId: 'u1' })).codReceiptApplied).toBe(
+      undefined
+    );
+    const again = val<any>(await statement(a, store, 16000));
+    expect(again).toMatchObject({ inserted: 0, receiptsApplied: [] });
+    expect(await balances(a, store)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    expect(await applyEntries(a)).toBe(1);
+    expect(await unbalanced(a)).toEqual([]);
+  });
+
+  it('delivered first, statement second is unchanged: no apply entry, both accounts clear', async () => {
+    const store = 'cod-apply-2';
+    const a = await shipped(store);
+    await deliverSql(a);
+    await runInDurableObject(a, (_i, s) =>
+      s.storage.sql.exec(`UPDATE shipments SET status = 'delivered' WHERE id = 'shu1'`)
+    );
+    await mop(a, store, 'journalSale', { orderId: 'u1' });
+    expect(await balances(a, store)).toEqual({ b1020: 16000, b1030: 0, b2170: 0 });
+    const out = val<any>(await statement(a, store, 16000));
+    expect(out.journal).toMatchObject({ applied: 16000, unapplied: 0 });
+    expect(await balances(a, store)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    expect(await applyEntries(a)).toBe(0);
+    expect(await unbalanced(a)).toEqual([]);
+  });
+
+  it('statement first, then Mark paid: applied once, repeat Mark paid books nothing', async () => {
+    const store = 'cod-apply-3';
+    const a = await shipped(store);
+    await statement(a, store, 16000);
+    const first = val<any>(await mop(a, store, 'codMarkPaid', { orderIds: ['u1'] }));
+    expect(first.updated).toHaveLength(1);
+    expect(val<any>(await mop(a, store, 'journalSale', { orderId: 'u1' }))).toMatchObject({
+      codReceiptApplied: 16000,
+    });
+    expect(val<any>(await mop(a, store, 'codMarkPaid', { orderIds: ['u1'] })).updated).toEqual([]);
+    await mop(a, store, 'journalSale', { orderId: 'u1' });
+    expect(await balances(a, store)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    expect(await applyEntries(a)).toBe(1);
+    expect(await unbalanced(a)).toEqual([]);
+  });
+
+  it('a sale posted before the fix: the detector lists it (read-only) and a re-import after delivery applies it', async () => {
+    const store = 'cod-apply-4';
+    const a = await shipped(store);
+    await statement(a, store, 16000);
+    await deliverSql(a);
+    await runInDurableObject(a, (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES ('sale-u1', ?, 'JE-X', 1, 'order', 'u1', 'posted')`,
+        store
+      );
+      s.storage.sql.exec(
+        `INSERT INTO journal_lines (id, entry_id, account_id, debit, credit, ref_table, ref_id) VALUES ('sl-a', 'sale-u1', ?, 16000, 0, 'orders', 'u1'), ('sl-b', 'sale-u1', ?, 0, 16000, 'orders', 'u1')`,
+        `${store}-1020`,
+        `${store}-4000`
+      );
+    });
+    expect(await balances(a, store)).toEqual({ b1020: 16000, b1030: 14500, b2170: -16000 });
+    const lines = async () =>
+      (await sql<{ n: number }>(a, `SELECT count(*) AS n FROM journal_lines`))[0].n;
+    const before = await lines();
+    expect(val<any>(await op(a, store, 'codUnappliedReceipts', {}))).toEqual({
+      orders: [{ orderId: 'u1', unapplied: 16000, open: 16000, apply: 16000 }],
+      total: 16000,
+      truncated: false,
+    });
+    expect(await lines()).toBe(before);
+    const again = val<any>(await statement(a, store, 16000));
+    expect(again.receiptsApplied).toEqual([{ orderId: 'u1', amount: 16000 }]);
+    expect(await balances(a, store)).toEqual({ b1020: 0, b1030: 14500, b2170: 0 });
+    expect(val<any>(await op(a, store, 'codUnappliedReceipts', {})).orders).toEqual([]);
+    expect(await unbalanced(a)).toEqual([]);
+  });
+
+  it('amount mismatch: lower applies the statement amount; higher clamps at the receivable and the rest stays on 2170', async () => {
+    const lowStore = 'cod-apply-low';
+    const low = await shipped(lowStore);
+    await statement(low, lowStore, 10000);
+    await deliverSql(low);
+    expect(val<any>(await mop(low, lowStore, 'journalSale', { orderId: 'u1' }))).toMatchObject({
+      codReceiptApplied: 10000,
+    });
+    expect(await balances(low, lowStore)).toMatchObject({ b1020: 6000, b2170: 0 });
+    expect(await unbalanced(low)).toEqual([]);
+
+    const highStore = 'cod-apply-high';
+    const high = await shipped(highStore);
+    await statement(high, highStore, 20000);
+    await deliverSql(high);
+    expect(val<any>(await mop(high, highStore, 'journalSale', { orderId: 'u1' }))).toMatchObject({
+      codReceiptApplied: 16000,
+    });
+    expect(await balances(high, highStore)).toMatchObject({ b1020: 0, b2170: -4000 });
+    await mop(high, highStore, 'journalSale', { orderId: 'u1' });
+    expect(await bal(high, highStore, '2170')).toBe(-4000);
+    expect(await unbalanced(high)).toEqual([]);
+  });
+
+  it('a failing apply never aborts the sale posting or a statement import on workerd (nested transaction stays intact)', async () => {
+    const store = 'cod-apply-fail';
+    const a = await shipped(store);
+    await statement(a, store, 16000);
+    await deliverSql(a);
+    await runInDurableObject(a, (_i, s) =>
+      s.storage.sql.exec(
+        `CREATE TRIGGER boom BEFORE INSERT ON journal_entries WHEN NEW.source_id LIKE 'cod_apply:%' BEGIN SELECT RAISE(ABORT, 'boom'); END`
+      )
+    );
+    const sale = val<any>(await mop(a, store, 'journalSale', { orderId: 'u1' }));
+    expect(sale).toMatchObject({ posted: true, codReceiptApplyError: 'UNKNOWN' });
+    expect(await balances(a, store)).toEqual({ b1020: 16000, b1030: 14500, b2170: -16000 });
+    const imp = val<any>(
+      await op(a, store, 'importCodRemittances', {
+        carrier: 'bosta',
+        rows: [row('TU1', 'LU1', 16000, 1500), row('T9', 'L9', 700, 0)],
+      })
+    );
+    expect(imp.inserted).toBe(1);
+    expect(imp.receiptApplyErrors).toEqual([{ orderId: 'u1', code: 'UNKNOWN' }]);
+    expect(await sql(a, `SELECT 1 FROM cod_remittances WHERE line_ref = 'L9'`)).toHaveLength(1);
+    await runInDurableObject(a, (_i, s) => s.storage.sql.exec(`DROP TRIGGER boom`));
+    expect(val<any>(await mop(a, store, 'journalSale', { orderId: 'u1' }))).toMatchObject({
+      codReceiptApplied: 16000,
+    });
+    expect(await balances(a, store)).toMatchObject({ b1020: 0, b2170: -700 });
+    expect(await unbalanced(a)).toEqual([]);
   });
 });
 

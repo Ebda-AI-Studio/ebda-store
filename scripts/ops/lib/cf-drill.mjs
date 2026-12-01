@@ -1,5 +1,6 @@
 // Restore drill (Ruling NZ-BACKUP-1): prove a backup can be turned back into a working store, not only that counts match.
 // Pure orchestration over injected targets so the unit tests and the weekly fixture drill share it with the real drill.
+import { TableDigest } from '../../../packages/cf-migrate/src/canon.mjs';
 import {
   DERIVED_QUEUE_TABLES,
   DO_MOVED_TABLES,
@@ -47,6 +48,44 @@ export function replayOrder(names, fks) {
   return order;
 }
 
+export const DO_FLAGS_RESIDUE =
+  'the import leaves one do_flags.gold_reprice=0 row the backup did not have (coverage.mjs store-do:do_flags: flags-down); every backup flag is verified by digest';
+/** Count + digest of the backup's do_flags rows PLUS exactly ['gold_reprice', 0] (the one row the __import leaves behind). Exact, same rule as
+ * cf-migrate coverage.mjs: a flipped closed flag, gold_reprice=1 or any other extra row changes the digest and fails. */
+export async function doFlagsWithResidueDigest(dump) {
+  const t = dump.find(x => x.table === 'do_flags');
+  const columns = t?.columns ?? ['name', 'value'];
+  const pk = t?.pk ?? ['name'];
+  const at = columns.indexOf('name');
+  const rows = [...(t?.rows ?? [])];
+  if (rows.some(r => r[at] === 'gold_reprice')) return null; // the backup carries its own: no residue exists, the plain compare applies
+  const row = columns.map(c => (c === 'name' ? 'gold_reprice' : c === 'value' ? 0 : null));
+  const d = new TableDigest();
+  for (const r of [...rows, row]) await d.add(columns, r, pk);
+  return d.finish();
+}
+/**
+ * THE one compare of a restored StoreDO against its manifest entry (the weekly drill AND restore-store-do.mjs use it, so both say the same
+ * thing on the same data). Derived queue tables are exempt; do_flags may ALSO equal backup + gold_reprice=0 exactly.
+ */
+export async function compareRestoredStore(entryTables, got, dump, moved = new Set()) {
+  const want = Object.fromEntries(Object.entries(entryTables).filter(([t]) => !moved.has(t)));
+  const cmp = compareTables(want, got, { exempt: DERIVED_QUEUE_TABLES });
+  const out = [];
+  for (const c of cmp) {
+    if (c.table === 'do_flags' && !c.ok) {
+      const alt = await doFlagsWithResidueDigest(dump);
+      const g = got.do_flags;
+      if (alt && g && g.count === alt.count && g.digest === alt.digest) {
+        out.push({ ...c, ok: true, exempt: DO_FLAGS_RESIDUE });
+        continue;
+      }
+    }
+    out.push(c);
+  }
+  return out;
+}
+
 /** Rows of a self-referencing table so that a row's parent row precedes it (page boundaries cannot defer a foreign key). */
 export function orderSelfRefRows(columns, pk, rows, self) {
   if (!self?.length || pk.length !== 1) return rows;
@@ -92,7 +131,14 @@ export async function restoreStoreOverHttp(post, storeId, dumpIn, batch, get) {
     fks = (await get(`${base}/__fks`)).tables;
   }
   const byName = new Map(dump.map(t => [t.table, t]));
-  for (const name of replayOrder([...byName.keys()], fks)) {
+  // WARNING (closed stores): do_flags goes LAST on purpose, so a replay that dies BEFORE do_flags leaves a store that was closed in the backup
+  // OPEN on the target; and once do_flags lands (closed=1) every further __import / __unseal / --wipe on that DO gets 423, so the final
+  // __verify cannot be repeated or the restore re-run on the same DO. Use a fresh StoreDO id for a re-run (docs/DB-BACKUP-RESTORE.md).
+  // do_flags goes LAST: a closed store's backup holds do_flags.closed = 1, and once that row lands the StoreDO refuses every further
+  // __import (423 STORE_CLOSED), so a closed store could never be restored (found by the 2026-11-30 drill, store b803e0b6).
+  const order = replayOrder([...byName.keys()], fks);
+  const names = [...order.filter(n => n !== 'do_flags'), ...order.filter(n => n === 'do_flags')];
+  for (const name of names) {
     const t = byName.get(name);
     const self = fks?.[name]?.self ?? [];
     const rows = orderSelfRefRows(t.columns, t.pk, t.rows, self);
@@ -303,8 +349,7 @@ export async function runDrill({ io, targets, tier = 'daily', day, now = () => D
     );
     if (!res) continue;
     const moved = new Set(res.skippedMoved.map(m => m.table));
-    const want = Object.fromEntries(Object.entries(entry.tables).filter(([t]) => !moved.has(t)));
-    const cmp = compareTables(want, res.tables, { exempt: DERIVED_QUEUE_TABLES });
+    const cmp = await compareRestoredStore(entry.tables, res.tables, dump, moved);
     const bad = cmp.filter(c => !c.ok);
     const exempted = cmp.filter(c => c.exempt);
     if (exempted.length || moved.size)

@@ -7,8 +7,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { parseStoreDump, compareTables } from './lib/cf-backup.mjs';
-import { restoreStoreOverHttp, assertLoopback } from './lib/cf-drill.mjs';
+import { parseStoreDump } from './lib/cf-backup.mjs';
+import { restoreStoreOverHttp, compareRestoredStore, assertLoopback } from './lib/cf-drill.mjs';
 
 const { values: a } = parseArgs({
   options: {
@@ -59,7 +59,8 @@ const get = async p => {
   return j;
 };
 const res = await restoreStoreOverHttp(post, a.store, dump, `restore-${manifest.day}`, get);
-const bad = compareTables(entry.tables, res.tables).filter(c => !c.ok);
+const moved = new Set(res.skippedMoved.map(m => m.table));
+const bad = (await compareRestoredStore(entry.tables, res.tables, dump, moved)).filter(c => !c.ok);
 console.log(
   bad.length || res.fk?.violations
     ? `FAIL ${JSON.stringify({ bad, fk: res.fk })}`

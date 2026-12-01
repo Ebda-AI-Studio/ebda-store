@@ -148,6 +148,11 @@ interface MoneyAlert {
 // `runMoneyOp` empties it before the operation and hands it out only if the operation committed.
 const pendingAlerts: MoneyAlert[] = [];
 
+/** Queue an alert for the CURRENT operation; it leaves the DO only if the operation commits (drained by `runMoneyOp`). */
+export function queueMoneyAlert(alert: MoneyAlert): void {
+  pendingAlerts.push(alert);
+}
+
 export function takeMoneyAlerts(): MoneyAlert[] {
   return pendingAlerts.splice(0);
 }

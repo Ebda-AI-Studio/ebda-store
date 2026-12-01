@@ -44,6 +44,8 @@ import {
   postOrderSaleJournal,
   postRefundJournal,
   countRefundJournalExcess,
+  countRefundJournalMissing,
+  countRefundLoyaltyMissing,
   repairMissingSaleJournals,
 } from './ledger';
 import { applyWalletEntry, type WalletEntryType } from './refund';
@@ -136,6 +138,8 @@ import {
   orderAnonymizeOp,
   orderStampOp,
   codMarkPaidOp,
+  codReceiptRepairOp,
+  codReceiptStaleCountOp,
   r2ReferencesOp,
   usageCountsOp,
   vectorCommitOp,
@@ -243,6 +247,8 @@ export type MoneyOpName =
   | 'paymentEventRecord'
   | 'abandonStamp'
   | 'codMarkPaid'
+  | 'codReceiptRepair'
+  | 'codReceiptStaleCount'
   | 'trialBalance'
   | 'periodGlCredits'
   | 'accountTotals'
@@ -393,6 +399,8 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'paymentEventRecord',
   'abandonStamp',
   'codMarkPaid',
+  'codReceiptRepair',
+  'codReceiptStaleCount',
   'trialBalance',
   'periodGlCredits',
   'accountTotals',
@@ -977,7 +985,11 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       variantId: typeof a.variantId === 'string' ? a.variantId : undefined,
     }),
   journalSale: (db, storeId, a) =>
-    postOrderSaleJournal(db, { storeId, orderId: id(a.orderId, 'orderId') }),
+    postOrderSaleJournal(db, {
+      storeId,
+      orderId: id(a.orderId, 'orderId'),
+      deferCodApply: a.deferCodApply === true,
+    }),
   /** Lost post-payment fan-out reconcile (Ruling JOURNAL-RECONCILE-1): post the missing sale entries of paid orders. */
   journalRepairSales: (db, storeId, a) =>
     repairMissingSaleJournals(db, {
@@ -1002,6 +1014,8 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         paidBeforeMs: dayStart - maxAgeHours * 3_600_000,
       }),
       refundExcess: countRefundJournalExcess(db, storeId),
+      refundMissing: countRefundJournalMissing(db, storeId),
+      refundLoyaltyMissing: countRefundLoyaltyMissing(db, storeId),
       countedAt: Date.now(),
     };
   },
@@ -1051,6 +1065,8 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   /** Non-money jobs (Ruling CF-JOBS-4): see `job-ops-b.ts`. */
   orderStamp: (db, storeId, a) => orderStampOp(db, storeId, a),
   codMarkPaid: (db, storeId, a) => codMarkPaidOp(db, storeId, a),
+  codReceiptRepair: (db, storeId, a) => codReceiptRepairOp(db, storeId, a),
+  codReceiptStaleCount: (db, storeId, a) => codReceiptStaleCountOp(db, storeId, a),
   usageCounts: (db, storeId, a) => usageCountsOp(db, storeId, a),
   /** Per-store analytics on the DO (Ruling NZ-AN-1): see `analytics-ops.ts`. */
   searchLogRecord: (db, storeId, a) => searchLogRecordOp(db, storeId, a),
@@ -1153,16 +1169,19 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       (a.optionValueIds as string[] | undefined) ?? []
     ),
   /** The credit note / refund receipt of a refund event (order-refunded fanout), keyed per refund: see `issueRefundDocument`. */
-  fiscalRefund: (db, storeId, a) => ({
-    document: issueRefundDocument(db, {
+  fiscalRefund: (db, storeId, a) => {
+    let refundWithoutDocument: { orderId: string; error: string } | null = null;
+    const document = issueRefundDocument(db, {
       storeId,
       orderId: id(a.orderId, 'orderId'),
       refundRef: id(a.refundRef, 'refundRef'),
       amount: a.amount === 'remaining' ? 'remaining' : typeof a.amount === 'number' ? a.amount : 0,
       reason: typeof a.reason === 'string' ? a.reason : null,
       now: Date.now(),
-    }),
-  }),
+      onRefundWithoutDocument: x => (refundWithoutDocument = x),
+    });
+    return { document, refundWithoutDocument };
+  },
   /** A sale cancelled before any money was taken keeps its number, marked cancelled (MONEYB-1). */
   fiscalCancelSale: (db, storeId, a) => ({
     document: cancelSaleDocument(db, {

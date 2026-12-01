@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { applyD1Migrations } from 'cloudflare:test';
 import { DEFAULT_PLAN_SEEDS, FEATURE_KEYS_ARRAY } from '@ebda/shared';
-import { accessToken, authState } from './helpers';
+import { accessToken, authState, identityAccessToken } from './helpers';
 import ALL_ROUTES from './route-table.json';
 import ALL_CRONS from './cron-list.json';
 import PG_ALLOWLIST from './route-sweep-pg-allowlist.json';
@@ -193,6 +193,8 @@ describe.skipIf(e.E2E_DB === '1')(
     let owner = '';
     let sa = '';
     let su = '';
+    // A super admin identity session with a fresh sign-in: the /admin/users writes sit behind requireRecentLogin (AUTH-PASSKEY-1).
+    let suFresh = '';
     let cust = '';
 
     it('fixture: a store created on D1 + its DO, markers set, tokens minted', async () => {
@@ -261,6 +263,7 @@ describe.skipIf(e.E2E_DB === '1')(
         await authState(`user:tv:${u}`, [['set', `user:tv:${u}`, '0', {}]]);
       sa = await accessToken({ userId: owner, jti: 'j-owner', role: 'store_admin', storeId });
       su = await accessToken({ userId: 'super-sweep', jti: 'j-super', role: 'super_admin' });
+      suFresh = await identityAccessToken({ sub: 'super-sweep', stores: [], pa: 'super_admin' });
       cust = await accessToken({ userId: 'cust-sweep', jti: 'j-cust', role: 'customer', storeId });
     });
 
@@ -365,6 +368,7 @@ describe.skipIf(e.E2E_DB === '1')(
 
     it('SEEDED hub writes: valid bodies reach past validation with Postgres dead (stores, plans, billing, users, store delete)', async () => {
       const adm = { authorization: `Bearer ${su}`, 'x-store-id': storeId };
+      const admFresh = { authorization: `Bearer ${suFresh}`, 'x-store-id': storeId };
       const seeded: Array<[string, string, string, Record<string, string>, unknown]> = [
         [
           'PUT',
@@ -424,7 +428,7 @@ describe.skipIf(e.E2E_DB === '1')(
           'POST',
           '/admin/users',
           '/admin/users',
-          adm,
+          admFresh,
           {
             email: 'invitee@exit-test.invalid',
             firstName: 'In',
@@ -432,19 +436,19 @@ describe.skipIf(e.E2E_DB === '1')(
             role: 'store_admin',
           },
         ],
-        ['PUT', '/admin/users/:id', `/admin/users/${owner}`, adm, { status: 'active' }],
+        ['PUT', '/admin/users/:id', `/admin/users/${owner}`, admFresh, { status: 'active' }],
         [
           'PUT',
           '/admin/users/:id (email)',
           `/admin/users/${owner}`,
-          adm,
+          admFresh,
           { email: 'takeover@exit-test.invalid' },
         ],
         [
           'PUT',
           '/admin/users/:id (super_admin target)',
           '/admin/users/00000000-0000-4000-8000-0000000000aa',
-          adm,
+          admFresh,
           { firstName: 'Mallory' },
         ],
         ['GET', '/admin/users?search=sweep', '/admin/users?search=sweep', adm, undefined],
@@ -454,7 +458,7 @@ describe.skipIf(e.E2E_DB === '1')(
           'POST',
           '/admin/impersonate (unknown user)',
           '/admin/impersonate',
-          adm,
+          admFresh,
           { userId: '00000000-0000-4000-8000-0000000000bb' },
         ],
         [

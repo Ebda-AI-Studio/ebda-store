@@ -1,5 +1,10 @@
 import { MoneyError, type SyncSql } from './sync-sql';
-import { postEntry, systemAccountId } from './ledger';
+import {
+  applyUnappliedCodReceipts,
+  planCodReceiptApplication,
+  postEntry,
+  systemAccountId,
+} from './ledger';
 import {
   journalCodRemittanceImport,
   repostCodRemittances,
@@ -7,6 +12,7 @@ import {
 } from './payouts-journals';
 import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
+import { issueCodReceiptTolerant } from './fiscal';
 
 /**
  * The accounting and scan stock flows on the StoreDO (INFRA-CF-1 R7, Ruling CF-R7-1). They were `postgresOnly` in the flip
@@ -1217,6 +1223,27 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
         !!duplicateOf
       );
   }
+  // Self-heal (also for a re-import that books nothing new): a receipt parked on 2170 whose order has since been paid and
+  // has its sale posted is applied now, once (the ledger decides the amount, so a repeat finds nothing).
+  const receiptsApplied: Array<{ orderId: string; amount: number }> = [];
+  const receiptApplyErrors: Array<{ orderId: string; code: string }> = [];
+  const healOrders = new Set<string>();
+  for (const shipmentId of new Set(byTracking.values())) {
+    const sh = db.all('SELECT order_id FROM shipments WHERE id = ? AND store_id = ?', [
+      shipmentId,
+      storeId,
+    ])[0];
+    if (sh) healOrders.add(sh.order_id as string);
+  }
+  for (const orderId of [...healOrders].sort()) {
+    // an external money fact is never refused (M13): a failing apply is reported, the statement import stands
+    try {
+      const r = applyUnappliedCodReceipts(db, { storeId, orderId, now });
+      if (r.applied > 0) receiptsApplied.push({ orderId, amount: r.applied });
+    } catch (e) {
+      receiptApplyErrors.push({ orderId, code: e instanceof MoneyError ? e.code : 'UNKNOWN' });
+    }
+  }
   return {
     inserted,
     duplicates: rows.length - inserted,
@@ -1232,6 +1259,8 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
     }),
     // suspected duplicates (S3-O7) are posted like any cash but listed here so the caller flags them, matched or not
     heldDuplicates: held,
+    receiptsApplied,
+    receiptApplyErrors,
     // lines an EARLIER import booked but could not post (a failed posting, a batch held back): retried here, bounded
     reposted: repostCodRemittances(db, storeId, { beforeRowid: maxRidBefore, now }),
   };
@@ -1290,7 +1319,13 @@ function settleCodFromStatement(
     trackingNumber: line.trackingNumber,
   };
   // only an order still waiting for its cash is touched: a paid, cancelled or refunded one gets no event
-  if (o.status === 'cancelled' || o.status === 'refunded' || o.payment_status !== 'unpaid') return;
+  // ('failed' too: a gateway attempt on a payment link failed while the COD row stayed cod_pending, the cash is still due)
+  if (
+    o.status === 'cancelled' ||
+    o.status === 'refunded' ||
+    (o.payment_status !== 'unpaid' && o.payment_status !== 'failed')
+  )
+    return;
   const pay = db.all(
     "SELECT id, amount FROM payments WHERE order_id = ? AND provider = 'cod' AND status = 'cod_pending' ORDER BY created_at, id LIMIT 1",
     [o.id]
@@ -1333,7 +1368,7 @@ function settleCodFromStatement(
     [now, pay.id]
   );
   db.run(
-    "UPDATE orders SET payment_status = 'paid', updated_at = ?1 WHERE id = ?2 AND store_id = ?3 AND payment_status = 'unpaid'",
+    "UPDATE orders SET payment_status = 'paid', updated_at = ?1 WHERE id = ?2 AND store_id = ?3 AND payment_status IN ('unpaid', 'failed')",
     [now, o.id, storeId]
   );
   addPaymentEvent(db, {
@@ -1348,12 +1383,43 @@ function settleCodFromStatement(
     now,
   });
   addOrderEvent(db, storeId, o.id as string, 'delivered', 'cod_paid_by_statement', ref, now);
+  // COD-RECEIPT-ATOMIC-1: the cash is collected, so the receipt is issued in this same section (tolerant: a failure is a
+  // pending receipt for the hourly repair, never an aborted statement import)
+  issueCodReceiptTolerant(db, storeId, o.id as string, o.order_number as string, now);
   settled.push({ orderId: o.id as string, paymentId: pay.id as string });
 }
 
 /** Post the remittance lines no ledger line references yet (idempotent, bounded, store-scoped): the sweeper's entry point. */
 function repostCodRemittancesOp(db: SyncSql, storeId: string, _a: Args) {
   return repostCodRemittances(db, storeId);
+}
+
+/**
+ * READ-ONLY detector for the follow-up repair of data written before the apply existed: paid COD orders (sale posted) that
+ * still have a courier receipt parked on 2170 which their open 1020 balance could absorb. Writes nothing; each row says what
+ * `applyUnappliedCodReceipts` would move (`apply` = min(unapplied, open)). Bounded by `limit` (default 200, max 500).
+ */
+function codUnappliedReceipts(db: SyncSql, storeId: string, a: Args) {
+  const limit = Math.min(Math.max(typeof a.limit === 'number' ? Math.floor(a.limit) : 200, 1), 500);
+  const orders = db.all(
+    `SELECT DISTINCT s.order_id AS id FROM cod_remittances r JOIN shipments s ON s.id = r.shipment_id AND s.store_id = ?1
+      JOIN orders o ON o.id = s.order_id AND o.store_id = ?1
+      WHERE r.store_id = ?1 AND o.payment_status = 'paid' ORDER BY s.order_id`,
+    [storeId]
+  );
+  const rows: Array<{ orderId: string; unapplied: number; open: number; apply: number }> = [];
+  for (const o of orders) {
+    const p = planCodReceiptApplication(db, storeId, o.id as string);
+    if (p) rows.push({ orderId: p.orderId, unapplied: p.unapplied, open: p.open, apply: p.apply });
+    if (rows.length > limit) break;
+  }
+  const truncated = rows.length > limit;
+  if (truncated) rows.length = limit;
+  return {
+    orders: rows,
+    total: rows.reduce((s, r) => s + r.apply, 0),
+    truncated,
+  };
 }
 
 export const BOOKS_OPS = {
@@ -1372,6 +1438,7 @@ export const BOOKS_OPS = {
   bulkSetInventory,
   importCodRemittances,
   repostCodRemittances: repostCodRemittancesOp,
+  codUnappliedReceipts,
   pickOrderItem,
 } as const;
 export type BooksOpName = keyof typeof BOOKS_OPS;

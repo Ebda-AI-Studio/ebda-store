@@ -15,6 +15,7 @@ import { WHATSAPP_APP_URL, WHATSAPP_PAGE, WHATSAPP_YEARLY_SAVING_PCT } from '../
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { Reveal } from './Motion';
+import { StickyCta } from './StickyCta';
 import { JsonLd } from './JsonLd';
 import { SiteLink } from './SiteLink';
 
@@ -274,6 +275,7 @@ export function WhatsAppPage({ locale }: { locale: Locale }) {
           </p>
         </section>
       </main>
+      <StickyCta label={WHATSAPP_PAGE[locale].ctaStart} locale={locale} href={WHATSAPP_APP_URL} />
       <Footer locale={locale} page="whatsapp" />
     </>
   );
