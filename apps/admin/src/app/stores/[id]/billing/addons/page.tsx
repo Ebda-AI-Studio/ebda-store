@@ -357,7 +357,7 @@ export default function AddonsPage() {
       )}
       {!data && !failed && <p className="text-sm text-muted-foreground">{t('loading')}</p>}
       {data && (
-        <div className="max-w-2xl space-y-6">
+        <div className="page-reading space-y-6">
           {!data.cardAvailable && <p className="text-sm text-muted-foreground">{t('cardOff')}</p>}
           {insta && (
             <section
