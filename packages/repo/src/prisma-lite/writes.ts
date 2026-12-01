@@ -718,9 +718,13 @@ export class WriteEngine extends Engine {
 
   deleteMany(model: string, args: Args = {}): { count: number } {
     const m = this.model(model);
-    const rows = this.pkRows(model, args.where ?? {});
-    for (const r of rows) this.deleteByPk(model, m, r);
-    return { count: rows.length };
+    this.allow(model);
+    // ONE statement: `DELETE FROM t WHERE <the whole predicate>`, count = changes(). A SELECT of the keys followed by a DELETE by key
+    // is not a compare-and-set (a row that stopped matching in between is deleted anyway). FK cascades are the database's own
+    // (foreign_keys is ON), so they behave exactly as with a delete by key; `changes()` does not count cascaded children.
+    const params: unknown[] = [];
+    const cond = this.compileWhere(model, args.where ?? {}, 't0', params);
+    return { count: this.run(`DELETE FROM ${q(m.table)} AS t0 WHERE ${cond}`, params) };
   }
 
   private deleteByPk(model: string, m: ModelMeta, pk: Row): void {

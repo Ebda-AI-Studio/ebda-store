@@ -99,6 +99,30 @@ describe('prisma-lite D1 updateMany is one conditional statement', () => {
     expect(sortOf(db, 'p')).toBe(5);
   });
 
+  it('deleteMany is ONE statement that carries the whole predicate, and counts changes()', async () => {
+    const { client, log, db } = rig();
+    await client.plan.create({ data: plan('d1', 1) });
+    await client.plan.create({ data: plan('d2', 1) });
+    await client.plan.create({ data: plan('d3', 2) });
+    log.length = 0;
+    expect(await client.plan.deleteMany({ where: { sort: 1 } })).toEqual({ count: 2 });
+    const w = writes(log);
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatch(/^\s*DELETE FROM "plans" AS t0 WHERE .*sort/i);
+    expect((db.prepare('SELECT COUNT(*) n FROM plans').get() as { n: number }).n).toBe(1);
+    expect(await client.plan.deleteMany({ where: { code: 'nope' } })).toEqual({ count: 0 });
+  });
+
+  it('INTERLEAVE (delete): a row that stops matching between the match and the delete is NOT deleted (count 0)', async () => {
+    const { client, db, hook } = rig();
+    await client.plan.create({ data: plan('y', 1) });
+    hook.beforeWrite = () => db.exec("UPDATE plans SET sort = 9 WHERE code = 'y'");
+    const out = await client.plan.deleteMany({ where: { code: 'y', sort: 1 } });
+    expect(hook.beforeWrite).toBeNull(); // the hook really ran, before the delete
+    expect(out).toEqual({ count: 0 });
+    expect(sortOf(db, 'y')).toBe(9); // still there
+  });
+
   it('data with nothing to set still counts the rows that match', async () => {
     const { client } = rig();
     await client.plan.create({ data: plan('q', 1) });

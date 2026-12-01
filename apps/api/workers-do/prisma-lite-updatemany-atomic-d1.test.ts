@@ -93,6 +93,41 @@ describe('prisma-lite D1 updateMany is a real compare-and-set on the platform D1
     expect(await row(id)).toEqual({ status: 'pending', reviewed_by: 'admin-1' }); // the approval's take stands
   });
 
+  it('deleteMany: a row whose predicate stops holding between the match and the delete is NOT deleted (count 0)', async () => {
+    const s = await store();
+    const id = await claim(s);
+    beforeWrite = async () => {
+      // a concurrent approval takes the claim, so the undo's "still pending and unreviewed" no longer holds
+      await e.PLATFORM_DB.prepare(
+        "UPDATE manual_payment_claims SET status = 'confirmed' WHERE id = ?1"
+      )
+        .bind(id)
+        .run();
+    };
+    const out = await client.manualPaymentClaim.deleteMany({
+      where: { id, storeId: s, status: 'pending' },
+    });
+    expect(beforeWrite).toBeNull(); // the hook really ran, before the delete
+    expect(out).toEqual({ count: 0 });
+    expect(await row(id)).toEqual({ status: 'confirmed', reviewed_by: null }); // the claim survives
+  });
+
+  it('deleteMany without interference deletes exactly the matching rows and reports changes()', async () => {
+    const s = await store();
+    const a = await claim(s);
+    const b = await claim(s);
+    await e.PLATFORM_DB.prepare(
+      "UPDATE manual_payment_claims SET status = 'rejected' WHERE id = ?1"
+    )
+      .bind(b)
+      .run();
+    expect(
+      await client.manualPaymentClaim.deleteMany({ where: { storeId: s, status: 'pending' } })
+    ).toEqual({ count: 1 });
+    expect(await row(a)).toBeNull();
+    expect((await row(b)).status).toBe('rejected');
+  });
+
   it('with no interference it updates exactly the matching rows and reports changes()', async () => {
     const s = await store();
     const a = await claim(s);
