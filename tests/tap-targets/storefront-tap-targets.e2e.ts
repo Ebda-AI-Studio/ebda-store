@@ -28,7 +28,9 @@ export const ALLOW: Array<{ match: RegExp; reason: string }> = [
 ];
 
 async function fixtureLinks(page: Page, host: string): Promise<string[]> {
-  await page.goto(`http://${host}.localhost:${PORT}/products`, { waitUntil: 'load' });
+  const res = await page.goto(`http://${host}.localhost:${PORT}/products`, { waitUntil: 'load' });
+  expect(res, '/products: no response').not.toBeNull();
+  expect(res!.status(), `/products did not render (HTTP ${res!.status()})`).toBeLessThan(400);
   await page.waitForTimeout(2500);
   const hrefs = await page.$$eval('a[href*="/products/"]', as =>
     Array.from(new Set(as.map(a => (a as HTMLAnchorElement).getAttribute('href') || ''))).filter(
@@ -47,7 +49,9 @@ for (const [pack, host] of Object.entries(PACKS)) {
       }) => {
         const ctx = await browser.newContext({
           viewport: { width, height: 844 },
-          hasTouch: true,
+          // Phone widths are touch (`pointer: coarse`); 1280 is a desktop mouse (`pointer: fine`). A touch-emulated desktop
+          // context matched the coarse-pointer rules and hid every desktop-only height (footer links measured 28 px live).
+          hasTouch: width < 768,
           isMobile: width < 768,
           locale: locale === 'ar' ? 'ar-EG' : 'en-US',
         });
@@ -89,8 +93,18 @@ for (const [pack, host] of Object.entries(PACKS)) {
           }
         };
         const go = async (path: string) => {
-          await page.goto(`${origin}${path}`, { waitUntil: 'load' });
+          // A page that does not render is a failure, never a skip: a 4xx/5xx would otherwise measure an error page's 3 links.
+          const res = await page.goto(`${origin}${path}`, { waitUntil: 'load' });
+          expect(res, `${path}: no response`).not.toBeNull();
+          expect(res!.status(), `${path} did not render (HTTP ${res!.status()})`).toBeLessThan(400);
           await page.waitForTimeout(2500);
+          // A 200 that is only an error shell or an empty page would "pass" with no offenders: every page must show content.
+          const shown = await page.evaluate(
+            () =>
+              ((document.querySelector('main') ?? document.body) as HTMLElement).innerText.trim()
+                .length
+          );
+          expect(shown, `${path}: the page rendered no content`).toBeGreaterThan(40);
         };
 
         const products = await fixtureLinks(page, host);
@@ -124,6 +138,20 @@ for (const [pack, host] of Object.entries(PACKS)) {
           ? [...corePages, ...sharedPages]
           : corePages) {
           await go(path);
+          if (name.startsWith('product#')) {
+            // The controls only a merchant store has (seed-fixtures.sql gives the showrooms a WhatsApp number and curated
+            // cross-sell). If they are not on the page the guard has stopped covering them: fail, do not pass quietly.
+            expect(
+              await page.locator('[data-testid="wa-me-product"]').count(),
+              `${name}: "Ask or share on WhatsApp" is missing (fixture or WhatsApp gate broke)`
+            ).toBeGreaterThan(0);
+            expect(
+              await page
+                .locator('main button', { hasText: /add all to cart|أضف الكل إلى السلة/i })
+                .count(),
+              `${name}: "Add all to cart" (frequently bought together) is missing (fixture or recommendation API broke)`
+            ).toBeGreaterThan(0);
+          }
           await check(name);
         }
 

@@ -40,7 +40,8 @@ export default function ContactClient() {
   // dialers don't choke on the spaces merchants type into the input.
   const emailHref = store.email ? `mailto:${store.email}` : null;
   const phoneHref = store.phone ? `tel:${store.phone.replace(/\s+/g, '')}` : null;
-  const linkClass = 'underline-offset-4 hover:underline hover:text-foreground transition-colors';
+  const linkClass =
+    'inline-flex min-h-11 items-center underline-offset-4 hover:underline hover:text-foreground transition-colors';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

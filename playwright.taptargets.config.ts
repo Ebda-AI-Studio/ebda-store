@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 /**
  * Storefront tap-target guard (docs/plans/2026-11-30-storefront-tap-targets.md): every template pack's key pages in a real
- * Chromium at 390 and 500 px, Arabic and English; fails on any interactive element whose MEASURED hit area is under 44 px.
+ * Chromium at 390 px (touch), 500 px (two packs) and 1280 px (mouse), Arabic and English; fails on any interactive element whose MEASURED hit area is under 44 px.
  *
  * Needs the seeded showroom stores and the stack (CI job `tap-targets` does all of it):
  *   DAHAB_ALL_SHOWROOMS=1 bash scripts/dahab-demo/seed-local-hosts.sh      (LOCAL database only)
