@@ -1335,11 +1335,11 @@ export interface MoneyClient {
     restoreInventory?: boolean;
     returnId?: string;
   }): Promise<{ claimed: boolean }>;
+  /** The DO computes the amount itself from the order row (Ruling AFFILIATE-BASE-1); `commissionAmount` is accepted only for an older DO and is ignored. */
   affiliateCommission(a: {
     referralId: string;
-    commissionAmount: number;
-    rate?: number;
-  }): Promise<{ claimed: boolean }>;
+    rate: number;
+  }): Promise<{ claimed: boolean; commissionAmount: number }>;
   affiliateReverse(a: { orderId: string }): Promise<{ amount: number | null }>;
   /** AffiliateService.createPayout: balance debit + payout row + event, one section (INSUFFICIENT_BALANCE when it does not cover). */
   affiliatePayout(

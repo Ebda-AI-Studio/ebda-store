@@ -3,6 +3,7 @@
 // named money operation. Every statement is scoped by `store_id` taken from the DO (never from the caller).
 import { MoneyError, type SyncSql } from './sync-sql';
 import { addPaymentEvent } from './payments';
+import { affiliateCommissionMinor } from '../../../shared/src/affiliate-commission';
 
 const str = (v: unknown, what: string): string => {
   if (typeof v !== 'string' || v.length === 0 || v.length > 128)
@@ -459,24 +460,36 @@ export function reversalClaimOp(
 
 /**
  * AffiliateService.processCommission's write half, in one section: the referral is claimed (`converted` with no
- * commission yet -> `commission_paid`), the affiliate's balances move and the event row is written. The Worker computed
- * `commissionAmount` from the order total and the rate. Returns false when another run claimed it first.
+ * commission yet -> `commission_paid`), the affiliate's balances move and the event row is written. The amount is computed
+ * HERE from the order row (Ruling AFFILIATE-BASE-1: the goods after discounts, never shipping / COD fee / tax on top) by the
+ * shared `affiliateCommissionMinor`, so it is server-computed where the money moves. A `commissionAmount` passed by an
+ * older Worker is IGNORED (one release of tolerance: no failing window while Worker and DO deploy apart). Returns
+ * `claimed: false` when another run claimed it first.
  */
 export function affiliateCommissionOp(
   db: SyncSql,
   storeId: string,
   a: Record<string, unknown>
-): { claimed: boolean } {
+): { claimed: boolean; commissionAmount: number } {
   const referralId = str(a.referralId, 'referralId');
-  const amount = a.commissionAmount;
-  if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0)
-    throw new MoneyError('BAD_ARGS', 'commissionAmount', 400);
+  const rate = a.rate;
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0)
+    throw new MoneyError('BAD_ARGS', 'rate', 400);
   return db.transactionSync(() => {
     const ref = db.all(
       "SELECT affiliate_id, order_id FROM affiliate_referrals WHERE id = ? AND store_id = ? AND status = 'converted' AND commission_amount IS NULL",
       [referralId, storeId]
     )[0];
-    if (!ref) return { claimed: false };
+    if (!ref) return { claimed: false, commissionAmount: 0 };
+    const order = db.all('SELECT subtotal, discount FROM orders WHERE id = ? AND store_id = ?', [
+      ref.order_id as string,
+      storeId,
+    ])[0];
+    if (!order) throw new MoneyError('ORDER_NOT_FOUND', 'order', 404);
+    const amount = affiliateCommissionMinor(
+      { subtotal: Number(order.subtotal), discount: Number(order.discount ?? 0) },
+      rate
+    );
     db.run(
       "UPDATE affiliate_referrals SET commission_amount = ?, status = 'commission_paid' WHERE id = ? AND store_id = ?",
       [amount, referralId, storeId]
@@ -488,10 +501,10 @@ export function affiliateCommissionOp(
     addAffiliateEvent(db, storeId, ref.affiliate_id as string, 'commission_recorded', {
       orderId: ref.order_id,
       commissionAmount: amount,
-      rate: a.rate ?? null,
+      rate,
       referralId,
     });
-    return { claimed: true };
+    return { claimed: true, commissionAmount: amount };
   });
 }
 
