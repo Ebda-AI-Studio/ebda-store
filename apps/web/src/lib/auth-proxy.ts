@@ -117,5 +117,10 @@ export function rewriteSetCookie(raw: string, secure: boolean): string {
 }
 
 export function appendRewrittenCookies(into: Headers, upstream: Headers, secure: boolean): void {
-  for (const c of upstream.getSetCookie()) into.append('set-cookie', rewriteSetCookie(c, secure));
+  const cookies = upstream.getSetCookie();
+  for (const c of cookies) into.append('set-cookie', rewriteSetCookie(c, secure));
+  // A response that carries a session cookie must never be stored or replayed by a shared cache, whatever
+  // Cache-Control the API sent (a public/max-age upstream header would otherwise survive buildDownstreamHeaders).
+  // This is the ONE place the proxy forwards Set-Cookie, so it is the ONE place that forces the header.
+  if (cookies.length > 0) into.set('cache-control', 'private, no-store');
 }

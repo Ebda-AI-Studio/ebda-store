@@ -8,14 +8,12 @@ import request from 'supertest';
 import { redactPathSecrets, redactSensitiveQuery } from '@ebda/shared';
 import {
   CLIENT_IP_HEADER,
-  SSR_AUTH_HEADER,
   SSR_FORWARD_ROUTES,
   isForwardableRead,
   resolveClientAddress,
 } from '@api/cf/ssr-client-ip';
 import { orderStatusLimiter } from '@api/middleware/order-status-limiter';
 import { applyOrderLinkHeaders } from '../../apps/web/src/lib/order-link-headers';
-import { signClientIp } from '../../apps/web/ssr-client-address';
 
 const SECRET = 'test-revalidate-secret';
 const EGRESS = '2a06:98c0:3600::103';
@@ -23,6 +21,33 @@ const STORE = '11111111-1111-4111-8111-111111111111';
 const ORDER = '33333333-3333-4333-8333-333333333333';
 const TOKEN = `${STORE}.${ORDER}.1795000000.${'A'.repeat(43)}`;
 const PATH = `/api/v1/public/order-status/${TOKEN}`;
+
+/** The storefront's v2 signature (method + path + host + address + time), rebuilt: v1 is retired (register row 766). */
+async function v2(ip: string): Promise<string> {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(SECRET), 'HKDF', false, [
+    'deriveKey',
+  ]);
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new Uint8Array(0),
+      info: enc.encode('ebda-ssr-forward.v2'),
+    },
+    base,
+    { name: 'HMAC', hash: 'SHA-256', length: 256 },
+    false,
+    ['sign']
+  );
+  const ts = Date.now();
+  const msg = `ebda-ssr-forward.v2\nGET\n${PATH}\n\n${ip}\n${ts}`;
+  const mac = Array.from(
+    new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(msg))),
+    b => b.toString(16).padStart(2, '0')
+  ).join('');
+  return `${ts}.${mac}`;
+}
 
 /** What the Worker does before Express: resolve the address, then the app sees it as X-Forwarded-For (trust proxy). */
 async function viaWorker(app: express.Express, headers: Record<string, string>) {
@@ -53,7 +78,7 @@ describe('order-status route is charged to the shopper, not the storefront Worke
     );
     const signed = async (ip: string) => ({
       [CLIENT_IP_HEADER]: ip,
-      [SSR_AUTH_HEADER]: await signClientIp(SECRET, ip),
+      'x-ebda-ssr-v2': await v2(ip),
     });
     const a = await signed('203.0.113.7');
     const b = await signed('203.0.113.8');
@@ -63,7 +88,10 @@ describe('order-status route is charged to the shopper, not the storefront Worke
     expect((await viaWorker(app, b)).status).toBe(200); // shopper B has their own bucket
     // An attacker cannot pick a fresh bucket: an unsigned address is dropped and the Worker-seen address stands (one shared bucket).
     const forged = (n: number) =>
-      viaWorker(app, { [CLIENT_IP_HEADER]: `198.51.100.${n}`, [SSR_AUTH_HEADER]: 'ab'.repeat(32) });
+      viaWorker(app, {
+        [CLIENT_IP_HEADER]: `198.51.100.${n}`,
+        'x-ebda-ssr-v2': `${Date.now()}.${'ab'.repeat(32)}`,
+      });
     expect((await forged(1)).status).toBe(200);
     for (let i = 0; i < 30; i++) await forged(2 + i);
     expect((await forged(99)).status).toBe(429); // rotating the claimed address did not reset the bucket

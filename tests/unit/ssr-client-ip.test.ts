@@ -53,7 +53,7 @@ function apiRequest(path: string, headers: Record<string, string>, method = 'GET
 }
 
 describe('API: forwarded shopper address (cf/ssr-client-ip.ts)', () => {
-  it('honours a valid storefront forward on an anonymous storefront read, and strips both headers', async () => {
+  it('a v1-only forward (address-only HMAC) is RETIRED: never believed, still stripped (row 766)', async () => {
     const auth = await signClientIp(SECRET, '203.0.113.7');
     const r = await resolveClientAddress(
       apiRequest('/api/v1/public/products', {
@@ -63,10 +63,34 @@ describe('API: forwarded shopper address (cf/ssr-client-ip.ts)', () => {
       }),
       SECRET
     );
-    expect(r).toMatchObject({ ip: '203.0.113.7', forwarded: true });
-    expect(r.request.headers.get('x-forwarded-for')).toBe('203.0.113.7');
+    expect(r).toMatchObject({ ip: WORKER_EGRESS, forwarded: false });
+    expect(r.request.headers.get('x-forwarded-for')).toBe(WORKER_EGRESS);
     expect(r.request.headers.has(CLIENT_IP_HEADER)).toBe(false);
     expect(r.request.headers.has(SSR_AUTH_HEADER)).toBe(false);
+  });
+
+  it('a v1 signature plus the proxy-hop flag is refused on every route (the replay the hop flag used to widen)', async () => {
+    const auth = await signClientIp(SECRET, '203.0.113.7');
+    for (const [method, path] of [
+      ['POST', '/api/v1/auth/login'],
+      ['GET', '/api/v1/public/products'],
+      ['POST', '/api/v1/auth/forgot-password'],
+    ] as const) {
+      const r = await resolveClientAddress(
+        apiRequest(
+          path,
+          {
+            'cf-connecting-ip': WORKER_EGRESS,
+            [CLIENT_IP_HEADER]: '203.0.113.7',
+            [SSR_AUTH_HEADER]: auth,
+            'x-ebda-proxy-hop': '1',
+          },
+          method
+        ),
+        SECRET
+      );
+      expect(r, `${method} ${path}`).toMatchObject({ ip: WORKER_EGRESS, forwarded: false });
+    }
   });
 
   it.each([
@@ -596,9 +620,9 @@ describe('Ruling DO-BUDGET-2 (v2): only a fresh, request-bound, derived-key sign
     expect(trusted(await resolve(await v2({ ip: '198.51.100.9' })))).toBe(false);
   });
 
-  it('a v1 header (revalidate secret, no v2) forwards the address but is never trusted', async () => {
+  it('a v1 header (revalidate secret, no v2) is retired: the address is not forwarded and never trusted', async () => {
     const r = await resolve(null);
-    expect(r).toMatchObject({ ip: addr, forwarded: true });
+    expect(r).toMatchObject({ ip: WORKER_EGRESS, forwarded: false });
     expect(trusted(r)).toBe(false);
   });
 

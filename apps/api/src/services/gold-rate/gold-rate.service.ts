@@ -36,6 +36,7 @@ import {
   type CurrentRate,
   type GoldSettings,
 } from './gate';
+import { expiryWarning } from './expiry';
 import { repriceProduct, repriceStore, withRepriceFlag, type RateLookup } from './repricer';
 
 /**
@@ -168,6 +169,12 @@ export class GoldRateService {
       disagreement: disagreementFrom(pending),
       // The free automatic rate needs no secret (Ruling B5-15), so it is always available.
       feedAvailable: true,
+      // «Manual rate expires in X h»: computed here once so the admin only renders it (see ./expiry).
+      expiry: expiryWarning(
+        settings,
+        GOLD_KARATS.map(k => current.get(k)?.appliedAt ?? null),
+        now
+      ),
     };
   }
 

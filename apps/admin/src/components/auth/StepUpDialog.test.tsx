@@ -8,6 +8,10 @@ const m = vi.hoisted(() => ({
   accountsLogout: vi.fn(),
   establishApiSession: vi.fn(),
   accountsRevokeOwnSession: vi.fn(),
+  accountsToken: vi.fn(),
+  passkeysSupported: vi.fn(() => false),
+  hasPasskeyHere: vi.fn(),
+  passkeyStepUpAssertion: vi.fn(),
   user: { id: 'u1', email: 'owner@shop.co' } as { id: string; email: string } | null,
   rememberGrant: vi.fn(),
   markSessionEvidence: vi.fn(),
@@ -30,7 +34,14 @@ vi.mock('../../lib/accounts', () => ({
   accountsLoginMfa: m.accountsLoginMfa,
   accountsLogout: m.accountsLogout,
   accountsRevokeOwnSession: m.accountsRevokeOwnSession,
+  accountsToken: m.accountsToken,
   establishApiSession: m.establishApiSession,
+}));
+vi.mock('../../lib/passkeys', () => ({
+  passkeysSupported: m.passkeysSupported,
+  hasPasskeyHere: m.hasPasskeyHere,
+  passkeyStepUpAssertion: m.passkeyStepUpAssertion,
+  isPasskeyCancel: (e: unknown) => (e as { name?: string } | null)?.name === 'NotAllowedError',
 }));
 vi.mock('../../lib/api', () => ({
   rememberGrant: m.rememberGrant,
@@ -59,7 +70,11 @@ beforeEach(() => {
     m.accountsRevokeOwnSession,
     m.rememberGrant,
     m.markSessionEvidence,
+    m.accountsToken,
+    m.hasPasskeyHere,
+    m.passkeyStepUpAssertion,
   ].forEach(f => f.mockReset());
+  m.passkeysSupported.mockReturnValue(false);
   m.user = { id: 'u1', email: 'owner@shop.co' };
 });
 afterEach(cleanup);
@@ -211,5 +226,79 @@ describe('StepUpDialog', () => {
     rerender(<StepUpDialog />);
     await expect(p).resolves.toBe('cancelled');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  describe('passkey step-up', () => {
+    beforeEach(() => {
+      m.passkeysSupported.mockReturnValue(true);
+      m.accountsToken.mockResolvedValue(grant('u1'));
+    });
+
+    it('an account with a passkey on this host is offered the passkey FIRST; the password is the fallback behind a button', async () => {
+      m.hasPasskeyHere.mockResolvedValue(true);
+      open();
+      await screen.findByRole('button', { name: 'auth.stepUp.confirmPasskey' });
+      expect(screen.queryByLabelText('auth.stepUp.password')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'auth.stepUp.usePassword' }));
+      expect(screen.getByLabelText('auth.stepUp.password')).toBeTruthy();
+    });
+
+    it('confirming with the passkey replaces the Store session for the same account (no password, no logout)', async () => {
+      m.hasPasskeyHere.mockResolvedValue(true);
+      m.passkeyStepUpAssertion.mockResolvedValue(grant('u1'));
+      m.establishApiSession.mockResolvedValue({});
+      const outcome = open();
+      fireEvent.click(await screen.findByRole('button', { name: 'auth.stepUp.confirmPasskey' }));
+      await expect(outcome).resolves.toBe('confirmed');
+      expect(m.passkeyStepUpAssertion).toHaveBeenCalledWith(grant('u1').access_token);
+      expect(m.accountsLogin).not.toHaveBeenCalled();
+      expect(m.establishApiSession).toHaveBeenCalledTimes(1);
+      expect(m.accountsLogout).not.toHaveBeenCalled();
+    });
+
+    it('a passkey grant for a DIFFERENT account is refused and discarded', async () => {
+      m.hasPasskeyHere.mockResolvedValue(true);
+      m.passkeyStepUpAssertion.mockResolvedValue(grant('someone-else'));
+      m.accountsRevokeOwnSession.mockResolvedValue({});
+      open();
+      fireEvent.click(await screen.findByRole('button', { name: 'auth.stepUp.confirmPasskey' }));
+      await screen.findByRole('alert');
+      expect(m.establishApiSession).not.toHaveBeenCalled();
+      expect(m.accountsRevokeOwnSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('dismissing the browser prompt is not an error and keeps the dialog; a refusal shows our sentence', async () => {
+      m.hasPasskeyHere.mockResolvedValue(true);
+      m.passkeyStepUpAssertion.mockRejectedValueOnce(
+        Object.assign(new Error('x'), { name: 'NotAllowedError' })
+      );
+      open();
+      fireEvent.click(await screen.findByRole('button', { name: 'auth.stepUp.confirmPasskey' }));
+      await waitFor(() => expect(m.passkeyStepUpAssertion).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('alert')).toBeNull();
+      m.passkeyStepUpAssertion.mockRejectedValueOnce(new Error('PASSKEY_AUTH_FAILED'));
+      fireEvent.click(screen.getByRole('button', { name: 'auth.stepUp.confirmPasskey' }));
+      expect((await screen.findByRole('alert')).textContent).toBe('auth.stepUp.passkeyFailed');
+      expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+
+    it('no passkey on this host: straight to the password form, no passkey button', async () => {
+      m.hasPasskeyHere.mockResolvedValue(false);
+      open();
+      await screen.findByLabelText('auth.stepUp.password');
+      expect(screen.queryByRole('button', { name: 'auth.stepUp.confirmPasskey' })).toBeNull();
+    });
+
+    it('a passkey-first account that typed its password is moved to the passkey instead of a dead end', async () => {
+      m.hasPasskeyHere.mockResolvedValue(false);
+      m.accountsLogin.mockResolvedValue({ secondFactorRequired: true });
+      open();
+      fireEvent.change(await screen.findByLabelText('auth.stepUp.password'), {
+        target: { value: 'pw-123456' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'auth.stepUp.confirm' }));
+      await screen.findByRole('button', { name: 'auth.stepUp.confirmPasskey' });
+      expect(m.establishApiSession).not.toHaveBeenCalled();
+    });
   });
 });

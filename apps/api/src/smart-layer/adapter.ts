@@ -58,7 +58,7 @@ export type StoreAdapterDeps = {
   corpus?: HelpCorpus;
   registry?: RegistryView;
   ai?: AiBinding;
-  tools?: Partial<Pick<ToolDeps, 'read' | 'plans' | 'setupGuide'>>;
+  tools?: Partial<Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates'>>;
   /** Test seam: replaces the write tools (production never sets it). */
   changeTools?: ToolSpec[];
   quota?: Parameters<typeof storeQuota>[1];
