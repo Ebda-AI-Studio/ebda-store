@@ -8,6 +8,14 @@
  *  2. An empty result (no text after think-stripping, no tool call) is logged as a failure (counts and model only, never a message body) and
  *     retried ONCE with a request that differs (bigger cap, reasoning forced to 'low'). A second empty result is returned unchanged: the engine
  *     turns it into its failure message (rule 31: an empty reply is a failure, never an answer).
+ *  3. The retry cap is never inherited blindly: a non-reasoning model that returned empty on `max_tokens: 0` (or none) is retried with a real cap,
+ *     not with 0 x 2 = 0 (store#1242 follow-up).
+ *  4. REPLY LANGUAGE = the language of the merchant's LAST message (`localeOf`, the detector this guard already used for its log): every answer
+ *     call carries an explicit language instruction; an Arabic question answered mostly in Latin letters is regenerated ONCE with a stricter
+ *     instruction, and if it is still wrong it becomes the empty reply (the engine's failure message), never an English answer. "Mostly" is
+ *     measured on LETTERS only, after dropping code spans, [[cap:/help:]] tokens and URLs (tool names, ids, numbers, product names stay Latin):
+ *     the answer is wrong when Arabic letters are under ARABIC_SHARE_MIN (50%) of Arabic + Latin letters, and has at least MIN_LETTERS of them.
+ *     Structured calls (the classifier: "JSON only") get no instruction and no check.
  */
 import { readChatResult, type AiBinding } from '@ebda/shared/smart-layer';
 import logger from '../lib/logger';
@@ -16,6 +24,14 @@ const GLM_REASONING_EFFORT = 'low';
 /** The engine asks for 700 tokens per call; a reasoning model needs head-room for its (low) thinking plus an Arabic answer. */
 const MIN_OUTPUT_TOKENS = 1200;
 const RETRY_OUTPUT_TOKENS = 4000;
+/** Retry cap for a non-reasoning model whose first call had no usable cap (0 or unset). */
+const FALLBACK_RETRY_OUTPUT_TOKENS = 1200;
+/** An Arabic answer needs at least this share of Arabic letters among Arabic + Latin letters (Latin names/tool names are allowed, an English answer is not). */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export const ARABIC_SHARE_MIN = 0.5;
+/** Below this many letters (a one-word reply, a bare number) the language is not judged. */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export const MIN_LETTERS = 8;
 
 type Inputs = Record<string, unknown>;
 type EmptyReplyFields = {
@@ -28,6 +44,76 @@ type EmptyReplyFields = {
   truncated: boolean;
 };
 type AssistantAiLog = (fields: EmptyReplyFields) => void;
+
+type LanguageLogFields = {
+  model: string;
+  share: number;
+  attempt: 1 | 2;
+  outcome: 'regenerate' | 'failed';
+};
+type LanguageLog = (fields: LanguageLogFields) => void;
+
+/** Share of Arabic letters among Arabic + Latin letters, ignoring code spans, [[...]] citations, links and URLs. Letters only: digits and punctuation never count. */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function arabicShare(text: string): { arabic: number; latin: number; share: number } {
+  const cleaned = text
+    .replace(/```[\s\S]*?```|`[^`]*`/g, ' ')
+    .replace(/\[\[[^\]]*\]\]/g, ' ')
+    .replace(/\]\([^)]*\)/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ');
+  const arabic = (cleaned.match(/\p{Script=Arabic}/gu) ?? []).length;
+  const latin = (cleaned.match(/\p{Script=Latin}/gu) ?? []).length;
+  return { arabic, latin, share: arabic + latin === 0 ? 1 : arabic / (arabic + latin) };
+}
+/** True when an answer to an Arabic question is mostly Latin letters. */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function isWrongArabicLanguage(text: string): boolean {
+  const a = arabicShare(text);
+  return a.arabic + a.latin >= MIN_LETTERS && a.share < ARABIC_SHARE_MIN;
+}
+
+const LANG_RULE = {
+  ar: '\n\nREPLY LANGUAGE: write your whole answer to the merchant in Egyptian Arabic (العامية المصرية), the language of their last message. Tool names, numbers and product names may stay in Latin letters.',
+  en: '\n\nREPLY LANGUAGE: write your whole answer to the merchant in English, the language of their last message.',
+  arStrict:
+    '\n\nREPLY LANGUAGE (CRITICAL): the merchant wrote in Arabic and your previous answer was in the wrong language. Answer ONLY in Egyptian Arabic (العامية المصرية), in Arabic letters. Do not write English sentences; only tool names, numbers and product names may stay in Latin letters.',
+} as const;
+
+/** The first system message gets the language rule appended (the vendored engine builds the prompt; this is the only place the rule can be set). */
+function withLanguage(inputs: Inputs, rule: string): Inputs {
+  const msgs = Array.isArray(inputs.messages)
+    ? (inputs.messages as Array<Record<string, unknown>>)
+    : [];
+  const i = msgs.findIndex(m => m?.role === 'system' && typeof m.content === 'string');
+  if (i < 0) return inputs;
+  const next = msgs.slice();
+  next[i] = { ...msgs[i], content: `${msgs[i]!.content as string}${rule}` };
+  return { ...inputs, messages: next };
+}
+/** The engine's JSON-only classifier is not an answer: no language rule, no language check. */
+function isStructuredCall(inputs: Inputs): boolean {
+  const msgs = Array.isArray(inputs.messages)
+    ? (inputs.messages as Array<Record<string, unknown>>)
+    : [];
+  const sys = msgs.find(m => m?.role === 'system');
+  return typeof sys?.content === 'string' && /JSON only/i.test(sys.content);
+}
+/** The text of a well-formed reply that carries NO tool call (the only reply the language check judges). */
+function answerText(raw: unknown): string | null {
+  try {
+    const r = readChatResult(raw);
+    return r.text && !r.toolCalls?.length ? r.text : null;
+  } catch {
+    return null;
+  }
+}
+/** The reply the engine renders as its failure message (empty text, no tool call), carrying the usage of every attempt that was billed. */
+function failureReply(...billed: unknown[]): unknown {
+  return billed.reduce<unknown>((acc, r) => addUsage(acc, r), {
+    choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 0, completion_tokens: 0 },
+  });
+}
 
 const isGlm = (model: string): boolean => /glm/i.test(model);
 const hasArabic = (s: string): boolean => /[؀-ۿ]/.test(s);
@@ -91,59 +177,102 @@ const defaultLog: AssistantAiLog = f =>
     'assistant_model_empty'
   );
 
-export function guardAssistantAi(ai: AiBinding, log: AssistantAiLog = defaultLog): AiBinding {
+const defaultLanguageLog: LanguageLog = f =>
+  logger.warn(
+    {
+      event: 'assistant_reply_language',
+      model: f.model,
+      share: f.share,
+      attempt: f.attempt,
+      outcome: f.outcome,
+    },
+    'assistant_reply_language'
+  );
+
+export function guardAssistantAi(
+  ai: AiBinding,
+  log: AssistantAiLog = defaultLog,
+  languageLog: LanguageLog = defaultLanguageLog
+): AiBinding {
   // storeAdapter() is built per request, so this guard lives for ONE turn: at most ONE retry per turn, however many model calls it makes.
   // Worst case per turn = 7 model calls x 1200 (first attempts) + 1 retry x 4000 = 12,400 output tokens (before the fix: 7 x 700 = 4,900).
   let retried = false;
-  return {
-    async run(model, inputs) {
-      const glm = isGlm(model);
-      const asked = typeof inputs.max_tokens === 'number' ? inputs.max_tokens : 0;
-      const first: Inputs = glm
-        ? {
-            ...inputs,
-            reasoning_effort: inputs.reasoning_effort ?? GLM_REASONING_EFFORT,
-            max_tokens: Math.max(asked, MIN_OUTPUT_TOKENS),
-          }
-        : inputs;
-      const raw = await ai.run(model, first);
-      const verdict = isEmptyReply(raw);
-      if (!verdict.empty) return raw;
-      const budgetLeft = !retried;
-      const base = {
-        model,
-        locale: localeOf(inputs),
-        maxTokens: typeof first.max_tokens === 'number' ? first.max_tokens : 0,
-        reasoningEffort:
-          typeof first.reasoning_effort === 'string' ? first.reasoning_effort : 'none',
-      };
+  let languageRetried = false;
+  const callModel = async (model: string, inputs: Inputs): Promise<unknown> => {
+    const glm = isGlm(model);
+    const asked = typeof inputs.max_tokens === 'number' ? inputs.max_tokens : 0;
+    const first: Inputs = glm
+      ? {
+          ...inputs,
+          reasoning_effort: inputs.reasoning_effort ?? GLM_REASONING_EFFORT,
+          max_tokens: Math.max(asked, MIN_OUTPUT_TOKENS),
+        }
+      : inputs;
+    const raw = await ai.run(model, first);
+    const verdict = isEmptyReply(raw);
+    if (!verdict.empty) return raw;
+    const budgetLeft = !retried;
+    const base = {
+      model,
+      locale: localeOf(inputs),
+      maxTokens: typeof first.max_tokens === 'number' ? first.max_tokens : 0,
+      reasoningEffort: typeof first.reasoning_effort === 'string' ? first.reasoning_effort : 'none',
+    };
+    log({
+      ...base,
+      attempt: 1,
+      outputTokens: verdict.outputTokens,
+      truncated: verdict.outputTokens >= base.maxTokens,
+    });
+    // the turn's one retry is spent: the empty reply is returned and the engine shows its failure message
+    if (!budgetLeft) return raw;
+    retried = true;
+    // One bounded retry that CHANGES the request: a bigger cap, and reasoning forced to the lowest level on a reasoning model.
+    const retry: Inputs = {
+      ...first,
+      // A small-cap call (the 60-token classifier) is only doubled; an answer/plan call on a reasoning model gets the full retry cap.
+      max_tokens: glm
+        ? Math.max(RETRY_OUTPUT_TOKENS, base.maxTokens * 2)
+        : base.maxTokens > 0
+          ? base.maxTokens * 2
+          : FALLBACK_RETRY_OUTPUT_TOKENS,
+      ...(glm ? { reasoning_effort: GLM_REASONING_EFFORT } : {}),
+    };
+    const raw2 = await ai.run(model, retry);
+    const verdict2 = isEmptyReply(raw2);
+    if (verdict2.empty)
       log({
         ...base,
-        attempt: 1,
-        outputTokens: verdict.outputTokens,
-        truncated: verdict.outputTokens >= base.maxTokens,
+        attempt: 2,
+        maxTokens: retry.max_tokens as number,
+        outputTokens: verdict2.outputTokens,
+        truncated: verdict2.outputTokens >= (retry.max_tokens as number),
       });
-      // the turn's one retry is spent: the empty reply is returned and the engine shows its failure message
-      if (!budgetLeft) return raw;
-      retried = true;
-      // One bounded retry that CHANGES the request: a bigger cap, and reasoning forced to the lowest level on a reasoning model.
-      const retry: Inputs = {
-        ...first,
-        // A small-cap call (the 60-token classifier) is only doubled; an answer/plan call on a reasoning model gets the full retry cap.
-        max_tokens: glm ? Math.max(RETRY_OUTPUT_TOKENS, base.maxTokens * 2) : base.maxTokens * 2,
-        ...(glm ? { reasoning_effort: GLM_REASONING_EFFORT } : {}),
-      };
-      const raw2 = await ai.run(model, retry);
-      const verdict2 = isEmptyReply(raw2);
-      if (verdict2.empty)
-        log({
-          ...base,
-          attempt: 2,
-          maxTokens: retry.max_tokens as number,
-          outputTokens: verdict2.outputTokens,
-          truncated: verdict2.outputTokens >= (retry.max_tokens as number),
-        });
-      return addUsage(raw2, raw);
+    return addUsage(raw2, raw);
+  };
+  return {
+    async run(model, inputs) {
+      if (isStructuredCall(inputs)) return callModel(model, inputs);
+      const locale = localeOf(inputs);
+      const first = await callModel(model, withLanguage(inputs, LANG_RULE[locale]));
+      if (locale !== 'ar') return first;
+      const text1 = answerText(first);
+      if (text1 === null || !isWrongArabicLanguage(text1)) return first;
+      const share = arabicShare(text1).share;
+      if (languageRetried) {
+        // the turn's one regenerate is spent: an English answer to an Arabic question is a failure, never shipped
+        languageLog({ model, share, attempt: 1, outcome: 'failed' });
+        return failureReply(first);
+      }
+      languageRetried = true;
+      languageLog({ model, share, attempt: 1, outcome: 'regenerate' });
+      const second = await callModel(model, withLanguage(inputs, LANG_RULE.arStrict));
+      const text2 = answerText(second);
+      if (text2 !== null && isWrongArabicLanguage(text2)) {
+        languageLog({ model, share: arabicShare(text2).share, attempt: 2, outcome: 'failed' });
+        return failureReply(first, second);
+      }
+      return addUsage(second, first);
     },
   };
 }
