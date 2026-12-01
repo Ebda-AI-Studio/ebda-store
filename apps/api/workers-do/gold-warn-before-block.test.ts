@@ -168,11 +168,11 @@ describe('GET /gold-rates: the expiry warning window (server-computed)', () => {
     });
   });
 
-  it('the automatic rate on (the one-tap action) or gold pricing off: no warning, whatever the age', async () => {
+  it('automatic rate on and fresh: no warning; gold pricing off: no warning whatever the age', async () => {
     await seed('gw-auto', { enabled: true, feedEnabled: true, owner: 'o@x.invalid' });
-    await ageRatesTo('gw-auto', 23 * 60);
+    await ageRatesTo('gw-auto', 10 * 60);
     expect((await GoldRateService.getState('gw-auto')).expiry).toMatchObject({
-      manual: false,
+      automatic: true,
       warn: false,
     });
     await seed('gw-off', { enabled: false, feedEnabled: false, owner: 'o@x.invalid' });
@@ -180,25 +180,32 @@ describe('GET /gold-rates: the expiry warning window (server-computed)', () => {
     expect((await GoldRateService.getState('gw-off')).expiry.warn).toBe(false);
   });
 
-  it('turning the automatic rate on clears the warning (the settings write the banner button makes)', async () => {
-    const stub = await seed('gw-tap', { enabled: true, feedEnabled: false, owner: 'o@x.invalid' });
-    await ageRatesTo('gw-tap', 23 * 60);
-    expect((await GoldRateService.getState('gw-tap')).expiry.warn).toBe(true);
-    val(
-      await op(stub, 'gw-tap', 'goldUpdateSettings', {
-        input: {
-          enabled: true,
-          feedEnabled: true,
-          feedPremiumBps: 0,
-          maxAgeMinutes: 1560,
-          jumpConfirmBps: 500,
-          roundingStep: 100,
-          showBreakdown: false,
-        },
-        userId: 'u1',
-      })
+  it('automatic rate on but the feed has NOT renewed it (stale within the window): the warning shows, by age, after a reload', async () => {
+    const stub = await seed('gw-feedstale', {
+      enabled: true,
+      feedEnabled: false,
+      owner: 'o@x.invalid',
+    });
+    await ageRatesTo('gw-feedstale', 24 * 60); // 2 h left
+    // the one-tap: the setting goes on, the fetch fails (every source down)
+    const r = await enableAutomaticRate(
+      'gw-feedstale',
+      { userId: 'u1' },
+      {
+        fetch: async () => ({ kind: 'down' as const }),
+      }
     );
-    expect((await GoldRateService.getState('gw-tap')).expiry.warn).toBe(false);
+    expect(r.refresh.outcome).toBe('failed');
+    const reload = (await GoldRateService.getState('gw-feedstale')).expiry; // a fresh page load
+    expect(reload).toMatchObject({ manual: false, automatic: true, warn: true });
+    expect(reload.oldestAppliedAt).not.toBeNull();
+    // and it is a real block at the limit, feed or not (the gate reads age only)
+    void stub;
+    await ageRatesTo('gw-feedstale', 26 * 60);
+    expect((await GoldRateService.getState('gw-feedstale')).expiry).toMatchObject({
+      warn: false,
+      expiresInMinutes: 0,
+    });
   });
 });
 

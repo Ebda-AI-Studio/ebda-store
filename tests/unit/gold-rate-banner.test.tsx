@@ -142,3 +142,25 @@ describe('GoldRateBanner: the manual-rate expiry warning (before the block)', ()
     expect(screen.getByText('enterRates')).toBeTruthy();
   });
 });
+
+describe('GoldRateBanner: automatic rate that did not update', () => {
+  it('feed on + stale within the window: the warning shows with the «not updated since» copy and the retry action', async () => {
+    apiGet.mockResolvedValue(
+      warnState(120, {
+        settings: { enabled: true, feedEnabled: true },
+        expiry: {
+          manual: false,
+          automatic: true,
+          oldestAppliedAt: '2026-12-01T08:00:00.000Z',
+          expiresInMinutes: 120,
+          warn: true,
+          warnBeforeMinutes: 240,
+        },
+      })
+    );
+    render(<GoldRateBanner storeId="s1" />);
+    const box = await screen.findByTestId('gold-expiry-warning');
+    expect(box.textContent).toContain('autoHint');
+    expect(screen.getByText('retry')).toBeTruthy();
+  });
+});

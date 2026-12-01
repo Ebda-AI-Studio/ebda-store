@@ -11841,7 +11841,9 @@
       "failed": "We couldn't turn it on. Try again in a moment.",
       "doneAt": "The automatic rate is on and the rate was updated at {time}.",
       "fetchFailed": "The automatic rate is on, but the first update did not arrive. Nothing changed in your rate yet: enter today's rates now.",
-      "fetchPending": "The automatic rate is on and a new rate is waiting for your confirmation. Confirm it on the gold rates page before the deadline."
+      "fetchPending": "The automatic rate is on and a new rate is waiting for your confirmation. Confirm it on the gold rates page before the deadline.",
+      "autoHint": "The automatic rate has not updated since {time}. Update it now, or enter today's rates yourself.",
+      "retry": "Update the rate now"
     }
   },
   "sizeCharts": {

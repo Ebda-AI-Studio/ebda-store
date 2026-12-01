@@ -15,10 +15,21 @@ import { apiPost } from '../../../../lib/api';
 
 export interface ExpiryView {
   manual: boolean;
+  automatic?: boolean;
+  oldestAppliedAt?: string | null;
   expiresInMinutes: number | null;
   warn: boolean;
   warnBeforeMinutes: number;
 }
+
+/** HH:MM in the store's own clock, western digits (one rule for every language). */
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Africa/Cairo',
+  });
 
 export function GoldExpiryWarning({
   storeId,
@@ -44,6 +55,8 @@ export function GoldExpiryWarning({
       </p>
     );
 
+  const automatic = expiry.automatic === true;
+  const since = expiry.oldestAppliedAt ? clock(expiry.oldestAppliedAt) : '';
   const minutes = expiry.expiresInMinutes;
   // under an hour the count is in minutes; otherwise whole hours, rounded UP so the line never promises more time than is left
   const title =
@@ -66,15 +79,7 @@ export function GoldExpiryWarning({
     }
     onChanged?.();
     if (data.refresh.outcome === 'applied' && data.refresh.appliedAt) {
-      // HH:MM in the store's own clock, western digits (one rule for every language)
-      setDoneAt(
-        new Date(data.refresh.appliedAt).toLocaleTimeString('en-GB', {
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-          timeZone: 'Africa/Cairo',
-        })
-      );
+      setDoneAt(clock(data.refresh.appliedAt));
       return;
     }
     setError(data.refresh.outcome === 'pending' ? 'fetchPending' : 'fetchFailed');
@@ -87,7 +92,9 @@ export function GoldExpiryWarning({
       className="mb-6 rounded-md border border-warning/40 bg-warning/10 p-4 text-sm"
     >
       <p className="font-medium">{title}</p>
-      <p className="mt-1 text-muted-foreground">{t('hint')}</p>
+      <p className="mt-1 text-muted-foreground">
+        {automatic ? t('autoHint', { time: since }) : t('hint')}
+      </p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <Button
           type="button"
@@ -96,7 +103,7 @@ export function GoldExpiryWarning({
           disabled={busy}
           onClick={() => void turnOn()}
         >
-          {t('turnOn')}
+          {automatic ? t('retry') : t('turnOn')}
         </Button>
         <Link
           href={`/stores/${storeId}/gold-rates#gold-rate-editor`}
