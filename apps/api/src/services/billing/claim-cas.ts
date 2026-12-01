@@ -19,7 +19,7 @@ type ClaimD1 = {
   };
 };
 
-export interface OpenClaimSet {
+interface OpenClaimSet {
   /** set only by a reject */
   status?: 'rejected';
   payerReference?: string;
