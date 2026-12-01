@@ -1,0 +1,96 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { BRAND } from '../../packages/shared/src/brand';
+
+/**
+ * Ruling DOMAINS-1130-B / M09 (base domain is ONE setting): `BRAND.hosts.storeZone` is the only place the literal store-zone
+ * host is written in code or config. Everything else derives from it. A live probe in a deploy workflow may name a real store
+ * host; each such file is listed here with its reason, so adding another is a visible decision.
+ */
+const ALLOWED_LITERAL_FILES: Record<string, string> = {
+  'packages/shared/src/brand/index.ts': 'the ONE definition (STORE_ZONE)',
+  '.github/workflows/cf-media-cors.yml':
+    'live CORS probe against a real store host (verification only)',
+};
+
+const tracked = (): string[] =>
+  execFileSync('git', ['ls-files'], { encoding: 'utf8' })
+    .split('\n')
+    .filter(
+      f =>
+        f &&
+        !/^(docs|tests|node_modules)\//.test(f) &&
+        !/__tests__|workers-test|\.md$|package-lock\.json$/.test(f)
+    );
+
+const isComment = (line: string) => /^\s*(\/\/|\*|\/\*|#)/.test(line);
+
+describe('the store zone host is ONE setting (BRAND.hosts.storeZone)', () => {
+  it('is myebda.com, with the wildcard derived from it', () => {
+    expect(BRAND.hosts.storeZone).toBe('myebda.com');
+    expect(BRAND.hosts.acceptedStoreSuffixes).toContain(`.${BRAND.hosts.storeZone}`);
+  });
+
+  it('no code, workflow or wrangler config spells the literal outside the allowed files', () => {
+    const offenders: string[] = [];
+    for (const f of tracked()) {
+      let text: string;
+      try {
+        text = readFileSync(f, 'utf8');
+      } catch {
+        continue;
+      }
+      if (!text.includes('myebda.com')) continue;
+      const hit = text.split('\n').some(l => l.includes('myebda.com') && !isComment(l));
+      if (hit && !(f in ALLOWED_LITERAL_FILES)) offenders.push(f);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('every allowed file still needs its exemption', () => {
+    for (const f of Object.keys(ALLOWED_LITERAL_FILES))
+      expect(readFileSync(f, 'utf8')).toContain('myebda.com');
+  });
+});
+
+describe('company site routing (ebdaaistudio.com)', () => {
+  const wrangler = readFileSync('apps/company/wrangler.jsonc', 'utf8');
+  const routes: { pattern: string; custom_domain?: boolean; zone_name?: string }[] = JSON.parse(
+    wrangler.replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1')
+  ).routes;
+
+  it('serves the apex as a custom domain plus the zone route that beats any wildcard (www is a separate Worker)', () => {
+    const host = BRAND.hosts.company;
+    expect(routes).toContainEqual({ pattern: host, custom_domain: true });
+    expect(routes).toContainEqual({ pattern: `${host}/*`, zone_name: host });
+  });
+
+  it('claims no other host and none of the store zone', () => {
+    for (const r of routes) {
+      const h = r.pattern.replace(/\/\*$/, '');
+      expect(h === BRAND.hosts.company || h.endsWith(`.${BRAND.hosts.company}`)).toBe(true);
+      expect(r.pattern).not.toContain(BRAND.hosts.storeZone);
+    }
+  });
+
+  it('www is its own redirect Worker on the www custom domain, and 301s to the apex with path and query kept', async () => {
+    const www = readFileSync('apps/company/wrangler.www.jsonc', 'utf8');
+    expect(www).toContain('"name": "ebda-company-www"');
+    expect(www).toContain(`"pattern": "www.${BRAND.hosts.company}", "custom_domain": true`);
+    const { default: worker } = await import('../../apps/company/src/www-redirect');
+    const r = worker.fetch(new Request(`https://www.${BRAND.hosts.company}/en/services/?a=1`));
+    expect(r.status).toBe(301);
+    expect(r.headers.get('location')).toBe(`https://${BRAND.hosts.company}/en/services/?a=1`);
+    expect(worker.fetch(new Request(`https://${BRAND.hosts.company}/`)).status).toBe(404);
+  });
+
+  it('the company deploy workflow probes the apex and is wired to this app only', () => {
+    const wf = readFileSync('.github/workflows/cf-company-deploy.yml', 'utf8');
+    expect(wf).toContain("'apps/company/**'");
+    expect(wf).toContain('--name ebda-company');
+    expect(wf).toContain(`https://${BRAND.hosts.company}/|200`);
+    expect(wf).toContain('--app company');
+    expect(wf).not.toMatch(/apps\/(docs|marketing)/);
+  });
+});

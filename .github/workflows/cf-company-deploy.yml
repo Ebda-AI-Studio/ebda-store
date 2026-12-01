@@ -1,0 +1,121 @@
+name: Deploy the Ebda AI Studio company site to Cloudflare
+# Production only.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/company/**'
+      - 'packages/shared/**'
+      - 'packages/site-kit/**'
+      - '.github/workflows/cf-company-deploy.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ebda-company-production
+  cancel-in-progress: false
+# Ruling DEPLOY-OOM-1: every tsc / build step of a deploy gets the same heap as ci.yml. cf-api-deploy's `tsc --noEmit` hit the
+# default heap limit on 2026-11-02 (exit 134) and left main undeployed; tests/unit/deploy-workflows-heap.test.ts pins this.
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+
+jobs:
+  # Ruling CI-BUDGET-2: skip the whole deploy (seconds, not a build) when nothing this app is built from changed -
+  # a workflow-only edit, a shared script another app uses, a lockfile entry this app does not depend on.
+  # workflow_dispatch and `[force-deploy]` in the head commit message always deploy. scripts/ci/deploy-plan.mjs.
+  plan:
+    name: Does this push change the company site?
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 15 # a full-history clone on a slow link took >5 min (Ruling DEPLOY-PLAN-CLONE-1)
+    outputs:
+      deploy: ${{ steps.plan.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none # full history, file contents fetched on demand (Ruling DEPLOY-PLAN-CLONE-1)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: node scripts/ci/deploy-plan.mjs --app company --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA"
+  deploy:
+    needs: [plan]
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 20
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Require deployment credentials
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - run: npm ci
+      - run: npm run build -w packages/shared
+      - name: Build the company site (static site to apps/company/out)
+        run: npm run build -w apps/company
+      - name: Require the built site
+        run: |
+          for f in out/index.html out/404.html out/sitemap.xml out/robots.txt out/.well-known/security.txt; do
+            test -s "apps/company/$f" || { echo "::error::missing build output $f"; exit 1; }
+          done
+      - name: Record the version serving production (rollback target)
+        id: previous
+        working-directory: apps/company
+        run: node ../../scripts/ci/deploy-guard.mjs previous --name ebda-company
+      - name: Deploy company Worker
+        # Ruling DEPLOY-TIMEOUT-1: a hung wrangler/OpenNext R2 populate must fail the step, not hold the runner.
+        timeout-minutes: 10
+        working-directory: apps/company
+        run: npx wrangler deploy
+      - name: Deploy www redirect Worker (www -> apex)
+        timeout-minutes: 10
+        working-directory: apps/company
+        run: npx wrangler deploy -c wrangler.www.jsonc
+      - name: Verify the live host, roll back automatically if it is unhealthy
+        # Ruling DEPLOY-SAFETY-2: poll 90s; any non-200 or 5xx -> wrangler rollback to the recorded
+        # version, confirm it serves, fail the job.
+        env:
+          PREVIOUS_VERSION: ${{ steps.previous.outputs.previous }}
+        run: |
+          node scripts/ci/deploy-guard.mjs verify --name ebda-company --cwd apps/company \
+            --previous "$PREVIOUS_VERSION" --sha "$GITHUB_SHA" \
+            --probe "https://ebdaaistudio.com/|200" --probe "https://ebdaaistudio.com/sitemap.xml|200" \
+            --probe "https://ebdaaistudio.com/robots.txt|200" --probe "https://ebdaaistudio.com/.well-known/security.txt|200" \
+            --rollback-probe "https://ebdaaistudio.com/|200"
+          # www is its own Worker (nothing to roll back to on a first deploy): it must 301 to the apex, path kept.
+          loc=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "https://www.ebdaaistudio.com/en/services/")
+          [ "$loc" = "301 https://ebdaaistudio.com/en/services/" ] || { echo "::error::www redirect wrong: $loc"; exit 1; }
+
+  # OPS-5: a failed deploy used to be silent (the storefront stayed on an old build for days). Alerts the Telegram bridge;
+  # no secrets configured = skip, never fail.
+  notify-failure:
+    name: Notify on deploy failure
+    needs: [deploy]
+    if: always() && needs.deploy.result == 'failure'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 2
+    steps:
+      - name: Send Telegram alert
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
+          WORKFLOW: ${{ github.workflow }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "no telegram secrets - skip"; exit 0; }
+          curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" \
+            --data-urlencode text="DEPLOY FAILED: ${WORKFLOW} at ${SHA:0:9}. Production did not change (or rolled back). ${RUN_URL}" >/dev/null || true
