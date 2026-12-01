@@ -144,7 +144,7 @@ describe('refund-over-charge sweep', () => {
     const r = rig();
     r.order('s1', 'o1', 5000, 5000);
     r.order('s2', 'x1', 5000, 6500);
-    expect(r.sweep('s1')).toMatchObject({ scanned: 0, found: 0, changed: [], errors: [] });
+    expect(r.sweep('s1')).toMatchObject({ scanned: 1, found: 0, changed: [], errors: [] });
     expect(r.events('s2')).toHaveLength(0);
     const s2 = r.sweep('s2');
     expect(s2.changed).toEqual([expect.objectContaining({ orderId: 'x1', overMinor: 1500 })]);
