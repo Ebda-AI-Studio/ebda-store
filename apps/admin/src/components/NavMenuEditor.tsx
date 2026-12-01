@@ -171,7 +171,7 @@ export function NavMenuEditor({ storeId, variant, saveRef, stateRef }: NavMenuEd
   const isEmbedded = variant === 'embedded';
 
   return (
-    <div className={isEmbedded ? '' : 'mx-auto max-w-3xl p-6'}>
+    <div className={isEmbedded ? '' : 'mx-auto page-reading p-6'}>
       {!isEmbedded && (
         <div className="mb-6">
           <p className="text-sm text-muted-foreground">

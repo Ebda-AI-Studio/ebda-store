@@ -1,11 +1,15 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   activeMs,
   bannedInputProblems,
   budgetProblems,
+  cpuGate,
   median,
   minSample,
   relativeProblems,
+  verdict,
 } from '../../scripts/ci/worker-startup-budget.mjs';
 import budget from '../../scripts/ci/worker-startup-budget.json';
 import webBudget from '../../scripts/ci/worker-startup-budget-web.json';
@@ -114,7 +118,8 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
 });
 
 describe('storefront (web) Worker budget, Ruling WEB-COLD-3', () => {
-  const after = { startupCpuMs: 38.6, bundleBytes: 16_070_960, bundleGzipBytes: 3_221_014 };
+  // The CI reading of PR #1225 (utf8 output, final ceilings): the slimmed bundle must fit the ceilings set from it.
+  const after = { startupCpuMs: 38.6, bundleBytes: 15_831_418, bundleGzipBytes: 3_244_023 };
   it('the slimmed bundle passes', () => {
     expect(budgetProblems(after, webBudget)).toEqual([]);
   });
@@ -151,5 +156,76 @@ describe('admin Worker startup budget (Ruling ADMIN-STARTUP-BUDGET-1)', () => {
     expect(adminBudget.relative).toEqual({ ratio: 0.25, slackMs: 15 });
     expect(relativeProblems(60, 20.7, adminBudget.relative)).toHaveLength(1);
     expect(relativeProblems(30, 20.7, adminBudget.relative)).toEqual([]);
+  });
+});
+
+describe('the startup CPU gate can never be silently off (Ruling WORKER-CPU-GATE-1, 2026-12-01)', () => {
+  // The web PR baseline never built (Turbopack refused the symlinked node_modules), the old code then set skipCpu with no
+  // relative check either, so neither the absolute ceiling nor the comparison ran and the job stayed green.
+  const m = (startupCpuMs: number) => ({
+    startupCpuMs,
+    bundleBytes: webBudget.bundleBytes,
+    bundleGzipBytes: webBudget.bundleGzipBytes,
+  });
+  const noBaseline = cpuGate({ baselineRequested: true, baseBuilt: false });
+
+  it('a requested baseline that could not be built enforces the ABSOLUTE ceiling', () => {
+    expect(noBaseline.skipAbsoluteCpu).toBe(false);
+    expect(noBaseline.mode).toBe('absolute-baseline-unavailable');
+    const problems = verdict({
+      measured: m(webBudget.startupCpuMs + 1),
+      budget: webBudget,
+      gate: noBaseline,
+    });
+    expect(problems.join('\n')).toMatch(/startup CPU .* over the budget of 90 ms/);
+    expect(verdict({ measured: m(60), budget: webBudget, gate: noBaseline })).toEqual([]);
+  });
+  it('a built baseline replaces the absolute ceiling with the relative comparison, which then runs', () => {
+    const gate = cpuGate({ baselineRequested: true, baseBuilt: true });
+    expect(gate.skipAbsoluteCpu).toBe(true);
+    expect(gate.reason).toBeTruthy();
+    expect(verdict({ measured: m(120), budget: webBudget, gate, baselineMs: 100 })).toEqual([]);
+    expect(verdict({ measured: m(200), budget: webBudget, gate, baselineMs: 100 })).toHaveLength(1);
+  });
+  it('no baseline requested (main, nightly) is the absolute ceiling', () => {
+    const gate = cpuGate({});
+    expect(gate.skipAbsoluteCpu).toBe(false);
+    expect(verdict({ measured: m(91), budget: webBudget, gate })).toHaveLength(1);
+  });
+  it('skipping the absolute CPU check without a named reason and a baseline measurement throws, never passes', () => {
+    const base = { measured: m(500), budget: webBudget };
+    expect(() =>
+      verdict({
+        ...base,
+        gate: { mode: 'relative', skipAbsoluteCpu: true, reason: '' },
+        baselineMs: 50,
+      })
+    ).toThrow(/refusing/);
+    expect(() =>
+      verdict({ ...base, gate: { mode: 'relative', skipAbsoluteCpu: true, reason: 'r' } })
+    ).toThrow(/refusing/);
+    expect(() =>
+      verdict({
+        ...base,
+        gate: { mode: 'absolute-baseline-unavailable', skipAbsoluteCpu: true, reason: 'r' },
+        baselineMs: 50,
+      })
+    ).toThrow(/refusing/);
+  });
+  it('no cpuGate outcome has the absolute check off without the relative check on', () => {
+    for (const baselineRequested of [true, false])
+      for (const baseBuilt of [true, false]) {
+        const g = cpuGate({ baselineRequested, baseBuilt });
+        if (g.skipAbsoluteCpu) expect(g.mode).toBe('relative');
+        expect(g.reason).toBeTruthy();
+      }
+  });
+  it('the baseline worktree gets real copies of node_modules, not symlinks (Turbopack root)', () => {
+    const src = readFileSync(
+      path.join(__dirname, '../../scripts/ci/worker-startup-budget.mjs'),
+      'utf8'
+    );
+    expect(src).not.toMatch(/symlinkSync/);
+    expect(src).toMatch(/'cp', \['-a', '-l'/);
   });
 });

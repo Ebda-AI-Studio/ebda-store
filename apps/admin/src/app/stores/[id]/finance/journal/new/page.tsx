@@ -137,7 +137,7 @@ export default function NewJournalEntryPage() {
   if (!isSuperAdmin) {
     return (
       <AdminLayout title={tNew('title')} subtitle={tNew('description')}>
-        <div className="max-w-4xl">
+        <div className="page-reading">
           <div className="rounded-md border border-warning/30 bg-warning/10 p-6 text-sm text-warning-ink">
             <p className="font-semibold mb-1">{tNew('superAdminOnly')}</p>
             <p>{tNew('superAdminNotice')}</p>
@@ -149,7 +149,7 @@ export default function NewJournalEntryPage() {
 
   return (
     <AdminLayout title={tNew('title')} subtitle={tNew('description')}>
-      <div className="max-w-4xl space-y-4">
+      <div className="page-reading space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <label className="space-y-1">
             <span className="text-sm font-medium">{tNew('memo')}</span>

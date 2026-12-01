@@ -253,7 +253,7 @@ export default function StoreDomainPage() {
   if (isLoading) {
     return (
       <AdminLayout title={t('title')} subtitle={t('subtitle')} mode="store_admin" storeId={storeId}>
-        <div className="mx-auto max-w-4xl p-6">
+        <div className="mx-auto page-reading p-6">
           <div className="h-64 animate-pulse rounded-md bg-muted" />
         </div>
       </AdminLayout>
@@ -263,7 +263,7 @@ export default function StoreDomainPage() {
   if (!store) {
     return (
       <AdminLayout title={t('title')} subtitle={t('subtitle')} mode="store_admin" storeId={storeId}>
-        <div className="mx-auto max-w-4xl p-6">
+        <div className="mx-auto page-reading p-6">
           {isForbiddenError(storeError) ? (
             <StoreForbiddenNotice />
           ) : (
@@ -292,7 +292,7 @@ export default function StoreDomainPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')} mode="store_admin" storeId={storeId}>
-      <div className="mx-auto max-w-4xl p-6">
+      <div className="mx-auto page-reading p-6">
         {(claimStatus === 'pending' || claimStatus === 'failed') && domain && (
           <div
             role="status"

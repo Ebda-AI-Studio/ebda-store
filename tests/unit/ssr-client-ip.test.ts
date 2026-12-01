@@ -36,9 +36,9 @@ import {
 import {
   __resetForTests as resetStorefront,
   installApiFetchForwarding,
-  signClientIp,
   withClientAddress,
 } from '../../apps/web/ssr-client-address';
+import { signLegacyV1ClientIp } from '../helpers/legacy-v1-signature';
 
 const SECRET = 'test-revalidate-secret';
 // public-limiter-keys.ts LOCAL_MAX_KEYS, restated: the test must fill the map past it
@@ -53,8 +53,8 @@ function apiRequest(path: string, headers: Record<string, string>, method = 'GET
 }
 
 describe('API: forwarded shopper address (cf/ssr-client-ip.ts)', () => {
-  it('honours a valid storefront forward on an anonymous storefront read, and strips both headers', async () => {
-    const auth = await signClientIp(SECRET, '203.0.113.7');
+  it('a v1-only forward (address-only HMAC) is RETIRED: never believed, still stripped (row 766)', async () => {
+    const auth = await signLegacyV1ClientIp(SECRET, '203.0.113.7');
     const r = await resolveClientAddress(
       apiRequest('/api/v1/public/products', {
         'cf-connecting-ip': WORKER_EGRESS,
@@ -63,10 +63,34 @@ describe('API: forwarded shopper address (cf/ssr-client-ip.ts)', () => {
       }),
       SECRET
     );
-    expect(r).toMatchObject({ ip: '203.0.113.7', forwarded: true });
-    expect(r.request.headers.get('x-forwarded-for')).toBe('203.0.113.7');
+    expect(r).toMatchObject({ ip: WORKER_EGRESS, forwarded: false });
+    expect(r.request.headers.get('x-forwarded-for')).toBe(WORKER_EGRESS);
     expect(r.request.headers.has(CLIENT_IP_HEADER)).toBe(false);
     expect(r.request.headers.has(SSR_AUTH_HEADER)).toBe(false);
+  });
+
+  it('a v1 signature plus the proxy-hop flag is refused on every route (the replay the hop flag used to widen)', async () => {
+    const auth = await signLegacyV1ClientIp(SECRET, '203.0.113.7');
+    for (const [method, path] of [
+      ['POST', '/api/v1/auth/login'],
+      ['GET', '/api/v1/public/products'],
+      ['POST', '/api/v1/auth/forgot-password'],
+    ] as const) {
+      const r = await resolveClientAddress(
+        apiRequest(
+          path,
+          {
+            'cf-connecting-ip': WORKER_EGRESS,
+            [CLIENT_IP_HEADER]: '203.0.113.7',
+            [SSR_AUTH_HEADER]: auth,
+            'x-ebda-proxy-hop': '1',
+          },
+          method
+        ),
+        SECRET
+      );
+      expect(r, `${method} ${path}`).toMatchObject({ ip: WORKER_EGRESS, forwarded: false });
+    }
   });
 
   it.each([
@@ -77,8 +101,8 @@ describe('API: forwarded shopper address (cf/ssr-client-ip.ts)', () => {
     ['a value that is not an IP', 'evil.example', 'sign:evil.example'],
   ])('ignores a forward from the internet with %s', async (_label, claimed, authSpec) => {
     let auth: string | null = authSpec;
-    if (authSpec?.startsWith('sign:')) auth = await signClientIp(SECRET, authSpec.slice(5));
-    if (authSpec === 'other-secret') auth = await signClientIp('other-secret', claimed);
+    if (authSpec?.startsWith('sign:')) auth = await signLegacyV1ClientIp(SECRET, authSpec.slice(5));
+    if (authSpec === 'other-secret') auth = await signLegacyV1ClientIp('other-secret', claimed);
     const headers: Record<string, string> = {
       'cf-connecting-ip': '198.51.100.50',
       'x-forwarded-for': '10.0.0.1',
@@ -93,7 +117,7 @@ describe('API: forwarded shopper address (cf/ssr-client-ip.ts)', () => {
   });
 
   it('trusts nothing when the API has no REVALIDATE_SECRET, and says so once', async () => {
-    const auth = await signClientIp(SECRET, '203.0.113.7');
+    const auth = await signLegacyV1ClientIp(SECRET, '203.0.113.7');
     const r = await resolveClientAddress(
       apiRequest('/api/v1/public/products', {
         'cf-connecting-ip': WORKER_EGRESS,
@@ -125,7 +149,7 @@ describe('API: forwarded shopper address (cf/ssr-client-ip.ts)', () => {
   ])(
     'ignores a VALID forward on %s %s (not an anonymous storefront read)',
     async (method, path) => {
-      const auth = await signClientIp(SECRET, '203.0.113.7');
+      const auth = await signLegacyV1ClientIp(SECRET, '203.0.113.7');
       const r = await resolveClientAddress(
         apiRequest(
           path,
@@ -144,7 +168,7 @@ describe('API: forwarded shopper address (cf/ssr-client-ip.ts)', () => {
   );
 
   it('a signed `none` is NOT honoured any more: an unknown client address keeps full limiting (DO-BUDGET-2)', async () => {
-    const none = await signClientIp(SECRET, 'none');
+    const none = await signLegacyV1ClientIp(SECRET, 'none');
     const r = await resolveClientAddress(
       apiRequest('/api/v1/public/store/resolve', {
         'cf-connecting-ip': WORKER_EGRESS,
@@ -236,13 +260,15 @@ describe('storefront: API-origin fetches carry the signed shopper address (apps/
       await fetch(new Request(`${API}/api/v1/public/categories`));
     });
     await fetch(`${API}/api/v1/public/tags`); // outside any request
-    const expected = await signClientIp(SECRET, '203.0.113.7');
     const [products, cdn, categories, outside] = seen;
     expect(products.headers.get(CLIENT_IP_HEADER)).toBe('203.0.113.7');
-    expect(products.headers.get(SSR_AUTH_HEADER)).toBe(expected);
+    // v2 only: the retired v1 header (x-ebda-ssr-auth) must never come back (register row 768).
+    expect(products.headers.get(SSR_V2_HEADER)).toMatch(/^\d+\.[0-9a-f]{64}$/);
+    expect(products.headers.has(SSR_AUTH_HEADER)).toBe(false);
     expect(products.headers.get('x-store-id')).toBe('s1');
     expect((products.init as { next?: unknown }).next).toEqual({ revalidate: 60 });
-    expect(categories.headers.get(SSR_AUTH_HEADER)).toBe(expected);
+    expect(categories.headers.get(SSR_V2_HEADER)).toMatch(/^\d+\.[0-9a-f]{64}$/);
+    expect(categories.headers.has(SSR_AUTH_HEADER)).toBe(false);
     expect(cdn.headers.has(CLIENT_IP_HEADER)).toBe(false);
     expect(cdn.headers.has(SSR_AUTH_HEADER)).toBe(false);
     expect(outside.headers.has(CLIENT_IP_HEADER)).toBe(false);
@@ -324,8 +350,8 @@ describe("storefront wrapper sits BELOW Next's fetch cache (the forward headers 
           headers,
         }
       );
-    const a = await signClientIp(SECRET, '203.0.113.1');
-    const b = await signClientIp(SECRET, '203.0.113.2');
+    const a = await signLegacyV1ClientIp(SECRET, '203.0.113.1');
+    const b = await signLegacyV1ClientIp(SECRET, '203.0.113.2');
     expect(await key({ [CLIENT_IP_HEADER]: '203.0.113.1', [SSR_AUTH_HEADER]: a })).not.toBe(
       await key({ [CLIENT_IP_HEADER]: '203.0.113.2', [SSR_AUTH_HEADER]: b })
     );
@@ -515,7 +541,7 @@ describe('Ruling DO-BUDGET-2 (v2): only a fresh, request-bound, derived-key sign
   const HOST = 'shop.ebda.app';
   const v1 = async () => ({
     [CLIENT_IP_HEADER]: addr,
-    [SSR_AUTH_HEADER]: await signClientIp(SECRET, addr),
+    [SSR_AUTH_HEADER]: await signLegacyV1ClientIp(SECRET, addr),
   });
   // An independent oracle for the v2 wire format (HKDF-SHA256 key, MAC over the bound request), so a bug in the web signer cannot hide.
   const hex = (b: ArrayBuffer) =>
@@ -596,9 +622,9 @@ describe('Ruling DO-BUDGET-2 (v2): only a fresh, request-bound, derived-key sign
     expect(trusted(await resolve(await v2({ ip: '198.51.100.9' })))).toBe(false);
   });
 
-  it('a v1 header (revalidate secret, no v2) forwards the address but is never trusted', async () => {
+  it('a v1 header (revalidate secret, no v2) is retired: the address is not forwarded and never trusted', async () => {
     const r = await resolve(null);
-    expect(r).toMatchObject({ ip: addr, forwarded: true });
+    expect(r).toMatchObject({ ip: WORKER_EGRESS, forwarded: false });
     expect(trusted(r)).toBe(false);
   });
 
@@ -701,7 +727,7 @@ describe('Ruling DO-BUDGET-2 (v2): only a fresh, request-bound, derived-key sign
         apiRequest(path, {
           'cf-connecting-ip': WORKER_EGRESS,
           [CLIENT_IP_HEADER]: 'none',
-          [SSR_AUTH_HEADER]: await signClientIp(SECRET, 'none'),
+          [SSR_AUTH_HEADER]: await signLegacyV1ClientIp(SECRET, 'none'),
         }),
         SECRET
       );

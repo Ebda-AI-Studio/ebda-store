@@ -288,7 +288,7 @@ export default function FinanceDashboardPage() {
           Cards show "—" + "Couldn't load" when dashboardErr is set so the
           anomaly / OCR widgets (already defensive) keep rendering regardless. */}
       {(data || dashboardErr) && (
-        <div className="max-w-5xl space-y-6">
+        <div className="page-full space-y-6">
           {/* P&L window KPIs */}
           <section>
             <h2 className="text-base font-semibold mb-3">{t('thisMonth')}</h2>

@@ -85,7 +85,7 @@ export default function NewPayoutPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-2xl space-y-4">
+      <div className="page-reading space-y-4">
         <label className="block space-y-1">
           <span className="text-sm font-medium">{t('from')}</span>
           <select

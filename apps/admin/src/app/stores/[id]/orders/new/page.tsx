@@ -438,7 +438,7 @@ export default function NewOrderPage() {
         </Link>
       }
     >
-      <div className="mx-auto max-w-4xl space-y-6 pb-24">
+      <div className="mx-auto page-reading space-y-6 pb-24">
         {/* Customer card */}
         <section className="rounded-md border bg-card p-6 shadow-sm">
           <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-muted-foreground">

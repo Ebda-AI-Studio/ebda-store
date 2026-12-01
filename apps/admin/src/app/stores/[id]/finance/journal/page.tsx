@@ -80,7 +80,7 @@ function PeriodLockCard({ storeId }: { storeId: string }) {
   }
 
   return (
-    <section className="mb-4 max-w-5xl rounded-lg border border-border bg-card p-4 space-y-3">
+    <section className="mb-4 page-full rounded-lg border border-border bg-card p-4 space-y-3">
       <h2 className="text-sm font-semibold">{t('lockTitle')}</h2>
       <p className="text-sm text-muted-foreground">{t('lockHelp')}</p>
       <p className="text-sm" data-testid="period-lock-status">
@@ -296,7 +296,7 @@ export default function JournalListPage() {
       )}
 
       {entries && (
-        <div className="max-w-5xl space-y-4">
+        <div className="page-full space-y-4">
           {entries.length === 0 ? (
             <p className="text-muted-foreground text-sm">{t('noEntries')}</p>
           ) : (

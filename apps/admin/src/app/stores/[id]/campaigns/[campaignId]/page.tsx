@@ -419,7 +419,7 @@ export default function CampaignDetailPage() {
   if (loading || !form) {
     return (
       <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId}>
-        <div className="mx-auto max-w-3xl px-4 py-6">
+        <div className="mx-auto page-reading px-4 py-6">
           {backLink}
           <p className="mt-6 py-12 text-center text-sm text-muted-foreground">{tc('loading')}</p>
         </div>
@@ -430,7 +430,7 @@ export default function CampaignDetailPage() {
   if (loadError || !campaign) {
     return (
       <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId}>
-        <div className="mx-auto max-w-3xl px-4 py-6">
+        <div className="mx-auto page-reading px-4 py-6">
           {backLink}
           <div
             role="alert"
@@ -452,7 +452,7 @@ export default function CampaignDetailPage() {
       mode="store_admin"
       storeId={storeId}
     >
-      <div className="mx-auto max-w-3xl px-4 pb-16 pt-4">
+      <div className="mx-auto page-reading px-4 pb-16 pt-4">
         <div className="mb-4 flex items-center justify-between">
           {backLink}
           <OrderStatusBadge status={campaign.status} family="campaign" />

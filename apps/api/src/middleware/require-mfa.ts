@@ -74,15 +74,26 @@ export { STEP_UP_MAX_AGE_SECONDS };
  * Mount AFTER `authenticate`. Tokens that are not identity-service tokens carry no auth_time and are refused (fail closed).
  */
 export function requireRecentLogin(req: Request, _res: Response, next: NextFunction): void {
-  const authTime = (req as Request & { accountsAuthTime?: number }).accountsAuthTime;
-  if (!isLoginRecent(authTime)) {
-    return next(
-      new AppError(403, 'STEP_UP_REQUIRED', 'Sign in again to confirm this change', {
-        stepUp: true,
-      })
-    );
+  try {
+    assertRecentLogin(req);
+  } catch (err) {
+    return next(err);
   }
   next();
+}
+
+/**
+ * The same check as {@link requireRecentLogin}, for a handler that only needs the step-up for SOME of what it can do (PUT
+ * /admin/users/:id: a name edit needs none, a role / status change does). Throws the identical 403 STEP_UP_REQUIRED; call it
+ * before any write.
+ */
+export function assertRecentLogin(req: Request): void {
+  const authTime = (req as Request & { accountsAuthTime?: number }).accountsAuthTime;
+  if (!isLoginRecent(authTime)) {
+    throw new AppError(403, 'STEP_UP_REQUIRED', 'Sign in again to confirm this change', {
+      stepUp: true,
+    });
+  }
 }
 
 /**

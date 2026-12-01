@@ -42,6 +42,8 @@ function derSig(raw: Uint8Array): Uint8Array {
 
 export class SoftAuthenticator {
   counter = 0;
+  /** false = the authenticator reports UP only (no user verification): a step-up / sign-in must refuse it. */
+  userVerified = true;
   readonly credentialId = crypto.getRandomValues(new Uint8Array(16));
   private keys!: CryptoKeyPair;
 
@@ -117,7 +119,11 @@ export class SoftAuthenticator {
     const rpIdHash = await sha(enc.encode(opts.rpId));
     const c = new Uint8Array(4);
     new DataView(c.buffer).setUint32(0, this.counter);
-    const authData = cat(rpIdHash, Uint8Array.of(0x05 /* UP|UV */), c);
+    const authData = cat(
+      rpIdHash,
+      Uint8Array.of(this.userVerified ? 0x05 /* UP|UV */ : 0x01 /* UP */),
+      c
+    );
     const clientDataJSON = this.clientData('webauthn.get', opts.challenge, origin);
     const sig = new Uint8Array(
       await crypto.subtle.sign(

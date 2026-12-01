@@ -211,7 +211,7 @@ export default function StockDashboardPage() {
   return (
     <AdminLayout title={t('title')}>
       {isSuperAdmin && (
-        <div className="mb-4 flex justify-end max-w-5xl">
+        <div className="mb-4 flex justify-end page-full">
           <Button
             type="button"
             onClick={handleLowStockScan}
@@ -223,7 +223,7 @@ export default function StockDashboardPage() {
           </Button>
         </div>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-w-5xl">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 page-full">
         {kpis.map(kpi => {
           const card = (
             <div key={kpi.label} className="rounded-md border border-border bg-card p-5 space-y-1">

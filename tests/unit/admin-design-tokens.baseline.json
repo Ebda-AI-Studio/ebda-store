@@ -41,7 +41,6 @@
     "app/stores/[id]/announcement/page.tsx": 1,
     "app/stores/[id]/blog/page.tsx": 1,
     "app/stores/[id]/branding/_components/LocationsTab.tsx": 1,
-    "app/stores/[id]/builder/_components/SectionTree.tsx": 1,
     "app/stores/[id]/categories/CategoryTable.tsx": 5,
     "app/stores/[id]/customers/[customerKey]/_components/CustomerWalletCard.tsx": 1,
     "app/stores/[id]/customers/[customerKey]/page.tsx": 7,
@@ -83,7 +82,47 @@
     "components/section-design/SectionDividersBlock.tsx": 1,
     "components/section-design/SectionTypographyBlock.tsx": 1
   },
-  "G7": {
+  "G9": {
+    "app/billing-events/page.tsx": 3,
+    "app/email-queue/page.tsx": 2,
+    "app/login/_components/NileSidePanel.tsx": 1,
+    "app/provider-activation/page.tsx": 1,
+    "app/sms-queue/page.tsx": 1,
+    "app/stores/[id]/branding/_components/LocationsTab.tsx": 1,
+    "app/stores/[id]/codes/_labels/LabelsTab.tsx": 1,
+    "app/stores/[id]/codes/_labels/_components/SheetPreview.tsx": 1,
+    "app/stores/[id]/codes/_qr/_components/PreviewPanel.tsx": 1,
+    "app/stores/[id]/codes/_receipt/ReceiptTab.tsx": 1,
+    "app/stores/[id]/delivery/page.tsx": 2,
+    "app/stores/[id]/finance/bank-reconciliation/[statementId]/page.tsx": 1,
+    "app/stores/[id]/finance/journal/page.tsx": 1,
+    "app/stores/[id]/newsletter/page.tsx": 1,
+    "app/stores/[id]/notifications/_components/NotificationsLog.tsx": 1,
+    "app/stores/[id]/orders/[orderId]/invoice/page.tsx": 1,
+    "app/stores/[id]/orders/[orderId]/packing-slip/page.tsx": 1,
+    "app/stores/[id]/orders/packing-slips/page.tsx": 1,
+    "app/stores/[id]/product-feeds/page.tsx": 1,
+    "app/stores/[id]/products/[productId]/edit/_components/FulfilmentCard.tsx": 1,
+    "app/stores/[id]/returns/_components/ReturnDetailsDrawer.tsx": 1,
+    "app/stores/[id]/stock/adjustments/new/page.tsx": 1,
+    "app/stores/[id]/stock/inventory/page.tsx": 1,
+    "app/stores/[id]/stock/purchase-orders/[poId]/page.tsx": 1,
+    "app/stores/[id]/stock/purchase-orders/page.tsx": 1,
+    "app/stores/[id]/stock/reorder/rules/page.tsx": 1,
+    "app/stores/[id]/stock/suppliers/page.tsx": 1,
+    "app/webhook-events/page.tsx": 1,
+    "components/SectionPreview.tsx": 2,
+    "components/SmartPaletteModal.tsx": 1,
+    "components/StickySaveBar.tsx": 1,
+    "components/auth/AuthShell.tsx": 1,
+    "components/onboarding/PublicShell.tsx": 1
+  },
+  "G10": {
+    "app/stores/[id]/builder/_components/BuilderEditor.tsx": 1,
+    "app/stores/[id]/finance/journal/[entryId]/page.tsx": 1,
+    "app/stores/[id]/finance/journal/new/page.tsx": 1
+  },
+  "STORE-FIELD": {
     "app/signup/page.tsx": 1,
     "app/stores/[id]/builder/_components/ChromeContentPanel.tsx": 3,
     "app/stores/[id]/categories/CategoryForm.tsx": 3,
@@ -100,7 +139,7 @@
     "components/SearchPicker.tsx": 1,
     "components/SettingsSearch.tsx": 1
   },
-  "G8": {
+  "STORE-SMALL": {
     "app/_components/QuickActions.tsx": 1,
     "app/_components/RecentOrders.tsx": 2,
     "app/_components/RecentStores.tsx": 3,
@@ -152,7 +191,6 @@
     "app/stores/[id]/branding/_components/SocialLinksTab.tsx": 1,
     "app/stores/[id]/branding/_components/ThemeTab.tsx": 6,
     "app/stores/[id]/builder/_components/AiPatchPane.tsx": 5,
-    "app/stores/[id]/builder/_components/Canvas.tsx": 1,
     "app/stores/[id]/builder/_components/ChromeContentPanel.tsx": 4,
     "app/stores/[id]/builder/_components/ImageSwapDialog.tsx": 1,
     "app/stores/[id]/builder/_components/LookSwitchPane.tsx": 2,
@@ -312,7 +350,7 @@
     "components/section-design/SectionDividersBlock.tsx": 2,
     "components/section-design/SectionTypographyBlock.tsx": 1
   },
-  "G9": {},
-  "G10": {},
-  "G11": {}
+  "STORE-ROUNDED": {},
+  "STORE-SHADOW": {},
+  "STORE-CHECK": {}
 }

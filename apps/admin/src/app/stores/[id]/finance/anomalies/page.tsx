@@ -222,7 +222,7 @@ export default function AnomaliesPage() {
 
   return (
     <AdminLayout title={t('title')}>
-      <div className="max-w-3xl space-y-6">
+      <div className="page-reading space-y-6">
         {/* Description */}
         <p className="text-sm text-muted-foreground">{t('description')}</p>
 

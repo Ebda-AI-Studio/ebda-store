@@ -396,7 +396,7 @@ function MinimalProductCard({
                   'max-w-full overflow-hidden text-ellipsis bg-transparent text-xs tracking-[0.14em] uppercase font-normal text-foreground',
                   'underline underline-offset-4 decoration-foreground/30 hover:decoration-foreground',
                   'hover:bg-transparent hover:text-foreground transition-colors duration-300',
-                  'py-1 h-auto cursor-pointer'
+                  'min-h-11 min-w-11 py-1 h-auto cursor-pointer'
                 )}
                 labels={{
                   addToCart: isRtl ? 'أضف للسلة' : 'Add to cart',

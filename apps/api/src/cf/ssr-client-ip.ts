@@ -2,11 +2,11 @@
  * Ruling RL-SSR-IP-6: the shopper address a storefront server render forwards, and when it is believed.
  *
  * The storefront Worker (`ebda-web`) fetches this API while it renders a page, from its own egress address.
- * It forwards the shopper's `cf-connecting-ip` as `x-ebda-client-ip`, signed in `x-ebda-ssr-auth` with
- * hex(HMAC-SHA256(key = REVALIDATE_SECRET, msg = "ebda-ssr-client-ip.v1\n" + address)) (apps/web/ssr-client-address.ts).
+ * It forwards the shopper's `cf-connecting-ip` as `x-ebda-client-ip`, signed in `x-ebda-ssr-v2` (method + path + query + store host
+ * + address + time, see `verifySsrV2`). The older v1 signature (`x-ebda-ssr-auth`, address only) is retired: stripped, never believed.
  *
  * Here, before Express sees anything:
- *  - both headers are ALWAYS removed;
+ *  - every forward header is ALWAYS removed;
  *  - the address is honoured only when the signature verifies (constant time), the value is an IP literal,
  *    and the request is a GET/HEAD of one of the anonymous storefront reads in `SSR_FORWARD_ROUTES`;
  *  - X-Forwarded-For is then that address (else `cf-connecting-ip`, else it is DELETED, so a caller can never
@@ -16,7 +16,15 @@
 import { isIP } from '../lib/safe-fetch';
 
 export const CLIENT_IP_HEADER = 'x-ebda-client-ip';
+// pq-allow(unused-export): test seam, the retired v1 header name asserted stripped by tests/unit/ssr-client-ip.test.ts
 export const SSR_AUTH_HEADER = 'x-ebda-ssr-auth';
+/**
+ * Set by the storefront's same-origin `/api/v1` proxy (apps/web/src/app/api/v1/[...path]/route.ts) on a BROWSER request it relays
+ * (sign-in, refresh, cart, account...). It widens the signed-address rule from the anonymous-read list to any route: without it
+ * every shopper's login would share the storefront Worker's egress bucket (the IP-wide auth failure limiter would lock the platform).
+ * Only meaningful together with a valid signature; always stripped from the request that reaches Express.
+ */
+const PROXY_HOP_HEADER = 'x-ebda-proxy-hop';
 /** Signed by the storefront for a render with no shopper behind it (background revalidation): no per-address bucket. */
 /** v1 `none` is retired (DO-BUDGET-2). Only the v2 signature over `none` is believed, and only as a per-store bucket (DO-BUDGET-2b). */
 export const NO_SHOPPER_ADDRESS = 'none';
@@ -44,7 +52,6 @@ export const trustedSsrRequests = new WeakSet<object>();
  * (`ssrBackgroundOverCap`, middleware/public-limiter-keys.ts), never to the egress address every store shares, never exempt.
  */
 export const SSR_BACKGROUND_HEADER = 'x-ebda-ssr-background';
-const SIGNING_CONTEXT = 'ebda-ssr-client-ip.v1\n';
 const PUBLIC_PREFIX = '/api/v1/public';
 
 /**
@@ -110,25 +117,6 @@ function hexToBytes(hex: string): Uint8Array | null {
   const out = new Uint8Array(32);
   for (let i = 0; i < 32; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return out;
-}
-
-/** Constant-time check of the storefront's signature (WebCrypto `verify` compares in constant time). */
-export async function verifyClientIpSignature(
-  secret: string,
-  ip: string,
-  auth: string
-): Promise<boolean> {
-  const mac = hexToBytes(auth);
-  if (!mac) return false;
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    enc.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['verify']
-  );
-  return crypto.subtle.verify('HMAC', key, mac, enc.encode(SIGNING_CONTEXT + ip));
 }
 
 /**
@@ -198,7 +186,6 @@ export async function resolveClientAddress(
   secret: unknown
 ): Promise<ClientAddress> {
   const claimed = incoming.headers.get(CLIENT_IP_HEADER)?.trim() ?? '';
-  const auth = incoming.headers.get(SSR_AUTH_HEADER)?.trim() ?? '';
   const seen = incoming.headers.get('cf-connecting-ip')?.trim() || null;
   const headers = new Headers(incoming.headers);
   headers.delete(CLIENT_IP_HEADER);
@@ -207,8 +194,13 @@ export async function resolveClientAddress(
   headers.delete(TRUSTED_SSR_HEADER);
   headers.delete(SSR_V2_HEADER);
   headers.delete(SSR_BACKGROUND_HEADER);
+  headers.delete(PROXY_HOP_HEADER);
   const v2 = incoming.headers.get(SSR_V2_HEADER)?.trim() ?? '';
   const url = new URL(incoming.url);
+  // A browser request relayed by the storefront's same-origin proxy: its signed address is honoured on ANY route (sign-in,
+  // refresh, account...), but it is never a trusted render: no exemption from any limiter (DO-BUDGET-2).
+  const proxied = incoming.headers.get(PROXY_HOP_HEADER) === '1';
+  const forwardable = isForwardableRead(incoming.method, url.pathname);
 
   let ip = seen;
   let forwarded = false;
@@ -217,11 +209,14 @@ export async function resolveClientAddress(
     typeof secret === 'string' &&
     secret.length > 0 &&
     isIP(claimed) !== 0 &&
-    isForwardableRead(incoming.method, url.pathname)
+    (proxied || forwardable)
   ) {
     try {
-      // v1 (rollout only): the address is honoured, never an exemption. `none` is not accepted any more.
-      let ok = Boolean(auth) && (await verifyClientIpSignature(secret, claimed, auth));
+      // v1 is RETIRED (register row 766): its signature covered the address only, so a captured one could be replayed on any route
+      // once the proxy-hop flag widened where a forwarded address is believed. Only the v2 signature (method + path + query + store
+      // host + address + time) is honoured; `x-ebda-ssr-auth` is still stripped above and ignored here. The storefront sends v2 on
+      // every API fetch next to it (apps/web/ssr-client-address.ts), so nothing depends on v1.
+      let ok = false;
       if (
         v2 &&
         (await verifySsrV2(secret, v2, {
@@ -232,7 +227,7 @@ export async function resolveClientAddress(
         }))
       ) {
         ok = true;
-        headers.set(TRUSTED_SSR_HEADER, '1');
+        if (forwardable && !proxied) headers.set(TRUSTED_SSR_HEADER, '1');
       }
       if (ok) {
         ip = claimed;
@@ -247,7 +242,8 @@ export async function resolveClientAddress(
     v2 &&
     typeof secret === 'string' &&
     secret.length > 0 &&
-    isForwardableRead(incoming.method, url.pathname)
+    !proxied &&
+    forwardable
   ) {
     try {
       // No shopper: the v2 marker signs the literal address `none`. The egress address Cloudflare saw is NOT used as a key.
@@ -272,7 +268,8 @@ export async function resolveClientAddress(
     incoming.headers.has(SSR_AUTH_HEADER) ||
     incoming.headers.has(NO_CLIENT_ADDRESS_HEADER) ||
     incoming.headers.has(TRUSTED_SSR_HEADER) ||
-    incoming.headers.has(SSR_V2_HEADER);
+    incoming.headers.has(SSR_V2_HEADER) ||
+    incoming.headers.has(PROXY_HOP_HEADER);
   if (ip && !hadInternal && !forwarded && incoming.headers.get('x-forwarded-for') === ip) {
     return { request: incoming, ip, forwarded };
   }

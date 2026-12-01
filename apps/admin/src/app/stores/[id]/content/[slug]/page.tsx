@@ -297,7 +297,7 @@ export default function ContentEditorPage() {
         </div>
       }
     >
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+      <div className="mx-auto page-full space-y-6 px-4 py-6 sm:px-6">
         {isLoading ? (
           <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
             …

@@ -13,6 +13,7 @@ import { requirePermission } from '../middleware/rbac';
 import { writeLimiter } from '../middleware/security';
 import { requireStoreAccess } from '../middleware/store-access';
 import { GoldRateService } from '../services/gold-rate/gold-rate.service';
+import { enableAutomaticRate } from '../services/gold-rate/automatic';
 import { StoreService } from '../services/store.service';
 import { AppError } from '../middleware/error-handler';
 import { storeDb } from '../lib/repo-factory';
@@ -28,6 +29,7 @@ import { getAuthUser } from '../utils/store-helpers';
  *   PUT  /                        write 1..3 rates                       store:settings
  *   POST /:rateId/decision        confirm / reject a pending feed rate   store:settings
  *   PUT  /settings                rates settings                         store:settings
+ *   POST /enable-automatic        settings on + ONE feed fetch for this store   store:settings
  *   GET  /payment-policy          "allow COD / installments for gold"    products:read
  *   PUT  /payment-policy          same switch, ON needs confirm (SHARIA-GOLD-1)  store:settings
  *   PUT  /products/:productId/pricing   a product's mode + spec          products:write
@@ -131,6 +133,21 @@ router.put(
         userId: req.user!.userId,
       });
       res.json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post(
+  '/enable-automatic',
+  ...settingsChain,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({
+        success: true,
+        data: await enableAutomaticRate(req.params.storeId, { userId: req.user!.userId }),
+      });
     } catch (error) {
       next(error);
     }
