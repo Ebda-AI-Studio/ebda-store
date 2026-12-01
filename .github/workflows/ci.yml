@@ -116,6 +116,7 @@ jobs:
       integration_paths: ${{ steps.affected.outputs.integration_paths }}
       builder_e2e: ${{ steps.affected.outputs.builder_e2e }}
       tap_targets: ${{ steps.affected.outputs.tap_targets }}
+      api_node_load: ${{ steps.affected.outputs.api_node_load }}
       all: ${{ steps.affected.outputs.all }}
       unit_mode: ${{ steps.unit-select.outputs.unit_mode }}
       unit_related: ${{ steps.unit-select.outputs.unit_related }}
@@ -334,7 +335,7 @@ jobs:
   typecheck:
     name: Type Check
     needs: [changes]
-    if: needs.changes.outputs.typecheck != ''
+    if: needs.changes.outputs.typecheck != '' || needs.changes.outputs.api_node_load == 'true'
     # PR-CI-CHEAP-1: no workerd/macOS need, so the light runner (GitHub Linux), not a heavy Mac slot
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 20
@@ -377,6 +378,18 @@ jobs:
             echo "::endgroup::"
           done
           exit $status
+
+      # API-NODE-LOAD-1: the Node build (tsc && tsc-alias into apps/api/dist) is what the queue-only Integration job boots; #1234 value-imported
+      # '@ebda-src/repo' (a Worker-bundler alias) and was ejected from the queue with MODULE_NOT_FOUND. Build it here and require() every module
+      # the server loads (no port, no database): red names the module. Layer 1 (tests/unit/api-node-build-imports.test.ts) is the fast static twin.
+      - name: Built Node API loads (api_node_load paths only)
+        if: needs.changes.outputs.api_node_load == 'true'
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          npm run build -w packages/shared
+          npm run build -w apps/api
+          node scripts/ci/api-node-load.mjs --explain
 
   # Unit tests for the affected paths. tests/unit (the cross-app source and
   # workflow pins) runs whenever any code changed; app/package suites run when

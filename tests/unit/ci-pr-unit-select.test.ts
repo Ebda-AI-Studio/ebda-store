@@ -50,7 +50,12 @@ describe('pr-unit-select: related selection', () => {
       n.includes('apps/api/src/routes/order.routes') ? ['tests/unit/pin.test.ts'] : [];
     const r = select(['apps/api/src/routes/order.routes.ts'], grep);
     expect(r.mode).toBe('related');
-    expect(r.files).toEqual(['apps/api/src/routes/order.routes.ts', 'tests/unit/pin.test.ts']);
+    // + the tree-walking Node-build import guard, forced for every apps/api/src change (ALWAYS_WITH)
+    expect(r.files).toEqual([
+      'apps/api/src/routes/order.routes.ts',
+      'tests/unit/pin.test.ts',
+      'tests/unit/api-node-build-imports.test.ts',
+    ]);
   });
   it('needles: full path, extensionless path and the parent dir of a deep file', () => {
     expect(needles(['apps/api/src/routes/order.routes.ts'])).toEqual([
@@ -129,7 +134,10 @@ describe('pr-unit-select: scope = what the full unit job runs (derived, not copi
     const r = select(['apps/api/src/lib/warehouse.ts'], grep);
     expect(r.mode).toBe('related');
     expect(r.files.filter((f: string) => f.includes('integration'))).toEqual([]);
-    expect(r.files).toEqual(['apps/api/src/lib/warehouse.ts']);
+    expect(r.files).toEqual([
+      'apps/api/src/lib/warehouse.ts',
+      'tests/unit/api-node-build-imports.test.ts',
+    ]);
   });
   it('a changed integration test file is not listed for the unit job either; unit ones are', () => {
     const r = select(['tests/integration/a.test.ts', 'tests/unit/b.test.ts'], none);

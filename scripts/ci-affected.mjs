@@ -180,6 +180,28 @@ export function tapTargetsNeeded(files) {
   return files.some(f => TAP_TARGETS_PATHS.some(re => re.test(f)));
 }
 
+/**
+ * API-NODE-LOAD-1 (2026-12-01): the ONE named list of paths that make the built-Node-API load check run on a PULL REQUEST (step "Built Node API
+ * loads" in the `typecheck` job). #1234 was green on PR CI and ejected from the queue because the Node build (dist, booted only by the queue's
+ * Integration job) could not load a file; this builds it on the PR and requires every module. Included: the API (src, config, help-corpus inputs),
+ * what its Node build bundles from workspace packages (shared, database), root manifest/lockfile/tsconfig.base, the check's own files, this script and the workflow.
+ * Pinned by tests/unit/ci-api-node-load.test.ts.
+ */
+export const API_NODE_LOAD_PATHS = [
+  /^apps\/api\//,
+  /^(capabilities|apps\/help\/content)\//,
+  /^packages\/(shared|database)\//,
+  /^(package\.json|package-lock\.json|tsconfig\.base\.json)$/,
+  /^scripts\/ci\/(api-node-imports|api-node-load)\.mjs$/,
+  /^scripts\/ci-affected\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+/** @returns {boolean} true when any changed file is on the built-Node-API load path list */
+export function apiNodeLoadNeeded(files) {
+  return files.some(f => API_NODE_LOAD_PATHS.some(re => re.test(f)));
+}
+
 const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.editorconfig$)/;
 
 /** Integration tests that have their own CI jobs (and are excluded from the shared integration run). None since NZ-17-RLS-1. */
@@ -396,6 +418,7 @@ function formatOutputs(r, integration = { integration: false, paths: [] }, files
     integration_paths: integration.paths === 'all' ? 'all' : integration.paths.join(' '),
     builder_e2e: String(builderE2eNeeded(files)),
     tap_targets: String(tapTargetsNeeded(files)),
+    api_node_load: String(apiNodeLoadNeeded(files)),
   };
   return Object.entries(lines).map(([k, v]) => `${k}=${v}`);
 }
