@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -54,6 +55,15 @@ export default function UserDetailPage() {
   const [editEmail, setEditEmail] = useState<string>('');
   const [editPassword, setEditPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
+  // The server copy (re-set after every load and save, together with the fields) is the baseline key, so a saved
+  // edit is clean again and the snapshot is taken when the fields were last filled from the server.
+  useInlineFormGuard(
+    user !== null,
+    { editRole, editStatus, editFirstName, editLastName, editEmail, editPassword, confirmPassword },
+    user
+      ? `${user.id}:${user.role}:${user.status}:${user.firstName}:${user.lastName}:${user.email}`
+      : null
+  );
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const router = useRouter();

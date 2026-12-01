@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { formatDate } from '@/lib/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -69,6 +70,7 @@ export default function NewsletterPage() {
   const [broadcastSending, setBroadcastSending] = useState(false);
   const [broadcastResult, setBroadcastResult] = useState<BroadcastResult | null>(null);
   const [broadcastError, setBroadcastError] = useState<string | null>(null);
+  useInlineFormGuard(showBroadcast, { subject, html });
   const [showPreview, setShowPreview] = useState(false);
   const subjectRef = useRef<HTMLInputElement>(null);
 

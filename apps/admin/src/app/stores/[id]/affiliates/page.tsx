@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
@@ -89,6 +90,19 @@ export default function AffiliatesPage() {
   const [inviteTiktok, setInviteTiktok] = useState('');
   const [inviteNotes, setInviteNotes] = useState('');
   const [inviting, setInviting] = useState(false);
+  useInlineFormGuard(showInviteModal, {
+    inviteName,
+    inviteEmail,
+    invitePhone,
+    inviteInstagram,
+    inviteTiktok,
+    inviteNotes,
+  });
+  useInlineFormGuard(
+    showPayoutModal,
+    { payoutAmount, payoutMethod, payoutNotes },
+    payoutAffiliate?.id ?? null
+  );
   const inviteNameRef = useRef<HTMLInputElement>(null);
 
   // ---- Data Fetching ----
