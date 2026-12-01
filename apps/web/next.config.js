@@ -124,6 +124,9 @@ const nextConfig = {
 
   experimental: {
     optimizePackageImports: ['@ebda/shared', '@ebda/ui'],
+    // Server chunking: modules already reachable from a parent async chunk are not copied into every sibling chunk group
+    // (template-pack loaders were copied into ~60 page groups; -143 KB raw on the storefront Worker, Ruling WEB-BUDGET-RAISE-1).
+    turbopackServerSideNestedAsyncChunking: true,
   },
 
   // /account/register, /signup, /login ... -> the real /auth/* pages (auth-redirects.js)
