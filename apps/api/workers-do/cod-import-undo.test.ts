@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
-import { decodeRpc, encodeRpc } from '@ebda-src/repo';
+import { decodeRpc, doSyncSql, encodeRpc } from '@ebda-src/repo';
+import { applyUnappliedCodReceipts, reverseEntry } from '../../../packages/repo/src/do/ledger';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 
 // Plan 2026-12-01-cod-reclass-undo-import (Ruling PAYOUT-UNDO-1) on REAL workerd (StoreDO SQLite): undoing a courier statement
@@ -416,5 +417,80 @@ describe('nightly sweep of receipts parked on 2170 (workerd)', () => {
       5000
     );
     expect(await bal(a, store, '2170')).toBe(-5000);
+  });
+});
+
+// Inner guards on the real StoreDO (rule 24): the layers behind the undo and the sweep, called with a foreign scope / accounting off.
+describe('inner guards on workerd (rule 17, rule 19, rule 24)', () => {
+  it('reverseEntry of store A called with store B scope is refused, and A stays posted', async () => {
+    const store = 'cod-inner-1';
+    const a = await seed(store, 1000);
+    const imp = val<any>(
+      await op(a, store, 'importCodRemittances', { carrier: 'bosta', rows: IMPORT })
+    );
+    const outcome = await runInDurableObject(a, (_i, state) => {
+      const db = doSyncSql(state.storage);
+      try {
+        reverseEntry(db, { storeId: 'someone-else', entryId: imp.journal.entryId });
+        return 'reversed';
+      } catch (e) {
+        return (e as { code?: string }).code ?? 'threw';
+      }
+    });
+    expect(outcome).toBe('JOURNAL_NOT_FOUND');
+    expect(
+      (await sql(a, `SELECT status FROM journal_entries WHERE id = ?`, imp.journal.entryId))[0]
+    ).toEqual({ status: 'posted' });
+    expect(await count(a, `source_id LIKE '%:reversal'`)).toBe(0);
+    expect(await bal(a, store, '1030')).toBe(7850);
+  });
+
+  it('applyUnappliedCodReceipts posts nothing with accounting off, and applies exactly once with it on', async () => {
+    const store = 'cod-inner-2';
+    const a = await seed(store, 1100);
+    await runInDurableObject(a, (_i, st) => {
+      st.storage.sql.exec(
+        `UPDATE shipments SET status = 'out_for_delivery' WHERE id = ?`,
+        `${store}-sh0`
+      );
+      st.storage.sql.exec(`UPDATE orders SET status = 'shipped' WHERE id = ?`, `${store}-o0`);
+    });
+    await op(a, store, 'importCodRemittances', { carrier: 'bosta', rows: [row('T1', 'LI', 5000)] });
+    await runInDurableObject(a, (_i, st) => {
+      st.storage.sql.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = ?`, `${store}-o0`);
+      st.storage.sql.exec(
+        `UPDATE payments SET status = 'completed', paid_at = ? WHERE id = ?`,
+        Date.now(),
+        `${store}-p0`
+      );
+    });
+    await postSale(a, store, 0, 5000);
+    expect(await bal(a, store, '2170')).toBe(-5000);
+    const apply = () =>
+      runInDurableObject(a, (_i, state) =>
+        applyUnappliedCodReceipts(doSyncSql(state.storage), {
+          storeId: store,
+          orderId: `${store}-o0`,
+        })
+      );
+    await runInDurableObject(a, (_i, st) =>
+      st.storage.sql.exec(
+        `UPDATE store_config SET accounting_enabled = 0 WHERE store_id = ?`,
+        store
+      )
+    );
+    expect(await apply()).toEqual({ applied: 0 });
+    expect(await count(a, `source_id LIKE 'cod_apply:%'`)).toBe(0);
+    expect(await bal(a, store, '2170')).toBe(-5000);
+    await runInDurableObject(a, (_i, st) =>
+      st.storage.sql.exec(
+        `UPDATE store_config SET accounting_enabled = 1 WHERE store_id = ?`,
+        store
+      )
+    );
+    expect((await apply()).applied).toBe(5000);
+    expect((await apply()).applied).toBe(0);
+    expect(await count(a, `source_id LIKE 'cod_apply:%'`)).toBe(1);
+    expect(await bal(a, store, '2170')).toBe(0);
   });
 });
