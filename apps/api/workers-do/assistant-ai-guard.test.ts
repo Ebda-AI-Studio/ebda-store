@@ -55,7 +55,7 @@ describe('assistant model guard on workerd', () => {
     ).complete(req);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.reasoning_effort).toBe('low');
-    expect(sent[0]!.max_tokens as number).toBeGreaterThanOrEqual(2000);
+    expect(sent[0]!.max_tokens as number).toBeGreaterThanOrEqual(1200);
     expect(r.text).toContain('تضيف منتج جديد');
   });
 
@@ -76,14 +76,14 @@ describe('assistant model guard on workerd', () => {
     expect(r.toolCalls).toBeUndefined();
     expect(sent).toHaveLength(2);
     expect(sent[1]!.max_tokens as number).toBeGreaterThan(sent[0]!.max_tokens as number);
-    expect(r.usage.outputTokens).toBe(2000 + 4000); // both attempts are billed and must reach the quota meter
+    expect(r.usage.outputTokens).toBe(1200 + 4000); // both attempts are billed and must reach the quota meter
     expect(logs.map(l => l.attempt)).toEqual([1, 2]);
     expect(logs[0]).toMatchObject({
       model: GLM,
       locale: 'ar',
       reasoningEffort: 'low',
-      maxTokens: 2000,
-      outputTokens: 2000,
+      maxTokens: 1200,
+      outputTokens: 1200,
       truncated: true,
     });
     expect(JSON.stringify(logs)).not.toContain('سر الرسالة');
@@ -121,5 +121,36 @@ describe('assistant model guard on workerd', () => {
     ).complete(req);
     expect(calls).toBe(1);
     expect(r.toolCalls?.[0]?.name).toBe('get_analytics');
+  });
+
+  it('(d) at most ONE retry per turn: a second empty call on the same guard is not retried, and a first-attempt cap stays modest', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return emptyReply(i.max_tokens as number);
+      },
+    };
+    const guard = guardAssistantAi(ai, () => undefined); // one guard = one turn (storeAdapter is built per request)
+    const p = new WorkersAiProvider(guard, GLM);
+    await p.complete(req); // empty -> its one retry (2 calls)
+    await p.complete(req); // empty again -> NO retry (1 call)
+    await p.complete(req);
+    expect(sent.map(s => s.max_tokens)).toEqual([1200, 4000, 1200, 1200]);
+  });
+
+  it('(e) the retry is recorded in usage: the returned usage is the sum of both attempts', async () => {
+    let n = 0;
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        n++;
+        return n === 1 ? emptyReply(i.max_tokens as number) : textReply('تمام');
+      },
+    };
+    const r = await new WorkersAiProvider(
+      guardAssistantAi(ai, () => undefined),
+      GLM
+    ).complete(req);
+    expect(r.usage).toEqual({ inputTokens: 200, outputTokens: 1200 + 40 });
   });
 });

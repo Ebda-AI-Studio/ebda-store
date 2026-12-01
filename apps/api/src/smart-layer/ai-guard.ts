@@ -14,7 +14,7 @@ import logger from '../lib/logger';
 
 const GLM_REASONING_EFFORT = 'low';
 /** The engine asks for 700 tokens per call; a reasoning model needs head-room for its (low) thinking plus an Arabic answer. */
-const MIN_OUTPUT_TOKENS = 2000;
+const MIN_OUTPUT_TOKENS = 1200;
 const RETRY_OUTPUT_TOKENS = 4000;
 
 type Inputs = Record<string, unknown>;
@@ -92,6 +92,9 @@ const defaultLog: AssistantAiLog = f =>
   );
 
 export function guardAssistantAi(ai: AiBinding, log: AssistantAiLog = defaultLog): AiBinding {
+  // storeAdapter() is built per request, so this guard lives for ONE turn: at most ONE retry per turn, however many model calls it makes.
+  // Worst case per turn = 7 model calls x 1200 (first attempts) + 1 retry x 4000 = 12,400 output tokens (before the fix: 7 x 700 = 4,900).
+  let retried = false;
   return {
     async run(model, inputs) {
       const glm = isGlm(model);
@@ -106,6 +109,7 @@ export function guardAssistantAi(ai: AiBinding, log: AssistantAiLog = defaultLog
       const raw = await ai.run(model, first);
       const verdict = isEmptyReply(raw);
       if (!verdict.empty) return raw;
+      const budgetLeft = !retried;
       const base = {
         model,
         locale: localeOf(inputs),
@@ -119,6 +123,9 @@ export function guardAssistantAi(ai: AiBinding, log: AssistantAiLog = defaultLog
         outputTokens: verdict.outputTokens,
         truncated: verdict.outputTokens >= base.maxTokens,
       });
+      // the turn's one retry is spent: the empty reply is returned and the engine shows its failure message
+      if (!budgetLeft) return raw;
+      retried = true;
       // One bounded retry that CHANGES the request: a bigger cap, and reasoning forced to the lowest level on a reasoning model.
       const retry: Inputs = {
         ...first,

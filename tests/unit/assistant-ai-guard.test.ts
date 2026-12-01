@@ -128,7 +128,7 @@ describe('assistant (storeAdapter + runTurn): Arabic questions are answered, an 
     expect(sent.length).toBeGreaterThan(0);
     for (const s of sent) {
       expect(s.reasoning_effort).toBe('low');
-      expect(s.max_tokens as number).toBeGreaterThanOrEqual(2000);
+      expect(s.max_tokens as number).toBeGreaterThanOrEqual(1200);
     }
     expect(r.status).toBe('answered');
     expect(plain(r)).toContain('تضيف منتج جديد');
@@ -152,7 +152,7 @@ describe('assistant (storeAdapter + runTurn): Arabic questions are answered, an 
     expect(plain(r)).toBe(MSG.emptyModel.ar);
     expect(sent).toHaveLength(2);
     expect(sent[1]!.max_tokens as number).toBeGreaterThan(sent[0]!.max_tokens as number);
-    expect(r.usage.outputTokens).toBe(2000 + 4000);
+    expect(r.usage.outputTokens).toBe(1200 + 4000);
   });
 
   it('(c) an Arabic money question ("how much did I sell today"): the read tool really runs and the answer carries the figure the tool returned', async () => {
