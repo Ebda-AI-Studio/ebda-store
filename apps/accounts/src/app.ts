@@ -610,7 +610,7 @@ function queueMail(c: C, job: Promise<unknown>): void {
  * with a passkey or an authenticator, decision 46), never an unverified account (its proof of the mailbox is the signup code).
  * Silent for every other address: the caller answers the same 202 whatever happens here.
  */
-export async function requestLoginCodeFor(env: Env, email: string): Promise<void> {
+async function requestLoginCodeFor(env: Env, email: string): Promise<void> {
   const user = await findUserByEmail(env.DB, email);
   if (!user || user.status !== 'active' || !user.email_verified || user.role !== 'store_admin')
     return;
