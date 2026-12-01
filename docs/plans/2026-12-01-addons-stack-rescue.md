@@ -35,3 +35,12 @@ The settle / claim / reversal tests are `tests/unit/*.test.ts` (node vitest with
 2. `tsc` on api and admin; the repo's route-inventory / capability / i18n parity checks that exist as unit tests.
 3. `npm run -w apps/api cf:test` (workerd) for `addon-grant-d1`, via host-lock.
 4. Push as a NEW branch and a new PR only after the controller OKs; #1146 itself is not force-pushed (its money stamp is invalidated by any change; a delta review follows).
+
+## M11 follow-up (Opus ruling 2026-12-01): the money WRITES on workerd + D1
+
+Two new files, no product code changed:
+
+- `apps/api/workers-do/addon-claims-d1.test.ts` (direct service calls, real platform D1): the one-open-claim-per-add-on 409 writes nothing; the claim carries the server amount, never the payer-typed one.
+- `apps/api/workers-test/addon-money-d1.test.ts` (built Worker, real D1, HTTP): the receipt amount (server total with 14 percent VAT worked by hand, 9006), grant (one ledger row, one 30-day term, replay no-op), revoke (one reversal row, term ends, replay no-op), held resolve closes the claim and receipt (not_ours frees the reference, money-returned keeps it), credited refused.
+  Over HTTP the quote's own waiting check answers the same 409 before `account.service` is reached, so the account.service guard is only reachable (and mutation-tested) in the workers-do file.
+  Still node-only, for the D2 port batches: approve race (reviewedBy compare-and-set) and reject-vs-approve, the plan-path guard, renewal charging and notice, the crash-between-reversal-row-and-settle retry, queued terms re-placed behind a reversed one, the overlap-reconcile alert, AI-pack cap maths.
