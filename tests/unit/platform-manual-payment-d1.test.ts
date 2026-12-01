@@ -26,7 +26,9 @@ const h = vi.hoisted(() => ({
   storeUpdate: vi.fn(async () => ({})),
   claimUpdateMany: vi.fn(async () => ({ count: 1 })),
   claimFindMany: vi.fn(async () => [{ id: 'claim-1' }]),
-  claimFindFirst: vi.fn(async (): Promise<{ amountMinor: number } | null> => null),
+  claimFindFirst: vi.fn(
+    async (): Promise<{ amountMinor?: number; planCode?: string } | null> => null
+  ),
   approve: vi.fn(async () => ['rcpt-1']),
 }));
 vi.mock('../../apps/api/src/lib/repo-factory', async importOriginal => ({
@@ -158,7 +160,10 @@ describe('manual payment on D1 fails closed', () => {
 
   it('BILLING-AMOUNT-GUARD-1: a claim fixes the expected amount (what the merchant was told), even after the price moved', async () => {
     const db = world();
-    h.claimFindFirst.mockResolvedValueOnce({ amountMinor: 4321 });
+    // with a claimId the plan-path guard reads the claim first (its plan code), then the amount guard reads its amount
+    h.claimFindFirst
+      .mockResolvedValueOnce({ planCode: 'growth' })
+      .mockResolvedValueOnce({ amountMinor: 4321 });
     await recordManualPayment(input(A, { amountMinor: 4321, claimId: 'claim-1' }));
     expect(
       (
@@ -168,7 +173,10 @@ describe('manual payment on D1 fails closed', () => {
       ).a
     ).toBe(4321);
     // and the list price is NOT accepted for that claim
-    h.claimFindFirst.mockResolvedValueOnce({ amountMinor: 4321 });
+    // with a claimId the plan-path guard reads the claim first (its plan code), then the amount guard reads its amount
+    h.claimFindFirst
+      .mockResolvedValueOnce({ planCode: 'growth' })
+      .mockResolvedValueOnce({ amountMinor: 4321 });
     await expect(
       recordManualPayment(
         input(A, { amountMinor: 5000, claimId: 'claim-1', reference: 'ref-other-77' })
