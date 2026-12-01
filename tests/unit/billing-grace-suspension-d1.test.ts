@@ -56,18 +56,19 @@ vi.mock('../../apps/api/src/services/billing/account.service', () => ({
   },
 }));
 // The lapse downgrade (MONEY-LAPSE-1) also mirrors the plan onto the store row through storeUpdate, which needs a tenant
-// context this rig does not open (withStore is replaced by a raw transaction); the row's own write is what is under test.
+// context this rig does not open (withStore is replaced by a direct call on the routed client); the row's own write is what is under test.
 vi.mock('../../apps/api/src/lib/repo-factory', async importOriginal => ({
   ...(await importOriginal<object>()),
   storeUpdate: vi.fn(async () => undefined),
 }));
 vi.mock('@ebda/database', async importOriginal => {
   const real = await importOriginal<typeof import('@ebda/database')>();
-  // a real transaction, as on D1: a failed claim must roll the past_due decision back with it
+  // as on D1: NO interactive transaction (a `$transaction` on the routed client now reaches Postgres, which this rig has not). The
+  // body runs on the routed client directly, exactly like the sibling D1 billing suites; a failed claim does not roll the
+  // past_due write back, which is the case these tests assert (see "the past_due write itself survives" below).
   return {
     ...real,
-    withStore: (_id: string, fn: (tx: unknown) => Promise<unknown>) =>
-      (real.prisma as any).$transaction((tx: unknown) => fn(tx)),
+    withStore: (_id: string, fn: (tx: unknown) => Promise<unknown>) => fn(real.prisma),
   };
 });
 
