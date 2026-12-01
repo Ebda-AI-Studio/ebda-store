@@ -59,6 +59,17 @@ for (const [pack, host] of Object.entries(PACKS)) {
         await ctx.route(/[?&]look=/, route =>
           route.request().resourceType() === 'fetch' ? route.abort() : route.continue()
         );
+        // `next dev` paints its own indicator (<nextjs-portal>, bottom-left) over the page; it is not shopper UI and, over the
+        // English cookie links on a phone, it swallows their clicks. Hidden for the measurement only.
+        await ctx.addInitScript(() => {
+          const hide = () => {
+            const st = document.createElement('style');
+            st.textContent = 'nextjs-portal{display:none !important}';
+            document.documentElement.appendChild(st);
+          };
+          if (document.documentElement) hide();
+          else document.addEventListener('DOMContentLoaded', hide);
+        });
         const page = await ctx.newPage();
         const origin = `http://${host}.localhost:${PORT}`;
         const failures: string[] = [];
@@ -130,13 +141,19 @@ for (const [pack, host] of Object.entries(PACKS)) {
         // cart + checkout with one line in it
         await go(products[0] ?? '/products');
         const add = page
-          .locator('button', { hasText: /add to cart|أضف إلى السلة|اضف للسلة|أضف للسلة/i })
+          .locator('button', {
+            hasText:
+              /add to cart|add to bag|أضف إلى السلة|اضف للسلة|أضف للسلة|إضافة للسلة|أضف إلى الحقيبة/i,
+          })
           .first();
         expect(
           await add.count(),
           'add-to-cart button not found on the product page'
         ).toBeGreaterThan(0);
-        await add.click();
+        // centre it first: on a phone the (taller, English) cookie bar can sit over an element at the viewport edge, and an
+        // actionability wait on a covered button never ends.
+        await add.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await add.click({ timeout: 20_000 });
         await page.waitForTimeout(1500);
         await check('product after add to cart (drawer / toast)');
         await go('/cart');
