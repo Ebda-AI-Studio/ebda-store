@@ -23,3 +23,32 @@ select gen_random_uuid()::text, src.store_id, src.id, tgt.id, 'cross_sell', tgt.
      order by slug limit 2
   ) tgt on true
 on conflict (store_id, source_product_id, target_product_id, type) do nothing;
+
+-- `bundles` is in no plan baseline (super-admin override only), so the pages 404 without this row.
+insert into store_features (id, store_id, feature_key, enabled, enabled_at, updated_at)
+select gen_random_uuid()::text, s.id, 'bundles', true, now(), now()
+  from stores s where s.slug like 'storedemo%' and s.is_demo = true
+on conflict (store_id, feature_key) do update set enabled = true, updated_at = now();
+
+-- One active bundle per showroom (the two alphabetically first products, 10% off), so the guard walks /bundles, the bundle
+-- detail page and a cart that holds a bundle (BundleLine remove button, bundle card Add to Cart). Fixed slug 'tap-bundle'.
+insert into bundles (id, store_id, name, name_ar, slug, description, description_ar, pricing_type, pricing_value, is_active, updated_at)
+select gen_random_uuid()::text, s.id, 'Tap bundle', 'باقة الاختبار', 'tap-bundle',
+       'Two products together', 'منتجان معاً', 'percentage', 1000, true, now()
+  from stores s
+ where s.slug like 'storedemo%' and s.is_demo = true
+on conflict (store_id, slug) do nothing;
+
+delete from bundle_items where bundle_id in (select id from bundles where slug = 'tap-bundle');
+insert into bundle_items (id, bundle_id, product_id, variant_id, quantity)
+select gen_random_uuid()::text, b.id, p.id, null, 1
+  from bundles b
+  join lateral (
+    select pr.id from products pr
+     where pr.store_id = b.store_id and pr.status = 'active' and pr.audience is distinct from 'wholesale_only'
+       and (pr.inventory > 0 or not pr.track_inventory)
+       and not exists (select 1 from product_variants v where v.product_id = pr.id)
+     order by pr.slug limit 2
+  ) p on true
+ where b.slug = 'tap-bundle'
+on conflict do nothing;

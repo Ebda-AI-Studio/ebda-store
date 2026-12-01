@@ -172,6 +172,68 @@ for (const [pack, host] of Object.entries(PACKS)) {
         await page.waitForTimeout(700);
         await check('cookie preferences modal');
 
+        // Bundles (controls that only exist where a store sells bundles; seed-fixtures.sql gives every showroom 'tap-bundle').
+        // The listing card's Add to Cart (TAP-BUNDLE-1), then the detail page. The bundle stays in the cart for the cart walk below,
+        // so BundleLine's remove button is measured too. A missing card or button fails: the guard has stopped covering it.
+        await go('/bundles');
+        expect(
+          await page.locator('a[href*="/bundles/"]').count(),
+          '/bundles: no bundle card (fixture broke)'
+        ).toBeGreaterThan(0);
+        await check('bundles');
+        await go('/bundles/tap-bundle');
+        await check('bundle detail');
+
+        // InstaPay payment step (checkout success with instapay=1): InstapayCard's copy buttons and the receipt uploader. The
+        // seeded showrooms have no InstaPay order, so ONLY the instructions endpoint is answered here (a fixed order id, no data
+        // written); the card itself is the real component. The guard fails when the card does not render.
+        const orderId = '00000000-0000-4000-8000-0000000000a1';
+        await page.route(`**/payments/instapay/${orderId}`, async route => {
+          const reqHeaders = route.request().headers();
+          const cors = {
+            'access-control-allow-origin': reqHeaders['origin'] ?? origin,
+            'access-control-allow-credentials': 'true',
+            'access-control-allow-headers': reqHeaders['access-control-request-headers'] ?? '*',
+            'access-control-allow-methods': 'GET,OPTIONS',
+            vary: 'Origin',
+          };
+          if (route.request().method() === 'OPTIONS') {
+            await route.fulfill({ status: 204, headers: cors });
+            return;
+          }
+          await route.fulfill({
+            status: 200,
+            headers: cors,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              success: true,
+              data: {
+                orderStatus: 'awaiting_payment_confirmation',
+                paymentStatus: 'unpaid',
+                proof: null,
+                instructions: {
+                  kind: 'manual-instructions',
+                  method: 'instapay',
+                  handle: 'shop@instapay',
+                  phone: '+201000000000',
+                  accountName: 'Example Shop',
+                  amountMinor: 125000,
+                  currency: 'EGP',
+                  reference: 'ORD-1001',
+                  expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+                },
+              },
+            }),
+          });
+        });
+        await go(`/checkout/success?orderId=${orderId}&instapay=1`);
+        await page.locator('[data-testid="instapay-card"]').waitFor({ timeout: 20_000 });
+        expect(
+          await page.locator('[data-testid="instapay-card"] button').count(),
+          'InstaPay card has no copy buttons (fixture broke)'
+        ).toBeGreaterThan(0);
+        await check('instapay payment step');
+
         // cart + checkout with one line in it
         await go(products[0] ?? '/products');
         const add = page
@@ -190,7 +252,29 @@ for (const [pack, host] of Object.entries(PACKS)) {
         await add.click({ timeout: 20_000 });
         await page.waitForTimeout(1500);
         await check('product after add to cart (drawer / toast)');
+        // Bundle into the same cart (after the product line: an earlier add did not survive to the cart page).
+        await go('/bundles');
+        const bundleAdd = page
+          .locator('main button', {
+            hasText: /add to cart|أضف إلى السلة|اضف للسلة|أضف للسلة|إضافة للسلة/i,
+          })
+          .first();
+        expect(
+          await bundleAdd.count(),
+          '/bundles: no Add to Cart on a bundle card'
+        ).toBeGreaterThan(0);
+        await bundleAdd.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await bundleAdd.click({ timeout: 20_000 });
+        await page.waitForTimeout(1500);
+        await check('bundles after add to cart');
         await go('/cart');
+        // The bundle added above must be in the cart: its remove button (BundleLine) is a control this guard owns.
+        expect(
+          await page
+            .locator('button[aria-label="Remove bundle"], button[aria-label="إزالة الباقة"]')
+            .count(),
+          'cart: no bundle line (the bundle add-to-cart or its fixture broke)'
+        ).toBeGreaterThan(0);
         await check('cart');
         await go('/checkout');
         await check('checkout');
