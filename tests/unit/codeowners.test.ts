@@ -75,6 +75,7 @@ describe('CODEOWNERS', () => {
     'scripts/ci/deploy-change-label.mjs',
     'scripts/ci/deploy-change-paths.json',
     'scripts/foundation/merge-gate.sh',
+    'scripts/ops/backup-cf.mjs',
     'foundation.lock.json',
     'apps/api/wrangler.jsonc',
     'apps/accounts/wrangler.jsonc',
