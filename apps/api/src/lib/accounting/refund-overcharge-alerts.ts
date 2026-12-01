@@ -6,7 +6,7 @@
 import { formatMoney } from '@ebda/shared';
 import { sendAlert } from '../../services/alerts.service';
 
-export interface RefundOverFindingView {
+interface RefundOverFindingView {
   orderNumber: string;
   level: 'payment' | 'order';
   overMinor: number;

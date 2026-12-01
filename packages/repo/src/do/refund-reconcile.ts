@@ -18,10 +18,10 @@ import { refundableBalance } from './refundable';
  * a later one pages again. It never throws: a bad order row lands in `errors` and the pass continues.
  */
 const FLAG = 'refund_over_reported:';
-export const REFUND_SWEEP_CAP = 2000;
+const REFUND_SWEEP_CAP = 2000;
 const PAGE = 500;
 
-export interface RefundOverFinding {
+interface RefundOverFinding {
   orderId: string;
   orderNumber: string;
   level: 'payment' | 'order';
@@ -29,7 +29,7 @@ export interface RefundOverFinding {
   chargedMinor: number;
   refundedMinor: number;
 }
-export interface RefundSweepResult {
+interface RefundSweepResult {
   scanned: number;
   found: number;
   unchanged: number;
