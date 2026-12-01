@@ -253,9 +253,9 @@ async function profileOnce(outdir, compat) {
  * The env wrangler runs under: the storefront/admin deploys load scripts/ci/esbuild-utf8.cjs so the bundle carries UTF-8 text
  * instead of \uXXXX escapes (see that file); the measurement must build the bundle the way the deploy does.
  */
-function wranglerEnv(root = ROOT) {
+function wranglerEnv() {
   if (APP_NAME !== 'web' && APP_NAME !== 'admin') return process.env;
-  const preload = `--require ${path.join(root, 'scripts/ci/esbuild-utf8.cjs')}`;
+  const preload = `--require ${path.join(ROOT, 'scripts/ci/esbuild-utf8.cjs')}`;
   return {
     ...process.env,
     NODE_OPTIONS: [process.env.NODE_OPTIONS, preload].filter(Boolean).join(' '),
@@ -321,7 +321,8 @@ function buildBaseline(ref, config) {
     'npx',
     ['wrangler', 'deploy', '--dry-run', '--config', config, '--outdir', outdir],
     path.join(dir, 'apps', APP_NAME),
-    wranglerEnv(dir)
+    // The preload comes from THIS checkout: the baseline (origin/main) may not have scripts/ci/esbuild-utf8.cjs yet.
+    wranglerEnv()
   );
   return { dir, outdir };
 }
