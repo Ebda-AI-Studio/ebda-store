@@ -32,13 +32,6 @@ const prismaDir = path.join(repo, 'packages/database/prisma');
 export const MAX_COLUMNS = 100; // Cloudflare DO SQLite: 100 columns per table
 
 const NOW_SQL = "(CAST(unixepoch('subsec') * 1000 AS INTEGER))";
-// Raw Postgres CHECKs that are NOT carried to D1, with the reason (emitted as `skipped: <reason>` in the manifest).
-const D1_DROPPED_CHECKS = new Map([
-  [
-    'billing_reminders_kind_check',
-    'Ruling BILLING-REMINDERS-REBUILD-1: the allowed reminder kinds are validated in code (BILLING_REMINDER_KINDS in @ebda/shared), because widening a SQLite CHECK needs a destructive table rebuild; migration 0013 rebuilds billing_reminders once without it',
-  ],
-]);
 const qid = s => `"${s}"`;
 const sqlStr = s => `'${String(s).replace(/'/g, "''")}'`;
 const camel = s => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
@@ -148,15 +141,6 @@ export function build() {
     const skipped = [];
     const placed = (manifest.placed ??= { checks: {}, indexes: {} });
     for (const c of raw.checks) {
-      if (D1_DROPPED_CHECKS.has(c.name)) {
-        skipped.push({
-          kind: 'check',
-          name: c.name,
-          table: c.table,
-          reason: D1_DROPPED_CHECKS.get(c.name),
-        });
-        continue;
-      }
       const cands = sourceTables.get(c.table);
       if (!cands) {
         skipped.push({
