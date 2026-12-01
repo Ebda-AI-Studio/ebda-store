@@ -35,6 +35,7 @@ import {
   subscriptionRequiredCopy,
 } from './_lib/checkoutErrors';
 import { checkoutBundleErrorCopy } from '../../lib/checkout-bundle-errors';
+import { consentedAffiliateRef } from '../../lib/affiliate-referral';
 import {
   PRODUCT_NO_LONGER_AVAILABLE,
   pickProductName,
@@ -1660,6 +1661,7 @@ export default function CheckoutClient() {
           useWallet: walletApplied > 0 ? true : undefined,
           // Only an explicit tick on a rendered box is sent; omitted otherwise.
           smsOptIn: showSmsOptIn && smsOptIn ? true : undefined,
+          affiliateRef: consentedAffiliateRef(),
           // Arabic variant titles + email language follow the shopper's language.
           locale: orderLocale(language),
         },

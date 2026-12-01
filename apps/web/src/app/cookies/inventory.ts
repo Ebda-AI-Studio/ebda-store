@@ -41,11 +41,11 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     kind: 'cookie',
     consent: 'marketing',
     en: {
-      what: 'Set only after you press Accept. When you arrive through an affiliate link (a link with ?ref=), it keeps the referral code on this device, and the visit through the link is reported to the referrer. If you reject, or have not chosen yet, it is not set and the visit is not reported. If you press Accept on the same visit, it is set then, even if you have clicked on since. It holds only the referral code.',
+      what: 'Set only after you press Accept. When you arrive through an affiliate link (a link with ?ref=), it keeps the referral code on this device, and the visit through the link is reported to the referrer. If you reject, or have not chosen yet, it is not set and the visit is not reported. If you press Accept on the same visit, it is set then, even if you have clicked on since. When you place an order while it is set, the code is sent with the order so the referrer is credited for it. It holds only the referral code.',
       life: '30 days',
     },
     ar: {
-      what: 'لا يوضع إلا بعد أن تضغط «قبول». عندما تصل عبر رابط إحالة (رابط يحمل ?ref=) يحفظ كود الإحالة على هذا الجهاز، وتُبلَّغ الزيارة عبر الرابط إلى صاحب الرابط. وإذا رفضت، أو لم تختر بعد، فلا يوضع ولا تُبلَّغ الزيارة. وإذا ضغطت «قبول» في الزيارة نفسها فيوضع حينها، حتى لو انتقلت إلى صفحة أخرى. ولا يحتوي إلا على كود الإحالة.',
+      what: 'لا يوضع إلا بعد أن تضغط «قبول». عندما تصل عبر رابط إحالة (رابط يحمل ?ref=) يحفظ كود الإحالة على هذا الجهاز، وتُبلَّغ الزيارة عبر الرابط إلى صاحب الرابط. وإذا رفضت، أو لم تختر بعد، فلا يوضع ولا تُبلَّغ الزيارة. وإذا ضغطت «قبول» في الزيارة نفسها فيوضع حينها، حتى لو انتقلت إلى صفحة أخرى. وعندما تُنهي طلبًا وهو موجود، يُرسَل الكود مع الطلب حتى يُحتسب لصاحب الرابط. ولا يحتوي إلا على كود الإحالة.',
       life: '30 يومًا',
     },
   },

@@ -499,12 +499,27 @@ class AffiliateService {
   // ---- Link Order to Referral ----
 
   async linkOrderToReferral(storeId: string, orderId: string, referralCode: string) {
+    // The code must belong to THIS store's affiliate and that affiliate must still be approved: the click was checked, but a
+    // suspension since then (or a code the client made up) must not link. Silent: a bad ref never fails a checkout.
+    const affiliate = await (
+      await storeDb(storeId)
+    ).affiliate.findUnique({
+      where: { storeId_referralCode: { storeId, referralCode } },
+    });
+    if (!affiliate || affiliate.status !== 'approved') {
+      logger.info(
+        { storeId, orderId, referralCode },
+        '[AffiliateService] Referral code unknown or affiliate not active: order not linked'
+      );
+      return null;
+    }
     // Find the most recent active clicked referral for this code
     const referral = await (
       await storeDb(storeId)
     ).affiliateReferral.findFirst({
       where: {
         storeId,
+        affiliateId: affiliate.id,
         referralCode,
         status: 'clicked',
         orderId: null,

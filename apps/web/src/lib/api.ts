@@ -503,6 +503,9 @@ interface CreateOrderData {
   /** Explicit "Send me offers by SMS" tick (issue 206). Sent only when the
    *  box was rendered AND ticked; never a withdrawal. */
   smsOptIn?: boolean;
+  /** The consented affiliate code (cookie `affiliate_ref`), present ONLY after the shopper pressed Accept (Ruling CONSENT-AFFILIATE-1).
+   *  A lookup key: the server credits it only for this store's active affiliate and ignores anything else. */
+  affiliateRef?: string;
   /** The shopper's storefront language. Snapshots Arabic variant titles on the
    *  order lines and picks the transactional-email language. */
   locale?: 'en' | 'ar';

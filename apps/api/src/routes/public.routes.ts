@@ -259,6 +259,19 @@ export const shippingAddressSchema = z.object({
   ),
 });
 
+/**
+ * The storefront's consented affiliate code (Ruling CONSENT-AFFILIATE-1), read from the body OUTSIDE the order schema on purpose:
+ * a malformed value must never fail a checkout, so anything that is not a short non-empty string is dropped to "no code". The
+ * code is only a lookup key here; whether it credits anybody is decided by AffiliateService.linkOrderToReferral (this store's
+ * approved affiliate with a live clicked referral), and a wrong code is ignored silently.
+ */
+function affiliateRefFromBody(body: unknown): string | undefined {
+  const v = (body as { affiliateRef?: unknown } | null | undefined)?.affiliateRef;
+  if (typeof v !== 'string') return undefined;
+  const code = v.trim();
+  return code.length > 0 && code.length <= 64 ? code : undefined;
+}
+
 export const createOrderSchema = z.object({
   shippingAddress: shippingAddressSchema,
   billingAddress: shippingAddressSchema.optional(),
@@ -1455,7 +1468,7 @@ router.post(
         orderCustomerId,
         sessionId,
         orderData,
-        undefined,
+        affiliateRefFromBody(req.body),
         {
           checkoutIp: ipKeyGenerator(req.ip ?? '') || null,
           buyer: buyerFromRequest(req),
