@@ -90,6 +90,9 @@ vi.mock('@api/services/plan-limit.service', () => ({
   }),
 }));
 
+// Row 765: the route holds its generic answer to a 2 s floor; this suite pins bodies, not timing (the floor has its own tests).
+process.env.FORGOT_PASSWORD_MIN_MS = '0';
+
 import authRoutes from '@api/routes/auth.routes';
 
 interface RouteLayer {
