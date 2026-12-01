@@ -67,7 +67,24 @@ async function serve(script: string): Promise<Uint8Array> {
   }
 }
 
+/** OpenNext imports esbuild with ESM `import`; Node 22 (CI) does not route that through Module._load, Node 26 does. */
+function esmImportBundle(withPreload: boolean): string {
+  const script = `import { build } from 'esbuild'; const r = await build({ stdin: { contents: 'export const a = "سنة";' }, write: false, format: 'esm' }); process.stdout.write(r.outputFiles[0].text);`;
+  return execFileSync(
+    process.execPath,
+    [...(withPreload ? ['--require', PRELOAD] : []), '--input-type=module', '-e', script],
+    { cwd: ROOT, encoding: 'utf8' }
+  );
+}
+
 describe('esbuild-utf8 preload', () => {
+  it('ESM `import { build } from "esbuild"` (the OpenNext pass) is covered on this Node too', () => {
+    expect(esmImportBundle(false)).toContain('\\u0633');
+    const out = esmImportBundle(true);
+    expect(out).toContain('سنة');
+    expect(out).not.toContain('\\u0633');
+  }, 60_000);
+
   it('premise: plain esbuild and wrangler escape Arabic to \\uXXXX', () => {
     expect(esbuildBundle(false)).toContain('\\u0645');
     expect(wranglerBundle(false)).toContain('\\u0645');

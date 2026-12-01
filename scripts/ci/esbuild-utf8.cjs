@@ -69,4 +69,8 @@ Module._load = function (request) {
   patched++;
   return patch(loaded, request);
 };
+// Node 22 loads an ESM `import ... from 'esbuild'` without Module._load: redirect those imports through the CJS hook above.
+if (typeof Module.register !== 'function')
+  fail('module.register is not available - Node is too old for the ESM hook');
+Module.register('./esbuild-utf8-hooks.mjs', require('node:url').pathToFileURL(__filename));
 module.exports = { patchedCount: () => patched };
