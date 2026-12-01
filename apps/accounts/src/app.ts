@@ -1544,6 +1544,49 @@ export function createApp() {
     return c.json({ success: true, data: await sessionResponse(c, res.user, 'hwk', aud) });
   });
 
+  // Step-up (Plan 2026-12-01-step-up-scope-and-passkey): a signed-in user re-confirms with a passkey. The challenge is issued to
+  // THAT user (own kind, 2 min, single use), only their credentials may answer it, user verification is required and the sign
+  // count is compare-and-set, exactly as at sign-in. Success mints a fresh session like a sign-in (a fresh `auth_time` is what the
+  // Store API's step-up guard reads); the old session is left alone, as with the password step-up.
+  app.post('/passkey/step-up/options', async c => {
+    const { user } = await bearerAuth(c);
+    if (!(await hit(c.env.DB, user.id, clientIp(c), PER_IP_ONLY('pk-stepup-options', 30))).ok)
+      throw err(429, 'TOO_MANY_ATTEMPTS');
+    return c.json({
+      success: true,
+      data: await passkeys.beginAuthentication(c.env.DB, c.env, originHeader(c), {
+        userId: user.id,
+      }),
+    });
+  });
+
+  app.post('/passkey/step-up/verify', async c => {
+    const { user } = await bearerAuth(c);
+    const body = await json(c, z.object({ response: z.any(), aud: z.string().optional() }));
+    const aud = audOf(c.env, body.aud);
+    originAudience(c, aud);
+    const ip = clientIp(c);
+    const attempt = await hit(c.env.DB, user.id, ip, {
+      ...LOGIN,
+      name: 'passkey-stepup',
+      brake: false,
+    });
+    if (!attempt.ok) throw err(429, 'TOO_MANY_ATTEMPTS');
+    const res = await passkeys.finishAuthentication(
+      c.env.DB,
+      c.env,
+      originHeader(c),
+      body.response,
+      { userId: user.id }
+    );
+    if ('fail' in res) {
+      console.log(JSON.stringify({ msg: 'passkey step-up failed', reason: res.fail }));
+      throw err(401, 'PASSKEY_AUTH_FAILED', 'Passkey confirmation failed');
+    }
+    await attempt.succeeded();
+    return c.json({ success: true, data: await sessionResponse(c, res.user, 'hwk', aud) });
+  });
+
   app.post('/passkey/register/options', async c => {
     const { user, sid } = await bearerAuth(c);
     const body = await json(c, z.object({ password: z.string(), code: z.string().optional() }));
