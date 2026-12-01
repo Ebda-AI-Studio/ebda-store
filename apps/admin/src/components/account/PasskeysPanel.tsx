@@ -180,7 +180,7 @@ export function PasskeysPanel({
   }
 
   const needCreds = (): {
-    password: string;
+    password?: string;
     code?: string;
     emailCode?: string;
     enrolmentToken?: string;
