@@ -23,6 +23,7 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { RequireSuperAdmin } from '../../components/RequireSuperAdmin';
 import { Toggle } from '../../components/Toggle';
 import { DataTable, type DataTableColumn } from '../../components/mobile/DataTable';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { apiGet, apiPut } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { bpsToPercentInput, percentInputToBps } from './plan-form';
@@ -237,6 +238,7 @@ function PlansInner() {
     [form, fees, limits]
   );
   const dirty = payload !== null && JSON.stringify(payload) !== baseline;
+  useUnsavedChangesGuard(editing !== null && dirty);
 
   const load = useCallback(async () => {
     setLoadError(false);
