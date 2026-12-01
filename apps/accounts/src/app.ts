@@ -1580,6 +1580,7 @@ export function createApp() {
       { userId: user.id }
     );
     if ('fail' in res) {
+      // eslint-disable-next-line no-console -- pq-allow(no-console): structured worker log, the failure reason only (no user, no credential)
       console.log(JSON.stringify({ msg: 'passkey step-up failed', reason: res.fail }));
       throw err(401, 'PASSKEY_AUTH_FAILED', 'Passkey confirmation failed');
     }
