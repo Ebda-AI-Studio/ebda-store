@@ -15,7 +15,6 @@ import {
   withMoneyTx,
   scopeTransaction,
   withStore,
-  hasTenantContext,
 } from '@ebda/database';
 import {
   checkMinimumOrder,
@@ -99,6 +98,7 @@ import { assertOrderAllowed, noteOrderCreated } from './plan-limit.service';
 import { amountOnlyRefundKey } from '../lib/refund-methods';
 import { lineUnitCost } from '../lib/order-line-cost';
 import { customerKeyOf } from '../lib/customer-key';
+import { withReceiptPending } from '../lib/order-receipt-state';
 import { SmsConsentService } from './sms-consent.service';
 import {
   assertStockHoldCapNotExceeded,
@@ -607,6 +607,8 @@ export class OrderService {
        * PWA) are unaffected — this only activates when `cursor` is passed.
        */
       cursor?: string;
+      /** Store viewers only: add the derived `receiptPending` marker to each row (see `withReceiptPending`). */
+      withReceiptState?: boolean;
     } = {}
   ) {
     const { cursor } = options;
@@ -671,11 +673,12 @@ export class OrderService {
       ).map(i => ({ ...i, product: { nameAr: i.product?.nameAr || null } }));
       return { ...o, items, paymentMethod: chosen?.provider ?? null };
     });
+    const ordersOut = options.withReceiptState ? await withReceiptPending(storeId, orders) : orders;
     const nextCursor =
       cursor && ordersRaw.length > limit ? (ordersRaw[limit] as { id: string }).id : undefined;
 
     return {
-      orders,
+      orders: ordersOut,
       meta: {
         page: cursor ? undefined : page,
         limit,
@@ -686,7 +689,11 @@ export class OrderService {
     };
   }
 
-  static async getById(storeId: string, orderId: string) {
+  static async getById(
+    storeId: string,
+    orderId: string,
+    opts: { withReceiptState?: boolean } = {}
+  ) {
     const repo = await storeRepo(storeId);
     const onDo = repo.backend === 'do';
     const found = await repo.db.order.findFirst({
@@ -791,6 +798,10 @@ export class OrderService {
     }
 
     result.refundedTotal = refundedTotalMinor;
+    if (opts.withReceiptState) {
+      const [withState] = await withReceiptPending(storeId, [result]);
+      return withState as typeof result & { receiptPending?: boolean };
+    }
     return result;
   }
 
@@ -826,7 +837,11 @@ export class OrderService {
     )[0];
   }
 
-  static async getByOrderNumber(storeId: string, orderNumberOrScan: string) {
+  static async getByOrderNumber(
+    storeId: string,
+    orderNumberOrScan: string,
+    opts: { withReceiptState?: boolean } = {}
+  ) {
     // Accepts the typed number or the scanned barcode digits (Ruling BARCODE-4).
     const orderNumber = orderNumberFromScan(orderNumberOrScan) ?? orderNumberOrScan;
     const repo = await storeRepo(storeId);
@@ -856,11 +871,16 @@ export class OrderService {
       throw new AppError(404, 'NOT_FOUND', 'Order not found');
     }
 
-    return onDo
+    const order = onDo
       ? (
           await attachCustomers(storeId, [found], { email: true, firstName: true, lastName: true })
         )[0]
       : found;
+    if (opts.withReceiptState) {
+      const [withState] = await withReceiptPending(storeId, [order]);
+      return withState as typeof order & { receiptPending?: boolean };
+    }
+    return order;
   }
 
   /**
@@ -3282,7 +3302,17 @@ export class OrderService {
         orderId,
         order.orderNumber
       );
-      if (r.status === 'pending') await FiscalDocumentService.alertCodReceiptsPending(storeId, [r]);
+      // The page goes out AFTER the request transaction commits (never inside it: a rolled-back request must not page for a
+      // delivery that did not happen, and the send must not hold the open transaction for its deadline).
+      if (r.status === 'pending')
+        void deferAfterTenantCommit('order.codReceiptPending.alert', () =>
+          FiscalDocumentService.alertCodReceiptsPending(storeId, [r])
+        ).catch(err =>
+          logger.warn(
+            { err, storeId, orderId },
+            '[order.updateStatus] receipt-pending alert failed'
+          )
+        );
       // Same post-payment fan-out as "Mark paid" (journal posting); its
       // notification half is deduped by orderCreatedNotifiedAt.
       void deferAfterTenantCommit('order.codCollectedOnDelivery', () =>
@@ -4180,6 +4210,9 @@ export class OrderService {
       // open for this store (`withStore` reuses it), else a single one opened here. The flip is conditional, so two admins or
       // couriers marking the same order at once flip it once and number it once. (This used a `$transaction([...])` batch
       // that committed on its own connection, so a later failure left the cash marked paid with no receipt.)
+      let receipt:
+        | Awaited<ReturnType<typeof FiscalDocumentService.issueOnCodPaymentTolerant>>
+        | undefined;
       await withStore(storeId, async tx => {
         const won = await tx.order.updateMany({
           where: { id: orderId, storeId, paymentStatus: { in: ['unpaid', 'failed'] } },
@@ -4195,9 +4228,25 @@ export class OrderService {
           data: { status: 'completed', paidAt: new Date() },
         });
         // COD-RECEIPT-NUMBER-AT-PAYMENT-1: the cash is in, so the receipt's gapless serial is allocated now, in this same
-        // unit (a Durable Object store did this inside its own section, codMarkPaid).
-        await FiscalDocumentService.issueOnCodPayment(storeId, orderId);
+        // unit (a Durable Object store did this inside its own section, codMarkPaid). M13 (never abort a write on an external
+        // money fact): TOLERANT, exactly like the delivered path and the DO twin: the receipt runs in its own savepoint, so a
+        // failure rolls back only the receipt (no serial burnt) and never the cash flip; the order is left in the derived
+        // "paid COD order with no sale document" state that the hourly repair and a bulk mark-paid re-run complete.
+        receipt = await FiscalDocumentService.issueOnCodPaymentTolerant(
+          storeId,
+          orderId,
+          order.orderNumber
+        );
       });
+      if (receipt?.status === 'pending') {
+        const pendingReceipt = receipt;
+        // after the commit, like the delivered path: the page never fires for a flip that rolled back
+        void deferAfterTenantCommit('order.codReceiptPending.alert', () =>
+          FiscalDocumentService.alertCodReceiptsPending(storeId, [pendingReceipt])
+        ).catch((err: unknown) =>
+          logger.warn({ err, storeId, orderId }, '[COD] receipt-pending alert failed')
+        );
+      }
     }
 
     // Append-only audit row for the COD completion.

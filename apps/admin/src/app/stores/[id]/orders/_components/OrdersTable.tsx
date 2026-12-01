@@ -187,18 +187,27 @@ export function OrdersTable({
             family="orderSource"
           />
         );
+        const receiptBadge = order.receiptPending === true && (
+          <OrderStatusBadge
+            status="pending"
+            label={t('receiptPendingBadge')}
+            family="orderReceipt"
+          />
+        );
         if (transitions.length === 0) {
           return (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <OrderStatusBadge status={order.status} />
               {agentBadge}
+              {receiptBadge}
             </div>
           );
         }
         return (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <OrderStatusBadge status={order.status} />
             {agentBadge}
+            {receiptBadge}
             <select
               aria-label={t('actions.updateStatusLabel')}
               className={FIELD_CLASSES}

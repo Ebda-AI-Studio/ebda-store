@@ -629,6 +629,8 @@ router.get(
         // Only honoured for store viewers (staff / admins); customer queries
         // are already scoped to their own orders and never need this filter.
         confirmedOnly: isStoreViewer && confirmedOnly === '1',
+        // The merchant's receipt-pending marker: store viewers only, a shopper never sees it.
+        withReceiptState: isStoreViewer,
       });
 
       res.json({
@@ -672,9 +674,10 @@ router.get(
 
       // The id segment is the order's id OR its human order number (the number printed on the
       // invoice, the chat and the shopper email): a non-UUID resolves by number, scoped to this store.
+      const withReceiptState = { withReceiptState: isStoreViewer };
       const order = z.string().uuid().safeParse(id).success
-        ? await OrderService.getById(storeId, id)
-        : await OrderService.getByOrderNumber(storeId, id);
+        ? await OrderService.getById(storeId, id, withReceiptState)
+        : await OrderService.getByOrderNumber(storeId, id, withReceiptState);
 
       // Another customer's order answers exactly like a missing one: no existence oracle.
       if (!isStoreViewer && order.customerId !== req.user?.userId) {

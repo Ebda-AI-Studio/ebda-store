@@ -1510,7 +1510,8 @@
       },
       "agentBadge": "Agent",
       "newOrder": "New phone order",
-      "moreMenu": "More order options"
+      "moreMenu": "More order options",
+      "receiptPendingBadge": "Receipt pending"
     },
     "status": {
       "pending": "Pending",
@@ -1862,6 +1863,11 @@
           "FORBIDDEN": "Your role cannot refund to the original payment. Pick cash, bank transfer or record-only.",
           "UNKNOWN": "The refund did not go through. Nothing was refunded. Try again."
         }
+      },
+      "receiptPending": {
+        "title": "The receipt for this order is pending",
+        "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo.",
+        "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo."
       }
     },
     "layout": {
