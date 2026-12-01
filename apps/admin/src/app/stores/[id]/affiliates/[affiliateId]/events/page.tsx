@@ -180,30 +180,9 @@ export default function AffiliateEventsPage() {
       storeId={storeId}
       title={affiliate ? t('eventsTitle', { name: affiliate.name }) : t('eventsTitleFallback')}
       subtitle={t('subtitle')}
+      parent={{ label: t('backToAffiliates'), href: `/stores/${storeId}/affiliates` }}
     >
       <div className="mx-auto page-reading px-4 pb-12 pt-4 sm:px-6">
-        {/* Back link */}
-        <Link
-          href={`/stores/${storeId}/affiliates`}
-          className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <svg
-            className="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            aria-hidden
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M15 19l-7-7 7-7"
-            />
-          </svg>
-          {t('backToAffiliates')}
-        </Link>
-
         {affiliate && (
           <div className="mb-6 rounded-lg border border-border bg-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
