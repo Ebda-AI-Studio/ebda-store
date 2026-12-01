@@ -162,7 +162,7 @@ export function AssistantFlagsPanel() {
   }
 
   return (
-    <div className="px-4 pb-4 sm:px-6 sm:pb-6">
+    <div className="ebda-page-reading ebda-page-center pb-4 sm:pb-6">
       <section
         aria-labelledby="assistant-flags-title"
         className="w-full space-y-4 rounded-md border border-border bg-card p-4"
