@@ -11075,7 +11075,7 @@
         "act": "Act"
       },
       "productStop": "Stop the assistant for Ebda Store",
-      "productStopHint": "Stops it for this product only; other Ebda products are not affected.",
+      "productStopHint": "Stops it for this product only; other Ebda AI Studio products are not affected.",
       "shadow": "Shadow mode",
       "shadowHint": "Builds and logs previews like suggest mode, without letting anything apply.",
       "tools": "Stopped tools",
