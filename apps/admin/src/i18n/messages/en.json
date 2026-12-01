@@ -686,7 +686,7 @@
       "deleteModal": {
         "title": "Delete Product",
         "messageBefore": "Are you sure you want to delete",
-        "messageAfter": "? This action cannot be undone.",
+        "messageAfter": "? You can undo this right after you delete it.",
         "cancel": "Cancel",
         "confirm": "Delete Product",
         "deleting": "Deleting..."
@@ -5941,7 +5941,7 @@
       "connectionError": "Unable to connect to the server. Please check your connection and try again.",
       "fetchFailed": "Failed to fetch categories",
       "deleteTitle": "Delete Category",
-      "deleteConfirm": "Delete category \"{name}\"? This cannot be undone.",
+      "deleteConfirm": "Delete category \"{name}\"? Its products stay. You can undo this right after you delete it.",
       "cancel": "Cancel",
       "delete": "Delete",
       "deleting": "Deleting...",
@@ -11841,6 +11841,20 @@
       "manual": "Enter my own rate",
       "keep": "Keep current rate",
       "failed": "The decision did not save. Try again."
+    },
+    "expiry": {
+      "titleHours": "Your manual gold rate expires in {hours, plural, one {{hours} hour} other {{hours} hours}}. After that, gold pieces can't be bought.",
+      "titleMinutes": "Your manual gold rate expires in {minutes, plural, one {{minutes} minute} other {{minutes} minutes}}. After that, gold pieces can't be bought.",
+      "hint": "Turn on the automatic rate and today's rate is fetched right now, or enter today's rates yourself.",
+      "turnOn": "Turn on the automatic rate",
+      "enterRates": "Enter today's rates",
+      "noPermission": "Only the store owner can change this. Ask them to turn on the automatic rate or enter today's rates.",
+      "failed": "We couldn't turn it on. Try again in a moment.",
+      "doneAt": "The automatic rate is on and the rate was updated at {time}.",
+      "fetchFailed": "The automatic rate is on, but the first update did not arrive. Nothing changed in your rate yet: enter today's rates now.",
+      "fetchPending": "The automatic rate is on and a new rate is waiting for your confirmation. Confirm it on the gold rates page before the deadline.",
+      "autoHint": "The automatic rate has not updated since {time}. Update it now, or enter today's rates yourself.",
+      "retry": "Update the rate now"
     }
   },
   "sizeCharts": {
