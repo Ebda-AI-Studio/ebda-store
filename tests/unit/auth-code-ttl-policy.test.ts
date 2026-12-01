@@ -32,10 +32,13 @@ describe('reset-link and code lifetime policy (Decisions 35 + 36)', () => {
   });
 
   it('only the staff-invite and chat-invite functions set a longer lifetime, and each is the 24 h invitation', () => {
-    // every `ttlMinutes: <value>` except the line that merely reports the lifetime actually used
+    // every `ttlMinutes: <value>` except the lines that merely report the lifetime actually used: the OTP message, and the
+    // sign-in code message (LOGIN_CODE_TTL_MINUTES: its own table, pinned <= 10 by apps/accounts/test/login-code.test.ts)
     const overrides = [...src.matchAll(/ttlMinutes:\s*([^,\n]+)/g)]
       .map(m => m[1].trim())
-      .filter(v => v !== 'opts.ttlMinutes ?? OTP_TTL_MINUTES[type]');
+      .filter(
+        v => v !== 'opts.ttlMinutes ?? OTP_TTL_MINUTES[type]' && v !== 'LOGIN_CODE_TTL_MINUTES'
+      );
     expect(overrides).toEqual(['24 * 60', '24 * 60']);
     expect(fnBody('inviteFor')).toMatch(/ttlMinutes:\s*24 \* 60/);
     expect(fnBody('inviteChatMemberFor')).toMatch(/ttlMinutes:\s*24 \* 60/);

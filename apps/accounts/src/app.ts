@@ -626,6 +626,7 @@ async function requestLoginCodeFor(env: Env, email: string): Promise<void> {
       ttlMinutes: LOGIN_CODE_TTL_MINUTES,
     });
   } catch (e) {
+    // eslint-disable-next-line no-console -- pq-allow(no-console): structured worker log, the error only (no address, no code)
     console.error(JSON.stringify({ msg: 'login code send failed', error: (e as Error).message }));
   }
 }

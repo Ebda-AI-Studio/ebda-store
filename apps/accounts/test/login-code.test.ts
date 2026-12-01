@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { env } from 'cloudflare:test';
 import { decodeJwt } from 'jose';
 import { call, cookieOf, fakes, seedUser } from './helpers';
-import { LOGIN_CODE_TTL_MINUTES } from '../src/login-code';
+import { LOGIN_CODE_TTL_MINUTES, issueLoginCode, verifyLoginCode } from '../src/login-code';
 import { totpAt } from '../src/totp';
 
 beforeEach(() => {
@@ -186,6 +186,43 @@ describe('guessing and expiry', () => {
     await request(u.email);
     await request(u.email); // the 4th send is over the cap: no new code
     expect(fakes.mails.filter(m => m.to === u.email && m.kind === 'login_code').length).toBe(3);
+  });
+
+  it('the stored attempt budget is the gate: a code that already took 5 guesses refuses even the right one', async () => {
+    // Parallel guesses each claim an attempt before any comparison; the claim itself must refuse past 5, not only the
+    // "burn on the 5th wrong guess" step (which runs after a comparison and can lose that race).
+    const u = await seedUser({ role: 'store_admin' });
+    const code = await issueLoginCode(env.DB, u);
+    expect(code).not.toBeNull();
+    await env.DB.prepare(`UPDATE login_codes SET attempts = 5 WHERE user_id = ?1`).bind(u.id).run();
+    expect(await verifyLoginCode(env.DB, u, code!)).toBe(false);
+  });
+
+  it('the issue step itself caps at 3 codes per 15 minutes (not only the request throttle in front of it)', async () => {
+    const u = await seedUser({ role: 'store_admin' });
+    const issued = [];
+    for (let i = 0; i < 4; i++) issued.push(await issueLoginCode(env.DB, u));
+    expect(issued.slice(0, 3).every(c => c !== null)).toBe(true);
+    expect(issued[3]).toBeNull();
+    // the refused 4th leaves the 3rd code live and usable
+    expect(await verifyLoginCode(env.DB, u, issued[2]!)).toBe(true);
+  });
+
+  it('a superseded code stays dead after the newer one is used (it never becomes the live code again)', async () => {
+    const u = await seedUser({ role: 'store_admin' });
+    await request(u.email);
+    const first = lastCode().code;
+    await request(u.email);
+    const second = lastCode().code;
+    expect((await verify(u.email, second)).status).toBe(200);
+    // With the newer code consumed, the older one would be the newest unused row if issuing had not invalidated it.
+    const old = await env.DB.prepare(
+      `SELECT count(*) AS n FROM login_codes WHERE user_id = ?1 AND used_at IS NULL`
+    )
+      .bind(u.id)
+      .first<{ n: number }>();
+    expect(old!.n).toBe(0);
+    if (first !== second) expect((await verify(u.email, first)).status).toBe(401);
   });
 
   it('erasing the account removes its codes (foreign key cascade)', async () => {
