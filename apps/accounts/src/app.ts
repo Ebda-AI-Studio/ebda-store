@@ -56,6 +56,7 @@ import {
   type Budget,
 } from './throttle';
 import { issueOtp, OTP_TTL_MINUTES, verifyOtp, type OtpType, type PendingSignup } from './otp';
+import { issueLoginCode, LOGIN_CODE_TTL_MINUTES, verifyLoginCode } from './login-code';
 import * as passkeys from './passkeys';
 import { newSecret, sealCurrent, totpUri, unsealAny, verifyTotp } from './totp';
 import { csv, iso, nowMs, randomCode, sha256Hex } from './util';
@@ -164,6 +165,8 @@ export const SUPER_ADMIN_MAX_AUTH_AGE_MS = 12 * 3600_000;
 
 /** A second factor was used to create the session: TOTP (`otp`) or a passkey (`hwk`). */
 const hasSecondFactor = (amr: string) => /(^|,)(otp|hwk)(,|$)/.test(amr);
+/** The session rests on something stronger than mailbox control: the password, a TOTP code or a passkey. */
+const hasProvenSignIn = (amr: string) => /(^|,)(pwd|otp|hwk)(,|$)/.test(amr);
 
 /**
  * `pa: super_admin` is minted only for a session that (a) was created by a login that used a SECOND FACTOR (TOTP or passkey),
@@ -186,7 +189,10 @@ async function mintFor(
     aud,
     stores: await storesFor(env, user.id),
     ...(admin && hasSecondFactor(session.amr) ? { pa: 'super_admin' as const } : {}),
-    auth_time: Math.floor(session.created_at / 1000),
+    // A session created by an emailed code ALONE (amr 'email') carries no auth_time: every step-up guard reads a missing claim as
+    // "not recently signed in" (fail closed), so it can never release money or change a credential. Code + TOTP (amr 'email,otp')
+    // has a second factor and gets the normal claim. Refresh re-mints from the stored amr, so the rule survives it.
+    ...(hasProvenSignIn(session.amr) ? { auth_time: Math.floor(session.created_at / 1000) } : {}),
     email: user.email,
     email_verified: !!user.email_verified,
   });
@@ -597,6 +603,31 @@ function queueMail(c: C, job: Promise<unknown>): void {
       console.error(JSON.stringify({ msg: 'background job failed', error: (e as Error).message }))
     )
   );
+}
+
+/**
+ * Send a sign-in code. Eligible: an ACTIVE, VERIFIED merchant owner (`store_admin`). Never staff or a platform admin (they sign in
+ * with a passkey or an authenticator, decision 46), never an unverified account (its proof of the mailbox is the signup code).
+ * Silent for every other address: the caller answers the same 202 whatever happens here.
+ */
+export async function requestLoginCodeFor(env: Env, email: string): Promise<void> {
+  const user = await findUserByEmail(env.DB, email);
+  if (!user || user.status !== 'active' || !user.email_verified || user.role !== 'store_admin')
+    return;
+  const code = await issueLoginCode(env.DB, user);
+  if (!code || !env.MAILER) return;
+  try {
+    await env.MAILER.sendCode({
+      to: user.email,
+      kind: 'login_code',
+      code,
+      language: user.language === 'ar' ? 'ar' : 'en',
+      firstName: user.first_name,
+      ttlMinutes: LOGIN_CODE_TTL_MINUTES,
+    });
+  } catch (e) {
+    console.error(JSON.stringify({ msg: 'login code send failed', error: (e as Error).message }));
+  }
 }
 
 /** Mail a password-reset code to an existing active account (generic: silent for an unknown address). */
@@ -1112,7 +1143,7 @@ export function createApp() {
       .bind(id, nowMs())
       .first<{ user_id: string; data: string }>();
     if (!row) throw err(401, 'INVALID_CHALLENGE');
-    const data = JSON.parse(row.data) as { aud: string };
+    const data = JSON.parse(row.data) as { aud: string; first?: 'email' };
     originAudience(c, data.aud);
     const user = await findUserById(c.env.DB, row.user_id);
     if (
@@ -1162,7 +1193,63 @@ export function createApp() {
     const del = await c.env.DB.prepare(`DELETE FROM challenges WHERE id = ?1`).bind(id).run();
     if ((del.meta.changes ?? 0) !== 1) throw err(401, 'INVALID_CHALLENGE');
     await attempt.succeeded();
-    return c.json({ success: true, data: await sessionResponse(c, user, 'pwd,otp', data.aud) });
+    const amr = data.first === 'email' ? 'email,otp' : 'pwd,otp';
+    return c.json({ success: true, data: await sessionResponse(c, user, amr, data.aud) });
+  });
+
+  // ---- sign in with an emailed code (canon decision 46: merchants use a passkey or an e-mail code) ----
+  // request: ALWAYS 202 with the same body, and both limiters key on what the CALLER typed (never on whether the account exists),
+  // exactly like /password/forgot: no status, body or timing tells a registered address from an unknown one. The work runs after the
+  // response (waitUntil).
+  app.post('/login/code/request', async c => {
+    const body = await json(c, z.object({ email: emailSchema }));
+    if (!(await hit(c.env.DB, 'all', clientIp(c), PER_IP_ONLY('login-code', 10))).ok)
+      throw err(429, 'TOO_MANY_ATTEMPTS');
+    if (!(await hit(c.env.DB, body.email, 'n/a', PER_EMAIL('login-code-email', 3))).ok)
+      throw err(429, 'TOO_MANY_ATTEMPTS');
+    queueMail(c, requestLoginCodeFor(c.env, body.email));
+    return c.json({ success: true, data: { status: 'sent_if_registered' } }, 202);
+  });
+
+  // verify: one generic 401 for unknown / ineligible / wrong / expired. The attempt is counted BEFORE the code is checked. A TOTP
+  // holder is handed the normal MFA challenge (the code replaces the password, TOTP stays the second factor); everyone else gets a
+  // session with amr 'email', which mintFor leaves WITHOUT auth_time (see there).
+  app.post('/login/code/verify', async c => {
+    const body = await json(
+      c,
+      z.object({ email: emailSchema, code: z.string().max(10), aud: z.string().optional() })
+    );
+    const aud = audOf(c.env, body.aud);
+    originAudience(c, aud);
+    const attempt = await hit(c.env.DB, body.email, clientIp(c), {
+      ...CODE_GUESS,
+      name: 'login-code-verify',
+    });
+    if (!attempt.ok) throw err(429, 'TOO_MANY_ATTEMPTS');
+    const user = await findUserByEmail(c.env.DB, body.email);
+    const eligible =
+      !!user && user.status === 'active' && !!user.email_verified && user.role === 'store_admin';
+    const ok = eligible && (await verifyLoginCode(c.env.DB, user, body.code));
+    if (!ok || !user) throw err(401, 'INVALID_CODE');
+    await attempt.succeeded();
+    if (user.mfa_enabled && user.mfa_secret) {
+      const challenge = randomCode() + crypto.randomUUID().replaceAll('-', '') + randomCode();
+      await c.env.DB.batch([
+        c.env.DB.prepare(`DELETE FROM challenges WHERE user_id = ?1 AND kind = 'mfa'`).bind(
+          user.id
+        ),
+        c.env.DB.prepare(
+          `INSERT INTO challenges (id, kind, user_id, data, expires_at) VALUES (?1,'mfa',?2,?3,?4)`
+        ).bind(
+          await sha256Hex(challenge),
+          user.id,
+          JSON.stringify({ aud, first: 'email' }),
+          nowMs() + 5 * 60_000
+        ),
+      ]);
+      return c.json({ success: true, data: { mfaRequired: true, challenge } });
+    }
+    return c.json({ success: true, data: await sessionResponse(c, user, 'email', aud) });
   });
 
   // ---- session endpoints (refresh cookie) ----

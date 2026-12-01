@@ -42,6 +42,7 @@ import {
   factorEnrolCodeTemplate,
   type FactorEnrolCodeData,
 } from './email-templates/factor-enrol-code';
+import { loginCodeTemplate, type LoginCodeData } from './email-templates/login-code';
 import { legalNoticeTemplate, type LegalNoticeEmailData } from './email-templates/legal-notice';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { escapeHtml } from './email-templates/_util';
@@ -405,6 +406,32 @@ export async function sendChatMemberAddedEmail(
     fromName: BRAND.name,
     replyTo: BRAND.supportEmail,
   });
+}
+
+/** Merchant sign-in code (canon decision 46); sent for the shared identity service, so the master brand. */
+export async function sendLoginCodeEmail(data: LoginCodeData, language?: Lang): Promise<void> {
+  const lang: Lang = language ?? resolveDefaultLanguage(undefined);
+  const html = renderBrandedShell(loginCodeTemplate[lang](data), {
+    name: BRAND.name,
+    nameAr: BRAND.nameAr,
+    logo: BRAND_EMAIL_LOGO_URL,
+    theme: null,
+    email: null,
+    phone: null,
+    address: null,
+    defaultLanguage: lang,
+    hidePoweredBy: true,
+  });
+  await deliver(
+    {
+      to: data.email,
+      subject: loginCodeTemplate.subject[lang](data),
+      html,
+      fromName: BRAND.name,
+      replyTo: BRAND.supportEmail,
+    },
+    { redactLinkInLog: true }
+  );
 }
 
 /** Platform-administrator first-factor enrolment code (Ruling ID-15). */
