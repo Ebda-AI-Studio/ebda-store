@@ -85,12 +85,37 @@ describe('upstream request building', () => {
 
 describe('API: proxied browser requests keep the shopper address on every route', () => {
   const SECRET = 'test-revalidate-secret';
-  it('honours a signed address on POST /auth/login only with the proxy hop flag', async () => {
-    const auth = await signClientIp(SECRET, '203.0.113.7');
+  /** The v2 request-bound signature the storefront sends (apps/web/ssr-client-address.ts signSsrV2), rebuilt here. */
+  async function v2(method: string, path: string, ip: string) {
+    const enc = new TextEncoder();
+    const base = await crypto.subtle.importKey('raw', enc.encode(SECRET), 'HKDF', false, [
+      'deriveKey',
+    ]);
+    const key = await crypto.subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: new Uint8Array(0),
+        info: enc.encode('ebda-ssr-forward.v2'),
+      },
+      base,
+      { name: 'HMAC', hash: 'SHA-256', length: 256 },
+      false,
+      ['sign']
+    );
+    const ts = Date.now();
+    const msg = `ebda-ssr-forward.v2\n${method}\n${path}\n\n${ip}\n${ts}`;
+    const mac = Array.from(
+      new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(msg))),
+      b => b.toString(16).padStart(2, '0')
+    ).join('');
+    return `${ts}.${mac}`;
+  }
+  it('honours a v2-signed address on POST /auth/login only with the proxy hop flag (v1 is retired)', async () => {
     const base = {
       'cf-connecting-ip': '2a06:98c0:3600::103',
       [CLIENT_IP_HEADER]: '203.0.113.7',
-      [SSR_AUTH_HEADER]: auth,
+      'x-ebda-ssr-v2': await v2('POST', '/api/v1/auth/login', '203.0.113.7'),
     };
     const without = await resolveClientAddress(
       new Request('https://api.ebda.app/api/v1/auth/login', { method: 'POST', headers: base }),
@@ -106,6 +131,20 @@ describe('API: proxied browser requests keep the shopper address on every route'
     );
     expect(withHop).toMatchObject({ ip: '203.0.113.7', forwarded: true });
     expect(withHop.request.headers.has('x-ebda-proxy-hop')).toBe(false);
+    // the old address-only v1 signature with the flag is no longer believed
+    const v1 = await resolveClientAddress(
+      new Request('https://api.ebda.app/api/v1/auth/login', {
+        method: 'POST',
+        headers: {
+          'cf-connecting-ip': '9.9.9.9',
+          'x-ebda-proxy-hop': '1',
+          [CLIENT_IP_HEADER]: '203.0.113.7',
+          [SSR_AUTH_HEADER]: await signClientIp(SECRET, '203.0.113.7'),
+        },
+      }),
+      SECRET
+    );
+    expect(v1.ip).toBe('9.9.9.9');
     // flag without a valid signature is worthless
     const forged = await resolveClientAddress(
       new Request('https://api.ebda.app/api/v1/auth/login', {
@@ -114,7 +153,7 @@ describe('API: proxied browser requests keep the shopper address on every route'
           'cf-connecting-ip': '9.9.9.9',
           'x-ebda-proxy-hop': '1',
           [CLIENT_IP_HEADER]: '203.0.113.7',
-          [SSR_AUTH_HEADER]: 'ab'.repeat(32),
+          'x-ebda-ssr-v2': `${Date.now()}.${'ab'.repeat(32)}`,
         },
       }),
       SECRET

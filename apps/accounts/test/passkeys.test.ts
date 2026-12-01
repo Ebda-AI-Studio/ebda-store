@@ -233,3 +233,121 @@ describe('passkeys', () => {
     expect((await passkeyLogin(auth, u.id)).status).toBe(401);
   });
 });
+
+/** Step-up with a passkey (Plan 2026-12-01-step-up-scope-and-passkey): a fresh, user-bound, single-use, UV-required assertion. */
+describe('passkey step-up', () => {
+  type Opts = { challenge: string; rpId: string; allowCredentials?: Array<{ id: string }> };
+  const stepUpOptions = async (bearer: string, origin = ADMIN) => {
+    const res = await call('/passkey/step-up/options', {
+      method: 'POST',
+      bearer,
+      headers: hdr(origin),
+    });
+    return { res, opts: ((await res.clone().json()) as { data: Opts }).data };
+  };
+  const stepUpVerify = (bearer: string, response: unknown, origin = ADMIN) =>
+    call('/passkey/step-up/verify', { json: { response }, bearer, headers: hdr(origin) });
+  const authTimeOf = (token: string): number =>
+    JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).auth_time;
+
+  it('a user-bound challenge, answered by their own passkey with UV, mints a fresh session for that user', async () => {
+    const u = await seedUser();
+    const { auth, s } = await enroll(u);
+    const { res, opts } = await stepUpOptions(s.body.access_token);
+    expect(res.status).toBe(200);
+    expect(opts.allowCredentials?.map(c => c.id)).toEqual([auth.id]);
+    const row = await env.DB.prepare(
+      `SELECT kind, user_id, expires_at FROM challenges WHERE id = ?1`
+    )
+      .bind(opts.challenge)
+      .first<{ kind: string; user_id: string; expires_at: number }>();
+    expect(row).toMatchObject({ kind: 'passkey-step-up', user_id: u.id });
+    expect(row!.expires_at - Date.now()).toBeLessThanOrEqual(2 * 60_000);
+    const done = await stepUpVerify(s.body.access_token, await auth.assert(opts, ADMIN, u.id));
+    expect(done.status).toBe(200);
+    const body = (await done.json()) as { data: { user: { id: string }; access_token: string } };
+    expect(body.data.user.id).toBe(u.id);
+    // the fresh auth_time is what the Store API's step-up guard reads
+    expect(Math.abs(authTimeOf(body.data.access_token) - Date.now() / 1000)).toBeLessThan(10);
+  });
+
+  it('a replayed assertion is refused (the challenge is single-use)', async () => {
+    const u = await seedUser();
+    const { auth, s } = await enroll(u);
+    const { opts } = await stepUpOptions(s.body.access_token);
+    const assertion = await auth.assert(opts, ADMIN, u.id);
+    expect((await stepUpVerify(s.body.access_token, assertion)).status).toBe(200);
+    expect((await stepUpVerify(s.body.access_token, assertion)).status).toBe(401);
+  });
+
+  it('an assertion without user verification is refused', async () => {
+    const u = await seedUser();
+    const { auth, s } = await enroll(u);
+    const { opts } = await stepUpOptions(s.body.access_token);
+    auth.userVerified = false;
+    expect(
+      (await stepUpVerify(s.body.access_token, await auth.assert(opts, ADMIN, u.id))).status
+    ).toBe(401);
+  });
+
+  it('an expired challenge is refused', async () => {
+    const u = await seedUser();
+    const { auth, s } = await enroll(u);
+    const { opts } = await stepUpOptions(s.body.access_token);
+    await env.DB.prepare(`UPDATE challenges SET expires_at = ?2 WHERE id = ?1`)
+      .bind(opts.challenge, Date.now() - 1000)
+      .run();
+    expect(
+      (await stepUpVerify(s.body.access_token, await auth.assert(opts, ADMIN, u.id))).status
+    ).toBe(401);
+  });
+
+  it('a stale sign count (counter regression) is refused', async () => {
+    const u = await seedUser();
+    const { auth, s } = await enroll(u);
+    expect((await passkeyLogin(auth, u.id, ADMIN, { counter: 5 })).status).toBe(200);
+    const { opts } = await stepUpOptions(s.body.access_token);
+    expect(
+      (await stepUpVerify(s.body.access_token, await auth.assert(opts, ADMIN, u.id, 3))).status
+    ).toBe(401);
+  });
+
+  it("another user's passkey cannot answer my challenge, and my challenge is not usable at sign-in (nor a sign-in challenge here)", async () => {
+    const a = await seedUser();
+    const b = await seedUser();
+    const { s: sa } = await enroll(a);
+    const { auth: authB } = await enroll(b);
+    const { opts } = await stepUpOptions(sa.body.access_token);
+    // B's own valid passkey answers A's step-up challenge: refused (credential owner != bearer)
+    expect(
+      (await stepUpVerify(sa.body.access_token, await authB.assert(opts, ADMIN, b.id))).status
+    ).toBe(401);
+    // a step-up challenge presented to the sign-in endpoint
+    const second = await stepUpOptions(sa.body.access_token);
+    const asLogin = await call('/passkey/login/verify', {
+      json: { response: await authB.assert(second.opts, ADMIN, b.id) },
+      headers: hdr(),
+    });
+    expect(asLogin.status).toBe(401);
+    // a sign-in challenge presented to the step-up endpoint
+    const lo = (await (
+      await call('/passkey/login/options', { method: 'POST', headers: hdr() })
+    ).json()) as { data: { challenge: string; rpId: string } };
+    expect(
+      (await stepUpVerify(sa.body.access_token, await authB.assert(lo.data, ADMIN, b.id))).status
+    ).toBe(401);
+  });
+
+  it('needs a signed-in user; a user with no passkey on this host gets 409; an unregistered origin is refused', async () => {
+    const u = await seedUser();
+    const s = await login(u);
+    expect(
+      (await call('/passkey/step-up/options', { method: 'POST', headers: hdr() })).status
+    ).toBe(401);
+    expect((await stepUpOptions(s.body.access_token)).res.status).toBe(409);
+    const v = await enroll(await seedUser());
+    expect((await stepUpOptions(v.s.body.access_token, 'https://evil.example')).res.status).toBe(
+      403
+    );
+  });
+});

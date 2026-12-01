@@ -89,6 +89,26 @@ describe('super-admin user edit: role', () => {
     expect('status' in body).toBe(false);
   });
 
+  it('a name-only save sends only names + the loaded e-mail and never asks for a step-up itself (the server decides)', async () => {
+    const stepUp = await import('../../../lib/step-up');
+    const ask = vi.spyOn(stepUp, 'requestStepUp');
+    apiGet.mockResolvedValue({ data: { user: user('staff') }, error: null });
+    apiPut.mockResolvedValue({ data: { user: user('staff') }, error: null });
+    render(<UserDetailPage />);
+    await screen.findByText('editUser');
+    fireEvent.change(screen.getByDisplayValue('Sara'), { target: { value: 'Sarah' } });
+    fireEvent.click(screen.getByText('save'));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    expect(Object.keys(apiPut.mock.calls[0][1] as object).sort()).toEqual([
+      'email',
+      'firstName',
+      'lastName',
+    ]);
+    expect(ask).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    ask.mockRestore();
+  });
+
   it('an actual role change is sent', async () => {
     apiGet.mockResolvedValue({ data: { user: user('customer') }, error: null });
     apiPut.mockResolvedValue({ data: { user: user('store_admin') }, error: null });

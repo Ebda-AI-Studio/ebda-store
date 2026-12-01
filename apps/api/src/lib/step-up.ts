@@ -21,3 +21,34 @@ export function isLoginRecent(authTime: number | null | undefined, nowMs = Date.
   const age = nowMs / 1000 - authTime;
   return age <= STEP_UP_MAX_AGE_SECONDS && age >= -STEP_UP_MAX_FUTURE_SKEW_SECONDS;
 }
+
+/**
+ * PUT /admin/users/:id: which edits are credential-class (need a recent sign-in) and which are not. ALLOW-LIST of the free
+ * fields, so a field added later is guarded until someone decides otherwise. A field counts only when it would CHANGE the stored
+ * value: the edit form re-sends the loaded e-mail, and an equal role/status is "no change" (never written, audited or revoked).
+ * Free: first name, last name ONLY. `storeId` is NOT free: it picks which tenant a customer is read from / written in, so naming a
+ * store is a tenant-scope change like role or status. Everything else
+ * (role, status, e-mail, phone, password, anything unknown) is sensitive. `existing` null (a customer that lives in its store's DO)
+ * has nothing to compare against, so any present field except the free ones is sensitive.
+ */
+const USER_EDIT_FREE_FIELDS: ReadonlySet<string> = new Set(['firstName', 'lastName']);
+
+export function adminUserEditNeedsStepUp(
+  data: Record<string, unknown>,
+  existing: { email?: string; role?: string; status?: string } | null
+): boolean {
+  for (const [key, value] of Object.entries(data)) {
+    if (value === undefined || USER_EDIT_FREE_FIELDS.has(key)) continue;
+    if (key === 'role' && existing && value === existing.role) continue;
+    if (key === 'status' && existing && value === existing.status) continue;
+    if (
+      key === 'email' &&
+      existing?.email &&
+      typeof value === 'string' &&
+      value.toLowerCase() === existing.email.toLowerCase()
+    )
+      continue;
+    return true;
+  }
+  return false;
+}

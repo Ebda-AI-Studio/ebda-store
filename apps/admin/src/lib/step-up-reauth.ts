@@ -11,9 +11,11 @@ import {
   accountsLogin,
   accountsLoginMfa,
   accountsRevokeOwnSession,
+  accountsToken,
   establishApiSession,
   type AccessGrant,
 } from './accounts';
+import { hasPasskeyHere, passkeyStepUpAssertion, passkeysSupported } from './passkeys';
 import { tokenSubject } from './token-claims';
 import { markSessionEvidence, rememberGrant } from './api';
 
@@ -60,4 +62,23 @@ export async function reauthWithMfa(
   expectedUserId: string
 ): Promise<ReauthStep> {
   return finish(await accountsLoginMfa(challenge, code), expectedUserId);
+}
+
+/**
+ * Does this browser + account offer the passkey way to confirm? The dialog offers the passkey FIRST when it does, the password as
+ * the fallback. Any failure to find out reads as "no": the password path is always there.
+ */
+export async function passkeyStepUpAvailable(): Promise<boolean> {
+  if (!passkeysSupported()) return false;
+  try {
+    return await hasPasskeyHere((await accountsToken()).access_token);
+  } catch {
+    return false;
+  }
+}
+
+/** Re-confirm with a passkey (UV required server-side). Same subject check and Store-session exchange as the password path. */
+export async function reauthWithPasskey(expectedUserId: string): Promise<ReauthStep> {
+  const grant = await passkeyStepUpAssertion((await accountsToken()).access_token);
+  return finish(grant, expectedUserId);
 }
