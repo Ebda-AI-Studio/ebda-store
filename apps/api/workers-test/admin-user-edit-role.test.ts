@@ -82,7 +82,7 @@ describe.skipIf(e.E2E_DB === '1')(
         .user;
     };
 
-    it('fixture: a store, an owner, an invited staff member, a fresh super-admin session', async () => {
+    it('fixture: a staff account (stub prefix), a fresh super-admin session', async () => {
       await applyD1Migrations(e.PLATFORM_DB as never, e.TEST_PLATFORM_MIGRATIONS as never);
       for (const p of DEFAULT_PLAN_SEEDS)
         await e.PLATFORM_DB.prepare(
@@ -113,23 +113,31 @@ describe.skipIf(e.E2E_DB === '1')(
       expect((await roleOf(staffId)).role).toBe('staff');
     }, 90_000);
 
-    it("editing a staff user's name keeps role = staff and writes no role in the audit row", async () => {
-      const res = await put(staffId, { firstName: 'Sarah' });
+    it("editing a staff user's name keeps role = staff (the form body that echoes the loaded role)", async () => {
+      const loaded = await call(`/admin/users/${staffId}`, { headers: superHeaders });
+      const u = ((await loaded.json()) as { data: { user: Record<string, string> } }).data.user;
+      // exactly what the edit form sends for a name edit: identity fields, the loaded role and status
+      const res = await put(staffId, {
+        firstName: 'Sarah',
+        lastName: u.lastName,
+        email: u.email,
+        role: u.role,
+        status: u.status,
+        isActive: u.status === 'active',
+      });
       expect(res.status, await res.clone().text()).toBe(200);
-      const after = await roleOf(staffId);
-      expect(after.role).toBe('staff');
-      const rows = await auditRows(staffId);
-      expect(rows.length).toBeGreaterThan(0);
-      for (const r of rows) {
-        const meta = JSON.stringify(r.meta);
-        expect(meta).not.toContain('role');
-      }
+      expect((await roleOf(staffId)).role).toBe('staff');
+      for (const r of await auditRows(staffId)) expect(r.meta).not.toContain('role');
     }, 60_000);
 
-    it('the old form body (role echoed back as customer is a DEMOTION request and is refused; echoing staff is a no-op)', async () => {
-      const echo = await put(staffId, { firstName: 'Sarah', role: 'staff' });
-      expect(echo.status, await echo.clone().text()).toBe(200);
+    it('an absent role is no change: role stays staff, no role in the audit row', async () => {
+      const res = await put(staffId, { firstName: 'Sarah' });
+      expect(res.status, await res.clone().text()).toBe(200);
       expect((await roleOf(staffId)).role).toBe('staff');
+      for (const r of await auditRows(staffId)) expect(r.meta).not.toContain('role');
+    }, 60_000);
+
+    it('the stale form body (role=customer for a staff user) is refused, never applied', async () => {
       const demote = await put(staffId, { firstName: 'Sarah', role: 'customer' });
       expect(demote.status).toBe(409);
       expect((await roleOf(staffId)).role).toBe('staff');

@@ -9,7 +9,7 @@ Must work: a super admin edits any field of a staff user and the user stays staf
 ## Root cause
 
 - UI: `apps/admin/src/app/users/[id]/page.tsx` had no staff option and always sent `role: editRole`; a `<select>` whose value matches no option shows the first one.
-- Server: `admin.routes.ts` PUT `/users/:id` zod enum had no `staff`; it applied `role` whenever present without comparing to the stored value (Postgres path demotes; identity path answered 409 MANAGED_BY_IDENTITY for customer), and logged `role` in `changedFields` for an unchanged echo.
+- Server (main, `apps/api/src/routes/admin.routes.ts`): the zod enum at :1452 had no `staff`, so a staff user's loaded role could not even be echoed (400); the stale form value `role: 'customer'` for a staff user hits the identity-managed guard at :1579-1583 (`identityManaged && data.role === 'customer'`) and answers 409 MANAGED_BY_IDENTITY. Measured effect on main: the select shows Customer and EVERY save of a staff user is refused (400/409), not a silent demotion. Main also applied any present `role` without comparing to the stored one (:1691 write, `changedFields` listed an unchanged `role`), so a stored role the select does not show would be overwritten on the Postgres path if the guard did not fire first: the guard is the only thing that prevented the demotion, which is why the server now compares and refuses explicitly.
 
 ## Change
 
