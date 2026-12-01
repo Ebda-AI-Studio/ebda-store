@@ -48,6 +48,7 @@ const ROOTS = new Set(LOCALE_PATH_ROOTS);
  * RULE: every storefront route honours the locale prefix and never strips it (ebda-foundation standard/storefront-locale-routes.md).
  */
 const LOCALE_SERVED_ROOTS: readonly string[] = [
+  'cookies', // the platform's cookie notice: served under both prefixes, not a merchant page, never redirected
   'cart',
   'checkout',
   'account',

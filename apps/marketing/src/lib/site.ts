@@ -48,6 +48,7 @@ export const LEGAL_EXTRA_SLUGS = [
   'legal/whatsapp-privacy',
   'legal/whatsapp-dpa',
   'refund',
+  'cookies',
 ] as const;
 export type LegalExtraSlug = (typeof LEGAL_EXTRA_SLUGS)[number];
 export const COMPARE_SLUGS = [

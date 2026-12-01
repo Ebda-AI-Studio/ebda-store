@@ -37,6 +37,7 @@ Besides its two products, Ebda AI Studio offers services in three categories: so
 - [Merchant agreement](https://ebda.app/merchant-agreement/)
 - [Acceptable use](https://ebda.app/acceptable-use/)
 - [Refund and cancellation policy](https://ebda.app/refund/)
+- [Cookie notice](https://ebda.app/cookies/)
 - [Data deletion and export](https://ebda.app/legal/data-deletion/)
 - [Ebda Chat terms](https://ebda.app/legal/whatsapp-terms/)
 - [Ebda Chat privacy](https://ebda.app/legal/whatsapp-privacy/)

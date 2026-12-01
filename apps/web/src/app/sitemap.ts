@@ -105,7 +105,7 @@ async function resolveStoreByHost(host: string): Promise<StoreListEntry | null> 
 }
 
 /**
- * The legal pages a store really serves. Same source as the footer links (`resolveBottomBar` over the store's
+ * The merchant-switchable pages (the four policies and the About page) a store really serves. Same source as the footer links (`resolveBottomBar` over the store's
  * `disabledCmsSlugs`, plus `returns` off when the returns feature is known to be off): a page the merchant disabled
  * answers 410, so listing it would tell crawlers a dead URL exists.
  */
@@ -118,10 +118,12 @@ function legalPagesServed(tenant: StoreListEntry): Set<string> {
   if (bar.termsEnabled) served.add('/terms');
   if (bar.shippingEnabled) served.add('/shipping');
   if (bar.returnsEnabled && !returnsFeatureOff) served.add('/returns');
+  // About is a CMS page too (CmsPageContent slug="about"): switched off in /content it answers 410, same as the policies.
+  if (!tenant.disabledCmsSlugs?.includes('about')) served.add('/about');
   return served;
 }
 
-const LEGAL_PAGE_PATHS = new Set(['/privacy', '/terms', '/shipping', '/returns']);
+const LEGAL_PAGE_PATHS = new Set(['/privacy', '/terms', '/shipping', '/returns', '/about']);
 
 /**
  * Fetch a store's published products, paginated. The API hard-clamps

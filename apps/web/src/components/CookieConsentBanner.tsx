@@ -111,7 +111,7 @@ export function CookieConsentBanner() {
               text width; the two buttons share the rest equally. */}
           <div className="flex items-center gap-x-2 text-xs text-muted-foreground md:flex-shrink-0 md:gap-x-4 md:text-sm">
             <Link
-              href={storeUrl('/privacy')}
+              href={storeUrl('/cookies')}
               prefetch={false}
               className="inline-flex min-h-11 min-w-11 flex-none items-center underline hover:text-foreground"
             >

@@ -24,6 +24,7 @@ const PUBLIC = path.resolve(__dirname, '../../apps/marketing/public');
 const LEGAL_ALL = [
   ...LEGAL,
   'refund',
+  'cookies',
   'legal/data-deletion',
   'legal/whatsapp-terms',
   'legal/whatsapp-privacy',

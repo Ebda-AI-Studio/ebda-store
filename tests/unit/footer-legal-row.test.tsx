@@ -42,9 +42,13 @@ const base: FooterProps = {
   hidePoweredBy: true,
 };
 
-function legalHrefs(el: HTMLElement): string[] {
+/** The merchant-switchable policy links. The platform's cookie notice (LEGAL-FINAL-1130) is always last and has no toggle: see cookieHref. */
+function allLegalHrefs(el: HTMLElement): string[] {
   const row = el.querySelector('[data-footer-legal]');
   return row ? [...row.querySelectorAll('a')].map(a => a.getAttribute('href') ?? '') : [];
+}
+function legalHrefs(el: HTMLElement): string[] {
+  return allLegalHrefs(el).filter(h => !h.endsWith('/cookies'));
 }
 
 afterEach(() => {
@@ -57,6 +61,11 @@ describe.each(Object.entries(FOOTERS))('S-01: %s footer legal row', (_name, Foot
     const { container } = render(<Footer {...base} />);
     expect(legalHrefs(container)).toEqual(['/privacy', '/terms', '/shipping', '/returns']);
     expect(container.querySelector('[data-footer-legal]')!.textContent).toContain('© ');
+  });
+
+  it('always links the cookie notice, last, with no merchant toggle', () => {
+    const { container } = render(<Footer {...base} />);
+    expect(allLegalHrefs(container).at(-1)).toBe('/cookies');
   });
 
   it("paints in the skin's own footer-link ink, never the inherited body ink", () => {
