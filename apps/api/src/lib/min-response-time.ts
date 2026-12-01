@@ -34,8 +34,11 @@ export function createForgotPasswordClock(log: Log) {
     try {
       const min = floorMs();
       if (min <= 0) return;
-      let start = res.locals?.forgotPasswordClockStart;
-      if (typeof start !== 'number') {
+      const stamped = res.locals?.forgotPasswordClockStart;
+      let start: number;
+      if (typeof stamped === 'number') {
+        start = stamped;
+      } else {
         // The clock middleware must be FIRST in the route chain (a test pins it); if it is not, say so loudly.
         log.error(
           {},
