@@ -23,6 +23,7 @@ const PANELS = [
   'app/stores/[id]/tax/page.tsx',
   'app/stores/[id]/abandoned-carts/page.tsx',
   'app/stores/[id]/notifications/page.tsx',
+  'app/stores/[id]/tax/_components/TaxVerificationCard.tsx',
 ];
 
 describe('inline add/edit panels are registered with the unsaved-changes guard', () => {

@@ -39,6 +39,16 @@ export function isPanelCandidate(src: string): boolean {
     (FORM_STATE.test(src) || (src.match(/useState\(/g) ?? []).length >= 3)
   );
 }
+/**
+ * Third pattern (blind spot found on Tax > VAT registration): an inline CARD form, not a modal. A component
+ * that holds several typed text fields locally and saves them with apiPut/apiPost/apiPatch has no
+ * Modal/show flag, so the panel check never saw it.
+ */
+const API_SAVE = /\bapi(Put|Post|Patch)\s*(<[^()]*>)?\(/;
+const TEXT_STATE = /useState(<string>)?\(\s*(''|""|[\w.?]+\s*\?\?\s*'')/g;
+export function isCardForm(src: string): boolean {
+  return FIELD.test(src) && API_SAVE.test(src) && (src.match(TEXT_STATE) ?? []).length >= 2;
+}
 export function isGuarded(src: string): boolean {
   return GUARD.test(src);
 }
@@ -79,13 +89,28 @@ const EXEMPT: Record<string, string> = {
   'app/tax-verification/page.tsx': 'action dialog: one decision reason, submit or cancel',
   'app/stores/[id]/loyalty/_components/AwardPointsModal.tsx':
     'action dialog: points and a reason, submit or cancel',
+  'app/stores/[id]/orders/[orderId]/_components/ShipmentPickupPanel.tsx':
+    'action panel: schedule one pickup, submit or cancel',
   'app/stores/[id]/_components/AssistantModeCard.tsx':
     'confirm dialog for a mode choice, no typed text',
   'components/CommandPalette.tsx': 'search box, no form state worth keeping',
   'components/assistant/AssistantPanel.tsx': 'chat input, not an edit form',
 };
 
-const FOUND: Record<string, string> = {};
+const FOUND: Record<string, string> = {
+  'app/stores/[id]/payment-settings/_components/InstalmentsCard.tsx':
+    'inline settings card with typed fields: needs a loaded flag, then useInlineFormGuard (backlog)',
+  'app/onboarding/_components/PaymentStep.tsx':
+    'onboarding wizard step with typed fields: decide whether the wizard or the step owns the guard (backlog)',
+  'app/onboarding/_components/StoreStep.tsx':
+    'onboarding wizard step with typed fields: decide whether the wizard or the step owns the guard (backlog)',
+  'app/stores/[id]/products/[productId]/_components/Product3dModelCard.tsx':
+    'inline card with alt-text fields saved with the 3D model: needs a guard (backlog)',
+  'app/onboarding/_components/ProductStep.tsx':
+    'onboarding wizard step with typed fields: decide whether the wizard or the step owns the guard (backlog)',
+  'components/support/RequestForm.tsx':
+    'support request form: a typed message is lost on leave; needs useInlineFormGuard (backlog)',
+};
 
 /**
  * Second pattern (blind spot found on AffiliateCommissionForm): a CONTROLLED form component. It has fields and
@@ -138,7 +163,11 @@ const unguarded = walk(SRC)
     rel: path.relative(SRC, p).split(path.sep).join('/'),
     src: readFileSync(p, 'utf8'),
   }))
-  .filter(f => isPanelCandidate(f.src) && !isGuarded(f.src));
+  .filter(
+    f =>
+      (isPanelCandidate(f.src) || (isCardForm(f.src) && !/(^|\/)page\.tsx$/.test(f.rel))) &&
+      !isGuarded(f.src)
+  );
 
 describe('inline panel coverage: every panel with form state is registered with the guard', () => {
   it('has no unregistered panel outside the allowlists', () => {
@@ -175,6 +204,10 @@ describe('inline panel coverage: every panel with form state is registered with 
     expect(isGuarded(panel)).toBe(false);
     expect(isGuarded(`useInlineFormGuard(open, form);${panel}`)).toBe(true);
     expect(isPanelCandidate(`const [a]=useState(''); return <input/>`)).toBe(false);
+    // an inline card form with typed fields and an API save is caught too
+    const card = `const [t,setT]=useState(''); const [n,setN]=useState(p?.name ?? ''); apiPut(u,{t,n}); return <input/>`;
+    expect(isCardForm(card)).toBe(true);
+    expect(isCardForm(`const [t]=useState(''); apiPut(u); return <input/>`)).toBe(false);
   });
 
   it('detector self-test: a controlled form is caught unless the parent guards the value it passes', () => {
