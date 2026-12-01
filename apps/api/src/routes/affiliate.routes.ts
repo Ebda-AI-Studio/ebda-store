@@ -9,6 +9,7 @@ import { affiliateService } from '../services/affiliate.service';
 import { listAffiliateEvents } from '../services/affiliate-event.service';
 import { storeDb } from '../lib/repo-factory';
 import { idempotencyKeyOf } from '../lib/money-idempotency';
+import { affiliateReferralEventKind } from '../lib/affiliate-event-kind';
 import { tenantContext } from '../middleware/tenant-context';
 import { requireRecentLogin } from '../middleware/require-mfa';
 
@@ -338,7 +339,7 @@ router.get(
       const events: AffiliateEvent[] = [];
 
       for (const r of referrals) {
-        const kind = r.status === 'converted' ? 'referral.converted' : 'referral.clicked';
+        const kind = affiliateReferralEventKind(r.status);
         events.push({
           id: `ref-${r.id}`,
           at: (r.convertedAt ?? r.createdAt).toISOString(),

@@ -46,6 +46,16 @@ const EVENT_LABELS: Record<string, { en: string; ar: string; color: string }> = 
     ar: 'تحويل الإحالة (بيع)',
     color: 'bg-success/10 text-success-ink',
   },
+  'commission.credited': {
+    en: 'Commission credited',
+    ar: 'تم احتساب العمولة',
+    color: 'bg-success/10 text-success-ink',
+  },
+  'commission.reversed': {
+    en: 'Commission reversed (refund)',
+    ar: 'تم استرجاع العمولة (مرتجع)',
+    color: 'bg-warning/10 text-warning-ink',
+  },
   'payout.initiated': {
     en: 'Payout initiated',
     ar: 'بدء الدفع',
