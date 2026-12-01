@@ -169,7 +169,7 @@ export default function LoginClient() {
 
             {unverified && (
               <div className="mb-4">
-                <ResendVerification email={formData.email} />
+                <ResendVerification email={formData.email} signInLink={false} />
               </div>
             )}
 

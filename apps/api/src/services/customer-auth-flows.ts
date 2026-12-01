@@ -51,6 +51,15 @@ export interface DoCustomer {
 const rid = () => crypto.randomUUID();
 
 /**
+ * The resend answer for EVERY account state (enumeration defence): the same status and the same bytes whether the address is
+ * unknown, unverified, already verified or asked again too soon. Re-exported by auth.service for the route.
+ */
+export const GENERIC_RESEND_VERIFICATION_RESULT = {
+  success: true,
+  message: 'If an account exists with this email, a verification link has been sent.',
+} as const;
+
+/**
  * Ruling NZ-N9-1: TOTP is not ported to the StoreDO, so an account with it ON is refused everywhere a second factor would
  * be needed (login, passkey step-up / enrol / sign-in). A password reset does NOT clear MFA (by design), so the copy says to ask
  * the store, whose owner clears it, rather than to reset the password.
@@ -175,10 +184,16 @@ export const CustomerAuthFlows = {
     return { success: true, message: 'Email verified successfully' };
   },
 
+  /**
+   * ONE answer for every account state (unknown / unverified / already verified / asked again too soon): only the side effect
+   * differs (a new link for an unverified account past the resend gap; nothing otherwise). A distinct "already verified" body
+   * or a 429 only an existing account could earn told any caller which addresses hold an account at this store. The per-inbox
+   * and per-IP limiters on the route throttle all states alike.
+   */
   async resend(
     c: CustomerAuthClient,
     email: string
-  ): Promise<{ success: boolean; message: string }> {
+  ): Promise<typeof GENERIC_RESEND_VERIFICATION_RESULT> {
     const t = mintScopedToken(c.storeId);
     const r = await c.call<
       | { kind: 'none' }
@@ -200,20 +215,14 @@ export const CustomerAuthFlows = {
       rowId: rid(),
       expiresAt: Date.now() + EMAIL_VERIFICATION_EXPIRY_HOURS * 60 * 60 * 1000,
     });
-    if (r.kind === 'none')
-      return {
-        success: true,
-        message: 'If an account exists with this email, a verification link has been sent.',
-      };
-    if (r.kind === 'verified') return { success: true, message: 'Email is already verified' };
-    if (r.kind === 'recent')
-      throw new AppError(
-        429,
-        'TOO_MANY_REQUESTS',
-        'Please wait a few minutes before requesting another verification email'
+    // after the response, as register does: an awaited send made the one state that mails measurably slower
+    if (r.kind === 'issued')
+      cfWaitUntil(
+        sendVerification(c, t.token, r.user).catch(err =>
+          logger.error({ err, userId: r.user.id }, 'Failed to send verification email on resend')
+        )
       );
-    await sendVerification(c, t.token, r.user);
-    return { success: true, message: 'Verification email sent' };
+    return { ...GENERIC_RESEND_VERIFICATION_RESULT };
   },
 
   /** Mint the refresh row in the DO and sign the pair. The DO re-checks status + token version at issue time. */
