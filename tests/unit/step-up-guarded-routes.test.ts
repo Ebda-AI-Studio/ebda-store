@@ -346,6 +346,9 @@ describe('PUT /admin/users/:id: step-up only for a credential-class change', () 
   });
   it('a store-DO customer (nothing stored to compare) needs it for a status change, not for a name', () => {
     expect(adminUserEditNeedsStepUp({ status: 'inactive', storeId: 's1' }, null)).toBe(true);
-    expect(adminUserEditNeedsStepUp({ storeId: 's1' }, null)).toBe(false);
+    expect(adminUserEditNeedsStepUp({ firstName: 'S' }, null)).toBe(false);
+    // storeId is a tenant selector, never free
+    expect(adminUserEditNeedsStepUp({ storeId: 's1' }, null)).toBe(true);
+    expect(adminUserEditNeedsStepUp({ firstName: 'S', storeId: 's1' }, stored)).toBe(true);
   });
 });

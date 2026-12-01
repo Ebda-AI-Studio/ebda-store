@@ -26,11 +26,12 @@ export function isLoginRecent(authTime: number | null | undefined, nowMs = Date.
  * PUT /admin/users/:id: which edits are credential-class (need a recent sign-in) and which are not. ALLOW-LIST of the free
  * fields, so a field added later is guarded until someone decides otherwise. A field counts only when it would CHANGE the stored
  * value: the edit form re-sends the loaded e-mail, and an equal role/status is "no change" (never written, audited or revoked).
- * Free: first name, last name (and `storeId`, which only names which store a DO-served customer lives in). Everything else
+ * Free: first name, last name ONLY. `storeId` is NOT free: it picks which tenant a customer is read from / written in, so naming a
+ * store is a tenant-scope change like role or status. Everything else
  * (role, status, e-mail, phone, password, anything unknown) is sensitive. `existing` null (a customer that lives in its store's DO)
  * has nothing to compare against, so any present field except the free ones is sensitive.
  */
-const USER_EDIT_FREE_FIELDS: ReadonlySet<string> = new Set(['firstName', 'lastName', 'storeId']);
+const USER_EDIT_FREE_FIELDS: ReadonlySet<string> = new Set(['firstName', 'lastName']);
 
 export function adminUserEditNeedsStepUp(
   data: Record<string, unknown>,

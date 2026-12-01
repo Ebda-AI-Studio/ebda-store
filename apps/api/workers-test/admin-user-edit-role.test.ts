@@ -221,6 +221,8 @@ describe.skipIf(e.E2E_DB === '1')(
         { status: 'suspended' },
         { email: 'someone-else@exit-test.invalid' },
         { firstName: 'Nadia', status: 'inactive' },
+        // a tenant selector is not a free field: naming a store needs the step-up like role / status
+        { firstName: 'Nadia', storeId: '00000000-0000-4000-8000-000000000001' },
       ]) {
         const res = await putStale(staffId, body);
         expect(res.status, JSON.stringify(body)).toBe(403);

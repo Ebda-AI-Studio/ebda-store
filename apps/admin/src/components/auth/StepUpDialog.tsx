@@ -203,7 +203,7 @@ export function StepUpDialog() {
               required
               value={password}
               onChange={e => setPassword(e.target.value)}
-              className="mt-1"
+              className="mt-1 h-11"
             />
           </div>
         )}
@@ -222,16 +222,18 @@ export function StepUpDialog() {
               required
               value={code}
               onChange={e => setCode(e.target.value)}
-              className="mt-1 text-center"
+              className="mt-1 h-11 text-center"
               maxLength={10}
             />
           </div>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
+        {/* Phone: the main action on top, full width (one-handed); from sm: a right-aligned row. Every control is h-11+ (Button lg = 48 px). */}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
           <Button
             type="button"
             variant="outline"
             size="lg"
+            className="w-full sm:w-auto"
             disabled={busy}
             onClick={() => close('cancelled')}
           >
@@ -242,6 +244,7 @@ export function StepUpDialog() {
               type="button"
               variant="ghost"
               size="lg"
+              className="w-full sm:w-auto"
               disabled={busy}
               onClick={() => setMode('passkey')}
             >
@@ -253,6 +256,7 @@ export function StepUpDialog() {
               type="button"
               variant="ghost"
               size="lg"
+              className="w-full sm:w-auto"
               disabled={busy}
               onClick={() => setMode('password')}
             >
@@ -263,6 +267,7 @@ export function StepUpDialog() {
             <Button
               type="button"
               size="lg"
+              className="w-full sm:w-auto"
               disabled={busy || mode === 'checking'}
               onClick={confirmWithPasskey}
             >
@@ -270,7 +275,7 @@ export function StepUpDialog() {
             </Button>
           )}
           {!passkeyOnly && mode === 'password' && (
-            <Button type="submit" size="lg" disabled={busy}>
+            <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={busy}>
               {busy ? t('confirming') : t('confirm')}
             </Button>
           )}
