@@ -85,12 +85,7 @@ const EXEMPT: Record<string, string> = {
   'components/assistant/AssistantPanel.tsx': 'chat input, not an edit form',
 };
 
-const FOUND: Record<string, string> = {
-  'app/stores/[id]/abandoned-carts/_components/RecoveryCampaignForm.tsx':
-    'controlled form: the page needs useInlineFormGuard on config and a saveConfig that reports success (backlog)',
-  'app/stores/[id]/notifications/_components/SmsChannelCard.tsx':
-    'controlled form: credentials typed in the page state, needs a guard on configs.sms with markClean per channel save (backlog)',
-};
+const FOUND: Record<string, string> = {};
 
 /**
  * Second pattern (blind spot found on AffiliateCommissionForm): a CONTROLLED form component. It has fields and
@@ -118,8 +113,8 @@ export function parentGuardsValue(parent: string, name: string): boolean {
   if (!guardArgs) return false;
   const tags = [...parent.matchAll(new RegExp(`<${name}\\b([\\s\\S]*?)/>`, 'g'))];
   return tags.some(t =>
-    [...t[1].matchAll(/\b(?!on[A-Z])\w+=\{(\w+)\}/g)].some(v =>
-      new RegExp(`\\b${v[1]}\\b`).test(guardArgs)
+    [...t[1].matchAll(/\b(?!on[A-Z])\w+=\{([\w.]+)\}/g)].some(v =>
+      new RegExp(`\\b${v[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(guardArgs)
     )
   );
 }
@@ -195,5 +190,12 @@ describe('inline panel coverage: every panel with form state is registered with 
     expect(
       parentGuardsValue(`useInlineFormGuard(!loading, config);\n${jsx}`, 'CommissionForm')
     ).toBe(true);
+    const member = `<SmsCard config={configs.sms} onSave={s} />`;
+    expect(
+      parentGuardsValue(`useInlineFormGuard(ok, configs.sms, id);\n${member}`, 'SmsCard')
+    ).toBe(true);
+    expect(
+      parentGuardsValue(`useInlineFormGuard(ok, configs.push, id);\n${member}`, 'SmsCard')
+    ).toBe(false);
   });
 });
