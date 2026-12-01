@@ -25,9 +25,14 @@ export default defineConfig(async () => {
           // N-9: envelope key for the encrypted customer-credential backup (test value only)
           bindings: {
             CUSTOMER_AUTH_BACKUP_KEY: Buffer.alloc(32, 7).toString('base64'),
+            // the saved-card token is stored encrypted (addon-renewal-d1.test.ts); test value only
+            ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000',
             TEST_PLATFORM_MIGRATIONS: platformMigrations,
           },
-          durableObjects: { STORE_DO: { className: 'StoreDO', useSQLite: true } },
+          durableObjects: {
+            STORE_DO: { className: 'StoreDO', useSQLite: true },
+            AUTH_STATE: { className: 'AuthState', useSQLite: true },
+          },
           r2Buckets: ['STORE_BACKUPS', 'MEDIA_BUCKET', 'CI_BUCKET'],
           d1Databases: ['PLATFORM_DB', 'IDENTITY_DB', 'RESTORE_DB'],
           kvNamespaces: ['KV_CACHE'],
