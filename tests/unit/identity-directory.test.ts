@@ -70,7 +70,7 @@ describe('sendCodeMail', () => {
     code: '123456',
     language: 'ar' as const,
     firstName: 'Nora',
-    ttlMinutes: 30,
+    ttlMinutes: 10,
   };
 
   it('carries the code and the url-encoded address in the admin verify link', async () => {
@@ -84,6 +84,11 @@ describe('sendCodeMail', () => {
       'ar',
       true
     );
+  });
+
+  it('says minutes, not hours, for a verify code under an hour (the copy must match the 10 minute TTL)', async () => {
+    await sendCodeMail({ ...base, kind: 'email_verify' });
+    expect(sendVerification.mock.calls[0][0]).toMatchObject({ expiresInMinutes: 10 });
   });
 
   it('uses the reset template and the 15 minute ttl for a password reset', async () => {
