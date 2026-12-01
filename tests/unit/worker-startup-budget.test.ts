@@ -118,7 +118,8 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
 });
 
 describe('storefront (web) Worker budget, Ruling WEB-COLD-3', () => {
-  const after = { startupCpuMs: 38.6, bundleBytes: 16_070_960, bundleGzipBytes: 3_221_014 };
+  // The merged-head CI reading of PR #1251 (utf8 output): the slimmed bundle must fit the ceilings set from it.
+  const after = { startupCpuMs: 38.6, bundleBytes: 15_771_378, bundleGzipBytes: 3_233_863 };
   it('the slimmed bundle passes', () => {
     expect(budgetProblems(after, webBudget)).toEqual([]);
   });
