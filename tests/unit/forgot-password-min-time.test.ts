@@ -127,4 +127,21 @@ describe('POST /auth/forgot-password: a fixed minimum response time (register ro
     h.foundMs = 120;
     expect(found).toBeGreaterThanOrEqual(145);
   });
+
+  it('a limiter 429 is held to the same floor as the generic answer', async () => {
+    process.env.FORGOT_PASSWORD_MIN_MS = '200';
+    const { clock } = chain();
+    const sent: Array<{ at: number; status: number }> = [];
+    const res: any = { locals: {}, statusCode: 200 };
+    res.status = (s: number) => ((res.statusCode = s), res);
+    res.send = () => (sent.push({ at: performance.now(), status: res.statusCode }), res);
+    res.json = res.send;
+    const t0 = performance.now();
+    await new Promise<void>(r => clock({ body: {} }, res, r));
+    res.status(429).send('Too many requests'); // what a limiter does, immediately
+    expect(sent).toHaveLength(0); // held, not sent yet
+    await new Promise(r => setTimeout(r, 260));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.at - t0).toBeGreaterThanOrEqual(195);
+  });
 });

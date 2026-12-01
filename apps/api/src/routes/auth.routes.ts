@@ -1318,6 +1318,8 @@ router.post(
         next(error);
         return;
       }
+      // Row 765: held to the floor like every other generic answer (a store id the guard cannot resolve must not answer faster).
+      await holdUntilMinimum(res);
       res.json({
         success: true,
         data: { message: 'If an account exists with this email, a reset link has been sent.' },

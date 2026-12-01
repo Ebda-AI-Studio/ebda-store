@@ -23,9 +23,22 @@ function forgotPasswordMinMs(): number {
   return Number.isFinite(n) && n >= 0 ? n : FORGOT_PASSWORD_MIN_MS;
 }
 
-/** Route middleware: stamps the request clock. Put it FIRST in the chain, before the rate limiters. */
+/**
+ * Route middleware: stamps the request clock. Put it FIRST in the chain, before the rate limiters. A limiter's own 429 is held
+ * to the same floor: an answer that arrives early for a limited address must not tell a caller anything the generic answer
+ * does not (the limiters key on the address, so how fast the refusal comes back must not depend on it either).
+ */
 export function startResponseClock(_req: Request, res: Response, next: NextFunction): void {
   res.locals.responseClockStart = Date.now();
+  for (const method of ['json', 'send'] as const) {
+    if (typeof res[method] !== 'function') continue;
+    const original = res[method].bind(res) as (body?: unknown) => Response;
+    (res as unknown as Record<string, unknown>)[method] = (body?: unknown) => {
+      if (res.statusCode !== 429) return original(body);
+      void holdUntilMinimum(res).then(() => original(body));
+      return res;
+    };
+  }
   next();
 }
 

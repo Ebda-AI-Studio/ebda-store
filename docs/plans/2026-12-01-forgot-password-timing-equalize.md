@@ -15,6 +15,9 @@ After #1260 the platform path (no store, Postgres removed) does the same work fo
 
 `lib/min-response-time.ts`: the response clock starts in a first middleware (before the limiters, which are part of the difference); the generic answer is held until `FORGOT_PASSWORD_MIN_MS` (2000 ms) since then. The ruling suggested ~1.2 s, but the measured unknown tail is ~1.7 s and a floor below the tail leaves the tail visible, so the floor is 2 s. The wait is a timer (I/O time, not CPU). Work slower than the floor is not cut short, so a tail above 2 s stays visible (to be re-measured live after deploy).
 
+Also held: a limiter's own 429 (the clock middleware defers `json`/`send` while the status is 429; a refusal that arrives early for a limited address must not tell a caller anything) and the generic 200 of the demo-guard failure path (an unresolvable store id answered faster than the rest: seen on workerd). Cost: a flooded caller's refused requests each hold a timer for 2 s (I/O wait, no CPU).
+
 ## Tests
 
 `tests/unit/forgot-password-min-time.test.ts`: control (floor off: found visibly slower), floor on (no sample under the floor, medians within 25 ms), slower work not cut short. `forgot-password-timing.test.ts` sets the floor to 0 (it tests the audit write).
+`apps/api/workers-test/forgot-password-floor.test.ts` (workerd, M11): found DO customer, unknown address on that store, store-less address all >= floor with the same body; a real limiter 429 >= floor. Mutations: removing the holds turns 2 of 3 red, neutering the 429 hold turns the 429 case red.
