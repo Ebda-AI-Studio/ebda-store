@@ -87,7 +87,11 @@ import {
 } from '../lib/customer-auth';
 import { doStoreIdList, hasStoresOnBackend, storeDo } from '../lib/store-backend';
 import { scrubOrEnqueue } from '../lib/customer-pg-scrub';
-import { CustomerAuthFlows, type DoCustomer } from './customer-auth-flows';
+import {
+  CustomerAuthFlows,
+  GENERIC_RESEND_VERIFICATION_RESULT,
+  type DoCustomer,
+} from './customer-auth-flows';
 import { verifyRefreshJwt } from '../middleware/security';
 
 interface TokenPayload {
@@ -118,10 +122,7 @@ interface AuthTokens {
  * while an unknown-but-valid email produced this 200, the enumeration oracle
  * this fix closes would simply reappear from a different angle (FM-5).
  */
-export const GENERIC_RESEND_VERIFICATION_RESULT = {
-  success: true,
-  message: 'If an account exists with this email, a verification link has been sent.',
-} as const;
+export { GENERIC_RESEND_VERIFICATION_RESULT };
 
 /** Password-reset link lifetime (minutes): the shared constant, see @ebda/shared auth-policy. */
 export const RESET_TOKEN_TTL_MINUTES = PASSWORD_RESET_TTL_MINUTES;
@@ -809,8 +810,9 @@ export class AuthService {
       return { ...GENERIC_RESEND_VERIFICATION_RESULT };
     }
 
+    // Enumeration defence: an already-verified account gets the same bytes as an unknown address (nothing is sent).
     if (user.emailVerified) {
-      return { success: true, message: 'Email is already verified' };
+      return { ...GENERIC_RESEND_VERIFICATION_RESULT };
     }
 
     // Check if there's a recent verification token (within last 2 minutes) to prevent spam
@@ -824,12 +826,9 @@ export class AuthService {
       })
     );
 
+    // Too soon: the same answer again (a 429 only an existing account could earn was an existence oracle); nothing is sent.
     if (recentToken) {
-      throw new AppError(
-        429,
-        'TOO_MANY_REQUESTS',
-        'Please wait a few minutes before requesting another verification email'
-      );
+      return { ...GENERIC_RESEND_VERIFICATION_RESULT };
     }
 
     // Send new verification email — forward storeId and language so the branded
@@ -842,7 +841,7 @@ export class AuthService {
       (user.language as 'en' | 'ar' | undefined) ?? undefined
     );
 
-    return { success: true, message: 'Verification email sent' };
+    return { ...GENERIC_RESEND_VERIFICATION_RESULT };
   }
 
   static async login(email: string, password: string, ip?: string, storeId: string | null = null) {
