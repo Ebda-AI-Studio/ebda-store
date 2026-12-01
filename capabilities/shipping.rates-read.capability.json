@@ -7,7 +7,7 @@
   "titleAr": "اسعار الشحن الحالية",
   "titleEn": "Current delivery rates: fee per governorate/area and free-shipping thresholds",
   "screens": ["/stores/[id]/shipping"],
-  "api": ["GET .../shipping/area-rates"],
+  "api": [],
   "mcpTool": null,
   "planGate": null,
   "roles": ["owner", "super_admin"],
