@@ -23,7 +23,12 @@ import {
   updateIdentityProfile,
 } from '../lib/identity-client';
 import { AuthService } from '../services/auth.service';
-import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
+import {
+  assertRecentLogin,
+  requireMfaEnrolled,
+  requireRecentLogin,
+} from '../middleware/require-mfa';
+import { adminUserEditNeedsStepUp } from '../lib/step-up';
 import { requireRole } from '../middleware/rbac';
 import { bustStoreCaches } from '../services/store.service';
 import { featureService } from '../services/feature.service';
@@ -1440,7 +1445,8 @@ router.get(
 router.put(
   '/users/:id',
   requireRole('super_admin'),
-  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
+  // Step-up (AUTH-PASSKEY-1 / TEN-4) is asked INSIDE the handler, only for a credential-class change (role, status, e-mail,
+  // phone, password): a first/last-name edit needs no recent sign-in (adminUserEditNeedsStepUp).
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -1449,7 +1455,9 @@ router.put(
         lastName: z.string().min(1).max(100).optional(),
         email: z.string().email().max(255).optional(),
         phone: phoneClearableSchema.optional().nullable(),
-        role: z.enum(['super_admin', 'store_admin', 'customer']).optional(),
+        // `staff` is accepted only as an echo of the user's CURRENT role (a staff member is granted by a store invitation,
+        // never by this endpoint); it is refused below when it would be a change.
+        role: z.enum(['super_admin', 'store_admin', 'customer', 'staff']).optional(),
         status: z.enum(['active', 'inactive', 'suspended']).optional(),
         password: z.string().min(8).max(255).optional(),
         // N-9: names the store of a customer that exists only in its StoreDO (no Postgres row to find)
@@ -1480,6 +1488,8 @@ router.put(
         : await asPlatformOperator(req.user!.userId, () =>
             prisma.user.findUnique({ where: { id } })
           );
+      // Before ANY write (including the store-DO customer branch): a sensitive change needs a recent sign-in, server-enforced.
+      if (adminUserEditNeedsStepUp(data, existing)) assertRecentLogin(req);
       if (!existing && data.storeId) {
         const doRoute = await customerAuthRoute(data.storeId, { write: true });
         const profile =
@@ -1526,6 +1536,21 @@ router.put(
         res.status(404).json({
           success: false,
           error: { code: 'NOT_FOUND', message: 'User not found' },
+        });
+        return;
+      }
+
+      // An absent `role` is "no change", and so is a `role` equal to the stored one: an edit of another field must never
+      // write a role (nor a role-change audit row, nor a session revocation). Any other role is a real change.
+      if (data.role !== undefined && data.role === existing.role) delete data.role;
+      if (data.role === 'staff') {
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'STAFF_ROLE_VIA_INVITE',
+            message:
+              'A staff member is added to a store by its owner through an invitation, not by changing a role here.',
+          },
         });
         return;
       }
