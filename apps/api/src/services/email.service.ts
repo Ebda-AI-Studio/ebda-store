@@ -143,6 +143,11 @@ export interface EmailStoreContext {
   preheader?: string;
 }
 
+/** The en / ar variant by an explicit branch, never a computed member call on a caller-supplied key. */
+function byLang<T>(m: { en: T; ar: T }, lang: 'en' | 'ar'): T {
+  return lang === 'ar' ? m.ar : m.en;
+}
+
 /** Hidden preheader + filler so the client does not pull body text into the preview after it. Empty when none is given. */
 function emailPreheader(text: string | undefined): string {
   if (!text) return '';
@@ -879,7 +884,7 @@ export class EmailService {
     const mail = { ...rest, resetUrl: storefrontAuthLink(store, lang, resetPath) };
     const subject = passwordResetTemplate.subject[lang](mail, store.name);
     const content = passwordResetTemplate[lang](mail, store.name);
-    const preheader = passwordResetTemplate.preheader[lang](store.name);
+    const preheader = byLang(passwordResetTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
       subject,
@@ -928,7 +933,7 @@ export class EmailService {
       );
     const subject = welcomeTemplate.subject[lang](data, store.name);
     const content = welcomeTemplate[lang](data, store.name, storefrontBase(store, lang));
-    const preheader = welcomeTemplate.preheader[lang](store.name);
+    const preheader = byLang(welcomeTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
       subject,
@@ -968,7 +973,7 @@ export class EmailService {
     const mail = { ...rest, verificationUrl: storefrontAuthLink(store, lang, verificationPath) };
     const subject = emailVerificationTemplate.subject[lang](mail, store.name);
     const content = emailVerificationTemplate[lang](mail, store.name);
-    const preheader = emailVerificationTemplate.preheader[lang](store.name);
+    const preheader = byLang(emailVerificationTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
       subject,
@@ -1010,7 +1015,7 @@ export class EmailService {
       store.name,
       storefrontBase(store, lang)
     );
-    const preheader = duplicateRegistrationTemplate.preheader[lang](store.name);
+    const preheader = byLang(duplicateRegistrationTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
       subject,
@@ -1047,7 +1052,7 @@ export class EmailService {
       );
     const subject = resendVerificationTemplate.subject[lang](data, store.name);
     const content = resendVerificationTemplate[lang](data, store.name);
-    const preheader = resendVerificationTemplate.preheader[lang](store.name);
+    const preheader = byLang(resendVerificationTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
       subject,
