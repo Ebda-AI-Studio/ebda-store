@@ -599,93 +599,90 @@ html[lang='en'] .wm-name {
   flex-wrap: wrap;
   margin: 0;
 }
-.hero .actions {
-  justify-content: center;
-}
-
-/* hero (MKT-10): the headline, one primary action and a link to the looks. The phones live in #looks. */
+/* hero (design v2): flat on the cream canvas, copy then ONE real storefront crop; no phone, no chips */
 .hero {
-  /* no phone any more (MKT-10): the story starts right under the calls to action */
-  padding-block: clamp(24px, 4.5vw, 64px) clamp(8px, 2vw, 24px);
+  padding-block: clamp(32px, 5vw, 72px) clamp(24px, 3vw, 40px);
 }
 .hero-inner {
   display: grid;
-  justify-items: center;
-  text-align: center;
+  gap: 32px;
+  align-items: center;
 }
 .hero h1 {
-  font-size: clamp(2.5rem, 7vw, 4.6rem);
+  font-size: clamp(2rem, 4.4vw, 3.5rem);
   font-weight: 600;
-  line-height: 1.12;
-  letter-spacing: -0.03em;
-  max-width: 16ch;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  max-width: 20ch;
   margin: 0 0 20px;
   text-wrap: balance;
 }
 html[lang='ar'] .hero h1 {
   letter-spacing: 0;
-  line-height: 1.4;
-}
-.hero-saving {
-  margin: -14px 0 28px;
-  max-width: 46ch;
-  color: var(--muted);
-  font-size: 0.95rem;
-  line-height: 1.65;
+  line-height: 1.3;
 }
 .hero-sub {
-  font-size: clamp(1.1rem, 2.4vw, 1.35rem);
+  font-size: clamp(1.05rem, 2vw, 1.25rem);
   color: var(--muted);
   line-height: 1.6;
   margin: 0 0 28px;
   max-width: 46ch;
 }
-.hero-visual {
-  display: none;
+.hero .actions {
+  margin-bottom: 36px;
 }
-/* From 900px the hero is two columns: copy on the start side, the finished store in a phone on the end side, so the
-   product is in the first screen and the side bands are used. Below 900px it stays the centred single column. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.facts > div {
+  padding: 14px 16px 0;
+  padding-inline-start: 0;
+}
+.facts > div + div {
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--line);
+}
+.facts dt {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+.facts dd {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
 @media (min-width: 900px) {
-  .hero {
-    padding-block: clamp(20px, 3vw, 44px) clamp(16px, 2.5vw, 40px);
-  }
   .hero-inner {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
     gap: clamp(24px, 5vw, 96px);
-    align-items: center;
-    justify-items: stretch;
-    text-align: start;
-  }
-  .hero .actions {
-    justify-content: flex-start;
   }
   .hero h1 {
-    font-size: clamp(2.6rem, 4.6vw, 4.4rem);
-    max-width: 13ch;
+    font-size: clamp(2.5rem, 3.6vw, 3.5rem);
   }
-  .hero-sub,
-  .hero-saving {
-    max-width: 52ch;
-  }
-  .hero-visual {
-    display: grid;
-    align-items: center;
-    justify-items: start; /* the phone sits next to the copy, not stranded at the far edge of its column */
-    padding-inline-start: clamp(0px, 3vw, 48px);
-  }
-  .hero-phone {
-    --w: min(300px, calc((100svh - 190px) / 2.07));
+}
+html[lang='en'] .hero h1 {
+  max-width: 22ch;
+}
+@media (min-width: 900px) {
+  html[lang='en'] .hero h1 {
+    font-size: clamp(2.25rem, 3.1vw, 2.75rem);
+    max-width: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   .hero h1,
   .hero-sub,
-  .hero-saving,
   .hero .actions {
     animation: rise 0.9s var(--ease) both;
   }
-  .hero-sub,
-  .hero-saving {
+  .hero-sub {
     animation-delay: 0.08s;
   }
   .hero .actions {
@@ -842,7 +839,7 @@ html[lang='ar'] .hero-sub {
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
   .story {
     --p: 0;
-    height: 400vh;
+    height: max(140vh, 1200px); /* approved audit S8: ~1,200px for the four steps (was 260vh) */
   }
   .story-sticky {
     position: sticky;
@@ -955,7 +952,8 @@ html[lang='ar'] .story h2 {
   --t: 0.67;
 }
 .story-frame:not([data-f='1']) {
-  opacity: clamp(0, calc((var(--p) - var(--t)) / 0.06), 1);
+  /* never exactly 0: a layer at 1% is invisible but is painted and decoded up front, so the first crossfade to it is a pure composite */
+  opacity: clamp(0.01, calc((var(--p) - var(--t)) / 0.06), 1);
   will-change: opacity;
 }
 .story-frame img,
@@ -1003,14 +1001,22 @@ html[lang='ar'] .story h2 {
   gap: 0.7em;
   padding: 0.7em 0.8em;
   border-radius: 1.2em;
-  background: rgba(28, 28, 30, 0.84);
-  backdrop-filter: blur(16px) saturate(1.4);
+  background: rgba(
+    28,
+    28,
+    30,
+    0.96
+  ); /* opaque enough that no backdrop blur is needed: a blur re-rasterised every scroll tick (51-60ms long task at 4x CPU throttle) */
   color: #fff;
   line-height: 1.3;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12); /* no big blurred shadow: it was re-rasterised on every toast step */
+  contain: layout paint;
   /* each arrives a beat after the one before it, driven by --p like everything else */
   transform: translateY(calc((1 - var(--tt)) * -140%)) scale(calc(0.96 + 0.04 * var(--tt)));
-  opacity: var(--tt);
+  opacity: max(
+    0.01,
+    var(--tt)
+  ); /* painted up front at 1% (see .story-frame), so a toast arriving is a composite, not a first raster */
   will-change: transform, opacity;
 }
 .toast-mark {
@@ -1018,8 +1024,16 @@ html[lang='ar'] .story h2 {
   width: 2.3em;
   height: 2.3em;
   border-radius: 0.65em;
-  background: radial-gradient(circle at 50% 60%, var(--lift) 0 22%, transparent 23%), var(--night);
+  position: relative;
+  background: var(--night);
   box-shadow: inset 0 0 0 1px rgba(203, 168, 115, 0.6);
+}
+.toast-mark::after {
+  content: '';
+  position: absolute;
+  inset: 38% 28% 20%;
+  border-radius: 50%;
+  background: var(--lift);
 }
 .story-toast strong,
 .story-toast span span {
@@ -1081,6 +1095,10 @@ html[lang='ar'] .story h2 {
   /* off-screen until scrolled near: skips style/layout of the inlined first template at load */
   content-visibility: auto;
   contain-intrinsic-size: auto 1700px;
+}
+.looks[data-warm] {
+  content-visibility: visible;
+  contain: paint; /* what `auto` implies: keeps the RTL phone scroller from widening the page once it is laid out early */
 }
 .looks-tabs {
   display: flex;
@@ -1334,20 +1352,19 @@ html[lang='ar'] .story h2 {
   padding: 0;
   margin: 0 0 clamp(36px, 5vw, 56px);
   display: grid;
-  gap: 20px;
+  gap: 1px; /* hairline grid: the gap shows the container's line colour */
+  background: var(--line);
+  border: 1px solid var(--line);
 }
 @media (min-width: 900px) {
   .fx {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
   }
 }
 .fx-card {
   display: grid;
   grid-template-rows: auto 1fr;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: var(--panel);
+  background: var(--canvas);
   overflow: hidden;
 }
 .fx-visual {
@@ -1375,10 +1392,9 @@ html[lang='ar'] .story h2 {
   background: #fff;
   color: #141414;
   border: 1px solid #dcdede;
-  border-radius: 12px;
+  border-radius: 6px;
   font-size: 0.8125rem;
   line-height: 1.5;
-  box-shadow: 0 10px 24px -18px rgba(18, 19, 20, 0.45);
 }
 .fx-editor {
   grid-template-columns: 9.5rem minmax(0, 1fr);
@@ -1422,7 +1438,7 @@ html[lang='ar'] .story h2 {
   width: 8px;
   height: 12px;
   flex: none;
-  background: radial-gradient(circle, #868b8c 1.2px, transparent 1.6px) 0 0 / 4px 4px;
+  border-inline: 2px solid #868b8c;
 }
 .fx-dots {
   display: flex;
@@ -1441,7 +1457,7 @@ html[lang='ar'] .story h2 {
 .fx-preview {
   position: relative;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 6px;
   border: 1px solid #dcdede;
   background: #fff;
 }
@@ -1490,7 +1506,6 @@ html[lang='ar'] .story h2 {
   padding: 10px 14px;
   max-width: 17rem;
   justify-self: end;
-  box-shadow: 0 14px 28px -16px rgba(18, 19, 20, 0.55);
 }
 .fx-push-mark {
   flex: none;
@@ -1510,16 +1525,26 @@ html[lang='ar'] .story h2 {
   padding: 0;
   margin: 0;
   display: grid;
-  column-gap: 64px;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
 }
 @media (min-width: 760px) {
   .feature-list {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (min-width: 1040px) {
+  .feature-list {
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 .feature-list li {
-  padding-block: 22px;
-  border-top: 1px solid var(--line);
+  padding: 24px;
+  background: var(--canvas);
+}
+.feature-list + .lead {
+  margin-top: 40px;
 }
 .feature-list h3 {
   font-size: 1.3rem;
@@ -1566,8 +1591,8 @@ html[lang='ar'] .story h2 {
   gap: 4px;
   padding: 32px 28px 26px;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--panel);
+  border-radius: 6px;
+  background: transparent;
   overflow: hidden;
   transition: border-color 0.4s var(--ease);
 }
@@ -1576,7 +1601,7 @@ html[lang='ar'] .story h2 {
   border-color: var(--fg);
 }
 .plan[data-plan='growth'] {
-  border: 2px solid var(--gold);
+  border-color: var(--fg);
   padding-block: 44px 34px;
 }
 .plan-flag {
@@ -1586,8 +1611,8 @@ html[lang='ar'] .story h2 {
   font-size: 0.8rem;
   color: var(--night);
   background: var(--gold);
-  border-radius: 999px;
-  padding: 2px 12px;
+  border-radius: 3px;
+  padding: 2px 10px;
   font-weight: 600;
 }
 .plan h3 {
@@ -1630,11 +1655,10 @@ html[lang='ar'] .price {
   content: '';
   position: absolute;
   inset-inline-start: 0;
-  top: 0.75em;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--gold);
+  top: 0.8em;
+  width: 8px;
+  height: 1px;
+  background: var(--fg);
 }
 .plan .btn {
   margin-top: auto;
@@ -1658,8 +1682,8 @@ html[lang='ar'] .price {
   margin: 0 0 16px;
   padding: 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--panel);
+  border-radius: 6px;
+  background: transparent;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
 }
@@ -1680,7 +1704,7 @@ html[lang='ar'] .price {
   place-items: center;
   min-height: 44px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-weight: 600;
   text-align: center;
   color: var(--muted);
@@ -1698,16 +1722,9 @@ html[lang='ar'] .price {
   .plan-pick {
     display: grid;
   }
-  /* one plan card at a time; the checked radio picks it (growth is checked in the markup) */
-  .plans-wrap .plan {
-    display: none;
-  }
-  .plans-wrap:has(#pick-basic:checked) .plan[data-plan='basic'],
-  .plans-wrap:has(#pick-growth:checked) .plan[data-plan='growth'],
-  .plans-wrap:has(#pick-business:checked) .plan[data-plan='business'] {
-    display: flex;
-  }
-  .plan[data-plan='growth'] {
+  /* three stacked cards, Growth first (design v2.1 B5: a tab switcher hides two of the three prices) */
+  .plans-wrap .plan[data-plan='growth'] {
+    order: -1;
     padding-block: 44px 28px;
   }
 }
@@ -2787,7 +2804,7 @@ html[lang='ar'] :is(p, li, dd, figcaption, summary) {
 html[lang='ar'] :is(h1, h2, h3, .lead) {
   text-wrap: balance;
 }
-html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .hero-saving, .page-sec p, .faq p) {
+html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .faq p) {
   max-width: min(100%, 62ch);
 }
 
@@ -3241,50 +3258,258 @@ html[lang='ar'] .sh-h2 {
 .explore {
   margin-block: 2rem 0;
   text-align: start;
-  border-top: 1px solid var(--line);
-}
-/* two hairline rows (DESIGN v2.1 C3): a label, then 14px ink links; no pills, no underline until hover */
-.explore-row {
-  display: grid;
-  grid-template-columns: 9rem 1fr;
-  gap: 0.25rem 1.5rem;
-  align-items: baseline;
-  padding-block: 0.75rem;
-  border-bottom: 1px solid var(--line);
 }
 .explore h3 {
-  font-size: 0.875rem;
-  font-weight: 600;
-  margin: 0;
-  color: var(--muted);
+  margin: 1rem 0 0.5rem;
+  font-size: 1.125rem;
 }
 .explore ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--space-3);
   list-style: none;
   margin: 0;
   padding: 0;
 }
+/* approved audit S10: «متجر لكل نوع نشاط» and «قارن» are two visible rows of cards, not 12px text links */
 .explore a {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  min-height: 44px;
-  font-size: 0.875rem;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
   color: var(--fg);
+  font-weight: 500;
+  line-height: 1.5;
   text-decoration: none;
 }
 .explore a:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  border-color: var(--line-strong);
 }
-@media (max-width: 640px) {
-  .explore-row {
-    grid-template-columns: 1fr;
+
+/* ---------- /store payment/shipping strip (designer M1) ---------- */
+.strip {
+  border-block: 1px solid var(--line);
+  padding-block: 20px;
+}
+.strip-label {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.strip-logos {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 12px;
+}
+.strip-logos img {
+  display: block;
+  height: 28px;
+  width: 96px; /* a fixed box, the logo contained inside: no layout shift when the images arrive */
+  object-fit: contain;
+  object-position: center;
+  opacity: 0.85;
+}
+.strip .muted {
+  margin: 0;
+}
+
+/* ---------- sticky mobile CTA (designer M1): below 900px only, after the hero ---------- */
+.sticky-cta {
+  display: none;
+}
+@media (max-width: 899px) {
+  .sticky-cta {
+    display: block;
+    position: fixed;
+    inset-inline: 16px;
+    /* docks above the cookie bar (it publishes its height as --ebda-consent-h while shown), never over it */
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--ebda-consent-h, 0px));
+    z-index: 40;
+    transform: translateY(140%);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform 0.3s var(--ease),
+      opacity 0.3s var(--ease);
   }
-  .explore ul {
-    gap: 0 1.25rem;
+  .sticky-cta[data-show='true'] {
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
   }
+  .sticky-cta .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sticky-cta {
+    transition: none;
+  }
+}
+
+/* ---------- AI band (design v2): flat night band, the timeline beside a short heading ---------- */
+.ainative .section h2,
+.ainative h2 {
+  margin-bottom: 16px;
+}
+.ainative .lead {
+  margin-bottom: 0;
+}
+.pricing-saving {
+  max-width: 62ch;
+  margin: 0 0 32px;
+  color: var(--fg);
+  line-height: 1.7;
+}
+.ai-more {
+  margin-top: 8px;
+}
+/* AI tiles (approved audit S4): three before / after cards on the night band, hairline, no shadow, no gradient */
+.ai-tiles {
+  list-style: none;
+  margin: var(--space-6) 0 var(--space-3);
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+@media (min-width: 900px) {
+  .ai-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.ai-tiles > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+.ai-tiles h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.ai-ba {
+  display: grid;
+  gap: var(--space-3);
+}
+.ai-before,
+.ai-after {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+}
+.ai-before {
+  border: 1px dashed var(--line-strong);
+  color: var(--muted);
+}
+.ai-after {
+  border: 1px solid var(--gold);
+  color: var(--fg);
+}
+.ai-before p,
+.ai-after p {
+  margin: 0;
+  line-height: 1.6;
+}
+.ai-tag {
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--muted);
+}
+.ai-after .ai-tag {
+  color: var(--accent-text);
+}
+.ai-note {
+  margin: 0 0 var(--space-3);
+}
+.ai-more > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* ---------- scroll motion (Ahmad 2026-11-30: the store page should feel smoother) ----------
+   Scroll-DRIVEN, not scroll-handled: browsers with `animation-timeline: view()` run these on the scroll timeline with no
+   JS at all; the others get the same end state from one IntersectionObserver (ScrollFx in Motion.tsx).
+   Rules: opacity + a small translateY only (no layout, so CLS stays 0, and RTL needs no mirroring), 200-500 ms feel, staggered
+   by --i, never on the hero/LCP, nothing at all under prefers-reduced-motion, never per letter. */
+@keyframes rv-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    [data-rv] {
+      animation: rv-in linear both;
+      animation-timeline: view();
+      animation-range: entry calc(min(var(--i, 0), 4) * 6%) entry
+        calc(50% + min(var(--i, 0), 4) * 6%);
+    }
+    @media (scripting: enabled) {
+      .story {
+        animation: story-p linear both;
+        animation-timeline: view();
+        animation-range: cover calc(100svh - var(--sticky-h)) cover calc(100% - 100svh);
+      }
+    }
+  }
+  @supports not (animation-timeline: view()) {
+    html.rv-js [data-rv] {
+      opacity: 0;
+      transform: translateY(24px);
+      transition:
+        opacity 0.45s var(--ease) calc(min(var(--i, 0), 4) * 70ms),
+        transform 0.45s var(--ease) calc(min(var(--i, 0), 4) * 70ms);
+    }
+    html.rv-js [data-rv].rv-in {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* ---------- /store trust strip: payment row + shipping row under the hero (design v2.1 B2) ---------- */
+.strip-row {
+  display: grid;
+  gap: 8px 24px;
+  align-items: center;
+  padding-block: 8px;
+}
+@media (min-width: 900px) {
+  .strip-row {
+    grid-template-columns: 5rem 1fr;
+  }
+}
+.strip-row .strip-label {
+  margin: 0;
+  font-weight: 600;
+  color: var(--fg);
+}
+.strip-row .strip-logos {
+  margin: 0;
+}
+.chat-line {
+  margin: 20px 0 0;
 }
 
 /* the cookie bar is fixed to the bottom edge: the page reserves its height (published by the tracker as --ebda-consent-h) so it never covers
@@ -3433,232 +3658,98 @@ body {
   }
 }
 
-/* ---------- /for/<vertical> (Rulings MKT-1130, MKT-DESIGN-V2): cream ground, real storefront crop in a hairline frame ---------- */
-.vt-hero-in {
-  display: grid;
-  gap: clamp(28px, 4.5vw, 56px);
-  padding-block: clamp(32px, 5vw, 72px) clamp(24px, 4vw, 48px);
-  grid-template-columns: minmax(0, 1fr);
-}
-.vt-journey {
-  min-inline-size: 0;
-  padding-top: var(--space-2);
-}
-/* look cards: HTML built from each look's own tokens (colours, radius), never a raster of a demo store */
-.vt-cards {
-  list-style: none;
-  margin: clamp(20px, 3vw, 32px) 0 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-}
-.vt-cards li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  background: var(--lk-page);
-  color: var(--lk-ink);
-  border: 1px solid var(--lk-line);
-  border-radius: var(--lk-radius);
-  border-block-start: 4px solid var(--lk-accent);
-}
-.vt-cards b {
-  font-weight: 600;
-}
-.vt-cards .num {
-  color: var(--lk-muted);
-}
-.vt-card-btn {
-  margin-top: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  background: var(--lk-primary);
-  color: var(--lk-on);
-  border-radius: var(--lk-radius);
-  text-align: center;
-  font-weight: 500;
-}
-.vt-copy h1 {
-  margin: 0 0 clamp(14px, 2vw, 20px);
-  font-size: clamp(2rem, 4.2vw, 3.25rem);
-  font-weight: 600;
-  line-height: 1.3;
-  max-width: 20ch;
-  text-wrap: balance;
-  color: var(--fg);
-}
-html[lang='en'] .vt-copy h1 {
-  line-height: 1.15;
-  letter-spacing: -0.015em;
-}
-.vt-copy .lead {
-  margin-bottom: clamp(20px, 3vw, 28px);
-}
-.vt-demo {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap);
-  color: var(--fg);
-  font-weight: 600;
-  text-underline-offset: 4px;
-}
-.vt-facts {
-  display: flex;
-  margin: clamp(24px, 3.5vw, 36px) 0 0;
-  border-top: 1px solid var(--line);
-}
-.vt-facts > div {
-  flex: 1 1 0;
-  display: flex;
-  flex-direction: column-reverse;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 14px 16px 0;
-  border-inline-start: 1px solid var(--line);
-}
-.vt-facts > div:first-child {
-  padding-inline-start: 0;
-  border-inline-start: 0;
-}
-.vt-facts dt {
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-.vt-facts dd {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.vt-facts small {
-  font-size: 0.8125rem;
-  font-weight: 400;
-  color: var(--muted);
-}
-.vt-proof {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  border-block: 1px solid var(--line);
-}
-@media (min-width: 760px) {
-  .vt-proof {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-.vt-proof li {
-  display: grid;
-  gap: 6px;
-  align-content: start;
-  padding: 20px 0;
-}
-@media (min-width: 760px) {
-  .vt-proof li {
-    padding-inline: 24px;
-    border-inline-start: 1px solid var(--line);
-  }
-  .vt-proof li:first-child {
-    padding-inline-start: 0;
-    border-inline-start: 0;
-  }
-}
-@media (max-width: 759px) {
-  .vt-proof li:not(:last-child) {
-    border-bottom: 1px solid var(--line);
-  }
-}
-.vt-proof b {
-  font-size: 1.15rem;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.vt-proof span {
-  color: var(--muted);
-  line-height: 1.7;
-}
-.vt-body {
-  padding-top: clamp(24px, 4vw, 40px);
+/* no one-word last lines in running copy (impeccable straggler) */
+p,
+dd,
+li {
+  text-wrap: pretty;
 }
 
-/* ---------- /compare/<vendor> (Rulings MKT-1130, MKT-DESIGN-V2): verdict first, hairline table, Ebda column ruled in gold ---------- */
-.cmp-head {
-  margin-bottom: clamp(20px, 3vw, 32px);
+/* hero phone (Ruling STORE-IPHONE-1): desktop only, the finished store in the same iPhone the story below builds */
+.hero-visual {
+  display: none;
 }
-.cmp-head .lead {
-  margin-bottom: 0;
+@media (min-width: 900px) {
+  .hero-visual {
+    display: grid;
+    align-items: center;
+    justify-items: start;
+    padding-inline-start: clamp(0px, 3vw, 48px);
+  }
+  .hero-phone {
+    --w: min(300px, calc((100svh - 190px) / 2.07));
+  }
 }
-.cmp-box {
-  margin-top: 0;
+
+/* monthly / yearly switch (approved audit S6): the section carries data-billing, the cards hold both prices */
+.billing {
+  display: inline-flex;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel);
 }
-.cmp-box > div {
-  padding: 20px;
-  border: 1px solid var(--line);
+.billing button {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
 }
-.cmp-box > .cmp-box-ebda {
-  border-top: 2px solid var(--gold);
+.billing button[aria-checked='true'] {
+  background: var(--fg);
+  color: var(--canvas);
 }
-.cmp-updated {
-  margin: 16px 0 0;
+.billing-save {
+  margin-inline-start: var(--space-2);
+  font-size: var(--text-min);
+  color: var(--accent-text);
 }
+.billing button[aria-checked='true'] .billing-save {
+  color: var(--lift);
+}
+[data-bill='year'] {
+  display: none;
+}
+#pricing[data-billing='year'] [data-bill='year'] {
+  display: inline;
+}
+#pricing[data-billing='year'] [data-bill='month'] {
+  display: none;
+}
+
+/* the story's --p on the scroll timeline (browsers with `animation-timeline: view()`; the others get --p from StoryScroll's rAF fallback).
+   Registered as a number so it interpolates; it lives on .story and inherits to the frames, phone, steps and toasts, which turn it into opacity and
+   transform only. The range is the pinned stretch: from the story's top reaching the pinned header (cover 100svh - --sticky-h) to its bottom
+   reaching the viewport bottom (cover 100% - 100svh), whatever the story's height is. Reduced motion / no JS = the finished store in flow (--p: 1). */
+@property --p {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes story-p {
+  from {
+    --p: 0;
+  }
+  to {
+    --p: 1;
+  }
+}
+
+/* /compare column accents; .cmp is shared with /features and /whatsapp, so these two stay global (the rest of the compare page is compare.css) */
 .cmp thead th:nth-child(2) {
   box-shadow: inset 0 2px 0 var(--gold);
 }
-.cmp-sticky {
-  display: none;
-}
 @media (max-width: 759px) {
-  .cmp-sticky {
-    display: block;
-    position: sticky;
-    bottom: var(--ebda-consent-h, 0px); /* directly above the docked cookie bar, never under it */
-    z-index: 20;
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
-    background: var(--canvas);
-    border-top: 1px solid var(--line);
-  }
-  .cmp-sticky .btn {
-    width: 100%;
-  }
   .cmp tr td:nth-child(2) {
     font-weight: 600;
   }
-}
-
-.vt-looks {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-}
-.vt-looks li {
-  display: grid;
-  gap: 4px 20px;
-  align-items: center;
-  min-height: 56px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-}
-@media (min-width: 760px) {
-  .vt-looks li {
-    grid-template-columns: 9rem minmax(0, 1fr) auto;
-  }
-}
-.vt-look-name {
-  font-weight: 600;
-}
-.vt-look-idea {
-  color: var(--muted);
-  line-height: 1.7;
-}
-.vt-look-open {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap);
-  color: var(--fg);
-  font-weight: 600;
-  text-underline-offset: 4px;
 }
 
 .sh-badge {

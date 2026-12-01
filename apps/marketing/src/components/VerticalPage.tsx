@@ -1,3 +1,4 @@
+import '@/app/vertical.css';
 import type { CSSProperties } from 'react';
 import { SiteLink } from './SiteLink';
 import { COPY } from '../lib/content';
