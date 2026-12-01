@@ -57,6 +57,7 @@ import {
 } from '../platform/billing-d1';
 import { platformFamilyOnD1 } from '../platform/cutover';
 import { cfBindings } from '../../cf/bindings';
+import { updateOpenClaim } from './claim-cas';
 import { billingParentOf, childCoverage, isBillableStore, sortOwnerStores } from './billing-parent';
 import { goLiveVerdict } from './go-live-verdict';
 import {
@@ -1087,9 +1088,12 @@ async function rejectClaimInner(args: {
         'APPROVAL_IN_PROGRESS',
         'This claim is being approved: finish the approval instead of rejecting it'
       );
-    const guarded = await tx.manualPaymentClaim.updateMany({
-      where: { id: claim.id, storeId: args.storeId, status: 'pending', reviewedBy: null },
-      data: {
+    // ONE conditional statement on D1 (see claim-cas.ts): a SELECT-then-UPDATE here let an approval that took the claim in between
+    // be overwritten by this reject.
+    const guarded = await updateOpenClaim(tx, {
+      storeId: args.storeId,
+      claimId: claim.id,
+      set: {
         status: 'rejected',
         payerReference: freedReference(claim.payerReference, claim.id, 'rejected'),
         reviewNote: note.slice(0, 500),

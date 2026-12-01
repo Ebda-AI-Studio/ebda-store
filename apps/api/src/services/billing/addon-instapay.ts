@@ -14,6 +14,7 @@ import { instapayHandle, instapayQrUrl } from './manual-config';
 import { newPaymentReference, submitSubscriptionReceipt } from './account.service';
 import { vatOfPaidAmount, resolvePlatformVat } from './charge-amount';
 import { claimEvent, settleApprovedPayment } from './subscription-billing.service';
+import { updateOpenClaim } from './claim-cas';
 import { planCodeOfSku, skuOfPlanCode } from './addon-catalog';
 import { quoteAddon } from './addons.service';
 
@@ -98,10 +99,13 @@ export async function approveAddonClaim(a: { storeId: string; claimId: string; a
   // taken (`reviewedBy` still empty), so it can never leave a granted add-on behind a rejected claim; and a reject that won the
   // race makes this CAS match nothing. A claim already taken (a half-finished approval, a retry, a double click) resumes: every
   // step after the CAS is idempotent.
+  // The take is ONE conditional statement on D1 (claim-cas.ts): the two-step ORM updateMany let a reject that won the race be
+  // overwritten by this take, and the grant then ran behind a rejected claim.
   const taken = await withStore(a.storeId, tx =>
-    tx.manualPaymentClaim.updateMany({
-      where: { id: claim.id, storeId: a.storeId, status: 'pending', reviewedBy: null },
-      data: { reviewedBy: a.actorId, reviewedAt: new Date() },
+    updateOpenClaim(tx, {
+      storeId: a.storeId,
+      claimId: claim.id,
+      set: { reviewedBy: a.actorId, reviewedAt: new Date() },
     })
   );
   if (taken.count === 0) {
