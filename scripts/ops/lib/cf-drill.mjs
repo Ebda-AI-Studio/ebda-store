@@ -110,6 +110,25 @@ export function orderSelfRefRows(columns, pk, rows, self) {
 }
 
 /**
+ * Caveats of restoring a store that was CLOSED in the backup (do_flags.closed = 1), printed by restore-store-do.mjs before it writes.
+ * Empty for any other store. do_flags is replayed last (restoreStoreOverHttp), which has consequences the operator must know first.
+ */
+export function closedStoreWarnings(dump) {
+  const t = dump.find(x => x.table === 'do_flags');
+  if (!t) return [];
+  const name = t.columns.indexOf('name');
+  const value = t.columns.indexOf('value');
+  const closed = t.rows.some(r => r[name] === 'closed' && Number(r[value]) === 1);
+  if (!closed) return [];
+  return [
+    'this store was CLOSED in the backup: the restored store stays closed (do_flags.closed=1 is part of the data)',
+    'do_flags is replayed LAST on purpose: once it lands, every further __import / __unseal / --wipe on this StoreDO answers 423 STORE_CLOSED',
+    'so the restore cannot be re-run on the same StoreDO and the final __verify cannot be repeated: use a FRESH StoreDO id for a re-run',
+    'a replay that dies before do_flags leaves the target OPEN although the backup was closed: re-run on a fresh id, never serve it as is',
+  ];
+}
+
+/**
  * Replay a store dump through the production __import path (parents first), then __verify it. `post(path, body, contentType)` and
  * the optional `get(path)` return parsed JSON. Tables the target does not have are reported ALL AT ONCE by name, before any write.
  */

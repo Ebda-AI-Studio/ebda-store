@@ -8,7 +8,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { parseStoreDump } from './lib/cf-backup.mjs';
-import { restoreStoreOverHttp, compareRestoredStore, assertLoopback } from './lib/cf-drill.mjs';
+import {
+  restoreStoreOverHttp,
+  compareRestoredStore,
+  assertLoopback,
+  closedStoreWarnings,
+} from './lib/cf-drill.mjs';
 
 const { values: a } = parseArgs({
   options: {
@@ -52,6 +57,7 @@ if (a.wipe)
     'application/json'
   );
 const dump = parseStoreDump(readFileSync(path.join(a.dir, `do-${a.store}.${entry.ext}`), 'utf8'));
+for (const w of closedStoreWarnings(dump)) console.warn(`WARNING (closed store): ${w}`);
 const get = async p => {
   const res = await fetch(a['api-url'] + p, { headers: { authorization: `Bearer ${secret}` } });
   const j = await res.json().catch(() => ({}));
