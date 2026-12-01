@@ -221,7 +221,15 @@ export function register(
   });
 }
 
-/** Redeem an email-verification token: single use, expiring. */
+/**
+ * Redeem an email-verification token: single use, expiring, and IDEMPOTENT for the account it verified.
+ *
+ * A redeemed token presented again (the link opened twice, an in-app browser handing off to Safari, a mail client preview that
+ * runs the page's script first) answers `already: true` while it is unexpired and its account is verified, never TOKEN_INVALID:
+ * an "Invalid link" page for an account that IS verified sent a real shopper to resend (STORE-QA, 2026-12-01). It signs nobody
+ * in (this op issues no session) and says nothing an unknown or expired token could learn: those keep TOKEN_INVALID /
+ * TOKEN_EXPIRED.
+ */
 export function verifyEmail(
   db: SyncSql,
   a: { tokenHash: string },
@@ -233,12 +241,15 @@ export function verifyEmail(
   return db.transactionSync(() => {
     const t = one(
       db,
-      `SELECT id, user_id, expires_at FROM _cauth_tokens WHERE token = ? AND type = 'email' AND used_at IS NULL`,
+      `SELECT id, user_id, expires_at, used_at FROM _cauth_tokens WHERE token = ? AND type = 'email'`,
       [a.tokenHash]
     );
     if (!t) return no('TOKEN_INVALID', 400, 'Invalid verification token');
     const u = userById(db, t.user_id as string);
     if (!u) return no('TOKEN_INVALID', 400, 'Invalid verification token');
+    // a redeemed token only ever confirms an account it verified; one whose account is no longer verified is dead
+    if (t.used_at !== null && !bool(u.email_verified))
+      return no('TOKEN_INVALID', 400, 'Invalid verification token');
     if (Number(t.expires_at) < now) {
       db.run(`DELETE FROM _cauth_tokens WHERE id = ?`, [t.id]);
       // the delete must commit even though the answer is a refusal: this function returns, it does not throw
