@@ -730,7 +730,7 @@ export default function NewStockAdjustmentPage() {
       subtitle={tNew('description')}
       parent={{ label: t('title'), href: `/stores/${storeId}/stock/adjustments` }}
     >
-      <div className="max-w-4xl space-y-5">
+      <div className="page-reading space-y-5">
         {/* Tab switcher */}
         <div className="flex gap-1 rounded-lg border border-border bg-muted/30 p-1 w-fit">
           <Button

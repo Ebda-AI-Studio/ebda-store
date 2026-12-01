@@ -197,7 +197,7 @@ export default function AccountsPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-4xl space-y-6">
+      <div className="page-reading space-y-6">
         {/* Actions: seed COA + add custom account */}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" onClick={handleSeed} disabled={seeding} variant="default">

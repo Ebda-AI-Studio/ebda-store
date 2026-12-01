@@ -58,7 +58,7 @@ export default function GoldRatesPage() {
 
   return (
     <AdminLayout title={t('title')} mode="store_admin" storeId={storeId}>
-      <div className="mx-auto max-w-4xl space-y-6 px-4 py-6">
+      <div className="mx-auto page-reading space-y-6 px-4 py-6">
         <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
         {error && (
           <p

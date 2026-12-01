@@ -238,7 +238,7 @@ export default function CustomerGroupsPage() {
         </Button>
       }
     >
-      <div className="mx-auto max-w-4xl px-4 py-6">
+      <div className="mx-auto page-reading px-4 py-6">
         {error && (
           <div
             role="alert"

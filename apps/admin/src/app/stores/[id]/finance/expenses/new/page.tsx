@@ -350,7 +350,7 @@ export default function NewExpensePage() {
       title={t('title')}
       parent={{ label: tList('title'), href: `/stores/${storeId}/finance/expenses` }}
     >
-      <div className="max-w-2xl space-y-5">
+      <div className="page-reading space-y-5">
         {/* ── OCR Upload Section ──────────────────────────────────────────── */}
         <div className="rounded-md border border-border bg-muted/20 p-4 space-y-3">
           <p className="text-sm font-semibold">{t('ocr.title')}</p>

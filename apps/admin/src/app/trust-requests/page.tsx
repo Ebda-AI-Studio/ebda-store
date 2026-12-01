@@ -120,7 +120,7 @@ function Inner() {
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setFilters(f => ({ ...f, [k]: v }));
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="page-full space-y-6">
       <section aria-labelledby="tr-filters" className="rounded-md border bg-card p-4">
         <h2 id="tr-filters" className="sr-only">
           {t('filter.title')}

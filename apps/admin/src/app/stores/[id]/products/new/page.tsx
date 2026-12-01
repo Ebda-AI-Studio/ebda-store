@@ -285,7 +285,7 @@ export default function NewProductPage() {
           </div>
         )}
 
-        <div className="mx-auto max-w-3xl space-y-6">
+        <div className="mx-auto page-reading space-y-6">
           {/* Essentials: the only things a product needs to exist. Everything else is behind "more details". */}
           <div className="rounded-md border bg-card p-6 shadow-sm">
             <h2 className="mb-4 text-lg font-semibold text-foreground">

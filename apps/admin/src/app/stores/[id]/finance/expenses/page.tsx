@@ -353,7 +353,7 @@ export default function ExpensesPage() {
       )}
 
       {expenses && (
-        <div className="max-w-6xl">
+        <div className="page-full">
           {expenses.length === 0 ? (
             <p className="text-muted-foreground text-sm">{t('emptyState')}</p>
           ) : (

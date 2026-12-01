@@ -128,29 +128,38 @@
     --sidebar-border: 192 6.33% 15.49%;
   }
 
+  /* FLUID-SIZING-1: page widths by page type, from the foundation tokens (--ebda-page-full: none, --ebda-page-reading: 56rem).
+     Replaces ad-hoc max-w-2xl..7xl on page containers. No padding here (the shell and the page own their gutters); pair with mx-auto to centre. */
+  .page-full {
+    max-inline-size: var(--ebda-page-full);
+  }
+  .page-reading {
+    max-inline-size: var(--ebda-page-reading);
+  }
+
   /* RTL support. Type is ONE family (IBM Plex Sans Arabic, Arabic + Latin: ruling DS-FONT-1), set on body below.
      Arabic needs more leading than Latin (the Tailwind defaults are 1.43 at text-sm, tight for Arabic marks and
      ascenders), so the scale's Arabic leading from components/ui/tokens.ts TYPE is applied here. No letter-spacing. */
   [dir='rtl'] .text-xs {
-    line-height: 1.25rem;
+    line-height: 1.6667;
   }
   [dir='rtl'] .text-sm {
-    line-height: 1.5rem;
+    line-height: 1.7143;
   }
   [dir='rtl'] .text-base {
-    line-height: 1.75rem;
+    line-height: 1.75;
   }
   [dir='rtl'] .text-lg {
-    line-height: 1.875rem;
+    line-height: 1.6667;
   }
   [dir='rtl'] .text-xl {
-    line-height: 2rem;
+    line-height: 1.6;
   }
   [dir='rtl'] .text-2xl {
-    line-height: 2.25rem;
+    line-height: 1.5;
   }
   [dir='rtl'] .text-3xl {
-    line-height: 2.75rem;
+    line-height: 1.4667;
   }
 }
 

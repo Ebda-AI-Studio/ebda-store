@@ -242,7 +242,7 @@ export default function ReorderRulesPage() {
       subtitle={t('description')}
       actions={<Button onClick={openCreate}>{t('newButton')}</Button>}
     >
-      <div className="max-w-4xl space-y-4">
+      <div className="page-reading space-y-4">
         <PageState
           loading={!rules && !error}
           error={error}
