@@ -174,7 +174,7 @@ export function BundleLine({
                 type="button"
                 onClick={onRemove}
                 aria-label={t('Remove bundle', 'إزالة الباقة')}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-ink"
+                className="relative flex h-8 w-8 items-center before:absolute before:-inset-1.5 before:content-[''] justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-ink"
               >
                 <TrashIcon />
               </button>
@@ -241,7 +241,7 @@ export function BundleLine({
           type="button"
           onClick={onRemove}
           aria-label={t('Remove bundle', 'إزالة الباقة')}
-          className="flex h-8 w-8 flex-shrink-0 items-center justify-center self-start rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-ink"
+          className="relative flex h-8 w-8 flex-shrink-0 before:absolute before:-inset-1.5 before:content-[''] items-center justify-center self-start rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-ink"
         >
           <TrashIcon />
         </button>
