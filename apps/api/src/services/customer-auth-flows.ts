@@ -357,31 +357,53 @@ export const CustomerAuthFlows = {
     await c.call('logout', { tokenHash: sha256(presented) });
   },
 
-  async requestReset(c: CustomerAuthClient, email: string): Promise<{ userId: string } | null> {
-    const t = mintScopedToken(c.storeId);
-    const r = await c.call<{
-      user: { id: string; email: string; firstName: string; lastName: string; language: string };
-    } | null>('requestReset', {
-      email,
-      tokenHash: t.hash,
-      rowId: rid(),
-      expiresAt: Date.now() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000,
-    });
-    if (!r) return null;
-    const u = r.user;
+  /**
+   * Forgot-password for a DO store. The DO op (account lookup, and for a FOUND account the token insert + trim) and the mail
+   * run AFTER the caller has answered, handed to `cfWaitUntil`: awaited here, a found address cost an extra DO write and an
+   * unknown one did not, so response time told an attacker which addresses have accounts (register row, DO forgot-password
+   * timing). The answer is therefore always `null` and never depends on the account; `onIssued` (the route's audit row) runs
+   * in the same detached task, only for a found account. A failure anywhere is logged, never surfaced (as before, the route
+   * swallowed it into the same generic answer). Rate limits and per-account link caps are unchanged: the limiters run before
+   * this, and the DO still keeps at most MAX_RESET_LINKS links.
+   */
+  async requestReset(
+    c: CustomerAuthClient,
+    email: string,
+    onIssued?: (found: { userId: string }) => Promise<void> | void
+  ): Promise<null> {
     cfWaitUntil(
-      EmailService.sendPasswordReset(
-        c.storeId,
-        {
-          email: u.email,
-          name: `${u.firstName} ${u.lastName}`.trim() || u.email,
-          resetPath: `/auth/reset-password?token=${t.token}`,
-          expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
-        },
-        lang(u.language)
-      ).catch(err => logger.error({ err, userId: u.id }, 'password-reset mail failed'))
+      (async () => {
+        const t = mintScopedToken(c.storeId);
+        const r = await c.call<{
+          user: {
+            id: string;
+            email: string;
+            firstName: string;
+            lastName: string;
+            language: string;
+          };
+        } | null>('requestReset', {
+          email,
+          tokenHash: t.hash,
+          rowId: rid(),
+          expiresAt: Date.now() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000,
+        });
+        if (!r) return;
+        const u = r.user;
+        await EmailService.sendPasswordReset(
+          c.storeId,
+          {
+            email: u.email,
+            name: `${u.firstName} ${u.lastName}`.trim() || u.email,
+            resetPath: `/auth/reset-password?token=${t.token}`,
+            expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
+          },
+          lang(u.language)
+        ).catch(err => logger.error({ err, userId: u.id }, 'password-reset mail failed'));
+        await onIssued?.({ userId: u.id });
+      })().catch(err => logger.error({ err }, 'password-reset request failed'))
     );
-    return { userId: u.id };
+    return null;
   },
 
   async resetPassword(c: CustomerAuthClient, token: string, newPassword: string) {

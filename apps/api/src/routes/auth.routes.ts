@@ -1349,13 +1349,8 @@ router.post(
         // Always return success to prevent email enumeration
         const scope =
           typeof storeId === 'string' ? storeId : ((await resolvePublicStoreId(req)) ?? null);
-        const found = await AuthService.requestPasswordReset(parsed.data.email, scope);
-        // Audit only when a link was actually issued: the row is internal (the
-        // response below is identical either way), and logging every probe for
-        // an unknown address would turn the audit trail into a spray log. The
-        // address is masked; the user id is what an investigation joins on.
-        if (found) {
-          await auditLog({
+        const auditIssued = (found: { userId: string }) =>
+          auditLog({
             action: 'auth.password_reset.requested',
             userId: found.userId,
             resourceType: 'user',
@@ -1365,7 +1360,13 @@ router.post(
             ip: req.ip,
             userAgent: req.headers['user-agent'],
           });
-        }
+        // DO store: the service answers null at once and runs the audit itself (`auditIssued`) after the response.
+        const found = await AuthService.requestPasswordReset(parsed.data.email, scope, auditIssued);
+        // Audit only when a link was actually issued: the row is internal (the
+        // response below is identical either way), and logging every probe for
+        // an unknown address would turn the audit trail into a spray log. The
+        // address is masked; the user id is what an investigation joins on.
+        if (found) await auditIssued(found);
       }
 
       res.json({
