@@ -22,3 +22,7 @@ Slice-1 entry shape and key `cod_import:<id>`; sale / COGS / refund entries; the
 ## Done =
 
 Tests green and red when the op is disabled (mutation check in the PR); `step-up-guarded-routes` covers the new route; typecheck + lint 0; undone lines excluded from the collected sum, the duplicate check, the repost scan, the apply plan and the reconciliation report.
+
+## Closed months (Opus ruling on this PR)
+
+A system entry posted into a closed month lands on the first open instant (`postEntry`), so the closed month never changes and the posting is never lost. This is deliberately better than a `needs_review` state; the re-import after an undo into a closed month is covered by a test.

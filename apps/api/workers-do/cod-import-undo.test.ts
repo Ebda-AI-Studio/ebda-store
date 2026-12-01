@@ -294,6 +294,19 @@ describe('undo a courier statement import on workerd', () => {
     expect(
       (await sql(a, `SELECT 1 FROM cod_remittances WHERE source LIKE '%:undone'`)).length
     ).toBe(0);
+    // a row of ANOTHER store inside this DO's storage (a mis-routed write) is out of reach too: the query is store-scoped itself
+    await runInDurableObject(a, (_i, s) =>
+      s.storage.sql.exec(
+        `INSERT INTO journal_entries (id, store_id, entry_number, posted_at, source, source_id, status) VALUES ('foreign-1', 'someone-else', 'JE-F1', 1, 'cod_remittance', 'cod_import:foreign', 'posted')`
+      )
+    );
+    expect(await undo(a, store, 'foreign-1')).toMatchObject({
+      ok: false,
+      code: 'JOURNAL_NOT_FOUND',
+    });
+    expect((await sql(a, `SELECT status FROM journal_entries WHERE id = 'foreign-1'`))[0]).toEqual({
+      status: 'posted',
+    });
     // B's own import is undone without touching A
     const impB = val<any>(
       await op(b, other, 'importCodRemittances', { carrier: 'bosta', rows: IMPORT })
