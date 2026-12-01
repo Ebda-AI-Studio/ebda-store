@@ -800,7 +800,10 @@ jobs:
       - name: Dry-run the ${{ matrix.app }} deploy (wrangler starts on the deploy's Node)
         if: matrix.app != 'status' && matrix.app != 'accounts'
         working-directory: apps/${{ matrix.app }}
-        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/wrangler-dry-${{ matrix.app }}"
+        run: |
+          # web + admin deploy with the UTF-8 esbuild preload (scripts/ci/esbuild-utf8.cjs); dry-run the same way.
+          if [ "${{ matrix.app }}" = web ] || [ "${{ matrix.app }}" = admin ]; then export NODE_OPTIONS="$NODE_OPTIONS --require $GITHUB_WORKSPACE/scripts/ci/esbuild-utf8.cjs"; fi
+          npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/wrangler-dry-${{ matrix.app }}"
         env:
           NEXT_PUBLIC_API_URL: http://localhost:4000
 

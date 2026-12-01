@@ -29,6 +29,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { utf8EscapeProblems } from './assert-utf8-bundle.mjs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -248,6 +249,19 @@ async function profileOnce(outdir, compat) {
   }
 }
 
+/**
+ * The env wrangler runs under: the storefront/admin deploys load scripts/ci/esbuild-utf8.cjs so the bundle carries UTF-8 text
+ * instead of \uXXXX escapes (see that file); the measurement must build the bundle the way the deploy does.
+ */
+function wranglerEnv() {
+  if (APP_NAME !== 'web' && APP_NAME !== 'admin') return process.env;
+  const preload = `--require ${path.join(ROOT, 'scripts/ci/esbuild-utf8.cjs')}`;
+  return {
+    ...process.env,
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, preload].filter(Boolean).join(' '),
+  };
+}
+
 /** Build `ref` into a throwaway worktree that borrows this checkout's installed deps. Returns { dir, outdir }. */
 function buildBaseline(ref, config) {
   const sh = (cmd, args, cwd = ROOT, env = process.env) => {
@@ -306,7 +320,9 @@ function buildBaseline(ref, config) {
   sh(
     'npx',
     ['wrangler', 'deploy', '--dry-run', '--config', config, '--outdir', outdir],
-    path.join(dir, 'apps', APP_NAME)
+    path.join(dir, 'apps', APP_NAME),
+    // The preload comes from THIS checkout: the baseline (origin/main) may not have scripts/ci/esbuild-utf8.cjs yet.
+    wranglerEnv()
   );
   return { dir, outdir };
 }
@@ -337,6 +353,7 @@ async function main() {
       {
         cwd: API,
         encoding: 'utf8',
+        env: wranglerEnv(),
       }
     );
     if (built.status !== 0)
@@ -346,6 +363,11 @@ async function main() {
       JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8')),
       BUNDLE_NAME
     );
+    // web + admin must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~550 KB bigger escaped bundle.
+    if (APP_NAME === 'web' || APP_NAME === 'admin') {
+      const esc = utf8EscapeProblems(readFileSync(bundle, 'utf8'), BUNDLE_NAME);
+      if (esc.length > 0) throw new Error(esc.join('\n'));
+    }
     const bytes = statSync(bundle).size;
     const gzip = gzipSync(readFileSync(bundle)).length;
     const cfg = readFileSync(path.join(API, config), 'utf8');
