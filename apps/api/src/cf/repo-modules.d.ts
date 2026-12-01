@@ -16,8 +16,6 @@ declare module '@ebda-src/prisma-meta' {
   export default meta;
 }
 declare module '@ebda-src/repo' {
-  /** The refund methods a staff member books by hand (do/refundable.ts); the reconcile detector's and the refund repair's filter. */
-  export const MANUAL_RETURN_METHODS: readonly ['cash', 'bank_transfer', 'manual'];
   /** One product's pending vectors (do/search-vectors.ts `VectorWork`). */
   export interface VectorWork {
     productId: string;

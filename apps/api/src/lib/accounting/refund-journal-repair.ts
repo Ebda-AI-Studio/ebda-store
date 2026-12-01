@@ -22,7 +22,6 @@
  *  - BOUNDED + RESUMABLE: ordered by (store id, return id); `cursor` = the last return handled; `budget` caps returns scanned.
  *  - Tenant scope: only the store-scoped repo and money clients (`storeRepo` / `storeMoney`).
  */
-import { MANUAL_RETURN_METHODS } from '@ebda-src/repo';
 import { d1All } from '../../services/platform/billing-d1';
 import { featureService } from '../../services/feature.service';
 import { AppError } from '../../middleware/error-handler';
@@ -84,6 +83,13 @@ const codeOf = (err: unknown): string =>
 const bump = (r: Record<string, number>, k: string, n = 1): void => {
   r[k] = (r[k] ?? 0) + n;
 };
+
+/**
+ * The refund methods a staff member books by hand. A LOCAL copy: the Node build (apps/api/dist, what the integration job boots)
+ * cannot resolve '@ebda-src/repo' at runtime (only the Workers bundle and vitest can). The workerd test pins it equal to
+ * `MANUAL_RETURN_METHODS` in packages/repo/src/do/refundable.ts, so drift fails a test.
+ */
+export const MANUAL_RETURN_METHODS = ['cash', 'bank_transfer', 'manual'] as const;
 
 /** Same grace as the reconcile detector (`countRefundJournalMissing`): a return finished in the last hour may still be queued. */
 const GRACE_MS = 3_600_000;

@@ -19,7 +19,11 @@ vi.mock('../src/services/alerts.service', () => ({
 }));
 
 import '../src/lib/store-scope-resolver'; // installs the real D1 store directory, as the Worker does
-import { runRefundJournalRepair } from '../src/lib/accounting/refund-journal-repair';
+import {
+  runRefundJournalRepair,
+  MANUAL_RETURN_METHODS,
+} from '../src/lib/accounting/refund-journal-repair';
+import { MANUAL_RETURN_METHODS as REPO_MANUAL_RETURN_METHODS } from '../../../packages/repo/src/do/refundable';
 
 // Refunds recorded BEFORE the LIKE fix have the sale + COGS entries and no refund entry. The repair books them through the refund
 // job's own money ops, idempotent per refund key. Real workerd + real StoreDO, uuid store / order ids (the length that broke prod).
@@ -111,6 +115,10 @@ async function completedReturn(orderId: string, n: number, qty: number): Promise
 const repair = (dryRun: boolean) => run(() => runRefundJournalRepair({ dryRun, storeId: STORE }));
 
 describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
+  it('the repair’s local manual-method list equals the repo’s (drift fails here)', () => {
+    expect([...MANUAL_RETURN_METHODS]).toEqual([...REPO_MANUAL_RETURN_METHODS]);
+  });
+
   let rAll = '';
   let rPart = '';
   let rBad = '';
