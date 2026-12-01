@@ -47,7 +47,11 @@ async function store(plan = 'starter') {
   return id;
 }
 /** a saved card on the subscription (encrypted the way the Worker stores it, decrypted at the charge) */
-async function subscription(storeId: string, card = true, planCode = 'basic') {
+async function subscription(
+  storeId: string,
+  card: boolean | 'provider-only' = true,
+  planCode = 'basic'
+) {
   // the subscription's plan is what the feature map resolves from: 'basic' (Starter tier) does not hold the feature, 'business' does
   await e.PLATFORM_DB.prepare(
     `INSERT INTO store_subscriptions (id, store_id, plan_code, status, provider, provider_payment_method_ref)
@@ -58,7 +62,7 @@ async function subscription(storeId: string, card = true, planCode = 'basic') {
       storeId,
       planCode,
       card ? 'kashier' : null,
-      card ? encryption.encrypt('card-token') : null
+      card === true ? encryption.encrypt('card-token') : null // 'provider-only': a gateway is named but no card token is saved
     )
     .run();
 }
@@ -153,6 +157,13 @@ describe('add-on renewal on the platform D1: no surprise charge', () => {
   it('a store with no saved card is not charged', async () => {
     const s = await store();
     await subscription(s, false);
+    await term(s);
+    await noCharge(s);
+  });
+
+  it('a gateway is named but NO card token is saved: not charged (the token check alone must stop it)', async () => {
+    const s = await store();
+    await subscription(s, 'provider-only');
     await term(s);
     await noCharge(s);
   });
