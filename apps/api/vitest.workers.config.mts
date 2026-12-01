@@ -138,6 +138,9 @@ export default defineConfig(async () => {
               compatibilityDate: '2026-08-01',
               script: `
                 import { WorkerEntrypoint } from 'cloudflare:workers';
+                // Sessions ended through revokeSession, for sids carrying 'revocable-' only (workers-test/identity-revoke-instant.test.ts),
+                // so no other test's shared sid can ever be revoked by accident.
+                const revoked = new Set();
                 export default class extends WorkerEntrypoint {
                   async getAccountState(id) {
                     return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: id.startsWith('super-'),
@@ -149,8 +152,8 @@ export default defineConfig(async () => {
                     return ids.filter(id => !id.startsWith('nouser-')).map(id => ({ id, email: id + '@exit-test.invalid', firstName: 'T', lastName: 'T', status: 'active',
                       role: id.startsWith('super-') || id.startsWith('00000000-0000-4000-8000-0000000000aa') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin', lastLoginAt: null, createdAt: new Date(0).toISOString() }));
                   }
-                  async isRevoked() { return false; }
-                  async revokeSession() {}
+                  async isRevoked(sid) { return revoked.has(String(sid)); }
+                  async revokeSession(sid) { if (String(sid).includes('revocable-')) revoked.add(String(sid)); }
                   async revokeUser(id) { if (String(id).startsWith('revokefail-')) throw new Error('identity unavailable'); }
                   async setStatus(id) { if (String(id).startsWith('statusfail-')) throw new Error('identity unavailable'); }
                   async setRole() { return true; }
