@@ -12,13 +12,13 @@
 import { readChatResult, type AiBinding } from '@ebda/shared/smart-layer';
 import logger from '../lib/logger';
 
-export const GLM_REASONING_EFFORT = 'low';
+const GLM_REASONING_EFFORT = 'low';
 /** The engine asks for 700 tokens per call; a reasoning model needs head-room for its (low) thinking plus an Arabic answer. */
-export const MIN_OUTPUT_TOKENS = 2000;
-export const RETRY_OUTPUT_TOKENS = 4000;
+const MIN_OUTPUT_TOKENS = 2000;
+const RETRY_OUTPUT_TOKENS = 4000;
 
 type Inputs = Record<string, unknown>;
-export type AssistantAiLog = (fields: Record<string, string | number | boolean>) => void;
+type AssistantAiLog = (fields: Record<string, string | number | boolean>) => void;
 
 const isGlm = (model: string): boolean => /glm/i.test(model);
 const hasArabic = (s: string): boolean => /[؀-ۿ]/.test(s);
