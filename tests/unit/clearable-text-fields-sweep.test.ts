@@ -63,6 +63,7 @@ vi.mock('@api/middleware/feature-gate', () => ({
 }));
 
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
   auditLog: vi.fn(),
   couponValidateLimiter: (_req: any, _res: any, next: any) => next(),
   couponValidateDistinctLimiter: (_req: any, _res: any, next: any) => next(),

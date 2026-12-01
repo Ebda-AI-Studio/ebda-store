@@ -1,6 +1,6 @@
 'use client';
 
-import { formatPrice } from '@/lib/format';
+import { formatPrice, intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -140,7 +140,7 @@ export default function InsightsDashboardPage() {
     {
       header: t('colName'),
       primaryOnMobile: true,
-      cell: sku => sku.name,
+      cell: sku => (locale === 'ar' && sku.nameAr ? sku.nameAr : sku.name),
     },
     {
       header: t('colSold7d'),
@@ -161,7 +161,7 @@ export default function InsightsDashboardPage() {
 
   return (
     <AdminLayout title={t('title')}>
-      <div className="max-w-5xl space-y-6">
+      <div className="page-full space-y-6">
         {/* AI narration callout */}
         {narration && (
           <div className="rounded-md border border-primary/20 bg-primary/5 px-4 py-3 text-sm italic text-muted-foreground">
@@ -297,7 +297,7 @@ export default function InsightsDashboardPage() {
               {data.velocityAsOf && (
                 <span className="text-xs text-muted-foreground whitespace-nowrap">
                   {t('asOf')}:{' '}
-                  {new Date(data.velocityAsOf).toLocaleString(undefined, withNumerals())}
+                  {new Date(data.velocityAsOf).toLocaleString(intlLocaleForUi(), withNumerals())}
                 </span>
               )}
             </div>

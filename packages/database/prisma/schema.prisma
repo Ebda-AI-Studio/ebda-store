@@ -461,6 +461,7 @@ model Store {
   catalogImportItems         CatalogImportItem[]
   aiUsage                    AiUsage[]
   bulkAiJobs                 BulkAiJob[]
+  aiReplaceBackups           AiReplaceBackup[]
   faqs                       StoreFaq[]
   howtos                     StoreHowto[]
   blogPosts                  BlogPost[]
@@ -3847,6 +3848,37 @@ enum BulkImportStatus {
   failed
 }
 
+// What an AI tool replaced (AITOOLS-4, NEVER-OVERWRITE-1): before a merchant-run "replace existing" AI sweep overwrites a stored
+// value it writes the previous value here (one row per entity + field per run), and only then writes the new one. Undo restores
+// `previousValue` unless the merchant edited the field after the run (current value no longer equals `newValue`).
+// Values are text; the category set is a JSON array of category ids. Listed on the AI tools page and the product page.
+model AiReplaceBackup {
+  id            String    @id @default(uuid())
+  storeId       String    @map("store_id")
+  jobId         String?   @map("job_id")
+  // translate_ar | translate_en | categorize | image_alt
+  tool          String
+  // product | category | store | product_image | product_categories
+  entityKind    String    @map("entity_kind")
+  entityId      String    @map("entity_id")
+  // The product the change belongs to (a product, its image, its categories), so a product page lists its own history.
+  productId     String?   @map("product_id")
+  field         String
+  previousValue String?   @map("previous_value")
+  newValue      String?   @map("new_value")
+  userId        String?   @map("user_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  restoredAt    DateTime? @map("restored_at")
+  restoredBy    String?   @map("restored_by")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, entityKind, entityId, field])
+  @@index([storeId, createdAt(sort: Desc)])
+  @@index([storeId, productId])
+  @@map("ai_replace_backups")
+}
+
 // Catalogue-wide AI sweep — translation or SEO generation across
 // every product/category in a store. Started from the AI Tools admin
 // page, processed by an Inngest function, polled by the same page
@@ -4056,6 +4088,9 @@ enum JournalEntrySource {
   manual
   period_close
   opening_balance
+  gateway_payout
+  cod_remittance
+  bank_import
 }
 
 enum JournalEntryStatus {
@@ -5742,6 +5777,8 @@ model TrustRequest {
   status      String   @default("open")
   // set by the super-admin reject route; the merchant's appeal cooldown keys on it (never on updated_at)
   rejectedAt  DateTime? @map("rejected_at")
+  // when the request left `open` (resolved or rejected, incl. the reactivation and granted-address closes); NULL = still open, or decided before this column existed
+  decidedAt   DateTime? @map("decided_at")
   // support requests only: claim one of 5 slots per store per UTC day through a partial UNIQUE (store_id, cap_day,
   // cap_slot); a lost race is a unique violation, so the daily cap is atomic on Postgres and D1 alike
   capDay      String?  @map("cap_day")

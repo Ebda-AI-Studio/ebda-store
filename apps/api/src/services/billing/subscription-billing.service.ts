@@ -71,6 +71,7 @@ import {
   GRANTED_PLAN_CODES,
   MAX_DUNNING_ATTEMPTS,
   INSTAPAY_GRACE_DAYS,
+  REMINDER_OFFSETS,
   TRIAL_DAYS,
   isGrantedPlan,
   addDays,
@@ -81,7 +82,9 @@ import {
   upgradeKey,
   type BillingInterval,
   addIntervalAnchored,
+  intervalOfPeriod,
 } from './period';
+import { CLEAR_PENDING_PLAN_CHANGE } from './pending-change';
 import { runBillingEffects, type BillingEffect } from './billing-notify';
 import {
   grantedCarryMs,
@@ -93,11 +96,12 @@ import {
 import {
   assertPayableStore,
   isBillableStoreId,
+  paymentNotDueYet,
   restoreFromBilling,
   suspendForBilling,
 } from './account.service';
 import { auditLog } from '../../middleware/security';
-import { instapayHandle, instapayQrUrl, supportContact } from './manual-config';
+import { instapayHandle, instapayMobile, instapayQrUrl, supportContact } from './manual-config';
 import {
   claimGraceStage,
   deliverGraceStage,
@@ -381,7 +385,7 @@ async function applyUpgradeSuccess(
         ),
         billingAnchorDay: now.getUTCDate(),
         trialEndsAt: null,
-        pendingPlanCode: null,
+        ...CLEAR_PENDING_PLAN_CHANGE,
         cancelAtPeriodEnd: false,
         dunningAttempts: 0,
         nextRetryAt: null,
@@ -397,7 +401,7 @@ async function applyUpgradeSuccess(
     data: {
       planCode: row.planCode,
       status: 'active',
-      pendingPlanCode: null,
+      ...CLEAR_PENDING_PLAN_CHANGE,
       cancelAtPeriodEnd: false,
       dunningAttempts: 0,
       nextRetryAt: null,
@@ -2191,7 +2195,8 @@ export async function changePlan(args: {
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { pendingPlanCode, cancelAtPeriodEnd: false },
+      // a card switch carries no interval: an earlier InstaPay interval pick dies with the schedule it belonged to
+      data: { ...CLEAR_PENDING_PLAN_CHANGE, pendingPlanCode, cancelAtPeriodEnd: false },
     })
   );
   return { mode: 'scheduled', effectiveAt: sub.currentPeriodEnd ?? now, planCode: plan.code };
@@ -2215,7 +2220,7 @@ export async function cancelSubscription(args: {
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { cancelAtPeriodEnd: true, pendingPlanCode: null },
+      data: { cancelAtPeriodEnd: true, ...CLEAR_PENDING_PLAN_CHANGE },
     })
   );
   return { mode: 'at_period_end', effectiveAt: sub.currentPeriodEnd };
@@ -2226,10 +2231,17 @@ export async function resumeSubscription(args: { storeId: string }): Promise<voi
   if (!sub || !['active', 'trialing'].includes(sub.status)) {
     throw new AppError(409, 'NOTHING_TO_RESUME', 'Nothing to resume');
   }
+  // QA-123 (a): a scheduled plan change also overwrote `billingInterval` with the new plan's interval, so "keep my plan"
+  // must put the interval back too - read from the period the store actually paid (its own dates), else left as is.
+  const restored = sub.status === 'active' ? intervalOfPeriod(sub) : null;
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { cancelAtPeriodEnd: false, pendingPlanCode: null },
+      data: {
+        cancelAtPeriodEnd: false,
+        ...CLEAR_PENDING_PLAN_CHANGE,
+        ...(sub.pendingPlanCode && restored ? { billingInterval: restored } : {}),
+      },
     })
   );
 }
@@ -3779,6 +3791,45 @@ export function nextChargeOf(
   return { at, planCode, amountMinor: charge.totalMinor, vat: ledgerVat(charge).vat };
 }
 
+type TermBasis = 'paid' | 'assigned' | 'comped' | 'trial';
+
+/**
+ * What the current term rests on (B2). `comped`/`trial` come from the status. Otherwise the term is `paid` when a
+ * succeeded payment naming a catalogue plan (checkout, renewal, upgrade, manual payment; an add-on purchase or a row
+ * with no plan never counts) was made
+ * since the current period started (one day of slack), else `assigned`: a super admin set the plan with no payment.
+ */
+// pq-allow(unused-export): test seam, imported by tests/integration/subscription-billing.test.ts
+export async function termBasisOf(
+  storeId: string,
+  sub: { status: string; planCode: string; currentPeriodStart: Date | null },
+  /** The plan catalogue's codes (the caller already read the plans). */
+  planCodes: string[]
+): Promise<TermBasis | null> {
+  if (sub.status === 'comped' || isGrantedPlan(sub.planCode)) return 'comped';
+  if (sub.status === 'trialing') return 'trial';
+  if (sub.status === 'canceled' || sub.planCode === FREE_PLAN_CODE) return null;
+  const since = sub.currentPeriodStart
+    ? new Date(sub.currentPeriodStart.getTime() - 86_400_000)
+    : new Date(0);
+  // A plan payment names a real plan: `planCode IN (the plan catalogue)` excludes add-on purchases (`addon:<sku>`) and
+  // rows with no plan in the WHERE, so no cap on add-on rows can push the plan payment out (money review of #896).
+  const paid = await withStore(storeId, tx =>
+    tx.billingEvent.findFirst({
+      where: {
+        storeId,
+        status: 'succeeded',
+        amountMinor: { gt: 0 },
+        type: { in: ['checkout', 'renewal', 'upgrade', 'manual_payment'] },
+        planCode: { in: planCodes },
+        createdAt: { gte: since },
+      },
+      select: { id: true },
+    })
+  );
+  return paid ? 'paid' : 'assigned';
+}
+
 /** Billing-cycle facts the merchant Billing page needs beyond the entitlements. */
 export async function getSubscriptionBillingState(storeId: string) {
   const sub = await loadSub(storeId);
@@ -3818,7 +3869,20 @@ export async function getSubscriptionBillingState(storeId: string) {
   const payQuote = pendingInterval ? nextChargeOf(sub, plans, vat, pendingInterval) : next;
   const now = Date.now();
   const daysLeft = next ? Math.ceil((next.at.getTime() - now) / 86_400_000) : null;
+  const termBasis = sub
+    ? await termBasisOf(
+        storeId,
+        sub,
+        plans.map(p => p.code)
+      )
+    : null;
   const handle = instapayHandle();
+  // QA-123 (b): a pending downgrade is paid from 7 days before the period ends; until then no amount / payee is shown.
+  const notDue = await paymentNotDueYet(
+    sub,
+    { planCode: next?.planCode ?? sub?.planCode ?? '', amountMinor: next?.amountMinor ?? null },
+    new Date(now)
+  );
   const support = supportContact();
   return {
     billingInterval: sub?.billingInterval ?? 'monthly',
@@ -3833,15 +3897,26 @@ export async function getSubscriptionBillingState(storeId: string) {
     /** InstaPay instructions; `handle` null = InstaPay not offered (not configured). */
     instapay: {
       available: !!handle,
-      handle,
+      /** A pending downgrade not due yet: payee, amount and QR are withheld (QA-123). */
+      notDue,
+      handle: notDue ? null : handle,
+      /** The same account's mobile (EBDA_INSTAPAY_MOBILE); null = none configured. */
+      mobile: notDue ? null : instapayMobile(),
       reference: sub?.paymentReference ?? null,
-      amountMinor: payQuote?.amountMinor ?? null,
+      amountMinor: notDue ? null : (payQuote?.amountMinor ?? null),
       /** Ebda VAT inside the amount + Ebda's TRN/legal name; null = no VAT line. */
-      vat: payQuote?.vat ?? null,
+      vat: notDue ? null : (payQuote?.vat ?? null),
       /** Ebda's InstaPay QR image (EBDA_INSTAPAY_QR_URL); null = no QR shown. */
-      qrUrl: handle ? instapayQrUrl() : null,
+      qrUrl: handle && !notDue ? instapayQrUrl() : null,
       pendingClaims,
     },
+    /**
+     * B2: true while the next payment is inside the reminder window (REMINDER_OFFSETS, 7 days) or past due. Outside it
+     * the screen says "renews on", never "payment due" or "returns to free" (a year-long term showed both a year early).
+     */
+    inRenewalWindow: daysLeft !== null && daysLeft <= Math.max(...REMINDER_OFFSETS),
+    /** What the CURRENT term rests on: paid, assigned by Ebda Store (no payment), comped, trial; null = none. */
+    termBasis,
     /** Banner input: the next due date when it is within 7 days (or already past). */
     dueSoon:
       next && daysLeft !== null && daysLeft <= 7

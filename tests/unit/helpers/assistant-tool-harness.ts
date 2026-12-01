@@ -9,6 +9,7 @@ export const ctxOf = (role = 'store_admin'): TurnCtx => ({
   locale: 'ar',
   now: 0,
   conversationId: 'c1',
+  authTime: Math.floor(Date.now() / 1000), // TEN-4: a fresh sign-in
   releaseId: 'r1',
 });
 

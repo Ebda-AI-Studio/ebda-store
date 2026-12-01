@@ -54,6 +54,8 @@ export const STOCK_OP_NAMES: readonly StockOpName[] = [
   'reconcileCountSession',
   'bulkSetInventory',
   'importCodRemittances',
+  'repostCodRemittances',
+  'codUnappliedReceipts',
   'pickOrderItem',
 ];
 

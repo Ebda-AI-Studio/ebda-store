@@ -181,7 +181,7 @@ export default function AffiliateEventsPage() {
       title={affiliate ? t('eventsTitle', { name: affiliate.name }) : t('eventsTitleFallback')}
       subtitle={t('subtitle')}
     >
-      <div className="mx-auto max-w-3xl px-4 pb-12 pt-4 sm:px-6">
+      <div className="mx-auto page-reading px-4 pb-12 pt-4 sm:px-6">
         {/* Back link */}
         <Link
           href={`/stores/${storeId}/affiliates`}
