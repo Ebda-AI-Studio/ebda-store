@@ -144,7 +144,7 @@ export interface EmailStoreContext {
 }
 
 /** Hidden preheader + filler so the client does not pull body text into the preview after it. Empty when none is given. */
-export function emailPreheader(text: string | undefined): string {
+function emailPreheader(text: string | undefined): string {
   if (!text) return '';
   return `<div class="preheader" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:transparent;opacity:0;">${escapeHtml(
     text
