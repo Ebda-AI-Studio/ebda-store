@@ -6,7 +6,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MUTATIONS, TESTS, applyMutation } from '../../scripts/ci/tenant-scope-mutation.mjs';
+import {
+  MUTATIONS,
+  TESTS,
+  applyMutation,
+  failedCount,
+} from '../../scripts/ci/tenant-scope-mutation.mjs';
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (f: string) => readFileSync(path.join(ROOT, f), 'utf8');
@@ -23,6 +28,20 @@ describe('tenant scope mutation proof', () => {
 
   it('a moved anchor fails loudly instead of silently dropping the proof', () => {
     expect(() => applyMutation('nothing here', MUTATIONS[0])).toThrow(/found 0 times/);
+  });
+
+  it('reads the failing-test count from every vitest summary shape (CI printed `1 failed | 1 passed` and the proof read it as a crash)', () => {
+    expect(
+      failedCount(' Test Files  1 failed | 1 passed (2)\n      Tests  1 failed | 1 passed (2)\n')
+    ).toBe('1');
+    expect(failedCount('      Tests  3 failed (3)')).toBe('3');
+    expect(
+      failedCount(
+        '\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m2 failed\u001b[39m\u001b[22m | 5 passed (7)'
+      )
+    ).toBe('2');
+    expect(failedCount('      Tests  7 passed (7)')).toBeUndefined();
+    expect(failedCount('Error: crashed before any test ran')).toBeUndefined();
   });
 
   it('covers both scope layers and the unresolved-id rule', () => {

@@ -52,6 +52,11 @@ export const MUTATIONS = [
   },
 ];
 
+/** Number of failing TESTS in a vitest run's output (undefined when the run crashed before reporting): handles every summary shape. */
+export function failedCount(out) {
+  return /^\s*Tests\s+.*?(\d+) failed/m.exec(out.replace(/\x1b\[[0-9;]*m/g, ''))?.[1];
+}
+
 function vitest() {
   const r = spawnSync(
     'npx',
@@ -64,11 +69,12 @@ function vitest() {
       timeout: 8 * 60 * 1000,
     }
   );
-  const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
+  // strip ANSI colour codes: the CI reporter prints `Tests  1 failed | 1 passed (2)`, local runs print other shapes
+  const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.replace(/\x1b\[[0-9;]*m/g, '');
   return {
     status: r.status,
     out,
-    failedTests: /Tests\s+(?:\d+ passed \| )?(\d+) failed/.exec(out)?.[1],
+    failedTests: failedCount(out),
   };
 }
 
