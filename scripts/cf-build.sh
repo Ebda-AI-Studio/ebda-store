@@ -62,7 +62,10 @@ fi
 
 node "$ROOT/scripts/ci/patch-opennext-preview-props.mjs"
 echo "cf-build: building apps/$APP for Cloudflare..."
-OPEN_NEXT_CLOUDFLARE=1 "$BIN" build
+# web + admin: emit UTF-8 instead of \uXXXX escapes (scripts/ci/esbuild-utf8.cjs; the deploy's wrangler step takes the same preload).
+NODE_UTF8=""
+if [ "$APP" = web ] || [ "$APP" = admin ]; then NODE_UTF8="--require $ROOT/scripts/ci/esbuild-utf8.cjs"; fi
+NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$NODE_UTF8" OPEN_NEXT_CLOUDFLARE=1 "$BIN" build
 
 if [ "$APP" = web ]; then node "$ROOT/scripts/ci/assert-web-middleware.mjs" "$APP_DIR"; fi
 echo "cf-build: ✓ apps/$APP built -> apps/$APP/.open-next/worker.js"

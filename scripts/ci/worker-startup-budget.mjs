@@ -214,6 +214,16 @@ async function profileOnce(outdir, compat) {
   }
 }
 
+/**
+ * The env wrangler runs under: the storefront/admin deploys load scripts/ci/esbuild-utf8.cjs so the bundle carries UTF-8 text
+ * instead of \uXXXX escapes (see that file); the measurement must build the bundle the way the deploy does.
+ */
+function wranglerEnv(root = ROOT) {
+  if (APP_NAME !== 'web' && APP_NAME !== 'admin') return process.env;
+  const preload = `--require ${path.join(root, 'scripts/ci/esbuild-utf8.cjs')}`;
+  return { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, preload].filter(Boolean).join(' ') };
+}
+
 /** Build `ref` into a throwaway worktree that borrows this checkout's installed deps. Returns { dir, outdir }. */
 function buildBaseline(ref, config) {
   const sh = (cmd, args, cwd = ROOT, env = process.env) => {
@@ -266,7 +276,8 @@ function buildBaseline(ref, config) {
   sh(
     'npx',
     ['wrangler', 'deploy', '--dry-run', '--config', config, '--outdir', outdir],
-    path.join(dir, 'apps', APP_NAME)
+    path.join(dir, 'apps', APP_NAME),
+    wranglerEnv(dir)
   );
   return { dir, outdir };
 }
@@ -297,6 +308,7 @@ async function main() {
       {
         cwd: API,
         encoding: 'utf8',
+        env: wranglerEnv(),
       }
     );
     if (built.status !== 0)
