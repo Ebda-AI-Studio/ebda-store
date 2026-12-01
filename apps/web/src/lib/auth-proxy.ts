@@ -17,7 +17,7 @@
  */
 
 /** The only cookies relayed to the API. */
-export const SESSION_COOKIES = ['token', 'refresh_token'] as const;
+const SESSION_COOKIES = ['token', 'refresh_token'] as const;
 
 /** Request headers never relayed (hop-by-hop, identity we set ourselves, or the platform's own signing headers). */
 const BLOCKED_REQUEST_HEADERS = new Set([
@@ -67,6 +67,7 @@ const BLOCKED_RESPONSE_HEADERS = new Set([
 ]);
 
 /** Keep exactly the session cookies out of a browser `Cookie` header. */
+// pq-allow(unused-export): test seam, imported by tests/unit/storefront-first-party-api.test.ts
 export function filterSessionCookies(cookieHeader: string | null): string | null {
   if (!cookieHeader) return null;
   const kept = cookieHeader
@@ -105,6 +106,7 @@ export function buildDownstreamHeaders(upstream: Headers): Headers {
  * Re-issue one upstream Set-Cookie as a first-party cookie: no Domain, SameSite=Lax, Secure on https.
  * Name, value, Path, Max-Age/Expires and HttpOnly are kept (so a deletion stays a deletion).
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/storefront-first-party-api.test.ts
 export function rewriteSetCookie(raw: string, secure: boolean): string {
   const [pair, ...attrs] = raw.split(';').map(s => s.trim());
   const kept = attrs.filter(a => {

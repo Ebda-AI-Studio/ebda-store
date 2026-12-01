@@ -23,7 +23,7 @@ export const SSR_AUTH_HEADER = 'x-ebda-ssr-auth';
  * every shopper's login would share the storefront Worker's egress bucket (the IP-wide auth failure limiter would lock the platform).
  * Only meaningful together with a valid signature; always stripped from the request that reaches Express.
  */
-export const PROXY_HOP_HEADER = 'x-ebda-proxy-hop';
+const PROXY_HOP_HEADER = 'x-ebda-proxy-hop';
 /** Signed by the storefront for a render with no shopper behind it (background revalidation): no per-address bucket. */
 /** v1 `none` is retired (DO-BUDGET-2). Only the v2 signature over `none` is believed, and only as a per-store bucket (DO-BUDGET-2b). */
 export const NO_SHOPPER_ADDRESS = 'none';

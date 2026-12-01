@@ -17,6 +17,13 @@ export const dynamic = 'force-dynamic';
 
 async function relay(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
+  // The upstream is fixed (UPSTREAM_API_URL); a dot or empty segment would let the URL parser climb out of /api/v1 to another
+  // path on the API host with this relay's signed shopper address. Refused, never normalised.
+  if (path.length === 0 || path.some(seg => seg === '' || seg === '.' || seg === '..'))
+    return Response.json(
+      { success: false, error: { code: 'NOT_FOUND', message: 'Not found' } },
+      { status: 404, headers: { 'cache-control': 'no-store' } }
+    );
   const url = new URL(request.url);
   const host = request.headers.get('host') ?? url.host;
   const storefrontOrigin = `${url.protocol}//${host}`;
