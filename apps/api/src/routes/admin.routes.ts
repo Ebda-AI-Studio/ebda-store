@@ -23,7 +23,12 @@ import {
   updateIdentityProfile,
 } from '../lib/identity-client';
 import { AuthService } from '../services/auth.service';
-import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
+import {
+  assertRecentLogin,
+  requireMfaEnrolled,
+  requireRecentLogin,
+} from '../middleware/require-mfa';
+import { adminUserEditNeedsStepUp } from '../lib/step-up';
 import { requireRole } from '../middleware/rbac';
 import { bustStoreCaches } from '../services/store.service';
 import { featureService } from '../services/feature.service';
@@ -1440,7 +1445,8 @@ router.get(
 router.put(
   '/users/:id',
   requireRole('super_admin'),
-  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
+  // Step-up (AUTH-PASSKEY-1 / TEN-4) is asked INSIDE the handler, only for a credential-class change (role, status, e-mail,
+  // phone, password): a first/last-name edit needs no recent sign-in (adminUserEditNeedsStepUp).
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -1482,6 +1488,8 @@ router.put(
         : await asPlatformOperator(req.user!.userId, () =>
             prisma.user.findUnique({ where: { id } })
           );
+      // Before ANY write (including the store-DO customer branch): a sensitive change needs a recent sign-in, server-enforced.
+      if (adminUserEditNeedsStepUp(data, existing)) assertRecentLogin(req);
       if (!existing && data.storeId) {
         const doRoute = await customerAuthRoute(data.storeId, { write: true });
         const profile =

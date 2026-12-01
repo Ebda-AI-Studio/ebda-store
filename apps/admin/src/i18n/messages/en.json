@@ -6193,6 +6193,11 @@
       "close": "Close",
       "failed": "We could not confirm it right now. Try again in a moment.",
       "differentAccount": "That sign-in belongs to a different account, so it was not used. Confirm with the account you are signed in with.",
+      "descriptionPasskey": "For your security, this change needs a recent sign-in. Confirm with your passkey (fingerprint, face or device PIN) and we will carry on right here. You stay on this page and nothing you typed is lost.",
+      "confirmPasskey": "Confirm with passkey",
+      "usePassword": "Use password instead",
+      "usePasskey": "Use passkey instead",
+      "passkeyFailed": "The passkey did not confirm it. Try again, or use your password.",
       "passkeyOnly": "This account confirms with a passkey. Sign out, sign in again with your passkey, then repeat the change."
     },
     "login": {
@@ -11836,6 +11841,20 @@
       "manual": "Enter my own rate",
       "keep": "Keep current rate",
       "failed": "The decision did not save. Try again."
+    },
+    "expiry": {
+      "titleHours": "Your manual gold rate expires in {hours, plural, one {{hours} hour} other {{hours} hours}}. After that, gold pieces can't be bought.",
+      "titleMinutes": "Your manual gold rate expires in {minutes, plural, one {{minutes} minute} other {{minutes} minutes}}. After that, gold pieces can't be bought.",
+      "hint": "Turn on the automatic rate and today's rate is fetched right now, or enter today's rates yourself.",
+      "turnOn": "Turn on the automatic rate",
+      "enterRates": "Enter today's rates",
+      "noPermission": "Only the store owner can change this. Ask them to turn on the automatic rate or enter today's rates.",
+      "failed": "We couldn't turn it on. Try again in a moment.",
+      "doneAt": "The automatic rate is on and the rate was updated at {time}.",
+      "fetchFailed": "The automatic rate is on, but the first update did not arrive. Nothing changed in your rate yet: enter today's rates now.",
+      "fetchPending": "The automatic rate is on and a new rate is waiting for your confirmation. Confirm it on the gold rates page before the deadline.",
+      "autoHint": "The automatic rate has not updated since {time}. Update it now, or enter today's rates yourself.",
+      "retry": "Update the rate now"
     }
   },
   "sizeCharts": {

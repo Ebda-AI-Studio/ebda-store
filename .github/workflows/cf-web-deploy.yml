@@ -126,6 +126,7 @@ jobs:
           # OPEN_NEXT_DEPLOY=true stops wrangler delegating back to OpenNext. Skew protection and the D1 tag cache are not enabled
           # (open-next.config.ts), so OpenNext adds no further --var or populate step.
           node ../../scripts/ci/populate-r2-cache.mjs
+          export NODE_OPTIONS="$NODE_OPTIONS --require $GITHUB_WORKSPACE/scripts/ci/esbuild-utf8.cjs" # UTF-8 bundle, same as the build and the CI dry-run
           OPEN_NEXT_DEPLOY=true npx wrangler deploy "${VARS[@]}"
       - name: Verify the live Worker serves THIS build, roll back automatically if not
         # Ruling DEPLOY-SAFETY-2. Poll (right after `wrangler deploy` the edge can still serve the

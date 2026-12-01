@@ -39,6 +39,18 @@ const TEST_GLOBS = [
   '*.spec.tsx',
 ];
 
+/**
+ * Tests that must run whenever a path matches, because they walk a tree instead of importing or naming the changed file (the import graph and the
+ * text search below cannot see them). API-NODE-LOAD-1: the Node-build import guard walks everything reachable from apps/api/src/index.ts, so any
+ * apps/api/src change (or the wrangler alias block it derives its list from) must run it, else it would be green by never running on the PR that breaks it.
+ */
+export const ALWAYS_WITH = [
+  {
+    when: /^apps\/api\/(src\/|wrangler\.jsonc$)/,
+    test: 'tests/unit/api-node-build-imports.test.ts',
+  },
+];
+
 const isTestFile = f => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
 
 /** Pure: changed files -> { mode, reason } before any git grep. */
@@ -76,7 +88,13 @@ export function select(files, grepTests, scope = loadScope()) {
   return {
     mode: 'related',
     // a changed test file outside the unit scope (e.g. tests/integration) is not a unit test either
-    files: [...new Set([...pre.code.filter(f => !isTestFile(f) || inUnitScope(f, scope)), ...refs])],
+    files: [
+      ...new Set([
+        ...pre.code.filter(f => !isTestFile(f) || inUnitScope(f, scope)),
+        ...refs,
+        ...ALWAYS_WITH.filter(a => pre.code.some(f => a.when.test(f))).map(a => a.test),
+      ]),
+    ],
     reason: `${refs.length} referencing tests`,
   };
 }
@@ -101,15 +119,24 @@ function main(argv) {
   let r;
   try {
     if (i < 0 || !argv[i + 1]) throw new Error('no --base');
-    const files = execFileSync('git', ['diff', '--name-only', '--no-renames', argv[i + 1], 'HEAD'], {
-      encoding: 'utf8',
-    }).split('\n');
+    const files = execFileSync(
+      'git',
+      ['diff', '--name-only', '--no-renames', argv[i + 1], 'HEAD'],
+      {
+        encoding: 'utf8',
+      }
+    ).split('\n');
     r = select(files, gitGrepTests);
   } catch (e) {
     r = { mode: 'full', files: [], reason: `unreadable (${e.message})` };
   }
   // newline-separated so a path with spaces or brackets survives intact (GITHUB_OUTPUT multi-line form)
-  const lines = [`unit_mode=${r.mode}`, 'unit_related<<UNIT_RELATED_EOF', ...r.files, 'UNIT_RELATED_EOF'];
+  const lines = [
+    `unit_mode=${r.mode}`,
+    'unit_related<<UNIT_RELATED_EOF',
+    ...r.files,
+    'UNIT_RELATED_EOF',
+  ];
   console.log(lines.join('\n'));
   console.error(`pr-unit-select: ${r.mode} (${r.reason})`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
