@@ -42,6 +42,16 @@ const h = vi.hoisted(() => ({
     paymentEventRecord: vi.fn(async () => ({ recorded: true })),
     abandonStamp: vi.fn(async () => ({ stamped: true })),
     trialBalance: vi.fn(async () => ({ debit: 100, credit: 100 })),
+    refundOverchargeSweep: vi.fn(
+      async (): Promise<{
+        scanned: number;
+        found: number;
+        unchanged: number;
+        changed: Array<Record<string, unknown>>;
+        errors: string[];
+        capped: boolean;
+      }> => ({ scanned: 0, found: 0, unchanged: 0, changed: [], errors: [], capped: false })
+    ),
     periodGlCredits: vi.fn(async () => ({ total: 50 })),
     journalSale: vi.fn(async () => ({ posted: true, entries: 2 })),
     journalRepairSales: vi.fn(
@@ -560,6 +570,73 @@ describe('accounting jobs on a DO store', () => {
     h.money.trialBalance.mockResolvedValueOnce({ debit: 120, credit: 100 });
     expect(await run()).toEqual({ stores: 1, drifts: 1 });
     expect(h.sendAlert).toHaveBeenCalledWith(expect.objectContaining({ level: 'p0' }));
+  });
+  it('the daily close pages P1 only for a NEW or CHANGED refund overshoot (unchanged = no page) and survives a failing sweep or alert', async () => {
+    const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
+    const finding = (over: number) => ({
+      orderId: 'o1',
+      orderNumber: '1001',
+      level: 'payment',
+      overMinor: over,
+      chargedMinor: 5000,
+      refundedMinor: 5000 + over,
+    });
+    const pages = () =>
+      h.sendAlert.mock.calls.filter(
+        c => (c[0] as { source?: string }).source === 'cron.refund-overcharge'
+      ).length;
+    h.sendAlert.mockClear();
+    await run();
+    expect(h.money.refundOverchargeSweep).toHaveBeenCalled();
+    expect(pages()).toBe(0); // nothing found: no page
+    // night 1: new overshoot pages once; night 2: the DO reports it unchanged (empty `changed`): no page
+    h.money.refundOverchargeSweep.mockResolvedValueOnce({
+      scanned: 1,
+      found: 1,
+      unchanged: 0,
+      changed: [finding(700)],
+      errors: [],
+      capped: false,
+    });
+    await run();
+    expect(pages()).toBe(1);
+    h.money.refundOverchargeSweep.mockResolvedValueOnce({
+      scanned: 1,
+      found: 1,
+      unchanged: 1,
+      changed: [],
+      errors: [],
+      capped: false,
+    });
+    await run();
+    expect(pages()).toBe(1);
+    // night 3: the amount changed: second page
+    h.money.refundOverchargeSweep.mockResolvedValueOnce({
+      scanned: 1,
+      found: 1,
+      unchanged: 0,
+      changed: [finding(900)],
+      errors: [],
+      capped: false,
+    });
+    await run();
+    expect(pages()).toBe(2);
+    expect(h.sendAlert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cron.refund-overcharge' })
+    );
+    // a throwing sweep and a throwing alert never fail the close
+    h.money.refundOverchargeSweep.mockRejectedValueOnce(new Error('boom'));
+    await expect(run()).resolves.toEqual({ stores: 1, drifts: 0 });
+    h.money.refundOverchargeSweep.mockResolvedValueOnce({
+      scanned: 1,
+      found: 1,
+      unchanged: 0,
+      changed: [finding(100)],
+      errors: [],
+      capped: false,
+    });
+    h.sendAlert.mockRejectedValueOnce(new Error('telegram down'));
+    await expect(run()).resolves.toEqual({ stores: 1, drifts: 0 });
   });
   it('the daily close re-posts courier remittance lines per DO store and alerts P1 for lines still not in the ledger', async () => {
     const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
