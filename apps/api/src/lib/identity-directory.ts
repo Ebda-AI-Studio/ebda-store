@@ -7,6 +7,7 @@ import { prisma, withUser } from '@ebda/database';
 import { BRAND } from '@ebda/shared';
 import { liveStoreIdsD1, onAccessD1 } from '../services/platform/access-d1';
 import { config } from '../config';
+import logger from './logger';
 import { lookupStore, ownedStoreIds } from './definer';
 import {
   sendMerchantPasswordResetEmail,
@@ -168,7 +169,7 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
     // check makes a new member of the kind union a compile error until it has its own branch above.
     const _exhaustive: never = m.kind;
     void _exhaustive;
-    console.error('sendCodeMail: unknown kind refused');
+    logger.error({}, 'sendCodeMail: unknown kind refused');
     throw new Error('sendCodeMail: unknown kind');
   }
 }
