@@ -201,6 +201,7 @@ async function repairStore(
         select: {
           id: true,
           orderId: true,
+          refundAmount: true,
           items: { select: { orderItemId: true, quantity: true } },
         },
       });
@@ -245,11 +246,17 @@ async function repairStore(
           } else {
             const items = (r.items ?? []) as Array<{ orderItemId: string; quantity: number }>;
             if (items.length === 0) {
-              bump(report.reasons, 'no_items_to_route');
-              report.unresolved++;
-              continue;
+              // A return with no lines on a partly-returned order is an amount-only refund: route it through the amount-only op
+              // (the same routing as refund-replay.ts), keyed on the return id. Never skipped: the money already left.
+              bump(report.reasons, 'routed_amount_only');
+              await money.journalAmountOnlyRefund({
+                orderId,
+                refundKey: r.id as string,
+                amount: Number(r.refundAmount ?? 0),
+              });
+            } else {
+              await money.journalPartialReturn({ orderId, refundKey: r.id as string, items });
             }
-            await money.journalPartialReturn({ orderId, refundKey: r.id as string, items });
           }
           if (await hasRefundEntry(repo, storeId, orderId, r.id as string)) {
             report.repaired++;

@@ -233,6 +233,19 @@ export function recordClampedRefundJournal(
 ): void {
   const short = a.wanted - a.posted;
   if (short <= 0) return;
+  // ONE record + ONE alert per refund (`source` is unique per refund: `return:<id>`, `partial_return:<key>`, `amount_only:<key>`).
+  // A journal-repair re-run, a replayed job or a retried op reaches this again for a refund that clamped to zero (nothing was
+  // posted, so the idempotent entry check never matches); without this key each pass wrote another review event and paged again.
+  if (
+    db.all(
+      `SELECT 1 FROM payment_events
+        WHERE store_id = ?1 AND order_id = ?2 AND event_type = 'refund_reconcile_review'
+          AND json_extract(details, '$.reason') = 'refund_journal_clamped'
+          AND json_extract(details, '$.source') = ?3 LIMIT 1`,
+      [a.storeId, a.orderId, a.source]
+    )[0]
+  )
+    return;
   const details = {
     reason: 'refund_journal_clamped',
     source: a.source,

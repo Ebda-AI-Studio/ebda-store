@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
@@ -23,7 +23,11 @@ import {
   runRefundJournalRepair,
   MANUAL_RETURN_METHODS,
 } from '../src/lib/accounting/refund-journal-repair';
-import { MANUAL_RETURN_METHODS as REPO_MANUAL_RETURN_METHODS } from '../../../packages/repo/src/do/refundable';
+import {
+  MANUAL_RETURN_METHODS as REPO_MANUAL_RETURN_METHODS,
+  recordClampedRefundJournal,
+  takeMoneyAlerts,
+} from '../../../packages/repo/src/do/refundable';
 
 // Refunds recorded BEFORE the LIKE fix have the sale + COGS entries and no refund entry. The repair books them through the refund
 // job's own money ops, idempotent per refund key. Real workerd + real StoreDO, uuid store / order ids (the length that broke prod).
@@ -35,7 +39,7 @@ const e = env as unknown as {
 const STORE = '5d1c0e5a-7b1e-4c52-9a53-0a1b2c3d4e5f';
 const ORD_ALL = '085246e3-1111-4aaa-8bbb-000000000001'; // every line returned (shipping kept)
 const ORD_PART = '0a7c91d2-2222-4aaa-8bbb-000000000002'; // one of two units returned
-const ORD_BAD = '0b8d02e3-3333-4aaa-8bbb-000000000003'; // a return the money op cannot route
+const ORD_BAD = '0b8d02e3-3333-4aaa-8bbb-000000000003'; // a return with NO LINES on a partly-returned order: routed amount-only
 const ORD_GRACE = '0c9e13f4-4444-4aaa-8bbb-000000000004'; // a return finished a minute ago (inside the grace window)
 const ORD_FULL = '0dae2405-5555-4aaa-8bbb-000000000005'; // no shipping: the refund equals what was paid => whole-order reversal
 const stub = e.STORE_DO.get(e.STORE_DO.idFromName(STORE));
@@ -115,6 +119,22 @@ async function completedReturn(orderId: string, n: number, qty: number): Promise
 const repair = (dryRun: boolean) => run(() => runRefundJournalRepair({ dryRun, storeId: STORE }));
 
 describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
+  // Safety net for the shared StoreDO: whatever a test throws halfway, the accounting switch, the plan gate and the config table
+  // are restored, so one failure cannot cascade into the tests after it.
+  afterEach(async () => {
+    gates.plan = true;
+    const tables = await sql<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('store_config', 'store_config_away')`
+    );
+    if (
+      tables.some(t => t.name === 'store_config_away') &&
+      !tables.some(t => t.name === 'store_config')
+    )
+      await sql(`ALTER TABLE store_config_away RENAME TO store_config`);
+    if (tables.some(t => t.name === 'store_config' || t.name === 'store_config_away'))
+      await sql(`UPDATE store_config SET accounting_enabled = 1 WHERE store_id = ?`, STORE);
+  });
+
   it('the repair’s local manual-method list equals the repo’s (drift fails here)', () => {
     expect([...MANUAL_RETURN_METHODS]).toEqual([...REPO_MANUAL_RETURN_METHODS]);
   });
@@ -175,7 +195,7 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
     rAll = await completedReturn(ORD_ALL, 1, 2);
     rPart = await completedReturn(ORD_PART, 2, 1);
     rBad = await completedReturn(ORD_BAD, 3, 1);
-    // ORD_BAD: its return has no lines, so the item-level op has nothing to route
+    // ORD_BAD: its return has no lines, so the item-level op has nothing to route: it must go through the amount-only op
     await sql(`DELETE FROM return_items WHERE return_id = ?`, rBad);
     await sql(`UPDATE returns SET updated_at = ?`, now - 7_200_000); // past the detector's grace
     expect(await refundEntries()).toBe(0);
@@ -194,24 +214,25 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
     expect(await refundEntries()).toBe(0);
   });
 
-  it('apply books each refund with its own amount; the unroutable one is surfaced, not hidden, and does not stop the rest', async () => {
+  it('apply books each refund with its own amount; a return with no lines is ROUTED amount-only, never skipped', async () => {
     const r = await repair(false);
     expect(r.totals.candidates).toBe(3);
-    expect(r.totals.repaired).toBe(2);
-    expect(r.totals.unresolved + r.totals.errors).toBe(1);
+    expect(r.totals.repaired).toBe(3);
+    expect(r.totals.unresolved + r.totals.errors).toBe(0);
+    expect(r.totals.byReason.routed_amount_only).toBe(1);
     expect(await refundDebit(ORD_ALL)).toBe(10000);
     expect(await refundDebit(ORD_PART)).toBe(5000);
-    expect(await refundDebit(ORD_BAD)).toBe(0);
+    expect(await refundDebit(ORD_BAD)).toBe(5000);
     expect(
       (await sql<{ n: number }>(`SELECT SUM(debit) - SUM(credit) AS n FROM journal_lines`))[0]!.n
     ).toBe(0);
   });
 
-  it('run twice posts once: a rerun finds only the still-unroutable return and writes nothing new', async () => {
+  it('run twice posts once: a rerun finds nothing to repair and writes nothing new', async () => {
     const before = await refundEntries();
     const r = await repair(false);
     expect(r.totals.repaired).toBe(0);
-    expect(r.totals.candidates).toBe(1);
+    expect(r.totals.candidates).toBe(0);
     expect(await refundEntries()).toBe(before);
     expect(await refundDebit(ORD_ALL)).toBe(10000);
     expect(await refundDebit(ORD_PART)).toBe(5000);
@@ -299,7 +320,7 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
     await seedOrder(ORD_GRACE, 4);
     await completedReturn(ORD_GRACE, 4, 1); // updated_at = now
     const r = await repair(true);
-    expect(r.totals.candidates).toBe(1); // only the old unroutable one
+    expect(r.totals.candidates).toBe(0); // everything old is already repaired; the fresh one is inside the grace
     expect(r.stores[0]!.keys.some(k => k.startsWith(ORD_GRACE))).toBe(false);
     await sql(`UPDATE returns SET updated_at = ?`, now - 7_200_000);
     const r2 = await repair(true);
@@ -324,5 +345,42 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
         )
       )[0]!.n
     ).toBe(1);
+  });
+  it('a clamped refund is recorded and alerted ONCE per refund, not again on every re-run (rule 19: record, clamp, alert)', async () => {
+    const clamp = (source: string, wanted = 700, posted = 0) =>
+      runInDurableObject(stub, i => {
+        const db = (i as unknown as { sync: Parameters<typeof recordClampedRefundJournal>[0] })
+          .sync;
+        takeMoneyAlerts();
+        recordClampedRefundJournal(db, {
+          storeId: STORE,
+          orderId: ORD_ALL,
+          wanted,
+          posted,
+          source,
+          now,
+        });
+        return takeMoneyAlerts();
+      });
+    const events = async (source: string) =>
+      (
+        await sql<{ n: number }>(
+          `SELECT COUNT(*) AS n FROM payment_events WHERE event_type = 'refund_reconcile_review'
+            AND json_extract(details, '$.source') = ?`,
+          source
+        )
+      )[0]!.n;
+    expect(await clamp('return:dedupe-one')).toHaveLength(1);
+    expect(await events('return:dedupe-one')).toBe(1);
+    // the journal-repair re-run reaches the same refund again: nothing new is written and nobody is paged again
+    expect(await clamp('return:dedupe-one')).toHaveLength(0);
+    expect(await clamp('return:dedupe-one', 700, 100)).toHaveLength(0);
+    expect(await events('return:dedupe-one')).toBe(1);
+    // a different refund on the same order is its own record and its own alert
+    expect(await clamp('amount_only:dedupe-two')).toHaveLength(1);
+    expect(await events('amount_only:dedupe-two')).toBe(1);
+    // nothing short, nothing recorded
+    expect(await clamp('return:dedupe-none', 500, 500)).toHaveLength(0);
+    expect(await events('return:dedupe-none')).toBe(0);
   });
 });
