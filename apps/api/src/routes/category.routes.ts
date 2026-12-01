@@ -657,4 +657,53 @@ router.delete(
   }
 );
 
+// POST /stores/:storeId/categories/:categoryId/restore - Undo a delete (the admin's "Undo" toast)
+router.post(
+  '/:categoryId/restore',
+  authenticate,
+  requirePermission('products:write'),
+  requireStoreAccess,
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, categoryId } = req.params;
+      const w = await storeWriter(storeId);
+
+      const existing = await w.category.findFirst({
+        where: { id: categoryId, storeId, deletedAt: { not: null } },
+      });
+      if (!existing) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Category not found or not deleted' },
+        });
+        return;
+      }
+
+      // (storeId, slug) is unique across soft-deleted rows too, so clearing deletedAt cannot collide.
+      await w.category.update({
+        where: { id: categoryId, storeId },
+        data: { deletedAt: null },
+      });
+
+      await auditLog({
+        action: 'category.restored',
+        userId: req.user!.userId,
+        resourceType: 'category',
+        resourceId: categoryId,
+        details: { name: existing.name },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      await invalidateStoreCategoriesCaches(storeId);
+      if (existing.sizeChartId) await invalidateStoreProductCaches(storeId);
+
+      res.json({ success: true, data: { message: 'Category restored' } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 export default router;

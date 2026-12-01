@@ -513,6 +513,9 @@ const ROUTE_INVENTORY: Record<string, Coverage> = {
   "product.routes.ts DELETE '/:id'": {
     exempt: 'reads no request body — storeId/id come from the URL params',
   },
+  "product.routes.ts POST '/:id/restore'": {
+    exempt: 'reads no request body — storeId/id come from the URL params',
+  },
   "product.routes.ts DELETE '/:id/faqs/:faqId'": {
     exempt: 'reads no request body — ids come from the URL params',
   },

@@ -141,12 +141,13 @@ export default defineConfig(async () => {
                 export default class extends WorkerEntrypoint {
                   async getAccountState(id) {
                     return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: id.startsWith('super-'),
-                      mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : 'store_admin',
+                      mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin',
                       firstName: 'T', lastName: 'T', phone: null, language: 'en' };
                   }
                   async getAccountsBrief(ids) {
-                    return ids.map(id => ({ id, email: id + '@exit-test.invalid', firstName: 'T', lastName: 'T', status: 'active',
-                      role: id.startsWith('super-') || id.startsWith('00000000-0000-4000-8000-0000000000aa') ? 'super_admin' : 'store_admin', lastLoginAt: null, createdAt: new Date(0).toISOString() }));
+                    // 'role-staff-' ids are staff members and 'nouser-' ids have no account (workers-test/admin-user-edit-role.test.ts)
+                    return ids.filter(id => !id.startsWith('nouser-')).map(id => ({ id, email: id + '@exit-test.invalid', firstName: 'T', lastName: 'T', status: 'active',
+                      role: id.startsWith('super-') || id.startsWith('00000000-0000-4000-8000-0000000000aa') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin', lastLoginAt: null, createdAt: new Date(0).toISOString() }));
                   }
                   async isRevoked() { return false; }
                   async revokeSession() {}

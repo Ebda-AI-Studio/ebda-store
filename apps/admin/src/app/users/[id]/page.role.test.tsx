@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+/**
+ * Super-admin user edit: the role select shows the user's REAL role. A staff user used to render as "customer" (the select had
+ * no staff option, so the browser fell back to the first one) and Save re-sent role=customer, demoting them. Now: staff renders
+ * as staff, `role` is sent only when the super admin changed it, and an unsupported role renders as unknown and is locked.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const { apiGet, apiPut, apiDelete } = vi.hoisted(() => ({
+  apiGet: vi.fn(),
+  apiPut: vi.fn(),
+  apiDelete: vi.fn(),
+}));
+
+vi.mock('@/lib/api', () => ({ apiGet, apiPut, apiDelete }));
+vi.mock('../../../lib/api', () => ({ apiGet, apiPut, apiDelete }));
+vi.mock('next/navigation', () => ({
+  useParams: () => ({ id: 'u1' }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
+vi.mock('next/link', () => ({
+  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+vi.mock('@ebda/ui', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+vi.mock('@/components/ui/Button', () => ({
+  Button: ({ children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button {...rest}>{children}</button>
+  ),
+}));
+vi.mock('@/i18n/useT', () => {
+  const t = Object.assign((key: string) => key, { rich: (key: string) => key });
+  return { useT: () => t };
+});
+vi.mock('@/components/OrderStatusBadge', () => ({ OrderStatusBadge: () => null }));
+vi.mock('../../../components/legal/LegalAcceptancesPanel', () => ({
+  LegalAcceptancesPanel: () => null,
+}));
+vi.mock('../../../components/AdminLayout', () => ({
+  AdminLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+import UserDetailPage from './page';
+
+const user = (role: string) => ({
+  id: 'u1',
+  email: 'sara@x.test',
+  firstName: 'Sara',
+  lastName: 'Staff',
+  role,
+  status: 'active',
+  isActive: true,
+  createdAt: '2026-02-01T00:00:00Z',
+  lastLoginAt: null,
+});
+
+const roleSelect = () =>
+  (screen.getAllByRole('combobox') as HTMLSelectElement[]).find(s =>
+    Array.from(s.options).some(o => o.value === 'store_admin')
+  )!;
+
+beforeEach(() => vi.clearAllMocks());
+afterEach(cleanup);
+
+describe('super-admin user edit: role', () => {
+  it('a staff user renders as staff, not customer', async () => {
+    apiGet.mockResolvedValue({ data: { user: user('staff') }, error: null });
+    render(<UserDetailPage />);
+    await screen.findByText('editUser');
+    expect(roleSelect().value).toBe('staff');
+    expect(Array.from(roleSelect().selectedOptions).map(o => o.textContent)).toEqual([
+      'roleOptions.staff',
+    ]);
+  });
+
+  it('a name-only save does not put `role` in the request body', async () => {
+    apiGet.mockResolvedValue({ data: { user: user('staff') }, error: null });
+    apiPut.mockResolvedValue({ data: { user: user('staff') }, error: null });
+    render(<UserDetailPage />);
+    await screen.findByText('editUser');
+    fireEvent.change(screen.getByDisplayValue('Sara'), { target: { value: 'Sarah' } });
+    fireEvent.click(screen.getByText('save'));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    const body = apiPut.mock.calls[0][1] as Record<string, unknown>;
+    expect(body.firstName).toBe('Sarah');
+    expect('role' in body).toBe(false);
+    expect('status' in body).toBe(false);
+  });
+
+  it('an actual role change is sent', async () => {
+    apiGet.mockResolvedValue({ data: { user: user('customer') }, error: null });
+    apiPut.mockResolvedValue({ data: { user: user('store_admin') }, error: null });
+    render(<UserDetailPage />);
+    await screen.findByText('editUser');
+    fireEvent.change(roleSelect(), { target: { value: 'store_admin' } });
+    fireEvent.click(screen.getByText('save'));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    expect((apiPut.mock.calls[0][1] as Record<string, unknown>).role).toBe('store_admin');
+  });
+
+  it('an unsupported role renders as unknown (never customer), locks the select, and never sends role', async () => {
+    apiGet.mockResolvedValue({ data: { user: user('owner') }, error: null });
+    apiPut.mockResolvedValue({ data: { user: user('owner') }, error: null });
+    render(<UserDetailPage />);
+    await screen.findByText('editUser');
+    const sel = roleSelect();
+    expect(sel.disabled).toBe(true);
+    expect(sel.value).toBe('unknown');
+    expect(sel.value).not.toBe('customer');
+    fireEvent.change(screen.getByDisplayValue('Sara'), { target: { value: 'Sarah' } });
+    fireEvent.click(screen.getByText('save'));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    expect('role' in (apiPut.mock.calls[0][1] as Record<string, unknown>)).toBe(false);
+  });
+});

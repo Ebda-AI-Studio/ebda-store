@@ -28,6 +28,12 @@ describe('workerd test lanes are discovered, never listed', () => {
     for (const f of all) expect(pr.has(f) || only.has(f), f).toBe(true);
     expect([...pr].filter(f => only.has(f))).toEqual([]);
   });
+  it('the PR lane runs the SAME file set as the merge queue (nothing is full-lane-only)', () => {
+    // A PR that ran a subset hid a failure that only shows with the whole directory (PRs #1242/#1243 ejected at the queue,
+    // 2026-12-01). Declaring a file full-lane-only brings that back: fix or split the slow test instead.
+    expect(fullLaneOnly()).toEqual([]);
+    expect(prLaneTests()).toEqual(allWorkersTests());
+  });
   it.skipIf(!staleIsFailure())(
     'every full-lane-only entry is a real file (a stale entry would silently shrink nothing)',
     () => {
