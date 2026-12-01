@@ -19,6 +19,10 @@
  *       label row on touch); this keeps a utility class from shrinking it back below the 24px WCAG 2.5.8 floor.
  *   G6  a `data-ui="nav"` item that does not take its classes from navItemClasses() / bottomNavClasses().
  *
+ * Rule names: G1-G5, G9, G10 are the FOUNDATION's (GUARD_RULES; M07: consumers never fork that namespace; G9/G10 = raw page max-w caps / fixed px widths, FLUID-SIZING-1).
+ * The rules owned by this file carry the STORE- prefix: G7 = STORE-FIELD, G8 = STORE-SMALL, G9 = STORE-ROUNDED, G10 = STORE-SHADOW, G11 = STORE-CHECK
+ * (the comments above keep the old numbers; older baselines on a base ref are translated by LEGACY_KEY).
+ *
  * G1-G5 are a RATCHET: tests/unit/admin-design-tokens.baseline.json holds the per-file count of pages not yet
  * migrated (waves W2/W3 of the 2026-11-11 audit). A file may not exceed its count, a new file may not appear,
  * and a file below its count fails until the baseline is tightened (UPDATE_BASELINE=1 npx vitest run
@@ -43,6 +47,29 @@ const BASELINE = join(__dirname, 'admin-design-tokens.baseline.json');
 const TOKENS = 'components/ui/tokens.ts';
 
 const RULES = GUARD_RULES;
+/** Store-local rule names (never G<number>: that namespace is the foundation's). */
+const STORE_RULES = [
+  'STORE-FIELD',
+  'STORE-SMALL',
+  'STORE-ROUNDED',
+  'STORE-SHADOW',
+  'STORE-CHECK',
+] as const;
+/** Pre-rename keys of the store-local rules, so a base ref still holding them compares against the right rule. */
+const LEGACY_KEY: Record<string, string> = {
+  G7: 'STORE-FIELD',
+  G8: 'STORE-SMALL',
+  G9: 'STORE-ROUNDED',
+  G10: 'STORE-SHADOW',
+  G11: 'STORE-CHECK',
+};
+/** A baseline written before the rename: translate its keys; the foundation's G9/G10 have no base then (introduced by v0.4.8). */
+function migrateLegacy(c: Counts): Counts {
+  if ('STORE-ROUNDED' in c) return c;
+  const out: Counts = {};
+  for (const [k, v] of Object.entries(c)) out[LEGACY_KEY[k] ?? k] = v;
+  return out;
+}
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap(n => {
@@ -118,11 +145,13 @@ function scan(): { counts: Counts; nav: string[] } {
     G3: {},
     G4: {},
     G5: {},
-    G7: {},
-    G8: {},
     G9: {},
     G10: {},
-    G11: {},
+    'STORE-FIELD': {},
+    'STORE-SMALL': {},
+    'STORE-ROUNDED': {},
+    'STORE-SHADOW': {},
+    'STORE-CHECK': {},
   };
   const nav: string[] = [];
   for (const p of walk(SRC)) {
@@ -135,15 +164,15 @@ function scan(): { counts: Counts; nav: string[] } {
     }
     if (p.endsWith('.tsx')) {
       const f = countFields(src);
-      if (f) counts.G7![file] = f;
+      if (f) counts['STORE-FIELD']![file] = f;
       const sm = countSmallContent(src);
-      if (sm) counts.G8![file] = sm;
+      if (sm) counts['STORE-SMALL']![file] = sm;
       const rx = countOffScaleRadius(src);
-      if (rx) counts.G9![file] = rx;
+      if (rx) counts['STORE-ROUNDED']![file] = rx;
       const sh = countOffScaleShadow(src);
-      if (sh) counts.G10![file] = sh;
+      if (sh) counts['STORE-SHADOW']![file] = sh;
       const tc = countTinyChecks(src);
-      if (tc) counts.G11![file] = tc;
+      if (tc) counts['STORE-CHECK']![file] = tc;
     }
     if (p.endsWith('.tsx'))
       nav.push(...navIssues(file, src, ['navItemClasses', 'bottomNavClasses']));
@@ -165,7 +194,7 @@ function readBaseBaseline(
         stdio: ['ignore', 'pipe', 'ignore'],
       }
     );
-    return { ref, counts: JSON.parse(txt) as Counts };
+    return { ref, counts: migrateLegacy(JSON.parse(txt) as Counts) };
   } catch {
     if (env.CI)
       throw new Error(
@@ -243,6 +272,28 @@ describe('admin design tokens', () => {
     expect(countOffScaleShadow('className="shadow-sm shadow-md shadow-xl shadow-none"')).toBe(0);
   });
 
+  it('store-local rules never use the foundation G<number> namespace (M07)', () => {
+    for (const r of STORE_RULES) expect(r, r).not.toMatch(/^G\d+$/);
+    expect(Object.keys(scan().counts).filter(k => !(k in RULES) && /^G\d+$/.test(k))).toEqual([]);
+    expect(Object.keys(LEGACY_KEY).map(k => LEGACY_KEY[k])).toEqual([...STORE_RULES]);
+  });
+
+  it('a pre-rename base baseline is translated, so the foundation G9/G10 never read as a loosening of the old numbers', () => {
+    const old: Counts = {
+      G9: { 'a.tsx': 1 },
+      G10: { 'a.tsx': 1 },
+      G7: { 'b.tsx': 2 },
+      G4: { 'c.tsx': 1 },
+    };
+    const m = migrateLegacy(old);
+    expect(m['STORE-ROUNDED']).toEqual({ 'a.tsx': 1 });
+    expect(m['STORE-SHADOW']).toEqual({ 'a.tsx': 1 });
+    expect(m['STORE-FIELD']).toEqual({ 'b.tsx': 2 });
+    expect(m.G4).toEqual({ 'c.tsx': 1 });
+    expect(m.G9).toBeUndefined();
+    expect(migrateLegacy({ 'STORE-ROUNDED': {}, G9: { 'x.tsx': 3 } }).G9).toEqual({ 'x.tsx': 3 });
+  });
+
   it('G11 self-test, and the global 20px / 44px-row rules exist', () => {
     expect(countTinyChecks('<input type="checkbox" className="h-4 w-4" />')).toBe(1);
     expect(countTinyChecks('<input type="radio" className="size-3.5" />')).toBe(1);
@@ -290,7 +341,7 @@ describe('admin design tokens', () => {
     const base: Counts = JSON.parse(readFileSync(BASELINE, 'utf8'));
     const grew: string[] = [];
     const stale: string[] = [];
-    for (const rule of [...Object.keys(RULES), 'G7', 'G8', 'G9', 'G10', 'G11']) {
+    for (const rule of [...Object.keys(RULES), ...STORE_RULES]) {
       const files = new Set([...Object.keys(counts[rule]), ...Object.keys(base[rule] ?? {})]);
       for (const f of files) {
         const now = counts[rule][f] ?? 0;
