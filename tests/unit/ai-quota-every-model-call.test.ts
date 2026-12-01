@@ -139,6 +139,8 @@ const INFRA: Record<string, string> = {
   'lib/ai/eval/judge.ts': 'offline evaluation harness, never serves a merchant',
   'lib/search/embedding-provider.ts':
     'search embeddings (Workers AI bge-m3): platform search infrastructure, off unless SEARCH_SEMANTIC_ENABLED, not a merchant AI feature',
+  'smart-layer/ai-guard.ts':
+    'the assistant engine binding wrapper (the engine budgets every turn: quota.assertTurn + quota.record in loop.ts); its one empty-reply retry is metered because both attempts usage is summed into the reply',
 };
 /** module -> why its callers own the budget. Check 3 proves each caller really does. */
 const CALLERS_BUDGET: Record<string, string> = {

@@ -18,7 +18,16 @@ const MIN_OUTPUT_TOKENS = 2000;
 const RETRY_OUTPUT_TOKENS = 4000;
 
 type Inputs = Record<string, unknown>;
-type AssistantAiLog = (fields: Record<string, string | number | boolean>) => void;
+type EmptyReplyFields = {
+  model: string;
+  locale: 'ar' | 'en';
+  maxTokens: number;
+  reasoningEffort: string;
+  attempt: number;
+  outputTokens: number;
+  truncated: boolean;
+};
+type AssistantAiLog = (fields: EmptyReplyFields) => void;
 
 const isGlm = (model: string): boolean => /glm/i.test(model);
 const hasArabic = (s: string): boolean => /[؀-ۿ]/.test(s);
@@ -66,8 +75,21 @@ function addUsage(into: unknown, from: unknown): unknown {
   };
 }
 
-const defaultLog: AssistantAiLog = fields =>
-  logger.warn({ event: 'assistant_model_empty', ...fields }, 'assistant_model_empty');
+// Counts and names only: no message body, no user id, no store id ever reaches this line (rule 32).
+const defaultLog: AssistantAiLog = f =>
+  logger.warn(
+    {
+      event: 'assistant_model_empty',
+      model: f.model,
+      locale: f.locale,
+      maxTokens: f.maxTokens,
+      reasoningEffort: f.reasoningEffort,
+      attempt: f.attempt,
+      outputTokens: f.outputTokens,
+      truncated: f.truncated,
+    },
+    'assistant_model_empty'
+  );
 
 export function guardAssistantAi(ai: AiBinding, log: AssistantAiLog = defaultLog): AiBinding {
   return {
