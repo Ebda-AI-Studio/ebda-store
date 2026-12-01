@@ -6,9 +6,6 @@
         "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo.",
         "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo."
       }
-    },
-    "list": {
-      "receiptPendingBadge": "Receipt pending"
     }
   }
 }

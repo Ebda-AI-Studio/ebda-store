@@ -607,8 +607,6 @@ export class OrderService {
        * PWA) are unaffected — this only activates when `cursor` is passed.
        */
       cursor?: string;
-      /** Store viewers only: add the derived `receiptPending` marker to each row (see `withReceiptPending`). */
-      withReceiptState?: boolean;
     } = {}
   ) {
     const { cursor } = options;
@@ -673,12 +671,11 @@ export class OrderService {
       ).map(i => ({ ...i, product: { nameAr: i.product?.nameAr || null } }));
       return { ...o, items, paymentMethod: chosen?.provider ?? null };
     });
-    const ordersOut = options.withReceiptState ? await withReceiptPending(storeId, orders) : orders;
     const nextCursor =
       cursor && ordersRaw.length > limit ? (ordersRaw[limit] as { id: string }).id : undefined;
 
     return {
-      orders: ordersOut,
+      orders,
       meta: {
         page: cursor ? undefined : page,
         limit,

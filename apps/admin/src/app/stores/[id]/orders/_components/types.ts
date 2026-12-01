@@ -46,8 +46,6 @@ export interface Order {
   total: number;
   status: string;
   paymentStatus: string;
-  /** Paid COD order whose receipt is not issued yet (API-derived). Only an explicit `true` is pending. */
-  receiptPending?: boolean;
   /**
    * Order provenance — 'web' (default) | 'agent' (placed by an AI agent via
    * the MCP `place_order` tool). Optional/nullable: treat missing as 'web'.

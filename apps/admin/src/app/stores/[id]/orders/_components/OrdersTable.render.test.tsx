@@ -209,26 +209,3 @@ describe('OrdersTable status dropdown (renders the real DOM via jsdom)', () => {
     expect(statusOptionValues()).toEqual(['refunded']);
   });
 });
-
-describe('OrdersTable receipt-pending badge (COD-RECEIPT-PENDING-MARKER-1)', () => {
-  it('shows the badge only for an explicit receiptPending true', () => {
-    renderTable([
-      baseOrder({
-        id: 'o-pending',
-        status: 'delivered',
-        paymentStatus: 'paid',
-        receiptPending: true,
-      }),
-    ]);
-    expect(screen.getByText('receiptPendingBadge')).toBeTruthy();
-    cleanup();
-    renderTable([
-      baseOrder({ id: 'o-ok', status: 'delivered', paymentStatus: 'paid', receiptPending: false }),
-    ]);
-    expect(screen.queryByText('receiptPendingBadge')).toBeNull();
-    cleanup();
-    // unknown: the field is absent
-    renderTable([baseOrder({ id: 'o-unknown', status: 'delivered', paymentStatus: 'paid' })]);
-    expect(screen.queryByText('receiptPendingBadge')).toBeNull();
-  });
-});

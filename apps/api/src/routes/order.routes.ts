@@ -629,8 +629,6 @@ router.get(
         // Only honoured for store viewers (staff / admins); customer queries
         // are already scoped to their own orders and never need this filter.
         confirmedOnly: isStoreViewer && confirmedOnly === '1',
-        // The merchant's receipt-pending marker: store viewers only, a shopper never sees it.
-        withReceiptState: isStoreViewer,
       });
 
       res.json({

@@ -1510,8 +1510,7 @@
       },
       "agentBadge": "وكيل ذكي",
       "newOrder": "طلب تليفون جديد",
-      "moreMenu": "خيارات تانية للطلبات",
-      "receiptPendingBadge": "الإيصال لسه ما اتصدرش"
+      "moreMenu": "خيارات تانية للطلبات"
     },
     "status": {
       "pending": "قيد الانتظار",
@@ -6359,6 +6358,8 @@
       "emailHint": "مش ممكن تغيّر البريد الإلكتروني من لوحة الإدارة",
       "roleLabel": "الدور",
       "roleHint": "تغيير الدور إلى super_admin يمنح صلاحية كاملة على المنصة.",
+      "roleUnknownHint": "الحساب ده له دور الشاشة دي مش بتعرفه، فالدور مقفول. تقدر تحفظ باقي البيانات عادي.",
+      "roleStaffHint": "الموظفين بيتضافوا للمتجر من صاحب المتجر عن طريق دعوة.",
       "accountStatus": "حالة الحساب",
       "statusActiveOption": "نشط — يمكن للمستخدم تسجيل الدخول واستخدام المنصة",
       "statusInactiveOption": "غير نشط — الحساب موقوف ومش هيقدر يسجّل الدخول",
@@ -6374,7 +6375,9 @@
       "roleLabels": {
         "super_admin": "مدير عام",
         "store_admin": "مدير متجر",
-        "customer": "عميل"
+        "customer": "عميل",
+        "staff": "موظف",
+        "unknown": "دور غير معروف"
       },
       "statusLabels": {
         "active": "نشط",
@@ -6384,7 +6387,9 @@
       "roleOptions": {
         "customer": "عميل",
         "store_admin": "مدير متجر",
-        "super_admin": "مدير عام"
+        "super_admin": "مدير عام",
+        "staff": "موظف",
+        "unknown": "دور غير معروف"
       },
       "passwordMismatch": "كلمتا المرور غير متطابقتين",
       "deleteFailed": "فشل الحذف",

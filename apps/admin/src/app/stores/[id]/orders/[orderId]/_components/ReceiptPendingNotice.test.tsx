@@ -33,7 +33,6 @@ vi.mock('next-intl', async () => {
 });
 
 import { ReceiptPendingNotice } from './ReceiptPendingNotice';
-import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 
 afterEach(() => cleanup());
 
@@ -92,18 +91,5 @@ describe('ReceiptPendingNotice', () => {
     render(<ReceiptPendingNotice order={{ status: 'delivered', receiptPending: true }} />);
     expect(screen.getByRole('status')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
-  });
-});
-
-describe('list badge (orderReceipt family)', () => {
-  it.each(['en', 'ar'] as const)('renders the translated label with an icon (%s)', l => {
-    loc.current = l;
-    const label = (l === 'en' ? en : ar).orders.list.receiptPendingBadge;
-    const { container } = render(
-      <OrderStatusBadge status="pending" family="orderReceipt" label={label} />
-    );
-    expect(text()).toBe(label);
-    expect(container.querySelector('svg')).toBeTruthy();
-    expect(container.querySelector('[data-status-tone="info"]')).toBeTruthy();
   });
 });

@@ -119,13 +119,6 @@ export const STATUS_FAMILIES = {
       agent: e('neutral', Bot),
     },
   },
-  /** The receipt of a paid cash-on-delivery order that has not been issued yet (the label is passed by the caller). */
-  orderReceipt: {
-    labelNamespace: null,
-    statuses: {
-      pending: e('info', Receipt),
-    },
-  },
   shipment: {
     labelNamespace: 'shipping.carriers.shipments.statuses',
     statuses: {
