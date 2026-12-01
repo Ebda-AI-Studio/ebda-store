@@ -225,6 +225,6 @@ describe('the startup CPU gate can never be silently off (Ruling WORKER-CPU-GATE
       'utf8'
     );
     expect(src).not.toMatch(/symlinkSync/);
-    expect(src).toMatch(/'cp', \['-Rl'/);
+    expect(src).toMatch(/'cp', \['-a', '-l'/);
   });
 });

@@ -271,7 +271,7 @@ function buildBaseline(ref, config) {
     dir,
     ref.startsWith('origin/') ? 'FETCH_HEAD' : ref,
   ]);
-  // Borrow installed deps and built workspace packages by hardlink-copy (cp -Rl; plain copy across devices), NEVER by
+  // Borrow installed deps and built workspace packages by hardlink-copy (cp -a -l, which keeps node_modules/.bin symlinks as symlinks; plain cp -a across devices), NEVER by
   // symlink: Turbopack refuses to compile files outside the base worktree's root, and a symlinked node_modules resolves
   // there ("Could not find the Next.js package (next/package.json)"), so the web/admin baseline never built (2026-12-01).
   for (const rel of [
@@ -290,10 +290,10 @@ function buildBaseline(ref, config) {
       continue; /* absent in this checkout: nothing to borrow */
     }
     rmSync(to, { recursive: true, force: true });
-    const linked = spawnSync('cp', ['-Rl', from, to], { encoding: 'utf8' });
+    const linked = spawnSync('cp', ['-a', '-l', from, to], { encoding: 'utf8' });
     if (linked.status !== 0) {
       rmSync(to, { recursive: true, force: true });
-      sh('cp', ['-R', from, to]);
+      sh('cp', ['-a', from, to]);
     }
   }
   const outdir = mkdtempSync(path.join(tmpdir(), 'ebda-startup-base-out-'));

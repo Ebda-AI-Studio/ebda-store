@@ -12,7 +12,7 @@ gates were off and the job stayed green.
 
 ## Change
 
-1. Borrow deps by hardlink copy (`cp -Rl`, plain copy across devices), never symlink.
+1. Borrow deps by hardlink copy (`cp -a -l`, plain copy across devices), never symlink.
 2. `cpuGate()` / `verdict()`: the absolute ceiling is skipped only in `relative` mode (baseline built, named reason, a baseline
    measurement the relative check uses); a requested baseline that cannot be built enforces the ABSOLUTE ceiling, prints the full
    error as a `::warning` annotation and on stderr, and records it in the JSON record.
