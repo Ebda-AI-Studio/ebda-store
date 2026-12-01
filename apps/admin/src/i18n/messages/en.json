@@ -11830,6 +11830,16 @@
       "manual": "Enter my own rate",
       "keep": "Keep current rate",
       "failed": "The decision did not save. Try again."
+    },
+    "expiry": {
+      "titleHours": "Your manual gold rate expires in {hours, plural, one {# hour} other {# hours}}. After that, gold pieces can't be bought.",
+      "titleMinutes": "Your manual gold rate expires in {minutes, plural, one {# minute} other {# minutes}}. After that, gold pieces can't be bought.",
+      "hint": "The automatic rate updates about every 6 hours. If less time than that is left, enter today's rates.",
+      "turnOn": "Turn on the automatic rate",
+      "enterRates": "Enter today's rates",
+      "done": "The automatic rate is on. It will update the rate for you.",
+      "noPermission": "Only the store owner can change this. Ask them to turn on the automatic rate or enter today's rates.",
+      "failed": "We couldn't turn it on. Try again in a moment."
     }
   },
   "sizeCharts": {

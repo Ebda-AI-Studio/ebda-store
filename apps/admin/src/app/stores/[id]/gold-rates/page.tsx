@@ -11,6 +11,7 @@ import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, apiPost } from '../../../../lib/api';
 import { formatDateTime } from '../../../../lib/format';
+import { GoldExpiryWarning } from '../_components/GoldExpiryWarning';
 import { DisagreementBanner } from './_components/DisagreementBanner';
 import { GoldPaymentPolicyCard } from './_components/GoldPaymentPolicyCard';
 import { GoldSettingsCard } from './_components/GoldSettingsCard';
@@ -80,6 +81,14 @@ export default function GoldRatesPage() {
               >
                 {stale ? t('staleBanner') : t('missingBanner')}
               </p>
+            )}
+            {state.settings.enabled && state.expiry?.warn && !stale && (
+              <GoldExpiryWarning
+                storeId={storeId}
+                expiry={state.expiry}
+                settings={state.settings}
+                onChanged={refresh}
+              />
             )}
             <p className="inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium">
               {t(
