@@ -405,6 +405,7 @@ export class WriteEngine extends Engine {
       k => own(m.fields, k) && m.fields[k].kind === 'relation'
     );
     if (!nestedWrite) {
+      if (!this.allowOrNothingToWrite(model, data, args.where ?? {})) return { count: 0 };
       const whereParams: unknown[] = [];
       const cond = this.compileWhere(model, args.where ?? {}, 't0', whereParams);
       const n = this.applyUpdate(model, m, {}, data, { cond, params: whereParams });
@@ -716,9 +717,28 @@ export class WriteEngine extends Engine {
     return out;
   }
 
+  /**
+   * The write guard for a bulk write, with the per-row loop's behaviour kept: it called `allow()` once per MATCHED row, so a model
+   * the StoreDO write path does not own (`MODEL_NOT_WRITABLE`) was an error only when a row would actually be written; with nothing
+   * matching it was `{ count: 0 }`. Returns false for exactly that case. Every other refusal (a stock column) is thrown as before.
+   */
+  private allowOrNothingToWrite(model: string, data: Row | undefined, where: Row): boolean {
+    try {
+      this.allow(model, data);
+      return true;
+    } catch (e) {
+      if (
+        (e as { code?: string }).code === 'MODEL_NOT_WRITABLE' &&
+        this.pkRows(model, where).length === 0
+      )
+        return false;
+      throw e;
+    }
+  }
+
   deleteMany(model: string, args: Args = {}): { count: number } {
     const m = this.model(model);
-    this.allow(model);
+    if (!this.allowOrNothingToWrite(model, undefined, args.where ?? {})) return { count: 0 };
     // ONE statement: `DELETE FROM t WHERE <the whole predicate>`, count = changes(). A SELECT of the keys followed by a DELETE by key
     // is not a compare-and-set (a row that stopped matching in between is deleted anyway). FK cascades are the database's own
     // (foreign_keys is ON), so they behave exactly as with a delete by key; `changes()` does not count cascaded children.
