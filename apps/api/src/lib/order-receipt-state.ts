@@ -1,13 +1,12 @@
 import logger from './logger';
 import { storeMoney, type MoneyClient } from './repo-factory';
 
-type Row = { id: string; paymentStatus: string; payments?: Array<{ provider: string }> | null };
-
+type Row = { id: string };
 /**
  * The merchant-facing "receipt pending" marker (COD-RECEIPT-PENDING-MARKER-1): per order, `receiptPending` is true exactly
  * when the Durable Object repair predicate selects it (`COD_RECEIPT_PENDING_WHERE` in packages/repo: a paid COD order with no
- * sale document), false otherwise. Derived on every read, never stored. Only a paid order with a COD payment row can be
- * pending, so every other order is answered false without a read.
+ * sale document), false otherwise. Derived on every read, never stored. Every order id is put to the DO (no pre-filter here:
+ * a second copy of the predicate in this file could drift and answer a confident false).
  *
  * Unknown is not empty: when the state cannot be read (not a DO store, or the read failed) the field is OMITTED for the
  * orders that needed the read, so the UI shows nothing rather than a guessed "pending" or "issued". A failure is logged
@@ -18,11 +17,7 @@ export async function withReceiptPending<T extends Row>(
   orders: T[],
   getMoney: (storeId: string) => Promise<MoneyClient | null> = storeMoney
 ): Promise<Array<T & { receiptPending?: boolean }>> {
-  const candidates = new Set(
-    orders.filter(
-      o => o.paymentStatus === 'paid' && (o.payments ?? []).some(p => p.provider === 'cod')
-    )
-  );
+  const candidates = new Set(orders);
   const pending = new Set<string>();
   let known = true;
   if (candidates.size > 0) {

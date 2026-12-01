@@ -13,12 +13,8 @@ vi.mock('@api/lib/repo-factory', () => ({ storeMoney: vi.fn() }));
 
 import { withReceiptPending } from '@api/lib/order-receipt-state';
 
-const cod = (id: string, paymentStatus = 'paid') => ({
-  id,
-  paymentStatus,
-  payments: [{ provider: 'cod' }],
-});
-const card = (id: string) => ({ id, paymentStatus: 'paid', payments: [{ provider: 'card' }] });
+const cod = (id: string) => ({ id });
+const card = (id: string) => ({ id });
 const moneyOf = (pending: string[] | Error) => {
   const codReceiptPending = vi.fn(async (a: { orderIds: string[] }) => {
     if (pending instanceof Error) throw pending;
@@ -30,24 +26,22 @@ const moneyOf = (pending: string[] | Error) => {
 beforeEach(() => h.warn.mockClear());
 
 describe('withReceiptPending', () => {
-  it('true for what the predicate returns, false for a healthy COD order, false for non-COD and unpaid', async () => {
+  it('true for exactly what the DO predicate returns, false for every other order (no local pre-filter)', async () => {
     const money = moneyOf(['a']);
-    const out = await withReceiptPending(
-      's',
-      [cod('a'), cod('b'), card('c'), cod('d', 'unpaid')],
-      async () => money
-    );
+    const out = await withReceiptPending('s', [cod('a'), cod('b'), card('c')], async () => money);
     expect(out.map(o => [o.id, o.receiptPending])).toEqual([
       ['a', true],
       ['b', false],
       ['c', false],
-      ['d', false],
     ]);
+    const fn = (money as unknown as { codReceiptPending: ReturnType<typeof vi.fn> })
+      .codReceiptPending;
+    expect(fn.mock.calls[0]![0].orderIds).toEqual(['a', 'b', 'c']);
   });
 
-  it('asks only about paid COD orders (nothing to ask: no read at all)', async () => {
+  it('no orders: no read', async () => {
     const money = moneyOf([]);
-    await withReceiptPending('s', [card('c'), cod('d', 'unpaid')], async () => money);
+    await withReceiptPending('s', [], async () => money);
     expect(
       (money as unknown as { codReceiptPending: ReturnType<typeof vi.fn> }).codReceiptPending
     ).not.toHaveBeenCalled();
@@ -58,7 +52,7 @@ describe('withReceiptPending', () => {
       moneyOf(new Error('SECRET order 1001 +201000000000'))
     );
     expect('receiptPending' in out[0]!).toBe(false); // neither pending nor issued
-    expect(out[1]!.receiptPending).toBe(false); // a card order is known not to be pending
+    expect('receiptPending' in out[1]!).toBe(false); // every order is unknown when the read fails
     const logged = JSON.stringify(h.warn.mock.calls);
     expect(logged).toContain('store-1');
     expect(logged).not.toContain('SECRET');

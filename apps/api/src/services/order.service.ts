@@ -4206,10 +4206,11 @@ export class OrderService {
       if (pendingReceipts.length > 0)
         await FiscalDocumentService.alertCodReceiptsPending(storeId, pendingReceipts);
     } else {
-      // COD-RECEIPT-ATOMIC-1: the payment flip and the receipt are ONE unit: the request's tenant transaction when one is
+      // COD-RECEIPT-ATOMIC-1: the payment flip runs in ONE unit, the request's tenant transaction when one is
       // open for this store (`withStore` reuses it), else a single one opened here. The flip is conditional, so two admins or
       // couriers marking the same order at once flip it once and number it once. (This used a `$transaction([...])` batch
-      // that committed on its own connection, so a later failure left the cash marked paid with no receipt.)
+      // that committed on its own connection, so a later failure left the cash marked paid with no receipt.) The receipt is issued
+      // inside that unit but in its own savepoint (tolerant, M13), so it can never undo the flip.
       let receipt:
         | Awaited<ReturnType<typeof FiscalDocumentService.issueOnCodPaymentTolerant>>
         | undefined;
