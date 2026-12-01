@@ -21,6 +21,7 @@ export {
 export { ensureSearchIndex } from './do/search';
 export { ensurePaymentSchema } from './do/payments';
 export { trialBalance, postEntry as postJournalEntry } from './do/ledger';
+export { MANUAL_RETURN_METHODS } from './do/refundable';
 export { encodeRpc, decodeRpc, wirePrismaNulls, revivePrismaNulls } from './rpc/codec';
 export {
   runReads,

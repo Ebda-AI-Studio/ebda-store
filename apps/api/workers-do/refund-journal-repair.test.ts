@@ -1,9 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
+const gates = vi.hoisted(() => ({ accountingOn: true, plan: true }));
+vi.mock('../src/lib/jobs/store-db', () => ({
+  allStoresDirectory: vi.fn(async () => [
+    { id: '5d1c0e5a-7b1e-4c52-9a53-0a1b2c3d4e5f', accountingEnabled: gates.accountingOn },
+  ]),
+}));
+vi.mock('../src/services/feature.service', () => ({
+  featureService: { isFeatureEnabled: vi.fn(async () => gates.plan) },
+}));
+
 import { runRefundJournalRepair } from '../src/lib/accounting/refund-journal-repair';
 
 // Refunds recorded BEFORE the LIKE fix have the sale + COGS entries and no refund entry. The repair books them through the refund
@@ -17,6 +27,8 @@ const STORE = '5d1c0e5a-7b1e-4c52-9a53-0a1b2c3d4e5f';
 const ORD_ALL = '085246e3-1111-4aaa-8bbb-000000000001'; // every line returned (shipping kept)
 const ORD_PART = '0a7c91d2-2222-4aaa-8bbb-000000000002'; // one of two units returned
 const ORD_BAD = '0b8d02e3-3333-4aaa-8bbb-000000000003'; // a return the money op cannot route
+const ORD_GRACE = '0c9e13f4-4444-4aaa-8bbb-000000000004'; // a return finished a minute ago (inside the grace window)
+const ORD_FULL = '0dae2405-5555-4aaa-8bbb-000000000005'; // no shipping: the refund equals what was paid => whole-order reversal
 const stub = e.STORE_DO.get(e.STORE_DO.idFromName(STORE));
 type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
 const op = async (name: string, args: object, key?: string) =>
@@ -46,13 +58,15 @@ const refundDebit = async (orderId: string) =>
     )
   )[0]!.n;
 
-async function seedOrder(orderId: string, n: number) {
+async function seedOrder(orderId: string, n: number, shipping = 6000) {
   await sql(
     `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, discount, tax, shipping, total, wallet_amount, shipping_address, billing_address, delivered_at, updated_at, created_at)
-     VALUES (?, ?, 'cust', ?, 'delivered', 'paid', 10000, 0, 0, 6000, 16000, 0, '{}', '{}', ?, ?, ?)`,
+     VALUES (?, ?, 'cust', ?, 'delivered', 'paid', 10000, 0, 0, ?, ?, 0, '{}', '{}', ?, ?, ?)`,
     orderId,
     STORE,
     `ORD-${n}`,
+    shipping,
+    10000 + shipping,
     now - 1000,
     now - 1000,
     now - 5000
@@ -63,9 +77,10 @@ async function seedOrder(orderId: string, n: number) {
     orderId
   );
   await sql(
-    `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES (?, ?, 'cod', 'completed', 16000, ?, ?)`,
+    `INSERT INTO payments (id, order_id, provider, status, amount, created_at, updated_at) VALUES (?, ?, 'cod', 'completed', ?, ?, ?)`,
     `pay-${n}`,
     orderId,
+    10000 + shipping,
     now,
     now
   );
@@ -187,5 +202,81 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
     expect(await refundEntries()).toBe(before);
     expect(await refundDebit(ORD_ALL)).toBe(10000);
     expect(await refundDebit(ORD_PART)).toBe(5000);
+  });
+
+  it('gates: a store with accounting off, or without the accounting.basic plan, is skipped and counted by reason', async () => {
+    const before = await refundEntries();
+    gates.accountingOn = false;
+    let r = await repair(true);
+    expect(r.stores[0]!.storeSkipped).toBe('accounting_off');
+    expect(r.totals).toMatchObject({ candidates: 0, scanned: 0 });
+    expect(r.totals.byReason.store_accounting_off).toBe(1);
+    gates.accountingOn = true;
+    gates.plan = false;
+    r = await repair(true);
+    expect(r.stores[0]!.storeSkipped).toBe('plan_gate');
+    expect(r.totals.byReason.store_plan_gate).toBe(1);
+    gates.plan = true;
+    expect(await refundEntries()).toBe(before);
+  });
+
+  it('an unknown, deleted or non-DO storeId is a 404, never an empty 200', async () => {
+    const unknown = '9f9f9f9f-0000-4000-8000-000000000001';
+    await expect(runRefundJournalRepair({ dryRun: true, storeId: unknown })).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    for (const [id, extra] of [
+      ['9f9f9f9f-0000-4000-8000-000000000002', ', deleted_at'],
+      ['9f9f9f9f-0000-4000-8000-000000000003', ''],
+    ] as const) {
+      const pg = extra === '';
+      await e.PLATFORM_DB.prepare(
+        `INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at${extra}) VALUES (?1, 'x', ?1, 'owner', ?3, 'active', ?2, ?2${extra ? ', ?2' : ''})`
+      )
+        .bind(id, now, pg ? 'pg' : 'do')
+        .run();
+      await expect(runRefundJournalRepair({ dryRun: true, storeId: id })).rejects.toMatchObject({
+        statusCode: 404,
+      });
+    }
+  });
+
+  it('a real run must name one store: dryRun false without storeId is a 400; a fleet dry run is allowed', async () => {
+    await expect(runRefundJournalRepair({ dryRun: false })).rejects.toMatchObject({
+      statusCode: 400,
+    });
+    const r = await runRefundJournalRepair({ dryRun: true });
+    expect(r.totals.storesVisited).toBeGreaterThanOrEqual(1);
+  });
+
+  it('grace window: a return finished inside the last hour is not touched', async () => {
+    await seedOrder(ORD_GRACE, 4);
+    await completedReturn(ORD_GRACE, 4, 1); // updated_at = now
+    const r = await repair(true);
+    expect(r.totals.candidates).toBe(1); // only the old unroutable one
+    expect(r.stores[0]!.keys.some(k => k.startsWith(ORD_GRACE))).toBe(false);
+    await sql(`UPDATE returns SET updated_at = ?`, now - 7_200_000);
+    const r2 = await repair(true);
+    expect(r2.stores[0]!.keys.some(k => k.startsWith(ORD_GRACE))).toBe(true);
+  });
+
+  it('whole-order reversal is reported as reversed_whole_order, not unresolved', async () => {
+    await seedOrder(ORD_FULL, 5, 0);
+    await completedReturn(ORD_FULL, 5, 2);
+    await sql(`UPDATE returns SET updated_at = ?`, now - 7_200_000);
+    const r = await repair(false);
+    const reasons = r.totals.byReason;
+    expect(reasons.reversed_whole_order).toBe(1);
+    expect(reasons.unresolved_after_repair ?? 0).toBe(0);
+    expect(r.totals.errors).toBe(0);
+    // the sale of that order is reversed by the whole-order op
+    expect(
+      (
+        await sql<{ n: number }>(
+          `SELECT COUNT(*) AS n FROM journal_entries WHERE source_id = ? AND status = 'reversed'`,
+          ORD_FULL
+        )
+      )[0]!.n
+    ).toBe(1);
   });
 });

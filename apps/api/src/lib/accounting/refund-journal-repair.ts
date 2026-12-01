@@ -6,11 +6,15 @@
  * reconcile only COUNTS them (`refundMissing`); the sale backfill skips them (it replays only refunds older than the sale entry).
  *
  *  - SELECTION mirrors the reconcile detector (`countRefundJournalMissing`): a completed return/refund with a manual method and
- *    refund amount > 0, of an order that still stands (not cancelled / refunded), whose sale entry is posted, and with no
+ *    refund amount > 0, of an order that still stands (not cancelled / refunded), whose sale entry is posted, finished over an hour ago, and with no
  *    `<orderId>:partial:<returnId>` entry (or its `:cogs` twin).
  *  - ROUTING mirrors accounting-post-refund-journal: every unit of the order back => the whole-order op `journalRefund` (books each
  *    unjournaled return with its own amount, clamped to the sale's headroom); some unit still out => the item-level
  *    `journalPartialReturn` keyed on the return id. Both are idempotent per refund key, so a rerun posts nothing twice.
+ *  - GATES mirror the live job and the sale backfill: store accounting setting + plan feature `accounting.basic` (a store failing
+ *    either is skipped, counted by reason). A real run needs ONE storeId (400); an unresolved storeId is a 404.
+ *  - Returns updated in the last hour are skipped (the detector's grace). A whole-order reversal (every unit back) writes no
+ *    per-return entry and is reported as `reversed_whole_order`, not `unresolved`.
  *  - Never aborts on a money fact: the ops clamp and alert themselves. Integer piasters throughout (the ops own the arithmetic).
  *  - DRY-RUN by default: reports the candidates and writes nothing.
  *  - One failing return or store never stops the run: failures are counted (`errors`) and listed with their code. A return still
@@ -18,7 +22,11 @@
  *  - BOUNDED + RESUMABLE: ordered by (store id, return id); `cursor` = the last return handled; `budget` caps returns scanned.
  *  - Tenant scope: only the store-scoped repo and money clients (`storeRepo` / `storeMoney`).
  */
+import { MANUAL_RETURN_METHODS } from '@ebda-src/repo';
 import { d1All } from '../../services/platform/billing-d1';
+import { featureService } from '../../services/feature.service';
+import { AppError } from '../../middleware/error-handler';
+import { allStoresDirectory } from '../jobs/store-db';
 import { lookupStore } from '../definer';
 import { decodeCursor } from '../wa/buyer-key-backfill';
 import logger from '../logger';
@@ -37,7 +45,7 @@ interface RefundRepairStoreReport {
   /** `<orderId>:partial:<returnId>` of the candidates (capped) */
   keys: string[];
   errors: Array<{ returnId: string; code: string }>;
-  storeSkipped: 'gone' | 'not_do' | 'error' | null;
+  storeSkipped: 'gone' | 'not_do' | 'accounting_off' | 'plan_gate' | 'error' | null;
   done: boolean;
 }
 interface RefundRepairResult {
@@ -70,8 +78,8 @@ const bump = (r: Record<string, number>, k: string, n = 1): void => {
   r[k] = (r[k] ?? 0) + n;
 };
 
-// Same set as MANUAL_RETURN_METHODS in packages/repo/src/do/refundable.ts (the reconcile detector's filter).
-const MANUAL_RETURN_METHODS = ['cash', 'bank_transfer', 'manual'] as const;
+/** Same grace as the reconcile detector (`countRefundJournalMissing`): a return finished in the last hour may still be queued. */
+const GRACE_MS = 3_600_000;
 
 type Repo = Awaited<ReturnType<typeof storeRepo>>;
 
@@ -104,7 +112,8 @@ async function repairStore(
   storeId: string,
   from: string | null,
   dryRun: boolean,
-  budget: number
+  budget: number,
+  gate: { accountingOn: boolean }
 ): Promise<{ report: RefundRepairStoreReport; last: string | null }> {
   const report: RefundRepairStoreReport = {
     storeId,
@@ -126,6 +135,10 @@ async function repairStore(
   try {
     if (!(await lookupStore({ id: storeId }, ['active', 'inactive', 'suspended'])))
       return skipStore('gone');
+    // Same gates as the live refund job and the sale backfill: the store's accounting setting, then the plan feature.
+    if (!gate.accountingOn) return skipStore('accounting_off');
+    if (!(await featureService.isFeatureEnabled(storeId, 'accounting.basic')))
+      return skipStore('plan_gate');
     const repo = await storeRepo(storeId);
     const money = await storeMoney(storeId);
     if (repo.backend !== 'do' || !money) return skipStore('not_do');
@@ -140,6 +153,7 @@ async function repairStore(
           type: { in: ['return', 'refund'] },
           refundAmount: { gt: 0 },
           refundMethod: { in: [...MANUAL_RETURN_METHODS] },
+          updatedAt: { lte: new Date(Date.now() - GRACE_MS) },
           ...(after ? { id: { gt: after } } : {}),
         },
         orderBy: { id: 'asc' },
@@ -200,13 +214,23 @@ async function repairStore(
           if (await hasRefundEntry(repo, storeId, orderId, r.id as string)) {
             report.repaired++;
           } else {
-            // the op ran and declined (clamped to nothing, original reversed, ...): record it, never claim it fixed
-            report.unresolved++;
-            bump(report.reasons, 'unresolved_after_repair');
-            logger.error(
-              { storeId, orderId, returnId: r.id },
-              'refund-journal repair: no entry after the op ran'
-            );
+            const saleStillPosted = await repo.db.journalEntry.findFirst({
+              where: { storeId, source: 'order', sourceId: orderId, status: 'posted' },
+              select: { id: true },
+            });
+            if (!saleStillPosted) {
+              // every unit back: the whole-order reversal reversed the sale (+ COGS + partials) and wrote no per-return entry.
+              // The ledger changed, so it is neither "repaired" (no entry for this return) nor "unresolved".
+              bump(report.reasons, 'reversed_whole_order');
+            } else {
+              // the op ran and declined (clamped to nothing, ...): record it, never claim it fixed
+              report.unresolved++;
+              bump(report.reasons, 'unresolved_after_repair');
+              logger.error(
+                { storeId, orderId, returnId: r.id },
+                'refund-journal repair: no entry after the op ran'
+              );
+            }
           }
         } catch (err) {
           logger.error(
@@ -234,12 +258,21 @@ export async function runRefundJournalRepair(opts: {
   budget?: number;
   storeId?: string;
 }): Promise<RefundRepairResult> {
+  // A write never spans stores: a real run names ONE store (a dry run may cover the fleet).
+  if (!opts.dryRun && !opts.storeId)
+    throw new AppError(400, 'VALIDATION_ERROR', 'storeId is required when dryRun is false');
   const budget = Math.max(1, Math.min(opts.budget ?? DEFAULT_BUDGET, REFUND_REPAIR_MAX_BUDGET));
   const cur = decodeCursor(opts.cursor);
   const stores = await d1All<{ id: string }>(
     `SELECT id FROM stores WHERE deleted_at IS NULL AND storage_backend = 'do' ${opts.storeId ? 'AND id = ?2' : ''} AND id >= ?1 ORDER BY id`,
     cur?.s ?? '',
     ...(opts.storeId ? [opts.storeId] : [])
+  );
+  // An explicit store that does not resolve (unknown, deleted, not on its DO) is an error, never "nothing to repair".
+  if (opts.storeId && stores.length === 0)
+    throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found or not on a Durable Object');
+  const directory = new Map(
+    (await allStoresDirectory(undefined)).map(s => [s.id, s.accountingEnabled === true])
   );
   const reports: RefundRepairStoreReport[] = [];
   let left = budget;
@@ -251,7 +284,15 @@ export async function runRefundJournalRepair(opts: {
       break;
     }
     left -= 1;
-    const { report, last } = await repairStore(id, cur?.s === id ? cur.o : null, opts.dryRun, left);
+    const { report, last } = await repairStore(
+      id,
+      cur?.s === id ? cur.o : null,
+      opts.dryRun,
+      left,
+      {
+        accountingOn: directory.get(id) === true,
+      }
+    );
     reports.push(report);
     left -= report.scanned;
     if (!report.done) {

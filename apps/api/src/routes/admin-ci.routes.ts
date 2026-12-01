@@ -247,13 +247,17 @@ const refundJournalRepairBody = z
     budget: z.number().int().min(1).max(REFUND_REPAIR_MAX_BUDGET).optional(),
     storeId: z.string().uuid().optional(),
   })
-  .strict();
+  .strict()
+  .refine(b => b.dryRun || !!b.storeId, {
+    message: 'storeId is required when dryRun is false (a write never spans stores)',
+    path: ['storeId'],
+  });
 
-// POST /admin/accounting/missing-return-journal-repair: book the refund entry of completed cash/bank/manual refund returns that have none (the
+// POST /admin/accounting/refund-journal-repair: book the refund entry of completed cash/bank/manual refund returns that have none (the
 // refund journal rolled back on workerd before the LIKE fix; the daily reconcile only counts them). Idempotent per refund key,
 // dry-run by default, resumable, per-return failures counted in the result.
 router.post(
-  '/accounting/missing-return-journal-repair',
+  '/accounting/refund-journal-repair',
   ...superAdmin,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
