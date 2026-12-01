@@ -458,7 +458,7 @@ describe.skipIf(e.E2E_DB === '1')(
           'POST',
           '/admin/impersonate (unknown user)',
           '/admin/impersonate',
-          adm,
+          admFresh,
           { userId: '00000000-0000-4000-8000-0000000000bb' },
         ],
         [

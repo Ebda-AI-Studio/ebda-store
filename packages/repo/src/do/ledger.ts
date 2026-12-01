@@ -248,8 +248,14 @@ export function reverseEntry(
  */
 export function postOrderSaleJournal(
   db: SyncSql,
-  a: { storeId: string; orderId: string; now?: number }
-): { posted: boolean; skipped?: string; entries: number } {
+  a: { storeId: string; orderId: string; now?: number; deferCodApply?: boolean }
+): {
+  posted: boolean;
+  skipped?: string;
+  entries: number;
+  codReceiptApplied?: number;
+  codReceiptApplyError?: string;
+} {
   const now = a.now ?? Date.now();
   return db.transactionSync(() => {
     const o = db.all(
@@ -393,7 +399,173 @@ export function postOrderSaleJournal(
       }).created
     )
       entries++;
-    return { posted: true, entries };
+    // A courier statement that landed BEFORE this sale parked its cash on 2170: now the 1020 debit exists, clear it (once).
+    // Never aborts the sale posting for a books fact (house rule M13): a failure is reported on the result.
+    let codReceipt: { codReceiptApplied?: number; codReceiptApplyError?: string } = {};
+    // `deferCodApply`: the caller replays pre-sale refunds first (they credit 1020) and calls again, so the apply sees the final 1020.
+    if (!a.deferCodApply)
+      try {
+        const applied = applyUnappliedCodReceipts(db, {
+          storeId: a.storeId,
+          orderId: a.orderId,
+          now,
+        });
+        if (applied.applied > 0) codReceipt = { codReceiptApplied: applied.applied };
+      } catch (e) {
+        codReceipt = { codReceiptApplyError: e instanceof MoneyError ? e.code : 'UNKNOWN' };
+      }
+    return { posted: true, entries, ...codReceipt };
+  });
+}
+
+/** A parked courier receipt (2170) of one order that its open 1020 balance can now absorb. */
+interface CodReceiptPlan {
+  orderId: string;
+  /** what 2170 still holds for this order's (non-duplicate) remittance lines */
+  unapplied: number;
+  /** what 1020 still holds open for this order (sale debit minus credits, remittance credits included) */
+  open: number;
+  /** min(unapplied, open): what applying moves now */
+  apply: number;
+  parts: Array<{ remittanceId: string; amount: number }>;
+}
+
+/**
+ * Read-only plan of DR 2170 / CR 1020 for one order (the single source of the amounts, used by the apply and the detector).
+ * `null` = nothing to apply: the order is not a live paid COD order, its sale entry is not posted yet (the 1020 debit does not
+ * exist, so there is nothing to clear; `postOrderSaleJournal` calls this again right after it posts), it has no parked
+ * receipt, or the accounts are missing. Suspected-duplicate lines (S3-O7) are never applied: their cash was not proven
+ * collected, they stay on 2170 for the merchant's review. Every read is store-scoped; reversed entries net out because their
+ * mirror lines keep the references.
+ */
+export function planCodReceiptApplication(
+  db: SyncSql,
+  storeId: string,
+  orderId: string
+): CodReceiptPlan | null {
+  const o = db.all(
+    'SELECT id, status, payment_status FROM orders WHERE id = ? AND store_id = ? AND deleted_at IS NULL',
+    [orderId, storeId]
+  )[0];
+  if (!o || o.payment_status !== 'paid' || o.status === 'cancelled' || o.status === 'refunded')
+    return null;
+  const rems = db.all(
+    `SELECT r.id FROM cod_remittances r JOIN shipments s ON s.id = r.shipment_id AND s.store_id = ?1
+      WHERE r.store_id = ?1 AND s.order_id = ?2 AND r.source NOT LIKE '%:suspected_duplicate' ORDER BY r.remitted_at, r.rowid`,
+    [storeId, orderId]
+  );
+  if (rems.length === 0) return null;
+  const acc = (code: string) =>
+    db.all('SELECT id FROM accounts WHERE store_id = ? AND code = ?', [storeId, code])[0]?.id as
+      | string
+      | undefined;
+  const a1020 = acc('1020');
+  const a2170 = acc('2170');
+  if (!a1020 || !a2170) return null;
+  const pay = db.all(
+    "SELECT provider FROM payments WHERE order_id = ? AND status = 'completed' ORDER BY created_at LIMIT 1",
+    [orderId]
+  )[0];
+  if (PROVIDER_TO_CASH_CODE[(pay?.provider as string | undefined) ?? 'cod'] !== '1020') return null;
+  if (
+    !db.all(
+      "SELECT 1 FROM journal_entries WHERE store_id = ? AND source = 'order' AND source_id = ? AND status = 'posted'",
+      [storeId, orderId]
+    )[0]
+  )
+    return null;
+  // the same two sums `openCodReceivable` (payouts-journals.ts) takes: the order's own 1020 lines + its remittance 1020 lines
+  const own = db.all(
+    `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS s FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
+      WHERE l.account_id = ?3 AND l.ref_table = 'orders' AND l.ref_id = ?2`,
+    [storeId, orderId, a1020]
+  )[0].s as number;
+  const remitted = db.all(
+    `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS s FROM journal_lines l
+       JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
+       JOIN cod_remittances r ON r.id = l.ref_id AND r.store_id = ?1
+       JOIN shipments s ON s.id = r.shipment_id AND s.store_id = ?1
+      WHERE l.ref_table = 'cod_remittances' AND l.account_id = ?3 AND s.order_id = ?2`,
+    [storeId, orderId, a1020]
+  )[0].s as number;
+  const open = Math.max(own + remitted, 0);
+  if (open === 0) return null;
+  let room = open;
+  let unapplied = 0;
+  const parts: Array<{ remittanceId: string; amount: number }> = [];
+  for (const r of rems) {
+    const parked = db.all(
+      `SELECT COALESCE(SUM(l.credit - l.debit), 0) AS s FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
+        WHERE l.account_id = ?3 AND l.ref_table = 'cod_remittances' AND l.ref_id = ?2`,
+      [storeId, r.id, a2170]
+    )[0].s as number;
+    if (parked <= 0) continue;
+    unapplied += parked;
+    const amount = Math.min(parked, room);
+    room -= amount;
+    if (amount > 0) parts.push({ remittanceId: r.id as string, amount });
+  }
+  const apply = parts.reduce((x, p) => x + p.amount, 0);
+  return apply > 0 ? { orderId, unapplied, open, apply, parts } : null;
+}
+
+/**
+ * Clear a courier receipt that was parked on 2170 (statement imported before the order was paid) against the order's 1020
+ * debit: ONE balanced entry `DR 2170 / CR 1020` for min(parked for this order, open on 1020 for this order), lines tied to
+ * the remittance rows, so neither account is driven past zero for the order and the rest stays visible on 2170. Idempotent: the
+ * amounts are recomputed from the ledger, so a second call finds nothing; the entry key (`cod_apply:<order>:<n>`) is the
+ * guard for a replay of the same state. Called from every path that makes a COD sale visible to the ledger
+ * (`postOrderSaleJournal`: delivered, mark-paid single and bulk, the repair job) and from a statement re-import.
+ * Does not throw for an unapplicable state; a store with accounting off posts nothing.
+ */
+export function applyUnappliedCodReceipts(
+  db: SyncSql,
+  a: { storeId: string; orderId: string; now?: number }
+): { applied: number; entryNumber?: string } {
+  const now = a.now ?? Date.now();
+  return db.transactionSync(() => {
+    const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
+      a.storeId,
+    ])[0];
+    if (!cfg || !cfg.accounting_enabled) return { applied: 0 };
+    const plan = planCodReceiptApplication(db, a.storeId, a.orderId);
+    if (!plan) return { applied: 0 };
+    const a1020 = systemAccountId(db, a.storeId, '1020');
+    const a2170 = systemAccountId(db, a.storeId, '2170');
+    const n = db.all(
+      "SELECT COUNT(*) AS n FROM journal_entries WHERE store_id = ?1 AND source = 'cod_remittance' AND substr(source_id, 1, length(?2)) = ?2",
+      [a.storeId, `cod_apply:${a.orderId}:`]
+    )[0].n as number;
+    const lines: JournalLine[] = [];
+    for (const p of plan.parts)
+      lines.push(
+        {
+          accountId: a2170,
+          debit: p.amount,
+          credit: 0,
+          lineMemo: 'Courier receipt applied to the delivered COD order',
+          refTable: 'cod_remittances',
+          refId: p.remittanceId,
+        },
+        {
+          accountId: a1020,
+          debit: 0,
+          credit: p.amount,
+          lineMemo: 'COD cash received through the courier statement',
+          refTable: 'cod_remittances',
+          refId: p.remittanceId,
+        }
+      );
+    const r = postEntry(db, {
+      storeId: a.storeId,
+      source: 'cod_remittance',
+      sourceId: `cod_apply:${a.orderId}:${n + 1}`,
+      memo: `COD receipt applied — order ${a.orderId}`,
+      memoAr: 'ربط مبلغ محصّل من شركة الشحن بطلب الدفع عند الاستلام',
+      lines,
+      now,
+    });
+    return { applied: r.created ? plan.apply : 0, entryNumber: r.entry.entryNumber };
   });
 }
 
