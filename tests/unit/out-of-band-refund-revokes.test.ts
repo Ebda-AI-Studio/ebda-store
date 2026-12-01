@@ -247,6 +247,92 @@ describe('a refund made outside Ebda (webhook)', () => {
   });
 });
 
+describe('B1: a reversal made outside Ebda on an ADD-ON charge leaves the paid plan alone', () => {
+  const ADDON = '88888888-8888-4888-8888-888888888888';
+  const QUEUED = '99999999-9999-4999-8999-999999999990';
+  const addonRow = (db: DatabaseSync, id: string, ref: string, createdAt: number, end: number) =>
+    db
+      .prepare(
+        `INSERT INTO billing_events (id, store_id, type, plan_code, billing_interval, amount_minor, provider, provider_ref, idempotency_key, status, for_period_end, created_at) VALUES (?, ?, 'upgrade', 'addon:feature:floating_widget', NULL, 7900, 'stub', ?, ?, 'succeeded', ?, ?)`
+      )
+      .run(id, STORE, ref, `k-${id}`, end, createdAt);
+
+  it('webhook: add-on flips to refunded, plan stays growth/active, cache effect fired, no downgrade', async () => {
+    const db = rig();
+    addonRow(db, ADDON, 'txn-addon', Date.now() - 2 * DAY, Date.now() + 28 * DAY);
+    await applyWebhookEvent(
+      'stub',
+      refundHook({
+        merchantOrderId: ADDON,
+        providerRef: 'txn-rf-a',
+        eventId: 'txn-rf-a:SUCCESS',
+        amountMinor: 7900,
+      })
+    );
+    expect(chargeStatus(db, ADDON)).toBe('refunded');
+    expect(sub(db)).toEqual({ p: 'growth', s: 'active' });
+    expect(effectKinds()).toContain('addon_granted');
+    expect(effectKinds()).not.toContain('downgraded');
+    expect(refunds(db)).toEqual([expect.objectContaining({ a: 7900, c: ADDON })]);
+    expect(alerts().some(a => a.level === 'p1')).toBe(true);
+  });
+
+  it('a term queued behind the refunded one is moved up to start now', async () => {
+    const db = rig();
+    addonRow(db, ADDON, 'txn-addon', Date.now() - 2 * DAY, Date.now() + 28 * DAY);
+    // queued term: starts when the first ends (end = first end + 30d)
+    addonRow(db, QUEUED, 'txn-addon-q', Date.now() - 1 * DAY, Date.now() + 58 * DAY);
+    await applyWebhookEvent(
+      'stub',
+      refundHook({
+        merchantOrderId: ADDON,
+        providerRef: 'txn-rf-a',
+        eventId: 'txn-rf-a:SUCCESS',
+        amountMinor: 7900,
+      })
+    );
+    const end = (
+      db.prepare('SELECT for_period_end e FROM billing_events WHERE id = ?').get(QUEUED) as {
+        e: number;
+      }
+    ).e;
+    expect(end).toBeLessThan(Date.now() + 31 * DAY);
+    expect(sub(db)).toEqual({ p: 'growth', s: 'active' });
+  });
+
+  it('daily reconcile: a chargeback on an add-on charge books it and leaves the plan', async () => {
+    const db = rig();
+    addonRow(db, ADDON, 'txn-addon', Date.now() - 2 * DAY, Date.now() + 28 * DAY);
+    const stub = new StubBillingProvider();
+    stub.outOfBandReversals.set('txn-addon', {
+      reversals: [{ ref: 'txn-cb-a', operation: 'chargeback', amountMinor: 7900 }],
+      unknownOperations: [],
+    });
+    expect(await reconcileGatewayReversals(new Date(), stub)).toMatchObject({ booked: 1 });
+    expect(chargeStatus(db, ADDON)).toBe('refunded');
+    expect(sub(db)).toEqual({ p: 'growth', s: 'active' });
+    expect(effectKinds()).toContain('addon_granted');
+    expect(effectKinds()).not.toContain('downgraded');
+  });
+
+  it('an excess amount on an add-on reversal is still recorded, clamped and paged', async () => {
+    const db = rig();
+    addonRow(db, ADDON, 'txn-addon', Date.now() - 2 * DAY, Date.now() + 28 * DAY);
+    await applyWebhookEvent(
+      'stub',
+      refundHook({
+        merchantOrderId: ADDON,
+        providerRef: 'txn-rf-a',
+        eventId: 'txn-rf-a:SUCCESS',
+        amountMinor: 9000,
+      })
+    );
+    expect(refunds(db)).toEqual([expect.objectContaining({ a: 7900 })]);
+    expect(alerts().some(a => a.body.includes('1100 piastres MORE'))).toBe(true);
+    expect(sub(db)).toEqual({ p: 'growth', s: 'active' });
+  });
+});
+
 describe('daily reversal reconcile (chargebacks no webhook reports)', () => {
   it('books a chargeback found on the gateway record once, and revokes the plan', async () => {
     const db = rig();
@@ -515,6 +601,24 @@ describe('stuck-charge sweep also resolves Ebda refunds whose outcome never arri
     expect(sub(db)).toEqual({ p: 'free', s: 'canceled' });
     expect(downgrades()).toHaveLength(1);
     expect(refunds(db)).toHaveLength(1);
+  });
+
+  it('m8: the sweep never asks the card gateway about a pending InstaPay add-on row', async () => {
+    const db = rig();
+    db.prepare(
+      `INSERT INTO billing_events (id, store_id, type, plan_code, amount_minor, provider, idempotency_key, status, created_at) VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ?, 'upgrade', 'addon:feature:floating_widget', 7900, 'instapay', 'addon-instapay:c1', 'pending', ?)`
+    ).run(STORE, Date.now() - 3 * DAY);
+    const stub = new StubBillingProvider();
+    await sweepStuckCharges(new Date(), stub);
+    expect(
+      (
+        db
+          .prepare(
+            `SELECT status FROM billing_events WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'`
+          )
+          .get() as { status: string }
+      ).status
+    ).toBe('pending');
   });
 
   it('not listed (or no ref) -> left pending and paged, never failed blindly', async () => {

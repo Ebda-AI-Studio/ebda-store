@@ -24,6 +24,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   // storefront cache purge by store id over the service binding: no store table is read (#663)
   'storefront-order-purge',
   'billing-renewal-daily',
+  // platform billing rows only (the paid add-on terms in the ledger); no store table is opened
+  'addon-overlap-reconcile',
   // reads the webhook inbox (a platform table) and re-sends events; it never opens a store table (Ruling CF-JOBS-4)
   'payment-webhook-stuck-sweep',
   // Ruling CF-JOBS-4: platform tables only (the ad-attribution ledger `BillingEvent` and the identity `User`; the legal
