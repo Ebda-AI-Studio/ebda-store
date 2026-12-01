@@ -103,6 +103,9 @@ export default function AffiliatesPage() {
     { payoutAmount, payoutMethod, payoutNotes },
     payoutAffiliate?.id ?? null
   );
+  // The Configuration tab edits `config` in place (rate 10 -> 12): once loaded, any difference from the loaded
+  // values is unsaved and must survive a sidebar click / tab close only after a confirm.
+  const { markClean: markConfigClean } = useInlineFormGuard(!loading, config, storeId);
   const inviteNameRef = useRef<HTMLInputElement>(null);
 
   // ---- Data Fetching ----
@@ -159,6 +162,7 @@ export default function AffiliatesPage() {
     try {
       const { error } = await apiPut(`/api/v1/stores/${storeId}/affiliates/config`, config);
       if (!error) {
+        markConfigClean();
         toastSuccess(tToasts('configSaved.title'), tToasts('configSaved.message'));
       } else {
         showError(tToasts('error.title'), tToasts('configError.message'));

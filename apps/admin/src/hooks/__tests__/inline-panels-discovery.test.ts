@@ -77,13 +77,66 @@ const EXEMPT: Record<string, string> = {
     'action dialog: one entry id, submit or cancel',
   'app/provider-activation/page.tsx': 'action dialog: one rejection note, submit or cancel',
   'app/tax-verification/page.tsx': 'action dialog: one decision reason, submit or cancel',
+  'app/stores/[id]/loyalty/_components/AwardPointsModal.tsx':
+    'action dialog: points and a reason, submit or cancel',
   'app/stores/[id]/_components/AssistantModeCard.tsx':
     'confirm dialog for a mode choice, no typed text',
   'components/CommandPalette.tsx': 'search box, no form state worth keeping',
   'components/assistant/AssistantPanel.tsx': 'chat input, not an edit form',
 };
 
-const FOUND: Record<string, string> = {};
+const FOUND: Record<string, string> = {
+  'app/stores/[id]/abandoned-carts/_components/RecoveryCampaignForm.tsx':
+    'controlled form: the page needs useInlineFormGuard on config and a saveConfig that reports success (backlog)',
+  'app/stores/[id]/notifications/_components/SmsChannelCard.tsx':
+    'controlled form: credentials typed in the page state, needs a guard on configs.sms with markClean per channel save (backlog)',
+};
+
+/**
+ * Second pattern (blind spot found on AffiliateCommissionForm): a CONTROLLED form component. It has fields and
+ * `onSave`/`onSubmit` + `on...Change` props, so its typed values live in the PARENT. The per-file check above
+ * passes when the parent registers some other panel (a modal), so the file-level GUARD test cannot see that this
+ * form is unguarded. For each such component the importing file must call useInlineFormGuard /
+ * useUnsavedChangesGuard with an argument that is passed to the component as a prop value.
+ */
+const CONTROLLED_SAVE = /\bon(Save|Submit)\??:/;
+const CONTROLLED_CHANGE = /\bon\w*Change\??:/;
+const GUARD_CALL = /(?:useInlineFormGuard|useUnsavedChangesGuard)\(([\s\S]*?)\);/g;
+
+export function isControlledForm(src: string): boolean {
+  return (
+    FIELD.test(src) &&
+    CONTROLLED_SAVE.test(src) &&
+    CONTROLLED_CHANGE.test(src) &&
+    !/\buse(Inline|Unsaved)\w*Guard\(|<StickySaveBar/.test(src)
+  );
+}
+
+/** True when `parent` guards a value it hands to <Name ...>. */
+export function parentGuardsValue(parent: string, name: string): boolean {
+  const guardArgs = [...parent.matchAll(GUARD_CALL)].map(m => m[1]).join('\n');
+  if (!guardArgs) return false;
+  const tags = [...parent.matchAll(new RegExp(`<${name}\\b([\\s\\S]*?)/>`, 'g'))];
+  return tags.some(t =>
+    [...t[1].matchAll(/\b(?!on[A-Z])\w+=\{(\w+)\}/g)].some(v =>
+      new RegExp(`\\b${v[1]}\\b`).test(guardArgs)
+    )
+  );
+}
+
+const ALL = walk(SRC).map(p => ({
+  rel: path.relative(SRC, p).split(path.sep).join('/'),
+  base: path.basename(p, '.tsx'),
+  src: readFileSync(p, 'utf8'),
+}));
+
+/** Controlled forms whose importer does not guard the value it passes in. */
+const controlledUnguarded = ALL.filter(f => isControlledForm(f.src) && f.base !== 'page').filter(
+  f => {
+    const users = ALL.filter(u => u.rel !== f.rel && new RegExp(`<${f.base}\\b`).test(u.src));
+    return users.length > 0 && !users.every(u => parentGuardsValue(u.src, f.base));
+  }
+);
 
 const unguarded = walk(SRC)
   .map(p => ({
@@ -101,8 +154,16 @@ describe('inline panel coverage: every panel with form state is registered with 
     ).toEqual([]);
   });
 
+  it('has no controlled form whose parent leaves its values unguarded', () => {
+    const open = controlledUnguarded.map(f => f.rel).filter(r => !(r in EXEMPT) && !(r in FOUND));
+    expect(
+      open,
+      `the parent must call useInlineFormGuard(<open>, <value passed to the form>) or the form must be allowlisted:\n${open.join('\n')}`
+    ).toEqual([]);
+  });
+
   it('shrink-only: an allowlisted file that is now guarded or no longer a candidate must be removed', () => {
-    const still = new Set(unguarded.map(f => f.rel));
+    const still = new Set([...unguarded, ...controlledUnguarded].map(f => f.rel));
     const stale = [...Object.keys(EXEMPT), ...Object.keys(FOUND)].filter(r => !still.has(r));
     expect(stale, `remove from the allowlist:\n${stale.join('\n')}`).toEqual([]);
   });
@@ -119,5 +180,20 @@ describe('inline panel coverage: every panel with form state is registered with 
     expect(isGuarded(panel)).toBe(false);
     expect(isGuarded(`useInlineFormGuard(open, form);${panel}`)).toBe(true);
     expect(isPanelCandidate(`const [a]=useState(''); return <input/>`)).toBe(false);
+  });
+
+  it('detector self-test: a controlled form is caught unless the parent guards the value it passes', () => {
+    const form = `props: { config: C; onConfigChange: (c: C) => void; onSave: () => void } <input/>`;
+    expect(isControlledForm(form)).toBe(true);
+    expect(isControlledForm(`useInlineFormGuard(true, v); ${form}`)).toBe(false);
+    const jsx = `<CommissionForm config={config} onSave={save} />`;
+    expect(parentGuardsValue(jsx, 'CommissionForm')).toBe(false);
+    // a guard for something else (a modal) must not count
+    expect(parentGuardsValue(`useInlineFormGuard(open, { a });\n${jsx}`, 'CommissionForm')).toBe(
+      false
+    );
+    expect(
+      parentGuardsValue(`useInlineFormGuard(!loading, config);\n${jsx}`, 'CommissionForm')
+    ).toBe(true);
   });
 });

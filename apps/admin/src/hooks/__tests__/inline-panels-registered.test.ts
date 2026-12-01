@@ -18,6 +18,9 @@ const PANELS = [
   'app/stores/[id]/bundles/page.tsx',
   'app/stores/[id]/webhooks/page.tsx',
   'app/stores/[id]/stock/reorder/rules/page.tsx',
+  'app/stores/[id]/affiliates/page.tsx',
+  'app/stores/[id]/coupons/page.tsx',
+  'app/stores/[id]/tax/page.tsx',
 ];
 
 describe('inline add/edit panels are registered with the unsaved-changes guard', () => {
