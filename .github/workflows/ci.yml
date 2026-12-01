@@ -583,6 +583,9 @@ jobs:
       fail-fast: false
       matrix:
         app: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.workers || '["marketing"]') }}
+        # Push to main also dry-runs the storefront: its ABSOLUTE startup-CPU ceiling (worker-startup-budget-web.json) was never measured
+        # on main (Ruling WORKER-CPU-GATE-1). Same job, same steps; the budget step below runs the no-baseline (absolute) arm there.
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"app":"web"}]' || '[]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Private TMPDIR per runner
