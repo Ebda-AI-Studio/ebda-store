@@ -56,10 +56,10 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-3">
+    <div className="flex min-h-11 items-center gap-3">
       <label
         htmlFor={id}
-        className="flex min-h-11 flex-1 flex-col justify-center text-sm text-foreground"
+        className="flex min-h-11 min-w-0 flex-col justify-center text-sm text-foreground"
       >
         <span className="font-medium">{label}</span>
         {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
@@ -148,11 +148,11 @@ export function AssistantFlagsPanel() {
   };
 
   if (loading) {
-    return <div className="p-4 sm:p-6 text-sm text-muted-foreground">{t('loading')}</div>;
+    return <div className="text-sm text-muted-foreground">{t('loading')}</div>;
   }
   if (loadError) {
     return (
-      <div className="space-y-2 p-4 sm:p-6">
+      <div className="space-y-2">
         <p role="alert" className="text-sm text-destructive-ink">
           {t('assistant.loadFailed')}
         </p>
@@ -162,7 +162,7 @@ export function AssistantFlagsPanel() {
   }
 
   return (
-    <div className="ebda-page-reading ebda-page-center pb-4 sm:pb-6">
+    <div>
       <section
         aria-labelledby="assistant-flags-title"
         className="w-full space-y-4 rounded-md border border-border bg-card p-4"
