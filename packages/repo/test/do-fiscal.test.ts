@@ -15,6 +15,7 @@ import { codMarkPaidOp, codReceiptRepairOp, codReceiptStaleCountOp } from '../sr
 import { ensurePaymentSchema } from '../src/do/payments';
 import { importCodRemittances } from '../src/do/stock-books';
 import { changeOrderStatus } from '../src/do/order-status';
+import { takeMoneyAlerts } from '../src/do/refundable';
 
 function rig() {
   const raw = openSqlite();
@@ -380,7 +381,7 @@ describe('COD-RECEIPT-ATOMIC-1: the cash flip and the receipt are one unit, and 
     expect(collect(r, [o]).receipts[0]).toMatchObject({ status: 'issued', number: 'RCT-000001' });
   });
 
-  it('delivered: the status change, the cash and the receipt are one section; a failing receipt rolls the delivery back whole', () => {
+  it('delivered: a failing receipt never aborts the delivery or the cash (M13): it stays pending, no serial burnt, alerted', () => {
     const r = rig();
     const ok = r.order();
     const bad = r.order();
@@ -393,12 +394,15 @@ describe('COD-RECEIPT-ATOMIC-1: the cash flip and the receipt are one unit, and 
       changeOrderStatus(r.db, { storeId: 's1', orderId: id, status: 'delivered' } as never);
     deliver(ok);
     expect(r.docs().map(d => [d.order_id, d.number])).toEqual([[ok, 'RCT-000001']]);
-    expect(() => deliver(bad)).toThrowError(MoneyError);
+    takeMoneyAlerts();
+    expect(() => deliver(bad)).not.toThrow();
     const row = r.raw
       .prepare('SELECT status s, payment_status p FROM orders WHERE id = ?')
       .get(bad) as any;
-    expect(row).toEqual({ s: 'shipped', p: 'unpaid' }); // nothing half done
-    expect(r.counter('receipt')).toBe(1);
+    expect(row).toEqual({ s: 'delivered', p: 'paid' }); // the delivery and the cash always commit
+    expect(r.docs().map(d => d.order_id)).toEqual([ok]); // no receipt for the unbalanced order
+    expect(r.counter('receipt')).toBe(1); // and no serial burnt
+    expect(takeMoneyAlerts().map(a => [a.kind, a.orderId])).toEqual([['cod_receipt_pending', bad]]);
   });
 });
 
