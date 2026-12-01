@@ -686,7 +686,7 @@
       "deleteModal": {
         "title": "Delete Product",
         "messageBefore": "Are you sure you want to delete",
-        "messageAfter": "? This action cannot be undone.",
+        "messageAfter": "? You can undo this right after you delete it.",
         "cancel": "Cancel",
         "confirm": "Delete Product",
         "deleting": "Deleting..."
@@ -5941,7 +5941,7 @@
       "connectionError": "Unable to connect to the server. Please check your connection and try again.",
       "fetchFailed": "Failed to fetch categories",
       "deleteTitle": "Delete Category",
-      "deleteConfirm": "Delete category \"{name}\"? This cannot be undone.",
+      "deleteConfirm": "Delete category \"{name}\"? Its products stay. You can undo this right after you delete it.",
       "cancel": "Cancel",
       "delete": "Delete",
       "deleting": "Deleting...",

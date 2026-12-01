@@ -10,6 +10,7 @@
  * same shape shared with coupons — see promotion.routes.ts's createSchema.
  */
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
@@ -109,6 +110,7 @@ export default function PromotionsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Promotion | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  useInlineFormGuard(showModal, form, editing?.id ?? null);
 
   const fetchPromotions = useCallback(async () => {
     try {
