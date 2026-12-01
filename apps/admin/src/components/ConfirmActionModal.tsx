@@ -33,7 +33,7 @@ export function ConfirmActionModal({
   isLoading = false,
 }: ConfirmActionModalProps) {
   return (
-    <Modal isOpen={open} onClose={onClose} title={title} size="sm" layer="top">
+    <Modal isOpen={open} onClose={onClose} title={title} size="sm">
       <p className="text-sm text-muted-foreground">{description}</p>
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="outline" onClick={onClose} disabled={isLoading}>
