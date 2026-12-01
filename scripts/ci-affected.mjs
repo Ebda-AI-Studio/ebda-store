@@ -32,7 +32,7 @@
  * The Worker dry-run (`workers`) is narrower than "affected": it costs ~9
  * billed minutes per Next app (OpenNext build), so it runs only when something
  * that can move the Worker bundle or its start-up changed: the app's own
- * package.json / wrangler / next / open-next config (and its Worker entry), or
+ * package.json / wrangler / next / open-next config (and its Worker entry), the web budget json (a budget change must run its own check), or
  * the root manifest/lockfile and the cf-* scripts (which hit every Worker app).
  * Ordinary source changes are covered by lint/typecheck/unit; the deploy path
  * dry-runs the Worker itself.
@@ -106,7 +106,7 @@ export const BASE_UNIT_PATHS = ['tests/unit'];
  */
 const WORKER_ENTRY = {
   'apps/web':
-    /^apps\/web\/((sentry-worker-entry|host-security-headers|demo-edge-cache|store-edge-cache|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|company-host-route|ssr-client-address|resolve-unavailable-edge|resolve-miss-memo|suspended-store-edge)\.ts|src\/lib\/(demo-hosts|locale-paths)\.ts)$/,
+    /^apps\/web\/((sentry-worker-entry|host-security-headers|demo-edge-cache|store-edge-cache|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|company-host-route|ssr-client-address|resolve-unavailable-edge|resolve-miss-memo|suspended-store-edge)\.ts|src\/lib\/(demo-hosts|locale-paths)\.ts)$|^scripts\/ci\/(worker-startup-budget\.mjs|worker-startup-budget-web\.json)$/,
   'apps/status': /^apps\/status\/src\//,
   'apps/accounts': /^apps\/accounts\/src\//,
   // help content + capabilities are inputs of the git-ignored help corpus / registry the API bundle is built with (docs/plans/2026-11-24-help-corpus-build-time.md)
