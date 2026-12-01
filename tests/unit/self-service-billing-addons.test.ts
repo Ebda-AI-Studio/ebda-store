@@ -687,7 +687,10 @@ describe('routes: owner only, tenant from the path, key required', () => {
       requireStoreAccess: (req: any, res: any, next: any) =>
         req.params.storeId === 'store-a' ? next() : res.status(404).json({ success: false }),
     }));
-    vi.doMock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+    vi.doMock('@api/middleware/security', () => ({
+      auditLog: vi.fn(),
+      adminReadLimiter: (_q: unknown, _s: unknown, next: () => void) => next(),
+    }));
     Object.values(svc).forEach(f => (f as any).mockReset());
     svc.listAddons.mockResolvedValue({ addons: [], ai: {} });
     svc.previewAddon.mockResolvedValue({ confirmToken: 'tttttttttttt' });
