@@ -4,16 +4,13 @@ import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
-const gates = vi.hoisted(() => ({ accountingOn: true, plan: true }));
-vi.mock('../src/lib/jobs/store-db', () => ({
-  allStoresDirectory: vi.fn(async () => [
-    { id: '5d1c0e5a-7b1e-4c52-9a53-0a1b2c3d4e5f', accountingEnabled: gates.accountingOn },
-  ]),
-}));
+// The plan feature is mocked (it needs Redis/Postgres wiring); the accounting switch is the REAL one in the StoreDO config.
+const gates = vi.hoisted(() => ({ plan: true }));
 vi.mock('../src/services/feature.service', () => ({
   featureService: { isFeatureEnabled: vi.fn(async () => gates.plan) },
 }));
 
+import '../src/lib/store-scope-resolver'; // installs the real D1 store directory, as the Worker does
 import { runRefundJournalRepair } from '../src/lib/accounting/refund-journal-repair';
 
 // Refunds recorded BEFORE the LIKE fix have the sale + COGS entries and no refund entry. The repair books them through the refund
@@ -206,12 +203,12 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
 
   it('gates: a store with accounting off, or without the accounting.basic plan, is skipped and counted by reason', async () => {
     const before = await refundEntries();
-    gates.accountingOn = false;
+    await sql(`UPDATE store_config SET accounting_enabled = 0 WHERE store_id = ?`, STORE);
     let r = await repair(true);
     expect(r.stores[0]!.storeSkipped).toBe('accounting_off');
     expect(r.totals).toMatchObject({ candidates: 0, scanned: 0 });
     expect(r.totals.byReason.store_accounting_off).toBe(1);
-    gates.accountingOn = true;
+    await sql(`UPDATE store_config SET accounting_enabled = 1 WHERE store_id = ?`, STORE);
     gates.plan = false;
     r = await repair(true);
     expect(r.stores[0]!.storeSkipped).toBe('plan_gate');

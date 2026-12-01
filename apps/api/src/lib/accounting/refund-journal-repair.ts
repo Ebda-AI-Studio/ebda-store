@@ -271,8 +271,12 @@ export async function runRefundJournalRepair(opts: {
   // An explicit store that does not resolve (unknown, deleted, not on its DO) is an error, never "nothing to repair".
   if (opts.storeId && stores.length === 0)
     throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found or not on a Durable Object');
+  // The filter reads the switch, so the directory asks each store's own config (an unfiltered D1 directory stamps every store ON).
   const directory = new Map(
-    (await allStoresDirectory(undefined)).map(s => [s.id, s.accountingEnabled === true])
+    (await allStoresDirectory(undefined, s => s.accountingEnabled)).map(s => [
+      s.id,
+      s.accountingEnabled === true,
+    ])
   );
   const reports: RefundRepairStoreReport[] = [];
   let left = budget;
