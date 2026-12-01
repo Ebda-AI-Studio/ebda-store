@@ -16,6 +16,7 @@
 import { isIP } from '../lib/safe-fetch';
 
 export const CLIENT_IP_HEADER = 'x-ebda-client-ip';
+// pq-allow(unused-export): test seam, the retired v1 header name asserted stripped by tests/unit/ssr-client-ip.test.ts
 export const SSR_AUTH_HEADER = 'x-ebda-ssr-auth';
 /**
  * Set by the storefront's same-origin `/api/v1` proxy (apps/web/src/app/api/v1/[...path]/route.ts) on a BROWSER request it relays
