@@ -26,7 +26,7 @@ import { MANUAL_RETURN_METHODS } from '@ebda-src/repo';
 import { d1All } from '../../services/platform/billing-d1';
 import { featureService } from '../../services/feature.service';
 import { AppError } from '../../middleware/error-handler';
-import { allStoresDirectory } from '../jobs/store-db';
+import { sendAlert } from '../../services/alerts.service';
 import { lookupStore } from '../definer';
 import { decodeCursor } from '../wa/buyer-key-backfill';
 import logger from '../logger';
@@ -45,7 +45,14 @@ interface RefundRepairStoreReport {
   /** `<orderId>:partial:<returnId>` of the candidates (capped) */
   keys: string[];
   errors: Array<{ returnId: string; code: string }>;
-  storeSkipped: 'gone' | 'not_do' | 'accounting_off' | 'plan_gate' | 'error' | null;
+  storeSkipped:
+    | 'gone'
+    | 'not_do'
+    | 'accounting_off'
+    | 'plan_gate'
+    | 'setting_unreadable'
+    | 'error'
+    | null;
   done: boolean;
 }
 interface RefundRepairResult {
@@ -108,12 +115,23 @@ const hasRefundEntry = async (repo: Repo, storeId: string, orderId: string, retu
   }));
 };
 
+/** The store's own accounting switch, read from its DO config. `undefined` = unreadable (throw or no config row). */
+async function readAccountingSwitch(storeId: string): Promise<boolean | undefined> {
+  try {
+    const row = await (
+      await storeRepo(storeId)
+    ).db.store.findUnique({ where: { id: storeId }, select: { accountingEnabled: true } });
+    return typeof row?.accountingEnabled === 'boolean' ? row.accountingEnabled : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function repairStore(
   storeId: string,
   from: string | null,
   dryRun: boolean,
-  budget: number,
-  gate: { accountingOn: boolean }
+  budget: number
 ): Promise<{ report: RefundRepairStoreReport; last: string | null }> {
   const report: RefundRepairStoreReport = {
     storeId,
@@ -136,7 +154,23 @@ async function repairStore(
     if (!(await lookupStore({ id: storeId }, ['active', 'inactive', 'suspended'])))
       return skipStore('gone');
     // Same gates as the live refund job and the sale backfill: the store's accounting setting, then the plan feature.
-    if (!gate.accountingOn) return skipStore('accounting_off');
+    // This tool writes outside the normal flow, so it never guesses: a setting it cannot read (the DO read throws, or the
+    // config row is absent) skips the store and alerts. (The shared directory keeps such a store ON; this route does not.)
+    const accountingOn = await readAccountingSwitch(storeId);
+    if (accountingOn === undefined) {
+      logger.error(
+        { storeId },
+        'refund-journal repair: accounting setting unreadable, store skipped'
+      );
+      await sendAlert({
+        level: 'p1',
+        source: 'accounting.refund-journal-repair.setting_unreadable',
+        title: 'Refund-journal repair skipped a store: accounting setting unreadable',
+        context: { storeId, dryRun },
+      }).catch(() => undefined);
+      return skipStore('setting_unreadable');
+    }
+    if (!accountingOn) return skipStore('accounting_off');
     if (!(await featureService.isFeatureEnabled(storeId, 'accounting.basic')))
       return skipStore('plan_gate');
     const repo = await storeRepo(storeId);
@@ -271,13 +305,6 @@ export async function runRefundJournalRepair(opts: {
   // An explicit store that does not resolve (unknown, deleted, not on its DO) is an error, never "nothing to repair".
   if (opts.storeId && stores.length === 0)
     throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found or not on a Durable Object');
-  // The filter reads the switch, so the directory asks each store's own config (an unfiltered D1 directory stamps every store ON).
-  const directory = new Map(
-    (await allStoresDirectory(undefined, s => s.accountingEnabled)).map(s => [
-      s.id,
-      s.accountingEnabled === true,
-    ])
-  );
   const reports: RefundRepairStoreReport[] = [];
   let left = budget;
   let nextCursor: string | null = null;
@@ -288,15 +315,7 @@ export async function runRefundJournalRepair(opts: {
       break;
     }
     left -= 1;
-    const { report, last } = await repairStore(
-      id,
-      cur?.s === id ? cur.o : null,
-      opts.dryRun,
-      left,
-      {
-        accountingOn: directory.get(id) === true,
-      }
-    );
+    const { report, last } = await repairStore(id, cur?.s === id ? cur.o : null, opts.dryRun, left);
     reports.push(report);
     left -= report.scanned;
     if (!report.done) {

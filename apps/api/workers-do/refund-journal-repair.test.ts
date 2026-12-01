@@ -4,10 +4,18 @@ import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
-// The plan feature is mocked (it needs Redis/Postgres wiring); the accounting switch is the REAL one in the StoreDO config.
+// The plan feature and the alert sender are mocked (Redis/Postgres/Telegram wiring); the accounting switch is the REAL one in the
+// StoreDO config, and the unreadable case is a REAL failing config read (no spy on the read path).
 const gates = vi.hoisted(() => ({ plan: true }));
 vi.mock('../src/services/feature.service', () => ({
   featureService: { isFeatureEnabled: vi.fn(async () => gates.plan) },
+}));
+const alerts = vi.hoisted(() => ({ sent: [] as Array<Record<string, unknown>> }));
+vi.mock('../src/services/alerts.service', () => ({
+  sendAlert: vi.fn(async (o: Record<string, unknown>) => {
+    alerts.sent.push(o);
+    return { sent: false };
+  }),
 }));
 
 import '../src/lib/store-scope-resolver'; // installs the real D1 store directory, as the Worker does
@@ -203,18 +211,51 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
 
   it('gates: a store with accounting off, or without the accounting.basic plan, is skipped and counted by reason', async () => {
     const before = await refundEntries();
-    await sql(`UPDATE store_config SET accounting_enabled = 0 WHERE store_id = ?`, STORE);
-    let r = await repair(true);
-    expect(r.stores[0]!.storeSkipped).toBe('accounting_off');
-    expect(r.totals).toMatchObject({ candidates: 0, scanned: 0 });
-    expect(r.totals.byReason.store_accounting_off).toBe(1);
-    await sql(`UPDATE store_config SET accounting_enabled = 1 WHERE store_id = ?`, STORE);
-    gates.plan = false;
-    r = await repair(true);
-    expect(r.stores[0]!.storeSkipped).toBe('plan_gate');
-    expect(r.totals.byReason.store_plan_gate).toBe(1);
-    gates.plan = true;
+    try {
+      await sql(`UPDATE store_config SET accounting_enabled = 0 WHERE store_id = ?`, STORE);
+      const r = await repair(true);
+      expect(r.stores[0]!.storeSkipped).toBe('accounting_off');
+      expect(r.totals).toMatchObject({ candidates: 0, scanned: 0 });
+      expect(r.totals.byReason.store_accounting_off).toBe(1);
+    } finally {
+      await sql(`UPDATE store_config SET accounting_enabled = 1 WHERE store_id = ?`, STORE);
+    }
+    try {
+      gates.plan = false;
+      const r = await repair(true);
+      expect(r.stores[0]!.storeSkipped).toBe('plan_gate');
+      expect(r.totals.byReason.store_plan_gate).toBe(1);
+    } finally {
+      gates.plan = true;
+    }
     expect(await refundEntries()).toBe(before);
+  });
+
+  it('fail closed: a store whose accounting setting cannot be read is skipped, alerted and never posted (dry run and real run)', async () => {
+    const before = await refundEntries();
+    alerts.sent.length = 0;
+    try {
+      // a REAL unreadable setting: the store's config table is out of reach, so the DO's config read throws
+      await sql(`ALTER TABLE store_config RENAME TO store_config_away`);
+      for (const dry of [true, false]) {
+        const r = await repair(dry);
+        expect(r.stores[0]!.storeSkipped).toBe('setting_unreadable');
+        expect(r.totals.byReason.store_setting_unreadable).toBe(1);
+        expect(r.totals).toMatchObject({ candidates: 0, scanned: 0, repaired: 0 });
+      }
+    } finally {
+      await sql(`ALTER TABLE store_config_away RENAME TO store_config`);
+    }
+    expect(await refundEntries()).toBe(before);
+    expect(alerts.sent).toHaveLength(2);
+    expect(alerts.sent[0]).toMatchObject({
+      level: 'p1',
+      source: 'accounting.refund-journal-repair.setting_unreadable',
+      context: { storeId: STORE },
+    });
+    // other stores / the readable path are unaffected once the read works again
+    const ok = await repair(true);
+    expect(ok.stores[0]!.storeSkipped).toBeNull();
   });
 
   it('an unknown, deleted or non-DO storeId is a 404, never an empty 200', async () => {
