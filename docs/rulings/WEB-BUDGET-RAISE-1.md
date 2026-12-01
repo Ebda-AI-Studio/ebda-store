@@ -16,4 +16,8 @@ The budget json now counts as affecting web (scripts/ci-affected.mjs), so a budg
 
 Follow-up: remove the Turbopack duplication, lower the ceiling.
 
-Cost if wrong: a ceiling that is too loose lets another ~20 KB of growth through unnoticed; the CPU gate and the relative-to-main comparison still run on every PR.
+Second CI reading on the final head (job 142347744459, run 46560775738): 16,679,701 B raw / 3,352,056 B gzip, both inside the caps above.
+
+Known gap, not fixed here: in every PR run the dry-run's baseline build of origin/main fails ("baseline origin/main did not build with this PR's dependencies"), including on this PR, which changes no dependencies. The script then sets `skipCpu`, so BOTH the relative-to-main CPU comparison and the absolute startup CPU ceiling are skipped (the artifact has no `baseline` key; measured CPU 42.8 to 60.5 ms is recorded but not gated), and the web dry-run is not in the non-PR matrix. Byte ceilings are still enforced. The CPU budget is unchanged by this ruling but is not currently enforced on PRs; the baseline build needs its own fix.
+
+Cost if wrong: a ceiling that is too loose lets another ~20 KB of growth through unnoticed. Startup CPU for the web Worker is currently ungated (see the gap above), independent of this ruling.
