@@ -168,7 +168,7 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
     // check makes a new member of the kind union a compile error until it has its own branch above.
     const _exhaustive: never = m.kind;
     void _exhaustive;
-    console.error(JSON.stringify({ msg: 'sendCodeMail: unknown kind refused' }));
+    console.error('sendCodeMail: unknown kind refused');
     throw new Error('sendCodeMail: unknown kind');
   }
 }
