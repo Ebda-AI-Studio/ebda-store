@@ -184,5 +184,9 @@ describe('assert-utf8-bundle (the post-build guard)', () => {
     const budget = readFileSync(path.join(ROOT, 'scripts/ci/worker-startup-budget.mjs'), 'utf8');
     expect(budget).toContain('utf8EscapeProblems');
     expect(budget).toContain('esbuild-utf8.cjs');
+    for (const wf of ['cf-web-deploy.yml', 'cf-admin-deploy.yml', 'ci.yml'])
+      expect(readFileSync(path.join(ROOT, '.github/workflows', wf), 'utf8'), wf).toContain(
+        'scripts/ci/esbuild-utf8.cjs'
+      );
   });
 });
