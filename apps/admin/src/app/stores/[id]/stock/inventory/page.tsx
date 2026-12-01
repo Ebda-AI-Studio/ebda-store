@@ -322,7 +322,7 @@ export default function StockInventoryPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')} actions={bulkBackorderMenu}>
-      <div className="max-w-6xl">
+      <div className="page-full">
         {/* Search bar — same debounced component the Products page uses. */}
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <SearchInput

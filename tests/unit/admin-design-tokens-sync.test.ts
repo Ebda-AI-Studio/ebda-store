@@ -27,6 +27,10 @@ import {
 
 const ADMIN = join(__dirname, '../../apps/admin');
 const css = readFileSync(join(ADMIN, 'src/styles/globals.css'), 'utf8');
+const vendoredTokens = readFileSync(
+  join(__dirname, '../../packages/shared/src/foundation/tokens.css'),
+  'utf8'
+);
 const layout = readFileSync(join(ADMIN, 'src/app/layout.tsx'), 'utf8');
 const req = createRequire(import.meta.url);
 const tw = req('tailwindcss/defaultTheme') as { fontSize: Record<string, [string, unknown]> };
@@ -71,12 +75,26 @@ describe('admin consumes the foundation tokens', () => {
       expect(t.px, name).toBe(fdn.px);
       expect(t.leading, name).toEqual(fdn.leading);
       const cls = t.cls.replace('text-', '');
-      expect(parseFloat(tw.fontSize[cls]![0]) * 16, `tailwind ${t.cls}`).toBe(fdn.px);
+      const cfg = req('../../apps/admin/tailwind.config.js') as {
+        theme: { extend: { fontSize?: Record<string, [string, unknown]> } };
+      };
+      const fluid = cfg.theme.extend.fontSize?.[cls];
+      let px: number;
+      if (fluid) {
+        // FLUID-SIZING-1: the admin size is a foundation fluid token whose minimum (rem) is the foundation px size.
+        const name = /var\((--ebda-fluid-text-[a-z-]+)\)/.exec(fluid[0])![1]!;
+        const v = new RegExp(`${name}:\\s*([^;]+);`).exec(vendoredTokens)![1]!;
+        const min = /^clamp\(\s*([\d.]+)rem/.exec(v)?.[1] ?? /^([\d.]+)rem/.exec(v)![1]!;
+        px = parseFloat(min) * 16;
+      } else px = parseFloat(tw.fontSize[cls]![0]) * 16;
+      expect(px, `tailwind ${t.cls}`).toBe(fdn.px);
       const m = css.match(
-        new RegExp(`\\[dir='rtl'\\] \\.${t.cls} \\{\\s*line-height: ([\\d.]+)rem;`)
+        new RegExp(`\\[dir='rtl'\\] \\.${t.cls} \\{\\s*line-height: ([\\d.]+)(rem)?;`)
       );
       expect(m, `rtl leading for ${t.cls}`).not.toBeNull();
-      expect(parseFloat(m![1]!) * 16, `rtl leading ${t.cls}`).toBe(fdn.leading[1]);
+      // rem value (xs) or a unitless ratio of the size (sm..3xl): both equal the foundation Arabic leading at the minimum size
+      const lead = m![2] ? parseFloat(m![1]!) * 16 : parseFloat(m![1]!) * fdn.px;
+      expect(Math.abs(lead - fdn.leading[1]), `rtl leading ${t.cls}`).toBeLessThan(0.15);
     }
   });
 

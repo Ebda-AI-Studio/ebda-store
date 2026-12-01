@@ -56,7 +56,7 @@ export function AuthShell({
       id="admin-main-content"
       tabIndex={-1}
       data-testid="auth-shell"
-      className="flex h-[calc(100dvh-var(--ebda-consent-h,0px))] flex-col overflow-hidden bg-background outline-none lg:flex-row"
+      className="type-fixed flex h-[calc(100dvh-var(--ebda-consent-h,0px))] flex-col overflow-hidden bg-background outline-none lg:flex-row"
     >
       <DocumentTitle title={docTitle ?? title} />
       <div

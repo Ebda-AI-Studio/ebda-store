@@ -124,7 +124,7 @@ export default function SlugRedirectsPage() {
 
   return (
     <AdminLayout {...header}>
-      <div className="max-w-5xl space-y-4">
+      <div className="page-full space-y-4">
         <form
           role="search"
           className="flex gap-2"

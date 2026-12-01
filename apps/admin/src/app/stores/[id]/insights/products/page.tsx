@@ -151,7 +151,7 @@ export default function InsightsProductsPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-6xl space-y-6">
+      <div className="page-full space-y-6">
         <DataTable<ProductVelocityRow>
           ariaLabel={t('title')}
           columns={columns}

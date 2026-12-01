@@ -126,7 +126,7 @@ export default function JournalDetailPage() {
       title={entry.entryNumber}
       subtitle={`${new Date(entry.postedAt).toLocaleString(intlLocaleForUi(), withNumerals())} · ${sourceLabel}`}
     >
-      <div className="max-w-3xl space-y-5">
+      <div className="page-reading space-y-5">
         {/* Entry header card */}
         <div className="rounded-md border border-border bg-card p-5 space-y-2">
           {memoForLocale(entry, locale, t) && (

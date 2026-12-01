@@ -79,7 +79,7 @@ function Inner() {
     );
   }
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="page-reading space-y-6">
       <div role="tablist" aria-label={t('filter')} className="flex gap-2">
         {STATUSES.map(s => (
           <button

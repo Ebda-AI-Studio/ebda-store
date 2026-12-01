@@ -273,7 +273,7 @@ export default function ReorderPage() {
 
   return (
     <AdminLayout title={t('title')}>
-      <div className="max-w-3xl space-y-6">
+      <div className="page-reading space-y-6">
         {/* Header bar */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="space-y-1">

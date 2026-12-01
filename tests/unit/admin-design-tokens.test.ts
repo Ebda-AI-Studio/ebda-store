@@ -294,6 +294,19 @@ describe('admin design tokens', () => {
     expect(migrateLegacy({ 'STORE-ROUNDED': {}, G9: { 'x.tsx': 3 } }).G9).toEqual({ 'x.tsx': 3 });
   });
 
+  it('fluid sizing (FLUID-SIZING-1): type scale is fluid, RTL leading is unitless, page-width classes exist', () => {
+    const tw = readFileSync(join(SRC, '../tailwind.config.js'), 'utf8');
+    for (const k of ['ui', 'body', 'title-sm', 'title', 'kpi', 'display'])
+      expect(tw, k).toContain(`var(--ebda-fluid-text-${k})`);
+    const css = readFileSync(join(SRC, 'styles/globals.css'), 'utf8');
+    for (const k of ['xs', 'sm', 'base', 'lg', 'xl', '2xl', '3xl'])
+      expect(css, k).toMatch(
+        new RegExp(`\\[dir='rtl'\\] \\.text-${k} \\{\\s*line-height: [\\d.]+;`)
+      );
+    expect(css).toMatch(/\.page-full \{\s*max-inline-size: var\(--ebda-page-full\);/);
+    expect(css).toMatch(/\.page-reading \{\s*max-inline-size: var\(--ebda-page-reading\);/);
+  });
+
   it('G11 self-test, and the global 20px / 44px-row rules exist', () => {
     expect(countTinyChecks('<input type="checkbox" className="h-4 w-4" />')).toBe(1);
     expect(countTinyChecks('<input type="radio" className="size-3.5" />')).toBe(1);
