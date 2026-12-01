@@ -9,7 +9,7 @@ import { z } from 'zod/v3';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
-import { auditLog } from '../middleware/security';
+import { adminReadLimiter, auditLog } from '../middleware/security';
 import { idempotencyKeyOf } from '../lib/money-idempotency';
 import { AppError } from '../middleware/error-handler';
 import { instapayReceiptFieldsSchema } from '@ebda/shared';
@@ -25,8 +25,10 @@ import {
 
 const router = Router({ mergeParams: true });
 
+// Reads are per-user rate limited (main's rate-limit coverage invariant: every authenticated GET has a limiter); keyed on req.user, so after authenticate.
 const read = [
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
