@@ -14,6 +14,8 @@ import {
   isCrossSiteAdminRequest,
 } from '../middleware/auth';
 import { guestProbe } from '../middleware/guest-probe';
+import { assertRecentLogin } from '../middleware/require-mfa';
+import { profilePhoneNeedsStepUp } from '../lib/step-up';
 import { isAccountsToken, verifyAccountsToken } from '../lib/accounts-token';
 import {
   customerTokenMatchesRequestStore,
@@ -1240,6 +1242,14 @@ router.put(
         AuthService.getProfile(req.user!.userId, { storeId: req.user!.storeId })
       );
       const data = updateSchema.parse(body);
+      // Protected identifier: a merchant / staff / admin session (identity token, `auth_time`) must have signed in recently to
+      // set, change or clear the phone; a name-only edit stays free. Shoppers (role customer) sign in on their store, not here.
+      if (data.phone !== undefined && req.user!.role !== 'customer') {
+        const current = await AuthService.getProfile(req.user!.userId, {
+          storeId: req.user!.storeId,
+        });
+        if (profilePhoneNeedsStepUp(data.phone, current.phone)) assertRecentLogin(req);
+      }
       const user = await AuthService.updateProfile(req.user!.userId, data, {
         storeId: req.user!.storeId,
       });

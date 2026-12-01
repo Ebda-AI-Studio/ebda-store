@@ -89,6 +89,15 @@ Storage: Option B (a new `login_codes` table, Opus ruling). Staff excluded, UI i
 `auth_time`. Refresh keeps the same rule, because it re-mints from the stored session `amr`. The API needs no change: `isLoginRecent`
 already fails closed on a missing claim.
 
+### Store API profile phone (Opus ruling 2, 2026-12-01)
+
+`PUT /auth/me` accepts `phone` with no step-up. The profile phone is a protected identifier (WhatsApp and account messages go there;
+clearing it revokes the tied consent), so a code-only or stale session must not change it. Handler-level `assertRecentLogin` fires
+only when the phone actually changes (set, change or clear; `profilePhoneNeedsStepUp` in lib/step-up.ts, #1256 pattern); a name-only
+edit, or the unchanged phone echoed back, stays free. Applies to merchant, staff and admin sessions (identity tokens); shopper
+(`customer`) sessions sign in on their store and carry no `auth_time`, so they are out of scope (follow-up to decide). Test:
+workers-test/profile-phone-step-up.test.ts.
+
 ## Tests (workerd + D1 for accounts)
 
 1. Eligible merchant: request mails one 6-digit code with ttl <= 10; verify returns a session; token has NO `auth_time`; a second

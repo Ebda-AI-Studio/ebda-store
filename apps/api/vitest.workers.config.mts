@@ -142,7 +142,7 @@ export default defineConfig(async () => {
                   async getAccountState(id) {
                     return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: id.startsWith('super-'),
                       mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin',
-                      firstName: 'T', lastName: 'T', phone: null, language: 'en' };
+                      firstName: 'T', lastName: 'T', phone: id.startsWith('phoned-') ? '+201001234567' : null, language: 'en' };
                   }
                   async getAccountsBrief(ids) {
                     // 'role-staff-' ids are staff members and 'nouser-' ids have no account (workers-test/admin-user-edit-role.test.ts)
