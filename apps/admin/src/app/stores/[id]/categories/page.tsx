@@ -5,6 +5,8 @@ import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { useToast } from '@ebda/ui';
 import { useUndoToast } from '@/hooks/useUndoToast';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
+import { runIfLeaveConfirmed } from '@/hooks/unsaved-navigation';
 import { Button } from '@/components/ui/Button';
 import { recommendedSizeTextForTemplate, slugify, type TemplateId } from '@ebda/shared';
 import { arrayMove } from '@dnd-kit/sortable';
@@ -60,6 +62,8 @@ export default function StoreCategoriesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<CategoryFormData>(emptyForm);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  // Typed names must survive a sidebar click / tab close: the panel registers with the unsaved-changes guard.
+  const { markClean: markFormClean } = useInlineFormGuard(showForm, form, editingId);
   // Scroll target so clicking Edit on a row lower in the list brings the
   // add/edit form (rendered at the top) into view instead of leaving the
   // merchant scrolled down wondering where it went.
@@ -382,6 +386,7 @@ export default function StoreCategoriesPage() {
         : await apiPost<{ category: Category }>(endpoint, body);
 
       if (!apiError) {
+        markFormClean();
         setSaveMessage(isEditing ? tForm('updatedSuccess') : tForm('createdSuccess'));
         await fetchCategories();
         setTimeout(closeForm, 800);
@@ -482,7 +487,7 @@ export default function StoreCategoriesPage() {
             onFormChange={setForm}
             onFormErrorChange={setFormErrors}
             onSubmit={handleSubmit}
-            onClose={closeForm}
+            onClose={() => runIfLeaveConfirmed(closeForm)}
             slugify={slugify}
             arFirst={arFirst}
             storeId={storeId}
