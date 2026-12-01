@@ -4,7 +4,6 @@
  * D1 refusal must leave all three untouched.
  */
 import { PLATFORM_MIGRATION_SQL } from '../helpers/platform-migrations';
-import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,10 +13,15 @@ vi.mock('../../apps/api/src/services/alerts.service', () => ({
 vi.mock('../../apps/api/src/services/billing/billing-notify', () => ({
   runBillingEffects: vi.fn(async () => undefined),
 }));
-vi.mock('../../apps/api/src/services/billing/charge-amount', async importOriginal => ({
-  ...(await importOriginal<object>()),
-  resolvePlatformVat: async () => ({ enabled: false, rateBps: 0, mode: 'inclusive' }),
-}));
+// Ebda VAT off: the setting read itself is stood in for (`chargeFor` calls the module-internal `resolvePlatformVat`, which a mock of
+// that export would not reach, and the setting row is not in this fake's routed models)
+vi.mock('../../apps/api/src/services/platform-vat.service', async importOriginal => {
+  const shared = await import('@ebda/shared');
+  return {
+    ...(await importOriginal<object>()),
+    getPlatformVat: async () => ({ ...shared.DEFAULT_PLATFORM_VAT }),
+  };
+});
 const h = vi.hoisted(() => ({
   storeUpdate: vi.fn(async () => ({})),
   claimUpdateMany: vi.fn(async () => ({ count: 1 })),

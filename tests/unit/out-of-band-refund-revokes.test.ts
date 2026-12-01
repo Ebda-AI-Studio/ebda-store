@@ -11,7 +11,7 @@
  *  - a partial reversal changes no plan; a reversal of an OLD charge revokes nothing;
  *  - the daily reconcile books a reversal no webhook reported (Kashier's webhook docs list no chargeback event).
  */
-import fs from 'node:fs';
+import { PLATFORM_MIGRATION_SQL } from '../helpers/platform-migrations';
 import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -48,14 +48,8 @@ import {
   sweepStuckCharges,
 } from '../../apps/api/src/services/billing/subscription-billing.service';
 
-const MIG = ['0001_init.sql', '0002_invariants.sql']
-  .map(f =>
-    fs.readFileSync(
-      new URL(`../../packages/cf-schema/migrations/platform/${f}`, import.meta.url),
-      'utf8'
-    )
-  )
-  .join('\n');
+// every platform migration, not just 0001 and 0002: a refund downgrade clears `pending_billing_interval` (migration 0019)
+const MIG = PLATFORM_MIGRATION_SQL;
 
 const STORE = '11111111-1111-4111-8111-111111111111';
 const CHARGE = '33333333-3333-4333-8333-333333333333';
