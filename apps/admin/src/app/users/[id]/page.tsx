@@ -18,13 +18,18 @@ interface UserDetail {
   email: string;
   firstName: string;
   lastName: string;
-  role: 'super_admin' | 'store_admin' | 'customer';
+  /** What the server sent. NOT narrowed: an unsupported value must render as unknown, never as `customer`. */
+  role: string;
   status: 'active' | 'inactive' | 'suspended';
   isActive: boolean;
   createdAt: string;
   lastLoginAt: string | null;
   stores?: { id: string; name: string; slug: string }[];
 }
+
+const KNOWN_ROLES = ['customer', 'store_admin', 'super_admin', 'staff'] as const;
+const isKnownRole = (r: unknown): r is (typeof KNOWN_ROLES)[number] =>
+  typeof r === 'string' && (KNOWN_ROLES as readonly string[]).includes(r);
 
 export default function UserDetailPage() {
   const t = useT('users.detail');
@@ -42,7 +47,7 @@ export default function UserDetailPage() {
   } | null>(null);
 
   // Edit form state
-  const [editRole, setEditRole] = useState<string>('customer');
+  const [editRole, setEditRole] = useState<string>('');
   const [editStatus, setEditStatus] = useState<string>('active');
   const [editFirstName, setEditFirstName] = useState<string>('');
   const [editLastName, setEditLastName] = useState<string>('');
@@ -95,6 +100,8 @@ export default function UserDetailPage() {
     fetchUser();
   }, [fetchUser]);
 
+  const roleKnown = isKnownRole(user?.role);
+
   const handleSave = async () => {
     if (!user) return;
     // If a new password is being set, require the confirmation match.
@@ -104,15 +111,21 @@ export default function UserDetailPage() {
     }
     setIsSaving(true);
     setSaveMessage(null);
+    const resolvedStatusNow = user.status || (user.isActive ? 'active' : 'inactive');
     try {
       const body: Record<string, unknown> = {
         firstName: editFirstName.trim(),
         lastName: editLastName.trim(),
         email: editEmail.trim().toLowerCase(),
-        role: editRole,
-        status: editStatus,
-        isActive: editStatus === 'active',
       };
+      // Same rule as `role`: a status the super admin did not touch is not re-sent (an unsupported stored status would
+      // otherwise be written back as whatever the select happens to show).
+      if (editStatus !== resolvedStatusNow) {
+        body.status = editStatus;
+        body.isActive = editStatus === 'active';
+      }
+      // `role` goes only when the super admin changed it: a name edit must never write (or re-grant) a role.
+      if (roleKnown && editRole !== user.role) body.role = editRole;
       if (editPassword) body.password = editPassword;
 
       const { data, error: apiError } = await apiPut<{ user?: UserDetail } & UserDetail>(
@@ -191,7 +204,7 @@ export default function UserDetailPage() {
 
   const resolvedStatus = user.status || (user.isActive ? 'active' : 'inactive');
   const hasChanges =
-    editRole !== user.role ||
+    (roleKnown && editRole !== user.role) ||
     editStatus !== resolvedStatus ||
     editFirstName.trim() !== user.firstName ||
     editLastName.trim() !== user.lastName ||
@@ -238,7 +251,9 @@ export default function UserDetailPage() {
                   <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                     {t('role')}
                   </p>
-                  <p className="mt-1 font-medium text-foreground">{t(`roleLabels.${user.role}`)}</p>
+                  <p className="mt-1 font-medium text-foreground">
+                    {t(`roleLabels.${roleKnown ? user.role : 'unknown'}`)}
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -371,16 +386,32 @@ export default function UserDetailPage() {
                 <label className="block text-sm font-medium text-foreground mb-1">
                   {t('roleLabel')}
                 </label>
+                {/* The select shows the user's REAL role. `staff` is a role this form can show but never grant (the
+                    API refuses it: staff join a store by invitation), so its option exists only for a staff user.
+                    An unsupported role renders as unknown and locks the field: unknown is not "customer". */}
                 <select
-                  value={editRole}
+                  value={roleKnown ? editRole : 'unknown'}
                   onChange={e => setEditRole(e.target.value)}
+                  disabled={!roleKnown}
                   className={FIELD_CLASSES}
                 >
+                  {!roleKnown && (
+                    <option value="unknown" disabled>
+                      {t('roleOptions.unknown')}
+                    </option>
+                  )}
                   <option value="customer">{t('roleOptions.customer')}</option>
                   <option value="store_admin">{t('roleOptions.store_admin')}</option>
                   <option value="super_admin">{t('roleOptions.super_admin')}</option>
+                  {user.role === 'staff' && <option value="staff">{t('roleOptions.staff')}</option>}
                 </select>
-                <p className="mt-1 text-xs text-muted-foreground">{t('roleHint')}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {!roleKnown
+                    ? t('roleUnknownHint')
+                    : user.role === 'staff'
+                      ? t('roleStaffHint')
+                      : t('roleHint')}
+                </p>
               </div>
 
               <div>

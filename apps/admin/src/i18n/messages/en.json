@@ -6353,6 +6353,8 @@
       "emailHint": "Email cannot be changed from admin panel",
       "roleLabel": "Role",
       "roleHint": "Changing to super_admin grants full platform access.",
+      "roleUnknownHint": "This account has a role this screen does not recognise, so the role is locked. Other fields can still be saved.",
+      "roleStaffHint": "Staff members are added to a store by its owner through an invitation.",
       "accountStatus": "Account Status",
       "statusActiveOption": "Active — User can log in and use the platform",
       "statusInactiveOption": "Inactive — Account disabled, cannot log in",
@@ -6368,7 +6370,9 @@
       "roleLabels": {
         "super_admin": "Super Admin",
         "store_admin": "Store Admin",
-        "customer": "Customer"
+        "customer": "Customer",
+        "staff": "Staff",
+        "unknown": "Unknown role"
       },
       "statusLabels": {
         "active": "Active",
@@ -6378,7 +6382,9 @@
       "roleOptions": {
         "customer": "Customer",
         "store_admin": "Store Admin",
-        "super_admin": "Super Admin"
+        "super_admin": "Super Admin",
+        "staff": "Staff",
+        "unknown": "Unknown role"
       },
       "passwordMismatch": "Passwords do not match",
       "deleteFailed": "Delete failed",
