@@ -114,7 +114,7 @@ export function parentGuardsValue(parent: string, name: string): boolean {
   const tags = [...parent.matchAll(new RegExp(`<${name}\\b([\\s\\S]*?)/>`, 'g'))];
   return tags.some(t =>
     [...t[1].matchAll(/\b(?!on[A-Z])\w+=\{([\w.]+)\}/g)].some(v =>
-      new RegExp(`\\b${v[1].replace(/\./g, '\\.')}\\b`).test(guardArgs)
+      new RegExp(`\\b${v[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(guardArgs)
     )
   );
 }
