@@ -791,6 +791,8 @@ async function submitSubscriptionReceiptInner(args: {
     const notDue = await paymentNotDueYet(sub, details, now);
     if (args.addon) {
       // One open confirmation per add-on: a second submit while one waits is a duplicate, not another purchase.
+      // FAST PATH ONLY: count-then-insert is not atomic, so this check alone cannot stop two concurrent submits. The
+      // AUTHORITY is the conditional INSERT at the claim write below; if this check is removed it yields the same 409.
       const open = await tx.manualPaymentClaim.count({
         where: { storeId: args.storeId, status: 'pending', planCode: args.addon.planCode },
       });
