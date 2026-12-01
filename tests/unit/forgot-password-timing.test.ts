@@ -76,6 +76,8 @@ const settles = (p: Promise<unknown>, ms = 300) =>
 
 describe('POST /auth/forgot-password: no awaited write on the found-account path', () => {
   beforeEach(() => {
+    // this file is about the audit write, not the response floor (tests/unit/forgot-password-min-time.test.ts)
+    process.env.FORGOT_PASSWORD_MIN_MS = '0';
     h.auditCalls.length = 0;
     h.auditHangs = true;
   });

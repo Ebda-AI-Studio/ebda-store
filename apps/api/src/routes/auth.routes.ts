@@ -1,3 +1,4 @@
+import { createForgotPasswordClock } from '../lib/min-response-time';
 import { revokeForAccount } from '../lib/wa/consent';
 import { Router, Request, Response, NextFunction, CookieOptions } from 'express';
 import { z } from 'zod/v3';
@@ -1290,9 +1291,13 @@ router.post(
   }
 );
 
+const forgotPasswordClock = createForgotPasswordClock(logger);
+
 // POST /auth/forgot-password
 router.post(
   '/forgot-password',
+  // register row 765: the response clock starts before the limiters (see lib/min-response-time.ts)
+  forgotPasswordClock.start,
   authIpAllLimiter,
   authLimiter,
   // S5-3: a dedicated, tighter, email-scoped budget stacked in front of
@@ -1315,6 +1320,8 @@ router.post(
         next(error);
         return;
       }
+      // Row 765: held to the floor like every other generic answer (a store id the guard cannot resolve must not answer faster).
+      await forgotPasswordClock.hold(res);
       res.json({
         success: true,
         data: { message: 'If an account exists with this email, a reset link has been sent.' },
@@ -1379,12 +1386,15 @@ router.post(
         }
       }
 
+      // Row 765: hold the generic answer until the fixed floor, found or not (the account-dependent work differs).
+      await forgotPasswordClock.hold(res);
       res.json({
         success: true,
         data: { message: 'If an account exists with this email, a reset link has been sent.' },
       });
     } catch {
       // Still return success to prevent enumeration
+      await forgotPasswordClock.hold(res);
       res.json({
         success: true,
         data: { message: 'If an account exists with this email, a reset link has been sent.' },
