@@ -3,7 +3,7 @@
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BRAND, siteMedalHtml, siteNavMap } from '@ebda/shared/brand';
+import { BRAND, siteNavMap } from '@ebda/shared/brand';
 import { renderMdx } from '@ebda/site-kit/build/mdx';
 import {
   esc,
@@ -163,7 +163,6 @@ function enPage({ slug, title, description, section, main, headings, bodyHtml })
     search: EN.search,
     sidebar: sidebarFor(slug),
     main: `<article class="prose">${renderToc(headings, EN.tocLabel)}${main}</article>`,
-    tess: slug === 'index',
     footer,
     skipLabel: EN.skip,
   });
@@ -373,8 +372,7 @@ for (const p of arPages) {
       placeholder: 'ابحث في الوثائق (بالإنجليزية)',
       index: '/search-index.en.json',
     },
-    main: `<article class="prose"><h1>${esc(arIndex.data.title)}</h1>${html}${siteMedalHtml('m12')}${cards}</article>`,
-    tess: true,
+    main: `<article class="prose"><h1>${esc(arIndex.data.title)}</h1>${html}${cards}</article>`,
     footer: renderFooter({ lang: 'ar' }),
     skipLabel: 'روح للمحتوى',
   });

@@ -3,13 +3,11 @@
 import {
   BRAND,
   BRAND_MARKETING_URL,
-  SITE_ART_CSS,
   SITE_FOOTER_CSS,
   SITE_NAV_CSS,
   brandMarkSvg,
   brandAppIconSvg,
   siteFooterHtml,
-  siteMedalHtml,
   siteNavHtml,
   siteWordmarkHtml,
 } from '../../../packages/shared/src/brand/index';
@@ -181,7 +179,7 @@ function incident(i: Incident, lang: Lang): string {
 
 const CSS =
   `
-:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};--canvas:#fafafa;--panel:#ffffff;--raise:#f2f2f2;--line:#e2e3e3;--fg:#121314;--muted:#575c5d;--accent-text:color-mix(in srgb,var(--gold) 70%,#000);--ok:#0d7a43;--warn:#8a5a00;--bad:#b42318}
+:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};--canvas:#fafafa;--panel:#ffffff;--raise:#f2f2f2;--line:#e2e3e3;--fg:#121314;--muted:#575c5d;--accent-text:color-mix(in srgb,var(--gold) 70%,#000);--ok:#0d7a43;--warn:#7a5f33;--bad:#b42318}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--canvas);color:var(--fg);font-family:${BRAND.fonts.stacks.sans};line-height:1.65}
 html[lang=ar] body{font-family:${BRAND.fonts.stacks.arabic};line-height:1.85}
@@ -211,8 +209,8 @@ h2{font-size:1.3rem;margin:2em 0 .6em}h3{font-size:1.05rem;margin:0 0 .2em}
 .bars{display:flex;gap:2px;height:30px;direction:ltr;margin-bottom:6px;min-width:0;overflow:hidden}
 .b{flex:1 1 0;min-width:2px;border-radius:2px;background:var(--line)}
 .b.up{background:var(--ok)}.b.part{background:var(--warn)}.b.down{background:var(--bad)}
-.inc{border:1px solid var(--line);border-inline-start:4px solid var(--warn);border-radius:10px;padding:12px 16px;margin-bottom:12px;background:var(--panel)}
-.inc-outage{border-inline-start-color:var(--bad)}
+.inc{border:1px solid var(--warn);border-radius:10px;padding:12px 16px;margin-bottom:12px;background:var(--panel)}
+.inc-outage{border-color:var(--bad)}
 .tag{border:1px solid var(--gold);color:var(--accent-text);border-radius:999px;padding:0 8px;font-size:.78rem}
 .upd{margin-top:8px}.upd li{padding:6px 0;border-top:1px solid var(--line)}
 .sr-only{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -230,8 +228,7 @@ h2{font-size:1.3rem;margin:2em 0 .6em}h3{font-size:1.05rem;margin:0 0 .2em}
 .ta-all{color:var(--muted)!important;font-size:.9rem}
 `.replace(/\n/g, '') +
   SITE_NAV_CSS +
-  SITE_FOOTER_CSS +
-  SITE_ART_CSS;
+  SITE_FOOTER_CSS;
 
 const SEARCH = {
   ar: { label: 'بحث', placeholder: 'دوّر في الخدمات والأحداث والمساعدة' },
@@ -366,13 +363,12 @@ ${siteNavHtml(lang, 'status')}
 ${searchForm(lang)}
 <a class="lang" href="${alt}" hreflang="${t.otherLang.lang}" lang="${t.otherLang.lang}">${t.otherLang.label}</a>
 </div></header>
-<main id="main" class="wrap tess">
+<main id="main" class="wrap">
 <div class="banner ${s.overall}" role="status"><span class="dot" aria-hidden="true"></span><h1>${esc(t.overall[s.overall])}</h1></div>
 <p class="muted small">${esc(t.explain)} ${esc(t.bars)}</p>
 ${migrationNote(s, t)}
 <h2>${esc(t.activeIncidents)}</h2>
 ${active}
-${siteMedalHtml('m8')}
 <h2>${esc(t.components)}</h2>
 ${PRODUCTS.map(prod => {
   const list = s.components.filter(c => COMPONENTS.find(x => x.id === c.id)?.product === prod.id);
@@ -380,7 +376,6 @@ ${PRODUCTS.map(prod => {
     ? `<section class="prod" aria-labelledby="prod-${prod.id}"><h3 id="prod-${prod.id}">${esc(prod.name[lang])}</h3><ul class="comps">${list.map(c => component(c, lang)).join('')}</ul></section>`
     : '';
 }).join('')}
-${siteMedalHtml('m12')}
 <h2>${esc(t.recentIncidents)}</h2>
 ${recent}
 <p class="muted small">${esc(t.generated)}: <time datetime="${new Date(s.generatedAt).toISOString()}">${fmt(s.generatedAt)}</time> · <a href="/api/status.json">/api/status.json</a></p>

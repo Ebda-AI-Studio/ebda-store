@@ -10,7 +10,7 @@
   /* gold as TEXT would fail AA at body size, so the text form is the brand gold mixed toward black (as ebda.app) */
   --accent-text: color-mix(in srgb, var(--gold) 70%, #000);
   --ok: #0d7a43;
-  --warn: #8a5a00;
+  --warn: #7a5f33;
   --bad: #b42318;
   --radius: 12px;
   --maxw: 1180px;
@@ -113,8 +113,7 @@ ol {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: color-mix(in srgb, var(--canvas) 92%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--canvas);
   border-bottom: 1px solid var(--line);
 }
 .header-row {
@@ -410,7 +409,7 @@ th {
   font-weight: 600;
 }
 .callout {
-  border-inline-start: 4px solid var(--gold);
+  border: 1px solid var(--gold);
   background: var(--panel);
   padding: 10px 16px;
   border-radius: 8px;
