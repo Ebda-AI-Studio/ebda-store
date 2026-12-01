@@ -171,6 +171,9 @@ jobs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
       marketing: ${{ steps.scope.outputs.marketing }}
       builder: ${{ steps.scope.outputs.builder }}
+      web: ${{ steps.scope.outputs.web }}
+      admin: ${{ steps.scope.outputs.admin }}
+      dry_run_apps: ${{ steps.scope.outputs.dry_run_apps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Private TMPDIR per runner
@@ -712,17 +715,19 @@ jobs:
     # PR: only the Workers the PR touched. Full lane (main push, nightly, dispatch; `changes` is skipped there, hence
     # always()): marketing, so its page-weight budget is proven on main too. It broke unseen on main on 2026-11-10
     # because no main run measured it (Ruling MKT-LEGAL-HTML-BUDGET-2); the other Workers build in their deploy workflows.
-    if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.has_workers == 'true') && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.docs_only != 'true' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.marketing != 'false')
+    if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.has_workers == 'true') && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.docs_only != 'true' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.dry_run_apps != '[]')
     runs-on: ${{ fromJSON(contains(github.event.pull_request.labels.*.name, 'ci-umbra') && '["self-hosted","umbra-ebda"]' || vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     # Exempt from the hosted run+10 rule: cf-cache-bindings-assert guards a roomy budget (>=25) per leg (issue 2155).
     timeout-minutes: 90 # 30 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.workers || '["marketing"]') }}
-        # Push to main also dry-runs the storefront: its ABSOLUTE startup-CPU ceiling (worker-startup-budget-web.json) was never measured
-        # on main (Ruling WORKER-CPU-GATE-1). Same job, same steps; the budget step below runs the no-baseline (absolute) arm there.
-        include: ${{ fromJSON(github.event_name == 'push' && '[{"app":"web"}]' || '[]') }}
+        # MQ-WEB-DRYRUN-1: a merge group runs the apps its OWN diff can move (mq-scope: marketing, web, admin), not marketing alone; the
+        # Merge queue gate needs this job, so a web / admin leg that fails (size over its absolute ceiling, startup CPU over main) ejects the group.
+        app: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.workers || (github.event_name == 'merge_group' && needs.tested-tree.outputs.dry_run_apps || '["marketing"]')) }}
+        # Push to main also dry-runs the storefront and the merchant admin: their ABSOLUTE startup-CPU ceilings (worker-startup-budget-web.json,
+        # -admin.json) were never measured on main (Ruling WORKER-CPU-GATE-1). Same job, same steps; the budget steps below run the no-baseline (absolute) arm there.
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"app":"web"},{"app":"admin"}]' || '[]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Private TMPDIR per runner
@@ -836,7 +841,8 @@ jobs:
         if: matrix.app == 'web'
         timeout-minutes: 20
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          # a merge group is measured against main like a pull request (the group as a whole: two PRs that each fit but together do not fail here)
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; then
             node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget-web.json"
           else
             node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --record "$RUNNER_TEMP/worker-startup-budget-web.json"
@@ -847,7 +853,8 @@ jobs:
         if: matrix.app == 'admin'
         timeout-minutes: 25
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          # a merge group is measured against main like a pull request (the group as a whole: two PRs that each fit but together do not fail here)
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; then
             node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
           else
             node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --record "$RUNNER_TEMP/worker-startup-budget-admin.json"

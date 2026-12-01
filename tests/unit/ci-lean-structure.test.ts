@@ -245,8 +245,9 @@ describe('ci.yml lanes', () => {
     for (const ev of ['push', 'workflow_dispatch'])
       expect(runsOn(ev), ev).toContain('worker-dry-run');
     const job = ci.jobs['worker-dry-run'] as Job & { strategy: { matrix: { app: string } } };
+    // MQ-WEB-DRYRUN-1: a merge group's matrix comes from mq-scope (marketing + web + admin as its own diff needs), the push/dispatch default stays marketing
     expect(job.strategy.matrix.app).toContain(
-      `github.event_name == 'pull_request' && needs.changes.outputs.workers || '["marketing"]'`
+      `github.event_name == 'pull_request' && needs.changes.outputs.workers || (github.event_name == 'merge_group' && needs.tested-tree.outputs.dry_run_apps || '["marketing"]')`
     );
     expect(raw).toMatch(
       /name: Marketing page-weight budget\n\s+if: matrix\.app == 'marketing'\n\s+run: node scripts\/ci\/marketing-perf-budget\.mjs/

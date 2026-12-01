@@ -24,7 +24,10 @@ export function verdict(event, needs, opts = {}) {
     for (const j of DOCS_ONLY_SKIPPABLE_JOBS) lightSkippable.add(j);
   // CI-CAPACITY-1: a merge group that touches nothing the marketing Worker is built from (marketing=false, decided by mq-scope with the
   // strict rails) skips its dry-run on purpose; independent of heavy.
-  if (opts.marketing === 'false') lightSkippable.add('worker-dry-run');
+  // MQ-WEB-DRYRUN-1: the dry-run job now also carries the web and admin legs, so it may be skipped on purpose only when mq-scope said
+  // NONE of marketing, web and admin is needed. A missing output is not 'false': it fails closed (a skipped dry-run is then red).
+  if (opts.marketing === 'false' && opts.web === 'false' && opts.admin === 'false')
+    lightSkippable.add('worker-dry-run');
   // CI-SCOPE-2: the Builder E2E shards are skipped on purpose when nothing the builder / storefront / admin render path depends on changed.
   if (opts.builder === 'false') lightSkippable.add('builder-e2e');
   if (event === 'pull_request') {
@@ -70,6 +73,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     docsOnly: needs?.['tested-tree']?.outputs?.docs_only,
     marketing: needs?.['tested-tree']?.outputs?.marketing,
     builder: needs?.['tested-tree']?.outputs?.builder,
+    web: needs?.['tested-tree']?.outputs?.web,
+    admin: needs?.['tested-tree']?.outputs?.admin,
   });
   console.log(`merge-queue-gate: ${v.message}`);
   process.exit(v.ok ? 0 : 1);
