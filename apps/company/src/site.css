@@ -323,6 +323,7 @@ p {
 }
 .band-night .sub,
 .band-night .muted,
+.band-night .sub-h,
 .band-night .lead {
   color: var(--night-muted);
 }

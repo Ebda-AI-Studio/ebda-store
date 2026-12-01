@@ -82,7 +82,21 @@ describe('company site routing (ebdaaistudio.com)', () => {
     const r = worker.fetch(new Request(`https://www.${BRAND.hosts.company}/en/services/?a=1`));
     expect(r.status).toBe(301);
     expect(r.headers.get('location')).toBe(`https://${BRAND.hosts.company}/en/services/?a=1`);
-    expect(worker.fetch(new Request(`https://${BRAND.hosts.company}/`)).status).toBe(404);
+    for (const host of [
+      BRAND.hosts.company,
+      `www.${BRAND.hosts.company}.evil.example`,
+      `www.evil.example`,
+      `evil-www.${BRAND.hosts.company}`,
+      `www.${BRAND.hosts.storeZone}`,
+      `a.www.${BRAND.hosts.company}`,
+    ]) {
+      const x = worker.fetch(new Request(`https://${host}/en/?next=//evil.example`));
+      expect(x.status).toBe(404);
+      expect(x.headers.get('location')).toBeNull();
+    }
+    // a path that looks like a protocol-relative URL stays a path on the brand host
+    const y = worker.fetch(new Request(`https://www.${BRAND.hosts.company}//evil.example/x`));
+    expect(new URL(y.headers.get('location') as string).hostname).toBe(BRAND.hosts.company);
   });
 
   it('the company deploy workflow probes the apex and is wired to this app only', () => {
