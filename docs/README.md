@@ -310,6 +310,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [plans/2026-11-30-media-cors-storefront-hosts.md](plans/2026-11-30-media-cors-storefront-hosts.md) - media bucket CORS as code so the 3D viewer loads on storefront custom domains (2026-11-30)
 - [plans/2026-11-30-deploy-order.md](plans/2026-11-30-deploy-order.md) - DEPLOY-ORDER-1: the API deploy waits for accounts to be live on the same sha (2026-11-30)
 - [plans/2026-11-30-ci-lean-pr-checks.md](plans/2026-11-30-ci-lean-pr-checks.md) - CI-LEAN-1: PR pushes run related unit tests only, the full required checks run once in the merge queue, red main blocks merges except its fix
+- [plans/2026-12-01-security-audit-glob.md](plans/2026-12-01-security-audit-glob.md) - glob GHSA-qxr8-q827-836c: overrides raised to glob ^14.0.6 so the production audit gate is green again (2026-12-01)
 - [plans/2026-11-30-storefront-tap-targets.md](plans/2026-11-30-storefront-tap-targets.md) - TAP-TARGETS-PR-1: storefront tap targets at least 44 px on every template pack, guarded by a measured hit-area suite on the PR lane (2026-11-30)
 - [plans/2026-11-30-cod-unapplied-receipt-apply.md](plans/2026-11-30-cod-unapplied-receipt-apply.md) - COD-APPLY-1: a courier receipt parked on 2170 is applied to the order's 1020 debit once the order is paid (2026-11-30)
 - [plans/2026-11-30-auth-cookie-bar-at-rest.md](plans/2026-11-30-auth-cookie-bar-at-rest.md) - the auth shell docks above the cookie bar so it never covers the consent line or submit, at rest or scrolled (2026-11-30)
