@@ -7,25 +7,22 @@
  * ONE `globalThis.fetch` wrapper (installed once per isolate) adds two headers to requests whose origin
  * is the API origin, and to nothing else:
  *   x-ebda-client-ip: <address>
- *   x-ebda-ssr-auth:  hex(HMAC-SHA256(key = REVALIDATE_SECRET, msg = "ebda-ssr-client-ip.v1\n" + address))
- * The API honours the address only when the signature verifies, and only on its storefront read list
- * (apps/api/src/cf/ssr-client-ip.ts). No address or no secret: neither header (the old behaviour).
+ *   x-ebda-ssr-v2:    "<ts>.<hex HMAC>" bound to method + path + query + store host + address + time (below)
+ * The API honours the address only when the v2 signature verifies, and only on its storefront read list
+ * (apps/api/src/cf/ssr-client-ip.ts). The v1 `x-ebda-ssr-auth` header is retired (register rows 766, 768): never sent.
+ * No address or no secret: no address header (the old behaviour).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export const CLIENT_IP_HEADER = 'x-ebda-client-ip';
-export const SSR_AUTH_HEADER = 'x-ebda-ssr-auth';
 /** The signed value a render with no shopper behind it forwards (Ruling RL-SSR-IP-6). */
 export const NO_SHOPPER_ADDRESS = 'none';
-const SIGNING_CONTEXT = 'ebda-ssr-client-ip.v1\n';
 /** next/dist/server/lib/patch-fetch-symbol.js */
 const NEXT_PATCH_SYMBOL = Symbol.for('next-patch');
 
 interface Forward {
   /** The shopper address, or null for a render with no shopper (background revalidation: v2 `none` marker only). */
   ip: string | null;
-  /** v1: HMAC(REVALIDATE_SECRET, address). Forwards the address only; never an exemption. */
-  auth: string;
   secret: string;
 }
 
@@ -93,21 +90,6 @@ async function signSsrV2(
 
 const store = new AsyncLocalStorage<Forward | null>();
 
-export async function signClientIp(secret: string, ip: string): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    enc.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const mac = new Uint8Array(
-    await crypto.subtle.sign('HMAC', key, enc.encode(SIGNING_CONTEXT + ip))
-  );
-  return Array.from(mac, b => b.toString(16).padStart(2, '0')).join('');
-}
-
 function originOf(input: RequestInfo | URL): string | null {
   try {
     if (typeof input === 'string') return new URL(input).origin;
@@ -144,12 +126,11 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
     if (!fwd || originOf(input) !== apiOrigin) return inner(input, init);
     const base = init?.headers ?? (input instanceof Request ? input.headers : undefined);
     const headers = new Headers(base);
-    // A shopper render forwards the address (v1 + v2). A render with no shopper forwards ONLY a v2 signature over the address
+    // A shopper render forwards the address (address + v2 signature). A render with no shopper forwards ONLY a v2 signature over the address
     // `none`: bound to method + path + host + time, it makes the API key the request on THIS store's own bucket instead of the
     // storefront Worker's shared egress address (Ruling DO-BUDGET-2b). Never an exemption, never replayable (+-60 s).
     if (fwd.ip !== null) {
       headers.set(CLIENT_IP_HEADER, fwd.ip);
-      headers.set(SSR_AUTH_HEADER, fwd.auth);
     }
     try {
       const url = new URL(
@@ -182,13 +163,12 @@ export async function withClientAddress<T>(
   fn: () => Promise<T>
 ): Promise<T> {
   if (typeof secret !== 'string' || secret.length === 0) return store.run(null, fn);
-  // A request with no shopper behind it (background revalidation) forwards no address and no v1 signature (the old signed
+  // A request with no shopper behind it (background revalidation) forwards no address (the old v1-signed
   // `none` was a replayable limiter bypass, Ruling DO-BUDGET-2). It forwards a request-bound v2 `none` marker, so the API
   // limits it per STORE, not on the egress address every store shares (Ruling DO-BUDGET-2b).
   const ip = request.headers.get('cf-connecting-ip')?.trim();
-  if (!ip) return store.run({ ip: null, auth: '', secret }, fn);
-  const auth = await signClientIp(secret, ip);
-  return store.run({ ip, auth, secret }, fn);
+  if (!ip) return store.run({ ip: null, secret }, fn);
+  return store.run({ ip, secret }, fn);
 }
 
 /** Test only: undo the install so a test can install against a fresh fake fetch. */

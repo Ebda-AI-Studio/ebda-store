@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLIENT_IP_HEADER, SSR_AUTH_HEADER, resolveClientAddress } from '../src/cf/ssr-client-ip';
-import { signClientIp } from '../../web/ssr-client-address';
+import { signLegacyV1ClientIp } from '../../../tests/helpers/legacy-v1-signature';
 
 // Register row 766 on workerd (real WebCrypto): the storefront's address signature must be bound to the request. The old v1
 // signature covered the address only, so with the proxy-hop flag (which widens WHERE a forwarded address is believed to any route)
@@ -54,7 +54,7 @@ describe('the storefront address signature is bound to the request', () => {
   });
 
   it('a v1 signature replayed with the proxy-hop flag on another route is refused', async () => {
-    const v1 = await signClientIp(SECRET, SHOPPER); // what a captured render request carries
+    const v1 = await signLegacyV1ClientIp(SECRET, SHOPPER); // what a captured render request carries
     for (const [method, path] of [
       ['GET', '/api/v1/public/products'],
       ['POST', '/api/v1/auth/login'],
