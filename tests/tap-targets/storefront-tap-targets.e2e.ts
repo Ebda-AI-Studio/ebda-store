@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { measureTapTargets, MIN_TAP, type TapFinding } from './measure';
+import { countTapTargets, measureTapTargets, MIN_TAP, type TapFinding } from './measure';
 import { CONSENT_BAR_MAX_VIEWPORT_SHARE } from '../../packages/shared/src/tracking/consent-ui';
 
 /**
@@ -79,6 +79,12 @@ for (const [pack, host] of Object.entries(PACKS)) {
         const failures: string[] = [];
         const exempted: string[] = [];
         const check = async (name: string) => {
+          // A page with no rendered control was not measured at all: zero offenders there is a blank page, not a pass.
+          const controls = await countTapTargets(page);
+          expect(
+            controls,
+            `${name}: measured 0 controls (a blank page passes silently)`
+          ).toBeGreaterThan(0);
           const found: TapFinding[] = await measureTapTargets(page);
           for (const f of found) {
             if (f.exempt) {
@@ -226,36 +232,51 @@ for (const [pack, host] of Object.entries(PACKS)) {
  * controls on one row, so the budget is only kept by layout: this measures the RENDERED bar at 390 px wide on a 390x844 phone,
  * in both locales and on every pack, and fails when it is taller than the share of the viewport height.
  */
-const BAR_VIEWPORT = { width: 390, height: 844 };
-for (const [pack, host] of Object.entries(PACKS)) {
-  for (const locale of LOCALES) {
-    test(`${pack} ${locale} 390px: cookie bar is at most ${CONSENT_BAR_MAX_VIEWPORT_SHARE * 100}% of the viewport height`, async ({
-      browser,
-    }) => {
-      const origin = `http://${host}.localhost:${PORT}`;
-      const ctx = await browser.newContext({
-        viewport: BAR_VIEWPORT,
-        hasTouch: true,
-        isMobile: true,
-        locale: locale === 'ar' ? 'ar-EG' : 'en-US',
+const BAR_VIEWPORTS = [
+  { width: 390, height: 844, packs: Object.keys(PACKS) },
+  // Short phones (register row 805): the bar is one component on every pack, so two packs cover the narrow widths.
+  { width: 360, height: 800, packs: ['qamar', 'dahab'] },
+  { width: 320, height: 568, packs: ['qamar', 'dahab'] },
+];
+/**
+ * Short viewports cannot keep a pure percentage: the bar carries a 44 px control row plus two lines of text, border and padding (about
+ * 96 px; at 360x800 the 12% share is exactly 96 px, at 320x568 it is 68 px, below what one text line plus the 44 px row can ever be). The
+ * budget is therefore the larger of the share and this floor; the 12% still governs every phone tall enough for it (390x844 -> 101 px).
+ */
+const BAR_MIN_BUDGET_PX = 100;
+for (const vp of BAR_VIEWPORTS) {
+  const viewport = { width: vp.width, height: vp.height };
+  const budget = Math.max(viewport.height * CONSENT_BAR_MAX_VIEWPORT_SHARE, BAR_MIN_BUDGET_PX);
+  for (const pack of vp.packs) {
+    const host = PACKS[pack as keyof typeof PACKS];
+    for (const locale of LOCALES) {
+      test(`${pack} ${locale} ${vp.width}x${vp.height}: cookie bar is at most ${budget.toFixed(0)}px (${CONSENT_BAR_MAX_VIEWPORT_SHARE * 100}% of the height, floor ${BAR_MIN_BUDGET_PX}px)`, async ({
+        browser,
+      }) => {
+        const origin = `http://${host}.localhost:${PORT}`;
+        const ctx = await browser.newContext({
+          viewport,
+          hasTouch: true,
+          isMobile: true,
+          locale: locale === 'ar' ? 'ar-EG' : 'en-US',
+        });
+        await ctx.addCookies([{ name: 'force-language', value: locale, url: origin }]);
+        const page = await ctx.newPage();
+        await page.goto(`${origin}/`, { waitUntil: 'load' });
+        const bar = page.locator('[data-cookie-banner]');
+        await bar.waitFor({ state: 'visible', timeout: 30_000 });
+        await page.waitForTimeout(1500);
+        const box = await bar.boundingBox();
+        expect(box, 'cookie bar has no rendered box').not.toBeNull();
+        console.log(
+          `[${pack} ${locale} ${vp.width}x${vp.height}] cookie bar ${Math.round(box!.height * 10) / 10}px of ${budget.toFixed(1)}px budget (${((box!.height / viewport.height) * 100).toFixed(1)}%)`
+        );
+        expect(
+          box!.height,
+          `cookie bar is ${box!.height}px tall, over ${budget.toFixed(1)}px at ${vp.width}x${vp.height}`
+        ).toBeLessThanOrEqual(budget);
+        await ctx.close();
       });
-      await ctx.addCookies([{ name: 'force-language', value: locale, url: origin }]);
-      const page = await ctx.newPage();
-      await page.goto(`${origin}/`, { waitUntil: 'load' });
-      const bar = page.locator('[data-cookie-banner]');
-      await bar.waitFor({ state: 'visible', timeout: 30_000 });
-      await page.waitForTimeout(1500);
-      const box = await bar.boundingBox();
-      expect(box, 'cookie bar has no rendered box').not.toBeNull();
-      const budget = BAR_VIEWPORT.height * CONSENT_BAR_MAX_VIEWPORT_SHARE;
-      console.log(
-        `[${pack} ${locale} 390] cookie bar ${Math.round(box!.height * 10) / 10}px of ${budget.toFixed(1)}px budget (${((box!.height / BAR_VIEWPORT.height) * 100).toFixed(1)}%)`
-      );
-      expect(
-        box!.height,
-        `cookie bar is ${box!.height}px tall, over ${budget.toFixed(1)}px (${CONSENT_BAR_MAX_VIEWPORT_SHARE * 100}% of ${BAR_VIEWPORT.height})`
-      ).toBeLessThanOrEqual(budget);
-      await ctx.close();
-    });
+    }
   }
 }

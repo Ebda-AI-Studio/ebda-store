@@ -23,6 +23,25 @@ export interface TapFinding {
 
 export const MIN_TAP = 44;
 
+/** The selector measureTapTargets walks (pinned equal to the one inside it by tests/unit/tap-measure-count.test.ts). */
+export const CONTROL_SELECTOR =
+  'a[href], button, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], input:not([type="hidden"]), select, textarea, summary, label[for]';
+
+/**
+ * How many interactive controls are actually rendered on the page (same selector, visible box). The guard asserts this is above 0 per
+ * page: a blank or error-shell page measures zero offenders and would otherwise pass (register row 805).
+ */
+export async function countTapTargets(page: Page): Promise<number> {
+  return page.evaluate(sel => {
+    return Array.from(document.querySelectorAll<HTMLElement>(sel)).filter(el => {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return false;
+      const cs = getComputedStyle(el);
+      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    }).length;
+  }, CONTROL_SELECTOR);
+}
+
 export async function measureTapTargets(page: Page, min = MIN_TAP): Promise<TapFinding[]> {
   // tsx/esbuild `keepNames` wraps inner functions in a `__name` helper that does not exist in the page.
   await page.evaluate('window.__name = window.__name || ((f) => f)');
