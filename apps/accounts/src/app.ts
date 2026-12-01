@@ -466,7 +466,32 @@ async function newRecoveryCodes(): Promise<{ plain: string[]; hashed: string[] }
 }
 
 /** Step-up for sensitive changes: the account password again, throttled like a login (a bearer token alone must not allow free guessing). */
-async function requirePassword(c: C, user: UserRow, password: unknown): Promise<void> {
+/** A passkey-verified session counts as a step-up for this long (the passkey step-up / sign-in mints a fresh session). */
+const PASSKEY_STEP_UP_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * The step-up for credential management. EITHER the account password (as always: throttled, 403 STEP_UP_REQUIRED when wrong) OR,
+ * when NO password is sent, the calling session itself: created by a passkey ceremony (`amr` has hwk: possession + user
+ * verification, single-use challenge, counter checked) at most {@link PASSKEY_STEP_UP_MAX_AGE_MS} ago. A password that IS sent is
+ * always checked, never bypassed by the session. A fresh password-only session (amr pwd) is not a passkey proof: no password, no pass.
+ * Every other factor of an endpoint (TOTP code, e-mail code, enrolment token) is checked after this exactly as before.
+ */
+async function requirePassword(c: C, user: UserRow, password: unknown, sid: string): Promise<void> {
+  if (password === undefined) {
+    const s = await c.env.DB.prepare(
+      `SELECT created_at, amr FROM sessions WHERE sid = ?1 AND user_id = ?2 AND revoked_at IS NULL`
+    )
+      .bind(sid, user.id)
+      .first<{ created_at: number; amr: string }>();
+    if (
+      s &&
+      /(^|,)hwk(,|$)/.test(s.amr) &&
+      nowMs() - s.created_at <= PASSKEY_STEP_UP_MAX_AGE_MS &&
+      nowMs() - s.created_at >= -60_000
+    )
+      return;
+    throw err(403, 'STEP_UP_REQUIRED');
+  }
   const a = await hit(c.env.DB, user.id, clientIp(c), { ...LOGIN, name: 'pw', brake: false });
   if (!a.ok) throw err(429, 'TOO_MANY_ATTEMPTS');
   if (typeof password !== 'string' || !(await verifyPassword(password, user.password_hash)))
@@ -1361,8 +1386,11 @@ export function createApp() {
   // ---- MFA (TOTP) management ----
   app.post('/mfa/enroll', async c => {
     const { user, sid } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string(), code: z.string().optional() }));
-    await requirePassword(c, user, body.password);
+    const body = await json(
+      c,
+      z.object({ password: z.string().optional(), code: z.string().optional() })
+    );
+    await requirePassword(c, user, body.password, sid);
     if (!user.email_verified) throw err(403, 'EMAIL_NOT_VERIFIED');
     if (user.mfa_enabled) throw err(409, 'MFA_ALREADY_ENABLED');
     if (!c.env.MFA_KEY) throw err(503, 'MFA_UNAVAILABLE');
@@ -1379,9 +1407,9 @@ export function createApp() {
 
   // Mails the one-time code every account needs to enrol its FIRST factor (a platform admin also needs the operator's token).
   app.post('/mfa/bootstrap/code', async c => {
-    const { user } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string() }));
-    await requirePassword(c, user, body.password);
+    const { user, sid } = await bearerAuth(c);
+    const body = await json(c, z.object({ password: z.string().optional() }));
+    await requirePassword(c, user, body.password, sid);
     if (await hasAnyFactor(c.env.DB, user)) throw err(409, 'NOT_REQUIRED');
     if (!(await hit(c.env.DB, user.id, 'n/a', PER_EMAIL('bootstrap-code', 3))).ok)
       throw err(429, 'TOO_MANY_ATTEMPTS');
@@ -1426,10 +1454,13 @@ export function createApp() {
   // itself). Both go through the throttled paths. The new list REPLACES the old one in one statement, so every old code dies.
   // Super-admin override: staff may still reset MFA via scripts/mfa-reset.ts (last resort, docs/runbooks/mfa-recovery.md).
   app.post('/mfa/recovery-codes/regenerate', async c => {
-    const { user } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string(), code: z.string().max(20) }));
+    const { user, sid } = await bearerAuth(c);
+    const body = await json(
+      c,
+      z.object({ password: z.string().optional(), code: z.string().max(20) })
+    );
     if (!user.mfa_enabled || !user.mfa_secret || !c.env.MFA_KEY) throw err(409, 'MFA_NOT_ENABLED');
-    await requirePassword(c, user, body.password);
+    await requirePassword(c, user, body.password, sid);
     if (!(await checkTotp(c, user, body.code))) throw err(400, 'INVALID_CODE');
     const { plain, hashed } = await newRecoveryCodes();
     // The new set and its audit row land together (no code, no hash in the row; actor 'self').
@@ -1458,8 +1489,8 @@ export function createApp() {
 
   app.post('/mfa/disable', async c => {
     const { user, sid } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string(), code: z.string() }));
-    await requirePassword(c, user, body.password);
+    const body = await json(c, z.object({ password: z.string().optional(), code: z.string() }));
+    await requirePassword(c, user, body.password, sid);
     if (!user.mfa_secret || !c.env.MFA_KEY) throw err(409, 'MFA_NOT_ENABLED');
     if (!(await checkTotp(c, user, body.code))) throw err(400, 'INVALID_CODE');
     if (user.role === 'super_admin') {
@@ -1494,13 +1525,13 @@ export function createApp() {
           .trim()
           .regex(/^\+?[0-9][0-9 ()-]{6,19}$/)
           .transform(v => v.replace(/[ ()-]/g, '')),
-        password: z.string(),
+        password: z.string().optional(),
         code: z.string().optional(),
       })
     );
     if (!(await hit(c.env.DB, user.id, 'n/a', PER_EMAIL('phone-change', 5))).ok)
       throw err(429, 'TOO_MANY_ATTEMPTS');
-    await requirePassword(c, user, body.password);
+    await requirePassword(c, user, body.password, sid);
     await requireSecondFactor(c, user, body.code);
     await c.env.DB.prepare(`UPDATE users SET phone = ?2, updated_at = ?3 WHERE id = ?1`)
       .bind(user.id, body.phone, iso())
@@ -1590,8 +1621,11 @@ export function createApp() {
 
   app.post('/passkey/register/options', async c => {
     const { user, sid } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string(), code: z.string().optional() }));
-    await requirePassword(c, user, body.password);
+    const body = await json(
+      c,
+      z.object({ password: z.string().optional(), code: z.string().optional() })
+    );
+    await requirePassword(c, user, body.password, sid);
     // Registering a passkey (which later signs in WITHOUT a second factor) never rests on a token + password alone:
     // see startEnrolment for the policy this call records on the enrolment ticket.
     await startEnrolment(c, user, sid, body.code);
@@ -1636,8 +1670,11 @@ export function createApp() {
 
   app.post('/passkeys/:id/delete', async c => {
     const { user, sid } = await bearerAuth(c);
-    const body = await json(c, z.object({ password: z.string(), code: z.string().optional() }));
-    await requirePassword(c, user, body.password);
+    const body = await json(
+      c,
+      z.object({ password: z.string().optional(), code: z.string().optional() })
+    );
+    await requirePassword(c, user, body.password, sid);
     await requireSecondFactor(c, user, body.code);
     // Removing a platform admin's factor needs the same fresh second-factor session as adding one (a phished password must not
     // be able to strip the only admin's passkey).
