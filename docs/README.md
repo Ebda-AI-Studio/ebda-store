@@ -307,8 +307,11 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [plans/done/2026-10-21-phase-b2-souq.md](plans/done/2026-10-21-phase-b2-souq.md) - Phase B2 — Souq (general retail & electronics) Implementation Plan
 - [plans/done/2026-10-21-phase-b3-jasmine.md](plans/done/2026-10-21-phase-b3-jasmine.md) - Phase B3 — Jasmine (beauty & skincare) Implementation Plan
 - [plans/done/2026-10-21-phase-b4-lamma.md](plans/done/2026-10-21-phase-b4-lamma.md) - Phase B4 — Lamma (home food & home kitchens) Implementation Plan
+- [plans/2026-11-30-media-cors-storefront-hosts.md](plans/2026-11-30-media-cors-storefront-hosts.md) - media bucket CORS as code so the 3D viewer loads on storefront custom domains (2026-11-30)
 - [plans/2026-11-30-deploy-order.md](plans/2026-11-30-deploy-order.md) - DEPLOY-ORDER-1: the API deploy waits for accounts to be live on the same sha (2026-11-30)
 - [plans/2026-11-30-ci-lean-pr-checks.md](plans/2026-11-30-ci-lean-pr-checks.md) - CI-LEAN-1: PR pushes run related unit tests only, the full required checks run once in the merge queue, red main blocks merges except its fix
+- [plans/2026-11-30-storefront-tap-targets.md](plans/2026-11-30-storefront-tap-targets.md) - TAP-TARGETS-PR-1: storefront tap targets at least 44 px on every template pack, guarded by a measured hit-area suite on the PR lane (2026-11-30)
+- [plans/2026-11-30-cod-unapplied-receipt-apply.md](plans/2026-11-30-cod-unapplied-receipt-apply.md) - COD-APPLY-1: a courier receipt parked on 2170 is applied to the order's 1020 debit once the order is paid (2026-11-30)
 - [plans/2026-11-30-auth-cookie-bar-at-rest.md](plans/2026-11-30-auth-cookie-bar-at-rest.md) - the auth shell docks above the cookie bar so it never covers the consent line or submit, at rest or scrolled (2026-11-30)
 - [plans/2026-11-24-ci-merge-queue-critical-path.md](plans/2026-11-24-ci-merge-queue-critical-path.md) - CI: shorten the merge-queue critical path (parallel + sharded heavy jobs), strict docs-only skip (2026-11-24)
 - [plans/2026-11-20-admin-partial-refund-and-returns.md](plans/2026-11-20-admin-partial-refund-and-returns.md) - STORE-QA-76: merchant partial refund by line (per-line restock) and merchant-opened returns from the admin (2026-11-20)
@@ -481,3 +484,4 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [plans/2026-11-24-help-corpus-build-time.md](plans/2026-11-24-help-corpus-build-time.md) - HELP-CORPUS-BUILD-1: the help corpus module and capability registry are build-time outputs, never committed; every consumer generates them first
 - [plans/2026-11-30-staff-mfa-enrollment.md](plans/2026-11-30-staff-mfa-enrollment.md) - AUTH-PASSKEY-1: staff need an enrolled second factor (TOTP or passkey) before acting on a store; 403 MFA_ENROLLMENT_REQUIRED, enrolment reuses the identity service
 - [plans/2026-11-30-partial-refund-journal.md](plans/2026-11-30-partial-refund-journal.md) - A refund journal reverses exactly the refunded amount (not the whole sale), clamped to the booked sale with a daily excess check
+- [plans/2026-12-01-mark-delivered-rule-19.md](plans/2026-12-01-mark-delivered-rule-19.md) - M13: marking a cash-on-delivery order delivered always commits; a receipt that cannot be issued stays pending, alerted, repaired later

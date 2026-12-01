@@ -1,5 +1,5 @@
 import { PageLink } from './PageLink';
-import { WhatsAppTeaser } from './WhatsAppPage';
+import { WHATSAPP_PAGE } from '../lib/whatsapp-page';
 import { CAPABILITIES, FEATURES_PAGE, type CardId } from '../lib/capabilities';
 import { COMING_LABEL, REGISTRY } from '../lib/capability-registry';
 import { pagePath, type Locale } from '../lib/site';
@@ -72,7 +72,9 @@ export function HomeCapabilities({ locale }: { locale: Locale }) {
           {p.homeAll}
         </PageLink>
       </p>
-      <WhatsAppTeaser locale={locale} />
+      <p className="chat-line">
+        <PageLink href={pagePath(locale, 'whatsapp')}>{WHATSAPP_PAGE[locale].teaser.cta}</PageLink>
+      </p>
     </>
   );
 }

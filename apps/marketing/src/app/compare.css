@@ -1,0 +1,37 @@
+/* ---------- /compare/<vendor> (Rulings MKT-1130, MKT-DESIGN-V2): verdict first, hairline table, Ebda column ruled in gold ---------- */
+.cmp-head {
+  margin-bottom: clamp(20px, 3vw, 32px);
+}
+.cmp-head .lead {
+  margin-bottom: 0;
+}
+.cmp-box {
+  margin-top: 0;
+}
+.cmp-box > div {
+  padding: 20px;
+  border: 1px solid var(--line);
+}
+.cmp-box > .cmp-box-ebda {
+  border-top: 2px solid var(--gold);
+}
+.cmp-updated {
+  margin: 16px 0 0;
+}
+.cmp-sticky {
+  display: none;
+}
+@media (max-width: 759px) {
+  .cmp-sticky {
+    display: block;
+    position: sticky;
+    bottom: var(--ebda-consent-h, 0px); /* directly above the docked cookie bar, never under it */
+    z-index: 20;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--canvas);
+    border-top: 1px solid var(--line);
+  }
+  .cmp-sticky .btn {
+    width: 100%;
+  }
+}

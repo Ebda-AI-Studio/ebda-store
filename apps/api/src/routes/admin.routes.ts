@@ -23,7 +23,7 @@ import {
   updateIdentityProfile,
 } from '../lib/identity-client';
 import { AuthService } from '../services/auth.service';
-import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { requireRole } from '../middleware/rbac';
 import { bustStoreCaches } from '../services/store.service';
 import { featureService } from '../services/feature.service';
@@ -871,6 +871,7 @@ const refundShot = multer({
 router.post(
   '/billing/events/:id/manual-refund',
   requireRole('super_admin'),
+  requireRecentLogin, // STAMP-CLASSES-1: money-out / act-as-user needs a recent sign-in
   refundShot.single('file'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -941,6 +942,7 @@ router.post(
 router.post(
   '/billing/events/:id/refund',
   requireRole('super_admin'),
+  requireRecentLogin, // STAMP-CLASSES-1: money-out / act-as-user needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { amountMinor, keepAccess } = z
@@ -1269,6 +1271,7 @@ router.get(
 router.post(
   '/users',
   requireRole('super_admin'),
+  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const schema = z.object({
@@ -1437,6 +1440,7 @@ router.get(
 router.put(
   '/users/:id',
   requireRole('super_admin'),
+  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -1793,6 +1797,7 @@ router.put(
 router.delete(
   '/users/:id',
   requireRole('super_admin'),
+  requireRecentLogin, // AUTH-PASSKEY-1 / TEN-4: role change, owner invite and account removal need a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -3181,6 +3186,7 @@ const impersonateSchema = z.object({
 router.post(
   '/impersonate',
   requireRole('super_admin'),
+  requireRecentLogin, // STAMP-CLASSES-1: money-out / act-as-user needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = impersonateSchema.safeParse(req.body);

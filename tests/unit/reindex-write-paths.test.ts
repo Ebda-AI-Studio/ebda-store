@@ -40,7 +40,7 @@ const REVIEWED: Record<string, { sites: number; via: Via[] }> = {
   // the one-time name-pair repair (Ruling NAME-PAIR-1) emits product.upserted for every row it writes
   'apps/api/src/services/product-name-repair.service.ts': { sites: 1, via: ['product.upserted'] },
   'apps/api/src/services/product.service.ts': {
-    sites: 5,
+    sites: 6, // + restore (clears the soft delete, then requestStoreReindex + product.upserted)
     via: ['product.upserted', 'requestStoreReindex'],
   },
   // writeAiFieldsGuarded (fill + balance) and revertProductBalance.

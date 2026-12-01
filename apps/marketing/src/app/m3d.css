@@ -281,6 +281,9 @@
 .m3d .h-10 {
   height: 40px;
 }
+.m3d .h-11 {
+  height: 44px;
+}
 .m3d .touch-none {
   touch-action: none;
 }

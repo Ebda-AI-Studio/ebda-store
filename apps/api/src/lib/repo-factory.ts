@@ -439,6 +439,10 @@ export interface StockClient {
       postingPending: boolean;
       errorCode?: string;
     };
+    /** parked courier receipts (2170) cleared against orders already paid (self-heal on import) */
+    receiptsApplied: Array<{ orderId: string; amount: number }>;
+    /** orders whose apply failed (code only): the import itself stands */
+    receiptApplyErrors: Array<{ orderId: string; code: string }>;
     /** suspected-duplicate lines: posted like any cash, listed so the merchant reviews them (matched or not) */
     heldDuplicates: Array<{
       remittanceId: string;
@@ -526,6 +530,15 @@ export interface DoLoyaltyPointsRow {
 export type DoReceipt = import('@ebda-src/repo').InstapayReceiptRow;
 
 /** Money operations of the StoreDO (Ruling CF-MONEY-1); each takes an optional idempotency key. */
+/** One COD order's receipt outcome at collection (mirrors `CodReceiptResult` in packages/repo job-ops-b). */
+export interface CodReceiptResult {
+  orderId: string;
+  orderNumber: string;
+  status: 'issued' | 'pending';
+  number?: string;
+  error?: string;
+}
+
 export interface MoneyClient {
   loyaltyEarn(
     a: { customerId: string; orderId: string; featureEnabled: boolean },
@@ -842,9 +855,16 @@ export interface MoneyClient {
     key?: string
   ): Promise<CancelResult & { walletCredited: number; review?: string }>;
   journalSale(
-    a: { orderId: string },
+    a: { orderId: string; deferCodApply?: boolean },
     key?: string
-  ): Promise<{ posted: boolean; skipped?: string; entries: number }>;
+  ): Promise<{
+    posted: boolean;
+    skipped?: string;
+    entries: number;
+    codReceiptApplied?: number;
+    /** the courier-receipt apply failed (the sale itself posted): alert, the receipt stays parked on 2170 */
+    codReceiptApplyError?: string;
+  }>;
   /** Post the missing sale entries of orders paid in the window (Ruling JOURNAL-RECONCILE-1); idempotent per order. */
   journalRepairSales(a: { paidAfterMs: number; paidBeforeMs: number; take?: number }): Promise<{
     repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
@@ -858,6 +878,10 @@ export interface MoneyClient {
     missing: number;
     /** orders whose refund journals moved more than their refund records (daily reconcile) */
     refundExcess?: { orders: number; sample: string[] };
+    /** completed cash/bank/manual refund returns with no refund journal entry (daily reconcile) */
+    refundMissing?: { returns: number; sample: string[] };
+    /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
+    refundLoyaltyMissing?: { orders: number; sample: string[] };
     countedAt: number;
   }>;
   journalRefund(
@@ -872,7 +896,11 @@ export interface MoneyClient {
   fiscalRefund(
     a: { orderId: string; refundRef: string; amount: number | 'remaining'; reason?: string | null },
     key?: string
-  ): Promise<{ document: { number: string; docType: string } | null }>;
+  ): Promise<{
+    document: { number: string; docType: string } | null;
+    /** a COD order's pending sale document could not be issued at refund time (COD-RECEIPT-ATOMIC-1) */
+    refundWithoutDocument: { orderId: string; error: string } | null;
+  }>;
   /** A sale cancelled before any money was taken keeps its number, marked cancelled. */
   fiscalCancelSale(
     a: { orderId: string },
@@ -978,6 +1006,18 @@ export interface MoneyClient {
   /** COD mark-paid (single and bulk) in ONE section; skips paid / cancelled / refunded / non-COD orders (Ruling NZ-A-2). */
   codMarkPaid(a: { orderIds: string[] }): Promise<{
     updated: Array<{ orderId: string; paymentId: string; fromStatus: string; orderNumber: string }>;
+    /** The receipt outcome of every order it collected or completed: `pending` = recorded as paid, receipt not issued (COD-RECEIPT-ATOMIC-1). */
+    receipts: CodReceiptResult[];
+  }>;
+  /** Paid COD orders older than the repair window that still hold no receipt (keyed per UTC day, COD-RECEIPT-ATOMIC-1). */
+  codReceiptStaleCount(
+    a: { day: string; paidBeforeMs: number; sinceMs: number },
+    key?: string
+  ): Promise<{ missing: number; countedAt: number }>;
+  /** Issue the receipts of COD orders collected since `paidAfterMs` that hold no sale document (COD-RECEIPT-ATOMIC-1); idempotent per order. */
+  codReceiptRepair(a: { paidAfterMs: number; take?: number }): Promise<{
+    repaired: CodReceiptResult[];
+    failed: CodReceiptResult[];
   }>;
   /** Stamp an order once for a job (`reviewRequestSentAt`): false when an earlier run already did (Ruling CF-JOBS-4). */
   orderStamp(a: { orderId: string; stamp: 'reviewRequestSentAt' }): Promise<{ stamped: boolean }>;
@@ -1776,6 +1816,8 @@ export function makeMoneyClient(
     paymentEventRecord: a => call('paymentEventRecord', a),
     abandonStamp: a => call('abandonStamp', a),
     codMarkPaid: a => call('codMarkPaid', a),
+    codReceiptRepair: a => call('codReceiptRepair', a),
+    codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
     orderStamp: a => call('orderStamp', a),
     orderAnonymize: a => call('orderAnonymize', a),
@@ -2213,7 +2255,10 @@ export async function sendMoneyAlerts(
         scope: 'store',
         store: { id: storeId, name: storeId },
         source: `money.${op}.${a.kind}`,
-        title: `Refund needs review: ${a.kind}`,
+        title:
+          a.kind === 'cod_receipt_pending'
+            ? 'Collected cash-on-delivery order has no receipt number'
+            : `Refund needs review: ${a.kind}`,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);

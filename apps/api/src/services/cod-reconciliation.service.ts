@@ -166,6 +166,16 @@ export class CodReconciliationService {
           title: 'Courier statement lines look like duplicates',
           body: `${r.heldDuplicates.length} line(s) from ${carrier} repeat an earlier line (${r.heldDuplicates.filter(h => !h.matched).length} match no shipment). They are posted as unapplied receipts for review, not applied to an order.`,
         });
+      const applyErrors = r.receiptApplyErrors ?? []; // an older StoreDO answers without the field
+      if (applyErrors.length > 0)
+        void sendAlert({
+          level: 'p1',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.receipt.apply.failed',
+          title: 'A courier receipt could not be applied to its paid order',
+          body: `${applyErrors.length} order(s) have a ${carrier} receipt parked on Unapplied Settlement Receipts that could not be cleared (${[...new Set(applyErrors.map(e => e.code))].join(', ')}). The statement lines are booked; the next import or sale posting retries.`,
+        });
       await alertCodRepost(store, r.reposted);
       return { ...r, rejected: parsed.rejected };
     }

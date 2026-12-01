@@ -1126,6 +1126,57 @@ describe.skipIf(e.E2E_DB === '1')(
       expect.soft(reachReport(await pgReaches(true)), steps.join('\n')).toBe('');
     }, 120_000);
 
+    it('COD-RECEIPT-ATOMIC-1: bulk mark-paid numbers each order once inside the DO section (no Postgres), a re-run adds nothing', async () => {
+      await pgReaches(true);
+      const pid = productIds[0];
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i++)
+        ids.push(await paidCodOrder({ phone: `+20100000095${i}` }, pid, { markPaid: false }));
+      const docsOf = (orderId: string) =>
+        doRead<Array<{ number: string | null }>>(storeId, 'FiscalDocument', {
+          where: { storeId, orderId },
+        });
+      // placed + payment row created, cash not collected: NO receipt number exists yet
+      for (const id of ids) expect(await docsOf(id)).toHaveLength(0);
+      const bulk = async () => {
+        const r = await api(`/stores/${storeId}/orders/bulk-mark-paid`, {
+          method: 'POST',
+          headers: merchant,
+          body: JSON.stringify({ orderIds: ids }),
+        });
+        const text = await r.text();
+        expect(r.status, text).toBe(200);
+        return JSON.parse(text).data as {
+          updated: number;
+          receiptsIssued: number;
+          receiptsPending: unknown[];
+        };
+      };
+      const first = await bulk();
+      expect(first).toMatchObject({ updated: 3, receiptsIssued: 3, receiptsPending: [] });
+      const numbers = [];
+      for (const id of ids) {
+        const d = await docsOf(id);
+        expect(d, `${id} has exactly one receipt`).toHaveLength(1);
+        numbers.push(d[0].number);
+      }
+      expect(new Set(numbers).size).toBe(3);
+      // the same request again (double submit / retry): nothing flips, nothing is renumbered
+      const again = await bulk();
+      expect(again).toMatchObject({ updated: 0, receiptsIssued: 0, receiptsPending: [] });
+      for (const [i, id] of ids.entries()) expect((await docsOf(id))[0].number).toBe(numbers[i]);
+      // STORE-QA-8: the list rides the Arabic name on the items read (no extra wave): every line carries `product.nameAr`
+      const list = await api(`/stores/${storeId}/orders?limit=5`, { headers: merchant });
+      expect(list.status).toBe(200);
+      const rows = (await list.json()) as {
+        data: { orders: Array<{ items: Array<{ product?: object }> }> };
+      };
+      const lines = rows.data.orders.flatMap(o => o.items);
+      expect(lines.length).toBeGreaterThan(0);
+      for (const l of lines) expect(l.product).toHaveProperty('nameAr');
+      expect.soft(reachReport(await pgReaches(true))).toBe('');
+    }, 120_000);
+
     it('T01-CANCEL-1: a shopper cancels their own pending COD order through POST /stores/:storeId/my-orders/:orderId/cancel (200 once, changed:false after, another store or customer 404), Postgres absent', async () => {
       await pgReaches(true);
       const stockOf = async () =>
