@@ -297,3 +297,65 @@ describe('assistant reply language + delivery grounding (storeAdapter + runTurn)
     expect(sent).toHaveLength(2);
   });
 });
+
+describe('English question through the real engine (Arabic help excerpts are appended to it)', () => {
+  it('(h) a short English how-to: the model is told English, an Arabic answer is regenerated, the English answer is shown', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        const sys = (i.messages as Array<{ role: string; content: string }>)[0]!.content;
+        return textReply(
+          sys.includes('Answer ONLY in English')
+            ? 'Open Shipping, edit the area fee and press Save.'
+            : 'افتح صفحة الشحن وعدّل رسوم المنطقة وبعدين احفظ.'
+        );
+      },
+    };
+    const r = await runTurn(
+      await engine(ai),
+      { ...ctx('h'), locale: 'en' },
+      { text: 'How do I change my shipping price?' },
+      { classify }
+    );
+    expect(r.status).toBe('answered');
+    expect(plain(r)).toContain('Open Shipping');
+    const sys0 = (sent[0]!.messages as Array<{ content: string }>)[0]!.content;
+    expect(sys0).toContain('in English');
+    expect(sent).toHaveLength(2);
+  });
+});
+
+describe('delivery_rates counts come from ONE total, not from the rows shown', () => {
+  it('(i) 173 area rates in 13 governorates: total 173, governorates 13, 40 shown, 133 not shown', async () => {
+    const { readTools } = await import('@api/smart-layer/tools/read.tools');
+    const rows = Array.from({ length: 173 }, (_, i) => ({
+      id: `r${i}`,
+      governorate: `G${i % 13}`,
+      governorateAr: `م${i % 13}`,
+      area: `A${i}`,
+      areaAr: `ح${i}`,
+      deliveryFee: 5000,
+      freeShippingThreshold: null,
+      isActive: true,
+    }));
+    const tool = readTools({
+      helpSearch: async () => [],
+      registry: { caps: new Map(), byAppPath: () => undefined } as never,
+      assistantCapability: 'ai.merchant-assistant',
+      deliveryRates: async () => rows,
+    }).find(t => t.name === 'delivery_rates')!;
+    const out = (await (tool as unknown as { read: (c: unknown, a: unknown) => Promise<any> }).read(
+      { storeId: S, role: 'store_admin' },
+      {}
+    )) as {
+      total: number;
+      governorates: number;
+      shown: number;
+      notShown: number;
+      rates: unknown[];
+    };
+    expect(out).toMatchObject({ total: 173, governorates: 13, shown: 40, notShown: 133 });
+    expect(out.rates).toHaveLength(40);
+  });
+});

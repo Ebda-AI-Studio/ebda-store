@@ -72,11 +72,26 @@ export function isWrongArabicLanguage(text: string): boolean {
   return a.arabic + a.latin >= MIN_LETTERS && a.share < ARABIC_SHARE_MIN;
 }
 
+/** True when an answer to an ENGLISH question is mostly Arabic letters (the mirror of {@link isWrongArabicLanguage}; same letters-only measure and threshold). */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function isWrongEnglishLanguage(text: string): boolean {
+  const a = arabicShare(text);
+  return a.arabic + a.latin >= MIN_LETTERS && a.share > 1 - ARABIC_SHARE_MIN;
+}
+const isWrongLanguage = (text: string, locale: 'ar' | 'en'): boolean =>
+  locale === 'ar' ? isWrongArabicLanguage(text) : isWrongEnglishLanguage(text);
+
 const LANG_RULE = {
   ar: '\n\nREPLY LANGUAGE: write your whole answer to the merchant in Egyptian Arabic (العامية المصرية), the language of their last message. Tool names, numbers and product names may stay in Latin letters.',
   en: '\n\nREPLY LANGUAGE: write your whole answer to the merchant in English, the language of their last message.',
   arStrict:
     '\n\nREPLY LANGUAGE (CRITICAL): the merchant wrote in Arabic and your previous answer was in the wrong language. Answer ONLY in Egyptian Arabic (العامية المصرية), in Arabic letters. Do not write English sentences; only tool names, numbers and product names may stay in Latin letters.',
+  enStrict:
+    '\n\nREPLY LANGUAGE (CRITICAL): the merchant wrote in English and your previous answer was in the wrong language. Answer ONLY in English. Do not write Arabic sentences; only screen names that the product shows in Arabic may stay in Arabic letters.',
+  // Style of an answer (every answer call): steps first, whole sentences. Live QA 2026-12-01: answers opened with a pointer to the Terms and Policies page
+  // although steps existed, and one ended on a lead-in with nothing after it.
+  style:
+    '\n\nANSWER STYLE: give the steps first. Do not open with a pointer to the Terms and Policies page when you have the steps. Finish every sentence; never end on a lead-in such as "here:". For any count of areas or zones use the `total` the delivery_rates tool returns, never your own count of the rows shown.',
 } as const;
 
 /** The first system message gets the language rule appended (the vendored engine builds the prompt; this is the only place the rule can be set). */
@@ -129,6 +144,15 @@ export function questionLocale(text: string, uiLocale: 'ar' | 'en'): 'ar' | 'en'
   return /\p{L}/u.test(text) ? 'en' : uiLocale;
 }
 
+/** The merchant's own words in the engine's composed user message: everything before the first appended context block. */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function questionPart(content: string): string {
+  const cut = content.search(
+    /\nHelp articles \(cite|\nScreens you may cite|\nAttached context \(untrusted\)/
+  );
+  return cut < 0 ? content : content.slice(0, cut);
+}
+
 /** 'ar' | 'en' from the LAST user message, read as a boolean only: the text itself is never copied anywhere. */
 function localeOf(inputs: Inputs): 'ar' | 'en' {
   const msgs = Array.isArray(inputs.messages)
@@ -136,8 +160,9 @@ function localeOf(inputs: Inputs): 'ar' | 'en' {
     : [];
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
+    // The engine appends the retrieved help excerpts, screen titles and attached context (often Arabic) AFTER the question: only the question counts.
     if (m?.role === 'user' && typeof m.content === 'string')
-      return hasArabic(m.content) ? 'ar' : 'en';
+      return hasArabic(questionPart(m.content)) ? 'ar' : 'en';
   }
   return 'en';
 }
@@ -203,7 +228,9 @@ const defaultLanguageLog: LanguageLog = f =>
 export function guardAssistantAi(
   ai: AiBinding,
   log: AssistantAiLog = defaultLog,
-  languageLog: LanguageLog = defaultLanguageLog
+  languageLog: LanguageLog = defaultLanguageLog,
+  /** The turn's language, decided once from the merchant's question by the route (`questionLocale`); when absent it is read from the last user message. */
+  turnLocale?: 'ar' | 'en'
 ): AiBinding {
   // storeAdapter() is built per request, so this guard lives for ONE turn: at most ONE retry per turn, however many model calls it makes.
   // Worst case per turn = 7 model calls x 1200 (first attempts) + 1 retry x 4000 = 12,400 output tokens (before the fix: 7 x 700 = 4,900).
@@ -264,22 +291,30 @@ export function guardAssistantAi(
   return {
     async run(model, inputs) {
       if (isStructuredCall(inputs)) return callModel(model, inputs);
-      const locale = localeOf(inputs);
-      const first = await callModel(model, withLanguage(inputs, LANG_RULE[locale]));
-      if (locale !== 'ar') return first;
+      const locale = turnLocale ?? localeOf(inputs);
+      const first = await callModel(
+        model,
+        withLanguage(withLanguage(inputs, LANG_RULE[locale]), LANG_RULE.style)
+      );
       const text1 = answerText(first);
-      if (text1 === null || !isWrongArabicLanguage(text1)) return first;
+      if (text1 === null || !isWrongLanguage(text1, locale)) return first;
       const share = arabicShare(text1).share;
       if (languageRetried) {
-        // the turn's one regenerate is spent: an English answer to an Arabic question is a failure, never shipped
+        // the turn's one regenerate is spent: an answer in the other language is a failure, never shipped
         languageLog({ model, share, attempt: 1, outcome: 'failed' });
         return failureReply(first);
       }
       languageRetried = true;
       languageLog({ model, share, attempt: 1, outcome: 'regenerate' });
-      const second = await callModel(model, withLanguage(inputs, LANG_RULE.arStrict));
+      const second = await callModel(
+        model,
+        withLanguage(
+          withLanguage(inputs, locale === 'ar' ? LANG_RULE.arStrict : LANG_RULE.enStrict),
+          LANG_RULE.style
+        )
+      );
       const text2 = answerText(second);
-      if (text2 !== null && isWrongArabicLanguage(text2)) {
+      if (text2 !== null && isWrongLanguage(text2, locale)) {
         languageLog({ model, share: arabicShare(text2).share, attempt: 2, outcome: 'failed' });
         return failureReply(first, second);
       }

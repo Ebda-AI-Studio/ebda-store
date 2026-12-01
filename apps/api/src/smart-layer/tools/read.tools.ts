@@ -302,7 +302,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       capabilityId: 'shipping.rates-read',
       resultTrust: 'store-data',
       description:
-        "The store's REAL delivery rates from its shipping screen: delivery fee per governorate/area in EGP, the free-shipping threshold and whether the area is active. The only source for a shipping price: never quote a price from memory. Optionally filter by a governorate or area name. To change a rate, point the merchant to the shipping screen with [[cap:shipping.zones-rates]].",
+        "The store's REAL delivery rates from its shipping screen: delivery fee per governorate/area in EGP, the free-shipping threshold and whether the area is active. The only source for a shipping price: never quote a price from memory. Optionally filter by a governorate or area name. Any count of areas or governorates is the `total` / `governorates` field, never a count of the rows listed (the list is cut at 40; `notShown` says how many are missing). To change a rate, point the merchant to the shipping screen with [[cap:shipping.zones-rates]].",
       args: z.object({ query: z.string().trim().max(100).optional() }).strict(),
       jsonSchema: js({ query: { type: 'string', description: 'governorate or area name' } }),
       read: async (ctx, a) => {
@@ -320,8 +320,12 @@ export function readTools(d: ToolDeps): ToolSpec[] {
           : rows;
         return {
           screen: '[[cap:shipping.zones-rates]]',
+          // ONE source for every count: `total` is all matching area rates, `governorates` the distinct governorates among them; `rates` may be cut
+          // at MAX_RATE_ROWS, so a count taken from the rows shown is wrong (live 2026-12-01: 13 in one answer, 173 in another).
           total: hit.length,
+          governorates: new Set(hit.map(r => r.governorate)).size,
           shown: Math.min(hit.length, MAX_RATE_ROWS),
+          notShown: Math.max(0, hit.length - MAX_RATE_ROWS),
           rates: hit.slice(0, MAX_RATE_ROWS).map(r => ({
             governorate: { ar: r.governorateAr, en: r.governorate },
             area: { ar: r.areaAr, en: r.area },

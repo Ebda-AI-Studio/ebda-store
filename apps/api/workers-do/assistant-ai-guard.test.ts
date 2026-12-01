@@ -5,6 +5,8 @@ import {
   arabicShare,
   guardAssistantAi,
   isWrongArabicLanguage,
+  isWrongEnglishLanguage,
+  questionPart,
 } from '../src/smart-layer/ai-guard';
 
 // The Arabic "empty answer" defect (live 2026-12-01, QA store Amelia) on workerd: the REAL engine provider (WorkersAiProvider, which builds the
@@ -317,5 +319,113 @@ describe('non-GLM empty completion on max_tokens 0 (store#1242 follow-up) on wor
     ).complete({ ...req, model: undefined, maxTokens: 0 });
     expect(sent2).toHaveLength(2);
     expect(r2.text).toBeUndefined();
+  });
+});
+
+describe('English question answered in Arabic (live 2026-12-01 regression) on workerd', () => {
+  const EN_Q = 'How do I change my shipping price?';
+  // the engine appends Arabic help excerpts and screen titles AFTER the question: they must not decide the language
+  const composed = `${EN_Q}\nHelp articles (cite with [[help:shipping]]):\n[shipping] الشحن\nحدد مناطق الشحن ورسومه\nScreens you may cite with [[cap:shipping.zones-rates]]:\nshipping.zones-rates: مناطق واسعار الشحن`;
+  const enReq = { ...req, messages: [{ role: 'user' as const, content: composed }] };
+
+  it('(j) the language comes from the question, not from Arabic context appended after it', async () => {
+    expect(questionPart(composed)).toBe(EN_Q);
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(EN_ANSWER);
+      },
+    };
+    const r = await new WorkersAiProvider(
+      guardAssistantAi(
+        ai,
+        () => undefined,
+        () => undefined
+      ),
+      GLM
+    ).complete(enReq);
+    expect(r.text).toBe(EN_ANSWER);
+    expect(sent).toHaveLength(1);
+    expect(sysOf(sent[0]!)).toContain('in English');
+    expect(sysOf(sent[0]!)).not.toContain('Egyptian Arabic (العامية المصرية), the language');
+  });
+
+  it('(k) an Arabic answer to an English question: ONE regenerate with the strict English rule; still Arabic -> failure (never shipped)', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(AR_ANSWER);
+      },
+    };
+    const r = await new WorkersAiProvider(
+      guardAssistantAi(
+        ai,
+        () => undefined,
+        () => undefined
+      ),
+      GLM
+    ).complete(enReq);
+    expect(sent).toHaveLength(2);
+    expect(sysOf(sent[1]!)).toContain('Answer ONLY in English');
+    expect(r.text).toBeUndefined();
+
+    let n = 0;
+    const recovers: AiBinding = {
+      run: async () => textReply(++n === 1 ? AR_ANSWER : EN_ANSWER),
+    };
+    const r2 = await new WorkersAiProvider(
+      guardAssistantAi(
+        recovers,
+        () => undefined,
+        () => undefined
+      ),
+      GLM
+    ).complete(enReq);
+    expect(r2.text).toBe(EN_ANSWER);
+  });
+
+  it('(l) the turn locale given by the route wins, the mirror validator is letters-only, and Arabic still gets Arabic', async () => {
+    expect(isWrongEnglishLanguage(AR_ANSWER)).toBe(true);
+    expect(isWrongEnglishLanguage(EN_ANSWER)).toBe(false);
+    expect(isWrongEnglishLanguage('Open `shipping` and set 45 EGP [[cap:a.b]]')).toBe(false);
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(AR_ANSWER);
+      },
+    };
+    // an Arabic UI-locale composed message but the route decided 'en' from the question
+    await new WorkersAiProvider(
+      guardAssistantAi(
+        ai,
+        () => undefined,
+        () => undefined,
+        'en'
+      ),
+      GLM
+    ).complete({ ...req, messages: [{ role: 'user', content: 'ازاز؟' }] });
+    expect(sysOf(sent[0]!)).toContain('in English');
+    // Arabic question, Arabic answer: one call, answer kept
+    const sent2: Sent[] = [];
+    const ar: AiBinding = {
+      run: async (_m, i) => {
+        sent2.push(i);
+        return textReply(AR_ANSWER);
+      },
+    };
+    const r = await new WorkersAiProvider(
+      guardAssistantAi(
+        ar,
+        () => undefined,
+        () => undefined
+      ),
+      GLM
+    ).complete(req);
+    expect(sent2).toHaveLength(1);
+    expect(r.text).toBe(AR_ANSWER);
+    expect(sysOf(sent2[0]!)).toContain('ANSWER STYLE');
   });
 });

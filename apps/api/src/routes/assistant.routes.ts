@@ -38,6 +38,7 @@ import { hasRecentLogin, stepUpAppError, type SessionTurnCtx } from '../smart-la
 import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
 import { questionLocale } from '../smart-layer/ai-guard';
+import { tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import {
   FLAG,
@@ -104,7 +105,7 @@ async function engineFor(
   const user = getAuthUser(req);
   // The journal lives on the store's own Durable Object: a store not on its DO has no assistant (503, never a fallback).
   await storeSmartLayer(storeId);
-  const adapter = storeAdapter({ storeId, ...override });
+  const adapter = storeAdapter({ storeId, locale, ...override });
   if (!contractChecked) {
     const problems = checkAdapterContract(adapter);
     if (problems.length) throw new Error(`assistant adapter contract: ${problems.join('; ')}`);
@@ -221,7 +222,7 @@ assistantRoutes.post(
         success: true,
         data: {
           status: r.status,
-          segments: r.segments,
+          segments: tidyDanglingLeadIn(r.segments),
           previews: r.previews,
           turnId: r.turnId,
           approvals: approvalsOut(approvals),
