@@ -42,4 +42,12 @@ describe('delete dialog copy matches the Undo toast', () => {
       }
     });
   }
+
+  it('product dialog has no stray space before the question mark', () => {
+    const src = read('app/stores/[id]/products/_components/DeleteProductModal.tsx');
+    expect(src).not.toMatch(/<\/strong>\s*\{' '\}/);
+    expect(src).not.toMatch(/<\/strong> \{t\('messageAfter'\)\}/);
+    expect(en.products.list.deleteModal.messageAfter.startsWith('?')).toBe(true);
+    expect(ar.products.list.deleteModal.messageAfter.startsWith('؟')).toBe(true);
+  });
 });
