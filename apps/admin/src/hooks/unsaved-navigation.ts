@@ -33,3 +33,17 @@ export function confirmLeaveIfDirty(): Promise<boolean> {
   if (!getCopy) return Promise.resolve(true);
   return requestConfirm({ ...getCopy(), tone: 'danger' });
 }
+
+/**
+ * Run `proceed` once it is fine to leave. With nothing dirty it runs SYNCHRONOUSLY (same tick as the click, exactly
+ * as before the guard existed); with a dirty form it runs only after the merchant confirms.
+ */
+export function runIfLeaveConfirmed(proceed: () => void): void {
+  if (!hasUnsavedChanges()) {
+    proceed();
+    return;
+  }
+  void confirmLeaveIfDirty().then(ok => {
+    if (ok) proceed();
+  });
+}

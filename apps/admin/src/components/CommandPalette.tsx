@@ -13,7 +13,7 @@ import { useT } from '@/i18n/useT';
 import { apiGet } from '../lib/api';
 import { formatPrice } from '../lib/format';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
-import { confirmLeaveIfDirty } from '@/hooks/unsaved-navigation';
+import { runIfLeaveConfirmed } from '@/hooks/unsaved-navigation';
 
 /**
  * Global ⌘K / Ctrl+K command palette for the admin. Searches EVERY admin
@@ -245,9 +245,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
     (href: string) => {
       setOpen(false);
       // A dirty form on screen asks first (the palette navigates without an <a> click).
-      void confirmLeaveIfDirty().then(ok => {
-        if (ok) router.push(href);
-      });
+      runIfLeaveConfirmed(() => router.push(href));
     },
     [router]
   );
