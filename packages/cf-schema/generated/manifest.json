@@ -688,6 +688,12 @@
     },
     {
       "kind": "check",
+      "name": "billing_reminders_kind_check",
+      "table": "billing_reminders",
+      "disposition": "skipped: Ruling BILLING-REMINDERS-REBUILD-1: the allowed reminder kinds are validated in code (BILLING_REMINDER_KINDS in @ebda/shared), because widening a SQLite CHECK needs a destructive table rebuild; migration 0013 rebuilds billing_reminders once without it"
+    },
+    {
+      "kind": "check",
       "name": "store_page_revisions_status_check",
       "table": "store_page_revisions",
       "disposition": "store-do:store_page_revisions"
@@ -1363,12 +1369,6 @@
       "name": "trust_requests_granted_limit_check",
       "table": "trust_requests",
       "disposition": "d1:trust_requests"
-    },
-    {
-      "kind": "check",
-      "name": "billing_reminders_kind_check",
-      "table": "billing_reminders",
-      "disposition": "d1:billing_reminders"
     },
     {
       "kind": "index",

@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withProductionKindCheck } from '../helpers/billing-reminders-prod-shape';
 
 const h = vi.hoisted(() => ({
   suspend: null as null | ((id: string) => Promise<boolean>),
@@ -90,8 +91,6 @@ const files = fs
   .filter(f => f.endsWith('.sql'))
   .sort();
 const M10 = files.find(f => f.startsWith('0013_billing_reminders_grace_kinds'))!;
-const OLD_CHECK = `CHECK ("kind" IN ('d7', 'd3', 'd1', 'd0', 'suspended'))`;
-const NEW_CHECK_RE = /CHECK \("kind" IN \('d7', 'd3', 'd1', 'd0', 'suspended'[^)]*\)\)/;
 
 const STORE = '11111111-1111-4111-8111-111111111111';
 const SUB = 'sub-1';
@@ -105,7 +104,7 @@ function rig(migrated: boolean) {
   for (const f of files) {
     if (f === M10 && !migrated) continue;
     let sql = fs.readFileSync(new URL(f, DIR), 'utf8');
-    if (f.startsWith('0001_init') && !migrated) sql = sql.replace(NEW_CHECK_RE, OLD_CHECK);
+    if (f.startsWith('0001_init') && !migrated) sql = withProductionKindCheck(sql);
     db.exec(sql);
   }
   db.prepare(`INSERT INTO system_settings (id, key, value) VALUES ('c1', ?, '{}')`).run(

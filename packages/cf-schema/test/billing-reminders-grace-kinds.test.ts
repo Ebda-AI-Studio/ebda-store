@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { expectThrows, migrationFiles } from './helpers';
+import { withProductionKindCheck } from '../../../tests/helpers/billing-reminders-prod-shape';
 
 /**
  * Ruling BILL-NOTICE-1 (S2-13): on D1 a grace stage claim must not violate billing_reminders' CHECK, or the claim
@@ -9,8 +10,6 @@ import { expectThrows, migrationFiles } from './helpers';
  */
 const files = migrationFiles('platform');
 const M10 = files.find(f => f.endsWith('0013_billing_reminders_grace_kinds.sql'))!;
-const OLD_CHECK = `CHECK ("kind" IN ('d7', 'd3', 'd1', 'd0', 'suspended'))`;
-const NEW_CHECK_RE = /CHECK \("kind" IN \('d7', 'd3', 'd1', 'd0', 'suspended'[^)]*\)\)/;
 
 /** Production's D1: 0001 as it was applied (old CHECK) and every migration before 0013. */
 function production(): DatabaseSync {
@@ -18,7 +17,7 @@ function production(): DatabaseSync {
   db.exec('PRAGMA foreign_keys = ON');
   for (const f of files.filter(f => f < M10)) {
     let sql = fs.readFileSync(f, 'utf8');
-    if (f.endsWith('0001_init.sql')) sql = sql.replace(NEW_CHECK_RE, OLD_CHECK);
+    if (f.endsWith('0001_init.sql')) sql = withProductionKindCheck(sql);
     db.exec(sql);
   }
   db.exec(
@@ -80,7 +79,15 @@ describe('D1 0013: billing_reminders accepts the grace stages (BILL-NOTICE-1)', 
     expect(db.prepare(`SELECT status FROM store_subscriptions WHERE id='sub1'`).get()).toEqual({
       status: 'past_due',
     });
-    expectThrows(() => claim(db, 'bogus'), /CHECK constraint failed/);
+    // no database CHECK any more (Ruling BILLING-REMINDERS-REBUILD-1): the allowed kinds are held in code, not here
+    expect(
+      (
+        db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'billing_reminders'`).get() as {
+          sql: string;
+        }
+      ).sql
+    ).not.toMatch(/CHECK/i);
+    expect(claim(db, 'bogus').changes).toBe(1);
   });
 
   it('is idempotent and keeps the unique + store indexes', () => {

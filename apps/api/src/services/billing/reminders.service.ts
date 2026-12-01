@@ -9,6 +9,11 @@
  * job that missed days does not replay the older reminders.
  */
 import { prisma, withStore, type Prisma } from '@ebda/database';
+import {
+  BILLING_GRACE_REMINDER_KINDS,
+  BILLING_PAYMENT_REMINDER_KINDS,
+  BILLING_REMINDER_KINDS,
+} from '@ebda/shared';
 import { acrossBilling, d1All, d1Run, onD1 } from '../platform/billing-d1';
 import { config } from '../../config';
 import { getEntityStoreId } from '../../lib/definer';
@@ -31,7 +36,20 @@ import { isBillableStoreId } from './account.service';
 import { deliverBillingEffect, type BillingEffect } from './billing-notify';
 
 const DAY = 86_400_000;
-export type ReminderKind = 'd7' | 'd3' | 'd1' | 'd0';
+export type ReminderKind = (typeof BILLING_PAYMENT_REMINDER_KINDS)[number];
+
+/**
+ * A reminder kind outside the shared list is never written. There is no database CHECK on `billing_reminders.kind` any more
+ * (migration 0013, Ruling BILLING-REMINDERS-REBUILD-1), so this is the one place that holds the line: both writers call it before
+ * they insert, and tests/unit/billing-reminder-kinds.test.ts fails if it is skipped or if the writers use a kind it refuses.
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/billing-reminder-kinds.test.ts
+export function assertBillingReminderKind(kind: string): void {
+  if (!(BILLING_REMINDER_KINDS as readonly string[]).includes(kind))
+    throw new Error(
+      `billing reminder kind "${kind}" is not one of ${BILLING_REMINDER_KINDS.join(', ')}`
+    );
+}
 
 /** The due date a reminder counts down to (trial end, period end), or null. */
 export function reminderDueAt(sub: {
@@ -125,6 +143,7 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
     const dueAt = reminderDueAt(sub);
     const kind = dueAt ? reminderKindAt(dueAt, now) : null;
     if (!dueAt || !kind) return null;
+    assertBillingReminderKind(kind);
     const { count } = await tx.billingReminder.createMany({
       data: [{ storeId, subscriptionId, dueAt, kind }],
       skipDuplicates: true,
@@ -193,12 +212,13 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
  * and it is won BEFORE anything is sent (inside the transaction that takes the decision where there is one),
  * so a retry, a re-run or a second worker sends nothing twice. `dueAt` is the period end the grace counts from.
  */
-type GraceStage = 'grace_start' | 'grace_d1' | 'suspended';
+type GraceStage = (typeof BILLING_GRACE_REMINDER_KINDS)[number];
 
 export async function claimGraceStage(
   tx: Pick<typeof prisma, 'billingReminder'>,
   args: { storeId: string; subscriptionId: string; dueAt: Date; kind: GraceStage }
 ): Promise<boolean> {
+  assertBillingReminderKind(args.kind);
   const { count } = await tx.billingReminder.createMany({
     data: [args],
     skipDuplicates: true,
@@ -243,7 +263,7 @@ const RESEND_GIVE_UP_MS = 2 * DAY;
 export const RESEND_MAX_ATTEMPTS = 5;
 /** How long one worker holds a row it is re-sending. */
 const RESEND_LEASE_MS = 5 * 60_000;
-const GRACE_STAGES = ['grace_start', 'grace_d1', 'suspended'] as const;
+const GRACE_STAGES = BILLING_GRACE_REMINDER_KINDS;
 
 /**
  * Re-send every grace stage claimed but not confirmed sent (see `deliverGraceStage`). A lease (`notice_lease_until` +
