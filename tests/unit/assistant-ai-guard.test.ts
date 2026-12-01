@@ -78,7 +78,11 @@ const offStore = {
 };
 const classify = async () => ({ inScope: true, abuse: false, injection: false });
 
-async function engine(ai: AiBinding, read?: (...a: unknown[]) => Promise<unknown>) {
+async function engine(
+  ai: AiBinding,
+  read?: (...a: unknown[]) => Promise<unknown>,
+  deliveryRates?: (storeId: string) => Promise<never[]>
+) {
   const corpus = await helpCorpus();
   const doc = corpus.docs.find(d => d.locale === 'ar')!;
   const hit = {
@@ -95,7 +99,14 @@ async function engine(ai: AiBinding, read?: (...a: unknown[]) => Promise<unknown
     help: { kv: undefined, embed: undefined, vectors: undefined },
     controls: offStore,
     quota: { assert: async () => undefined, record: async () => undefined },
-    ...(read ? { tools: { read: read as never } } : {}),
+    ...(read || deliveryRates
+      ? {
+          tools: {
+            ...(read ? { read: read as never } : {}),
+            ...(deliveryRates ? { deliveryRates: deliveryRates as never } : {}),
+          },
+        }
+      : {}),
   });
   const mem = memoryStorage();
   return {
@@ -197,5 +208,92 @@ describe('assistant (storeAdapter + runTurn): Arabic questions are answered, an 
     );
     expect(plain(r)).not.toBe(MSG.emptyModel.ar);
     expect(r.status).toBe('answered');
+  });
+});
+
+const RATES = [
+  {
+    id: 'r1',
+    governorate: 'Cairo',
+    governorateAr: 'القاهرة',
+    area: 'Nasr City',
+    areaAr: 'مدينة نصر',
+    deliveryFee: 4550,
+    freeShippingThreshold: 100000,
+    isActive: true,
+  },
+];
+
+describe('assistant reply language + delivery grounding (storeAdapter + runTurn)', () => {
+  it("(e) a shipping-price question: the delivery_rates tool runs for THIS store and the Arabic answer carries the store's real fee, pointing at the shipping screen", async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        const msgs = i.messages as Array<{ role: string; content: string }>;
+        const tool = msgs.find(m => m.role === 'tool');
+        if (!tool) return toolReply('delivery_rates', {});
+        const fee = /"deliveryFeeEgp":"([\d.]+)"/.exec(tool.content)?.[1];
+        return textReply(
+          `سعر الشحن لمدينة نصر ${fee} جنيه. تغيّره من [[cap:shipping.zones-rates]] في جدول رسوم المناطق.`
+        );
+      },
+    };
+    const rates = vi.fn(async () => RATES as never[]);
+    const r = await runTurn(
+      await engine(ai, undefined, rates),
+      ctx('e'),
+      { text: 'إزاي أغيّر سعر الشحن؟' },
+      { classify }
+    );
+    expect(rates).toHaveBeenCalledWith(S);
+    expect(r.status).toBe('answered');
+    expect(plain(r)).toContain('45.5');
+    // the answer points at the real shipping screen, never at the policies page
+    expect(JSON.stringify(r.segments)).toContain('/shipping');
+    expect(JSON.stringify(r.segments)).not.toContain('policies');
+  });
+
+  it('(f) an Arabic question: every ANSWER call carries the Egyptian-Arabic instruction (the classifier does not)', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply('تقدر تضيف منتج جديد من صفحة المنتجات.');
+      },
+    };
+    const r = await runTurn(
+      await engine(ai),
+      ctx('f'),
+      { text: 'ازاي اضيف منتج جديد في المتجر؟' },
+      { classify }
+    );
+    expect(r.status).toBe('answered');
+    expect(sent.length).toBeGreaterThan(0);
+    for (const s of sent) {
+      const sys = (s.messages as Array<{ role: string; content: string }>)[0]!.content;
+      expect(sys).toContain('Egyptian Arabic');
+    }
+  });
+
+  it('(g) a model that keeps answering an Arabic question in English: ONE regenerate, then a FAILURE message in the engine (limited), the English text is never shown', async () => {
+    const sent: Sent[] = [];
+    const EN = 'You can add a new product from the Products page and press Save to publish it.';
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(EN);
+      },
+    };
+    const r = await runTurn(
+      await engine(ai),
+      ctx('g'),
+      { text: 'ازاي اضيف منتج جديد في المتجر؟' },
+      { classify }
+    );
+    expect(r.status).toBe('limited');
+    expect(plain(r)).toBe(MSG.emptyModel.ar);
+    expect(plain(r)).not.toContain('Products page');
+    expect(sent).toHaveLength(2);
   });
 });

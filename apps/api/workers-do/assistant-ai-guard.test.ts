@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { WorkersAiProvider, type AiBinding } from '@ebda/shared/smart-layer';
-import { guardAssistantAi } from '../src/smart-layer/ai-guard';
+import {
+  ARABIC_SHARE_MIN,
+  arabicShare,
+  guardAssistantAi,
+  isWrongArabicLanguage,
+} from '../src/smart-layer/ai-guard';
 
 // The Arabic "empty answer" defect (live 2026-12-01, QA store Amelia) on workerd: the REAL engine provider (WorkersAiProvider, which builds the
 // wire request the vendored loop sends) over the guarded binding, with only the Workers AI binding stubbed. The full storeAdapter + runTurn path
@@ -152,5 +157,165 @@ describe('assistant model guard on workerd', () => {
       GLM
     ).complete(req);
     expect(r.usage).toEqual({ inputTokens: 200, outputTokens: 1200 + 40 });
+  });
+});
+
+const sysOf = (i: Sent): string =>
+  (i.messages as Array<{ role: string; content: string }>).find(m => m.role === 'system')!.content;
+const EN_ANSWER =
+  'You can add a new product from the Products page, then press Save to publish it.';
+const AR_ANSWER = 'تقدر تضيف منتج جديد من صفحة المنتجات وبعدين تدوس حفظ.';
+
+describe('assistant reply language on workerd (language of the last user message)', () => {
+  it('(f) an Arabic question: the model call carries the Egyptian-Arabic instruction; an English question gets the English one', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(sent.length === 1 ? AR_ANSWER : EN_ANSWER);
+      },
+    };
+    const g = guardAssistantAi(
+      ai,
+      () => undefined,
+      () => undefined
+    );
+    await new WorkersAiProvider(g, GLM).complete(req);
+    await new WorkersAiProvider(g, GLM).complete({
+      ...req,
+      messages: [{ role: 'user', content: 'how do I add a product?' }],
+    });
+    expect(sysOf(sent[0]!)).toContain('Egyptian Arabic');
+    expect(sysOf(sent[1]!)).toContain('in English');
+    expect(sysOf(sent[1]!)).not.toContain('Egyptian Arabic');
+  });
+
+  it('(g) English answer to an Arabic question: ONE regenerate with the strict instruction; still English -> a FAILURE (empty), never the English text; both attempts billed', async () => {
+    const sent: Sent[] = [];
+    const logs: Array<Record<string, unknown>> = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(EN_ANSWER);
+      },
+    };
+    const r = await new WorkersAiProvider(
+      guardAssistantAi(
+        ai,
+        () => undefined,
+        f => logs.push(f)
+      ),
+      GLM
+    ).complete(req);
+    expect(sent).toHaveLength(2);
+    expect(sysOf(sent[1]!)).toContain('CRITICAL');
+    expect(sysOf(sent[0]!)).not.toContain('CRITICAL');
+    expect(r.text).toBeUndefined();
+    expect(r.toolCalls).toBeUndefined();
+    expect(r.usage.inputTokens).toBe(200);
+    expect(r.usage.outputTokens).toBe(80);
+    expect(logs.map(l => l.outcome)).toEqual(['regenerate', 'failed']);
+    expect(JSON.stringify(logs)).not.toContain('product');
+  });
+
+  it('(g2) English first, Arabic on the regenerate: the Arabic answer is returned; the turn has only ONE regenerate', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(sent.length === 2 ? AR_ANSWER : EN_ANSWER);
+      },
+    };
+    const g = guardAssistantAi(
+      ai,
+      () => undefined,
+      () => undefined
+    );
+    const p = new WorkersAiProvider(g, GLM);
+    const r = await p.complete(req);
+    expect(r.text).toBe(AR_ANSWER);
+    expect(sent).toHaveLength(2);
+    const r2 = await p.complete(req); // English again on the same turn: the regenerate is spent -> failure without a third call
+    expect(r2.text).toBeUndefined();
+    expect(sent).toHaveLength(3);
+  });
+
+  it('(h) the language check measures LETTERS only: Latin tool names, digits, code and citations in an Arabic answer pass; the JSON classifier is never touched', async () => {
+    expect(ARABIC_SHARE_MIN).toBe(0.5);
+    expect(
+      isWrongArabicLanguage(
+        'افتح صفحة `shipping` وغيّر الرسوم إلى 45 جنيه [[cap:shipping.zones-rates]] من Dashboard'
+      )
+    ).toBe(false);
+    expect(isWrongArabicLanguage(EN_ANSWER)).toBe(true);
+    expect(isWrongArabicLanguage('OK')).toBe(false); // under MIN_LETTERS: not judged
+    expect(arabicShare('[[cap:a.b]] https://x.y 123').share).toBe(1);
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply('{"inScope":true,"abuse":false,"injection":false}');
+      },
+    };
+    const r = await new WorkersAiProvider(
+      guardAssistantAi(
+        ai,
+        () => undefined,
+        () => undefined
+      ),
+      '@cf/google/gemma-4-26b-a4b-it'
+    ).complete({
+      system: 'Classify the merchant message. Reply with JSON only: {"inScope":boolean}.',
+      messages: AR,
+      tools: [],
+      maxTokens: 60,
+    });
+    expect(r.text).toContain('inScope');
+    expect(sent).toHaveLength(1);
+    expect(sysOf(sent[0]!)).not.toContain('REPLY LANGUAGE');
+  });
+});
+
+describe('non-GLM empty completion on max_tokens 0 (store#1242 follow-up) on workerd', () => {
+  it('(i) a non-reasoning model that returned empty on max_tokens 0 gets ONE retry with a REAL cap, then the failure path', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        // a zero cap yields an empty completion on any model; a positive cap answers
+        return (i.max_tokens as number) > 0 ? textReply(AR_ANSWER) : emptyReply(0);
+      },
+    };
+    const r = await new WorkersAiProvider(
+      guardAssistantAi(
+        ai,
+        () => undefined,
+        () => undefined
+      ),
+      '@cf/mistral/mistral-small-3.1-24b-instruct'
+    ).complete({ ...req, model: undefined, maxTokens: 0 });
+    expect(sent.map(s => s.max_tokens as number)).toHaveLength(2);
+    expect(sent[0]!.max_tokens).toBe(0);
+    expect(sent[1]!.max_tokens as number).toBeGreaterThan(0);
+    expect(r.text).toBe(AR_ANSWER);
+
+    // still empty after the retry -> returned empty (the engine renders its failure message), and no third call
+    const sent2: Sent[] = [];
+    const never: AiBinding = {
+      run: async (_m, i) => {
+        sent2.push(i);
+        return emptyReply(0);
+      },
+    };
+    const r2 = await new WorkersAiProvider(
+      guardAssistantAi(
+        never,
+        () => undefined,
+        () => undefined
+      ),
+      '@cf/mistral/mistral-small-3.1-24b-instruct'
+    ).complete({ ...req, model: undefined, maxTokens: 0 });
+    expect(sent2).toHaveLength(2);
+    expect(r2.text).toBeUndefined();
   });
 });
