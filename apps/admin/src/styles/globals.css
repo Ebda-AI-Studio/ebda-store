@@ -137,6 +137,17 @@
     max-inline-size: var(--ebda-page-reading);
   }
 
+  /* Single-screen shells (auth: a fixed-height viewport with no scroll) keep the fixed type sizes, so a wider window never pushes the submit
+     button under the cookie bar. The values are the minimums of the fluid clamps. */
+  .type-fixed {
+    --ebda-fluid-text-ui: 0.875rem;
+    --ebda-fluid-text-body: 1rem;
+    --ebda-fluid-text-title-sm: 1.125rem;
+    --ebda-fluid-text-title: 1.25rem;
+    --ebda-fluid-text-kpi: 1.5rem;
+    --ebda-fluid-text-display: 1.875rem;
+  }
+
   /* RTL support. Type is ONE family (IBM Plex Sans Arabic, Arabic + Latin: ruling DS-FONT-1), set on body below.
      Arabic needs more leading than Latin (the Tailwind defaults are 1.43 at text-sm, tight for Arabic marks and
      ascenders), so the scale's Arabic leading from components/ui/tokens.ts TYPE is applied here. No letter-spacing. */
