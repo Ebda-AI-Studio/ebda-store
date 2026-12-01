@@ -74,15 +74,17 @@ jobs:
         id: previous
         working-directory: apps/company
         run: node ../../scripts/ci/deploy-guard.mjs previous --name ebda-company
+      # www goes FIRST: if it fails, the apex Worker has not changed yet, so there is nothing to roll back. It is a separate
+      # Worker (no previous version to return to on its first deploy); its redirect is probed AFTER the guarded apex verify.
+      - name: Deploy www redirect Worker (www -> apex)
+        timeout-minutes: 10
+        working-directory: apps/company
+        run: npx wrangler deploy -c wrangler.www.jsonc
       - name: Deploy company Worker
         # Ruling DEPLOY-TIMEOUT-1: a hung wrangler/OpenNext R2 populate must fail the step, not hold the runner.
         timeout-minutes: 10
         working-directory: apps/company
         run: npx wrangler deploy
-      - name: Deploy www redirect Worker (www -> apex)
-        timeout-minutes: 10
-        working-directory: apps/company
-        run: npx wrangler deploy -c wrangler.www.jsonc
       - name: Verify the live host, roll back automatically if it is unhealthy
         # Ruling DEPLOY-SAFETY-2: poll 90s; any non-200 or 5xx -> wrangler rollback to the recorded
         # version, confirm it serves, fail the job.
@@ -94,7 +96,8 @@ jobs:
             --probe "https://ebdaaistudio.com/|200" --probe "https://ebdaaistudio.com/sitemap.xml|200" \
             --probe "https://ebdaaistudio.com/robots.txt|200" --probe "https://ebdaaistudio.com/.well-known/security.txt|200" \
             --rollback-probe "https://ebdaaistudio.com/|200"
-          # www is its own Worker (nothing to roll back to on a first deploy): it must 301 to the apex, path kept.
+      - name: Verify the www redirect (its own Worker; the apex is already verified healthy above)
+        run: |
           loc=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "https://www.ebdaaistudio.com/en/services/")
           [ "$loc" = "301 https://ebdaaistudio.com/en/services/" ] || { echo "::error::www redirect wrong: $loc"; exit 1; }
 

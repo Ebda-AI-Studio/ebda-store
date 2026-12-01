@@ -156,13 +156,22 @@ describe('company site pages', () => {
       const html = read(file);
       const hero = /<section class="hero">(.*?)<\/section>/s.exec(html)![1];
       const ol = /<ol class="ebda-journey"[^>]*>(.*?)<\/ol>/s.exec(hero)![1];
-      expect(ol.match(/<li /g)).toHaveLength(5);
+      expect(ol.match(/<li[ >]/g)).toHaveLength(5);
       expect(ol).toContain(first);
       expect(ol).toContain(last);
       expect(ol.match(/ebda-journey-tag/g)).toHaveLength(5);
       expect(ol.match(/ebda-journey-line/g)).toHaveLength(4);
       expect(hero).not.toMatch(/<img|<picture|<video/);
     }
+  });
+
+  it('the CSP has no style-src unsafe-inline, so no page ships an inline style attribute (the journey order is :nth-child)', () => {
+    const csp = /Content-Security-Policy: ([^\n]+)/.exec(read('_headers'))?.[1] ?? '';
+    expect(csp).toContain("style-src 'self'");
+    expect(csp).not.toMatch(/style-src[^;]*unsafe-inline/);
+    for (const f of walk(OUT).filter(x => x.endsWith('.html')))
+      expect(stripScripts(readFileSync(f, 'utf8')), f).not.toMatch(/\sstyle=/);
+    expect(read('site.css')).toMatch(/\.ebda-journey li:nth-child\(3\)\s*\{\s*--i:\s*2;/);
   });
 
   it('social links: bare official marks, once per page, only real profiles, accessible name, new tab with noopener, no X', () => {

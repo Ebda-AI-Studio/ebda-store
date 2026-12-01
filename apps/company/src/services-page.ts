@@ -6,7 +6,6 @@ export const SERVICES_PAGE = {
       title: 'الخدمات',
       desc: 'ذكاء اصطناعي وبرمجيات واستشارات من ابدأ ستوديو للذكاء الاصطناعي، وخدمات فريقنا بينفذها على الأرض: تسويق وتصميم وتنفيذ البيوت وتنظيم فعاليات.',
     },
-    eyebrow: 'الخدمات',
     h1: 'قولنا محتاج إيه، وفريقنا بينفذه',
     lead: 'ابدأ ستوديو للذكاء الاصطناعي فريق بيشتغل معاك. بنقدم خدمات الذكاء الاصطناعي والبرمجيات والاستشارات، وكمان خدمات بننفذها بنفسنا على الأرض: فعاليات وتسويق وتصميم وتنفيذ البيوت. البرامج اللي بنبنيها منتجات منفصلة، وليها مكانها.',
     coreH: 'الذكاء الاصطناعي والبرمجيات',
@@ -14,10 +13,6 @@ export const SERVICES_PAGE = {
     linesH: 'خدمات على الأرض',
     linesLead:
       'فريق بيجيلك، ويخطط وينفذ ويتابع معاك من أول مكالمة. كل خدمة لها صفحة، وتقدر تتواصل معنا منها مباشرة.',
-    cardCta: 'شوف الخدمة',
-    contactCta: 'احكيلنا عن شغلك',
-    /** The header's own CTA on a service page: short, so it fits the bar and the Menu's pinned pair (Ruling NAV-CTA-2). */
-    headerCta: 'كلّمنا',
   },
   en: {
     nav: 'Services',
@@ -25,7 +20,6 @@ export const SERVICES_PAGE = {
       title: 'Services',
       desc: 'AI, software and consulting from Ebda AI Studio, plus services our team delivers on the ground: marketing, home design and build, and events.',
     },
-    eyebrow: 'Services',
     h1: 'Tell us what you need, and our team does it',
     lead: 'Ebda AI Studio is a team that works with you. We deliver AI, software and consulting, and services we carry out ourselves on the ground: events, marketing, and home design and build. The software we build is a separate set of products, with its own place.',
     coreH: 'AI and software',
@@ -33,9 +27,6 @@ export const SERVICES_PAGE = {
     linesH: 'Services on the ground',
     linesLead:
       'A team that comes to you and plans, delivers and follows up from the first call. Each service has a page, and you can contact us from it.',
-    cardCta: 'See the service',
-    contactCta: 'Tell us about your work',
-    headerCta: 'Talk to us',
   },
 } as const;
 
@@ -44,31 +35,25 @@ export const LINE_UI = {
   ar: {
     back: 'كل الخدمات',
     whatH: 'بنعمل إيه',
-    pathH: undefined,
     howH: 'بنشتغل إزاي',
     whyH: 'ليه إحنا',
     faqH: 'أسئلة شائعة',
     faqLead: 'إجابات قصيرة على الأسئلة اللي بتتسأل كتير. لو سؤالك مش هنا، ابعتهولنا.',
-    contactH: 'تواصل معنا',
     nextH: 'بعد ما تبعت',
     illustrative: 'صورة توضيحية',
     contactCta: 'ابعتلنا رسالة',
     emailLead: 'أو راسلنا على',
-    eyebrow: 'خدمة من ابدأ ستوديو للذكاء الاصطناعي',
   },
   en: {
     back: 'All services',
     whatH: 'What we do',
-    pathH: undefined,
     howH: 'How we work',
     whyH: 'Why us',
     faqH: 'Frequently asked questions',
     faqLead: 'Short answers to the questions we hear most. If yours is not here, send it to us.',
-    contactH: 'Contact us',
     nextH: 'What happens next',
     illustrative: 'Illustrative image',
     contactCta: 'Send us a message',
     emailLead: 'Or write to',
-    eyebrow: 'A service of Ebda AI Studio',
   },
 } as const;

@@ -890,7 +890,22 @@ details p {
 /* System journey hero (v2.1): 4-5 hairline cards on the cream canvas joined by thin gold lines, lighting up in sequence (silver = in progress, gold = done).
    An <ol> with real text. Order follows `dir` (right to left in ar, left to right in en); stacks vertically under 640px with a vertical gold line.
    Transform and opacity only, 300ms per step, plays once; add `data-paused` on the <ol> until it is in view; reduced motion = static, fully lit.
-   Each <li> sets `style="--i:N"` (0-based). No glow, no gradient, no device frame, no photo. */
+   Step order comes from `:nth-child` (no inline style: the CSP has no style-src 'unsafe-inline'). No glow, no gradient, no device frame, no photo. */
+.ebda-journey li:nth-child(2) {
+  --i: 1;
+}
+.ebda-journey li:nth-child(3) {
+  --i: 2;
+}
+.ebda-journey li:nth-child(4) {
+  --i: 3;
+}
+.ebda-journey li:nth-child(5) {
+  --i: 4;
+}
+.ebda-journey li:nth-child(6) {
+  --i: 5;
+}
 .ebda-journey {
   --step: 300ms;
   list-style: none;

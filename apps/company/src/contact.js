@@ -110,7 +110,8 @@
           });
       })
       .then(function (r) {
-        if (r.res.ok && r.j && r.j.success) {
+        // A 2xx is a delivered enquiry: an unreadable body must not read as a failure (that invites a duplicate send).
+        if (r.res.ok && !(r.j && r.j.success === false)) {
           form.hidden = true;
           live.innerHTML = '';
           var h = document.createElement('h2');

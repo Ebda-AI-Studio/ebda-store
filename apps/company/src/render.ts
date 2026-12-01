@@ -137,7 +137,7 @@ function journey(l: Locale): string {
   const li = h.steps
     .map(
       (st, i) =>
-        `<li style="--i:${i}">${JOURNEY_ICONS[i]}<span class="ebda-journey-tag">${esc(st.tag)}</span><span class="ebda-journey-text">${esc(st.text)}</span><span data-state>${esc(h.done)}</span>${i < h.steps.length - 1 ? '<span class="ebda-journey-line" aria-hidden="true"></span>' : ''}</li>`
+        `<li>${JOURNEY_ICONS[i]}<span class="ebda-journey-tag">${esc(st.tag)}</span><span class="ebda-journey-text">${esc(st.text)}</span><span data-state>${esc(h.done)}</span>${i < h.steps.length - 1 ? '<span class="ebda-journey-line" aria-hidden="true"></span>' : ''}</li>`
     )
     .join('');
   return `<ol class="ebda-journey" aria-label="${esc(h.label)}">${li}</ol>`;
