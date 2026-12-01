@@ -2,8 +2,10 @@
 // Mechanical slop guards with a baseline that can only shrink (os/standard/pr-quality.md).
 //   rules: no-any | no-console | todo-no-issue | emoji-copy | duplicate-helper | unused-export
 // Every violation gets a stable id (rule|file|content-hash, NOT a line number). The baseline is the set of ids that existed when
-// the guard was adopted. A PR fails when it adds an id the baseline lacks, and ALSO when the baseline holds an id that no longer
-// exists (a fixed violation must leave the baseline in the same PR, so its slot cannot be reused by a later regression).
+// the guard was adopted. A PR fails when it adds an id the baseline lacks. Ruling RATCHET-ADDONLY-1: a STALE baseline id (a violation that
+// no longer exists) is only a notice on a PR; it fails with --strict-stale (or RATCHET_STRICT_STALE=1), which the nightly baseline-shrink job
+// runs before it rewrites the baseline with --update. In --base-root mode the PR's own copy of the baseline is no longer judged: the PR's
+// ACTUAL violations are judged against the BASE branch's baseline, so a PR can neither be failed by, nor hide behind, its own baseline edits.
 //   node slop-guard.mjs [--root DIR] [--config FILE] [--baseline FILE] [--update] [--list]
 //   --update  rewrite the baseline to the current set; REFUSES when that would add an id
 //   --base-root DIR  (CI) DIR is a checkout of the BASE branch. The guard code runs from DIR, the PR is only scanned (--root). The ratchet is
@@ -24,10 +26,12 @@
 //   violations count again.   Inline escape on the same or previous line:  pq-allow(rule): reason
 //   duplicate-helper has its own narrow escape (Ruling SLOP-TWIN-1): `// pq-allow(duplicate-helper): twin of <path>` above BOTH copies, each pointing at the
 //   other; honoured only while the twin file exists, has the same function with an identical body, and points back.
-import { readFileSync, readdirSync, lstatSync, existsSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, lstatSync, existsSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, relative, resolve, sep, isAbsolute, posix } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 
 export const RULES = ['no-any', 'no-console', 'todo-no-issue', 'emoji-copy', 'duplicate-helper', 'unused-export'];
 const CODE = /\.(?:[cm]?[jt]sx?)$/;
@@ -112,7 +116,7 @@ function functions(text) {
   return allFunctions(text).filter((f) => f.len >= 160 && f.nlines >= 5 && !FRAMEWORK.has(f.name));
 }
 
-export function scan({ root, config = {}, baseRoot = null }) {
+export function scan({ root, config = {}, baseRoot = null, upstream = fetchUpstream, exemption = null }) {
   const roots = config.roots ?? ['apps', 'packages', 'src'];
   const fw = new Set([...FRAMEWORK, ...(config.frameworkExports ?? [])]);
   const viol = new Map(); // id -> description
@@ -160,8 +164,9 @@ export function scan({ root, config = {}, baseRoot = null }) {
     }
   }
 
-  const waived = vendoredExemption(root, config, baseRoot);
+  const waived = exemption ?? vendoredExemption(root, config, baseRoot, upstream);
   if (waived.dir) {
+    if (waived.note) console.log(`slop-guard: ${waived.note}`);
     for (const id of [...viol.keys()]) if (id.startsWith('unused-export|') && id.split('|')[1].startsWith(`${waived.dir}/`)) viol.delete(id);
   } else if ((config.ruleExemptions ?? []).length) {
     console.error(`slop-guard: the ruleExemptions entry is OFF (${waived.why}); the findings count`);
@@ -265,19 +270,24 @@ const inside = (parent, child) => child === parent || child.startsWith(parent.en
 /**
  * `baseRoot` (CI and the pre-push hook pass --base-root): the exemption is only trusted while the PR's foundation.lock.json is BYTE-IDENTICAL to the base
  * branch's. The lock is data the PR controls; read from the PR root alone, a PR could edit the lock and the vendored files together and waive its own
- * code. A real foundation bump therefore does not get the waiver on its own PR (its new vendored exports must be justified inline or land after the lock
- * is on the base), which is the conservative side. No base lock = nothing to trust = no exemption.
+ * code. No base lock = nothing to trust = no exemption. A lock that DIFFERS is trusted only through verifyBump (Ruling SLOP-VENDORED-2, below): the
+ * lock's tag must exist in the public foundation repo and every vendored byte must equal that tag's file, so the PR author controls nothing it is
+ * judged by. `upstream(tag)` is injectable so tests need no network.
  */
-export function vendoredExemption(root, config = {}, baseRoot = null) {
+export function vendoredExemption(root, config = {}, baseRoot = null, upstream = fetchUpstream) {
   const entries = config.ruleExemptions ?? [];
   if (entries.length === 0) return { dir: null, why: 'none configured' };
   const lockPath = join(root, 'foundation.lock.json');
   if (!existsSync(lockPath)) return { dir: null, why: 'no foundation.lock.json' };
+  let note = '';
   if (baseRoot) {
     const baseLock = join(baseRoot, 'foundation.lock.json');
     if (!existsSync(baseLock)) return { dir: null, why: 'the base branch has no foundation.lock.json to trust' };
     if (!readFileSync(baseLock).equals(readFileSync(lockPath))) {
-      return { dir: null, why: "foundation.lock.json differs from the base branch's (the lock is PR-controlled; a bump gets no waiver on its own PR)" };
+      // Ruling SLOP-VENDORED-2: a changed lock is trusted only as a genuine foundation bump, proven against the foundation repo, never against the PR's own lock
+      const v = verifyBump(baseLock, lockPath, upstream);
+      if (!v.ok) return { dir: null, why: `foundation.lock.json differs from the base branch's and is not a verified foundation bump (${v.why})` };
+      note = v.note;
     }
   }
   let lock;
@@ -305,7 +315,123 @@ export function vendoredExemption(root, config = {}, baseRoot = null) {
     if (!existsSync(p) || lstatSync(p).isSymbolicLink() || sha256(readFileSync(p)) !== want) return { dir: null, why: `${rel} does not byte-match the lock` };
   }
   for (const f of filesUnder(root, lock.dir)) if (!(f in (lock.files ?? {}))) return { dir: null, why: `${f} is not in the lock` };
-  return { dir: lock.dir, why: '' };
+  return { dir: lock.dir, why: '', note };
+}
+
+// ---- Ruling SLOP-VENDORED-2: a genuine foundation bump keeps the waiver -------------------------------------------------------------------------
+export const FOUNDATION_REMOTE = 'https://github.com/Ebda-AI-Studio/ebda-foundation.git';
+export const FOUNDATION_DEFAULT_BRANCH = 'main';
+const TAG_RE = /^v\d+\.\d+\.\d+$/;
+const UPSTREAM_PATHS = ['packages/foundation', 'vectors', 'legal', 'ops', 'parity'];
+/** -1 / 0 / 1 comparing two vX.Y.Z tags numerically (the caller has already matched TAG_RE) */
+export const cmpTag = (a, b) => {
+  const [x, y] = [a, b].map((t) => t.slice(1).split('.').map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return 0;
+};
+const firstLine = (e) => String(e?.stderr || e?.message || e).trim().split('\n')[0].slice(0, 200);
+const upstreamCache = new Map();
+
+/**
+ * Default upstream resolver: the foundation repo at `tag`, fetched from github.com (public, no token). Returns
+ * { commit, onDefaultBranch, files: Map<repo path, Buffer> } for the paths a vendor sync reads, or THROWS (the caller turns every throw into
+ * "waiver off": fail closed). Two throwaway repos in a temp dir: a blobless one (history only) proves the tag's commit is reachable from the default
+ * branch; a depth-1 one reads the file bytes. Nothing from the fetched tree is executed. A tag name is matched against TAG_RE before it reaches git.
+ */
+export function fetchUpstream(tag, opts = {}) {
+  // `opts` is a test seam (a local bare repo as the remote, a hook between the two fetches); the CLI never passes it, so CI always uses the github.com remote over https
+  const { remote = FOUNDATION_REMOTE, protocol = 'https', afterDataFetch = null, cache = upstreamCache } = opts;
+  if (!TAG_RE.test(tag)) throw new Error(`tag ${JSON.stringify(tag)} is not vX.Y.Z`);
+  if (cache.has(tag)) return cache.get(tag);
+  const tmp = mkdtempSync(join(tmpdir(), 'pq-upstream-'));
+  const git = (cwd, args, opts = {}) => execFileSync('git', ['-c', 'credential.helper=', '-c', 'protocol.allow=never', '-c', `protocol.${protocol}.allow=always`, '-C', cwd, ...args],
+    { encoding: opts.buf ? 'buffer' : 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' }, ...opts.exec });
+  try {
+    const hist = join(tmp, 'hist');
+    const data = join(tmp, 'data');
+    execFileSync('git', ['init', '-q', hist]); execFileSync('git', ['init', '-q', data]);
+    const ref = `refs/tags/${tag}`;
+    try { git(data, ['fetch', '-q', '--depth', '1', '--no-tags', remote, `+${ref}:${ref}`]); }
+    catch (e) { // only git's own "no such ref" answer means the tag is absent; any other failure is the network and is reported as such
+      if (/couldn't find remote ref/i.test(String(e?.stderr))) { const err = new Error(`tag ${tag} not found`); err.code = 'NO_TAG'; throw err; }
+      throw e;
+    }
+    const commit = git(data, ['rev-parse', `${ref}^{commit}`]).trim();
+    if (afterDataFetch) afterDataFetch();
+    git(hist, ['fetch', '-q', '--filter=blob:none', '--no-tags', remote, `+refs/heads/${FOUNDATION_DEFAULT_BRANCH}:refs/remotes/origin/${FOUNDATION_DEFAULT_BRANCH}`, `+${ref}:${ref}`]);
+    if (git(hist, ['rev-parse', `${ref}^{commit}`]).trim() !== commit) throw new Error('the tag moved between the two fetches');
+    let onDefaultBranch = true;
+    try { git(hist, ['merge-base', '--is-ancestor', commit, `refs/remotes/origin/${FOUNDATION_DEFAULT_BRANCH}`]); } catch { onDefaultBranch = false; }
+    const files = new Map();
+    for (const line of git(data, ['ls-tree', '-r', '-z', '--full-tree', commit, '--', ...UPSTREAM_PATHS]).split('\0').filter(Boolean)) {
+      const m = /^(\d{6}) blob ([0-9a-f]{40})\t(.+)$/s.exec(line);
+      if (!m || m[1] === '120000') throw new Error(`unexpected tree entry in the foundation at ${tag}`); // a symlink or submodule: refuse
+      files.set(m[3], git(data, ['cat-file', 'blob', m[2]], { buf: true }));
+    }
+    const up = { commit, onDefaultBranch, files };
+    cache.set(tag, up);
+    return up;
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+}
+
+/**
+ * What `ebda-foundation sync` (lib/foundation.mjs) would have written into a consumer, as consumer path -> sha256, computed from the upstream tree alone.
+ * Mirrors sync(): package.json is rewritten (no "type", foundationCommit, exports minus ./src/), packages/foundation/src minus tests, vectors/, legal/ go under
+ * `dir`; ops scripts are flat files from ops/ under `opsDir` (the lock decides WHICH of them, each must exist upstream); parity/foundation-parity.test.ts is `parity`.
+ */
+export function expectedVendored(up, lock) {
+  const out = new Map();
+  const get = (p) => { const b = up.files.get(p); if (!b) throw new Error(`${p} does not exist in the foundation at ${lock.tag}`); return b; };
+  const { type: _type, ...pkg } = JSON.parse(get('packages/foundation/package.json').toString('utf8'));
+  const exp = Object.fromEntries(Object.entries(pkg.exports).map(([k, v]) => [k, v.replace('./src/', './')]));
+  out.set(`${lock.dir}/package.json`, sha256(Buffer.from(JSON.stringify({ ...pkg, foundationCommit: up.commit, exports: exp }, null, 2) + '\n')));
+  for (const [p, buf] of up.files) {
+    if (p.startsWith('packages/foundation/src/') && !/\.test\.tsx?$/.test(p)) out.set(`${lock.dir}/${p.slice('packages/foundation/src/'.length)}`, sha256(buf));
+    else if (p.startsWith('vectors/') || p.startsWith('legal/')) out.set(`${lock.dir}/${p}`, sha256(buf));
+  }
+  if (lock.opsDir) for (const k of Object.keys(lock.files)) if (k.startsWith(`${lock.opsDir}/`)) {
+    const name = k.slice(lock.opsDir.length + 1);
+    if (name.includes('/')) throw new Error(`ops entry ${k} is not a flat file`);
+    out.set(k, sha256(get(`ops/${name}`)));
+  }
+  out.set(lock.parity, sha256(get('parity/foundation-parity.test.ts')));
+  return out;
+}
+
+/**
+ * Ruling SLOP-VENDORED-2. A PR whose foundation.lock.json differs from the base's keeps the unused-export waiver for the vendored folder only when ALL hold,
+ * each judged from the BASE lock and the public foundation repo (never from the PR's own lock alone):
+ *  a. the lock names a vX.Y.Z tag that exists upstream (`upstream(tag)` resolves it); any failure to resolve = off (fail closed);
+ *  b. the tag's commit is the lock's commit and is reachable from the foundation default branch;
+ *  c. the tag is not older than the base lock's tag (no downgrade);
+ *  d. dir, parity and opsDir are the base lock's (the PR cannot repoint the waived folder);
+ *  e. the lock names exactly the files a sync of that tag writes, each with the sha256 of the upstream file (package.json: of the rewritten file): no file
+ *     the foundation lacks, none missing. The caller then still checks the bytes on disk against the lock and that nothing under dir is outside it.
+ * Only rule and folder of the config entry are waived, as before. Returns { ok, why, note }.
+ */
+export function verifyBump(baseLockPath, lockPath, upstream = fetchUpstream) {
+  const no = (why) => ({ ok: false, why });
+  let base; let lock;
+  try { base = readJsonRegular(baseLockPath); lock = readJsonRegular(lockPath); } catch (e) { return no(String(e.message)); }
+  if (!TAG_RE.test(base?.tag ?? '')) return no('the base lock has no vX.Y.Z tag to compare with');
+  if (!TAG_RE.test(lock?.tag ?? '')) return no(`the lock tag ${JSON.stringify(lock?.tag)} is not vX.Y.Z`);
+  if (cmpTag(lock.tag, base.tag) < 0) return no(`downgrade ${base.tag} -> ${lock.tag}`);
+  for (const k of ['dir', 'parity', 'opsDir']) if (lock[k] !== base[k]) return no(`lock "${k}" changed from the base's (${JSON.stringify(base[k])} -> ${JSON.stringify(lock[k])})`);
+  if (!/^[0-9a-f]{40}$/.test(lock.commit ?? '')) return no('the lock commit is not a 40-hex sha');
+  const files = lock.files;
+  if (!files || typeof files !== 'object' || Array.isArray(files) || Object.values(files).some((v) => typeof v !== 'string')) return no('the lock "files" is not a path -> sha256 map');
+  let up;
+  try { up = upstream(lock.tag); } catch (e) { return no(e?.code === 'NO_TAG' ? `tag ${lock.tag} does not exist in the foundation repo` : `the foundation repo could not be reached or read: ${firstLine(e)}`); }
+  if (!up || up.commit !== lock.commit) return no(`lock commit ${lock.commit.slice(0, 9)} is not the foundation's ${lock.tag} commit ${String(up?.commit).slice(0, 9)}`);
+  if (up.onDefaultBranch !== true) return no(`${lock.tag} is not reachable from the foundation ${FOUNDATION_DEFAULT_BRANCH} branch`);
+  let want;
+  try { want = expectedVendored(up, lock); } catch (e) { return no(firstLine(e)); }
+  for (const [p, h256] of want) {
+    if (!(p in files)) return no(`${p} is missing from the lock`);
+    if (files[p] !== h256) return no(`${p} does not match the foundation at ${lock.tag}`);
+  }
+  for (const p of Object.keys(files)) if (!want.has(p)) return no(`${p} is in the lock but not in the foundation at ${lock.tag}`);
+  return { ok: true, why: '', note: `foundation bump ${base.tag} -> ${lock.tag} verified against the foundation repo (${up.commit.slice(0, 9)}, ${want.size} files); the vendored unused-export waiver stays on` };
 }
 
 export function compare(current, baselineIds) {
@@ -325,16 +451,19 @@ function main() {
   const cfgPath = arg('--config', join(root, '.pr-quality.json'));
   const config = (baseRoot && readCfg(baseRoot)) || (existsSync(cfgPath) ? readJsonRegular(cfgPath) : {});
   const basePath = arg('--baseline', join(root, config.baseline ?? '.pr-quality-baseline.json'));
-  const current = scan({ root, config, baseRoot });
+  // the exemption is judged ONCE per run (a hung network must not cost the 120 s fetch timeouts twice); scan and the baseline filter share the result
+  const exemption = vendoredExemption(root, config, baseRoot);
+  const current = scan({ root, config, baseRoot, exemption });
   if (a.includes('--list')) { for (const d of current.values()) console.log(d); console.log(`${current.size} violation(s)`); return; }
   // SLOP-VENDORED-1: ids the active exemption waives are ignored on BOTH sides (an old baseline entry for a waived vendored export is
   // neither "fixed but still listed" nor needed), so the exemption never forces every later PR to rewrite the baseline.
-  const waivedDir = vendoredExemption(root, config, baseRoot).dir;
+  const waivedDir = exemption.dir;
   const waivedId = (id) => !!waivedDir && id.startsWith('unused-export|') && id.split('|')[1].startsWith(`${waivedDir}/`);
   const rawBaseline = existsSync(basePath) ? readJsonRegular(basePath).ids ?? [] : null;
   const baseline = rawBaseline === null ? null : rawBaseline.filter((id) => !waivedId(id));
   if (baseline === null && !a.includes('--update')) { console.error(`slop-guard: no baseline at ${basePath}; create it once with --update --init`); process.exit(1); }
   const { added, stale } = compare(current, baseline ?? []);
+  const strictStale = a.includes('--strict-stale') || process.env.RATCHET_STRICT_STALE === '1';
   if (a.includes('--update')) {
     if (added.length && !(baseline === null && a.includes('--init'))) { console.error(`slop-guard: refusing to update: ${added.length} NEW violation(s) would enter the baseline (it can only shrink):`); for (const id of added) console.error(`  ${current.get(id)}`); process.exit(1); }
     writeFileSync(basePath, JSON.stringify({ note: 'ids of known violations; may only shrink (ci/pr-quality/slop-guard.mjs)', ids: [...current.keys()].sort() }, null, 1) + '\n');
@@ -343,7 +472,10 @@ function main() {
   }
   let bad = 0;
   for (const id of added) { console.error(`slop-guard: NEW ${current.get(id)}`); bad++; }
-  for (const id of stale) { console.error(`slop-guard: FIXED but still in the baseline: ${id}  (run: node ${relative(root, process.argv[1])} --update)`); bad++; }
+  for (const id of stale) {
+    if (strictStale) { console.error(`slop-guard: FIXED but still in the baseline: ${id}  (run: node ${relative(root, process.argv[1])} --update)`); bad++; }
+    else console.log(`slop-guard: notice: FIXED but still in the baseline (the nightly baseline-shrink job removes it): ${id}`);
+  }
   if (baseRoot) {
     const bpRel = config.baseline ?? '.pr-quality-baseline.json';
     const bp = join(baseRoot, bpRel);
@@ -354,7 +486,8 @@ function main() {
     const unchanged = (id) => { const src = mb && sourceOfId(id, mb); return MB.has(id) && !!src && !mb.touched.has(src); };
     if (existsSync(bp)) {
       const B = new Set((readJsonRegular(bp).ids ?? []).filter((id) => !waivedId(id)));
-      for (const id of baseline ?? []) if (!B.has(id) && !unchanged(id)) { console.error(`slop-guard: the PR baseline holds an id the base branch's does not (it can only shrink): ${id}`); bad++; }
+      // RATCHET-ADDONLY-1: the PR's own baseline copy is not judged. An id it holds that the base lacks is harmless unless it is a real
+      // current violation, and that case is the NEW-vs-base check below (it fails there with the same merge-base exception).
       for (const id of current.keys()) if (!B.has(id) && !unchanged(id)) { console.error(`slop-guard: NEW vs the base branch's baseline: ${current.get(id)}`); bad++; }
     }
     for (const g of eslintGrowth(root, baseRoot, config.roots, mb)) { console.error(`slop-guard: eslint suppressions grew vs the base branch (they can only shrink): ${g}`); bad++; }

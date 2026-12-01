@@ -27,6 +27,7 @@ import {
   runAsMerchant,
   type MerchantGate,
 } from '../../mcp/run-as-merchant';
+import { assertRecentLogin } from '../step-up';
 
 // ---- one declaration -> the zod schema and the JSON schema the model sees --------------------------------------------------------------------
 type Field = { z: ZodTypeAny; js: Record<string, unknown> };
@@ -142,6 +143,8 @@ type ChangeDef<A> = {
   money?: boolean;
   deletes?: boolean;
   messagesCustomers?: boolean;
+  /** TEN-4: the tool's HTTP twin runs `requireRecentLogin` (or it moves money out / changes who has access): a stale or missing sign-in refuses at preview, confirm and apply. */
+  stepUp?: true;
   /** The SAME permission/roles/feature the admin route demands. */
   gate: Pick<MerchantGate, 'permission' | 'roles' | 'feature'>;
   audit: { action: string; resourceType: string; resourceId?: (a: A) => string | undefined };
@@ -173,6 +176,9 @@ export const row = (ar: string, en: string, before: unknown, after: unknown): Pr
 });
 
 const gates = new WeakMap<object, (ctx: TurnCtx) => Promise<void>>();
+const stepUps = new WeakSet<object>();
+/** True when the tool demands a recent interactive sign-in (the confirm / apply / undo routes check it before touching an approval). */
+export const needsStepUp = (tool: ToolSpec): boolean => stepUps.has(tool);
 /** The merchant's own RBAC + plan gate of a change tool, runnable without building a preview (the confirm route re-checks it so a role downgrade between preview and press is logged as `rejected:permission`). */
 export const gateOf = (tool: ToolSpec): ((ctx: TurnCtx) => Promise<void>) | undefined =>
   gates.get(tool);
@@ -201,6 +207,7 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
     ...(d.refs ? { refs: d.refs } : {}),
     async preview(ctx, a) {
       await assertMerchantMay(gate(ctx)); // a merchant who may not do this never gets a card for it
+      if (d.stepUp) assertRecentLogin(ctx);
       const st = await readState(ctx, a);
       const x = await d.describe(ctx, a, st);
       // An undo that cannot pass its own tool's validation is a card that lies ("you can undo this"): refuse it now. (A create tool's inverse needs the new id, so
@@ -227,6 +234,7 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
       };
     },
     async apply(ctx, a, draft) {
+      if (d.stepUp) assertRecentLogin(ctx); // defence in depth: the routes check first, but nothing may reach the service on a stale sign-in
       try {
         const result = await runAsMerchant(
           {
@@ -263,6 +271,7 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
       : {}),
   };
   gates.set(spec, ctx => assertMerchantMay(gate(ctx)));
+  if (d.stepUp) stepUps.add(spec);
   registered.set(d.name, {
     args: d.schema.args as ToolSpec['args'],
     etag: async (ctx, args) => etagOf(await readState(ctx, args as A)),

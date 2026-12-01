@@ -18,7 +18,7 @@
  */
 import { getCached, invalidateCached } from './public-cache';
 import { lookupStore, type StoreStatusName } from './definer';
-import { isReservedSlug, storeHost } from '@ebda/shared';
+import { isLegacyReservedSlug, storeHost } from '@ebda/shared';
 
 /** One minute: the KV floor, and the NZ-D1 residual. Positive and negative entries share it. */
 export const DIRECTORY_TTL_SECONDS = 60;
@@ -63,7 +63,7 @@ export async function lookupStoreCached(
     fill = { id: match.id };
   } else if (match.slug) {
     const slug = match.slug.toLowerCase();
-    if (!SLUG_RE.test(slug) || isReservedSlug(slug)) return null;
+    if (!SLUG_RE.test(slug) || isLegacyReservedSlug(slug)) return null;
     kind = 'slug';
     value = slug;
     fill = { slug };

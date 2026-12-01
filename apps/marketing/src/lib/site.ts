@@ -1,5 +1,4 @@
 import { BRAND, BRAND_STORE_APP_URL, BRAND_MARKETING_URL } from '@ebda/shared/brand';
-import { serviceLinesPublished } from './service-lines';
 
 export type Locale = 'ar' | 'en';
 export const LOCALES: readonly Locale[] = ['ar', 'en'] as const;
@@ -49,6 +48,7 @@ export const LEGAL_EXTRA_SLUGS = [
   'legal/whatsapp-privacy',
   'legal/whatsapp-dpa',
   'refund',
+  'cookies',
 ] as const;
 export type LegalExtraSlug = (typeof LEGAL_EXTRA_SLUGS)[number];
 export const COMPARE_SLUGS = [
@@ -66,16 +66,8 @@ export type ForSlug = (typeof FOR_SLUGS)[number];
 export type ForPage = `for/${ForSlug}`;
 export const FOR_PAGES: readonly ForPage[] = FOR_SLUGS.map(s => `for/${s}` as const);
 export type ComparePage = `compare/${CompareSlug}`;
-/** The Services index and the three service-line pages (Ruling SERVICES-IA-1). They are in SITE_PAGES (so the sitemap) only when published (lib/service-lines.ts). */
-export type ServiceLinePage = `services/${'marketing' | 'design' | 'events'}`;
-export const SERVICE_PAGES: readonly (ServiceLinePage | 'services')[] = [
-  'services',
-  ...BRAND.serviceLines.map(l => `services/${l.id}` as const),
-];
 export type PageSlug =
   | ''
-  | 'services'
-  | ServiceLinePage
   | 'about'
   | 'contact'
   | 'credits'
@@ -101,7 +93,6 @@ export const SITE_PAGES = [
   'whatsapp',
   ...COMPARE_PAGES,
   ...FOR_PAGES,
-  ...(serviceLinesPublished() ? SERVICE_PAGES : []),
   'about',
   'contact',
   'credits',
@@ -120,18 +111,15 @@ export function pagePath(locale: Locale, page: PageSlug): string {
 export const absoluteUrl = (p: string) =>
   `${SITE_URL}${p === '/' ? '/' : p + '/'}`.replace(/\/\/$/, '/');
 
-/** Section ids, in page order. Ruling MKT-1 (2026-10-14): the hero is rendered by Home itself. Ruling MKT-14
- *  (Ahmad, 2026-10-14; it reversed MKT-1's looks-first order): the story scroll first (the four steps, shown
- *  once, the Dahab look building itself), then the looks to use, the live 3D product page (MKT-2), payments,
- *  features, pricing, FAQ, close. The studio story lives on /about, not on the home page. */
+/** Section ids of /store, in page order (approved audit S3, 2026-11-30): hero + fact strip are rendered by
+ *  Home itself, then how it works (the story: the Dahab store assembling in an iPhone, Ruling STORE-IPHONE-1), the templates, everything to sell
+ *  (features + capabilities), the AI band, the 3D product page, pricing, FAQ, close. */
 export const SECTION_ORDER = [
   'story',
   'looks',
-  'model3d',
-  'payments',
   'features',
   'ainative',
-  'capabilities',
+  'model3d',
   'pricing',
   'faq',
   'start',

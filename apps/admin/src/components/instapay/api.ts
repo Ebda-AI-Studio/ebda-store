@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../lib/api';
+import { requestStepUp } from '../../lib/step-up';
+import { isImpersonationSession } from '../../lib/token-claims';
 
 export interface ReceiptApiError {
   code: string;
@@ -34,7 +36,23 @@ export async function postMultipart<T>(
   form: FormData
 ): Promise<{ data: T | null; error: ReceiptApiError | null }> {
   try {
-    const res = await apiFetch(endpoint, { method: 'POST', body: form });
+    const startedAt = Date.now();
+    let res = await apiFetch(endpoint, { method: 'POST', body: form });
+    // TEN-4 / STEP-UP-KEEP-SESSION-1: a stale sign-in answers 403 STEP_UP_REQUIRED. apiRequest handles that for JSON, but a
+    // multipart call goes through apiFetch, so confirm in place here and resend the SAME FormData once (it is reusable).
+    // A "view as" session never prompts (the password would be the merchant's); it just gets the 403 below.
+    if (res.status === 403 && !isImpersonationSession()) {
+      const refused = (await res
+        .clone()
+        .json()
+        .catch(() => null)) as { error?: { code?: string } } | null;
+      if (
+        refused?.error?.code === 'STEP_UP_REQUIRED' &&
+        (await requestStepUp(startedAt)) === 'confirmed'
+      ) {
+        res = await apiFetch(endpoint, { method: 'POST', body: form });
+      }
+    }
     const body = (await res.json().catch(() => null)) as {
       data?: T;
       error?: { code?: string; message?: string };

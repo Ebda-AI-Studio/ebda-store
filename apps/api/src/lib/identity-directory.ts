@@ -102,7 +102,9 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
         email: m.to,
         name: m.firstName,
         verificationUrl: `${config.adminUrl}/verify-email?${q}`,
-        expiresInHours: Math.max(1, Math.round(m.ttlMinutes / 60)),
+        expiresInHours: Math.max(1, Math.ceil(m.ttlMinutes / 60)),
+        // under an hour the copy says minutes: "expires in 1 hours" for a 10 minute code would be a false promise
+        ...(m.ttlMinutes < 60 ? { expiresInMinutes: m.ttlMinutes } : {}),
       },
       m.language,
       true

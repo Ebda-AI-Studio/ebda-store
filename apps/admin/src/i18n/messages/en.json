@@ -147,6 +147,8 @@
       "loadingSubtitle": "Loading...",
       "notFoundTitle": "Store Not Found",
       "notFoundSubtitle": "The requested store could not be found",
+      "forbiddenTitle": "This page is not available to you",
+      "forbiddenSubtitle": "You are not allowed to do this. Ask the store owner for access.",
       "errorTitle": "Error Loading Store",
       "errorSubtitle": "A network error occurred while loading this store",
       "retry": "Retry",
@@ -212,7 +214,9 @@
         "stockValue": "Stock value",
         "openBackorders": "Open backorders",
         "topRfmSegment": "Top Customer Segment",
-        "error": "Unable to load financial summary"
+        "error": "Unable to load financial summary",
+        "unknown": "Unknown",
+        "netPartial": "Partly calculated: {missing} of {total} sold items have no cost, so the real profit is lower."
       },
       "details": {
         "title": "Store Details",
@@ -222,7 +226,7 @@
         "storeName": "Store Name",
         "urlSlug": "URL Slug",
         "slugPlaceholder": "my-store-name",
-        "slugHint": "Your store will be at: {slug}.ebda.app",
+        "slugHint": "Your store will be at: {slug}{suffix}",
         "slugHintPlaceholder": "your-slug",
         "plan": "Plan",
         "status": "Status",
@@ -630,7 +634,11 @@
         "draft": "Draft",
         "archived": "Archived",
         "allCategories": "All categories",
-        "categoryAriaLabel": "Filter products by category"
+        "categoryAriaLabel": "Filter products by category",
+        "model3dAriaLabel": "Filter products by 3D model",
+        "model3dAny": "Any 3D model",
+        "model3dWith": "With a 3D model",
+        "model3dWithout": "Without a 3D model"
       },
       "status": {
         "active": "Active",
@@ -678,7 +686,7 @@
       "deleteModal": {
         "title": "Delete Product",
         "messageBefore": "Are you sure you want to delete",
-        "messageAfter": "? This action cannot be undone.",
+        "messageAfter": "? You can undo this right after you delete it.",
         "cancel": "Cancel",
         "confirm": "Delete Product",
         "deleting": "Deleting..."
@@ -841,27 +849,19 @@
       "recommendations": "Recommendations",
       "sections": {
         "basicInformation": "Basic Information",
-        "media": "Media",
-        "pricing": "Pricing",
+        "media": "Photos",
+        "pricing": "Price",
         "inventory": "Inventory",
         "status": "Status",
         "organization": "Organization",
         "flags": "Product Flags",
-        "seo": "Search appearance"
+        "seo": "Search appearance",
+        "sizeGuide": "Size guide"
       },
       "fields": {
-        "name": "Product Name (English)",
         "namePlaceholder": "Enter product name",
-        "nameAr": "Product Name (Arabic)",
-        "nameArPlaceholder": "ادخل اسم المنتج",
-        "description": "Description",
         "descriptionPlaceholder": "Describe your product...",
-        "descriptionAr": "Description (Arabic)",
-        "descriptionArPlaceholder": "وصف المنتج...",
-        "excerpt": "Short excerpt",
         "excerptPlaceholder": "A 1-2 sentence summary for search results and share cards...",
-        "excerptAr": "Short excerpt (Arabic)",
-        "excerptArPlaceholder": "ملخص من جملة أو جملتين لنتائج البحث وبطاقات المشاركة...",
         "mediaHint": "Drag and drop images here, or click to select",
         "mediaSizeHint": "Recommended 1000×1000 (square). Up to 10MB per file — we auto-compress for the storefront.",
         "price": "Price (EGP)",
@@ -888,9 +888,8 @@
         "featured": "Featured Product",
         "newArrival": "New Arrival",
         "bestSeller": "Best Seller",
-        "badgeLabel": "Card badge (English)",
+        "badgeLabel": "Card badge",
         "badgeLabelPlaceholder": "e.g. Offer",
-        "badgeLabelAr": "Card badge (Arabic)",
         "badgeLabelArPlaceholder": "مثلاً عرض",
         "badgeLabelHint": "Free text shown as a chip on this product's card and page. Leave empty for no badge. Max 32 characters.",
         "searchTerms": "Search words",
@@ -903,7 +902,14 @@
         "priceMinError": "The price must be more than zero.",
         "slug": "Link (slug)",
         "slugHint": "Part of the product's web address. Changing it keeps the old link working: visitors are redirected to the new one.",
-        "slugInvalid": "Use lowercase letters, numbers, Arabic letters and hyphens only."
+        "slugInvalid": "Use lowercase letters, numbers, Arabic letters and hyphens only.",
+        "nameGroup": "Product name",
+        "descriptionGroup": "Description",
+        "excerptGroup": "Short summary",
+        "metaTitleGroup": "Google title",
+        "metaDescriptionGroup": "Google description",
+        "aeoGroup": "AEO description",
+        "nameRequired": "Enter the product name."
       },
       "statusOptions": {
         "draft": "Draft",
@@ -945,13 +951,7 @@
         "aiFillEmpty": "AI fill empty",
         "aiRegenerateAll": "Regenerate all",
         "generating": "Generating…",
-        "metaTitleLabel": "Meta title ({count}/70)",
-        "metaTitleArLabel": "Meta title AR ({count}/70)",
-        "metaDescriptionLabel": "Meta description ({count}/180)",
-        "metaDescriptionArLabel": "Meta description AR ({count}/180)",
         "aeoExplanation": "<b>AEO</b> — Conversational answer-engine copy for AI search (Perplexity, Google AI Overview). Filled by \"AI fill empty\" or \"Regenerate all\" above (or the catalogue-wide AEO sweep); you can edit here.",
-        "aeoMetaDescriptionEnLabel": "AEO meta description EN ({count}/180)",
-        "aeoMetaDescriptionArLabel": "AEO meta description AR ({count}/180)",
         "generateSuccessMessage": "AI filled SEO + AEO and drafted FAQs (review the FAQ section below). Review then click Save changes.",
         "generatePartialFailureMessage": "AI generation partially failed — {failures}. The rest were applied; review then click Save changes.",
         "failureSeo": "SEO ({message})",
@@ -962,7 +962,7 @@
       },
       "facts": {
         "title": "Product details",
-        "hint": "Fabric, care, origin and more. Shown as a table on the product page.",
+        "hint": "What customers ask before they buy.",
         "presets": "Quick add",
         "add": "Add detail",
         "keyEn": "Name (English)",
@@ -977,7 +977,8 @@
         "moveUp": "Move up",
         "moveDown": "Move down",
         "remove": "Remove",
-        "needBoth": "Each detail needs a name and a value."
+        "needBoth": "Each detail needs a name and a value.",
+        "more": "More details"
       },
       "personalisation": {
         "title": "Personalisation",
@@ -1003,11 +1004,11 @@
       "balanceFailed": "Balance failed — try again",
       "balanceTitle": "Balance languages (name + description EN/AR)",
       "retryWarn": "Retry",
-      "balanced": "✓ Balanced",
+      "balanced": "Balanced",
       "balanceLanguages": "Balance languages",
       "revertFailed": "Revert failed — try again",
       "revertTitle": "Revert balance — restore originals",
-      "revert": "↩ Revert",
+      "revert": "Revert",
       "faqQuestionEnSample": "e.g. What sizes are available?",
       "faqQuestionArSample": "مثال: ما الأحجام المتوفرة؟",
       "faqAnswerEnSample": "e.g. Available in S, M, L, XL.",
@@ -1031,6 +1032,24 @@
         "confirmLabel": "Delete product",
         "done": "Product deleted",
         "failed": "We could not delete the product. Try again."
+      },
+      "dirtyBar": "You have unsaved changes",
+      "leaveDialog": {
+        "object": "Unsaved changes",
+        "consequence": "If you leave now, these changes are lost.",
+        "confirmLabel": "Leave without saving"
+      },
+      "summary": {
+        "price": "Price {price}",
+        "discount": "{pct}% off",
+        "sku": "SKU <bdi>{sku}</bdi>",
+        "stock": "{count} in stock",
+        "on": "On",
+        "off": "Off",
+        "readyToShip": "Ready to ship",
+        "leadDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}} to prepare",
+        "sizeFromCategory": "From the category",
+        "seoEmpty": "Not filled yet"
       }
     },
     "recommendations": {
@@ -1406,7 +1425,7 @@
         "status": "Status",
         "date": "Date",
         "actions": "Actions",
-        "totalValue": "{amount} EGP",
+        "totalValue": "{amount}",
         "moreItems": "+{count} more",
         "agentBadge": "Agent"
       },
@@ -1647,6 +1666,7 @@
         "confirmInstapay": "Payment received"
       },
       "loading": "Loading order…",
+      "loadErrorTitle": "Couldn’t open this order",
       "errors": {
         "fetchFailed": "Failed to load order",
         "statusUpdateFailed": "Failed to update status"
@@ -1842,6 +1862,11 @@
           "FORBIDDEN": "Your role cannot refund to the original payment. Pick cash, bank transfer or record-only.",
           "UNKNOWN": "The refund did not go through. Nothing was refunded. Try again."
         }
+      },
+      "receiptPending": {
+        "title": "The receipt for this order is pending",
+        "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo.",
+        "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo."
       }
     },
     "layout": {
@@ -2277,11 +2302,15 @@
       "netIncome": "Net income (GL)",
       "grossProfitUnknown": "Unknown",
       "noCogsBooked": "No cost of goods was booked for this period, so gross profit cannot be told apart from revenue. Cost is booked for orders whose products had a cost price when sold.",
+      "costsPartial": "Partly calculated: {missing} of {total} sold items have no cost, so the real profit is lower.",
       "window": "General-ledger figures for: {period}"
     },
     "inventorySnapshot": {
       "title": "Inventory snapshot (right now)",
       "stockValue": "Stock value",
+      "stockValueUnknown": "Unknown",
+      "stockValueMissingCost": "{count} stocked products have no cost price, so their value cannot be calculated.",
+      "stockValuePartial": "Calculated for {costed} of {stocked} stocked products — the rest have no cost price.",
       "openBackorders": "Open backorders",
       "backorderedDemandValue": "Backordered demand value",
       "reorderRules": "Reorder rules"
@@ -3449,7 +3478,9 @@
       "title": "Store time zone",
       "description": "Your store's one time zone. It decides which calendar day each sale, expense and tax period belongs to in your reports and VAT figures, and it is also the clock your storefront uses: delivery-window cutoffs at checkout and the dates customers see on orders and invoices.",
       "label": "Time zone",
-      "saved": "Time zone saved"
+      "saved": "Time zone saved",
+      "zoneCairo": "Cairo (Egypt time)",
+      "zoneUtc": "Universal time (UTC)"
     },
     "rates": {
       "title": "Tax Rates",
@@ -4191,11 +4222,11 @@
         "AI_STORE_BILLING_SUSPENDED": "Smart tools are paused until your subscription is paid. Pay from the Billing page to turn them back on.",
         "AI_RATE_LIMITED": "Busy right now. Try this file again in a minute.",
         "AI_NOT_CONFIGURED": "Smart tools are not available right now.",
-        "AI_UPSTREAM_ERROR": "Could not read this file. Try again.",
-        "AI_BAD_RESPONSE": "Could not read this file. Try again.",
-        "BAD_RESPONSE": "Could not read this file. Try again.",
-        "FILE_UNREADABLE": "This file could not be opened.",
-        "EXTRACTION_FAILED": "Could not read this file. Try again.",
+        "AI_UPSTREAM_ERROR": "The reading service is busy right now. Try again in a minute (no pages were counted).",
+        "AI_BAD_RESPONSE": "We could not understand this file's content. Try a clearer photo (no pages were counted).",
+        "BAD_RESPONSE": "We could not understand this file's content. Try a clearer photo (its pages were counted).",
+        "FILE_UNREADABLE": "This file itself could not be opened. It may be damaged or in an unsupported format: try another file.",
+        "EXTRACTION_FAILED": "Reading this file failed. Try again (no pages were counted).",
         "TOO_MANY_RETRIES": "This file was tried too many times. Upload it again.",
         "DRAFTS_FAILED": "Some drafts could not be created. Check the items and try again.",
         "NETWORK": "No connection. Try again.",
@@ -4385,7 +4416,7 @@
       "recovered": "Ordered later",
       "recoveryRate": "Ordered-later rate",
       "recoveredRevenue": "Revenue from later orders",
-      "baseValue": "{amount} EGP",
+      "baseValue": "{amount}",
       "recoveryNotTracked": "Not tracked"
     },
     "status": {
@@ -4561,8 +4592,8 @@
         "PROVIDER_REFUND_INDETERMINATE": "The refund reached the payment provider, but the return could not be completed. Do NOT refund it again: check the provider dashboard, then complete the return with \"Already refunded — record only\".",
         "REFUND_ALREADY_ISSUED": "A refund for this return was already sent to the payment provider. Check the provider dashboard, then complete the return with \"Already refunded — record only\".",
         "RETURN_ALREADY_COMPLETING": "This return is already being completed. Refresh the page before trying again.",
+        "RETURN_ORDER_BUSY": "Another return on this order is being completed right now. Wait a moment, refresh the page, then try again.",
         "PARTIAL_REFUND_EXCEEDS_PAYMENT": "Part of this payment was already refunded outside this return, so what is left is less than this return is worth. Complete it with store credit or bank transfer and settle the difference with the customer.",
-        "GUEST_STORE_CREDIT": "This is a guest return with no wallet to credit. Refund it to the original method or by bank transfer.",
         "PARTIAL_REFUND_NOTHING_TO_REFUND": "Every item in this return was already refunded by an earlier return.",
         "PAYMENT_FULLY_REFUNDED": "This payment has already been refunded in full.",
         "NO_COMPLETED_PAYMENT": "This order has no online payment to refund. Choose store credit or bank transfer.",
@@ -5024,13 +5055,13 @@
     },
     "sms": {
       "title": "SMS",
-      "subtitle": "SMS via Unifonic",
+      "subtitle": "SMS to your customers",
       "fields": {
-        "appSid": "App key from Unifonic",
+        "appSid": "App key from your SMS provider",
         "senderId": "Sender name the customer sees"
       },
       "placeholders": {
-        "appSid": "The key in your Unifonic account",
+        "appSid": "The key in your SMS provider account",
         "senderId": "e.g. MyStore"
       }
     },
@@ -5316,8 +5347,8 @@
       "retry": "Retry"
     },
     "toggle": {
-      "enabled": "Enabled",
-      "disabled": "Disabled"
+      "enabled": "On",
+      "disabled": "Off"
     },
     "configure": "Configure",
     "cod": {
@@ -5915,7 +5946,7 @@
       "connectionError": "Unable to connect to the server. Please check your connection and try again.",
       "fetchFailed": "Failed to fetch categories",
       "deleteTitle": "Delete Category",
-      "deleteConfirm": "Delete category \"{name}\"? This cannot be undone.",
+      "deleteConfirm": "Delete category \"{name}\"? Its products stay. You can undo this right after you delete it.",
       "cancel": "Cancel",
       "delete": "Delete",
       "deleting": "Deleting...",
@@ -6154,21 +6185,40 @@
     "next": "Next"
   },
   "auth": {
+    "stepUp": {
+      "title": "Confirm it is you to continue",
+      "description": "For your security, this change needs a recent sign-in. Enter your password and we will carry on right here. You stay on this page and nothing you typed is lost.",
+      "descriptionMfa": "One more step for your security. Enter the 6-digit code from your authenticator app, or one of your backup codes.",
+      "signedInAs": "Signed in as {email}",
+      "password": "Password",
+      "code": "Verification code",
+      "confirm": "Confirm",
+      "confirming": "Confirming...",
+      "notNow": "Not now",
+      "close": "Close",
+      "failed": "We could not confirm it right now. Try again in a moment.",
+      "differentAccount": "That sign-in belongs to a different account, so it was not used. Confirm with the account you are signed in with.",
+      "descriptionPasskey": "For your security, this change needs a recent sign-in. Confirm with your passkey (fingerprint, face or device PIN) and we will carry on right here. You stay on this page and nothing you typed is lost.",
+      "confirmPasskey": "Confirm with passkey",
+      "usePassword": "Use password instead",
+      "usePasskey": "Use passkey instead",
+      "passkeyFailed": "The passkey did not confirm it. Try again, or use your password.",
+      "passkeyOnly": "This account confirms with a passkey. Sign out, sign in again with your passkey, then repeat the change."
+    },
     "login": {
       "stepUpRequired": "To confirm this change, sign in again. We will bring you back to the page afterwards.",
       "sessionEnded": "Your session ended because the password was changed or you signed out on another device. Please sign in again.",
       "title": "Sign in",
       "subtitle": "Sign in and get back to your store.",
-      "email": "Email address",
+      "email": "Email",
       "emailPlaceholder": "you@example.com",
       "password": "Password",
-      "passwordPlaceholder": "Enter your password",
       "signIn": "Sign in",
       "signingIn": "Signing in…",
       "loginFailed": "We could not sign you in. Try again.",
       "footer": "Ebda Store",
-      "brandTitle": "Ebda Store",
-      "brandSubtitle": "Manage your e-commerce stores, users, and platform settings from one powerful dashboard.",
+      "brandTitle": "Your store is waiting.",
+      "brandSubtitle": "Orders, products and customers in one place.",
       "statActiveStores": "Active Stores",
       "statProducts": "Products",
       "statOrders": "Orders",
@@ -6199,16 +6249,17 @@
       "subtitleChat": "Sign in and carry on in Ebda Chat.",
       "footerChat": "Ebda Chat",
       "brandTitleChat": "Ebda Chat",
-      "brandSubtitleChat": "Reply to your customers on WhatsApp from one place, with your whole team."
+      "brandSubtitleChat": "Reply to your customers on WhatsApp from one place, with your whole team.",
+      "legalNavLabel": "Legal documents"
     },
     "forgot": {
       "title": "Reset your password",
-      "subtitle": "Enter the email you use for Ebda Store. We will send you a link to choose a new password.",
-      "email": "Email address",
+      "subtitle": "Enter the email you sign in with, and we will send you a link to choose a new password.",
+      "email": "Email",
       "emailPlaceholder": "you@example.com",
-      "submit": "Send reset link",
+      "submit": "Send link",
       "submitting": "Sending…",
-      "emailInvalid": "Enter a valid email address",
+      "emailInvalid": "Enter a valid email",
       "sentTitle": "Check your email",
       "sentBody": "If an Ebda Store account exists for {email}, we sent a link to reset your password. The link works once and expires in {minutes} minutes.",
       "sentHint": "No email? Check spam, or try again in a few minutes.",
@@ -6219,16 +6270,12 @@
     },
     "reset": {
       "title": "Choose a new password",
-      "subtitle": "After you save it, every device signed in to your account is signed out.",
+      "subtitle": "Choose a new password for your account.",
       "password": "New password",
-      "passwordPlaceholder": "Create a password",
-      "passwordHelp": "At least 8 characters with upper and lower case letters, a number and a symbol.",
       "confirm": "Confirm new password",
-      "confirmPlaceholder": "Type it again",
       "submit": "Save new password",
       "submitting": "Saving…",
-      "passwordWeak": "Password needs 8+ characters, upper and lower case, a number and a symbol",
-      "mismatch": "The two passwords do not match",
+      "mismatch": "The two passwords do not match.",
       "invalidTitle": "This link does not work",
       "invalidBody": "Reset links work once and expire after {minutes} minutes. Request a new one and use the latest email.",
       "requestNew": "Request a new link",
@@ -6237,7 +6284,19 @@
       "signIn": "Sign in",
       "rateLimited": "Too many attempts. Please try again in a little while.",
       "generic": "We could not update your password. Please try again.",
-      "backToLogin": "Back to sign in"
+      "backToLogin": "Back to sign in",
+      "passwordRejected": "That password was not accepted. Check the requirements below and try again."
+    },
+    "passwordRules": {
+      "length": "8 characters or more",
+      "case": "An upper and a lower case letter",
+      "number": "A number",
+      "symbol": "A symbol like ! or #",
+      "met": "Done",
+      "unmet": "Not yet",
+      "show": "Show password",
+      "hide": "Hide password",
+      "label": "Password requirements"
     }
   },
   "users": {
@@ -6304,6 +6363,8 @@
       "emailHint": "Email cannot be changed from admin panel",
       "roleLabel": "Role",
       "roleHint": "Changing to super_admin grants full platform access.",
+      "roleUnknownHint": "This account has a role this screen does not recognise, so the role is locked. Other fields can still be saved.",
+      "roleStaffHint": "Staff members are added to a store by its owner through an invitation.",
       "accountStatus": "Account Status",
       "statusActiveOption": "Active — User can log in and use the platform",
       "statusInactiveOption": "Inactive — Account disabled, cannot log in",
@@ -6319,7 +6380,9 @@
       "roleLabels": {
         "super_admin": "Super Admin",
         "store_admin": "Store Admin",
-        "customer": "Customer"
+        "customer": "Customer",
+        "staff": "Staff",
+        "unknown": "Unknown role"
       },
       "statusLabels": {
         "active": "Active",
@@ -6329,7 +6392,9 @@
       "roleOptions": {
         "customer": "Customer",
         "store_admin": "Store Admin",
-        "super_admin": "Super Admin"
+        "super_admin": "Super Admin",
+        "staff": "Staff",
+        "unknown": "Unknown role"
       },
       "passwordMismatch": "Passwords do not match",
       "deleteFailed": "Delete failed",
@@ -6348,6 +6413,18 @@
     "roleLabel": "Role"
   },
   "components": {
+    "unsavedGuard": {
+      "object": "Leave this page?",
+      "consequence": "You have changes that are not saved. If you leave now, they will be lost.",
+      "confirmLabel": "Leave without saving"
+    },
+    "undoDelete": {
+      "undo": "Undo",
+      "restoredTitle": "Restored",
+      "restoredBody": "{name} is back.",
+      "failedTitle": "Could not undo",
+      "failedBody": "{name} stays deleted. Please try again."
+    },
     "commandPalette": {
       "title": "Command palette",
       "placeholder": "Search pages, products, orders, customers…",
@@ -6538,7 +6615,17 @@
       "wholesalePendingBadge": "{count} wholesale applications waiting",
       "navPlatformCiInsights": "Customer Intelligence",
       "navPlatformActivation": "Merchant activation",
-      "navPlatformTrustRequests": "Support and trust requests"
+      "navPlatformTrustRequests": "Support and trust requests",
+      "accountMenu": {
+        "label": "Account menu",
+        "security": "Security and account",
+        "focus": "Focus mode: orders only",
+        "themeLight": "Theme: light",
+        "themeDark": "Theme: dark",
+        "contact": "Talk to Ebda Store",
+        "logout": "Log out"
+      },
+      "allStores": "All stores"
     },
     "errorState": {
       "defaultTitle": "Something went wrong",
@@ -6794,7 +6881,8 @@
       "regionLabel": "Save changes",
       "dirtyMessage": "You have changes that are not saved yet",
       "reset": "Undo changes",
-      "save": "Save"
+      "save": "Save",
+      "cancel": "Cancel"
     },
     "formFooter": {
       "cancel": "Cancel"
@@ -6861,6 +6949,18 @@
       "loading": "Loading the plan…",
       "loadError": "The plan could not be loaded. Open Billing to see it.",
       "assignLink": "Assign plan in Billing"
+    },
+    "bilingualField": {
+      "tagAr": "عربي",
+      "tagEn": "English",
+      "translate": "Translate"
+    },
+    "mfaRequiredBanner": {
+      "title": "Two-factor sign-in is now required for staff",
+      "bodyOwner": "Staff on your stores can't use the admin or Orders until they turn on two-factor sign-in. Turn it on for your own account too, so it stays protected.",
+      "bodyStaff": "You can't use the admin or Orders until you turn on two-factor sign-in. It takes about a minute.",
+      "cta": "Set up two-factor",
+      "dismiss": "Hide for now"
     }
   },
   "finance": {
@@ -6913,11 +7013,64 @@
       "totalCount": "{total} entries",
       "loadFailed": "Could not load journal entries. Try again.",
       "entryNotFound": "This entry was not found.",
-      "loadEntryFailed": "Could not load the entry. Try again."
+      "loadEntryFailed": "Could not load the entry. Try again.",
+      "reverseButton": "Reverse this entry",
+      "reverseHelp": "A reversal posts the opposite entry today and keeps this one. Nothing is deleted.",
+      "reverseReasonLabel": "Why are you reversing it?",
+      "reverseConfirm": "Confirm reversal",
+      "reverseCancel": "Cancel",
+      "reverseFailed": "Could not reverse the entry. Try again.",
+      "lockTitle": "Close the books",
+      "lockHelp": "Entries dated up to the day you pick become final. Nothing can be posted into a closed month, and automatic entries land on the first open day.",
+      "lockThrough": "Closed through (inclusive)",
+      "lockSave": "Save",
+      "lockReopen": "Reopen all months",
+      "lockCurrent": "Books are closed through {date}.",
+      "lockNone": "No month is closed.",
+      "lockSaved": "Saved.",
+      "lockFailed": "Could not save the closing date. Try again.",
+      "memoKnown": {
+        "refundApplied": "Refund applied",
+        "reversalOf": "Reversal of {ref}",
+        "sale": "Sale — Order {ref}",
+        "cogs": "COGS — Order {ref}",
+        "expense": "Expense — {ref}",
+        "poReceive": "PO receive — {ref}",
+        "stockAdjustment": "Stock adjustment — {ref}",
+        "openingBalance": "Opening balance — inventory carried forward"
+      },
+      "sourceLabel": {
+        "order": "Order",
+        "refund": "Refund",
+        "purchase_order": "Purchase order",
+        "expense": "Expense",
+        "stock_adjustment": "Stock adjustment",
+        "manual": "Manual",
+        "period_close": "Period close",
+        "opening_balance": "Opening balance",
+        "gateway_payout": "Gateway payout",
+        "cod_remittance": "Courier remittance",
+        "bank_import": "Bank import"
+      }
+    },
+    "payout": {
+      "title": "Record a payout",
+      "description": "Book the money a payment gateway or delivery company sent to your bank, net of its fee, so your bank statement matches your books.",
+      "from": "Where the money was waiting",
+      "bank": "Bank account that received it",
+      "select": "Choose an account",
+      "gross": "Full amount of the sales settled",
+      "fee": "Fee the gateway or carrier kept",
+      "net": "The bank should show {amount} EGP.",
+      "date": "Date the bank received it",
+      "reference": "Reference (optional)",
+      "submit": "Record the payout",
+      "submitting": "Recording…",
+      "invalid": "Choose both accounts, enter the full amount, and make sure the fee is smaller than it."
     },
     "newEntry": {
       "title": "New Manual Journal Entry",
-      "description": "Post an adjusting entry. Super-admin only. Lines must balance (sum of debits = sum of credits).",
+      "description": "Post an adjusting entry for capital, a loan, an owner draw or a correction. Lines must balance (sum of debits = sum of credits).",
       "memo": "Memo (English)",
       "memoAr": "Memo (Arabic)",
       "memoPlaceholder": "Year-end depreciation, opening adjustment, …",
@@ -6932,7 +7085,7 @@
       "submitting": "Posting…",
       "cancel": "Cancel",
       "superAdminOnly": "Insufficient permissions",
-      "superAdminNotice": "Manual journal entries require super-admin access. Store admins cannot post raw GL entries — corrections are made via order refunds, expense updates, or by contacting your platform administrator.",
+      "superAdminNotice": "Manual journal entries need a store admin or super-admin account.",
       "errors": {
         "unbalanced": "Debits must equal credits"
       }
@@ -6944,7 +7097,7 @@
       "expenses": "Expenses",
       "net": "Net Income",
       "stockValue": "Stock Value",
-      "disabledVariantStockValue": "Held on disabled variants: {amount} EGP — not counted as stock",
+      "disabledVariantStockValue": "Held on disabled variants: {amount} — not counted as stock",
       "cash": "Cash by Account",
       "balanceSheet": "Balance Sheet",
       "assets": "Assets",
@@ -6960,7 +7113,15 @@
       "salesOrdersCount": "Orders Counted",
       "salesOrdersCountUnit": "orders in period",
       "couldntLoad": "Couldn't load",
-      "loadFailedShort": "Could not load the finance dashboard."
+      "loadFailedShort": "Could not load the finance dashboard.",
+      "netUnknown": "Unknown",
+      "netNoCostsNote": "No cost of goods was booked for this period, so profit cannot be told apart from revenue.",
+      "netPartialNote": "Partly calculated: {missing} of {total} sold items have no cost, so the real profit is lower.",
+      "stockValueUnknown": "Unknown",
+      "stockValueMissingCost": "{count} stocked products have no cost price, so their value cannot be calculated.",
+      "stockValuePartial": "Calculated for {costed} of {stocked} stocked products — the rest have no cost price.",
+      "anomaliesNone": "No open anomalies.",
+      "anomaliesLoadFailed": "Could not load the anomalies."
     },
     "anomalies": {
       "title": "Profit Anomalies",
@@ -6985,7 +7146,12 @@
         "open": "Unacknowledged",
         "p0": "Critical only"
       },
-      "empty": "No anomalies detected."
+      "empty": "No anomalies detected.",
+      "scope": {
+        "store": "Store",
+        "category": "Category",
+        "product": "Product"
+      }
     },
     "expenses": {
       "title": "Expenses",
@@ -7024,7 +7190,8 @@
         "rejectObject": "This expense",
         "rejectConsequence": "It is marked rejected and does not enter the accounts.",
         "failed": "The action did not go through. Try again.",
-        "menu": "Options for expense {number}"
+        "menu": "Options for expense {number}",
+        "receipt": "Receipt"
       },
       "new": {
         "title": "New Expense",
@@ -7067,7 +7234,8 @@
         "totalInBaseConverted": "Total in EGP (converted @ {rate} rate):",
         "minorUnitsSuffix": "({currency} minor units)"
       },
-      "loadFailed": "Could not load expenses. Try again."
+      "loadFailed": "Could not load expenses. Try again.",
+      "receiptOpenFailed": "The receipt could not be opened. Try again."
     },
     "reports": {
       "title": "Financial Reports",
@@ -7109,7 +7277,7 @@
         "equity": "Equity",
         "totalEquity": "Total Equity",
         "balanced": "Balance sheet verified — Assets = Liabilities + Equity",
-        "unbalanced": "Out of balance by {amount} EGP — Assets ≠ Liabilities + Equity",
+        "unbalanced": "Out of balance by {amount} — Assets ≠ Liabilities + Equity",
         "currentEarnings": "Retained & current earnings",
         "currentEarningsHint": "Revenue minus expenses up to this date (not yet closed to an equity account)"
       },
@@ -7125,6 +7293,9 @@
         "transactionCount": "Entries (sales + refunds)",
         "totalTaxableSales": "Total Taxable Sales",
         "totalTaxCollected": "Total Tax Collected",
+        "totalInputTax": "Input VAT on purchases",
+        "netTaxPayable": "Net VAT to pay (output minus input)",
+        "netTaxPayableHint": "A negative figure means the tax authority owes you a refund.",
         "byRateBreakdown": "Breakdown by Rate",
         "transactions": "Transactions",
         "noTransactions": "No taxable transactions in this period.",
@@ -7146,6 +7317,7 @@
       "title": "Bank Reconciliation",
       "description": "Import bank statements (CSV or OFX) and match transactions against your ledger.",
       "importButton": "Import Statement",
+      "payoutButton": "Record a payout",
       "noStatements": "No bank statements imported yet.",
       "fileName": "File",
       "account": "GL Account",
@@ -7183,6 +7355,7 @@
         "error": "Import failed.",
         "fileTypesHint": "CSV, Excel (.xlsx), or OFX (max 5 MB)",
         "skippedLabel": "Skipped",
+        "alreadyImportedLabel": "Already imported before",
         "viewReconciliation": "View Reconciliation",
         "andMore": "…and {count} more"
       },
@@ -7676,7 +7849,7 @@
         "qtyLabel": "Reorder qty",
         "supplierLabel": "Suggested supplier",
         "urgency": "Urgency",
-        "urgencyDays": "{days} days",
+        "urgencyDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}}",
         "draftPo": "Draft PO",
         "dismiss": "Dismiss",
         "variantLabel": "Variant"
@@ -8522,7 +8695,50 @@
       "seeResults": "See what your store has now",
       "undoHint": "Not happy? Undo the language fix"
     },
-    "fillOnlyNote": "This tool only fills what is empty. It never overwrites what you or the AI already wrote."
+    "fillOnlyNote": "This tool only fills what is empty. It never overwrites what you or the AI already wrote.",
+    "estimate": {
+      "upTo": "{count, plural, one {Up to {count, number, latn} AI call} other {Up to {count, number, latn} AI calls}} for this run",
+      "none": "This run uses no AI calls"
+    },
+    "replaceConsequenceUndo": "What is already there will be replaced with new AI text. The old value is saved first, so you can undo it from the undo history on this page.",
+    "undo": {
+      "title": "Undo history",
+      "intro": "Every change an AI tool made over something that was already there. Undo puts the old value back, unless you edited that field after the run. History is kept 90 days.",
+      "productTitle": "AI changes you can undo",
+      "productIntro": "The AI replaced these values on this product. Undo puts the old one back, unless you edited the field since. History is kept 90 days.",
+      "loading": "Loading…",
+      "empty": "Nothing to undo. When you tick “Replace what's already there” on a tool, the old values show up here.",
+      "errorLoad": "Could not load the undo history. Try again in a moment.",
+      "errorUndo": "Could not undo. Try again in a moment.",
+      "restored": "Restored {count} value(s).",
+      "refused": "{count} value(s) were left as they are because you changed them after the AI run.",
+      "you": "You",
+      "team": "Team member",
+      "storeItem": "Category",
+      "before": "Before",
+      "after": "After",
+      "undone": "Undone",
+      "undoChange": "Undo",
+      "undoRun": "Undo this run",
+      "undoProduct": "Undo all on this product",
+      "showChanges": "Show changes",
+      "hideChanges": "Hide changes",
+      "runCounts": "{changed} changed, {undone} undone",
+      "tools": {
+        "translate_ar": "Translate to Arabic",
+        "translate_en": "Translate to English",
+        "categorize": "Put products in categories",
+        "image_alt": "Describe product images"
+      },
+      "fields": {
+        "name": "Name (English)",
+        "nameAr": "Name (Arabic)",
+        "description": "Description (English)",
+        "descriptionAr": "Description (Arabic)",
+        "alt": "Image description",
+        "categories": "Categories"
+      }
+    }
   },
   "account": {
     "security": {
@@ -8800,6 +9016,11 @@
       "ENQUEUE_FAILED": "The email could not be queued",
       "unsubscribed_by_link": "Unsubscribed from an email link"
     },
+    "colTest": "Test",
+    "testSend": "Send test to me",
+    "testSending": "Sending...",
+    "testSent": "Test email sent to {to}. It carries the real unsubscribe link.",
+    "testSendFailed": "Could not send the test email. Only the store owner can send it.",
     "loadFailed": "Could not load the email log."
   },
   "paymentAbandonments": {
@@ -9283,7 +9504,7 @@
     "kindLabel": "Kind",
     "tooltipEnPlaceholder": "Text in English",
     "tooltipArPlaceholder": "Text in Arabic",
-    "whatsappPhoneLabel": "Phone (international, no + or spaces)",
+    "whatsappPhoneLabel": "Phone (international, e.g. +201001234567)",
     "usingStoreWhatsapp": "Using store WhatsApp: {value}",
     "whatsappMessageLabel": "Pre-filled message (optional)",
     "instagramHandleLabel": "Instagram handle (no @)",
@@ -9628,6 +9849,12 @@
     "checkoutError": "Could not start the payment",
     "changeError": "Could not change the plan",
     "upgradedToast": "Plan upgraded",
+    "changePlanObject": "Change to the {plan} plan",
+    "confirmUpgradeProrated": "The new plan starts now. Your card is charged {amount} (VAT included): the difference for the {days} days left in the period you already paid. Your renewal date stays the same.",
+    "confirmUpgradeFull": "The new plan starts now. Your card is charged its full price, {amount} (VAT included), and a new billing period starts today. Nothing was paid for your current term, so there is no difference to credit.",
+    "confirmChangeAtPeriodEnd": "The new plan starts on {date}, at the end of the period you already paid. Nothing is charged now and nothing is refunded.",
+    "confirmUpgradeAction": "Upgrade and pay",
+    "confirmChangeAction": "Change plan",
     "upgradeDeclined": "The charge was declined. Your plan was not changed.",
     "upgradePending": "The payment is being confirmed.",
     "scheduledToast": "Change scheduled for the end of the current period.",
@@ -9686,9 +9913,19 @@
       "switchingInterval": "Switching to {interval} billing from {date}, once your payment is confirmed",
       "instapayDueNoAmount": "InstaPay payment due by {date} for {plan}",
       "returnsToFree": "Your plan returns to Free if it is not paid by then.",
+      "renewsOn": "Renews on",
+      "renewsOnLine": "{plan} renews on {date}: {amount} ({interval}) by InstaPay",
+      "renewsOnNoAmount": "{plan} renews on {date}",
       "nextRenewal": "Next renewal",
       "renewalLine": "Next renewal on {date}: {amount} {interval} for {plan}",
-      "renewalNoAmount": "Next renewal on {date} for {plan}"
+      "renewalNoAmount": "Next renewal on {date} for {plan}",
+      "termBasis": "Current term",
+      "basis": {
+        "paid": "Paid",
+        "assigned": "Assigned by the Ebda Store team (no payment)",
+        "comped": "Free from the Ebda Store team",
+        "trial": "Free trial"
+      }
     },
     "pay": {
       "title": "Payment method",
@@ -9709,6 +9946,8 @@
       "instapay": "InstaPay",
       "useInstapay": "Pay by InstaPay",
       "handle": "InstaPay address",
+      "notDue": "Your plan change starts when your current plan ends, so there is nothing to transfer yet. The payment details appear 7 days before then.",
+      "mobile": "InstaPay mobile number (same account)",
       "amount": "Exact amount",
       "reference": "Your reference",
       "copy": "Copy",
@@ -9730,7 +9969,8 @@
       "uploadRight": "Upload the right receipt"
     },
     "notice": {
-      "unpaidTitle": "Your store is paused for shoppers until payment is recorded",
+      "suspendedTitle": "Your store is suspended: you can view everything but not change anything. Contact support to bring it back.",
+      "unpaidTitle": "Your store is suspended over billing: you can view your data but not change anything until payment is recorded",
       "unpaidBody": "Pay by InstaPay with your reference, then send us the transaction reference below. Your store comes back as soon as we confirm it.",
       "overLimitTitle": "Read-only: your plan covers fewer stores",
       "overLimitBody": "Your plan includes fewer stores than you have. Upgrade to {plan} to edit all of them again.",
@@ -9758,6 +9998,8 @@
     "taxInvoiceSeller": "Tax invoices issued by {name}, tax registration number {trn}.",
     "instapay": {
       "handle": "InstaPay address",
+      "notDue": "Your plan change starts when your current plan ends, so there is nothing to transfer yet. The payment details appear 7 days before then.",
+      "mobile": "InstaPay mobile number (same account)",
       "amount": "Exact amount",
       "reference": "Your reference",
       "copy": "Copy",
@@ -9814,25 +10056,22 @@
   "onboarding": {
     "signup": {
       "title": "Create your store",
-      "subtitle": "Start selling online in minutes. 14-day free trial — nothing is charged today.",
+      "subtitle": "14 days free, and nothing is charged today.",
       "name": "Your name",
       "namePlaceholder": "Mona Hassan",
-      "email": "Email address",
+      "email": "Email",
       "emailPlaceholder": "you@example.com",
       "phone": "Mobile number",
       "phonePlaceholder": "010 1234 5678",
       "phoneHelp": "An Egyptian mobile, for order and account alerts.",
       "password": "Password",
-      "passwordPlaceholder": "Create a password",
-      "passwordHelp": "At least 8 characters with upper and lower case letters, a number and a symbol.",
-      "submit": "Create my account",
-      "submitting": "Creating your account…",
-      "haveAccount": "Already have an account?",
+      "submit": "Create store",
+      "submitting": "Creating your store…",
+      "haveAccount": "Have an account?",
       "signIn": "Sign in",
       "errors": {
         "nameRequired": "Enter your name",
-        "emailInvalid": "Enter a valid email address",
-        "passwordWeak": "Password needs 8+ characters, upper and lower case, a number and a symbol",
+        "emailInvalid": "Enter a valid email",
         "phoneInvalid": "Enter a valid Egyptian mobile number, or leave it empty",
         "emailDisposable": "Please use a permanent email address, not a temporary one",
         "tooFast": "Please wait a moment and submit again",
@@ -9840,7 +10079,7 @@
         "rateLimited": "Too many attempts. Please try again in a little while.",
         "generic": "We could not create your account. Please try again.",
         "phoneRequired": "Enter your mobile number.",
-        "legalRequired": "Accept the terms and policies to create your account."
+        "legalRequired": "You need to agree to the terms to create your store."
       },
       "sent": {
         "title": "Check your email",
@@ -9858,11 +10097,32 @@
         "yearly": "annual"
       },
       "legal": {
-        "prefix": "I agree to the ",
-        "sep": ", the ",
-        "lastSep": " and the "
+        "prefix": "I agree to the Ebda Store terms: ",
+        "sep": " · ",
+        "docs": {
+          "terms": "Terms of service",
+          "privacy": "Privacy",
+          "merchant": "Merchant agreement",
+          "acceptableUse": "Acceptable use",
+          "legal": "Legal notice"
+        },
+        "newTab": "(opens in a new tab)"
       },
-      "companyWebsite": "Company website"
+      "companyWebsite": "Company website",
+      "steps": {
+        "store": {
+          "title": "Your store name and link",
+          "body": "Choose the link customers will use to find you."
+        },
+        "product": {
+          "title": "Your first product",
+          "body": "Start with one product. Build your catalogue as you go."
+        },
+        "payment": {
+          "title": "How customers pay",
+          "body": "Start with cash on delivery. Add the rest from your dashboard."
+        }
+      }
     },
     "verify": {
       "verifying": "Verifying your email…",
@@ -9892,18 +10152,8 @@
     "flow": {
       "title": "Set up your store",
       "stepOf": "Step {current} of {total}",
-      "steps": {
-        "store": "Name",
-        "template": "Look",
-        "product": "Product",
-        "payment": "Payment",
-        "live": "Launch",
-        "plan": "Plan",
-        "billing": "Billing"
-      },
       "back": "Back",
       "next": "Continue",
-      "skip": "Skip for now",
       "loading": "Loading…",
       "loadFailed": "We could not load your setup. Please refresh.",
       "verifyGate": {
@@ -9917,30 +10167,29 @@
       },
       "store": {
         "title": "Name your store",
-        "subtitle": "Pick a name and your free store address.",
+        "subtitle": "The name customers see, and the link they open.",
         "name": "Store name",
         "namePlaceholder": "My shop",
-        "slug": "Store address",
-        "slugHelp": "Latin letters, digits and hyphens only. You can add your own domain later.",
-        "checking": "Checking…",
-        "available": "{host} is available",
-        "taken": "This address is already taken",
+        "slug": "Store link",
+        "slugHelp": "You can connect your own domain later in Settings.",
+        "checking": "Checking the link…",
+        "available": "This link is free.",
+        "taken": "This link is taken. Try another one.",
         "reserved": "This address is reserved. Choose another one.",
         "protected": "This address matches a protected brand name. If it is your brand, claim it below with proof. Otherwise choose another address.",
-        "tooShort": "Use at least 3 characters",
-        "tooLong": "Use at most 40 characters",
-        "invalid": "Use lowercase letters, digits and single hyphens only",
+        "tooShort": "Use lowercase letters, numbers and hyphens only, 3 to 40 characters.",
+        "tooLong": "Use lowercase letters, numbers and hyphens only, 3 to 40 characters.",
+        "invalid": "Use lowercase letters, numbers and hyphens only, 3 to 40 characters.",
         "nameRequired": "Enter your store name",
-        "create": "Create my store",
-        "creating": "Creating…",
         "createFailed": "We could not create the store. Please try again.",
         "dailyLimit": "You have created several stores today. Try again tomorrow.",
         "limit": "You have reached the store limit for this account. Ask for a higher limit below.",
-        "claimAddress": "Claim this address"
+        "claimAddress": "Claim this address",
+        "takenTry": "This link is taken. Try one of these:"
       },
       "template": {
-        "title": "Pick a look",
-        "subtitle": "Choose how your store looks. You can change it any time.",
+        "title": "Choose your store's look",
+        "subtitle": "Pick the closest to your business. You can change it any time.",
         "saveFailed": "We could not save your look. Please try again.",
         "previewNote": "Previews show the look with sample products. Your photos and products are added next.",
         "saving": "Saving…",
@@ -9948,7 +10197,7 @@
       },
       "product": {
         "title": "Add your first product",
-        "subtitle": "Name, price and a photo. You can add the rest later.",
+        "subtitle": "One product is enough for now. Add the rest later.",
         "name": "Product name",
         "namePlaceholder": "Cotton scarf",
         "price": "Price (EGP)",
@@ -9962,19 +10211,20 @@
         "addFailed": "We could not add the product. Please try again.",
         "limit": "You have reached your plan's product limit.",
         "stock": "Quantity in stock",
-        "stockInvalid": "Enter a whole number, 0 or more"
+        "stockInvalid": "Enter a whole number, 0 or more",
+        "later": "I'll add it later"
       },
       "payment": {
-        "title": "How will customers pay?",
-        "subtitle": "Cash on delivery is on by default.",
+        "title": "How will your customers pay?",
+        "subtitle": "Start with cash on delivery, and add InstaPay if you have it.",
         "cod": "Cash on delivery",
-        "codDesc": "Customers pay the courier when the order arrives.",
-        "moreLater": "Card gateways are set up later in Settings > Payments.",
+        "codDesc": "The customer pays the courier.",
+        "moreLater": "Cards and wallets can be added later in Settings.",
         "saveFailed": "We could not save your payment settings. Please try again.",
-        "needOne": "Keep at least one payment method on.",
+        "needOne": "At least one payment method is required.",
         "manualNote": "InstaPay transfers are confirmed manually by you: when the money reaches your InstaPay account, open the order and tap Payment received. Until then the order is held and does not ship.",
         "instapay": "InstaPay",
-        "instapayDesc": "Customers transfer to your InstaPay address and you confirm each payment.",
+        "instapayDesc": "The customer transfers and you confirm from the screenshot.",
         "handleLabel": "InstaPay address (IPA)",
         "handlePlaceholder": "yourname@instapay",
         "phoneLabel": "Linked mobile number",
@@ -9984,24 +10234,26 @@
         "instapayInvalid": "Check the InstaPay address (name@bank) or the Egyptian mobile number."
       },
       "live": {
-        "title": "Ready to launch",
-        "subtitle": "Your store goes live at {host}.",
+        "title": "Your store is ready",
+        "subtitle": "Check these four things and publish.",
         "checklistName": "Store name",
-        "checklistTemplate": "Template",
-        "checklistProduct": "Products added",
-        "checklistPayment": "Payment",
-        "noProducts": "None yet. You can add products from the dashboard.",
+        "checklistTemplate": "Look",
+        "checklistProduct": "Products",
+        "checklistPayment": "Payment methods",
+        "noProducts": "No products yet. Your store will publish empty.",
         "publish": "Publish my store",
-        "publishing": "Publishing…",
+        "publishing": "Publishing your store…",
         "publishFailed": "We could not publish the store. Please try again.",
         "doneTitle": "Your store is live",
-        "doneBody": "Share the link and start selling.",
-        "visit": "Open my store",
+        "visit": "Open the store",
         "copy": "Copy link",
         "copied": "Copied",
         "whatsapp": "Share on WhatsApp",
-        "dashboard": "Go to dashboard",
-        "addPayment": "Add a payment method"
+        "dashboard": "Open the dashboard",
+        "addPayment": "Add a payment method",
+        "edit": "Edit",
+        "paymentOn": "Set up",
+        "paymentOff": "Not set up yet"
       },
       "retry": "Try again",
       "plan": {
@@ -10010,16 +10262,38 @@
         "monthly": "Monthly",
         "yearly": "Annual",
         "saveBadge": "Save 25%",
-        "perMonth": "/ month",
-        "perYear": "/ year",
+        "perMonth": "per month",
+        "perYear": "per year",
         "priceTbd": "Price to be announced",
         "saving": "Saving…",
         "saveFailed": "We could not save your plan. Please try again.",
-        "notTrialing": "Your trial has ended, so the plan can no longer be changed here. Open Billing to change it."
+        "notTrialing": "Your trial has ended, so the plan can no longer be changed here. Open Billing to change it.",
+        "subtitle": "14 days free. Nothing is charged today.",
+        "intervalLabel": "Billing period",
+        "cardsLabel": "Plans",
+        "who": {
+          "basic": "For your first store",
+          "growth": "When sales pick up",
+          "business": "For bigger stores"
+        },
+        "feat": {
+          "ordersUnlimited": "Unlimited orders",
+          "orders": "{n} orders a month",
+          "staffUnlimited": "Unlimited team",
+          "staffTwo": "2 team members",
+          "staff": "{n} team members",
+          "staffMany": "{n} team members",
+          "stores": "Up to {n} stores",
+          "cart": "Win back shoppers who left their cart",
+          "productsUnlimited": "Unlimited products",
+          "supportPriority": "Priority support",
+          "branding": "Remove the {product} badge from your store",
+          "domain": "Your own domain"
+        }
       },
       "billing": {
-        "title": "How will you pay?",
-        "subtitle": "Nothing is charged today. Your trial runs for 14 days; pick how you'll pay when it ends.",
+        "title": "Your Ebda Store subscription",
+        "subtitle": "This is your own subscription, not how your customers pay.",
         "returnPending": "Confirming your card…",
         "returnOk": "Card saved. Nothing was charged.",
         "returnFailed": "The card was not saved. Nothing was charged. You can try again.",
@@ -10045,7 +10319,6 @@
         "copied": "Copied",
         "instapayUnavailable": "InstaPay is not available right now.",
         "instapayFailed": "We could not set up InstaPay. Please try again.",
-        "continueAnyway": "Continue without payment for now",
         "intervalMonthly": "monthly",
         "intervalYearly": "yearly"
       }
@@ -10056,11 +10329,10 @@
         "body": "Customers will not see a delivery fee at checkout, so you will not collect delivery fees. Add at least one delivery rate before you take orders.",
         "cta": "Add delivery rates"
       },
-      "title": "Setup guide",
-      "subtitle": "Finish these steps to get your first order.",
-      "progress": "{done} of {total} done",
+      "title": "Get your store ready for its first order",
+      "progress": "{done} of {total}",
       "loadFailed": "We could not load the setup guide.",
-      "dismiss": "Hide guide",
+      "dismiss": "Hide",
       "show": "Show the setup guide",
       "optional": "Optional",
       "done": "Done",
@@ -10069,34 +10341,46 @@
       "open": "Open",
       "items": {
         "add_product": {
-          "title": "Add a product",
-          "desc": "Add your first product with a photo and a price."
+          "title": "Add your first product",
+          "desc": "With a photo and a price.",
+          "action": "Add product"
         },
         "brand": {
-          "title": "Set your logo and colors",
-          "desc": "Make the store look like your brand."
+          "title": "Add your logo and pick your colours",
+          "desc": "So the store looks like yours.",
+          "action": "Open look"
         },
         "shipping": {
-          "title": "Set shipping zones",
-          "desc": "Tell customers where you deliver and the fee."
+          "title": "Set delivery prices",
+          "desc": "Each governorate has its price.",
+          "action": "Set prices"
         },
         "payment": {
           "title": "Choose payment methods",
-          "desc": "Cash on delivery is on. Review or add more."
+          "desc": "Cash on delivery and InstaPay.",
+          "action": "Choose"
         },
         "domain": {
           "title": "Connect your own domain",
-          "desc": "Use yourname.com instead of the free address."
+          "desc": "Optional. Your store works on its Ebda Store link.",
+          "action": "Connect"
         },
         "test_order": {
           "title": "Place a test order",
-          "desc": "Open your store and order something as a customer."
+          "desc": "Order from your store and see what a customer sees.",
+          "action": "Open store"
         },
         "share": {
           "title": "Share your store link",
-          "desc": "Send your link to customers on WhatsApp."
+          "desc": "On WhatsApp or Instagram.",
+          "action": "Copy link"
         }
-      }
+      },
+      "successTitle": "Your store is ready. Send the link to your customers.",
+      "successCopy": "Copy link",
+      "copied": "Copied",
+      "copyFailed": "Could not copy the link. Copy it from here.",
+      "copyFieldLabel": "Your store link"
     },
     "shell": {
       "eyebrow": "Made for your next chapter",
@@ -10681,6 +10965,7 @@
     },
     "deletedStore": "Deleted store",
     "viewDocuments": "View documents",
+    "loadMore": "Load more",
     "loading": "Loading…",
     "loadFailed": "Could not load the archive. Please try again.",
     "empty": "No archived documents yet.",
@@ -10778,6 +11063,40 @@
     "subtitle": "Settings that apply to the whole Ebda Store platform.",
     "loading": "Loading…",
     "loadFailed": "Could not load platform settings.",
+    "assistant": {
+      "title": "Assistant controls (all stores)",
+      "explain": "Platform switches for the merchant assistant. They apply to every store at once. Saving asks you to confirm your sign-in again.",
+      "stop": "Stop the assistant everywhere",
+      "stopHint": "The emergency switch: no store gets the assistant while this is on.",
+      "mode": "Highest mode any store can reach",
+      "modeHint": "A store's own mode can never go above this. Per-store modes are set on each store's dashboard.",
+      "modes": {
+        "inherit": "No limit (stores decide)",
+        "off": "Off",
+        "answer-only": "Answer only",
+        "suggest": "Suggest",
+        "act": "Act"
+      },
+      "productStop": "Stop the assistant for Ebda Store",
+      "productStopHint": "Stops it for this product only; other Ebda AI Studio products are not affected.",
+      "shadow": "Shadow mode",
+      "shadowHint": "Builds and logs previews like suggest mode, without letting anything apply.",
+      "tools": "Stopped tools",
+      "toolsHint": "One tool name per line (for example list_orders). A stopped tool is never offered to the assistant.",
+      "invalidTools": "Tool names use letters, digits and _ . : - only (up to 64 characters), at most {max} tools.",
+      "stepUpNote": "Saving needs a recent sign-in: you will be asked to confirm it is you.",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Assistant controls saved",
+      "saveFailed": "Could not save. Nothing was changed. {message}",
+      "loadFailed": "Could not load the assistant controls.",
+      "retry": "Retry",
+      "confirmObject": "Changing the assistant controls for all stores",
+      "confirmStop": "Stop the assistant for every store right now?",
+      "confirmResume": "Turn the assistant back on for the stores that have it enabled?",
+      "confirmChange": "Apply these changes to every store?",
+      "confirmAction": "Apply"
+    },
     "vat": {
       "title": "Ebda AI Studio VAT",
       "explain": "Off means Ebda Store subscription invoices carry no VAT. Turn this on only after Ebda AI Studio is registered for VAT.",
@@ -10844,7 +11163,11 @@
       "start": "Structure",
       "end": "Settings",
       "resizeStart": "Resize the left panel",
-      "resizeEnd": "Resize the right panel"
+      "resizeEnd": "Resize the right panel",
+      "closeStart": "Close sections panel",
+      "closeEnd": "Close settings panel",
+      "openStart": "Open sections panel",
+      "openEnd": "Open settings panel"
     },
     "tabs": {
       "sections": "Sections",
@@ -10868,12 +11191,16 @@
       "removed": "Removed {name}, {total} sections left",
       "hidden": "Hid {name}",
       "shown": "Showed {name}",
-      "movedUp": "Moved {name} up, now {pos} of {total}",
-      "movedDown": "Moved {name} down, now {pos} of {total}"
+      "movedUp": "{name} is now {n} of {total}",
+      "movedDown": "{name} is now {n} of {total}"
     },
     "canvas": {
       "title": "Store preview",
-      "loading": "Loading preview…"
+      "loading": "Loading preview…",
+      "zoomLabel": "Preview zoom",
+      "zoomFit": "Fit",
+      "failed": "The preview did not load.",
+      "retry": "Try again"
     },
     "tree": {
       "label": "Page structure",
@@ -10889,7 +11216,17 @@
       "hide": "Hide {name}",
       "duplicate": "Duplicate {name}",
       "remove": "Remove {name}",
-      "pinned": "{name} is the core of this page, it can move but not be removed"
+      "pinned": "This section is fixed in the template",
+      "hiddenTag": "Hidden",
+      "more": "Options for {name}",
+      "menuUp": "Move up",
+      "menuDown": "Move down",
+      "menuDuplicate": "Duplicate",
+      "menuDelete": "Delete",
+      "menuDeleteConfirm": "Sure? Delete",
+      "menuDeleteCancel": "Cancel",
+      "removed": "Removed {name}",
+      "undoRemoved": "Undo"
     },
     "addSection": {
       "title": "Add a section",
@@ -10964,7 +11301,10 @@
       "pickCategory": "Choose a category",
       "removeProduct": "Remove product",
       "searchProducts": "Search products",
-      "headerContentNote": "Menu links are saved to your draft and go live when you publish. The logo is set in Branding.",
+      "headerContentNote": "The logo and menu links are saved to your draft and go live when you publish.",
+      "chromeLogoTitle": "Logo",
+      "chromeLogoEn": "English logo",
+      "chromeLogoAr": "Arabic logo",
       "footerContentNote": "Footer links are saved to your draft and go live when you publish.",
       "chromeMenuTitle": "Menu links",
       "chromeUtilityTitle": "Top bar links",
@@ -11107,9 +11447,6 @@
       "open": "Change template",
       "title": "Change the look",
       "intro": "Pick a look and preview it on your own page. Nothing changes until you apply it.",
-      "design": "Colours, fonts and spacing",
-      "keep": "Keep my changes",
-      "reset": "Start from this look's design",
       "preview": "Preview",
       "previewing": "Preparing the preview…",
       "bar": "Previewing {look}. Only the design changes, your content stays.",
@@ -11132,15 +11469,22 @@
       "applied": "The look is applied.",
       "current": "Current look",
       "galleryTitle": "Choose a template",
-      "galleryIntro": "Pick one to see it on your own page. Nothing changes until you apply it.",
+      "galleryIntro": "Pick a look and try it on your page. Nothing changes until you publish.",
+      "tabAll": "All",
+      "familyLine": "{family} template",
+      "demoLink": "Open a demo store with this look",
+      "galleryDesign": "Your colours and fonts",
+      "galleryKeep": "Keep my changes",
+      "galleryReset": "Start from this look's design",
+      "tryCta": "Try it on my page",
+      "nothingChanges": "Nothing changes until you publish.",
+      "thisIsCurrent": "This is your store's current look.",
+      "closeLabel": "Close",
+      "cropProduct": "The product page of this look",
+      "cropMobile": "The mobile home of this look",
       "currentBadge": "Current",
       "families": "Template families",
       "detailLabel": "Template details",
-      "previewCta": "Preview on my page",
-      "alreadyCurrent": "This is your current template.",
-      "previewNote": "You will see it on your own page before anything changes.",
-      "pickPrompt": "Pick a template to see more about it.",
-      "close": "Close",
       "confirmTitle": "Apply this template?",
       "confirmBody": "{look} will change the design of your pages. Your content stays. You can bring the previous version back from History.",
       "confirmApply": "Apply template",
@@ -11243,7 +11587,8 @@
       "FIELDS_CORRECTED": "Details were changed after the automatic read",
       "SAME_IMAGE_USED_BEFORE": "This image was used before",
       "AI_UNAVAILABLE": "Automatic read was unavailable",
-      "SUSPICIOUS_TEXT": "Text on the image reads like an instruction, not a receipt"
+      "SUSPICIOUS_TEXT": "Text on the image reads like an instruction, not a receipt",
+      "PAYMENT_NOT_DUE": "Plan change is not due yet: the transfer is held until 7 days before the current plan ends"
     },
     "review": {
       "status": {
@@ -11538,6 +11883,20 @@
       "manual": "Enter my own rate",
       "keep": "Keep current rate",
       "failed": "The decision did not save. Try again."
+    },
+    "expiry": {
+      "titleHours": "Your manual gold rate expires in {hours, plural, one {{hours} hour} other {{hours} hours}}. After that, gold pieces can't be bought.",
+      "titleMinutes": "Your manual gold rate expires in {minutes, plural, one {{minutes} minute} other {{minutes} minutes}}. After that, gold pieces can't be bought.",
+      "hint": "Turn on the automatic rate and today's rate is fetched right now, or enter today's rates yourself.",
+      "turnOn": "Turn on the automatic rate",
+      "enterRates": "Enter today's rates",
+      "noPermission": "Only the store owner can change this. Ask them to turn on the automatic rate or enter today's rates.",
+      "failed": "We couldn't turn it on. Try again in a moment.",
+      "doneAt": "The automatic rate is on and the rate was updated at {time}.",
+      "fetchFailed": "The automatic rate is on, but the first update did not arrive. Nothing changed in your rate yet: enter today's rates now.",
+      "fetchPending": "The automatic rate is on and a new rate is waiting for your confirmation. Confirm it on the gold rates page before the deadline.",
+      "autoHint": "The automatic rate has not updated since {time}. Update it now, or enter today's rates yourself.",
+      "retry": "Update the rate now"
     }
   },
   "sizeCharts": {
@@ -12443,6 +12802,7 @@
       "store": "Store",
       "summary": "Request",
       "created": "Created",
+      "decided": "Decided",
       "open": "Open"
     },
     "detail": {
@@ -12661,14 +13021,6 @@
   },
   "launchChip": {
     "stepsLabel": "{done} of {total} steps",
-    "ordersLabel": "{done} of {goal} orders paid or delivered",
-    "openAria": "Launch readiness: {label}. Open the checklist",
-    "stepsTitle": "Get ready to launch",
-    "stepsHint": "Finish these steps so customers can start ordering.",
-    "ordersTitle": "Your first {goal} orders",
-    "ordersHint": "Share your store link with customers. This badge goes away after {goal} orders are paid or delivered (cash on delivery counts once delivered).",
-    "viewOrders": "See orders",
-    "open": "Open",
-    "done": "Done"
+    "openAria": "Store setup: {label}. Go to the setup steps"
   }
 }

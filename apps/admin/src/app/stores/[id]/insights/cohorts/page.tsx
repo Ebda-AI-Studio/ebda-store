@@ -135,7 +135,7 @@ export default function InsightsCohortsPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-5xl space-y-6">
+      <div className="page-full space-y-6">
         {/* AI narration callout */}
         {narration && (
           <div className="rounded-md border border-primary/20 bg-primary/5 px-4 py-3 text-sm italic text-muted-foreground">

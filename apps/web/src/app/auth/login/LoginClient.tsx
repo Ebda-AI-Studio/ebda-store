@@ -169,7 +169,7 @@ export default function LoginClient() {
 
             {unverified && (
               <div className="mb-4">
-                <ResendVerification email={formData.email} />
+                <ResendVerification email={formData.email} signInLink={false} />
               </div>
             )}
 
@@ -201,10 +201,10 @@ export default function LoginClient() {
                   }}
                   required
                 />
-                <div className="mt-2 text-right">
+                <div className="mt-1 text-right">
                   <Link
                     href={storeUrl('/auth/forgot-password')}
-                    className="text-sm text-primary hover:underline"
+                    className="inline-flex min-h-11 items-center text-sm text-primary hover:underline"
                   >
                     {t('Forgot password?', 'نسيت كلمة المرور؟')}
                   </Link>

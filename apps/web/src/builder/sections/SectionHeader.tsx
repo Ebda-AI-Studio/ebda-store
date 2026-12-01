@@ -8,7 +8,7 @@
  */
 import Link from '../../components/StoreLink';
 import { useStore } from '../../contexts/StoreContext';
-import { getPackStyles } from '../../templates/shared/pack-styles';
+import { getPackStyles, headingAlign } from '../../templates/shared/pack-styles';
 
 export function SectionHeader({
   title,
@@ -18,7 +18,7 @@ export function SectionHeader({
   editTitle,
   editSubtitle,
   editLink,
-  center = false,
+  sectionType,
 }: {
   title?: string;
   subtitle?: string;
@@ -27,7 +27,8 @@ export function SectionHeader({
   editTitle?: Record<string, string>;
   editSubtitle?: Record<string, string>;
   editLink?: Record<string, string>;
-  center?: boolean;
+  /** Builder section type; only a moment section (MOMENT_SECTIONS) centres by default. */
+  sectionType?: string;
 }) {
   // LB-05 (W2a): on the qamar skin this row speaks the skin's one "view all" voice (the same
   // classes as SectionHeading's link, no chevron) over one hairline colour, so a Qamar page never
@@ -43,6 +44,7 @@ export function SectionHeader({
       ? store.template
       : null;
   const qamar = packSkin !== null;
+  const center = headingAlign(store?.template, sectionType) === 'center';
   if (!title && !subtitle && !linkLabel) return null;
   return (
     <div className={center ? 'mb-8 text-center sm:mb-10' : 'mb-8 sm:mb-10'}>

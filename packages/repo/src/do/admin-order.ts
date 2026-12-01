@@ -199,14 +199,38 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
     // ---- shipping: computed, never fatal; a negotiated fee replaces it ----------------------------------------------
     const addr = input.shippingAddress;
     const area = str(addr.area) || str(addr.city);
+    // Ruling T01-SHIP-1: a failed lookup (a corrupt zone row, an over-long area) is refused, never booked as free delivery. A
+    // negotiated `shippingOverride` does not need the lookup. A lookup that simply matched nothing (no rates configured, a free
+    // threshold) is a normal answer of 0, not a failure.
     let shipping = 0;
-    try {
-      const q = calculateShipping(db, storeId, area, subtotal, str(addr.governorate) || undefined);
-      shipping = q.freeShipping ? 0 : q.shippingCost;
-    } catch {
-      shipping = 0;
+    if (typeof input.shippingOverride === 'number') {
+      shipping = input.shippingOverride;
+    } else {
+      try {
+        const q = calculateShipping(
+          db,
+          storeId,
+          area,
+          subtotal,
+          str(addr.governorate) || undefined
+        );
+        shipping = q.freeShipping ? 0 : q.shippingCost;
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            msg: '[T01-SHIP-1] shipping lookup failed on an admin order; refused, not booked as free delivery',
+            storeId,
+            code: (err as { code?: string } | null)?.code ?? 'UNKNOWN',
+          })
+        );
+        throw new MoneyError(
+          'SHIPPING_UNAVAILABLE',
+          'delivery could not be calculated; the order was not created',
+          503
+        );
+      }
     }
-    if (typeof input.shippingOverride === 'number') shipping = input.shippingOverride;
 
     // ---- coupon: its rules are enforced unless a permitted override says otherwise (Ruling M-OVR-1) ----------------
     const override = !!input.couponCode && input.overrideCouponRules === true;

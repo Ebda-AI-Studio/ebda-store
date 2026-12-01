@@ -23,6 +23,7 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { RequireSuperAdmin } from '../../components/RequireSuperAdmin';
 import { Toggle } from '../../components/Toggle';
 import { DataTable, type DataTableColumn } from '../../components/mobile/DataTable';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { apiGet, apiPut } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { bpsToPercentInput, percentInputToBps } from './plan-form';
@@ -129,7 +130,7 @@ function UnitField({
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-sm text-muted-foreground"
         >
-          {unit}
+          <bdi>{unit}</bdi>
         </span>
       </div>
       {(error || help) && (
@@ -237,6 +238,7 @@ function PlansInner() {
     [form, fees, limits]
   );
   const dirty = payload !== null && JSON.stringify(payload) !== baseline;
+  useUnsavedChangesGuard(editing !== null && dirty);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -423,7 +425,9 @@ function PlansInner() {
         title={
           editing
             ? t('editTitle', {
-                name: (locale === 'ar' ? editing.nameAr : editing.nameEn) || editing.code,
+                name:
+                  (locale === 'ar' ? editing.nameAr : editing.nameEn) ||
+                  `\u2068${editing.code}\u2069`, // fallback slug is Latin inside an Arabic sentence: isolate (FSI..PDI)
               })
             : ''
         }
@@ -576,7 +580,7 @@ function PlansInner() {
                     <label key={key} className="block space-y-2 text-sm font-medium">
                       <span>{t(`limits.${key}`)}</span>
                       <select
-                        className="block h-11 w-full rounded-md border border-input bg-background px-3 text-base font-normal sm:h-10 sm:text-sm"
+                        className="block h-11 w-full rounded-md border border-input bg-background px-3 text-base font-normal sm:text-sm"
                         value={limits[key]}
                         onChange={e => setLimits(l => (l ? { ...l, [key]: e.target.value } : l))}
                       >

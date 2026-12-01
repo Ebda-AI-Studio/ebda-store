@@ -1,0 +1,43 @@
+name: Migration guard
+# Decision 8 / canon D07-021: migrations are EXPAND-ONLY. A PR that ADDS a D1 / Durable Object / accounts / legacy-PG migration file with a DROP, a RENAME, a
+# destructive ALTER, a TRUNCATE, a DELETE without WHERE or a NOT NULL column without DEFAULT fails here unless a human gave it the `destructive-migration` label
+# (the removal ships in its own, later PR). The guard is the vendored foundation script (scripts/foundation/migration-guard.mjs, pinned by foundation.lock.json);
+# this workflow only runs it. Re-runs when the label is added or removed. Needs no secrets. The job has no `if`, so the merge gate derives it as a REQUIRED check
+# (scripts/ci/merge-gate-required.mjs). packages/cf-schema/migrations-pending/ is deliberately not scanned: those are staged contract steps that become
+# real (and then need the label) only when moved into a `migrations/` directory.
+# NOTE: `deploy-change-label.yml` is a separate gate (Decision 7) that also wants the `deploy-change` label on a destructive migration; both labels are applied by a human.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  migration-guard:
+    name: Expand-only migrations (Decision 8)
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the guard diffs merge-base..HEAD
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Negative control (the guard must refuse a destructive migration and pass an expand-only one)
+        # A guard that silently passes everything would read green forever: prove on every run that it still fails on the fixture.
+        run: |
+          if node scripts/foundation/migration-guard.mjs --files tests/fixtures/migration-guard/destructive.sql >/dev/null 2>&1; then
+            echo "::error::migration-guard passed a deliberately destructive migration: the guard is broken"; exit 1
+          fi
+          node scripts/foundation/migration-guard.mjs --files tests/fixtures/migration-guard/expand-only.sql
+      - name: Scan the migrations this PR adds
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node scripts/foundation/migration-guard.mjs --base "$BASE_SHA" --dir migrations --ext sql

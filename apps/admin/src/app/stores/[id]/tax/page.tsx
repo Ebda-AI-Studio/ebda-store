@@ -7,6 +7,7 @@ import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, apiPost, apiPut, apiPatch, apiDelete } from '../../../../lib/api';
 import { textFieldValue } from '../../../../lib/form-text';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useLatestRequest } from '../../../../hooks/useLatestRequest';
 import { useConfirm } from '../../../../hooks/useConfirm';
 import { TaxGeneralSettings } from './_components/TaxGeneralSettings';
@@ -61,6 +62,8 @@ export default function TaxSettingsPage() {
   const [editingRate, setEditingRate] = useState<TaxRate | null>(null);
   const [formData, setFormData] = useState<RateFormData>(DEFAULT_FORM);
   const [filter, setFilter] = useState<RateFilter>('all');
+  // A half-typed tax rate must survive a sidebar click / tab close only after a confirm.
+  useInlineFormGuard(showModal, formData, editingRate?.id ?? null);
   // Bumped after a rate mutation: an effect owns the refetch, so it reads the CURRENT filter
   // instead of the one captured when the handler's closure rendered (issue 2443).
   const [refreshKey, setRefreshKey] = useState(0);

@@ -124,6 +124,9 @@ const nextConfig = {
 
   experimental: {
     optimizePackageImports: ['@ebda/shared', '@ebda/ui'],
+    // Server chunking: modules already reachable from a parent async chunk are not copied into every sibling chunk group
+    // (template-pack loaders were copied into ~60 page groups; -143 KB raw on the storefront Worker, Ruling WEB-BUDGET-RAISE-1).
+    turbopackServerSideNestedAsyncChunking: true,
   },
 
   // /account/register, /signup, /login ... -> the real /auth/* pages (auth-redirects.js)
@@ -152,10 +155,8 @@ const nextConfig = {
             value:
               'geolocation=(), microphone=(), camera=(), publickey-credentials-get=(self), publickey-credentials-create=(self)',
           },
-          {
-            key: 'Strict-Transport-Security',
-            value: 'max-age=31536000; includeSubDomains; preload',
-          },
+          // Strict-Transport-Security is NOT here: it depends on the host class (our zones vs a merchant's own domain), so
+          // it is set per request by host-security-headers.ts (Ruling HSTS-HOST-CLASS-1).
           { key: 'X-XSS-Protection', value: '1; mode=block' },
           // Content-Security-Policy is NOT here: it carries a per-request nonce, so apps/web/middleware.ts
           // builds it per request from src/lib/csp.ts (Ruling CSP-WEB-1). `headers()` is evaluated once at build time.

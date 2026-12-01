@@ -10,6 +10,7 @@ import {
   withMoneyTx,
   StoreStatus,
 } from '@ebda/database';
+import { mergeNestedPatch } from '../lib/merge-nested-patch';
 import { hubOnD1 } from '../lib/platform-hub';
 import {
   copyStoreSettings,
@@ -82,11 +83,13 @@ import { revalidateStorefront } from '../lib/revalidate-storefront';
 import { bustCorsCache } from '../lib/cors-cache';
 import { syncStoreDirectoryFromPg } from '../lib/store-directory-sync';
 import { anonymiseDeletedStore, finishStoreDeletion } from '../lib/store-delete-post-commit';
+import { notifyStandingChanged } from '../lib/wa/standing-state';
 import { purgeStoreVectors } from '../lib/search/purge-store-vectors';
 import { cfBindings } from '../cf/bindings';
 import { eraseStorePlatformData, type D1Like } from '../cf/erasure/platform-subject';
 import { paymentsErasurePort } from './billing/payments-erasure';
 import { storeDo } from '../lib/store-backend';
+import { archiveDoStoreFiscal } from '../lib/fiscal-archive-do';
 import { invalidateStoreDirectory } from '../lib/store-directory';
 import {
   assertOwnerMayCreateStore,
@@ -392,7 +395,12 @@ function queueBrandingImageCleanup(storeId: string, store: unknown, branding: Br
 
 /** The social-links change a bundle carries: keys to set and keys to remove (a cleared field). */
 export type SocialLinksPatch = { set: Record<string, string>; remove: string[] };
-type JsonKeyPatchInput = { set?: Record<string, unknown>; remove?: string[] };
+type JsonKeyPatchInput = {
+  set?: Record<string, unknown>;
+  remove?: string[];
+  /** One level deeper, merged inside the DO transaction (null deletes a nested key). */
+  merge?: Record<string, Record<string, unknown>>;
+};
 
 /** Apply a `SocialLinksPatch` to the stored links (the Postgres path; a DO store applies it inside the DO). */
 export function applySocialLinksPatch(
@@ -1103,6 +1111,10 @@ export class StoreService {
     let erasedOwnerId: string | null = null;
 
     try {
+      // Ruling FISCAL-ARCHIVE-1: a DO store's fiscal records are copied into the platform archive AFTER the close (no late sale can
+      // be missed) and BEFORE anything is deleted or its directory row retired. A failure throws (P1 alert inside): the catch below
+      // reopens the DO this call closed, nothing was deleted, and the delete can be retried (idempotent).
+      if (wasOnDo) await archiveDoStoreFiscal(storeId);
       if (!doNative)
         await withMoneyTx(prisma, async (tx: Prisma.TransactionClient) => {
           // 2026-05-21 — switched from prisma.deleteMany() to raw SQL DELETE
@@ -1301,6 +1313,13 @@ export class StoreService {
 
     // Ruling NZ-D14: lookups read D1 and a DO store keeps its data in the DO; neither is touched by the Postgres delete above.
     await finishStoreDeletion({ storeId, wasOnDo });
+    // Ebda Chat stops every send for this store (STORE-STANDING-1, #839): a DO store's delete never passes the Prisma observer.
+    await notifyStandingChanged(storeId, { deleted: true }).catch(e =>
+      logger.error(
+        { err: e, storeId },
+        '[STORE_DELETE] Ebda Chat standing notify failed (Chat keeps its package until period end)'
+      )
+    );
 
     // PDPL (Ruling FOLD-ERASURE-2): a DO store's people are anonymised once the delete is committed (the DO stays, closed, for the
     // legal retention period; fiscal / VAT / payment rows are kept, everything that identifies a person goes).
@@ -1875,6 +1894,25 @@ export class StoreService {
     }
   ) {
     const before = await this.getById(storeId);
+    // `settings.contact` is a nested object under ONE top-level key, which the settings merge replaces whole. The Branding page
+    // owns only addressUrl / addressLink inside it, so the patch is merged per key into the LIVE object (null deletes a key)
+    // inside the write's own transaction: on a DO store as the DO patch's `merge` (atomic, #739 review); on Postgres inside the
+    // bundle transaction below. Other keys, written meanwhile or by another surface, survive.
+    const settingsIn =
+      parts.settings && typeof parts.settings === 'object' && !Array.isArray(parts.settings)
+        ? (parts.settings as Record<string, unknown>)
+        : null;
+    const contactPatch =
+      settingsIn?.contact &&
+      typeof settingsIn.contact === 'object' &&
+      !Array.isArray(settingsIn.contact)
+        ? (settingsIn.contact as Record<string, unknown>)
+        : null;
+    if (contactPatch && settingsIn) {
+      const { contact: _contact, ...rest } = settingsIn;
+      void _contact;
+      parts = { ...parts, settings: rest as Prisma.InputJsonValue };
+    }
     const onDo = await storeWritesToDo(storeId);
     if (onDo) {
       const fields: Record<string, unknown> = {};
@@ -1903,6 +1941,8 @@ export class StoreService {
         json.settings = {
           set: stripServerOwnedSettings(parts.settings as Record<string, unknown>),
         };
+      if (contactPatch)
+        json.settings = { ...(json.settings ?? {}), merge: { contact: contactPatch } };
       await storePatchOnDo(storeId, { fields, json });
       if (parts.branding) queueBrandingImageCleanup(storeId, before, parts.branding);
     } else {
@@ -1916,6 +1956,21 @@ export class StoreService {
             storeId,
             applySocialLinksPatch(stored.socialLinks, parts.social)
           );
+        }
+        if (contactPatch) {
+          // Postgres: read the live contact INSIDE this transaction, merge, and write it with the rest of settings
+          const live = await this.getById(storeId);
+          const storedContact =
+            ((live.settings as Record<string, unknown> | null)?.contact as
+              | Record<string, unknown>
+              | undefined) ?? {};
+          parts = {
+            ...parts,
+            settings: {
+              ...((parts.settings as Record<string, unknown> | undefined) ?? {}),
+              contact: mergeNestedPatch(storedContact, contactPatch),
+            } as Prisma.InputJsonValue,
+          };
         }
         if (parts.settings !== undefined || parts.blogEnabled !== undefined) {
           await this.update(storeId, {
@@ -1942,6 +1997,18 @@ export class StoreService {
    * column. This is the merchant half of the gate; the plan/Feature-Matrix half
    * is the `merchant_mcp_write` feature (mcp/merchant-write.ts checks both).
    */
+  /**
+   * The closed-month boundary (`settings.accountingLock`, ACCT-AUDIT-4): entries dated up to and including `through` (a Cairo day)
+   * are final. `null` reopens. Server-owned: only `PUT /stores/:id/finance/period-lock` writes it, through the single-key setter.
+   */
+  static async setAccountingLock(
+    storeId: string,
+    lock: { through: string; untilMs: number } | null
+  ) {
+    await this.setSettingsKey(storeId, 'accountingLock', lock);
+    return lock;
+  }
+
   static async setMcpWriteEnabled(storeId: string, enabled: boolean) {
     await this.setSettingsKey(storeId, 'mcpWriteEnabled', enabled);
     return enabled;
