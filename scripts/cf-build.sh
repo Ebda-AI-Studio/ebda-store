@@ -67,6 +67,13 @@ NODE_UTF8=""
 if [ "$APP" = web ] || [ "$APP" = admin ]; then NODE_UTF8="--require $ROOT/scripts/ci/esbuild-utf8.cjs"; fi
 NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$NODE_UTF8" OPEN_NEXT_CLOUDFLARE=1 "$BIN" build
 
+if [ "$APP" = web ] || [ "$APP" = admin ]; then
+  # Fail closed: the preload must really have run (no silent fall back to the ~550 KB bigger escaped bundle).
+  UTF8_FILES=()
+  while IFS= read -r f; do UTF8_FILES+=("$f"); done < <(find "$APP_DIR/.open-next/server-functions/default" "$APP_DIR/.open-next/middleware" -maxdepth 4 -name handler.mjs -not -path '*/node_modules/*' 2>/dev/null)
+  [ "${#UTF8_FILES[@]}" -gt 0 ] || { echo "cf-build: no handler.mjs found to check for UTF-8 output" >&2; exit 1; }
+  node "$ROOT/scripts/ci/assert-utf8-bundle.mjs" "${UTF8_FILES[@]}"
+fi
 if [ "$APP" = web ]; then node "$ROOT/scripts/ci/assert-web-middleware.mjs" "$APP_DIR"; fi
 echo "cf-build: ✓ apps/$APP built -> apps/$APP/.open-next/worker.js"
 echo "cf-build: deploy with -> (cd apps/$APP && npx wrangler deploy)"

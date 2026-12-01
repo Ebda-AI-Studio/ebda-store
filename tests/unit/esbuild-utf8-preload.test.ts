@@ -6,11 +6,12 @@
  *     including an astral character, a lone-surrogate-free emoji pair, U+2028/2029 and RTL/zero-width marks.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { Miniflare } from 'miniflare';
+import { MAX_ARABIC_ESCAPES, utf8EscapeProblems } from '../../scripts/ci/assert-utf8-bundle.mjs';
 
 const ROOT = path.resolve(__dirname, '../..');
 const PRELOAD = path.join(ROOT, 'scripts/ci/esbuild-utf8.cjs');
@@ -90,4 +91,81 @@ describe('esbuild-utf8 preload', () => {
     const bytes = await serve(esbuildBundle(false));
     expect(Buffer.from(bytes).equals(Buffer.from(TEXT, 'utf8'))).toBe(true);
   }, 60_000);
+});
+
+/** A fake `esbuild` package in a temp node_modules, loaded by a child node with the preload: returns the child's stderr + status. */
+function loadFake(entry: string): { status: number | null; stderr: string } {
+  const dir = tmp();
+  const pkg = path.join(dir, 'node_modules/esbuild/lib');
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(path.join(pkg, 'main.js'), entry);
+  writeFileSync(
+    path.join(dir, 'node_modules/esbuild/package.json'),
+    '{"name":"esbuild","main":"lib/main.js"}'
+  );
+  try {
+    execFileSync(process.execPath, ['--require', PRELOAD, '-e', "require('esbuild')"], {
+      cwd: dir,
+      stdio: 'pipe',
+    });
+    return { status: 0, stderr: '' };
+  } catch (e) {
+    const err = e as { status: number | null; stderr: Buffer };
+    return { status: err.status, stderr: String(err.stderr) };
+  }
+}
+const fn = 'function () { return { code: "" } }';
+
+describe('esbuild-utf8 preload fails closed', () => {
+  it('throws when esbuild loses an API function (shape drift), never a silent no-op', () => {
+    const r = loadFake(
+      `module.exports = { version: '0.28.2', build: ${fn}, buildSync: ${fn}, context: ${fn}, transform: ${fn} };`
+    );
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/no transformSync\(\)/);
+  });
+  it('throws on an esbuild minor it was not verified against', () => {
+    const r = loadFake(
+      `const f = ${fn}; module.exports = { version: '0.99.0', build: f, buildSync: f, context: f, transform: f, transformSync: f };`
+    );
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/not a version this was verified against/);
+  });
+  it('throws when esbuild ignores charset (the option stopped working)', () => {
+    const r = loadFake(
+      `const f = ${fn}; module.exports = { version: '0.28.2', build: f, buildSync: f, context: f, transform: f, transformSync: () => ({ code: 'x = "\\\\u0633"' }) };`
+    );
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/ignored charset/);
+  });
+  it('accepts every esbuild version the lockfile pulls in (a new minor must be re-verified)', () => {
+    const lock = JSON.parse(readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'))
+      .packages as Record<string, { version?: string }>;
+    const versions = Object.entries(lock)
+      .filter(([k]) => /(^|\/)node_modules\/esbuild$/.test(k))
+      .map(([k, v]) => `${k}@${v.version}`);
+    expect(versions.length).toBeGreaterThan(0);
+    for (const v of versions) expect(v, 'unverified esbuild minor').toMatch(/@0\.(25|27|28)\./);
+  });
+});
+
+describe('assert-utf8-bundle (the post-build guard)', () => {
+  it('passes a UTF-8 bundle and fails the escaped one (the bundle built without the preload)', () => {
+    expect(utf8EscapeProblems(esbuildBundle(true), 'with-preload', 1)).toEqual([]);
+    const escaped = utf8EscapeProblems(esbuildBundle(false), 'no-preload', 1);
+    expect(escaped).toHaveLength(1);
+    expect(escaped[0]).toMatch(/esbuild-utf8 preload not applied/);
+  }, 60_000);
+  it('the limit is far below the ~110,000 escapes of an unpatched web bundle and above the ~150 that remain', () => {
+    expect(MAX_ARABIC_ESCAPES).toBeLessThan(110_000);
+    expect(MAX_ARABIC_ESCAPES).toBeGreaterThan(500);
+  });
+  it('cf-build.sh and the budget script call the guard for web + admin', () => {
+    const build = readFileSync(path.join(ROOT, 'scripts/cf-build.sh'), 'utf8');
+    expect(build).toContain('assert-utf8-bundle.mjs');
+    expect(build).toContain('esbuild-utf8.cjs');
+    const budget = readFileSync(path.join(ROOT, 'scripts/ci/worker-startup-budget.mjs'), 'utf8');
+    expect(budget).toContain('utf8EscapeProblems');
+    expect(budget).toContain('esbuild-utf8.cjs');
+  });
 });

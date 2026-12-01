@@ -17,3 +17,11 @@ The budget json now counts as affecting web (scripts/ci-affected.mjs), so a budg
 Follow-up: remove the Turbopack duplication, lower the ceiling.
 
 Cost if wrong: a ceiling that is too loose lets another ~20 KB of growth through unnoticed; the CPU gate and the relative-to-main comparison still run on every PR.
+
+## Follow-up 2026-12-01: UTF-8 output, ceilings lowered
+
+The raise above was needed because the bundle carried ~138,000 `\uXXXX` escapes (every Arabic letter printed as 6 bytes instead of 2), ~550 KB raw. Both esbuild passes of the storefront Worker (OpenNext `bundle-server` and wrangler's own bundler) default to ASCII and expose no charset option, so `scripts/ci/esbuild-utf8.cjs` (a `node --require` preload) defaults `charset: 'utf8'` for web and admin: in `scripts/cf-build.sh`, the budget measurement, the CI dry-run and the web/admin deploy steps. It fails closed (throws on an esbuild API/version/behaviour change) and `scripts/ci/assert-utf8-bundle.mjs` fails the build if Arabic escapes come back.
+
+Measured locally (same method as CI; local main read within 300 B raw of CI main): main 16,681,431 B raw / 3,350,168 B gzip -> 16,141,433 B raw / 3,322,123 B gzip (-539,998 / -28,045); startup CPU 23-25 ms (min of 3). New ceilings: raw 16,699,000 -> 16,162,000 (after + ~20 KB), gzip 3,362,000 -> 3,335,000 (after + the ~2 KB CI offset + 10 KB). CPU 90 ms unchanged.
+
+Cost if wrong: a ceiling that is too tight fails a PR (raise it with a Ruling); the preload cannot change behaviour, only the size of string literals in the bundle.

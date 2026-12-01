@@ -15,17 +15,35 @@
  */
 const Module = require('node:module');
 
-const FNS = new Set(['build', 'buildSync', 'context', 'transform', 'transformSync']);
+const FNS = ['build', 'buildSync', 'context', 'transform', 'transformSync'];
+const FN_SET = new Set(FNS);
+// esbuild minors this was verified against (the versions in package-lock.json: 0.25.x OpenNext/aws, 0.28.x root + wrangler).
+// tests/unit/esbuild-utf8-preload.test.ts fails when the lockfile moves outside this set. A new minor must be re-checked, not assumed.
+const SUPPORTED = /^0\.(25|27|28)\./;
 const cache = new WeakMap();
 
-function patch(esbuild) {
-  if (!esbuild || typeof esbuild.build !== 'function') return esbuild;
+function fail(why) {
+  // FAIL CLOSED: a build that silently ships ASCII escapes would bring ~550 KB back. Never a no-op.
+  throw new Error(
+    `esbuild-utf8 preload: ${why} - refusing to continue (scripts/ci/esbuild-utf8.cjs)`
+  );
+}
+
+function patch(esbuild, request) {
   if (cache.has(esbuild)) return cache.get(esbuild);
+  for (const k of FNS)
+    if (typeof esbuild?.[k] !== 'function')
+      fail(`esbuild (${request}) has no ${k}() - its API changed`);
+  if (typeof esbuild.version !== 'string' || !SUPPORTED.test(esbuild.version))
+    fail(`esbuild ${esbuild.version} (${request}) is not a version this was verified against`);
+  // Behaviour probe: the option must still do what we rely on (cheap, once per esbuild copy).
+  const probe = esbuild.transformSync('x="\u0633"', { charset: 'utf8' }).code;
+  if (!probe.includes('\u0633')) fail(`esbuild ${esbuild.version} ignored charset: 'utf8'`);
   // A Proxy, not an assignment: esbuild's exports are getter-only.
   const wrapped = new Proxy(esbuild, {
     get(target, key) {
       const value = target[key];
-      if (!FNS.has(key) || typeof value !== 'function') return value;
+      if (!FN_SET.has(key) || typeof value !== 'function') return value;
       return function (options, ...rest) {
         const next =
           options && typeof options === 'object' && options.charset === undefined
@@ -39,8 +57,16 @@ function patch(esbuild) {
   return wrapped;
 }
 
+if (typeof Module._load !== 'function')
+  fail('Module._load is not a function - Node internals changed');
 const load = Module._load;
+// The esbuild entry module only: `esbuild`, or a path ending in esbuild/lib/main.js (not @esbuild/<platform> binaries, not esbuild-wasm).
+const ENTRY = /(^esbuild$)|([\\/]node_modules[\\/]esbuild[\\/](lib[\\/]main(\.js)?)?$)/;
+let patched = 0;
 Module._load = function (request) {
   const loaded = load.apply(this, arguments);
-  return /(^|[\\/])esbuild([\\/]|$)/.test(request) ? patch(loaded) : loaded;
+  if (!ENTRY.test(request)) return loaded;
+  patched++;
+  return patch(loaded, request);
 };
+module.exports = { patchedCount: () => patched };

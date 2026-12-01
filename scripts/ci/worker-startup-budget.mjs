@@ -36,6 +36,7 @@ import {
   rmSync,
 } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { utf8EscapeProblems } from './assert-utf8-bundle.mjs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -221,7 +222,10 @@ async function profileOnce(outdir, compat) {
 function wranglerEnv(root = ROOT) {
   if (APP_NAME !== 'web' && APP_NAME !== 'admin') return process.env;
   const preload = `--require ${path.join(root, 'scripts/ci/esbuild-utf8.cjs')}`;
-  return { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, preload].filter(Boolean).join(' ') };
+  return {
+    ...process.env,
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, preload].filter(Boolean).join(' '),
+  };
 }
 
 /** Build `ref` into a throwaway worktree that borrows this checkout's installed deps. Returns { dir, outdir }. */
@@ -318,6 +322,11 @@ async function main() {
       JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8')),
       BUNDLE_NAME
     );
+    // web + admin must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~550 KB bigger escaped bundle.
+    if (APP_NAME === 'web' || APP_NAME === 'admin') {
+      const esc = utf8EscapeProblems(readFileSync(bundle, 'utf8'), BUNDLE_NAME);
+      if (esc.length > 0) throw new Error(esc.join('\n'));
+    }
     const bytes = statSync(bundle).size;
     const gzip = gzipSync(readFileSync(bundle)).length;
     const cfg = readFileSync(path.join(API, config), 'utf8');
