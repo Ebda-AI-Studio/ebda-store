@@ -52,6 +52,7 @@ import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { AppError } from '../middleware/error-handler';
 import { maskEmail } from '../lib/pii-mask';
 import logger from '../lib/logger';
+import { cfWaitUntil } from '../cf/bindings';
 import { passwordSchema } from '../services/merchant-signup.service';
 import { assertNotDemoStore } from '../services/plan-limit.service';
 import { WalletService } from '../services/wallet.service';
@@ -1355,7 +1356,10 @@ router.post(
         // an unknown address would turn the audit trail into a spray log. The
         // address is masked; the user id is what an investigation joins on.
         if (found) {
-          await auditLog({
+          // NOT awaited (register row 765): the audit insert is a D1 write only the found-account path makes, so awaiting it made the
+          // answer slower for an address that has an account, a timing oracle behind the identical body. It runs after the response
+          // (Workers: ctx.waitUntil), and a failure is logged, never surfaced.
+          const audit = {
             action: 'auth.password_reset.requested',
             userId: found.userId,
             resourceType: 'user',
@@ -1364,7 +1368,12 @@ router.post(
             details: { email: maskEmail(parsed.data.email) },
             ip: req.ip,
             userAgent: req.headers['user-agent'],
-          });
+          };
+          cfWaitUntil(
+            (async () => auditLog(audit))().catch(err =>
+              logger.warn({ err, userId: found.userId }, 'password-reset audit row failed')
+            )
+          );
         }
       }
 
