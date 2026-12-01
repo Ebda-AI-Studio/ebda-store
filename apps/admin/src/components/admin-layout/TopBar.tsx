@@ -84,28 +84,19 @@ export function TopBar({
               />
             </svg>
           </Button>
-          {/* ONE back control (PAGE-HEADER-BACK-1): the icon button only when there is no breadcrumb parent. */}
-          {!parent && (
-            <PageBackControl
-              showBackButton={showBackButton}
-              onBack={onBack}
-              goBackLabel={t('goBack')}
-            />
-          )}
-          <div className="min-w-0">
-            {parent && (
-              <PageBackControl
-                parent={parent}
-                showBackButton={false}
-                onBack={onBack}
-                goBackLabel={t('goBack')}
-              />
-            )}
-            {/* Vertical rhythm (PAGE-HEADER-BACK-1): breadcrumb 16 + 2, title 28 + 2, subtitle 20 = 68,
-                plus py-1 = 76 px with every line present, so the bar stays under ~80 px and never clips. */}
-            <TitleTag
-              className={`truncate text-xl leading-7 font-semibold text-foreground ${parent ? 'mt-0.5' : ''}`}
-            >
+          {/* ONE back control (PAGE-HEADER-BACK-1), in its own leading column and never inside the title
+              block: the parent link when there is a parent, else the icon button. Its 44px box cannot
+              overlap the title. */}
+          <PageBackControl
+            parent={parent}
+            showBackButton={showBackButton}
+            onBack={onBack}
+            goBackLabel={t('goBack')}
+          />
+          <div className="min-w-0" data-header-title-block>
+            {/* Vertical rhythm (PAGE-HEADER-BACK-1): title 28 + 2 + subtitle 20 = 50, plus py-1 = 58 px,
+                inside the 56/64 min bar, so nothing clips. */}
+            <TitleTag className="truncate text-xl leading-7 font-semibold text-foreground">
               {title}
             </TitleTag>
             {/* The subtitle stays on every width (self-service merchants need the explanation); it is clamped to ONE

@@ -99,36 +99,23 @@ describe('page header: one back control', () => {
     expect(cls).not.toMatch(/line-clamp-[2-9]/);
   });
 
-  it('breadcrumb + title + subtitle fit the ~80 px budget with no clipping (explicit line heights)', () => {
-    const { container } = render(
-      <TopBar
-        {...base}
-        showBackButton
-        subtitle="sub"
-        parent={{ label: 'Settings', href: '/stores/s/settings' }}
-      />
-    );
-    const px = (cls: string, re: RegExp, table: Record<string, number>) => {
-      const m = cls.match(re);
-      expect(m, `${cls} must set an explicit line height`).toBeTruthy();
-      return table[m![1]!]!;
-    };
-    const lh = { '4': 16, '5': 20, '6': 24, '7': 28 };
-    const crumb = container.querySelector('[data-back-control="breadcrumb"]')!;
-    const title = container.querySelector('h1, p.truncate')!;
-    const sub = container.querySelector('[data-header-subtitle]')!;
-    const crumbH = 16; // text-xs
-    const titleH = px(title.getAttribute('class')!, /leading-(\d)/, lh);
-    const subH = px(sub.getAttribute('class')!, /leading-(\d)/, lh);
-    expect(title.getAttribute('class')).toContain('mt-0.5'); // breadcrumb -> title 2 px
-    expect(sub.getAttribute('class')).toContain('mt-0.5'); // title -> subtitle 2 px
-    expect(crumb.className).toContain('text-xs');
-    const row = container.querySelector('header > div')!.getAttribute('class')!;
-    expect(row).toContain('py-1'); // 8 px of row padding
-    expect(crumbH + 2 + titleH + 2 + subH + 8).toBeLessThanOrEqual(80);
+  it('the back control sits OUTSIDE the title block, so its hit rect cannot intersect the title rect', () => {
+    for (const parent of [undefined, { label: 'Settings', href: '/stores/s/settings' }]) {
+      const { container, unmount } = render(
+        <TopBar {...base} showBackButton subtitle="sub" parent={parent} />
+      );
+      const back = container.querySelector('[data-back-control]')!;
+      const block = container.querySelector('[data-header-title-block]')!;
+      expect(block.contains(back)).toBe(false); // not nested in the title block
+      expect(back.parentElement).toBe(block.parentElement); // a leading sibling column
+      expect(back.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // a real box, never an overlay pseudo-element reaching over the title
+      expect(back.getAttribute('class')).not.toMatch(/after:|before:/);
+      unmount();
+    }
   });
 
-  it('keeps the 44 px back target (hit area is 4 + 16 + 24 = 44 px tall)', () => {
+  it('the back target is a real 44 px box (min-h-11 + min-w-11, or the 44 px icon button)', () => {
     const { container } = render(
       <PageBackControl
         parent={{ label: 'Settings', href: '/s' }}
@@ -138,8 +125,39 @@ describe('page header: one back control', () => {
       />
     );
     const cls = container.querySelector('a')!.className;
-    expect(cls).toContain('after:-top-1'); // 4 px up to the header's top edge
-    expect(cls).toContain('after:-bottom-6'); // 4 + 16 + 24 = 44 px
+    expect(cls).toContain('min-h-11');
+    expect(cls).toContain('min-w-11');
+    const btn = render(
+      <PageBackControl showBackButton onBack={() => {}} goBackLabel="Back" />
+    ).container.querySelector('button')!;
+    expect(btn.className).toContain('h-11'); // Button size icon = 44 x 44
+    expect(btn.className).toContain('w-11');
+  });
+
+  it('title + subtitle fit the header budget (explicit line heights, under 88 px)', () => {
+    const { container } = render(
+      <TopBar
+        {...base}
+        showBackButton
+        subtitle="sub"
+        parent={{ label: 'Settings', href: '/stores/s/settings' }}
+      />
+    );
+    const lh: Record<string, number> = { '4': 16, '5': 20, '6': 24, '7': 28 };
+    const h = (el: Element) => {
+      const m = (el.getAttribute('class') ?? '').match(/leading-(\d)/);
+      expect(m, 'explicit line height required').toBeTruthy();
+      return lh[m![1]!]!;
+    };
+    const title = container.querySelector(
+      '[data-header-title-block] > h1, [data-header-title-block] > p.truncate'
+    )!;
+    const sub = container.querySelector('[data-header-subtitle]')!;
+    const row = container.querySelector('header > div')!.getAttribute('class')!;
+    expect(row).toContain('py-1'); // 8 px of row padding
+    const stack = h(title) + 2 + h(sub) + 8; // title 28 + 2 + subtitle 20 + 8 = 58
+    expect(sub.getAttribute('class')).toContain('mt-0.5');
+    expect(Math.max(stack, 44 + 8)).toBeLessThanOrEqual(88); // the 44 px back column also fits
   });
 });
 

@@ -15,11 +15,11 @@ interface PageBackControlProps {
 
 /**
  * The page header's ONE back control (PAGE-HEADER-BACK-1, ebda-foundation design/components.md "Page header").
- * A sub-page with a parent shows the breadcrumb link (`parent`) and no back icon button; a page without a parent
- * may show one back icon button; never both. The arrow is `ArrowStart`, so it points to the inline-start edge
- * (right in RTL, left in LTR). The breadcrumb text stays 12px; its 44px hit area (4 up to the bar's top edge,
- * 24 down over the title's first line: 4 + 16 + 24) comes from the `after` pseudo-element, so the bar does
- * not grow for it.
+ * A sub-page with a parent shows a link to the parent and no back icon button; a page without a parent may show
+ * one back icon button; never both. It sits in its own leading column beside the title block, never inside it,
+ * so its 44px target (min-h-11 min-w-11, a real box, no overlay) cannot overlap the title. The arrow is
+ * `ArrowStart`, so it points to the inline-start edge (right in RTL, left in LTR). The parent's name shows from
+ * 640px up; below that the arrow alone carries it (aria-label and title hold the name).
  */
 export function PageBackControl({
   parent,
@@ -32,10 +32,12 @@ export function PageBackControl({
       <Link
         href={parent.href}
         data-back-control="breadcrumb"
-        className="relative flex items-center gap-1 text-xs text-muted-foreground after:absolute after:-top-1 after:-bottom-6 after:inset-x-0 after:content-[''] hover:text-foreground"
+        aria-label={parent.label}
+        title={parent.label}
+        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
-        <ArrowStart className="h-3 w-3" />
-        {parent.label}
+        <ArrowStart className="h-5 w-5" />
+        <span className="hidden sm:inline">{parent.label}</span>
       </Link>
     );
   }
