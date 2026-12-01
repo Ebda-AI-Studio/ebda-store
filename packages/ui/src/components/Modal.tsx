@@ -12,7 +12,15 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   /** Accessible name of the close button (defaults to English). */
   closeLabel?: string;
+  /** Stacking layer (default `base`). Use `top` for confirmation dialogs that open over another modal. */
+  layer?: keyof typeof MODAL_LAYER;
 }
+
+/**
+ * Shared stacking layers for dialogs. `top` is for a dialog that can open FROM INSIDE another modal (the
+ * confirm / unsaved-changes dialog): it must sit above every `base` modal, whatever the DOM order.
+ */
+const MODAL_LAYER = { base: 'z-50', top: 'z-[60]' } as const;
 
 const sizeClasses = {
   sm: 'max-w-md',
@@ -32,6 +40,7 @@ export function Modal({
   className,
   size = 'md',
   closeLabel = 'Close dialog',
+  layer = 'base',
 }: ModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -85,9 +94,12 @@ export function Modal({
   return (
     <Fragment>
       {/* Backdrop */}
-      <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div
+        className={cn('fixed inset-0 bg-black/50 backdrop-blur-sm', MODAL_LAYER[layer])}
+        onClick={onClose}
+      />
       {/* Modal */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className={cn('fixed inset-0 flex items-center justify-center p-4', MODAL_LAYER[layer])}>
         <div
           ref={dialogRef}
           role="dialog"
