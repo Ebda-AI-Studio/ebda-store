@@ -8,7 +8,7 @@ import { iso, nowMs, randomCode, safeEqual, sha256Hex } from './util';
 /** Decision 36: login codes live at most 10 minutes (pinned by test/otp-ttl-policy.test.ts). */
 export const LOGIN_CODE_TTL_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
-export const MAX_LOGIN_CODES_PER_15_MIN = 3;
+const MAX_LOGIN_CODES_PER_15_MIN = 3;
 
 const hashCode = (userId: string, code: string) => sha256Hex(`login-code:${userId}:${code}`);
 
