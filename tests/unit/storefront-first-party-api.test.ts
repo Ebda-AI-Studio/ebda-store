@@ -17,7 +17,7 @@ import {
   rewriteSetCookie,
 } from '../../apps/web/src/lib/auth-proxy';
 import { CLIENT_IP_HEADER, SSR_AUTH_HEADER, resolveClientAddress } from '@api/cf/ssr-client-ip';
-import { signClientIp } from '../../apps/web/ssr-client-address';
+import { signLegacyV1ClientIp } from '../helpers/legacy-v1-signature';
 
 const ROOT = join(__dirname, '../..');
 
@@ -139,7 +139,7 @@ describe('API: proxied browser requests keep the shopper address on every route'
           'cf-connecting-ip': '9.9.9.9',
           'x-ebda-proxy-hop': '1',
           [CLIENT_IP_HEADER]: '203.0.113.7',
-          [SSR_AUTH_HEADER]: await signClientIp(SECRET, '203.0.113.7'),
+          [SSR_AUTH_HEADER]: await signLegacyV1ClientIp(SECRET, '203.0.113.7'),
         },
       }),
       SECRET
