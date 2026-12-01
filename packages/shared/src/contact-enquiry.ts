@@ -6,17 +6,30 @@
 import { BRAND } from './brand';
 import { toAsciiDigits } from './ascii-digits';
 
-/** What the visitor needs: the two products' support, each of the three studio services (ids from BRAND.services), the upcoming products, other (the marketing, design and events lines are gone: Ruling MKT-1130-SERVICES-1). */
+/**
+ * The studio's on-the-ground service lines, enquired about on the company site (ebdaaistudio.com) only. They left ebda.app
+ * (Ruling MKT-1130-SERVICES-1) but the shared enquiry API still accepts them for the company form; the ebda.app form never lists them.
+ */
+export const CONTACT_LINE_TOPICS = [
+  { id: 'marketing', ar: 'التسويق', en: 'Marketing' },
+  { id: 'design', ar: 'التصميم', en: 'Design' },
+  { id: 'events', ar: 'الفعاليات', en: 'Events' },
+] as const;
+
+/** What the visitor needs: the two products' support, each of the three studio services (ids from BRAND.services), the company-site service lines, the upcoming products, other. */
 export const CONTACT_TOPIC_IDS = [
   'store-support',
   'chat-support',
   ...BRAND.services.map(s => s.id),
+  ...CONTACT_LINE_TOPICS.map(s => s.id),
   'products',
   'other',
 ] as const;
 export type ContactTopicId = (typeof CONTACT_TOPIC_IDS)[number];
 
-const SERVICE_LABELS = Object.fromEntries(BRAND.services.map(s => [s.id, { ar: s.ar, en: s.en }]));
+const SERVICE_LABELS = Object.fromEntries(
+  [...BRAND.services, ...CONTACT_LINE_TOPICS].map(s => [s.id, { ar: s.ar, en: s.en }])
+);
 export const CONTACT_TOPIC_LABELS = {
   'store-support': { ar: 'دعم ابدأ ستور', en: 'Ebda Store support' },
   'chat-support': { ar: 'دعم ابدأ شات', en: 'Ebda Chat support' },
