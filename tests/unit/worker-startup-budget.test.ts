@@ -119,10 +119,14 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
 });
 
 describe('storefront (web) Worker budget, Ruling WEB-COLD-3', () => {
-  // The CI reading of PR #1225 (utf8 output, final ceilings): the slimmed bundle must fit the ceilings set from it.
-  const after = { startupCpuMs: 38.6, bundleBytes: 15_831_418, bundleGzipBytes: 3_244_023 };
+  // The local reading after the shared-chunk dedupe (turbopackServerSideNestedAsyncChunking): the slimmed bundle must fit the lowered ceilings set from it.
+  const after = { startupCpuMs: 38.6, bundleBytes: 15_689_402, bundleGzipBytes: 3_225_399 };
   it('the slimmed bundle passes', () => {
     expect(budgetProblems(after, webBudget)).toEqual([]);
+  });
+  it('the ceilings stay close to the measured reading (no loose headroom): raw <= +25 KB, gzip <= +15 KB', () => {
+    expect(webBudget.bundleBytes - after.bundleBytes).toBeLessThanOrEqual(25_000);
+    expect(webBudget.bundleGzipBytes - after.bundleGzipBytes).toBeLessThanOrEqual(15_000);
   });
   it('the old bundle (22.8 MB raw, 4.7 MB gzip, @sentry/nextjs in the server graph) fails both size gates', () => {
     expect(
