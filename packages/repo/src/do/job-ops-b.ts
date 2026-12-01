@@ -594,6 +594,45 @@ export function codMarkPaidOp(
 }
 
 /**
+ * THE "receipt pending" predicate (COD-RECEIPT-PENDING-MARKER-1), one copy for every reader: an order of store ?1 that is paid
+ * (not cancelled / refunded / deleted), whose cash is recorded as collected at or after ?2 (a completed payment), that holds a
+ * COD payment row and NO sale document. The repair job selects with it and the merchant-facing marker (`codReceiptPendingOp`)
+ * reads with it, so the two can never disagree; a test pins that. Alias `o` is the orders table.
+ */
+export const COD_RECEIPT_PENDING_WHERE = `o.store_id = ?1 AND o.deleted_at IS NULL AND o.payment_status = 'paid'
+        AND o.status NOT IN ('cancelled', 'refunded')
+        AND EXISTS (SELECT 1 FROM payments c WHERE c.order_id = o.id AND c.status = 'completed' AND c.paid_at >= ?2)
+        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider = 'cod')
+        AND NOT EXISTS (SELECT 1 FROM fiscal_documents f WHERE f.store_id = o.store_id AND f.order_id = o.id
+                           AND f.doc_type IN ('tax_invoice', 'receipt'))`;
+
+/**
+ * Which of these orders are in the "receipt pending" state right now (read only: no write, no alert). Backs the merchant's
+ * order page and list; an order that is not pending (or not this store's) is simply absent from the answer. At most 90 ids per
+ * call (the DO binds 100 parameters). No repair window: an order that aged past it is still pending until its receipt exists.
+ */
+export function codReceiptPendingOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+): { pending: string[] } {
+  const ids = a.orderIds;
+  if (
+    !Array.isArray(ids) ||
+    ids.length > 90 ||
+    ids.some(x => typeof x !== 'string' || x.length === 0 || x.length > 128)
+  )
+    throw new MoneyError('BAD_ARGS', 'orderIds', 400);
+  if (ids.length === 0) return { pending: [] };
+  const rows = db.all(
+    `SELECT o.id AS id FROM orders o
+      WHERE ${COD_RECEIPT_PENDING_WHERE} AND o.id IN (${ids.map((_, i) => `?${i + 3}`).join(',')})`,
+    [storeId, 0, ...(ids as string[])]
+  );
+  return { pending: rows.map(r => r.id as string) };
+}
+
+/**
  * Repair of the "pending receipt" state (COD-RECEIPT-ATOMIC-1): COD orders whose cash is recorded as collected in
  * `[paidAfterMs, now]` but that hold no sale document are issued their receipt, each in its own savepoint. Keyed by order id and
  * idempotent: running it twice (or racing a bulk re-run, which the Durable Object serialises) issues one serial per order.
@@ -614,11 +653,7 @@ export function codReceiptRepairOp(
     `SELECT o.id, o.order_number
        FROM (SELECT DISTINCT order_id FROM payments WHERE status = 'completed' AND paid_at >= ?2) c
        JOIN orders o ON o.id = c.order_id
-      WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND o.payment_status = 'paid'
-        AND o.status NOT IN ('cancelled', 'refunded')
-        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider = 'cod')
-        AND NOT EXISTS (SELECT 1 FROM fiscal_documents f WHERE f.store_id = o.store_id AND f.order_id = o.id
-                           AND f.doc_type IN ('tax_invoice', 'receipt'))
+      WHERE ${COD_RECEIPT_PENDING_WHERE}
       ORDER BY o.created_at, o.id
       LIMIT ?3`,
     [storeId, paidAfter, take]

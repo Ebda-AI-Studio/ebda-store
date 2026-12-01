@@ -28,6 +28,7 @@ import { ManualRefundModal } from '../../../../../components/ManualRefundModal';
 import { OrderDocumentsCard } from './_components/OrderDocumentsCard';
 import { OrderCodRiskCard } from './_components/OrderCodRiskCard';
 import { OrderEtaCard } from './_components/OrderEtaCard';
+import { ReceiptPendingNotice } from './_components/ReceiptPendingNotice';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useConfirm } from '@/hooks/useConfirm';
 import { ArrowStart } from '@/components/ArrowStart';
@@ -296,6 +297,8 @@ export default function OrderDetailPage() {
                 })}
               </span>
             </div>
+
+            <ReceiptPendingNotice order={order} />
 
             {/* Reading order (UX:O-3): status + next action (above and in the footer), items + totals, who and
                 where to, then payment, shipment, notes, documents. Two columns on desktop keep that order
