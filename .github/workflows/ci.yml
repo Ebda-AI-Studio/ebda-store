@@ -1092,6 +1092,11 @@ jobs:
         run: npm run db:generate
       - name: StoreDO / D1 / R2 integration tests
         run: npm run cf:test:do -w apps/api
+      # Decision 10 / D09-033 MUTATION PROOF: removes each layer of the store scope from the real source and requires the two-store tests
+      # (workers-do/two-store-isolation + tenant-unresolved-id) to FAIL, on workerd with real StoreDO SQLite + D1. A scope that can be deleted
+      # without a red test, or a moved anchor, fails this step. The source is restored in a `finally` (scripts/ci/tenant-scope-mutation.mjs).
+      - name: Tenant scope mutation proof (two-store tests must fail when the scope is removed)
+        run: node scripts/ci/tenant-scope-mutation.mjs
       - name: Release the heavy-job host lock
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
