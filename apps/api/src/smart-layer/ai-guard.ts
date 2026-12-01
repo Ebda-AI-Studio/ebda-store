@@ -118,6 +118,17 @@ function failureReply(...billed: unknown[]): unknown {
 const isGlm = (model: string): boolean => /glm/i.test(model);
 const hasArabic = (s: string): boolean => /[؀-ۿ]/.test(s);
 
+/**
+ * The language a turn answers (and fails) in: the language of the merchant's message, by the detector `localeOf` uses (an Arabic letter = 'ar').
+ * A message with no letters at all (a number, an emoji) says nothing, so the UI locale stands. The engine renders its fixed failure sentences
+ * (empty answer, provider failure) from `ctx.locale`, so the turn route passes this as the locale instead of the admin UI language.
+ */
+// pq-allow(unused-export): imported by routes/assistant.routes.ts
+export function questionLocale(text: string, uiLocale: 'ar' | 'en'): 'ar' | 'en' {
+  if (hasArabic(text)) return 'ar';
+  return /\p{L}/u.test(text) ? 'en' : uiLocale;
+}
+
 /** 'ar' | 'en' from the LAST user message, read as a boolean only: the text itself is never copied anywhere. */
 function localeOf(inputs: Inputs): 'ar' | 'en' {
   const msgs = Array.isArray(inputs.messages)

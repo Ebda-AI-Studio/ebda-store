@@ -37,6 +37,7 @@ import { gateOf, needsStepUp } from '../smart-layer/tools/kit';
 import { hasRecentLogin, stepUpAppError, type SessionTurnCtx } from '../smart-layer/step-up';
 import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
+import { questionLocale } from '../smart-layer/ai-guard';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import {
   FLAG,
@@ -203,7 +204,8 @@ assistantRoutes.post(
       const body = turnBody.parse(req.body);
       const { adapter, ctx } = await engineFor(
         req,
-        body.locale,
+        // The failure sentence follows the question, not the admin UI language (ASSISTANT-LANG-1).
+        questionLocale(body.text, body.locale),
         ownConversation(getAuthUser(req).userId, body.conversationId)
       );
       const approvals: ApprovalToken[] = [];
