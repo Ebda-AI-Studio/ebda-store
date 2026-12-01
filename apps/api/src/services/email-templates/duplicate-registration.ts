@@ -8,6 +8,14 @@ export interface DuplicateRegistrationData {
 }
 
 export const duplicateRegistrationTemplate = {
+  /** Inbox preview line (hidden preheader): friendly, never the recipient's address. */
+  preheader: {
+    en: (storeName: string) =>
+      `You already have a ${storeName} account. Sign in, or reset your password if you forgot it.`,
+    ar: (storeName: string) =>
+      `عندك حساب بالفعل في ${storeName}. سجّل دخولك، أو غيّر كلمة السر لو نسيتها.`,
+  },
+
   subject: {
     en: (d: DuplicateRegistrationData, _storeName: string) =>
       d.storeName && d.storeName.length > 0

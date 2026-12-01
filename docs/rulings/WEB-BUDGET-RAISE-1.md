@@ -16,7 +16,7 @@ The budget json now counts as affecting web (scripts/ci-affected.mjs), so a budg
 
 Follow-up: remove the Turbopack duplication, lower the ceiling.
 
-Cost if wrong: a ceiling that is too loose lets another ~20 KB of growth through unnoticed; the CPU gate and the relative-to-main comparison still run on every PR.
+Cost if wrong: a ceiling that is too loose lets another ~20 KB of growth through unnoticed; the CPU gate runs too: since PR #1240 a pull request runs the relative-to-main comparison (the main baseline now builds), or the absolute 90 ms ceiling with a loud warning if it cannot, and every push to main runs the absolute ceiling (before #1240 PR runs skipped both and the non-PR matrix had no web entry).
 
 ## Follow-up 2026-12-01: UTF-8 output, ceilings lowered
 

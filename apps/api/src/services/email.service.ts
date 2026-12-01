@@ -136,6 +136,24 @@ export interface EmailStoreContext {
   defaultLanguage?: 'en' | 'ar';
   /** Omit the "Powered by Ebda" footer line (plan `brandingRemoval` -> `remove_branding`). */
   hidePoweredBy?: boolean;
+  /**
+   * The inbox preview line (hidden preheader). Without one a mail client builds the preview from the first body text, which
+   * for the account emails read like an internal summary. Friendly copy only, never the recipient's address.
+   */
+  preheader?: string;
+}
+
+/** The en / ar variant by an explicit branch, never a computed member call on a caller-supplied key. */
+function byLang<T>(m: { en: T; ar: T }, lang: 'en' | 'ar'): T {
+  return lang === 'ar' ? m.ar : m.en;
+}
+
+/** Hidden preheader + filler so the client does not pull body text into the preview after it. Empty when none is given. */
+function emailPreheader(text: string | undefined): string {
+  if (!text) return '';
+  return `<div class="preheader" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:transparent;opacity:0;">${escapeHtml(
+    text
+  )}${'&#847;&zwnj;&nbsp;'.repeat(40)}</div>`;
 }
 
 /**
@@ -233,6 +251,7 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   <title>${storeName}</title>
 </head>
 <body dir="${dir}" bgcolor="${c.bgSoft}" style="margin:0;padding:0;width:100%;background-color:${c.bgSoft};color:${c.ink};font-family:${font};font-size:14px;line-height:1.5;-webkit-text-size-adjust:100%;">
+  ${emailPreheader(store.preheader)}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${c.bgSoft}" style="width:100%;background-color:${c.bgSoft};">
     <tr>
       <td align="center" style="padding:24px 12px;">
@@ -376,6 +395,8 @@ export class EmailService {
       text?: string;
       language?: 'en' | 'ar';
       replyTo?: string;
+      /** Inbox preview line (see EmailStoreContext.preheader). */
+      preheader?: string;
     },
     // `queue: true` routes the rendered email through the durable Redis retry
     // queue (email-queue.service) instead of calling Resend inline — used by the
@@ -421,6 +442,7 @@ export class EmailService {
       address: store.address,
       defaultLanguage: language,
       hidePoweredBy: await storeHidesPoweredBy(storeId),
+      preheader: args.preheader,
     });
     if (opts?.queue) {
       await emailQueue.enqueue(storeId, {
@@ -862,7 +884,14 @@ export class EmailService {
     const mail = { ...rest, resetUrl: storefrontAuthLink(store, lang, resetPath) };
     const subject = passwordResetTemplate.subject[lang](mail, store.name);
     const content = passwordResetTemplate[lang](mail, store.name);
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const preheader = byLang(passwordResetTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**
@@ -904,7 +933,14 @@ export class EmailService {
       );
     const subject = welcomeTemplate.subject[lang](data, store.name);
     const content = welcomeTemplate[lang](data, store.name, storefrontBase(store, lang));
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const preheader = byLang(welcomeTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**
@@ -937,7 +973,14 @@ export class EmailService {
     const mail = { ...rest, verificationUrl: storefrontAuthLink(store, lang, verificationPath) };
     const subject = emailVerificationTemplate.subject[lang](mail, store.name);
     const content = emailVerificationTemplate[lang](mail, store.name);
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const preheader = byLang(emailVerificationTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**
@@ -972,7 +1015,14 @@ export class EmailService {
       store.name,
       storefrontBase(store, lang)
     );
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const preheader = byLang(duplicateRegistrationTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**
@@ -1002,7 +1052,14 @@ export class EmailService {
       );
     const subject = resendVerificationTemplate.subject[lang](data, store.name);
     const content = resendVerificationTemplate[lang](data, store.name);
-    await this.sendForStore(storeId, { to: data.email, subject, content, language: lang });
+    const preheader = byLang(resendVerificationTemplate.preheader, lang)(store.name);
+    await this.sendForStore(storeId, {
+      to: data.email,
+      subject,
+      content,
+      language: lang,
+      preheader,
+    });
   }
 
   /**

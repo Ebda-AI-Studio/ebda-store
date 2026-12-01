@@ -19,22 +19,15 @@
  * profiled in the SAME job on the SAME runner, samples alternate PR/base, and the PR fails only
  * when it is slower than the base by more than `relative.ratio` plus `relative.slackMs`. A loaded
  * shared runner slows both bundles alike, so the absolute ceiling (which flaked at 189 ms vs 140 ms
- * on a starved runner, 2026-10-25) is not applied to PRs. Bundle size is deterministic and stays an
+ * on a starved runner, 2026-10-25) is replaced by the comparison on PRs, but ONLY while a baseline was actually built and
+ * profiled (see cpuGate); if it cannot be built the absolute ceiling is enforced and the full error is annotated. Bundle size is deterministic and stays an
  * absolute gate in both modes.
  *
  * No database and no Cloudflare login. The numbers are local-workerd CPU, not Cloudflare's: the
  * budget is a regression gate with headroom, not the platform limit.
  */
 import { spawnSync } from 'node:child_process';
-import {
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-  rmSync,
-} from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { utf8EscapeProblems } from './assert-utf8-bundle.mjs';
 import { fileURLToPath } from 'node:url';
@@ -108,6 +101,47 @@ export function relativeProblems(prMs, baseMs, { ratio, slackMs }) {
     : [
         `startup CPU ${Math.round(prMs)} ms is over ${Math.round(limit)} ms (base ${Math.round(baseMs)} ms x ${1 + ratio} + ${slackMs} ms, measured in this job)`,
       ];
+}
+
+/**
+ * Which CPU gate applies. The absolute ceiling is skipped ONLY when a baseline was built and profiled beside the PR (the
+ * relative comparison replaces it, because a starved shared runner slows both bundles alike). A baseline that was asked
+ * for but could not be built must NOT switch every CPU gate off (it did, on every web PR, until 2026-12-01: the web
+ * baseline never built, so neither the 90 ms ceiling nor the comparison ran): the absolute ceiling stays in force.
+ */
+export function cpuGate({ baselineRequested = false, baseBuilt = false } = {}) {
+  if (baseBuilt)
+    return {
+      mode: 'relative',
+      skipAbsoluteCpu: true,
+      reason: 'relative-vs-baseline: the baseline was built and profiled in this job',
+    };
+  if (baselineRequested)
+    return {
+      mode: 'absolute-baseline-unavailable',
+      skipAbsoluteCpu: false,
+      reason: 'the baseline could not be built; the absolute ceiling is enforced instead',
+    };
+  return { mode: 'absolute', skipAbsoluteCpu: false, reason: 'no baseline requested' };
+}
+
+/**
+ * The whole verdict of a run. Invariant (guard test): the absolute CPU check may be skipped only in `relative` mode with a
+ * named reason AND a baseline measurement that the relative check then uses; anything else throws instead of passing green.
+ */
+export function verdict({ measured, budget, banned = [], gate, baselineMs }) {
+  const skip = gate.skipAbsoluteCpu;
+  if (skip && (gate.mode !== 'relative' || !gate.reason || !(baselineMs > 0)))
+    throw new Error(
+      `startup CPU gate skipped without a named reason and a baseline measurement (mode ${gate.mode}, baseline ${baselineMs}): refusing to pass with every CPU gate off`
+    );
+  return [
+    ...budgetProblems(measured, budget, { skipCpu: skip }),
+    ...banned,
+    ...(gate.mode === 'relative'
+      ? relativeProblems(measured.startupCpuMs, baselineMs, budget.relative)
+      : []),
+  ];
 }
 
 /**
@@ -251,7 +285,9 @@ function buildBaseline(ref, config) {
     dir,
     ref.startsWith('origin/') ? 'FETCH_HEAD' : ref,
   ]);
-  // Borrow installed deps and built workspace packages; only apps/api SOURCE differs from the PR.
+  // Borrow installed deps and built workspace packages by hardlink-copy (cp -a -l, which keeps node_modules/.bin symlinks as symlinks; plain cp -a across devices), NEVER by
+  // symlink: Turbopack refuses to compile files outside the base worktree's root, and a symlinked node_modules resolves
+  // there ("Could not find the Next.js package (next/package.json)"), so the web/admin baseline never built (2026-12-01).
   for (const rel of [
     'node_modules',
     `apps/${APP_NAME}/node_modules`,
@@ -264,10 +300,14 @@ function buildBaseline(ref, config) {
     const to = path.join(dir, rel);
     try {
       statSync(from);
-      rmSync(to, { recursive: true, force: true });
-      symlinkSync(from, to);
     } catch {
-      /* absent in this checkout: nothing to borrow */
+      continue; /* absent in this checkout: nothing to borrow */
+    }
+    rmSync(to, { recursive: true, force: true });
+    const linked = spawnSync('cp', ['-a', '-l', from, to], { encoding: 'utf8' });
+    if (linked.status !== 0) {
+      rmSync(to, { recursive: true, force: true });
+      sh('cp', ['-a', from, to]);
     }
   }
   const outdir = mkdtempSync(path.join(tmpdir(), 'ebda-startup-base-out-'));
@@ -339,6 +379,7 @@ async function main() {
     const baselineRef = arg('baseline-ref');
     let base;
     let baselineFailed = false;
+    let baselineError;
     const samples = [];
     const baseSamples = [];
     try {
@@ -350,9 +391,12 @@ async function main() {
           // imports cannot build main ("Could not resolve 'resend'"). The PR's own build above succeeded, so
           // say so loudly, enforce the size budgets, and skip the CPU comparison (no baseline to compare with).
           baselineFailed = true;
+          baselineError = String(err);
+          // Loud: the FULL error (annotation-escaped); the absolute ceiling is enforced instead (see cpuGate).
           console.warn(
-            `::warning::baseline ${baselineRef} did not build with this PR's dependencies; startup CPU is NOT compared. ${String(err).split('\n')[0]}`
+            `::warning title=baseline ${baselineRef} did not build::${baselineError.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}%0AStartup CPU is NOT compared with the baseline; the ABSOLUTE ceiling (${budget.startupCpuMs} ms) is enforced instead.`
           );
+          console.error(`baseline ${baselineRef} did not build, full error:\n${baselineError}`);
         }
       }
       // Alternate PR/base so a load spike hits both, never just one side.
@@ -373,8 +417,15 @@ async function main() {
       bundleBytes: bytes,
       bundleGzipBytes: gzip,
     };
+    const gate = cpuGate({ baselineRequested: !!baselineRef, baseBuilt: !!base });
+    console.log(`startup CPU gate: ${gate.mode} (${gate.reason})`);
     const record = {
       measured,
+      cpuGate: {
+        mode: gate.mode,
+        reason: gate.reason,
+        ...(baselineFailed ? { baselineError } : {}),
+      },
       samplesMs: samples.map(s => Math.round(s * 10) / 10),
       ...(base
         ? {
@@ -401,13 +452,13 @@ async function main() {
         { flag: 'a' }
       );
     }
-    const problems = [
-      ...budgetProblems(measured, budget, { skipCpu: !!base || baselineFailed }),
-      ...banned,
-      ...(base
-        ? relativeProblems(measured.startupCpuMs, record.baseline.startupCpuMs, budget.relative)
-        : []),
-    ];
+    const problems = verdict({
+      measured,
+      budget,
+      banned,
+      gate,
+      baselineMs: base ? record.baseline.startupCpuMs : undefined,
+    });
     if (problems.length) {
       console.error(`Worker startup budget exceeded:\n- ${problems.join('\n- ')}`);
       process.exitCode = 1;

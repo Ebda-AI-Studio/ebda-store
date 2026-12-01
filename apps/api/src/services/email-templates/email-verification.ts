@@ -14,6 +14,13 @@ export interface EmailVerificationData {
 }
 
 export const emailVerificationTemplate = {
+  /** Inbox preview line (hidden preheader): friendly, never the recipient's address. */
+  preheader: {
+    en: (storeName: string) =>
+      `One tap to confirm your email and finish setting up your ${storeName} account.`,
+    ar: (storeName: string) => `دوسة واحدة تأكّد بيها إيميلك وتكمّل حسابك في ${storeName}.`,
+  },
+
   subject: {
     en: (_d: EmailVerificationData, _storeName: string) => 'Verify Your Email Address',
     ar: (_d: EmailVerificationData, _storeName: string) => 'تأكيد بريدك الإلكتروني',
