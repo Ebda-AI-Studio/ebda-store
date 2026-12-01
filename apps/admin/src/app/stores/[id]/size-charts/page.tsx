@@ -14,6 +14,7 @@ import { useLocale } from 'next-intl';
 import { sizeChartName, sizeChartSchema } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiDelete, apiGet, apiPost, apiPut } from '../../../../lib/api';
 import {
@@ -45,6 +46,8 @@ export default function SizeChartsPage() {
   const [draft, setDraft] = useState<SizeChartDraft>(EMPTY_SIZE_CHART);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // The inline editor holds typed rows: guard navigation / tab close while it differs from what opened.
+  useInlineFormGuard(editing !== null, draft, editing);
 
   const fetchCharts = useCallback(async () => {
     const { data, error: apiError } = await apiGet<{ sizeCharts: StoredSizeChart[] }>(
