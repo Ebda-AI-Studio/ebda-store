@@ -106,12 +106,9 @@ describe.skipIf(e.E2E_DB === '1')('forgot-password floor on workerd', () => {
     const found = await forgot({ email: FOUND, storeId });
     const unknown = await forgot({ email: 'floor-nobody@exit-test.invalid', storeId });
     const platform = await forgot({ email: 'floor-platform@exit-test.invalid' });
-    console.log(
-      `[row 765 workerd] found ${found.ms.toFixed(0)} ms, unknown ${unknown.ms.toFixed(0)} ms, platform ${platform.ms.toFixed(0)} ms`
-    );
     for (const r of [found, unknown, platform]) {
       expect(r.status).toBe(200);
-      expect(r.ms).toBeGreaterThanOrEqual(FLOOR_MS - SLACK_MS);
+      expect(r.ms, `answered in ${r.ms.toFixed(0)} ms`).toBeGreaterThanOrEqual(FLOOR_MS - SLACK_MS);
     }
     expect(found.text).toBe(unknown.text);
     expect(found.text).toBe(platform.text);
@@ -125,11 +122,13 @@ describe.skipIf(e.E2E_DB === '1')('forgot-password floor on workerd', () => {
       const r = await forgot({ email }, address);
       seen.push({ status: r.status, ms: r.ms });
     }
-    console.log(`[row 765 workerd] ${seen.map(r => `${r.status}@${r.ms.toFixed(0)}`).join(' ')}`);
     expect(
       seen.some(r => r.status === 429),
       'the limiter never answered 429'
     ).toBe(true);
-    for (const r of seen) expect(r.ms).toBeGreaterThanOrEqual(FLOOR_MS - SLACK_MS);
+    for (const r of seen)
+      expect(r.ms, `${r.status} in ${r.ms.toFixed(0)} ms`).toBeGreaterThanOrEqual(
+        FLOOR_MS - SLACK_MS
+      );
   }, 120_000);
 });

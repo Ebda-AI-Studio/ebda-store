@@ -1,8 +1,8 @@
 /**
  * Register row 765 (second part): POST /auth/forgot-password holds its generic answer until a fixed floor since the request
- * entered the route chain, so a found account and an unknown address cannot be told apart by server time.
- * Control + mutation: with the floor off the found path is visibly slower; removing `holdUntilMinimum` from the handler turns the
- * floor test red.
+ * entered the route chain, so a found account and an unknown address cannot be told apart by server time. Fake timers: every
+ * duration is exact, no wall-clock jitter. Removing `forgotPasswordClock.hold` from the handler turns the floor test red; the
+ * workerd twin is apps/api/workers-test/forgot-password-floor.test.ts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -65,83 +65,68 @@ vi.mock('@api/services/plan-limit.service', () => ({ assertNotDemoStore: vi.fn(a
 
 import authRoutes from '@api/routes/auth.routes';
 
-/** The route's own chain minus the (mocked) limiters: the clock middleware first, then the handler, exactly as mounted. */
 function chain() {
   const layers = (authRoutes as unknown as { stack: any[] }).stack;
   const layer = layers.find(l => l.route?.path === '/forgot-password' && l.route.methods.post);
-  const stack = layer.route.stack as Array<{ handle: (...a: any[]) => any }>;
-  return { clock: stack[0]!.handle, handler: stack[stack.length - 1]!.handle };
+  const stack = layer.route.stack as Array<{ handle: any }>;
+  return { stack, clock: stack[0]!.handle, handler: stack[stack.length - 1]!.handle };
 }
-async function serverMs(email: string): Promise<number> {
+
+/** Server time of one request through the clock middleware and the handler, on the fake clock. */
+async function serverMs(found: boolean): Promise<number> {
+  h.found = found ? { userId: 'u1' } : null;
   const { clock, handler } = chain();
   const res: any = { locals: {}, json: () => res, status: () => res };
-  const t0 = performance.now();
-  await new Promise<void>(r => clock({ body: {} }, res, r));
-  await handler({ body: { email }, headers: {}, ip: '1.2.3.4' }, res, vi.fn());
-  return performance.now() - t0;
-}
-const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
-async function sample(found: boolean, n = 10) {
-  h.found = found ? { userId: 'u1' } : null;
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) out.push(await serverMs(`probe${i}@example.test`));
-  return out;
+  const t0 = Date.now();
+  let end = -1;
+  const done = (async () => {
+    await new Promise<void>(r => clock({ body: {}, path: '/forgot-password' }, res, r));
+    await handler(
+      { body: { email: 'probe@example.test' }, headers: {}, ip: '1.2.3.4' },
+      res,
+      vi.fn()
+    );
+    end = Date.now();
+  })();
+  await vi.advanceTimersByTimeAsync(5000);
+  await done;
+  return end - t0;
 }
 
 describe('POST /auth/forgot-password: a fixed minimum response time (register row 765)', () => {
   const prev = process.env.FORGOT_PASSWORD_MIN_MS;
   beforeEach(() => {
+    vi.useFakeTimers();
     h.auditCalls.length = 0;
   });
   afterEach(() => {
+    vi.useRealTimers();
+    h.foundMs = 120;
     if (prev === undefined) delete process.env.FORGOT_PASSWORD_MIN_MS;
     else process.env.FORGOT_PASSWORD_MIN_MS = prev;
   });
 
-  it('control: with the floor off, a found account answers visibly slower than an unknown one (the oracle exists)', async () => {
-    process.env.FORGOT_PASSWORD_MIN_MS = '0';
-    const found = median(await sample(true));
-    const unknown = median(await sample(false));
-    console.log(
-      `[row 765] floor OFF: median found ${found.toFixed(0)} ms, unknown ${unknown.toFixed(0)} ms`
-    );
-    expect(found - unknown).toBeGreaterThan(80);
+  it('the response clock is the FIRST middleware of the route (reordering it would silently shorten the floor)', () => {
+    const { stack } = chain();
+    expect(stack[0]!.handle.isResponseClock).toBe(true);
+    expect(stack.slice(1).some(l => l.handle.isResponseClock)).toBe(false);
   });
 
-  it('with the floor on, found and unknown answer alike: no sample is below the floor and the medians match', async () => {
+  it('control: with the floor off a found account answers visibly slower than an unknown one (the oracle exists)', async () => {
+    process.env.FORGOT_PASSWORD_MIN_MS = '0';
+    expect(await serverMs(true)).toBe(120);
+    expect(await serverMs(false)).toBe(5);
+  });
+
+  it('with the floor on, found and unknown answer at exactly the floor', async () => {
     process.env.FORGOT_PASSWORD_MIN_MS = '200';
-    const found = await sample(true);
-    const unknown = await sample(false);
-    console.log(
-      `[row 765] floor 200: median found ${median(found).toFixed(0)} ms, unknown ${median(unknown).toFixed(0)} ms, ` +
-        `min found ${Math.min(...found).toFixed(0)}, min unknown ${Math.min(...unknown).toFixed(0)}`
-    );
-    expect(Math.min(...found, ...unknown)).toBeGreaterThanOrEqual(195);
-    expect(Math.abs(median(found) - median(unknown))).toBeLessThan(25);
+    expect(await serverMs(true)).toBe(200);
+    expect(await serverMs(false)).toBe(200);
   });
 
   it('work slower than the floor is not cut short (the floor only adds the remainder)', async () => {
     process.env.FORGOT_PASSWORD_MIN_MS = '60';
     h.foundMs = 150;
-    const found = median(await sample(true, 3));
-    h.foundMs = 120;
-    expect(found).toBeGreaterThanOrEqual(145);
-  });
-
-  it('a limiter 429 is held to the same floor as the generic answer', async () => {
-    process.env.FORGOT_PASSWORD_MIN_MS = '200';
-    const { clock } = chain();
-    const sent: Array<{ at: number; status: number }> = [];
-    const res: any = { locals: {}, statusCode: 200 };
-    res.status = (s: number) => ((res.statusCode = s), res);
-    res.send = () => (sent.push({ at: performance.now(), status: res.statusCode }), res);
-    res.json = res.send;
-    const t0 = performance.now();
-    await new Promise<void>(r => clock({ body: {} }, res, r));
-    res.status(429).send('Too many requests'); // what a limiter does, immediately
-    expect(sent).toHaveLength(0); // held, not sent yet
-    await new Promise(r => setTimeout(r, 260));
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.at - t0).toBeGreaterThanOrEqual(195);
+    expect(await serverMs(true)).toBe(150);
   });
 });
