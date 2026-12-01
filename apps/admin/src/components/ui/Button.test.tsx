@@ -1,21 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { buttonVariants } from './Button';
 
-// The 32px sizes keep a 44px tap target through a ::before hit area: on phones, and on every touch screen wider
-// than a phone (hidden only for a fine pointer from `sm:` up).
-describe('Button hit area', () => {
-  for (const size of ['sm', 'icon-sm'] as const) {
-    it(`${size} carries the hit-area pseudo, hidden only on a fine pointer from sm up`, () => {
-      const cls = buttonVariants({ size });
-      expect(cls).toContain('before:-inset-y-1.5');
-      expect(cls).toContain('before:absolute');
-      expect(cls).toContain('sm:[@media(pointer:fine)]:before:hidden');
-      expect(cls).not.toMatch(/(^|\s)sm:before:hidden/);
-    });
-  }
-  it('the 40/44px sizes need no extra hit area', () => {
-    for (const size of ['md', 'lg', 'icon', 'icon-lg'] as const) {
+// Rule 28: every Button size is at least 44px tall at every width, so no size needs a ::before hit-area workaround.
+describe('Button tap targets', () => {
+  it('every size is 44px or taller (sm and icon-sm are 44px, lg and icon-lg 48px)', () => {
+    const h = (size: 'sm' | 'md' | 'lg' | 'icon-sm' | 'icon' | 'icon-lg') =>
+      Number(/(?:^|\s)h-(\d+)(?=\s|$)/.exec(buttonVariants({ size }))![1]) * 4;
+    for (const size of ['sm', 'md', 'icon-sm', 'icon'] as const) expect(h(size), size).toBe(44);
+    for (const size of ['lg', 'icon-lg'] as const) expect(h(size), size).toBe(48);
+  });
+  it('no size carries the old hit-area pseudo', () => {
+    for (const size of ['sm', 'md', 'lg', 'icon-sm', 'icon', 'icon-lg'] as const)
       expect(buttonVariants({ size })).not.toContain('before:-inset-y-1.5');
-    }
   });
 });
