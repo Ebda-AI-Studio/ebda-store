@@ -386,8 +386,11 @@
           "down": "أقل بنسبة {percent}% من الفترة اللي قبلها، من {ordersN, plural, =0 {مفيش طلبات} one {طلب واحد} two {طلبين} few {{orders} طلبات} other {{orders} طلب}}.",
           "new": "أول مبيعات ليك في الفترة دي، من {ordersN, plural, =0 {مفيش طلبات} one {طلب واحد} two {طلبين} few {{orders} طلبات} other {{orders} طلب}}.",
           "flat": "زي الفترة اللي قبلها، من {ordersN, plural, =0 {مفيش طلبات} one {طلب واحد} two {طلبين} few {{orders} طلبات} other {{orders} طلب}}.",
-          "unknown": "من {ordersN, plural, =0 {مفيش طلبات} one {طلب واحد} two {طلبين} few {{orders} طلبات} other {{orders} طلب}}."
+          "unknown": "من {ordersN, plural, =0 {مفيش طلبات} one {طلب واحد} two {طلبين} few {{orders} طلبات} other {{orders} طلب}}.",
+          "small": "{ordersN, plural, =0 {مفيش طلبات} one {طلب واحد} two {طلبين} few {{orders} طلبات} other {{orders} طلب}} في الفترة دي، و{previousN, plural, =0 {مفيش طلبات} one {طلب واحد} two {طلبين} few {{previous} طلبات} other {{previous} طلب}} في الفترة اللي قبلها."
         },
+        "ordersSmall": "كان {previous} قبل كده",
+        "notSet": "لسه مفيش بيانات",
         "sparkLabel": "المبيعات يوم بيوم في الفترة دي، وآخر يوم مميّز",
         "emptyBody": "لسه مفيش مبيعات في الفترة دي. ابعت لينك المتجر لعملائك عشان تجيلك أول طلب.",
         "emptyCta": "انسخ لينك المتجر",
