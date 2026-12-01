@@ -254,6 +254,32 @@ describe('assistant reply language + delivery grounding (storeAdapter + runTurn)
     expect(JSON.stringify(r.segments)).not.toContain('policies');
   });
 
+  it("(e2) the shipping how-to is told to quote delivery_rates: a model that follows the rule quotes the store's real fee instead of pointing at the shipping page (deterministic stub, no live model)", async () => {
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        const msgs = i.messages as Array<{ role: string; content: string }>;
+        const tool = msgs.find(m => m.role === 'tool');
+        const rule = msgs[0]!.content.includes('call the `delivery_rates` tool first');
+        // without the routing rule the model does what it did live: points at the page and quotes nothing
+        if (!tool && !rule) return textReply('افتح صفحة الشحن وغيّر الرسوم من جدول المناطق.');
+        if (!tool) return toolReply('delivery_rates', {});
+        const fee = /"deliveryFeeEgp":"([\d.]+)"/.exec(tool.content)?.[1];
+        return textReply(
+          `سعر الشحن لمدينة نصر ${fee} جنيه. تغيّره من [[cap:shipping.zones-rates]] في جدول رسوم المناطق.`
+        );
+      },
+    };
+    const rates = vi.fn(async () => RATES as never[]);
+    const r = await runTurn(
+      await engine(ai, undefined, rates),
+      ctx('e2'),
+      { text: 'إزاي أغيّر سعر الشحن؟' },
+      { classify }
+    );
+    expect(rates).toHaveBeenCalledWith(S);
+    expect(plain(r)).toContain('45.5');
+  });
+
   it('(f) an Arabic question: every ANSWER call carries the Egyptian-Arabic instruction (the classifier does not)', async () => {
     const sent: Sent[] = [];
     const ai: AiBinding = {

@@ -78,6 +78,27 @@ export function isWrongEnglishLanguage(text: string): boolean {
   const a = arabicShare(text);
   return a.arabic + a.latin >= MIN_LETTERS && a.share > 1 - ARABIC_SHARE_MIN;
 }
+/**
+ * True when a reply renders an interpolation with nothing in it ("an area like  needs its own entry": a missing area name, live on Amelia
+ * 2026-12-02): a lead-in word followed by a gap, an empty pair of quotes / brackets / bold, an unfilled `{{x}}` / `${x}` template, or a
+ * stringified `undefined` / `[object Object]`. Code spans and fences are ignored (they may show an empty value on purpose), as are
+ * `[[...]]` citations and `](url)` links. Judged on the plain text only; a hit costs ONE regenerate, never a silent edit of the reply.
+ */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function hasEmptySlot(text: string): boolean {
+  const t = text
+    .replace(/```[\s\S]*?```|`[^`]*`/g, ' ')
+    .replace(/\[\[[^\]]*\]\]/g, ' ')
+    .replace(/\]\([^)]*\)/g, ']');
+  return (
+    /(?:«\s*»|“\s*”|""|\*\*\s*\*\*|__\s*__|\(\s*\)|\[\s*\]|\{\s*\}|<\s*>|\{\{[^}]*\}\}|\$\{[^}]*\})/.test(
+      t
+    ) ||
+    /\b(?:like|named|called|such as|for example|e\.g\.)\s{2,}\S/i.test(t) ||
+    /(?:مثل|زي|اسمها|اسمه)\s{2,}\S/.test(t) ||
+    /\bundefined\b|\[object Object\]/.test(t)
+  );
+}
 const isWrongLanguage = (text: string, locale: 'ar' | 'en'): boolean =>
   locale === 'ar' ? isWrongArabicLanguage(text) : isWrongEnglishLanguage(text);
 
@@ -91,7 +112,8 @@ const LANG_RULE = {
   // Style of an answer (every answer call): steps first, whole sentences. Live QA 2026-12-01: answers opened with a pointer to the Terms and Policies page
   // although steps existed, and one ended on a lead-in with nothing after it.
   style:
-    '\n\nANSWER STYLE: give the steps first. Do not open with a pointer to the Terms and Policies page when you have the steps. Finish every sentence; never end on a lead-in such as "here:". For any count of areas or zones use the `total` the delivery_rates tool returns, never your own count of the rows shown.',
+    '\n\nANSWER STYLE: give the steps first. Do not open with a pointer to the Terms and Policies page when you have the steps. Finish every sentence; never end on a lead-in such as "here:". For any count of areas or zones use the `total` the delivery_rates tool returns, never your own count of the rows shown. For a shipping price, delivery fee or rate (including "how do I change it") call the `delivery_rates` tool first and quote the real fee in EGP for the area asked, then point to the shipping screen: never answer a shipping price question with only a pointer to a page. Never leave a name or value slot empty (no "an area like  needs..."): if you do not have the name, write the word generically.',
+  slot: '\n\nANSWER SLOT (CRITICAL): your previous answer had an empty slot where a name or value belongs (an empty pair of quotes, brackets or bold, or a gap after "like"). Write the answer again with every name and value filled in; if you do not have a name, say "the area" / "your area" instead of leaving a gap.',
 } as const;
 
 /** The first system message gets the language rule appended (the vendored engine builds the prompt; this is the only place the rule can be set). */
@@ -297,7 +319,10 @@ export function guardAssistantAi(
         withLanguage(withLanguage(inputs, LANG_RULE[locale]), LANG_RULE.style)
       );
       const text1 = answerText(first);
-      if (text1 === null || !isWrongLanguage(text1, locale)) return first;
+      if (text1 === null) return first;
+      const wrongLang1 = isWrongLanguage(text1, locale);
+      const emptySlot1 = !wrongLang1 && hasEmptySlot(text1);
+      if (!wrongLang1 && !emptySlot1) return first;
       const share = arabicShare(text1).share;
       if (languageRetried) {
         // the turn's one regenerate is spent: an answer in the other language is a failure, never shipped
@@ -309,12 +334,19 @@ export function guardAssistantAi(
       const second = await callModel(
         model,
         withLanguage(
-          withLanguage(inputs, locale === 'ar' ? LANG_RULE.arStrict : LANG_RULE.enStrict),
+          withLanguage(
+            inputs,
+            emptySlot1
+              ? LANG_RULE[locale] + LANG_RULE.slot
+              : locale === 'ar'
+                ? LANG_RULE.arStrict
+                : LANG_RULE.enStrict
+          ),
           LANG_RULE.style
         )
       );
       const text2 = answerText(second);
-      if (text2 !== null && isWrongLanguage(text2, locale)) {
+      if (text2 !== null && (isWrongLanguage(text2, locale) || hasEmptySlot(text2))) {
         languageLog({ model, share: arabicShare(text2).share, attempt: 2, outcome: 'failed' });
         return failureReply(first, second);
       }
