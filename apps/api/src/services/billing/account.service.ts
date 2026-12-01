@@ -856,7 +856,7 @@ async function submitSubscriptionReceiptInner(args: {
         // add-on exists (the same statement checks and writes); the loser undoes its receipt and is refused 409.
         const db = args.addon ? addonClaimDb() : undefined;
         if (!db || !(await platformFamilyOnD1('payments')))
-          return tx.manualPaymentClaim.create({ data: claimData });
+          return tx.manualPaymentClaim.create({ data: { ...claimData, storeId: args.storeId } });
         const id = crypto.randomUUID();
         const ins = await db
           .prepare(
@@ -884,7 +884,7 @@ async function submitSubscriptionReceiptInner(args: {
             throw e;
           });
         if ((ins.meta?.changes ?? 0) === 0) throw new AddonClaimRaceLost();
-        return tx.manualPaymentClaim.findUniqueOrThrow({ where: { id } });
+        return tx.manualPaymentClaim.findUniqueOrThrow({ where: { id, storeId: args.storeId } });
       });
     } catch (err) {
       if (err instanceof AddonClaimRaceLost) {
