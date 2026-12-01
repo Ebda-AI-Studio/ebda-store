@@ -467,7 +467,7 @@ async function newRecoveryCodes(): Promise<{ plain: string[]; hashed: string[] }
 
 /** Step-up for sensitive changes: the account password again, throttled like a login (a bearer token alone must not allow free guessing). */
 /** A passkey-verified session counts as a step-up for this long (the passkey step-up / sign-in mints a fresh session). */
-export const PASSKEY_STEP_UP_MAX_AGE_MS = 5 * 60_000;
+const PASSKEY_STEP_UP_MAX_AGE_MS = 5 * 60_000;
 
 /**
  * The step-up for credential management. EITHER the account password (as always: throttled, 403 STEP_UP_REQUIRED when wrong) OR,
