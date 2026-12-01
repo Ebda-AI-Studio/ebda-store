@@ -15,6 +15,7 @@ import { useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStore } from '../contexts/StoreContext';
 import { useConsent } from '../contexts/ConsentContext';
+import { readMarketingConsentFromCookie } from './consent-cookie';
 import { API_URL } from './api';
 
 const AFFILIATE_COOKIE = 'affiliate_ref';
@@ -75,6 +76,26 @@ function writeAffiliateCookie(ref: string): void {
 
 function clearAffiliateCookie(): void {
   document.cookie = `${AFFILIATE_COOKIE}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax${secureAttr()}`;
+}
+
+/**
+ * The code to send with the order (`affiliateRef` on POST /public/orders): the affiliate cookie, and only while the shopper's
+ * recorded choice is Accept. Read at submit time from the consent cookie itself, not from the cookie's presence: a cookie written
+ * by an older build survives while the shopper is undecided or has rejected. Never touches memory-held codes (those become the
+ * cookie at Accept) and never throws. The server re-checks the code against this store, so this is a courtesy, not the gate.
+ */
+export function consentedAffiliateRef(): string | undefined {
+  try {
+    if (typeof document === 'undefined' || !readMarketingConsentFromCookie()) return undefined;
+    const hit = document.cookie
+      .split(';')
+      .map(c => c.trim())
+      .find(c => c.startsWith(`${AFFILIATE_COOKIE}=`));
+    const raw = hit ? decodeURIComponent(hit.slice(AFFILIATE_COOKIE.length + 1)) : '';
+    return raw && raw.length <= 64 ? raw : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function useAffiliateReferral(): void {
