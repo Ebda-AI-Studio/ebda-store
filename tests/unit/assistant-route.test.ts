@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { nodeJournal } from '../helpers/smart-layer-node-sql';
+import { MSG } from '@ebda/shared/smart-layer';
+import { questionLocale } from '@api/smart-layer/ai-guard';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -566,5 +568,33 @@ describe('assistant rollout switches (super admin only)', () => {
     expect(
       (await request(app).put('/admin/assistant/flags').send({ rootAccess: true })).status
     ).toBe(400);
+  });
+});
+
+describe('the failure sentence follows the question, not the admin UI language (ASSISTANT-LANG-1)', () => {
+  const failing = () => {
+    configureAssistant({ ...scriptedAi([{}]), help, controls: mode() } as never); // every model reply is empty
+  };
+  const said = (res: { body: { data: { segments: Array<{ text?: string }> } } }) =>
+    res.body.data.segments.map(x => x.text ?? '').join('');
+
+  it('an Arabic question with the admin UI in English gets the ARABIC failure sentence', async () => {
+    failing();
+    const res = await turn(A, { text: 'ازاي أضيف منتج جديد؟', locale: 'en' });
+    expect(res.status).toBe(200);
+    expect(said(res)).toBe(MSG.emptyModel.ar);
+  });
+
+  it('an English question with the admin UI in Arabic gets the ENGLISH failure sentence', async () => {
+    failing();
+    const res = await turn(A, { text: 'how do I add a product?', locale: 'ar' });
+    expect(said(res)).toBe(MSG.emptyModel.en);
+  });
+
+  it('a message with no letters says nothing about the language: the UI language stands', () => {
+    expect(questionLocale('123', 'en')).toBe('en');
+    expect(questionLocale('١٢٣ 👍', 'ar')).toBe('ar');
+    expect(questionLocale('هل ينفع؟', 'en')).toBe('ar');
+    expect(questionLocale('does it work?', 'ar')).toBe('en');
   });
 });

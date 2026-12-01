@@ -58,6 +58,8 @@ export type StoreAdapterDeps = {
   corpus?: HelpCorpus;
   registry?: RegistryView;
   ai?: AiBinding;
+  /** The turn's language from the merchant's question (`questionLocale`); the model guard answers and validates in it. */
+  locale?: 'ar' | 'en';
   tools?: Partial<Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates'>>;
   /** Test seam: replaces the write tools (production never sets it). */
   changeTools?: ToolSpec[];
@@ -158,7 +160,10 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
           run: async () => {
             throw new Error('no AI binding');
           },
-        }
+        },
+      undefined,
+      undefined,
+      d.locale
     ),
     models: resolveModels(),
     storage,
