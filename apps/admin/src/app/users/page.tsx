@@ -11,6 +11,7 @@ import { apiGet, apiPost } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useT } from '@/i18n/useT';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { intlLocaleForUi } from '@/lib/format';
@@ -87,6 +88,7 @@ export default function UsersPage() {
     password: '',
     role: 'store_admin' as 'super_admin' | 'store_admin',
   });
+  useInlineFormGuard(inviteOpen, inviteForm);
 
   function resetInviteForm() {
     setInviteForm({
