@@ -16,7 +16,11 @@ import affiliateRoutes from '@api/routes/affiliate.routes';
 import notificationRoutes from '@api/routes/notification.routes';
 import adminRoutes from '@api/routes/admin.routes';
 import { requireRecentLogin, STEP_UP_MAX_AGE_SECONDS } from '@api/middleware/require-mfa';
-import { isLoginRecent, STEP_UP_MAX_FUTURE_SKEW_SECONDS } from '@api/lib/step-up';
+import {
+  adminUserEditNeedsStepUp,
+  isLoginRecent,
+  STEP_UP_MAX_FUTURE_SKEW_SECONDS,
+} from '@api/lib/step-up';
 import { rejectImpersonated } from '@api/middleware/auth';
 
 type Layer = {
@@ -85,12 +89,6 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     router: adminRoutes,
     method: 'post',
     path: '/users',
-  },
-  {
-    family: 'admin users (role change / owner invite / removal)',
-    router: adminRoutes,
-    method: 'put',
-    path: '/users/:id',
   },
   {
     family: 'admin users (role change / owner invite / removal)',
@@ -310,4 +308,44 @@ describe('staff removal / invite revoke refuse an impersonated session BEFORE th
       });
     });
   }
+});
+
+/**
+ * PUT /admin/users/:id asks for the step-up INSIDE the handler, only for a credential-class change: a name edit needs none
+ * (live finding 2026-12-01: a name-only edit of a staff user was blocked by the step-up dialog).
+ */
+describe('PUT /admin/users/:id: step-up only for a credential-class change', () => {
+  const stored = { email: 'a@b.co', role: 'staff', status: 'active' };
+  it('the route carries no blanket requireRecentLogin (the handler decides) and still gates the role first', () => {
+    const chain = chainOf(adminRoutes, 'put', '/users/:id')!;
+    expect(chain.includes(requireRecentLogin as never)).toBe(false);
+    expect(
+      readFileSync(join(__dirname, '../../apps/api/src/routes/admin.routes.ts'), 'utf8')
+    ).toMatch(/adminUserEditNeedsStepUp\(data, existing\)\) assertRecentLogin\(req\)/);
+  });
+  it('name-only edits (the form re-sends the loaded e-mail) need none', () => {
+    expect(adminUserEditNeedsStepUp({ firstName: 'Sarah' }, stored)).toBe(false);
+    expect(
+      adminUserEditNeedsStepUp({ firstName: 'S', lastName: 'K', email: 'A@B.co' }, stored)
+    ).toBe(false);
+    expect(
+      adminUserEditNeedsStepUp({ firstName: 'S', role: 'staff', status: 'active' }, stored)
+    ).toBe(false);
+  });
+  it('role, status, e-mail, phone, password and anything unknown need it', () => {
+    for (const data of [
+      { role: 'store_admin' },
+      { status: 'suspended' },
+      { email: 'other@b.co' },
+      { phone: '+201000000000' },
+      { phone: null },
+      { password: 'longenough1' },
+      { somethingNew: 1 },
+    ])
+      expect(adminUserEditNeedsStepUp(data, stored), JSON.stringify(data)).toBe(true);
+  });
+  it('a store-DO customer (nothing stored to compare) needs it for a status change, not for a name', () => {
+    expect(adminUserEditNeedsStepUp({ status: 'inactive', storeId: 's1' }, null)).toBe(true);
+    expect(adminUserEditNeedsStepUp({ storeId: 's1' }, null)).toBe(false);
+  });
 });
