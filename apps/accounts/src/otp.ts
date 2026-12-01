@@ -4,7 +4,7 @@ import { iso, nowMs, randomCode, safeEqual, sha256Hex } from './util';
 
 export type OtpType = 'email' | 'password_reset' | 'two_factor';
 export const OTP_TTL_MINUTES: Record<OtpType, number> = {
-  email: 30,
+  email: 10, // Decision 36: login / verification codes live at most 10 minutes
   password_reset: 15,
   two_factor: 10,
 };

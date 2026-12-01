@@ -202,6 +202,7 @@ describe('light jobs route to the light runners, heavy jobs never do (Ruling HOS
         'deploy-change-label.yml:deploy-label',
         'gitleaks.yml:notify-failure',
         'gitleaks.yml:scan',
+        'migration-guard.yml:migration-guard',
         'notify-scheduled-failure.yml:notify',
         'pr-quality.yml:pr-body',
         'pr-quality.yml:slop-baselines',

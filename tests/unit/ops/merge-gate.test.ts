@@ -13,6 +13,8 @@ const REQ = [
   'App builds (affected)',
   'Deploy workflow changes need the deploy-change label',
   'Detect affected workspaces',
+  // Decision 8 (D07-021): the expand-only migration guard, a required check on every PR (.github/workflows/migration-guard.yml)
+  'Expand-only migrations (Decision 8)',
   'Repo guards',
   'Scan for leaked secrets',
   // MERGE-QUEUE-1 part B: always reports on a pull request (skip=false at once), so the drain waits for it like any always-on check
