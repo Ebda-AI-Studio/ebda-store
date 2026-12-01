@@ -152,6 +152,31 @@ export function builderE2eNeeded(files) {
   return files.some(f => BUILDER_E2E_PATHS.some(re => re.test(f)));
 }
 
+/**
+ * TAP-TARGETS-PR-1 (2026-11-30): the ONE named list of paths that make the `tap-targets` job (the storefront 44 px hit-area guard,
+ * tests/tap-targets/, playwright.taptargets.config.ts) run on a PULL REQUEST. It renders every template pack in a real browser against a
+ * local Postgres + API + `next dev`, so it is path-filtered like the Builder E2E job. Included: everything that decides how a storefront
+ * page looks (apps/web src + Tailwind/PostCSS config, packages/shared and packages/ui, the foundation tokens inside shared) and everything
+ * that feeds the fixtures (database package, the demo seeds), plus the suite, its config, this script and the workflow.
+ * Left out on purpose: apps/api (fixtures come from the seed, not API behaviour), admin, marketing, docs.
+ */
+export const TAP_TARGETS_PATHS = [
+  /^apps\/web\/(src\/|tailwind\.config\.js$|postcss\.config\.js$|package\.json$)/,
+  /^packages\/(shared|ui|database)\//,
+  /^scripts\/(storedemo|dahab-demo|qamar-demo|souq-demo|jasmine-demo|lamma-demo)\//,
+  /^(package\.json|package-lock\.json)$/,
+  /^tests\/tap-targets\//,
+  /^playwright\.taptargets\.config\.ts$/,
+  /^scripts\/ci\/install-chromium\.sh$/,
+  /^scripts\/ci-affected\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+/** @returns {boolean} true when any changed file is on the tap-targets path list */
+export function tapTargetsNeeded(files) {
+  return files.some(f => TAP_TARGETS_PATHS.some(re => re.test(f)));
+}
+
 const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.editorconfig$)/;
 
 /** Integration tests that have their own CI jobs (and are excluded from the shared integration run). None since NZ-17-RLS-1. */
@@ -367,6 +392,7 @@ function formatOutputs(r, integration = { integration: false, paths: [] }, files
     integration: String(integration.integration),
     integration_paths: integration.paths === 'all' ? 'all' : integration.paths.join(' '),
     builder_e2e: String(builderE2eNeeded(files)),
+    tap_targets: String(tapTargetsNeeded(files)),
   };
   return Object.entries(lines).map(([k, v]) => `${k}=${v}`);
 }

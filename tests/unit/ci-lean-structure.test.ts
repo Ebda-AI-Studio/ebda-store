@@ -52,6 +52,8 @@ const PR_LANE = [
   'unit',
   'unit-gate',
   'worker-dry-run',
+  // TAP-TARGETS-PR-1: PR only, and only when the diff is on TAP_TARGETS_PATHS
+  'tap-targets',
   'api-workerd-smoke',
   'workerd-integration',
   'app-build',
@@ -206,7 +208,17 @@ describe('ci.yml lanes', () => {
     };
     return Object.keys(ci.jobs).filter(run).sort();
   };
-  const PR_ONLY = ['changes', 'lint', 'typecheck', 'unit', 'unit-gate', 'app-build', 'app-builds'];
+  const PR_ONLY = [
+    'changes',
+    'lint',
+    'typecheck',
+    'unit',
+    'unit-gate',
+    'app-build',
+    'app-builds',
+    // TAP-TARGETS-PR-1: a pull-request-only guard on the storefront paths
+    'tap-targets',
+  ];
   const FULL_LANE = Object.keys(ci.jobs)
     // merge-queue-gate (MERGE-QUEUE-1) runs on pull_request and merge_group only, never on push / schedule / dispatch
     .filter(j => !PR_ONLY.includes(j) && j !== 'mutation' && j !== 'merge-queue-gate')
@@ -590,7 +602,11 @@ describe('the Mac runner shape (CI-MAC-RUNNER-1)', () => {
   };
   const jobsWithServices = Object.entries(parsed.jobs).filter(([, j]) => j.services);
   it('finds the jobs with service containers', () =>
-    expect(jobsWithServices.map(([n]) => n).sort()).toEqual(['test-e2e', 'test-integration']));
+    expect(jobsWithServices.map(([n]) => n).sort()).toEqual([
+      'tap-targets',
+      'test-e2e',
+      'test-integration',
+    ]));
   it.each(jobsWithServices.map(([n, j]) => [n, j] as const))(
     '%s: images are skipped on the Mac and URLs come from ci-services.sh',
     (_n, j) => {

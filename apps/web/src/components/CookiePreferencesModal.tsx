@@ -71,7 +71,7 @@ export function CookiePreferencesModal() {
       }
       footerClassName=""
     >
-      <p className="mt-2 text-sm text-muted-foreground">
+      <p data-cookie-modal className="mt-2 text-sm text-muted-foreground">
         {t(
           'Control which cookies this site can use. Essential cookies are always on so the store works correctly.',
           'تحكم بملفات تعريف الارتباط التي يستخدمها هذا الموقع. الملفات الأساسية مفعّلة دائماً لضمان عمل المتجر بشكل صحيح.'
@@ -79,7 +79,7 @@ export function CookiePreferencesModal() {
         <Link
           href={storeUrl('/privacy')}
           prefetch={false}
-          className="underline hover:text-foreground"
+          className="relative underline hover:text-foreground before:absolute before:-inset-x-2 before:-inset-y-3.5 before:content-['']"
         >
           {t('Read privacy policy', 'اقرأ سياسة الخصوصية')}
         </Link>
@@ -121,7 +121,7 @@ export function CookiePreferencesModal() {
               role="switch"
               aria-checked={marketingDraft}
               onClick={() => setMarketingDraft(v => !v)}
-              className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+              className={`relative inline-flex h-7 w-12 flex-shrink-0 before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] cursor-pointer items-center rounded-full transition-colors ${
                 marketingDraft ? 'bg-primary' : 'bg-muted'
               }`}
             >

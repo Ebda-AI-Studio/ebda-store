@@ -332,7 +332,7 @@ function SearchContent() {
                       },
                       ...categories.map(cat => ({ value: cat.id, label: cat.name })),
                     ]}
-                    className="flex-1 min-w-[14rem] h-11 rounded-lg border border-input bg-background px-3 text-base focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 lg:h-10 lg:text-sm"
+                    className="flex-1 min-w-[14rem] h-11 rounded-lg border border-input bg-background px-3 text-base focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 lg:text-sm"
                   />
                 </div>
               )}
@@ -349,7 +349,7 @@ function SearchContent() {
                     value: opt.value,
                     label: opt.label,
                   }))}
-                  className="flex-1 min-w-[12rem] h-11 rounded-lg border border-input bg-background px-3 text-base focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 lg:h-10 lg:text-sm"
+                  className="flex-1 min-w-[12rem] h-11 rounded-lg border border-input bg-background px-3 text-base focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 lg:text-sm"
                 />
               </div>
               {categoryFilter && (

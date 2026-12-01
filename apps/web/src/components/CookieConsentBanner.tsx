@@ -25,7 +25,7 @@ import { CONSENT_UI } from '@ebda/shared/tracking';
  * as "dark patterns" / non-compliant).
  */
 const CONSENT_BTN =
-  'inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-2 text-sm font-medium transition-colors md:px-5';
+  'inline-flex min-h-11 flex-1 items-center justify-center rounded-lg px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:text-sm md:flex-none md:px-5';
 
 export function CookieConsentBanner() {
   const { hasDecided, setConsent, openPreferences } = useConsent();
@@ -96,34 +96,35 @@ export function CookieConsentBanner() {
       dir={isRtl ? 'rtl' : 'ltr'}
     >
       <div className="mx-auto max-w-7xl px-4 py-2 sm:px-6 md:py-4 lg:px-8">
-        <div className="flex flex-col gap-1.5 md:flex-row md:items-center md:justify-between md:gap-6">
+        <div className="flex flex-col gap-0.5 md:flex-row md:items-center md:justify-between md:gap-6">
           <p
             id="cookie-banner-body"
             className="text-xs leading-snug text-muted-foreground md:text-sm md:leading-relaxed"
           >
-            {c.text}{' '}
+            {c.text}
+          </p>
+
+          {/* ONE row: the two secondary links (plain underlined links, not buttons) and Reject / Accept, each a real
+              44 px target (no exemption for consent controls, Ruling TAP-44-1). Reject and Accept are the SAME control
+              (same fill, size, weight, one tap each): a regulator reads an accept-in-brand-colour / reject-outline pair
+              as a dark pattern. Both take the neutral ink fill so neither pushes the brand. The links stay at their
+              text width; the two buttons share the rest equally. */}
+          <div className="flex items-center gap-x-2 text-xs text-muted-foreground md:flex-shrink-0 md:gap-x-4 md:text-sm">
             <Link
               href={storeUrl('/privacy')}
               prefetch={false}
-              className="underline hover:text-foreground"
+              className="inline-flex min-h-11 min-w-11 flex-none items-center underline hover:text-foreground"
             >
               {c.more}
             </Link>
-            {' · '}
             <button
               type="button"
               data-consent="customize"
               onClick={openPreferences}
-              className="underline underline-offset-4 hover:text-foreground"
+              className="inline-flex min-h-11 min-w-11 flex-none items-center underline underline-offset-4 hover:text-foreground"
             >
               {c.customize}
             </button>
-          </p>
-
-          {/* Reject and Accept are the SAME control (same fill, size, weight, one tap each): a regulator
-              reads an accept-in-brand-colour / reject-outline pair as a dark pattern. Both take the neutral
-              ink fill so neither pushes the brand. Two equal columns on a phone. */}
-          <div className="grid grid-cols-2 gap-2 md:flex md:flex-shrink-0 md:gap-3">
             <button
               type="button"
               data-consent="reject"
