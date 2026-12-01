@@ -9,13 +9,12 @@ import {
 } from '../../packages/shared/src/contact-enquiry';
 
 describe('contact enquiry contract', () => {
-  it('topics are the two supports, the three BRAND services and other, each with ar + en labels (no marketing/design/events lines: MKT-1130-SERVICES-1)', () => {
-    // 2 supports + 3 services + `products` (notify-me for the coming software) + `other`
-    expect(CONTACT_TOPIC_IDS).toHaveLength(2 + BRAND.services.length + 2);
+  it('topics are the two supports, the three BRAND services, the three company-site service lines and other, each with ar + en labels', () => {
+    // 2 supports + 3 services + 3 company-site lines + `products` (notify-me for the coming software) + `other`
+    expect(CONTACT_TOPIC_IDS).toHaveLength(2 + BRAND.services.length + 3 + 2);
     expect(BRAND.services).toHaveLength(3);
-    expect(CONTACT_TOPIC_IDS).not.toContain('marketing');
-    expect(CONTACT_TOPIC_IDS).not.toContain('design');
-    expect(CONTACT_TOPIC_IDS).not.toContain('events');
+    // the lines are the company site's (MKT-1130-SERVICES-1 removed them from ebda.app, not from the shared enquiry API)
+    expect(CONTACT_TOPIC_IDS).toEqual(expect.arrayContaining(['marketing', 'design', 'events']));
     // the core list stays exactly STUDIO-CORE-1's three
     expect(BRAND.services.map(s => s.id)).toEqual(['software', 'ai', 'training']);
     for (const t of CONTACT_TOPIC_IDS) {
