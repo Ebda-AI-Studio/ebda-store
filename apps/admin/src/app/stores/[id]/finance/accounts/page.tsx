@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '../../../../../components/AdminLayout';
@@ -77,6 +78,7 @@ export default function AccountsPage() {
   const [creating, setCreating] = useState(false);
   const [createErr, setCreateErr] = useState<string | null>(null);
   const [form, setForm] = useState({ parentId: '', code: '', nameEn: '', nameAr: '' });
+  useInlineFormGuard(showCreate, form);
 
   function loadTree() {
     if (!storeId) return;

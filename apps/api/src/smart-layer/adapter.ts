@@ -18,6 +18,7 @@ import { storeHost } from '@ebda/shared';
 import { cfBindings } from '../cf/bindings';
 import { storeDb, storeSmartLayer } from '../lib/repo-factory';
 import { planService } from '../services/plan.service';
+import { guardAssistantAi } from './ai-guard';
 import { storeControls } from './controls';
 import { storeHandoff } from './handoff';
 import {
@@ -150,12 +151,15 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
     },
     handoff: storeHandoff(),
     secureScreen: kind => SECURE[kind] ?? null,
-    ai: d.ai ??
-      (cfBindings()?.AI as unknown as AiBinding | undefined) ?? {
-        run: async () => {
-          throw new Error('no AI binding');
-        },
-      },
+    // Every engine model call goes through the guard (explicit reasoning effort + token floor + one changed retry on an empty reply): ai-guard.ts.
+    ai: guardAssistantAi(
+      d.ai ??
+        (cfBindings()?.AI as unknown as AiBinding | undefined) ?? {
+          run: async () => {
+            throw new Error('no AI binding');
+          },
+        }
+    ),
     models: resolveModels(),
     storage,
   };
