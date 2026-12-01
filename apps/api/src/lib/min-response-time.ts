@@ -14,9 +14,9 @@ import type { NextFunction, Request, Response } from 'express';
  *
  * The wait is I/O time (a timer), not CPU. `minMs <= 0` turns it off (tests).
  */
-export const FORGOT_PASSWORD_MIN_MS = 2000;
+const FORGOT_PASSWORD_MIN_MS = 2000;
 
-export function forgotPasswordMinMs(): number {
+function forgotPasswordMinMs(): number {
   const raw = process.env.FORGOT_PASSWORD_MIN_MS;
   if (raw === undefined || raw === '') return FORGOT_PASSWORD_MIN_MS;
   const n = Number(raw);
