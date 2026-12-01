@@ -9,7 +9,7 @@ import path from 'node:path';
  * guard (useInlineFormGuard / useUnsavedChangesGuard / StickySaveBar). A new unregistered panel fails here.
  *
  * Two allowlists, both SHRINK-ONLY (an entry that is now registered, or no longer a candidate, fails so it gets
- * removed): EXEMPT (reason: a short action dialog, or guarded by its parent) and FOUND (real gaps, backlog).
+ * removed): EXEMPT (reason: a short action dialog, or guarded by its parent) and FOUND (real gaps, backlog; empty now).
  */
 const SRC = path.join(__dirname, '../..');
 
@@ -72,29 +72,18 @@ const EXEMPT: Record<string, string> = {
     'secret-entry dialog: a key must not be kept around in memory for a prompt',
   'app/stores/[id]/agent-key/page.tsx': 'action dialog: one key name, submit or cancel',
   'components/auth/StepUpDialog.tsx': 'password re-entry prompt, never to be retained',
+  'app/stores/[id]/content/page.tsx': 'action dialog: one page slug, submit or cancel',
+  'app/stores/[id]/finance/bank-reconciliation/[statementId]/page.tsx':
+    'action dialog: one entry id, submit or cancel',
+  'app/provider-activation/page.tsx': 'action dialog: one rejection note, submit or cancel',
+  'app/tax-verification/page.tsx': 'action dialog: one decision reason, submit or cancel',
+  'app/stores/[id]/_components/AssistantModeCard.tsx':
+    'confirm dialog for a mode choice, no typed text',
   'components/CommandPalette.tsx': 'search box, no form state worth keeping',
   'components/assistant/AssistantPanel.tsx': 'chat input, not an edit form',
 };
 
-const FOUND: Record<string, string> = {
-  'app/billing-events/_components/ManualPaymentForm.tsx':
-    'period fields auto-fill after mount, so the guard needs user-edit tracking first',
-  'app/stores/[id]/affiliates/page.tsx': 'invite + payout modals with 9 separate useState fields',
-  'app/stores/[id]/newsletter/page.tsx': 'campaign compose overlay',
-  'app/stores/[id]/products/_components/MassEditModal.tsx':
-    'bulk edit modal, 20 separate useState fields',
-  'app/stores/[id]/returns/_components/NewReturnModal.tsx': 'new return form with a note',
-  'app/stores/[id]/reviews/page.tsx': 'reply modal',
-  'app/stores/[id]/staff/page.tsx': 'staff invite modal',
-  'app/stores/[id]/content/page.tsx': 'not triaged: single field modal',
-  'app/stores/[id]/finance/bank-reconciliation/[statementId]/page.tsx':
-    'not triaged: match note overlay',
-  'app/provider-activation/page.tsx': 'not triaged: note modal',
-  'app/tax-verification/page.tsx': 'not triaged: decision modal',
-  'app/stores/[id]/_components/AssistantModeCard.tsx': 'not triaged: single select modal',
-  'app/users/[id]/page.tsx': 'page-level edit form with its own save, needs a dirty baseline',
-  'components/section-design/FontsCard.tsx': 'add-font form',
-};
+const FOUND: Record<string, string> = {};
 
 const unguarded = walk(SRC)
   .map(p => ({

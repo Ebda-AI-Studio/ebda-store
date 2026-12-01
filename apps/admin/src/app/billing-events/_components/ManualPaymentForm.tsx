@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useEffect, useState } from 'react';
 import { Input, Modal, Select } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -92,6 +93,18 @@ export function ManualPaymentForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  // Mounted only while the dialog is open. Guard what the operator edits: the period fields auto-fill from the
+  // suggestion after mount, so they only count once the operator chose to edit the period.
+  useInlineFormGuard(true, {
+    planCode,
+    interval,
+    amount,
+    method,
+    reference,
+    paidAt,
+    replacesVoided,
+    ...(editPeriod ? { periodStart, periodEnd } : {}),
+  });
 
   // The suggestion for the chosen interval (a claim arrives with its own).
   const claimSuggestsInterval = !!(prefill.suggestedPeriodStart && prefill.suggestedPeriodEnd);
