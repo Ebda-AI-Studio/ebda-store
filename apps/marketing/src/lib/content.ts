@@ -151,6 +151,11 @@ export interface Copy {
     /** Ruling POSITION-1: the eliminated monthly cost, from lib/positioning.ts. */
     saving: string;
     cta: string;
+    /** Three facts in a hairline strip under the hero button: zero commission first (designer M1, design v2). */
+    facts: { n: string; l: string }[];
+    /** The hero storefront crop: alt text. */
+    /** The label of the payment + shipping logo strip under the hero. */
+    stripLabel: string;
   };
   /** The /credits page (Ruling MKT-12): attribution for the third-party 3D models and the illustrative photos. */
   creditsPage: {
@@ -309,10 +314,16 @@ export const COPY: Record<Locale, Copy> = {
       about: 'عن الستوديو',
     },
     hero: {
-      h1: 'ابدأ متجرك أونلاين في دقايق.',
+      h1: 'افتح متجرك أونلاين في دقايق، بصفر عمولة.',
       sub: `${PN.nameAr} بيديك لينك باسمك، ومنتجاتك، وطلباتك. كله من موبايلك.`,
       saving: heroSavingAr(PN.nameAr),
       cta: 'افتح متجرك',
+      facts: [
+        { n: '0%', l: 'عمولة على طلباتك' },
+        { n: '14', l: 'يوم ببلاش' },
+        { n: 'مصري', l: 'دفع وشحن' },
+      ],
+      stripLabel: 'بتبيع وبتقبض وبتشحن بشركات مصرية',
     },
     model3d: {
       title: 'خلّي عميلك يقلّب المنتج بإيده.',
@@ -707,10 +718,16 @@ export const COPY: Record<Locale, Copy> = {
       about: 'About the studio',
     },
     hero: {
-      h1: 'Open your online store in minutes.',
+      h1: 'Open your store in minutes, at zero commission.',
       sub: `${PN.nameEn} gives you your own link, products and orders. All from your phone.`,
       saving: heroSavingEn(),
       cta: 'Open your store',
+      facts: [
+        { n: '0%', l: 'commission on your orders' },
+        { n: '14', l: 'days free' },
+        { n: 'Egyptian', l: 'payments and shipping' },
+      ],
+      stripLabel: 'Sell, get paid and ship with Egyptian companies',
     },
     model3d: {
       title: 'Let shoppers turn it in their hands.',

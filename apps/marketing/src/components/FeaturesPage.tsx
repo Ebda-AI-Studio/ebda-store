@@ -9,6 +9,7 @@ import { CapabilityGrid, withHost } from './Capabilities';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { WhatsAppTeaser } from './WhatsAppPage';
+import { Product3D } from './Product3D';
 import { WHATSAPP_PAGE } from '../lib/whatsapp-page';
 import { JsonLd } from './JsonLd';
 
@@ -45,6 +46,11 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
             <CapabilityGrid locale={locale} ids={theme.ids} />
           </section>
         ))}
+        <section id="model3d" className="page-sec model3d" aria-labelledby="model3d-h">
+          <h2 id="model3d-h">{COPY[locale].model3d.title}</h2>
+          <p className="lead">{COPY[locale].model3d.lead}</p>
+          <Product3D copy={COPY[locale].model3d} locale={locale} />
+        </section>
         <section className="page-sec" aria-labelledby="more-h">
           <h2 id="more-h">{more.title}</h2>
           <ul className="more-list">

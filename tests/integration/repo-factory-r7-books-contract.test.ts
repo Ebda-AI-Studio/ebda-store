@@ -766,7 +766,7 @@ describe.skipIf(!hasDb)('COD settlement import (Ruling CF-R7-2)', () => {
   const svc = () => new CodReconciliationService();
   /**
    * The contract Postgres and the DO share. The DO import also posts the courier-remittance journal and reports it
-   * (`journal`, `heldDuplicates`, `reposted`; Rulings PAYOUT-COD-1..5): the Postgres twin never posts it (Postgres is removed
+   * (`journal`, `heldDuplicates`, `reposted`, `receiptsApplied`, `receiptApplyErrors`; Rulings PAYOUT-COD-1..5): the Postgres twin never posts it (Postgres is removed
    * in production), so those fields are asserted on the DO alone in the test below, not compared.
    */
   const shared = async (p: ReturnType<CodReconciliationService['importSettlement']>) => {
@@ -774,6 +774,8 @@ describe.skipIf(!hasDb)('COD settlement import (Ruling CF-R7-2)', () => {
       journal: _j,
       heldDuplicates: _h,
       reposted: _r,
+      receiptsApplied: _ra,
+      receiptApplyErrors: _re,
       ...rest
     } = (await p) as Record<string, unknown>;
     return rest;

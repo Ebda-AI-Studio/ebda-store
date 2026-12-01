@@ -246,6 +246,8 @@ export async function handleOrderRefunded(
           amount,
           reason,
         });
+        if (r.refundWithoutDocument)
+          await FiscalDocumentService.alertRefundWithoutDocument(storeId, r.refundWithoutDocument);
         return { issued: r.document?.number ?? null };
       }
       const moneyTaken =
@@ -267,6 +269,8 @@ export async function handleOrderRefunded(
         amount: 'remaining',
         reason,
       });
+      if (r.refundWithoutDocument)
+        await FiscalDocumentService.alertRefundWithoutDocument(storeId, r.refundWithoutDocument);
       return { issued: r.document?.number ?? null };
     }
     return runInTenantContext(storeId, () =>
