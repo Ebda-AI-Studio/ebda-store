@@ -1069,7 +1069,10 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   abandonStamp: (db, storeId, a) => abandonStampOp(db, storeId, a),
   trialBalance: (db, storeId) => trialBalanceOp(db, storeId),
   /** Nightly over-charge reconcile (MONEY-FACT-STORE-1 follow-up): see `refund-reconcile.ts`. */
-  refundOverchargeSweep: (db, storeId) => refundOverchargeSweepOp(db, storeId),
+  refundOverchargeSweep: (db, storeId, a) =>
+    refundOverchargeSweepOp(db, storeId, Date.now(), {
+      cap: typeof a.cap === 'number' ? a.cap : undefined,
+    }),
   /** Non-money jobs (Ruling CF-JOBS-4): see `job-ops-b.ts`. */
   orderStamp: (db, storeId, a) => orderStampOp(db, storeId, a),
   codMarkPaid: (db, storeId, a) => codMarkPaidOp(db, storeId, a),

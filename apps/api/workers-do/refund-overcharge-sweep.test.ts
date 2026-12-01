@@ -11,8 +11,8 @@ const e = env as unknown as { STORE_DO: DurableObjectNamespace<StoreDO> };
 const stubFor = (name: string) => e.STORE_DO.get(e.STORE_DO.idFromName(name));
 type Stub = ReturnType<typeof stubFor>;
 type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
-const sweep = async (stub: Stub, store: string) => {
-  const a = (await stub.moneyOp(store, 'refundOverchargeSweep', encodeRpc({}))) as Answer;
+const sweep = async (stub: Stub, store: string, args: { cap?: number } = {}) => {
+  const a = (await stub.moneyOp(store, 'refundOverchargeSweep', encodeRpc(args))) as Answer;
   if (!a.ok) throw new Error(`op failed: ${a.code}`);
   return decodeRpc<{
     scanned: number;
@@ -185,5 +185,33 @@ describe('refund-over-charge sweep on workerd', () => {
     expect((await sql<{ n: number }>(stub, 'SELECT COUNT(*) AS n FROM journal_entries'))[0].n).toBe(
       0
     );
+  });
+
+  it('the cap resumes from a saved cursor: night 2 reaches an overshoot past the cap, then the pass wraps', async () => {
+    const stub = await seed('rs-cap');
+    for (const id of ['o1', 'o2', 'o3', 'o4']) await order(stub, 'rs-cap', id, 5000, 5000);
+    await order(stub, 'rs-cap', 'o5', 5000, 6000); // past the first two slices
+    const cursor = async () =>
+      (
+        await sql<{ name: string }>(
+          stub,
+          `SELECT name FROM do_flags WHERE name LIKE 'refund_over_cursor:rs-cap:%'`
+        )
+      ).map(f => f.name);
+    expect(await sweep(stub, 'rs-cap', { cap: 2 })).toMatchObject({
+      scanned: 2,
+      found: 0,
+      capped: true,
+    });
+    expect(await cursor()).toEqual(['refund_over_cursor:rs-cap:o2']);
+    expect(await sweep(stub, 'rs-cap', { cap: 2 })).toMatchObject({
+      scanned: 2,
+      found: 0,
+      capped: true,
+    });
+    const n3 = await sweep(stub, 'rs-cap', { cap: 2 });
+    expect(n3).toMatchObject({ scanned: 1, found: 1, capped: false });
+    expect(n3.changed).toEqual([expect.objectContaining({ orderId: 'o5', overMinor: 1000 })]);
+    expect(await cursor()).toEqual([]); // wrapped
   });
 });

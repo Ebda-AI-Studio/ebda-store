@@ -181,4 +181,58 @@ describe('refund-over-charge sweep', () => {
     expect(out.errors[0]).toContain('a-bad');
     expect(out.changed).toEqual([expect.objectContaining({ orderId: 'z-over' })]);
   });
+
+  it('the cap resumes from a saved cursor: night 2 reaches an overshoot past the cap, then the pass wraps', () => {
+    const r = rig();
+    for (const id of ['o1', 'o2', 'o3', 'o4']) r.order('s1', id, 5000, 5000);
+    r.order('s1', 'o5', 5000, 6000); // the overshoot sits PAST the first two slices
+    const night = () => runMoneyOp(r.db, 's1', 'refundOverchargeSweep', { cap: 2 }) as any;
+    const cursor = () =>
+      r.q(`SELECT name FROM do_flags WHERE name LIKE 'refund_over_cursor:s1:%'`).map(f => f.name);
+    const n1 = night();
+    expect(n1).toMatchObject({ scanned: 2, found: 0, capped: true });
+    expect(cursor()).toEqual(['refund_over_cursor:s1:o2']);
+    const n2 = night();
+    expect(n2).toMatchObject({ scanned: 2, found: 0, capped: true });
+    expect(cursor()).toEqual(['refund_over_cursor:s1:o4']);
+    const n3 = night(); // the tail: o5 is reached on the third night, never starved
+    expect(n3).toMatchObject({ scanned: 1, found: 1, capped: false });
+    expect(n3.changed).toEqual([expect.objectContaining({ orderId: 'o5', overMinor: 1000 })]);
+    expect(cursor()).toEqual([]); // wrapped
+    expect(night()).toMatchObject({ scanned: 2, capped: true }); // and the next cycle starts again from the top
+    expect(cursor()).toEqual(['refund_over_cursor:s1:o2']);
+  });
+
+  it('a capped night never forgets a reported overshoot it did not scan, but forgets a resolved one with proof', () => {
+    const r = rig();
+    for (const id of ['o1', 'o2', 'o3']) r.order('s1', id, 5000, 5000);
+    r.order('s1', 'o4', 5000, 6000); // still over, past the slice
+    r.order('s1', 'o5', 5000, 6000); // reported, then resolved, past the slice
+    expect(r.sweep().changed).toHaveLength(2);
+    r.setRefunded('o5', 5000);
+    const out = runMoneyOp(r.db, 's1', 'refundOverchargeSweep', { cap: 1 }) as any;
+    expect(out).toMatchObject({ scanned: 1, capped: true, changed: [] });
+    // o4 was not scanned and is still over: its flag survives (no re-page). o5 was not scanned but is provably resolved: cleared.
+    expect(r.flags().map(f => f.name)).toEqual(['refund_over_reported:o4']);
+  });
+
+  it('a payment-level finding sums refunds per payment against each charge', () => {
+    const r = rig();
+    r.order('s1', 'o1', 5000, 3500); // order total 5000, split over two payments
+    r.x(`UPDATE payments SET amount = 3000 WHERE id = 'pay-o1'`); // 3500 refunded on a 3000 charge: 500 over
+    r.x(
+      `INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount, created_at, updated_at) VALUES ('pay-o1b', 'o1', 'paymob', 'completed', 2000, 1000, ?, ?)`,
+      Date.now(),
+      Date.now()
+    );
+    const out = r.sweep();
+    expect(out.changed).toEqual([
+      expect.objectContaining({
+        level: 'payment',
+        overMinor: 500,
+        chargedMinor: 5000, // 3000 + 2000
+        refundedMinor: 4500, // (3000 + 500 over) + 1000
+      }),
+    ]);
+  });
 });

@@ -5,7 +5,10 @@ import { inngest } from '../client';
 import { storeFilter } from '../../jobs/store-scope';
 import { sendAlert } from '../../../services/alerts.service';
 import { alertCodRepost } from '../../accounting/cod-repost-alerts';
-import { alertRefundOvercharge } from '../../accounting/refund-overcharge-alerts';
+import {
+  alertRefundOvercharge,
+  alertRefundSweepIncomplete,
+} from '../../accounting/refund-overcharge-alerts';
 import { storeMoney, storeStock } from '../../repo-factory';
 
 import { REGION } from '@ebda/shared';
@@ -96,6 +99,9 @@ export const accountingDailyClose: JobDef = inngest.createFunction(
     );
     let overOpen = 0;
     let overNew = 0;
+    let overCapped = 0;
+    // stores whose sweep errored, threw or never ran: unknown is not empty, they are named in ONE alert below
+    const incompleteStores: string[] = [];
     for (const store of allStores) {
       const r = await step.run(`refund-overcharge-${store.id}`, async () => {
         try {
@@ -111,17 +117,32 @@ export const accountingDailyClose: JobDef = inngest.createFunction(
               { storeId: store.id, errors: out.errors.slice(0, 5), capped: out.capped },
               'refund-overcharge sweep incomplete'
             );
-          return { found: out.found, changed: out.changed.length };
+          return {
+            found: out.found,
+            changed: out.changed.length,
+            incomplete: out.errors.length > 0,
+            capped: out.capped,
+          };
         } catch (err) {
           logger.warn({ err, storeId: store.id }, 'refund-overcharge sweep failed');
           return null;
         }
       });
-      if (r) {
-        overOpen += r.found;
-        overNew += r.changed;
+      if (!r) {
+        incompleteStores.push(store.id);
+        continue;
       }
+      overOpen += r.found;
+      overNew += r.changed;
+      if (r.incomplete) incompleteStores.push(store.id);
+      if (r.capped) overCapped += 1; // resumes after its saved cursor tomorrow: counted, not an alert
     }
+    if (incompleteStores.length > 0)
+      await step.run('refund-overcharge-incomplete-alert', () =>
+        alertRefundSweepIncomplete(incompleteStores).catch(err =>
+          logger.warn({ err }, 'refund-overcharge incomplete alert failed')
+        )
+      );
 
     logger.info(
       {
@@ -129,6 +150,8 @@ export const accountingDailyClose: JobDef = inngest.createFunction(
         drifts,
         refundOverchargeOpen: overOpen,
         refundOverchargeNew: overNew,
+        refundOverchargeIncompleteStores: incompleteStores.length,
+        refundOverchargeCappedStores: overCapped,
       },
       'accounting-daily-close completed'
     );

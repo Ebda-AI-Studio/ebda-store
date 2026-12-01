@@ -638,6 +638,42 @@ describe('accounting jobs on a DO store', () => {
     h.sendAlert.mockRejectedValueOnce(new Error('telegram down'));
     await expect(run()).resolves.toEqual({ stores: 1, drifts: 0 });
   });
+  it('a failed or errored refund sweep is named in ONE incomplete alert (unknown is not empty); a capped one is not', async () => {
+    const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
+    const incompleteAlerts = () =>
+      h.sendAlert.mock.calls.filter(
+        c => (c[0] as { title?: string }).title === 'Refund over-charge sweep incomplete'
+      );
+    const done = (extra: Partial<{ errors: string[]; capped: boolean }>) => ({
+      scanned: 1,
+      found: 0,
+      unchanged: 0,
+      changed: [],
+      errors: [],
+      capped: false,
+      ...extra,
+    });
+    h.sendAlert.mockClear();
+    await run();
+    expect(incompleteAlerts()).toHaveLength(0); // a clean sweep says nothing
+    h.money.refundOverchargeSweep.mockResolvedValueOnce(done({ capped: true }));
+    await run();
+    expect(incompleteAlerts()).toHaveLength(0); // capped resumes tomorrow from its cursor: not an alert
+    h.money.refundOverchargeSweep.mockResolvedValueOnce(done({ errors: ['o1: corrupt row'] }));
+    await run();
+    expect(incompleteAlerts()).toHaveLength(1);
+    expect(incompleteAlerts()[0][0]).toMatchObject({
+      level: 'info',
+      scope: 'platform',
+      body: expect.stringContaining(DO_STORE),
+    });
+    h.money.refundOverchargeSweep.mockRejectedValueOnce(new Error('boom'));
+    await expect(run()).resolves.toEqual({ stores: 1, drifts: 0 });
+    expect(incompleteAlerts()).toHaveLength(2); // a thrown sweep is incomplete too, still ONE alert per night
+    h.money.refundOverchargeSweep.mockResolvedValueOnce(done({ errors: ['x'] }));
+    h.sendAlert.mockRejectedValueOnce(new Error('telegram down'));
+    await expect(run()).resolves.toEqual({ stores: 1, drifts: 0 }); // a failing alert never fails the close
+  });
   it('the daily close re-posts courier remittance lines per DO store and alerts P1 for lines still not in the ledger', async () => {
     const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
     h.sendAlert.mockClear();
