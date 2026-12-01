@@ -1350,16 +1350,8 @@ router.post(
         // Always return success to prevent email enumeration
         const scope =
           typeof storeId === 'string' ? storeId : ((await resolvePublicStoreId(req)) ?? null);
-        const found = await AuthService.requestPasswordReset(parsed.data.email, scope);
-        // Audit only when a link was actually issued: the row is internal (the
-        // response below is identical either way), and logging every probe for
-        // an unknown address would turn the audit trail into a spray log. The
-        // address is masked; the user id is what an investigation joins on.
-        if (found) {
-          // NOT awaited (register row 765): the audit insert is a D1 write only the found-account path makes, so awaiting it made the
-          // answer slower for an address that has an account, a timing oracle behind the identical body. It runs after the response
-          // (Workers: ctx.waitUntil), and a failure is logged, never surfaced.
-          const audit = {
+        const auditIssued = (found: { userId: string }) =>
+          auditLog({
             action: 'auth.password_reset.requested',
             userId: found.userId,
             resourceType: 'user',
@@ -1368,9 +1360,19 @@ router.post(
             details: { email: maskEmail(parsed.data.email) },
             ip: req.ip,
             userAgent: req.headers['user-agent'],
-          };
+          });
+        // DO store: the service answers null at once and runs the audit itself (`auditIssued`) after the response.
+        const found = await AuthService.requestPasswordReset(parsed.data.email, scope, auditIssued);
+        // Audit only when a link was actually issued: the row is internal (the
+        // response below is identical either way), and logging every probe for
+        // an unknown address would turn the audit trail into a spray log. The
+        // address is masked; the user id is what an investigation joins on.
+        if (found) {
+          // NOT awaited (register row 765): the audit insert is a D1 write only the found-account path makes, so awaiting it made the
+          // answer slower for an address that has an account, a timing oracle behind the identical body. It runs after the response
+          // (Workers: ctx.waitUntil), and a failure is logged, never surfaced.
           cfWaitUntil(
-            (async () => auditLog(audit))().catch(err =>
+            (async () => auditIssued(found))().catch(err =>
               logger.warn({ err, userId: found.userId }, 'password-reset audit row failed')
             )
           );
