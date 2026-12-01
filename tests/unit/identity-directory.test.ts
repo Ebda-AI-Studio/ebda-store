@@ -104,6 +104,17 @@ describe('sendCodeMail', () => {
     expect(sendVerification).not.toHaveBeenCalled();
   });
 
+  it('an UNKNOWN kind throws and sends nothing (it never defaults to a reset link)', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(sendCodeMail({ ...base, kind: 'future_kind' as never })).rejects.toThrow(
+      /unknown kind/
+    );
+    spy.mockRestore();
+    expect(sendReset).not.toHaveBeenCalled();
+    expect(sendVerification).not.toHaveBeenCalled();
+    expect(h.sendLogin).not.toHaveBeenCalled();
+  });
+
   it('uses the reset template and the 15 minute ttl for a password reset', async () => {
     await sendCodeMail({ ...base, kind: 'password_reset', ttlMinutes: 15 });
     expect(sendReset).toHaveBeenCalledWith(
