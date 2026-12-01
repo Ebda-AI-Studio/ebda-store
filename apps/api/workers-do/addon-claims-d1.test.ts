@@ -113,6 +113,42 @@ describe('add-on InstaPay claims on the platform D1', () => {
       expect(r).toEqual({ status: 'draft', claim_id: null, reference_key: null });
     });
 
+    it('RACE: N concurrent submits for one add-on file exactly ONE claim; every other is refused 409 and leaves its receipt a draft', async () => {
+      const s = await store();
+      const N = 6;
+      const receipts = await Promise.all(Array.from({ length: N }, () => draft(s)));
+      const settled = await Promise.allSettled(
+        receipts.map(receiptId =>
+          submitSubscriptionReceipt({
+            storeId: s,
+            receiptId,
+            fields: fields(5000) as never,
+            addon: { planCode: SKU_A, amountMinor: 5000 },
+            now: NOW,
+          })
+        )
+      );
+      expect(settled.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+      const lost = settled.filter(r => r.status === 'rejected') as PromiseRejectedResult[];
+      expect(lost).toHaveLength(N - 1);
+      for (const r of lost)
+        expect(r.reason).toMatchObject({ statusCode: 409, code: 'ADDON_AWAITING_CONFIRMATION' });
+      expect(await claims(s, 'pending')).toHaveLength(1);
+      // the losers' receipts are drafts again with no claim and no transfer reference held
+      const rows = (
+        await e.PLATFORM_DB.prepare(
+          `SELECT status, claim_id, reference_key FROM instapay_receipts WHERE store_id = ?1`
+        )
+          .bind(s)
+          .all<{ status: string; claim_id: string | null; reference_key: string | null }>()
+      ).results;
+      expect(rows.filter(r => r.status === 'draft')).toHaveLength(N - 1);
+      expect(
+        rows.filter(r => r.status === 'draft').every(r => !r.claim_id && !r.reference_key)
+      ).toBe(true);
+      expect(rows.filter(r => r.claim_id)).toHaveLength(1);
+    });
+
     it('the guard is per add-on and per store: another add-on, and another store, are not blocked', async () => {
       const s = await store();
       const other = await store();

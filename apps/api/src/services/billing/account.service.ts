@@ -56,6 +56,7 @@ import {
   onD1,
 } from '../platform/billing-d1';
 import { platformFamilyOnD1 } from '../platform/cutover';
+import { cfBindings } from '../../cf/bindings';
 import { billingParentOf, childCoverage, isBillableStore, sortOwnerStores } from './billing-parent';
 import { goLiveVerdict } from './go-live-verdict';
 import {
@@ -836,22 +837,62 @@ async function submitSubscriptionReceiptInner(args: {
     // The receipt is a draft again: its D1 reference claim (Ruling INSTAPAY-DO-1) is freed once this transaction commits.
     const undoReceiptSubmit = () => undoSubmittedReceipt(tx, receipt, args.storeId);
     let claim;
+    const claimData = {
+      storeId: args.storeId,
+      subscriptionId: sub?.id ?? null,
+      planCode: details.planCode,
+      billingInterval: details.interval,
+      amountMinor: details.amountMinor!,
+      method: 'instapay',
+      paymentReference: details.reference!,
+      payerReference: reference,
+    };
     try {
-      claim = await withSavepoint(() =>
-        tx.manualPaymentClaim.create({
-          data: {
-            storeId: args.storeId,
-            subscriptionId: sub?.id ?? null,
-            planCode: details.planCode,
-            billingInterval: details.interval,
-            amountMinor: details.amountMinor!,
-            method: 'instapay',
-            paymentReference: details.reference!,
-            payerReference: reference,
-          },
-        })
-      );
+      claim = await withSavepoint(async () => {
+        // The count above is only the cheap early refusal: count-then-insert is not atomic, so two concurrent submits both read 0.
+        // On D1 the claim row goes in through ONE conditional INSERT that only lands when no open claim for this store and
+        // add-on exists (the same statement checks and writes); the loser undoes its receipt and is refused 409.
+        const db = args.addon ? addonClaimDb() : undefined;
+        if (!db || !(await platformFamilyOnD1('payments')))
+          return tx.manualPaymentClaim.create({ data: claimData });
+        const id = crypto.randomUUID();
+        const ins = await db
+          .prepare(
+            `INSERT INTO manual_payment_claims
+               (id, store_id, subscription_id, plan_code, billing_interval, amount_minor, method, payment_reference, payer_reference)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+              WHERE NOT EXISTS (SELECT 1 FROM manual_payment_claims WHERE store_id = ?2 AND plan_code = ?4 AND status = 'pending')`
+          )
+          .bind(
+            id,
+            claimData.storeId,
+            claimData.subscriptionId,
+            claimData.planCode,
+            claimData.billingInterval,
+            claimData.amountMinor,
+            claimData.method,
+            claimData.paymentReference,
+            claimData.payerReference
+          )
+          .run()
+          .catch((e: unknown) => {
+            // the raw statement surfaces the payer-reference unique index the way the ORM shim does (P2002)
+            if (/UNIQUE constraint failed/i.test(String((e as Error)?.message)))
+              throw Object.assign(new Error('unique'), { code: 'P2002' });
+            throw e;
+          });
+        if ((ins.meta?.changes ?? 0) === 0) throw new AddonClaimRaceLost();
+        return tx.manualPaymentClaim.findUniqueOrThrow({ where: { id } });
+      });
     } catch (err) {
+      if (err instanceof AddonClaimRaceLost) {
+        await undoReceiptSubmit();
+        throw new AppError(
+          409,
+          'ADDON_AWAITING_CONFIRMATION',
+          'This add-on is already waiting for confirmation'
+        );
+      }
       if ((err as { code?: string }).code !== 'P2002') {
         // Postgres rolls the receipt submit back with this transaction; on D1 (Ruling NZ-10D-3) there is no transaction, so the
         // receipt would stay `submitted` without a claim. Undo it by hand, then surface the original error.
@@ -885,6 +926,15 @@ async function submitSubscriptionReceiptInner(args: {
     return { claim, receipt: toReceiptView(linked) };
   });
 }
+
+class AddonClaimRaceLost extends Error {}
+type ClaimD1 = {
+  prepare(sql: string): {
+    bind(...v: unknown[]): { run(): Promise<{ meta?: { changes?: number } }> };
+  };
+};
+const addonClaimDb = (): ClaimD1 | undefined =>
+  (cfBindings() as { PLATFORM_DB?: ClaimD1 } | undefined)?.PLATFORM_DB;
 
 export async function listStoreClaims(storeId: string) {
   return withStore(storeId, async tx => {
