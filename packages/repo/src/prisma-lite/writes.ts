@@ -396,8 +396,23 @@ export class WriteEngine extends Engine {
 
   updateMany(model: string, args: Args): { count: number } {
     const m = this.model(model);
+    const data = (args.data ?? {}) as Row;
+    // ONE statement: `UPDATE t SET ... WHERE <the whole predicate>`, count = changes(). A SELECT of the keys followed by an UPDATE by
+    // key is NOT a compare-and-set: a row whose status changed between the two statements is still updated, with the predicate no
+    // longer holding (a reject overwriting an approval that took the claim in between). Nested relation writes need the matched
+    // rows one by one, so only those keep the two-step path.
+    const nestedWrite = Object.keys(data).some(
+      k => own(m.fields, k) && m.fields[k].kind === 'relation'
+    );
+    if (!nestedWrite) {
+      const whereParams: unknown[] = [];
+      const cond = this.compileWhere(model, args.where ?? {}, 't0', whereParams);
+      const n = this.applyUpdate(model, m, {}, data, { cond, params: whereParams });
+      // nothing to SET (or only undefined values): the rows still match, so count them
+      return { count: n >= 0 ? n : this.pkRows(model, args.where ?? {}).length };
+    }
     const rows = this.pkRows(model, args.where ?? {});
-    for (const r of rows) this.applyUpdate(model, m, this.pkWhere(m, r), args.data ?? {});
+    for (const r of rows) this.applyUpdate(model, m, this.pkWhere(m, r), data);
     return { count: rows.length };
   }
 
@@ -408,8 +423,18 @@ export class WriteEngine extends Engine {
     return rows.length;
   }
 
-  /** `where` here is a full primary-key selector of one row; the SET list is built from `data`. */
-  private applyUpdate(model: string, m: ModelMeta, pkSel: Row, data: Row): void {
+  /**
+   * `where` here is a full primary-key selector of one row; the SET list is built from `data`. With `bulk` the write is ONE
+   * `UPDATE ... WHERE <bulk.cond>` (the caller's whole predicate, compiled against alias t0) and the result is `changes()`, or -1
+   * when there is nothing to SET. Without `bulk` it returns 0 (the per-row path ignores the number).
+   */
+  private applyUpdate(
+    model: string,
+    m: ModelMeta,
+    pkSel: Row,
+    data: Row,
+    bulk?: { cond: string; params: unknown[] }
+  ): number {
     this.allow(model, data);
     if (
       this.ownStoreId !== undefined &&
@@ -532,6 +557,13 @@ export class WriteEngine extends Engine {
       sets.push(`${q((hasUpdatedAt[1] as ScalarField).column)} = ?`);
       binds.push(encode(hasUpdatedAt[1] as ScalarField, newNow()));
     }
+    if (bulk) {
+      if (!sets.length) return -1;
+      return this.run(`UPDATE ${q(m.table)} AS t0 SET ${sets.join(', ')} WHERE ${bulk.cond}`, [
+        ...binds,
+        ...bulk.params,
+      ]);
+    }
     if (sets.length) {
       const where = m.pk.map(p => `${q(this.scalar(m, p).column)} = ?`).join(' AND ');
       this.run(`UPDATE ${q(m.table)} SET ${sets.join(', ')} WHERE ${where}`, [
@@ -547,6 +579,7 @@ export class WriteEngine extends Engine {
         this.nestedInverseUpdate(model, m, cur, k, f, op);
       }
     }
+    return 0;
   }
 
   private nestedInverseUpdate(
