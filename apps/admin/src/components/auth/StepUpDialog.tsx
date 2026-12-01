@@ -8,17 +8,24 @@ import { AccountsError } from '../../lib/accounts';
 import { signInMessageKey } from '../../lib/sign-in-error';
 import { registerStepUpHost, type StepUpOutcome } from '../../lib/step-up';
 import {
+  passkeyStepUpAvailable,
   reauthWithMfa,
+  reauthWithPasskey,
   reauthWithPassword,
   StepUpAccountMismatch,
   type ReauthStep,
 } from '../../lib/step-up-reauth';
+import { isPasskeyCancel, passkeysSupported } from '../../lib/passkeys';
 import { useT } from '../../i18n/useT';
+
+/** How the person confirms: 'checking' = finding out whether a passkey is offered (nothing to type yet). */
+type Mode = 'checking' | 'passkey' | 'password';
 
 /**
  * "For your security, confirm it is you" (TEN-4, Ruling STEP-UP-KEEP-SESSION-1). Opens when a request answers 403
- * STEP_UP_REQUIRED, asks for the signed-in account's password (and the second-factor code when the account has one) through the
- * existing identity sign-in, then lets the refused request run again. Closing it does nothing else: the session, the page and
+ * STEP_UP_REQUIRED (the SERVER decides; this dialog never asks on its own). It offers the account's passkey FIRST when the
+ * account has one on this host (a fresh, user-verified assertion), and the password (plus the second-factor code when the account
+ * has one) through the existing identity sign-in as the fallback, then lets the refused request run again. Closing it does nothing else: the session, the page and
  * the form behind it are untouched. Mounted once in the authenticated shell.
  */
 export function StepUpDialog() {
@@ -31,6 +38,7 @@ export function StepUpDialog() {
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<string | null>(null);
   const [passkeyOnly, setPasskeyOnly] = useState(false);
+  const [mode, setMode] = useState<Mode>('password');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const firstFieldRef = useRef<HTMLInputElement>(null);
@@ -44,6 +52,7 @@ export function StepUpDialog() {
     setPasskeyOnly(false);
     setError('');
     setBusy(false);
+    setMode('password');
   }, []);
 
   // Host only while someone is signed in: with nobody to confirm, a prompt would be invisible and never settle. When the host goes
@@ -55,6 +64,13 @@ export function StepUpDialog() {
       settleRef.current = settle;
       reset();
       setOpen(true);
+      // A browser without passkeys goes straight to the password; otherwise ask the identity service whether this account has one.
+      if (passkeysSupported()) {
+        setMode('checking');
+        void passkeyStepUpAvailable().then(ok => {
+          if (settleRef.current === settle) setMode(ok ? 'passkey' : 'password');
+        });
+      }
     });
     return () => {
       unregister();
@@ -87,6 +103,25 @@ export function StepUpDialog() {
 
   if (!open || !user) return null;
 
+  async function confirmWithPasskey() {
+    if (submittingRef.current || !user) return;
+    submittingRef.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const step = await reauthWithPasskey(user.id);
+      if (step.kind === 'done') close('confirmed');
+    } catch (err) {
+      // Dismissing the browser prompt is a choice, not a failure: no error, the person can try again or use the password.
+      if (isPasskeyCancel(err)) setError('');
+      else if (err instanceof StepUpAccountMismatch) setError(t('differentAccount'));
+      else setError(t('passkeyFailed'));
+    } finally {
+      submittingRef.current = false;
+      setBusy(false);
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (submittingRef.current || !user) return;
@@ -104,6 +139,10 @@ export function StepUpDialog() {
       if (step.kind === 'mfa') {
         setChallenge(step.challenge);
         setPassword('');
+      } else if (passkeysSupported()) {
+        // This account's first factor is a passkey: the password alone makes no session. Confirm with the passkey instead.
+        setPassword('');
+        setMode('passkey');
       } else {
         setPasskeyOnly(true);
       }
@@ -132,7 +171,13 @@ export function StepUpDialog() {
           {t('title')}
         </h2>
         <p id="stepup-body" className="text-sm text-muted-foreground">
-          {passkeyOnly ? t('passkeyOnly') : challenge ? t('descriptionMfa') : t('description')}
+          {passkeyOnly
+            ? t('passkeyOnly')
+            : mode === 'passkey' || mode === 'checking'
+              ? t('descriptionPasskey')
+              : challenge
+                ? t('descriptionMfa')
+                : t('description')}
         </p>
         <p className="text-sm text-foreground" dir="auto">
           {t('signedInAs', { email: user.email })}
@@ -145,7 +190,7 @@ export function StepUpDialog() {
             {error}
           </div>
         )}
-        {!passkeyOnly && !challenge && (
+        {!passkeyOnly && !challenge && mode === 'password' && (
           <div>
             <label htmlFor="stepup-password" className="block text-sm font-medium text-foreground">
               {t('password')}
@@ -192,7 +237,39 @@ export function StepUpDialog() {
           >
             {passkeyOnly ? t('close') : t('notNow')}
           </Button>
-          {!passkeyOnly && (
+          {!passkeyOnly && mode === 'password' && passkeysSupported() && !challenge && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="lg"
+              disabled={busy}
+              onClick={() => setMode('passkey')}
+            >
+              {t('usePasskey')}
+            </Button>
+          )}
+          {!passkeyOnly && mode === 'passkey' && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="lg"
+              disabled={busy}
+              onClick={() => setMode('password')}
+            >
+              {t('usePassword')}
+            </Button>
+          )}
+          {!passkeyOnly && (mode === 'passkey' || mode === 'checking') && (
+            <Button
+              type="button"
+              size="lg"
+              disabled={busy || mode === 'checking'}
+              onClick={confirmWithPasskey}
+            >
+              {busy || mode === 'checking' ? t('confirming') : t('confirmPasskey')}
+            </Button>
+          )}
+          {!passkeyOnly && mode === 'password' && (
             <Button type="submit" size="lg" disabled={busy}>
               {busy ? t('confirming') : t('confirm')}
             </Button>
