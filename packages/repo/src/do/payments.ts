@@ -31,6 +31,7 @@ import {
   selectOpenExecutedClaims,
 } from '../../../shared/src/refunds/refund-settlement';
 import { cancelOrder, refundOrder } from './refund';
+import { issueCodReceiptTolerant, orderHasCodPayment } from './fiscal';
 import { assertRefundable, refundableBalance } from './refundable';
 import { approveSubmittedReceipts, ensureReceiptSchema } from './instapay-receipts';
 import { MoneyError, type SyncSql } from './sync-sql';
@@ -1298,6 +1299,26 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
         now
       );
   }
+  // COD-RECEIPT-ATOMIC-1: a COD order paid through a gateway (a merchant payment link) never passes the COD settle paths, so its
+  // receipt is issued here, in this same section; a failure is recorded as pending (never aborts the capture) and alerted.
+  if (
+    status === 'completed' &&
+    orderPay === 'paid' &&
+    !orderWasPaid &&
+    !blockedTransition &&
+    !failureOnSettledOrder &&
+    orderHasCodPayment(db, o.id)
+  ) {
+    const r = issueCodReceiptTolerant(db, input.storeId, o.id, o.order_number, now);
+    if (r.status === 'pending')
+      alerts.push({
+        kind: 'cod_receipt_pending',
+        paymentId: p.id,
+        orderId: o.id,
+        body: `Order ${o.order_number}: the ${input.provider} payment captured the cash of a cash-on-delivery order but its receipt number was not issued (${r.error ?? 'unknown'}). The hourly repair retries it.`,
+        context: { error: r.error },
+      });
+  }
   if (status === 'completed' && !orderWasPaid && !blockedTransition) postCommit.push('order_paid');
   else if (
     (status === 'failed' || status === 'expired' || status === 'cancelled') &&
@@ -1436,10 +1457,45 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
   };
   const raise = completed && p.status !== 'refunded';
   const newStatus = raise ? (s.isFullRefund ? 'refunded' : 'partially_refunded') : p.status;
+  // M13 / MONEY-FACT-1: a provider refund or chargeback that exceeds the charge is an external money fact. It is recorded IN FULL (the
+  // payment event and `metadata.refundExcessMinor` carry the provider's amount and the overshoot), the `refunded_amount` bookkeeping column is
+  // CLAMPED to what was charged, a P1 alert is raised, and the write is never aborted (an abort would lose the debit). One writer owns this clamp.
+  const overMinor = raise ? Math.max(0, s.settledTotal - p.amount) : 0;
+  const bookedTotal = raise ? Math.min(s.settledTotal, p.amount) : p.refunded_amount;
+  const nextMeta = overMinor > 0 ? { ...next, refundExcessMinor: overMinor } : next;
   db.run(
     'UPDATE payments SET metadata = ?, status = ?, refunded_amount = ?, updated_at = ? WHERE id = ?',
-    [JSON.stringify(next), newStatus, raise ? s.settledTotal : p.refunded_amount, now, p.id]
+    [JSON.stringify(nextMeta), newStatus, bookedTotal, now, p.id]
   );
+  if (overMinor > 0) {
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'refund_exceeds_charge',
+      provider: input.provider,
+      details: {
+        refundId: r.refundId,
+        eventMinor: r.amount ?? null,
+        settledMinor: s.settledTotal,
+        chargedMinor: p.amount,
+        overMinor,
+      },
+      now,
+    });
+    alerts.push({
+      kind: 'refund_exceeds_charge',
+      paymentId: p.id,
+      orderId: p.order_id,
+      body: `Order ${o.order_number}: ${input.provider} reports refunds totalling ${s.settledTotal} piastres on a payment of ${p.amount} (${overMinor} over). Recorded in full; the payment's refunded amount is held at the charge. Reconcile with the provider.`,
+      context: {
+        severity: 'P1',
+        refundId: r.refundId,
+        eventMinor: r.amount ?? null,
+        overMinor,
+      },
+    });
+  }
   const orderAlreadyReversed = o.status === 'refunded';
   if (completed && !orderAlreadyReversed && s.isFullRefund) {
     // The gateway SAYS the money went back: that is an external fact, recorded and never rejected (CF-PAY-1). An order

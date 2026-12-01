@@ -8,11 +8,12 @@ import { formatDate } from '../../lib/format-date';
 // This fallback copy's content last materially changed in commit 9364a5c3
 // ("fix: remediate builder reality audit findings ... legal", 2026-07-09,
 // PR #523 §Lens D) — the PostHog/Sentry/OneSignal/Resend/data-retention
-// section below. `formatDate(new Date(), ...)` rendered "today" on every
-// page load regardless, a false attestation that the policy is currently
+// section below (and the hosting/transfers lines, corrected to the Cloudflare
+// stack 2026-11-30, LEGAL-FINAL-1130). `formatDate(new Date(), ...)` rendered
+// "today" on every page load regardless, a false attestation that the policy is currently
 // under review (C1-2 in the 2026-09-22 AEO audit). Update this constant in
 // the SAME commit as any future edit to the copy below.
-const PRIVACY_FALLBACK_LAST_UPDATED = new Date('2026-07-09T00:00:00Z');
+const PRIVACY_FALLBACK_LAST_UPDATED = new Date('2026-11-30T00:00:00Z');
 
 /**
  * Legacy hardcoded Privacy Policy. Used as a fallback when the merchant
@@ -223,15 +224,15 @@ function PrivacyFallback() {
               </li>
               <li>
                 {t(
-                  "Cloudflare and Neon (hosting & infrastructure) — to host the store, deliver content securely, and store your account and order data. Neon's database is hosted in Frankfurt, Germany (EU).",
-                  'Cloudflare و Neon (الاستضافة والبنية التحتية) — لاستضافة المتجر وتسليم المحتوى بأمان وتخزين بيانات حسابك وطلباتك. تُستضاف قاعدة بيانات Neon في فرانكفورت، ألمانيا (الاتحاد الأوروبي).'
+                  'Cloudflare (hosting & infrastructure) — to host the store, deliver content securely, and store your account and order data in its database and file storage.',
+                  'Cloudflare (الاستضافة والبنية التحتية) — لاستضافة المتجر وتسليم المحتوى بأمان وتخزين بيانات حسابك وطلباتك في قاعدة البيانات ومخزن الملفات لديها.'
                 )}
               </li>
             </ul>
             <p className="mt-3 text-muted-foreground">
               {t(
-                "International transfers: some providers (for example, PostHog and Neon) process data on servers in the European Union — Neon's database specifically is in Frankfurt, Germany. We choose providers with strong, recognized data-protection standards.",
-                'عمليات النقل الدولية: يعالج بعض المزودين (مثل PostHog و Neon) البيانات على خوادم في الاتحاد الأوروبي — وتحديداً تُستضاف قاعدة بيانات Neon في فرانكفورت، ألمانيا. نختار مزودين يلتزمون بمعايير قوية ومعترف بها لحماية البيانات.'
+                'International transfers: Cloudflare runs a global network, so data may be processed or stored outside Egypt, and PostHog processes data on servers in the European Union. We choose providers with strong, recognized data-protection standards.',
+                'عمليات النقل الدولية: تشغّل Cloudflare شبكة عالمية، لذا قد تُعالج البيانات أو تُخزَّن خارج مصر، وتعالج PostHog البيانات على خوادم في الاتحاد الأوروبي. نختار مزودين يلتزمون بمعايير قوية ومعترف بها لحماية البيانات.'
               )}
             </p>
             <p className="mt-2 text-muted-foreground">

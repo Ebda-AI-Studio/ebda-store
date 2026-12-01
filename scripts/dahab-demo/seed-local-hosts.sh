@@ -27,3 +27,4 @@ fi
 DAHAB_DEMO_ASSET_BASE=/__dahab-demo npx tsx scripts/storedemo/seed.mjs --template dahab --local-look-stores
 DAHAB_DEMO_ASSET_BASE=/__dahab-demo npx tsx scripts/storedemo/scenario-stores.mjs --template dahab
 psql "${DIRECT_URL:-$DATABASE_URL}" -v ON_ERROR_STOP=1 -c "update stores set domain = slug || '.localhost-b5.test', domain_status = 'active', domain_verified_at = now() where (slug like 'storedemo%' or slug like 'dahab-%' or slug like 'qamar-%') and domain is distinct from slug || '.localhost-b5.test'"
+psql "${DIRECT_URL:-$DATABASE_URL}" -v ON_ERROR_STOP=1 -q -f scripts/tap-targets/seed-fixtures.sql

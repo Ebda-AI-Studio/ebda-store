@@ -33,6 +33,7 @@ import {
 } from '../_lib/pane-width';
 
 const STEP = 16;
+const FOLD_MS = 250;
 
 export function ResizablePane({
   side,
@@ -43,6 +44,7 @@ export function ResizablePane({
   label,
   className,
   asideRef,
+  collapsed = false,
   children,
   ...aside
 }: {
@@ -56,6 +58,11 @@ export function ResizablePane({
   label: string;
   className: string;
   asideRef?: Ref<HTMLElement>;
+  /**
+   * Folded away (B5.3): 0 px wide from `lg` up, width animating 250 ms (instant under reduced motion). Below
+   * `lg` the pane is a drawer and this has no effect. The saved width stays, so unfolding restores it.
+   */
+  collapsed?: boolean;
   children: ReactNode;
   id?: string;
   tabIndex?: number;
@@ -64,6 +71,27 @@ export function ResizablePane({
   const own = useRef<HTMLElement | null>(null);
   const [width, setWidth] = useState(def);
   const dragging = useRef<{ x: number; w: number } | null>(null);
+
+  // The width transition runs only around a fold/unfold: a drag moves --pane-w every frame and must not lag.
+  const [animating, setAnimating] = useState(false);
+  const firstFold = useRef(true);
+  useEffect(() => {
+    if (firstFold.current) {
+      firstFold.current = false;
+      return;
+    }
+    let reduce = false;
+    try {
+      reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      /* no matchMedia: animate */
+    }
+    if (reduce) return;
+    setAnimating(true);
+    const id = window.setTimeout(() => setAnimating(false), FOLD_MS + 10);
+    return () => window.clearTimeout(id);
+  }, [collapsed]);
+  const folded = collapsed && !animating;
 
   const setRefs = (el: HTMLElement | null) => {
     own.current = el;
@@ -149,42 +177,54 @@ export function ResizablePane({
       {...aside}
       ref={setRefs}
       data-resizable-pane={side}
+      data-collapsed={collapsed ? 'true' : 'false'}
       style={{ '--pane-w': `${width}px` } as CSSProperties}
-      className={`${className} lg:w-[var(--pane-w)] lg:flex-none`}
+      className={`${className} lg:flex-none ${
+        collapsed ? 'lg:w-0' : 'lg:w-[var(--pane-w)]'
+      } ${collapsed || animating ? 'lg:overflow-hidden' : ''} ${folded ? 'lg:invisible' : ''} ${
+        animating ? 'lg:transition-[width] lg:duration-[250ms] lg:ease-out' : ''
+      }`}
     >
-      {children}
       <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={label}
-        aria-valuenow={width}
-        aria-valuemin={min}
-        aria-valuemax={max}
-        tabIndex={0}
-        data-testid={`pane-resizer-${side}`}
-        data-side={side}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={() => {
-          dragging.current = null;
-          paint.current.cancel();
-          own.current?.style.setProperty('--pane-w', `${width}px`);
-        }}
-        onDoubleClick={() => {
-          setWidth(clamp(def));
-          clearPaneWidth(storageKey);
-        }}
-        onKeyDown={onKeyDown}
-        className={`group absolute inset-y-0 z-10 hidden w-2 cursor-col-resize touch-none outline-none lg:block ${
-          side === 'start' ? '-end-1' : '-start-1'
-        }`}
+        className="flex min-h-0 flex-1 flex-col"
+        style={collapsed || animating ? { minWidth: width } : undefined}
       >
-        <span
-          aria-hidden="true"
-          className="absolute inset-y-0 start-1/2 w-0.5 -translate-x-1/2 bg-transparent transition-colors duration-150 group-hover:bg-primary/50 group-focus-visible:bg-primary group-active:bg-primary motion-reduce:transition-none"
-        />
+        {children}
       </div>
+      {!collapsed && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={label}
+          aria-valuenow={width}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          tabIndex={0}
+          data-testid={`pane-resizer-${side}`}
+          data-side={side}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={() => {
+            dragging.current = null;
+            paint.current.cancel();
+            own.current?.style.setProperty('--pane-w', `${width}px`);
+          }}
+          onDoubleClick={() => {
+            setWidth(clamp(def));
+            clearPaneWidth(storageKey);
+          }}
+          onKeyDown={onKeyDown}
+          className={`group absolute inset-y-0 z-10 hidden w-2 cursor-col-resize touch-none outline-none lg:block ${
+            side === 'start' ? '-end-1' : '-start-1'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-0 start-1/2 w-0.5 -translate-x-1/2 bg-transparent transition-colors duration-150 group-hover:bg-primary/50 group-focus-visible:bg-primary group-active:bg-primary motion-reduce:transition-none"
+          />
+        </div>
+      )}
     </aside>
   );
 }

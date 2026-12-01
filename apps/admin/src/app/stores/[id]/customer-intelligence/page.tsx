@@ -123,7 +123,7 @@ export default function CustomerIntelligencePage() {
           <div className="h-24 animate-pulse rounded-md bg-muted" />
         </div>
       ) : (
-        <div className="max-w-3xl space-y-5">
+        <div className="page-reading space-y-5">
           {saveError && (
             <p role="alert" className="text-sm text-destructive-ink">
               {t('saveFailed')}

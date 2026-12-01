@@ -21,6 +21,7 @@ import { useAuth } from '../../../../../lib/auth';
 import { apiGet, apiPost } from '../../../../../lib/api';
 import { productTextFields } from '../../../../../lib/product-payload';
 import { sanitizeReturnTo } from '../../../../../lib/return-to';
+import { primaryContentLang } from '../../../../../lib/primary-content-lang';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
 
@@ -65,7 +66,8 @@ export default function NewProductPage() {
   const [storeLang, setStoreLang] = useState<'ar' | 'en' | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [priceError, setPriceError] = useState<string | null>(null);
-  const arFirst = (storeLang ?? (uiLocale === 'ar' ? 'ar' : 'en')) === 'ar';
+  const arFirst =
+    primaryContentLang({ settings: { defaultLanguage: storeLang } }, uiLocale) === 'ar';
 
   const [formData, setFormData] = useState({
     name: '',
@@ -283,7 +285,7 @@ export default function NewProductPage() {
           </div>
         )}
 
-        <div className="mx-auto max-w-3xl space-y-6">
+        <div className="mx-auto page-reading space-y-6">
           {/* Essentials: the only things a product needs to exist. Everything else is behind "more details". */}
           <div className="rounded-md border bg-card p-6 shadow-sm">
             <h2 className="mb-4 text-lg font-semibold text-foreground">

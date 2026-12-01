@@ -191,7 +191,7 @@ export default function AffiliateAuditTrailPage() {
       title={affiliate ? t('titleWithName', { name: affiliate.name }) : t('titleFallback')}
       subtitle={tTabs('affiliates')}
     >
-      <div className="mx-auto max-w-3xl px-4 pb-12 pt-4 sm:px-6">
+      <div className="mx-auto page-reading px-4 pb-12 pt-4 sm:px-6">
         {/* Back link */}
         <Link
           href={`/stores/${storeId}/affiliates`}

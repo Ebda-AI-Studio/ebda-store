@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useToast } from '@ebda/ui';
@@ -65,6 +66,15 @@ export default function NotificationsPage() {
     sms: 'idle',
     push_notifications: 'idle',
   });
+
+  // Typed channel credentials / toggles must survive a sidebar click / tab close only after a confirm.
+  const configsLoaded = !loading;
+  const { markClean: markSmsClean } = useInlineFormGuard(configsLoaded, configs.sms, storeId);
+  const { markClean: markPushClean } = useInlineFormGuard(
+    configsLoaded,
+    configs.push_notifications,
+    storeId
+  );
 
   // Feature flags
   const smsEnabled = isEnabled('sms');
@@ -165,6 +175,8 @@ export default function NotificationsPage() {
         enabled,
       });
       if (!error) {
+        if (channel === 'sms') markSmsClean();
+        else markPushClean();
         toastSuccess(
           tToast('savedTitle'),
           tToast('channelSavedDescription', { channel: channelLabel(channel) })

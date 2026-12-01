@@ -233,7 +233,7 @@ export default function SecurityPage() {
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
-      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 space-y-6">
+      <div className="mx-auto page-reading px-4 py-6 sm:px-6 space-y-6">
         {/* Super-admin required banner */}
         {user?.role === 'super_admin' &&
           status &&

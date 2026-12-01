@@ -80,7 +80,7 @@ export default function InvoicesPage() {
 
   return (
     <AdminLayout mode="store_admin" storeId={storeId} title={t('title')} subtitle={t('subtitle')}>
-      <div className="mx-auto max-w-6xl space-y-4 px-4 py-4 sm:px-6">
+      <div className="mx-auto page-full space-y-4 px-4 py-4 sm:px-6">
         <SearchInput
           value={search}
           onSearch={setSearch}

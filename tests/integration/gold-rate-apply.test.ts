@@ -170,6 +170,7 @@ describe.skipIf(!hasDb)('gold-rate service, repricer and gate (ebda_app + tenant
             lastName: tag,
             role,
             emailVerified: true,
+            mfaEnabled: role === 'staff', // AUTH-PASSKEY-1: staff need a second factor to act on a store
           },
         });
       const o = await mk('owner', 'store_admin');

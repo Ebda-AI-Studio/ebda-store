@@ -137,6 +137,8 @@ export interface AccountState {
   email: string;
   emailVerified: boolean;
   mfaEnabled: boolean;
+  /** Added with AUTH-PASSKEY-1; absent from an older identity deployment (the staff gate then trusts `mfaEnabled` alone). */
+  hasPasskey?: boolean;
   mfaEnrolledAt: string | null;
   status: 'active' | 'inactive' | 'suspended';
   role: 'customer' | 'store_admin' | 'super_admin' | 'staff';

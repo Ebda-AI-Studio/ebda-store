@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
@@ -29,6 +29,7 @@ import { ManualRefundModal } from '../../../../../components/ManualRefundModal';
 import { OrderDocumentsCard } from './_components/OrderDocumentsCard';
 import { OrderCodRiskCard } from './_components/OrderCodRiskCard';
 import { OrderEtaCard } from './_components/OrderEtaCard';
+import { ReceiptPendingNotice } from './_components/ReceiptPendingNotice';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useConfirm } from '@/hooks/useConfirm';
 import { ArrowStart } from '@/components/ArrowStart';
@@ -37,6 +38,9 @@ import { Button, buttonVariants } from '@/components/ui/Button';
 export default function OrderDetailPage() {
   const params = useParams();
   const router = useRouter();
+  // `router` is read through a ref: a fresh object per render must not re-create fetchOrder (refetch loop).
+  const routerRef = useRef(router);
+  routerRef.current = router;
   const storeId = params?.id as string;
   const orderId = params?.orderId as string;
   const { isEnabled, isLoading: featuresLoading } = useFeatures();
@@ -67,6 +71,11 @@ export default function OrderDetailPage() {
         setError(apiError.message || t('errors.fetchFailed'));
       } else if (data?.order) {
         setOrder(data.order);
+        // Opened by order NUMBER (the printed one): swap the URL to the canonical id so every later
+        // action (status, refund, invoice) addresses the order by id.
+        if (data.order.id && data.order.id !== orderId && data.order.orderNumber === orderId) {
+          routerRef.current.replace(`/stores/${storeId}/orders/${data.order.id}`);
+        }
       }
     } catch {
       setError(t('errors.fetchFailed'));
@@ -225,10 +234,10 @@ export default function OrderDetailPage() {
     <AdminLayout
       mode="store_admin"
       storeId={storeId}
-      title={order?.orderNumber ?? t('loading')}
+      title={order?.orderNumber ?? (error ? t('loadErrorTitle') : t('loading'))}
       subtitle={tList('title')}
     >
-      <div className="mx-auto max-w-5xl px-4 pb-24 pt-4 sm:px-6 sm:pb-6">
+      <div className="mx-auto page-full px-4 pb-24 pt-4 sm:px-6 sm:pb-6">
         {/* Header strip */}
         <div className="flex items-center justify-between mb-5">
           <Link
@@ -289,6 +298,8 @@ export default function OrderDetailPage() {
                 })}
               </span>
             </div>
+
+            <ReceiptPendingNotice order={order} />
 
             {/* Reading order (UX:O-3): status + next action (above and in the footer), items + totals, who and
                 where to, then payment, shipment, notes, documents. Two columns on desktop keep that order

@@ -142,7 +142,7 @@ export default function WholesaleApplicationsPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')} mode="store_admin" storeId={storeId}>
-      <div className="mx-auto max-w-5xl px-4 py-6">
+      <div className="mx-auto page-full px-4 py-6">
         <div role="tablist" aria-label={t('filterLabel')} className="mb-4 flex flex-wrap gap-2">
           {FILTERS.map(f => (
             <button

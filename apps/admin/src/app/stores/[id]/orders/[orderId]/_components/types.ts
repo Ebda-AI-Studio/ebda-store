@@ -112,6 +112,11 @@ export interface OrderDetail {
   orderNumber: string;
   status: string;
   paymentStatus: string;
+  /**
+   * True when this is a paid cash-on-delivery order whose receipt has not been issued yet (derived by the API, never stored).
+   * Absent when the API could not read the state: treat only an explicit `true` as pending.
+   */
+  receiptPending?: boolean;
   /** Piastres handed back across every recorded channel (API-computed; includes merchant-booked partial refunds). */
   refundedTotal?: number | null;
   /**

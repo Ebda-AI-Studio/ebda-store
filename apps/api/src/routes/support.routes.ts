@@ -2,7 +2,7 @@
  * Merchant to Ebda staff channel (SELF-SERVICE A13 + A14). Mounted at `/stores`; every route declares `/:storeId/...`.
  *
  *   POST /stores/:storeId/support-requests          Contact Ebda Store: topic + message + page (5 per store per day)
- *   GET  /stores/:storeId/suspension                why this store is suspended, and its appeal (404 if not suspended)
+ *   GET  /stores/:storeId/suspension                why this store is suspended, and its appeal ({ suspended: false } 200 if not suspended; 404 unknown store)
  *   POST /stores/:storeId/suspension/appeal         one open appeal per store
  *
  * Chain: authenticate -> authorize(store_admin, super_admin) -> requireStoreAccess (store id is path-checked, never the

@@ -202,7 +202,10 @@ export async function runSaleJournalBackfill(opts: {
     ...(opts.storeId ? [opts.storeId] : [])
   );
   const directory = new Map(
-    (await allStoresDirectory(undefined)).map(s => [s.id, s.accountingEnabled === true])
+    (await allStoresDirectory(undefined, s => s.accountingEnabled)).map(s => [
+      s.id,
+      s.accountingEnabled === true,
+    ])
   );
   const reports: SaleBackfillStoreReport[] = [];
   let left = budget;
