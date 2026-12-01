@@ -47,6 +47,7 @@ vi.mock('../src/services/alerts.service', () => ({
 }));
 
 const { GoldRateService } = await import('../src/services/gold-rate/gold-rate.service');
+const { enableAutomaticRate } = await import('../src/services/gold-rate/automatic');
 const { goldRateWatchFor } = await import('../src/lib/jobs/gold-stores');
 const { handleGoldRateStalenessWatch } =
   await import('../src/lib/inngest/functions/gold-rate-staleness-watch');
@@ -201,6 +202,100 @@ describe('GET /gold-rates: the expiry warning window (server-computed)', () => {
   });
 });
 
+/** A feed answering with a 24 k rate that sits where the seeded manual 21 k rate (576000) does, so no jump gate trips. */
+const quote = {
+  per24kGramPiastres: 658_286,
+  fetchedAt: new Date().toISOString(),
+  source: 'primary' as const,
+  exact: { num: '658286', den: '1' },
+  reference: { quotedAt: new Date().toISOString() },
+};
+const feedUp = () => {
+  const calls = { n: 0 };
+  return {
+    calls,
+    fetch: async () => {
+      calls.n++;
+      return { kind: 'ok' as const, quote };
+    },
+  };
+};
+
+// the feed code path scopes to a store id in uuid form (runInStoreScope)
+const TAP = {
+  tap2: crypto.randomUUID(),
+  tap_twice: crypto.randomUUID(),
+  tap_down: crypto.randomUUID(),
+  tap_off: crypto.randomUUID(),
+};
+
+describe('the one-tap «turn on the automatic rate» prevents the block', () => {
+  const order = (stub: ReturnType<typeof stubFor>, id: string) =>
+    op(stub, id, 'createOrder', {
+      lines: [{ productId: 'gp1', quantity: 1 }],
+      shippingAddress: { phone: '01000000001' },
+    });
+
+  it('manual rate at T-2h: enable -> a fresh rate is applied for THIS store -> not blocked, no warning left', async () => {
+    const stub = await seed(TAP.tap2, {
+      enabled: true,
+      feedEnabled: false,
+      owner: 'o@x.invalid',
+      product: true,
+    });
+    await ageRatesTo(TAP.tap2, 24 * 60); // 2 h left
+    expect((await GoldRateService.getState(TAP.tap2)).expiry.warn).toBe(true);
+    const feed = feedUp();
+    const r = await enableAutomaticRate(TAP.tap2, { userId: 'u1' }, feed);
+    expect(r.refresh.outcome).toBe('applied');
+    expect(feed.calls.n).toBe(1);
+    const st = await GoldRateService.getState(TAP.tap2);
+    expect(st.settings.feedEnabled).toBe(true);
+    expect(st.expiry.warn).toBe(false);
+    for (const rate of st.rates.filter(x => x.ratePerGram !== null)) {
+      expect(rate.stale).toBe(false);
+      expect(rate.ageMinutes).toBeLessThanOrEqual(1); // the rate the fetch applied, not the 24 h old one
+    }
+    // the deadline (T+0, 2 h later) is no longer the rate's: it was renewed now, so a gold piece still orders
+    await ageRatesTo(TAP.tap2, 60);
+    expect((await order(stub, TAP.tap2)).ok).toBe(true);
+  });
+
+  it('a second tap right away reuses the fresh rate (no second fetch)', async () => {
+    await seed(TAP.tap_twice, { enabled: true, feedEnabled: false, owner: 'o@x.invalid' });
+    await ageRatesTo(TAP.tap_twice, 24 * 60);
+    const feed = feedUp();
+    await enableAutomaticRate(TAP.tap_twice, { userId: 'u1' }, feed);
+    const again = await enableAutomaticRate(TAP.tap_twice, { userId: 'u1' }, feed);
+    expect(again.refresh.outcome).toBe('applied');
+    expect(feed.calls.n).toBe(1);
+  });
+
+  it('every source down: reported as failed, the old rate is untouched (no false reassurance)', async () => {
+    await seed(TAP.tap_down, { enabled: true, feedEnabled: false, owner: 'o@x.invalid' });
+    await ageRatesTo(TAP.tap_down, 24 * 60);
+    const r = await enableAutomaticRate(
+      TAP.tap_down,
+      { userId: 'u1' },
+      {
+        fetch: async () => ({ kind: 'down' as const }),
+      }
+    );
+    expect(r.refresh.outcome).toBe('failed');
+    const st = await GoldRateService.getState(TAP.tap_down);
+    expect(st.rates.find(x => x.karat === 21)?.ageMinutes).toBeGreaterThanOrEqual(24 * 60);
+  });
+
+  it('gold pricing never set up: nothing to enable (409)', async () => {
+    await seed(TAP.tap_off, { enabled: false, feedEnabled: false, owner: 'o@x.invalid' });
+    await expect(
+      enableAutomaticRate(TAP.tap_off, { userId: 'u1' }, feedUp())
+    ).rejects.toMatchObject({
+      code: 'GOLD_NOT_ENABLED',
+    });
+  });
+});
+
 describe('the block still happens at the limit (stale-block path)', () => {
   it('a gold piece orders at 25 h 59, and is refused with GOLD_RATE_STALE from 26 h', async () => {
     const stub = await seed('gw-block', {
@@ -236,6 +331,7 @@ describe('the 4 h warning e-mail (staleness watch)', () => {
   });
 
   it('warns once per rate (no product), pauses nothing, and a P1 never fires for a store that sells nothing', async () => {
+    h.alerts.length = 0;
     await seed('gw-mail-one', { enabled: true, feedEnabled: false, owner: 'b@owner.invalid' });
     await ageAt('gw-mail-one', 22 * 60);
     await watchTick('gw-mail-one', NOW);
@@ -282,6 +378,38 @@ describe('the 4 h warning e-mail (staleness watch)', () => {
     h.owners.set('owner-gw-mail-noaddr', 'e@owner.invalid');
     await watchTick('gw-mail-noaddr', NOW);
     expect(sent('gw-mail-noaddr')).toHaveLength(1);
+  });
+
+  it('a store that never set gold pricing up (no settings, no rates) or has it switched off gets no gold e-mail', async () => {
+    h.alerts.length = 0;
+    for (const id of ['gw-mail-never', 'gw-mail-off']) {
+      if (id === 'gw-mail-off')
+        await seed(id, { enabled: false, feedEnabled: false, owner: 'g@owner.invalid' });
+      else {
+        await e.PLATFORM_DB.prepare(
+          "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, ?1, ?1, 'o', 'do', 'active', ?2, ?2)"
+        )
+          .bind(id, T0)
+          .run();
+        await stubFor(id).seed({
+          products: [],
+          store: {
+            id,
+            slug: id,
+            name: id,
+            currency: 'EGP',
+            ownerId: 'o',
+            createdAt: T0,
+            updatedAt: T0,
+          },
+        });
+        h.owners.set('o', 'never@owner.invalid');
+      }
+      await ageAt(id, 22 * 60).catch(() => undefined);
+      expect(await goldRateWatchFor({ data: { alarm: true, storeId: id } }, NOW)).toEqual([]);
+      await watchTick(id, NOW);
+      expect(sent(id)).toEqual([]);
+    }
   });
 
   it('a store that closed or was deleted is not warned', async () => {

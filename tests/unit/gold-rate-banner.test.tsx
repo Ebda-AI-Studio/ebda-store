@@ -5,10 +5,10 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const apiGet = vi.fn();
-const apiPut = vi.fn();
+const apiPost = vi.fn();
 vi.mock('../../apps/admin/src/lib/api', () => ({
   apiGet: (...a: unknown[]) => apiGet(...a),
-  apiPut: (...a: unknown[]) => apiPut(...a),
+  apiPost: (...a: unknown[]) => apiPost(...a),
 }));
 vi.mock('../../apps/admin/src/i18n/useT', () => ({ useT: () => (k: string) => k }));
 vi.mock('next/link', () => ({
@@ -23,7 +23,7 @@ import { GoldRateBanner } from '../../apps/admin/src/app/stores/[id]/_components
 
 afterEach(() => {
   cleanup();
-  apiPut.mockReset();
+  apiPost.mockReset();
 });
 const state = (over: object) => ({
   data: { settings: { enabled: true }, goldProductCount: 0, rates: [], pending: [], ...over },
@@ -43,15 +43,7 @@ describe('GoldRateBanner', () => {
   });
 });
 
-const SETTINGS = {
-  enabled: true,
-  feedEnabled: false,
-  feedPremiumBps: 50,
-  maxAgeMinutes: 1560,
-  jumpConfirmBps: 500,
-  roundingStep: 100,
-  showBreakdown: true,
-};
+const SETTINGS = { enabled: true, feedEnabled: false };
 const warnState = (minutes: number, over: object = {}) =>
   state({
     settings: SETTINGS,
@@ -106,21 +98,44 @@ describe('GoldRateBanner: the manual-rate expiry warning (before the block)', ()
     await new Promise(r => setTimeout(r, 20));
     expect(c.container.innerHTML).toBe('');
   });
-  it('the one-tap turns the automatic rate on: the full settings are sent, only feedEnabled flips', async () => {
+  it('the one-tap enables the automatic rate AND fetches: «active, updated HH:MM» only once a rate is applied', async () => {
     apiGet.mockResolvedValue(warnState(120));
-    apiPut.mockResolvedValue({ data: {}, error: null });
+    apiPost.mockResolvedValue({
+      data: { refresh: { outcome: 'applied', appliedAt: '2026-12-01T12:05:00.000Z' } },
+      error: null,
+    });
     render(<GoldRateBanner storeId="s1" />);
     fireEvent.click(await screen.findByText('turnOn'));
-    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
-    expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/gold-rates/settings', {
-      ...SETTINGS,
-      feedEnabled: true,
+    await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
+    expect(apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/gold-rates/enable-automatic');
+    // 12:05Z is 14:05 in Cairo (UTC+2 in December), western digits
+    expect((await screen.findByRole('status')).textContent).toContain('doneAt');
+  });
+  it('the fetch failed: the warning stays and says so (no false reassurance)', async () => {
+    apiGet.mockResolvedValue(warnState(120));
+    apiPost.mockResolvedValue({
+      data: { refresh: { outcome: 'failed', appliedAt: null } },
+      error: null,
     });
-    expect(await screen.findByText('done')).toBeTruthy();
+    render(<GoldRateBanner storeId="s1" />);
+    fireEvent.click(await screen.findByText('turnOn'));
+    expect(await screen.findByText('fetchFailed')).toBeTruthy();
+    expect(screen.getByTestId('gold-expiry-warning')).toBeTruthy();
+    expect(screen.queryByText('doneAt')).toBeNull();
+  });
+  it('a new rate waiting for confirmation keeps the warning and says so', async () => {
+    apiGet.mockResolvedValue(warnState(120));
+    apiPost.mockResolvedValue({
+      data: { refresh: { outcome: 'pending', appliedAt: null } },
+      error: null,
+    });
+    render(<GoldRateBanner storeId="s1" />);
+    fireEvent.click(await screen.findByText('turnOn'));
+    expect(await screen.findByText('fetchPending')).toBeTruthy();
   });
   it('staff (403) are told only the owner can do it; the rates link stays', async () => {
     apiGet.mockResolvedValue(warnState(120));
-    apiPut.mockResolvedValue({ data: null, error: { status: 403, message: 'no' } });
+    apiPost.mockResolvedValue({ data: null, error: { status: 403, message: 'no' } });
     render(<GoldRateBanner storeId="s1" />);
     fireEvent.click(await screen.findByText('turnOn'));
     expect(await screen.findByText('noPermission')).toBeTruthy();

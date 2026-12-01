@@ -83,12 +83,7 @@ export default function GoldRatesPage() {
               </p>
             )}
             {state.settings.enabled && state.expiry?.warn && !stale && (
-              <GoldExpiryWarning
-                storeId={storeId}
-                expiry={state.expiry}
-                settings={state.settings}
-                onChanged={refresh}
-              />
+              <GoldExpiryWarning storeId={storeId} expiry={state.expiry} onChanged={refresh} />
             )}
             <p className="inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium">
               {t(

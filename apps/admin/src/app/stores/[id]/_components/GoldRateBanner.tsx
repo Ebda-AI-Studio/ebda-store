@@ -10,10 +10,10 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '../../../../lib/api';
-import { GoldExpiryWarning, type ExpiryView, type SettingsView } from './GoldExpiryWarning';
+import { GoldExpiryWarning, type ExpiryView } from './GoldExpiryWarning';
 
 interface State {
-  settings: SettingsView;
+  settings: { enabled: boolean };
   goldProductCount: number;
   rates: { ratePerGram: number | null; stale: boolean }[];
   pending: unknown[];
@@ -42,7 +42,7 @@ export function GoldRateBanner({ storeId }: { storeId: string }) {
   // The warning is for every store on a manual rate, with or without a gold piece yet: the 4 h e-mail goes to all of them (same rule).
   const warn = state.settings?.enabled === true && state.expiry?.warn === true && !stale;
   const warning = warn && state.expiry && (
-    <GoldExpiryWarning storeId={storeId} expiry={state.expiry} settings={state.settings} />
+    <GoldExpiryWarning storeId={storeId} expiry={state.expiry} />
   );
   // A waiting rate needs its owner whether or not gold products exist yet; the stale line only matters once they do.
   const line = pending || (state.settings?.enabled === true && state.goldProductCount > 0 && stale);

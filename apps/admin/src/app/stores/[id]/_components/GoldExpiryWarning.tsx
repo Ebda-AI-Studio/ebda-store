@@ -2,8 +2,8 @@
 
 /**
  * «Your manual gold rate expires in X h»: shown BEFORE the block, from the 4 h window (the server computes it, `expiry` on GET
- * /gold-rates; the same window the warning e-mail uses). Two ways out, one tap each: turn the automatic rate on (the existing settings
- * PUT, full body, only `feedEnabled` flipped) or go enter today's rates. Staff cannot change settings (403): the line says so and the
+ * /gold-rates; the same window the warning e-mail uses). Two ways out, one tap each: turn the automatic rate on (POST /gold-rates/enable-automatic: the
+ * setting plus one feed fetch for this store) or go enter today's rates. Staff cannot change settings (403): the line says so and the
  * rates link stays. Mounted on the dashboard (GoldRateBanner) and on the gold-rates page.
  */
 
@@ -11,7 +11,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useT } from '@/i18n/useT';
 import { Button, buttonVariants } from '@/components/ui/Button';
-import { apiPut } from '../../../../lib/api';
+import { apiPost } from '../../../../lib/api';
 
 export interface ExpiryView {
   manual: boolean;
@@ -20,37 +20,27 @@ export interface ExpiryView {
   warnBeforeMinutes: number;
 }
 
-export interface SettingsView {
-  enabled: boolean;
-  feedEnabled: boolean;
-  feedPremiumBps: number;
-  maxAgeMinutes: number;
-  jumpConfirmBps: number;
-  roundingStep: 1 | 100 | 500 | 1000;
-  showBreakdown: boolean;
-}
-
 export function GoldExpiryWarning({
   storeId,
   expiry,
-  settings,
   onChanged,
 }: {
   storeId: string;
   expiry: ExpiryView;
-  settings: SettingsView;
   onChanged?: () => void;
 }) {
   const t = useT('goldRates.expiry');
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState<'failed' | 'noPermission' | null>(null);
+  const [doneAt, setDoneAt] = useState<string | null>(null);
+  const [error, setError] = useState<
+    'failed' | 'noPermission' | 'fetchFailed' | 'fetchPending' | null
+  >(null);
   if (!expiry.warn || expiry.expiresInMinutes === null) return null;
 
-  if (done)
+  if (doneAt !== null)
     return (
       <p role="status" className="mb-6 rounded-md border border-border bg-card p-4 text-sm">
-        {t('done')}
+        {t('doneAt', { time: doneAt })}
       </p>
     );
 
@@ -64,22 +54,30 @@ export function GoldExpiryWarning({
   const turnOn = async () => {
     setBusy(true);
     setError(null);
-    const { error: e } = await apiPut(`/api/v1/stores/${storeId}/gold-rates/settings`, {
-      enabled: settings.enabled,
-      feedEnabled: true,
-      feedPremiumBps: settings.feedPremiumBps,
-      maxAgeMinutes: settings.maxAgeMinutes,
-      jumpConfirmBps: settings.jumpConfirmBps,
-      roundingStep: settings.roundingStep,
-      showBreakdown: settings.showBreakdown,
-    });
+    // ONE server call: the automatic rate is switched on AND one feed fetch runs for this store, so the banner only says "active" once
+    // a fresh rate is really there (never a promise about the next 6-hourly run).
+    const { data, error: e } = await apiPost<{
+      refresh: { outcome: 'applied' | 'pending' | 'failed'; appliedAt: string | null };
+    }>(`/api/v1/stores/${storeId}/gold-rates/enable-automatic`);
     setBusy(false);
-    if (e) {
-      setError(e.status === 403 ? 'noPermission' : 'failed');
+    if (e || !data) {
+      setError(e?.status === 403 ? 'noPermission' : 'failed');
       return;
     }
-    setDone(true);
     onChanged?.();
+    if (data.refresh.outcome === 'applied' && data.refresh.appliedAt) {
+      // HH:MM in the store's own clock, western digits (one rule for every language)
+      setDoneAt(
+        new Date(data.refresh.appliedAt).toLocaleTimeString('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+          timeZone: 'Africa/Cairo',
+        })
+      );
+      return;
+    }
+    setError(data.refresh.outcome === 'pending' ? 'fetchPending' : 'fetchFailed');
   };
 
   return (

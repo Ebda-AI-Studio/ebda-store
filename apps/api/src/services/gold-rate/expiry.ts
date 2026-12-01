@@ -8,7 +8,8 @@
  */
 import { GOLD_WARN_BEFORE_MINUTES } from '@ebda/shared';
 
-interface ExpiryWarning {
+// pq-allow(unused-export): named by GoldRateService.getState declared return type (TS4050)
+export interface ExpiryWarning {
   /** Gold pricing on and the automatic rate off: the one case where nothing renews the rate. */
   manual: boolean;
   /** Whole minutes until the oldest rate reaches the max age; null when it cannot be told (no rate, or not manual). */
