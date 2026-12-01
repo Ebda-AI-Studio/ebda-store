@@ -102,6 +102,8 @@ describe('fix-the-class: every file that calls a paid model also writes its usag
       'lib/ai/eval/judge.ts': 'offline evaluation harness, never serves a merchant',
       'lib/search/embedding-provider.ts':
         'search embeddings: platform infra, not a merchant AI feature',
+      'smart-layer/ai-guard.ts':
+        'assistant engine binding wrapper: the engine records usage per turn (quota.record), and the guard sums both attempts into the reply it returns',
     };
     const MODEL = /\.generateContent\(|\bai\.run\(|\bAI\.run\(/g;
     const RECORD = /\brecord\w*Usage\(/g;
