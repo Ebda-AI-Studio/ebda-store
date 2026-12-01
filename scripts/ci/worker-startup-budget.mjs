@@ -12,7 +12,7 @@
  * (measured 35 ms there vs 90 ms of real startup), and its 1.5 ms sampling is too coarse.
  *
  *   node scripts/ci/worker-startup-budget.mjs [--runs 5] [--config wrangler.jsonc] [--record out.json]
- *                                              [--baseline-ref origin/main]
+ *                                              [--baseline-ref origin/main] [--cpu-report-only]
  *
  * Two modes. ABSOLUTE (default, nightly/main on a quiet runner): startup CPU must stay under the
  * ceiling in the JSON. RELATIVE (`--baseline-ref`, pull requests): the base ref is built and
@@ -142,6 +142,18 @@ export function verdict({ measured, budget, banned = [], gate, baselineMs }) {
       ? relativeProblems(measured.startupCpuMs, baselineMs, budget.relative)
       : []),
   ];
+}
+
+/**
+ * MQ-WEB-DRYRUN-1 (M02): `--cpu-report-only` turns every startup-CPU problem into a warning and keeps the size / banned-input problems blocking.
+ * Used only for the admin Worker on a push to main, where a single noisy runner reading must not turn main red (the size ceilings are
+ * deterministic and stay blocking; the merge-group and pull-request arms keep the CPU check blocking).
+ * @returns {{ blocking: string[], reported: string[] }}
+ */
+export function partitionCpuProblems(problems, cpuReportOnly) {
+  if (!cpuReportOnly) return { blocking: problems, reported: [] };
+  const isCpu = p => /^startup CPU/.test(p);
+  return { blocking: problems.filter(p => !isCpu(p)), reported: problems.filter(isCpu) };
 }
 
 /**
@@ -460,8 +472,16 @@ async function main() {
       gate,
       baselineMs: base ? record.baseline.startupCpuMs : undefined,
     });
-    if (problems.length) {
-      console.error(`Worker startup budget exceeded:\n- ${problems.join('\n- ')}`);
+    const { blocking, reported } = partitionCpuProblems(
+      problems,
+      process.argv.includes('--cpu-report-only')
+    );
+    if (reported.length)
+      console.log(
+        `::warning title=${APP_NAME} startup CPU (report only, not blocking)::${reported.join('; ')}`
+      );
+    if (blocking.length) {
+      console.error(`Worker startup budget exceeded:\n- ${blocking.join('\n- ')}`);
       process.exitCode = 1;
     }
   } finally {

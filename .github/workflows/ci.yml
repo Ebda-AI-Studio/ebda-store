@@ -857,7 +857,8 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; then
             node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
           else
-            node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
+            # main push / nightly (M02): the admin CPU reading is REPORT-ONLY here (one noisy runner must not turn main red); the size ceilings stay blocking
+            node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --cpu-report-only --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
           fi
       - name: Upload the admin startup measurement
         if: matrix.app == 'admin' && always()

@@ -6,6 +6,7 @@ import {
   bannedInputProblems,
   budgetProblems,
   cpuGate,
+  partitionCpuProblems,
   median,
   minSample,
   relativeProblems,
@@ -227,5 +228,48 @@ describe('the startup CPU gate can never be silently off (Ruling WORKER-CPU-GATE
     );
     expect(src).not.toMatch(/symlinkSync/);
     expect(src).toMatch(/'cp', \['-a', '-l'/);
+  });
+});
+
+describe('MQ-WEB-DRYRUN-1: admin startup CPU on a push to main is report-only (M02)', () => {
+  const adminBudget = {
+    startupCpuMs: 90,
+    bundleBytes: 1000,
+    bundleGzipBytes: 500,
+    relative: { ratio: 0.25, slackMs: 15 },
+  };
+  const absolute = cpuGate({});
+  it('a CPU overrun is reported, not blocking, with the flag; a size overrun still blocks', () => {
+    const cpuOver = verdict({
+      measured: { startupCpuMs: 300, bundleBytes: 900, bundleGzipBytes: 400 },
+      budget: adminBudget,
+      gate: absolute,
+    });
+    expect(cpuOver.length).toBeGreaterThan(0);
+    expect(partitionCpuProblems(cpuOver, true)).toEqual({ blocking: [], reported: cpuOver });
+    const both = verdict({
+      measured: { startupCpuMs: 300, bundleBytes: 2000, bundleGzipBytes: 400 },
+      budget: adminBudget,
+      gate: absolute,
+    });
+    const p = partitionCpuProblems(both, true);
+    expect(p.reported).toHaveLength(1);
+    expect(p.blocking).toHaveLength(1);
+    expect(p.blocking[0]).toMatch(/bundle size/);
+  });
+  it('without the flag every problem blocks (pull request and merge group keep the CPU gate)', () => {
+    const cpuOver = verdict({
+      measured: { startupCpuMs: 300, bundleBytes: 900, bundleGzipBytes: 400 },
+      budget: adminBudget,
+      gate: absolute,
+    });
+    expect(partitionCpuProblems(cpuOver, false)).toEqual({ blocking: cpuOver, reported: [] });
+  });
+  it('ci.yml: only the admin push/nightly arm passes --cpu-report-only; web and the PR / merge-group arms stay blocking', () => {
+    const ci = readFileSync(path.resolve(__dirname, '../../.github/workflows/ci.yml'), 'utf8');
+    expect(ci.match(/--cpu-report-only/g)).toHaveLength(1);
+    expect(ci).toMatch(/--app admin --runs 5 --cpu-report-only --record/);
+    expect(ci).not.toMatch(/--app (web|api) [^\n]*--cpu-report-only/);
+    expect(ci).toMatch(/--app admin --runs 5 --baseline-ref origin\/main --record/);
   });
 });
