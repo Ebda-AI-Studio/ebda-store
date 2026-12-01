@@ -241,9 +241,26 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
       await (await call()).text();
       return measure(name, await call());
     };
-    await twice('store resolve', () => api('/public/stores/budget-shop'));
-    await twice('product list', () => api('/public/products?limit=24', { headers: shopper }));
-    await twice('pdp', () => api('/public/products/budget-product', { headers: shopper }));
+    // A cacheable read fills KV AFTER its response (getCached: the write-back runs in waitUntil, API-HANG-1), so a second call made
+    // milliseconds later can still miss (the merge queue ran this file with the whole directory and saw 8 calls on the second
+    // store resolve, 2026-12-01). Warm such a read until two consecutive calls cost the same, then count the next one. A real
+    // regression is a COUNT THAT STAYS high, so it still fails the budget; only the fill's own timing is waited out.
+    const settled = async (name: string, call: () => Promise<Response>) => {
+      let prev = -1;
+      for (let i = 0; i < 12; i++) {
+        const res = await call();
+        await res.text();
+        const r = remote(tallyOf(res.headers.get('server-timing')));
+        if (r === prev) break;
+        // the first (cold) call is followed by a pause well beyond the write-back's few hops; later pauses are short
+        await new Promise(done => setTimeout(done, prev === -1 ? 250 : 50));
+        prev = r;
+      }
+      return measure(name, await call());
+    };
+    await settled('store resolve', () => api('/public/stores/budget-shop'));
+    await settled('product list', () => api('/public/products?limit=24', { headers: shopper }));
+    await settled('pdp', () => api('/public/products/budget-product', { headers: shopper }));
     await twice('cart get', () =>
       api(`/stores/${storeId}/cart`, { headers: { 'x-session-id': 'sess-budget-get' } })
     );

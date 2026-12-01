@@ -1449,7 +1449,9 @@ router.put(
         lastName: z.string().min(1).max(100).optional(),
         email: z.string().email().max(255).optional(),
         phone: phoneClearableSchema.optional().nullable(),
-        role: z.enum(['super_admin', 'store_admin', 'customer']).optional(),
+        // `staff` is accepted only as an echo of the user's CURRENT role (a staff member is granted by a store invitation,
+        // never by this endpoint); it is refused below when it would be a change.
+        role: z.enum(['super_admin', 'store_admin', 'customer', 'staff']).optional(),
         status: z.enum(['active', 'inactive', 'suspended']).optional(),
         password: z.string().min(8).max(255).optional(),
         // N-9: names the store of a customer that exists only in its StoreDO (no Postgres row to find)
@@ -1526,6 +1528,21 @@ router.put(
         res.status(404).json({
           success: false,
           error: { code: 'NOT_FOUND', message: 'User not found' },
+        });
+        return;
+      }
+
+      // An absent `role` is "no change", and so is a `role` equal to the stored one: an edit of another field must never
+      // write a role (nor a role-change audit row, nor a session revocation). Any other role is a real change.
+      if (data.role !== undefined && data.role === existing.role) delete data.role;
+      if (data.role === 'staff') {
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'STAFF_ROLE_VIA_INVITE',
+            message:
+              'A staff member is added to a store by its owner through an invitation, not by changing a role here.',
+          },
         });
         return;
       }
