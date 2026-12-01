@@ -24,6 +24,13 @@ const tracked = (): string[] =>
         !/__tests__|workers-test|\.md$|package-lock\.json$/.test(f)
     );
 
+/** True when a line names the store zone as a HOST token: exactly the zone or a subdomain of it (parsed, not a substring). */
+const namesZone = (line: string): boolean =>
+  (line.match(/[a-z0-9*-]+(?:\.[a-z0-9*-]+)+/gi) ?? []).some(h => {
+    const host = h.toLowerCase();
+    return host === BRAND.hosts.storeZone || host.endsWith(`.${BRAND.hosts.storeZone}`);
+  });
+
 const isComment = (line: string) => /^\s*(\/\/|\*|\/\*|#)/.test(line);
 
 describe('the store zone host is ONE setting (BRAND.hosts.storeZone)', () => {
@@ -41,8 +48,7 @@ describe('the store zone host is ONE setting (BRAND.hosts.storeZone)', () => {
       } catch {
         continue;
       }
-      if (!text.includes('myebda.com')) continue;
-      const hit = text.split('\n').some(l => l.includes('myebda.com') && !isComment(l));
+      const hit = text.split('\n').some(l => !isComment(l) && namesZone(l));
       if (hit && !(f in ALLOWED_LITERAL_FILES)) offenders.push(f);
     }
     expect(offenders).toEqual([]);
@@ -50,7 +56,12 @@ describe('the store zone host is ONE setting (BRAND.hosts.storeZone)', () => {
 
   it('every allowed file still needs its exemption', () => {
     for (const f of Object.keys(ALLOWED_LITERAL_FILES))
-      expect(readFileSync(f, 'utf8')).toContain('myebda.com');
+      expect(
+        readFileSync(f, 'utf8')
+          .split('\n')
+          .some(l => namesZone(l)),
+        f
+      ).toBe(true);
   });
 });
 
