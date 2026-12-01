@@ -59,6 +59,7 @@ vi.mock('@api/middleware/auth', () => ({
 // Membership exactly as the real guard decides it for these roles: a store_admin or staff belongs to ONE store (their token's); super_admin to all.
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: unknown, _r: unknown, n: () => void) => n(),
+  requireRecentLogin: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (
