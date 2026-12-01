@@ -4,6 +4,7 @@ import {
   ARABIC_SHARE_MIN,
   arabicShare,
   guardAssistantAi,
+  hasEmptySlot,
   isWrongArabicLanguage,
   isWrongEnglishLanguage,
   questionPart,
@@ -427,5 +428,93 @@ describe('English question answered in Arabic (live 2026-12-01 regression) on wo
     expect(sent2).toHaveLength(1);
     expect(r.text).toBe(AR_ANSWER);
     expect(sysOf(sent2[0]!)).toContain('ANSWER STYLE');
+  });
+});
+
+describe('empty interpolation slot and shipping-price routing on workerd (live 2026-12-02, Amelia)', () => {
+  const HOLE = 'An area like  needs its own entry in the area rates table.';
+  const FILLED = 'An area like New Cairo needs its own entry in the area rates table.';
+  const EN_Q = 'How do I change my shipping price?';
+  const enReq = { ...req, messages: [{ role: 'user' as const, content: EN_Q }] };
+  const guard = (ai: AiBinding, logs: Array<Record<string, unknown>> = []) =>
+    new WorkersAiProvider(
+      guardAssistantAi(
+        ai,
+        () => undefined,
+        f => logs.push(f),
+        'en'
+      ),
+      GLM
+    );
+
+  it('(m) hasEmptySlot sees a gap after a lead-in, empty quotes / bold / brackets, unfilled templates and stringified undefined; real text, code and citations pass', () => {
+    for (const bad of [
+      HOLE,
+      'The area "" has its own fee.',
+      'Edit **** in the table.',
+      'Add the area () first.',
+      'Set {{area}} to 40 EGP.',
+      'Set ${area} to 40 EGP.',
+      'The fee for undefined is 40 EGP.',
+      'منطقة زي  محتاجة صف خاص.',
+    ])
+      expect(hasEmptySlot(bad), bad).toBe(true);
+    for (const ok of [
+      FILLED,
+      'The fee for Nasr City is 45.5 EGP, see [[cap:shipping.zones-rates]] and [the table](/shipping).',
+      'Type `""` for an empty value; use ```\n{{x}}\n``` as a template.',
+      'ازاي تضيف منطقة جديدة؟ افتح صفحة الشحن واضغط إضافة.',
+    ])
+      expect(hasEmptySlot(ok), ok).toBe(false);
+  });
+
+  it('(n) an answer with an empty slot: ONE regenerate carrying the slot rule; the filled answer is returned and both attempts are billed', async () => {
+    const sent: Sent[] = [];
+    const logs: Array<Record<string, unknown>> = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(sent.length === 1 ? HOLE : FILLED);
+      },
+    };
+    const r = await guard(ai, logs).complete(enReq);
+    expect(sent).toHaveLength(2);
+    expect(sysOf(sent[1]!)).toContain('ANSWER SLOT');
+    expect(sysOf(sent[0]!)).not.toContain('ANSWER SLOT');
+    expect(r.text).toBe(FILLED);
+    expect(r.usage.outputTokens).toBe(80);
+    expect(logs.map(l => l.outcome)).toEqual(['regenerate']);
+  });
+
+  it('(o) an empty slot that survives the regenerate is a FAILURE (empty), never shipped', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(HOLE);
+      },
+    };
+    const r = await guard(ai).complete(enReq);
+    expect(sent).toHaveLength(2);
+    expect(r.text).toBeUndefined();
+    expect(r.toolCalls).toBeUndefined();
+  });
+
+  it('(p) a clean answer is one call with no slot rule; every answer call tells the model to quote delivery_rates for a shipping price and never to leave a slot empty', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply(FILLED);
+      },
+    };
+    const r = await guard(ai).complete(enReq);
+    expect(sent).toHaveLength(1);
+    expect(r.text).toBe(FILLED);
+    const sys = sysOf(sent[0]!);
+    expect(sys).toContain('call the `delivery_rates` tool first and quote the real fee');
+    expect(sys).toContain('never answer a shipping price question with only a pointer to a page');
+    expect(sys).toContain('Never leave a name or value slot empty');
+    expect(sys).not.toContain('ANSWER SLOT');
   });
 });
