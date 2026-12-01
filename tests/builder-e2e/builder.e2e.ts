@@ -934,3 +934,44 @@ test('look switch: Apply writes the proposal and the editor reloads it; a moved 
   await expect(page.getByTestId('look-preview-bar')).toHaveCount(0);
   await expect.poll(async () => (await state(page)).look).toBe('qamar.vitrine');
 });
+
+// ---- Unsaved-changes guard (UX audit #6) ----
+
+test('leaving the editor with an unsaved edit asks first; staying keeps the editor', async ({
+  page,
+}, testInfo) => {
+  await openBuilder(page);
+  await openPage(page, 'product');
+  // hold every draft save so the edit stays unsaved for the whole test
+  await page.route(/\/draft(\?.*)?$/, route =>
+    route.request().method() === 'PUT' ? new Promise<void>(() => {}) : route.fallback()
+  );
+  await page.getByTestId('tree-select-product-related').press('Alt+ArrowUp');
+  // the draft is dirty, the exit link must ask
+  await page.getByRole('link', { name: L('العودة للوحة التحكم', 'Back to the dashboard') }).click();
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath(`guard-${testInfo.project.name}.png`) });
+  await testInfo.attach('unsaved-guard', {
+    path: testInfo.outputPath(`guard-${testInfo.project.name}.png`),
+    contentType: 'image/png',
+  });
+  // Stay: Escape closes the dialog and the editor is still here
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('builder')).toBeVisible();
+  await expect(page).toHaveURL(/\/builder/);
+});
+
+test('Leave in the unsaved-changes dialog really leaves the editor', async ({ page }) => {
+  await openBuilder(page);
+  await openPage(page, 'product');
+  await page.route(/\/draft(\?.*)?$/, route =>
+    route.request().method() === 'PUT' ? new Promise<void>(() => {}) : route.fallback()
+  );
+  await page.getByTestId('tree-select-product-related').press('Alt+ArrowUp');
+  await page.getByRole('link', { name: L('العودة للوحة التحكم', 'Back to the dashboard') }).click();
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: L('اخرج من غير حفظ', 'Leave without saving') }).click();
+  await expect(page).not.toHaveURL(/\/builder/);
+});

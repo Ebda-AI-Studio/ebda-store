@@ -22,6 +22,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useToast } from '@ebda/ui';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { useLocale } from 'next-intl';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
@@ -169,6 +170,7 @@ export default function CategoryProductOrderPage() {
   const [activeOnly, setActiveOnly] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [isDirty, setIsDirty] = useState(false);
+  useUnsavedChangesGuard(isDirty);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { success: toastSuccess, error: showError } = useToast();

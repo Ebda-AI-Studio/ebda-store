@@ -6397,6 +6397,18 @@
     "roleLabel": "Role"
   },
   "components": {
+    "unsavedGuard": {
+      "object": "Leave this page?",
+      "consequence": "You have changes that are not saved. If you leave now, they will be lost.",
+      "confirmLabel": "Leave without saving"
+    },
+    "undoDelete": {
+      "undo": "Undo",
+      "restoredTitle": "Restored",
+      "restoredBody": "{name} is back.",
+      "failedTitle": "Could not undo",
+      "failedBody": "{name} stays deleted. Please try again."
+    },
     "commandPalette": {
       "title": "Command palette",
       "placeholder": "Search pages, products, orders, customers…",

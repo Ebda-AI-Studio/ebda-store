@@ -103,4 +103,12 @@ describe('every consumer generates the assets before using them', () => {
     const w = classify(['scripts/ci/worker-startup-budget.mjs'], ws).workers;
     for (const app of ['web', 'admin', 'api']) expect(w, app).toContain(app);
   });
+
+  it('a web budget change dry-runs the web Worker, so the budget json runs its own check', () => {
+    const ws = loadWorkspaces();
+    expect(classify(['scripts/ci/worker-startup-budget-web.json'], ws).workers).toContain('web');
+    expect(classify(['scripts/ci/worker-startup-budget-web.json'], ws).workers).not.toContain(
+      'api'
+    );
+  });
 });

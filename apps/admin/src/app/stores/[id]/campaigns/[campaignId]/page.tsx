@@ -31,6 +31,7 @@ import {
   type CampaignRecipientStatusValue,
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { formatDateTime } from '@/lib/format';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
@@ -258,6 +259,7 @@ export default function CampaignDetailPage() {
     () => (form ? snapshotOf(form) !== savedSnapshot : false),
     [form, savedSnapshot]
   );
+  useUnsavedChangesGuard(isDirty);
 
   const sendable = useMemo(
     () =>

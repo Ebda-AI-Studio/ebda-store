@@ -13,6 +13,7 @@ import { useT } from '@/i18n/useT';
 import { apiGet } from '../lib/api';
 import { formatPrice } from '../lib/format';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { runIfLeaveConfirmed } from '@/hooks/unsaved-navigation';
 
 /**
  * Global ⌘K / Ctrl+K command palette for the admin. Searches EVERY admin
@@ -243,7 +244,8 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
   const go = useCallback(
     (href: string) => {
       setOpen(false);
-      router.push(href);
+      // A dirty form on screen asks first (the palette navigates without an <a> click).
+      runIfLeaveConfirmed(() => router.push(href));
     },
     [router]
   );
