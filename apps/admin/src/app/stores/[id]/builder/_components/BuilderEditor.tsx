@@ -14,6 +14,8 @@
  * Below `lg` the side panes become toggleable drawers over the canvas.
  */
 import { Button } from '@/components/ui/Button';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
+import { ConfirmHost } from '@/hooks/useConfirm';
 import { navItemClasses } from '@/components/ui/tokens';
 import { ResizablePane } from './ResizablePane';
 import { PaneToggleButton } from './PaneToggleButton';
@@ -498,13 +500,8 @@ export function BuilderEditor({
     return () => window.removeEventListener('keydown', onKey);
   }, [b]);
 
-  // Never lose an unsaved edit by closing the tab.
-  useEffect(() => {
-    if (!b.dirty) return;
-    const onBefore = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', onBefore);
-    return () => window.removeEventListener('beforeunload', onBefore);
-  }, [b.dirty]);
+  // Never lose an unsaved edit: tab close, in-app links and Back all ask first.
+  useUnsavedChangesGuard(b.dirty);
 
   // Issues that stop a publish but not a draft save (placeholder text, an
   // imageless hero slide). The API already localizes each message; the banner
@@ -1325,6 +1322,8 @@ export function BuilderEditor({
           }}
         />
       )}
+      {/* The editor is full-screen (no AdminLayout), so it hosts the confirm dialog the unsaved-changes guard opens. */}
+      <ConfirmHost />
     </div>
   );
 }

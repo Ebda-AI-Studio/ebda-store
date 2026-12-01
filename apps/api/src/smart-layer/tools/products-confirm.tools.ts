@@ -23,7 +23,7 @@ const deleteProduct = change<DelArgs>({
   schema: shape<DelArgs>({ productId: f.id('The product id') }, ['productId']),
   policy: 'confirm',
   deletes: true,
-  undo: 'irreversible', // ProductService.delete is a soft delete but no service restores it, so there is nothing to call
+  undo: 'irreversible', // ProductService.restore exists (the admin's 8 s Undo toast), but it is not an assistant tool: the assistant gets no undo
   // product.routes.ts DELETE /:id: requirePermission('products:delete') (store_admin only; staff cannot delete).
   gate: { permission: 'products:delete' },
   audit: { action: 'product.deleted', resourceType: 'product', resourceId: a => a.productId },

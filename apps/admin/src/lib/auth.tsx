@@ -34,6 +34,7 @@ import { passkeyAssertion, type PasskeyMode } from './passkeys';
 import { signInMessageKey } from './sign-in-error';
 import { safeSignInReturn } from './sign-in-return';
 import { PUBLIC_PATHS } from './public-paths';
+import { confirmLeaveIfDirty } from '@/hooks/unsaved-navigation';
 import {
   AccountsError,
   accountsLogin,
@@ -326,6 +327,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function logout() {
+    // A dirty form on screen asks first; nothing is cleared or revoked if the user stays.
+    if (!(await confirmLeaveIfDirty())) return;
     // iOS-gated like every other refresh-token read (#1945): elsewhere the
     // token rides the httpOnly cookie, which the server revokes when the body
     // carries none — a leftover localStorage value would be revoked instead.
