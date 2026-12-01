@@ -163,9 +163,20 @@ export function OrdersTable({
     {
       header: t('table.total'),
       cell: order => (
-        <span className="font-bold text-foreground">
-          {t('table.totalValue', { amount: formatPrice(order.total) })}
-        </span>
+        <div className="flex flex-col items-start gap-1.5">
+          <span className="font-bold text-foreground">
+            {t('table.totalValue', { amount: formatPrice(order.total) })}
+          </span>
+          {/* Paid COD order whose receipt is not issued yet (API-derived; only an explicit true shows it). Kept out of the
+              status cell: two badges there crush the order number on a phone. */}
+          {order.receiptPending === true && (
+            <OrderStatusBadge
+              status="pending"
+              label={t('receiptPendingBadge')}
+              family="orderReceipt"
+            />
+          )}
+        </div>
       ),
     },
     {
@@ -187,27 +198,18 @@ export function OrdersTable({
             family="orderSource"
           />
         );
-        const receiptBadge = order.receiptPending === true && (
-          <OrderStatusBadge
-            status="pending"
-            label={t('receiptPendingBadge')}
-            family="orderReceipt"
-          />
-        );
         if (transitions.length === 0) {
           return (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               <OrderStatusBadge status={order.status} />
               {agentBadge}
-              {receiptBadge}
             </div>
           );
         }
         return (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <OrderStatusBadge status={order.status} />
             {agentBadge}
-            {receiptBadge}
             <select
               aria-label={t('actions.updateStatusLabel')}
               className={FIELD_CLASSES}
