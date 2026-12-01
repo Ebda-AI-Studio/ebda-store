@@ -3273,21 +3273,16 @@ export class OrderService {
         details: { reason: 'cod_collected_on_delivery', orderNumber: order.orderNumber },
       });
       // COD-RECEIPT-NUMBER-AT-PAYMENT-1: delivered = the cash is collected, so the receipt number is allocated now.
-      // COD-RECEIPT-ATOMIC-1: inside a request the status flip above, the payment flip and this receipt are ONE tenant
-      // transaction (`withStore` reuses it, and the guard reads the flipped state), so a failure here rolls the delivery
-      // back whole: nothing half done. A caller with no ambient transaction (a carrier or WhatsApp status event, a job) has
-      // already committed the flip statement by statement, so the cash is never undone by a receipt problem: the receipt is
-      // reported pending (alert) and the next mark-paid of the order completes it.
-      if (hasTenantContext()) await FiscalDocumentService.issueOnCodPayment(storeId, orderId);
-      else {
-        const r = await FiscalDocumentService.issueOnCodPaymentTolerant(
-          storeId,
-          orderId,
-          order.orderNumber
-        );
-        if (r.status === 'pending')
-          await FiscalDocumentService.alertCodReceiptsPending(storeId, [r]);
-      }
+      // COD-RECEIPT-ATOMIC-1 + M13 (never abort a write on an external money fact): the delivery and the cash fact always
+      // commit. The receipt runs in its OWN savepoint (tolerant): a failure rolls back only the receipt (no serial burnt),
+      // leaves the order in the derived "paid COD order with no sale document" state that the hourly repair and a bulk
+      // mark-paid re-run complete, and pages an operator. It never throws out of the status change.
+      const r = await FiscalDocumentService.issueOnCodPaymentTolerant(
+        storeId,
+        orderId,
+        order.orderNumber
+      );
+      if (r.status === 'pending') await FiscalDocumentService.alertCodReceiptsPending(storeId, [r]);
       // Same post-payment fan-out as "Mark paid" (journal posting); its
       // notification half is deduped by orderCreatedNotifiedAt.
       void deferAfterTenantCommit('order.codCollectedOnDelivery', () =>

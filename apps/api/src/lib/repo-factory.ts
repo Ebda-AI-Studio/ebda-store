@@ -2244,7 +2244,10 @@ export async function sendMoneyAlerts(
         scope: 'store',
         store: { id: storeId, name: storeId },
         source: `money.${op}.${a.kind}`,
-        title: `Refund needs review: ${a.kind}`,
+        title:
+          a.kind === 'cod_receipt_pending'
+            ? 'Collected cash-on-delivery order has no receipt number'
+            : `Refund needs review: ${a.kind}`,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);
