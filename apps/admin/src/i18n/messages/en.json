@@ -11832,8 +11832,8 @@
       "failed": "The decision did not save. Try again."
     },
     "expiry": {
-      "titleHours": "Your manual gold rate expires in {hours, plural, one {# hour} other {# hours}}. After that, gold pieces can't be bought.",
-      "titleMinutes": "Your manual gold rate expires in {minutes, plural, one {# minute} other {# minutes}}. After that, gold pieces can't be bought.",
+      "titleHours": "Your manual gold rate expires in {hours, plural, one {{hours} hour} other {{hours} hours}}. After that, gold pieces can't be bought.",
+      "titleMinutes": "Your manual gold rate expires in {minutes, plural, one {{minutes} minute} other {{minutes} minutes}}. After that, gold pieces can't be bought.",
       "hint": "Turn on the automatic rate and today's rate is fetched right now, or enter today's rates yourself.",
       "turnOn": "Turn on the automatic rate",
       "enterRates": "Enter today's rates",
