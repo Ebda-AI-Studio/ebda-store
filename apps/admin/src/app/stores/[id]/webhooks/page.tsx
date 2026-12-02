@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -74,6 +75,7 @@ export default function WebhooksPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Endpoint | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  useInlineFormGuard(formOpen, form, editing?.id ?? null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const [secret, setSecret] = useState<string | null>(null);

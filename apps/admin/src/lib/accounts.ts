@@ -79,6 +79,16 @@ export type LoginResult =
 export const accountsLogin = (email: string, password: string): Promise<LoginResult> =>
   accountsFetch('/login', { json: { email, password, aud: 'store' } });
 
+/**
+ * E-mail sign-in code (canon decision 46). The request is blind: the same 202 whether or not the address is a merchant owner.
+ * Verify answers exactly like password sign-in: a session, or an MFA challenge when the account has an authenticator.
+ */
+export const accountsLoginCodeRequest = (email: string): Promise<unknown> =>
+  accountsFetch('/login/code/request', { json: { email, aud: 'store' } });
+
+export const accountsLoginCodeVerify = (email: string, code: string): Promise<LoginResult> =>
+  accountsFetch('/login/code/verify', { json: { email, code: code.trim(), aud: 'store' } });
+
 /** A 6 digit value is a TOTP code, anything else is treated as a backup code. */
 export const accountsLoginMfa = (challenge: string, value: string): Promise<AccessGrant> =>
   accountsFetch('/login/mfa', {
@@ -92,6 +102,13 @@ export const accountsToken = (): Promise<AccessGrant> => accountsFetch('/token?a
 
 export const accountsLogout = (bearer?: string): Promise<unknown> =>
   accountsFetch('/logout', { json: {}, bearer });
+
+/**
+ * Revoke the session the given bearer belongs to (accounts POST /revoke with no sid = that bearer's own session). Used only to
+ * discard a sign-in that turned out to be for a different account than the one on screen; never for the current session.
+ */
+export const accountsRevokeOwnSession = (bearer: string): Promise<unknown> =>
+  accountsFetch('/revoke', { json: {}, bearer });
 
 /** Exchange an access token for the Store API cookie; resolves to the Store profile and the token's expiry. */
 export async function establishApiSession<U = unknown>(accessToken: string): Promise<U> {

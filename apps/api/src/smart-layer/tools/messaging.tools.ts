@@ -636,6 +636,7 @@ const affiliatePayout = change<PayoutArgs>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   // routes/affiliate.routes.ts POST /:id/payouts: authorize(store_admin, super_admin) + requireFeature('affiliate') + rejectImpersonated
   gate: { ...OWNER, feature: 'affiliate' },
   audit: {
@@ -893,6 +894,7 @@ const walletAdjust = change<WalletArgs>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   // routes/wallet.routes.ts POST /:storeId/customers/:customerId/wallet/adjustments: authorize(store_admin, super_admin) + requireFeature('customer_wallet')
   gate: { ...OWNER, feature: 'customer_wallet' },
   audit: {

@@ -13,6 +13,8 @@ const REQ = [
   'App builds (affected)',
   'Deploy workflow changes need the deploy-change label',
   'Detect affected workspaces',
+  // Decision 8 (D07-021): the expand-only migration guard, a required check on every PR (.github/workflows/migration-guard.yml)
+  'Expand-only migrations (Decision 8)',
   'Repo guards',
   'Scan for leaked secrets',
   // MERGE-QUEUE-1 part B: always reports on a pull request (skip=false at once), so the drain waits for it like any always-on check
@@ -74,6 +76,7 @@ const run = (
       env: {
         ...process.env,
         MERGE_GATE_VIEW_CMD: `cat ${view}`,
+        MERGE_GATE_SKIP_RED_MAIN: '1', // no-network seam: opt out of the red-main probe explicitly
         // derive: the gate derives the list from the real workflows itself, as it does in production
         ...(over.derive ? {} : { MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ) }),
         MERGE_GATE_MAX_WAIT_S: '86400',
@@ -90,6 +93,7 @@ const run = (
       env: {
         ...process.env,
         MERGE_GATE_VIEW_CMD: `cat ${view}`,
+        MERGE_GATE_SKIP_RED_MAIN: '1', // no-network seam: opt out of the red-main probe explicitly
         // derive: the gate derives the list from the real workflows itself, as it does in production
         ...(over.derive ? {} : { MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ) }),
         MERGE_GATE_MAX_WAIT_S: '86400',
@@ -132,7 +136,11 @@ describe('merge-gate.sh default merge step (main has a merge queue)', () => {
       `#!/usr/bin/env bash\necho "$@" >> ${log}\n[ "$1" = pr ] && echo NODEID\nexit 0\n`,
       { mode: 0o755 }
     );
-    const env = { ...process.env, MERGE_GATE_VIEW_CMD: `cat ${view}` } as Record<string, string>;
+    const env = {
+      ...process.env,
+      MERGE_GATE_VIEW_CMD: `cat ${view}`,
+      MERGE_GATE_SKIP_RED_MAIN: '1',
+    } as Record<string, string>;
     delete env.MERGE_GATE_MERGE_CMD;
     const r = spawnSync(
       'bash',

@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { formatDate } from '@/lib/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -54,6 +55,7 @@ export default function NewsletterPage() {
   const params = useParams();
   const storeId = params?.id as string;
   const tPage = useT('newsletter.page');
+  const tCloseLabel = useT('common');
   const tTable = useT('newsletter.table');
 
   const [subs, setSubs] = useState<Subscriber[]>([]);
@@ -68,6 +70,7 @@ export default function NewsletterPage() {
   const [broadcastSending, setBroadcastSending] = useState(false);
   const [broadcastResult, setBroadcastResult] = useState<BroadcastResult | null>(null);
   const [broadcastError, setBroadcastError] = useState<string | null>(null);
+  useInlineFormGuard(showBroadcast, { subject, html });
   const [showPreview, setShowPreview] = useState(false);
   const subjectRef = useRef<HTMLInputElement>(null);
 
@@ -277,6 +280,7 @@ export default function NewsletterPage() {
               <button
                 type="button"
                 onClick={closeBroadcast}
+                aria-label={tCloseLabel('close')}
                 className="text-muted-foreground hover:text-foreground"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

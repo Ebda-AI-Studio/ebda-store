@@ -482,7 +482,7 @@ export const ProductModelViewer = forwardRef<ProductModelViewerHandle, ProductMo
             type="button"
             onClick={() => void openAr()}
             disabled={arBusy}
-            className="absolute bottom-3 end-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-medium text-background shadow-md disabled:opacity-60"
+            className="absolute bottom-3 end-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-medium text-background shadow-md disabled:opacity-60"
           >
             <svg
               aria-hidden="true"

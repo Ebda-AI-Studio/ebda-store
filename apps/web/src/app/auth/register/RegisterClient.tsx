@@ -179,25 +179,28 @@ export default function RegisterClient() {
                 required
               />
 
-              <div className="flex items-start gap-3">
-                <input
-                  id="terms"
-                  type="checkbox"
-                  className="mt-0.5 h-5 w-5 shrink-0 rounded border-input text-primary focus:ring-primary"
-                  required
-                />
-                <label htmlFor="terms" className="text-sm text-muted-foreground">
+              <div className="flex items-start gap-0.5">
+                {/* The 20px box keeps its size; its label wrapper is the 44px tap target. */}
+                <label className="-ms-3 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
+                  <input
+                    id="terms"
+                    type="checkbox"
+                    className="h-5 w-5 shrink-0 rounded border-input text-primary focus:ring-primary"
+                    required
+                  />
+                </label>
+                <label htmlFor="terms" className="py-3 text-sm text-muted-foreground">
                   {t('I agree to the', 'أوافق على')}{' '}
                   <Link
                     href={storeUrl('/terms')}
-                    className="text-primary underline underline-offset-2"
+                    className="relative text-primary underline underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3.5 before:content-['']"
                   >
                     {t('Terms of Service', 'الشروط والأحكام')}
                   </Link>{' '}
                   {t('and', 'و')}{' '}
                   <Link
                     href={storeUrl('/privacy')}
-                    className="text-primary underline underline-offset-2"
+                    className="relative text-primary underline underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3.5 before:content-['']"
                   >
                     {t('Privacy Policy', 'سياسة الخصوصية')}
                   </Link>

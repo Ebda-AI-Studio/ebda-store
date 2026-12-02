@@ -84,12 +84,13 @@ import { lookupStoreCached } from '../lib/store-directory';
 import { redis } from '../services/redis.service';
 import { previewTokenKey } from '../lib/builder-preview-token';
 import {
-  isReservedSlug,
+  isLegacyReservedSlug,
   storefrontOrigin,
   CONTACT_HONEYPOT_FIELD,
   normalizeArabicSearch,
   normalizeLegacyTemplate,
   deliveryLineFromNotes,
+  phoneOrBlankSchema,
 } from '@ebda/shared';
 import {
   assertScalarQuery,
@@ -248,7 +249,7 @@ export const shippingAddressSchema = z.object({
   floor: z.string().max(50).optional(),
   apartment: z.string().max(50).optional(),
   country: z.string().trim().min(2).max(60),
-  phone: z.string().max(40).optional(),
+  phone: phoneOrBlankSchema.optional(),
   // Email is optional. The form sends '' when the buyer leaves it blank;
   // z.string().email() rejects '' and .optional() only permits undefined, so a
   // blank email also 400'd the order. Treat '' (or whitespace) as "not given".
@@ -257,6 +258,19 @@ export const shippingAddressSchema = z.object({
     z.string().email().optional()
   ),
 });
+
+/**
+ * The storefront's consented affiliate code (Ruling CONSENT-AFFILIATE-1), read from the body OUTSIDE the order schema on purpose:
+ * a malformed value must never fail a checkout, so anything that is not a short non-empty string is dropped to "no code". The
+ * code is only a lookup key here; whether it credits anybody is decided by AffiliateService.linkOrderToReferral (this store's
+ * approved affiliate with a live clicked referral), and a wrong code is ignored silently.
+ */
+function affiliateRefFromBody(body: unknown): string | undefined {
+  const v = (body as { affiliateRef?: unknown } | null | undefined)?.affiliateRef;
+  if (typeof v !== 'string') return undefined;
+  const code = v.trim();
+  return code.length > 0 && code.length <= 64 ? code : undefined;
+}
 
 export const createOrderSchema = z.object({
   shippingAddress: shippingAddressSchema,
@@ -1454,7 +1468,7 @@ router.post(
         orderCustomerId,
         sessionId,
         orderData,
-        undefined,
+        affiliateRefFromBody(req.body),
         {
           checkoutIp: ipKeyGenerator(req.ip ?? '') || null,
           buyer: buyerFromRequest(req),
@@ -1491,7 +1505,7 @@ const quoteOrderSchema = z.object({
       city: z.string().max(120).optional(),
       state: z.string().max(120).optional(),
       country: z.string().max(60).optional(),
-      phone: z.string().max(40).optional(),
+      phone: phoneOrBlankSchema.optional(),
       email: z.string().max(255).optional(),
     })
     .default({}),
@@ -2453,7 +2467,7 @@ router.get('/stores/:slugOrId', async (req: Request, res: Response, next: NextFu
 
     // A reserved label (`app`, `api`, `www`, …) is never a store: answer 404
     // without touching the cache or the database.
-    if (!isUuid && isReservedSlug(slugOrId)) {
+    if (!isUuid && isLegacyReservedSlug(slugOrId)) {
       res.status(404).json({
         success: false,
         error: { code: 'STORE_NOT_FOUND', message: 'Store not found' },

@@ -14,8 +14,10 @@ import {
 } from '@ebda/shared/smart-layer';
 import { hasPermission, type Role } from '../../middleware/rbac';
 import { planService } from '../../services/plan.service';
+import { ShippingService } from '../../services/shipping.service';
 import { SetupGuideService } from '../../services/setup-guide.service';
 import { readInStoreContext } from '../../lib/store-scoped-read';
+import { guideTools } from './guide.tools';
 import { ReadForbidden, callMerchantRead, type ReadToolName } from '../merchant-read';
 
 type Args = Record<string, unknown>;
@@ -36,7 +38,22 @@ export type ToolDeps = {
     }>
   >;
   setupGuide?: (storeId: string) => Promise<unknown>;
+  /** Test seam: the store's area rates (piasters), read from the shipping screen's own table. */
+  deliveryRates?: (storeId: string) => Promise<DeliveryRateRow[]>;
 };
+
+type DeliveryRateRow = {
+  id: string;
+  governorate: string;
+  governorateAr: string;
+  area: string;
+  areaAr: string;
+  deliveryFee: number;
+  freeShippingThreshold: number | null;
+  isActive: boolean;
+};
+/** The screen can hold every governorate x area; the answer carries at most this many rows (the rest is counted, never silently dropped). */
+const MAX_RATE_ROWS = 40;
 
 const MAX_ITEMS = 10;
 const MAX_STR = 160;
@@ -279,5 +296,46 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       jsonSchema: js({ days: { type: 'number', enum: [7, 30, 90] } }),
       read: (ctx, a) => mcp('admin_get_funnel')(ctx, a),
     }),
+    t({
+      ...base,
+      name: 'delivery_rates',
+      capabilityId: 'shipping.rates-read',
+      resultTrust: 'store-data',
+      description:
+        "The store's REAL delivery rates from its shipping screen: delivery fee per governorate/area in EGP, the free-shipping threshold and whether the area is active. The only source for a shipping price: never quote a price from memory. Optionally filter by a governorate or area name. Any count of areas or governorates is the `total` / `governorates` field, never a count of the rows listed (the list is cut at 40; `notShown` says how many are missing). To change a rate, point the merchant to the shipping screen with [[cap:shipping.zones-rates]].",
+      args: z.object({ query: z.string().trim().max(100).optional() }).strict(),
+      jsonSchema: js({ query: { type: 'string', description: 'governorate or area name' } }),
+      read: async (ctx, a) => {
+        need(ctx, 'store:settings'); // the shipping screen is the owner's
+        const rows = await (
+          d.deliveryRates ?? ((s: string) => ShippingService.listAreaRates(s) as never)
+        )(ctx.storeId);
+        const q = a.query ? foldArabic(String(a.query)).toLowerCase() : '';
+        const hit = q
+          ? rows.filter(r =>
+              foldArabic([r.governorate, r.governorateAr, r.area, r.areaAr].join(' '))
+                .toLowerCase()
+                .includes(q)
+            )
+          : rows;
+        return {
+          screen: '[[cap:shipping.zones-rates]]',
+          // ONE source for every count: `total` is all matching area rates, `governorates` the distinct governorates among them; `rates` may be cut
+          // at MAX_RATE_ROWS, so a count taken from the rows shown is wrong (live 2026-12-01: 13 in one answer, 173 in another).
+          total: hit.length,
+          governorates: new Set(hit.map(r => r.governorate)).size,
+          shown: Math.min(hit.length, MAX_RATE_ROWS),
+          notShown: Math.max(0, hit.length - MAX_RATE_ROWS),
+          rates: hit.slice(0, MAX_RATE_ROWS).map(r => ({
+            governorate: { ar: r.governorateAr, en: r.governorate },
+            area: { ar: r.areaAr, en: r.area },
+            deliveryFeeEgp: egp(r.deliveryFee),
+            freeShippingOverEgp: egp(r.freeShippingThreshold),
+            active: r.isActive,
+          })),
+        };
+      },
+    }),
+    ...guideTools(d.registry),
   ];
 }

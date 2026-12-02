@@ -103,6 +103,7 @@ const auditLog = vi.fn().mockResolvedValue(undefined);
 vi.mock('@api/middleware/security', () => ({
   auditLog: (...a: unknown[]) => auditLog(...a),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
+  exportLimiter: (_req: any, _res: any, next: any) => next(),
 }));
 
 vi.mock('@api/utils/store-helpers', () => ({
@@ -510,6 +511,9 @@ const ROUTE_INVENTORY: Record<string, Coverage> = {
   },
   // product.routes.ts
   "product.routes.ts DELETE '/:id'": {
+    exempt: 'reads no request body — storeId/id come from the URL params',
+  },
+  "product.routes.ts POST '/:id/restore'": {
     exempt: 'reads no request body — storeId/id come from the URL params',
   },
   "product.routes.ts DELETE '/:id/faqs/:faqId'": {

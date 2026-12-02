@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { Badge, Modal, useToast } from '@ebda/ui';
@@ -115,6 +116,8 @@ export default function ReviewsPage() {
   const [draftEn, setDraftEn] = useState('');
   const [draftAr, setDraftAr] = useState('');
   const [savingResponse, setSavingResponse] = useState(false);
+  // The reply modal opens once the draft has loaded, so the snapshot is the loaded draft.
+  useInlineFormGuard(!!draftTarget && !draftLoading, { draftEn, draftAr }, draftTarget);
 
   // Client-side filter: match customer name, product name, or review body
   // (case-insensitive). Applied on top of the status filter + pagination.

@@ -43,6 +43,7 @@ import { isStoreGoneError } from '../../lib/jobs/store-gone';
 import { sendAlert } from '../alerts.service';
 import {
   acrossBilling,
+  claimBillingEventD1,
   deferBillingWebhookD1,
   listDeferredBillingWebhooksD1,
   onD1,
@@ -71,6 +72,7 @@ import {
   GRANTED_PLAN_CODES,
   MAX_DUNNING_ATTEMPTS,
   INSTAPAY_GRACE_DAYS,
+  REMINDER_OFFSETS,
   TRIAL_DAYS,
   isGrantedPlan,
   addDays,
@@ -81,7 +83,9 @@ import {
   upgradeKey,
   type BillingInterval,
   addIntervalAnchored,
+  intervalOfPeriod,
 } from './period';
+import { CLEAR_PENDING_PLAN_CHANGE } from './pending-change';
 import { runBillingEffects, type BillingEffect } from './billing-notify';
 import {
   grantedCarryMs,
@@ -90,10 +94,26 @@ import {
   shiftedByGrants,
   sweepFreeMonthGrants,
 } from './grants.service';
-import { assertPayableStore, isBillableStoreId, suspendForBilling } from './account.service';
+import {
+  assertPayableStore,
+  isBillableStoreId,
+  paymentNotDueYet,
+  restoreFromBilling,
+  suspendForBilling,
+} from './account.service';
+import { applyAddonGrant, replaceQueuedTerms } from './addon-grant';
+import { ADDON_MARKER_PREFIX, ADDON_PLAN_PREFIX, skuOfPlanCode } from './addon-catalog';
+import { SETTLE_LEASE, SETTLE_LEASE_MS } from './settle-lease';
+import { renewDueAddons } from './addon-renewal';
 import { auditLog } from '../../middleware/security';
-import { instapayHandle, instapayQrUrl, supportContact } from './manual-config';
-import { findReminderCandidates, sendDueReminder } from './reminders.service';
+import { instapayHandle, instapayMobile, instapayQrUrl, supportContact } from './manual-config';
+import {
+  claimGraceStage,
+  deliverGraceStage,
+  findReminderCandidates,
+  resendUnsentGraceNotices,
+  sendDueReminder,
+} from './reminders.service';
 import {
   chargeFor,
   ledgerVat,
@@ -248,8 +268,30 @@ function vatColumns(charge: ChargeAmount | undefined) {
  * already claimed (another run / a retry): the caller must NOT call the provider.
  * `ON CONFLICT DO NOTHING` — a duplicate never aborts the surrounding tx.
  */
-async function claimEvent(input: ClaimInput): Promise<string | null> {
+export async function claimEvent(input: ClaimInput): Promise<string | null> {
   const id = crypto.randomUUID();
+  if (await onD1()) {
+    // D1: one native statement, never a prisma-lite write count (see claimBillingEventD1).
+    const { vatMinor, vat } = input.charge ? ledgerVat(input.charge) : { vatMinor: 0, vat: null };
+    const won = await claimBillingEventD1({
+      id,
+      storeId: input.storeId,
+      subscriptionId: input.subscriptionId ?? null,
+      type: input.type,
+      planCode: input.planCode ?? null,
+      billingInterval: input.billingInterval ?? null,
+      forPeriodEnd: input.forPeriodEnd ?? null,
+      attempt: input.attempt ?? 0,
+      amountMinor: input.amountMinor,
+      provider: input.provider,
+      idempotencyKey: input.idempotencyKey,
+      relatedEventId: input.relatedEventId ?? null,
+      vatMinor,
+      vat,
+      raw: input.raw ?? null,
+    });
+    return won ? id : null;
+  }
   const { count } = await withStore(input.storeId, tx =>
     tx.billingEvent.createMany({
       data: [
@@ -278,7 +320,11 @@ async function claimEvent(input: ClaimInput): Promise<string | null> {
   return count === 1 ? id : null;
 }
 
-async function markFailedUnlessSettled(id: string, reason: string, raw?: unknown): Promise<void> {
+export async function markFailedUnlessSettled(
+  id: string,
+  reason: string,
+  raw?: unknown
+): Promise<void> {
   await inEventStore(
     id,
     (tx, storeId) =>
@@ -314,6 +360,7 @@ async function downgradeToFree(
       cancelAtPeriodEnd: false,
       trialEndsAt: null,
       pendingPlanCode: null,
+      pendingBillingInterval: null, // a pick for a paid plan dies with the paid plan
       dunningAttempts: 0,
       nextRetryAt: null,
       billingAnchorDay: null,
@@ -329,6 +376,19 @@ async function downgradeToFree(
 async function applyPlan(tx: Tx, storeId: string, planCode: string): Promise<void> {
   const plan = await tx.plan.findUnique({ where: { code: planCode } });
   if (plan) await storeUpdate(tx, { where: { id: storeId }, data: { plan: plan.featureTier } });
+}
+
+/** A ledger row that bought an add-on or an AI pack (`upgrade` + `addon:<sku>`), not a plan. */
+function isAddonRow(row: { type: string; planCode: string | null }): boolean {
+  return row.type === 'upgrade' && !!row.planCode?.startsWith(ADDON_PLAN_PREFIX);
+}
+
+/**
+ * Zero-amount bookkeeping rows (`addon-cancel:` / `addon-resume:` here; `addon-grant:` / `addon-overlap:` up the stack)
+ * share `type: 'upgrade'` + `status: 'succeeded'` but are NOT payments: they must never read as a newer plan charge (B2).
+ */
+function isAddonMarkerRow(row: { planCode: string | null }): boolean {
+  return !!row.planCode?.startsWith(ADDON_MARKER_PREFIX);
 }
 
 /**
@@ -370,7 +430,7 @@ async function applyUpgradeSuccess(
         ),
         billingAnchorDay: now.getUTCDate(),
         trialEndsAt: null,
-        pendingPlanCode: null,
+        ...CLEAR_PENDING_PLAN_CHANGE,
         cancelAtPeriodEnd: false,
         dunningAttempts: 0,
         nextRetryAt: null,
@@ -386,7 +446,7 @@ async function applyUpgradeSuccess(
     data: {
       planCode: row.planCode,
       status: 'active',
-      pendingPlanCode: null,
+      ...CLEAR_PENDING_PLAN_CHANGE,
       cancelAtPeriodEnd: false,
       dunningAttempts: 0,
       nextRetryAt: null,
@@ -414,6 +474,11 @@ async function applySuccess(
 ): Promise<void> {
   if (row.type === 'card_setup') {
     await applyCardSaved(tx, row, o, now);
+    return;
+  }
+  if (isAddonRow(row)) {
+    // An add-on payment never touches the subscription (SELF-SERVICE A8/A9): it grants its own term.
+    await applyAddonGrant(tx, row, now, effects);
     return;
   }
   if (row.type === 'upgrade') {
@@ -617,15 +682,17 @@ const WEBHOOK_PROCESSING = 'processing';
 const WEBHOOK_DEFERRED = 'deferred';
 const WEBHOOK_CLAIM_STALE_MS = 120_000;
 
-/** D1 settle lease marker (stored in `failure_reason` while a success is being applied) and how long it holds. */
-const SETTLE_LEASE = 'settling';
-const SETTLE_LEASE_MS = 120_000;
+/** The D1 settle lease marker and how long it holds: see settle-lease.ts. */
 
 /**
  * Repeat the idempotent parts of a success whose subscription write already committed: the tier on `stores` and the
  * notifications the interrupted attempt never sent.
  */
 async function healAppliedSuccess(tx: Tx, row: LedgerRow, effects: BillingEffect[]): Promise<void> {
+  if (isAddonRow(row)) {
+    effects.push({ kind: 'addon_granted', storeId: row.storeId });
+    return;
+  }
   const sub = await tx.storeSubscription.findUnique({ where: { storeId: row.storeId } });
   const planCode = row.type === 'card_setup' ? null : (row.planCode ?? sub?.planCode ?? null);
   if (planCode) await applyPlan(tx, row.storeId, planCode);
@@ -640,6 +707,7 @@ async function healAppliedSuccess(tx: Tx, row: LedgerRow, effects: BillingEffect
 
 /** Did an earlier, interrupted settlement of this success already move the subscription? (D1 lease path only.) */
 async function alreadyApplied(tx: Tx, row: LedgerRow & { createdAt: Date }): Promise<boolean> {
+  if (isAddonRow(row)) return row.forPeriodEnd !== null; // the grant writes the term end; unset until granted
   const sub = await tx.storeSubscription.findUnique({ where: { storeId: row.storeId } });
   if (!sub) return false;
   const started = sub.currentPeriodStart?.getTime();
@@ -870,6 +938,33 @@ async function settleCharge(eventId: string, o: Outcome, now: Date) {
   return res;
 }
 
+/**
+ * A super admin approved an InstaPay payment for a pending ledger row (add-on purchase): settle it through the SAME
+ * guarded pending -> succeeded transition a card webhook uses, so the grant happens exactly once and a replay is a no-op.
+ */
+export const settleApprovedPayment = (
+  eventId: string,
+  providerRef: string,
+  now: Date,
+  /**
+   * What the person confirmed was received. It is the gateway-style statement `maySettle` needs (#627): a success that
+   * states no amount is held, and one that states an amount or currency different from the ledger row is held too, so a
+   * tampered or mismatched claim never grants.
+   */
+  confirmed: { amountMinor: number; currency: string }
+) =>
+  settleDefinitive(
+    eventId,
+    {
+      status: 'succeeded',
+      providerRef,
+      amountSource: 'gateway',
+      amountMinor: confirmed.amountMinor,
+      currency: confirmed.currency,
+    },
+    now
+  );
+
 /** Test seam: the pause between settle retries (ms per attempt). */
 export const settleRetry = { delayMs: 250, attempts: 3 };
 
@@ -907,7 +1002,7 @@ async function settleDefinitive(eventId: string, o: Outcome, now: Date) {
 
 type ChargeAttempt = { settled: 'succeeded' | 'failed' } | { settled: 'pending'; reason?: string };
 
-async function chargeAndSettle(args: {
+export async function chargeAndSettle(args: {
   provider: BillingProvider;
   eventId: string;
   token: string;
@@ -1370,16 +1465,25 @@ type SubRow = NonNullable<Awaited<ReturnType<typeof loadSub>>>;
  */
 async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<RenewalResult> {
   if (sub.status !== 'past_due') {
-    const { count } = await withStore(sub.storeId, tx =>
-      tx.storeSubscription.updateMany({
+    const suspendAt = addDays(periodEnd, INSTAPAY_GRACE_DAYS);
+    // Ruling BILL-NOTICE-1: the grace-start notice stage is claimed in the SAME transaction as the
+    // past_due decision, BEFORE anything is sent; a re-run finds the row taken and sends nothing.
+    const { count, claimed } = await withStore(sub.storeId, async tx => {
+      const upd = await tx.storeSubscription.updateMany({
         where: { id: sub.id, storeId: sub.storeId, status: sub.status, billingMethod: 'instapay' },
-        data: {
-          status: 'past_due',
-          currentPeriodEnd: periodEnd,
-          nextRetryAt: addDays(periodEnd, INSTAPAY_GRACE_DAYS),
-        },
-      })
-    );
+        data: { status: 'past_due', currentPeriodEnd: periodEnd, nextRetryAt: suspendAt },
+      });
+      const won =
+        // d1-exact-ok: prisma-lite updateMany count is a row count; the where is keyed by id (at most one row)
+        upd.count === 1 &&
+        (await claimGraceStage(tx, {
+          storeId: sub.storeId,
+          subscriptionId: sub.id,
+          dueAt: periodEnd,
+          kind: 'grace_start',
+        }));
+      return { count: upd.count, claimed: won };
+    });
     if (count === 1) {
       await auditLog({
         action: 'billing.manual_payment_overdue',
@@ -1389,6 +1493,12 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
         details: { dueAt: periodEnd.toISOString(), graceDays: INSTAPAY_GRACE_DAYS },
       });
     }
+    if (claimed) {
+      await deliverGraceStage(
+        { storeId: sub.storeId, subscriptionId: sub.id, dueAt: periodEnd, kind: 'grace_start' },
+        { kind: 'grace_started', storeId: sub.storeId, suspendAt }
+      );
+    }
     return {
       action: 'skipped',
       reason: count === 1 ? 'awaiting_manual_payment' : 'already_advanced',
@@ -1397,14 +1507,49 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
   if (!sub.nextRetryAt || sub.nextRetryAt.getTime() > now.getTime()) {
     return { action: 'skipped', reason: 'not_due' };
   }
+  // Ruling BILL-NOTICE-2: D1 has no interactive transaction, so the writes below are NOT atomic. The ORDER makes a crash
+  // between any two of them self-healing, because the retry (what keeps the row in the due scan) is cleared LAST:
+  // (1) suspend the store (idempotent: only an `active` store flips); (2) claim the `suspended` notice stage (once-only
+  // insert); (3) clear the retry. A failure after (1) or (2) leaves the row due, so the next cycle re-runs (1) as a no-op,
+  // (2) as a no-op and finishes (3). Clearing the retry first (the old order) stranded the store: the row left the due
+  // scan and nothing ever suspended it.
+  const suspended = await suspendForBilling(sub.storeId, 'unpaid', now);
+  const claimed = await withStore(sub.storeId, tx =>
+    claimGraceStage(tx, {
+      storeId: sub.storeId,
+      subscriptionId: sub.id,
+      dueAt: periodEnd,
+      kind: 'suspended',
+    })
+  );
   const { count } = await withStore(sub.storeId, tx =>
     tx.storeSubscription.updateMany({
       where: { id: sub.id, storeId: sub.storeId, status: 'past_due', nextRetryAt: sub.nextRetryAt },
       data: { nextRetryAt: null },
     })
   );
-  if (count === 0) return { action: 'skipped', reason: 'already_advanced' };
-  return lapseManualSubscription(sub, now);
+  if (count === 0) {
+    // Lost the compare-and-set. If a payment landed between (1) and now the row is `active` again: undo OUR suspension.
+    // (A row another run already lapsed is `canceled`, and a canceled row must keep its `unpaid` suspension.)
+    if (suspended) {
+      const cur = await withStore(sub.storeId, tx =>
+        tx.storeSubscription.findUnique({ where: { id: sub.id, storeId: sub.storeId } })
+      );
+      if (cur && cur.status === 'active') await restoreFromBilling(sub.storeId, 'unpaid');
+    }
+    return { action: 'skipped', reason: 'already_advanced' };
+  }
+  // The suspension and the `suspended` notice stage are already done above (BILL-NOTICE-2); the lapse now downgrades the row
+  // (#836) and, when this run claimed the stage, delivers the notice through the outbox (BILL-NOTICE-3).
+  const lapsed = await lapseManualSubscription(sub, now, { periodEnd, claimed });
+  if (lapsed.action === 'skipped' && suspended) {
+    // The downgrade lost its compare-and-set (a payment landed after the retry was cleared): undo OUR suspension.
+    const cur = await withStore(sub.storeId, tx =>
+      tx.storeSubscription.findUnique({ where: { id: sub.id, storeId: sub.storeId } })
+    );
+    if (cur && cur.status === 'active') await restoreFromBilling(sub.storeId, 'unpaid');
+  }
+  return lapsed;
 }
 
 /**
@@ -1412,8 +1557,14 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
  * `canceled`. Also the self-heal for rows an earlier build left `past_due` with `nextRetryAt = null` (the due scan
  * selects them; see findDueSubscriptionIds). Idempotent: the downgrade only applies to a row that is still the same
  * InstaPay `past_due` subscription, and suspendForBilling is compare-and-set.
+ * `grace` is passed by the normal grace-over path, which has ALREADY suspended the store and claimed the `suspended`
+ * notice stage (BILL-NOTICE-2/3); the self-heal call has neither, so it keeps the plain `store_suspended` effect.
  */
-async function lapseManualSubscription(sub: SubRow, now: Date): Promise<RenewalResult> {
+async function lapseManualSubscription(
+  sub: SubRow,
+  now: Date,
+  grace?: { periodEnd: Date; claimed: boolean }
+): Promise<RenewalResult> {
   const effects: BillingEffect[] = [];
   const downgraded = await withStore(sub.storeId, async tx => {
     const cur = await tx.storeSubscription.findUnique({ where: { storeId: sub.storeId } });
@@ -1433,10 +1584,20 @@ async function lapseManualSubscription(sub: SubRow, now: Date): Promise<RenewalR
     storeId: sub.storeId,
     details: { planCode: sub.planCode, graceDays: INSTAPAY_GRACE_DAYS },
   });
-  await runBillingEffects([
-    { kind: 'store_suspended', storeId: sub.storeId, applied: suspended },
-    ...effects,
-  ]);
+  if (grace) {
+    await runBillingEffects(effects);
+    // `applied` = this run owns the notice (the stage row is claimed once), even when a previous run did the suspension.
+    if (grace.claimed)
+      await deliverGraceStage(
+        { storeId: sub.storeId, subscriptionId: sub.id, dueAt: grace.periodEnd, kind: 'suspended' },
+        { kind: 'store_suspended', storeId: sub.storeId, applied: true }
+      );
+  } else {
+    await runBillingEffects([
+      { kind: 'store_suspended', storeId: sub.storeId, applied: suspended },
+      ...effects,
+    ]);
+  }
   return { action: 'suspended' };
 }
 
@@ -1503,6 +1664,7 @@ async function ledgerRowsAcrossStores(
     storeId: string;
     idempotencyKey: string;
     providerRef: string | null;
+    provider: string | null;
     createdAt: Date;
   }>
 > {
@@ -1515,6 +1677,7 @@ async function ledgerRowsAcrossStores(
           storeId: true,
           idempotencyKey: true,
           providerRef: true,
+          provider: true,
           createdAt: true,
         },
       }),
@@ -1543,10 +1706,13 @@ export async function sweepStuckCharges(
   provider?: BillingProvider
 ): Promise<{ polled: number; settled: number; notFound: number; stillStuck: number }> {
   const cutoff = new Date(now.getTime() - STUCK_CHARGE_AFTER_MS);
-  const rows = await ledgerRowsAcrossStores(
+  const parts = await ledgerRowsAcrossStores(
     { type: { in: ['renewal', 'upgrade'] }, status: 'pending', createdAt: { lt: cutoff } },
     'stuck scan'
   );
+  // An InstaPay add-on row is pending only between the claim and a super admin's approval retry: the card gateway has
+  // never heard of it, so asking it would answer "never taken" and fail a payment that was made.
+  const rows = parts.filter(r => r.provider !== 'instapay');
   let active: BillingProvider | null = provider ?? null;
   if (!active && rows.length > 0) {
     try {
@@ -1753,6 +1919,15 @@ export async function runBillingCycle(
     }
   }
   if (!only) {
+    // BILL-NOTICE-3: finish grace notices claimed by a run that died (or failed) before sending them.
+    try {
+      summary.reminders += await resendUnsentGraceNotices(now);
+    } catch (err) {
+      summary.errors++;
+      logger.error({ err }, '[billing] grace notice resend threw');
+    }
+  }
+  if (!only) {
     // FOUNDING-1: apply pending free months / re-create lost ones before the due list is read (a granted month
     // moves a store's due date). Never blocks the renewals below.
     await sweepFreeMonthGrants(now).catch(err =>
@@ -1772,6 +1947,11 @@ export async function runBillingCycle(
     // #837: refunds / chargebacks made outside Ebda that no webhook reported.
     await reconcileGatewayReversals(now, provider).catch(err =>
       logger.error({ err }, '[billing] reversal reconcile failed')
+    );
+  }
+  if (!only) {
+    await renewDueAddons(now, provider).catch(err =>
+      logger.error({ err }, '[billing] add-on renewal pass failed')
     );
   }
   const ids = await findDueSubscriptionIds(now, only);
@@ -2105,7 +2285,8 @@ export async function changePlan(args: {
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { pendingPlanCode, cancelAtPeriodEnd: false },
+      // a card switch carries no interval: an earlier InstaPay interval pick dies with the schedule it belonged to
+      data: { ...CLEAR_PENDING_PLAN_CHANGE, pendingPlanCode, cancelAtPeriodEnd: false },
     })
   );
   return { mode: 'scheduled', effectiveAt: sub.currentPeriodEnd ?? now, planCode: plan.code };
@@ -2129,7 +2310,7 @@ export async function cancelSubscription(args: {
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { cancelAtPeriodEnd: true, pendingPlanCode: null },
+      data: { cancelAtPeriodEnd: true, ...CLEAR_PENDING_PLAN_CHANGE },
     })
   );
   return { mode: 'at_period_end', effectiveAt: sub.currentPeriodEnd };
@@ -2140,10 +2321,17 @@ export async function resumeSubscription(args: { storeId: string }): Promise<voi
   if (!sub || !['active', 'trialing'].includes(sub.status)) {
     throw new AppError(409, 'NOTHING_TO_RESUME', 'Nothing to resume');
   }
+  // QA-123 (a): a scheduled plan change also overwrote `billingInterval` with the new plan's interval, so "keep my plan"
+  // must put the interval back too - read from the period the store actually paid (its own dates), else left as is.
+  const restored = sub.status === 'active' ? intervalOfPeriod(sub) : null;
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { cancelAtPeriodEnd: false, pendingPlanCode: null },
+      data: {
+        cancelAtPeriodEnd: false,
+        ...CLEAR_PENDING_PLAN_CHANGE,
+        ...(sub.pendingPlanCode && restored ? { billingInterval: restored } : {}),
+      },
     })
   );
 }
@@ -2591,6 +2779,8 @@ async function heldQueueDb(): Promise<WebhookEvents> {
 export async function listHeldBillingWebhooks(args: {
   status: 'open' | 'resolved';
   limit?: number;
+  /** also say which open holds are add-on payments (the admin panel); the sweep's digest only counts and skips the extra reads */
+  flagAddons?: boolean;
 }) {
   const rows = await (
     await heldQueueDb()
@@ -2599,22 +2789,44 @@ export async function listHeldBillingWebhooks(args: {
     orderBy: { receivedAt: 'desc' },
     take: Math.min(Math.max(args.limit ?? 100, 1), 200),
   });
-  return rows.map(r => {
+  const parsed = rows.map(r => {
     let detail: Record<string, unknown> = {};
     try {
       detail = r.detail ? (JSON.parse(r.detail) as Record<string, unknown>) : {};
     } catch {
       detail = { unparsed: r.detail };
     }
-    return {
-      id: r.id,
-      provider: r.provider,
-      eventId: r.eventId,
-      receivedAt: r.receivedAt,
-      status: args.status,
-      ...detail,
-    };
+    return { r, detail };
   });
+  // Which held rows are ADD-ON payments (the panel offers them only refund / not ours, Ruling ADDON-HELD-CREDIT-A): one ledger read per
+  // store, open holds only (a handful).
+  const addonRows = new Set<string>();
+  if (args.status === 'open' && args.flagAddons) {
+    const byStore = new Map<string, string[]>();
+    for (const { detail } of parsed) {
+      const sid = typeof detail.storeId === 'string' ? detail.storeId : null;
+      const oid = typeof detail.merchantOrderId === 'string' ? detail.merchantOrderId : null;
+      if (sid && oid && UUID_RE.test(oid)) byStore.set(sid, [...(byStore.get(sid) ?? []), oid]);
+    }
+    for (const [sid, ids] of byStore) {
+      const found = await withStore(sid, tx =>
+        tx.billingEvent.findMany({
+          where: { storeId: sid, id: { in: ids }, planCode: { startsWith: ADDON_PLAN_PREFIX } },
+          select: { id: true },
+        })
+      ).catch(() => []);
+      for (const f of found) addonRows.add(f.id);
+    }
+  }
+  return parsed.map(({ r, detail }) => ({
+    id: r.id,
+    provider: r.provider,
+    eventId: r.eventId,
+    receivedAt: r.receivedAt,
+    status: args.status,
+    ...detail,
+    isAddon: typeof detail.merchantOrderId === 'string' && addonRows.has(detail.merchantOrderId),
+  }));
 }
 
 /**
@@ -2650,6 +2862,27 @@ export async function resolveHeldBillingWebhook(args: {
     detail = { unparsed: row.detail };
   }
   const priorAction = (detail.resolution as { action?: unknown } | undefined)?.action;
+  // Ruling ADDON-HELD-CREDIT-A: nothing can write a hand credit for an add-on, so `credited` could only ever match a later card purchase
+  // (a double charge). Refused BEFORE the audit row and before any write: the person refunds it (the merchant can buy again) or marks it
+  // not ours.
+  if (args.action === 'credited') {
+    const preRowId = typeof detail.merchantOrderId === 'string' ? detail.merchantOrderId : null;
+    const preStoreId = typeof detail.storeId === 'string' ? detail.storeId : null;
+    if (preRowId && preStoreId && UUID_RE.test(preRowId)) {
+      const pre = await withStore(preStoreId, tx =>
+        tx.billingEvent.findFirst({
+          where: { id: preRowId, storeId: preStoreId },
+          select: { planCode: true },
+        })
+      );
+      if (pre?.planCode?.startsWith(ADDON_PLAN_PREFIX))
+        throw new AppError(
+          409,
+          'HELD_ADDON_CREDIT_UNSUPPORTED',
+          'An add-on payment cannot be credited by hand: refund it (the merchant can buy the add-on again) or mark it not ours'
+        );
+    }
+  }
   await args.audit();
   // 1) the LEDGER row first (the money truth, in its OWN store's scope): a person's decision. Idempotent: a row already
   //    `held_resolved:<same action>` (an earlier attempt whose queue close failed) completes; a failure here leaves the
@@ -2662,9 +2895,21 @@ export async function resolveHeldBillingWebhook(args: {
     await withStore(storeId, async tx => {
       const r = await tx.billingEvent.findFirst({
         where: { id: rowId, storeId },
-        select: { failureReason: true, status: true },
+        select: { failureReason: true, status: true, planCode: true, idempotencyKey: true },
       });
       if (!r || r.status === 'succeeded') return;
+      // an add-on's InstaPay CLAIM closes with its held ledger row (idempotent: a retry after a failed queue close repeats it)
+      const closeClaim = async () => {
+        if (args.action === 'credited') return; // refused up front for an add-on row; a plan row has no claim to close here
+        const { closeAddonClaimForResolvedHold } = await import('./addon-claim-close.js');
+        await closeAddonClaimForResolvedHold(tx, {
+          storeId,
+          row: { id: rowId, planCode: r.planCode, idempotencyKey: r.idempotencyKey },
+          action: args.action,
+          note: args.note,
+          actorId: args.actorId,
+        });
+      };
       if (r.failureReason?.startsWith(RESOLVED_ROW_PREFIX)) {
         if (queueAlreadyClosed) return; // both halves done already: the usual "not open" below
         if (r.failureReason !== `${RESOLVED_ROW_PREFIX}${args.action}`)
@@ -2673,6 +2918,7 @@ export async function resolveHeldBillingWebhook(args: {
             'HELD_PAYMENT_ACTION_CONFLICT',
             `This payment was already resolved as ${r.failureReason.slice(RESOLVED_ROW_PREFIX.length)}`
           );
+        await closeClaim();
         return;
       }
       if (r.failureReason?.startsWith(HELD_ROW_PREFIX)) {
@@ -2688,6 +2934,7 @@ export async function resolveHeldBillingWebhook(args: {
           data: { status: 'failed', failureReason: `${RESOLVED_ROW_PREFIX}${args.action}` },
         });
         ledgerClosedNow = closed.count > 0;
+        await closeClaim();
       }
     });
   // 2) then the queue entry (already closed by an earlier attempt / build: nothing left to do here unless the ledger half was owed)
@@ -2963,16 +3210,41 @@ async function applyOutOfBandReversalInTx(
     });
     if (flipped.count > 0) {
       await revokeGrantsForEvent(tx, charge.id, 'payment_refunded', now, storeId);
+      // An add-on / AI-pack charge bought no plan period: reversing it ends THAT add-on's term only (the flip above), moves
+      // a term queued behind it up, and drops every cache layer (entitlements are NEVER-stale). The plan is untouched.
+      if (isAddonRow(charge)) {
+        const sku = skuOfPlanCode(charge.planCode);
+        if (sku) await replaceQueuedTerms(tx, storeId, sku, now);
+        effects.push({ kind: 'addon_granted', storeId });
+      }
     }
-    const latest = await tx.billingEvent.findFirst({
+    if (isAddonRow(charge)) {
+      return {
+        storeId,
+        chargeId: charge.id,
+        refundEventId,
+        provider: fact.provider,
+        operation: fact.operation,
+        source: fact.source,
+        reportedMinor: fact.amountMinor,
+        bookedMinor: booked,
+        excessMinor: excess,
+        fullReversal,
+        revokedPlan: false,
+      };
+    }
+    // add-on / marker rows are not plan payments: they never count as "the payment behind the current plan"
+    const recent = await tx.billingEvent.findMany({
       where: {
         storeId,
         type: { in: [...CARD_MONEY_IN_TYPES, 'manual_payment'] },
         status: { in: ['succeeded', 'refunded'] },
       },
       orderBy: { createdAt: 'desc' },
-      select: { id: true },
+      take: 25,
+      select: { id: true, type: true, planCode: true },
     });
+    const latest = recent.find(r => !isAddonRow(r) && !isAddonMarkerRow(r)) ?? null;
     const sub = await tx.storeSubscription.findUnique({ where: { storeId } });
     // Revoke when the reversed charge is the payment behind the current plan OR the term it paid for is still running
     // (e.g. a yearly payment followed by an upgrade: the later charge is the latest, but the term the reversed money
@@ -3322,18 +3594,21 @@ async function confirmAndApplyWebhook(
  */
 async function endAccessForRefund(
   tx: Tx,
-  charge: { id: string; storeId: string; type: string; createdAt: Date },
+  charge: { id: string; storeId: string; type: string; createdAt: Date; planCode?: string | null },
   keepAccess: boolean,
   now: Date,
   effects: BillingEffect[]
 ): Promise<void> {
   if (keepAccess || !['checkout', 'renewal', 'upgrade'].includes(charge.type)) return;
+  // An add-on / AI-pack payment (`upgrade` + `addon:<sku>`) bought no plan period: refunding it never touches the plan
+  // (its entitlement is revoked by settleRefundInTx), and it is never the "newer charge" that owns the period.
+  if (isAddonRow({ type: charge.type, planCode: charge.planCode ?? null })) return;
   const { storeId } = charge;
   const sub = await tx.storeSubscription.findUnique({ where: { storeId } });
   if (!sub || !['active', 'past_due', 'trialing'].includes(sub.status)) return;
   if (sub.planCode === FREE_PLAN_CODE || isGrantedPlan(sub.planCode)) return;
   // only the NEWEST paid charge can own the current period: an older one bought a period already used up
-  const newer = await tx.billingEvent.findFirst({
+  const newerRows = await tx.billingEvent.findMany({
     where: {
       storeId,
       id: { not: charge.id },
@@ -3341,9 +3616,9 @@ async function endAccessForRefund(
       status: { in: ['succeeded', 'refunded'] },
       createdAt: { gt: charge.createdAt },
     },
-    select: { id: true },
+    select: { id: true, type: true, planCode: true },
   });
-  if (newer) return;
+  if (newerRows.some(r => !isAddonRow(r) && !isAddonMarkerRow(r))) return;
   // the free months this payment earned go too (FOUNDING-3)
   await revokeGrantsForEvent(tx, charge.id, 'payment_refunded', now, storeId);
   await downgradeToFree(tx, storeId, 'canceled', effects);
@@ -3356,7 +3631,12 @@ async function settleRefundInTx(
   succeeded: boolean,
   reason: string | undefined,
   /** a full refund that ends access pushes its `downgraded` effect here; the caller runs it after the tx */
-  effects: BillingEffect[]
+  effects: BillingEffect[],
+  /**
+   * Finish an interrupted settlement: the refund row already reads `succeeded` but the charge it refunds was not flipped yet
+   * (D1 has no interactive transaction). Every step below is compare-and-set, so repeating it only completes what is missing.
+   */
+  resume = false
 ): Promise<void> {
   const upd = await tx.billingEvent.updateMany({
     where: { id: refundId, storeId, status: 'pending' },
@@ -3364,8 +3644,9 @@ async function settleRefundInTx(
       ? { status: 'succeeded' }
       : { status: 'failed', failureReason: reason ?? 'refund_failed' },
   });
-  if (upd.count === 0 || !succeeded) return;
+  if (!succeeded || (upd.count === 0 && !resume)) return;
   const refund = await tx.billingEvent.findUnique({ where: { id: refundId, storeId } });
+  if (upd.count === 0 && refund?.status !== 'succeeded') return;
   if (!refund?.relatedEventId) return;
   const charge = await tx.billingEvent.findUnique({
     where: { id: refund.relatedEventId, storeId },
@@ -3389,6 +3670,13 @@ async function settleRefundInTx(
     // referrer in another tenant is restored by restoreRevokedGrants / the daily sweep).
     if (flipped.count === 1) {
       await revokeGrantsForEvent(tx, charge.id, 'payment_refunded', new Date(), storeId);
+      // A refunded add-on stops being an entitlement AT ONCE: drop the cached feature map (NEVER-stale class).
+      if (isAddonRow(charge)) {
+        // A term queued behind the refunded one starts now instead of waiting for its end (F1).
+        const sku = skuOfPlanCode(charge.planCode);
+        if (sku) await replaceQueuedTerms(tx, storeId, sku, new Date());
+        effects?.push({ kind: 'addon_granted', storeId });
+      }
     }
   }
 }
@@ -3417,6 +3705,10 @@ export async function refundCharge(args: {
   if (charge.type === 'manual_payment' || charge.type === 'card_setup') {
     // A manual payment was never taken by the gateway; a card setup took nothing.
     throw new AppError(409, 'NOT_REFUNDABLE', 'Refund manual payments outside the gateway');
+  }
+  if (charge.provider === 'instapay') {
+    // InstaPay is push-only: its providerRef is the payer's transfer id, which the card gateway cannot refund.
+    throw new AppError(409, 'NOT_REFUNDABLE', 'Refund InstaPay payments outside the gateway');
   }
   if (charge.status !== 'succeeded' || !charge.providerRef) {
     throw new AppError(409, 'NOT_REFUNDABLE', 'Only a succeeded charge can be refunded');
@@ -3509,6 +3801,108 @@ export async function refundCharge(args: {
   }
 }
 
+/**
+ * Reverse an approved InstaPay ADD-ON purchase (money-abuse audit P5): the receipt was a mistake or a fake. Super admin
+ * only (route). The money goes back OUTSIDE the gateway (InstaPay is push-only), so this records it and ends the
+ * entitlement: a `refund` ledger row (provider `instapay`, key `addon-reverse:<id>`, once) settles through the same
+ * transition a gateway refund uses, which flips the payment to `refunded` (the term ends AT ONCE: entitlement reads only
+ * succeeded rows), revokes grants and emits `addon_granted` (drops the feature cache and the public store payload).
+ * A replay returns the first reversal; nothing is ever reversed twice.
+ */
+export async function reverseInstapayAddonPayment(args: {
+  eventId: string;
+  reason: string;
+  actorId: string;
+}): Promise<{ refundEventId: string; duplicate: boolean }> {
+  const storeId = await getEntityStoreId('billing_event', args.eventId);
+  const charge = storeId
+    ? await withStore(storeId, tx =>
+        tx.billingEvent.findUnique({ where: { id: args.eventId, storeId } })
+      )
+    : null;
+  if (!charge || !storeId) throw new AppError(404, 'NOT_FOUND', 'No such charge');
+  if (charge.type !== 'upgrade' || !isAddonRow(charge) || charge.provider !== 'instapay')
+    throw new AppError(
+      409,
+      'NOT_AN_INSTAPAY_ADDON',
+      'Only an InstaPay add-on payment can be reversed here'
+    );
+  const key = `addon-reverse:${charge.id}`;
+  const existing = await withStore(storeId, tx =>
+    tx.billingEvent.findFirst({
+      where: { storeId, idempotencyKey: key },
+      select: { id: true, status: true },
+    })
+  );
+  if (existing) {
+    // D1 has no interactive transaction: the refund row and its settlement are two steps. A run interrupted between them
+    // leaves a PENDING row, and answering "duplicate" for it would leave the purchase unrefunded and the add-on on while the
+    // admin was told it was reversed. So a still-pending row is settled now, and so is a `succeeded` refund whose charge was
+    // not flipped yet (every settlement step is compare-and-set, so a repeat only completes what is missing).
+    if (
+      existing.status === 'pending' ||
+      (existing.status === 'succeeded' && charge.status === 'succeeded')
+    ) {
+      await settleAddonReversal(storeId, existing.id, args);
+      return { refundEventId: existing.id, duplicate: false };
+    }
+    return { refundEventId: existing.id, duplicate: true };
+  }
+  if (charge.status !== 'succeeded')
+    throw new AppError(409, 'NOT_REVERSIBLE', 'Only a succeeded payment can be reversed');
+  const refundId = await claimEvent({
+    storeId,
+    subscriptionId: charge.subscriptionId,
+    type: 'refund',
+    planCode: charge.planCode,
+    amountMinor: charge.amountMinor,
+    provider: 'instapay',
+    idempotencyKey: key,
+    relatedEventId: charge.id,
+  });
+  if (!refundId) {
+    // lost the claim race: the winner is (or was) settling; finish a pending row instead of reporting a bare duplicate
+    const raced = await withStore(storeId, tx =>
+      tx.billingEvent.findFirst({
+        where: { storeId, idempotencyKey: key },
+        select: { id: true, status: true },
+      })
+    );
+    if (
+      raced?.status === 'pending' ||
+      (raced?.status === 'succeeded' && charge.status === 'succeeded')
+    )
+      await settleAddonReversal(storeId, raced.id, args);
+    return { refundEventId: raced?.id ?? '', duplicate: true };
+  }
+  await settleAddonReversal(storeId, refundId, args);
+  return { refundEventId: refundId, duplicate: false };
+}
+
+/** Settle the pending outside-the-gateway refund row of an InstaPay add-on reversal (guarded on pending, safe to repeat). */
+async function settleAddonReversal(
+  storeId: string,
+  refundId: string,
+  args: { reason: string; actorId: string }
+): Promise<void> {
+  const effects: BillingEffect[] = [];
+  await withStore(storeId, async tx => {
+    await tx.billingEvent.updateMany({
+      where: { id: refundId, storeId, status: 'pending' },
+      data: {
+        raw: {
+          outsideGateway: true,
+          reason: args.reason.slice(0, 500),
+          actorId: args.actorId,
+        } as Prisma.InputJsonValue,
+      },
+    });
+    await settleRefundInTx(tx, storeId, refundId, true, undefined, effects, true);
+  });
+  await runBillingEffects(effects);
+  await restoreRevokedGrants().catch(() => undefined);
+}
+
 // ───────────────────────────── read models (UI) ───────────────────────────
 
 const PUBLIC_FIELDS = {
@@ -3531,7 +3925,11 @@ const PUBLIC_FIELDS = {
 export async function listStoreCharges(storeId: string, limit = 50) {
   const rows = await withStore(storeId, tx =>
     tx.billingEvent.findMany({
-      where: { storeId },
+      // the append-only cancel / resume rows are bookkeeping, not charges
+      where: {
+        storeId,
+        OR: [{ planCode: null }, { NOT: { planCode: { startsWith: ADDON_MARKER_PREFIX } } }],
+      },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(limit, 1), 200),
       select: PUBLIC_FIELDS,
@@ -3693,6 +4091,45 @@ export function nextChargeOf(
   return { at, planCode, amountMinor: charge.totalMinor, vat: ledgerVat(charge).vat };
 }
 
+type TermBasis = 'paid' | 'assigned' | 'comped' | 'trial';
+
+/**
+ * What the current term rests on (B2). `comped`/`trial` come from the status. Otherwise the term is `paid` when a
+ * succeeded payment naming a catalogue plan (checkout, renewal, upgrade, manual payment; an add-on purchase or a row
+ * with no plan never counts) was made
+ * since the current period started (one day of slack), else `assigned`: a super admin set the plan with no payment.
+ */
+// pq-allow(unused-export): test seam, imported by tests/integration/subscription-billing.test.ts
+export async function termBasisOf(
+  storeId: string,
+  sub: { status: string; planCode: string; currentPeriodStart: Date | null },
+  /** The plan catalogue's codes (the caller already read the plans). */
+  planCodes: string[]
+): Promise<TermBasis | null> {
+  if (sub.status === 'comped' || isGrantedPlan(sub.planCode)) return 'comped';
+  if (sub.status === 'trialing') return 'trial';
+  if (sub.status === 'canceled' || sub.planCode === FREE_PLAN_CODE) return null;
+  const since = sub.currentPeriodStart
+    ? new Date(sub.currentPeriodStart.getTime() - 86_400_000)
+    : new Date(0);
+  // A plan payment names a real plan: `planCode IN (the plan catalogue)` excludes add-on purchases (`addon:<sku>`) and
+  // rows with no plan in the WHERE, so no cap on add-on rows can push the plan payment out (money review of #896).
+  const paid = await withStore(storeId, tx =>
+    tx.billingEvent.findFirst({
+      where: {
+        storeId,
+        status: 'succeeded',
+        amountMinor: { gt: 0 },
+        type: { in: ['checkout', 'renewal', 'upgrade', 'manual_payment'] },
+        planCode: { in: planCodes },
+        createdAt: { gte: since },
+      },
+      select: { id: true },
+    })
+  );
+  return paid ? 'paid' : 'assigned';
+}
+
 /** Billing-cycle facts the merchant Billing page needs beyond the entitlements. */
 export async function getSubscriptionBillingState(storeId: string) {
   const sub = await loadSub(storeId);
@@ -3732,7 +4169,20 @@ export async function getSubscriptionBillingState(storeId: string) {
   const payQuote = pendingInterval ? nextChargeOf(sub, plans, vat, pendingInterval) : next;
   const now = Date.now();
   const daysLeft = next ? Math.ceil((next.at.getTime() - now) / 86_400_000) : null;
+  const termBasis = sub
+    ? await termBasisOf(
+        storeId,
+        sub,
+        plans.map(p => p.code)
+      )
+    : null;
   const handle = instapayHandle();
+  // QA-123 (b): a pending downgrade is paid from 7 days before the period ends; until then no amount / payee is shown.
+  const notDue = await paymentNotDueYet(
+    sub,
+    { planCode: next?.planCode ?? sub?.planCode ?? '', amountMinor: next?.amountMinor ?? null },
+    new Date(now)
+  );
   const support = supportContact();
   return {
     billingInterval: sub?.billingInterval ?? 'monthly',
@@ -3747,15 +4197,26 @@ export async function getSubscriptionBillingState(storeId: string) {
     /** InstaPay instructions; `handle` null = InstaPay not offered (not configured). */
     instapay: {
       available: !!handle,
-      handle,
+      /** A pending downgrade not due yet: payee, amount and QR are withheld (QA-123). */
+      notDue,
+      handle: notDue ? null : handle,
+      /** The same account's mobile (EBDA_INSTAPAY_MOBILE); null = none configured. */
+      mobile: notDue ? null : instapayMobile(),
       reference: sub?.paymentReference ?? null,
-      amountMinor: payQuote?.amountMinor ?? null,
+      amountMinor: notDue ? null : (payQuote?.amountMinor ?? null),
       /** Ebda VAT inside the amount + Ebda's TRN/legal name; null = no VAT line. */
-      vat: payQuote?.vat ?? null,
+      vat: notDue ? null : (payQuote?.vat ?? null),
       /** Ebda's InstaPay QR image (EBDA_INSTAPAY_QR_URL); null = no QR shown. */
-      qrUrl: handle ? instapayQrUrl() : null,
+      qrUrl: handle && !notDue ? instapayQrUrl() : null,
       pendingClaims,
     },
+    /**
+     * B2: true while the next payment is inside the reminder window (REMINDER_OFFSETS, 7 days) or past due. Outside it
+     * the screen says "renews on", never "payment due" or "returns to free" (a year-long term showed both a year early).
+     */
+    inRenewalWindow: daysLeft !== null && daysLeft <= Math.max(...REMINDER_OFFSETS),
+    /** What the CURRENT term rests on: paid, assigned by Ebda Store (no payment), comped, trial; null = none. */
+    termBasis,
     /** Banner input: the next due date when it is within 7 days (or already past). */
     dueSoon:
       next && daysLeft !== null && daysLeft <= 7

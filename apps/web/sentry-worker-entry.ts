@@ -47,6 +47,7 @@ import {
   scrubSentryEvent,
 } from '@ebda/shared';
 import { companyHostRoute } from './company-host-route';
+import { legacyStoreRedirectStatus, legacyStoreRedirectTarget } from '@ebda/shared';
 import { edgeLocaleRedirect, type RedirectCache } from './locale-redirect-edge';
 import { DEMO_EDGE_API_URL, isDemoStoreHost, serveDemoEdge } from './demo-edge-cache';
 import { edgeBuildId } from './edge-build-id';
@@ -57,6 +58,7 @@ import {
   storeVerdict,
   type R2Like,
 } from './store-edge-cache';
+import { withHostSecurityHeaders } from './host-security-headers';
 import { installApiFetchForwarding, withClientAddress } from './ssr-client-address';
 
 // Ruling RL-SSR-IP-6: server-side fetches to the API carry the shopper's signed address (ssr-client-address.ts).
@@ -75,6 +77,8 @@ interface WorkerEnv {
   STOREFRONT_HTML_EDGE_HOSTS?: string;
   /** One-step off switch (Ruling STORE-EDGE-2): the Worker secret `1` turns the store HTML edge cache off at once. */
   STOREFRONT_HTML_EDGE_OFF?: string;
+  /** Ruling DOMAINS-1: `true` = a free store host under a non-canonical suffix 301s to the canonical one. Default off. */
+  LEGACY_STORE_HOST_REDIRECT?: string;
   /** The OpenNext incremental-cache bucket; the purge epochs live under `html-epoch/`. */
   NEXT_INC_CACHE_R2_BUCKET?: R2Like;
   /** Shared with the API (cache purges); also signs the shopper address forwarded to the API (Ruling RL-SSR-IP-6). */
@@ -116,9 +120,11 @@ function warnNoBuildId(): void {
  */
 const baseHandler = {
   fetch(request: Request, env: WorkerEnv, ctx: unknown): Promise<Response> {
+    // Ruling HSTS-HOST-CLASS-1: the LAST layer on every response this Worker returns (pages, redirects, route handlers,
+    // 404s, health, the company proxy), so the HSTS value is the host-class one and appears once.
     return withClientAddress(request, env.REVALIDATE_SECRET, () =>
       handleRequest(request, env, ctx)
-    );
+    ).then(res => withHostSecurityHeaders(res, request.url));
   },
 };
 
@@ -134,6 +140,26 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
     // `new Request(url, request)` copies method/headers/body; the outbound
     // Host is derived from the proxy origin so Pages serves the company site.
     return fetch(new Request(route.origin + pathname + search, request));
+  }
+  // A free store host on the OLD base domain (flag-gated, GET/HEAD, never machine paths): 301 to the canonical host before
+  // any render or edge-cache read (Ruling DOMAINS-1).
+  const legacyStatus = legacyStoreRedirectStatus(env as Record<string, string | undefined>);
+  const legacy = legacyStoreRedirectTarget({
+    host: hostname,
+    pathname,
+    search,
+    method: request.method,
+    enabled: legacyStatus !== null,
+  });
+  if (legacy) {
+    // 302 (`LEGACY_STORE_HOST_REDIRECT=temporary`, week one) is not cached by browsers; 301 (`true`) is permanent.
+    return new Response(null, {
+      status: legacyStatus ?? 301,
+      headers: {
+        location: legacy,
+        'cache-control': legacyStatus === 302 ? 'no-store' : 'public, max-age=3600',
+      },
+    });
   }
   // An old unprefixed URL of a locale-path store: an empty-body redirect here, never a render (Ruling
   // LOCALE-REDIRECT-EDGE-1). Null = undecidable, Next handles it exactly as before.

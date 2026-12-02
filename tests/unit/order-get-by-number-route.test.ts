@@ -29,6 +29,8 @@ vi.mock('@api/middleware/feature-gate', () => ({
   requireFeature: () => (_req: any, _res: any, next: any) => next(),
 }));
 vi.mock('@api/middleware/security', () => ({
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   auditLog: vi.fn().mockResolvedValue(undefined),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
 }));
@@ -81,13 +83,13 @@ describe('GET /orders/:id accepts the order number', () => {
   it('a UUID resolves by id', async () => {
     const res = await request(await app()).get(`/api/v1/stores/${STORE}/orders/${ORDER_ID}`);
     expect(res.status).toBe(200);
-    expect(h.getById).toHaveBeenCalledWith(STORE, ORDER_ID);
+    expect(h.getById).toHaveBeenCalledWith(STORE, ORDER_ID, { withReceiptState: true });
     expect(h.getByOrderNumber).not.toHaveBeenCalled();
   });
   it('an order number resolves by number, scoped to the store', async () => {
     const res = await request(await app()).get(`/api/v1/stores/${STORE}/orders/EB-1234`);
     expect(res.status).toBe(200);
-    expect(h.getByOrderNumber).toHaveBeenCalledWith(STORE, 'EB-1234');
+    expect(h.getByOrderNumber).toHaveBeenCalledWith(STORE, 'EB-1234', { withReceiptState: true });
     expect(h.getById).not.toHaveBeenCalled();
   });
 });

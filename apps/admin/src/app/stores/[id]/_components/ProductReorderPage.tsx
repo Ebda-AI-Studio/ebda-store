@@ -21,6 +21,7 @@ import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { Button } from '@/components/ui/Button';
 import { useLocale } from 'next-intl';
 import { AdminLayout } from '../../../../components/AdminLayout';
@@ -82,6 +83,7 @@ export function ProductReorderPage({
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isDirty, setIsDirty] = useState(false);
+  useUnsavedChangesGuard(isDirty);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { success: toastSuccess, error: showError } = useToast();

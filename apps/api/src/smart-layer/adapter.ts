@@ -14,9 +14,11 @@ import {
   type ToolSpec,
   type TurnCtx,
 } from '@ebda/shared/smart-layer';
+import { storeHost } from '@ebda/shared';
 import { cfBindings } from '../cf/bindings';
 import { storeDb, storeSmartLayer } from '../lib/repo-factory';
 import { planService } from '../services/plan.service';
+import { guardAssistantAi } from './ai-guard';
 import { storeControls } from './controls';
 import { storeHandoff } from './handoff';
 import {
@@ -56,7 +58,9 @@ export type StoreAdapterDeps = {
   corpus?: HelpCorpus;
   registry?: RegistryView;
   ai?: AiBinding;
-  tools?: Partial<Pick<ToolDeps, 'read' | 'plans' | 'setupGuide'>>;
+  /** The turn's language from the merchant's question (`questionLocale`); the model guard answers and validates in it. */
+  locale?: 'ar' | 'en';
+  tools?: Partial<Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates'>>;
   /** Test seam: replaces the write tools (production never sets it). */
   changeTools?: ToolSpec[];
   quota?: Parameters<typeof storeQuota>[1];
@@ -135,7 +139,7 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
         select: { slug: true, domain: true, domainStatus: true },
       });
       return [
-        ...(row?.slug ? [`${row.slug}.ebda.app`] : []),
+        ...(row?.slug ? [storeHost(row.slug)] : []),
         ...(row?.domain && row.domainStatus === 'active' ? [row.domain] : []),
       ];
     },
@@ -149,12 +153,18 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
     },
     handoff: storeHandoff(),
     secureScreen: kind => SECURE[kind] ?? null,
-    ai: d.ai ??
-      (cfBindings()?.AI as unknown as AiBinding | undefined) ?? {
-        run: async () => {
-          throw new Error('no AI binding');
+    // Every engine model call goes through the guard (explicit reasoning effort + token floor + one changed retry on an empty reply): ai-guard.ts.
+    ai: guardAssistantAi(
+      d.ai ??
+        (cfBindings()?.AI as unknown as AiBinding | undefined) ?? {
+          run: async () => {
+            throw new Error('no AI binding');
+          },
         },
-      },
+      undefined,
+      undefined,
+      d.locale
+    ),
     models: resolveModels(),
     storage,
   };

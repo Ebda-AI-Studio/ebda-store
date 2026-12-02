@@ -1,3 +1,4 @@
+import { createForgotPasswordClock } from '../lib/min-response-time';
 import { revokeForAccount } from '../lib/wa/consent';
 import { Router, Request, Response, NextFunction, CookieOptions } from 'express';
 import { z } from 'zod/v3';
@@ -13,6 +14,8 @@ import {
   isCrossSiteAdminRequest,
 } from '../middleware/auth';
 import { guestProbe } from '../middleware/guest-probe';
+import { assertRecentLogin } from '../middleware/require-mfa';
+import { profilePhoneNeedsStepUp } from '../lib/step-up';
 import { isAccountsToken, verifyAccountsToken } from '../lib/accounts-token';
 import {
   customerTokenMatchesRequestStore,
@@ -31,6 +34,7 @@ import {
 } from '../services/auth.service';
 import {
   authLimiter,
+  adminReadLimiter,
   refreshLimiter,
   refreshIpLimiter,
   resetEmailLimiter,
@@ -41,16 +45,20 @@ import {
   auditLog,
   generateCsrfToken,
   verifyRefreshJwt,
+  exportLimiter,
 } from '../middleware/security';
 import { isPlatformOrigin } from '../lib/cors-cache';
 import { redis } from '../services/redis.service';
 import { resolvePublicStoreId } from '../utils/store-helpers';
 import { customerAuthRoute } from '../lib/customer-auth';
+import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { AppError } from '../middleware/error-handler';
 import { maskEmail } from '../lib/pii-mask';
 import logger from '../lib/logger';
+import { cfWaitUntil } from '../cf/bindings';
 import { passwordSchema } from '../services/merchant-signup.service';
 import { assertNotDemoStore } from '../services/plan-limit.service';
+import { WalletService } from '../services/wallet.service';
 import { closeNonCustomerAccount } from '../services/account-closure.service';
 import { closureDeps } from '../services/account-closure.wiring';
 import {
@@ -58,7 +66,8 @@ import {
   OWNER_HAS_BILLED_STORE_MESSAGE_AR,
 } from '../services/account-closure-guard';
 
-import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED } from '@ebda/shared';
+import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED, phoneBlankClearsSchema } from '@ebda/shared';
+import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 const router = Router();
 
 // LAUNCH-RL: IP-wide bucket in front of the per-IP+email authLimiter (email rotation cannot bypass it).
@@ -983,8 +992,9 @@ router.delete(
 
       // An identity-service account is deactivated THERE first (every session and refresh dies, sign-in is refused); if that
       // fails nothing has changed and the request fails.
-      if (req.user!.role !== 'customer' && (await isIdentityManagedUser(userId)))
-        await setAccountStatus(userId, 'inactive', 'self-delete');
+      const identityManaged =
+        req.user!.role !== 'customer' && (await isIdentityManagedUser(userId));
+      if (identityManaged) await setAccountStatus(userId, 'inactive', 'self-delete');
 
       // N-9: a customer served by the StoreDO is deactivated there (soft-delete + immediate revocation in one section).
       const delRoute = await customerAuthRoute(req.user!.storeId, { write: true });
@@ -992,6 +1002,26 @@ router.delete(
         // one DO section + a cache push that must land (a swallowed Redis failure left the access token alive: review 8a)
         const { phone } = await AuthService.softDeleteCustomer(userId, delRoute.client.storeId);
         await revokeForAccount(delRoute.client.storeId, userId, phone);
+        await auditLog({
+          action: 'user.account.deleted',
+          userId,
+          resourceType: 'user',
+          resourceId: userId,
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+        clearSessionCookies(res);
+        res.json({ success: true, data: { message: 'Account deleted successfully' } });
+        return;
+      }
+
+      // The deployed Worker has no Postgres `users` row to soft-delete: for a merchant / staff / super-admin account the identity
+      // account (set inactive above: sign-in refused, every session and refresh dead) IS the closure, and the store-less account
+      // has no store consent to revoke (the WA-CONSENT-1 step below needs `users.store_id`). Nothing is attempted after the one
+      // step that can fail, so a failure leaves nothing half-applied and the call is retry-safe (setStatus is idempotent). An
+      // account this Worker cannot close (not identity-managed, not a DO shopper) is refused, never reported as closed.
+      if (postgresRemovedOnThisWorker()) {
+        if (!identityManaged) throw new AppError(404, 'NOT_FOUND', 'Account not found');
         await auditLog({
           action: 'user.account.deleted',
           userId,
@@ -1033,6 +1063,24 @@ router.delete(
         success: true,
         data: { message: 'Account deleted successfully' },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// GET /auth/me/closure-preview - what closing the account will cost the shopper, read from the server whatever the store's wallet
+// feature flag says (the erase forfeits a remaining balance either way, so the confirm dialog must always be able to show it).
+router.get(
+  '/me/closure-preview',
+  authenticate,
+  adminReadLimiter,
+  rejectAdminOnMerchantOrigin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { userId, storeId } = req.user!;
+      const walletBalance = storeId ? await WalletService.getBalance(storeId, userId) : 0;
+      res.json({ success: true, data: { walletBalance } });
     } catch (error) {
       next(error);
     }
@@ -1138,6 +1186,7 @@ router.get(
   '/me/export',
   authenticate,
   rejectAdminOnMerchantOrigin,
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.userId;
@@ -1184,10 +1233,23 @@ router.put(
           z.string().min(1, 'First name is required').optional()
         ),
         lastName: z.string().optional(),
-        phone: z.string().optional(),
+        // '' removes the number (the old contract): AuthService.updateProfile then revokes the consent tied to it.
+        phone: phoneBlankClearsSchema.optional(),
       });
 
-      const data = updateSchema.parse(req.body);
+      // A legacy phone that no longer meets the rule, sent back unchanged with a name-only edit, is not a phone change.
+      const body = await omitUnchangedLegacyPhones(req.body, ['phone'], () =>
+        AuthService.getProfile(req.user!.userId, { storeId: req.user!.storeId })
+      );
+      const data = updateSchema.parse(body);
+      // Protected identifier: a merchant / staff / admin session (identity token, `auth_time`) must have signed in recently to
+      // set, change or clear the phone; a name-only edit stays free. Shoppers (role customer) sign in on their store, not here.
+      if (data.phone !== undefined && req.user!.role !== 'customer') {
+        const current = await AuthService.getProfile(req.user!.userId, {
+          storeId: req.user!.storeId,
+        });
+        if (profilePhoneNeedsStepUp(data.phone, current.phone)) assertRecentLogin(req);
+      }
       const user = await AuthService.updateProfile(req.user!.userId, data, {
         storeId: req.user!.storeId,
       });
@@ -1239,9 +1301,13 @@ router.post(
   }
 );
 
+const forgotPasswordClock = createForgotPasswordClock(logger);
+
 // POST /auth/forgot-password
 router.post(
   '/forgot-password',
+  // register row 765: the response clock starts before the limiters (see lib/min-response-time.ts)
+  forgotPasswordClock.start,
   authIpAllLimiter,
   authLimiter,
   // S5-3: a dedicated, tighter, email-scoped budget stacked in front of
@@ -1264,6 +1330,8 @@ router.post(
         next(error);
         return;
       }
+      // Row 765: held to the floor like every other generic answer (a store id the guard cannot resolve must not answer faster).
+      await forgotPasswordClock.hold(res);
       res.json({
         success: true,
         data: { message: 'If an account exists with this email, a reset link has been sent.' },
@@ -1299,13 +1367,8 @@ router.post(
         // Always return success to prevent email enumeration
         const scope =
           typeof storeId === 'string' ? storeId : ((await resolvePublicStoreId(req)) ?? null);
-        const found = await AuthService.requestPasswordReset(parsed.data.email, scope);
-        // Audit only when a link was actually issued: the row is internal (the
-        // response below is identical either way), and logging every probe for
-        // an unknown address would turn the audit trail into a spray log. The
-        // address is masked; the user id is what an investigation joins on.
-        if (found) {
-          await auditLog({
+        const auditIssued = (found: { userId: string }) =>
+          auditLog({
             action: 'auth.password_reset.requested',
             userId: found.userId,
             resourceType: 'user',
@@ -1315,15 +1378,33 @@ router.post(
             ip: req.ip,
             userAgent: req.headers['user-agent'],
           });
+        // DO store: the service answers null at once and runs the audit itself (`auditIssued`) after the response.
+        const found = await AuthService.requestPasswordReset(parsed.data.email, scope, auditIssued);
+        // Audit only when a link was actually issued: the row is internal (the
+        // response below is identical either way), and logging every probe for
+        // an unknown address would turn the audit trail into a spray log. The
+        // address is masked; the user id is what an investigation joins on.
+        if (found) {
+          // NOT awaited (register row 765): the audit insert is a D1 write only the found-account path makes, so awaiting it made the
+          // answer slower for an address that has an account, a timing oracle behind the identical body. It runs after the response
+          // (Workers: ctx.waitUntil), and a failure is logged, never surfaced.
+          cfWaitUntil(
+            (async () => auditIssued(found))().catch(err =>
+              logger.warn({ err, userId: found.userId }, 'password-reset audit row failed')
+            )
+          );
         }
       }
 
+      // Row 765: hold the generic answer until the fixed floor, found or not (the account-dependent work differs).
+      await forgotPasswordClock.hold(res);
       res.json({
         success: true,
         data: { message: 'If an account exists with this email, a reset link has been sent.' },
       });
     } catch {
       // Still return success to prevent enumeration
+      await forgotPasswordClock.hold(res);
       res.json({
         success: true,
         data: { message: 'If an account exists with this email, a reset link has been sent.' },

@@ -23,6 +23,26 @@ describe('marketing redirects and hash forward (P1-9, P1-10, P1-12)', () => {
   });
 });
 
+describe('marketing _redirects stays within the Cloudflare dynamic-rule limit', () => {
+  // Cloudflare counts every rule from the first splat/placeholder rule onward against the 100 dynamic limit;
+  // the 2026-11-30 deploy of #1164 failed with 163. Dynamic rules must stay at the end of the file.
+  const rules = read('marketing/public/_redirects')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l && !l.startsWith('#'));
+  const isDynamic = (l: string) => /[*:]/.test(l.split(/\s+/)[0] ?? '');
+  it('no static rule follows a dynamic rule', () => {
+    const firstDynamic = rules.findIndex(isDynamic);
+    expect(firstDynamic).toBeGreaterThan(-1);
+    expect(rules.slice(firstDynamic).filter(l => !isDynamic(l))).toEqual([]);
+  });
+  it('at most 100 rules from the first dynamic rule onward, and the /ar/* catch-all is last', () => {
+    const firstDynamic = rules.findIndex(isDynamic);
+    expect(rules.length - firstDynamic).toBeLessThanOrEqual(100);
+    expect(rules[rules.length - 1]?.split(/\s+/)[0]).toBe('/ar/*');
+  });
+});
+
 describe('help appPath targets exist (P0-2)', () => {
   it('account-security points at an admin route that exists', () => {
     for (const l of ['en', 'ar']) {

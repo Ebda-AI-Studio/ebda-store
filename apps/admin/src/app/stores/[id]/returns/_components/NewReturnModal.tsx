@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 import { useEffect, useState } from 'react';
 import { Modal, useToast } from '@ebda/ui';
@@ -57,6 +58,9 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [attemptKey, setAttemptKey] = useState(() => crypto.randomUUID());
+  // The open-effect resets the fields after the first open render: arm the guard once that reset landed.
+  const [armed, setArmed] = useState(false);
+  useInlineFormGuard(open && armed, { term, orderId: order?.id ?? null, reason });
 
   const { quote, loading, errorCode } = useOrderRefundQuote(storeId, order?.id ?? null, sel);
   useEffect(() => {
@@ -64,7 +68,10 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
   }, [quote, sel]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setArmed(false);
+      return;
+    }
     setTerm('');
     setFound(null);
     setOrder(null);
@@ -72,6 +79,7 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
     setReason('');
     setFailure(null);
     setAttemptKey(crypto.randomUUID());
+    setArmed(true);
   }, [open]);
 
   const search = async () => {
