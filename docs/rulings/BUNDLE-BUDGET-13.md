@@ -1,0 +1,13 @@
+# BUNDLE-BUDGET-13
+
+> Section: "Worker dry-run (api)" for InstaPay auto-confirm of subscription payments (2026-12-02)
+
+**Ruling BUNDLE-BUDGET-13 - InstaPay auto-confirm (store#765) adds 53,532 B raw to `worker.js` on purpose; the raw ceiling moves 8,600,000 -> 8,700,000 B; the gzip ceiling (2,350,000 B) and startup CPU are unchanged.**
+
+Measured (`cd apps/api && npm run cf:dry-run && ls -l dist-cf/worker.js`, 2026-12-02, both builds after `cf:gen-route-table`): `origin/main` 8,566,421 B raw; this branch 8,619,953 B raw (+53,532 B). Before the raise, main had 33,579 B of headroom under 8,600,000 B and the change failed CI's `Worker dry-run (api)` with `bundle size 8618163 B is over the budget of 8600000 B`.
+
+Why a ceiling raise and not a lazy module (the exceljs / pdf-lib / barcode-masks route of BUNDLE-BUDGET-7, -10 and the barcode design note): the cold code of the capability (the revert, the daily digest, the history backfill and the admin list) is about 430 of the decision service's 1,394 lines, roughly 6-7 KB of output, against the 19,953 B that had to go. A Worker module cannot import the main bundle's internals (the store scope, the platform router, `cfBindings`, the request-scoped `AsyncLocalStorage` stores), so a cold module would either duplicate those singletons, which breaks them, or take every dependency by injection, which is a rewrite of money code. Moving the whole service out would save about 21.5 KB and is the hot path. This is a one-time cost for a new money capability that ships OFF.
+
+What did not change: the gzip ceiling and startup CPU. The capability imports nothing at module scope that runs work; the relative PR gate (PR vs main in the same job) stays the CPU check.
+
+Cost if wrong: a looser ceiling lets the next feature walk further toward the 10 MB platform limit unnoticed; mitigated because the gate is still relative for startup, the gzip ceiling did not move, and the new ceiling is 80,047 B above the measured value (8,700,000 - 8,619,953).

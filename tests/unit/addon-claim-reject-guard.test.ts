@@ -56,6 +56,9 @@ vi.mock('@ebda/database', () => ({
         },
       },
       instapayReceipt: { findFirst: async () => null },
+      // the reject refuses a claim whose payment is already recorded: none here
+      billingEvent: { findFirst: async () => null },
+      instapayAutoConfirmation: { findFirst: async () => null },
     }),
 }));
 

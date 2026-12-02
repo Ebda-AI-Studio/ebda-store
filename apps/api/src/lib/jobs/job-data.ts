@@ -24,6 +24,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   // storefront cache purge by store id over the service binding: no store table is read (#663)
   'storefront-order-purge',
   'billing-renewal-daily',
+  // INSTAPAY-AUTO-1: reads/stamps the platform auto-confirmation rows only and talks to the brain; no store data to move
+  'instapay-auto-digest',
   // platform billing rows only (the paid add-on terms in the ledger); no store table is opened
   'addon-overlap-reconcile',
   // reads the webhook inbox (a platform table) and re-sends events; it never opens a store table (Ruling CF-JOBS-4)
@@ -71,6 +73,7 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'order-auto-cancel-unpaid',
   'instapay-expiry',
   'instapay-receipt-extract',
+  'instapay-auto-confirm',
   'accounting-post-order-journal',
   'accounting-post-refund-journal',
   'accounting-daily-close',
