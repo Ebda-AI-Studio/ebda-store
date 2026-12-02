@@ -438,6 +438,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
       [orderId]
     );
     const allocations: Allocation[] = []; // WAREHOUSE-ROUTE-1
+    const overrideShortSkus: Array<{ productId: string; variantId: string | null }> = [];
     for (const row of itemRows) {
       const productId = row.product_id as string;
       const variantId = (row.variant_id as string | null) ?? null;
@@ -449,10 +450,9 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
       if (!p || !p.track_inventory) continue; // an untracked line has no stock to take or give back
       const move = (n: number) =>
         variantId ? decrementVariant(db, variantId, n) : decrementProduct(db, productId, n);
-      // Ruling WAREHOUSE-ROUTE-2: a reasoned stock override skips routing (routing never refuses, but an override reconciles instead);
-      // no allocation is written, so a cancel gives back like a pre-routing order (aggregate + reconcile to the default)
-      const route =
-        input.overrideStock === true ? null : planRoute(db, storeId, productId, variantId, qty);
+      // Ruling WAREHOUSE-ROUTE-2: routing never refuses, and an override does not switch it off: a line that is fully in stock is
+      // routed exactly like a non-overridden one. Only a SHORT line (taken clamped below) skips its allocation and is reconciled.
+      const route = planRoute(db, storeId, productId, variantId, qty);
       const full = move(qty);
       if (full.ok && route)
         allocations.push(
@@ -501,26 +501,16 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
           reference: orderId,
           reason: taken === qty ? 'Sold via phone order' : 'Sold via phone order (stock override)',
         });
+      // the clamped take is not routed, so this SKU's shadow is brought to the aggregate below
+      overrideShortSkus.push({ productId, variantId });
       if (taken < qty) {
         shortages.push({ productId, variantId, requested: qty, available: taken });
         notTaken.push({ orderItemId: row.id as string, quantity: qty - taken });
       }
     }
-    // WAREHOUSE-ROUTE-2: an override took the aggregate without routing; bring each tracked SKU's shadow to it now
-    if (input.overrideStock === true)
-      for (const row of itemRows) {
-        const tracked = db.all(
-          'SELECT track_inventory FROM products WHERE id = ? AND store_id = ?',
-          [row.product_id as string, storeId]
-        )[0]?.track_inventory;
-        if (tracked)
-          reconcileOverrideSku(
-            db,
-            storeId,
-            row.product_id as string,
-            (row.variant_id as string | null) ?? null
-          );
-      }
+    // WAREHOUSE-ROUTE-2: only the SKUs an override took without routing are reconciled; routed lines already moved their warehouse rows
+    for (const sku of overrideShortSkus)
+      reconcileOverrideSku(db, storeId, sku.productId, sku.variantId);
     if (shortages.length > 0 && input.overrideStock !== true)
       throw new MoneyError('INSUFFICIENT_STOCK', 'not enough stock for this order', 422, {
         shortages,

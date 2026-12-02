@@ -1,5 +1,6 @@
 'use client';
 
+import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import type { OrderDetail, WarehouseAllocation } from './types';
 
@@ -12,13 +13,21 @@ export function WarehouseCard({ order }: WarehouseCardProps) {
   const t = useT('orders.detail');
   const rows = order.warehouseAllocations ?? [];
   if (rows.length === 0) return null;
-  const name = (productId: string) =>
-    order.items?.find(i => i.productId === productId)?.productName ?? productId;
+  const locale = useLocale();
+  // One line = one product (+ its variant): name both, so two variants of one product are told apart.
+  const name = (r: WarehouseAllocation) => {
+    const item =
+      order.items?.find(i => r.orderItemId && i.id === r.orderItemId) ??
+      order.items?.find(i => i.productId === r.productId);
+    if (!item) return r.productId;
+    const variant = locale === 'ar' ? (item.variantNameAr ?? item.variantName) : item.variantName;
+    return variant ? `${item.productName} · ${variant}` : item.productName;
+  };
   // Ruling WAREHOUSE-ROUTE-3: one line can ship from several warehouses; show it once with every warehouse and its quantity
-  const lines = new Map<string, { productId: string; parts: WarehouseAllocation[] }>();
+  const lines = new Map<string, { first: WarehouseAllocation; parts: WarehouseAllocation[] }>();
   for (const r of rows) {
     const key = r.orderItemId ?? `${r.productId}:${r.variantId ?? ''}`;
-    const line = lines.get(key) ?? { productId: r.productId, parts: [] };
+    const line = lines.get(key) ?? { first: r, parts: [] };
     line.parts.push(r);
     lines.set(key, line);
   }
@@ -31,8 +40,12 @@ export function WarehouseCard({ order }: WarehouseCardProps) {
       <ul className="space-y-1.5 text-sm">
         {grouped.map((l, i) => (
           <li key={i} className="flex items-center justify-between gap-3">
-            <span className="truncate text-foreground">{name(l.productId)}</span>
-            <span className="shrink-0 text-muted-foreground" data-testid="warehouse-split">
+            <span className="truncate text-foreground">{name(l.first)}</span>
+            <span
+              className="shrink-0 text-muted-foreground"
+              dir="ltr"
+              data-testid="warehouse-split"
+            >
               {l.parts.map(r => `${r.warehouseCode} x${r.quantity}`).join(', ')}
             </span>
           </li>

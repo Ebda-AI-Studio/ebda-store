@@ -6,6 +6,7 @@ import { placeOrder, type CheckoutInput } from '../src/do/checkout';
 import { placeAdminOrder } from '../src/do/admin-order';
 import { cancelOrder } from '../src/do/refund';
 import { releaseToWarehouses } from '../src/do/warehouse-route';
+import { reconcileToAggregate } from '../src/do/stock-ops';
 import { MoneyError } from '../src/do/sync-sql';
 
 function fixture(warehouses: Array<[string, number, number]>, inventory?: number) {
@@ -156,7 +157,7 @@ describe('multi-warehouse routing on order creation', () => {
 });
 
 describe('WAREHOUSE-ROUTE-2', () => {
-  it('a reasoned phone-order stock override writes no allocation, and its cancel restores the totals', () => {
+  it('a reasoned override on a line that is fully in stock still routes it, and its cancel restores the totals', () => {
     const f = fixture([
       ['A', 1, 4],
       ['B', 5, 6],
@@ -173,11 +174,12 @@ describe('WAREHOUSE-ROUTE-2', () => {
       stockOverrideReason: 'phone deal',
     });
     expect(f.agg()).toBe(2);
-    expect(f.events('warehouse_allocated')).toBe(0);
+    // fully in stock: the override does not switch routing off (B holds 6, A the other 2: one allocation per warehouse)
+    expect(f.events('warehouse_allocated')).toBe(1);
+    expect(f.wh()).toEqual({ A: 2, B: 0 });
     cancelOrder(f.db, { storeId: 's1', orderId: o.orderId });
     expect(f.agg()).toBe(10);
-    // totals restored; the split is the reconcile's (surplus on the default warehouse), see the known gap
-    expect(Object.values(f.wh()).reduce((n, q) => n + q, 0)).toBe(10);
+    expect(f.wh()).toEqual({ A: 4, B: 6 });
   });
 
   it('an override order reconciles the warehouse rows at creation: shadow sum == total stock right away', () => {
@@ -359,7 +361,7 @@ describe('WAREHOUSE-ROUTE-3: split lines, never refuse what the aggregate covers
     expect(f.all(`SELECT 1 FROM orders`).length).toBe(0);
   });
 
-  it('a phone order splits the same way and its cancel restores per allocation; override stays unrouted', () => {
+  it('a phone order splits the same way and its cancel restores per allocation; an override on an in-stock line routes too', () => {
     const f = split();
     const input = {
       storeId: 's1',
@@ -374,7 +376,8 @@ describe('WAREHOUSE-ROUTE-3: split lines, never refuse what the aggregate covers
     expect(f.wh()).toEqual({ A: 2, B: 1 });
     const g = split();
     placeAdminOrder(g.db, { ...input, overrideStock: true, stockOverrideReason: 'phone deal' });
-    expect(g.events('warehouse_allocated')).toBe(0);
+    expect(allocs(g)).toEqual(['Ax2', 'Bx1']);
+    expect(g.wh()).toEqual({ A: 0, B: 0 });
     expect(sum(g.wh())).toBe(g.agg());
   });
 
@@ -384,6 +387,81 @@ describe('WAREHOUSE-ROUTE-3: split lines, never refuse what the aggregate covers
     placeOrder(f.db, f.base({}, 5));
     expect(f.agg()).toBe(0);
     expect(f.wh()).toEqual({ A: 0, B: 0 });
+  });
+});
+
+describe('WAREHOUSE-ROUTE-2b: an override only changes the SHORT lines', () => {
+  const mixed = () => {
+    const f = fixture([
+      ['A', 5, 2],
+      ['B', 1, 1],
+    ]);
+    // a second tracked product with 1 unit in the default warehouse: a line of 3 is short
+    f.raw.exec(
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status, track_inventory) VALUES ('p2', 's1', 'Gadget', 'gadget', 900, 1, 'active', 1)`
+    );
+    f.raw.exec(
+      `INSERT INTO warehouse_stock (id, warehouse_id, product_id, quantity, store_id) VALUES ('ws-A-p2', 'w-A', 'p2', 1, 's1')`
+    );
+    return f;
+  };
+  const input = {
+    storeId: 's1',
+    lines: [
+      { productId: 'p1', quantity: 3 },
+      { productId: 'p2', quantity: 3 },
+    ],
+    shippingAddress: { name: 'A' },
+    actorId: 'u1',
+    overrideStock: true,
+    stockOverrideReason: 'phone deal',
+  };
+
+  it('the in-stock line is routed and allocated; the short line is taken clamped, unrouted, with the override on it alone', () => {
+    const f = mixed();
+    const o = placeAdminOrder(f.db, input);
+    expect(o.stockOverridden).toBe(true);
+    // p1 (in stock) is split across both warehouses and recorded; p2 is not in any allocation
+    expect(allocs(f)).toEqual(['Ax2', 'Bx1']);
+    const alloc = f
+      .all<{
+        metadata: string;
+      }>(`SELECT metadata FROM order_events WHERE to_status = 'warehouse_allocated'`)
+      .flatMap(
+        e => (JSON.parse(e.metadata) as { allocations: Array<{ productId: string }> }).allocations
+      );
+    expect(alloc.every(a => a.productId === 'p1')).toBe(true);
+    // the override audit row names ONLY the short line
+    const ov = f.all<{ metadata: string }>(
+      `SELECT metadata FROM order_events WHERE to_status = 'stock_override'`
+    );
+    expect(ov).toHaveLength(1);
+    const shortages = (JSON.parse(ov[0].metadata) as { shortages: Array<{ productId: string }> })
+      .shortages;
+    expect(shortages.map(s => s.productId)).toEqual(['p2']);
+  });
+});
+
+describe('WAREHOUSE-ROUTE-2c: one set of warehouses that may hold stock', () => {
+  it('a default warehouse that is inactive never receives units from the reconcile', () => {
+    const f = fixture([
+      ['A', 5, 0],
+      ['B', 1, 2],
+    ]);
+    f.raw.prepare(`UPDATE warehouses SET is_active = 0 WHERE code = 'A'`).run();
+    f.raw.prepare(`UPDATE products SET inventory = 5 WHERE id = 'p1'`).run();
+    reconcileToAggregate(f.db, 's1', 'p1', null);
+    // A is the flagged default but inactive: the 3 missing units land on the active warehouse B
+    expect(f.wh().B).toBe(5);
+    expect(f.wh().A ?? 0).toBe(0);
+  });
+
+  it('with no active warehouse the reconcile has nowhere to put units and writes nothing', () => {
+    const f = fixture([['A', 5, 0]]);
+    f.raw.prepare(`UPDATE warehouses SET is_active = 0`).run();
+    f.raw.prepare(`UPDATE products SET inventory = 5 WHERE id = 'p1'`).run();
+    expect(reconcileToAggregate(f.db, 's1', 'p1', null)).toBe(false);
+    expect(f.wh().A ?? 0).toBe(0);
   });
 });
 

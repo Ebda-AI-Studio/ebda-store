@@ -1,5 +1,5 @@
 import type { SyncSql } from './sync-sql';
-import { reconcileToAggregate, upsertWarehouseStock } from './stock-ops';
+import { activeWarehouses, reconcileToAggregate, upsertWarehouseStock } from './stock-ops';
 
 /**
  * Ruling WAREHOUSE-ROUTE-1 + 3: order creation routes each stock line to a warehouse (or, when no single one holds the whole
@@ -36,13 +36,6 @@ export interface Allocation {
 interface WarehouseRow {
   id: string;
   code: string;
-}
-
-function activeWarehouses(db: SyncSql, storeId: string): WarehouseRow[] {
-  return db.all(
-    'SELECT id, code FROM warehouses WHERE store_id = ? AND is_active = 1 ORDER BY priority DESC, code ASC',
-    [storeId]
-  ) as unknown as WarehouseRow[];
 }
 
 const rowQty = (

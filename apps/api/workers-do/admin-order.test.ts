@@ -219,6 +219,58 @@ describe('StoreDO.moneyOp createAdminOrder', () => {
     expect(await num(stub, `SELECT inventory AS n FROM products`)).toBe(6); // exactly what was taken comes back
   });
 
+  it('WAREHOUSE-ROUTE-2b: with a reasoned override, an in-stock line is still routed to a warehouse and only the short line lands in the override audit', async () => {
+    const wh = (code: string, priority: number, isDefault: number) =>
+      `INSERT INTO warehouses (id, store_id, name, code, priority, is_default) VALUES ('w-${code}', '$S', '${code}', '${code}', ${priority}, ${isDefault})`;
+    const ws = (code: string, product: string, qty: number) =>
+      `INSERT INTO warehouse_stock (id, warehouse_id, product_id, quantity, store_id) VALUES ('ws-${code}-${product}', 'w-${code}', '${product}', ${qty}, '$S')`;
+    const stub = await seed(
+      'adm-override-route',
+      [
+        wh('A', 5, 1),
+        wh('B', 1, 0),
+        ws('A', 'p1', 6),
+        ws('B', 'p1', 4),
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status, track_inventory) VALUES ('p2', '$S', 'Gadget', 'gadget', 900, 1, 'active', 1)`,
+        ws('A', 'p2', 1),
+      ].join(';;'),
+      10
+    );
+    const a = await op(
+      stub,
+      'adm-override-route',
+      'createAdminOrder',
+      admin({
+        lines: [
+          { productId: 'p1', quantity: 3 },
+          { productId: 'p2', quantity: 3 },
+        ],
+        overrideStock: true,
+        stockOverrideReason: 'phone deal',
+      })
+    );
+    expect(a.ok).toBe(true);
+    // p1 was fully in stock: routed to A (highest priority holding all 3) and recorded
+    expect(await num(stub, `SELECT quantity AS n FROM warehouse_stock WHERE id = 'ws-A-p1'`)).toBe(
+      3
+    );
+    expect(
+      await num(
+        stub,
+        `SELECT count(*) AS n FROM order_events WHERE to_status = 'warehouse_allocated'`
+      )
+    ).toBe(1);
+    // the override audit names ONLY the short line (p2)
+    const audit = await runInDurableObject(stub, (_i, s) =>
+      s.storage.sql
+        .exec(`SELECT metadata FROM order_events WHERE to_status = 'stock_override'`)
+        .toArray()
+        .map(r => JSON.parse(String(r.metadata)) as { shortages: Array<{ productId: string }> })
+    );
+    expect(audit).toHaveLength(1);
+    expect(audit[0].shortages.map(x => x.productId)).toEqual(['p2']);
+  });
+
   it('a random source that only ever repeats a taken number: a clean 503 refusal, nothing written, no 500', async () => {
     const stub = await seed('adm-ordnum-dead');
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-06T10:00:00.250Z') }); // one second for both orders

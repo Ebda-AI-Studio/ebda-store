@@ -214,19 +214,25 @@ function syncAggregate(
     );
 }
 
-/** The store's default warehouse, in the order `WarehouseService.resolveDefaultWarehouse` uses. */
+/** ONE definition of "a warehouse that may hold stock": active only, best first (priority desc, code asc). Routing and the reconcile default both read it, so an inactive warehouse never receives units. */
+export interface ActiveWarehouse {
+  id: string;
+  code: string;
+  isDefault: boolean;
+}
+export function activeWarehouses(db: SyncSql, storeId: string): ActiveWarehouse[] {
+  return db
+    .all(
+      'SELECT id, code, is_default FROM warehouses WHERE store_id = ? AND is_active = 1 ORDER BY priority DESC, code ASC',
+      [storeId]
+    )
+    .map(w => ({ id: w.id as string, code: w.code as string, isDefault: w.is_default === 1 }));
+}
+
+/** The store's default warehouse: the flagged default when it is ACTIVE, else the best active one; null when none is active. */
 function defaultWarehouse(db: SyncSql, storeId: string): string | null {
-  const rows = db.all(
-    'SELECT id, is_default, priority, is_active FROM warehouses WHERE store_id = ? ORDER BY created_at ASC, rowid ASC',
-    [storeId]
-  );
-  if (rows.length === 0) return null;
-  const explicit = rows.find(w => w.is_default === 1);
-  if (explicit) return explicit.id as string;
-  const active = rows
-    .filter(w => w.is_active === 1)
-    .sort((a, b) => (b.priority as number) - (a.priority as number))[0];
-  return (active ?? rows[0]).id as string;
+  const active = activeWarehouses(db, storeId);
+  return (active.find(w => w.isDefault) ?? active[0])?.id ?? null;
 }
 
 /** Shift the default warehouse's row so the shadow sums to the aggregate that was just written. */

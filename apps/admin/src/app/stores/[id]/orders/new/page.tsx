@@ -129,6 +129,11 @@ export default function NewOrderPage() {
 
   // Product picker state.
   const [items, setItems] = useState<LineItem[]>([]);
+  // A "not enough stock" answer belongs to the cart that produced it: any cart change clears it (and the override ticked for it).
+  useEffect(() => {
+    setStockShort(false);
+    setOverrideStock(false);
+  }, [items]);
   // Variant picker: when a product with variants is selected from the dropdown,
   // it sits here until the merchant picks a variant (or dismisses).
   const [pendingVariantProduct, setPendingVariantProduct] = useState<ProductSearchResult | null>(
@@ -858,12 +863,12 @@ export default function NewOrderPage() {
               <p className="text-sm text-muted-foreground">{t('stockSection.shortBody')}</p>
               {canOverrideCoupon && (
                 <>
-                  <label className="flex items-start gap-2 text-sm">
+                  <label className="flex min-h-12 items-start gap-3 py-1.5 text-sm">
                     <input
                       type="checkbox"
                       checked={overrideStock}
                       onChange={e => setOverrideStock(e.target.checked)}
-                      className="mt-0.5 rounded-md border-border"
+                      className="mt-0.5 h-6 w-6 shrink-0 rounded-md border-border"
                     />
                     <span>
                       <span className="font-medium text-foreground">
