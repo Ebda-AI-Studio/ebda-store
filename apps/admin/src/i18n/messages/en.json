@@ -10546,7 +10546,9 @@
       "advanced": "Advanced",
       "replacesVoided": "Replaces voided payment (ID)",
       "referenceUsedElsewhere": "This reference was recorded for another store. If that payment was voided, paste its ID in 'Replaces voided payment'.",
-      "notAVoided": "That payment was not voided or has a different reference."
+      "notAVoided": "That payment was not voided or has a different reference.",
+      "periodNotInClaim": "This claim pays for one billing period, so a longer period cannot be recorded against it. Use the claim's own period, or record the longer period against a new claim.",
+      "periodTooLong": "The period is too long for a manual payment (more than 120 billing periods). Check the start and end dates."
     },
     "subscriptions": {
       "title": "Subscriptions",

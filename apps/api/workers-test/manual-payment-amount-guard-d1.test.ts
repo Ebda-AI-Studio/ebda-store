@@ -292,6 +292,36 @@ describe.skipIf(e.E2E_DB === '1')('manual payment amount guard on workerd + D1',
       );
     });
 
+    it('TOLERANCE (PERIOD-TOLERANCE-1): "a month" of 30 days is one interval at the 1-month price', async () => {
+      await resumeNow();
+      const reference = ref();
+      const start = new Date();
+      const r = await pay(reference, PRICE, {
+        periodStart: start.toISOString(),
+        periodEnd: new Date(+start + 30 * DAY).toISOString(),
+      });
+      expect(r.status, JSON.stringify(await json(r))).toBe(201);
+      expect(await ledgerFor(reference)).toBe(1);
+    });
+
+    it('TOLERANCE: 36 days is past the 3-day tolerance in every month, so it is 2 intervals and the 1-month price is refused', async () => {
+      await resumeNow();
+      const reference = ref();
+      const start = new Date();
+      const r = await pay(reference, PRICE, {
+        periodStart: start.toISOString(),
+        periodEnd: new Date(+start + 36 * DAY).toISOString(),
+      });
+      const body = await json(r);
+      expect(r.status, JSON.stringify(body)).toBe(409);
+      expect(body.error?.details).toEqual({
+        expectedAmountMinor: PRICE * 2,
+        amountMinor: PRICE,
+        periodIntervals: 2,
+      });
+      expect(await ledgerFor(reference)).toBe(0);
+    });
+
     it('CAP: a period of more than 120 intervals is 400 INVALID_PERIOD, even with a reason, and nothing is written', async () => {
       await resumeNow();
       const reference = ref();

@@ -501,8 +501,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
 
       // Super-admin confirms the claim: one ledger row, store back at once.
       const periodStart = new Date();
-      // 28 days: one monthly interval whatever the month (PERIOD-INTERVALS-1 counts calendar months, and a claim pays for one)
-      const periodEnd = addDays(periodStart, 28);
+      const periodEnd = addDays(periodStart, 30);
       const input = {
         storeId,
         planCode: 'growth',
@@ -554,7 +553,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
       });
       await saveCard(storeId);
       const periodStart = new Date();
-      const periodEnd = addDays(periodStart, 28);
+      const periodEnd = addDays(periodStart, 30);
       await recordManualPayment({
         storeId,
         planCode: 'basic',
@@ -596,7 +595,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
           reference: `HACK-${run}`,
           paidAt: new Date().toISOString(),
           periodStart: new Date().toISOString(),
-          periodEnd: addDays(new Date(), 28).toISOString(),
+          periodEnd: addDays(new Date(), 30).toISOString(),
         });
       expect(res.status).toBe(403);
       expect((await ledger(storeId)).filter(r => r.type === 'manual_payment')).toHaveLength(0);
@@ -616,7 +615,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
         reference: `BIZ-${run}`,
         paidAt: new Date(),
         periodStart: new Date(),
-        periodEnd: addDays(new Date(), 28),
+        periodEnd: addDays(new Date(), 30),
         actorId: first.ownerId,
       });
       await OnboardingService.goLive(first.storeId);
@@ -696,7 +695,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
         reference: `PC-${tag}-${run}`,
         paidAt: new Date(),
         periodStart: new Date(),
-        periodEnd: addDays(new Date(), 28),
+        periodEnd: addDays(new Date(), 30),
         actorId: first.ownerId,
       });
       await OnboardingService.goLive(first.storeId);
@@ -741,7 +740,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
           reference: `PC-child-${run}`,
           paidAt: new Date(),
           periodStart: new Date(),
-          periodEnd: addDays(new Date(), 28),
+          periodEnd: addDays(new Date(), 30),
           actorId: parent.ownerId,
         })
       ).rejects.toMatchObject(refused);

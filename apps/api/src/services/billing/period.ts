@@ -61,11 +61,15 @@ function addMonthsAnchored(from: Date, months: number, anchorDay?: number | null
   return d;
 }
 
+/** Ruling PERIOD-TOLERANCE-1: an explicit period may run this long past a whole interval boundary and still count as that many intervals. */
+export const PERIOD_TOLERANCE_MS = 3 * 86_400_000;
+
 /**
- * How many billing intervals the span [start, end) covers, rounded UP (min 1): the smallest k with
- * start + k intervals >= end, counted in calendar months from `start`'s own day (Jan 31 + 1 month = Feb 28/29,
- * +2 = Mar 31). A span of one month and one second is 2 intervals. Returns `max + 1` when the span is longer than
- * `max` intervals, so the caller can refuse it without looping unbounded.
+ * How many billing intervals the span [start, end) covers, rounded UP (min 1), with a fixed 3-day tolerance (Ruling
+ * PERIOD-TOLERANCE-1): the smallest k with end <= (start + k intervals) + 3 days, counted in calendar months from
+ * `start`'s own day (Jan 31 + 1 month = Feb 28/29, +2 = Mar 31). So an operator's "a month" of 30 days starting Jan 29-31
+ * is 1 interval, one month + 3 days is 1, one month + 4 days is 2. Returns `max + 1` when the span is longer than `max`
+ * intervals, so the caller can refuse it without looping unbounded.
  */
 export function intervalsCovered(
   start: Date,
@@ -76,7 +80,10 @@ export function intervalsCovered(
   const step = interval === 'yearly' ? 12 : 1;
   const anchor = start.getUTCDate();
   let k = 1;
-  while (addMonthsAnchored(start, k * step, anchor).getTime() < end.getTime()) {
+  while (
+    addMonthsAnchored(start, k * step, anchor).getTime() + PERIOD_TOLERANCE_MS <
+    end.getTime()
+  ) {
     k += 1;
     if (k > max) return max + 1;
   }
