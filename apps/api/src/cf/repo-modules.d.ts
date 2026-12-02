@@ -326,6 +326,7 @@ declare module '@ebda-src/repo' {
   export type JsonKeyPatch = {
     set?: Record<string, unknown>;
     remove?: string[];
+    expect?: Record<string, Record<string, unknown>>;
     merge?: Record<string, Record<string, unknown>>;
   };
   export function patchStoreSettings(
