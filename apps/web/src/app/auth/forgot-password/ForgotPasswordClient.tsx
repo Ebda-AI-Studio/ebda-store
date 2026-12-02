@@ -88,7 +88,7 @@ export default function ForgotPasswordClient() {
 
             <Link
               href={storeUrl('/auth/login')}
-              className="inline-block text-sm text-primary hover:underline"
+              className="inline-flex min-h-11 items-center text-sm text-primary hover:underline"
             >
               &larr; {t('Back to sign in', 'العودة لتسجيل الدخول')}
             </Link>
@@ -143,7 +143,7 @@ export default function ForgotPasswordClient() {
           <p className="text-center text-sm">
             <Link
               href={storeUrl('/auth/login')}
-              className="text-primary underline underline-offset-2"
+              className="inline-flex min-h-11 items-center text-primary underline underline-offset-2"
             >
               &larr; {t('Back to sign in', 'العودة لتسجيل الدخول')}
             </Link>

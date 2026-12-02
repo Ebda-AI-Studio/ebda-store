@@ -67,7 +67,8 @@ export function refundableBalance(
   const manualReturn = n(
     db.all(
       `SELECT COALESCE(SUM(refund_amount), 0) AS s FROM returns
-        WHERE store_id = ?1 AND order_id = ?2 AND status = 'completed' AND refund_method IN (?3, ?4, ?5)`,
+        WHERE store_id = ?1 AND order_id = ?2 AND status = 'completed' AND type <> 'exchange'
+          AND refund_method IN (?3, ?4, ?5)`,
       [storeId, orderId, ...MANUAL_RETURN_METHODS]
     )[0]?.s
   );
@@ -147,6 +148,11 @@ interface MoneyAlert {
 // `runMoneyOp` empties it before the operation and hands it out only if the operation committed.
 const pendingAlerts: MoneyAlert[] = [];
 
+/** Queue an alert for the CURRENT operation; it leaves the DO only if the operation commits (drained by `runMoneyOp`). */
+export function queueMoneyAlert(alert: MoneyAlert): void {
+  pendingAlerts.push(alert);
+}
+
 export function takeMoneyAlerts(): MoneyAlert[] {
   return pendingAlerts.splice(0);
 }
@@ -203,6 +209,74 @@ export function recordTrimmedCredit(
     kind: WALLET_TRIM_REASON,
     orderId: a.orderId,
     body: `Order ${a.orderId}: a wallet give-back of ${a.planned} piastres was trimmed to ${a.credited} because the order's refunds already reach what the customer paid. ${short} piastres need a person to settle with the customer.`,
+    context: details,
+  });
+}
+
+// ---------------------------------------------------------------- clamped refund journals
+
+/**
+ * A refund journal was clamped to what the sale still has booked (`wanted` -> `posted`). Never aborts the refund (a
+ * refund is an external money fact): a `refund_reconcile_review` payment event on the order's newest payment and a
+ * store-scoped alert after the commit, so the difference is settled by a person.
+ */
+export function recordClampedRefundJournal(
+  db: SyncSql,
+  a: {
+    storeId: string;
+    orderId: string;
+    wanted: number;
+    posted: number;
+    source: string;
+    now: number;
+  }
+): void {
+  const short = a.wanted - a.posted;
+  if (short <= 0) return;
+  // ONE record + ONE alert per refund (`source` is unique per refund: `return:<id>`, `partial_return:<key>`, `amount_only:<key>`).
+  // A journal-repair re-run, a replayed job or a retried op reaches this again for a refund that clamped to zero (nothing was
+  // posted, so the idempotent entry check never matches); without this key each pass wrote another review event and paged again.
+  if (
+    db.all(
+      `SELECT 1 FROM payment_events
+        WHERE store_id = ?1 AND order_id = ?2 AND event_type = 'refund_reconcile_review'
+          AND json_extract(details, '$.reason') = 'refund_journal_clamped'
+          AND json_extract(details, '$.source') = ?3 LIMIT 1`,
+      [a.storeId, a.orderId, a.source]
+    )[0]
+  )
+    return;
+  const details = {
+    reason: 'refund_journal_clamped',
+    source: a.source,
+    wanted: a.wanted,
+    posted: a.posted,
+    short,
+  };
+  const p = db.all(
+    `SELECT p.id, p.provider FROM payments p JOIN orders o ON o.id = p.order_id
+      WHERE o.store_id = ?1 AND p.order_id = ?2 ORDER BY p.created_at DESC, p.id DESC LIMIT 1`,
+    [a.storeId, a.orderId]
+  )[0];
+  if (p)
+    db.run(
+      `INSERT INTO payment_events (id, payment_id, store_id, order_id, event_type, from_status, to_status, provider, provider_payload, details, triggered_by_user_id, occurred_at, created_at)
+       VALUES (?, ?, ?, ?, 'refund_reconcile_review', NULL, NULL, ?, NULL, ?, NULL, ?, ?)`,
+      [
+        crypto.randomUUID(),
+        p.id,
+        a.storeId,
+        a.orderId,
+        p.provider ?? null,
+        JSON.stringify(details),
+        a.now,
+        a.now,
+      ]
+    );
+  pendingAlerts.push({
+    kind: 'refund_journal_clamped',
+    orderId: a.orderId,
+    body: `Order ${a.orderId}: the refund journal wanted ${a.wanted} piastres but the sale only had ${a.posted} left booked, so ${a.posted} was posted. ${short} piastres of refund are not in the books and need a person to review.`,
     context: details,
   });
 }

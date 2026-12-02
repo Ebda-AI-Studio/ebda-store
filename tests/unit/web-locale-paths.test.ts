@@ -86,7 +86,12 @@ describe('locale path rules (pure)', () => {
     // Only the exact path. Anything else under a prefix keeps its old answer.
     expect(decide('/en/manifest.webmanifest/x').kind).toBe('redirect');
     expect(decide('/en//manifest.webmanifest')).toEqual({ kind: 'none' });
-    expect(decide('/en/cart')).toEqual({ kind: 'redirect', location: '/cart' });
+    expect(decide('/en/cart')).toEqual({ kind: 'rewrite', locale: 'en', rest: '/cart' });
+    expect(decide('/en/no-such-route')).toEqual({
+      kind: 'rewrite',
+      locale: 'en',
+      rest: '/no-such-route',
+    });
   });
 
   it('a page links the manifest of its own URL language', () => {
@@ -145,7 +150,7 @@ describe('locale path rules (pure)', () => {
     });
     expect(decideLocalePath({ ...base, pathname: '/' })).toEqual({ kind: 'pending', rest: '/' });
   });
-  it('a prefixed route rewrites; a prefixed non-route redirects to the plain URL; the rest is untouched', () => {
+  it('a prefixed route rewrites; a prefixed unknown page is served under its prefix (404 in that language); a prefixed file/API route redirects; the rest is untouched', () => {
     expect(decideLocalePath({ ...base, pathname: '/en/products/x' })).toEqual({
       kind: 'rewrite',
       locale: 'en',
@@ -157,8 +162,22 @@ describe('locale path rules (pure)', () => {
       rest: '/',
     });
     expect(decideLocalePath({ ...base, pathname: '/ar/cart', search: '?a=1' })).toEqual({
+      kind: 'rewrite',
+      locale: 'ar',
+      rest: '/cart',
+    });
+    expect(decideLocalePath({ ...base, pathname: '/ar/nope', search: '?a=1' })).toEqual({
+      kind: 'rewrite',
+      locale: 'ar',
+      rest: '/nope',
+    });
+    expect(decideLocalePath({ ...base, pathname: '/en/robots.txt', search: '?a=1' })).toEqual({
       kind: 'redirect',
-      location: '/cart?a=1',
+      location: '/robots.txt?a=1',
+    });
+    expect(decideLocalePath({ ...base, pathname: '/en/api/health' })).toEqual({
+      kind: 'redirect',
+      location: '/api/health',
     });
     expect(decideLocalePath({ ...base, pathname: '/cart' })).toEqual({ kind: 'none' });
     expect(decideLocalePath({ ...base, pathname: '/products', method: 'POST' })).toEqual({
@@ -187,12 +206,11 @@ describe('locale path rules (pure)', () => {
     expect(localizeHref('/products/x?a=1#top', 'en')).toBe('/en/products/x?a=1#top');
     expect(localizeHref('/', 'ar')).toBe('/ar');
     expect(localizeHref('/?x=1', 'ar')).toBe('/ar?x=1');
+    expect(localizeHref('/cart', 'en')).toBe('/en/cart');
+    expect(localizeHref('/search?q=a', 'en')).toBe('/en/search?q=a');
     for (const keep of [
-      '/cart',
-      '/checkout',
-      '/account/orders',
-      '/auth/login',
-      '/search?q=a',
+      '/api/x',
+      '/llms.txt',
       'https://x.com/products',
       '//cdn/x',
       'mailto:a@b.c',
@@ -224,7 +242,7 @@ describe('locale path rules (pure)', () => {
       `${o}/ar/categories`,
     ]);
     expect(out.image).toBe(g.image);
-    expect(out.cart).toBe(`${o}/cart`);
+    expect(out.cart).toBe(`${o}/ar/cart`);
     expect(out.sameAs).toEqual(g.sameAs);
     expect(out.name).toBe('Products');
     expect(localizeJsonLdUrls(g, o, null)).toBe(g);
@@ -350,10 +368,10 @@ describe('middleware: language in the URL', () => {
         expect(r.status === 301 || r.status === 404 || r.status === 200, `${l}${tail}`).toBe(true);
         expect(loc ?? '', `${l}${tail}`).not.toMatch(/evil\.com/);
       }
-    // the legitimate retired-path redirect still works
-    const ok = middleware(sub('/ar/cart'));
+    // a file route that exists without a prefix still redirects to it, on this origin
+    const ok = middleware(sub('/ar/robots.txt'));
     expect(ok.status).toBe(301);
-    expect(new URL(ok.headers.get('location')!).pathname).toBe('/cart');
+    expect(new URL(ok.headers.get('location')!).pathname).toBe('/robots.txt');
   });
 
   it('marks an old URL pending (the layout redirects it, it has the store) and never caches that response', () => {
@@ -417,11 +435,27 @@ describe('middleware: language in the URL', () => {
     expect(r.cookies.get('force-language')).toBeUndefined();
   });
 
-  it('a prefixed non-route 301s to the plain URL; cart and checkout are never prefixed or marked', () => {
+  it('/en/<unknown> and /ar/<unknown> keep their language: served at that URL, no redirect, on a slug host and a custom domain', () => {
     on();
-    const r = middleware(sub('/ar/cart'));
-    expect(r.status).toBe(301);
-    expect(r.headers.get('location')).toBe('https://demo-boutique.ebda.app/cart');
+    for (const host of ['demo-boutique.ebda.app', 'demo-shop.example'])
+      for (const l of ['ar', 'en'] as const) {
+        const r = middleware(req(host, `/${l}/does-not-exist-xyz`));
+        expect(r.status, `${host} ${l}`).not.toBe(301);
+        expect(r.headers.get('location'), `${host} ${l}`).toBeNull();
+        expect(fwd(r, 'x-locale-path'), `${host} ${l}`).toBe(l);
+        expect(r.headers.get('x-middleware-rewrite'), `${host} ${l}`).toContain(
+          '/does-not-exist-xyz'
+        );
+      }
+  });
+
+  it('a prefixed unknown page is served under its prefix, never 301d to the plain URL (404 keeps the visitor language); cart and checkout are served under the prefix and never marked pending', () => {
+    on();
+    const r = middleware(sub('/ar/nope'));
+    expect(r.status).not.toBe(301);
+    expect(r.headers.get('location')).toBeNull();
+    expect(r.headers.get('x-middleware-rewrite')).toContain('/nope');
+    expect(fwd(r, 'x-locale-path')).toBe('ar');
     for (const p of [
       '/cart',
       '/checkout',

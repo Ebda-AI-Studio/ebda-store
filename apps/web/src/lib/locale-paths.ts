@@ -3,10 +3,12 @@
  * indexable pages at `/ar/...` and `/en/...`; the old unprefixed URLs answer a 301 to them. Pure functions, no
  * `next/*` imports: `middleware.ts` (a relative import), the sitemap and the metadata helpers all use the same rules.
  *
- * Scope: ONLY the anonymous, indexable routes (`LOCALE_PATH_ROOTS` plus the home). Cart, checkout, account, auth,
- * search, compare, wishlist, review, the API and every file route (robots, sitemap, llms.txt, favicon...) keep their
- * URLs; their language stays the `force-language` cookie. The URL wins on a prefixed page, and the middleware writes
- * the cookie to match, so the next unprefixed page (the cart) opens in the same language.
+ * Scope (Ruling LOCALE-PATHS-4): EVERY storefront page is served under both prefixes. The indexable routes
+ * (`LOCALE_PATH_ROOTS` plus the home) are the canonical ones: their unprefixed form is redirected to the prefix. The
+ * transactional routes (`LOCALE_SERVED_ROOTS`: cart, checkout, account, auth, search, wishlist, compare, ...) are
+ * rewritten under the prefix too and their unprefixed form is NOT redirected (noindex, nothing to canonicalise). A prefix is
+ * never stripped by a redirect. Only the API and the file routes (robots, sitemap, llms.txt, favicon...) have no prefix.
+ * The URL wins on a prefixed page, and the middleware writes the `force-language` cookie to match.
  *
  * Gate: `STOREFRONT_LOCALE_PATHS=true` AND the store named in `STOREFRONT_LOCALE_PATHS_STORES` (store keys only:
  * `demo-boutique,shop.example`, or a lone `all` for every store host (LOCALE-PATHS-2); and NO language suffix: the default language is the store's own
@@ -14,9 +16,11 @@
  * Missing, empty or unparseable = no store: it only ever fails closed.
  *
  * The middleware is synchronous and has no store, so it cannot answer "which language is the default". It therefore
- * only (a) rewrites a prefixed URL, (b) 301s `/ar/cart` to `/cart`, and (c) marks an unprefixed indexable URL
+ * only (a) rewrites a prefixed URL, (b) serves a prefixed unknown page (`/ar/nope`) under its prefix so the 404 keeps the language (only a real unprefixed route such as `/ar/robots.txt` 301s to the plain URL), and (c) marks an unprefixed indexable URL
  * `x-locale-pending`; the root layout, which has the store, turns that into the redirect (`pendingRedirect`).
  */
+
+import { matchStoreSuffix } from '@ebda/shared';
 
 export type PathLocale = 'ar' | 'en';
 
@@ -36,6 +40,52 @@ export const LOCALE_PATH_ROOTS: readonly string[] = [
   'shipping',
 ];
 const ROOTS = new Set(LOCALE_PATH_ROOTS);
+
+/**
+ * Routes that are served UNDER a language prefix but are not indexable (Ruling LOCALE-PATHS-4, QA 2026-11-11: `/en/cart`
+ * 301'd to `/cart` and an English shopper fell into Arabic). `/en/cart` is rewritten to `/cart` with the URL's language
+ * on the request; the unprefixed `/cart` is NOT redirected (no `pending`: it is noindex and has no canonical to protect).
+ * RULE: every storefront route honours the locale prefix and never strips it (ebda-foundation standard/storefront-locale-routes.md).
+ */
+const LOCALE_SERVED_ROOTS: readonly string[] = [
+  'cookies', // the platform's cookie notice: served under both prefixes, not a merchant page, never redirected
+  'cart',
+  'checkout',
+  'account',
+  'auth',
+  'search',
+  'wishlist',
+  'compare',
+  'review',
+  'bundles',
+  'looks',
+  'size-guide',
+  'affiliate',
+  'q',
+  'o', // /o/<token>: the WhatsApp cash-on-delivery confirmation page (#811)
+];
+const SERVED_ROOTS = new Set(LOCALE_SERVED_ROOTS);
+
+/**
+ * First segments that exist as real routes WITHOUT a language prefix (APIs, file routes, internals). A prefixed URL
+ * under one of them (`/en/api/x`, `/en/robots.txt`) keeps the old answer: a redirect to the shared URL. Every OTHER
+ * prefixed non-route is a plain unknown page and is served under its prefix (Next answers the 404 in that language).
+ * Kept in step with `NOT_PAGES` of tests/unit/web-locale-prefix-never-stripped.test.ts.
+ */
+const UNPREFIXED_ROOTS = new Set([
+  'api',
+  'og',
+  'feeds',
+  'landing-preview',
+  'tenant-store',
+  'sms-unsubscribe',
+  'unsubscribe',
+  '_next',
+]);
+function isUnprefixedRoute(rest: string): boolean {
+  const first = rest.replace(/^\//, '').split('/')[0];
+  return UNPREFIXED_ROOTS.has(first) || first.includes('.');
+}
 
 /** Request headers the middleware asserts on a prefixed page, read by the root layout and the metadata helpers. */
 export const LOCALE_PATH_HEADER = 'x-locale-path';
@@ -78,10 +128,13 @@ export function localePathsOn(
   return stores.has(ALL_STORES) || stores.has(storeKey.toLowerCase());
 }
 
-/** The allowlist identity of a host: the slug of `<slug>.ebda.app`, the hostname of a custom domain. */
-export function storeKeyForHost(host: string, suffix = '.ebda.app'): string {
+/** The allowlist identity of a host: the slug of a free store host (any accepted suffix), the hostname of a custom domain. */
+export function storeKeyForHost(
+  host: string,
+  suffix: string | null = matchStoreSuffix(host)
+): string {
   const h = host.toLowerCase().split(':')[0];
-  return h.endsWith(suffix) ? h.slice(0, -suffix.length) : h;
+  return suffix && h.endsWith(suffix) ? h.slice(0, -suffix.length) : h;
 }
 
 /** `/ar`, `/ar/`, `/ar/products` -> { locale: 'ar', rest: '/' | '/products' }; anything else null. */
@@ -97,6 +150,12 @@ export function isLocalePathRoute(rest: string): boolean {
   return ROOTS.has(rest.replace(/^\//, '').split('/')[0]);
 }
 
+/** Whether `rest` is a route served under a language prefix, indexable or not. */
+function isLocaleServedRoute(rest: string): boolean {
+  if (isLocalePathRoute(rest)) return true;
+  return SERVED_ROOTS.has(rest.replace(/^\//, '').split('/')[0]);
+}
+
 /** The prefixed path of `rest`: (`ar`, `/`) -> `/ar`, (`ar`, `/products`) -> `/ar/products`. */
 export function prefixedPath(locale: PathLocale, rest: string): string {
   return `/${locale}${rest === '/' || rest === '' ? '' : rest}`;
@@ -104,14 +163,35 @@ export function prefixedPath(locale: PathLocale, rest: string): string {
 
 export type LocalePathDecision =
   | { kind: 'none' }
-  /** `/ar/cart` -> `/cart`: no such prefixed page, never a duplicate URL. */
+  /** `/ar/robots.txt` -> `/robots.txt`: a route that exists without a prefix (api, file routes), never a duplicate URL. */
   | { kind: 'redirect'; location: string }
   /** `/ar/products` -> serve `/products` in Arabic. */
   | { kind: 'rewrite'; locale: PathLocale; rest: string }
   /** `/products` (an old URL): the root layout redirects it once it has the store's default language. */
   | { kind: 'pending'; rest: string }
   /** `/en/manifest.webmanifest`: serve the one manifest route in that language (Ruling PWA-MANIFEST-2). */
-  | { kind: 'manifest'; locale: PathLocale };
+  | { kind: 'manifest'; locale: PathLocale }
+  /** `/en/llms.txt`, `/en/feeds/products.json`: the machine file, served with that language's URLs (no redirect). */
+  | { kind: 'machine'; locale: PathLocale; rest: string };
+
+/**
+ * Machine files that answer under a language prefix (register row 238, Amelia QA 2026-11-23: `/en/feeds/products.json` 301'd to
+ * the unprefixed path and listed `/ar/` links, so an English agent could never get English URLs). The unprefixed path keeps
+ * answering in the store's default language; `/ar/<file>` and `/en/<file>` answer in their own, with the URL's language on the
+ * request (`x-locale-path`) and no cookie (a crawler sends none, and a Set-Cookie would stop the edge caching the file).
+ */
+const MACHINE_FILE_PATHS: ReadonlySet<string> = new Set([
+  '/llms.txt',
+  '/feeds/products.json',
+  '/feeds/google.xml',
+  '/feeds/meta.xml',
+  '/feeds/tiktok.csv',
+]);
+
+/** The language the URL named for a machine file (`x-locale-path`), or null on the unprefixed path. */
+export function machineFileLocale(value: string | null | undefined): PathLocale | null {
+  return value === 'ar' || value === 'en' ? value : null;
+}
 
 /** The one web app manifest route (`app/manifest.webmanifest/route.ts`). */
 export const MANIFEST_PATH = '/manifest.webmanifest';
@@ -143,16 +223,23 @@ export function decideLocalePath(a: {
   if (a.method !== 'GET' && a.method !== 'HEAD') return { kind: 'none' };
   const prefixed = splitLocalePrefix(a.pathname);
   if (prefixed) {
-    if (isLocalePathRoute(prefixed.rest))
+    if (isLocaleServedRoute(prefixed.rest))
       return { kind: 'rewrite', locale: prefixed.locale, rest: prefixed.rest };
     // Exactly this path, before the redirect below: redirected to the shared URL it would answer in the
     // store's default language again, which is the defect (Ruling PWA-MANIFEST-2).
     if (prefixed.rest === MANIFEST_PATH) return { kind: 'manifest', locale: prefixed.locale };
+    if (MACHINE_FILE_PATHS.has(prefixed.rest))
+      return { kind: 'machine', locale: prefixed.locale, rest: prefixed.rest };
     // Open-redirect guard (Ruling LOCALE-PATHS-3): `/ar//evil.com` leaves rest = `//evil.com`, a protocol-relative URL.
     // A backslash anywhere (raw or %5C), or a decoded rest that starts with two slashes, is refused (no redirect, the
     // request falls through to a plain 404); leading slashes are otherwise collapsed so the target is always a path.
     const decoded = safeDecode(prefixed.rest);
     if (decoded.includes('\\') || /^\/\//.test(decoded)) return { kind: 'none' };
+    // An unknown page under a prefix (`/en/does-not-exist`) is served AT that URL so its 404 keeps the visitor's
+    // language (found 2026-11-30: it 301'd to `/does-not-exist` and rendered in Arabic). Only a path that really exists
+    // without a prefix is redirected to it.
+    if (!isUnprefixedRoute(decoded))
+      return { kind: 'rewrite', locale: prefixed.locale, rest: prefixed.rest };
     return { kind: 'redirect', location: prefixed.rest.replace(/^\/+/, '/') + a.search };
   }
   if (!isLocalePathRoute(a.pathname)) return { kind: 'none' };
@@ -189,7 +276,7 @@ export function localizeHref(href: string, locale: PathLocale | null): string {
   const path = q === -1 ? href : href.slice(0, q);
   const tail = q === -1 ? '' : href.slice(q);
   if (splitLocalePrefix(path)) return href;
-  if (!isLocalePathRoute(path)) return href;
+  if (!isLocaleServedRoute(path)) return href;
   return prefixedPath(locale, path) + tail;
 }
 

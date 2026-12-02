@@ -23,13 +23,15 @@ const NOT_ON_COMPLETION = new Set([
   'INVALID_ORDER',
   'NO_ITEMS',
   'INVALID_BUNDLE_GROUP',
-  // The bounded create-path lock (lockOrderReturnsBounded) — complete() takes
-  // the blocking lock, so a merchant completion never sees it.
-  'RETURN_ORDER_BUSY',
   // Create-path only: the store's published return window has closed / is 0.
   'RETURN_WINDOW_CLOSED',
   // Create-path only (Ruling B5-19): an exchange request that includes a gold-rate line is refused.
   'GOLD_EXCHANGE_UNSUPPORTED',
+  // Guest return create path (GUEST-RET-1): the one identical identity-miss answer.
+  'GUEST_RETURN_NOT_FOUND',
+  // Merchant-opened return / partial refund only (STORE-QA-76): the order's store has no Durable Object, nothing left to refund.
+  'RETURNS_NEED_DO_STORE',
+  'NOTHING_REFUNDABLE',
 ]);
 
 describe('return completion refusals are all translated (issue 2033)', () => {

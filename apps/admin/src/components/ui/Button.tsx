@@ -37,9 +37,9 @@ export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon-sm' | 'icon' | 'icon-lg';
 const BASE =
   'inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:shrink-0';
 
-/** Phones only: grow a 32px control's hit area to 44px without changing how it looks. */
+/** Phones and touch screens: grow a 32px control's hit area to 44px without changing how it looks. */
 const PHONE_HIT_AREA =
-  "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden";
+  "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:[@media(pointer:fine)]:before:hidden";
 
 export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   default: 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90',
@@ -54,11 +54,11 @@ export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 
 export const BUTTON_SIZES: Record<ButtonSize, string> = {
   sm: `h-8 px-3 text-[13px] ${PHONE_HIT_AREA}`,
-  md: 'h-11 px-4 text-sm sm:h-10',
-  lg: 'h-11 px-5 text-base',
+  md: 'h-11 px-4 text-sm',
+  lg: 'h-12 px-5 text-base',
   'icon-sm': `h-8 w-8 text-sm ${PHONE_HIT_AREA}`,
-  icon: 'h-11 w-11 text-sm sm:h-10 sm:w-10',
-  'icon-lg': 'h-11 w-11 text-sm',
+  icon: 'h-11 w-11 text-sm',
+  'icon-lg': 'h-12 w-12 text-sm',
 };
 
 export function buttonVariants({

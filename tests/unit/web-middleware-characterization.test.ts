@@ -287,6 +287,17 @@ describe('middleware — /manifest.webmanifest gets the same store context as a 
     expect(res.headers.get('x-middleware-request-x-store-domain')).toBeNull();
   });
 
+  it('/sw.js reaches the per-store route on BOTH storefront host types, with a CSP that allows the worker', () => {
+    for (const host of ['demo-store.example', 'demo-boutique.ebda.app']) {
+      const res = middleware(req(`https://${host}/sw.js`, host));
+      expect(res.headers.get('x-middleware-request-x-store-domain'), host).toBe(host);
+      expect(rewriteOf(res), host).toBeNull();
+      const csp = res.headers.get('Content-Security-Policy') ?? '';
+      // the worker script is same-origin: worker-src 'self' admits it on every host
+      expect(csp, host).toMatch(/worker-src[^;]*'self'/);
+    }
+  });
+
   it('<slug>.ebda.app: the manifest request carries the host as the store', () => {
     const res = middleware(
       req('https://demo-boutique.ebda.app/manifest.webmanifest', 'demo-boutique.ebda.app')
