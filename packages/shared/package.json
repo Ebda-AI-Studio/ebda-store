@@ -81,6 +81,12 @@
       "require": "./dist/qr/links.js",
       "default": "./src/qr/links.ts"
     },
+    "./change": {
+      "types": "./src/foundation/change.ts",
+      "import": "./dist/foundation/change.js",
+      "require": "./dist/foundation/change.js",
+      "default": "./src/foundation/change.ts"
+    },
     "./request-guard": {
       "types": "./src/foundation/request-guard.ts",
       "import": "./dist/foundation/request-guard.js",
