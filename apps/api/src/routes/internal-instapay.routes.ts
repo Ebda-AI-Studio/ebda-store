@@ -47,10 +47,9 @@ router.post(
   internalBridgeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      if (
-        !allowInternalCall(`ip:${req.ip ?? 'unknown'}`, PER_IP) ||
-        !allowInternalCall('global', GLOBAL)
-      ) {
+      // Per IP BEFORE the signature (cheap flood guard on one address). The GLOBAL ceiling counts SIGNED calls only, after the check
+      // below: unsigned traffic from many addresses must not be able to use up the budget of the one real tap.
+      if (!allowInternalCall(`ip:${req.ip ?? 'unknown'}`, PER_IP)) {
         res
           .status(429)
           .json({ success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
@@ -73,6 +72,12 @@ router.post(
           success: false,
           error: { code: 'INVALID_SIGNATURE', message: 'Invalid signature' },
         });
+        return;
+      }
+      if (!allowInternalCall('global', GLOBAL)) {
+        res
+          .status(429)
+          .json({ success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
         return;
       }
       let parsed;

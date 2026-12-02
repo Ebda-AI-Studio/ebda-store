@@ -85,6 +85,8 @@ import {
 let w: World;
 beforeEach(async () => {
   process.env.EBDA_INSTAPAY_HANDLE = HANDLE;
+  process.env.INSTAPAY_BRIDGE_SECRET = 'unit-bridge-secret-0123456789abcdef';
+  process.env.BRAIN_BRIDGE_URL = 'https://brain.invalid/api/instapay/notify';
   Object.values(h).forEach(f => f.mockClear());
   h.brain.mockResolvedValue(true);
   h.storeUpdate.mockResolvedValue({});

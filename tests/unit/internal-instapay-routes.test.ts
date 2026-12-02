@@ -18,6 +18,7 @@ const SECRET = 'bridge-secret-0123456789abcdef';
 const ID = '11111111-1111-4111-8111-111111111111';
 function app() {
   const a = express();
+  a.set('trust proxy', true); // the flood tests send each call from its own address (X-Forwarded-For)
   a.use('/internal/instapay', express.raw({ type: () => true, limit: '16kb' }), routes);
   return a;
 }
@@ -28,6 +29,7 @@ async function call(
     sig?: string;
     direction?: 'notify' | 'revert';
     secret?: string;
+    ip?: string;
   } = {}
 ) {
   const body =
@@ -40,6 +42,7 @@ async function call(
     .set('content-type', 'application/json')
     .set('X-Bridge-Ts', String(ts))
     .set('X-Bridge-Sig', sig)
+    .set('X-Forwarded-For', over.ip ?? '10.0.0.1')
     .send(body);
 }
 
@@ -119,6 +122,14 @@ describe('S7 internal not-received', () => {
     for (let i = 0; i < 25; i++) await call();
     const r = await call();
     expect(r.status).toBe(429);
+  });
+  it('unsigned traffic from many addresses cannot use up the GLOBAL budget of the one signed tap (the global ceiling counts signed calls only)', async () => {
+    for (let i = 0; i < 150; i++) {
+      const r = await call({ sig: 'a'.repeat(64), ip: `10.1.${i >> 8}.${i & 255}` });
+      expect(r.status).toBe(401);
+    }
+    const signed = await call({ ip: '10.9.9.9' });
+    expect(signed.status).toBe(200);
   });
 });
 

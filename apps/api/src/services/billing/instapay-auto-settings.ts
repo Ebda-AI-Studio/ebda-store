@@ -7,6 +7,9 @@
  */
 import { prisma } from '@ebda/database';
 import { platformDb } from '../../lib/platform-db';
+import { cfWaitUntil } from '../../cf/bindings';
+import { instapayAutoReady } from '../../lib/instapay-dedupe';
+import { sendAlert } from '../alerts.service';
 
 /** system_settings is a platform table: the D1 client on a Worker (the production shape), else the process prisma (Node tests). */
 async function settingsDb() {
@@ -62,6 +65,26 @@ export async function setAutoMode(
   if (!(MODES as readonly string[]).includes(mode))
     throw new AppError(400, 'INVALID_MODE', 'The mode must be off, shadow or live');
   if (!reasonOk(reason)) throw new AppError(400, 'REASON_REQUIRED', 'Write why (5+ characters)');
+  // FAIL CLOSED: `live` is refused until everything auto-confirm needs exists (the dedupe binding, the bridge secret, the brain URL, the
+  // payee handle). Off and shadow need none of it. The refusal is alerted, never silent.
+  if (mode === 'live') {
+    const ready = instapayAutoReady();
+    if (!ready.ready) {
+      cfWaitUntil(
+        sendAlert({
+          level: 'p1',
+          title: 'InstaPay auto-confirm: going live was refused, it is not configured',
+          body: `by ${actorId}; missing: ${ready.missing.join(', ')}`,
+        })
+      );
+      throw new AppError(
+        409,
+        'AUTO_NOT_READY',
+        `Auto-confirm cannot go live yet: missing ${ready.missing.join(', ')}`,
+        { missing: ready.missing }
+      );
+    }
+  }
   const before = await getAutoMode();
   const value = {
     mode,

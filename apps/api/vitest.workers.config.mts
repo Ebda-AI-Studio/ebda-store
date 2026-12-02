@@ -50,6 +50,8 @@ const apiVars = {
   EBDA_INSTAPAY_HANDLE: 'ebda@instapay',
   // instapay-auto-confirm-d1.test.ts: the HMAC secret of the brain's signed not-received tap (>= 16 chars)
   INSTAPAY_BRIDGE_SECRET: 'workers-test-instapay-bridge-secret',
+  // the brain's notify URL (answered by the gateway stub, never the internet); with the secret, the dedupe D1 and the handle it makes auto-confirm "ready"
+  BRAIN_BRIDGE_URL: 'https://brain-stub.test/api/instapay/notify',
   // The cutover target state (Ruling NZ-PG-8): background jobs follow each store's D1 backend flag, so a cron run hides the DO
   // stores from a sweep that is not ported and their alarms own the ported ones. The cron-tick group asserts no job reaches Postgres.
   JOBS_ON_DO: '1',
@@ -213,6 +215,7 @@ export default defineConfig(async () => {
                 export default {
                   async fetch(request) {
                     const u = new URL(request.url);
+                    if (u.hostname === 'brain-stub.test') return Response.json({ ok: true });
                     if (u.hostname === 's3-stub.test') return s3(request, u);
                     if (!GATEWAYS.test(u.hostname)) return fetch(request);
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
