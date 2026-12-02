@@ -1,5 +1,6 @@
 import { platformD1ReferencedKeys } from '../lib/r2-platform-d1-references';
 import { storeHasNoDataHere } from '../lib/store-pg-gone';
+import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { currentStoreId, storeDirectory, withStore } from '@ebda/database';
 import { config } from '../config';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
@@ -119,6 +120,18 @@ export function mayDeleteKey(key: string, ownerStoreId?: string | null): boolean
  * avatar is never shared between accounts, so the per-URL check cannot be fooled
  * by it, but the bulk orphan sweep (owner-role only) does read it.
  */
+function referencedInPostgres(id: string, url: string, key: string): Promise<boolean> {
+  return withStore(id, async tx => {
+    // issue 2249: the substring half of the check is a full scan of the
+    // JSON/HTML columns. Bound how long it may hold its connection; a timeout
+    // (57014) throws, and the caller's catch then KEEPS the object — the safe
+    // direction (a leaked file, never a deleted live one).
+    // set_config(…, true) is SET LOCAL with a bound parameter.
+    await tx.$executeRaw`SELECT set_config('statement_timeout', ${String(ORPHAN_CHECK_STATEMENT_TIMEOUT_MS)}, true)`;
+    return isR2UrlReferenced(tx, url, key);
+  });
+}
+
 async function isStillReferenced(url: string, key: string): Promise<boolean> {
   // Store by store: each registered column (including the store's own brand columns:
   // `stores` is under RLS too, R-EBDA-005) is store-scoped, so "referenced ANYWHERE" is
@@ -129,16 +142,9 @@ async function isStillReferenced(url: string, key: string): Promise<boolean> {
     // A Postgres-flagged store on a Worker with no Postgres (the soft-deleted qa-merchant-test) has no rows to read here; its
     // withStore would throw POSTGRES_REMOVED, the caller would KEEP every object, and no image would ever be deleted again.
     if (await storeHasNoDataHere(id)) continue;
-    const referenced = await withStore(id, async tx => {
-      // issue 2249: the substring half of the check is a full scan of the
-      // JSON/HTML columns. Bound how long it may hold its connection; a timeout
-      // (57014) throws, and the caller's catch then KEEPS the object — the safe
-      // direction (a leaked file, never a deleted live one).
-      // set_config(…, true) is SET LOCAL with a bound parameter.
-      await tx.$executeRaw`SELECT set_config('statement_timeout', ${String(ORPHAN_CHECK_STATEMENT_TIMEOUT_MS)}, true)`;
-      return isR2UrlReferenced(tx, url, key);
-    });
-    if (referenced) return true;
+    // A Worker with no Postgres has none for a DO store either: its Postgres rows are sealed and stale, and withStore is a Prisma
+    // transaction that raises a P1 POSTGRES_REMOVED on every call (2026-12-01, a merchant deleting a 3D model). Only its DO is asked.
+    if (!postgresRemovedOnThisWorker() && (await referencedInPostgres(id, url, key))) return true;
     // A store on its Durable Object (Ruling CF-R2-REF-1): its Postgres rows are sealed and stale, so its DO is asked too. A DO that
     // cannot be read THROWS, and the caller's catch KEEPS the object (a leaked file, never a deleted live one).
     const doKeys = await collectDoStoreReferencedKeys(id, urlToR2Key, key);

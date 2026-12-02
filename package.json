@@ -189,7 +189,8 @@
     "@lhci/cli": {
       "lighthouse": "13.5.0"
     },
-    "minimatch": "^11.0.4",
+    "minimatch": "^11.0.8",
+    "terser": "^5.51.3",
     "deepmerge-ts": "^8.0.0",
     "qs": "6.16.2",
     "wrangler": "4.116.0",

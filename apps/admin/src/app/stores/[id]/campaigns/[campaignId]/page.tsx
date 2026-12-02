@@ -19,8 +19,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { useLocale } from 'next-intl';
 import {
   CAMPAIGN_BODY_MAX,
   CAMPAIGN_NAME_MAX,
@@ -124,8 +122,6 @@ export default function CampaignDetailPage() {
   const router = useRouter();
   const storeId = params?.id as string;
   const campaignId = params?.campaignId as string;
-  const locale = useLocale();
-  const isRtl = locale === 'ar';
   const t = useT('campaigns.editor');
   const tD = useT('campaigns.detail');
   const tErr = useT('campaigns.errors');
@@ -410,18 +406,14 @@ export default function CampaignDetailPage() {
 
   if (gate) return gate;
 
-  const backLink = (
-    <Link href={`/stores/${storeId}/campaigns`} className="text-sm text-primary hover:underline">
-      {isRtl ? `${tc('back')} ←` : `← ${tc('back')}`}
-    </Link>
-  );
+  // ONE back control (PAGE-HEADER-BACK-1): the header breadcrumb, never a second link in the body.
+  const parent = { label: tc('back'), href: `/stores/${storeId}/campaigns` };
 
   if (loading || !form) {
     return (
-      <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId}>
+      <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId} parent={parent}>
         <div className="mx-auto page-reading px-4 py-6">
-          {backLink}
-          <p className="mt-6 py-12 text-center text-sm text-muted-foreground">{tc('loading')}</p>
+          <p className="py-12 text-center text-sm text-muted-foreground">{tc('loading')}</p>
         </div>
       </AdminLayout>
     );
@@ -429,12 +421,11 @@ export default function CampaignDetailPage() {
 
   if (loadError || !campaign) {
     return (
-      <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId}>
+      <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId} parent={parent}>
         <div className="mx-auto page-reading px-4 py-6">
-          {backLink}
           <div
             role="alert"
-            className="mt-6 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
+            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           >
             {loadError || tD('loadFailed')}
           </div>
@@ -451,10 +442,10 @@ export default function CampaignDetailPage() {
       subtitle={isDraft ? t('subtitleEditor') : tD('subtitleDetail')}
       mode="store_admin"
       storeId={storeId}
+      parent={parent}
     >
       <div className="mx-auto page-reading px-4 pb-16 pt-4">
-        <div className="mb-4 flex items-center justify-between">
-          {backLink}
+        <div className="mb-4 flex items-center justify-end">
           <OrderStatusBadge status={campaign.status} family="campaign" />
         </div>
 
