@@ -6,7 +6,12 @@ import { nodeSqlRunner } from './node-sql';
 import { applyStoreSettings } from '../src/rpc/settings';
 import { nodeSyncSql } from './node-sync-sql';
 import { ensureStockOpsSchema, runStockOp } from '../src/do/stock-ops';
-import { postOrderSaleJournal, reverseEntry, HEALABLE_ACCOUNT_CODES } from '../src/do/ledger';
+import {
+  applyUnappliedCodReceipts,
+  postOrderSaleJournal,
+  reverseEntry,
+  HEALABLE_ACCOUNT_CODES,
+} from '../src/do/ledger';
 import { buildCodRemittanceEntry } from '../src/do/payouts-journals';
 import { changeOrderStatus } from '../src/do/order-status';
 import { codMarkPaidOp } from '../src/do/job-ops-b';
@@ -913,5 +918,63 @@ describe('a courier receipt parked on 2170 is applied once the order is paid (st
         ('sl-a','sale-u1','s1-1020',16000,0,'orders','u1'), ('sl-b','sale-u1','s1-4000',0,16000,'orders','u1');`);
     expect(r.op2('codUnappliedReceipts', { limit: 1 })).toMatchObject({ truncated: false });
     expect(r.op2('codUnappliedReceipts', { limit: 1 }).orders).toHaveLength(1);
+  });
+});
+
+describe('inner guards behind the undo / sweep (rule 17, rule 19)', () => {
+  it('reverseEntry refuses an entry that belongs to another store and changes nothing', () => {
+    const r = rig();
+    const imp = r.op('s1', {
+      carrier: 'bosta',
+      rows: [
+        {
+          trackingNumber: 'T1',
+          lineRef: 'L1',
+          grossAmount: 5000,
+          feeAmount: 100,
+          netAmount: 4900,
+          remittedAt: new Date('2026-10-01T00:00:00Z'),
+        },
+      ],
+    });
+    const before = r.entries('s1').length;
+    expect(() => reverseEntry(r.db, { storeId: 's2', entryId: imp.journal.entryId })).toThrow(
+      /not found/i
+    );
+    expect(
+      r.q('SELECT status FROM journal_entries WHERE id = ?', imp.journal.entryId)[0].status
+    ).toBe('posted');
+    expect(r.entries('s1').length).toBe(before);
+  });
+
+  it('applyUnappliedCodReceipts posts nothing while accounting is off, and applies once it is on again', () => {
+    const r = rig();
+    // a receipt parked on 2170 (unknown parcel), then pointed at o1's shipment; o1 is paid and its sale posts WITHOUT the apply
+    r.op('s1', {
+      carrier: 'bosta',
+      rows: [
+        {
+          trackingNumber: 'T99',
+          lineRef: 'LP',
+          grossAmount: 5000,
+          feeAmount: 0,
+          netAmount: 5000,
+          remittedAt: new Date('2026-10-01T00:00:00Z'),
+        },
+      ],
+    });
+    r.raw.exec(`UPDATE cod_remittances SET shipment_id = 'sh1' WHERE line_ref = 'LP'`);
+    r.raw.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = 'o1'`);
+    r.raw.exec(`UPDATE payments SET status = 'completed', paid_at = 1 WHERE id = 'p1'`);
+    postOrderSaleJournal(r.db, { storeId: 's1', orderId: 'o1', deferCodApply: true });
+    expect(r.bal('s1', '2170')).toBe(-5000);
+    r.raw.exec(`UPDATE store_config SET accounting_enabled = 0 WHERE store_id = 's1'`);
+    expect(applyUnappliedCodReceipts(r.db, { storeId: 's1', orderId: 'o1' })).toEqual({
+      applied: 0,
+    });
+    expect(r.bal('s1', '2170')).toBe(-5000);
+    r.raw.exec(`UPDATE store_config SET accounting_enabled = 1 WHERE store_id = 's1'`);
+    expect(applyUnappliedCodReceipts(r.db, { storeId: 's1', orderId: 'o1' }).applied).toBe(5000);
+    expect(r.bal('s1', '2170')).toBe(0);
   });
 });

@@ -56,6 +56,8 @@ export const STOCK_OP_NAMES: readonly StockOpName[] = [
   'importCodRemittances',
   'repostCodRemittances',
   'codUnappliedReceipts',
+  'undoCodImport',
+  'sweepCodUnappliedReceipts',
   'pickOrderItem',
 ];
 
