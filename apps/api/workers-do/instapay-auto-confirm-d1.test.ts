@@ -1,0 +1,488 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { env, applyD1Migrations } from 'cloudflare:test';
+import { DEDUPE_SCHEMA_SQL, DEFAULT_PLAN_SEEDS } from '@ebda/shared';
+import { setCfBindings, type CfBindings } from '../src/cf/bindings';
+import '../src/services/platform/router';
+import '../src/lib/store-scope-resolver';
+
+// The edges that leave the process (the brain, e-mail, the bell, Telegram) are stood in for. Every claim, ledger, decision and dedupe
+// read and write below is the real service on the real platform D1 and the real dedupe D1.
+const alerts = vi.hoisted(() => ({ sent: [] as Array<{ title: string }> }));
+vi.mock('../src/services/alerts.service', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sendAlert: async (o: { title: string }) => {
+    alerts.sent.push(o);
+    return 'sent';
+  },
+}));
+vi.mock('../src/services/billing/instapay-notify-brain', () => ({ notifyBrain: async () => true }));
+vi.mock('../src/services/billing/billing-notify', () => ({
+  runBillingEffects: async () => undefined,
+  deliverBillingEffect: async () => true,
+}));
+
+import {
+  decideAndActivate,
+  sweepStuckAutoConfirmations,
+} from '../src/services/billing/instapay-auto-confirm.service';
+import { getAutoMode, setAutoMode } from '../src/services/billing/instapay-auto-settings';
+import { recordManualPayment } from '../src/services/billing/account.service';
+
+// InstaPay auto-confirm on workerd + the REAL platform D1 and the REAL dedupe D1 (Rule M11; the node twin is
+// tests/unit/instapay-auto-confirm.test.ts). The races cannot be timed on a real database, so each interleave is made exact: the D1
+// binding the service writes through is wrapped, and an armed hook runs (once) just BEFORE the first matching statement. Covers the
+// claim take lost to a person (confirmed vs only taken), the crashes before and after the ledger commit, a person's duplicate payment
+// and the fail-closed readiness refusals.
+const e = env as unknown as {
+  PLATFORM_DB: D1Database;
+  INSTAPAY_DEDUPE_DB: D1Database;
+  TEST_PLATFORM_MIGRATIONS: unknown[];
+  STORE_DO: { idFromName(n: string): unknown; get(id: unknown): unknown };
+};
+const HANDLE = 'ebda@instapay';
+let seq = 0;
+const next = () => ++seq;
+
+/** `skip` = let that many matching statements through first (the Nth statement is the one hooked); `failWith` makes it throw instead */
+type Hook = {
+  re: RegExp;
+  run?: () => Promise<void> | void;
+  failWith?: string;
+  skip?: number;
+  times?: number;
+};
+let armed: Hook | null = null;
+async function fire(hook: Hook) {
+  if (armed !== hook) return;
+  if (hook.skip) {
+    hook.skip--;
+    return;
+  }
+  // `times` failures (default once): the service retries a failed activation ONCE, so a crash that outlives the retry needs 2
+  if (hook.failWith && (hook.times ?? 1) > 1) hook.times = (hook.times ?? 1) - 1;
+  else armed = null;
+  if (hook.failWith) throw new Error(hook.failWith);
+  await hook.run?.();
+}
+// a bound statement that went through `batch` never calls run/all/first: remember which hook a wrapped one carries, and its real twin
+const wrapped = new WeakMap<object, { real: D1PreparedStatement; hook: Hook }>();
+
+/** the same database, except an armed hook runs once before the matching statement, whether it runs alone or inside a batch */
+const hooked = new Proxy(e.PLATFORM_DB, {
+  get(target, prop) {
+    if (prop === 'batch')
+      return async (stmts: D1PreparedStatement[]) => {
+        for (const s of stmts) {
+          const w = wrapped.get(s);
+          if (w) await fire(w.hook);
+        }
+        return target.batch(stmts.map(s => wrapped.get(s)?.real ?? s));
+      };
+    if (prop !== 'prepare') {
+      const v = Reflect.get(target, prop, target);
+      return typeof v === 'function' ? v.bind(target) : v;
+    }
+    return (sql: string) => {
+      const stmt = target.prepare(sql);
+      if (!armed || !armed.re.test(sql)) return stmt;
+      const hook = armed;
+      return new Proxy(stmt, {
+        get(s, p) {
+          const v = Reflect.get(s, p, s);
+          if (p !== 'bind') return typeof v === 'function' ? v.bind(s) : v;
+          return (...a: unknown[]) => {
+            const bound = (v as (...x: unknown[]) => D1PreparedStatement).apply(s, a);
+            const proxy = new Proxy(bound, {
+              get(b, q) {
+                const bv = Reflect.get(b, q, b);
+                if (q === 'run' || q === 'all' || q === 'first')
+                  return async (...x: unknown[]) => {
+                    await fire(hook);
+                    return (bv as (...y: unknown[]) => Promise<unknown>).apply(b, x);
+                  };
+                return typeof bv === 'function' ? bv.bind(b) : bv;
+              },
+            });
+            wrapped.set(proxy, { real: bound, hook });
+            return proxy;
+          };
+        },
+      });
+    };
+  },
+}) as D1Database;
+const useHooked = () =>
+  setCfBindings({ ...(e as object), PLATFORM_DB: hooked } as unknown as CfBindings);
+const useReal = () => setCfBindings(e as unknown as CfBindings);
+
+const one = async <T>(sql: string, ...p: unknown[]) =>
+  (await e.PLATFORM_DB.prepare(sql)
+    .bind(...p)
+    .first()) as T;
+const run = (sql: string, ...p: unknown[]) =>
+  e.PLATFORM_DB.prepare(sql)
+    .bind(...p)
+    .run();
+const dedupeRows = async () =>
+  (
+    (await e.INSTAPAY_DEDUPE_DB.prepare('SELECT COUNT(*) AS n FROM instapay_dedupe').first()) as {
+      n: number;
+    }
+  ).n;
+const ledgerRows = async (storeId: string) =>
+  (
+    await one<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM billing_events WHERE store_id = ?1 AND type = 'manual_payment'",
+      storeId
+    )
+  ).n;
+const claimRow = (id: string) =>
+  one<{ status: string; reviewed_by: string | null; billing_event_id: string | null }>(
+    'SELECT status, reviewed_by, billing_event_id FROM manual_payment_claims WHERE id = ?1',
+    id
+  );
+const decisionRow = (claimId: string) =>
+  one<{ state: string; reasons: string; billing_event_id: string | null }>(
+    'SELECT state, reasons, billing_event_id FROM instapay_auto_confirmations WHERE claim_id = ?1',
+    claimId
+  );
+
+async function store() {
+  const id = crypto.randomUUID();
+  const owner = `owner-${next()}`;
+  await run(
+    "INSERT INTO stores (id, name, slug, owner_id, plan, storage_backend) VALUES (?1, ?1, ?1, ?2, 'starter', 'do')",
+    id,
+    owner
+  );
+  // the StoreDO's profile: a payment's plan write copies the tier into it (a DO store with no profile refuses: STORE_PROFILE_MISSING)
+  const { encodeRpc } = await import('@ebda-src/repo');
+  const boot = await (
+    e.STORE_DO.get(e.STORE_DO.idFromName(id)) as unknown as {
+      bootstrapStore(storeId: string, input: string): Promise<{ ok: boolean }>;
+    }
+  ).bootstrapStore(
+    id,
+    encodeRpc({
+      identity: { name: id, slug: id, ownerId: owner },
+      fields: {
+        name: id,
+        slug: id,
+        ownerId: owner,
+        status: 'active',
+        plan: 'starter',
+        settings: { currency: 'EGP' },
+        theme: {},
+        layoutSettings: {},
+        domainStatus: 'active',
+      },
+      vat: { id: crypto.randomUUID(), name: 'VAT', nameAr: 'ضريبة', rate: 1400 },
+      cod: { id: crypto.randomUUID(), name: 'COD', nameAr: 'الدفع', currency: 'EGP' },
+    })
+  );
+  expect(boot.ok).toBe(true);
+  await run(
+    "INSERT INTO store_subscriptions (id, store_id, plan_code, status) VALUES (?1, ?2, 'growth', 'trialing')",
+    crypto.randomUUID(),
+    id
+  );
+  return id;
+}
+
+let expectedMinor = 0;
+async function seedClaim(storeId: string, over: { reference?: string; sha?: string } = {}) {
+  const claimId = crypto.randomUUID();
+  const receiptId = crypto.randomUUID();
+  const reference = over.reference ?? String(400_000_000_000 + next() * 7919);
+  const sha = over.sha ?? receiptId.replace(/-/g, '') + crypto.randomUUID().replace(/-/g, ''); // 64 hex: the dedupe index refuses anything else
+  const read = {
+    extract: {
+      amountMinor: expectedMinor,
+      recipientHandle: HANDLE,
+      transferredAt: Date.now() - 3_600_000,
+      reference,
+    },
+    flags: { looksEdited: false, suspiciousText: false, confidence: 0.95 },
+  };
+  await run(
+    "INSERT INTO manual_payment_claims (id, store_id, plan_code, billing_interval, amount_minor, method, payment_reference, payer_reference, status, created_at) VALUES (?1, ?2, 'growth', 'monthly', ?3, 'instapay', ?4, ?5, 'pending', ?6)",
+    claimId,
+    storeId,
+    expectedMinor,
+    `EBD-${receiptId.slice(-6)}`,
+    reference,
+    Date.now() - 1000
+  );
+  await run(
+    "INSERT INTO instapay_receipts (id, store_id, kind, claim_id, storage_key, mime_type, size_bytes, sha256, extraction_status, extracted, status, reference, reference_key) VALUES (?1, ?2, 'subscription', ?3, 'k', 'image/png', 10, ?4, 'done', ?5, 'submitted', ?6, ?6)",
+    receiptId,
+    storeId,
+    claimId,
+    sha,
+    JSON.stringify({ auto: { read, at: 'x' } }),
+    reference
+  );
+  return { claimId, receiptId, reference, sha };
+}
+
+const decide = (storeId: string, claimId: string) => decideAndActivate({ storeId, claimId });
+
+describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform D1 + dedupe D1)', () => {
+  beforeAll(async () => {
+    process.env.EBDA_INSTAPAY_HANDLE = HANDLE;
+    process.env.INSTAPAY_BRIDGE_SECRET = 'workers-do-bridge-secret-0123456789';
+    process.env.BRAIN_BRIDGE_URL = 'https://brain.invalid/api/instapay/notify';
+    useReal();
+    await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
+    for (const stmt of DEDUPE_SCHEMA_SQL.split(';').filter(x => x.trim()))
+      await e.INSTAPAY_DEDUPE_DB.prepare(stmt).run();
+    for (const p of DEFAULT_PLAN_SEEDS)
+      await run(
+        'INSERT OR IGNORE INTO plans (id, code, name_en, name_ar, feature_tier, limits, price_monthly_minor, price_yearly_minor) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)',
+        `plan-${p.code}`,
+        p.code,
+        p.nameEn,
+        p.nameAr,
+        p.featureTier,
+        JSON.stringify(p.limits),
+        p.priceMonthlyMinor,
+        p.priceYearlyMinor
+      );
+    for (const fam of ['billing', 'payments', 'platform'])
+      await run(
+        'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')',
+        `c-${fam}`,
+        `platform_cutover.${fam}`
+      );
+    await setAutoMode('live', 'workers-do', 'live for the test');
+    // the quoted charge through the one VAT seam: read it from a decision on a probe claim (it waits: the amount is deliberately wrong)
+    const s = await store();
+    expectedMinor = 1;
+    const probe = await seedClaim(s);
+    await decide(s, probe.claimId);
+    expectedMinor = (
+      await one<{ expected_amount_minor: number }>(
+        'SELECT expected_amount_minor FROM instapay_auto_confirmations WHERE claim_id = ?1',
+        probe.claimId
+      )
+    ).expected_amount_minor;
+    expect(expectedMinor).toBeGreaterThan(1);
+  });
+
+  beforeEach(() => {
+    armed = null;
+    alerts.sent.length = 0;
+    useReal();
+    process.env.EBDA_INSTAPAY_HANDLE = HANDLE;
+    process.env.INSTAPAY_BRIDGE_SECRET = 'workers-do-bridge-secret-0123456789';
+    process.env.BRAIN_BRIDGE_URL = 'https://brain.invalid/api/instapay/notify';
+  });
+
+  it('control: a matching receipt confirms ONCE (one ledger row, the claim confirmed, the plan active)', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const out = await decide(s, c.claimId);
+    expect(out.state).toBe('auto_confirmed');
+    expect(await ledgerRows(s)).toBe(1);
+    expect((await claimRow(c.claimId)).status).toBe('confirmed');
+    expect(
+      (
+        await one<{ status: string }>(
+          'SELECT status FROM store_subscriptions WHERE store_id = ?1',
+          s
+        )
+      ).status
+    ).toBe('active');
+  });
+
+  it('auto loses the take because a person CONFIRMED in the gap: nothing activates, the dedupe hold is KEPT and the same image cannot pay again on another store', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const holdsBefore = await dedupeRows();
+    useHooked();
+    armed = {
+      re: /^\s*UPDATE\s+"?manual_payment_claims"?\s+SET/i,
+      run: async () => {
+        await run(
+          "UPDATE manual_payment_claims SET status = 'confirmed', reviewed_by = 'a-person' WHERE id = ?1",
+          c.claimId
+        );
+      },
+    };
+    const out = await decide(s, c.claimId);
+    expect(armed).toBeNull(); // the hook really ran, once, before the take
+    expect(out.state).toBe('needs_human');
+    expect(await ledgerRows(s)).toBe(0);
+    expect(await claimRow(c.claimId)).toMatchObject({
+      status: 'confirmed',
+      reviewed_by: 'a-person',
+    });
+    expect(await dedupeRows()).toBe(holdsBefore + 2); // a confirmed payment keeps its receipt unreusable
+    // ...and that is the point: the hold on the reference AND the image is still there, so the SAME image cannot pay again on ANOTHER
+    // store (the receipts table already refuses the same reference twice, so the second store files its own reference)
+    const held = (await e.INSTAPAY_DEDUPE_DB.prepare(
+      "SELECT kind FROM instapay_dedupe WHERE (kind = 'ref' AND key = ?1) OR (kind = 'img' AND key = ?2) ORDER BY kind"
+    )
+      .bind(c.reference, c.sha)
+      .all()) as { results: Array<{ kind: string }> };
+    expect(held.results.map(r => r.kind)).toEqual(['img', 'ref']);
+    const other = await store();
+    const again = await seedClaim(other, { sha: c.sha });
+    const second = await decide(other, again.claimId);
+    expect(second.state).toBe('needs_human');
+    expect(JSON.parse((await decisionRow(again.claimId)).reasons)).toContain('DUPLICATE_IMAGE');
+    expect(await ledgerRows(other)).toBe(0);
+  });
+
+  it('auto loses the take to a person who only REJECTED or is reviewing it (still pending): nothing activates and the hold is RELEASED', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const holdsBefore = await dedupeRows();
+    useHooked();
+    armed = {
+      re: /^\s*UPDATE\s+"?manual_payment_claims"?\s+SET/i,
+      run: async () => {
+        await run(
+          "UPDATE manual_payment_claims SET reviewed_by = 'a-person' WHERE id = ?1",
+          c.claimId
+        );
+      },
+    };
+    const out = await decide(s, c.claimId);
+    expect(armed).toBeNull();
+    expect(out.state).toBe('needs_human');
+    expect(await ledgerRows(s)).toBe(0);
+    expect(await claimRow(c.claimId)).toMatchObject({ status: 'pending', reviewed_by: 'a-person' });
+    expect(await dedupeRows()).toBe(holdsBefore);
+  });
+
+  /** the state a process death leaves: the decision row stuck, the claim taken by the system */
+  const crashState = async (claimId: string) => {
+    await run(
+      "UPDATE manual_payment_claims SET status = 'pending', reviewed_by = 'system:auto-confirm', billing_event_id = NULL WHERE id = ?1",
+      claimId
+    );
+    await run(
+      "UPDATE instapay_auto_confirmations SET state = 'pending_decision', billing_event_id = NULL, confirmed_at = NULL, created_at = ?2 WHERE claim_id = ?1",
+      claimId,
+      Date.now() - 20 * 60_000
+    );
+  };
+
+  it('CRASH after the ledger commit, before the claim confirm: the sweep reads "paid" from the LEDGER row, confirms the claim, the row reaches the digest', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const done = await decide(s, c.claimId);
+    expect(done.state).toBe('auto_confirmed');
+    await crashState(c.claimId); // the ledger row and the active plan stay; the confirm "never happened"
+    await sweepStuckAutoConfirmations(Date.now());
+    expect((await claimRow(c.claimId)).status).toBe('confirmed');
+    const row = await decisionRow(c.claimId);
+    expect(row.state).toBe('auto_confirmed');
+    expect(row.billing_event_id).toBe(done.billingEventId);
+    expect(await ledgerRows(s)).toBe(1);
+  });
+
+  it('the binding fails AT the claim confirm after the ledger commit: the row is auto_confirmed (digest, revert), the claim is handed back, a P1 is raised', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    useHooked();
+    // the claim CONFIRM (the ORM's `UPDATE "manual_payment_claims" AS t0 SET "status" ...`, not the raw take): fail it, and its retry too
+    armed = {
+      re: /^\s*UPDATE\s+"manual_payment_claims"\s+AS\s+\w+\s+SET\s+"status"/i,
+      failWith: 'binding down',
+      times: 2,
+    };
+    const out = await decide(s, c.claimId);
+    expect(out.state).toBe('auto_confirmed');
+    expect(await ledgerRows(s)).toBe(1);
+    expect(await claimRow(c.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
+    expect(alerts.sent.map(a => a.title).join()).toMatch(
+      /payment recorded but the activation did not finish/
+    );
+  });
+
+  it('CRASH before the ledger commit: the sweep hands the claim BACK and the row waits for a person', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    useHooked();
+    armed = {
+      re: /INSERT INTO "?billing_events"?/i,
+      run: () => undefined,
+      failWith: 'binding down',
+      times: 2,
+    };
+    const out = await decide(s, c.claimId);
+    expect(out.state).toBe('failed');
+    expect(await ledgerRows(s)).toBe(0);
+    useReal();
+    await crashState(c.claimId);
+    await sweepStuckAutoConfirmations(Date.now());
+    expect(await claimRow(c.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
+    expect((await decisionRow(c.claimId)).state).toBe('needs_human');
+  });
+
+  it('a payment a PERSON recorded under the same reference: the replay is a duplicate, the claim is handed back and nothing else is written', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    await recordManualPayment({
+      storeId: s,
+      planCode: 'growth',
+      interval: 'monthly',
+      amountMinor: expectedMinor,
+      method: 'instapay',
+      reference: c.reference,
+      paidAt: new Date(),
+      actorId: 'human-1',
+      claimId: c.claimId,
+      now: new Date(),
+    });
+    // voided and reopened: the ledger key is still there; the subscription has moved on, so the replay does not repeat the claim half
+    await run(
+      "UPDATE manual_payment_claims SET status = 'pending', reviewed_by = NULL, billing_event_id = NULL WHERE id = ?1",
+      c.claimId
+    );
+    await run("UPDATE store_subscriptions SET status = 'past_due' WHERE store_id = ?1", s);
+    const out = await decide(s, c.claimId);
+    expect(out.state).toBe('needs_human');
+    expect(await ledgerRows(s)).toBe(1); // only the person's row
+    expect(await claimRow(c.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
+  });
+
+  it('FAIL CLOSED: going live is refused 409 AUTO_NOT_READY for each missing piece (secret, URL, handle) and the mode stays', async () => {
+    await setAutoMode('off', 'workers-do', 'off for the test');
+    for (const key of ['INSTAPAY_BRIDGE_SECRET', 'BRAIN_BRIDGE_URL', 'EBDA_INSTAPAY_HANDLE']) {
+      const saved = process.env[key];
+      delete process.env[key];
+      await expect(setAutoMode('live', 'workers-do', 'live for the test')).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'AUTO_NOT_READY',
+      });
+      process.env[key] = saved;
+    }
+    expect(await getAutoMode()).toBe('off');
+    // the dedupe binding is the fourth piece
+    setCfBindings({ ...(e as object), INSTAPAY_DEDUPE_DB: undefined } as unknown as CfBindings);
+    await expect(setAutoMode('live', 'workers-do', 'live for the test')).rejects.toMatchObject({
+      code: 'AUTO_NOT_READY',
+    });
+    useReal();
+    await setAutoMode('live', 'workers-do', 'live for the test');
+    expect(await getAutoMode()).toBe('live');
+  });
+
+  it('FAIL CLOSED at decision time: live without the bridge secret, the brain URL or the handle confirms nothing and alerts', async () => {
+    for (const key of ['INSTAPAY_BRIDGE_SECRET', 'BRAIN_BRIDGE_URL', 'EBDA_INSTAPAY_HANDLE']) {
+      const saved = process.env[key];
+      delete process.env[key];
+      alerts.sent.length = 0;
+      const s = await store();
+      const c = await seedClaim(s);
+      const out = await decide(s, c.claimId);
+      process.env[key] = saved;
+      expect(out.state, key).toBe('needs_human');
+      expect(await ledgerRows(s), key).toBe(0);
+      expect(alerts.sent.map(a => a.title).join(), key).toMatch(/not configured/);
+    }
+  });
+});

@@ -193,7 +193,7 @@ describe.skipIf(e.E2E_DB === '1')('InstaPay auto-confirm, workerd + D1', () => {
     expect(await dedupeRows()).toBe(0);
   });
 
-  it('TAKEN: a claim a person already took (reviewed_by set: an approval in progress or a reject) is NOT auto-confirmed and its dedupe hold is freed', async () => {
+  it('auto loses the take to a person who REJECTED or is reviewing the claim (still pending): nothing is auto-confirmed and its dedupe hold is RELEASED (the confirmed-in-the-gap case, hold KEPT, is workers-do/instapay-auto-confirm-d1.test.ts)', async () => {
     await setMode('live');
     const before = await ledgerRows(m.storeId);
     const dedupeBefore = await dedupeRows();
