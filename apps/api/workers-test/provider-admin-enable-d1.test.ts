@@ -28,6 +28,7 @@ const e = env as unknown as {
       mutate(storeId: string, m: unknown): Promise<DoAnswer>;
     };
   };
+  S3_STUB: { fetch(u: string, i?: RequestInit): Promise<Response> };
   JOBS_WORKFLOW: {
     create(o: { id: string; params: unknown }): Promise<{ id: string }>;
     get(id: string): Promise<{
@@ -72,6 +73,11 @@ async function enabledOf(storeId: string, provider: string): Promise<boolean> {
   const rows = (JSON.parse(a.json) as Array<Array<{ isEnabled: boolean }>>)[0];
   expect(rows).toHaveLength(1);
   return Boolean(rows[0].isEnabled);
+}
+/** The reconcile reports the API Worker really sent: Telegram messages recorded by the gateway stub's `api.telegram.org` branch. */
+async function reconcileReports(): Promise<string[]> {
+  const r = await e.S3_STUB.fetch('https://s3-stub.test/__telegram');
+  return ((await r.json()) as string[]).filter(t => t.includes('have no activation ledger row'));
 }
 async function jobOutput(): Promise<{ status: string; output?: unknown; error?: unknown }> {
   const id = `ledger-reconcile-${crypto.randomUUID()}`;
@@ -189,7 +195,15 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(await ledger(m.storeId, PROVIDER, 'activated_admin')).toBe(before + 1);
     });
 
-    it('the daily reconcile job runs on workerd against D1, completes, and is READ-ONLY: it switches nothing off and writes no row', async () => {
+    it('CLEAN: every enabled provider has its ledger row, so the daily job sends no report', async () => {
+      // Kashier is on with its activated_admin row, and nothing else is on without one
+      expect(await enabledOf(m.storeId, PROVIDER)).toBe(true);
+      const run = await jobOutput();
+      expect(run.status, JSON.stringify(run)).toBe('complete');
+      expect(await reconcileReports()).toEqual([]);
+    });
+
+    it('the daily reconcile job reports an enabled provider with no ledger row (ONE P1 naming store and provider), and is READ-ONLY', async () => {
       // a provider switched on by a path that skipped the ledger: a config created AFTER the ledger's first row, enabled, no row
       const wrote = await stub(m.storeId).mutate(m.storeId, {
         ops: [
@@ -211,11 +225,20 @@ describe.skipIf(e.E2E_DB === '1')(
         ],
       });
       expect(wrote.ok, JSON.stringify(wrote)).toBe(true);
+      // the alert throttle (5 min per level + title) lives in AuthState and survives between local runs: start from an open slot
+      const title = '1 enabled provider(s) have no activation ledger row';
+      const throttle = `lock:alert-throttle:p1:0::${title.length}:${title}`;
+      await authState(throttle, [['del', throttle]]);
       const rowsBefore = await one<{ n: number }>(
         'SELECT COUNT(*) AS n FROM provider_verification_events'
       );
       const first = await jobOutput();
       expect(first.status, JSON.stringify(first)).toBe('complete');
+      // the report: exactly ONE P1 for the run, naming this store and the provider
+      const reports = await reconcileReports();
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).toContain(`${m.storeId}/fawry`);
+      expect(reports[0]).toContain('P1');
       // read-only: the unledgered provider is still on (the job reports it, it never switches it off) and no ledger row appeared
       expect(await enabledOf(m.storeId, 'fawry')).toBe(true);
       expect(
