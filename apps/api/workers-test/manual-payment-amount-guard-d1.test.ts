@@ -304,6 +304,52 @@ describe.skipIf(e.E2E_DB === '1')('manual payment amount guard on workerd + D1',
       expect(await ledgerFor(reference)).toBe(1);
     });
 
+    // FIXED DATES (no wall clock): paid time RESUMES at the subscription's current paid end when that is in the future, so seeding
+    // it on Jan 31 2041 pins `rule.periodStart` whatever day the suite runs (Feb 2041 has 28 days, so Jan 31 + 1 month = Feb 28).
+    const resumeAt = (iso: string) =>
+      e.PLATFORM_DB.prepare(
+        'UPDATE store_subscriptions SET current_period_end = ?2 WHERE store_id = ?1'
+      )
+        .bind(storeId, iso)
+        .run();
+    const JAN31 = '2041-01-31T00:00:00.000Z';
+
+    it('TOLERANCE (fixed dates): Jan 31 + 30 days (Mar 2) is one interval, so the 1-month price is recorded', async () => {
+      await resumeAt(JAN31);
+      const reference = ref();
+      const r = await pay(reference, PRICE, {
+        periodStart: JAN31,
+        periodEnd: '2041-03-02T00:00:00.000Z',
+      });
+      expect(r.status, JSON.stringify(await json(r))).toBe(201);
+      expect(await ledgerFor(reference)).toBe(1);
+    });
+
+    it('TOLERANCE (fixed dates): Mar 3 (Feb 28 + 3 days) is still one interval; Mar 4 (+4 days) is two and the 1-month price is refused', async () => {
+      await resumeAt(JAN31);
+      const edge = ref();
+      const ok = await pay(edge, PRICE, {
+        periodStart: JAN31,
+        periodEnd: '2041-03-03T00:00:00.000Z',
+      });
+      expect(ok.status, JSON.stringify(await json(ok))).toBe(201);
+      expect(await ledgerFor(edge)).toBe(1);
+      await resumeAt(JAN31);
+      const over = ref();
+      const r = await pay(over, PRICE, {
+        periodStart: JAN31,
+        periodEnd: '2041-03-04T00:00:00.000Z',
+      });
+      const body = await json(r);
+      expect(r.status, JSON.stringify(body)).toBe(409);
+      expect(body.error?.details).toEqual({
+        expectedAmountMinor: PRICE * 2,
+        amountMinor: PRICE,
+        periodIntervals: 2,
+      });
+      expect(await ledgerFor(over)).toBe(0);
+    });
+
     it('TOLERANCE: 36 days is past the 3-day tolerance in every month, so it is 2 intervals and the 1-month price is refused', async () => {
       await resumeNow();
       const reference = ref();
