@@ -39,6 +39,8 @@ import {
   AccountsError,
   accountsLogin,
   accountsLoginMfa,
+  accountsLoginCodeRequest,
+  accountsLoginCodeVerify,
   accountsLogout,
   establishApiSession,
 } from './accounts';
@@ -62,6 +64,10 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void | MfaChallenge>;
   completeMfaLogin: (challengeToken: string, code: string) => Promise<void>;
+  /** Ask for an e-mailed sign-in code (merchant owners). Always resolves the same way for any address. */
+  requestLoginCode: (email: string) => Promise<void>;
+  /** Sign in with the e-mailed code: navigates on success, or returns the MFA challenge for an authenticator holder. */
+  loginWithCode: (email: string, code: string) => Promise<void | MfaChallenge>;
   /** Sign in with a passkey. A passkey satisfies MFA (Ruling PASSKEY-4): no code step follows. */
   loginWithPasskey: (mode: PasskeyMode) => Promise<void>;
   logout: () => Promise<void>;
@@ -311,6 +317,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await finishSignIn(result.access_token, result.mfaEnrollmentRequired === true);
   }
 
+  async function requestLoginCode(email: string): Promise<void> {
+    try {
+      await accountsLoginCodeRequest(email);
+    } catch (e) {
+      throw signInError(e, t('loginFailed'));
+    }
+  }
+
+  async function loginWithCode(email: string, code: string): Promise<void | MfaChallenge> {
+    let result;
+    try {
+      result = await accountsLoginCodeVerify(email, code);
+    } catch (e) {
+      throw signInError(e, t('mfaVerifyFailed'));
+    }
+    if (result.mfaRequired) {
+      return { mfaRequired: true, challengeToken: result.challenge } as MfaChallenge;
+    }
+    if (result.secondFactorRequired) throw new Error(t('adminNeedsSecondFactor'));
+    await finishSignIn(result.access_token, result.mfaEnrollmentRequired === true);
+  }
+
   async function completeMfaLogin(challengeToken: string, code: string): Promise<void> {
     let grant;
     try {
@@ -367,6 +395,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: !!user,
         login,
         completeMfaLogin,
+        requestLoginCode,
+        loginWithCode,
         loginWithPasskey,
         logout,
         refreshToken,

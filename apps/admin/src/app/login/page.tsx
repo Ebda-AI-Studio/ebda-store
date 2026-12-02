@@ -32,6 +32,8 @@ export default function LoginPage() {
     login,
     completeMfaLogin,
     loginWithPasskey,
+    requestLoginCode,
+    loginWithCode,
     isLoading: authLoading,
     isAuthenticated,
   } = useAuth();
@@ -148,6 +150,53 @@ export default function LoginPage() {
     }
   }
 
+  // E-mailed sign-in code (merchant owners, canon decision 46). The request answers the same for every address, so the page
+  // always moves to the code step; a code session is weak on purpose (a later money or credential change asks for the password).
+  const [codeEmail, setCodeEmail] = useState<string | null>(null);
+  const [signInCode, setSignInCode] = useState('');
+  const [codeResent, setCodeResent] = useState(false);
+
+  async function handleRequestCode(resend = false) {
+    const address = (resend ? codeEmail : email)?.trim() ?? '';
+    setError('');
+    if (!address) {
+      setError(t('codeNeedsEmail'));
+      document.getElementById('email')?.focus();
+      return;
+    }
+    setIsLoading(true);
+    try {
+      await requestLoginCode(address);
+      setCodeEmail(address);
+      setSignInCode('');
+      setCodeResent(resend);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('loginFailed'));
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function handleCodeSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!codeEmail) return;
+    setError('');
+    setIsLoading(true);
+    try {
+      const result = await loginWithCode(codeEmail, signInCode.trim());
+      if (result && result.mfaRequired) {
+        setCodeEmail(null);
+        setMfaChallenge(result);
+      }
+      // void: signed in, loginWithCode navigated to the ?returnTo= destination (or '/')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('invalidCode'));
+      setSignInCode('');
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
   async function handleMfaSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!mfaChallenge) return;
@@ -248,6 +297,87 @@ export default function LoginPage() {
               className="inline-flex min-h-11 items-center text-sm text-primary-ink hover:underline"
             >
               {useBackupCode ? t('mfaTotpLink') : t('mfaBackupLink')}
+            </button>
+          </div>
+        </form>
+      </AuthShell>
+    );
+  }
+
+  // ── E-mailed code step ─────────────────────────────────────────────────────
+  if (codeEmail) {
+    return (
+      <AuthShell
+        product={product}
+        docTitle={tp('title')}
+        title={t('codeTitle')}
+        subtitle={t('codeSubtitle', { email: codeEmail })}
+      >
+        <form className="space-y-4" onSubmit={handleCodeSubmit}>
+          {codeResent && !error && (
+            <div
+              role="status"
+              className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
+            >
+              {t('codeResent')}
+            </div>
+          )}
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive-ink"
+            >
+              {error}
+            </div>
+          )}
+
+          <Field label={t('codeLabel')} htmlFor="sign-in-code">
+            <TextInput
+              id="sign-in-code"
+              name="code"
+              type="text"
+              dir="ltr"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              required
+              value={signInCode}
+              onChange={e => setSignInCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              className="text-center"
+              placeholder={t('mfaCodePlaceholder')}
+              maxLength={6}
+            />
+          </Field>
+
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={isLoading || signInCode.trim().length !== 6}
+          >
+            {isLoading ? t('mfaVerifying') : t('signIn')}
+          </Button>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-4">
+            <button
+              type="button"
+              onClick={() => handleRequestCode(true)}
+              disabled={isLoading}
+              className="inline-flex min-h-11 items-center text-sm text-primary-ink hover:underline disabled:opacity-50"
+            >
+              {t('codeResend')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCodeEmail(null);
+                setSignInCode('');
+                setCodeResent(false);
+                setError('');
+              }}
+              className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline"
+            >
+              {t('codeBack')}
             </button>
           </div>
         </form>
@@ -398,6 +528,17 @@ export default function LoginPage() {
             </Button>
           </>
         )}
+
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={() => handleRequestCode(false)}
+            disabled={isLoading}
+            className="inline-flex min-h-11 items-center text-sm text-primary-ink hover:underline disabled:opacity-50"
+          >
+            {t('codeLink')}
+          </button>
+        </div>
       </form>
     </AuthShell>
   );
