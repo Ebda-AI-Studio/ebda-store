@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import rateLimit from 'express-rate-limit';
 import { makeRateLimitStore, rateLimitRedisClient } from './security';
+import { withoutLimitPlan } from './limit-plan';
 
 /**
  * "Test and turn on" budget (SELF-SERVICE gap A7): each preview calls the provider with the store's own
@@ -13,29 +14,32 @@ export function createProviderActivationLimiter(opts?: {
   skip?: (req: Request) => boolean;
   max?: number;
 }) {
-  return rateLimit({
-    store: makeRateLimitStore(rateLimitRedisClient, 'provider-activation-preview'),
-    windowMs: 10 * 60 * 1000,
-    max: opts?.max ?? 10,
-    message: {
-      success: false,
-      error: {
-        code: 'RATE_LIMITED',
-        message: 'Too many connection tests for this provider. Wait a few minutes and try again.',
+  return withoutLimitPlan(
+    rateLimit({
+      store: makeRateLimitStore(rateLimitRedisClient, 'provider-activation-preview'),
+      windowMs: 10 * 60 * 1000,
+      max: opts?.max ?? 10,
+      message: {
+        success: false,
+        error: {
+          code: 'RATE_LIMITED',
+          message: 'Too many connection tests for this provider. Wait a few minutes and try again.',
+        },
       },
-    },
-    standardHeaders: true,
-    legacyHeaders: false,
-    passOnStoreError: true,
-    skip:
-      opts?.skip ??
-      ((req: Request) =>
-        process.env.NODE_ENV === 'test' ||
-        process.env.VITEST === 'true' ||
-        req.user?.role === 'super_admin'),
-    keyGenerator: (req: Request) =>
-      `${req.params.storeId ?? 'nostore'}:${req.params.provider ?? 'none'}`,
-  });
+      standardHeaders: true,
+      legacyHeaders: false,
+      passOnStoreError: true,
+      skip:
+        opts?.skip ??
+        ((req: Request) =>
+          process.env.NODE_ENV === 'test' ||
+          process.env.VITEST === 'true' ||
+          req.user?.role === 'super_admin'),
+      keyGenerator: (req: Request) =>
+        `${req.params.storeId ?? 'nostore'}:${req.params.provider ?? 'none'}`,
+    }),
+    'skips super_admin by req.user (set by authenticate, after the request-level prefetch)'
+  );
 }
 
 export const providerActivationLimiter = createProviderActivationLimiter();
