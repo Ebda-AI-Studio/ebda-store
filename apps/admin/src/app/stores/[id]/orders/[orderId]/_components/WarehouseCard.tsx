@@ -11,9 +11,9 @@ interface WarehouseCardProps {
 /** Ruling WAREHOUSE-ROUTE-1: the warehouse(s) this order's stock was taken from. Hidden on single-warehouse stores. */
 export function WarehouseCard({ order }: WarehouseCardProps) {
   const t = useT('orders.detail');
+  const locale = useLocale();
   const rows = order.warehouseAllocations ?? [];
   if (rows.length === 0) return null;
-  const locale = useLocale();
   // One line = one product (+ its variant): name both, so two variants of one product are told apart.
   const name = (r: WarehouseAllocation) => {
     const item =
