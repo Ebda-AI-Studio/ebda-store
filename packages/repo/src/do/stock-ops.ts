@@ -215,7 +215,7 @@ function syncAggregate(
 }
 
 /** ONE definition of "a warehouse that may hold stock": active only, best first (priority desc, code asc). Routing and the reconcile default both read it, so an inactive warehouse never receives units. */
-export interface ActiveWarehouse {
+interface ActiveWarehouse {
   id: string;
   code: string;
   isDefault: boolean;
