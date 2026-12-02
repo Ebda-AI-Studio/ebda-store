@@ -39,6 +39,7 @@ vi.mock('@ebda/database', () => ({
 
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: any, _s: any, n: any) => n(),
+  requireRecentLogin: (_q: any, _s: any, n: any) => n(), // TEN-4 on main: the credential routes need a recent sign-in
 }));
 vi.mock('@api/middleware/auth', () => ({
   rejectImpersonated: (_q: any, _s: any, n: any) => n(),
