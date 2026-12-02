@@ -672,6 +672,86 @@ describe('payments reconcile (receipts without claim, claims against the ledger)
   });
 });
 
+describe('M1: payments reconcile recognises an approved InstaPay ADD-ON claim', () => {
+  const old = new Date(Date.now() - 60 * 60_000);
+  const run = async () =>
+    (
+      await import('../../apps/api/src/services/billing/payments-reconcile.service')
+    ).reconcilePayments();
+  const addonClaim = (ref: string, over: Record<string, unknown> = {}) => ({
+    ...claim(A, ref),
+    planCode: 'addon:feature:loyalty',
+    amountMinor: 7900,
+    updatedAt: old,
+    ...over,
+  });
+  const addonRow = (claimId: string, over: Record<string, unknown> = {}) =>
+    prisma.billingEvent.create({
+      data: {
+        storeId: A,
+        type: 'upgrade',
+        planCode: 'addon:feature:loyalty',
+        amountMinor: 7900,
+        currency: 'EGP',
+        provider: 'instapay',
+        idempotencyKey: `addon-instapay:${claimId}`,
+        status: 'succeeded',
+        ...over,
+      } as never,
+    });
+
+  it('an approved add-on claim with its upgrade ledger row is NOT undecided and pages nothing', async () => {
+    world(['billing', 'payments']);
+    const c = await prisma.manualPaymentClaim.create({
+      data: addonClaim('aaaa1111', { status: 'confirmed' }) as never,
+    });
+    const ev = await addonRow(c.id);
+    await prisma.manualPaymentClaim.update({
+      where: { id: c.id },
+      data: { billingEventId: ev.id, updatedAt: old },
+    });
+    alerts.sendAlert.mockClear();
+    expect(await run()).toMatchObject({ undecided: [] });
+    expect(alerts.sendAlert).not.toHaveBeenCalled();
+  });
+
+  it('a reversed (refunded) add-on ledger row is still recognised', async () => {
+    world(['billing', 'payments']);
+    const c = await prisma.manualPaymentClaim.create({
+      data: addonClaim('aaaa2222', { status: 'confirmed' }) as never,
+    });
+    const ev = await addonRow(c.id, { status: 'refunded' });
+    await prisma.manualPaymentClaim.update({
+      where: { id: c.id },
+      data: { billingEventId: ev.id, updatedAt: old },
+    });
+    expect(await run()).toMatchObject({ undecided: [] });
+  });
+
+  it('a confirmed add-on claim whose ledger row is genuinely missing STILL pages', async () => {
+    world(['billing', 'payments']);
+    await prisma.manualPaymentClaim.create({
+      data: addonClaim('aaaa3333', { status: 'confirmed' }) as never,
+    });
+    alerts.sendAlert.mockClear();
+    const out = await run();
+    expect(out.undecided[0]).toMatch(/confirmed without a matching ledger event/);
+    expect(alerts.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'payments.reconcile.undecided' })
+    );
+  });
+
+  it('a pending add-on claim is left to the approval queue (never auto-confirmed here)', async () => {
+    const db = world(['billing', 'payments']);
+    const c = await prisma.manualPaymentClaim.create({ data: addonClaim('aaaa4444') as never });
+    await addonRow(c.id, { status: 'pending' });
+    expect(await run()).toMatchObject({ confirmed: 0, undecided: [] });
+    expect(db.prepare('SELECT status FROM manual_payment_claims').get()).toEqual({
+      status: 'pending',
+    });
+  });
+});
+
 describe('N-27 merchant erasure of payer PII in the platform payments tables', () => {
   const seed = async () => {
     const db = world(['billing', 'payments']);

@@ -17,6 +17,10 @@ vi.mock('../../apps/api/src/services/plan-entitlements', () => ({
   getEntitlements: async () => h.ent,
 }));
 vi.mock('@ebda/database', () => ({
+  hasTenantContext: () => false,
+  // the store's running add-on packs (storeAiExtraRequests): none, so the base cap applies
+  withStore: async (_id: string, fn: (tx: unknown) => unknown) =>
+    fn({ billingEvent: { findMany: async () => [] } }),
   prisma: {
     aiUsage: {
       count: async () => {
