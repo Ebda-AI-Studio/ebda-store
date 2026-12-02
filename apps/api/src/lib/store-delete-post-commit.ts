@@ -68,6 +68,8 @@ export async function anonymiseDeletedStore(
     purgeTaxChange?: (storeId: string) => Promise<unknown>;
     /** The store's R2 media (`stores/<id>/`), through the erasure job's own media surface: throws while any object remains. */
     purgeMedia?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
+    /** The store's customer-intelligence objects in `CI_BUCKET` (outcomes per order, the aggregate prefix), through the erasure job's own CI surface. */
+    purgeCi?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
     alert?: (title: string, body: string) => Promise<unknown> | unknown;
     requestId?: string;
   }
@@ -120,10 +122,31 @@ export async function anonymiseDeletedStore(
       if (r.remaining > 0) throw new Error(`${r.remaining} media object(s) remain`);
     });
   }
-  if (failed.length)
+  if (deps.purgeCi) {
+    const purgeCi = deps.purgeCi;
+    await step('customer-intelligence', async () => {
+      const r = await purgeCi(storeId, requestId);
+      if (r.remaining > 0) throw new Error(`${r.remaining} CI object(s) remain`);
+    });
+  }
+  if (failed.length) {
     await alert(
       'Deleted store still holds personal data',
-      `store ${storeId}: anonymisation did not finish for: ${failed.join(', ')}. Re-run the delete (idempotent) or anonymise by hand.`
+      `store ${storeId}: anonymisation did not finish for: ${failed.join(', ')}. The deletion job resumes it (idempotent): re-run the store-deletion job for request ${requestId} (the owner deletion keeps a durable "erasure pending" marker), or anonymise by hand.`
     );
+    // The caller must NOT report the store as deleted while personal data remains: throw, so the job fails and retries.
+    throw new StoreErasureIncompleteError(storeId, failed);
+  }
   return { failed };
+}
+
+/** Thrown by `anonymiseDeletedStore` when a step could not finish: the deletion is committed but the erasure is not complete. */
+class StoreErasureIncompleteError extends Error {
+  constructor(
+    readonly storeId: string,
+    readonly failed: string[]
+  ) {
+    super(`store ${storeId}: erasure incomplete (${failed.join(', ')})`);
+    this.name = 'StoreErasureIncompleteError';
+  }
 }

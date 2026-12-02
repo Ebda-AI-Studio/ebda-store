@@ -92,6 +92,9 @@ vi.mock('@api/services/r2-cleanup.service', () => ({
   deleteR2ObjectIfOrphan: vi.fn(),
 }));
 vi.mock('@api/services/accounting/account.service', () => ({ seedCoaForStore: vi.fn() }));
+// The post-delete erasure steps need platform D1, R2 and the StoreDO (proved on workerd in workers-do/store-deletion-owner-d1.test.ts):
+// here the owner path only has to reach them, and a failed step now throws, so give it none.
+vi.mock('@api/lib/store-erasure-deps', () => ({ storeErasureDeps: () => ({}) }));
 
 const { StoreService } = await import('@api/services/store.service');
 

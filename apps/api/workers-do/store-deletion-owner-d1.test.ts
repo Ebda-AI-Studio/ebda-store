@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
@@ -6,6 +6,15 @@ import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import '../src/services/platform/router';
 import '../src/lib/store-scope-resolver';
+// the P1 alerts of the erasure are captured (Telegram is not configured here): their titles and bodies are asserted
+const alerts = vi.hoisted(() => ({ sent: [] as Array<{ title: string; body: string }> }));
+vi.mock('../src/services/alerts.service', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sendAlert: async (o: { title: string; body: string }) => {
+    alerts.sent.push(o);
+    return 'sent';
+  },
+}));
 import { config } from '../src/config';
 import { configureIdentityClient } from '../src/lib/identity-client';
 import { productionDeletionDeps } from '../src/services/store-deletion.wiring';
@@ -26,13 +35,29 @@ const e = env as unknown as {
   TEST_PLATFORM_MIGRATIONS: unknown[];
   STORE_DO: DurableObjectNamespace<StoreDO>;
   STORE_BACKUPS: R2Bucket;
+  CI_BUCKET: R2Bucket;
   MEDIA_BUCKET: R2Bucket;
 };
 const DAY = 86_400_000;
 let erasureFlag = 'true';
+// While set, the media bucket refuses every call: the media step of the erasure fails (after the delete has committed).
+let failMedia = false;
+const brokenBucket = {
+  list: async () => {
+    throw new Error('r2 down');
+  },
+  delete: async () => {
+    throw new Error('r2 down');
+  },
+};
 const bindings = () =>
   new Proxy(e as unknown as CfBindings, {
-    get: (t, k) => (k === 'PDPL_CF_ERASURE_ENABLED' ? erasureFlag : (t as any)[k]),
+    get: (t, k) =>
+      k === 'PDPL_CF_ERASURE_ENABLED'
+        ? erasureFlag
+        : k === 'MEDIA_BUCKET' && failMedia
+          ? brokenBucket
+          : (t as any)[k],
   });
 const stubFor = (name: string) => e.STORE_DO.get(e.STORE_DO.idFromName(name));
 type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
@@ -47,13 +72,14 @@ const run = (sql: string, ...p: unknown[]) =>
   e.PLATFORM_DB.prepare(sql)
     .bind(...p)
     .run();
+const notices: string[] = [];
 const audits: Array<{ action: string; userId: string; storeId: string }> = [];
 let clock = Date.now();
 const deps = (): DeletionDeps => ({
   ...productionDeletionDeps(),
   now: () => clock,
   emit: async () => undefined,
-  notifyOwner: async () => undefined,
+  notifyOwner: async (kind: string) => void notices.push(kind),
   ownerEmail: async () => null,
   audit: async a => void audits.push({ action: a.action, userId: a.userId, storeId: a.storeId }),
 });
@@ -178,7 +204,10 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   erasureFlag = 'true';
+  failMedia = false;
   clock = Date.now();
+  notices.length = 0;
+  alerts.sent.length = 0;
   setCfBindings(bindings());
 });
 
@@ -328,6 +357,9 @@ describe('owner store deletion: execution and the erasure scope (real StoreServi
     for (const k of ['products/a.png', 'products/b.png', 'logo.png'])
       await e.MEDIA_BUCKET.put(`stores/${id}/${k}`, new Uint8Array([1, 2, 3]));
     await e.MEDIA_BUCKET.put(`stores/${id}x/keep.png`, new Uint8Array([9])); // a different store whose id merely starts the same
+    // the store's customer-intelligence objects (per-order outcomes) and another store's
+    await e.CI_BUCKET.put(`outcomes/v1/store=${id}/part-0.ndjson`, new Uint8Array([1]));
+    await e.CI_BUCKET.put(`outcomes/v1/store=${id}x/part-0.ndjson`, new Uint8Array([2]));
     const countObjects = async (prefix: string) =>
       (await e.MEDIA_BUCKET.list({ prefix })).objects.length;
     expect(await countObjects(`stores/${id}/`)).toBe(3);
@@ -348,6 +380,10 @@ describe('owner store deletion: execution and the erasure scope (real StoreServi
     // media: the prefix is empty, and the look-alike store is untouched
     expect(await countObjects(`stores/${id}/`)).toBe(0);
     expect(await countObjects(`stores/${id}x/`)).toBe(1);
+    // customer intelligence: the store's objects are gone, the look-alike store's are untouched
+    const ciObjects = async (prefix: string) => (await e.CI_BUCKET.list({ prefix })).objects.length;
+    expect(await ciObjects(`outcomes/v1/store=${id}/`)).toBe(0);
+    expect(await ciObjects(`outcomes/v1/store=${id}x/`)).toBe(1);
     // the StoreDO: money, orders and the signed ETA document stay; the buyer's identity does not
     const after = await runInDurableObject(stub, (_i, s) => ({
       orders: Number(
@@ -384,5 +420,87 @@ describe('owner store deletion: execution and the erasure scope (real StoreServi
       .bind(id)
       .first<{ c: string | null; l: string | null }>();
     expect(sub).toEqual({ c: null, l: null });
+  });
+});
+
+describe('owner store deletion: a half erasure never reports done (durable marker, resume)', () => {
+  const putMedia = async (id: string) => {
+    for (const k of ['products/a.png', 'logo.png'])
+      await e.MEDIA_BUCKET.put(`stores/${id}/${k}`, new Uint8Array([1, 2, 3]));
+  };
+  const mediaLeft = async (id: string) =>
+    (await e.MEDIA_BUCKET.list({ prefix: `stores/${id}/` })).objects.length;
+  const marker = (id: string) => deps().erasure.read(id);
+
+  it('a FAILING erasure step after the delete committed: the job FAILS (never executed), no "deleted" notice, no audit row, a P1 naming the job; the retry RESUMES and finishes everything, then a further run is only "done"', async () => {
+    const { id } = await liveStore('owner-k');
+    await putMedia(id);
+    const r = await scheduled('owner-k', id);
+    clock = Date.parse(r.executeAfter) + 1_000;
+    failMedia = true; // the media step cannot finish
+    setCfBindings(bindings());
+    await expect(
+      executeStoreDeletion({ storeId: id, requestId: r.id }, deps())
+    ).rejects.toMatchObject({
+      name: 'StoreErasureIncompleteError',
+    });
+    // the delete DID commit (the store is retired) but nothing says "done": no audit, no e-mail, a pending marker, a P1
+    expect((await directory(id))!.deleted_at).not.toBeNull();
+    expect(actions(id)).not.toContain('STORE_DELETED_BY_OWNER');
+    expect(notices).not.toContain('executed');
+    expect(await marker(id)).toMatchObject({ requestId: r.id, state: 'pending' });
+    expect(alerts.sent.map(a => a.title)).toContain('Deleted store still holds personal data');
+    expect(alerts.sent.map(a => a.body).join()).toMatch(/re-run the store-deletion job/);
+    // the job retries with the bucket back: the store is gone, the marker pending, so the erasure RESUMES
+    failMedia = false;
+    setCfBindings(bindings());
+    expect(await mediaLeft(id)).toBe(2);
+    const retry = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
+    expect(retry.outcome).toBe('executed');
+    expect(await mediaLeft(id)).toBe(0);
+    expect(actions(id).filter(a => a === 'STORE_DELETED_BY_OWNER')).toHaveLength(1);
+    expect(notices.filter(n => n === 'executed')).toHaveLength(1);
+    expect(await marker(id)).toMatchObject({ state: 'complete' });
+    // only a SEALED marker is "done": a third run changes nothing
+    expect((await executeStoreDeletion({ storeId: id, requestId: r.id }, deps())).outcome).toBe(
+      'done'
+    );
+    expect(actions(id).filter(a => a === 'STORE_DELETED_BY_OWNER')).toHaveLength(1);
+    expect(notices.filter(n => n === 'executed')).toHaveLength(1);
+  });
+
+  it('a CRASH after the delete committed (the process dies before the marker is sealed): the retry finds the store gone WITH its pending marker, re-runs the idempotent steps, writes the audit row once and tells the owner once', async () => {
+    const { id } = await liveStore('owner-l');
+    await putMedia(id);
+    const r = await scheduled('owner-l', id);
+    clock = Date.parse(r.executeAfter) + 1_000;
+    // the first run got as far as the marker and the committed delete (its erasure ran), then the process died
+    await deps().erasure.begin({
+      storeId: id,
+      requestId: r.id,
+      requestedBy: 'owner-l',
+      storeName: 'Shop',
+      slug: id,
+    });
+    await deps().deleteStore(id, 'owner-l', r.id);
+    expect((await directory(id))!.deleted_at).not.toBeNull();
+    expect(await marker(id)).toMatchObject({ state: 'pending' });
+    expect(actions(id)).not.toContain('STORE_DELETED_BY_OWNER');
+    // the retry
+    const retry = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
+    expect(retry.outcome).toBe('executed');
+    expect(actions(id).filter(a => a === 'STORE_DELETED_BY_OWNER')).toHaveLength(1);
+    expect(notices.filter(n => n === 'executed')).toHaveLength(1);
+    expect(await marker(id)).toMatchObject({ state: 'complete' });
+    expect(await mediaLeft(id)).toBe(0);
+  });
+
+  it('a "gone" store with NO marker for this request (or another request\'s marker) is just gone: nothing is resumed or announced', async () => {
+    const out = await executeStoreDeletion(
+      { storeId: crypto.randomUUID(), requestId: crypto.randomUUID() },
+      deps()
+    );
+    expect(out.outcome).toBe('gone');
+    expect(notices).toEqual([]);
   });
 });

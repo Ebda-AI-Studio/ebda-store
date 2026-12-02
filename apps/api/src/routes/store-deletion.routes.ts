@@ -136,6 +136,7 @@ const exportLimiter = createStoreExportLimiter();
 router.post(
   '/stores/:storeId/export/preview',
   ...guard,
+  requireRecentLogin, // TEN-4: the bundle carries every customer's personal data: a stolen session must not even get the token
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ success: true, data: await exportPreview(actor(req)) });
@@ -148,6 +149,7 @@ const exportBody = z.object({ confirmToken: z.string().min(10).max(2000) });
 router.post(
   '/stores/:storeId/export',
   ...guard,
+  requireRecentLogin, // TEN-4: the download itself, not only the preview that issues its token
   exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {

@@ -83,14 +83,8 @@ import { revalidateStorefront } from '../lib/revalidate-storefront';
 import { bustCorsCache } from '../lib/cors-cache';
 import { syncStoreDirectoryFromPg } from '../lib/store-directory-sync';
 import { anonymiseDeletedStore, finishStoreDeletion } from '../lib/store-delete-post-commit';
-import { purgeStoreMedia } from '../lib/store-media-purge';
+import { storeErasureDeps } from '../lib/store-erasure-deps';
 import { notifyStandingChanged } from '../lib/wa/standing-state';
-import { purgeStoreVectors } from '../lib/search/purge-store-vectors';
-import { purgeTaxChangeRecords } from '../lib/tax-change-purge';
-import { cfBindings } from '../cf/bindings';
-import { eraseStorePlatformData, type D1Like } from '../cf/erasure/platform-subject';
-import { paymentsErasurePort } from './billing/payments-erasure';
-import { storeDo } from '../lib/store-backend';
 import { archiveDoStoreFiscal } from '../lib/fiscal-archive-do';
 import { invalidateStoreDirectory } from '../lib/store-directory';
 import {
@@ -1335,37 +1329,18 @@ export class StoreService {
     // PDPL (Ruling FOLD-ERASURE-2): a DO store's people are anonymised once the delete is committed (the DO stays, closed, for the
     // legal retention period; fiscal / VAT / payment rows are kept, everything that identifies a person goes).
     // The VAT change records are platform rows for EVERY store (not only DO ones), so they are purged on both paths.
-    const purgeMedia = (id: string, requestId: string) =>
-      purgeStoreMedia(id, requestId, store.ownerId ?? '');
-    if (!wasOnDo)
-      await anonymiseDeletedStore(storeId, {
-        purgeTaxChange: id => purgeTaxChangeRecords(id),
-        purgeMedia,
-      });
-    if (wasOnDo)
-      await anonymiseDeletedStore(storeId, {
-        eraseDo: async (id, requestId) =>
-          (
-            storeDo(id) as unknown as {
-              eraseSubject(
-                s: Record<string, unknown>
-              ): Promise<{ refused?: unknown; remaining: number }>;
-            }
-          ).eraseSubject({
-            kind: 'merchant',
-            requestId,
-            storeId: id,
-            ownerUserId: store.ownerId ?? '',
-          }),
-        eraseD1: async id => {
-          const d1 = (cfBindings() as { PLATFORM_DB?: D1Like } | undefined)?.PLATFORM_DB;
-          if (d1) await eraseStorePlatformData(d1, id);
-        },
-        erasePayments: (id, requestId) => paymentsErasurePort.scrub([id], requestId),
-        purgeVectors: id => purgeStoreVectors(id),
-        purgeTaxChange: id => purgeTaxChangeRecords(id),
-        purgeMedia,
-      });
+    // The steps live in lib/store-erasure-deps.ts so the owner deletion's job can RESUME them from its durable marker. On the owner
+    // path a failed step THROWS (the job fails and retries: a half erasure never reports done); the super_admin path keeps its old
+    // behaviour (the P1 alert names the store; the API call still answers, the delete is committed).
+    try {
+      await anonymiseDeletedStore(
+        storeId,
+        storeErasureDeps(storeId, { ownerUserId: store.ownerId ?? '', wasOnDo })
+      );
+    } catch (err) {
+      if (opts?.ownerRequest) throw err;
+      logger.error({ err, storeId }, '[STORE_DELETE] anonymisation incomplete (P1 raised)');
+    }
 
     // Invalidate store cache (best-effort, post-commit)
     try {

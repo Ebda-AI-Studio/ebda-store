@@ -153,6 +153,18 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     method: 'post',
     path: '/stores/:storeId/deletion',
   },
+  {
+    family: 'whole-store export (every customer personal data: the preview that issues the token)',
+    router: storeDeletionRoutes,
+    method: 'post',
+    path: '/stores/:storeId/export/preview',
+  },
+  {
+    family: 'whole-store export (the download itself)',
+    router: storeDeletionRoutes,
+    method: 'post',
+    path: '/stores/:storeId/export',
+  },
 ];
 
 const chainOf = (router: unknown, method: string, path: string) =>

@@ -58,8 +58,39 @@ interface GuardReason {
   details?: Record<string, number>;
 }
 
+/**
+ * The durable "deleted, erasure pending" marker (platform D1, keyed by store id; it names the request). Written BEFORE the delete runs:
+ * once the store row is gone nothing else records that the PDPL erasure still has steps to do, so a retry that finds the store gone
+ * would otherwise report success with personal data left. `complete` is written only after every step succeeded.
+ */
+export interface ErasureMarker {
+  storeId: string;
+  requestId: string;
+  requestedBy: string;
+  storeName: string;
+  slug: string;
+  wasOnDo: boolean;
+  state: 'pending' | 'complete';
+  at: string;
+}
+
 export interface DeletionDeps {
   now(): number;
+  /** The erasure marker: `begin` before the delete, `resume` re-runs the (idempotent) steps and throws on any failure, `complete` seals it. */
+  erasure: {
+    begin(info: {
+      storeId: string;
+      requestId: string;
+      requestedBy: string;
+      storeName: string;
+      slug: string;
+    }): Promise<void>;
+    read(storeId: string): Promise<ErasureMarker | null>;
+    /** True once the delete COMMITTED: the directory row is retired or gone (a pending marker alone only means a delete was begun). */
+    deleteCommitted(storeId: string): Promise<boolean>;
+    resume(marker: ErasureMarker): Promise<void>;
+    complete(marker: ErasureMarker): Promise<void>;
+  };
   loadStore(storeId: string): Promise<DeletionStore | null>;
   /** First write of a request (nothing pending exists, so nothing to race). */
   saveRequest(storeId: string, request: DeletionRequest | null): Promise<void>;
@@ -350,6 +381,20 @@ export async function executeStoreDeletion(
   input: { storeId: string; requestId: string },
   deps: DeletionDeps
 ): Promise<ExecuteOutcome> {
+  // The durable marker decides first. A store that was DELETED (its directory row retired or gone; a Durable-Object store's own record may
+  // still read as a closed shell) under THIS request: a sealed marker is the only "done"; a pending one means the delete committed but
+  // the erasure may not have finished (the process died, or a step failed and the job retried): RESUME it (idempotent steps; a failure
+  // throws so the job retries again), and only then seal the marker, audit and tell the owner.
+  const marker = await deps.erasure.read(input.storeId);
+  if (marker && marker.requestId === input.requestId) {
+    if (marker.state === 'complete') return { outcome: 'done' };
+    if (await deps.erasure.deleteCommitted(input.storeId)) {
+      await deps.erasure.resume(marker);
+      await finishExecution(deps, marker);
+      return { outcome: 'executed' };
+    }
+    // marker pending but the store still stands (the delete was refused before it committed): carry on, the marker is rewritten below
+  }
   const store = await deps.loadStore(input.storeId);
   if (!store) return { outcome: 'gone' };
   const req = store.deletionRequest;
@@ -420,8 +465,24 @@ export async function executeStoreDeletion(
       return { outcome: 'cancelled' };
     }
   }
-  // The requester's address, read before the delete (the identity service stays reachable afterwards, but one read is enough).
-  const ownerAddress = await deps.ownerEmail(req.requestedBy).catch(() => null);
+  // The marker BEFORE the delete: the store row (and with it this request) is gone once the delete commits.
+  const pendingMarker: ErasureMarker = {
+    storeId: store.id,
+    requestId: req.id,
+    requestedBy: req.requestedBy,
+    storeName: store.name,
+    slug: store.slug,
+    wasOnDo: false, // set by `begin` (it knows where the store lives); the resume reads it back
+    state: 'pending',
+    at: nowIso(),
+  };
+  await deps.erasure.begin({
+    storeId: store.id,
+    requestId: req.id,
+    requestedBy: req.requestedBy,
+    storeName: store.name,
+    slug: store.slug,
+  });
   try {
     await deps.deleteStore(store.id, req.requestedBy, req.id);
   } catch (err) {
@@ -440,22 +501,31 @@ export async function executeStoreDeletion(
     }
     throw err; // the job retries; the request stays `executing` and resumes
   }
+  // `deleteStore` returned: the delete committed AND every erasure step succeeded (a failed step throws and never reaches here).
+  await finishExecution(deps, pendingMarker);
+  return { outcome: 'executed' };
+}
+
+/**
+ * The deletion is DONE only here, after the delete AND every erasure step succeeded: seal the marker, write the audit row and tell the
+ * owner. Also the tail of a RESUMED run (the process died after the delete committed). The store row (and its settings) is gone, so
+ * nothing is left to mark on the request; the notice is best effort (a mail failure must not fail and retry a finished job).
+ */
+async function finishExecution(deps: DeletionDeps, marker: ErasureMarker): Promise<void> {
+  await deps.erasure.complete(marker);
   await deps.audit({
     action: 'STORE_DELETED_BY_OWNER',
-    userId: req.requestedBy,
-    storeId: store.id,
-    details: { requestId: req.id, slug: store.slug, storeName: store.name },
+    userId: marker.requestedBy,
+    storeId: marker.storeId,
+    details: { requestId: marker.requestId, slug: marker.slug, storeName: marker.storeName },
   });
-  // The store row (and its settings) is gone after a successful delete; nothing is left to mark. The notice is best effort:
-  // the store is already deleted, so a mail failure must not fail (and retry) the job.
   await deps
     .notifyOwner('executed', {
-      to: ownerAddress,
-      storeName: store.name,
-      slug: store.slug,
+      to: await deps.ownerEmail(marker.requestedBy).catch(() => null),
+      storeName: marker.storeName,
+      slug: marker.slug,
     })
     .catch(() => undefined);
-  return { outcome: 'executed' };
 }
 
 /**

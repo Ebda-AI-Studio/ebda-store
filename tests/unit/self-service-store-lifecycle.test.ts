@@ -25,6 +25,7 @@ import {
   readDeletionStatus,
   type DeletionDeps,
   type DeletionRequest,
+  type ErasureMarker,
 } from '@api/services/store-deletion.service';
 
 const COOLING_OFF_MS = 14 * 86_400_000;
@@ -45,8 +46,29 @@ function makeDeps(over: Partial<DeletionDeps> = {}, store?: Partial<DeletionStor
   };
   let now = NOW;
   let deleted = false;
+  // the durable erasure marker (platform D1 in production): begin before the delete, resume re-runs the steps, complete seals it
+  const markers = new Map<string, ErasureMarker>();
   const deps = {
     now: () => now,
+    erasure: {
+      begin: vi.fn(
+        async (i: {
+          storeId: string;
+          requestId: string;
+          requestedBy: string;
+          storeName: string;
+          slug: string;
+        }) => {
+          markers.set(i.storeId, { ...i, wasOnDo: true, state: 'pending', at: 'now' });
+        }
+      ),
+      read: vi.fn(async (id: string) => markers.get(id) ?? null),
+      deleteCommitted: vi.fn(async () => deleted),
+      resume: vi.fn(async () => undefined),
+      complete: vi.fn(async (m: ErasureMarker) => {
+        markers.set(m.storeId, { ...m, state: 'complete' });
+      }),
+    },
     loadStore: vi.fn(async (id: string) =>
       id === state.store.id && !deleted ? { ...state.store } : null
     ),
@@ -327,7 +349,8 @@ describe('execute (after the cooling-off)', () => {
       expect.objectContaining({ action: 'STORE_DELETED_BY_OWNER' })
     );
     const again = await executeStoreDeletion({ storeId: 'store-a', requestId: r.id }, deps);
-    expect(again.outcome).toBe('gone');
+    // the marker is sealed ONLY after every erasure step succeeded: a second run is "done", and never deletes again
+    expect(again.outcome).toBe('done');
     expect(deps.deleteStore).toHaveBeenCalledTimes(1);
   });
   it('a cancelled request is never executed', async () => {

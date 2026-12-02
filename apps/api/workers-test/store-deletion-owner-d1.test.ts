@@ -72,6 +72,38 @@ describe.skipIf(e.E2E_DB === '1')('owner store deletion over HTTP, workerd + D1'
     expect((await call(path('/preview'), { method: 'POST', token: weak })).status).toBe(403);
   });
 
+  it('the whole-store EXPORT needs a recent sign-in too: the preview that issues the token and the download itself are 403 STEP_UP_REQUIRED on a stale session', async () => {
+    const stale = await identityAccessToken({
+      sub: m.sub,
+      email: m.email,
+      stores: [{ id: m.storeId, role: 'owner' }],
+      authTime: Math.floor(Date.now() / 1000) - 3600,
+    });
+    const preview = await call(`/stores/${m.storeId}/export/preview`, {
+      method: 'POST',
+      token: stale,
+    });
+    expect(preview.status, preview.text).toBe(403);
+    expect(preview.json?.error?.code).toBe('STEP_UP_REQUIRED');
+    const download = await call(`/stores/${m.storeId}/export`, {
+      method: 'POST',
+      token: stale,
+      body: { confirmToken: 'x'.repeat(40) },
+    });
+    expect(download.status, download.text).toBe(403);
+    expect(download.json?.error?.code).toBe('STEP_UP_REQUIRED');
+    // a session with no auth_time at all cannot step up either
+    const weak = await identityAccessToken({
+      sub: m.sub,
+      email: m.email,
+      stores: [{ id: m.storeId, role: 'owner' }],
+      omitAuthTime: true,
+    });
+    expect(
+      (await call(`/stores/${m.storeId}/export/preview`, { method: 'POST', token: weak })).status
+    ).toBe(403);
+  });
+
   it('OWNER ONLY: a staff member and a store admin who is not the owner are refused', async () => {
     for (const role of ['staff', 'store_admin']) {
       const token = await tokenFor(`aaaaaaaa-0000-4000-8000-0000000000${role.length}0`, role);

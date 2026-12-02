@@ -1,5 +1,5 @@
 import { cfBindings } from '../cf/bindings';
-import { mediaSurface } from '../cf/erasure/surfaces';
+import { ciSurface, mediaSurface } from '../cf/erasure/surfaces';
 import type { R2BucketLike } from '../cf/erasure/types';
 
 /**
@@ -18,6 +18,28 @@ export async function purgeStoreMedia(
   if (!bindings.MEDIA_BUCKET)
     throw new Error('MEDIA_BUCKET is not bound: the store media was not purged');
   const r = await mediaSurface(bindings.MEDIA_BUCKET).eraseSubject({
+    kind: 'merchant',
+    requestId,
+    storeId,
+    ownerUserId,
+  });
+  return { erased: r.erased, remaining: r.remaining };
+}
+
+/**
+ * The deleted store's customer-intelligence objects (`outcomes/v1/store=<id>/` and its aggregate prefix in `CI_BUCKET`): the SAME `ciSurface`
+ * merchant erasure the account closure uses. Same contract as `purgeStoreMedia`.
+ */
+export async function purgeStoreCi(
+  storeId: string,
+  requestId: string,
+  ownerUserId: string
+): Promise<{ erased: number; remaining: number }> {
+  const bindings = cfBindings() as { CI_BUCKET?: R2BucketLike } | undefined;
+  if (!bindings) return { erased: 0, remaining: 0 };
+  if (!bindings.CI_BUCKET)
+    throw new Error('CI_BUCKET is not bound: the store CI data was not purged');
+  const r = await ciSurface(bindings.CI_BUCKET).eraseSubject({
     kind: 'merchant',
     requestId,
     storeId,

@@ -36,7 +36,10 @@ export async function purgeTaxChangeRecords(
   const deleteRows =
     deps.deleteRows ??
     (async (keys: string[]) => {
-      await settings().deleteMany({ where: { key: { in: keys } } });
+      // One LITERAL key per call: the platform router treats a bulk `deleteMany` whose key filter is not a plain string (`{ in: [...] }`)
+      // as a possible write to `ebda.vat` and refuses it unless the caller is a super_admin, which the owner's deletion job never is.
+      // (Found by making a failed erasure step fail the job: the old form failed every owner deletion's purge, silently.)
+      for (const key of keys) await settings().deleteMany({ where: { key } });
     });
   const pending = await readRow(`${CHANGE_PREFIX}${storeId}`);
   let object = false;

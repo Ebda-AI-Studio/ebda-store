@@ -13,12 +13,74 @@ import { cfBindings } from '../cf/bindings';
 import { getAccountState } from '../lib/identity-client';
 import { erasureEnabled } from '../cf/erasure';
 import type { ErasureEnv } from '../cf/erasure';
-import type { DeletionDeps, DeletionRequest } from './store-deletion.service';
+import { requirePlatformDb } from '../lib/platform-db';
+import { anonymiseDeletedStore } from '../lib/store-delete-post-commit';
+import { storeErasureDeps } from '../lib/store-erasure-deps';
+import type { DeletionDeps, DeletionRequest, ErasureMarker } from './store-deletion.service';
 
 /** Production wiring of the owner store-deletion policy (store-deletion.service.ts): kept apart so the policy is unit-tested without a database. */
+const markerKey = (storeId: string) => `store.deletion.erasure.${storeId}`;
+
+/** The durable erasure marker lives in the platform D1 `system_settings` (a platform table that survives the store's delete). */
+async function writeMarker(marker: ErasureMarker): Promise<void> {
+  const db = await requirePlatformDb();
+  await db.systemSetting.upsert({
+    where: { key: markerKey(marker.storeId) },
+    create: {
+      key: markerKey(marker.storeId),
+      value: marker,
+      category: 'store-deletion',
+      isPublic: false,
+    },
+    update: { value: marker },
+  });
+}
+async function readMarker(storeId: string): Promise<ErasureMarker | null> {
+  const db = await requirePlatformDb();
+  const row = await db.systemSetting.findUnique({
+    where: { key: markerKey(storeId) },
+    select: { value: true },
+  });
+  return (row?.value as ErasureMarker | undefined) ?? null;
+}
+
 export function productionDeletionDeps(): DeletionDeps {
   return {
     now: () => Date.now(),
+    erasure: {
+      async begin(info) {
+        // BEFORE the delete: where the store lives decides which erasure steps apply, and it cannot be read once the store is gone.
+        await writeMarker({
+          ...info,
+          wasOnDo: await storeWritesToDo(info.storeId),
+          state: 'pending',
+          at: new Date().toISOString(),
+        });
+      },
+      read: readMarker,
+      async deleteCommitted(storeId) {
+        const db = await requirePlatformDb();
+        const row = await db.store.findUnique({
+          where: { id: storeId },
+          select: { deletedAt: true },
+        });
+        return !row || row.deletedAt != null;
+      },
+      async resume(marker) {
+        // The same idempotent steps StoreService.delete runs after its commit; a failed step throws (the job retries).
+        await anonymiseDeletedStore(
+          marker.storeId,
+          storeErasureDeps(marker.storeId, {
+            ownerUserId: marker.requestedBy,
+            wasOnDo: marker.wasOnDo,
+          })
+        );
+      },
+      async complete(marker) {
+        const stored = (await readMarker(marker.storeId)) ?? marker;
+        await writeMarker({ ...stored, state: 'complete', at: new Date().toISOString() });
+      },
+    },
     async loadStore(storeId) {
       let row;
       try {

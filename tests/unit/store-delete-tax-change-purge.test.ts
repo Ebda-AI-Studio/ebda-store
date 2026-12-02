@@ -54,10 +54,17 @@ describe('anonymiseDeletedStore runs the tax-change purge', () => {
     });
     const eraseD1 = vi.fn(async () => undefined);
     const alert = vi.fn();
-    const r = await anonymiseDeletedStore('s1', { purgeTaxChange, eraseD1, alert });
+    // a failed step THROWS (after retrying, alerting and running the other steps), so the job fails and retries
+    await expect(
+      anonymiseDeletedStore('s1', { purgeTaxChange, eraseD1, alert })
+    ).rejects.toMatchObject({
+      name: 'StoreErasureIncompleteError',
+      failed: ['tax-change-records'],
+    });
     expect(purgeTaxChange).toHaveBeenCalledTimes(3);
     expect(eraseD1).toHaveBeenCalledTimes(1);
-    expect(r.failed).toEqual(['tax-change-records']);
     expect(alert).toHaveBeenCalledTimes(1);
+    // the P1 names the RESUMABLE action (re-run the job), not "re-run the delete"
+    expect(String(alert.mock.calls[0][1])).toMatch(/re-run the store-deletion job/);
   });
 });
