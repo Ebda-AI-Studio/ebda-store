@@ -15,18 +15,14 @@ export const HANDLE = 'ebda@instapay';
 export const A = '11111111-1111-4111-8111-111111111111';
 export const B = '22222222-2222-4222-8222-222222222222';
 
-const MIGRATIONS = [
-  '0001_init',
-  '0002_invariants',
-  '0016_instapay_auto_confirm',
-  '0019_pending_billing_interval',
-]
-  .map(f =>
-    fs.readFileSync(
-      new URL(`../../packages/cf-schema/migrations/platform/${f}.sql`, import.meta.url),
-      'utf8'
-    )
-  )
+// EVERY numbered platform migration, in order (the production runner applies them by name): a hand-picked list went stale when main
+// added columns the billing code now reads (billing_reminders.notice_sent_at, 0014).
+const MIGRATION_DIR = new URL('../../packages/cf-schema/migrations/platform/', import.meta.url);
+const MIGRATIONS = fs
+  .readdirSync(MIGRATION_DIR)
+  .filter(f => /^\d{4}_.*\.sql$/.test(f))
+  .sort()
+  .map(f => fs.readFileSync(new URL(f, MIGRATION_DIR), 'utf8'))
   .join('\n');
 
 export function d1Over(db: DatabaseSync) {

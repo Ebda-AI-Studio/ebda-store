@@ -274,7 +274,7 @@ export default function FAQClient({ storeFaqs = [], storeHowtos = [] }: FAQClien
           </p>
           <Link
             href={storeUrl('/contact')}
-            className="mt-4 inline-flex items-center gap-2 text-primary hover:underline"
+            className="mt-4 inline-flex min-h-11 items-center gap-2 text-primary hover:underline"
           >
             {t('Contact Us', 'تواصل معنا')}
             <svg

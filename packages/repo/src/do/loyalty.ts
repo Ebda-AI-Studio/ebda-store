@@ -538,8 +538,8 @@ export function reverseEarnedPointsFromOrder(
 function partialRevoked(db: SyncSql, storeId: string, orderId: string, earnId: string): number {
   const r = db.all(
     `SELECT COALESCE(-SUM(points), 0) AS s FROM loyalty_transactions
-      WHERE store_id = ? AND order_id = ? AND type = 'adjust' AND description LIKE ? ESCAPE '\\'`,
-    [storeId, orderId, `refund-revoke:${earnId}:p:%`]
+      WHERE store_id = ? AND order_id = ? AND type = 'adjust' AND substr(description, 1, length(?)) = ?`,
+    [storeId, orderId, `refund-revoke:${earnId}:p:`, `refund-revoke:${earnId}:p:`]
   )[0];
   return Number(r?.s ?? 0);
 }

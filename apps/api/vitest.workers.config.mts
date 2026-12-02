@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers';
 import { existsSync, readdirSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
+import webpush from 'web-push';
 import { fileURLToPath } from 'node:url';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -13,7 +14,19 @@ if (!existsSync(BUNDLE)) {
   );
 }
 
+// Throwaway keys generated per run (never real secrets): with them set, the config-gated branches (web push, OneSignal) EXECUTE in the
+// route sweep instead of answering "not configured" before any store read (GET /admin/stores/:id/push/status hid a bare Prisma call
+// behind `isConfigured()` and 500ed in production, 2026-11-24).
+const sweepVapid = webpush.generateVAPIDKeys();
+
 const apiVars = {
+  VAPID_PUBLIC_KEY: sweepVapid.publicKey,
+  VAPID_PRIVATE_KEY: sweepVapid.privateKey,
+  VAPID_SUBJECT: 'mailto:sweep@example.invalid',
+  ONESIGNAL_APP_ID: '00000000-0000-4000-8000-000000000001',
+  ONESIGNAL_REST_API_KEY: 'sweep-fake-onesignal-rest-key',
+  ONESIGNAL_ADMIN_APP_ID: '00000000-0000-4000-8000-000000000002',
+  ONESIGNAL_ADMIN_REST_API_KEY: 'sweep-fake-onesignal-admin-key',
   NODE_ENV: 'development',
   JWT_SECRET: 'workers-test-jwt-secret-0123456789abcdef',
   SUITE_BUYER_KEY_SECRET: 'workers-test-suite-buyer-key-secret-0123456789',
@@ -47,6 +60,8 @@ const apiVars = {
   DEMO_SEED_TOKEN: 'workers-test-demo-seed-token-0123456789',
   // Ruling NZ-MONEY-2: the index-retry alarm floor (30 s in production), short so money-path.test.ts watches a retry drain.
   STORE_DO_INDEX_RETRY_MS: '500',
+  // Ruling DO-BUDGET-2: the storefront HMAC secret (workers-test/public-do-calls.test.ts signs a render with it).
+  REVALIDATE_SECRET: 'workers-test-revalidate-secret',
   // The alerts webhook bridge fails closed without a token; a sweep request carries none, so it answers 401, not 503.
   ALERTS_WEBHOOK_TOKEN: 'workers-test-alerts-token',
 };
@@ -88,13 +103,14 @@ export default defineConfig(async () => {
             E2E_DB: '0',
             TEST_PLATFORM_MIGRATIONS: platformMigrations,
             // route-sweep.test.ts: the host env does not reach workerd's process.env, so the switches travel as bindings
-            SWEEP_STRICT: process.env.SWEEP_STRICT ?? '',
+            // strict by default (CI never set it, so a 5xx or a Postgres reach never failed a build); SWEEP_STRICT=0 measures without failing
+            SWEEP_STRICT: process.env.SWEEP_STRICT ?? '1',
             SWEEP_FILTER: process.env.SWEEP_FILTER ?? '',
             ...apiVars,
             TEST_ACCOUNTS_PRIVATE_JWK: JSON.stringify(ACCOUNTS_PRIVATE_JWK),
           },
           d1Databases: { PLATFORM_DB: 'platform-db' },
-          serviceBindings: { API: 'api', S3_STUB: 'gateway-stub' },
+          serviceBindings: { API: 'api', API_ZONE: 'api-zone', S3_STUB: 'gateway-stub' },
           durableObjects: {
             // Defined in the test worker itself (workers-test/entry.ts): runDurableObjectAlarm needs that.
             TEST_SCHEDULE: { className: 'TestSchedule', useSQLite: true },
@@ -122,20 +138,24 @@ export default defineConfig(async () => {
               compatibilityDate: '2026-08-01',
               script: `
                 import { WorkerEntrypoint } from 'cloudflare:workers';
+                // Sessions ended through revokeSession, for sids carrying 'revocable-' only (workers-test/identity-revoke-instant.test.ts),
+                // so no other test's shared sid can ever be revoked by accident.
+                const revoked = new Set();
                 export default class extends WorkerEntrypoint {
                   async getAccountState(id) {
                     return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: id.startsWith('super-'),
-                      mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : 'store_admin',
-                      firstName: 'T', lastName: 'T', phone: null, language: 'en' };
+                      mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin',
+                      firstName: 'T', lastName: 'T', phone: id.startsWith('phoned-') ? '+201001234567' : null, language: 'en' };
                   }
                   async getAccountsBrief(ids) {
-                    return ids.map(id => ({ id, email: id + '@exit-test.invalid', firstName: 'T', lastName: 'T', status: 'active',
-                      role: id.startsWith('super-') || id.startsWith('00000000-0000-4000-8000-0000000000aa') ? 'super_admin' : 'store_admin', lastLoginAt: null, createdAt: new Date(0).toISOString() }));
+                    // 'role-staff-' ids are staff members and 'nouser-' ids have no account (workers-test/admin-user-edit-role.test.ts)
+                    return ids.filter(id => !id.startsWith('nouser-')).map(id => ({ id, email: id + '@exit-test.invalid', firstName: 'T', lastName: 'T', status: 'active',
+                      role: id.startsWith('super-') || id.startsWith('00000000-0000-4000-8000-0000000000aa') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin', lastLoginAt: null, createdAt: new Date(0).toISOString() }));
                   }
-                  async isRevoked() { return false; }
-                  async revokeSession() {}
-                  async revokeUser() {}
-                  async setStatus() {}
+                  async isRevoked(sid) { return revoked.has(String(sid)); }
+                  async revokeSession(sid) { if (String(sid).includes('revocable-')) revoked.add(String(sid)); }
+                  async revokeUser(id) { if (String(id).startsWith('revokefail-')) throw new Error('identity unavailable'); }
+                  async setStatus(id) { if (String(id).startsWith('statusfail-')) throw new Error('identity unavailable'); }
                   async setRole() { return true; }
                   async createUser(i) { return { id: i.id }; }
                   // as the real inviteFor: an address that already has an account answers THAT account (created: false). Here an
@@ -147,6 +167,7 @@ export default defineConfig(async () => {
                   async updateProfile(id, _i, _r, actor) {
                     // an id with this prefix is a super_admin: only that user may edit it (security tests of the admin user edit)
                     if (id.startsWith('00000000-0000-4000-8000-0000000000aa') && actor !== id) return { ok: false, code: 'FORBIDDEN_TARGET' };
+                    if (id.startsWith('nouser-')) return { ok: false, code: 'NOT_FOUND' };
                     return { ok: true };
                   }
                   async deleteStoreClients() { return { clients: 0 }; }
@@ -206,8 +227,10 @@ export default defineConfig(async () => {
                   }
                 }`,
             },
-            {
-              name: 'api',
+            // `api` is the production default (store zone flag OFF). `api-zone` is the SAME bundle with EBDA_STORE_ZONE_ENABLED=true: the
+            // post-cutover Worker (Ruling DOMAINS-1130-B), used only by workers-test/store-zone-myebda.test.ts (own DO namespaces, no queue consumers).
+            ...['api', 'api-zone'].map(name => ({
+              name,
               outboundService: 'gateway-stub',
               modulesRoot: here('./dist-cf'),
               modules: [
@@ -236,6 +259,11 @@ export default defineConfig(async () => {
               compatibilityFlags: ['nodejs_compat'],
               bindings: {
                 ...apiVars,
+                // api-zone is the post-cutover Worker, which in production runs BILLING_PROVIDER=none (wrangler.jsonc: InstaPay
+                // only), so workers-test/change-plan-card-disabled.test.ts reaches the card-off answer through it.
+                ...(name === 'api-zone'
+                  ? { EBDA_STORE_ZONE_ENABLED: 'true', BILLING_PROVIDER: 'none' }
+                  : {}),
                 // an S3-compatible endpoint answered by gateway-stub (workers-test/s3-xml.test.ts)
                 STORAGE_ENDPOINT: 'https://s3-stub.test',
                 STORAGE_ACCESS_KEY: 'k',
@@ -255,7 +283,10 @@ export default defineConfig(async () => {
                 STORE_SCHEDULE: { className: 'StoreSchedule', useSQLite: true },
               },
               workflows: {
-                JOBS_WORKFLOW: { name: 'ebda-jobs', className: 'JobWorkflow' },
+                JOBS_WORKFLOW: {
+                  name: name === 'api' ? 'ebda-jobs' : `ebda-jobs-${name}`,
+                  className: 'JobWorkflow',
+                },
               },
               // The identity service (Service Binding ACCOUNTS): the route sweep needs the account facts (MFA enrolled, active)
               // that the real one answers from D1 `ebda-identity`. A user named `super-*` is an enrolled platform admin.
@@ -269,17 +300,21 @@ export default defineConfig(async () => {
               },
               // The consumers of wrangler.jsonc, with the retry delay shortened so a test can watch a
               // message travel main queue -> retry -> dead-letter queue -> the replay list in seconds.
-              queueConsumers: {
-                'ebda-email': {
-                  maxBatchSize: 1,
-                  maxBatchTimeout: 0,
-                  maxRetries: 1,
-                  retryDelay: 1,
-                  deadLetterQueue: 'ebda-email-dlq',
-                },
-                'ebda-email-dlq': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 1 },
-              },
-            },
+              ...(name === 'api'
+                ? {
+                    queueConsumers: {
+                      'ebda-email': {
+                        maxBatchSize: 1,
+                        maxBatchTimeout: 0,
+                        maxRetries: 1,
+                        retryDelay: 1,
+                        deadLetterQueue: 'ebda-email-dlq',
+                      },
+                      'ebda-email-dlq': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 1 },
+                    },
+                  }
+                : {}),
+            })),
           ],
         },
       }),
@@ -288,9 +323,18 @@ export default defineConfig(async () => {
       // The test worker bundles workspace packages from source (as wrangler.jsonc's alias block does for the API
       // Worker); without it `@ebda/shared` resolves to ./dist/index.js, which exists only after a build.
       alias: [
-        { find: '@ebda/shared/observe', replacement: here('../../packages/shared/src/observe-kit.ts') },
-        { find: '@ebda/shared/wa-v1', replacement: here('../../packages/shared/src/foundation/contracts/wa-v1.ts') },
-        { find: '@ebda/shared/request-guard', replacement: here('../../packages/shared/src/foundation/request-guard.ts') },
+        {
+          find: '@ebda/shared/observe',
+          replacement: here('../../packages/shared/src/observe-kit.ts'),
+        },
+        {
+          find: '@ebda/shared/wa-v1',
+          replacement: here('../../packages/shared/src/foundation/contracts/wa-v1.ts'),
+        },
+        {
+          find: '@ebda/shared/request-guard',
+          replacement: here('../../packages/shared/src/foundation/request-guard.ts'),
+        },
         { find: '@ebda/shared', replacement: here('../../packages/shared/src/index.ts') },
         // the same swap as wrangler.jsonc's alias block: the SDK's DOM-free XML parser (a Worker has no DOMParser).
         // Exact match only: the stub itself imports @aws-sdk/xml-builder/dist-es/* subpaths.
@@ -298,6 +342,7 @@ export default defineConfig(async () => {
       ],
     },
     test: {
+      globalSetup: ['../../tests/global-setup-assistant-assets.ts'],
       include: ['workers-test/**/*.test.ts'],
       testTimeout: 60_000,
       hookTimeout: 60_000,

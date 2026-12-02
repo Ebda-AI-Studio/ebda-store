@@ -47,6 +47,8 @@ export interface Messages {
     loading: string;
     retry: string;
     error: string;
+    mfaRequired: string;
+    mfaAction: string;
     refresh: string;
     items: string;
     newOrderToast: string;
@@ -131,6 +133,7 @@ export interface Messages {
     refunded: string;
     disputed: string;
     refundedAmount: string;
+    partially_refunded: string;
     delivery: string;
     deliverTo: string;
     deliverBy: string;
@@ -298,6 +301,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       loading: 'Loading orders…',
       retry: 'Retry',
       error: 'Could not load orders.',
+      mfaRequired:
+        'Set up two-factor sign-in (an authenticator app or a passkey) to work on this store.',
+      mfaAction: 'Set up now',
       refresh: 'Refresh',
       items: 'items',
       newOrderToast: 'New order received',
@@ -397,6 +403,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       refunded: 'Refunded',
       disputed: 'Disputed',
       refundedAmount: 'Refunded {amount}',
+      partially_refunded: 'Partially refunded',
       delivery: 'Delivery',
       deliverTo: 'Deliver to',
       deliverBy: 'Delivered by',
@@ -580,6 +587,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       loading: 'جارٍ تحميل الطلبات…',
       retry: 'إعادة المحاولة',
       error: 'تعذّر تحميل الطلبات.',
+      mfaRequired: 'فعّل التحقق بخطوتين (تطبيق مصادقة أو مفتاح مرور) لتعمل على هذا المتجر.',
+      mfaAction: 'فعّله الآن',
       refresh: 'تحديث',
       items: 'منتجات',
       newOrderToast: 'تم استلام طلب جديد',
@@ -678,6 +687,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       refunded: 'مسترد',
       disputed: 'متنازع عليه',
       refundedAmount: 'المسترد {amount}',
+      partially_refunded: 'مسترد جزئيًا',
       delivery: 'التوصيل',
       deliverTo: 'التوصيل إلى',
       deliverBy: 'يتم التوصيل بواسطة',

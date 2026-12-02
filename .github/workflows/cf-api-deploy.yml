@@ -9,6 +9,9 @@ on:
     branches: [main]
     paths:
       - 'apps/api/**'
+      # build-time assets (docs/plans/2026-11-24-help-corpus-build-time.md): the help corpus module + capability registry are generated from these
+      - 'apps/help/content/**'
+      - 'capabilities/**'
       - 'packages/**'
       - 'package.json'
       - 'package-lock.json'
@@ -50,8 +53,30 @@ jobs:
           BEFORE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
         run: node scripts/ci/deploy-plan.mjs --app api --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA"
-  deploy:
+  # Ruling DEPLOY-ORDER-1: accounts (identity) must be live on THIS sha before the API deploys, when one push changes both
+  # (store#1191: the API enforced staff 2FA before the accounts enrolment page existed). Pairs: scripts/ci/deploy-order.json.
+  # Fails (never skips silently) if accounts is not live within the window; no build here, only a checkout and /health polls.
+  order:
+    name: Wait for the Workers this one deploys after
     needs: [plan]
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Wait until accounts serves this commit (when this push also deploys it)
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: node scripts/ci/deploy-order.mjs --app api --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA" --window 1080
+  deploy:
+    needs: [plan, order]
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 20
@@ -80,6 +105,8 @@ jobs:
           # No Hyperdrive id any more: the Worker has no Postgres (NEON-ZERO N-17, Ruling NZ-D23).
           test -n "$EBDA_KV_CACHE_ID" || { echo "::error::EBDA_KV_CACHE_ID is not set"; exit 1; }
       - run: npm ci
+      # build-time assets (docs/plans/2026-11-24-help-corpus-build-time.md): the git-ignored help corpus + registry the tsc/vitest steps below import
+      - run: node apps/api/scripts/build-help-corpus.mjs
       - run: npm run -w packages/shared build
       - run: npm run -w packages/database build
       - run: npx tsc --noEmit -p apps/api/tsconfig.json
@@ -117,7 +144,7 @@ jobs:
         # Ruling DEPLOY-TIMEOUT-1: a hung wrangler/OpenNext R2 populate must fail the step, not hold the runner.
         timeout-minutes: 10
         working-directory: apps/api
-        run: npx wrangler deploy --config .wrangler.deploy.jsonc --var BUILD_COMMIT_SHA:$GITHUB_SHA
+        run: npx wrangler deploy --config .wrangler.deploy.jsonc --var BUILD_COMMIT_SHA:$GITHUB_SHA --var "EBDA_STORE_ZONE_ENABLED:${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}"
       - name: Verify the live API, roll back automatically if it is unhealthy
         # M-007: `wrangler deploy` can upload the new version and still exit non-zero ("Some triggers failed to deploy"). The
         # verify/rollback step MUST still run then, or a half-deployed Worker is neither verified nor rolled back.
@@ -140,10 +167,11 @@ jobs:
 
   # OPS-5: a failed deploy used to be silent (the storefront stayed on an old build for days). Alerts the Telegram bridge;
   # no secrets configured = skip, never fail.
+  # DEPLOY-ORDER-1: an `order` failure (accounts not live on this sha in time) is an out-of-order refusal and pages like a failed deploy.
   notify-failure:
     name: Notify on deploy failure
-    needs: [deploy]
-    if: always() && needs.deploy.result == 'failure'
+    needs: [order, deploy]
+    if: always() && (needs.deploy.result == 'failure' || needs.order.result == 'failure')
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 2
     steps:

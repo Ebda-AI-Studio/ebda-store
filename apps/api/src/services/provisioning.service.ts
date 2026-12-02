@@ -32,6 +32,7 @@ import {
   REGION,
   storefrontOrigin,
   isReservedSlug,
+  isProtectedSlug,
   NEW_STORE_LAYOUT_SETTINGS,
   defaultNewStoreLook,
   isBuiltSkin,
@@ -687,7 +688,11 @@ export class ProvisioningService {
     const derived = deriveStoreSlug(slugifyWithFallback(name, 'store', { ascii: true }));
     // A name that derives a reserved label ("Support") gets a suffix so the
     // store is created at a legal address instead of failing.
-    return isReservedSlug(derived) ? `${derived}-1` : derived;
+    if (isReservedSlug(derived)) return `${derived}-1`;
+    // A name that derives a protected brand ("Paymob") must not get that address without the explicit override (`storeSlug` +
+    // `allowProtected`): a suffix would still match the brand, so fall back to a neutral generated slug.
+    if (isProtectedSlug(derived)) return `store-${Date.now().toString(36)}`;
+    return derived;
   }
 
   /**

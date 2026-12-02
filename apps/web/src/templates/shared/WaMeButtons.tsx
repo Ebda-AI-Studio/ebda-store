@@ -63,7 +63,7 @@ function WaLink({
     extra +
     (prominent
       ? 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#25D366] px-5 py-3 text-base font-semibold text-white shadow-sm hover:brightness-95'
-      : 'inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted') +
+      : 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted') +
     ` ${className}`;
   const glyph = (
     <WhatsappGlyphIcon

@@ -24,6 +24,11 @@ const h = vi.hoisted(() => ({
 vi.mock('../../apps/api/src/services/alerts.service', () => ({ sendAlert: h.alert }));
 vi.mock('../../apps/api/src/services/billing/billing-notify', () => ({
   runBillingEffects: h.effects,
+  // main delivers the grace/suspension notices through this (reminders.service): record each one on the same spy as runBillingEffects
+  deliverBillingEffect: async (effect: unknown) => {
+    await h.effects([effect]);
+    return true;
+  },
 }));
 vi.mock('../../apps/api/src/services/billing/instapay-notify-brain', () => ({
   notifyBrain: h.brain,
@@ -511,10 +516,13 @@ describe('mutation controls (the fraud tests can go red)', () => {
     expect(out).toMatchObject({ state: 'auto_confirmed', reasons: [] });
     expect(events()).toHaveLength(2);
   });
-  it('MUT-amount: with the amount check off, a one-piastre-short receipt ACTIVATES', async () => {
+  it('MUT-amount: with the DECISION amount check off, a one-piastre-short receipt is still refused by the ledger guard (BILLING-AMOUNT-GUARD-1): nothing is activated', async () => {
     m.off.amount = true;
     const { out } = await run({ read: goodRead({ amountMinor: 4999 }) });
-    expect(out.state).toBe('auto_confirmed');
+    // main's recordManualPayment guard independently rejects a payment short of the quote, so the decision's mutation can no longer
+    // activate it: the row ends `failed` (claim left for a person) and no billing event was written
+    expect(out.state).toBe('failed');
+    expect(events()).toHaveLength(0);
   });
   it('MUT-inject: with the injection strip off, a receipt carrying injected text yields a typed extract (the strip is what nulls it)', async () => {
     m.off.inject = true;

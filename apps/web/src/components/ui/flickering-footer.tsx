@@ -77,6 +77,7 @@ function useMediaQuery(query: string): boolean {
 // Highlight — orange accent text
 // ---------------------------------------------------------------------------
 
+// pq-allow(unused-export): pre-existing shared UI helper, unused today; the guard missed it until a word match in the removed services copy went away
 export function Highlight({
   children,
   className,

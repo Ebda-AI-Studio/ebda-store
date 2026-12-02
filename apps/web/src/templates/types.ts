@@ -59,6 +59,8 @@ export interface TemplateProduct {
   badgeLabelAr?: string | null;
   /** Spec rows; only the `onCard` ones surface as chips (<FactChips>). */
   facts?: ProductFact[];
+  /** Product has a 3D model: the card shows the "3D" chip (<Model3dChip>) that opens the quick view. */
+  has3d?: boolean;
   inStock?: boolean;
   /**
    * Server-computed: inventory <= 0 AND allowBackorder. When true the product
@@ -1049,7 +1051,7 @@ export interface EmptyStateProps {
   ctaLabelAr?: string;
   ctaHref?: string;
   onCtaClick?: () => void;
-  /** Optional render-prop for a custom icon. Default: each template's own empty icon. */
+  /** Ignored: the empty state carries no icon (brief B4.2). Kept so existing callers still compile. */
   icon?: ReactNode;
   isRtl?: boolean;
 }

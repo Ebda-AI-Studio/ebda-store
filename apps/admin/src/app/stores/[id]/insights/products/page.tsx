@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
+import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '@/lib/api';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -33,6 +34,7 @@ export default function InsightsProductsPage() {
   const router = useRouter();
   const storeId = params?.id as string;
   const t = useT('insights.products');
+  const locale = useLocale();
 
   const [data, setData] = useState<ProductVelocityResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,12 +88,9 @@ export default function InsightsProductsPage() {
       primaryOnMobile: true,
       cell: row => (
         <>
-          <span className="font-medium">{row.name ?? '—'}</span>
-          {row.nameAr && (
-            <span className="ms-2 text-xs text-muted-foreground" dir="rtl">
-              {row.nameAr}
-            </span>
-          )}
+          <span className="font-medium">
+            {(locale === 'ar' && row.nameAr ? row.nameAr : row.name) ?? '—'}
+          </span>
         </>
       ),
     },
@@ -152,7 +151,7 @@ export default function InsightsProductsPage() {
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
-      <div className="max-w-6xl space-y-6">
+      <div className="page-full space-y-6">
         <DataTable<ProductVelocityRow>
           ariaLabel={t('title')}
           columns={columns}
@@ -160,7 +159,7 @@ export default function InsightsProductsPage() {
           rowKey={row => row.productId}
           onRowClick={row => router.push(`/stores/${storeId}/products/${row.productId}`)}
           emptyState={
-            <div className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">
+            <div className="rounded-md border border-border px-4 py-3 text-sm text-muted-foreground">
               {t('empty')}
             </div>
           }

@@ -510,7 +510,11 @@ describe.skipIf(e.E2E_DB === '1')('customer auth on a StoreDO with Postgres unre
     const vtoken = `${A}~${hex('a')}`;
     await seed(A, 'user-a', vtoken);
     expect((await post('/auth/verify-email', { token: vtoken })).status).toBe(200);
-    expect((await post('/auth/verify-email', { token: vtoken })).status).toBe(400); // single use
+    // the link opened again: redeemed once, then idempotent for the verified account (never "invalid"), no session minted
+    const again = await post('/auth/verify-email', { token: vtoken });
+    expect(again.status).toBe(200);
+    expect((await data(again)).data).toMatchObject({ message: 'Email already verified' });
+    expect(again.headers.get('set-cookie') ?? '').not.toMatch(/token=/);
     const bad = await post('/auth/login', { email: EMAIL, password: 'wrong-pass-1A!', storeId: A });
     expect(bad.status).toBe(401);
     const wrongStore = await post('/auth/login', { email: EMAIL, password: PW, storeId: B });

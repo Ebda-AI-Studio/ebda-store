@@ -9,7 +9,8 @@ vi.mock('@/lib/api', () => ({
   apiPost: () => new Promise(r => (resolveTranslate = r)),
 }));
 vi.mock('@/i18n/useT', () => ({ useT: () => (k: string) => k }));
-vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+let uiLocale = 'en';
+vi.mock('next-intl', () => ({ useLocale: () => uiLocale }));
 vi.mock('@ebda/ui', () => ({
   Button: (p: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...p} />,
   Input: (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} />,
@@ -68,5 +69,58 @@ describe('FactsCard translate', () => {
     await waitFor(() => expect(latest[0].keyAr).toBe('مترجم'));
     expect(screen.getAllByLabelText('moveUp')[1]).toHaveProperty('disabled', false);
     expect(screen.getAllByLabelText('remove')[0]).toHaveProperty('disabled', false);
+  });
+});
+
+describe('FactsCard presets per template family (B7.3)', () => {
+  const chipNames = () =>
+    screen.getByRole('group', { name: 'presets' }).querySelectorAll('button:not([aria-expanded])');
+  const names = () => Array.from(chipNames()).map(b => b.textContent);
+
+  it('a Dahab store sees Karat and Weight in grams first', () => {
+    uiLocale = 'en';
+    render(<FactsCard storeId="s" facts={[]} onChange={() => {}} template="dahab" />);
+    expect(names().slice(0, 2)).toEqual(['Karat', 'Weight in grams']);
+  });
+
+  it('shows the Arabic names first on an Arabic admin: العيار then الوزن', () => {
+    uiLocale = 'ar';
+    render(<FactsCard storeId="s" facts={[]} onChange={() => {}} template="dahab" />);
+    expect(names().slice(0, 2)).toEqual(['العيار', 'الوزن بالجرام']);
+    uiLocale = 'en';
+  });
+
+  it('puts the other families behind a "more" menu that opens on demand', () => {
+    render(<FactsCard storeId="s" facts={[]} onChange={() => {}} template="qamar" />);
+    const more = screen.getByRole('button', { name: /more/ });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Karat')).toBeNull();
+    fireEvent.click(more);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Karat')).toBeTruthy();
+  });
+
+  it('a store with no family gets today six presets and no menu', () => {
+    render(<FactsCard storeId="s" facts={[]} onChange={() => {}} template={null} />);
+    expect(names()).toHaveLength(6);
+    expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
+  });
+
+  it('adding a preset appends a row named in both languages and never renames saved rows', () => {
+    const onChange = vi.fn();
+    const saved = row({ key: 'Fabric', keyAr: 'قماش', value: 'Linen', valueAr: 'كتان' });
+    render(<FactsCard storeId="s" facts={[saved]} onChange={onChange} template="dahab" />);
+    fireEvent.click(screen.getByText('Karat'));
+    const next = onChange.mock.calls[0][0] as ProductFact[];
+    expect(next[0]).toBe(saved);
+    expect(next[1]).toMatchObject({ key: 'Karat', keyAr: 'العيار', value: '', valueAr: '' });
+  });
+
+  it('quick-add chips are 32px outline buttons that keep the 44px touch hit area', () => {
+    render(<FactsCard storeId="s" facts={[]} onChange={() => {}} template="dahab" />);
+    const chip = screen.getByText('Karat').closest('button')!;
+    expect(chip.className).toContain('h-8');
+    expect(chip.className).toContain('before:-inset-y-1.5');
+    expect(chip.className).toContain('sm:[@media(pointer:fine)]:before:hidden');
   });
 });

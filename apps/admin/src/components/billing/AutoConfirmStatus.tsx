@@ -64,11 +64,11 @@ export function AutoConfirmStatus({
           })}
         </p>
         {left ? (
-          <p className="text-xs tabular-nums" data-testid="auto-revert-countdown">
+          <p className="text-sm tabular-nums" data-testid="auto-revert-countdown">
             {t('countdown', { hours: String(left.hours), minutes: String(left.minutes) })}
           </p>
         ) : clock !== null ? (
-          <p className="text-xs">{t('graceOver')}</p>
+          <p className="text-sm">{t('graceOver')}</p>
         ) : null}
         <div className="mt-2 flex flex-wrap gap-2">
           {onUpload && (

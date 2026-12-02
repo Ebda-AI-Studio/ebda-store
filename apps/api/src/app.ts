@@ -14,6 +14,7 @@ import { isWorkers } from './lib/runtime';
 import { config } from './config';
 import { errorHandler, AppError } from './middleware/error-handler';
 import { requestLogger } from './middleware/request-logger';
+import { requestBudget } from './lib/request-budget';
 import {
   securityHeaders,
   requestId,
@@ -70,7 +71,13 @@ import { serverTiming } from './lib/request-timing';
 import { localizeRateLimited } from './lib/localized-error';
 import { skipGlobalRateLimit } from './middleware/global-rate-limit-skip';
 import { repoScope } from './lib/repo-factory';
-import { NO_CLIENT_ADDRESS_HEADER } from './cf/ssr-client-ip';
+import {
+  NO_CLIENT_ADDRESS_HEADER,
+  TRUSTED_SSR_HEADER,
+  SSR_BACKGROUND_HEADER,
+  trustedSsrRequests,
+} from './cf/ssr-client-ip';
+import { applySsrBackgroundLimit } from './middleware/public-limiter-keys';
 assertBillingConfigAtBoot();
 {
   // M-032: an UNSET provider in production is loud (P1 + error log) but does not stop an InstaPay-only API.
@@ -133,10 +140,21 @@ logger.info({ trustProxyHops: TRUST_PROXY_HOPS }, '[startup] trust proxy hop cou
 // Ruling RL-SSR-IP-6: a request with no client address (worker.ts, cf/ssr-client-ip.ts) has an EMPTY req.ip, so the
 // per-address limiters skip it instead of pooling it on the fallback address. Only the Worker sets the marker (it
 // strips any inbound copy first); on Node it is removed and ignored.
-app.use((req, _res, next) => {
+app.use((req, res, next) => {
   if (req.headers[NO_CLIENT_ADDRESS_HEADER] !== undefined) {
     delete req.headers[NO_CLIENT_ADDRESS_HEADER];
     if (isWorkers) Object.defineProperty(req, 'ip', { value: undefined, configurable: true });
+  }
+  // Ruling DO-BUDGET-2: the Worker sets this only after the storefront HMAC verified; Node never trusts it.
+  if (req.headers[TRUSTED_SSR_HEADER] !== undefined) {
+    delete req.headers[TRUSTED_SSR_HEADER];
+    if (isWorkers) trustedSsrRequests.add(req);
+  }
+  // Ruling DO-BUDGET-2b: a verified no-shopper render (v2 `none`) is limited per STORE here; its address is empty above, so no
+  // per-address limiter counts it and the egress address is never a key.
+  if (req.headers[SSR_BACKGROUND_HEADER] !== undefined) {
+    delete req.headers[SSR_BACKGROUND_HEADER];
+    if (isWorkers && applySsrBackgroundLimit(req, res)) return;
   }
   next();
 });
@@ -177,6 +195,8 @@ app.use(writeFreeze);
 // Operator-only per-hop timing LOG (x-hop-timing must equal the HOP_TIMING_TOKEN secret; never a
 // response header), see lib/hop-timing.ts.
 app.use(hopTiming);
+// FOLD-COUNTERS: per-route counter + latency to Analytics Engine, before every router so a new route is counted.
+app.use(requestBudget());
 // Server-Timing: auth / identity / db-wait / handler (BE:E-1) next to request-tx.
 app.use(serverTiming);
 // RATE_LIMITED bodies from every limiter carry details.messageAr/messageEn (BE:E-3).
@@ -449,6 +469,10 @@ app.use(
     },
   })
 );
+// The global limiter runs here, directly after the prefetch handler (which no longer calls it): same place in the chain, same
+// counts. Mounted with `app.use` so CodeQL's js/missing-rate-limiting sees an express-rate-limit instance guarding every
+// route installed after it (a limiter called from inside another middleware is invisible to it).
+app.use(globalLimiter);
 
 // Subscription-billing webhooks (SP5 task 3): raw body for HMAC, mounted BEFORE
 // the generic payment webhooks and the JSON parser.

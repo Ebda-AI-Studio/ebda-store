@@ -44,6 +44,8 @@ export default defineConfig(async () => {
         '@ebda/shared/request-guard': here('../../packages/shared/src/foundation/request-guard.ts'),
         '@ebda/shared/web-search': here('../../packages/shared/src/web-search-kit.ts'),
         '@ebda/shared': here('../../packages/shared/src/index.ts'),
+        // storefront-first-party-session.test.ts runs the storefront's /api/v1 proxy route handler on workerd ('@/' = apps/web/src)
+        '@': here('../web/src'),
         // hub-fanout.test.ts imports lib/platform-hub (-> billing-d1 -> @ebda/database): from SOURCE, as wrangler.jsonc does,
         // never the CommonJS dist (whose `pg` cannot load on workerd).
         ioredis: here('./src/cf/stubs/ioredis.ts'),
@@ -55,6 +57,7 @@ export default defineConfig(async () => {
       },
     },
     test: {
+      globalSetup: ['../../tests/global-setup-assistant-assets.ts'],
       include: ['workers-do/**/*.test.ts'],
       testTimeout: 30_000,
       hookTimeout: 30_000,

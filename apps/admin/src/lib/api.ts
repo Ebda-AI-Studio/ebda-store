@@ -33,6 +33,8 @@ import { registerPlanGate } from './plan-gate-registry';
 import { AccountsError, accountsLogout, accountsToken, establishApiSession } from './accounts';
 import { armProactiveRefresh, disarmProactiveRefresh, grantExpiryMs } from './proactive-refresh';
 import { handleSessionEnded } from './session-ended';
+import { bodyIsResendable, requestStepUp } from './step-up';
+import { isImpersonationSession, tokenSubject } from './token-claims';
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -202,11 +204,14 @@ function claimSessionProbe(): boolean {
 }
 
 let lastGrant: { token: string; expiresAt: number } | null = null;
+/** Whose session this page is signed in as (the `sub` of the grant it signed in with): a refresh may never switch it. */
+let signedInSubject: string | null = null;
 
 /** Remember the newest grant and schedule the next renewal ~60 s before it expires (P0 logout audit). */
 export function rememberGrant(grant: { access_token: string; expires_at?: number }): void {
   const expiresAt = grantExpiryMs(grant);
   lastGrant = { token: grant.access_token, expiresAt };
+  signedInSubject = tokenSubject(grant.access_token) ?? signedInSubject;
   if (typeof window !== 'undefined') {
     armProactiveRefresh(expiresAt, { refresh: () => refreshAccessToken() });
   }
@@ -228,6 +233,13 @@ export function refreshAccessToken(): Promise<string | null> {
     // is kept in JS. (The evidence / per-tab-probe gate for anonymous visitors (#2163) stays in the callers, as before.)
     try {
       const grant = await accountsToken();
+      // The identity cookie is shared by every tab: if it now belongs to a DIFFERENT account than this page signed in as, never
+      // re-establish the Store session for it (the UI would show one person and act as another). Visible session end instead.
+      const sub = tokenSubject(grant.access_token);
+      if (signedInSubject && sub !== signedInSubject) {
+        handleSessionEnded();
+        return null;
+      }
       await establishApiSession(grant.access_token);
       markSessionEvidence();
       rememberGrant(grant);
@@ -288,6 +300,7 @@ export function clearStoredSession(): void {
   if (typeof window === 'undefined') return;
   disarmProactiveRefresh();
   lastGrant = null;
+  signedInSubject = null;
   localStorage.removeItem('accessToken');
   localStorage.removeItem('refreshToken');
   // The session is over: nothing is left to refresh, so the next anonymous
@@ -601,7 +614,70 @@ export async function checkSessionWithMountRetries(
  * Authentication is handled automatically via the HTTP-only cookie sent
  * by the browser when `credentials: 'include'` is set.
  */
+/** Fired after a successful write to a store resource: "needs attention" refetches so a fixed issue clears its badge at once. */
+export const ATTENTION_REFRESH_EVENT = 'ebda:attention-refresh';
+
 export async function apiRequest<T = unknown>(
+  endpoint: string,
+  options: RequestInit & { quietUpsell?: boolean } = {}
+): Promise<{ data: T | null; error: ApiError | null }> {
+  const startedAt = Date.now();
+  let result = await apiRequestInner<T>(endpoint, options);
+  // TEN-4 / Ruling STEP-UP-KEEP-SESSION-1: confirm in place (one shared prompt), then retry this request ONCE. Never a logout.
+  if (
+    typeof window !== 'undefined' &&
+    result.error?.code === 'STEP_UP_REQUIRED' &&
+    result.error.status === 403
+  ) {
+    // A support "view as" session has no auth_time, so the guarded routes always ask; the password they would ask for is the
+    // MERCHANT's. Never prompt: say it is unavailable while viewing as, and leave the session as it is.
+    if (isImpersonationSession()) {
+      return {
+        data: null,
+        error: {
+          code: 'IMPERSONATION_FORBIDDEN',
+          message: resolveErrorMessage({
+            code: 'IMPERSONATION_FORBIDDEN',
+            status: 403,
+            serverMessage: '',
+            locale: adminUiLocale(),
+          }),
+          status: 403,
+        },
+      };
+    }
+    const outcome = await requestStepUp(startedAt);
+    if (outcome === 'confirmed') {
+      result = bodyIsResendable(options.body)
+        ? await apiRequestInner<T>(endpoint, options)
+        : {
+            data: null,
+            error: {
+              code: 'STEP_UP_CONFIRMED_RETRY',
+              message: resolveErrorMessage({
+                code: 'STEP_UP_CONFIRMED_RETRY',
+                status: 403,
+                serverMessage: '',
+                locale: adminUiLocale(),
+              }),
+              status: 403,
+            },
+          };
+    }
+  }
+  const method = (options.method || 'GET').toUpperCase();
+  if (
+    method !== 'GET' &&
+    !result.error &&
+    typeof window !== 'undefined' &&
+    /\/stores\/|\/payment-settings\/|\/billing/.test(endpoint)
+  ) {
+    window.dispatchEvent(new Event(ATTENTION_REFRESH_EVENT));
+  }
+  return result;
+}
+
+async function apiRequestInner<T = unknown>(
   endpoint: string,
   options: RequestInit & {
     /** An optional widget call: a plan 402/403 must not open the upgrade dialog (the widget just hides). */
@@ -721,9 +797,10 @@ export async function apiRequest<T = unknown>(
       // only calls non-gated routes (/auth/me, /auth/mfa/*) so this can't loop.
       // The session was revoked server-side (password change, signed out elsewhere): end it visibly, once.
       if (typeof window !== 'undefined' && errCode === 'TOKEN_REVOKED') handleSessionEnded();
+      // TEN-4: STEP_UP_REQUIRED is handled by apiRequest (confirm in place, retry once); it never ends the session here.
       if (
         typeof window !== 'undefined' &&
-        errCode === 'MFA_SETUP_REQUIRED' &&
+        (errCode === 'MFA_SETUP_REQUIRED' || errCode === 'MFA_ENROLLMENT_REQUIRED') && // staff: AUTH-PASSKEY-1
         window.location.pathname !== '/account/security'
       ) {
         window.location.assign('/account/security');
