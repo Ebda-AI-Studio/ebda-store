@@ -19,6 +19,7 @@
 import { isDemoStore } from '../lib/demo-store';
 import { isP2002 } from '../lib/prisma-errors';
 import { withSavepoint } from '../lib/savepoint';
+import { claimRequestedActivation } from './provider-claims';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { onD1 } from './platform/billing-d1';
 import {
@@ -140,17 +141,6 @@ function decideRequest(
   data: Prisma.ProviderActivationRequestUncheckedUpdateInput
 ): Promise<RequestRow> {
   return prisma.providerActivationRequest.update({ where: { id, storeId }, data });
-}
-/** The conditional claim: ONE statement that only a still-`requested` row can pass (count is D1 `changes()`). */
-function claimRequestRow(
-  id: string,
-  storeId: string,
-  data: Prisma.ProviderActivationRequestUncheckedUpdateManyInput
-): Promise<{ count: number }> {
-  return prisma.providerActivationRequest.updateMany({
-    where: { id, storeId, status: 'requested' },
-    data,
-  });
 }
 
 function escapeHtml(value: string): string {
@@ -562,6 +552,9 @@ function readLedger(
  *     (`healing`), writing the ledger row exactly once; one WITH its ledger row is a finished activation (409).
  * A lost race is always 409 ALREADY_ACTIVE, never a 500, and the loser has switched nothing on or off.
  */
+/** How long a claimed request may sit without its ledger row before a retry treats it as a crash and finishes it (a winner takes ms). */
+const CLAIM_HEAL_AFTER_MS = 30_000;
+
 async function claimActivation(
   storeId: string,
   provider: string,
@@ -588,13 +581,18 @@ async function claimActivation(
         1
       );
       if (recorded.length > 0) throw already();
+      // A FRESH claimed row with no ledger row is a winner still mid-flight (claim, enable, ledger), not a crash: the loser of the
+      // race answers 409 and leaves it alone. Only a claim older than CLAIM_HEAL_AFTER_MS is a crash the retry may finish.
+      const claimedAt = open.decidedAt ? open.decidedAt.getTime() : 0;
+      if (Date.now() - claimedAt < CLAIM_HEAL_AFTER_MS) throw already();
       return { requestId: open.id, healing: true };
     }
     if (open) {
-      const res = await withSavepoint(() => claimRequestRow(open.id, storeId, data));
-      // ONE conditional statement (#1298): 1 = this confirm won the claim, 0 = another confirm already did
-      // d1-exact-ok: prisma-lite count is a row count; the where is keyed by id and status and no trigger writes rows on this table
-      if (res.count !== 1) throw already();
+      // ONE conditional statement (provider-claims.ts): only a still-`requested` row can be claimed, the loser matches nothing
+      const won = await withSavepoint(() =>
+        claimRequestedActivation(prisma, open.id, storeId, data)
+      );
+      if (!won) throw already();
       return { requestId: open.id, healing: false };
     }
     try {

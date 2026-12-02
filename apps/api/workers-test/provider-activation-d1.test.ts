@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { applyD1Migrations } from 'cloudflare:test';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
+import { createHmac, hkdfSync, randomUUID } from 'node:crypto';
 import { authState, identityAccessToken } from './helpers';
 import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
 
@@ -27,11 +28,28 @@ const e = env as unknown as {
   E2E_DB: string;
   PLATFORM_DB: D1Database;
   TEST_PLATFORM_MIGRATIONS: unknown[];
+  ENCRYPTION_KEY: string;
   STORE_DO: {
     idFromName(n: string): unknown;
     get(id: unknown): { query(storeId: string, q: unknown[]): Promise<DoAnswer> };
   };
 };
+
+/**
+ * A second REAL confirm token for the SAME confirmation, minted exactly as `signConfirmToken` does (HKDF key from the Worker's
+ * ENCRYPTION_KEY under the label `ebda:mcp-confirm-mac:v1`, HMAC-SHA256 over the base64url payload, a fresh jti and expiry).
+ * Importing the Worker's own module into the test isolate overflows the stack, so the recipe is repeated here.
+ */
+function mintConfirmToken(subject: Record<string, string>): string {
+  const key = Buffer.from(
+    hkdfSync('sha256', e.ENCRYPTION_KEY, 'ebda:derived-secret', 'ebda:mcp-confirm-mac:v1', 32)
+  );
+  const body = Buffer.from(
+    JSON.stringify({ ...subject, exp: Date.now() + 120_000, jti: randomUUID() }),
+    'utf8'
+  ).toString('base64url');
+  return `${body}.${createHmac('sha256', key).update(body).digest('hex')}`;
+}
 
 const MARKER_KEYS = [
   'platform_cutover.billing',
@@ -278,6 +296,9 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
   // THE CLAIM (#786): the database decides, whichever token confirms. The cases below put the store in the exact state a race leaves
   // behind, so the claim itself is under test whatever the token and idempotency layers in front of it do.
   const reset = async () => {
+    // the preview budget (10 per 10 min per store + provider) lives in AuthState and outlives a test run: open it for each case
+    const budget = `rl:provider-activation-preview:${m.storeId}:${PROVIDER}`;
+    await authState(budget, [['del', budget]]);
     const off = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
       method: 'POST',
       token: su,
@@ -291,11 +312,12 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     });
     expect(await isEnabled(m.storeId)).toBe(false);
   };
-  const seedActivated = (id: string) =>
+  // `ageMs`: how long ago the claim was made (a crash leaves an OLD claim; a winner still mid-flight leaves a fresh one)
+  const seedActivated = (id: string, ageMs = 0) =>
     e.PLATFORM_DB.prepare(
       "INSERT INTO provider_activation_requests (id, store_id, provider, status, decided_by_id, decided_at) VALUES (?1, ?2, ?3, 'activated', 'racer', ?4)"
     )
-      .bind(id, m.storeId, PROVIDER, Date.now())
+      .bind(id, m.storeId, PROVIDER, Date.now() - ageMs)
       .run();
   const activatedRows = async () =>
     (
@@ -324,9 +346,55 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     expect(await activatedRows()).toEqual(['pact-won-req']);
   });
 
+  it('TWO DIFFERENT VALID TOKENS confirmed at the same moment: one activation, one ledger row, the other is 409 ALREADY_ACTIVE', async () => {
+    await reset();
+    const tokenA = await readyToken();
+    // A second REAL token for the same confirmation (same store, provider, actor and test run), with its own jti and expiry, minted
+    // with the Worker's own signing key: both verify and both can be consumed, so only the database claim can tell them apart.
+    const p = JSON.parse(Buffer.from(tokenA.split('.')[0], 'base64url').toString('utf8')) as {
+      tool: string;
+      storeId: string;
+      keyId: string;
+      userId: string;
+      argsHash: string;
+    };
+    const tokenB = mintConfirmToken({
+      tool: p.tool,
+      storeId: p.storeId,
+      keyId: p.keyId,
+      userId: p.userId,
+      argsHash: p.argsHash,
+    });
+    expect(tokenB).not.toBe(tokenA);
+    const before = await ledger(m.storeId, 'activated_self');
+    const [a, b] = await Promise.all([
+      confirm(tokenA, `pact-key-race-a-${++seq}`),
+      confirm(tokenB, `pact-key-race-b-${++seq}`),
+    ]);
+    expect([a.status, b.status].sort(), `${a.text} | ${b.text}`).toEqual([200, 409]);
+    const loser = a.status === 409 ? a : b;
+    expect(loser.json.error.code).toBe('ALREADY_ACTIVE');
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    expect((await activatedRows()).length).toBe(1);
+    expect(await isEnabled(m.storeId)).toBe(true); // the loser did not switch the winner's provider off
+  });
+
+  it('IN FLIGHT: a FRESH claim with no ledger row yet is a winner mid-flight, so the loser is 409 and does not heal it', async () => {
+    await reset();
+    const token = await readyToken();
+    await seedActivated('pact-inflight-req'); // claimed just now: the winner has not enabled or recorded yet
+    const before = await ledger(m.storeId, 'activated_self');
+    const r = await confirm(token);
+    expect(r.status, r.text).toBe(409);
+    expect(r.json.error.code).toBe('ALREADY_ACTIVE');
+    expect(await isEnabled(m.storeId)).toBe(false);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before);
+    expect(await activatedRows()).toEqual(['pact-inflight-req']);
+  });
+
   it('CRASH between the claim and the ledger: a retry FINISHES it once (the claimed request is reused, one ledger row keyed by it)', async () => {
     await reset();
-    await seedActivated('pact-crash-req'); // the claim was made, then the process died: no enable, no ledger row
+    await seedActivated('pact-crash-req', 120_000); // the claim was made 2 min ago, then the process died: no enable, no ledger row
     const before = await ledger(m.storeId, 'activated_self');
     const token = await readyToken();
     const r = await confirm(token);

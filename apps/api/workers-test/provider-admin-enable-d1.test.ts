@@ -75,9 +75,12 @@ async function enabledOf(storeId: string, provider: string): Promise<boolean> {
   return Boolean(rows[0].isEnabled);
 }
 /** The reconcile reports the API Worker really sent: Telegram messages recorded by the gateway stub's `api.telegram.org` branch. */
-async function reconcileReports(): Promise<string[]> {
+async function reconcileReports(storeId: string): Promise<string[]> {
   const r = await e.S3_STUB.fetch('https://s3-stub.test/__telegram');
-  return ((await r.json()) as string[]).filter(t => t.includes('have no activation ledger row'));
+  // only the reports that name THIS store: other test files of the same run share the stub and the platform database
+  return ((await r.json()) as string[]).filter(
+    t => t.includes('have no activation ledger row') && t.includes(storeId)
+  );
 }
 async function jobOutput(): Promise<{ status: string; output?: unknown; error?: unknown }> {
   const id = `ledger-reconcile-${crypto.randomUUID()}`;
@@ -200,7 +203,7 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(await enabledOf(m.storeId, PROVIDER)).toBe(true);
       const run = await jobOutput();
       expect(run.status, JSON.stringify(run)).toBe('complete');
-      expect(await reconcileReports()).toEqual([]);
+      expect(await reconcileReports(m.storeId)).toEqual([]);
     });
 
     it('the daily reconcile job reports an enabled provider with no ledger row (ONE P1 naming store and provider), and is READ-ONLY', async () => {
@@ -226,17 +229,28 @@ describe.skipIf(e.E2E_DB === '1')(
       });
       expect(wrote.ok, JSON.stringify(wrote)).toBe(true);
       // the alert throttle (5 min per level + title) lives in AuthState and survives between local runs: start from an open slot
-      const title = '1 enabled provider(s) have no activation ledger row';
-      const throttle = `lock:alert-throttle:p1:0::${title.length}:${title}`;
-      await authState(throttle, [['del', throttle]]);
+      // (the title carries the count, and test files of one run share the platform database, so open every plausible count)
+      for (let n = 1; n <= 6; n++) {
+        const title = `${n} enabled provider(s) have no activation ledger row`;
+        const throttle = `lock:alert-throttle:p1:0::${title.length}:${title}`;
+        await authState(throttle, [['del', throttle]]);
+      }
       const rowsBefore = await one<{ n: number }>(
         'SELECT COUNT(*) AS n FROM provider_verification_events'
       );
       const first = await jobOutput();
       expect(first.status, JSON.stringify(first)).toBe('complete');
       // the report: exactly ONE P1 for the run, naming this store and the provider
-      const reports = await reconcileReports();
-      expect(reports).toHaveLength(1);
+      // (the send runs on the Worker's own clock: poll for it instead of assuming it landed the instant the workflow completed)
+      let reports = await reconcileReports(m.storeId);
+      for (let i = 0; i < 60 && reports.length === 0; i++) {
+        await new Promise(r => setTimeout(r, 100));
+        reports = await reconcileReports(m.storeId);
+      }
+      const dump = JSON.stringify(
+        await (await e.S3_STUB.fetch('https://s3-stub.test/__telegram')).json()
+      ).slice(-1500);
+      expect(reports, dump).toHaveLength(1);
       expect(reports[0]).toContain(`${m.storeId}/fawry`);
       expect(reports[0]).toContain('P1');
       // read-only: the unledgered provider is still on (the job reports it, it never switches it off) and no ledger row appeared
