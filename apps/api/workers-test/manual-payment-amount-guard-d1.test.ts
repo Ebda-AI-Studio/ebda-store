@@ -8,6 +8,8 @@
  *   - the exact amount is recorded; a replay of a recorded payment is a duplicate (never a 409) even after the price moved;
  *   - an operator who states a reason records a different amount, and the reason lands in the ledger row;
  *   - a pending claim's amount is the expected amount (what the merchant was told), not the list price;
+ *   - an explicit operator period is paid per interval it spans (12 months at the 1-month price is refused, 12x is recorded,
+ *     over 120 intervals is 400, a one-interval claim cannot pay for more);
  *   - an admin plan assignment, and a cancel that downgrades a past-due store to free, both clear `pending_billing_interval`.
  */
 import { describe, expect, it } from 'vitest';
@@ -37,7 +39,10 @@ const call = (method: string, path: string, token: string, body?: unknown) =>
 interface Body {
   success: boolean;
   data: { duplicate?: boolean; billingEventId?: string; mode?: string };
-  error?: { code: string; details?: { expectedAmountMinor?: number; amountMinor?: number } };
+  error?: {
+    code: string;
+    details?: { expectedAmountMinor?: number; amountMinor?: number; periodIntervals?: number };
+  };
 }
 const json = async (r: Response) => (await r.json()) as Body;
 
@@ -215,6 +220,154 @@ describe.skipIf(e.E2E_DB === '1')('manual payment amount guard on workerd + D1',
     const ok = await pay(reference, claimAmount);
     expect(ok.status, JSON.stringify(await json(ok))).toBe(201);
     expect(await ledgerFor(reference)).toBe(1);
+  });
+
+  // PERIOD-INTERVALS-1: an explicit operator period is paid for per interval it spans, counted from where paid time resumes.
+  describe('explicit period', () => {
+    const DAY = 86_400_000;
+    // 345 days is more than 11 and less than 12 calendar months whatever the month lengths: always 12 intervals
+    const twelve = () => {
+      const start = new Date();
+      return {
+        periodStart: start.toISOString(),
+        periodEnd: new Date(+start + 345 * DAY).toISOString(),
+      };
+    };
+    const resumeNow = () =>
+      e.PLATFORM_DB.prepare(
+        'UPDATE store_subscriptions SET current_period_end = ?2 WHERE store_id = ?1'
+      )
+        .bind(storeId, new Date(Date.now() - 30 * DAY).toISOString())
+        .run();
+
+    it('REFUSED: 12 months of paid time at the 1-month price is 409 AMOUNT_MISMATCH (12 intervals), and nothing is written', async () => {
+      await resumeNow();
+      const reference = ref();
+      const before = await sub();
+      const r = await pay(reference, PRICE, twelve());
+      const body = await json(r);
+      expect(r.status, JSON.stringify(body)).toBe(409);
+      expect(body.error?.code).toBe('AMOUNT_MISMATCH');
+      expect(body.error?.details).toEqual({
+        expectedAmountMinor: PRICE * 12,
+        amountMinor: PRICE,
+        periodIntervals: 12,
+      });
+      expect(await ledgerFor(reference)).toBe(0);
+      expect(await sub()).toEqual(before);
+    });
+
+    it('EXACT: 12 times the price records ONE ledger row with the intervals it paid for', async () => {
+      await resumeNow();
+      const reference = ref();
+      const r = await pay(reference, PRICE * 12, twelve());
+      expect(r.status, JSON.stringify(await json(r))).toBe(201);
+      expect(await ledgerFor(reference)).toBe(1);
+      const row = await one<{ amount_minor: number; raw: string }>(
+        'SELECT amount_minor, raw FROM billing_events WHERE store_id = ?1 AND idempotency_key = ?2',
+        storeId,
+        `manual:instapay:${reference}`
+      );
+      expect(row.amount_minor).toBe(PRICE * 12);
+      expect((JSON.parse(row.raw) as { periodIntervals: number }).periodIntervals).toBe(12);
+    });
+
+    it('OVERRIDE: the 1-month price over 12 months is recorded when a reason is stated, and the expected total lands in the ledger row', async () => {
+      await resumeNow();
+      const reference = ref();
+      const r = await pay(reference, PRICE, {
+        ...twelve(),
+        overrideAmountReason: 'annual deal agreed with the owner, balance paid in cash',
+      });
+      expect(r.status, JSON.stringify(await json(r))).toBe(201);
+      const row = await one<{ raw: string }>(
+        'SELECT raw FROM billing_events WHERE store_id = ?1 AND idempotency_key = ?2',
+        storeId,
+        `manual:instapay:${reference}`
+      );
+      const raw = JSON.parse(row.raw) as Record<string, unknown>;
+      expect(raw.expectedAmountMinor).toBe(PRICE * 12);
+      expect(raw.amountOverrideReason).toBe(
+        'annual deal agreed with the owner, balance paid in cash'
+      );
+    });
+
+    it('CAP: a period of more than 120 intervals is 400 INVALID_PERIOD, even with a reason, and nothing is written', async () => {
+      await resumeNow();
+      const reference = ref();
+      const start = new Date();
+      const r = await pay(reference, PRICE, {
+        periodStart: start.toISOString(),
+        periodEnd: new Date(+start + 11 * 365 * DAY).toISOString(),
+        overrideAmountReason: 'a typo that must not become a decade of access',
+      });
+      const body = await json(r);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(body.error?.code).toBe('INVALID_PERIOD');
+      expect(await ledgerFor(reference)).toBe(0);
+    });
+
+    // A claim fixes BOTH amount and period: what the merchant was quoted for ONE interval of the claim's own billing interval.
+    const claimFor = async (reference: string, amount: number, interval = 'monthly') =>
+      e.PLATFORM_DB.prepare(
+        `INSERT INTO manual_payment_claims (id, store_id, plan_code, billing_interval, amount_minor, payment_reference, payer_reference)
+         VALUES (?1, ?2, 'growth', ?6, ?3, ?4, ?5)`
+      )
+        .bind(crypto.randomUUID(), storeId, amount, `pr-${reference}`, reference, interval)
+        .run();
+
+    it('CLAIM + MATCHING PERIOD: a claim with its own one-interval period is recorded, one ledger row, no 409', async () => {
+      await resumeNow();
+      const reference = ref();
+      const claimAmount = PRICE - 2500;
+      await claimFor(reference, claimAmount);
+      const start = new Date();
+      const r = await pay(reference, claimAmount, {
+        periodStart: start.toISOString(),
+        periodEnd: new Date(+start + 25 * DAY).toISOString(),
+      });
+      expect(r.status, JSON.stringify(await json(r))).toBe(201);
+      expect(await ledgerFor(reference)).toBe(1);
+    });
+
+    it('CLAIM + LONGER PERIOD: a 12-month period on a one-interval claim is 409 PERIOD_NOT_IN_CLAIM and nothing is written', async () => {
+      await resumeNow();
+      const reference = ref();
+      const claimAmount = PRICE - 2500;
+      await claimFor(reference, claimAmount);
+      const before = await sub();
+      const r = await pay(reference, claimAmount, twelve());
+      const body = await json(r);
+      expect(r.status, JSON.stringify(body)).toBe(409);
+      expect(body.error?.code).toBe('PERIOD_NOT_IN_CLAIM');
+      expect(await ledgerFor(reference)).toBe(0);
+      expect(await sub()).toEqual(before);
+    });
+
+    it('CLAIM + LONGER PERIOD: the amount override reason does NOT lift the period refusal (a different period needs a new claim)', async () => {
+      await resumeNow();
+      const reference = ref();
+      const claimAmount = PRICE - 2500;
+      await claimFor(reference, claimAmount);
+      const r = await pay(reference, claimAmount * 12, {
+        ...twelve(),
+        overrideAmountReason: 'owner prepaid a year in cash, please record it',
+      });
+      const body = await json(r);
+      expect(r.status, JSON.stringify(body)).toBe(409);
+      expect(body.error?.code).toBe('PERIOD_NOT_IN_CLAIM');
+      expect(await ledgerFor(reference)).toBe(0);
+    });
+
+    it('CLAIM INTERVAL IS THE UNIT: a yearly claim with a 345-day period is one interval, recorded at the claim amount', async () => {
+      await resumeNow();
+      const reference = ref();
+      const yearlyAmount = PRICE * 10;
+      await claimFor(reference, yearlyAmount, 'yearly');
+      const r = await pay(reference, yearlyAmount, twelve());
+      expect(r.status, JSON.stringify(await json(r))).toBe(201);
+      expect(await ledgerFor(reference)).toBe(1);
+    });
   });
 
   it('ASSIGN PLAN: an admin plan assignment clears the pending billing interval', async () => {

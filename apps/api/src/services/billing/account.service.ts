@@ -34,6 +34,7 @@ import {
   priceFor,
   type BillingInterval,
   addIntervalAnchored,
+  intervalsCovered,
 } from './period';
 import { normalizeInstapayReference, type InstapayReceiptFields } from '@ebda/shared';
 import {
@@ -1162,6 +1163,9 @@ export type ManualPaymentResult = {
   approvedReceiptIds?: string[];
 };
 
+/** An explicit manual period longer than this many intervals is refused outright (a typo or abuse, not a prepay). */
+const MAX_MANUAL_PERIOD_INTERVALS = 120;
+
 /** The idempotency key of a manual payment: one per (method, payer reference). */
 export const manualPaymentKey = (method: ManualMethod, reference: string) =>
   `manual:${method}:${(method === 'instapay' ? (normalizeInstapayReference(reference) ?? reference) : reference).trim().toLowerCase()}`;
@@ -1324,21 +1328,63 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
               },
             }),
       },
-      select: { amountMinor: true },
+      select: { amountMinor: true, billingInterval: true },
     });
-    const expectedAmountMinor = claim?.amountMinor ?? (await chargeFor(price)).totalMinor;
+    // Ruling BILLING-AMOUNT-GUARD-1 + PERIOD-INTERVALS-1. Row lock first: a free-month grant (grants.service) moves
+    // currentPeriodEnd under the same lock, so the period computed below is never from a read a grant is about to change.
+    await lockSubscription(tx, input.storeId);
+    const sub = await tx.storeSubscription.findUnique({ where: { storeId: input.storeId } });
+    const rule = manualPeriodFor(sub, input.interval, now);
+    const { periodStart, periodEnd } = explicit
+      ? { periodStart: input.periodStart!, periodEnd: input.periodEnd! }
+      : rule;
+    // Paid time is counted from where it RESUMES (`rule.periodStart` = max(now, current paid end, trial end), read under the
+    // row lock above) to `periodEnd`, never from the operator's own `periodStart` (a future start or a gap would be free).
+    let periodIntervals = 1;
+    let expectedAmountMinor: number;
+    if (claim) {
+      // A claim fixes BOTH amount and period: what the merchant was quoted for ONE interval of the claim's own billing
+      // interval. An explicit period longer than that is refused, and a reason does NOT lift it (a different period needs
+      // its own claim); the amount reason below still covers a deliberate amount difference.
+      const claimInterval: BillingInterval = isInterval(claim.billingInterval)
+        ? claim.billingInterval
+        : input.interval;
+      if (explicit && intervalsCovered(rule.periodStart, periodEnd, claimInterval, 2) > 1) {
+        throw new AppError(
+          409,
+          'PERIOD_NOT_IN_CLAIM',
+          'This claim pays for one billing period. Record a longer period against a new claim.',
+          { claimIntervals: 1 }
+        );
+      }
+      expectedAmountMinor = claim.amountMinor;
+    } else {
+      // No claim: the list price for EVERY interval of the explicit period, so a 12-month period cannot ride on a 1-month payment.
+      if (explicit) {
+        periodIntervals = intervalsCovered(
+          rule.periodStart,
+          periodEnd,
+          input.interval,
+          MAX_MANUAL_PERIOD_INTERVALS
+        );
+        if (periodIntervals > MAX_MANUAL_PERIOD_INTERVALS) {
+          throw new AppError(400, 'INVALID_PERIOD', 'The period is too long for a manual payment');
+        }
+      }
+      expectedAmountMinor = (await chargeFor(price)).totalMinor * periodIntervals;
+    }
     if (input.amountMinor !== expectedAmountMinor && !overrideReason) {
       throw new AppError(
         409,
         'AMOUNT_MISMATCH',
         'The amount is not what this payment was quoted at. Check it, or give a reason to record it anyway.',
-        { expectedAmountMinor, amountMinor: input.amountMinor }
+        {
+          expectedAmountMinor,
+          amountMinor: input.amountMinor,
+          ...(!claim && explicit ? { periodIntervals } : {}),
+        }
       );
     }
-    // Row lock first: a free-month grant (grants.service) moves currentPeriodEnd under the same lock, so the
-    // period computed below is never from a read a grant is about to change.
-    await lockSubscription(tx, input.storeId);
-    const sub = await tx.storeSubscription.findUnique({ where: { storeId: input.storeId } });
     // QA-123 (b): a downgrade is not paid for a year ahead; an operator who really means it gives the period explicitly.
     if (
       !explicit &&
@@ -1350,9 +1396,6 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         'This plan change starts when the current plan ends, so there is nothing to pay yet'
       );
     }
-    const { periodStart, periodEnd } = explicit
-      ? { periodStart: input.periodStart!, periodEnd: input.periodEnd! }
-      : manualPeriodFor(sub, input.interval, now);
     // D1: the event id is derived from the idempotency key, so a retry after a partial run reuses it; the D1 write is the
     // FIRST change (fail closed), the idempotent Postgres half follows (Ruling NZ-10-2).
     const d1 = await onD1();
@@ -1368,6 +1411,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       previousPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       previousStatus: sub?.status ?? null,
       recordedBy: input.actorId,
+      ...(explicit ? { periodIntervals } : {}),
       ...(input.amountMinor !== expectedAmountMinor
         ? { expectedAmountMinor, amountOverrideReason: overrideReason }
         : {}),
