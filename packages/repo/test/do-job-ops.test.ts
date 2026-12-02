@@ -653,17 +653,22 @@ describe('fan-out claims, markers and affiliate writes (Ruling CF-JOBS-4)', () =
     r.raw.exec(
       `INSERT INTO affiliate_referrals (id, store_id, affiliate_id, order_id, referral_code, status, cookie_expires_at) VALUES ('rf1', 's1', 'af1', '${o.orderId}', 'CODE', 'converted', 9999999999999)`
     );
-    expect(
-      r.op('affiliateCommission', { referralId: 'rf1', commissionAmount: 250, rate: 10 })
-    ).toEqual({ claimed: true });
-    expect(
-      r.op('affiliateCommission', { referralId: 'rf1', commissionAmount: 250, rate: 10 })
-    ).toEqual({ claimed: false });
-    expect(r.q('SELECT total_earned t, pending_balance p FROM affiliates')[0]).toEqual({
-      t: 250,
-      p: 250,
+    const ord = r.q('SELECT subtotal, discount FROM orders WHERE id = ?', o.orderId)[0];
+    const amount = Math.round(((ord.subtotal - ord.discount) * 10) / 100); // 10% of the goods after discounts
+    expect(amount).toBeGreaterThan(0);
+    expect(r.op('affiliateCommission', { referralId: 'rf1', rate: 10 })).toEqual({
+      claimed: true,
+      commissionAmount: amount,
     });
-    expect(r.op('affiliateReverse', { orderId: o.orderId })).toEqual({ amount: 250 });
+    expect(r.op('affiliateCommission', { referralId: 'rf1', rate: 10 })).toEqual({
+      claimed: false,
+      commissionAmount: 0,
+    });
+    expect(r.q('SELECT total_earned t, pending_balance p FROM affiliates')[0]).toEqual({
+      t: amount,
+      p: amount,
+    });
+    expect(r.op('affiliateReverse', { orderId: o.orderId })).toEqual({ amount });
     expect(r.op('affiliateReverse', { orderId: o.orderId })).toEqual({ amount: null });
     expect(r.q('SELECT total_earned t, pending_balance p FROM affiliates')[0]).toEqual({
       t: 0,

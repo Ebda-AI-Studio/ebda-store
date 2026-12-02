@@ -247,7 +247,9 @@ describe.skipIf(e.E2E_DB === '1')('routes that reached Postgres on the Worker', 
     };
     it('writes the profile at the identity service and answers the profile shape: zero Postgres reaches', async () => {
       await pgReaches(true);
-      const res = await put('merchant-putme', { firstName: 'Mona', phone: '+201001234567' });
+      // Name-only edit: a phone change needs a recent sign-in, which this legacy token (no auth_time) cannot show; that rule is
+      // pinned by profile-phone-step-up.test.ts. This test is about the Postgres-free write path.
+      const res = await put('merchant-putme', { firstName: 'Mona' });
       const text = await res.text();
       expect(await pgReaches(), 'relational reaches').toBe('');
       expect(res.status, text).toBe(200);

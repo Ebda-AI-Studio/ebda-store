@@ -70,7 +70,7 @@ function respond(d: Pending) {
         expenseAccount: null,
         amount: 1,
         taxAmount: 0,
-        totalAmount: 1,
+        total: 1,
         status: 'draft',
       },
     ],
@@ -125,7 +125,7 @@ describe('expense receipts (private bucket, #739 review)', () => {
         expenseAccount: null,
         amount: 1,
         taxAmount: 0,
-        totalAmount: 1,
+        total: 1,
         status: 'posted',
         receiptImageUrl,
       },
@@ -167,5 +167,31 @@ describe('expense receipts (private bucket, #739 review)', () => {
     render(<ExpensesPage />);
     await screen.findByText('EXP-1');
     expect(screen.queryByText('actions.receipt')).toBeNull();
+  });
+});
+
+describe('expense total column reads the API field `total` (Expense.total in the schema; there is no totalAmount)', () => {
+  it('shows the amount the API returned, never NaN/undefined', async () => {
+    apiGetPage.mockResolvedValue({
+      data: [
+        {
+          id: 'e9',
+          expenseNumber: 'EXP-9',
+          expenseDate: '2026-02-01',
+          supplier: null,
+          expenseAccount: null,
+          amount: 10000,
+          taxAmount: 2345,
+          total: 12345,
+          status: 'posted',
+        },
+      ],
+      meta: { page: 1, perPage: 50, total: 1, totalPages: 1 },
+      error: null,
+    });
+    render(<ExpensesPage />);
+    await screen.findByText('EXP-9');
+    expect(screen.getByText('12345')).toBeTruthy();
+    expect(screen.queryByText(/NaN|undefined/)).toBeNull();
   });
 });

@@ -52,3 +52,19 @@ export function adminUserEditNeedsStepUp(
   }
   return false;
 }
+
+/**
+ * PUT /auth/me: the profile phone is a protected identifier (WhatsApp and account messages go there, and clearing it revokes the
+ * consent tied to it), so SETTING, CHANGING or CLEARING it needs a recent sign-in. `requested` undefined (field absent) or equal
+ * to the stored number is "no change" (the form echoes the loaded phone with every name edit). `''` clears: a change only when a
+ * number is stored. Compared on the digits-and-plus form (`+20 100 ...` equals `+20100...`); an unreadable stored value that
+ * differs as text counts as a change (fail closed).
+ */
+export function profilePhoneNeedsStepUp(
+  requested: string | undefined,
+  stored: string | null | undefined
+): boolean {
+  if (requested === undefined) return false;
+  const norm = (v: string | null | undefined) => (v ?? '').replace(/[\s\-().]/g, '');
+  return norm(requested) !== norm(stored);
+}

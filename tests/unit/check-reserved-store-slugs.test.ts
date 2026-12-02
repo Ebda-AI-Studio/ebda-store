@@ -1,5 +1,18 @@
 import { spawnSync } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import {
+  cpSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 
 /** The read-only existing-store check (Ruling MYEBDA-LAYOUT-1): it must flag a store holding a newly reserved slug and rename nothing. */
 const run = (args: string[], input = '') =>
@@ -50,4 +63,67 @@ describe('scripts/check-reserved-store-slugs.cjs', () => {
     const wrangler = JSON.stringify([{ results: [{ slug: 'amelia' }, { slug: 'checkout' }] }]);
     expect(JSON.parse(run([], wrangler).stdout).newlyReserved).toEqual(['checkout']);
   });
+});
+
+// A gate that cannot run must never read as "nothing found". A root checkout built weeks ago has a stale `dist` without
+// `isLegacyReservedSlug`; the CLI used to crash with a TypeError there, and the test above only passed where CI had just built.
+describe('scripts/check-reserved-store-slugs.cjs cannot pass silently', () => {
+  const temps: string[] = [];
+  const tempDir = (prefix: string) => {
+    const d = mkdtempSync(path.join(tmpdir(), prefix));
+    temps.push(d);
+    return d;
+  };
+  afterEach(() => {
+    for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it('a stale built list (missing an export) is a loud exit 2 with no verdict, never an empty result', () => {
+    const stale = tempDir('slug-gate-stale-');
+    mkdirSync(path.join(stale, 'hosts'));
+    mkdirSync(path.join(stale, 'brand'));
+    writeFileSync(
+      path.join(stale, 'hosts/reserved-slugs.js'),
+      'exports.isReservedSlug = () => true;'
+    );
+    writeFileSync(path.join(stale, 'brand/index.js'), '');
+    const r = spawnSync('node', ['scripts/check-reserved-store-slugs.cjs'], {
+      input: 'shop\n',
+      encoding: 'utf8',
+      env: { ...process.env, CHECK_SLUGS_DIST: stale },
+    });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('CANNOT RUN');
+    expect(r.stdout).toBe('');
+  });
+
+  it('with NO built dist at all it compiles from source, still flags a reserved slug, and leaves nothing behind', () => {
+    // a throwaway repo root: the script, the tsconfig chain and a COPY of the shared sources, but no dist
+    const root = tempDir('slug-gate-root-');
+    mkdirSync(path.join(root, 'scripts'));
+    copyFileSync(
+      'scripts/check-reserved-store-slugs.cjs',
+      path.join(root, 'scripts/check-reserved-store-slugs.cjs')
+    );
+    copyFileSync('tsconfig.base.json', path.join(root, 'tsconfig.base.json'));
+    symlinkSync(path.resolve('node_modules'), path.join(root, 'node_modules'));
+    const shared = path.join(root, 'packages/shared');
+    mkdirSync(shared, { recursive: true });
+    copyFileSync('packages/shared/tsconfig.json', path.join(shared, 'tsconfig.json'));
+    copyFileSync('packages/shared/package.json', path.join(shared, 'package.json'));
+    cpSync('packages/shared/src', path.join(shared, 'src'), { recursive: true });
+    expect(existsSync(path.join(shared, 'dist'))).toBe(false);
+    const before = readdirSync(tmpdir()).filter(n => n.startsWith('reserved-slugs-'));
+
+    const r = spawnSync('node', [path.join(root, 'scripts/check-reserved-store-slugs.cjs')], {
+      input: 'amelia\nshop\ndemo\napi\n',
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(1);
+    const out = JSON.parse(r.stdout);
+    expect(out.newlyReserved).toEqual(['shop', 'demo']); // a reserved slug is a non-empty newlyReserved
+    expect(out.alreadyReserved).toEqual(['api']);
+    expect(existsSync(path.join(shared, 'dist'))).toBe(false); // it never builds into the checkout
+    expect(readdirSync(tmpdir()).filter(n => n.startsWith('reserved-slugs-'))).toEqual(before); // and removes its temp dir
+  }, 180_000);
 });
