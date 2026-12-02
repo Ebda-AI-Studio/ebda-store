@@ -426,6 +426,41 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     expect(await ledgerRows(s)).toBe(1);
   });
 
+  it('a VOIDED payment does not block a reject: a new claim that reuses the freed reference is rejectable (only a payment that stands blocks it)', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const done = await decide(s, c.claimId);
+    expect(done.state).toBe('auto_confirmed');
+    // the payment is voided (its ledger row keeps the base key for ever, status refunded) and its claim frees the reference
+    await run(
+      "UPDATE billing_events SET status = 'refunded' WHERE store_id = ?1 AND type = 'manual_payment'",
+      s
+    );
+    await run(
+      'UPDATE manual_payment_claims SET payer_reference = ?2 WHERE id = ?1',
+      c.claimId,
+      `${c.reference}#voided-${c.claimId.slice(0, 8)}`
+    );
+    // the merchant files a NEW claim with the same reference
+    const newClaimId = crypto.randomUUID();
+    await run(
+      "INSERT INTO manual_payment_claims (id, store_id, plan_code, billing_interval, amount_minor, method, payment_reference, payer_reference, status, created_at) VALUES (?1, ?2, 'growth', 'monthly', ?3, 'instapay', ?4, ?5, 'pending', ?6)",
+      newClaimId,
+      s,
+      expectedMinor,
+      `EBD-${newClaimId.slice(-6)}`,
+      c.reference,
+      Date.now()
+    );
+    await rejectClaim({
+      storeId: s,
+      claimId: newClaimId,
+      note: 'not received',
+      actorId: 'admin-2',
+    });
+    expect((await claimRow(newClaimId)).status).toBe('rejected');
+  });
+
   it('a re-read of the claim that FAILS after a lost take keeps the dedupe hold (unknown is not "not confirmed")', async () => {
     const s = await store();
     const c = await seedClaim(s);

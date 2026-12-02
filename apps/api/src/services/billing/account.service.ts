@@ -1112,6 +1112,9 @@ async function rejectClaimInner(args: {
             claim.method === 'instapay' ? 'instapay' : (claim.method as ManualMethod),
             claim.payerReference
           ),
+          // only a payment that STANDS: a voided one (`refunded`) keeps the base key for ever, and a resubmitted claim reusing the
+          // freed reference must stay rejectable
+          status: 'succeeded',
         },
         select: { id: true },
       }),
