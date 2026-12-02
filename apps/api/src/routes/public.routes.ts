@@ -20,6 +20,7 @@ import { inDoStoreScope, readInStoreContext } from '../lib/store-scoped-read';
 import { resolveSlugRedirectCached } from '../services/slug-redirect.service';
 import { recordQrScan, resolveQrScan } from '../services/qr.service';
 import { AppError } from '../middleware/error-handler';
+import { ReturnService } from '../services/return.service';
 import {
   authenticate,
   optionalAuthenticate,
@@ -43,6 +44,8 @@ import {
   whatsappConsentUserLimiter,
   auditLog,
   viewIngestLimiter,
+  guestReturnIpLimiter,
+  guestReturnOrderLimiter,
 } from '../middleware/security';
 import { refuseUnknownPublicStore } from '../middleware/tenant-context';
 import { catalogueMissRoute } from '../middleware/catalogue-miss';
@@ -81,12 +84,13 @@ import { lookupStoreCached } from '../lib/store-directory';
 import { redis } from '../services/redis.service';
 import { previewTokenKey } from '../lib/builder-preview-token';
 import {
-  isReservedSlug,
+  isLegacyReservedSlug,
   storefrontOrigin,
   CONTACT_HONEYPOT_FIELD,
   normalizeArabicSearch,
   normalizeLegacyTemplate,
   deliveryLineFromNotes,
+  phoneOrBlankSchema,
 } from '@ebda/shared';
 import {
   assertScalarQuery,
@@ -245,7 +249,7 @@ export const shippingAddressSchema = z.object({
   floor: z.string().max(50).optional(),
   apartment: z.string().max(50).optional(),
   country: z.string().trim().min(2).max(60),
-  phone: z.string().max(40).optional(),
+  phone: phoneOrBlankSchema.optional(),
   // Email is optional. The form sends '' when the buyer leaves it blank;
   // z.string().email() rejects '' and .optional() only permits undefined, so a
   // blank email also 400'd the order. Treat '' (or whitespace) as "not given".
@@ -254,6 +258,19 @@ export const shippingAddressSchema = z.object({
     z.string().email().optional()
   ),
 });
+
+/**
+ * The storefront's consented affiliate code (Ruling CONSENT-AFFILIATE-1), read from the body OUTSIDE the order schema on purpose:
+ * a malformed value must never fail a checkout, so anything that is not a short non-empty string is dropped to "no code". The
+ * code is only a lookup key here; whether it credits anybody is decided by AffiliateService.linkOrderToReferral (this store's
+ * approved affiliate with a live clicked referral), and a wrong code is ignored silently.
+ */
+function affiliateRefFromBody(body: unknown): string | undefined {
+  const v = (body as { affiliateRef?: unknown } | null | undefined)?.affiliateRef;
+  if (typeof v !== 'string') return undefined;
+  const code = v.trim();
+  return code.length > 0 && code.length <= 64 ? code : undefined;
+}
 
 export const createOrderSchema = z.object({
   shippingAddress: shippingAddressSchema,
@@ -604,7 +621,7 @@ router.get('/size-charts', async (req: Request, res: Response, next: NextFunctio
 /**
  * GET /public/feed/products.json — AI Product Feed (agent_feed; all paid plans).
  * Fail-closed: 404 when the feature is not enabled for the store, so the
- * URL does not reveal the add-on's existence on stores that didn't buy it.
+ * URL does not reveal the feature's existence on stores whose plan does not include it.
  * Response is the raw feed JSON (no {success,data} envelope) — this is a
  * public, machine-readable document consumed directly by AI shopping
  * agents, not an internal API response.
@@ -1451,7 +1468,7 @@ router.post(
         orderCustomerId,
         sessionId,
         orderData,
-        undefined,
+        affiliateRefFromBody(req.body),
         {
           checkoutIp: ipKeyGenerator(req.ip ?? '') || null,
           buyer: buyerFromRequest(req),
@@ -1488,7 +1505,7 @@ const quoteOrderSchema = z.object({
       city: z.string().max(120).optional(),
       state: z.string().max(120).optional(),
       country: z.string().max(60).optional(),
-      phone: z.string().max(40).optional(),
+      phone: phoneOrBlankSchema.optional(),
       email: z.string().max(255).optional(),
     })
     .default({}),
@@ -1683,6 +1700,53 @@ router.get(
           order: guestMayViewPii ? visible : maskGuestOrderView(visible),
           ...(statusToken ? { statusToken } : {}),
         },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// POST /returns/guest - a GUEST asks to return a delivered order (Foundation criterion 19, Ruling GUEST-RET-1, S2-7).
+// Order number + the phone OR email on the order; per-IP and per-order limits; one identical failure body.
+// The return itself is made by ReturnService.create (window, eligibility), so a request moves no money.
+// No items named = the whole order (a guest cannot see line ids).
+const guestReturnSchema = z.object({
+  orderNumber: z.string().trim().min(1).max(64),
+  phone: z.string().trim().max(32).optional(),
+  email: z.string().trim().max(254).optional(),
+  type: z.enum(['return', 'exchange', 'refund']).default('return'),
+  reason: z.string().trim().min(1).max(500),
+  reasonDetail: z.string().max(2000).optional(),
+  customerNotes: z.string().max(2000).optional(),
+  items: z
+    .array(
+      z.object({
+        orderItemId: z.string().uuid(),
+        productId: z.string().uuid(),
+        productName: z.string().max(300),
+        quantity: z.number().int().min(1),
+        reason: z.string().max(500).optional(),
+        condition: z.enum(['new', 'opened', 'damaged']).optional(),
+      })
+    )
+    .optional(),
+  bundleGroupIds: z.array(z.string().uuid()).min(1).max(50).optional(),
+});
+router.post(
+  '/returns/guest',
+  guestReturnIpLimiter,
+  guestReturnOrderLimiter,
+  requireFeature('returns'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = await getStoreIdFromRequest(req);
+      const body = guestReturnSchema.parse(req.body);
+      const created = await ReturnService.createForGuest(storeId, body);
+      // The shopper gets the number only: the row carries order lines and amounts a guest need not see echoed.
+      res.status(201).json({
+        success: true,
+        data: { returnNumber: created.returnNumber, status: created.status },
       });
     } catch (error) {
       next(error);
@@ -2026,6 +2090,8 @@ router.get(
             include: {
               product: {
                 include: {
+                  // Card "3D" chip (id only; wishlistCardProduct maps it to has3d).
+                  model3d: { select: { id: true } },
                   images: {
                     orderBy: { position: 'asc' },
                     take: 1,
@@ -2401,7 +2467,7 @@ router.get('/stores/:slugOrId', async (req: Request, res: Response, next: NextFu
 
     // A reserved label (`app`, `api`, `www`, …) is never a store: answer 404
     // without touching the cache or the database.
-    if (!isUuid && isReservedSlug(slugOrId)) {
+    if (!isUuid && isLegacyReservedSlug(slugOrId)) {
       res.status(404).json({
         success: false,
         error: { code: 'STORE_NOT_FOUND', message: 'Store not found' },

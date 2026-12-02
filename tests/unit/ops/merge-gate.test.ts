@@ -13,6 +13,8 @@ const REQ = [
   'App builds (affected)',
   'Deploy workflow changes need the deploy-change label',
   'Detect affected workspaces',
+  // Decision 8 (D07-021): the expand-only migration guard, a required check on every PR (.github/workflows/migration-guard.yml)
+  'Expand-only migrations (Decision 8)',
   'Repo guards',
   'Scan for leaked secrets',
   // MERGE-QUEUE-1 part B: always reports on a pull request (skip=false at once), so the drain waits for it like any always-on check
@@ -74,6 +76,7 @@ const run = (
       env: {
         ...process.env,
         MERGE_GATE_VIEW_CMD: `cat ${view}`,
+        MERGE_GATE_SKIP_RED_MAIN: '1', // no-network seam: opt out of the red-main probe explicitly
         // derive: the gate derives the list from the real workflows itself, as it does in production
         ...(over.derive ? {} : { MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ) }),
         MERGE_GATE_MAX_WAIT_S: '86400',
@@ -90,6 +93,7 @@ const run = (
       env: {
         ...process.env,
         MERGE_GATE_VIEW_CMD: `cat ${view}`,
+        MERGE_GATE_SKIP_RED_MAIN: '1', // no-network seam: opt out of the red-main probe explicitly
         // derive: the gate derives the list from the real workflows itself, as it does in production
         ...(over.derive ? {} : { MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ) }),
         MERGE_GATE_MAX_WAIT_S: '86400',
@@ -107,6 +111,58 @@ const run = (
   };
 };
 const green = REQ.map(name => ({ name }));
+
+describe('merge-gate.sh default merge step (main has a merge queue)', () => {
+  it('with MERGE_GATE_MERGE_CMD unset the wrapper ENQUEUES pinned to the verified head (never gh pr merge)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mg-enq-'));
+    const view = join(dir, 'view.json');
+    writeFileSync(
+      view,
+      JSON.stringify({
+        headRefOid: SHA,
+        mergeable: 'MERGEABLE',
+        statusCheckRollup: REQ.map(name => ({
+          __typename: 'CheckRun',
+          name,
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+        })),
+      })
+    );
+    const log = join(dir, 'gh.log');
+    const stub = join(dir, 'gh-stub.sh');
+    writeFileSync(
+      stub,
+      `#!/usr/bin/env bash\necho "$@" >> ${log}\n[ "$1" = pr ] && echo NODEID\nexit 0\n`,
+      { mode: 0o755 }
+    );
+    const env = {
+      ...process.env,
+      MERGE_GATE_VIEW_CMD: `cat ${view}`,
+      MERGE_GATE_SKIP_RED_MAIN: '1',
+    } as Record<string, string>;
+    delete env.MERGE_GATE_MERGE_CMD;
+    const r = spawnSync(
+      'bash',
+      [GATE, '7', SHA, '--polls', '3', '--interval', '0', '--repo', 'o/r'],
+      {
+        env: {
+          ...env,
+          MERGE_GATE_REQUIRED_JSON: JSON.stringify(REQ),
+          MERGE_GATE_MAX_WAIT_S: '86400',
+          MERGE_GATE_MAX_TICKS: String(MAX_POLLS),
+          MERGE_QUEUE_GH: stub,
+        },
+        encoding: 'utf8',
+      }
+    );
+    const calls = readFileSync(log, 'utf8');
+    expect(r.status).toBe(0);
+    expect(calls).toContain('enqueuePullRequest');
+    expect(calls).toContain(`oid=${SHA}`);
+    expect(calls).not.toContain('pr merge');
+  });
+});
 
 describe('merge-gate.sh', () => {
   it('no checks at all -> refuses (never merges "nothing reported yet")', () => {

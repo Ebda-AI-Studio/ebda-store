@@ -21,6 +21,7 @@ import type { CategoryStripProps } from '../types';
 import { useStore } from '../../contexts/StoreContext';
 import { getLook, resolveColor } from '@ebda/shared';
 import { responsiveFontSize } from './section-typography';
+import { StarterSlot } from './StarterSlot';
 
 /**
  * Horizontal-scroll category strip. Cards are square 1:1 images with
@@ -75,7 +76,7 @@ export function CategoryStrip({
   // pack-style frame when the outer showCardFrame is on AND the merchant
   // opted into frameChromeDedup. Default unchanged otherwise.
   const dedupInnerFrame = !!showCardFrame && store.theme?.frameChromeDedup === true;
-  if (categories.length === 0) return null;
+  if (categories.length === 0) return <StarterSlot section="categories" pack={pack} />;
   const sizeCap = categorySizeClass(cardSize);
   const shape = cardShapeClasses(cardShape);
   const aspectCls = shape.aspect || cardAspectClass(cardAspect) || 'aspect-square';
@@ -84,6 +85,7 @@ export function CategoryStrip({
     <section className="px-4 sm:px-6 lg:px-8" dir={isRtl ? 'rtl' : 'ltr'} data-zone="categories">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
+          sectionType="category-grid"
           title={title}
           titleAr={titleAr}
           kicker={kicker}

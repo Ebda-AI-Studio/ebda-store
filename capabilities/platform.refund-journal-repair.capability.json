@@ -1,0 +1,43 @@
+{
+  "id": "platform.refund-journal-repair",
+  "status": "live",
+  "area": "platform",
+  "version": 1,
+  "versionDate": "2026-12-01",
+  "titleAr": "ترحيل قيود الاسترداد الناقصة",
+  "titleEn": "Repair missing refund journal entries (accounting repair, cash/bank/manual refund returns)",
+  "screens": ["(none)"],
+  "api": ["POST /admin/accounting/refund-journal-repair"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["super_admin"],
+  "policy": "forbidden",
+  "undo": {
+    "class": "none",
+    "note": "n/a"
+  },
+  "operatorReason": {
+    "code": "critical",
+    "text": "repairs missing refund ledger rows for completed refunds; a books-integrity fix only staff can run (dry run first, idempotent per refund)",
+    "validUnderRule": true
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": [
+      "ازاي ارحّل قيود الاسترداد الناقصة؟",
+      "في استرداد اتصرف ومش ظاهر في دفتر اليومية",
+      "فين زرار اصلاح قيود الاسترداد؟"
+    ],
+    "en": [
+      "How do I repair missing refund journal entries?",
+      "A refund was paid but is missing from the journal",
+      "Where do I run the refund journal repair?"
+    ]
+  },
+  "steps": ["Super-admin console only; dry run first, then the real run, resumable by cursor."],
+  "edgeCases": [
+    "Assistant must refuse and offer a handoff request with context",
+    "Idempotent: a re-run posts nothing twice"
+  ],
+  "gaps": []
+}

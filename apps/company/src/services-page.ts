@@ -1,0 +1,59 @@
+/** Interface copy of the Services index and the line pages (the lines' own copy is in service-lines-content.ts). Wording approved by Ahmad 2026-11-10 (SERVICES-IA-1, SERVICES-COPY-APPROVED-1). */
+export const SERVICES_PAGE = {
+  ar: {
+    nav: 'الخدمات',
+    meta: {
+      title: 'الخدمات',
+      desc: 'ذكاء اصطناعي وبرمجيات واستشارات من ابدأ ستوديو للذكاء الاصطناعي، وخدمات فريقنا بينفذها على الأرض: تسويق وتصميم وتنفيذ البيوت وتنظيم فعاليات.',
+    },
+    h1: 'قولنا محتاج إيه، وفريقنا بينفذه',
+    lead: 'ابدأ ستوديو للذكاء الاصطناعي فريق بيشتغل معاك. بنقدم خدمات الذكاء الاصطناعي والبرمجيات والاستشارات، وكمان خدمات بننفذها بنفسنا على الأرض: فعاليات وتسويق وتصميم وتنفيذ البيوت. البرامج اللي بنبنيها منتجات منفصلة، وليها مكانها.',
+    coreH: 'الذكاء الاصطناعي والبرمجيات',
+    coreLead: 'خدمات الأساس عندنا: فريقنا يبني ويشغّل ويدرّب.',
+    linesH: 'خدمات على الأرض',
+    linesLead:
+      'فريق بيجيلك، ويخطط وينفذ ويتابع معاك من أول مكالمة. كل خدمة لها صفحة، وتقدر تتواصل معنا منها مباشرة.',
+  },
+  en: {
+    nav: 'Services',
+    meta: {
+      title: 'Services',
+      desc: 'AI, software and consulting from Ebda AI Studio, plus services our team delivers on the ground: marketing, home design and build, and events.',
+    },
+    h1: 'Tell us what you need, and our team does it',
+    lead: 'Ebda AI Studio is a team that works with you. We deliver AI, software and consulting, and services we carry out ourselves on the ground: events, marketing, and home design and build. The software we build is a separate set of products, with its own place.',
+    coreH: 'AI and software',
+    coreLead: 'Our core services: our team builds, runs and trains.',
+    linesH: 'Services on the ground',
+    linesLead:
+      'A team that comes to you and plans, delivers and follows up from the first call. Each service has a page, and you can contact us from it.',
+  },
+} as const;
+
+/** Section labels on a line page, one shared set (the three lines read alike). */
+export const LINE_UI = {
+  ar: {
+    back: 'كل الخدمات',
+    whatH: 'بنعمل إيه',
+    howH: 'بنشتغل إزاي',
+    whyH: 'ليه إحنا',
+    faqH: 'أسئلة شائعة',
+    faqLead: 'إجابات قصيرة على الأسئلة اللي بتتسأل كتير. لو سؤالك مش هنا، ابعتهولنا.',
+    nextH: 'بعد ما تبعت',
+    illustrative: 'صورة توضيحية',
+    contactCta: 'ابعتلنا رسالة',
+    emailLead: 'أو راسلنا على',
+  },
+  en: {
+    back: 'All services',
+    whatH: 'What we do',
+    howH: 'How we work',
+    whyH: 'Why us',
+    faqH: 'Frequently asked questions',
+    faqLead: 'Short answers to the questions we hear most. If yours is not here, send it to us.',
+    nextH: 'What happens next',
+    illustrative: 'Illustrative image',
+    contactCta: 'Send us a message',
+    emailLead: 'Or write to',
+  },
+} as const;

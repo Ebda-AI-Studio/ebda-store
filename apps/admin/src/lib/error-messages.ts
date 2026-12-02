@@ -16,6 +16,13 @@ export const ERROR_AR: Record<string, string> = {
   NETWORK_ERROR: 'مفيش اتصال بالنت دلوقتي. اتأكد من الاتصال وجرّب تاني.',
   PARSE_ERROR: 'السيرفر رد برد مش مفهوم. جرّب تاني بعد شوية.',
   VALIDATION_ERROR: 'فيه بيانات ناقصة أو غلط. راجع الخانات وجرّب تاني.',
+  STEP_UP_REQUIRED: 'لأمانك، لازم تأكّد إنك إنت قبل التغيير ده. ماحصلش أي تغيير وإنت لسه داخل.',
+  STEP_UP_CONFIRMED_RETRY:
+    'اتأكّدنا إنك إنت. دوس على الزرار تاني عشان تكمّل، وكل اللي كتبته لسه موجود.',
+  IMPERSONATION_FORBIDDEN: 'الإجراء ده مش متاح وإنت بتتصفّح بحساب العميل.',
+  MFA_ENROLLMENT_REQUIRED:
+    'فعّل التحقق بخطوتين (تطبيق مصادقة أو مفتاح مرور) قبل ما تشتغل على المتجر ده.',
+
   NOT_FOUND: 'مش لاقيين اللي بتدوّر عليه. ممكن يكون اتمسح أو اتنقل.',
   FORBIDDEN: 'مش مسموحلك تعمل ده. كلّم صاحب المتجر لو محتاج الصلاحية.',
   SERVER_ERROR: 'حصلت مشكلة عندنا. جرّب تاني بعد شوية.',
@@ -23,6 +30,7 @@ export const ERROR_AR: Record<string, string> = {
   REQUEST_FAILED: 'الطلب ما اتمّش. جرّب تاني، ولو المشكلة فضلت كلّمنا.',
   UNAUTHORIZED: 'الجلسة خلصت. سجّل دخول تاني وكمّل.',
   CONFLICT: 'فيه حاجة تانية بنفس البيانات دي. غيّر اللي كتبته وجرّب تاني.',
+  CARD_BILLING_DISABLED: 'الدفع بالكارت مش متاح على «ابدأ ستور» دلوقتي. ادفع بإنستاباي بدل كده.',
 };
 
 export const ERROR_EN: Record<string, string> = {
@@ -30,6 +38,14 @@ export const ERROR_EN: Record<string, string> = {
   NETWORK_ERROR: 'No connection right now. Check your internet and try again.',
   PARSE_ERROR: 'The server sent a reply we could not read. Try again in a moment.',
   VALIDATION_ERROR: 'Some details are missing or wrong. Check the fields and try again.',
+  STEP_UP_REQUIRED:
+    'For your security, confirm it is you before this change. Nothing was changed and you are still signed in.',
+  STEP_UP_CONFIRMED_RETRY:
+    'Confirmed. Press the button once more to finish; everything you typed is still here.',
+  IMPERSONATION_FORBIDDEN: 'This action is not available while you are viewing as another account.',
+  MFA_ENROLLMENT_REQUIRED:
+    'Set up two-factor sign-in (an authenticator app or a passkey) before working on this store.',
+
   NOT_FOUND: 'We could not find what you were looking for. It may have been deleted or moved.',
   FORBIDDEN: 'You are not allowed to do this. Ask the store owner for access.',
   SERVER_ERROR: 'Something went wrong on our side. Try again in a moment.',
@@ -37,12 +53,22 @@ export const ERROR_EN: Record<string, string> = {
   REQUEST_FAILED: 'That did not go through. Try again, and contact us if it keeps happening.',
   UNAUTHORIZED: 'Your session ended. Sign in again to continue.',
   CONFLICT: 'Something with these details already exists. Change them and try again.',
+  CARD_BILLING_DISABLED:
+    'Card payments are not available on Ebda Store right now. Pay by InstaPay instead.',
 };
 
 const ARABIC_LETTERS = /[؀-ۿ]/;
 
 /** Codes whose server text is a developer string, replaced in BOTH languages. */
-const DEVELOPER_TEXT_CODES = ['NETWORK_ERROR', 'PARSE_ERROR', 'SERVER_ERROR', 'INTERNAL_ERROR'];
+const DEVELOPER_TEXT_CODES = [
+  'NETWORK_ERROR',
+  'PARSE_ERROR',
+  'SERVER_ERROR',
+  'INTERNAL_ERROR',
+  // The API text says "Sign in again", which the admin no longer asks (Ruling STEP-UP-KEEP-SESSION-1): our sentence wins.
+  'STEP_UP_REQUIRED',
+  'STEP_UP_CONFIRMED_RETRY',
+];
 
 /** The generic code for an HTTP status when the API sent no code of its own. */
 export function codeForStatus(status: number | undefined): string | null {

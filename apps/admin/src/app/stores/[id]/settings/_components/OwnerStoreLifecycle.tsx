@@ -174,7 +174,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {t('title')}
       </h2>
       {isOwner && (
-        <div className="rounded-xl border border-border p-6">
+        <div className="rounded-lg border border-border p-6">
           <p className="text-sm font-medium text-foreground">{t('exportTitle')}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t('exportBody')}</p>
           <div className="mt-4">
@@ -189,7 +189,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
           )}
         </div>
       )}
-      <div className="rounded-xl border-2 border-destructive/40 bg-destructive/5 p-6">
+      <div className="rounded-lg border-2 border-destructive/40 bg-destructive/5 p-6">
         <p className="text-sm font-medium text-foreground">{t('deleteTitle')}</p>
         {request ? (
           <>

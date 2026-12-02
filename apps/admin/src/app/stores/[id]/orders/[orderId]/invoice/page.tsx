@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
 import { useToast } from '@ebda/ui';
@@ -14,7 +14,6 @@ export default function OrderInvoicePage() {
   const { gate } = useRequireFeature('accounting.invoicing');
 
   const params = useParams();
-  const router = useRouter();
   const storeId = params?.id as string;
   const orderId = params?.orderId as string;
   const t = useT('orders.invoice');
@@ -80,32 +79,15 @@ export default function OrderInvoicePage() {
   if (gate) return gate;
 
   return (
-    <AdminLayout mode="store_admin" storeId={storeId} title={t('title')}>
+    <AdminLayout
+      mode="store_admin"
+      storeId={storeId}
+      title={t('title')}
+      parent={{ label: tDetail('back'), href: `/stores/${storeId}/orders/${orderId}` }}
+    >
       <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6">
-        {/* Toolbar */}
-        <div className="sticky top-0 z-10 mb-4 flex items-center justify-between gap-2 rounded-2xl border border-border bg-background/95 p-2 backdrop-blur print:hidden">
-          <Button
-            type="button"
-            onClick={() => router.push(`/stores/${storeId}/orders/${orderId}`)}
-            variant="secondary"
-            className="gap-2"
-          >
-            <svg
-              className={`h-4 w-4 ${locale === 'ar' ? 'rotate-180' : ''}`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M15 19l-7-7 7-7"
-              />
-            </svg>
-            {tDetail('back')}
-          </Button>
+        {/* Toolbar (the back control lives in the header: PAGE-HEADER-BACK-1) */}
+        <div className="sticky top-0 z-10 mb-4 flex items-center justify-end gap-2 rounded-lg border border-border bg-background/95 p-2 backdrop-blur print:hidden">
           <div className="flex items-center gap-2">
             <Button type="button" onClick={handleEmail} variant="outline" className="gap-2">
               <svg
@@ -167,19 +149,19 @@ export default function OrderInvoicePage() {
         </div>
 
         {error && (
-          <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center">
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-6 text-center">
             <p className="text-sm text-destructive-ink">{error}</p>
           </div>
         )}
 
         {!error && !html && (
-          <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
             {t('loading')}
           </div>
         )}
 
         {!error && html && (
-          <div className="overflow-hidden rounded-2xl border border-border bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none">
+          <div className="overflow-hidden rounded-lg border border-border bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none">
             <iframe
               ref={iframeRef}
               title={t('title')}

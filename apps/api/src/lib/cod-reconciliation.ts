@@ -194,12 +194,12 @@ const ALIASES = {
 };
 
 /** Amount cell -> integer piastres. A `_piastres` column is already integer; any other is EGP. */
-function amount(raw: string, inPiastres: boolean): number | null {
+function amount(raw: string, inPiastres: boolean, allowNegative = false): number | null {
   const t = raw.trim().replace(/,/g, '');
   if (t === '') return null;
-  if (inPiastres) return /^\d+$/.test(t) ? Number(t) : null;
+  if (inPiastres) return (allowNegative ? /^-?\d+$/ : /^\d+$/).test(t) ? Number(t) : null;
   const n = tryToMinor(t, 'EGP');
-  return n !== null && n >= 0 ? n : null;
+  return n !== null && (n >= 0 || allowNegative) ? n : null;
 }
 
 /** A stable id for a line, so uploading the same statement twice changes nothing. */
@@ -268,11 +268,12 @@ export function parseSettlementCsv(
       out.rejected.push({ line: rec.number, reason: 'missing tracking number' });
       continue;
     }
-    const parse = (c: { i: number; piastres: boolean } | null) =>
-      c && cell(c) !== '' ? amount(cell(c), c.piastres) : undefined;
+    const parse = (c: { i: number; piastres: boolean } | null, allowNegative = false) =>
+      c && cell(c) !== '' ? amount(cell(c), c.piastres, allowNegative) : undefined;
     let gross = parse(col.gross);
     let fee = parse(col.fee);
-    let net = parse(col.net);
+    // a refused / returned parcel costs a fee and collects nothing: its net is negative (-fee), accepted only with gross 0 below
+    let net = parse(col.net, true);
     if (gross === null || fee === null || net === null) {
       out.rejected.push({ line: rec.number, reason: 'an amount is not a valid EGP number' });
       continue;
@@ -284,7 +285,7 @@ export function parseSettlementCsv(
       out.rejected.push({ line: rec.number, reason: 'missing collected / net amount' });
       continue;
     }
-    if (fee < 0 || net !== gross - fee) {
+    if (fee < 0 || net !== gross - fee || (net < 0 && gross !== 0)) {
       out.rejected.push({ line: rec.number, reason: 'net is not collected minus fee' });
       continue;
     }

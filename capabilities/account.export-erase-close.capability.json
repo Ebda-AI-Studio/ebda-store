@@ -13,6 +13,7 @@
     "GET /auth/me/export",
     "POST /auth/me/erase",
     "POST /auth/me/close-account",
+    "GET /auth/me/closure-preview",
     "DELETE /auth/me"
   ],
   "mcpTool": null,
@@ -23,7 +24,7 @@
     "class": "none",
     "note": "the export only reads; closing an account is irreversible"
   },
-  "helpArticle": "export-your-store-data",
+  "helpArticle": "download-your-data-or-close-account",
   "questions": {
     "ar": ["عايز نسخة من بيانات متجري", "ازاي اقفل حسابي؟", "عايز انزل كل بياناتي"],
     "en": [

@@ -66,6 +66,8 @@ export async function anonymiseDeletedStore(
     purgeVectors?: (storeId: string) => Promise<unknown>;
     /** The store's VAT-registration change records (a pending request, its private evidence object, the decision notice): platform rows with a legal name and a registration number. */
     purgeTaxChange?: (storeId: string) => Promise<unknown>;
+    /** The store's R2 media (`stores/<id>/`), through the erasure job's own media surface: throws while any object remains. */
+    purgeMedia?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
     alert?: (title: string, body: string) => Promise<unknown> | unknown;
     requestId?: string;
   }
@@ -110,6 +112,13 @@ export async function anonymiseDeletedStore(
   if (deps.purgeTaxChange) {
     const purgeTaxChange = deps.purgeTaxChange;
     await step('tax-change-records', async () => void (await purgeTaxChange(storeId)));
+  }
+  if (deps.purgeMedia) {
+    const purgeMedia = deps.purgeMedia;
+    await step('media', async () => {
+      const r = await purgeMedia(storeId, requestId);
+      if (r.remaining > 0) throw new Error(`${r.remaining} media object(s) remain`);
+    });
   }
   if (failed.length)
     await alert(

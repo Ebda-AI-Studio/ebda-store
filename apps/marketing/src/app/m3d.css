@@ -1,0 +1,382 @@
+/* ---------- 3d: your product page, live (the product's real viewer inside a looks phone) ---------- */
+.m3d-wrap {
+  display: grid;
+  gap: 32px;
+  align-items: start;
+}
+@media (min-width: 900px) {
+  .m3d-wrap {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: 72px;
+    align-items: start;
+  }
+}
+.m3d-side .lead {
+  margin-top: 0;
+}
+.m3d-qr {
+  display: none;
+}
+/* the desktop AR hand-off: a build-time QR (no runtime service); phones get the viewer's own AR button */
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) {
+  .m3d-qr {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    max-width: 440px;
+    margin-top: 32px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+  }
+}
+.m3d-qr img {
+  flex: none;
+  width: 132px;
+  height: 132px;
+  border-radius: 8px;
+  background: #fff;
+}
+.m3d-qr h3 {
+  font-size: 1.1rem;
+  margin: 0 0 4px;
+}
+.m3d-qr p {
+  margin: 0;
+  color: var(--muted);
+}
+.m3d-foot {
+  margin: 16px 0 0;
+}
+.m3d-stage {
+  min-width: 0;
+}
+.m3d-phone {
+  width: min(100%, 380px);
+  margin-inline: auto;
+  /* a closed frame: a bottom bezel as deep as the top one, with the home indicator in it */
+  padding-bottom: 30px;
+}
+.m3d-phone::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 12px;
+  width: 104px;
+  height: 4px;
+  margin-inline: auto;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.4);
+}
+.m3d-screen {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--fb), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  /* the product's viewer is Tailwind-styled: the tokens it reads come from the look on screen */
+  --m3d-bg: var(--bg);
+  --m3d-fg: var(--ink);
+  --m3d-muted: var(--mut);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .m3d-in {
+    animation: m3d-in 0.2s cubic-bezier(0.25, 1, 0.5, 1);
+  }
+}
+@keyframes m3d-in {
+  from {
+    opacity: 0;
+  }
+}
+.m3d-hd {
+  display: grid;
+  grid-template-columns: 48px 1fr 48px;
+  align-items: center;
+  justify-items: center;
+  height: 52px;
+  padding: 0 6px;
+}
+.m3d-logo {
+  font-family: var(--fd), var(--fb), serif;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+.m3d-media {
+  position: relative;
+  aspect-ratio: 1;
+  background: color-mix(in srgb, var(--ink) 5%, var(--bg));
+}
+.m3d-still,
+.m3d-still img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.m3d-load {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 14px;
+  width: max-content;
+  min-height: 44px;
+  margin-inline: auto;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.m3d-info {
+  display: grid;
+  gap: 4px;
+  padding: 16px 18px 20px;
+}
+.m3d-info h3,
+.m3d-info p {
+  margin: 0;
+}
+.m3d-name {
+  font-family: var(--fd), var(--fb), serif;
+  font-size: 1.3rem;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-wrap: wrap;
+}
+.m3d-price {
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+.m3d-desc {
+  color: var(--mut);
+  font-size: 0.9rem;
+}
+.m3d-opt {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.m3d-opt-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mut);
+}
+.m3d-sw {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.m3d-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--ink) 40%, var(--bg));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.m3d-swatch[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+.m3d-swatch[aria-pressed='true']::after {
+  content: '\2713' / '';
+  font-weight: 600;
+}
+.m3d-swatch[aria-pressed='true'] .m3d-dot {
+  box-shadow:
+    0 0 0 2px var(--ink),
+    0 0 0 4px var(--bg);
+}
+.m3d-swatch:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.m3d-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+.m3d-cta {
+  display: block;
+  margin-top: 12px;
+  padding: 11px 16px;
+  border-radius: 10px;
+  background: var(--ac);
+  color: var(--bg);
+  text-align: center;
+  font-weight: 600;
+}
+/* Tailwind utility classes the viewer's markup uses (packages/ui/src/model3d/ProductModelViewer.tsx),
+   scoped to the phone: marketing has no Tailwind. tests/unit/marketing-model3d.test.ts fails when the
+   viewer starts using a class that is not defined here. */
+.m3d .relative {
+  position: relative;
+}
+.m3d .absolute {
+  position: absolute;
+}
+.m3d .inset-0 {
+  inset: 0;
+}
+.m3d .inset-x-0 {
+  inset-inline: 0;
+}
+.m3d .top-2 {
+  top: 8px;
+}
+.m3d .bottom-3 {
+  bottom: 12px;
+}
+.m3d .end-3 {
+  inset-inline-end: 12px;
+}
+.m3d .block {
+  display: block;
+}
+.m3d .flex {
+  display: flex;
+}
+.m3d .inline-flex {
+  display: inline-flex;
+}
+.m3d .items-center {
+  align-items: center;
+}
+.m3d .justify-center {
+  justify-content: center;
+}
+.m3d .gap-1\.5 {
+  gap: 6px;
+}
+.m3d .h-full {
+  height: 100%;
+}
+.m3d .w-full {
+  width: 100%;
+}
+.m3d .h-4 {
+  height: 16px;
+}
+.m3d .w-4 {
+  width: 16px;
+}
+.m3d .h-10 {
+  height: 40px;
+}
+.m3d .h-11 {
+  height: 44px;
+}
+.m3d .touch-none {
+  touch-action: none;
+}
+.m3d .outline-none {
+  outline: 2px solid transparent;
+}
+.m3d .pointer-events-none {
+  pointer-events: none;
+}
+.m3d .object-contain {
+  object-fit: contain;
+}
+.m3d .rounded-full {
+  border-radius: 999px;
+}
+.m3d .rounded-lg {
+  border-radius: 8px;
+}
+.m3d .px-3 {
+  padding-inline: 12px;
+}
+.m3d .px-4 {
+  padding-inline: 16px;
+}
+.m3d .py-1 {
+  padding-block: 4px;
+}
+.m3d .py-1\.5 {
+  padding-block: 6px;
+}
+.m3d .text-center {
+  text-align: center;
+}
+.m3d .text-xs {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.m3d .text-sm {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.m3d .text-\[11px\] {
+  /* nothing under 12px on this page */
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.m3d .font-medium {
+  font-weight: 600;
+}
+.m3d .text-foreground {
+  color: var(--m3d-fg);
+}
+.m3d .text-background {
+  color: var(--m3d-bg);
+}
+.m3d .text-muted-foreground {
+  color: var(--m3d-muted);
+}
+.m3d .bg-foreground {
+  background: var(--m3d-fg);
+}
+.m3d .bg-background\/85 {
+  background: color-mix(in srgb, var(--m3d-bg) 85%, transparent);
+}
+.m3d .bg-background\/90 {
+  background: color-mix(in srgb, var(--m3d-bg) 90%, transparent);
+}
+.m3d .shadow-sm {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.m3d .shadow-md {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+.m3d .disabled\:opacity-60:disabled {
+  opacity: 0.6;
+}
+/* the viewer's root fills the square media slot; the canvas gets a visible focus ring (its Tailwind
+   outline-none would hide it) and, on touch screens, lets a vertical swipe scroll the page instead
+   of trapping it */
+.m3d .m3d-media > .relative {
+  position: absolute;
+  inset: 0;
+}
+.m3d canvas:focus-visible {
+  outline: 3px solid var(--m3d-fg);
+  outline-offset: -3px;
+}
+.m3d button {
+  font: inherit;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .m3d canvas {
+    touch-action: pan-y !important;
+  }
+}

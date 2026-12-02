@@ -4,6 +4,7 @@ import { cfBindings } from '../cf/bindings';
 import { getAccountState } from '../lib/identity-client';
 import { AppError } from './error-handler';
 import { liveIdentityMemo } from './auth';
+import { STEP_UP_MAX_AGE_SECONDS, isLoginRecent } from '../lib/step-up';
 
 /**
  * Enforce MFA enrollment for super_admin users.
@@ -53,5 +54,86 @@ export async function requireMfaEnrolled(
     next();
   } catch (err) {
     next(err);
+  }
+}
+
+/** How recent the interactive login behind a session must be for a credential-class change (TEN-4). */
+// pq-allow(unused-export): test seam, imported by tests/unit/session-role-lifecycle.test.ts
+export { STEP_UP_MAX_AGE_SECONDS };
+
+/**
+ * TEN-4: a real step-up for credential-class changes (minting keys, staff and provider credentials).
+ *
+ * `requireMfaEnrolled` only ever bites a super_admin, so a stolen merchant session (cookie, XSS, an unattended laptop) could
+ * mint a durable key or add staff with nothing more than the 30-day session. This gate asks for the one thing the identity
+ * service already stamps on every token: `auth_time`, the instant of the interactive login (password + the second factor when
+ * the account has one) behind the session. Older than {@link STEP_UP_MAX_AGE_SECONDS}, or absent, = 403 STEP_UP_REQUIRED, and
+ * the client sends the user through the identity service's sign-in again, which mints a fresh session. 403 and not 401 on
+ * purpose: a 401 would make clients try a refresh, which keeps the SAME auth_time and would loop.
+ * Not a TOTP prompt per action (that needs an accounts-side endpoint and a UI): a fresh login already includes the factor.
+ * Mount AFTER `authenticate`. Tokens that are not identity-service tokens carry no auth_time and are refused (fail closed).
+ */
+export function requireRecentLogin(req: Request, _res: Response, next: NextFunction): void {
+  try {
+    assertRecentLogin(req);
+  } catch (err) {
+    return next(err);
+  }
+  next();
+}
+
+/**
+ * The same check as {@link requireRecentLogin}, for a handler that only needs the step-up for SOME of what it can do (PUT
+ * /admin/users/:id: a name edit needs none, a role / status change does). Throws the identical 403 STEP_UP_REQUIRED; call it
+ * before any write.
+ */
+export function assertRecentLogin(req: Request): void {
+  const authTime = (req as Request & { accountsAuthTime?: number }).accountsAuthTime;
+  if (!isLoginRecent(authTime)) {
+    throw new AppError(403, 'STEP_UP_REQUIRED', 'Sign in again to confirm this change', {
+      stepUp: true,
+    });
+  }
+}
+
+/**
+ * AUTH-PASSKEY-1 (canon decision 46): a STAFF member (a non-owner team member) must have an enrolled second factor (TOTP or a
+ * passkey, both enrolled through the identity service) before acting on a store. `requireStoreAccess` calls this for the staff
+ * branch only; owners and super admins are unchanged (their own gates, above). Enrolment itself needs no new endpoint: the
+ * identity service's `/mfa/enroll*` and `/passkey/register*` already take a staff token behind the password step-up and the
+ * SECOND_FACTOR throttle. Reads the identity service (the account authority), reusing the answer `authenticate` already fetched
+ * this request; fails CLOSED (an unreadable account is a 503 from the client, never a pass). Not cached across requests beyond
+ * the identity layer's own 30 s positive cache, so a fresh enrolment takes effect within that window.
+ */
+export async function assertStaffSecondFactor(
+  req: Request | undefined,
+  userId: string
+): Promise<void> {
+  const known = req ? liveIdentityMemo(req).value?.account : undefined;
+  let enrolled: boolean;
+  if (known) enrolled = known.mfaEnabled || known.hasPasskey === true;
+  else if (cfBindings()?.ACCOUNTS) {
+    const a = await getAccountState(userId);
+    enrolled = !!a && (a.mfaEnabled || a.hasPasskey === true);
+  } else {
+    // Node / local dev (no identity binding): the Postgres rows, read as the user.
+    enrolled = await withUser(userId, async tx => {
+      const u = await tx.user.findUnique({ where: { id: userId }, select: { mfaEnabled: true } });
+      if (u?.mfaEnabled) return true;
+      return (await tx.passkeyCredential.count({ where: { userId } })) > 0;
+    });
+  }
+  if (!enrolled) {
+    throw new AppError(
+      403,
+      'MFA_ENROLLMENT_REQUIRED',
+      'Set up two-factor sign-in (an authenticator app or a passkey) before working on this store',
+      {
+        enrollAt: '/account/security',
+        messageEn:
+          'Set up two-factor sign-in (an authenticator app or a passkey) before working on this store.',
+        messageAr: 'فعّل التحقق بخطوتين (تطبيق مصادقة أو مفتاح مرور) قبل ما تشتغل على المتجر ده.',
+      }
+    );
   }
 }

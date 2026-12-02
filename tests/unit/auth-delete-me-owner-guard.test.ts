@@ -55,6 +55,8 @@ vi.mock('@api/services/auth.service', () => ({
 vi.mock('@api/middleware/security', () => {
   const pass = (_q: any, _s: any, n: any) => n();
   return {
+    exportLimiter: pass,
+    adminReadLimiter: pass,
     authLimiter: pass,
     authIpFailureLimiter: pass,
     authIpAllLimiter: pass,
@@ -63,6 +65,7 @@ vi.mock('@api/middleware/security', () => {
     resetEmailLimiter: pass,
     authEmailAddressLimiter: pass,
     writeLimiter: pass,
+    adminReadLimiter: pass,
     verifyEmailLimiter: pass,
     auditLog: h.auditLog,
     generateCsrfToken: vi.fn(() => 'csrf'),

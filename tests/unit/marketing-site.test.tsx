@@ -87,25 +87,26 @@ describe('marketing nav', () => {
     expect(pos.every(p => p > 0)).toBe(true);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
   });
-  it('header: the master brand lockup plus a Products menu naming only the live products, Ebda Store and Ebda Chat (BRAND-ARCH-1)', () => {
-    for (const [html, studio, store, wa, soon] of [
-      [ar, 'ابدأ ستوديو للذكاء الاصطناعي', 'ابدأ ستور', 'ابدأ شات', /قريب/],
-      [en, 'Ebda AI Studio', 'Ebda Store', 'Ebda Chat', /coming soon/i],
+  it('header: the master brand lockup plus a Products menu naming the live products first (Ebda Store, Ebda Chat) and CRM/ERP only as coming soon (BRAND-ARCH-1)', () => {
+    for (const [html, studio, store, wa] of [
+      [ar, 'ابدأ ستوديو للذكاء الاصطناعي', 'ابدأ ستور', 'ابدأ شات'],
+      [en, 'Ebda AI Studio', 'Ebda Store', 'Ebda Chat'],
     ] as const) {
       const wm = html.match(/<a class="wordmark".*?<\/a>/s)![0];
       expect(wm).toContain(`>${studio}</span>`);
-      const menu = html.match(/<li class="nav-products">.*?<\/details>/s)![0];
-      expect(menu).toContain(`<b>${store}</b>`);
-      expect(menu).toContain(`<b>${wa}</b>`);
-      expect(menu.match(/<a /g)).toHaveLength(2);
-      expect(menu).not.toMatch(soon);
-      expect(menu).not.toMatch(/CRM|ERP/);
+      // the bar is a flat row: Store, Chat, Pricing, Help (no mega-menu); the Menu's Products group adds the two coming-soon rows
+      const bar = html.match(/<ul class="nav-links">(.*?)<\/ul>/s)![1];
+      const names = [...bar.matchAll(/<li><a [^>]*>([^<]+)/g)].map(m => m[1]);
+      expect(names.slice(0, 2)).toEqual([store, wa]);
+      expect(names).toHaveLength(4);
+      expect(html.match(/data-coming-soon="(crm|erp)"/g)).toHaveLength(2);
     }
   });
-  it('footer: no competitor compare links (Ahmad 2026-10-23)', () => {
+  it('footer: the Compare and A-store-for columns link every compare and vertical page (MKT-1130-NAV-1, supersedes the 2026-10-23 no-compare note)', () => {
     for (const html of [ar, en]) {
       const footer = html.match(/<footer class="site-footer.*?<\/footer>/s)![0];
-      expect(footer).not.toMatch(/href="[^"]*\/compare\//);
+      expect(footer.match(/href="[^"]*\/compare\/[a-z]+\/?"/g)).toHaveLength(6);
+      expect(footer.match(/href="[^"]*\/for\/[a-z]+\/?"/g)).toHaveLength(5);
     }
   });
   it('Log in lists each product login; the Store page CTA is its own signup (NAV-CTA-1: product pages keep their CTA)', () => {
@@ -116,9 +117,11 @@ describe('marketing nav', () => {
       expect(html).toMatch(/<a href="https:\/\/store\.ebda\.app\/login">/);
       // a Store page logs in to the Store only (the studio's own pages list both products)
       expect(html).not.toContain('wa.ebda.app');
+      // the Store's CTA is the header's own (one primary action); the product bar does not repeat it
       expect(html).toMatch(
-        /<a href="https:\/\/store\.ebda\.app\/signup" class="btn btn-primary btn-sm product-cta">/
+        /<a href="https:\/\/store\.ebda\.app\/signup" class="btn btn-primary header-start">/
       );
+      expect(html).not.toContain('product-cta');
     }
     expect(en).toContain('>Log in<');
     expect(en).toContain('>Open your store<');
@@ -134,12 +137,12 @@ describe('marketing nav', () => {
 
 describe('marketing hero and structure', () => {
   it('shows the hero in each locale (Egyptian Arabic at /, English at /en)', () => {
-    expect(ar).toContain('ابدأ متجرك أونلاين في دقايق.');
-    expect(en).toContain('Open your online store in minutes.');
+    expect(ar).toContain('افتح متجرك أونلاين في دقايق، بصفر عمولة.');
+    expect(en).toContain('Open your store in minutes, at zero commission.');
     // No English sentence on the Arabic hero any more (R-EBDA-COPY-1).
     expect(ar).not.toContain('Your business, your store');
   });
-  it('hero = one promise + sub naming the product + ONE button, no second link, one decorative finished-store phone (MKT-1, HERO-LAYOUT-1, 6b)', () => {
+  it('hero = one promise + sub naming the product + ONE button, no second link, one real storefront crop, a fact strip, no phone and no chips (MKT-1, MKT-DESIGN-V2)', () => {
     for (const [html, name] of [
       [ar, 'ابدأ ستور بيديك'],
       [en, 'Ebda Store gives you'],
@@ -149,32 +152,31 @@ describe('marketing hero and structure', () => {
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
       expect(hero).toContain(`href="${SIGNUP_URL}"`);
       expect(hero.match(/<a /g)).toHaveLength(1); // one promise, one button
-      // HERO-LAYOUT-1 (supersedes MKT-10's "no hero phone"): exactly one decorative phone, the finished story frame
-      expect(hero.match(/class="dev-phone hero-phone"/g)).toHaveLength(1);
-      expect(hero).toContain('class="hero-visual" aria-hidden="true"');
-      expect(hero).toContain('dahab-story-4-900');
-      expect(hero).not.toMatch(/look-phone|class="scr"|id="hp-/);
+      // Ruling STORE-IPHONE-1: /store keeps its iPhone (the hero phone shows the finished store); no raster crop of a demo store, no pill chips
+      expect(hero).toContain('hero-phone');
+      expect(hero).toContain('/devices/dahab-story-4-900.webp');
+      expect(hero).not.toMatch(/class="shot"|\/shots\/|hero-chip|dynamic-island/);
+      expect(hero.match(/<dt>/g)).toHaveLength(3); // the three facts: hairline strip, plain numerals
       // the retired hero furniture is gone: particles, poster, studio kicker, slug pill
       expect(hero).not.toMatch(/nile|hero-poster|hero-brand|slug-pill|<canvas/);
       expect(hero).not.toMatch(/ابدأ ستوديو للذكاء|Ebda AI Studio/);
     }
   });
-  it('the retired sections and their assets are gone; the story stays with the new Dahab frames (MKT-1)', () => {
+  it('the retired sections are gone; the iPhone story stays and its frames ship (approved audit S8, Ruling STORE-IPHONE-1)', () => {
     for (const html of [ar, en]) {
       expect(html).not.toMatch(
         /id="breakout"|id="about"|id="how"|bo-ring|steps4|story-strip|story-bar/
       );
-      // the story is kept, re-skinned: one Dahab look A frame per step, server renders the last
-      expect(html.match(/class="story-frame"/g)).toHaveLength(4);
+      expect(html).toContain('id="story"');
       for (const n of [1, 2, 3, 4]) expect(html).toContain(`/devices/dahab-story-${n}-900.webp`);
-      expect(html).not.toMatch(/dahab-story-900|dahab-bar/);
     }
     const dev = path.resolve(__dirname, '../../apps/marketing/public/devices');
     for (const n of [1, 2, 3, 4])
       for (const ext of ['avif', 'webp'])
         expect(existsSync(`${dev}/dahab-story-${n}-900.${ext}`)).toBe(true);
-    for (const old of ['dahab-story-900', 'dahab-bar-900'])
-      for (const ext of ['avif', 'webp']) expect(existsSync(`${dev}/${old}.${ext}`)).toBe(false);
+    // the /shots crops of the v2 grid are gone (the templates are the picker below)
+    for (const dir of ['public/shots', 'src/components/ShotFrame.tsx'])
+      expect(existsSync(path.resolve(__dirname, '../../apps/marketing', dir))).toBe(false);
     for (const f of [
       'src/components/Breakout.tsx',
       'src/components/NileNight.tsx',
@@ -182,15 +184,8 @@ describe('marketing hero and structure', () => {
       'scripts/storefront-capture',
     ])
       expect(existsSync(path.resolve(__dirname, '../../apps/marketing', f))).toBe(false);
-    expect(
-      existsSync(path.resolve(__dirname, '../../apps/marketing/scripts/story-frames/make.mjs'))
-    ).toBe(true);
   });
-  it('MKT-15 (merged into #looks): no separate demo section, one #demo anchor, live links for all three demo stores', () => {
-    for (const html of [ar, en]) {
-      expect(html).not.toContain('<section id="demo"');
-      expect(html.match(/id="demo"/g)).toHaveLength(1);
-    }
+  it('templates: five demo stores stay linked and the three looks of each stay in the content', () => {
     for (const lang of ['ar', 'en'] as const)
       for (const [tpl, { host, looks }] of Object.entries(DEMO_STORES)) {
         expect(COPY[lang].looks.items[tpl]).toHaveLength(3);
@@ -198,16 +193,44 @@ describe('marketing hero and structure', () => {
         expect(host.startsWith('storedemo')).toBe(true);
       }
   });
+  it('shows the looks picker: 5 template tabs, Qamar rendered, every phone labelled illustrative', () => {
+    for (const [html, badge] of [
+      [ar, 'صور توضيحية'],
+      [en, 'Illustrative'],
+    ] as const) {
+      const s = html.match(/<section id="looks".*?<section id="features"/s)![0];
+      expect(s.match(/role="tab"/g)).toHaveLength(5);
+      expect(s).toContain('role="tablist"');
+      expect(s).toMatch(
+        /aria-selected="true"[^>]*id="looks-tab-qamar"|id="looks-tab-qamar"[^>]*aria-selected="true"/
+      );
+      expect(s.match(new RegExp(`<span class="look-badge">${badge}</span>`, 'g'))).toHaveLength(3);
+      for (const l of ['a', 'b', 'c']) expect(s).toContain(`id="ph-qamar-${l}"`);
+      // photos are files, never inlined
+      expect(s).toContain('/looks/img/qa__hero.webp');
+      expect(s).not.toContain('base64');
+      // one "open the live store" link per look (Qamar is the rendered tab), and #demo kept as an anchor here
+      for (const l of ['atelier', 'lookbook', 'vitrine'])
+        expect(s).toContain(`href="https://storedemo.ebda.app/?look=qamar.${l}"`);
+      expect(s).toContain('id="demo"');
+    }
+    expect(en).toContain('Every template ships in Arabic and English');
+    // the looks fetch is extensionless: Workers Static Assets 307-redirect /looks/x.html to /looks/x
+    const showcase = readFileSync(
+      path.resolve(__dirname, '../../apps/marketing/src/components/LooksShowcase.tsx'),
+      'utf8'
+    );
+    expect(showcase).toContain('fetch(`/looks/${id}`)');
+    expect(showcase).not.toMatch(/fetch\([^)]*\.html/);
+  });
   it('renders sections in the exact required order', () => {
-    // MKT-14 (Ahmad 2026-10-14): story first, then the looks
+    // approved audit S3: how it works (story), templates, everything to sell, AI, 3D, pricing, FAQ, close; payments are the strip under the hero
     const expected = [
       'story',
       'looks',
-      'model3d',
-      'payments',
       'features',
       'ainative',
-      'capabilities',
+      'model3d',
       'pricing',
       'faq',
       'start',
@@ -272,25 +295,10 @@ describe('marketing honesty', () => {
     expect(section(en)).toContain('Start with Growth');
     expect(section(ar)).toContain('ابدأ بباقة النمو');
   });
-  it('presents every payment and shipping provider as available, with no "coming soon" anywhere', () => {
+  it('has no payment/shipping logo strip (Ahmad 2026-11-30) and no "coming soon" in pricing', () => {
     for (const html of [en, ar]) {
-      const pay = html.match(/<section id="payments".*?<\/section>/s)![0];
-      for (const logo of [
-        'paymob',
-        'kashier',
-        'fawrypay',
-        'instapay',
-        'bosta',
-        'shipblu',
-        'mylerz',
-        'aramex',
-      ])
-        expect(pay).toContain(`/logos/${logo}.webp`);
-      // Transparent marks in one ink: no tiles or cards behind them.
-      expect(pay).not.toMatch(/class="plate/);
-      expect(pay).toMatch(/Cash on delivery|الدفع عند الاستلام/);
-      expect(pay).toMatch(/Your own delivery|توصيل بنفسك/);
-      expect(pay).toContain('mailto:ahlan@ebda.app');
+      expect(html).not.toContain('id="payments"');
+      expect(html).not.toContain('/logos/');
     }
     // "coming soon" now exists, honestly, for registry items (capability-registry.ts), but never in the
     // payments or pricing sections, and never as the pricing placeholder
@@ -298,7 +306,7 @@ describe('marketing honesty', () => {
       [en, /coming soon/i],
       [ar, /قريبًا/],
     ] as const)
-      for (const id of ['payments', 'pricing']) {
+      for (const id of ['pricing']) {
         expect(html.match(new RegExp(`<section id="${id}".*?</section>`, 's'))![0]).not.toMatch(
           soon
         );
@@ -356,54 +364,28 @@ describe('marketing honesty', () => {
         expect(h).not.toMatch(/Ahmad|أحمد|Sharaf|شرف/);
       }
   });
-  it('the four steps appear once (in the story, each with its one-line how)', () => {
+  it('the 3D band and the story stay on /store (approved audit S3); the Chat band is not here', () => {
     for (const html of [ar, en]) {
-      const story = html.match(/<section id="story".*?<\/section>/s)![0];
-      expect(story.match(/<li data-n="/g)).toHaveLength(4);
-      expect(story.match(/class="story-step-d"/g)).toHaveLength(4);
-      // the separate how band is gone: no second numbered list of the same four steps
-      expect(html.match(/<ol class="/g)!.length).toBe(2); // story steps + story toasts
-      // the order notifications at the end of the story
-      expect(story.match(/class="story-toast"/g)).toHaveLength(4);
+      expect(html).toMatch(/id="model3d"/);
+      expect(html).toContain('id="story"');
+      expect(html).not.toMatch(/class="wa-teaser"/);
     }
-    expect(ar).toContain('اختار اسم ولوجو.');
-    // plain words: an Excel file, not "CSV"
-    expect(ar).toContain('بالصور والأسعار والمقاسات، أو من ملف إكسل.');
-    expect(en).toContain('Photos, prices and sizes, or an Excel file.');
-    expect(ar).toContain('بوسطة استلمت الشحنة');
-    expect(en).toContain('Pick a name and logo.');
   });
-  it('the 3D section replaces the ring: still first, chips, colour swatches, no credit line under it, QR, no ring left', () => {
-    for (const [html, locale] of [
-      [ar, 'ar'],
-      [en, 'en'],
-    ] as const) {
-      const sec = html.match(/<section id="model3d".*?<\/section>/s)![0];
-      expect(sec).toContain('/3d/stills/qamar-midnight.webp'); // the still is the server-rendered first paint
-      expect(sec.match(/role="tab"/g)).toHaveLength(5);
-      expect(sec).toContain(`/3d/qr/qamar-${locale}.svg`);
-      // the three glTF colourways are real buttons with a pressed state and visible text
-      expect(sec.match(/class="m3d-swatch"/g)).toHaveLength(3);
-      expect(sec).toMatch(
-        /aria-pressed="true"[^>]*class="m3d-swatch"|class="m3d-swatch"[^>]*aria-pressed="true"/
-      );
-      // MKT-12: no credit line under the viewer; the CC BY 4.0 attribution lives on /credits, linked from the
-      // footer (tests/unit/marketing-model3d.test.ts guards it, so it can never just disappear)
-      expect(sec).not.toMatch(/Shopify|m3d-credit|CC BY/);
-      expect(html).toMatch(locale === 'ar' ? /href="\/credits\/?"/ : /href="\/en\/credits\/?"/);
-      expect(html).not.toMatch(/\/ring\/|class="swatch"|ring-stage|id="dahab"/);
+  it('AI section (approved audit S4): three html before/after tiles, the other five capabilities collapsed, no raster, Western digits', () => {
+    for (const html of [ar, en]) {
+      const ai = html.match(/<section id="ainative".*?<\/section>/s)![0];
+      expect(ai.match(/class="ai-before"/g)).toHaveLength(3);
+      expect(ai.match(/class="ai-after"/g)).toHaveLength(3);
+      const more = ai.match(/<details class="ai-more">.*?<\/details>/s)![0];
+      expect(more.match(/data-ai-area=/g)).toHaveLength(5);
+      expect(ai).not.toMatch(/<img|<picture|[\u0660-\u0669]/);
     }
-    expect(ar).toContain('خلّي عميلك يقلّب المنتج بإيده.');
-    expect(en).toContain('Let shoppers turn it in their hands.');
   });
-  it('pricing on phones: a radio-group plan switcher (growth checked) and the comparison collapsed in a details', () => {
+  it('pricing: three stacked cards (no tab switcher that hides two prices) and the comparison collapsed in a details', () => {
     for (const html of [ar, en]) {
       const pr = html.match(/<section id="pricing".*?<\/section>/s)![0];
-      expect(pr.match(/<input type="radio" name="plan-pick"/g)).toHaveLength(3);
-      expect(pr).toMatch(/id="pick-growth" checked=""/);
-      expect(pr).not.toMatch(/id="pick-(basic|business)" checked/);
-      for (const id of ['basic', 'growth', 'business'])
-        expect(pr).toContain(`<label for="pick-${id}">`);
+      expect(pr).not.toMatch(/name="plan-pick"|class="plan-pick"/);
+      expect(pr.match(/class="plan"/g)).toHaveLength(3);
       expect(pr).toMatch(
         /<details class="compare-details"><summary>(قارن الباقات|Compare plans)<\/summary>/
       );
@@ -438,7 +420,7 @@ describe('marketing honesty', () => {
       for (const k of ['editor', 'orders']) expect(f).toContain(`data-feature="${k}"`);
       expect(f).not.toContain('data-feature="ai"');
       expect(f.match(/class="fx-visual[^"]*" role="img" aria-label="[^"]+"/g)).toHaveLength(2);
-      expect(f.match(/<ul class="feature-list">.*?<\/ul>/s)![0].match(/<li>/g)).toHaveLength(3);
+      expect(f.match(/<ul class="feature-list">.*?<\/ul>/s)![0].match(/<li[ >]/g)).toHaveLength(3);
       expect(f).not.toMatch(/<svg[^>]*class="[^"]*illustration/);
     }
   });
@@ -459,36 +441,6 @@ describe('marketing honesty', () => {
     }
     expect(ar).toContain('>واتساب<');
     expect(en).toContain('>WhatsApp<');
-  });
-  it('shows the looks picker: 5 template tabs, Qamar rendered, every phone labelled illustrative', () => {
-    for (const [html, badge] of [
-      [ar, 'صور توضيحية'],
-      [en, 'Illustrative'],
-    ] as const) {
-      const s = html.match(/<section id="looks".*?<section id="model3d"/s)![0];
-      expect(s.match(/role="tab"/g)).toHaveLength(5);
-      expect(s).toContain('role="tablist"');
-      expect(s).toMatch(
-        /aria-selected="true"[^>]*id="looks-tab-qamar"|id="looks-tab-qamar"[^>]*aria-selected="true"/
-      );
-      expect(s.match(new RegExp(`<span class="look-badge">${badge}</span>`, 'g'))).toHaveLength(3);
-      for (const l of ['a', 'b', 'c']) expect(s).toContain(`id="ph-qamar-${l}"`);
-      // photos are files, never inlined
-      expect(s).toContain('/looks/img/qa__hero.webp');
-      expect(s).not.toContain('base64');
-      // one "open the live store" link per look (Qamar is the rendered tab), and #demo kept as an anchor here
-      for (const l of ['atelier', 'lookbook', 'vitrine'])
-        expect(s).toContain(`href="https://storedemo.ebda.app/?look=qamar.${l}"`);
-      expect(s).toContain('id="demo"');
-    }
-    expect(en).toContain('Every template ships in Arabic and English');
-    // the looks fetch is extensionless: Workers Static Assets 307-redirect /looks/x.html to /looks/x
-    const showcase = readFileSync(
-      path.resolve(__dirname, '../../apps/marketing/src/components/LooksShowcase.tsx'),
-      'utf8'
-    );
-    expect(showcase).toContain('fetch(`/looks/${id}`)');
-    expect(showcase).not.toMatch(/fetch\([^)]*\.html/);
   });
   it('ships every template fragment and photo it references', () => {
     for (const t of ['qamar', 'souq', 'jasmine', 'lamma', 'dahab']) {
@@ -568,7 +520,7 @@ describe('marketing SEO and trust surface', () => {
     const g = jsonLd('en')['@graph'];
     expect(g.map(n => n['@type'])).toEqual([
       'Organization',
-      'Organization',
+      'Brand',
       'WebSite',
       'SoftwareApplication',
       'FAQPage',

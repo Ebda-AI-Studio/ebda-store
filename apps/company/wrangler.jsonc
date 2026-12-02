@@ -1,0 +1,19 @@
+// ebdaaistudio.com: static-assets-only Worker (Ruling DOMAINS-1). `npm run build -w apps/company` writes ./out.
+// The domain's zone must be in the personal/Whisky 11 Cloudflare account (the one that serves ebda.app) BEFORE `wrangler deploy`:
+// the custom_domain route creates the DNS record and certificate. www redirects to the apex through the separate redirect Worker below.
+// Deploy: .github/workflows/cf-company-deploy.yml (push to main). `www` is NOT routed here: wrangler.www.jsonc deploys a separate
+// redirect Worker (src/www-redirect.ts), so this site stays static-assets-only with no Worker invocations.
+{
+  "name": "ebda-company",
+  "compatibility_date": "2025-08-16",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash",
+  },
+  "routes": [
+    { "pattern": "ebdaaistudio.com", "custom_domain": true },
+    { "pattern": "ebdaaistudio.com/*", "zone_name": "ebdaaistudio.com" },
+  ],
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+}

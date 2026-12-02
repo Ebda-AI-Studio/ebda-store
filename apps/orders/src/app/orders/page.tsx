@@ -1,5 +1,6 @@
 'use client';
 
+import { adminSecurityUrl, isMfaEnrollmentRequired } from '@/lib/mfa-enrollment';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiGet, apiPost } from '@/lib/api';
 import {
@@ -108,6 +109,7 @@ export default function OrdersListPage() {
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [mfaRequired, setMfaRequired] = useState(false);
   const pageRef = useRef(1);
 
   // ── Date-range state ──────────────────────────────────────────────────────
@@ -156,6 +158,7 @@ export default function OrdersListPage() {
       abortRef.current = controller;
       if (!opts?.silent) setIsLoading(true);
       setError(null);
+      setMfaRequired(false);
       try {
         const resolved = resolvePreset(datePreset, customRange);
         // The shared report-range contract: the picked days as instants in
@@ -195,7 +198,12 @@ export default function OrdersListPage() {
         if (!isLatest()) return;
 
         if (apiError) {
-          setError(apiError.message || t.orders.error);
+          setMfaRequired(isMfaEnrollmentRequired(apiError));
+          setError(
+            isMfaEnrollmentRequired(apiError)
+              ? t.orders.mfaRequired
+              : apiError.message || t.orders.error
+          );
         } else {
           setOrders(data?.orders ?? []);
           const meta = data?.meta ?? data?.pagination;
@@ -591,13 +599,22 @@ export default function OrdersListPage() {
         {error && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive-ink">
             <span className="min-w-0">{error}</span>
-            <button
-              type="button"
-              onClick={() => fetchOrders()}
-              className="inline-flex h-11 min-w-[44px] shrink-0 items-center rounded-full border border-destructive/30 px-4 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
-            >
-              {t.orders.retry}
-            </button>
+            {mfaRequired ? (
+              <a
+                href={adminSecurityUrl()}
+                className="inline-flex h-11 min-w-[44px] shrink-0 items-center rounded-full border border-destructive/30 px-4 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
+              >
+                {t.orders.mfaAction}
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fetchOrders()}
+                className="inline-flex h-11 min-w-[44px] shrink-0 items-center rounded-full border border-destructive/30 px-4 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
+              >
+                {t.orders.retry}
+              </button>
+            )}
           </div>
         )}
 

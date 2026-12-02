@@ -21,7 +21,15 @@ import {
   REFUND_RECONCILED_EVENT,
   REFUND_RELEASED_EVENT,
 } from './payments';
-import { PROVIDER_TO_CASH_CODE, postEntry, systemAccountId, type JournalLine } from './ledger';
+import {
+  PROVIDER_TO_CASH_CODE,
+  clampLinesToRoom,
+  postEntry,
+  refundJournalHeadroom,
+  systemAccountId,
+  type JournalLine,
+} from './ledger';
+import { recordClampedRefundJournal } from './refundable';
 
 /**
  * The Return row lifecycle and the partial-return journal on the StoreDO (INFRA-CF-1 last-mile R1, Ruling CF-RETURNS-1).
@@ -462,8 +470,14 @@ function computeLineAdjustments(
 export interface ReturnCreateArgs {
   storeId: string;
   orderId: string;
-  /** the shopper (required unless `byMerchant`, which uses the order's own customer) */
+  /** the shopper's account id (required unless `byMerchant` or `guest`). Never null: a guest return says `guest: true`. */
   customerId?: string;
+  /**
+   * Ruling GUEST-RET-1 / GUEST-RETURN-MARKER-1: a SHOPPER-opened return on a GUEST order (no account). The order is matched by
+   * `customer_id IS NULL` (the route authenticated the shopper by order number + the order's phone/email) and the row stores the
+   * `guest:<orderId>` marker. Account shoppers keep `customer_id = ?3`.
+   */
+  guest?: boolean;
   type: string;
   reason: string;
   reasonDetail?: string;
@@ -539,19 +553,24 @@ export function createReturn(db: SyncSql, a: ReturnCreateArgs): { returnId: stri
       a.byMerchant
         ? `SELECT id, order_number, updated_at, delivered_at, customer_id FROM orders
             WHERE id = ?1 AND store_id = ?2 AND status = 'delivered' AND deleted_at IS NULL`
-        : `SELECT id, order_number, updated_at, delivered_at, customer_id FROM orders
+        : a.guest
+          ? `SELECT id, order_number, updated_at, delivered_at, customer_id FROM orders
+            WHERE id = ?1 AND store_id = ?2 AND customer_id IS NULL AND status = 'delivered' AND deleted_at IS NULL`
+          : `SELECT id, order_number, updated_at, delivered_at, customer_id FROM orders
             WHERE id = ?1 AND store_id = ?2 AND customer_id = ?3 AND status = 'delivered' AND deleted_at IS NULL`,
-      a.byMerchant
+      a.byMerchant || a.guest
         ? [sid(a.orderId, 'orderId'), storeId]
         : [sid(a.orderId, 'orderId'), storeId, sid(a.customerId, 'customerId')]
     )[0];
     if (!o)
       throw new MoneyError('INVALID_ORDER', 'Order not found or not eligible for return', 400);
-    const returnCustomerId = a.byMerchant
-      ? typeof o.customer_id === 'string'
-        ? o.customer_id
-        : guestReturnCustomerId(o.id as string)
-      : (a.customerId as string);
+    // a shopper-opened return: an account shopper matched `customer_id = ?3`; a guest (`guest: true`) matched a NULL-customer order
+    const returnCustomerId =
+      a.byMerchant || a.guest
+        ? typeof o.customer_id === 'string'
+          ? o.customer_id
+          : guestReturnCustomerId(o.id as string)
+        : (a.customerId as string);
     const lines = orderLines(db, o.id as string);
 
     // the merchant's published return window binds the seller (evaluateReturnWindow)
@@ -1595,7 +1614,23 @@ export function postPartialReturnJournal(
           refId: order.id,
         });
       entryLines.push(...creditLines);
-      if (creditTotal > 0) {
+      // the refund-reversal invariant (ledger.ts refundJournalHeadroom): this return can never reverse more than the sale
+      // still has booked, whichever order the refund events ran in. Clamp, record, alert; never abort.
+      const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
+      const wantedDebit = entryLines.reduce((s, l) => s + l.debit, 0);
+      let postLines = entryLines;
+      if (wantedDebit > room) {
+        recordClampedRefundJournal(db, {
+          storeId,
+          orderId,
+          wanted: wantedDebit,
+          posted: room,
+          source: `partial_return:${refundKey}`,
+          now: a.now ?? Date.now(),
+        });
+        postLines = clampLinesToRoom(entryLines, room);
+      }
+      if (creditTotal > 0 && postLines.length > 0) {
         postEntry(db, {
           storeId,
           source: 'order',
@@ -1604,7 +1639,7 @@ export function postPartialReturnJournal(
           memoAr: isBackorderCancel
             ? `إلغاء بند طلب مسبق — طلب ${order.orderNumber}`
             : `مرتجع جزئي — طلب ${order.orderNumber}`,
-          lines: entryLines,
+          lines: postLines,
           now: a.now,
         });
         posted += 1;
@@ -1706,6 +1741,21 @@ export function postAmountOnlyRefundJournal(
         `postAmountOnlyRefundJournal: sale entry for ${orderId} has no debit line`,
         409
       );
+    // the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
+    // clamp, record and alert, never abort the refund
+    const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
+    if (room < amount) {
+      recordClampedRefundJournal(db, {
+        storeId,
+        orderId,
+        wanted: amount,
+        posted: room,
+        source: `amount_only:${refundKey}`,
+        now: a.now ?? Date.now(),
+      });
+      if (room <= 0) return { posted: 0, skipped: 'clamped' };
+    }
+    const bookAmount = Math.min(amount, room);
     postEntry(db, {
       storeId,
       source: 'order',
@@ -1715,7 +1765,7 @@ export function postAmountOnlyRefundJournal(
       lines: [
         {
           accountId: systemAccountId(db, storeId, '4090'),
-          debit: amount,
+          debit: bookAmount,
           credit: 0,
           lineMemo: 'Revenue refunded (no goods returned)',
           refTable: 'orders',
@@ -1724,7 +1774,7 @@ export function postAmountOnlyRefundJournal(
         {
           accountId: cashAccountId,
           debit: 0,
-          credit: amount,
+          credit: bookAmount,
           lineMemo: `Order ${order.orderNumber} refund ${refundKey.slice('refund:'.length)}`,
           refTable: 'orders',
           refId: order.id,

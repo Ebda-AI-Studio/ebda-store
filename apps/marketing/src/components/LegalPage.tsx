@@ -15,7 +15,7 @@ type StoreDocKey = keyof Pick<
 >;
 type ExtraDocKey = keyof Pick<
   LegalPages,
-  'dataDeletion' | 'refund' | 'waTerms' | 'waPrivacy' | 'waDpa'
+  'dataDeletion' | 'refund' | 'cookies' | 'waTerms' | 'waPrivacy' | 'waDpa'
 >;
 
 const DOC_KEY: Record<LegalSlug, StoreDocKey> = {
@@ -33,6 +33,7 @@ const EXTRA_KEY: Record<LegalExtraSlug, ExtraDocKey> = {
   'legal/whatsapp-privacy': 'waPrivacy',
   'legal/whatsapp-dpa': 'waDpa',
   refund: 'refund',
+  cookies: 'cookies',
 };
 
 export function LegalPage({ locale, page }: { locale: Locale; page: LegalSlug | LegalExtraSlug }) {

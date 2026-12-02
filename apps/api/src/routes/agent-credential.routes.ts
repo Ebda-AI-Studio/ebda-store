@@ -27,13 +27,13 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { randomBytes } from 'node:crypto';
 import { prisma } from '@ebda/database';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
-import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { encryption } from '../services/encryption.service';
 import { featureService } from '../services/feature.service';
 import { AGENT_OPEN_WRITES_FEATURE } from '../mcp/agent-auth';
-import { auditLog } from '../middleware/security';
+import { auditLog, adminReadLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { storeDb, storeUpdate, storeWriter, storeWritesToDo } from '../lib/repo-factory';
 
@@ -113,6 +113,7 @@ const chain = [
 router.get(
   '/:id/integrations/agent-key',
   ...chain,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id: storeId } = req.params;
@@ -155,6 +156,7 @@ router.post(
   '/:id/integrations/agent-key',
   ...chain,
   rejectImpersonated, // BE:S-2 (Ruling FP-3)
+  requireRecentLogin, // TEN-4: credential-class change needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id: storeId } = req.params;
@@ -204,6 +206,7 @@ router.delete(
   '/:id/integrations/agent-key',
   ...chain,
   rejectImpersonated, // BE:S-2 (Ruling FP-3)
+  requireRecentLogin, // TEN-4: credential-class change needs a recent sign-in
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id: storeId } = req.params;

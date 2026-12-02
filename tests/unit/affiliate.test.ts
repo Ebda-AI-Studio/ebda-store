@@ -194,7 +194,14 @@ describe('AffiliateService', () => {
         affiliate: { ...mockAffiliate, commissionRate: null },
       };
 
-      const order = { id: 'order-1', storeId: STORE_ID, total: 1000 };
+      const order = {
+        id: 'order-1',
+        storeId: STORE_ID,
+        subtotal: 1000,
+        discount: 0,
+        shipping: 300,
+        total: 1300,
+      };
 
       vi.mocked(prisma.affiliateReferral.findFirst).mockResolvedValue(referral as any);
       vi.mocked(prisma.order.findUnique).mockResolvedValue(order as any);
@@ -203,7 +210,7 @@ describe('AffiliateService', () => {
       const result = await affiliateService.processCommission(STORE_ID, 'order-1');
 
       expect(result).not.toBeNull();
-      expect(result!.commissionAmount).toBe(100); // 10% of 1000
+      expect(result!.commissionAmount).toBe(100); // 10% of the 1000 goods, not of the 1300 total (shipping excluded)
       expect(result!.rate).toBe(10);
     });
 
@@ -220,7 +227,14 @@ describe('AffiliateService', () => {
         affiliate: { ...mockAffiliate, commissionRate: 20 }, // custom 20%
       };
 
-      const order = { id: 'order-2', storeId: STORE_ID, total: 1000 };
+      const order = {
+        id: 'order-2',
+        storeId: STORE_ID,
+        subtotal: 1000,
+        discount: 0,
+        shipping: 300,
+        total: 1300,
+      };
 
       vi.mocked(prisma.affiliateReferral.findFirst).mockResolvedValue(referral as any);
       vi.mocked(prisma.order.findUnique).mockResolvedValue(order as any);
@@ -228,7 +242,7 @@ describe('AffiliateService', () => {
 
       const result = await affiliateService.processCommission(STORE_ID, 'order-2');
 
-      expect(result!.commissionAmount).toBe(200); // 20% of 1000
+      expect(result!.commissionAmount).toBe(200); // 20% of the 1000 goods, not of the 1300 total (shipping excluded)
       expect(result!.rate).toBe(20);
     });
   });
@@ -395,7 +409,12 @@ describe('AffiliateService', () => {
         commissionAmount: null,
         affiliate: { ...mockAffiliate, commissionRate: null },
       } as any);
-      vi.mocked(prisma.order.findUnique).mockResolvedValue({ id: 'o', total: 1000 } as any);
+      vi.mocked(prisma.order.findUnique).mockResolvedValue({
+        id: 'o',
+        subtotal: 1000,
+        discount: 0,
+        total: 1000,
+      } as any);
       const tx = txClient();
       await affiliateService.processCommission(STORE_ID, 'o');
       expect(auditOn(tx, 'commission_recorded')).toBeDefined();

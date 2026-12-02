@@ -88,7 +88,7 @@ export interface Store {
 // penalty — this cache never touches Neon directly.
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const cache = new Map<string, { store: Store; expiresAt: number }>();
-const inFlight = new Map<string, Promise<Store | null>>();
+const inFlight = new Map<string, Promise<Store>>();
 
 function cacheGet(storeId: string): Store | undefined {
   const entry = cache.get(storeId);
@@ -104,19 +104,46 @@ function cacheSet(storeId: string, store: Store): void {
   cache.set(storeId, { store, expiresAt: Date.now() + CACHE_TTL_MS });
 }
 
-async function fetchStore(storeId: string): Promise<Store | null> {
+/**
+ * Why a store read failed, so a page can tell "no such store" (404) from "you may not open this" (403, e.g. staff on an
+ * owner-only read) and from an outage. Before this every failure read as "Store not found".
+ */
+export class StoreFetchError extends Error {
+  readonly status?: number;
+  readonly code?: string;
+  constructor(message: string, status?: number, code?: string) {
+    super(message);
+    this.name = 'StoreFetchError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** A refused read (403): permission, not a missing store. */
+export function isForbiddenError(error: unknown): boolean {
+  return error instanceof StoreFetchError && error.status === 403;
+}
+
+async function fetchStore(storeId: string): Promise<Store> {
   const existing = inFlight.get(storeId);
   if (existing) return existing;
 
   const promise = apiGet<{ store: Store }>(`/api/v1/stores/${storeId}`).then(res => {
-    if (res.error || !res.data?.store) return null;
+    if (res.error) {
+      throw new StoreFetchError(
+        res.error.status === 404 ? 'Store not found' : res.error.message,
+        res.error.status,
+        res.error.code
+      );
+    }
+    if (!res.data?.store) throw new StoreFetchError('Store not found', 404);
     cacheSet(storeId, res.data.store);
     return res.data.store;
   });
   inFlight.set(storeId, promise);
-  // Clear the in-flight marker once settled, success or not, so a later
-  // refetch() can fire a new request.
-  void promise.finally(() => inFlight.delete(storeId));
+  // Clear the in-flight marker once settled, success or not, so a later refetch() can fire a new request.
+  const clear = () => inFlight.delete(storeId);
+  promise.then(clear, clear);
   return promise;
 }
 
@@ -157,9 +184,7 @@ export function useCurrentStore(storeId: string | null | undefined) {
     setIsLoading(true);
     fetchStore(storeId)
       .then(s => {
-        if (cancelled) return;
-        if (s) setStore(s);
-        else setError(new Error('Store not found'));
+        if (!cancelled) setStore(s);
       })
       .catch(err => {
         if (!cancelled) setError(err instanceof Error ? err : new Error(String(err)));
@@ -180,9 +205,9 @@ export function useCurrentStore(storeId: string | null | undefined) {
     setIsLoading(true);
     setError(null);
     try {
-      const s = await fetchStore(storeId);
-      if (s) setStore(s);
-      else setError(new Error('Store not found'));
+      setStore(await fetchStore(storeId));
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error(String(err)));
     } finally {
       setIsLoading(false);
     }

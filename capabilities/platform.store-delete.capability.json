@@ -17,14 +17,24 @@
   "mcpTool": null,
   "planGate": null,
   "roles": ["owner", "super_admin"],
-  "policy": "confirm",
+  "policy": "forbidden",
   "undo": {
     "class": "irreversible",
     "note": "cancellable for 14 days after the request; irreversible once the deletion runs"
   },
+  "operatorReason": {
+    "code": "critical",
+    "text": "irreversible data deletion: the owner schedules it in Settings behind a recent sign-in, the typed store address and a single-use token; the assistant never does it from chat",
+    "validUnderRule": true
+  },
   "helpArticle": "delete-your-store",
   "questions": {
-    "ar": ["عايز امسح متجري", "ازاي الغي مسح المتجر؟"],
+    "ar": [
+      "عايز امسح متجري",
+      "ازاي امسح متجر من لوحة الادارة؟",
+      "ينفع ارجع متجر اتمسح؟",
+      "ازاي الغي مسح المتجر؟"
+    ],
     "en": ["Delete my store", "How do I cancel a store deletion?"]
   },
   "steps": [
