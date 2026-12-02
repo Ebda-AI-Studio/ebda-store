@@ -1239,6 +1239,8 @@ describe('OrderService', () => {
       vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn: any) =>
         fn({
           order: { create, count: txOrderCount },
+          // the admin order's tracked-product lookup for the stock reservation (none tracked here)
+          product: { findMany: vi.fn().mockResolvedValue([]) },
           orderEvent: { create: vi.fn() },
           coupon: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
           $executeRaw: vi.fn().mockResolvedValue(1),

@@ -88,9 +88,10 @@ const CLASSIFIED: Record<
     reason: 'embedding indexer (background); search results join products and filter at QUERY time',
   },
   'services/inventory-decrement.ts': {
-    statements: 1,
+    statements: 2,
     kind: 'system',
-    reason: 'stock decrement inside the order transaction',
+    reason:
+      'stock decrement inside the order transaction (takeUpToInventory adds the atomic take-up-to-qty statement, locked by id)',
   },
   'services/accounting/backorder-stock-heal.ts': {
     statements: 1,
