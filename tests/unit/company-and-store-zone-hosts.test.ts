@@ -10,6 +10,8 @@ import { BRAND } from '../../packages/shared/src/brand';
  */
 const ALLOWED_LITERAL_FILES: Record<string, string> = {
   'packages/shared/src/brand/index.ts': 'the ONE definition (STORE_ZONE)',
+  'packages/shared/src/foundation/facts.ts':
+    'the vendored foundation facts module (store.zone fact); the Store BRAND still owns the setting',
   '.github/workflows/cf-media-cors.yml':
     'live CORS probe against a real store host (verification only)',
 };
