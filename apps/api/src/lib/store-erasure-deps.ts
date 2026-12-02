@@ -12,34 +12,41 @@ type AnonymiseDeps = Parameters<typeof anonymiseDeletedStore>[1];
 /**
  * The steps `anonymiseDeletedStore` runs after a store's delete committed (PDPL, Rulings FOLD-ERASURE-2 and STORE-LIFECYCLE-1), in ONE
  * place: `StoreService.delete` runs them right after the commit and the owner deletion's job RESUMES them (from the durable
- * "erasure pending" marker) when the process died in between. Every step is idempotent. A store that never lived on its Durable Object
- * has no DO, platform or payer data to anonymise here (its people go with the delete's own cascade): only the VAT-change records and
- * the media apply.
+ * "erasure pending" marker) when the process died in between. Every step is idempotent.
+ *
+ * Which steps apply: the platform D1 rows (staff, API keys, invite addresses, the card reference), the payer fields of InstaPay receipts
+ * and claims, the Vectorize product vectors, the VAT-change records, the R2 media and the customer-intelligence objects hold the store's
+ * people or payment instruments WHEREVER the store lived, and no store-side cascade reaches them, so they run for EVERY store. Only the
+ * StoreDO's own anonymisation (`eraseDo`) is limited to a store that lived on its Durable Object. `evict` (the cache eviction, supplied by
+ * the caller because it lives in StoreService) is the last step and never fails the run (a cache that cannot be evicted expires on its TTL).
  */
 export function storeErasureDeps(
   storeId: string,
-  opts: { ownerUserId: string; wasOnDo: boolean }
+  opts: {
+    ownerUserId: string;
+    wasOnDo: boolean;
+    evict?: (storeId: string) => Promise<void>;
+  }
 ): AnonymiseDeps {
-  const purgeMedia = (id: string, requestId: string) =>
-    purgeStoreMedia(id, requestId, opts.ownerUserId);
-  const purgeCi = (id: string, requestId: string) => purgeStoreCi(id, requestId, opts.ownerUserId);
-  if (!opts.wasOnDo)
-    return { purgeTaxChange: id => purgeTaxChangeRecords(id), purgeMedia, purgeCi };
   void storeId;
   return {
-    eraseDo: async (id, requestId) =>
-      (
-        storeDo(id) as unknown as {
-          eraseSubject(
-            s: Record<string, unknown>
-          ): Promise<{ refused?: unknown; remaining: number }>;
+    ...(opts.wasOnDo
+      ? {
+          eraseDo: async (id: string, requestId: string) =>
+            (
+              storeDo(id) as unknown as {
+                eraseSubject(
+                  s: Record<string, unknown>
+                ): Promise<{ refused?: unknown; remaining: number }>;
+              }
+            ).eraseSubject({
+              kind: 'merchant',
+              requestId,
+              storeId: id,
+              ownerUserId: opts.ownerUserId,
+            }),
         }
-      ).eraseSubject({
-        kind: 'merchant',
-        requestId,
-        storeId: id,
-        ownerUserId: opts.ownerUserId,
-      }),
+      : {}),
     eraseD1: async id => {
       const d1 = (cfBindings() as { PLATFORM_DB?: D1Like } | undefined)?.PLATFORM_DB;
       if (d1) await eraseStorePlatformData(d1, id);
@@ -47,7 +54,8 @@ export function storeErasureDeps(
     erasePayments: (id, requestId) => paymentsErasurePort.scrub([id], requestId),
     purgeVectors: id => purgeStoreVectors(id),
     purgeTaxChange: id => purgeTaxChangeRecords(id),
-    purgeMedia,
-    purgeCi,
+    purgeMedia: (id, requestId) => purgeStoreMedia(id, requestId, opts.ownerUserId),
+    purgeCi: (id, requestId) => purgeStoreCi(id, requestId, opts.ownerUserId),
+    ...(opts.evict ? { evictCaches: opts.evict } : {}),
   };
 }

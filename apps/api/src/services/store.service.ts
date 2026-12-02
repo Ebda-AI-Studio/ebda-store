@@ -256,6 +256,28 @@ export async function bustStoreCachesById(storeId: string): Promise<void> {
   await bustStoreCaches(storeId, store.slug, store.domain);
 }
 
+/**
+ * Evict a DELETED store's cached lookups: the slug and domain entries and the public storefront caches. Idempotent and best effort (it
+ * never throws: a cache that cannot be evicted expires on its own TTL). It is a step of the post-delete erasure, so the owner deletion's
+ * resumed run evicts too.
+ */
+export async function evictDeletedStoreCaches(
+  storeId: string,
+  slug: string,
+  domain: string | null | undefined
+): Promise<void> {
+  try {
+    await redis.delete(`store:slug:${slug}`);
+    if (domain) await redis.delete(`store:domain:${domain}`);
+  } catch (err) {
+    logger.warn(
+      { err: err instanceof Error ? err.message : 'unknown' },
+      '[STORE] Redis cache invalidation failed on delete'
+    );
+  }
+  await bustStoreCaches(storeId, slug, domain ?? null).catch(() => undefined);
+}
+
 interface CreateStoreData {
   name: string;
   slug?: string;
@@ -1335,26 +1357,17 @@ export class StoreService {
     try {
       await anonymiseDeletedStore(
         storeId,
-        storeErasureDeps(storeId, { ownerUserId: store.ownerId ?? '', wasOnDo })
+        storeErasureDeps(storeId, {
+          ownerUserId: store.ownerId ?? '',
+          wasOnDo,
+          // the cache eviction is an erasure STEP (idempotent), so a RESUMED run evicts too
+          evict: id => evictDeletedStoreCaches(id, store.slug, store.domain),
+        })
       );
     } catch (err) {
       if (opts?.ownerRequest) throw err;
       logger.error({ err, storeId }, '[STORE_DELETE] anonymisation incomplete (P1 raised)');
     }
-
-    // Invalidate store cache (best-effort, post-commit)
-    try {
-      await redis.delete(`store:slug:${store.slug}`);
-      if (store.domain) await redis.delete(`store:domain:${store.domain}`);
-    } catch (err) {
-      logger.warn(
-        { err: err instanceof Error ? err.message : 'unknown' },
-        '[STORE] Redis cache invalidation failed on delete'
-      );
-    }
-
-    // Public-facing storefront caches too — same logic as updates.
-    await bustStoreCaches(storeId, store.slug, store.domain);
 
     // Reclaim R2 storage: every upload for this store is namespaced under
     // `stores/<storeId>/...`, so purge that whole prefix. Best-effort + AFTER

@@ -69,6 +69,8 @@ export interface ErasureMarker {
   requestedBy: string;
   storeName: string;
   slug: string;
+  /** The store's custom domain at the time of the delete (its cached lookup is evicted on a resumed run too). */
+  domain?: string | null;
   wasOnDo: boolean;
   state: 'pending' | 'complete';
   at: string;

@@ -70,6 +70,8 @@ export async function anonymiseDeletedStore(
     purgeMedia?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
     /** The store's customer-intelligence objects in `CI_BUCKET` (outcomes per order, the aggregate prefix), through the erasure job's own CI surface. */
     purgeCi?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
+    /** Evicts the store's cached lookups (slug, domain, public storefront caches). Best effort: never fails the run. */
+    evictCaches?: (storeId: string) => Promise<void>;
     alert?: (title: string, body: string) => Promise<unknown> | unknown;
     requestId?: string;
   }
@@ -128,6 +130,12 @@ export async function anonymiseDeletedStore(
       const r = await purgeCi(storeId, requestId);
       if (r.remaining > 0) throw new Error(`${r.remaining} CI object(s) remain`);
     });
+  }
+  // The cached lookups of the store (by slug and by domain, the public storefront caches): idempotent, and it never fails the run, so it
+  // is safe to repeat on a RESUMED run (the process that committed the delete may have died before it got here).
+  if (deps.evictCaches) {
+    const evictCaches = deps.evictCaches;
+    await evictCaches(storeId).catch(() => undefined);
   }
   if (failed.length) {
     await alert(

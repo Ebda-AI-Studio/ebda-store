@@ -4,7 +4,7 @@ import { auditLog } from '../middleware/security';
 import { inngest } from '../lib/inngest/client';
 import { storeWritesToDo } from '../lib/repo-factory';
 import { ownerStores } from '../lib/store-create-do';
-import { StoreService } from './store.service';
+import { StoreService, evictDeletedStoreCaches } from './store.service';
 import { BILLED_SUBSCRIPTION_STATUSES } from './account-closure-guard';
 import { EmailService } from './email.service';
 import { sortOwnerStores } from './billing/billing-parent';
@@ -50,8 +50,10 @@ export function productionDeletionDeps(): DeletionDeps {
     erasure: {
       async begin(info) {
         // BEFORE the delete: where the store lives decides which erasure steps apply, and it cannot be read once the store is gone.
+        const row = await StoreService.getById(info.storeId).catch(() => null);
         await writeMarker({
           ...info,
+          domain: (row as { domain?: string | null } | null)?.domain ?? null,
           wasOnDo: await storeWritesToDo(info.storeId),
           state: 'pending',
           at: new Date().toISOString(),
@@ -73,6 +75,7 @@ export function productionDeletionDeps(): DeletionDeps {
           storeErasureDeps(marker.storeId, {
             ownerUserId: marker.requestedBy,
             wasOnDo: marker.wasOnDo,
+            evict: id => evictDeletedStoreCaches(id, marker.slug, marker.domain ?? null),
           })
         );
       },

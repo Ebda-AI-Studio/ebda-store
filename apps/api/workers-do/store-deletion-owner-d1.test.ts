@@ -16,6 +16,7 @@ vi.mock('../src/services/alerts.service', async importOriginal => ({
   },
 }));
 import { config } from '../src/config';
+import { redis } from '../src/services/redis.service';
 import { configureIdentityClient } from '../src/lib/identity-client';
 import { productionDeletionDeps } from '../src/services/store-deletion.wiring';
 import {
@@ -72,6 +73,10 @@ const run = (sql: string, ...p: unknown[]) =>
   e.PLATFORM_DB.prepare(sql)
     .bind(...p)
     .run();
+const one = async <T>(sql: string, ...p: unknown[]) =>
+  (await e.PLATFORM_DB.prepare(sql)
+    .bind(...p)
+    .first()) as T;
 const notices: string[] = [];
 const audits: Array<{ action: string; userId: string; storeId: string }> = [];
 let clock = Date.now();
@@ -471,6 +476,7 @@ describe('owner store deletion: a half erasure never reports done (durable marke
 
   it('a CRASH after the delete committed (the process dies before the marker is sealed): the retry finds the store gone WITH its pending marker, re-runs the idempotent steps, writes the audit row once and tells the owner once', async () => {
     const { id } = await liveStore('owner-l');
+    await run('UPDATE stores SET domain = ?2 WHERE id = ?1', id, `${id}.example.test`);
     await putMedia(id);
     const r = await scheduled('owner-l', id);
     clock = Date.parse(r.executeAfter) + 1_000;
@@ -482,17 +488,106 @@ describe('owner store deletion: a half erasure never reports done (durable marke
       storeName: 'Shop',
       slug: id,
     });
+    // the marker carries the store's domain (captured at `begin`; the DO store's domain lives outside this directory column, so set it)
+    await run(
+      "UPDATE system_settings SET value = json_set(value, '$.domain', ?2) WHERE key = ?1",
+      `store.deletion.erasure.${id}`,
+      `${id}.example.test`
+    );
     await deps().deleteStore(id, 'owner-l', r.id);
     expect((await directory(id))!.deleted_at).not.toBeNull();
     expect(await marker(id)).toMatchObject({ state: 'pending' });
     expect(actions(id)).not.toContain('STORE_DELETED_BY_OWNER');
-    // the retry
+    // the retry: a RESUMED run evicts the store's cached lookups too (slug and domain), as an idempotent erasure step
+    const evicted = vi.spyOn(redis, 'delete');
     const retry = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
+    const keys = evicted.mock.calls.map(c => String(c[0]));
+    evicted.mockRestore();
+    expect(keys).toContain(`store:slug:${id}`);
+    expect(keys).toContain(`store:domain:${id}.example.test`);
     expect(retry.outcome).toBe('executed');
     expect(actions(id).filter(a => a === 'STORE_DELETED_BY_OWNER')).toHaveLength(1);
     expect(notices.filter(n => n === 'executed')).toHaveLength(1);
     expect(await marker(id)).toMatchObject({ state: 'complete' });
     expect(await mediaLeft(id)).toBe(0);
+  });
+
+  it('a store that did NOT live on its Durable Object gets the platform erasure too (staff, API keys, card reference, payer fields): a resumed run clears them', async () => {
+    const id = crypto.randomUUID();
+    await run(
+      "INSERT INTO stores (id, name, slug, owner_id, storage_backend) VALUES (?1, 'Legacy', ?1, 'owner-m', 'pg')",
+      id
+    );
+    await run(
+      "INSERT INTO store_staff (id, store_id, user_id) VALUES (?1, ?2, 'staff-m')",
+      crypto.randomUUID(),
+      id
+    );
+    await run(
+      "INSERT INTO store_subscriptions (id, store_id, plan_code, status, provider_customer_id, payment_method_last4) VALUES (?1, ?2, 'growth', 'canceled', 'cus_9', '4242')",
+      crypto.randomUUID(),
+      id
+    );
+    const claimId = crypto.randomUUID();
+    await run(
+      "INSERT INTO manual_payment_claims (id, store_id, plan_code, billing_interval, amount_minor, method, payment_reference, payer_reference, status, created_at) VALUES (?1, ?2, 'growth', 'monthly', 5000, 'instapay', 'EBD-1', '123456789012', 'confirmed', ?3)",
+      claimId,
+      id,
+      Date.now()
+    );
+    await run(
+      "INSERT INTO instapay_receipts (id, store_id, kind, claim_id, storage_key, mime_type, size_bytes, sha256, payer_name, payer_mobile, status) VALUES (?1, ?2, 'subscription', ?3, 'k', 'image/png', 10, ?4, 'Mona Adel', '01000000001', 'approved')",
+      crypto.randomUUID(),
+      id,
+      claimId,
+      crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
+    );
+    // the marker (written before the delete), then the delete commits (the directory row is retired) and the process dies
+    // (`begin` itself refuses a `pg` store on a Worker: 410 STORE_STORAGE_REMOVED, the Worker has no Postgres; so the marker a pre-removal
+    // run would have written is seeded the way `begin` writes it)
+    await run(
+      "INSERT OR REPLACE INTO system_settings (id, key, value, category, is_public) VALUES (?1, ?2, ?3, 'store-deletion', 0)",
+      `marker-${id}`,
+      `store.deletion.erasure.${id}`,
+      JSON.stringify({
+        storeId: id,
+        requestId: 'req-legacy',
+        requestedBy: 'owner-m',
+        storeName: 'Legacy',
+        slug: id,
+        domain: null,
+        wasOnDo: false,
+        state: 'pending',
+        at: new Date().toISOString(),
+      })
+    );
+    expect(await marker(id)).toMatchObject({ wasOnDo: false, state: 'pending' });
+    await run('UPDATE stores SET deleted_at = ?2 WHERE id = ?1', id, Date.now());
+    const retry = await executeStoreDeletion({ storeId: id, requestId: 'req-legacy' }, deps());
+    expect(retry.outcome).toBe('executed');
+    expect(alerts.sent.map(a => a.title)).not.toContain('Deleted store still holds personal data');
+    const count = async (sql: string) => (await one<{ n: number }>(sql, id)).n;
+    expect(await count('SELECT COUNT(*) AS n FROM store_staff WHERE store_id = ?1')).toBe(0);
+    expect(
+      await count(
+        'SELECT COUNT(*) AS n FROM store_subscriptions WHERE store_id = ?1 AND (provider_customer_id IS NOT NULL OR payment_method_last4 IS NOT NULL)'
+      )
+    ).toBe(0);
+    expect(
+      await count(
+        "SELECT COUNT(*) AS n FROM manual_payment_claims WHERE store_id = ?1 AND payer_reference = '123456789012'"
+      )
+    ).toBe(0);
+    expect(
+      await count(
+        'SELECT COUNT(*) AS n FROM instapay_receipts WHERE store_id = ?1 AND (payer_name IS NOT NULL OR payer_mobile IS NOT NULL)'
+      )
+    ).toBe(0);
+    // the money rows stay
+    expect(await count('SELECT COUNT(*) AS n FROM manual_payment_claims WHERE store_id = ?1')).toBe(
+      1
+    );
+    expect(await marker(id)).toMatchObject({ state: 'complete' });
   });
 
   it('a "gone" store with NO marker for this request (or another request\'s marker) is just gone: nothing is resumed or announced', async () => {
