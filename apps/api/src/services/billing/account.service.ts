@@ -1101,6 +1101,31 @@ async function rejectClaimInner(args: {
         'APPROVAL_IN_PROGRESS',
         'This claim is being approved: finish the approval instead of rejecting it'
       );
+    // A payment already RECORDED for this claim (a ledger row under its key, or an automatic confirmation that reached auto_confirmed)
+    // cannot be rejected here: the merchant would be told "rejected" while the ledger row stays succeeded and the plan active. The way
+    // back is the "not received" revert, which voids the payment. (A claim the auto path gave back can still look pending.)
+    const [recordedPayment, autoConfirmed] = await Promise.all([
+      tx.billingEvent.findFirst({
+        where: {
+          storeId: args.storeId,
+          idempotencyKey: manualPaymentKey(
+            claim.method === 'instapay' ? 'instapay' : (claim.method as ManualMethod),
+            claim.payerReference
+          ),
+        },
+        select: { id: true },
+      }),
+      tx.instapayAutoConfirmation.findFirst({
+        where: { storeId: args.storeId, claimId: claim.id, state: 'auto_confirmed' },
+        select: { id: true },
+      }),
+    ]);
+    if (recordedPayment || autoConfirmed)
+      throw new AppError(
+        409,
+        'PAYMENT_ALREADY_RECORDED',
+        'A payment is already recorded for this claim: use "not received" to void it, do not reject the claim'
+      );
     // ONE conditional statement on D1 (see claim-cas.ts): a SELECT-then-UPDATE here let an approval that took the claim in between
     // be overwritten by this reject.
     const guarded = await updateOpenClaim(tx, {

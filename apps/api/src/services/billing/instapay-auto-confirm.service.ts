@@ -54,7 +54,7 @@ import {
   setStoreAuto,
   type AutoMode,
 } from './instapay-auto-settings';
-import { updateOpenClaim } from './claim-cas';
+import { confirmTakenClaim, releaseTakenClaim, updateOpenClaim } from './claim-cas';
 import { notifyBrain } from './instapay-notify-brain';
 import { runBillingEffects } from './billing-notify';
 
@@ -240,12 +240,27 @@ async function effectiveMode(): Promise<AutoMode> {
 
 /** Hand a claim this system took back to the human flow (a stuck `reviewedBy` would block a reject as "being approved" for ever). */
 async function giveClaimBack(storeId: string, claimId: string): Promise<void> {
-  await withStore(storeId, tx =>
-    tx.manualPaymentClaim.updateMany({
-      where: { id: claimId, storeId, status: 'pending', reviewedBy: AUTO_ACTOR },
-      data: { reviewedBy: null, reviewedAt: null },
-    })
-  ).catch(() => undefined);
+  // ONE guarded UPDATE (claim-cas.ts): a person who confirmed or took the claim meanwhile keeps their `reviewed_by`
+  await withStore(storeId, tx => releaseTakenClaim(tx, { storeId, claimId, by: AUTO_ACTOR })).catch(
+    () => undefined
+  );
+}
+
+/**
+ * The claim's payment IS in the ledger (`eventId`) but the claim confirm did not finish: finish it as CONFIRMED (one guarded UPDATE) rather
+ * than hand it back, so a person can never reject a claim whose payment stands. When even that fails the claim stays taken by the system
+ * (a reject is then refused as "being approved", and the account service also refuses a reject once the ledger row exists).
+ */
+async function confirmClaimFromLedger(
+  storeId: string,
+  claimId: string,
+  eventId: string,
+  at: Date
+): Promise<boolean> {
+  const done = await withStore(storeId, tx =>
+    confirmTakenClaim(tx, { storeId, claimId, by: AUTO_ACTOR, billingEventId: eventId, at })
+  ).catch(() => null);
+  return !!done && done.count > 0;
 }
 
 const claimReference = (c: { payerReference: string }) =>
@@ -568,13 +583,25 @@ async function decideAndActivateLocked(args: {
     if (taken.count === 0) {
       // Release the hold ONLY if no person confirmed the claim in the gap: a confirmed payment is real and its receipt must stay
       // unreusable (same guard as the catch below). Re-read the claim now, never trust the read at the top of this function.
-      const claimAfter = await withStore(storeId, tx =>
-        tx.manualPaymentClaim.findFirst({
-          where: { id: claimId, storeId },
-          select: { status: true },
-        })
-      ).catch(() => null);
-      if (claimAfter?.status !== 'confirmed' && claimResult === 'claimed' && index && dedupeEntry)
+      // A re-read that FAILS is unknown, and unknown is not "not confirmed": the hold is kept (released only on a positive read).
+      let claimAfter: { status: string } | null | undefined;
+      try {
+        claimAfter = await withStore(storeId, tx =>
+          tx.manualPaymentClaim.findFirst({
+            where: { id: claimId, storeId },
+            select: { status: true },
+          })
+        );
+      } catch {
+        claimAfter = undefined;
+      }
+      if (
+        !!claimAfter &&
+        claimAfter.status !== 'confirmed' &&
+        claimResult === 'claimed' &&
+        index &&
+        dedupeEntry
+      )
         await index
           .release(dedupeEntry)
           .catch(releaseErr =>
@@ -629,7 +656,7 @@ async function decideAndActivateLocked(args: {
     ).catch(() => null);
     const claimNow = await withStore(storeId, tx =>
       tx.manualPaymentClaim.findFirst({ where: { id: claimId, storeId }, select: { status: true } })
-    ).catch(() => null);
+    ).catch(() => undefined); // a failed read is unknown: the hold below is then KEPT
     if (recorded && (await isSystemEvent(storeId, recorded.id))) {
       // Money WAS recorded by this system decision: the row must be auto_confirmed so it reaches the digest and stays revertable
       // (review finding 3). The dedupe claim stays held.
@@ -637,7 +664,9 @@ async function decideAndActivateLocked(args: {
         billingEventId: recorded.id,
         confirmedAt: new Date(now),
       }).catch(() => undefined);
-      await giveClaimBack(storeId, claimId); // the claim is still pending: the retry of the (idempotent) payment finishes it
+      // The payment stands in the ledger: finish the claim as CONFIRMED (never hand it back, a person could then reject a paid claim).
+      // The retry of the (idempotent) payment finishes the receipt.
+      await confirmClaimFromLedger(storeId, claimId, recorded.id, new Date(now));
       void alertBg({
         level: 'p1',
         title: 'InstaPay auto-confirm: payment recorded but the activation did not finish',
@@ -646,7 +675,13 @@ async function decideAndActivateLocked(args: {
       return { state: 'auto_confirmed', reasons: [], billingEventId: recorded.id, id: row.id };
     }
     // a person confirmed the claim meanwhile (lost race): the payment is real, keep the claim (review finding 2)
-    if (claimNow?.status !== 'confirmed' && claimResult === 'claimed' && index && dedupeEntry) {
+    if (
+      !!claimNow &&
+      claimNow.status !== 'confirmed' &&
+      claimResult === 'claimed' &&
+      index &&
+      dedupeEntry
+    ) {
       await index
         .release(dedupeEntry)
         .catch(releaseErr =>
@@ -1243,7 +1278,12 @@ async function resolveStuckDecisions(now: number): Promise<number> {
       }
     }
     // Never leave our take on a claim that is still pending: a person must be able to reject or confirm it.
-    if (claim?.status === 'pending') await giveClaimBack(r.storeId, r.claimId);
+    // When the payment IS in the ledger the claim is finished as confirmed, never handed back (a person could then reject a paid claim).
+    if (claim?.status === 'pending') {
+      if (paidEventId)
+        await confirmClaimFromLedger(r.storeId, r.claimId, paidEventId, new Date(now));
+      else await giveClaimBack(r.storeId, r.claimId);
+    }
     await withStore(r.storeId, tx =>
       tx.instapayAutoConfirmation.updateMany({
         where: { id: r.id, storeId: r.storeId, state: 'pending_decision' },

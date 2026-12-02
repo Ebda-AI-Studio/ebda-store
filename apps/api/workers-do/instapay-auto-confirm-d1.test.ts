@@ -26,7 +26,7 @@ import {
   sweepStuckAutoConfirmations,
 } from '../src/services/billing/instapay-auto-confirm.service';
 import { getAutoMode, setAutoMode } from '../src/services/billing/instapay-auto-settings';
-import { recordManualPayment } from '../src/services/billing/account.service';
+import { recordManualPayment, rejectClaim } from '../src/services/billing/account.service';
 
 // InstaPay auto-confirm on workerd + the REAL platform D1 and the REAL dedupe D1 (Rule M11; the node twin is
 // tests/unit/instapay-auto-confirm.test.ts). The races cannot be timed on a real database, so each interleave is made exact: the D1
@@ -50,6 +50,7 @@ type Hook = {
   failWith?: string;
   skip?: number;
   times?: number;
+  next?: Hook; // armed once this one has fired (for the last time)
 };
 let armed: Hook | null = null;
 async function fire(hook: Hook) {
@@ -60,7 +61,7 @@ async function fire(hook: Hook) {
   }
   // `times` failures (default once): the service retries a failed activation ONCE, so a crash that outlives the retry needs 2
   if (hook.failWith && (hook.times ?? 1) > 1) hook.times = (hook.times ?? 1) - 1;
-  else armed = null;
+  else armed = hook.next ?? null;
   if (hook.failWith) throw new Error(hook.failWith);
   await hook.run?.();
 }
@@ -383,7 +384,7 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     expect(await ledgerRows(s)).toBe(1);
   });
 
-  it('the binding fails AT the claim confirm after the ledger commit: the row is auto_confirmed (digest, revert), the claim is handed back, a P1 is raised', async () => {
+  it('the binding fails AT the claim confirm after the ledger commit: the row is auto_confirmed (digest, revert), the claim is finished as CONFIRMED from the ledger (never handed back), a P1 is raised', async () => {
     const s = await store();
     const c = await seedClaim(s);
     useHooked();
@@ -396,10 +397,84 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     const out = await decide(s, c.claimId);
     expect(out.state).toBe('auto_confirmed');
     expect(await ledgerRows(s)).toBe(1);
-    expect(await claimRow(c.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
+    const claim = await claimRow(c.claimId);
+    expect(claim).toMatchObject({ status: 'confirmed', reviewed_by: 'system:auto-confirm' });
+    expect(claim.billing_event_id).toBeTruthy(); // the ledger row the claim now points at
     expect(alerts.sent.map(a => a.title).join()).toMatch(
       /payment recorded but the activation did not finish/
     );
+    // and a person can no longer reject it
+    await expect(
+      rejectClaim({ storeId: s, claimId: c.claimId, note: 'not received', actorId: 'admin-2' })
+    ).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it('a claim whose payment is RECORDED but that looks pending (given back): a reject is refused 409 PAYMENT_ALREADY_RECORDED and changes nothing', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const done = await decide(s, c.claimId);
+    expect(done.state).toBe('auto_confirmed');
+    // the shape a give-back after a recorded payment leaves: pending, nobody holding it, the ledger row standing
+    await run(
+      "UPDATE manual_payment_claims SET status = 'pending', reviewed_by = NULL, billing_event_id = NULL WHERE id = ?1",
+      c.claimId
+    );
+    await expect(
+      rejectClaim({ storeId: s, claimId: c.claimId, note: 'not received', actorId: 'admin-2' })
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PAYMENT_ALREADY_RECORDED' });
+    expect(await claimRow(c.claimId)).toMatchObject({ status: 'pending', reviewed_by: null });
+    expect(await ledgerRows(s)).toBe(1);
+  });
+
+  it('a re-read of the claim that FAILS after a lost take keeps the dedupe hold (unknown is not "not confirmed")', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    const holdsBefore = await dedupeRows();
+    useHooked();
+    armed = {
+      re: /^\s*UPDATE\s+"?manual_payment_claims"?\s+SET/i,
+      run: async () => {
+        await run(
+          "UPDATE manual_payment_claims SET reviewed_by = 'a-person' WHERE id = ?1",
+          c.claimId
+        );
+      },
+      // the very next read of a claim is the re-read: make it fail
+      next: { re: /^\s*SELECT\b.*FROM\s+"manual_payment_claims"/is, failWith: 'read down' },
+    };
+    const out = await decide(s, c.claimId);
+    expect(armed).toBeNull(); // both the take hook and the failing re-read fired
+    expect(out.state).toBe('needs_human');
+    expect(await ledgerRows(s)).toBe(0);
+    expect(await dedupeRows()).toBe(holdsBefore + 2); // KEPT
+  });
+
+  it('the give-back is ONE guarded update: a person who confirms the claim between the failure and the give-back keeps their reviewer', async () => {
+    const s = await store();
+    const c = await seedClaim(s);
+    useHooked();
+    armed = {
+      re: /INSERT INTO "?billing_events"?/i,
+      failWith: 'binding down',
+      times: 2,
+      // the give-back is the next raw UPDATE of the claim: a person confirms just before it
+      next: {
+        re: /^\s*UPDATE\s+"?manual_payment_claims"?\s+SET\s+reviewed_by/i,
+        run: async () => {
+          await run(
+            "UPDATE manual_payment_claims SET status = 'confirmed', reviewed_by = 'a-person' WHERE id = ?1",
+            c.claimId
+          );
+        },
+      },
+    };
+    const out = await decide(s, c.claimId);
+    expect(armed).toBeNull(); // the person's confirm really landed before the give-back
+    expect(out.state).toBe('failed');
+    expect(await claimRow(c.claimId)).toMatchObject({
+      status: 'confirmed',
+      reviewed_by: 'a-person',
+    });
   });
 
   it('CRASH before the ledger commit: the sweep hands the claim BACK and the row waits for a person', async () => {
