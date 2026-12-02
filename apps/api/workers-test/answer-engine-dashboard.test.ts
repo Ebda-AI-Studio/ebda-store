@@ -201,6 +201,17 @@ describe('answer-engine dashboards on the Worker', () => {
       const byEngine = Object.fromEntries(res.json.data.engines.map((x: any) => [x.engine, x]));
       expect(byEngine.gemini).toMatchObject({ groundedCaveat: true, groundingUnavailable: true });
     });
+
+    it('an engine whose only check was ungrounded has citedRate null (unknown), never 0, and the week has no trend point (#911)', async () => {
+      const res = await summary(empty);
+      expect(res.status, res.text).toBe(200);
+      const { engines, trend } = res.json.data;
+      const gemini = engines.find((x: any) => x.engine === 'gemini');
+      expect(gemini.totalChecks).toBe(0);
+      expect(gemini.citedRate).toBeNull();
+      // a week with nothing grounded gets no point at all (so no 0% bar); the trend's null branch is a defensive type contract
+      expect(trend).toEqual([]);
+    });
   });
 
   describe('GET /stores/:storeId/answer-engine/gsc', () => {
@@ -244,6 +255,31 @@ describe('answer-engine dashboards on the Worker', () => {
       const res = await gsc(A, B.token);
       expect(res.status).toBe(403);
       expect(res.json.success).not.toBe(true);
+    });
+
+    it('a window with zero impressions has null ctr and avgPosition, never 0 (#911)', async () => {
+      const zero = await bootstrapMerchant('aed-zero');
+      await metric(zero, '2026-07-19', 0, 0, 0, 0, []);
+      await metric(zero, '2026-07-20', 0, 0, 0, 0, []);
+      const res = await gsc(zero);
+      expect(res.status, res.text).toBe(200);
+      const { totals, trend } = res.json.data;
+      expect(totals).toMatchObject({ impressions: 0, clicks: 0, ctr: null, avgPosition: null });
+      expect(trend).toHaveLength(2);
+      for (const point of trend) expect(point).toMatchObject({ ctr: null, position: null });
+    });
+
+    it('a mixed window keeps real figures and nulls only the zero-impression day (#911)', async () => {
+      const mixed = await bootstrapMerchant('aed-mixed');
+      await metric(mixed, '2026-07-19', 0, 0, 0, 0, []);
+      await metric(mixed, '2026-07-20', 200, 20, 0.1, 4, []);
+      const res = await gsc(mixed);
+      expect(res.status, res.text).toBe(200);
+      const { totals, trend } = res.json.data;
+      expect(totals.ctr).toBeCloseTo(0.1);
+      expect(totals.avgPosition).toBeCloseTo(4);
+      expect(trend[0]).toMatchObject({ date: '2026-07-19', ctr: null, position: null });
+      expect(trend[1]).toMatchObject({ date: '2026-07-20', ctr: 0.1, position: 4 });
     });
 
     it('a store with ZERO GscDailyMetric rows returns hasData:false / connected:false (not an error, not a fake zero chart)', async () => {
