@@ -158,7 +158,7 @@ const variantCount = (db: SyncSql, productId: string): number =>
     .n as number;
 
 /** Warehouse upsert: the base-product row (variant NULL) and a variant row conflict on different unique indexes. */
-function upsertWarehouseStock(
+export function upsertWarehouseStock(
   db: SyncSql,
   a: {
     storeId: string;
@@ -216,19 +216,25 @@ function syncAggregate(
     );
 }
 
-/** The store's default warehouse, in the order `WarehouseService.resolveDefaultWarehouse` uses. */
+/** ONE definition of "a warehouse that may hold stock": active only, best first (priority desc, code asc). Routing and the reconcile default both read it, so an inactive warehouse never receives units. */
+interface ActiveWarehouse {
+  id: string;
+  code: string;
+  isDefault: boolean;
+}
+export function activeWarehouses(db: SyncSql, storeId: string): ActiveWarehouse[] {
+  return db
+    .all(
+      'SELECT id, code, is_default FROM warehouses WHERE store_id = ? AND is_active = 1 ORDER BY priority DESC, code ASC',
+      [storeId]
+    )
+    .map(w => ({ id: w.id as string, code: w.code as string, isDefault: w.is_default === 1 }));
+}
+
+/** The store's default warehouse: the flagged default when it is ACTIVE, else the best active one; null when none is active. */
 function defaultWarehouse(db: SyncSql, storeId: string): string | null {
-  const rows = db.all(
-    'SELECT id, is_default, priority, is_active FROM warehouses WHERE store_id = ? ORDER BY created_at ASC, rowid ASC',
-    [storeId]
-  );
-  if (rows.length === 0) return null;
-  const explicit = rows.find(w => w.is_default === 1);
-  if (explicit) return explicit.id as string;
-  const active = rows
-    .filter(w => w.is_active === 1)
-    .sort((a, b) => (b.priority as number) - (a.priority as number))[0];
-  return (active ?? rows[0]).id as string;
+  const active = activeWarehouses(db, storeId);
+  return (active.find(w => w.isDefault) ?? active[0])?.id ?? null;
 }
 
 /** Shift the default warehouse's row so the shadow sums to the aggregate that was just written. */
@@ -257,7 +263,9 @@ export function reconcileToAggregate(
       : 'SELECT COALESCE(SUM(quantity), 0) AS s FROM warehouse_stock WHERE store_id = ? AND product_id = ? AND variant_id IS NULL',
     variantId ? [storeId, productId, variantId] : [storeId, productId]
   )[0].s as number;
-  const diff = (authoritative as number) - sum;
+  // A negative aggregate is BACKORDER state (a product without variants sold past zero), not a shortfall: the shadow floors at 0
+  // and nothing is alerted (the deficit is a real order debt that no warehouse row can cover). Ruling WAREHOUSE-ROUTE-2.
+  const diff = Math.max(0, authoritative as number) - sum;
   if (diff === 0) return false;
   if (diff > 0) {
     upsertWarehouseStock(db, {
