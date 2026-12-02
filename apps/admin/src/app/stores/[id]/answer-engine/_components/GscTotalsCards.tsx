@@ -36,7 +36,7 @@ export function GscTotalsCards({ totals }: GscTotalsCardsProps) {
         <div key={card.label} className="bg-card rounded-md border border-border p-5">
           <p className="text-sm font-medium text-foreground">{card.label}</p>
           <p className="mt-2 text-2xl font-bold text-foreground">{card.value}</p>
-          {card.hint && <p className="mt-1 text-xs text-muted-foreground">{card.hint}</p>}
+          {card.hint && <p className="mt-1 text-sm text-muted-foreground">{card.hint}</p>}
         </div>
       ))}
     </div>
