@@ -32,7 +32,7 @@
  * The Worker dry-run (`workers`) is narrower than "affected": it costs ~9
  * billed minutes per Next app (OpenNext build), so it runs only when something
  * that can move the Worker bundle or its start-up changed: the app's own
- * package.json / wrangler / next / open-next config (and its Worker entry), or
+ * package.json / wrangler / next / open-next config (and its Worker entry), the web budget json (a budget change must run its own check), or
  * the root manifest/lockfile and the cf-* scripts (which hit every Worker app).
  * Ordinary source changes are covered by lint/typecheck/unit; the deploy path
  * dry-runs the Worker itself.
@@ -106,11 +106,14 @@ export const BASE_UNIT_PATHS = ['tests/unit'];
  */
 const WORKER_ENTRY = {
   'apps/web':
-    /^apps\/web\/((sentry-worker-entry|demo-edge-cache|store-edge-cache|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|company-host-route|ssr-client-address|resolve-unavailable-edge|resolve-miss-memo)\.ts|src\/lib\/(demo-hosts|locale-paths)\.ts)$/,
+    /^apps\/web\/((sentry-worker-entry|host-security-headers|demo-edge-cache|store-edge-cache|edge-build-id|edge-html-lang|csp-nonce-renew|locale-redirect-edge|company-host-route|ssr-client-address|resolve-unavailable-edge|resolve-miss-memo|suspended-store-edge)\.ts|src\/lib\/(demo-hosts|locale-paths)\.ts)$|^scripts\/ci\/(worker-startup-budget\.mjs|worker-startup-budget-web\.json)$/,
   'apps/status': /^apps\/status\/src\//,
   'apps/accounts': /^apps\/accounts\/src\//,
   // help content + capabilities are inputs of the git-ignored help corpus / registry the API bundle is built with (docs/plans/2026-11-24-help-corpus-build-time.md)
-  'apps/api': /^(apps\/api\/|capabilities\/|apps\/help\/content\/)/,
+  'apps/api':
+    /^(apps\/api\/|capabilities\/|apps\/help\/content\/|scripts\/ci\/worker-startup-budget\.mjs$)/,
+  // the shared startup-budget script gates the admin Worker too (a change to it must run its own check)
+  'apps/admin': /^scripts\/ci\/worker-startup-budget\.mjs$/,
   // marketing is a static export (a plain `next build`, no OpenNext): cheap enough to dry-run on any change that can
   // move its page weight, so the page-weight budget fails the PR that grows it, not a later unrelated one (#511/#525
   // pushed css over 16 KB unmeasured; Ruling MKT-LEGAL-HTML-BUDGET-2).
@@ -124,6 +127,80 @@ const WORKER_CONFIG = dir =>
 /** Root files that hit every Worker app. */
 const WORKER_ROOT =
   /^(package\.json|package-lock\.json|scripts\/(cf-build\.sh|cf-setup-local\.sh|assert-cf-cache-bindings\.sh))$/;
+
+/**
+ * BUILDER-E2E-PR-1 (2026-11-30): the ONE named list of paths that make the Builder E2E job run on a PULL REQUEST (it always runs in the merge
+ * queue). Three editor UI PRs (#1199, #1203, #1197) were green on PR CI and broke that suite in the queue, ejecting themselves and restarting every
+ * PR stacked behind. The suite runs the WHOLE admin app (`next dev` of apps/admin, driven at /stores/<id>/builder, shell + i18n + middleware
+ * included) and builds all of packages/shared, so those match as whole trees, not as an editor-only subset.
+ * Included: apps/admin/**, packages/shared/**, packages/ui/**, packages/database/** (built by the job), the storefront templates the canvas previews,
+ * root package.json / lockfile / tsconfig, the suite dirs, the builder playwright config, the chromium installer, this script and the workflow.
+ * Left out on purpose: apps/api (the suite uses tests/builder-e2e/mock-api.mjs, not the real API), the other apps (marketing, orders, docs, ...), docs.
+ * Pinned by tests/unit/ci-builder-e2e-on-pr.test.ts with real representative paths, one per group.
+ */
+export const BUILDER_E2E_PATHS = [
+  /^apps\/admin\//,
+  /^apps\/web\/src\/(templates|builder)\//,
+  /^packages\/(shared|ui|database)\//,
+  /^(package\.json|package-lock\.json|tsconfig(\.base)?\.json)$/,
+  /^tests\/(builder-e2e|editor-live-e2e)\//,
+  /^playwright\.(builder|editor-live)\.config\.ts$/,
+  /^scripts\/ci\/install-chromium\.sh$/,
+  /^scripts\/ci-affected\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+/** @returns {boolean} true when any changed file is on the Builder E2E path list */
+export function builderE2eNeeded(files) {
+  return files.some(f => BUILDER_E2E_PATHS.some(re => re.test(f)));
+}
+
+/**
+ * TAP-TARGETS-PR-1 (2026-11-30): the ONE named list of paths that make the `tap-targets` job (the storefront 44 px hit-area guard,
+ * tests/tap-targets/, playwright.taptargets.config.ts) run on a PULL REQUEST. It renders every template pack in a real browser against a
+ * local Postgres + API + `next dev`, so it is path-filtered like the Builder E2E job. Included: everything that decides how a storefront
+ * page looks (apps/web src + Tailwind/PostCSS config, packages/shared and packages/ui, the foundation tokens inside shared) and everything
+ * that feeds the fixtures (database package, the demo seeds), plus the suite, its config, this script and the workflow.
+ * Left out on purpose: apps/api (fixtures come from the seed, not API behaviour), admin, marketing, docs.
+ */
+export const TAP_TARGETS_PATHS = [
+  /^apps\/web\/(src\/|tailwind\.config\.js$|postcss\.config\.js$|package\.json$)/,
+  /^packages\/(shared|ui|database)\//,
+  /^scripts\/(storedemo|dahab-demo|qamar-demo|souq-demo|jasmine-demo|lamma-demo)\//,
+  /^(package\.json|package-lock\.json)$/,
+  /^tests\/tap-targets\//,
+  /^playwright\.taptargets\.config\.ts$/,
+  /^scripts\/ci\/install-chromium\.sh$/,
+  /^scripts\/ci-affected\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+/** @returns {boolean} true when any changed file is on the tap-targets path list */
+export function tapTargetsNeeded(files) {
+  return files.some(f => TAP_TARGETS_PATHS.some(re => re.test(f)));
+}
+
+/**
+ * API-NODE-LOAD-1 (2026-12-01): the ONE named list of paths that make the built-Node-API load check run on a PULL REQUEST (step "Built Node API
+ * loads" in the `typecheck` job). #1234 was green on PR CI and ejected from the queue because the Node build (dist, booted only by the queue's
+ * Integration job) could not load a file; this builds it on the PR and requires every module. Included: the API (src, config, help-corpus inputs),
+ * what its Node build bundles from workspace packages (shared, database), root manifest/lockfile/tsconfig.base, the check's own files, this script and the workflow.
+ * Pinned by tests/unit/ci-api-node-load.test.ts.
+ */
+export const API_NODE_LOAD_PATHS = [
+  /^apps\/api\//,
+  /^(capabilities|apps\/help\/content)\//,
+  /^packages\/(shared|database)\//,
+  /^(package\.json|package-lock\.json|tsconfig\.base\.json)$/,
+  /^scripts\/ci\/(api-node-imports|api-node-load)\.mjs$/,
+  /^scripts\/ci-affected\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+/** @returns {boolean} true when any changed file is on the built-Node-API load path list */
+export function apiNodeLoadNeeded(files) {
+  return files.some(f => API_NODE_LOAD_PATHS.some(re => re.test(f)));
+}
 
 const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.editorconfig$)/;
 
@@ -323,7 +400,7 @@ function git(...args) {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
 }
 
-function formatOutputs(r, integration = { integration: false, paths: [] }) {
+function formatOutputs(r, integration = { integration: false, paths: [] }, files = []) {
   const lines = {
     code: String(r.code),
     all: String(r.all),
@@ -339,6 +416,9 @@ function formatOutputs(r, integration = { integration: false, paths: [] }) {
     affected: r.workspaces.join(' '),
     integration: String(integration.integration),
     integration_paths: integration.paths === 'all' ? 'all' : integration.paths.join(' '),
+    builder_e2e: String(builderE2eNeeded(files)),
+    tap_targets: String(tapTargetsNeeded(files)),
+    api_node_load: String(apiNodeLoadNeeded(files)),
   };
   return Object.entries(lines).map(([k, v]) => `${k}=${v}`);
 }
@@ -361,7 +441,7 @@ function main(argv) {
       files = git('diff', '--name-only', base, arg('head') ?? 'HEAD').split('\n');
     }
   }
-  const lines = formatOutputs(classify(files, loadWorkspaces()), integrationPlan(files));
+  const lines = formatOutputs(classify(files, loadWorkspaces()), integrationPlan(files), files);
   console.log(lines.join('\n'));
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
 }

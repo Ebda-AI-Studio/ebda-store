@@ -4,9 +4,12 @@ import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useT } from '@/i18n/useT';
+import { useLocale } from 'next-intl';
+import { productLabel } from '@/lib/product-label';
 import { ArrowStart, ArrowEnd } from '@/components/ArrowStart';
 import { useAuth } from '@/lib/auth';
 import { apiGet, apiPost } from '@/lib/api';
+import { useQueuedScan } from '@/hooks/useQueuedScan';
 import { formatPrice } from '@/lib/format';
 import { withNumerals } from '@ebda/shared';
 
@@ -16,6 +19,7 @@ import { Button } from '@/components/ui/Button';
 interface DeadstockProduct {
   id: string;
   name: string;
+  nameAr?: string | null;
   sku: string | null;
 }
 
@@ -60,6 +64,7 @@ function FlagCard({
   t: (k: string, p?: Record<string, string | number>) => string;
   tc: (k: string) => string;
 }) {
+  const locale = useLocale();
   const [running, setRunning] = useState(false);
   const [dismissing, setDismissing] = useState(false);
   const discountPct = Math.round(item.suggestedDiscountBps / 100);
@@ -82,7 +87,7 @@ function FlagCard({
     <div className="rounded-md border border-border bg-card p-4 space-y-3">
       {/* Header */}
       <div className="space-y-0.5">
-        <p className="font-medium text-sm">{item.product.name}</p>
+        <p className="font-medium text-sm">{productLabel(item.product, locale)}</p>
         {item.product.sku && (
           <p className="text-xs text-muted-foreground font-mono">{item.product.sku}</p>
         )}
@@ -160,14 +165,13 @@ export default function DeadstockPage() {
   const [meta, setMeta] = useState<ListMeta | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [rescanning, setRescanning] = useState(false);
   const [lastScanned, setLastScanned] = useState<string | null>(null);
   const [valueUnknownCount, setValueUnknownCount] = useState(0);
 
   const load = useCallback(
-    async (page = 1) => {
-      if (!storeId) return;
-      setLoading(true);
+    async (page = 1, silent = false): Promise<string | null> => {
+      if (!storeId) return null;
+      if (!silent) setLoading(true);
       const { data, error: apiError } = await apiGet<{
         data: DeadStockFlag[];
         meta: ListMeta;
@@ -175,8 +179,8 @@ export default function DeadstockPage() {
       }>(`/api/v1/stores/${storeId}/stock/deadstock-flags?status=open&page=${page}&perPage=20`);
       setLoading(false);
       if (apiError) {
-        setError(apiError.message);
-        return;
+        if (!silent) setError(apiError.message);
+        return null;
       }
       if (data) {
         setItems(data.data);
@@ -184,8 +188,10 @@ export default function DeadstockPage() {
         setValueUnknownCount(data.valueUnknownCount ?? 0);
         if (data.data.length > 0) {
           setLastScanned(data.data[0].scannedAt);
+          return data.data[0].scannedAt;
         }
       }
+      return null;
     },
     [storeId]
   );
@@ -214,16 +220,16 @@ export default function DeadstockPage() {
     }
   }
 
-  async function handleRescan() {
-    if (rescanning) return;
-    setRescanning(true);
-    await apiPost(`/api/v1/stores/${storeId}/stock/deadstock-scan/run-now`, {});
-    setRescanning(false);
-  }
+  const { running: rescanning, start: handleRescan } = useQueuedScan({
+    path: `/api/v1/stores/${storeId}/stock/deadstock-scan/run-now`,
+    reload: () => load(1, true),
+    currentStamp: lastScanned,
+    t,
+  });
 
   return (
     <AdminLayout title={t('title')}>
-      <div className="max-w-3xl space-y-6">
+      <div className="page-reading space-y-6">
         {/* Header bar */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="space-y-1">

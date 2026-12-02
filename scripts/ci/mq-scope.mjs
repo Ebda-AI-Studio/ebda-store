@@ -55,10 +55,30 @@ export function isDocsOnly(files) {
 }
 
 /**
+ * `builder` (CI-SCOPE-2): do the two Builder E2E shards need to run? They drive the admin builder and the storefront in a browser, so
+ * the answer is an ALLOW-LIST of what cannot move them, never a list of what can: false only when EVERY changed file is under
+ * apps/api, apps/marketing, apps/docs, apps/help or apps/status (or is a docs file), is not a rail (workflow, script, test, lockfile,
+ * any packages/, root config, migration, SQL), and is not an API file named for the builder / look / layout / theme / template /
+ * storefront / i18n path. The `ci:full` label and an empty diff are true. Independent of `heavy` and `marketing`.
+ */
+const BUILDER_FREE = /^(apps\/(api|marketing|docs|help|status)\/|docs\/|.*\.md$)/;
+const BUILDER_NAMED_API =
+  /^apps\/api\/.*(builder|look|layout|theme|template|storefront|i18n|locale)/i;
+const BUILDER_RAILS = /^(packages\/|.*\bmigrations?\/|.*\.sql$|.*prisma\/)/;
+export function builderNeeded({ files, labels = [] }) {
+  const changed = (files ?? []).filter(Boolean);
+  if (labels.includes('ci:full') || changed.length === 0) return true;
+  return changed.some(
+    f =>
+      !BUILDER_FREE.test(f) || RAILS.test(f) || BUILDER_RAILS.test(f) || BUILDER_NAMED_API.test(f)
+  );
+}
+
+/**
  * @param {{ files: string[], labels?: string[], workspaces?: any[] }} a
  * @returns {{ heavy: boolean, reason: string, docsOnly: boolean, marketing: boolean }}
  */
-export function decideScope({ files, labels = [], workspaces = loadWorkspaces() }) {
+function decideScopeBase({ files, labels = [], workspaces = loadWorkspaces() }) {
   const changed = (files ?? []).filter(Boolean);
   if (labels.includes('ci:full'))
     return { heavy: true, reason: 'ci:full label', docsOnly: false, marketing: true };
@@ -100,6 +120,48 @@ export function decideScope({ files, labels = [], workspaces = loadWorkspaces() 
   };
 }
 
+/**
+ * Files that decide the web / admin Worker bundle without living under apps/web or apps/admin: the startup budgets and their gate, the
+ * UTF-8 esbuild preload, the OpenNext generator + build scripts, the smoke, and the workflow that runs them.
+ */
+const WEB_ADMIN_RAILS =
+  /^(scripts\/ci\/(worker-startup-budget[^/]*|esbuild-utf8\.cjs|assert-utf8-bundle\.mjs|next-worker-smoke\.mjs|mq-scope\.mjs|merge-queue-gate\.mjs)|scripts\/cf-[^/]+|\.github\/(workflows\/ci\.yml|actions\/.*))$/;
+
+/**
+ * `web` / `admin` (MQ-WEB-DRYRUN-1): do the storefront and merchant-admin Worker dry-runs (absolute size ceilings + startup CPU relative to
+ * main) need to run on this merge group? Computed from the GROUP'S OWN DIFF, never from the tested-tree skip, and dependency-aware: a
+ * change in packages/shared, packages/ui, packages/database ... reaches web / admin through ci-affected's transitive-dependents walk.
+ * True on the `ci:full` label, an empty diff, classify's `all` (root config, global packages), apps/web (apps/admin) or anything either
+ * imports, and any budget / generator / gate file above. False only when every changed file is positively outside all of those.
+ * Two PRs that each fit but together do not are caught because the group is measured as a whole against main.
+ * @returns {{ web: boolean, admin: boolean }}
+ */
+export function webAdminNeeded({ files, labels = [], workspaces = loadWorkspaces() }) {
+  const changed = (files ?? []).filter(Boolean);
+  if (labels.includes('ci:full') || changed.length === 0) return { web: true, admin: true };
+  if (changed.some(f => WEB_ADMIN_RAILS.test(f))) return { web: true, admin: true };
+  const r = classify(changed, workspaces);
+  if (r.all) return { web: true, admin: true };
+  return { web: r.workspaces.includes('apps/web'), admin: r.workspaces.includes('apps/admin') };
+}
+
+/** The Worker apps the merge group's dry-run matrix runs (JSON for `fromJSON`). Empty = the job is skipped on purpose. */
+export function dryRunApps({ marketing, web, admin }) {
+  return [marketing && 'marketing', web && 'web', admin && 'admin'].filter(Boolean);
+}
+
+/** @returns {{ heavy: boolean, reason: string, docsOnly: boolean, marketing: boolean, builder: boolean, web: boolean, admin: boolean, dryRunApps: string[] }} */
+export function decideScope(a) {
+  const base = decideScopeBase(a);
+  const wa = webAdminNeeded(a);
+  return {
+    ...base,
+    builder: builderNeeded(a),
+    ...wa,
+    dryRunApps: dryRunApps({ marketing: base.marketing, ...wa }),
+  };
+}
+
 async function labelsOf(ref, repo, token) {
   const m = /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-/.exec(ref ?? '');
   if (!m) throw new Error(`cannot read the PR number from ${ref}`);
@@ -135,6 +197,10 @@ async function main() {
         reason: `event ${EVENT}: full lane rules apply`,
         docsOnly: false,
         marketing: true,
+        builder: true,
+        web: true,
+        admin: true,
+        dryRunApps: ['marketing', 'web', 'admin'],
       };
     else {
       if (!BASE_SHA || !HEAD_SHA) throw new Error('missing merge group shas');
@@ -143,15 +209,24 @@ async function main() {
       out = decideScope({ files, labels });
     }
   } catch (e) {
-    out = { heavy: true, reason: `fail closed: ${e.message}`, docsOnly: false, marketing: true };
+    out = {
+      heavy: true,
+      reason: `fail closed: ${e.message}`,
+      docsOnly: false,
+      marketing: true,
+      builder: true,
+      web: true,
+      admin: true,
+      dryRunApps: ['marketing', 'web', 'admin'],
+    };
   }
   console.log(
-    `mq-scope: heavy=${out.heavy} docs_only=${out.docsOnly} marketing=${out.marketing} (${out.reason})`
+    `mq-scope: heavy=${out.heavy} docs_only=${out.docsOnly} marketing=${out.marketing} builder=${out.builder} web=${out.web} admin=${out.admin} dry_run_apps=${JSON.stringify(out.dryRunApps)} (${out.reason})`
   );
   if (process.env.GITHUB_OUTPUT)
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `heavy=${out.heavy}\ndocs_only=${out.docsOnly}\nmarketing=${out.marketing}\n`
+      `heavy=${out.heavy}\ndocs_only=${out.docsOnly}\nmarketing=${out.marketing}\nbuilder=${out.builder}\nweb=${out.web}\nadmin=${out.admin}\ndry_run_apps=${JSON.stringify(out.dryRunApps)}\n`
     );
 }
 

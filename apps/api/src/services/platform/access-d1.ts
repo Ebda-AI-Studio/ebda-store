@@ -68,12 +68,14 @@ export interface GateStore {
   status: StoreStatus;
   billingSuspendedReason: string | null;
   createdAt: Date | null;
+  /** Set once a deletion retired the directory row (the data is retained, the store no longer resolves). */
+  deletedAt: Date | null;
 }
 
 /**
  * The whole access decision input in ONE D1 statement: the store row and, when `userId` is given, whether that user holds a
- * `store_staff` row for it. `null` = no such store (404). A soft-deleted store is NOT hidden here, exactly like the Postgres
- * gate (it filters on id only); `retireStoreDirectoryRow` marks deleted stores inactive.
+ * `store_staff` row for it. `null` = no such store (404). A soft-deleted store IS returned here with `deletedAt` set (callers
+ * decide: `requireStoreAccess` / `checkStoreAccess` answer 404 for it; `retireStoreDirectoryRow` marks deleted stores inactive).
  */
 export async function gateRead(
   storeId: string,
@@ -86,12 +88,13 @@ export async function gateRead(
     status: string;
     billing_suspended_reason: string | null;
     created_at: number | null;
+    deleted_at: number | null;
     staff_id: string | null;
   } | null;
   try {
     row = await raw()
       .prepare(
-        `SELECT s.id, s.owner_id, s.name, s.status, s.billing_suspended_reason, s.created_at, m.id AS staff_id
+        `SELECT s.id, s.owner_id, s.name, s.status, s.billing_suspended_reason, s.created_at, s.deleted_at, m.id AS staff_id
            FROM stores s
            LEFT JOIN store_staff m ON m.store_id = s.id AND m.user_id = ?2
           WHERE s.id = ?1`
@@ -112,6 +115,7 @@ export async function gateRead(
       status: row.status as StoreStatus,
       billingSuspendedReason: row.billing_suspended_reason,
       createdAt: row.created_at === null ? null : new Date(Number(row.created_at)),
+      deletedAt: row.deleted_at == null ? null : new Date(Number(row.deleted_at)),
     },
     isStaff: row.staff_id !== null,
   };

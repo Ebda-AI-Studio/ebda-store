@@ -53,7 +53,11 @@ export default defineConfig({
       env: { MOCK_API_PORT: String(API_PORT) },
     },
     {
-      command: `npx next dev -p ${ADMIN_PORT}`,
+      // BUILDER_E2E_BUILT=1: serve an already built admin (`npm run build -w @ebda/admin` with the same NEXT_PUBLIC_API_URL) instead of
+      // `next dev`, so a layout spec is measured on the production bundle.
+      command: process.env.BUILDER_E2E_BUILT
+        ? `npx next start -p ${ADMIN_PORT}`
+        : `npx next dev -p ${ADMIN_PORT}`,
       cwd: 'apps/admin',
       port: ADMIN_PORT,
       timeout: 240_000,

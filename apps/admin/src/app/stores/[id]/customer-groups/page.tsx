@@ -8,6 +8,7 @@
  * targeting and group-scoped pricing, so a feature gate here would gate those.
  */
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -69,6 +70,7 @@ export default function CustomerGroupsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<CustomerGroup | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  useInlineFormGuard(showModal, form, editing?.id ?? null);
 
   const fetchGroups = useCallback(async () => {
     try {
@@ -90,9 +92,8 @@ export default function CustomerGroupsPage() {
 
   const openCreate = () => {
     setEditing(null);
-    // First group in an empty store becomes the default — a store with no
-    // default has nowhere to put new customers.
-    setForm({ ...EMPTY_FORM, isDefault: groups.length === 0 });
+    // QA-107: never pre-ticked. A default group auto-enrols EVERY new customer (maybe at a discount); the merchant opts in.
+    setForm({ ...EMPTY_FORM });
     setShowModal(true);
   };
 
@@ -239,7 +240,7 @@ export default function CustomerGroupsPage() {
         </Button>
       }
     >
-      <div className="mx-auto max-w-4xl px-4 py-6">
+      <div className="mx-auto page-reading px-4 py-6">
         {error && (
           <div
             role="alert"

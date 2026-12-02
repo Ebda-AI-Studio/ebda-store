@@ -25,13 +25,6 @@ export const LEGAL_UPDATED = LEGAL_DOC_KEYS.map(
 
 export type { ContactFormCopy };
 
-/** A payment or shipping provider; `logo` is a file in public/logos/ (none = our own icon). */
-export interface Provider {
-  name: string;
-  logo?: string;
-  icon?: 'cash' | 'truck';
-}
-
 export interface StoryStep {
   t: string;
   d: string;
@@ -70,7 +63,7 @@ export interface Model3dCopy {
   load: string;
   qr: { title: string; hint: string; alt: string };
   footnote: string;
-  verticals: Record<'qamar' | 'souq' | 'lamma' | 'jasmine' | 'dahab', Model3dVertical>;
+  verticals: Record<'qamar' | 'lamma' | 'jasmine' | 'dahab', Model3dVertical>;
 }
 
 /** The three hero features of the features section, each with a visual. */
@@ -158,6 +151,11 @@ export interface Copy {
     /** Ruling POSITION-1: the eliminated monthly cost, from lib/positioning.ts. */
     saving: string;
     cta: string;
+    /** Three facts in a hairline strip under the hero button: zero commission first (designer M1, design v2). */
+    facts: { n: string; l: string }[];
+    /** The hero storefront crop: alt text. */
+    /** The label of the payment + shipping logo strip under the hero. */
+    stripLabel: string;
   };
   /** The /credits page (Ruling MKT-12): attribution for the third-party 3D models and the illustrative photos. */
   creditsPage: {
@@ -212,6 +210,7 @@ export interface Copy {
     emailP: string;
     whatsappH: string;
     whatsappP: string;
+    socialH: string;
     helpH: string;
     helpP: string;
     helpLink: string;
@@ -244,16 +243,6 @@ export interface Copy {
     hero: HeroFeatures;
     /** The rest of the features: a compact list. */
     items: { t: string; d: string }[];
-  };
-  providers: {
-    title: string;
-    payLabel: string;
-    pay: Provider[];
-    shipLabel: string;
-    ship: Provider[];
-    activation: string;
-    ask: string;
-    askLink: string;
   };
   pricing: {
     title: string;
@@ -325,10 +314,16 @@ export const COPY: Record<Locale, Copy> = {
       about: 'عن الستوديو',
     },
     hero: {
-      h1: 'ابدأ متجرك أونلاين في دقايق.',
+      h1: 'افتح متجرك أونلاين في دقايق، بصفر عمولة.',
       sub: `${PN.nameAr} بيديك لينك باسمك، ومنتجاتك، وطلباتك. كله من موبايلك.`,
       saving: heroSavingAr(PN.nameAr),
       cta: 'افتح متجرك',
+      facts: [
+        { n: '0%', l: 'عمولة على طلباتك' },
+        { n: '14', l: 'يوم ببلاش' },
+        { n: 'مصري', l: 'دفع وشحن' },
+      ],
+      stripLabel: 'بتبيع وبتقبض وبتشحن بشركات مصرية',
     },
     model3d: {
       title: 'خلّي عميلك يقلّب المنتج بإيده.',
@@ -361,16 +356,6 @@ export const COPY: Record<Locale, Copy> = {
           },
           alt: 'موديل 3D لكوتشي رياضي، اسحب عشان تلفّه',
           variants: { midnight: 'أزرق', beach: 'وردي', street: 'أسود' },
-        },
-        souq: {
-          name: 'سوق',
-          kind: 'تجزئة وهدايا',
-          product: {
-            name: 'فانوس نحاس مشغول',
-            price: 890,
-            desc: 'نحاس مشغول بإيد صنايعي، بينوّر الأوضة من غير ما يزحمها.',
-          },
-          alt: 'موديل 3D لفانوس نحاس، اسحب عشان تلفّه',
         },
         lamma: {
           name: 'لمّة',
@@ -562,28 +547,6 @@ export const COPY: Record<Locale, Copy> = {
         { t: 'عربي وإنجليزي', d: 'متجرك ولوحة التحكم بالعربي من الأساس، ومعاهم إنجليزي.' },
       ],
     },
-    providers: {
-      title: 'الدفع والشحن، زي ما عملاءك متعودين.',
-      payLabel: 'الدفع',
-      pay: [
-        { name: 'الدفع عند الاستلام', icon: 'cash' },
-        { name: 'إنستاباي', logo: 'instapay' },
-        { name: 'Paymob', logo: 'paymob' },
-        { name: 'Kashier', logo: 'kashier' },
-        { name: 'FawryPay', logo: 'fawrypay' },
-      ],
-      shipLabel: 'الشحن',
-      ship: [
-        { name: 'Bosta', logo: 'bosta' },
-        { name: 'ShipBlu', logo: 'shipblu' },
-        { name: 'Mylerz', logo: 'mylerz' },
-        { name: 'Aramex', logo: 'aramex' },
-        { name: 'توصيل بنفسك', icon: 'truck' },
-      ],
-      activation: 'بتربط أي خدمة بحسابك إنت، وبنتأكد منها أول ما تحفظ.',
-      ask: 'محتاج شركة تانية؟',
-      askLink: 'قولّنا',
-    },
     pricing: {
       title: 'باقة على قد متجرك.',
       lead: 'جرّب باقة النمو 14 يوم ببلاش، ومن غير عمولة على طلباتك.',
@@ -684,6 +647,7 @@ export const COPY: Record<Locale, Copy> = {
       emailP: 'للأسئلة والاستفسارات والشراكات.',
       whatsappH: 'واتساب',
       whatsappP: 'لأسئلة قبل ما تبدأ متجرك.',
+      socialH: 'تابعنا',
       helpH: 'محتاج مساعدة في متجرك؟',
       helpP: 'الإجابات المكتوبة وحالة الخدمة أسرع من أي رد.',
       helpLink: 'مركز المساعدة',
@@ -754,10 +718,16 @@ export const COPY: Record<Locale, Copy> = {
       about: 'About the studio',
     },
     hero: {
-      h1: 'Open your online store in minutes.',
+      h1: 'Open your store in minutes, at zero commission.',
       sub: `${PN.nameEn} gives you your own link, products and orders. All from your phone.`,
       saving: heroSavingEn(),
       cta: 'Open your store',
+      facts: [
+        { n: '0%', l: 'commission on your orders' },
+        { n: '14', l: 'days free' },
+        { n: 'Egyptian', l: 'payments and shipping' },
+      ],
+      stripLabel: 'Sell, get paid and ship with Egyptian companies',
     },
     model3d: {
       title: 'Let shoppers turn it in their hands.',
@@ -790,16 +760,6 @@ export const COPY: Record<Locale, Copy> = {
           },
           alt: '3D model of a sneaker; drag to turn it',
           variants: { midnight: 'Blue', beach: 'Rose', street: 'Black' },
-        },
-        souq: {
-          name: 'Souq',
-          kind: 'Retail and gifts',
-          product: {
-            name: 'Worked brass lantern',
-            price: 890,
-            desc: 'Hand-worked brass that lights a room without crowding it.',
-          },
-          alt: '3D model of a brass lantern; drag to turn it',
         },
         lamma: {
           name: 'Lamma',
@@ -999,28 +959,6 @@ export const COPY: Record<Locale, Copy> = {
         },
       ],
     },
-    providers: {
-      title: 'Payment and shipping, the way your customers expect.',
-      payLabel: 'Payment',
-      pay: [
-        { name: 'Cash on delivery', icon: 'cash' },
-        { name: 'InstaPay', logo: 'instapay' },
-        { name: 'Paymob', logo: 'paymob' },
-        { name: 'Kashier', logo: 'kashier' },
-        { name: 'FawryPay', logo: 'fawrypay' },
-      ],
-      shipLabel: 'Shipping',
-      ship: [
-        { name: 'Bosta', logo: 'bosta' },
-        { name: 'ShipBlu', logo: 'shipblu' },
-        { name: 'Mylerz', logo: 'mylerz' },
-        { name: 'Aramex', logo: 'aramex' },
-        { name: 'Your own delivery', icon: 'truck' },
-      ],
-      activation: 'Connect any service with your own account; we check it the moment you save.',
-      ask: 'Need another provider?',
-      askLink: 'Tell us',
-    },
     pricing: {
       title: 'A plan that fits your store.',
       lead: 'Try Growth free for 14 days. No commission on your orders.',
@@ -1125,6 +1063,7 @@ export const COPY: Record<Locale, Copy> = {
       emailP: 'Questions, enquiries and partnerships.',
       whatsappH: 'WhatsApp',
       whatsappP: 'Questions before you start your store.',
+      socialH: 'Follow us',
       helpH: 'Need help with your store?',
       helpP: 'The written answers and the service status are faster than any reply.',
       helpLink: 'Help centre',

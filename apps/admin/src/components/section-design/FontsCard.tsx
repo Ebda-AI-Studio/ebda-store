@@ -6,6 +6,7 @@
  * form page builder and the visual editor's theme pane; the CALLER decides where the list is kept
  * (the editor keeps it in the draft document, Ruling VE-4).
  */
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { Button } from '@/components/ui/Button';
 import { fieldControlClasses } from '../ui/Field';
 import { useState } from 'react';
@@ -49,6 +50,8 @@ export function FontsCard({
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  useInlineFormGuard(showAdd, { family, url });
+  useInlineFormGuard(showUpload, { uploadFamily, file: uploadFile?.name ?? null });
 
   function addGoogle() {
     const trimmedFamily = family.trim();

@@ -39,6 +39,13 @@ export interface GoldState {
   /** Set when the pending rates are a feed disagreement the owner decides. */
   disagreement: GoldDisagreement | null;
   feedAvailable: boolean;
+  /** Server-computed «manual rate expires in X h» (absent on an older API). */
+  expiry?: {
+    manual: boolean;
+    expiresInMinutes: number | null;
+    warn: boolean;
+    warnBeforeMinutes: number;
+  };
 }
 export interface HistoryItem {
   id: string;

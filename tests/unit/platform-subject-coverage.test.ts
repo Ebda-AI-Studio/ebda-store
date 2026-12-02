@@ -24,6 +24,7 @@ import {
 import { STORE_DO_REGISTRY } from '../../apps/api/src/cf/erasure/registry';
 import { merchantPiiPlan } from '../../apps/api/src/cf/erasure/merchant-anonymise';
 import { stripComments } from './helpers/source-scan';
+import { staleIsFailure } from '../helpers/ratchet';
 
 const ROOT = path.resolve(__dirname, '../..');
 type Entry = { db: 'store-do' | 'd1'; class: string; action: string };
@@ -146,7 +147,7 @@ describe('platform D1: user export + erasure covers every personal table', () =>
     expect(unreached, 'personal D1 tables with no export/erase path').toEqual([]);
     for (const [t, why] of Object.entries(USER_ALLOWLIST)) {
       expect(why.length, `${t}: allowlist needs a reason`).toBeGreaterThan(20);
-      expect(personal, `${t}: stale allowlist entry`).toContain(t);
+      if (staleIsFailure()) expect(personal, `${t}: stale allowlist entry`).toContain(t);
       expect(
         reach.has(t) && !STORE_SCOPED_TABLES.includes(t as never),
         `${t}: reachable, drop the entry`

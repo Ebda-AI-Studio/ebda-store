@@ -216,7 +216,7 @@ export const PAGES: PageEntry[] = [
     feature: 'payment_abandonment',
     syn: { en: 'failed payment abandoned checkout', ar: 'دفع فاشل تخلي' },
   }),
-  page('/lifecycle-emails', `${HUB}.lifecycleEmails`, 'staff', {
+  page('/lifecycle-emails', `${HUB}.lifecycleEmails`, 'owner', {
     syn: {
       en: 'setup emails onboarding trial reminder referral unsubscribe',
       ar: 'رسائل البداية التجربة تذكير إلغاء اشتراك',
@@ -295,6 +295,12 @@ export const PAGES: PageEntry[] = [
   }),
   page('/finance/bank-reconciliation', 'finance.bankRec.title', 'owner', {
     syn: { en: 'bank statement match', ar: 'كشف بنك مطابقة' },
+  }),
+  page('/finance/payouts/new', 'finance.payout.title', 'owner', {
+    syn: {
+      en: 'payout gateway fee cod remittance transfer',
+      ar: 'تحويل مستحقات رسوم البوابة تحصيل',
+    },
   }),
   page('/finance/bank-reconciliation/import', 'finance.bankRec.import.title', 'owner', {
     syn: { en: 'upload bank statement csv', ar: 'رفع كشف بنك' },
@@ -481,6 +487,12 @@ export const PAGES: PageEntry[] = [
     syn: {
       en: 'plan subscription upgrade invoice usage limits',
       ar: 'باقة اشتراك ترقية فاتورة استخدام حدود',
+    },
+  }),
+  page('/billing/addons', 'addons.title', 'owner', {
+    syn: {
+      en: 'add-on addons buy feature widget wallet ai requests pack top up quota',
+      ar: 'اضافة اضافات شراء ميزة زر عائم محفظة طلبات ذكاء اصطناعي باقة زيادة',
     },
   }),
   page('/staff', 'staff.page.title', 'owner', {

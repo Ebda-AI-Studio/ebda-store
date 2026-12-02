@@ -7,6 +7,7 @@ import { nodeSyncSql } from './node-sync-sql';
 import { ensureMoneyOpsSchema, MONEY_OP_NAMES, runMoneyOp } from '../src/do/money-ops';
 import { ensurePaymentSchema, createPayment } from '../src/do/payments';
 import { MoneyError } from '../src/do/sync-sql';
+import { redeemPoints } from '../src/do/loyalty';
 
 const S = 's1';
 function rig(stock = 10) {
@@ -470,5 +471,276 @@ describe('cancel onlyFrom: a COD refusal never cancels a shipped order (Fixes #6
   it('an unknown order is refused; without onlyFrom the cancel is unchanged', () => {
     const r = rig();
     expect(r.code('cancel', { orderId: 'missing', onlyFrom: ['pending'] })).toBe('ORDER_NOT_FOUND');
+  });
+});
+
+describe('cancel codOnly: the shopper cancel decides "every payment is COD and none captured" in the DO section (Ruling T01-CANCEL-1)', () => {
+  const SHOPPER = { onlyFrom: ['pending'], unpaidOnly: true, codOnly: true };
+  const withPayment = (
+    r: ReturnType<typeof rig>,
+    orderId: string,
+    provider: string,
+    status: string
+  ) => {
+    r.raw.prepare(`DELETE FROM payments WHERE order_id = ?`).run(orderId);
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, status, amount) VALUES (?, ?, ?, ?, 1500)`
+      )
+      .run(`p-${provider}-${status}`, orderId, provider, status);
+  };
+  const placed = (r: ReturnType<typeof rig>) =>
+    r.op('createOrder', r.order({ lines: [{ productId: 'sku', quantity: 2 }] }));
+  const statusOf = (r: ReturnType<typeof rig>, id: string) =>
+    (r.raw.prepare(`SELECT status FROM orders WHERE id = ?`).get(id) as { status: string }).status;
+
+  it('a COD-only pending order is cancelled; stock, coupon and wallet come back EXACTLY once and a second cancel changes nothing', () => {
+    const r = rig();
+    r.raw.exec(
+      `INSERT INTO customers (id, store_id, first_name, last_name, user_id) VALUES ('crm-cust', 's1', 'A', 'B', 'cust');
+       INSERT INTO customer_wallets (id, store_id, customer_id, balance) VALUES ('w1', 's1', 'cust', 4000);
+       INSERT INTO coupons (id, store_id, code, name, type, value, usage_limit, scope_product_ids, scope_category_ids) VALUES ('c', 's1', 'ONE', 'x', 'fixed', 100, 5, '[]', '[]')`
+    );
+    const o = r.op(
+      'createOrder',
+      r.order({
+        customerId: 'cust',
+        walletAmount: 1400,
+        couponCode: 'ONE',
+        lines: [{ productId: 'sku', quantity: 2 }],
+      })
+    );
+    withPayment(r, o.orderId, 'cod', 'cod_pending');
+    expect(r.n(`SELECT inventory n FROM products`)).toBe(8);
+    expect(r.n(`SELECT usage_count n FROM coupons`)).toBe(1);
+    expect(r.n(`SELECT balance n FROM customer_wallets`)).toBe(2600);
+
+    expect(r.op('cancel', { orderId: o.orderId, ...SHOPPER })).toMatchObject({
+      status: 'cancelled',
+      replayed: false,
+    });
+    const after = () => [
+      r.n(`SELECT inventory n FROM products`),
+      r.n(`SELECT usage_count n FROM coupons`),
+      r.n(`SELECT balance n FROM customer_wallets`),
+      r.n(`SELECT count(*) n FROM wallet_transactions`),
+    ];
+    const once = after();
+    expect(once.slice(0, 3)).toEqual([10, 0, 4000]);
+    // the second call (no key, the way a double tap arrives): the order is no longer pending, so nothing is reversed again
+    r.op('cancel', { orderId: o.orderId, ...SHOPPER });
+    expect(after()).toEqual(once);
+  });
+
+  it('a pending NON-COD payment row (a gateway link created after the service read) blocks the cancel: 409 ORDER_NOT_CANCELLABLE, order and stock untouched', () => {
+    const r = rig();
+    const o = placed(r);
+    withPayment(r, o.orderId, 'paymob', 'pending');
+    expect(r.code('cancel', { orderId: o.orderId, ...SHOPPER })).toBe('ORDER_NOT_CANCELLABLE');
+    expect(statusOf(r, o.orderId)).toBe('pending');
+    expect(r.n(`SELECT inventory n FROM products`)).toBe(8);
+  });
+
+  it('a COD order with a COD row in COMPLETED is paid: 409 ORDER_ALREADY_PAID, untouched', () => {
+    const r = rig();
+    const o = placed(r);
+    withPayment(r, o.orderId, 'cod', 'completed');
+    expect(r.code('cancel', { orderId: o.orderId, ...SHOPPER })).toBe('ORDER_ALREADY_PAID');
+    expect(statusOf(r, o.orderId)).toBe('pending');
+  });
+
+  it('an order with no payment row at all is not a COD order: refused, untouched', () => {
+    const r = rig();
+    const o = placed(r);
+    r.raw.prepare(`DELETE FROM payments WHERE order_id = ?`).run(o.orderId);
+    expect(r.code('cancel', { orderId: o.orderId, ...SHOPPER })).toBe('ORDER_NOT_CANCELLABLE');
+    expect(statusOf(r, o.orderId)).toBe('pending');
+  });
+
+  const withShipment = (r: ReturnType<typeof rig>, orderId: string, status: string) =>
+    r.raw
+      .prepare(
+        `INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES (?, 's1', ?, 'bosta', 'T1', ?, 0, '{}', '{}')`
+      )
+      .run(`sh-${status}`, orderId, status);
+
+  it.each([
+    'created',
+    'picked_up',
+    'in_transit',
+    'out_for_delivery',
+    'delivered',
+    'returned',
+    'failed',
+  ])(
+    'a pending COD order with a %s shipment is NOT cancellable by the shopper (a live parcel / paid label): 409, nothing restocked',
+    status => {
+      const r = rig();
+      const o = placed(r);
+      withPayment(r, o.orderId, 'cod', 'cod_pending');
+      withShipment(r, o.orderId, status);
+      expect(r.code('cancel', { orderId: o.orderId, ...SHOPPER })).toBe('ORDER_NOT_CANCELLABLE');
+      expect(statusOf(r, o.orderId)).toBe('pending');
+      expect(r.n(`SELECT inventory n FROM products`)).toBe(8);
+    }
+  );
+
+  it.each(['cancelled', 'creation_failed'])(
+    'a %s shipment (never became a live parcel) does not block the shopper cancel',
+    status => {
+      const r = rig();
+      const o = placed(r);
+      withPayment(r, o.orderId, 'cod', 'cod_pending');
+      withShipment(r, o.orderId, status);
+      expect(r.op('cancel', { orderId: o.orderId, ...SHOPPER })).toMatchObject({
+        status: 'cancelled',
+      });
+      expect(r.n(`SELECT inventory n FROM products`)).toBe(10);
+    }
+  );
+
+  it('loyalty points redeemed on the order come back exactly once on a shopper cancel, and a merchant cancel afterwards reverses nothing a second time (wallet, stock, coupon, points)', () => {
+    const r = rig();
+    r.raw.exec(
+      `INSERT INTO customers (id, store_id, first_name, last_name, user_id) VALUES ('crm-cust', 's1', 'A', 'B', 'cust');
+       INSERT INTO customer_wallets (id, store_id, customer_id, balance) VALUES ('w1', 's1', 'cust', 4000);
+       INSERT INTO loyalty_points (id, store_id, customer_id, points, total_earned) VALUES ('lp', 's1', 'cust', 1000, 1000);
+       INSERT OR REPLACE INTO store_config (store_id, loyalty_enabled, loyalty_settings) VALUES ('s1', 1, '{}');
+       INSERT INTO coupons (id, store_id, code, name, type, value, usage_limit, scope_product_ids, scope_category_ids) VALUES ('c', 's1', 'ONE', 'x', 'fixed', 100, 5, '[]', '[]')`
+    );
+    const o = r.op(
+      'createOrder',
+      r.order({
+        customerId: 'cust',
+        walletAmount: 1000,
+        couponCode: 'ONE',
+        lines: [{ productId: 'sku', quantity: 2 }],
+      })
+    );
+    withPayment(r, o.orderId, 'cod', 'cod_pending');
+    redeemPoints(r.db, {
+      storeId: 's1',
+      customerId: 'cust',
+      orderId: o.orderId,
+      points: 600,
+      featureEnabled: true,
+    });
+    const pts = () => r.n(`SELECT points n FROM loyalty_points WHERE id = 'lp'`);
+    expect(pts()).toBe(400);
+    r.op('cancel', { orderId: o.orderId, ...SHOPPER });
+    const snap = () => [
+      pts(),
+      r.n(`SELECT balance n FROM customer_wallets`),
+      r.n(`SELECT inventory n FROM products`),
+      r.n(`SELECT usage_count n FROM coupons`),
+      r.n(`SELECT count(*) n FROM wallet_transactions`),
+      r.n(`SELECT count(*) n FROM loyalty_transactions`),
+    ];
+    const once = snap();
+    expect(once.slice(0, 4)).toEqual([1000, 4000, 10, 0]);
+    // the merchant cancels the same order afterwards (a double action): nothing is credited or restocked a second time
+    r.op('cancel', { orderId: o.orderId });
+    r.op('cancel', { orderId: o.orderId, ...SHOPPER });
+    expect(snap()).toEqual(once);
+  });
+
+  it('the auto-cancel sweep (unpaidOnly without codOnly) still cancels an order that has a pending gateway row', () => {
+    const r = rig();
+    const o = placed(r);
+    withPayment(r, o.orderId, 'paymob', 'pending');
+    expect(r.op('cancel', { orderId: o.orderId, unpaidOnly: true })).toMatchObject({
+      status: 'cancelled',
+    });
+  });
+});
+
+describe('admin manual order shipping on the DO (Ruling T01-SHIP-1): a failed lookup is refused, a normal 0 still sells', () => {
+  const admin = (over: Record<string, unknown> = {}) => ({
+    lines: [{ productId: 'sku', quantity: 1 }],
+    shippingAddress: { firstName: 'A', lastName: 'B', phone: '01012345678', city: 'Cairo' },
+    actorId: 'admin',
+    actorRole: 'store_admin',
+    ...over,
+  });
+  const shippingOf = (r: ReturnType<typeof rig>, id: string) =>
+    r.n(`SELECT shipping n FROM orders WHERE id = '${id}'`);
+  const corruptZone = (r: ReturnType<typeof rig>) =>
+    r.raw.exec(
+      `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', 's1', 'Cairo', '[1,2]', 5000)`
+    );
+
+  it('no shipping rates configured: the order is created with 0 shipping (a store without rates keeps selling)', () => {
+    const r = rig();
+    const o = r.op('createAdminOrder', admin());
+    expect(shippingOf(r, o.orderId)).toBe(0);
+  });
+
+  it('a configured zone prices it, and its free threshold gives a normal 0', () => {
+    const r = rig();
+    r.raw.exec(
+      `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee, free_shipping_threshold) VALUES ('z', 's1', 'Cairo', '["cairo"]', 5000, 1500)`
+    );
+    // sku is 1500 each: one unit reaches the free threshold, a fee applies below it
+    expect(shippingOf(r, r.op('createAdminOrder', admin()).orderId)).toBe(0);
+    r.raw.exec(`UPDATE shipping_zones SET free_shipping_threshold = 999999 WHERE id = 'z'`);
+    expect(shippingOf(r, r.op('createAdminOrder', admin()).orderId)).toBe(5000);
+  });
+
+  it('a corrupt zone row REFUSES the order (503 SHIPPING_UNAVAILABLE) and writes nothing (no order, no stock taken)', () => {
+    const r = rig();
+    corruptZone(r);
+    const before = r.n(`SELECT count(*) n FROM orders`);
+    expect(r.code('createAdminOrder', admin())).toBe('SHIPPING_UNAVAILABLE');
+    expect(r.n(`SELECT count(*) n FROM orders`)).toBe(before);
+    expect(r.n(`SELECT inventory n FROM products`)).toBe(10);
+  });
+
+  it('an over-long area is refused the same way', () => {
+    const r = rig();
+    expect(
+      r.code(
+        'createAdminOrder',
+        admin({
+          shippingAddress: {
+            firstName: 'A',
+            lastName: 'B',
+            phone: '01012345678',
+            city: 'x'.repeat(300),
+          },
+        })
+      )
+    ).toBe('SHIPPING_UNAVAILABLE');
+  });
+
+  it('an explicit shippingOverride does not need the lookup: it is booked even over a corrupt zone', () => {
+    const r = rig();
+    corruptZone(r);
+    const o = r.op('createAdminOrder', admin({ shippingOverride: 2500 }));
+    expect(shippingOf(r, o.orderId)).toBe(2500);
+  });
+});
+
+describe('DO storefront checkout shipping failure (Ruling T01-SHIP-1b)', () => {
+  const buyer = (city: string) => ({
+    lines: [{ productId: 'sku', quantity: 1 }],
+    shippingAddress: { name: 'A', phone: '01012345678', city },
+  });
+  it('a corrupt zone row refuses checkout with the retryable SHIPPING_UNAVAILABLE (503) and writes nothing', () => {
+    const r = rig();
+    r.raw.exec(
+      `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', 's1', 'Cairo', '[1,2]', 5000)`
+    );
+    expect(r.code('createOrder', buyer('Cairo'))).toBe('SHIPPING_UNAVAILABLE');
+    expect(r.n(`SELECT count(*) n FROM orders`)).toBe(0);
+    expect(r.n(`SELECT inventory n FROM products`)).toBe(10);
+  });
+  it('bad buyer input (an over-long area) stays INVALID_INPUT, not SHIPPING_UNAVAILABLE', () => {
+    const r = rig();
+    expect(r.code('createOrder', buyer('x'.repeat(300)))).toBe('INVALID_INPUT');
+  });
+  it('a store with no rates still sells at 0 shipping', () => {
+    const r = rig();
+    const o = r.op('createOrder', buyer('Cairo'));
+    expect(r.n(`SELECT shipping n FROM orders WHERE id = '${o.orderId}'`)).toBe(0);
   });
 });

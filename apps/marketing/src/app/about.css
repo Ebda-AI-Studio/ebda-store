@@ -1,6 +1,6 @@
-/* The About page (studio page): the studio's quiet light art language. One medallion per section (public/motifs, no
-   calligraphy, no arch: those belong to the home), a gold hairline under each heading, the footer band below. Section
-   labels are 19px, body 17px, as on the studio home. Logical properties: the same layout in Arabic RTL and English LTR. */
+/* The About page (studio page): plain light sections with a hairline between them and a gold hairline under each heading
+   (Ruling BRAND-TECH-1, no ornament). Section labels are 19px, body 17px, as on the studio home. Logical properties: the same
+   layout in Arabic RTL and English LTR. */
 .ab-hero {
   padding-block: clamp(48px, 8vw, 104px) clamp(32px, 5vw, 64px);
 }
@@ -32,25 +32,6 @@ html[lang='en'] .ab-eyebrow {
   border-top: 1px solid var(--line);
   padding-block: clamp(56px, 8vw, 96px) clamp(40px, 6vw, 72px);
   font-size: 1.0625rem;
-}
-.ab-sec::before {
-  content: '';
-  position: absolute;
-  inset-block-start: -22px;
-  left: 50%;
-  width: 44px;
-  height: 44px;
-  transform: translateX(-50%);
-  background: var(--ab-medal) center / contain no-repeat;
-}
-.ab-m8 {
-  --ab-medal: url(/motifs/m8.svg);
-}
-.ab-mr {
-  --ab-medal: url(/motifs/mr.svg);
-}
-.ab-mq {
-  --ab-medal: url(/motifs/mq.svg);
 }
 .ab-h2 {
   margin: 0 0 28px;
@@ -129,93 +110,6 @@ html[dir='rtl'] .ab-h2::after {
 .ab-legal {
   padding-block: 32px;
   border-top: 1px solid var(--line);
-}
-
-/* the office block (BRAND.office): address, map link, how we meet. Used on About, Contact and the legal notice. */
-.office address {
-  font-style: normal;
-  line-height: 1.8;
-  margin-bottom: 8px;
-}
-.office h3 {
-  margin: 0 0 8px;
-  font-size: 1.0625rem;
-}
-
-/* services grid (BRAND.services): the studio home and About. One small motif per card; benefit lines only. */
-.svc-grid {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 20px;
-  grid-template-columns: 1fr;
-}
-/* three categories: one column, then three equal columns (never a two-plus-one orphan row) */
-@media (min-width: 1100px) {
-  .svc-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-.svc {
-  padding: 24px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.svc::before {
-  content: '';
-  display: block;
-  width: 36px;
-  height: 36px;
-  margin-bottom: 14px;
-  background: var(--svc-motif) center / contain no-repeat;
-}
-.svc-m8 {
-  --svc-motif: url(/motifs/m8.svg);
-}
-.svc-mr {
-  --svc-motif: url(/motifs/mr.svg);
-}
-.svc-mq {
-  --svc-motif: url(/motifs/mq.svg);
-}
-.svc h3 {
-  margin: 0 0 8px;
-  font-size: 1.25rem;
-}
-.svc p {
-  margin: 0;
-  font-size: 1.0625rem;
-  line-height: 1.8;
-  color: var(--muted);
-}
-
-/* the sub-items of a service category: quiet gold-ruled list under the benefit line */
-.svc-items {
-  list-style: none;
-  margin: 16px 0 0;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--line);
-  display: grid;
-  gap: 6px;
-}
-.svc-items li {
-  position: relative;
-  padding-inline-start: 16px;
-  font-size: 0.9375rem;
-  line-height: 1.6;
-  color: var(--fg);
-}
-.svc-items li::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: 0;
-  top: 0.62em;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--gold);
 }
 /* /en only: the gloss after the Arabic «ابدأ.» (C17), quieter than the word itself */
 .ab-close-gloss {

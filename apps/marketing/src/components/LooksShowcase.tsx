@@ -63,7 +63,17 @@ export function LooksShowcase({
       { rootMargin: '600px 0px' }
     );
     io.observe(el);
-    return () => io.disconnect();
+    // The template's webfont used to start loading when the section came within 600px, i.e. at the end of the /store story scroll: the swap re-laid
+    // out every phone mid-scroll (a 50ms frame and a text layout shift at 4x CPU). The section is off-screen and content-visibility:auto then, so
+    // fetch the font at idle instead and the swap costs nothing the visitor can see.
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+    const idle = w.requestIdleCallback
+      ? w.requestIdleCallback(() => setSeen(true))
+      : window.setTimeout(() => setSeen(true), 1500);
+    return () => {
+      io.disconnect();
+      if (!w.requestIdleCallback) window.clearTimeout(idle);
+    };
   }, []);
   useEffect(() => {
     if (seen) ensureLookFont(active);

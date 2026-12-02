@@ -1,0 +1,66 @@
+name: Apply media bucket CORS to Cloudflare
+# The CORS rule of the public bucket ebda-media (media.ebda.app) lives in infra/r2/ebda-media.cors.json and is applied HERE, on a main push
+# that touches it (or by hand via workflow_dispatch). The bucket is a bare R2 custom domain, so a merchant custom domain or <slug>.myebda.com
+# can only be served by this static rule ("*", GET/HEAD, no credentials; the objects are public and fetched without credentials).
+# WHAT IT CAN WRITE: the CORS configuration of bucket ebda-media (CLOUDFLARE_API_TOKEN, the production deploy credential the other cf-* workflows
+# use). If that token lacks R2 bucket-settings write the step fails loudly: run scripts/ops/r2-cors-cf.sh --apply once by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/r2/ebda-media.cors.json'
+      - '.github/workflows/cf-media-cors.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ebda-media-cors-production
+  cancel-in-progress: false
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+
+jobs:
+  apply:
+    name: Set bucket CORS and verify it from a merchant custom domain
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    timeout-minutes: 10
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Require deployment credentials
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - name: Install the pinned wrangler
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Deploy bucket CORS (ebda-media)
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          node_modules/.bin/wrangler r2 bucket cors set ebda-media --file infra/r2/ebda-media.cors.json
+      - name: Verify CORS from a merchant custom domain (fails if the header is missing)
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          # platform/instapay-qr.jpg is the stable public object under media.ebda.app (EBDA_INSTAPAY_QR_URL)
+          url=https://media.ebda.app/platform/instapay-qr.jpg
+          for origin in https://ameliaaurum.com https://amelia.myebda.com; do
+            ok=0
+            for i in 1 2 3 4 5 6; do
+              acao=$(curl -sI -H "Origin: $origin" -H "Range: bytes=0-99" "$url" | tr -d '\r' | awk 'tolower($1)=="access-control-allow-origin:"{print $2}')
+              if [ -n "$acao" ]; then ok=1; break; fi
+              sleep 10
+            done
+            test "$ok" = 1 || { echo "::error::no access-control-allow-origin for $origin on $url"; exit 1; }
+            echo "$origin -> access-control-allow-origin: $acao"
+          done

@@ -23,6 +23,7 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { RequireSuperAdmin } from '../../components/RequireSuperAdmin';
 import { Toggle } from '../../components/Toggle';
 import { DataTable, type DataTableColumn } from '../../components/mobile/DataTable';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { apiGet, apiPut } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { bpsToPercentInput, percentInputToBps } from './plan-form';
@@ -99,6 +100,7 @@ function UnitField({
   unit,
   help,
   error,
+  dir,
   ...props
 }: {
   label: string;
@@ -113,7 +115,9 @@ function UnitField({
       <label htmlFor={id} className="mb-2 block text-sm font-medium text-foreground">
         {label}
       </label>
-      <div className="relative">
+      {/* `dir` goes on the wrapper, not the input: on the input alone it flips the logical `pe-14`
+          padding to the opposite side of the unit, which is placed by the parent's direction. */}
+      <div className="relative" dir={dir}>
         <Input
           id={id}
           className="pe-14 tabular-nums"
@@ -126,7 +130,7 @@ function UnitField({
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-sm text-muted-foreground"
         >
-          {unit}
+          <bdi>{unit}</bdi>
         </span>
       </div>
       {(error || help) && (
@@ -234,6 +238,7 @@ function PlansInner() {
     [form, fees, limits]
   );
   const dirty = payload !== null && JSON.stringify(payload) !== baseline;
+  useUnsavedChangesGuard(editing !== null && dirty);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -417,7 +422,15 @@ function PlansInner() {
       <Modal
         isOpen={editing !== null}
         onClose={() => setEditing(null)}
-        title={editing ? t('editTitle', { code: editing.code }) : ''}
+        title={
+          editing
+            ? t('editTitle', {
+                name:
+                  (locale === 'ar' ? editing.nameAr : editing.nameEn) ||
+                  `\u2068${editing.code}\u2069`, // fallback slug is Latin inside an Arabic sentence: isolate (FSI..PDI)
+              })
+            : ''
+        }
         closeLabel={t('form.close')}
         size="lg"
       >
@@ -567,7 +580,7 @@ function PlansInner() {
                     <label key={key} className="block space-y-2 text-sm font-medium">
                       <span>{t(`limits.${key}`)}</span>
                       <select
-                        className="block h-11 w-full rounded-md border border-input bg-background px-3 text-base font-normal sm:h-10 sm:text-sm"
+                        className="block h-11 w-full rounded-md border border-input bg-background px-3 text-base font-normal sm:text-sm"
                         value={limits[key]}
                         onChange={e => setLimits(l => (l ? { ...l, [key]: e.target.value } : l))}
                       >

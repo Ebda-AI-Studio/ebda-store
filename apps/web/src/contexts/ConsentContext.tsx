@@ -1,5 +1,6 @@
 'use client';
 
+import { flushPendingAffiliateRef } from '../lib/affiliate-referral';
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 
 /**
@@ -97,6 +98,8 @@ export function ConsentProvider({ children, initialConsent }: ConsentProviderPro
     const previouslyMarketing = consent?.marketing === true;
     setConsentState(next);
     writeCookie(next);
+    // A code seen before Accept lives in memory only and the reload below would wipe it: write it now (Ruling CONSENT-AFFILIATE-1).
+    if (next.marketing) flushPendingAffiliateRef();
     setPreferencesOpen(false);
     // Reload only when the server-side pixel gating in layout.tsx must change: marketing
     // turned ON (pixels must now render) or OFF after having been on (rendered pixels must

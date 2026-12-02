@@ -9,6 +9,7 @@ import { StickySaveBar } from '../../../../components/StickySaveBar';
 import { apiGet, apiPut } from '../../../../lib/api';
 import { ColorField } from '../../../../components/ColorField';
 import { useFeatures } from '../../../../hooks/useFeatures';
+import { FeatureUpgradeGate } from '../../../../components/FeatureUpgradeGate';
 import { useT } from '@/i18n/useT';
 import type {
   FloatingButton,
@@ -176,16 +177,7 @@ export default function FloatingWidgetPage() {
   }
 
   if (!featureEnabled) {
-    return (
-      <AdminLayout title={t('pageTitle')} subtitle={t('premiumSubtitle')}>
-        <div className="max-w-xl rounded-lg border border-border bg-card p-8 text-center">
-          <h2 className="mb-2 text-lg font-semibold text-foreground">
-            {t('featureNotEnabledTitle')}
-          </h2>
-          <p className="text-sm text-muted-foreground">{t('featureNotEnabledBody')}</p>
-        </div>
-      </AdminLayout>
-    );
+    return <FeatureUpgradeGate featureKey="floating_widget" storeId={storeId} />;
   }
 
   return (
@@ -427,7 +419,9 @@ export default function FloatingWidgetPage() {
                               {t('whatsappPhoneLabel')}
                             </span>
                             <input
-                              type="text"
+                              type="tel"
+                              inputMode="tel"
+                              autoComplete="tel"
                               value={b.whatsappPhone ?? ''}
                               onChange={e => updateButton(b.id, { whatsappPhone: e.target.value })}
                               placeholder={
@@ -478,7 +472,9 @@ export default function FloatingWidgetPage() {
                             {t('phoneNumberLabel')}
                           </span>
                           <input
-                            type="text"
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="tel"
                             value={b.phoneNumber ?? ''}
                             onChange={e => updateButton(b.id, { phoneNumber: e.target.value })}
                             placeholder={

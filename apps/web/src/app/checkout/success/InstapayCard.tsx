@@ -108,7 +108,13 @@ export function InstapayCard({
             {value}
           </p>
         </div>
-        <Button variant="outline" size="sm" type="button" onClick={() => void copy(key, value)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="min-h-11 min-w-11"
+          type="button"
+          onClick={() => void copy(key, value)}
+        >
           {copied === key ? t('Copied', 'اتنسخ') : t('Copy', 'نسخ')}
         </Button>
       </div>

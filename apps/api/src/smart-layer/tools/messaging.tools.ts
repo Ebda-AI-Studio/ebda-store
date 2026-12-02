@@ -636,6 +636,7 @@ const affiliatePayout = change<PayoutArgs>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   // routes/affiliate.routes.ts POST /:id/payouts: authorize(store_admin, super_admin) + requireFeature('affiliate') + rejectImpersonated
   gate: { ...OWNER, feature: 'affiliate' },
   audit: {
@@ -893,6 +894,7 @@ const walletAdjust = change<WalletArgs>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   // routes/wallet.routes.ts POST /:storeId/customers/:customerId/wallet/adjustments: authorize(store_admin, super_admin) + requireFeature('customer_wallet')
   gate: { ...OWNER, feature: 'customer_wallet' },
   audit: {
@@ -1059,7 +1061,7 @@ const lifecycleOverview = readTool({
   capabilityId: 'marketing.lifecycle-emails',
   description:
     'List the setup and onboarding emails Ebda Store sends the merchant (welcome, tips) and whether each was sent, skipped or is still pending ("ايه الرسايل اللي بتتبعت لي؟", "what automatic emails are sent").',
-  roles: ['store_admin', 'staff'],
+  roles: ['store_admin'], // the Setup emails page is owner-only (staff get 403 on the route too)
   read: ctx => listLifecycleLog(ctx.storeId),
 });
 const affiliatesOverview = readTool({

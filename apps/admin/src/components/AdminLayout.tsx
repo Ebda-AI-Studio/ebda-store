@@ -11,6 +11,7 @@ import { useStore } from '../contexts/StoreContext';
 import { useCurrentStore } from '../hooks/useCurrentStore';
 import { useFeatures } from '../hooks/useFeatures';
 import { useLocale } from 'next-intl';
+import { Search } from 'lucide-react';
 import { useT } from '@/i18n/useT';
 import { AssistantDock } from './assistant/AssistantDock';
 import { mergeRegistryIntoPalette, registryPaletteItems } from '../lib/settings-search';
@@ -22,7 +23,7 @@ import {
   type StoreBranding,
 } from './admin-layout/buildStoreAdminNav';
 import { HubTabs, type HubTab } from './admin-layout/HubTabs';
-import { detectHub, type HubLabels } from './admin-layout/hubs';
+import { detectHub, isHubTabVisible as hubTabVisible, type HubLabels } from './admin-layout/hubs';
 import {
   buildStorePaletteItems,
   type PaletteItem,
@@ -31,9 +32,11 @@ import {
 import { SidebarHeader } from './admin-layout/SidebarHeader';
 import { CommandPalette } from './CommandPalette';
 import { SidebarNav } from './admin-layout/SidebarNav';
+import { useAttention } from '../hooks/useAttention';
 import { SidebarFooter } from './admin-layout/SidebarFooter';
 import { ContactEbdaDialog } from './support/ContactEbdaDialog';
 import { SuspensionNotice } from './support/SuspensionNotice';
+import { MfaRequiredBanner } from './MfaRequiredBanner';
 import { TopBar } from './admin-layout/TopBar';
 import { SettingsRail } from './admin-layout/SettingsRail';
 import { DocumentTitle } from './DocumentTitle';
@@ -84,7 +87,11 @@ export function AdminLayout({
   // feature map has loaded AND the feature is on — never on the loading
   // default, so a store without the feature never sees the tab flash.
   const isHubTabVisible = (tab: HubTab) =>
-    !tab.featureKey || (!featuresLoading && isFeatureEnabled(tab.featureKey));
+    hubTabVisible(tab, {
+      role: user?.role,
+      featuresLoading,
+      isEnabled: isFeatureEnabled,
+    });
   const { isFocused, focusStoreId, enterFocusMode } = useFocusMode();
 
   // When a super_admin is browsing inside a specific store
@@ -309,6 +316,8 @@ export function AdminLayout({
   // Fall back to the resolved currentStoreId so a store_admin lands on
   // sensible nav links even on pages that don't pass `storeId` explicitly.
   const navStoreId = storeId ?? currentStoreId ?? '';
+  // One shared "needs attention" feed: the sidebar dot here, the section badges and the Settings list elsewhere.
+  const attention = useAttention(mode === 'store_admin' ? navStoreId : null);
   const allNavItems =
     mode === 'super_admin'
       ? buildSuperAdminNav(navLabels)
@@ -419,33 +428,27 @@ export function AdminLayout({
         variant="outline"
         type="button"
         onClick={() => window.dispatchEvent(new Event('force:open-search'))}
-        className="mx-3 mt-2 gap-2 text-muted-foreground w-[calc(100%-1.5rem)] justify-start"
+        className="mx-3 mt-2 w-[calc(100%-1.5rem)] shrink-0 justify-start gap-2 text-muted-foreground"
       >
-        <svg
-          className="h-4 w-4 shrink-0"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={1.5}
-            d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"
-          />
-        </svg>
+        <Search aria-hidden="true" strokeWidth={1.75} className="h-5 w-5 shrink-0" />
         <span className="flex-1 text-start">{tcp('trigger')}</span>
-        <kbd className="hidden shrink-0 rounded-md border border-border px-1.5 py-0.5 text-xs lg:inline-block">
-          {/* i18n-gate-allow: keyboard shortcut keycap */}
-          ⌘K
-        </kbd>
+        <bdi dir="ltr" className="hidden shrink-0 lg:inline-block">
+          <kbd className="rounded-md border border-border px-1.5 py-0.5 text-xs">
+            {/* i18n-gate-allow: keyboard shortcut keycap */}
+            ⌘K
+          </kbd>
+        </bdi>
       </Button>
       <SidebarNav
         navItems={navItems}
         pathname={pathname}
         onNavigate={() => setIsSidebarOpen(false)}
         activeHubKey={activeHubKey}
+        badges={
+          mode === 'store_admin'
+            ? { settings: attention.nav.settings, sales: attention.nav.orders }
+            : undefined
+        }
       />
       <SidebarFooter
         isDark={isDark}
@@ -453,6 +456,7 @@ export function AdminLayout({
         user={user}
         onLogout={logout}
         storeId={navStoreId || null}
+        userRole={user?.role as 'super_admin' | 'store_admin' | 'staff' | 'customer' | undefined}
       />
     </>
   );
@@ -570,6 +574,8 @@ export function AdminLayout({
           parent={resolvedParent}
         />
 
+        <MfaRequiredBanner />
+
         {navStoreId && <SuspensionNotice storeId={navStoreId} />}
 
         {/* Hub tab nav — shown above page content when inside a multi-route hub
@@ -600,7 +606,11 @@ export function AdminLayout({
       {/* The Ebda assistant: renders nothing until the server says it is on for this store (rollout switch, default off). */}
       {navStoreId && mode === 'store_admin' && <AssistantDock storeId={navStoreId} />}
       {navStoreId && (
-        <MobileBottomNav storeId={navStoreId} onOpenMore={() => setIsSidebarOpen(true)} />
+        <MobileBottomNav
+          storeId={navStoreId}
+          onOpenMore={() => setIsSidebarOpen(true)}
+          badges={{ orders: attention.nav.orders, more: attention.nav.settings }}
+        />
       )}
     </div>
   );

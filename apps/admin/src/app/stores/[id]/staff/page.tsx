@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useParams } from 'next/navigation';
 import { useState, useEffect, useCallback } from 'react';
 import { Badge, Modal, ModalBody, ModalFooter, Input, Label, useToast } from '@ebda/ui';
@@ -61,6 +62,7 @@ export default function StoreStaffPage() {
     firstName: '',
     lastName: '',
   });
+  useInlineFormGuard(inviteOpen, inviteForm);
 
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [revokeTarget, setRevokeTarget] = useState<PendingInvite | null>(null);

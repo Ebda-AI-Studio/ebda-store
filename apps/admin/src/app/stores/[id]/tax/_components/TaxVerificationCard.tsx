@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useLocale } from 'next-intl';
 import {
   TAX_DOCUMENT_KINDS,
@@ -83,6 +84,11 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
   const [kind, setKind] = useState<TaxDocumentKindValue>('tax_card');
   const [file, setFile] = useState<File | null>(null);
   const [attest, setAttest] = useState(false);
+  // Bumped whenever the server profile is (re)applied: the guard re-baselines on it, so a saved TRN / legal name
+  // (which the server may normalise) is the new clean value.
+  const [loadedKey, setLoadedKey] = useState(0);
+  // TRN and legal name typed but not saved must survive a sidebar click / tab close only after a confirm.
+  useInlineFormGuard(profile !== null, { trn, legalName }, String(loadedKey));
   const fileInput = useRef<HTMLInputElement>(null);
   const onStatusRef = useRef(onStatusChange);
   onStatusRef.current = onStatusChange;
@@ -91,6 +97,7 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
     setProfile(p);
     setTrn(p.taxRegistrationNumber ?? '');
     setLegalName(p.legalName ?? '');
+    setLoadedKey(k => k + 1);
     onStatusRef.current?.(p.status);
   }, []);
 

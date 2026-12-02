@@ -58,6 +58,7 @@ const INVOICE_LABELS = {
     invoice: 'Invoice',
     taxInvoice: 'Tax invoice',
     receipt: 'Sales receipt',
+    orderConfirmation: 'Order confirmation',
     orderSummary: 'Order summary',
     orderNo: 'Order',
     codFee: 'Cash on delivery fee',
@@ -101,6 +102,7 @@ const INVOICE_LABELS = {
     invoice: 'فاتورة',
     taxInvoice: 'فاتورة ضريبية',
     receipt: 'إيصال بيع',
+    orderConfirmation: 'تأكيد الطلب',
     orderSummary: 'ملخص الطلب',
     orderNo: 'طلب',
     codFee: 'رسوم الدفع عند الاستلام',
@@ -145,6 +147,14 @@ const INVOICE_LABELS = {
 } as const;
 
 type InvoiceLocale = keyof typeof INVOICE_LABELS;
+
+/** RC1: the variant as the document's language shows it (the Arabic title the order saved, else the canonical one). */
+function variantLabel(
+  item: { variantName?: string | null; variantNameAr?: string | null },
+  ar: boolean
+): string {
+  return (ar && item.variantNameAr) || item.variantName || '';
+}
 
 function isArabic(locale: string): locale is 'ar' {
   return locale === 'ar';
@@ -271,16 +281,34 @@ function documentHeading(
   isTax: boolean
 ): { title: string; number: string; issuedAt: Date; cancelled: boolean } {
   const sale = docs?.sale;
+  // money was received (or has been refunded since): the one list both headings below read
+  const moneyReceived = ['paid', 'refunded', 'partially_refunded'].includes(
+    (order as { paymentStatus?: string }).paymentStatus ?? ''
+  );
   if (sale?.number) {
     return {
-      title: sale.docType === 'tax_invoice' ? labels.taxInvoice : labels.receipt,
+      // STORE-QA-67: a receipt says money was received. Since COD-RECEIPT-NUMBER-AT-PAYMENT-1 an unpaid COD order has no
+      // RCT- number at all; this guard only covers a legacy COD receipt issued at placement (before that ruling) that is
+      // still unpaid: it prints as an ORDER CONFIRMATION under its number, never a "sales receipt".
+      title:
+        sale.docType === 'tax_invoice'
+          ? labels.taxInvoice
+          : moneyReceived
+            ? labels.receipt
+            : labels.orderConfirmation,
       number: sale.number,
       issuedAt: new Date(sale.issuedAt),
       cancelled: sale.status === 'cancelled',
     };
   }
   return {
-    title: isTax ? labels.taxInvoice : labels.orderSummary,
+    // no sale document: an unpaid order (cash on delivery before collection, COD-RECEIPT-NUMBER-AT-PAYMENT-1) is an ORDER
+    // CONFIRMATION numbered by its order number; the RCT- receipt exists only once the cash is in
+    title: isTax
+      ? labels.taxInvoice
+      : moneyReceived
+        ? labels.orderSummary
+        : labels.orderConfirmation,
     number: `${labels.orderNo} ${order.orderNumber}`,
     issuedAt: new Date(order.createdAt),
     cancelled: false,
@@ -446,7 +474,7 @@ export class InvoiceService {
                     : '<div class="item-thumb item-thumb-placeholder"></div>'
                 }
                 <div class="item-meta">
-                  <div class="item-name">${escapeHtml(displayName)}${item.variantName ? ` &middot; ${escapeHtml(item.variantName)}` : ''}</div>
+                  <div class="item-name">${escapeHtml(displayName)}${variantLabel(item, ar) ? ` &middot; ${escapeHtml(variantLabel(item, ar))}` : ''}</div>
                   ${item.personalisation ? `<div class="item-note">&#9998; <bdi>${escapeHtml(item.personalisation)}</bdi></div>` : ''}
                   ${(() => {
                     // Gold-rate line: karat, weight and the per-gram rate it was priced at (B5).
@@ -666,6 +694,7 @@ export class InvoiceService {
     /* Order barcode: ink on paper, always LTR, kept together when printing */
     .doc-barcode { margin-top: 28px; text-align: center; color: var(--ink); break-inside: avoid; }
     .doc-barcode svg { width: 100%; max-width: 360px; height: auto; }
+    .doc-barcode-digits { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10px; letter-spacing: 0.12em; color: var(--ink-soft); margin-top: 2px; }
     .doc-barcode-num { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; letter-spacing: 0.2em; color: var(--ink-soft); margin-top: 4px; }
 
     /* Footer */
@@ -1074,7 +1103,7 @@ export function renderInvoiceEmailContent(
               radius: 8,
             })
           : thumbPlaceholder,
-        `${escapeHtml(name)}${item.variantName ? ` &middot; ${escapeHtml(item.variantName)}` : ''}`,
+        `${escapeHtml(name)}${variantLabel(item, ar) ? ` &middot; ${escapeHtml(variantLabel(item, ar))}` : ''}`,
         (item.sku
           ? `<div style="font-size:11px;line-height:16px;color:${c.inkMute};">${escapeHtml(item.sku)}</div>`
           : '') + qtyLine(item.quantity, money(item.price)),

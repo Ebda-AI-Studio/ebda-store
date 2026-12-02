@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 interface StickySaveBarProps {
   /** The form has unsaved changes. The bar renders nothing while this is false. */
@@ -18,6 +18,16 @@ interface StickySaveBarProps {
    * (2026-11-10, the product edit page's 500 showed only "unsaved changes", Ruling ADMIN-ERR-1).
    */
   error?: string | null;
+  /**
+   * The product form's bar (B7.4): always on screen so the page's one gold button never scrolls away, 56px tall,
+   * hairline top on `bg-card`. The dirty line shows only while dirty, and the quiet button is a real «إلغاء»
+   * (`onCancel`) that leaves the page, not the undo.
+   */
+  persistent?: boolean;
+  onCancel?: () => void;
+  cancelLabel?: string;
+  /** Overrides the dirty line (the product form says «فيه تعديلات ما اتحفظتش»). */
+  dirtyLabel?: string;
 }
 
 /**
@@ -31,41 +41,45 @@ export function StickySaveBar({
   saving = false,
   saveLabel,
   error,
+  persistent = false,
+  onCancel,
+  cancelLabel,
+  dirtyLabel,
 }: StickySaveBarProps) {
   const t = useT('components.stickySaveBar');
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsavedChangesGuard(dirty);
 
-  if (!dirty) return null;
+  if (!dirty && !persistent) return null;
   return (
     <div
       role="region"
       aria-label={t('regionLabel')}
-      className="fixed inset-x-0 bottom-[calc(var(--bottom-chrome))] z-30 border-t border-border bg-card/95 px-4 py-3 shadow-xl backdrop-blur-md lg:start-72"
+      className={
+        persistent
+          ? 'fixed inset-x-0 bottom-[calc(var(--bottom-chrome))] z-30 flex min-h-14 items-center border-t border-border bg-card px-4 lg:start-72'
+          : 'fixed inset-x-0 bottom-[calc(var(--bottom-chrome))] z-30 border-t border-border bg-card/95 px-4 py-3 shadow-xl backdrop-blur-md lg:start-72'
+      }
     >
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+      <div
+        className={`mx-auto flex w-full max-w-5xl items-center justify-between gap-3 ${persistent ? '' : 'flex-wrap'}`}
+      >
         {error ? (
           <p className="text-sm font-medium text-destructive-ink" role="alert">
             {error}
           </p>
-        ) : (
+        ) : dirty ? (
           <p className="text-sm text-foreground" role="status">
-            {t('dirtyMessage')}
+            {dirtyLabel ?? t('dirtyMessage')}
           </p>
+        ) : (
+          <span />
         )}
         <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={onReset} disabled={saving}>
-            {t('reset')}
+          <Button type="button" variant="ghost" onClick={onCancel ?? onReset} disabled={saving}>
+            {onCancel ? (cancelLabel ?? t('cancel')) : t('reset')}
           </Button>
-          <Button onClick={onSave} disabled={saving} isLoading={saving}>
+          <Button type="button" onClick={onSave} disabled={saving} isLoading={saving}>
             {saveLabel ?? t('save')}
           </Button>
         </div>

@@ -301,7 +301,8 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
-      const { page, limit, status, category, search, featured, ids, withSalesQuantity } = req.query;
+      const { page, limit, status, category, search, featured, ids, withSalesQuantity, has3d } =
+        req.query;
       const idsParam =
         typeof ids === 'string' && ids.length > 0
           ? ids
@@ -320,6 +321,7 @@ router.get(
         // Tri-state: absent -> undefined, so the default list does not add
         // `WHERE featured = false` and hide featured products.
         featured: parseOptionalBooleanQuery(featured, 'featured'),
+        has3d: parseOptionalBooleanQuery(has3d, 'has3d'),
         ids: idsParam,
         // Inventory page opts in to the per-product sold-units aggregate.
         withSalesQuantity: withSalesQuantity === 'true',
@@ -940,6 +942,33 @@ router.delete(
         success: true,
         data: { message: 'Product deleted successfully' },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// POST /stores/:storeId/products/:id/restore - Undo a delete (the admin's "Undo" toast)
+router.post(
+  '/:id/restore',
+  authenticate,
+  requirePermission('products:delete'),
+  requireStoreAccess,
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, id } = req.params;
+      const { name } = await ProductService.restore(storeId, id);
+      await auditLog({
+        action: 'product.restored',
+        userId: req.user!.userId,
+        resourceType: 'product',
+        resourceId: id,
+        details: { name },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data: { message: 'Product restored successfully' } });
     } catch (error) {
       next(error);
     }

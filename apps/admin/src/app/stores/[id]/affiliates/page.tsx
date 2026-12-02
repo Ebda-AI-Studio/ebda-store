@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
@@ -51,6 +52,7 @@ export default function AffiliatesPage() {
   const storeId = params?.id as string;
   const { success: toastSuccess, error: showError } = useToast();
   const tPage = useT('affiliates.page');
+  const tCloseLabel = useT('common');
   const tTabs = useT('affiliates.tabs');
   const tToasts = useT('affiliates.toasts');
 
@@ -88,6 +90,22 @@ export default function AffiliatesPage() {
   const [inviteTiktok, setInviteTiktok] = useState('');
   const [inviteNotes, setInviteNotes] = useState('');
   const [inviting, setInviting] = useState(false);
+  useInlineFormGuard(showInviteModal, {
+    inviteName,
+    inviteEmail,
+    invitePhone,
+    inviteInstagram,
+    inviteTiktok,
+    inviteNotes,
+  });
+  useInlineFormGuard(
+    showPayoutModal,
+    { payoutAmount, payoutMethod, payoutNotes },
+    payoutAffiliate?.id ?? null
+  );
+  // The Configuration tab edits `config` in place (rate 10 -> 12): once loaded, any difference from the loaded
+  // values is unsaved and must survive a sidebar click / tab close only after a confirm.
+  const { markClean: markConfigClean } = useInlineFormGuard(!loading, config, storeId);
   const inviteNameRef = useRef<HTMLInputElement>(null);
 
   // ---- Data Fetching ----
@@ -144,6 +162,7 @@ export default function AffiliatesPage() {
     try {
       const { error } = await apiPut(`/api/v1/stores/${storeId}/affiliates/config`, config);
       if (!error) {
+        markConfigClean();
         toastSuccess(tToasts('configSaved.title'), tToasts('configSaved.message'));
       } else {
         showError(tToasts('error.title'), tToasts('configError.message'));
@@ -396,6 +415,7 @@ export default function AffiliatesPage() {
               <button
                 type="button"
                 onClick={closeInviteModal}
+                aria-label={tCloseLabel('close')}
                 className="text-muted-foreground hover:text-foreground"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -447,6 +467,8 @@ export default function AffiliatesPage() {
                   </label>
                   <input
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={invitePhone}
                     onChange={e => setInvitePhone(e.target.value)}
                     maxLength={30}

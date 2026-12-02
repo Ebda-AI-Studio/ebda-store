@@ -22,7 +22,9 @@ import {
   INSTAPAY_RECEIPT_MAX_BYTES,
   REGION,
   hasInstructionLikeText,
+  normalizeEgyptianMobile,
   normalizeInstapayReceiver,
+  toAsciiDigits,
   normalizeInstapayReference,
   zonedLocalToUtc,
   type InstapayReceiptExtraction,
@@ -53,7 +55,7 @@ import { isP2002 } from '../../lib/prisma-errors';
 import { withSavepoint } from '../../lib/savepoint';
 import { StorageService } from '../storage.service';
 import { readInstapayReceipt } from '../../lib/ai/instapay-receipt-reader';
-import { instapayHandle } from '../billing/manual-config';
+import { instapayPayees } from '../billing/manual-config';
 
 export type ReceiptKind = 'subscription' | 'order';
 
@@ -112,7 +114,23 @@ export interface FlagInput {
   notBefore: Date | null;
   notBeforeFlag: 'DATE_BEFORE_ORDER' | 'DATE_TOO_OLD';
   sameImageSeenBefore: boolean;
+  /** QA-123: a downgrade payment received before its due window; flagged, never refused (the money is already sent). */
+  notDue?: boolean;
   now: Date;
+}
+
+/**
+ * The comparable form of a payee for the wrong-account FLAG: an InstaPay address lower-cased, a mobile in FULL E.164
+ * (`normalizeEgyptianMobile`: 01207761882 / +201207761882 / 201207761882 / Arabic-Indic digits all agree). A last-10-digits
+ * match let a foreign number that merely ends the same pass; anything that is not an Egyptian mobile or an address is null.
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/qa123-billing-plan-change.test.ts
+export function comparableReceiver(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const v = toAsciiDigits(raw).trim().toLowerCase();
+  if (!v) return null;
+  if (v.includes('@')) return v.replace(/\s+/g, '');
+  return normalizeEgyptianMobile(v);
 }
 
 /** The automatic checks for the approver (pure). They flag; they never block. */
@@ -122,10 +140,10 @@ export function computeReceiptFlags(i: FlagInput): InstapayReceiptFlag[] {
     flags.push('AMOUNT_MISMATCH');
   }
   const expected = i.expectedReceivers
-    .map(r => normalizeInstapayReceiver(r))
+    .map(r => comparableReceiver(r))
     .filter((r): r is string => !!r);
   const shown = [i.fields.receiverHandle, i.fields.receiverMobile]
-    .map(r => normalizeInstapayReceiver(r))
+    .map(r => comparableReceiver(r))
     .filter((r): r is string => !!r);
   // RECEIVER-CHECK-1: the model compared the screenshot's receiver with the store's expected account(s) and answered
   // yes / no. A "no" flags RECEIVER_MISMATCH whatever the payer typed; a "yes" stands in for the typed fields (a payer who
@@ -141,6 +159,7 @@ export function computeReceiptFlags(i: FlagInput): InstapayReceiptFlag[] {
     // masked number that agrees on a few digits) never hides that
     flags.push('RECEIVER_MISMATCH');
   }
+  if (i.notDue) flags.push('PAYMENT_NOT_DUE');
   if (i.notBefore && i.transferredAt.getTime() < i.notBefore.getTime()) flags.push(i.notBeforeFlag);
   if (i.transferredAt.getTime() > i.now.getTime() + FUTURE_TOLERANCE_MS)
     flags.push('DATE_IN_FUTURE');
@@ -549,7 +568,7 @@ export class InstapayReceiptService {
       ) as Record<string, unknown>;
       raw.push(m.handle, m.phone);
     } else if (row.kind === 'subscription') {
-      raw.push(instapayHandle());
+      raw.push(...instapayPayees());
     }
     return [
       ...new Set(
@@ -630,6 +649,7 @@ export class InstapayReceiptService {
     expectedAmountMinor: number | null;
     expectedReceivers: string[];
     notBefore: Date | null;
+    notDue?: boolean;
     now?: Date;
   }): Promise<ReceiptRow> {
     const now = args.now ?? new Date();
@@ -657,6 +677,7 @@ export class InstapayReceiptService {
       notBefore: args.notBefore,
       notBeforeFlag: args.scope.kind === 'order' ? 'DATE_BEFORE_ORDER' : 'DATE_TOO_OLD',
       sameImageSeenBefore: seen > 0,
+      notDue: args.notDue,
       now,
     });
     // One uniqueness space with the Durable Object stores (Ruling INSTAPAY-DO-1): the reference is also claimed in D1
@@ -816,12 +837,20 @@ export class InstapayReceiptService {
   static async markReviewed(
     storeId: string,
     receiptId: string,
-    decision: { status: 'approved' } | { status: 'rejected'; note: string },
+    decision:
+      | { status: 'approved' }
+      | {
+          status: 'rejected';
+          note: string;
+          /** a REFUNDED transfer stays used: the reference is NOT freed for re-filing (a held add-on payment resolved as refunded) */
+          keepReference?: boolean;
+        },
     actorId: string | null,
     now: Date = new Date()
   ): Promise<number> {
+    const keep = decision.status === 'rejected' && decision.keepReference === true;
     const freed =
-      decision.status === 'rejected'
+      decision.status === 'rejected' && !keep
         ? await prisma.instapayReceipt.findMany({
             where: { id: receiptId, storeId, status: 'submitted', referenceKey: { not: null } },
             select: { id: true, referenceKey: true },
@@ -834,8 +863,8 @@ export class InstapayReceiptService {
           ? { status: 'approved', reviewedBy: actorId, reviewedAt: now }
           : {
               status: 'rejected',
-              // A rejected receipt frees its reference: the same transfer may be re-filed.
-              referenceKey: null,
+              // A rejected receipt frees its reference: the same transfer may be re-filed (unless it was refunded).
+              ...(keep ? {} : { referenceKey: null }),
               reviewNote: decision.note.slice(0, 500),
               reviewedBy: actorId,
               reviewedAt: now,
