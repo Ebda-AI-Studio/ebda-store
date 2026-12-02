@@ -271,6 +271,30 @@ describe('StoreDO.moneyOp createAdminOrder', () => {
     expect(audit[0].shortages.map(x => x.productId)).toEqual(['p2']);
   });
 
+  it('WAREHOUSE-ROUTE-4: an inactive default warehouse never receives units when the order reconciles drifted rows', async () => {
+    const wh = (code: string, priority: number, isDefault: number, active: number) =>
+      `INSERT INTO warehouses (id, store_id, name, code, priority, is_default, is_active) VALUES ('w-${code}', '$S', '${code}', '${code}', ${priority}, ${isDefault}, ${active})`;
+    const ws = (code: string, qty: number) =>
+      `INSERT INTO warehouse_stock (id, warehouse_id, product_id, quantity, store_id) VALUES ('ws-${code}', 'w-${code}', 'p1', ${qty}, '$S')`;
+    // A is the flagged default but switched off; B and C are active. The aggregate (10) is above the rows (3 + 2): drift.
+    const stub = await seed(
+      'adm-inactive-default',
+      [wh('A', 9, 1, 0), wh('B', 5, 0, 1), wh('C', 1, 0, 1), ws('B', 3), ws('C', 2)].join(';;'),
+      10
+    );
+    const a = await op(stub, 'adm-inactive-default', 'createAdminOrder', admin());
+    expect(a.ok).toBe(true);
+    // the 5 drifted units are repaired onto an ACTIVE warehouse, never onto the inactive default A
+    expect(
+      await num(
+        stub,
+        `SELECT coalesce(sum(quantity), 0) AS n FROM warehouse_stock WHERE warehouse_id = 'w-A'`
+      )
+    ).toBe(0);
+    expect(await num(stub, `SELECT coalesce(sum(quantity), 0) AS n FROM warehouse_stock`)).toBe(9);
+    expect(await num(stub, `SELECT inventory AS n FROM products WHERE id = 'p1'`)).toBe(9);
+  });
+
   it('a random source that only ever repeats a taken number: a clean 503 refusal, nothing written, no 500', async () => {
     const stub = await seed('adm-ordnum-dead');
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-06T10:00:00.250Z') }); // one second for both orders
