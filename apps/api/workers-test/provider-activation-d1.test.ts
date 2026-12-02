@@ -185,6 +185,11 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     expect(await isEnabled(m.storeId)).toBe(true);
     expect(await ledger(m.storeId, 'activated_self')).toBe(1);
     expect(await requestStatuses(m.storeId)).toEqual(['activated']);
+    // the claim row records WHO claimed it: the jti of this very token (identity-keyed healing reads it)
+    const claim = await one<{ claim_token: string | null }>(
+      `SELECT claim_token FROM provider_activation_requests WHERE store_id = '${m.storeId}' AND status = 'activated'`
+    );
+    expect(claim.claim_token).toBe(jtiOf(token));
     // the same Idempotency-Key replays the first answer and writes nothing again
     const again = await confirm(token, key);
     expect(again.status, again.text).toBe(200);
@@ -313,12 +318,16 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     expect(await isEnabled(m.storeId)).toBe(false);
   };
   // `ageMs`: how long ago the claim was made (a crash leaves an OLD claim; a winner still mid-flight leaves a fresh one)
-  const seedActivated = (id: string, ageMs = 0) =>
+  // `claimToken`: the jti of the confirm token that made the claim (null = another confirm, unknown to the retry)
+  const seedActivated = (id: string, ageMs = 0, claimToken: string | null = null) =>
     e.PLATFORM_DB.prepare(
-      "INSERT INTO provider_activation_requests (id, store_id, provider, status, decided_by_id, decided_at) VALUES (?1, ?2, ?3, 'activated', 'racer', ?4)"
+      "INSERT INTO provider_activation_requests (id, store_id, provider, status, decided_by_id, decided_at, claim_token) VALUES (?1, ?2, ?3, 'activated', 'racer', ?4, ?5)"
     )
-      .bind(id, m.storeId, PROVIDER, Date.now() - ageMs)
+      .bind(id, m.storeId, PROVIDER, Date.now() - ageMs, claimToken)
       .run();
+  const jtiOf = (token: string) =>
+    (JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8')) as { jti: string })
+      .jti;
   const activatedRows = async () =>
     (
       await e.PLATFORM_DB.prepare(
@@ -392,9 +401,40 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     expect(await activatedRows()).toEqual(['pact-inflight-req']);
   });
 
-  it('CRASH between the claim and the ledger: a retry FINISHES it once (the claimed request is reused, one ledger row keyed by it)', async () => {
+  it('SAME CLAIMANT: a retry carrying the very token that claimed it finishes the half-done activation AT ONCE (no clock)', async () => {
     await reset();
-    await seedActivated('pact-crash-req', 120_000); // the claim was made 2 min ago, then the process died: no enable, no ledger row
+    const token = await readyToken();
+    await seedActivated('pact-same-req', 0, jtiOf(token)); // claimed just now by THIS token, then the process died
+    const before = await ledger(m.storeId, 'activated_self');
+    const r = await confirm(token);
+    expect(r.status, r.text).toBe(200);
+    expect(await isEnabled(m.storeId)).toBe(true);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    expect(await activatedRows()).toEqual(['pact-same-req']);
+    const keyed = await one<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM provider_verification_events WHERE ref = 'pact-same-req' AND op = 'activation.activated_self'"
+    );
+    expect(keyed.n).toBe(1);
+  });
+
+  it('A DIFFERENT TOKEN is refused whatever the age of the claim, until the claim is an orphan: fresh and 10 minutes old are both 409', async () => {
+    for (const ageMs of [0, 10 * 60_000]) {
+      await reset();
+      const token = await readyToken();
+      await seedActivated(`pact-other-${ageMs}`, ageMs, `someone-elses-jti-${ageMs}`);
+      const before = await ledger(m.storeId, 'activated_self');
+      const r = await confirm(token);
+      expect(r.status, `${ageMs}: ${r.text}`).toBe(409);
+      expect(r.json.error.code).toBe('ALREADY_ACTIVE');
+      expect(await isEnabled(m.storeId)).toBe(false);
+      expect(await ledger(m.storeId, 'activated_self')).toBe(before);
+      expect(await activatedRows()).toEqual([`pact-other-${ageMs}`]);
+    }
+  });
+
+  it('ORPHAN: a claim older than 15 minutes whose claimant never came back is finished by the next confirm once (the request is reused, one ledger row keyed by it)', async () => {
+    await reset();
+    await seedActivated('pact-crash-req', 20 * 60_000); // an ORPHAN: claimed 20 min ago by a token that never came back, no enable, no ledger row
     const before = await ledger(m.storeId, 'activated_self');
     const token = await readyToken();
     const r = await confirm(token);

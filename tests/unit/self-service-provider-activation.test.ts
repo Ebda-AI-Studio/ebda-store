@@ -387,11 +387,24 @@ describe('step 2: confirm', () => {
   it('a token is single use: replaying it after the provider was switched off is refused', async () => {
     const token = (await preview()).body.data.confirmToken;
     expect((await confirm(token, 'attempt-aaaaaaaa')).status).toBe(200);
+    // a deactivate switches it off AND closes the activated request (status `rejected`), so the token's claim no longer stands
     m.state.row!.isEnabled = false;
+    m.state.requests[0].status = 'rejected';
     const replay = await confirm(token, 'attempt-bbbbbbbb');
     expect(replay.status).toBe(409);
     expect(replay.body.error.code).toBe('CONFIRMATION_USED');
     expect(m.state.row!.isEnabled).toBe(false);
+  });
+
+  it('the same token replayed while its activation stands (claimed and recorded) is 409 ALREADY_ACTIVE and changes nothing', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    expect((await confirm(token, 'attempt-cccccccc')).status).toBe(200);
+    const ledgerBefore = m.state.ledger.length;
+    const replay = await confirm(token, 'attempt-dddddddd');
+    expect(replay.status).toBe(409);
+    expect(replay.body.error.code).toBe('ALREADY_ACTIVE');
+    expect(m.state.ledger).toHaveLength(ledgerBefore);
+    expect(m.state.row!.isEnabled).toBe(true);
   });
 
   it('an edited payload is refused: a token from an older test run no longer matches', async () => {

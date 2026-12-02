@@ -166,7 +166,7 @@
         "billing_reminders": 9,
         "store_lifecycle_emails": 6,
         "billing_webhook_events": 7,
-        "provider_activation_requests": 11,
+        "provider_activation_requests": 12,
         "provider_verifications": 9,
         "provider_verification_events": 10,
         "billing_referrals": 3,

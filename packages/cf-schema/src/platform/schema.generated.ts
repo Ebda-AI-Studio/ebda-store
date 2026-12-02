@@ -408,6 +408,7 @@ export const providerActivationRequests = sqliteTable('provider_activation_reque
     .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
   decidedById: text('decided_by_id'),
   decidedAt: integer('decided_at', { mode: 'timestamp_ms' }),
+  claimToken: text('claim_token'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .notNull()
     .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),

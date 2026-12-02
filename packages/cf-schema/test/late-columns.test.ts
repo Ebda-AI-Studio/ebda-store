@@ -61,6 +61,7 @@ const TABLES: Record<string, string> = {
   BillingReminder: 'billing_reminders',
   StoreSubscription: 'store_subscriptions',
   TrustRequest: 'trust_requests',
+  ProviderActivationRequest: 'provider_activation_requests',
 };
 const tableOf = (model: string) => {
   const t = TABLES[model];
