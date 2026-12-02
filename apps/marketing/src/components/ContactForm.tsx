@@ -5,6 +5,7 @@ import { BRAND, BRAND_API_URL } from '@ebda/shared/brand';
 import {
   CONTACT_HONEYPOT_FIELD,
   CONTACT_LIMITS,
+  CONTACT_LINE_TOPICS,
   CONTACT_TOPIC_IDS,
   CONTACT_TOPIC_LABELS,
   normalizeEmail,
@@ -80,7 +81,11 @@ export function ContactForm({ locale }: { locale: Locale }) {
     t => t === 'store-support' || t === 'chat-support'
   );
   const core = CONTACT_TOPIC_IDS.filter(
-    t => !support.includes(t) && t !== 'other' && t !== 'products'
+    t =>
+      !support.includes(t) &&
+      t !== 'other' &&
+      t !== 'products' &&
+      !CONTACT_LINE_TOPICS.some(l => l.id === t)
   );
   const services = core;
   const showProducts = true;
