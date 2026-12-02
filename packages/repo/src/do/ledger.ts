@@ -451,7 +451,7 @@ export function planCodReceiptApplication(
     return null;
   const rems = db.all(
     `SELECT r.id FROM cod_remittances r JOIN shipments s ON s.id = r.shipment_id AND s.store_id = ?1
-      WHERE r.store_id = ?1 AND s.order_id = ?2 AND r.source NOT LIKE '%:suspected_duplicate' ORDER BY r.remitted_at, r.rowid`,
+      WHERE r.store_id = ?1 AND s.order_id = ?2 AND r.source NOT LIKE '%:suspected_duplicate' AND r.source NOT LIKE '%:undone' ORDER BY r.remitted_at, r.rowid`,
     [storeId, orderId]
   );
   if (rems.length === 0) return null;

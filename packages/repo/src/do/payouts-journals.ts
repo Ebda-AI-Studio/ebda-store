@@ -447,7 +447,7 @@ export function repostCodRemittances(
   // a line whose order has a posted sale entry is postable at any age (the ledger-based 1020 cap is exact for it)
   const hasSale = `EXISTS (SELECT 1 FROM shipments sh JOIN journal_entries je ON je.store_id = ?1 AND je.source = 'order' AND je.status = 'posted'
                            AND je.source_id = sh.order_id WHERE sh.id = r.shipment_id AND sh.store_id = ?1)`;
-  const unposted = `r.store_id = ?1 AND (r.gross_amount > 0 OR r.fee_amount > 0)
+  const unposted = `r.store_id = ?1 AND (r.gross_amount > 0 OR r.fee_amount > 0) AND r.source NOT LIKE '%:undone'
         AND NOT EXISTS (SELECT 1 FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
                          WHERE l.ref_table = 'cod_remittances' AND l.ref_id = r.id)`;
   const cols = `r.rowid AS rid, r.id, r.carrier, r.shipment_id, r.gross_amount, r.fee_amount, r.net_amount, r.remitted_at, r.source`;

@@ -14,6 +14,7 @@ import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
 import staffRoutes from '@api/routes/staff.routes';
 import affiliateRoutes from '@api/routes/affiliate.routes';
 import notificationRoutes from '@api/routes/notification.routes';
+import shippingCarrierRoutes from '@api/routes/shipping-carrier.routes';
 import adminRoutes from '@api/routes/admin.routes';
 import { assistantAdminRoutes } from '@api/routes/assistant.routes';
 import { requireRecentLogin, STEP_UP_MAX_AGE_SECONDS } from '@api/middleware/require-mfa';
@@ -120,6 +121,12 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     router: adminRoutes,
     method: 'post',
     path: '/impersonate',
+  },
+  {
+    family: 'COD statement import undo (reverses ledger entries)',
+    router: shippingCarrierRoutes,
+    method: 'post',
+    path: '/:storeId/cod-reconciliation/batches/:entryId/undo',
   },
   {
     family: 'notification channels',

@@ -462,6 +462,21 @@ export interface StockClient {
       beforeCutoverChanged: boolean;
     };
   }>;
+  undoCodImport(a: { entryId: string; reason: string; userId?: string | null }): Promise<{
+    alreadyUndone: boolean;
+    entryNumber: string;
+    reversedEntries: number;
+    linesFreed: number;
+    bankLinesUnmatched: number;
+    ordersStillPaid: string[];
+  }>;
+  sweepCodUnappliedReceipts(): Promise<{
+    applied: number;
+    orders: number;
+    failed: Array<{ orderId: string; code: string }>;
+    parked: number;
+    parkedChanged: boolean;
+  }>;
   repostCodRemittances(): Promise<{
     entries: number;
     lines: number;
@@ -1747,6 +1762,8 @@ export function makeStockClient(
     bulkSetInventory: a => call('bulkSetInventory', withActor(a)),
     importCodRemittances: a => call('importCodRemittances', a),
     repostCodRemittances: () => call('repostCodRemittances', {}),
+    undoCodImport: a => call('undoCodImport', a),
+    sweepCodUnappliedReceipts: () => call('sweepCodUnappliedReceipts', {}),
     reconcileWarehouseSku: a => call('reconcileWarehouseSku', a),
     reconcileWarehouseAll: a => call('reconcileWarehouseAll', a),
     pickOrderItem: a => call('pickOrderItem', a),
@@ -2084,7 +2101,8 @@ async function doClients(storeId: string): Promise<{
     const r = await stub.stockOp(storeId, op, encodeRpc(args), key);
     if (!r.ok) throw new AppError(r.status, r.code, r.message);
     // a courier statement import can mark COD orders paid (S3-O7): the revenue caches must not keep the old figures (STORE-QA-74)
-    if (op === 'importCodRemittances') await invalidateStoreRevenueCaches(storeId);
+    if (op === 'importCodRemittances' || op === 'undoCodImport')
+      await invalidateStoreRevenueCaches(storeId);
     return decodeRpc<any>(r.json);
   };
   const callMoney = async (op: string, args: unknown, key?: string) => {

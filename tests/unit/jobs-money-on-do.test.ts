@@ -93,6 +93,13 @@ const h = vi.hoisted(() => ({
       beforeCutover: [] as Array<{ carrier: string; lines: number; gross: number; fee: number }>,
       beforeCutoverChanged: false,
     })),
+    sweepCodUnappliedReceipts: vi.fn(async () => ({
+      applied: 0,
+      orders: 0,
+      failed: [] as Array<{ orderId: string; code: string }>,
+      parked: 0,
+      parkedChanged: false,
+    })),
   },
   reconcileSku: vi.fn(async () => ({ reconciled: false, diff: 0 })),
   sendConfirmation: vi.fn(async () => undefined),
@@ -589,6 +596,27 @@ describe('accounting jobs on a DO store', () => {
     await run();
     expect(h.sendAlert).toHaveBeenCalledWith(
       expect.objectContaining({ level: 'p1', source: 'cron.cod-remittance-repost' })
+    );
+  });
+  it('the daily close sweeps courier receipts parked on 2170 per DO store, alerting only on a failure or a change', async () => {
+    const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
+    h.sendAlert.mockClear();
+    await run();
+    expect(h.stock.sweepCodUnappliedReceipts).toHaveBeenCalled();
+    expect(h.sendAlert).not.toHaveBeenCalled();
+    h.stock.sweepCodUnappliedReceipts.mockResolvedValueOnce({
+      applied: 0,
+      orders: 0,
+      failed: [{ orderId: 'o1', code: 'JOURNAL_NOT_FOUND' }],
+      parked: 2000,
+      parkedChanged: true,
+    });
+    await run();
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cron.cod-parked-receipts' })
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'info', source: 'cron.cod-parked-receipts' })
     );
   });
 });

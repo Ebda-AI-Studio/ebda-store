@@ -3,6 +3,7 @@ import {
   applyUnappliedCodReceipts,
   planCodReceiptApplication,
   postEntry,
+  reverseEntry,
   systemAccountId,
 } from './ledger';
 import {
@@ -1167,8 +1168,8 @@ export function importCodRemittances(db: SyncSql, storeId: string, a: Args) {
     // and flagged for review, so cash that was never collected cannot pay an order.
     const duplicateOf = db.all(
       `SELECT 1 FROM cod_remittances WHERE store_id = ? AND carrier = ? AND tracking_number = ? AND gross_amount = ? AND fee_amount = ?
-         AND line_ref <> ? AND source NOT LIKE '%' || ? LIMIT 1`,
-      [storeId, carrier, r.trackingNumber, r.gross, r.fee, r.lineRef, SUSPECTED_DUPLICATE]
+         AND line_ref <> ? AND source NOT LIKE '%' || ? AND source NOT LIKE '%' || ? LIMIT 1`,
+      [storeId, carrier, r.trackingNumber, r.gross, r.fee, r.lineRef, SUSPECTED_DUPLICATE, UNDONE]
     )[0];
     const lineSource = duplicateOf ? `${source.slice(0, 12)}${SUSPECTED_DUPLICATE}` : source;
     const remittanceId = crypto.randomUUID();
@@ -1276,6 +1277,8 @@ interface CodStatementFlagged {
 }
 /** `cod_remittances.source` suffix of a line that repeats an already-booked one (S3-O7); excluded from the collected sum. */
 const SUSPECTED_DUPLICATE = ':suspected_duplicate';
+/** `cod_remittances.source` suffix of a line whose import the merchant undid (its ledger entry is reversed, its reference freed). */
+const UNDONE = ':undone';
 
 /**
  * S3-O7: a courier statement line is the proof that cash was collected. When the line's shipment is DELIVERED, its order is
@@ -1347,8 +1350,8 @@ function settleCodFromStatement(
   if (o.status !== 'delivered') return;
   const due = pay.amount as number;
   const collected = db.all(
-    "SELECT COALESCE(SUM(gross_amount), 0) AS s FROM cod_remittances WHERE store_id = ? AND shipment_id = ? AND source NOT LIKE '%' || ?",
-    [storeId, shipmentId, SUSPECTED_DUPLICATE]
+    "SELECT COALESCE(SUM(gross_amount), 0) AS s FROM cod_remittances WHERE store_id = ? AND shipment_id = ? AND source NOT LIKE '%' || ? AND source NOT LIKE '%' || ?",
+    [storeId, shipmentId, SUSPECTED_DUPLICATE, UNDONE]
   )[0].s as number;
   if (collected !== due || (sh.cod_amount as number) !== due) {
     addOrderEvent(
@@ -1422,6 +1425,164 @@ function codUnappliedReceipts(db: SyncSql, storeId: string, a: Args) {
   };
 }
 
+/**
+ * UNDO a courier statement import (plan 2026-11-14-gateway-payout-postings, journal shape C; Ruling PAYOUT-UNDO-1).
+ * ONE section: the import's batch entry (`cod_import:` or `cod_repost:`) is reversed with a mirror entry (the original stays,
+ * marked reversed), and so is every `cod_apply:` entry that cleared a receipt of one of its lines (their 2170 debit would
+ * otherwise outlive the credit it clears); the nightly sweep re-applies what is still applicable. The remittance rows are KEPT
+ * for the audit trail but marked `:undone` and their `line_ref` freed, so the same statement can be imported again (a new
+ * entry, new key) and no collected-sum / duplicate check counts them. Bank lines matched to the reversed entry are un-matched.
+ * Orders the statement had marked paid STAY paid (a payment is a business fact with a receipt); they are listed so the
+ * merchant can review them, and their 1020 receivable is open again. Replaying an undo changes nothing (`alreadyUndone`).
+ * Only COD import entries qualify: any other entry is refused. Store-scoped on every read and write.
+ */
+function undoCodImport(db: SyncSql, storeId: string, a: Args) {
+  const entryId = str(a.entryId, 'entryId');
+  const reason = optStr(a.reason, 'reason', 500);
+  if (!reason || reason.trim().length < 3) fail('BAD_ARGS', 'reason');
+  const userId = optStr(a.userId, 'userId', 128);
+  const now = Date.now();
+  return db.transactionSync(() => {
+    const e = db.all(
+      'SELECT id, entry_number, source, source_id, status FROM journal_entries WHERE id = ? AND store_id = ?',
+      [entryId, storeId]
+    )[0];
+    if (!e) fail('JOURNAL_NOT_FOUND', 'Journal entry not found', 404);
+    const sourceId = (e as Row).source_id as string | null;
+    if (
+      (e as Row).source !== 'cod_remittance' ||
+      !sourceId ||
+      !(sourceId.startsWith('cod_import:') || sourceId.startsWith('cod_repost:'))
+    )
+      fail('NOT_A_COD_IMPORT', 'Only a courier statement import can be undone', 422);
+    const empty = {
+      alreadyUndone: true,
+      entryNumber: (e as Row).entry_number as string,
+      reversedEntries: 0,
+      linesFreed: 0,
+      bankLinesUnmatched: 0,
+      ordersStillPaid: [] as string[],
+    };
+    if ((e as Row).status === 'reversed') return empty;
+    const ids = db
+      .all(
+        `SELECT DISTINCT l.ref_id AS id FROM journal_lines l WHERE l.entry_id = ? AND l.ref_table = 'cod_remittances' AND l.ref_id IS NOT NULL`,
+        [entryId]
+      )
+      .map(r => r.id as string);
+    // the apply entries that cleared a parked receipt of one of these lines go first (newest dependency first)
+    const applies = ids.length
+      ? db.all(
+          `SELECT DISTINCT e2.id FROM journal_entries e2 JOIN journal_lines l2 ON l2.entry_id = e2.id
+            WHERE e2.store_id = ? AND e2.source = 'cod_remittance' AND e2.source_id LIKE 'cod_apply:%' AND e2.status = 'posted'
+              AND l2.ref_table = 'cod_remittances' AND l2.ref_id IN (${inList(ids.length)}) ORDER BY e2.created_at DESC, e2.rowid DESC`,
+          [storeId, ...ids]
+        )
+      : [];
+    let reversedEntries = 0;
+    for (const x of applies)
+      if (
+        reverseEntry(db, {
+          storeId,
+          entryId: x.id as string,
+          reason: `Undo of ${(e as Row).entry_number as string}: ${reason}`,
+          postedBy: userId,
+          now,
+        }).reversed
+      )
+        reversedEntries++;
+    if (
+      reverseEntry(db, {
+        storeId,
+        entryId,
+        reason: `Undo of courier statement import: ${reason}`,
+        reasonAr: `إلغاء استيراد كشف شركة الشحن: ${reason}`,
+        postedBy: userId,
+        now,
+      }).reversed
+    )
+      reversedEntries++;
+    let linesFreed = 0;
+    for (const id of ids)
+      linesFreed += db.run(
+        `UPDATE cod_remittances SET line_ref = line_ref || '~undone~' || id, source = source || ?
+          WHERE id = ? AND store_id = ? AND source NOT LIKE '%' || ?`,
+        [UNDONE, id, storeId, UNDONE]
+      ).changes;
+    const bankLinesUnmatched = db.run(
+      `UPDATE bank_transactions SET matched_journal_entry_id = NULL, match_status = 'unmatched', confidence = 0
+        WHERE store_id = ? AND matched_journal_entry_id = ?`,
+      [storeId, entryId]
+    ).changes;
+    const ordersStillPaid = ids.length
+      ? db
+          .all(
+            `SELECT DISTINCT o.id AS id FROM cod_remittances r JOIN shipments s ON s.id = r.shipment_id AND s.store_id = ?
+               JOIN orders o ON o.id = s.order_id AND o.store_id = ?
+              WHERE r.store_id = ? AND r.id IN (${inList(ids.length)}) AND o.payment_status = 'paid' ORDER BY o.id LIMIT 200`,
+            [storeId, storeId, storeId, ...ids]
+          )
+          .map(r => r.id as string)
+      : [];
+    return {
+      alreadyUndone: false,
+      entryNumber: (e as Row).entry_number as string,
+      reversedEntries,
+      linesFreed,
+      bankLinesUnmatched,
+      ordersStillPaid,
+    };
+  });
+}
+
+/**
+ * NIGHTLY SWEEP: apply the receipts still parked on 2170 whose order has since been paid (data from before the apply existed,
+ * an apply that failed, or the undo of an import that had cleared them). Uses `applyUnappliedCodReceipts`, so the amount is
+ * recomputed from the ledger and a second run finds nothing (idempotent). Rule 19: a failure for one order is reported, never
+ * thrown; what the order's open 1020 cannot absorb stays on 2170 (clamped) and is REPORTED in `parked` when it changed since
+ * the last report (`do_flags.cod_parked_reported`), so the alert fires once per change. Bounded (200 orders per run).
+ */
+function sweepCodUnappliedReceipts(db: SyncSql, storeId: string, _a: Args) {
+  const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
+    storeId,
+  ])[0];
+  const out = {
+    applied: 0,
+    orders: 0,
+    failed: [] as Array<{ orderId: string; code: string }>,
+    parked: 0,
+    parkedChanged: false,
+  };
+  if (!cfg || !cfg.accounting_enabled) return out;
+  const found = codUnappliedReceipts(db, storeId, { limit: 200 });
+  for (const o of found.orders)
+    try {
+      const r = applyUnappliedCodReceipts(db, { storeId, orderId: o.orderId, now: Date.now() });
+      if (r.applied > 0) {
+        out.applied += r.applied;
+        out.orders++;
+      }
+    } catch (e) {
+      out.failed.push({ orderId: o.orderId, code: e instanceof MoneyError ? e.code : 'UNKNOWN' });
+    }
+  out.parked = db.all(
+    `SELECT COALESCE(SUM(l.credit - l.debit), 0) AS s FROM journal_lines l
+       JOIN journal_entries e ON e.id = l.entry_id AND e.store_id = ?1
+       JOIN accounts a ON a.id = l.account_id AND a.store_id = ?1 AND a.code = '2170'
+      WHERE l.ref_table = 'cod_remittances'`,
+    [storeId]
+  )[0].s as number;
+  const key = 'cod_parked_reported';
+  const last = db.all('SELECT value FROM do_flags WHERE name = ?', [key])[0];
+  if (out.parked > 0 && (!last || last.value !== out.parked)) out.parkedChanged = true;
+  if (out.parked > 0 || last)
+    db.run(
+      `INSERT INTO do_flags (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value`,
+      [key, out.parked]
+    );
+  return out;
+}
+
 export const BOOKS_OPS = {
   createStockAdjustment,
   postStockAdjustment,
@@ -1439,6 +1600,8 @@ export const BOOKS_OPS = {
   importCodRemittances,
   repostCodRemittances: repostCodRemittancesOp,
   codUnappliedReceipts,
+  undoCodImport,
+  sweepCodUnappliedReceipts,
   pickOrderItem,
 } as const;
 export type BooksOpName = keyof typeof BOOKS_OPS;

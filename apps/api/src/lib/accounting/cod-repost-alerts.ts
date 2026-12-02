@@ -48,3 +48,27 @@ export async function alertCodRepost(
         .join(', ')}. Clear it when the courier deducts it from a payout.`,
     });
 }
+
+/** The nightly sweep of receipts parked on 2170 (Rule 19: what an order's open 1020 cannot absorb is clamped and REPORTED). */
+export async function alertCodParked(
+  store: { id: string; name: string; slug?: string },
+  r: { failed: Array<{ orderId: string; code: string }>; parked: number; parkedChanged: boolean }
+): Promise<void> {
+  const base = { scope: 'store' as const, store };
+  if (r.failed.length > 0)
+    await sendAlert({
+      ...base,
+      level: 'p1',
+      source: 'cron.cod-parked-receipts',
+      title: `Courier receipts could not be applied — ${store.name}`,
+      body: `${r.failed.length} paid order(s) have a courier receipt parked on Unapplied Settlement Receipts that could not be cleared (${[...new Set(r.failed.map(f => f.code))].join(', ')}).`,
+    });
+  if (r.parkedChanged)
+    await sendAlert({
+      ...base,
+      level: 'info',
+      source: 'cron.cod-parked-receipts',
+      title: `Courier receipts waiting for an order — ${store.name}`,
+      body: `${formatMoney(r.parked, 'en')} is parked on Unapplied Settlement Receipts (no paid order with an open COD receivable to clear it yet).`,
+    });
+}
