@@ -75,6 +75,7 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
     alarm: true,
   },
   'r2-orphan-sweep': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
+  'pending-erasure-sweep-daily': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
   'search-log-purge-daily': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
   'soft-deleted-user-anonymize-monthly': {
     group: '2-housekeeping',
@@ -127,6 +128,8 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
     trigger: 'cron',
     alarm: true,
   },
+  'analytics-funnel-backfill': { group: '3-books-stock', kind: 'workflow', trigger: 'event' },
+  'analytics-refund-correction': { group: '3-books-stock', kind: 'workflow', trigger: 'event' },
   'analytics-rollup-on-demand': { group: '3-books-stock', kind: 'workflow', trigger: 'event' },
   'gold-rate-feed-fetch': {
     group: '3-books-stock',
@@ -205,6 +208,7 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
     trigger: 'cron',
     alarm: true,
   },
+  'storefront-order-purge': { group: '5-integrations', kind: 'queue', trigger: 'event' },
   'search-product-index': { group: '5-integrations', kind: 'workflow', trigger: 'event' },
   'wa-plan-sync': { group: '5-integrations', kind: 'queue', trigger: 'cron', alarm: true },
   'wa-store-events': { group: '5-integrations', kind: 'queue', trigger: 'event' },
@@ -225,6 +229,7 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
   'order-status-changed-fanout': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'review-moderation': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'review-request': { group: '6-comms', kind: 'workflow', trigger: 'event' },
+  'addon-overlap-reconcile': { group: '7-money', kind: 'queue', trigger: 'cron' },
   'billing-renewal-daily': { group: '7-money', kind: 'workflow', trigger: 'cron' },
   'instapay-expiry': {
     group: '7-money',

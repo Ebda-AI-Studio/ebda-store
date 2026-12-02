@@ -44,7 +44,7 @@ const EN_ALLOW: RegExp[] = [
 
 // SERVICES-IA-1: the coming-soon software (Quote Studio, Events Platform, Marketing Platform) and the three services (Events, Marketing, Design) are full names too
 const EN_BARE =
-  /\bEbda\b(?! (?:Store|Chat|AI Studio|CRM|ERP|Quote Studio|Invite|Ads|Events|Marketing|Design)\b)/g;
+  /\bEbda\b(?! (?:Store|Chat|AI Studio|CRM|ERP|Quote Studio|Invites?|Ads|Events|Marketing|Design)\b)/g;
 const AR_BRAND = '(?:ابدأ|إبدأ|إبدا)';
 const AR_LETTER = '[\\u0621-\\u064A\\u0671-\\u06D3]';
 const AR_NEXT_OK = `(?!\\s*(?:ستور|ستوديو|استوديو|شات|واتساب|WhatsApp|CRM|ERP|Store|إيفنتس|ماركتنج|ديزاين|إنفايت|آدز)(?!${AR_LETTER}))`;

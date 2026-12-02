@@ -298,6 +298,15 @@ export default function EditorOverlay({ allowedOrigins, locale, definition, onRe
           post({ type: 'open-admin', target: to } as Omit<ChildToParent, 'protocol'>);
         return;
       }
+      // A hidden section's placeholder "Show": the same hidden=false the tree's toggle dispatches.
+      const show = target?.closest<HTMLElement>('[data-builder-action="show-section"]');
+      if (show) {
+        e.preventDefault();
+        const sectionId = show.closest('[data-builder-id]')?.getAttribute('data-builder-id');
+        if (sectionId)
+          post({ type: 'section-op', sectionId, op: 'show' } as Omit<ChildToParent, 'protocol'>);
+        return;
+      }
       const hit = targetOf(target, docRef.current);
       // Inside the canvas a click selects; it never navigates or submits.
       if (target?.closest('a, button, form')) e.preventDefault();

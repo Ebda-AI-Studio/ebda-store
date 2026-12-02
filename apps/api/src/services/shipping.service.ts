@@ -142,6 +142,18 @@ export class ShippingService {
   }
 
   /**
+   * Every area rate of THIS store, in the order the shipping screen lists them (fees are integer piasters). The read the assistant
+   * `delivery_rates` tool answers "how much is shipping" from; store-scoped by the query layer.
+   */
+  static async listAreaRates(storeId: string) {
+    const db = await storeDb(storeId);
+    return db.shippingAreaRate.findMany({
+      where: { storeId },
+      orderBy: [{ position: 'asc' }, { governorate: 'asc' }, { area: 'asc' }],
+    });
+  }
+
+  /**
    * Partial update of ONE area rate (fees in piasters), scoped to the store. Returns the updated row, or null when the id is not this
    * store's. The single writer of `PATCH /:storeId/shipping/area-rates/:id` and of the assistant `shipping_rate_set` tool.
    */

@@ -10,6 +10,7 @@ import { invoiceEmail } from './invoice-email';
 import { heartbeat } from './heartbeat';
 import { storefrontPurgeRetry, storefrontBundleBoundary } from './storefront-purge';
 import { auditLogArchive } from './audit-log-archive';
+import { storefrontOrderPurge } from './storefront-order-purge';
 import { bulkAiTranslate } from './bulk-ai-translate';
 import { bulkAiSeo } from './bulk-ai-seo';
 import { bulkAiFaqAeo, bulkAiHowtoAeo, bulkAiMetaAeo } from './bulk-ai-aeo';
@@ -23,6 +24,7 @@ import {
   searchLogPurge,
   instapayReceiptRetention,
   softDeletedUserAnonymize,
+  pendingErasureSweep,
   orderAnonymizeAtFiveYears,
 } from './data-retention';
 import { alertsFailureWatch } from './alerts-failure-watch';
@@ -48,6 +50,8 @@ import { accountingProfitAnomalyCron } from './accounting-profit-anomaly';
 import { accountingExpenseOcrProcess } from './accounting-expense-ocr-process';
 import { instapayReceiptExtract } from './instapay-receipt-extract';
 import { analyticsDailyRollupCron, analyticsRollupOnDemand } from './analytics-daily-rollup';
+import { analyticsFunnelBackfill } from './analytics-funnel-backfill';
+import { analyticsRefundCorrection } from './analytics-refund-correction';
 import { aiAutofillProduct } from './ai-autofill-product';
 import { aiAutofillCleanup } from './ai-autofill-cleanup';
 import { aiAutofillSweep } from './ai-autofill-sweep';
@@ -59,6 +63,7 @@ import { orderAutoCancelUnpaid } from './order-auto-cancel-unpaid';
 import { instapayExpiry } from './instapay-expiry';
 import { shipmentCreate } from './shipment-create';
 import { storeUsageSnapshot } from './store-usage-snapshot';
+import { addonOverlapReconcile } from './addon-overlap-reconcile';
 import { billingRenewalDaily } from './billing-renewal';
 import { domainClaimSweep } from './domain-claim-sweep';
 import { r2OrphanSweep } from './r2-orphan-sweep';
@@ -116,6 +121,7 @@ const allInngestFunctions: JobDef[] = [
   storefrontPurgeRetry,
   storefrontBundleBoundary,
   auditLogArchive,
+  storefrontOrderPurge,
   bulkAiTranslate,
   bulkAiSeo,
   bulkAiFaqAeo,
@@ -132,6 +138,7 @@ const allInngestFunctions: JobDef[] = [
   searchLogPurge,
   instapayReceiptRetention,
   softDeletedUserAnonymize,
+  pendingErasureSweep,
   orderAnonymizeAtFiveYears,
   alertsFailureWatch,
   gmailAlertPoller,
@@ -157,8 +164,9 @@ const allInngestFunctions: JobDef[] = [
   accountingExpenseOcrProcess,
   instapayReceiptExtract,
   analyticsDailyRollupCron,
+  analyticsRefundCorrection,
+  analyticsFunnelBackfill,
   analyticsRollupOnDemand,
-  // Phase A: product → Meta Catalog sync (native catalog bot)
   // AI-first autofill: fills product fields + kicks recommendations on create
   aiAutofillProduct,
   // AI-first autofill: purges recommendation graph rows on product delete
@@ -182,6 +190,7 @@ const allInngestFunctions: JobDef[] = [
   // SP7: carrier booking off the order path, retried, merchant notified when it gives up.
   shipmentCreate,
   storeUsageSnapshot,
+  addonOverlapReconcile,
   billingRenewalDaily,
   domainClaimSweep,
   // Weekly R2 orphan sweep: lists bucket vs DB references and reports

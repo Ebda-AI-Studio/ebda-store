@@ -26,7 +26,19 @@ interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  /**
+   * Password sign-in. The ONLY password path: it sets the session cookies AND tells this provider, so the account
+   * guard sees the shopper at once (SHOPPER-SIGNOUT-1). `refusal` is the API's own error (code + message) for the
+   * sign-in page's wording (EMAIL_NOT_VERIFIED, authRefusalText).
+   */
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{
+    success: boolean;
+    error?: string;
+    refusal?: { code: string; message: string; details?: Record<string, string[]> };
+  }>;
   /** Sign in with a passkey (Face ID, Touch ID, ...). `conditional` = the browser's autofill list. */
   loginWithPasskey: (conditional: boolean) => Promise<{ success: boolean; error?: string }>;
   register: (data: {
@@ -67,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // the customer's profile.
     try {
       const result = onMount ? await getProfileWithMountRetries() : await api.getProfile();
-      if (result.success && result.data && result.data.user.role === 'customer') {
+      if (result.success && result.data?.user && result.data.user.role === 'customer') {
         setUser(result.data.user);
       } else if (isTransientSessionAnswer(result)) {
         // A throttle, a timeout or a 5xx is not a sign-out (#1789, #2098):
@@ -111,10 +123,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string) => {
       const result = await api.login(email, password, store.id);
       if (result.success && result.data) {
-        setUser(result.data.user);
+        // Same guard as the mount check: only a customer is a shopper session on the storefront.
+        if (result.data.user?.role === 'customer') setUser(result.data.user);
+        // The session is known now: no later mount check may re-ask and settle it as a guest.
+        checked.current = true;
+        setIsLoading(false);
         return { success: true };
       }
-      return { success: false, error: result.error?.message || 'Failed to login' };
+      return {
+        success: false,
+        error: result.error?.message || 'Failed to login',
+        refusal: result.error,
+      };
     },
     [store.id]
   );

@@ -34,10 +34,13 @@ import { passkeyAssertion, type PasskeyMode } from './passkeys';
 import { signInMessageKey } from './sign-in-error';
 import { safeSignInReturn } from './sign-in-return';
 import { PUBLIC_PATHS } from './public-paths';
+import { confirmLeaveIfDirty } from '@/hooks/unsaved-navigation';
 import {
   AccountsError,
   accountsLogin,
   accountsLoginMfa,
+  accountsLoginCodeRequest,
+  accountsLoginCodeVerify,
   accountsLogout,
   establishApiSession,
 } from './accounts';
@@ -61,6 +64,10 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void | MfaChallenge>;
   completeMfaLogin: (challengeToken: string, code: string) => Promise<void>;
+  /** Ask for an e-mailed sign-in code (merchant owners). Always resolves the same way for any address. */
+  requestLoginCode: (email: string) => Promise<void>;
+  /** Sign in with the e-mailed code: navigates on success, or returns the MFA challenge for an authenticator holder. */
+  loginWithCode: (email: string, code: string) => Promise<void | MfaChallenge>;
   /** Sign in with a passkey. A passkey satisfies MFA (Ruling PASSKEY-4): no code step follows. */
   loginWithPasskey: (mode: PasskeyMode) => Promise<void>;
   logout: () => Promise<void>;
@@ -310,6 +317,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await finishSignIn(result.access_token, result.mfaEnrollmentRequired === true);
   }
 
+  async function requestLoginCode(email: string): Promise<void> {
+    try {
+      await accountsLoginCodeRequest(email);
+    } catch (e) {
+      throw signInError(e, t('loginFailed'));
+    }
+  }
+
+  async function loginWithCode(email: string, code: string): Promise<void | MfaChallenge> {
+    let result;
+    try {
+      result = await accountsLoginCodeVerify(email, code);
+    } catch (e) {
+      throw signInError(e, t('mfaVerifyFailed'));
+    }
+    if (result.mfaRequired) {
+      return { mfaRequired: true, challengeToken: result.challenge } as MfaChallenge;
+    }
+    if (result.secondFactorRequired) throw new Error(t('adminNeedsSecondFactor'));
+    await finishSignIn(result.access_token, result.mfaEnrollmentRequired === true);
+  }
+
   async function completeMfaLogin(challengeToken: string, code: string): Promise<void> {
     let grant;
     try {
@@ -326,6 +355,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function logout() {
+    // A dirty form on screen asks first; nothing is cleared or revoked if the user stays.
+    if (!(await confirmLeaveIfDirty())) return;
     // iOS-gated like every other refresh-token read (#1945): elsewhere the
     // token rides the httpOnly cookie, which the server revokes when the body
     // carries none — a leftover localStorage value would be revoked instead.
@@ -364,6 +395,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: !!user,
         login,
         completeMfaLogin,
+        requestLoginCode,
+        loginWithCode,
         loginWithPasskey,
         logout,
         refreshToken,

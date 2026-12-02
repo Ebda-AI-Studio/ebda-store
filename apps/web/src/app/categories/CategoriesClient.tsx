@@ -1,18 +1,17 @@
 'use client';
 
 import { useEffect } from 'react';
-import Link from '../../components/StoreLink';
 import { type Category } from '@/lib/api';
 import { useStore, useStoreUrl } from '@/contexts/StoreContext';
 import { pageSurfaceStyle } from '@/lib/page-surface';
 import { darkLookListingBand } from '../../templates/shared/section-bg';
-import { useLanguage } from '../../contexts/LanguageContext';
+import { useLanguage, translations } from '../../contexts/LanguageContext';
+import { PackEmptyState } from '../../components/PackEmptyState';
 import { ShopChrome } from '../../components';
 import { useTemplateComponents } from '../../hooks/useTemplateComponents';
 import { toTemplateCategory } from '../../templates/adapters';
 import {
   resolveSectionZone,
-  zoneStyle,
   scaleZone,
   pageTextScale,
   pageDensityStyle,
@@ -70,6 +69,8 @@ export default function CategoriesClient({
       : categories;
 
   const templateCategories = visibleCategories.map(toTemplateCategory);
+  // The "see all products" way out only when the store has any product (the categories carry counts).
+  const hasProducts = categories.some(c => (c.productCount ?? 0) > 0);
 
   // Record this page as the last-browsed listing so "Continue Shopping" in
   // the cart returns the shopper here instead of /products.
@@ -86,35 +87,41 @@ export default function CategoriesClient({
       <div className="flex-1" style={catBgStyle}>
         <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8" style={catDensity}>
           {visibleCategories.length === 0 ? (
-            <div className="text-center py-12">
-              <h1 className="text-3xl font-bold mb-4" style={zoneStyle(catHeadingZone, catScale)}>
-                {t('Shop by Category', 'تسوق حسب الفئة')}
-              </h1>
-              <p className="text-muted-foreground mb-4">
-                {t('No categories available yet.', 'مفيش فئات متاحة دلوقتي')}
-              </p>
-              <Link href={storeUrl('/products')} className="text-primary hover:underline">
-                {t('Browse all products', 'تصفح جميع المنتجات')}
-              </Link>
-            </div>
+            <>
+              <h1 className="sr-only">{t('Shop by Category', 'تسوق حسب الفئة')}</h1>
+              <PackEmptyState
+                isRtl={isRtl}
+                title={t('No categories yet.', translations['No categories yet.'])}
+                {...(hasProducts
+                  ? {
+                      ctaLabel: t('See all products', translations['See all products']),
+                      ctaHref: storeUrl('/products'),
+                    }
+                  : {})}
+              />
+            </>
           ) : T && !templateLoading ? (
-            <T.CategoryGrid
-              categories={templateCategories}
-              title="Shop by Category"
-              titleAr="تسوق حسب الفئة"
-              isRtl={isRtl}
-              urlPrefix={urlPrefix}
-              // The band is the INVERSE surface: SectionHeading must measure against it, not the
-              // dark page, or it paints a page-light heading onto the light band (1.1:1).
-              sectionBgColor={lookBand ? INVERSE_SURFACE : undefined}
-              headingZone={scaleZone(catHeadingZone, catScale)}
-              categoryLabelZone={scaleZone(catLabelZone, catScale)}
-              showCardFrame={layout?.categories?.showCardFrame}
-              cardFrameStyle={layout?.categories?.cardFrameStyle}
-              cardFrameWidth={layout?.categories?.cardFrameWidth}
-              cardFrameSize={layout?.categories?.cardFrameSize}
-              cardFrameColor={layout?.categories?.cardFrameColor}
-            />
+            <>
+              {/* STORE-QA-42: the grid's heading is a styled element, not a heading. One real h1 per page. */}
+              <h1 className="sr-only">{t('Shop by Category', 'تسوق حسب الفئة')}</h1>
+              <T.CategoryGrid
+                categories={templateCategories}
+                title="Shop by Category"
+                titleAr="تسوق حسب الفئة"
+                isRtl={isRtl}
+                urlPrefix={urlPrefix}
+                // The band is the INVERSE surface: SectionHeading must measure against it, not the
+                // dark page, or it paints a page-light heading onto the light band (1.1:1).
+                sectionBgColor={lookBand ? INVERSE_SURFACE : undefined}
+                headingZone={scaleZone(catHeadingZone, catScale)}
+                categoryLabelZone={scaleZone(catLabelZone, catScale)}
+                showCardFrame={layout?.categories?.showCardFrame}
+                cardFrameStyle={layout?.categories?.cardFrameStyle}
+                cardFrameWidth={layout?.categories?.cardFrameWidth}
+                cardFrameSize={layout?.categories?.cardFrameSize}
+                cardFrameColor={layout?.categories?.cardFrameColor}
+              />
+            </>
           ) : (
             // Skeleton while template loads.
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">

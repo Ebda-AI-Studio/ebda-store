@@ -52,6 +52,8 @@ const PR_LANE = [
   'unit',
   'unit-gate',
   'worker-dry-run',
+  // TAP-TARGETS-PR-1: PR only, and only when the diff is on TAP_TARGETS_PATHS
+  'tap-targets',
   'api-workerd-smoke',
   'workerd-integration',
   'app-build',
@@ -139,10 +141,10 @@ describe('ci.yml lanes', () => {
   it('Integration Tests: the full tier in the main lane, and on a PR only the files the planner selects (#227)', () => {
     const j = ci.jobs['test-integration'];
     const cond = j.if ?? '';
-    expect(([] as string[]).concat(j.needs ?? []).sort()).toEqual(['build', 'changes']);
-    // main lane: after a successful build, never on a PR
+    expect(([] as string[]).concat(j.needs ?? []).sort()).toEqual(['changes', 'tested-tree']);
+    // main lane: in parallel with Build (CRITICAL-PATH-1: it needs no Build artifact), never on a PR, skipped on a light merge group
     expect(cond).toMatch(
-      /github\.event_name != 'pull_request' && needs\.build\.result == 'success'/
+      /github\.event_name != 'pull_request' && needs\.tested-tree\.outputs\.skip != 'true' && needs\.tested-tree\.outputs\.heavy != 'false'/
     );
     // PR lane: only when the planner says so
     expect(cond).toMatch(
@@ -184,6 +186,10 @@ describe('ci.yml lanes', () => {
           .replace(/needs\.([\w-]+)\.result == 'success'/g, (_, n) => String(run(n)))
           // MERGE-QUEUE-1 part B: `tested-tree` answers skip=false unless a merge group proved the tree, so the evaluator's world (no such evidence) is `true`
           .replace(/needs\.tested-tree\.outputs\.skip != 'true'/g, 'true')
+          // MQ-SCOPE-1: `heavy` is only ever 'false' on a light merge group; every other event (and the evaluator's world) is heavy
+          .replace(/needs\.tested-tree\.outputs\.heavy != 'false'/g, 'true')
+          // CRITICAL-PATH-1: `docs_only` is only ever 'true' on a strictly docs-only merge group; every other event is not docs-only
+          .replace(/needs\.tested-tree\.outputs\.docs_only != 'true'/g, 'true')
           .replace(/needs\.[\w-]+\.outputs\.\w+ (==|!=) '[^']*'/g, (_, op) =>
             String(op === '!=' ? false : false)
           )
@@ -202,7 +208,17 @@ describe('ci.yml lanes', () => {
     };
     return Object.keys(ci.jobs).filter(run).sort();
   };
-  const PR_ONLY = ['changes', 'lint', 'typecheck', 'unit', 'unit-gate', 'app-build', 'app-builds'];
+  const PR_ONLY = [
+    'changes',
+    'lint',
+    'typecheck',
+    'unit',
+    'unit-gate',
+    'app-build',
+    'app-builds',
+    // TAP-TARGETS-PR-1: a pull-request-only guard on the storefront paths
+    'tap-targets',
+  ];
   const FULL_LANE = Object.keys(ci.jobs)
     // merge-queue-gate (MERGE-QUEUE-1) runs on pull_request and merge_group only, never on push / schedule / dispatch
     .filter(j => !PR_ONLY.includes(j) && j !== 'mutation' && j !== 'merge-queue-gate')
@@ -229,8 +245,9 @@ describe('ci.yml lanes', () => {
     for (const ev of ['push', 'workflow_dispatch'])
       expect(runsOn(ev), ev).toContain('worker-dry-run');
     const job = ci.jobs['worker-dry-run'] as Job & { strategy: { matrix: { app: string } } };
+    // MQ-WEB-DRYRUN-1: a merge group's matrix comes from mq-scope (marketing + web + admin as its own diff needs), the push/dispatch default stays marketing
     expect(job.strategy.matrix.app).toContain(
-      `github.event_name == 'pull_request' && needs.changes.outputs.workers || '["marketing"]'`
+      `github.event_name == 'pull_request' && needs.changes.outputs.workers || (github.event_name == 'merge_group' && needs.tested-tree.outputs.dry_run_apps || '["marketing"]')`
     );
     expect(raw).toMatch(
       /name: Marketing page-weight budget\n\s+if: matrix\.app == 'marketing'\n\s+run: node scripts\/ci\/marketing-perf-budget\.mjs/
@@ -586,7 +603,11 @@ describe('the Mac runner shape (CI-MAC-RUNNER-1)', () => {
   };
   const jobsWithServices = Object.entries(parsed.jobs).filter(([, j]) => j.services);
   it('finds the jobs with service containers', () =>
-    expect(jobsWithServices.map(([n]) => n).sort()).toEqual(['test-e2e', 'test-integration']));
+    expect(jobsWithServices.map(([n]) => n).sort()).toEqual([
+      'tap-targets',
+      'test-e2e',
+      'test-integration',
+    ]));
   it.each(jobsWithServices.map(([n, j]) => [n, j] as const))(
     '%s: images are skipped on the Mac and URLs come from ci-services.sh',
     (_n, j) => {

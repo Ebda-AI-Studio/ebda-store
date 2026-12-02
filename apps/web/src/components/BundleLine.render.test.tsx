@@ -81,3 +81,29 @@ describe.each(['card', 'row'] as const)('BundleLine stock note (%s)', variant =>
     expect(note(none.container)).toBe('غير متوفر');
   });
 });
+
+describe('BundleLine: the no-image placeholder is contained (tap-target guard finding)', () => {
+  it.each(['card', 'row'] as const)(
+    'the %s thumbnail that holds the absolute MissingImage layer is positioned',
+    variant => {
+      lang = 'en';
+      const { container } = render(
+        <BundleLine {...base} quantity={1} variant={variant} onRemove={() => {}} />
+      );
+      const layer = container.querySelector('[data-missing-image]') as HTMLElement;
+      expect(layer).not.toBeNull();
+      // An absolute inset-0 layer escapes to the page when no ancestor up to the first overflow box is `relative`:
+      // it then sat over the cart breadcrumb and swallowed its taps.
+      let el: HTMLElement | null = layer.parentElement;
+      let positioned = false;
+      while (el && el !== container) {
+        if (el.className.split(/\s+/).includes('relative')) {
+          positioned = true;
+          break;
+        }
+        el = el.parentElement;
+      }
+      expect(positioned).toBe(true);
+    }
+  );
+});

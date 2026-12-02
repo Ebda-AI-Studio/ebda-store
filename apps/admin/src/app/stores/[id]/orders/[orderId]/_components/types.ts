@@ -101,6 +101,13 @@ export interface OrderDetail {
   status: string;
   paymentStatus: string;
   /**
+   * True when this is a paid cash-on-delivery order whose receipt has not been issued yet (derived by the API, never stored).
+   * Absent when the API could not read the state: treat only an explicit `true` as pending.
+   */
+  receiptPending?: boolean;
+  /** Piastres handed back across every recorded channel (API-computed; includes merchant-booked partial refunds). */
+  refundedTotal?: number | null;
+  /**
    * Order provenance — 'web' (human checkout, default) | 'agent' (placed by
    * an AI agent via the MCP `place_order` tool). Nullable/optional because
    * pre-migration rows and any consumer that doesn't select it may omit it;

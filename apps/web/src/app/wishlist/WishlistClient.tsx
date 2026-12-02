@@ -209,22 +209,6 @@ export default function WishlistClient() {
         <div className="container mx-auto px-4 py-8 flex-1">
           <h1 className="text-3xl font-bold mb-8">{t('My Wishlist', 'قائمة المفضلة')}</h1>
           <EmptyStateKit
-            icon={
-              <svg
-                className="h-16 w-16 text-primary/40"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.5}
-                  d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
-                />
-              </svg>
-            }
             title={t('Sign in to view your wishlist', 'سجّل دخول عشان تشوف المفضلة')}
             body={t('Save your favorite items for later', 'احفظ المنتجات اللي عاجباك لبعدين')}
           >
@@ -437,27 +421,8 @@ export default function WishlistClient() {
 
         {!error && items.length === 0 ? (
           <EmptyStateKit
-            icon={
-              <svg
-                className="h-16 w-16 text-primary/40"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.5}
-                  d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
-                />
-              </svg>
-            }
-            title={t('Your wishlist is empty', 'المفضلة فاضية')}
-            body={t(
-              'Tap the heart on anything you like and it will wait here.',
-              'دوس على القلب عند أي حاجة عاجباك وهتلاقيها هنا.'
-            )}
+            title={t('Nothing saved yet.', translations['Nothing saved yet.'])}
+            browseLabel={t('See products', translations['See products'])}
           />
         ) : T && !templateLoading ? (
           <T.ProductGrid

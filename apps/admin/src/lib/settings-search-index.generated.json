@@ -321,7 +321,7 @@
     "id": "page:/lifecycle-emails",
     "kind": "page",
     "route": "/lifecycle-emails",
-    "access": "staff",
+    "access": "owner",
     "en": "Setup emails",
     "ar": "رسائل البداية",
     "synEn": "setup emails onboarding trial reminder referral unsubscribe",
@@ -548,6 +548,16 @@
     "synAr": "كشف بنك مطابقة"
   },
   {
+    "id": "page:/finance/payouts/new",
+    "kind": "page",
+    "route": "/finance/payouts/new",
+    "access": "owner",
+    "en": "Record a payout",
+    "ar": "تسجيل تحويل مستحقات",
+    "synEn": "payout gateway fee cod remittance transfer",
+    "synAr": "تحويل مستحقات رسوم البوابة تحصيل"
+  },
+  {
     "id": "page:/finance/bank-reconciliation/import",
     "kind": "page",
     "route": "/finance/bank-reconciliation/import",
@@ -753,6 +763,17 @@
     "synEn": "facebook tiktok snapchat google ads tracking pixel",
     "synAr": "فيسبوك تيك توك سناب بكسل تتبع اعلانات",
     "feature": "marketing_pixels"
+  },
+  {
+    "id": "page:/product-feeds",
+    "kind": "page",
+    "route": "/product-feeds",
+    "access": "staff",
+    "en": "Product feeds",
+    "ar": "خلاصات المنتجات",
+    "synEn": "google merchant center shopping meta commerce manager facebook instagram tiktok catalog catalogue feed xml csv",
+    "synAr": "جوجل ميرتشنت شوبينج ميتا فيسبوك انستجرام تيك توك كتالوج خلاصة منتجات",
+    "feature": "product_feeds"
   },
   {
     "id": "page:/affiliates",
@@ -963,6 +984,16 @@
     "synAr": "باقة اشتراك ترقية فاتورة استخدام حدود"
   },
   {
+    "id": "page:/billing/addons",
+    "kind": "page",
+    "route": "/billing/addons",
+    "access": "owner",
+    "en": "Add-ons",
+    "ar": "الإضافات",
+    "synEn": "add-on addons buy feature widget wallet ai requests pack top up quota",
+    "synAr": "اضافة اضافات شراء ميزة زر عائم محفظة طلبات ذكاء اصطناعي باقة زيادة"
+  },
+  {
     "id": "page:/staff",
     "kind": "page",
     "route": "/staff",
@@ -972,6 +1003,16 @@
     "synEn": "team members roles permissions invite employee",
     "synAr": "موظفين فريق صلاحيات دعوة",
     "feature": "staff_accounts"
+  },
+  {
+    "id": "page:/activity",
+    "kind": "page",
+    "route": "/activity",
+    "access": "owner",
+    "en": "Store activity",
+    "ar": "نشاط المتجر",
+    "synEn": "audit log history who changed activity",
+    "synAr": "سجل نشاط مين غيّر تاريخ"
   },
   {
     "id": "page:/features",
@@ -1299,6 +1340,18 @@
     "ar": "معدلات الضريبة",
     "synEn": "vat rate 14% add tax rate percentage",
     "synAr": "معدل الضريبة نسبة 14 اضافة ضريبة",
+    "pageEn": "Tax & VAT",
+    "pageAr": "الضريبة"
+  },
+  {
+    "id": "tax.change-request",
+    "kind": "setting",
+    "route": "/tax",
+    "access": "owner",
+    "en": "Change your VAT registration details",
+    "ar": "غيّر بيانات التسجيل الضريبي",
+    "synEn": "change tax number legal name vat registration verified update trn",
+    "synAr": "تغيير الرقم الضريبي الاسم القانوني التسجيل الضريبي تحديث",
     "pageEn": "Tax & VAT",
     "pageAr": "الضريبة"
   },

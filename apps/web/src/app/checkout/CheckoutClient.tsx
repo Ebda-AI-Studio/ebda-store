@@ -1,5 +1,6 @@
 'use client';
 
+import { footerDisabledSlugs } from '../../templates/shared/display-helpers';
 import { focusFirstError } from '@/lib/focus-first-error';
 import { signedText } from '@/lib/bidi';
 import { randomUuid } from '@/lib/uuid';
@@ -16,6 +17,8 @@ import { useCart } from '../../contexts/CartContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { api } from '../../lib/api';
+import { useAutoPromotionPreview } from '../../hooks/useAutoPromotionPreview';
+import { primaryDiscount as primaryDiscountOf } from '../../lib/auto-promotion';
 import {
   buildQuoteRequest,
   quoteKey,
@@ -32,6 +35,7 @@ import {
   subscriptionRequiredCopy,
 } from './_lib/checkoutErrors';
 import { checkoutBundleErrorCopy } from '../../lib/checkout-bundle-errors';
+import { consentedAffiliateRef } from '../../lib/affiliate-referral';
 import {
   PRODUCT_NO_LONGER_AVAILABLE,
   pickProductName,
@@ -52,13 +56,14 @@ import {
   daysAheadSchema,
   deliveryDateChoices,
   checkDeliveryPick,
+  catalogueItemId,
   fromMinor,
   REGION,
-  isValidEgyptianMobile,
   WHATSAPP_OPTIN_LABEL,
   WHATSAPP_OPTIN_NOTE,
 } from '@ebda/shared';
 import { GovernorateAreaSelect } from './_components/GovernorateAreaSelect';
+import { checkoutPhoneError, serverPhoneError } from './_lib/phoneField';
 import { DeliverySection } from './_components/DeliverySection';
 import { saveCheckoutInfo, loadCheckoutInfo, clearCheckoutInfo } from './_lib/savedCheckout';
 import { handlePaymentCreateResult } from './_lib/paymentResult';
@@ -338,7 +343,9 @@ export default function CheckoutClient() {
     pixelFiredRef.current = true;
     trackInitiateCheckout({
       contentIds: [
-        ...cartContextItems.map(item => item.productId),
+        ...cartContextItems.map(item =>
+          catalogueItemId({ productId: item.productId, variantId: item.variantId })
+        ),
         ...cartContextBundles.map(b => b.bundleId),
       ],
       numItems:
@@ -958,19 +965,9 @@ export default function CheckoutClient() {
       );
     }
 
-    // Phone validation (Egypt format)
-    if (!formData.phone.trim()) {
-      errors.phone = t('Phone number is required', 'رقم الموبايل مطلوب');
-    } else {
-      // Egyptian mobile: 010/011/012/015 + 8 digits, with or without the
-      // trunk 0 / +20 (Eastern Arabic digits accepted). One shared rule.
-      if (!isValidEgyptianMobile(formData.phone)) {
-        errors.phone = t(
-          'Please enter a valid Egyptian mobile number (e.g. 01012345678)',
-          'اكتب رقم موبايل مصري صحيح (مثال: 01012345678)'
-        );
-      }
-    }
+    // Phone: the same shared rule the API applies (normalise, then 7-15 digits; any country).
+    const phoneError = checkoutPhoneError(formData.phone, t);
+    if (phoneError) errors.phone = phoneError;
 
     // Governorate + Area validation
     if (!formData.governorate) {
@@ -1233,40 +1230,12 @@ export default function CheckoutClient() {
     };
   }, [isAuthenticated, store?.id]);
 
-  // Automatic promotion preview (no code required). Server-resolved from
-  // the cart's product ids + the shopper's typed phone/email — the
-  // storefront cart never carries category ids, so this can't be computed
-  // client-side (mirrors couponDiscount's shape: { id, discount } | null).
-  const [promotion, setPromotion] = useState<{ id: string; discount: number } | null>(null);
-  // Tracks the last signature we actually sent, so an unrelated re-render
-  // with the same items/phone/email doesn't refire the request.
-  const promotionSignatureRef = useRef<string>('');
-  useEffect(() => {
-    if (!store?.id || !cart || cart.items.length === 0) {
-      setPromotion(null);
-      promotionSignatureRef.current = '';
-      return;
-    }
-    const items = cart.items.map(item => ({ productId: item.productId, quantity: item.quantity }));
-    const phone = formData.phone.trim() || undefined;
-    const email = formData.email.trim() || undefined;
-    const signature = JSON.stringify({ storeId: store.id, items, phone, email });
-    if (signature === promotionSignatureRef.current) return;
-
-    // Debounce so typing a phone/email doesn't fire a request per keystroke
-    // (the endpoint is also rate-limited at 20/min/IP).
-    const timeoutId = setTimeout(() => {
-      promotionSignatureRef.current = signature;
-      api
-        .post<{ promotion: { id: string; discount: number } | null }>(
-          `/stores/public/${store.id}/promotions/preview`,
-          { items, phone, email }
-        )
-        .then(result => setPromotion(result.success ? (result.data?.promotion ?? null) : null))
-        .catch(() => setPromotion(null));
-    }, 400);
-    return () => clearTimeout(timeoutId);
-  }, [store?.id, cart, formData.phone, formData.email]);
+  // Automatic promotion preview (no code required): server-resolved, shared with the cart and PDP.
+  const promotion = useAutoPromotionPreview(
+    store?.id,
+    cart?.items.map(item => ({ productId: item.productId, quantity: item.quantity })) ?? [],
+    { phone: formData.phone.trim() || undefined, email: formData.email.trim() || undefined }
+  );
 
   // Calculate totals
   const subtotal = cart?.subtotal || 0;
@@ -1280,8 +1249,8 @@ export default function CheckoutClient() {
   // promotion wins ties), so we never show a promotion line for a discount
   // that wouldn't actually be the one applied.
   const promotionDiscount = promotion?.discount ?? 0;
-  const primaryDiscount = Math.max(couponDiscount, promotionDiscount);
-  const promotionAppliedDiscount = promotionDiscount >= couponDiscount ? promotionDiscount : 0;
+  const { discount: primaryDiscount, promotionApplied: promotionAppliedDiscount } =
+    primaryDiscountOf(couponDiscount, promotionDiscount);
 
   // Loyalty discount estimate — the server's computeRedemption, mirrored in
   // estimateLoyaltyRedemption so the summary matches what the API will apply:
@@ -1692,6 +1661,7 @@ export default function CheckoutClient() {
           useWallet: walletApplied > 0 ? true : undefined,
           // Only an explicit tick on a rendered box is sent; omitted otherwise.
           smsOptIn: showSmsOptIn && smsOptIn ? true : undefined,
+          affiliateRef: consentedAffiliateRef(),
           // Arabic variant titles + email language follow the shopper's language.
           locale: orderLocale(language),
         },
@@ -1749,8 +1719,8 @@ export default function CheckoutClient() {
         orderId: order.id,
         provider: selectedProviderId,
         ...(selectedMethod ? { method: selectedMethod } : {}),
-        successUrl: `/checkout/success?orderId=${order.id}`,
-        errorUrl: `/checkout/error?orderId=${order.id}`,
+        successUrl: storeUrl(`/checkout/success?orderId=${order.id}`),
+        errorUrl: storeUrl(`/checkout/error?orderId=${order.id}`),
       });
 
       // Success clears the saved checkout form and promo code before leaving
@@ -1824,7 +1794,9 @@ export default function CheckoutClient() {
             // better than the generic "Something went wrong" toast.
             const rawMsg = msgs[0];
             let translated = rawMsg;
-            if (/email/i.test(rawMsg)) {
+            if (localField === 'phone') {
+              translated = serverPhoneError(rawMsg, t);
+            } else if (/email/i.test(rawMsg)) {
               translated = t('Please enter a valid email address', 'اكتب بريد إلكتروني صحيح');
             } else if (/required|min|too small|expected/i.test(rawMsg)) {
               translated = t('This field is required', 'الخانة دي مطلوبة');
@@ -2035,6 +2007,14 @@ export default function CheckoutClient() {
           );
           refreshWallet();
           setUseWalletBalance(false);
+          break;
+        // Ruling T01-SHIP-1: the delivery fee lookup failed, so the order was refused before any write instead of booking free
+        // delivery. Honest and specific: nothing was charged or created, and a retry works once the lookup answers.
+        case 'SHIPPING_UNAVAILABLE':
+          friendly = t(
+            'We could not calculate delivery right now. Please try again in a moment.',
+            'معرفناش نحسب مصاريف الشحن دلوقتي. جرّب تاني كمان شوية.'
+          );
           break;
         case 'INVALID_COUPON':
           // Generic on purpose: the API no longer says whether a code is unknown, expired or used up.
@@ -2865,6 +2845,10 @@ export default function CheckoutClient() {
                     formatPrice={formatPrice}
                     belowMinimumOrder={belowMinimumOrder || goldPriceChanged}
                     isDemo={store.isDemo === true}
+                    disabledPolicySlugs={footerDisabledSlugs(
+                      store.disabledCmsSlugs,
+                      store.enabledFeatures
+                    )}
                     deliverySection={
                       checkoutDelivery ? (
                         <div data-error={!!deliveryWindowError}>

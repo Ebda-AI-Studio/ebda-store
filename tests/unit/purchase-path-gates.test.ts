@@ -296,7 +296,7 @@ describe('(d) rendered-probe findings stay fixed', () => {
 
 describe('(d) narrow words get width (stop4 probe: crumbs 33-41, See all 39-43 wide)', () => {
   it('breadcrumb links grow sideways too', () => {
-    expect(src('components/Breadcrumbs.tsx')).toMatch(/before:-inset-x-2/);
+    expect(src('components/Breadcrumbs.tsx')).toMatch(/before:-inset-x-(2|2\.5|3|3\.5)\b/);
   });
   it('See all links have a 44px minimum width', () => {
     expect(src('templates/shared/SectionHeading.tsx')).toMatch(

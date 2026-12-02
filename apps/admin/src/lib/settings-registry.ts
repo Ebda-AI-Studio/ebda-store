@@ -216,7 +216,7 @@ export const PAGES: PageEntry[] = [
     feature: 'payment_abandonment',
     syn: { en: 'failed payment abandoned checkout', ar: 'دفع فاشل تخلي' },
   }),
-  page('/lifecycle-emails', `${HUB}.lifecycleEmails`, 'staff', {
+  page('/lifecycle-emails', `${HUB}.lifecycleEmails`, 'owner', {
     syn: {
       en: 'setup emails onboarding trial reminder referral unsubscribe',
       ar: 'رسائل البداية التجربة تذكير إلغاء اشتراك',
@@ -295,6 +295,12 @@ export const PAGES: PageEntry[] = [
   }),
   page('/finance/bank-reconciliation', 'finance.bankRec.title', 'owner', {
     syn: { en: 'bank statement match', ar: 'كشف بنك مطابقة' },
+  }),
+  page('/finance/payouts/new', 'finance.payout.title', 'owner', {
+    syn: {
+      en: 'payout gateway fee cod remittance transfer',
+      ar: 'تحويل مستحقات رسوم البوابة تحصيل',
+    },
   }),
   page('/finance/bank-reconciliation/import', 'finance.bankRec.import.title', 'owner', {
     syn: { en: 'upload bank statement csv', ar: 'رفع كشف بنك' },
@@ -375,6 +381,13 @@ export const PAGES: PageEntry[] = [
     syn: {
       en: 'facebook tiktok snapchat google ads tracking pixel',
       ar: 'فيسبوك تيك توك سناب بكسل تتبع اعلانات',
+    },
+  }),
+  page('/product-feeds', `${HUB}.productFeeds`, 'staff', {
+    feature: 'product_feeds',
+    syn: {
+      en: 'google merchant center shopping meta commerce manager facebook instagram tiktok catalog catalogue feed xml csv',
+      ar: 'جوجل ميرتشنت شوبينج ميتا فيسبوك انستجرام تيك توك كتالوج خلاصة منتجات',
     },
   }),
   page('/affiliates', `${HUB}.affiliates`, 'staff', {
@@ -476,9 +489,18 @@ export const PAGES: PageEntry[] = [
       ar: 'باقة اشتراك ترقية فاتورة استخدام حدود',
     },
   }),
+  page('/billing/addons', 'addons.title', 'owner', {
+    syn: {
+      en: 'add-on addons buy feature widget wallet ai requests pack top up quota',
+      ar: 'اضافة اضافات شراء ميزة زر عائم محفظة طلبات ذكاء اصطناعي باقة زيادة',
+    },
+  }),
   page('/staff', 'staff.page.title', 'owner', {
     feature: 'staff_accounts',
     syn: { en: 'team members roles permissions invite employee', ar: 'موظفين فريق صلاحيات دعوة' },
+  }),
+  page('/activity', 'activity.title', 'owner', {
+    syn: { en: 'audit log history who changed activity', ar: 'سجل نشاط مين غيّر تاريخ' },
   }),
   page('/features', 'features.page.manageTitle', 'super_admin', {
     syn: { en: 'feature flags addons enable', ar: 'مزايا اضافات تفعيل' },
@@ -681,6 +703,10 @@ export const SETTINGS: SettingEntry[] = [
   setting('tax.rates', '/tax', 'tax.rates.title', 'owner', {
     en: 'vat rate 14% add tax rate percentage',
     ar: 'معدل الضريبة نسبة 14 اضافة ضريبة',
+  }),
+  setting('tax.change-request', '/tax', 'taxVerification.change.title', 'owner', {
+    en: 'change tax number legal name vat registration verified update trn',
+    ar: 'تغيير الرقم الضريبي الاسم القانوني التسجيل الضريبي تحديث',
   }),
   setting('tax.time-zone', '/tax', 'tax.timeZone.title', 'owner', {
     en: 'time zone timezone cairo clock',
@@ -1036,7 +1062,7 @@ export const SETTINGS_LABEL_BASELINE: Record<string, number> = {
   '/delivery': 14,
   '/shipping': 22, // T4: first-run card (fee, free-over)
   '/payment-settings': 24, // +6: the instalments card (enable, months, markup, provider ar/en, min price), anchored payment.instalments
-  '/tax': 16,
+  '/tax': 20,
   '/pwa': 14, // T4: the on/off switch moved from the header into the body
   '/language': 0,
   '/domain': 1,

@@ -10,9 +10,12 @@ import {
   getAccountState,
   getAccountsBrief,
   revokeIdentityIfManaged,
+  updateIdentityProfile,
 } from '../lib/identity-client';
 import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { hubOnD1, hubOwnedStores } from '../lib/platform-hub';
+import { shopperOneSignalPlayerIds } from './shopper-push-ids';
+import { runShopperErasure } from './shopper-erasure-flow';
 import { eraseHubUserData, exportHubUserPlatform } from './platform/hub-user-data';
 import crypto from 'crypto';
 import {
@@ -84,7 +87,11 @@ import {
 } from '../lib/customer-auth';
 import { doStoreIdList, hasStoresOnBackend, storeDo } from '../lib/store-backend';
 import { scrubOrEnqueue } from '../lib/customer-pg-scrub';
-import { CustomerAuthFlows, type DoCustomer } from './customer-auth-flows';
+import {
+  CustomerAuthFlows,
+  GENERIC_RESEND_VERIFICATION_RESULT,
+  type DoCustomer,
+} from './customer-auth-flows';
 import { verifyRefreshJwt } from '../middleware/security';
 
 interface TokenPayload {
@@ -115,10 +122,7 @@ interface AuthTokens {
  * while an unknown-but-valid email produced this 200, the enumeration oracle
  * this fix closes would simply reappear from a different angle (FM-5).
  */
-export const GENERIC_RESEND_VERIFICATION_RESULT = {
-  success: true,
-  message: 'If an account exists with this email, a verification link has been sent.',
-} as const;
+export { GENERIC_RESEND_VERIFICATION_RESULT };
 
 /** Password-reset link lifetime (minutes): the shared constant, see @ebda/shared auth-policy. */
 export const RESET_TOKEN_TTL_MINUTES = PASSWORD_RESET_TTL_MINUTES;
@@ -612,13 +616,12 @@ export class AuthService {
 
     // Send verification email
     if (storeId) {
-      const verificationUrl = `${config.webUrl}/auth/verify-email?token=${token}`;
       await EmailService.sendEmailVerification(
         storeId,
         {
           email,
           name,
-          verificationUrl,
+          verificationPath: `/auth/verify-email?token=${token}`,
           expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
         },
         language
@@ -807,8 +810,9 @@ export class AuthService {
       return { ...GENERIC_RESEND_VERIFICATION_RESULT };
     }
 
+    // Enumeration defence: an already-verified account gets the same bytes as an unknown address (nothing is sent).
     if (user.emailVerified) {
-      return { success: true, message: 'Email is already verified' };
+      return { ...GENERIC_RESEND_VERIFICATION_RESULT };
     }
 
     // Check if there's a recent verification token (within last 2 minutes) to prevent spam
@@ -822,12 +826,9 @@ export class AuthService {
       })
     );
 
+    // Too soon: the same answer again (a 429 only an existing account could earn was an existence oracle); nothing is sent.
     if (recentToken) {
-      throw new AppError(
-        429,
-        'TOO_MANY_REQUESTS',
-        'Please wait a few minutes before requesting another verification email'
-      );
+      return { ...GENERIC_RESEND_VERIFICATION_RESULT };
     }
 
     // Send new verification email — forward storeId and language so the branded
@@ -840,7 +841,7 @@ export class AuthService {
       (user.language as 'en' | 'ar' | undefined) ?? undefined
     );
 
-    return { success: true, message: 'Verification email sent' };
+    return { ...GENERIC_RESEND_VERIFICATION_RESULT };
   }
 
   static async login(email: string, password: string, ip?: string, storeId: string | null = null) {
@@ -1631,6 +1632,20 @@ export class AuthService {
       const r = await route.client.call<{ user: DoCustomer }>('updateProfile', { userId, ...data });
       return CustomerAuthFlows.toProfile(r.user);
     }
+    // NZ-D23 (same gap `getProfile` closed): the Worker has no Postgres `users` row. A merchant, staff member or platform admin
+    // IS their identity-service account, so the name / phone write goes THERE (the account of record; it invalidates the live
+    // account-state cache) and the answer is the same profile `getProfile` serves. A store-less account has no store consent
+    // to revoke on a phone change (WA-CONSENT-1 is keyed on `users.store_id`). An unknown account is a 404, never a success.
+    if (postgresRemovedOnThisWorker()) {
+      const r = await updateIdentityProfile(
+        userId,
+        { firstName: data.firstName, lastName: data.lastName, phone: data.phone },
+        'self-update',
+        userId
+      );
+      if (!r.ok) throw new AppError(404, 'NOT_FOUND', 'User not found');
+      return AuthService.getProfile(userId, tenant);
+    }
     // WA-CONSENT-1: the old number's WhatsApp marketing consent ends with the number (the new one needs
     // a fresh tick and proof). For a store customer the revoke and the phone write are ONE transaction
     // holding the account's consent lock, the same lock a grant takes, so a grant can never land on a
@@ -1853,6 +1868,11 @@ export class AuthService {
     // change, logout everywhere, admin suspension). Fails loud: a revocation that did not reach the source is not a revocation.
     await revokeIdentityIfManaged(userId, reason);
 
+    // On the deployed Worker there is no Postgres and so no refresh-token table: the sessions ARE the identity service's, and the
+    // call above just ended them (it throws when it could not, so this point is only reached after a real revocation). The two
+    // statements below only exist for the Postgres copy of the rows.
+    if (postgresRemovedOnThisWorker()) return;
+
     // Revoke all live refresh tokens — prevents session resumption via
     // token rotation even before the access token's tv is checked.
     //
@@ -1992,7 +2012,8 @@ export class AuthService {
 
   /**
    * Issue a password-reset link. Returns the account id when one was found (for
-   * the caller's audit row only; the HTTP answer never depends on it).
+   * the caller's audit row only; the HTTP answer never depends on it). On a DO store the
+   * return is always null and the audit goes through `onIssued` (see the DO branch below).
    *
    * The mail is handed to `cfWaitUntil` instead of being awaited: the found and
    * not-found branches then answer in roughly the same time, so response latency
@@ -2002,11 +2023,14 @@ export class AuthService {
    */
   static async requestPasswordReset(
     email: string,
-    storeId: string | null = null
+    storeId: string | null = null,
+    onIssued?: (found: { userId: string }) => Promise<void> | void
   ): Promise<{ userId: string } | null> {
     if (typeof email !== 'string') throw new AppError(400, 'VALIDATION_ERROR', 'Email is required');
     const route = await customerAuthRoute(storeId, { write: true });
-    if (route.kind === 'do') return CustomerAuthFlows.requestReset(route.client, email);
+    // DO store: the whole request (DO op + mail + `onIssued`) runs after the answer and the return is always null, so the
+    // response time cannot tell a found address from an unknown one. The caller's audit row is `onIssued`, not the return.
+    if (route.kind === 'do') return CustomerAuthFlows.requestReset(route.client, email, onIssued);
     // NEON-ZERO (Ruling NZ-ACCT-1): no store + no Postgres = a merchant/staff address; the credential lives in the
     // identity service, which issues + mails its own code (and answers generically for an unknown address). Never
     // reach `withUser`; return null (the route's generic response) as a missing user does.
@@ -2065,7 +2089,7 @@ export class AuthService {
           {
             email: user.email,
             name,
-            resetUrl: `${config.webUrl}/auth/reset-password?token=${resetToken}`,
+            resetPath: `/auth/reset-password?token=${resetToken}`,
             expiresInMinutes: RESET_TOKEN_TTL_MINUTES,
           },
           language
@@ -2251,7 +2275,13 @@ export class AuthService {
    */
   static async eraseAccount(
     userId: string,
-    opts: { scopeStoreId?: string; actorId?: string; storeHint?: string | null } = {}
+    opts: {
+      scopeStoreId?: string;
+      actorId?: string;
+      storeHint?: string | null;
+      /** Force the open-order/return refusal on or off; default = the shopper's own closure (actorId === userId). The stuck-closure sweep turns it on. */
+      refuseOpen?: boolean;
+    } = {}
   ): Promise<EraseOutcome> {
     // N-9: a customer served by the StoreDO is erased there (store rows AND the auth rows), with no Postgres transaction.
     const hint = opts.storeHint ?? opts.scopeStoreId;
@@ -2919,10 +2949,31 @@ export class AuthService {
     };
   }
 
+  /**
+   * Lock a StoreDO shopper (inactive + every session revoked). The status write is the lock; the token-version push only kills a
+   * live access token early, so its failure is logged, never reported as "not locked".
+   */
+  static async lockOnDo(client: CustomerAuthClient, userId: string, source: string): Promise<void> {
+    const r = await client.call<{ tokenVersion: number }>('setStatus', {
+      userId,
+      status: 'inactive',
+    });
+    await pushTokenVersion(userId, r.tokenVersion, source).catch(err =>
+      logger.error({ err, userId }, '[auth.lock] token-version push failed; account is locked')
+    );
+  }
+
+  /** The stuck-closure sweep: make sure a half-erased shopper cannot sign in before the erasure is replayed. */
+  static async lockStuckShopper(userId: string, storeId: string): Promise<void> {
+    const route = await customerAuthRoute(storeId, { write: true });
+    if (route.kind !== 'do') return;
+    await AuthService.lockOnDo(route.client, userId, 'auth.pending-erasure-sweep.lock');
+  }
+
   private static async eraseOnDo(
     client: CustomerAuthClient,
     userId: string,
-    opts: { scopeStoreId?: string; actorId?: string }
+    opts: { scopeStoreId?: string; actorId?: string; refuseOpen?: boolean }
   ): Promise<EraseOutcome> {
     const actorId = opts.actorId ?? 'system';
     const storeId = client.storeId;
@@ -2934,30 +2985,36 @@ export class AuthService {
     if (!doMoney)
       throw new AppError(503, 'STORE_BACKEND_UNAVAILABLE', 'Store backend is unavailable');
     const db = await storeDb(storeId);
-    const oneSignalPlayerIds =
-      (
-        await (db as any).oneSignalSubscription
-          ?.findMany({ where: { userId }, select: { playerId: true } })
-          .catch(() => [])
-      )?.map((x: { playerId: string }) => x.playerId) ?? [];
+    const oneSignalPlayerIds = await shopperOneSignalPlayerIds(db, userId);
     const key = await buyerKeyForErasure(user.phone);
     const provenKey =
       key && user.phone && (await phoneOnOwnOrder(storeId, userId, user.phone, db as never))
         ? key
         : undefined;
-    const doErase = await doMoney.eraseShopper({
-      userId,
-      role: user.role,
-      email: user.email,
-      phone: user.phone,
-      smsPhoneKey: smsConsentPhoneKey(user.phone),
-      provenBuyerKey: provenKey ?? null,
-      actorId,
-      capWindowMs: SEND_CAP_WINDOW_MS,
-    });
-    const auth = await client.call<{ erased: boolean; tokenVersion: number | null }>(
-      'eraseCustomer',
-      { userId }
+    const { erase: doErase, identity: auth } = await runShopperErasure(
+      { storeId, userId },
+      {
+        erase: () =>
+          doMoney.eraseShopper({
+            userId,
+            role: user.role,
+            email: user.email,
+            phone: user.phone,
+            smsPhoneKey: smsConsentPhoneKey(user.phone),
+            provenBuyerKey: provenKey ?? null,
+            actorId,
+            capWindowMs: SEND_CAP_WINDOW_MS,
+            // the shopper's own closure refuses while an order / return is in flight; the cron and the merchant route do not
+            refuseOpen: opts.refuseOpen ?? actorId === userId,
+          }),
+        eraseIdentity: () =>
+          client.call<{ erased: boolean; tokenVersion: number | null }>('eraseCustomer', {
+            userId,
+          }),
+        // lock = inactive + every session revoked; the version is pushed so a live access token dies now, not at expiry
+        lockIdentity: () =>
+          AuthService.lockOnDo(client, userId, 'auth.eraseAccount.lock-after-partial'),
+      }
     );
     if (auth.tokenVersion !== null)
       await pushTokenVersion(userId, auth.tokenVersion, 'auth.eraseAccount.revoke-sessions');
