@@ -62,6 +62,7 @@ function addMonthsAnchored(from: Date, months: number, anchorDay?: number | null
 }
 
 /** Ruling PERIOD-TOLERANCE-1: an explicit period may run this long past a whole interval boundary and still count as that many intervals. */
+// pq-allow(unused-export): test seam, imported by tests/unit/billing-period-intervals.test.ts (pins the 3 days)
 export const PERIOD_TOLERANCE_MS = 3 * 86_400_000;
 
 /**
