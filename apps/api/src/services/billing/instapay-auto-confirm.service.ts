@@ -54,6 +54,7 @@ import {
   setStoreAuto,
   type AutoMode,
 } from './instapay-auto-settings';
+import { updateOpenClaim } from './claim-cas';
 import { notifyBrain } from './instapay-notify-brain';
 import { runBillingEffects } from './billing-notify';
 
@@ -518,6 +519,26 @@ async function decideAndActivateLocked(args: {
       now: new Date(now),
     });
   try {
+    // TAKE THE CLAIM FIRST, in the one conditional statement every reviewer uses (claim-cas.ts: pending AND not taken). A person who
+    // rejected the claim, or an approval that took it, between the read above and now wins: this decision then waits for that person
+    // and activates nothing (without the take, the payment was recorded and the plan activated behind a claim a human had rejected).
+    const taken = await withStore(storeId, tx =>
+      updateOpenClaim(tx, {
+        storeId,
+        claimId,
+        set: { reviewedBy: AUTO_ACTOR, reviewedAt: new Date(now) },
+      })
+    );
+    if (taken.count === 0) {
+      if (claimResult === 'claimed' && index && dedupeEntry)
+        await index
+          .release(dedupeEntry)
+          .catch(releaseErr =>
+            logger.error({ err: releaseErr, storeId }, '[instapay-auto] dedupe release failed')
+          );
+      const state = await settle('decide_human');
+      return { state, reasons: [], id: row.id };
+    }
     let paid;
     try {
       paid = await activate();
@@ -585,6 +606,13 @@ async function decideAndActivateLocked(args: {
           logger.error({ err: releaseErr, storeId }, '[instapay-auto] dedupe release failed')
         );
     }
+    // give the claim back to the human flow: our take (reviewedBy) would otherwise block a reject ("being approved") for ever
+    await withStore(storeId, tx =>
+      tx.manualPaymentClaim.updateMany({
+        where: { id: claimId, storeId, status: 'pending', reviewedBy: AUTO_ACTOR },
+        data: { reviewedBy: null, reviewedAt: null },
+      })
+    ).catch(() => undefined);
     await settle('activation_failed').catch(() => undefined);
     void sendAlert({
       level: 'p1',
