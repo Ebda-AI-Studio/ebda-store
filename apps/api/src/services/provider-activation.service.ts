@@ -592,6 +592,8 @@ async function claimActivation(
     }
     if (open) {
       const res = await withSavepoint(() => claimRequestRow(open.id, storeId, data));
+      // ONE conditional statement (#1298): 1 = this confirm won the claim, 0 = another confirm already did
+      // d1-exact-ok: prisma-lite count is a row count; the where is keyed by id and status and no trigger writes rows on this table
       if (res.count !== 1) throw already();
       return { requestId: open.id, healing: false };
     }
