@@ -65,21 +65,11 @@ export function OrderAlertsModal({
         aria-describedby="order-alerts-prompt-body"
         className="ebda-alerts-card relative !outline-none focus-visible:!ring-0 focus-visible:!ring-offset-0 w-[min(420px,calc(100vw-32px))] overflow-hidden rounded-[20px] border border-[#B08D57]/35 bg-[#16191b] px-7 pb-6 pt-8 text-center shadow-[0_30px_80px_rgba(0,0,0,.45)]"
       >
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[200px] bg-[url('/motifs/tess8.svg')] opacity-[.11] [mask-image:linear-gradient(to_bottom,#000,transparent)]"
-        />
         <span aria-hidden="true" className="relative mx-auto block h-20 w-20">
           <svg viewBox="0 0 44 44" width="80" height="80" fill="none" strokeLinejoin="round">
-            <circle cx="22" cy="22" r="20.5" stroke="#B08D57" strokeOpacity=".35" />
-            <path
-              d="M37 22L28.5 24.7L32.6 32.6L24.7 28.5L22 37L19.3 28.5L11.4 32.6L15.5 24.7L7 22L15.5 19.3L11.4 11.4L19.3 15.5L22 7L24.7 15.5L32.6 11.4L28.5 19.3Z"
-              stroke="#B08D57"
-              strokeOpacity=".9"
-            />
-            <circle cx="22" cy="22" r="8.6" fill="#16191b" />
+            <circle cx="22" cy="22" r="20.5" stroke="#B08D57" strokeOpacity=".5" />
             <g
-              transform="translate(15.5 15.5) scale(.54)"
+              transform="translate(10 10) scale(1)"
               stroke="#CBA873"
               strokeWidth="1.8"
               strokeLinecap="round"
