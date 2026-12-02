@@ -12,11 +12,14 @@ capabilities:
   - order.update-status@1
   - payment.methods-cod@1
   - returns.manage@1
+  - storefront.customer-order-cancel@1
 ---
 
 ## Cash on delivery
 
 COD is on by default. The customer pays the courier when the order arrives. You can add [InstaPay](/en/instapay/) next to it, and you must keep at least one payment method turned on.
+
+A signed-in shopper can cancel their own order from their account page, only while it is pending, unpaid and cash on delivery. Once you confirm it, or it is paid or shipped, the shopper asks you for a return or refund instead.
 
 ### The COD fee
 

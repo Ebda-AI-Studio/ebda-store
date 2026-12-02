@@ -28,23 +28,26 @@
  * it is the `prisma` proxy (request transaction, tenant guard, RLS unchanged); on 'do' each call is ONE atomic `mutate`
  * RPC and `$transaction([...], { idempotencyKey })` ships the whole batch as one atomic, replay-safe unit.
  *
- * WHAT IS NOT HERE (PR D2): raw SQL, `$queryRaw`, interactive `$transaction`, row locks, money/stock
+ * WHAT IS NOT HERE (PR D2): raw SQL, interactive `$transaction`, row locks, money/stock
  * models. The types `StoreReads`/`StoreWrites` offer only what prisma-lite answers on the DO, and the DO re-checks the
  * allow-list, so a service that compiles against them cannot reach a money path on either backend.
  */
+import { invalidateStoreRevenueCaches, moneyOpMayChangeRevenue } from './revenue-cache';
 import { platformFamilyOnD1 } from '../services/platform/cutover';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
 import {
   afterTenantTxCommit,
   afterTxCommit,
+  ambientScope,
   currentStoreId,
   prisma,
   withStore,
+  Prisma,
   type AppPrismaClient,
-  type Prisma,
 } from '@ebda/database';
 import { AppError } from '../middleware/error-handler';
+import { warnD1OnlySkips } from './store-cas-warn';
 import { backendFor, storeDo, type StoreBackend } from './store-backend';
 import { scheduleStoreDirectorySync } from './store-directory-sync';
 import { platformDb, requirePlatformDb } from './platform-db';
@@ -117,6 +120,7 @@ export type WritableModel =
   | 'etaConnection'
   | 'etaReceipt'
   | 'bulkAiJob'
+  | 'aiReplaceBackup'
   | 'deadStockFlag'
   | 'webhookEndpoint'
   | 'webhookDelivery'
@@ -242,7 +246,14 @@ export interface StockClient {
     key?: string
   ): Promise<{ successful: number; failed: number; errors: string[]; applied: StockLevel[] }>;
   setVariantInventory(
-    a: { productId: string; updates: Array<{ variantId: string; inventory: number }> },
+    a: {
+      productId: string;
+      updates: Array<{ variantId: string; inventory: number }>;
+      /** movement row (INV-AUDIT-3): who and why; opening stock passes type 'initial' */
+      userId?: string;
+      reason?: string;
+      type?: HistoryType;
+    },
     key?: string
   ): Promise<{
     updated: number;
@@ -255,7 +266,14 @@ export interface StockClient {
     key?: string
   ): Promise<{ changed: boolean; historyId: string | null }>;
   setWarehouseStock(
-    a: { warehouseId: string; productId: string; variantId?: string | null; quantity: number },
+    a: {
+      warehouseId: string;
+      productId: string;
+      variantId?: string | null;
+      quantity: number;
+      userId?: string;
+      reason?: string;
+    },
     key?: string
   ): Promise<{ quantity: number }>;
   adjustWarehouseStock(
@@ -265,6 +283,7 @@ export interface StockClient {
       variantId?: string | null;
       delta: number;
       reason?: string;
+      userId?: string;
     },
     key?: string
   ): Promise<{ newQuantity: number }>;
@@ -395,11 +414,87 @@ export interface StockClient {
       netAmount: number;
       remittedAt: Date;
     }>;
-  }): Promise<{ inserted: number; duplicates: number; unmatched: number }>;
+  }): Promise<{
+    inserted: number;
+    duplicates: number;
+    unmatched: number;
+    /** orders the statement marked paid (S3-O7) */
+    settled: Array<{ orderId: string; paymentId: string }>;
+    /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
+    flagged: Array<{ orderId: string; reason: 'amount_mismatch' | 'suspected_duplicate' }>;
+    /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
+    journal: {
+      posted: boolean;
+      skipped?: 'accounting_disabled' | 'no_new_lines' | 'zero_batch' | 'post_failed';
+      entryId?: string;
+      entryNumber?: string;
+      bank: number;
+      fees: number;
+      applied: number;
+      payable: number;
+      unapplied: number;
+      lineCount: number;
+      heldForReview: number;
+      /** lines booked but NOT yet in the ledger (`post_failed`): they are retried, see `reposted` */
+      postingPending: boolean;
+      errorCode?: string;
+    };
+    /** parked courier receipts (2170) cleared against orders already paid (self-heal on import) */
+    receiptsApplied: Array<{ orderId: string; amount: number }>;
+    /** orders whose apply failed (code only): the import itself stands */
+    receiptApplyErrors: Array<{ orderId: string; code: string }>;
+    /** suspected-duplicate lines: posted like any cash, listed so the merchant reviews them (matched or not) */
+    heldDuplicates: Array<{
+      remittanceId: string;
+      lineRef: string;
+      trackingNumber: string;
+      matched: boolean;
+    }>;
+    /** lines an earlier import could not post, retried in this one */
+    reposted: {
+      entries: number;
+      lines: number;
+      stillPending: number;
+      skipped: string[];
+      courierPayable: Array<{ carrier: string; amount: number }>;
+      courierPayableChanged: Array<{ carrier: string; amount: number }>;
+      beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+      beforeCutoverChanged: boolean;
+    };
+  }>;
+  undoCodImport(a: { entryId: string; reason: string; userId?: string | null }): Promise<{
+    alreadyUndone: boolean;
+    entryNumber: string;
+    reversedEntries: number;
+    linesFreed: number;
+    bankLinesUnmatched: number;
+    ordersStillPaid: string[];
+  }>;
+  sweepCodUnappliedReceipts(): Promise<{
+    applied: number;
+    orders: number;
+    failed: Array<{ orderId: string; code: string }>;
+    parked: number;
+    parkedChanged: boolean;
+  }>;
+  repostCodRemittances(): Promise<{
+    entries: number;
+    lines: number;
+    stillPending: number;
+    skipped: string[];
+    courierPayable: Array<{ carrier: string; amount: number }>;
+    courierPayableChanged: Array<{ carrier: string; amount: number }>;
+    beforeCutover: Array<{ carrier: string; lines: number; gross: number; fee: number }>;
+    beforeCutoverChanged: boolean;
+  }>;
   bulkSetInventory(a: {
     productIds: string[];
     mode: 'set' | 'adjust';
     value: number;
+    /** movement row (INV-AUDIT-3) */
+    userId?: string;
+    reason?: string;
+    type?: 'initial';
   }): Promise<{ updated: number }>;
   reconcileWarehouseAll(a: { limit?: number; afterKey?: string | null }): Promise<{
     skusReconciled: number;
@@ -450,6 +545,15 @@ export interface DoLoyaltyPointsRow {
 export type DoReceipt = import('@ebda-src/repo').InstapayReceiptRow;
 
 /** Money operations of the StoreDO (Ruling CF-MONEY-1); each takes an optional idempotency key. */
+/** One COD order's receipt outcome at collection (mirrors `CodReceiptResult` in packages/repo job-ops-b). */
+export interface CodReceiptResult {
+  orderId: string;
+  orderNumber: string;
+  status: 'issued' | 'pending';
+  number?: string;
+  error?: string;
+}
+
 export interface MoneyClient {
   loyaltyEarn(
     a: { customerId: string; orderId: string; featureEnabled: boolean },
@@ -640,6 +744,7 @@ export interface MoneyClient {
   importVariants(a: {
     productId: string;
     variants: unknown[];
+    userId?: string | null;
   }): Promise<{ variantsCreated: number }>;
   /** In-store barcodes (Ruling BARCODE-DO-1). */
   barcodeFill(a: {
@@ -652,6 +757,8 @@ export interface MoneyClient {
       restoreInventory?: boolean;
       note?: string;
       unpaidOnly?: boolean;
+      /** The shopper's own cancel: only while every payment row is COD and none is captured, decided in the DO's section. */
+      codOnly?: boolean;
       /** Cancel only while the order is in one of these states (checked in the DO's section, Fixes #614); otherwise the
        * order is untouched, `exceptionNote` is appended to its notes and the result says `skipped: 'status_moved'`. */
       onlyFrom?: string[];
@@ -763,9 +870,35 @@ export interface MoneyClient {
     key?: string
   ): Promise<CancelResult & { walletCredited: number; review?: string }>;
   journalSale(
-    a: { orderId: string },
+    a: { orderId: string; deferCodApply?: boolean },
     key?: string
-  ): Promise<{ posted: boolean; skipped?: string; entries: number }>;
+  ): Promise<{
+    posted: boolean;
+    skipped?: string;
+    entries: number;
+    codReceiptApplied?: number;
+    /** the courier-receipt apply failed (the sale itself posted): alert, the receipt stays parked on 2170 */
+    codReceiptApplyError?: string;
+  }>;
+  /** Post the missing sale entries of orders paid in the window (Ruling JOURNAL-RECONCILE-1); idempotent per order. */
+  journalRepairSales(a: { paidAfterMs: number; paidBeforeMs: number; take?: number }): Promise<{
+    repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
+    failed: Array<{ orderId: string; orderNumber: string; error: string }>;
+  }>;
+  /** Paid orders with no sale entry, older than the repair window (JOURNAL-RECONCILE-1); keyed per UTC day. */
+  journalStaleCount(
+    a: { day: string; maxAgeHours: number },
+    key?: string
+  ): Promise<{
+    missing: number;
+    /** orders whose refund journals moved more than their refund records (daily reconcile) */
+    refundExcess?: { orders: number; sample: string[] };
+    /** completed cash/bank/manual refund returns with no refund journal entry (daily reconcile) */
+    refundMissing?: { returns: number; sample: string[] };
+    /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
+    refundLoyaltyMissing?: { orders: number; sample: string[] };
+    countedAt: number;
+  }>;
   journalRefund(
     a: { orderId: string; reason?: string },
     key?: string
@@ -778,7 +911,11 @@ export interface MoneyClient {
   fiscalRefund(
     a: { orderId: string; refundRef: string; amount: number | 'remaining'; reason?: string | null },
     key?: string
-  ): Promise<{ document: { number: string; docType: string } | null }>;
+  ): Promise<{
+    document: { number: string; docType: string } | null;
+    /** a COD order's pending sale document could not be issued at refund time (COD-RECEIPT-ATOMIC-1) */
+    refundWithoutDocument: { orderId: string; error: string } | null;
+  }>;
   /** A sale cancelled before any money was taken keeps its number, marked cancelled. */
   fiscalCancelSale(
     a: { orderId: string },
@@ -801,6 +938,7 @@ export interface MoneyClient {
     provenBuyerKey: string | null;
     actorId: string;
     capWindowMs: number;
+    refuseOpen?: boolean;
   }): Promise<{
     orderIds: string[];
     buyerKeys: string[];
@@ -883,6 +1021,20 @@ export interface MoneyClient {
   /** COD mark-paid (single and bulk) in ONE section; skips paid / cancelled / refunded / non-COD orders (Ruling NZ-A-2). */
   codMarkPaid(a: { orderIds: string[] }): Promise<{
     updated: Array<{ orderId: string; paymentId: string; fromStatus: string; orderNumber: string }>;
+    /** The receipt outcome of every order it collected or completed: `pending` = recorded as paid, receipt not issued (COD-RECEIPT-ATOMIC-1). */
+    receipts: CodReceiptResult[];
+  }>;
+  /** Paid COD orders older than the repair window that still hold no receipt (keyed per UTC day, COD-RECEIPT-ATOMIC-1). */
+  codReceiptStaleCount(
+    a: { day: string; paidBeforeMs: number; sinceMs: number },
+    key?: string
+  ): Promise<{ missing: number; countedAt: number }>;
+  /** Issue the receipts of COD orders collected since `paidAfterMs` that hold no sale document (COD-RECEIPT-ATOMIC-1); idempotent per order. */
+  /** Which of these orders (at most 90) are paid COD orders whose receipt is still pending. Read only. */
+  codReceiptPending(a: { orderIds: string[] }): Promise<{ pending: string[] }>;
+  codReceiptRepair(a: { paidAfterMs: number; take?: number }): Promise<{
+    repaired: CodReceiptResult[];
+    failed: CodReceiptResult[];
   }>;
   /** Stamp an order once for a job (`reviewRequestSentAt`): false when an earlier run already did (Ruling CF-JOBS-4). */
   orderStamp(a: { orderId: string; stamp: 'reviewRequestSentAt' }): Promise<{ stamped: boolean }>;
@@ -922,12 +1074,29 @@ export interface MoneyClient {
   analyticsPeriod(a: { startMs: number; endMs: number; nonRevenue: string[] }): Promise<{
     revenue: number;
     orders: number;
-    customers: number;
     profit: number | null;
     costedLines: number;
     missingLines: number;
     missingRevenue: number;
   }>;
+  /** The ONE revenue definition's net total + order count (see packages/repo/src/revenue.ts); optional window, optional paid-only. */
+  /** STORE-QA-76: remaining refundable + per-line remaining quantity (+ an estimate for `items`) for the admin dialogs. A read. */
+  analyticsRefundQuote(a: {
+    orderId: string;
+    items?: Array<{ orderItemId: string; quantity: number }>;
+  }): Promise<import('@ebda-src/repo').OrderRefundQuote>;
+  analyticsNetRevenue(a: {
+    startMs?: number;
+    endMs?: number;
+    paidOnly?: boolean;
+    /** Whole-order totals (no partial-refund netting): only the GL reconciliation, whose credits are gross of partials. */
+    gross?: boolean;
+  }): Promise<{ revenue: number; orders: number }>;
+  /** The same, for many [fromMs, toMs) windows in ONE query (<= 400): one row per window, in order. */
+  analyticsNetRevenueDays(a: {
+    windows: Array<{ fromMs: number; toMs: number }>;
+    paidOnly?: boolean;
+  }): Promise<Array<{ revenue: number; orders: number }>>;
   analyticsSales(a: {
     startMs: number;
     endMs: number;
@@ -958,10 +1127,16 @@ export interface MoneyClient {
     returningCustomers: number;
     top: Array<{ customerId: string | null; total: number; count: number }>;
   }>;
-  /** Paid orders since `sinceMs` grouped by the dashboard buyer key (insights repeat-purchase rate). */
-  analyticsRepeatBuyers(a: { sinceMs: number }): Promise<{ repeat: number; buyers: number }>;
+  /** Buyer identity rows (customer id, email, phone, order count) for the grouping-aware customer counts (QA98-ALIAS-1). */
+  analyticsBuyerIdentities(
+    a: { mode: 'all'; startMs: number; endMs: number } | { mode: 'paid'; sinceMs: number }
+  ): Promise<
+    Array<{ customerId: string | null; email: string | null; phone: string | null; n: number }>
+  >;
   analyticsStock(a: Record<string, never>): Promise<{
     stockValue: number;
+    stockedProducts: number;
+    uncostedProducts: number;
     backorderCount: number;
     backorderValue: number;
   }>;
@@ -1094,6 +1269,18 @@ export interface MoneyClient {
     poId: string;
     clearedBackorders: Array<Record<string, unknown>>;
   }): Promise<{ posted: boolean; skipped?: string; entries: number }>;
+  /** Reverse a manual entry with a reason and the actor (ACCT-AUDIT-9); once only, manual entries only. */
+  journalReverseManual(a: {
+    entryId: string;
+    reason: string;
+    actor: string | null;
+  }): Promise<{ reversalId: string }>;
+  /** Input VAT (account 1300) claimed in a period, for the tax return (ACCT-AUDIT-10). */
+  taxInputTotal(a: { fromMs: number; toMs: number }): Promise<{ inputTax: number }>;
+  /** Re-post journals whose trigger was lost (ACCT-AUDIT-5); idempotent, bounded per run. */
+  journalRepostMissing(a: {
+    includeExpenses?: boolean;
+  }): Promise<{ expenses: number; stockAdjustments: number; purchaseOrders: number }>;
   /**
    * Finance admin (Ruling NZ-FEAT-1): a manual adjusting entry (balanced, active store accounts, one section), the ledger side of a
    * bank reconciliation difference, and the on-hand / disabled-variant stock value of the finance dashboard.
@@ -1144,7 +1331,12 @@ export interface MoneyClient {
     asOfMs: number;
     startMs?: number | null;
   }): Promise<{ debit: number; credit: number; unmatchedCount: number; unmatchedNet: number }>;
-  stockValue(): Promise<{ value: number; disabledValue: number }>;
+  stockValue(): Promise<{
+    value: number;
+    disabledValue: number;
+    stockedProducts: number;
+    uncostedProducts: number;
+  }>;
   /** Order fan-out claims, refund notification markers and affiliate commission writes (Ruling CF-JOBS-4). */
   orderNotifyClaim(a: { orderId: string }): Promise<{ claimed: boolean }>;
   statusFanoutClaim(a: { orderId: string; status: string }): Promise<{ claimed: boolean }>;
@@ -1158,11 +1350,11 @@ export interface MoneyClient {
     restoreInventory?: boolean;
     returnId?: string;
   }): Promise<{ claimed: boolean }>;
+  /** The DO computes the amount itself from the order row (Ruling AFFILIATE-BASE-1); `commissionAmount` is accepted only for an older DO and is ignored. */
   affiliateCommission(a: {
     referralId: string;
-    commissionAmount: number;
-    rate?: number;
-  }): Promise<{ claimed: boolean }>;
+    rate: number;
+  }): Promise<{ claimed: boolean; commissionAmount: number }>;
   affiliateReverse(a: { orderId: string }): Promise<{ amount: number | null }>;
   /** AffiliateService.createPayout: balance debit + payout row + event, one section (INSUFFICIENT_BALANCE when it does not cover). */
   affiliatePayout(
@@ -1195,7 +1387,10 @@ export interface MoneyClient {
   returnCreate(
     a: {
       orderId: string;
-      customerId: string;
+      /** required for a shopper-opened account return; a merchant-opened one (`byMerchant`) uses the order's own customer, a `guest` one the order's marker */
+      customerId?: string;
+      /** a shopper-opened return on a GUEST order (Ruling GUEST-RETURN-MARKER-1): never a null customerId */
+      guest?: boolean;
       type: string;
       reason: string;
       reasonDetail?: string;
@@ -1207,8 +1402,12 @@ export interface MoneyClient {
         quantity: number;
         reason?: string;
         condition?: string;
+        /** merchant-opened only: false = the goods are not restocked */
+        restock?: boolean;
       }>;
       bundleGroupIds?: string[];
+      /** STORE-QA-76: opened by the merchant from the admin (see `ReturnCreateArgs.byMerchant`) */
+      byMerchant?: boolean;
     },
     key?: string
   ): Promise<{ returnId: string }>;
@@ -1448,9 +1647,33 @@ type RequestLike = Pick<Request, 'headers'>;
 interface Scope {
   req: RequestLike;
   repos: Map<string, Promise<StoreRepo>>;
+  /** Per-request memo of the entitlement plan (see `requestPlanMemo`). */
+  plans?: Map<string, Promise<unknown>>;
 }
 const scopes = new AsyncLocalStorage<Scope>();
 const NO_REQUEST: RequestLike = { headers: {} };
+
+/**
+ * Memoise `fn` for the life of ONE request (Ruling BIZ-ALL-5): the entitlement plan is read from D1 at most once per request and
+ * store, however many gates and quota checks ask. Outside a request (job, cron, test) nothing is memoised. A plan write in the same
+ * request drops the entry (`forgetRequestPlan`, called by every entitlement write), so a request never reads its own stale plan.
+ */
+export function requestPlanMemo<T>(storeId: string, fn: () => Promise<T>): Promise<T> {
+  const scope = scopes.getStore();
+  if (!scope) return fn();
+  const plans = (scope.plans ??= new Map());
+  let hit = plans.get(storeId) as Promise<T> | undefined;
+  if (!hit) {
+    hit = fn();
+    plans.set(storeId, hit);
+    hit.catch(() => plans.delete(storeId));
+  }
+  return hit;
+}
+
+function forgetRequestPlan(storeId: string): void {
+  scopes.getStore()?.plans?.delete(storeId);
+}
 
 /** The StoreDO stub's read entry point (lib/store-backend.ts types the rest of the stub). */
 interface QueryStub {
@@ -1503,6 +1726,15 @@ interface QueryStub {
   >;
 }
 
+/**
+ * INV-AUDIT-3: the stock ops that write a movement row take the ACTOR from the request's ambient scope when the caller did not
+ * name one (the scope's `userId` is the signed-in admin; a cron or job has none, so its rows carry no actor).
+ */
+const withActor = <T extends { userId?: string | null }>(a: T): T => {
+  const actor = ambientScope().userId;
+  return a.userId === undefined && actor ? { ...a, userId: actor } : a;
+};
+
 /** The typed stock client over a transport `call(op, args, key)`; shared by the Worker and the contract tests. */
 export function makeStockClient(
   call: (op: string, args: unknown, key?: string) => Promise<any>
@@ -1511,10 +1743,10 @@ export function makeStockClient(
     adjustProduct: (a, key) => call('adjustProduct', a, key),
     setProduct: (a, key) => call('setProduct', a, key),
     bulkAdjustProducts: (a, key) => call('bulkAdjustProducts', a, key),
-    setVariantInventory: (a, key) => call('setVariantInventory', a, key),
+    setVariantInventory: (a, key) => call('setVariantInventory', withActor(a), key),
     setVariantActive: (a, key) => call('setVariantActive', a, key),
-    setWarehouseStock: (a, key) => call('setWarehouseStock', a, key),
-    adjustWarehouseStock: (a, key) => call('adjustWarehouseStock', a, key),
+    setWarehouseStock: (a, key) => call('setWarehouseStock', withActor(a), key),
+    adjustWarehouseStock: (a, key) => call('adjustWarehouseStock', withActor(a), key),
     createStockAdjustment: (a, key) => call('createStockAdjustment', a, key),
     postStockAdjustment: (a, key) => call('postStockAdjustment', a, key),
     createPurchaseOrder: (a, key) => call('createPurchaseOrder', a, key),
@@ -1527,8 +1759,11 @@ export function makeStockClient(
     submitCountLine: a => call('submitCountLine', a),
     closeCountSession: a => call('closeCountSession', a),
     reconcileCountSession: (a, key) => call('reconcileCountSession', a, key),
-    bulkSetInventory: a => call('bulkSetInventory', a),
+    bulkSetInventory: a => call('bulkSetInventory', withActor(a)),
     importCodRemittances: a => call('importCodRemittances', a),
+    repostCodRemittances: () => call('repostCodRemittances', {}),
+    undoCodImport: a => call('undoCodImport', a),
+    sweepCodUnappliedReceipts: () => call('sweepCodUnappliedReceipts', {}),
     reconcileWarehouseSku: a => call('reconcileWarehouseSku', a),
     reconcileWarehouseAll: a => call('reconcileWarehouseAll', a),
     pickOrderItem: a => call('pickOrderItem', a),
@@ -1567,7 +1802,7 @@ export function makeMoneyClient(
     receiptImageDeleted: a => call('receiptImageDeleted', a),
     receiptSweep: a => call('receiptSweep', a ?? {}),
     importBatch: a => call('importBatch', a),
-    importVariants: a => call('importVariants', a),
+    importVariants: a => call('importVariants', withActor(a)),
     createOrder: (a, key) => call('createOrder', a, key),
     quoteOrder: a => call('quoteOrder', a),
     confirmPayment: (a, key) => call('confirmPayment', a, key),
@@ -1595,9 +1830,14 @@ export function makeMoneyClient(
     goldBulkSwitchMode: (a, key) => call('goldBulkSwitchMode', a, key),
     goldCreateVariant: (a, key) => call('goldCreateVariant', a, key),
     fanoutDisarm: (a, key) => call('fanoutDisarm', a, key),
+    journalRepairSales: a => call('journalRepairSales', a),
+    journalStaleCount: (a, key) => call('journalStaleCount', a, key),
     paymentEventRecord: a => call('paymentEventRecord', a),
     abandonStamp: a => call('abandonStamp', a),
     codMarkPaid: a => call('codMarkPaid', a),
+    codReceiptRepair: a => call('codReceiptRepair', a),
+    codReceiptPending: a => call('codReceiptPending', a),
+    codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
     orderStamp: a => call('orderStamp', a),
     orderAnonymize: a => call('orderAnonymize', a),
@@ -1612,11 +1852,14 @@ export function makeMoneyClient(
     analyticsImport: a => call('analyticsImport', a),
     analyticsImportFinish: a => call('analyticsImportFinish', a),
     analyticsPeriod: a => call('analyticsPeriod', a),
+    analyticsNetRevenue: a => call('analyticsNetRevenue', a),
+    analyticsRefundQuote: a => call('analyticsRefundQuote', a),
+    analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),
     analyticsSales: a => call('analyticsSales', a),
     analyticsItems: a => call('analyticsItems', a),
     analyticsOrdersBy: a => call('analyticsOrdersBy', a),
     analyticsCustomers: a => call('analyticsCustomers', a),
-    analyticsRepeatBuyers: a => call('analyticsRepeatBuyers', a),
+    analyticsBuyerIdentities: a => call('analyticsBuyerIdentities', a),
     analyticsLowStock: a => call('analyticsLowStock', a),
     analyticsStock: a => call('analyticsStock', a),
     analyticsCashflow: a => call('analyticsCashflow', a),
@@ -1637,7 +1880,10 @@ export function makeMoneyClient(
     journalExpense: a => call('journalExpense', a),
     journalStockAdjustment: a => call('journalStockAdjustment', a),
     journalPoReceive: a => call('journalPoReceive', a),
+    journalRepostMissing: a => call('journalRepostMissing', a),
     journalManual: (a, key) => call('journalManual', a, key),
+    journalReverseManual: a => call('journalReverseManual', a),
+    taxInputTotal: a => call('taxInputTotal', a),
     backorderCancel: (a, key) => call('backorderCancel', a, key),
     bankLedgerSide: a => call('bankLedgerSide', a),
     stockValue: () => call('stockValue', {}),
@@ -1854,11 +2100,17 @@ async function doClients(storeId: string): Promise<{
   const call = async (op: string, args: unknown, key?: string) => {
     const r = await stub.stockOp(storeId, op, encodeRpc(args), key);
     if (!r.ok) throw new AppError(r.status, r.code, r.message);
+    // a courier statement import can mark COD orders paid (S3-O7): the revenue caches must not keep the old figures (STORE-QA-74)
+    if (op === 'importCodRemittances' || op === 'undoCodImport')
+      await invalidateStoreRevenueCaches(storeId);
     return decodeRpc<any>(r.json);
   };
   const callMoney = async (op: string, args: unknown, key?: string) => {
     const r = await stub.moneyOp(storeId, op, encodeRpc(args), key);
     if (!r.ok) throw new AppError(r.status, r.code, r.message, r.meta);
+    // STORE-QA-74: every committed order / payment / refund / return / status write drops the cached revenue figures BEFORE the
+    // caller answers, so the next read (finance Net sales, analytics, customers spend) sees it.
+    if (moneyOpMayChangeRevenue(op)) await invalidateStoreRevenueCaches(storeId);
     const out = decodeRpc<unknown>(r.json);
     const alerts = (out as { moneyAlerts?: unknown } | null)?.moneyAlerts;
     if (Array.isArray(alerts) && alerts.length > 0)
@@ -2024,7 +2276,10 @@ export async function sendMoneyAlerts(
         scope: 'store',
         store: { id: storeId, name: storeId },
         source: `money.${op}.${a.kind}`,
-        title: `Refund needs review: ${a.kind}`,
+        title:
+          a.kind === 'cod_receipt_pending'
+            ? 'Collected cash-on-delivery order has no receipt number'
+            : `Refund needs review: ${a.kind}`,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);
@@ -2199,6 +2454,7 @@ export async function storeUpdateOnDo(
         `Store.${k}: update operators and relation writes are not served by the DO`
       );
   }
+  if (touchesEntitlement(data)) forgetRequestPlan(storeId);
   await mirrorEntitlementToPg(storeId, data); // NZ-D21: Postgres sources the entitlement copy-back
   // the ONE D1 Store writer (NZ-D20); no row matched = unknown store: fail closed, never a blind DO write
   if ((await d1StoreWrite({ id: storeId }, d1StorePatch(data))) === 0)
@@ -2238,6 +2494,71 @@ export async function storePatchOnDo(
   if ((await d1StoreWrite({ id: storeId }, d1StorePatch(fields))) === 0)
     throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
   return readStoreRowOnDo(storeId, args);
+}
+
+/**
+ * Compare-and-set of Store fields for the AI jobs (issue #620, Ruling NEVER-OVERWRITE-1): each field in `set` is written only if it
+ * still holds `expect[field]` (blank equivalence). A DO store does it in ONE DO transaction (`casStoreFields`) and then mirrors ONLY the
+ * written fields that live in D1; a Postgres store does one conditional `updateMany` per field. Returns the fields written.
+ */
+export async function storeCompareAndSet(
+  storeId: string,
+  expect: Record<string, unknown>,
+  set: Record<string, unknown>,
+  job?: string
+): Promise<string[]> {
+  if (Object.keys(set).length === 0) return [];
+  if (await storeWritesToDo(storeId)) {
+    const stub = storeDo(storeId) as unknown as {
+      casStoreFields(
+        storeId: string,
+        inputJson: string
+      ): Promise<
+        | { ok: true; data: { written: string[]; stale: string[]; directoryOnly: string[] } }
+        | { ok: false; code: string; status: number }
+      >;
+    };
+    const { encodeRpc } = await import('@ebda-src/repo');
+    const r = await stub.casStoreFields(storeId, encodeRpc({ expect, set }));
+    if (!r.ok)
+      throw new AppError(502, 'STORE_CAS_REFUSED', `store compare-and-set refused: ${r.code}`);
+    const { written, directoryOnly } = r.data;
+    warnD1OnlySkips(storeId, directoryOnly, job);
+    const mirror = Object.fromEntries(written.map(f => [f, set[f]]));
+    if (written.length > 0) {
+      await mirrorEntitlementToPg(storeId, mirror);
+      await d1StoreWrite({ id: storeId }, d1StorePatch(mirror));
+    }
+    return written;
+  }
+  const written: string[] = [];
+  for (const [field, value] of Object.entries(set)) {
+    const was = expect[field];
+    const blank =
+      was === null ||
+      was === undefined ||
+      (typeof was === 'string' && was.trim() === '') ||
+      (typeof was === 'object' && Object.keys(was as object).length === 0);
+    const jsonValue = typeof value === 'object' && value !== null;
+    const cond = blank
+      ? jsonValue
+        ? {
+            OR: [
+              { [field]: { equals: Prisma.DbNull } },
+              { [field]: { equals: Prisma.JsonNull } },
+              { [field]: { equals: {} } },
+            ],
+          }
+        : { OR: [{ [field]: null }, { [field]: '' }] }
+      : { [field]: jsonValue ? { equals: was } : was };
+    // storeUpdateMany copies the written settings to the DO mirror itself when it matched a row
+    const res = await storeUpdateMany(prisma, {
+      where: { id: storeId, ...cond } as never,
+      data: { [field]: value } as never,
+    });
+    if (res.count > 0) written.push(field);
+  }
+  return written;
 }
 
 async function readStoreRowOnDo(
@@ -2325,6 +2646,7 @@ async function applyPostCommit(storeId: string, patch: Record<string, unknown>):
     Object.entries(patch).filter(([k]) => !(ENTITLEMENT_FIELDS as readonly string[]).includes(k))
   );
   if (touchesEntitlement(patch)) {
+    forgetRequestPlan(storeId);
     try {
       await syncStoreEntitlement(storeId);
     } catch (err) {

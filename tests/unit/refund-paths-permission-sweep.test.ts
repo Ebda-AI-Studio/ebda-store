@@ -56,6 +56,7 @@ vi.mock('@api/middleware/feature-gate', () => ({
 vi.mock('@api/middleware/security', () => ({
   auditLog: vi.fn().mockResolvedValue(undefined),
   writeLimiter: (_q: any, _s: any, n: any) => n(),
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
 }));
 vi.mock('@api/utils/store-helpers', () => ({ getAuthUser: (req: any) => req.user }));
 vi.mock('@api/services/order.service', () => ({
@@ -98,20 +99,136 @@ describe('rbac: who may refund', () => {
   });
 });
 
+/** Admin route files whose refund routes are super_admin-gated (the sweep below checks each declaration). */
+const SUPER_ADMIN_FILES = new Set(['admin.routes.ts', 'admin-ci.routes.ts']);
+
+/**
+ * Money-touching admin routes that are NOT named "refund" and so are not matched by the sweep's path regex, each with the
+ * reason it needs no refund permission. A new route matching the guard below must join the sweep or be listed here.
+ */
+const ADMIN_MONEY_ROUTE_ALLOWLIST: Record<string, string> = {
+  'admin-ci.routes.ts /accounting/sale-journal-backfill':
+    'posts the missing SALE entry only (no refund money); super_admin + MFA via ...superAdmin, asserted below',
+  'admin.routes.ts /stores/:id/repair-product-names': 'repairs product names, moves no money',
+  'finance.routes.ts /:storeId/finance/journal':
+    'a manual journal entry by the store admin (MFA + store_admin/super_admin + store access + accounting.basic, asserted below); no refund money',
+  'finance.routes.ts /:storeId/finance/journal/:entryId/reverse':
+    'reverses a manual entry: same chain as above, asserted below; no refund money',
+};
+
+const MONEY_ROUTE_PATH = /refund|repair|journal/i;
+// Any router file, single- or double-quoted or template path: the capture group 2 is the path.
+const routeDeclAny = /router\.(?:post|put|patch|delete)\(\s*(['"`])([^'"`]*)\1/g;
+
+/**
+ * Every route (admin*.routes.ts AND every other router file; single-quoted, double-quoted or template path) whose path looks
+ * money/repair related and is neither swept nor allowlisted. A refund path in a non-admin router is covered by the
+ * `requirePermission('orders:refund')` sweep further down; a repair/journal path there needs an allowlist entry.
+ */
+function uncoveredMoneyRoutes(
+  files: string[],
+  readFile: (f: string) => string,
+  sweptFiles: Set<string>,
+  allow: Record<string, string>
+): string[] {
+  const out: string[] = [];
+  for (const f of files.filter(n => n.endsWith('.routes.ts'))) {
+    for (const m of readFile(f).matchAll(routeDeclAny)) {
+      const p = m[2]!;
+      if (!MONEY_ROUTE_PATH.test(p)) continue;
+      const swept = (sweptFiles.has(f) || !f.startsWith('admin')) && /refund/i.test(p);
+      if (!swept && !allow[`${f} ${p}`]) out.push(`${f} ${p}`);
+    }
+  }
+  return out;
+}
+
+describe('every admin route named refund/repair/journal is in the sweep or justified', () => {
+  const files = readdirSync(routesDir).filter(f => f.endsWith('.routes.ts'));
+
+  it('no admin money route escapes the sweep', () => {
+    expect(
+      uncoveredMoneyRoutes(files, read, SUPER_ADMIN_FILES, ADMIN_MONEY_ROUTE_ALLOWLIST)
+    ).toEqual([]);
+  });
+
+  it('mutation proof: leaving admin-ci.routes.ts out of the sweep set turns the guard red', () => {
+    const left = uncoveredMoneyRoutes(
+      files,
+      read,
+      new Set(['admin.routes.ts']),
+      ADMIN_MONEY_ROUTE_ALLOWLIST
+    );
+    expect(left).toContain('admin-ci.routes.ts /accounting/refund-journal-repair');
+  });
+
+  it('mutation proof: a route named to dodge the sweep (no allowlist entry) is reported', () => {
+    const fake = (f: string) =>
+      f === 'admin-ci.routes.ts' ? "router.post('/accounting/fix-journal-things', x)" : '';
+    expect(uncoveredMoneyRoutes(['admin-ci.routes.ts'], fake, SUPER_ADMIN_FILES, {})).toEqual([
+      'admin-ci.routes.ts /accounting/fix-journal-things',
+    ]);
+  });
+
+  it('mutation proof: a double-quoted or template money route in a NON-admin router is reported', () => {
+    const fake = (f: string) =>
+      f === 'order.routes.ts'
+        ? 'router.post("/:orderId/repair-journal", x); router.put(`/:orderId/journal-fix`, y)'
+        : '';
+    expect(uncoveredMoneyRoutes(['order.routes.ts'], fake, SUPER_ADMIN_FILES, {})).toEqual([
+      'order.routes.ts /:orderId/repair-journal',
+      'order.routes.ts /:orderId/journal-fix',
+    ]);
+  });
+
+  it('allowlisted finance journal routes keep their MFA + store_admin chain', () => {
+    const src = read('finance.routes.ts');
+    for (const p of ['/:storeId/finance/journal', '/:storeId/finance/journal/:entryId/reverse']) {
+      const at = src.indexOf(`router.post(\n  '${p}'`);
+      expect(at).toBeGreaterThan(-1);
+      const chain = src.slice(at, at + 400);
+      expect(chain).toContain('requireMfaEnrolled');
+      expect(chain).toContain("authorize('store_admin', 'super_admin')");
+    }
+  });
+
+  it('allowlist entries are real routes (no stale justification)', () => {
+    const declared = new Set(
+      files.flatMap(f => [...read(f).matchAll(routeDeclAny)].map(m => `${f} ${m[2]}`))
+    );
+    for (const k of Object.keys(ADMIN_MONEY_ROUTE_ALLOWLIST)) expect(declared.has(k)).toBe(true);
+  });
+
+  it('admin-ci super-admin chain is authenticate + MFA + super_admin, and every swept route uses it', () => {
+    const src = read('admin-ci.routes.ts');
+    expect(src).toContain(
+      "const superAdmin = [authenticate, requireMfaEnrolled, authorize('super_admin')]"
+    );
+    for (const k of Object.keys(ADMIN_MONEY_ROUTE_ALLOWLIST).filter(x =>
+      x.startsWith('admin-ci')
+    )) {
+      const p = k.split(' ')[1]!;
+      const at = src.indexOf(`'${p}'`);
+      expect(src.slice(at, at + 120)).toContain('...superAdmin');
+    }
+  });
+});
+
 describe('every route whose path names a refund is permission-gated', () => {
   // Platform billing refunds (Ebda refunding a merchant) are super_admin-only
   // routes in admin.routes.ts, a different surface from a store's order refunds.
-  const platformBilling = new Set(['admin.routes.ts']);
+  // admin-ci.routes.ts holds the super-admin accounting repairs (`...superAdmin`).
+  const platformBilling = SUPER_ADMIN_FILES;
   const files = readdirSync(routesDir).filter(f => f.endsWith('.routes.ts'));
-  const routeDecl = /router\.(?:post|put|patch|delete)\(\s*'([^']*refund[^']*)'/gi;
+  const routeDecl = /router\.(?:post|put|patch|delete)\(\s*(['"`])([^'"`]*refund[^'"`]*)\1/gi;
 
   for (const file of files) {
     const src = read(file);
     for (const m of src.matchAll(routeDecl)) {
       const chain = src.slice(m.index!, m.index! + 700);
-      it(`${file} ${m[1]} requires orders:refund`, () => {
+      it(`${file} ${m[2]} requires orders:refund`, () => {
         if (platformBilling.has(file)) {
-          expect(chain).toMatch(/super_admin|requireRole|authorize/);
+          expect(chain).toMatch(/super_admin|requireRole|authorize|\.\.\.superAdmin/);
         } else {
           expect(chain).toContain("requirePermission('orders:refund')");
         }
@@ -120,13 +237,14 @@ describe('every route whose path names a refund is permission-gated', () => {
   }
 
   it('found the refund routes this sweep is meant to cover', () => {
-    const all = files.flatMap(f => [...read(f).matchAll(routeDecl)].map(m => `${f}:${m[1]}`));
+    const all = files.flatMap(f => [...read(f).matchAll(routeDecl)].map(m => `${f}:${m[2]}`));
     expect(all).toEqual(
       expect.arrayContaining([
         'payment.routes.ts:/refund',
         'order.routes.ts:/:orderId/instapay-refund',
         'order.routes.ts:/:orderId/refresh-refund-status',
         'order.routes.ts:/:orderId/refund-via-provider',
+        'admin-ci.routes.ts:/accounting/refund-journal-repair',
       ])
     );
   });

@@ -6,7 +6,7 @@ Commission-based affiliate program. Affiliates get a unique referral link (`?ref
 
 ## Decisions
 
-- **Model:** Commission-based (% of order total on delivered orders)
+- **Model:** Commission-based (% of the goods after discounts on delivered orders; shipping, COD fee and tax on top are excluded since Ruling AFFILIATE-BASE-1, 2026-12-01)
 - **Tracking:** Cookie-based referral tracking (30-day default window)
 - **Signup:** Public application + admin invite. Admin approves all public applications.
 - **Payout:** Manual — admin reviews pending balances and marks payouts
@@ -141,7 +141,7 @@ Triggered in OrderService.updateStatus() when status = 'delivered':
 
 1. Find AffiliateReferral where orderId = this order AND status = 'clicked'
 2. Get affiliate's commissionRate (or store default)
-3. Commission = order.total × rate / 100, rounded to 3 decimal places
+3. Commission = (order.subtotal - order.discount) × rate / 100 in integer piasters (AFFILIATE-BASE-1; this was order.total × rate before 2026-12-01)
 4. Update AffiliateReferral: status='converted', commissionAmount, convertedAt
 5. Update Affiliate: totalEarned += commission, pendingBalance += commission
 6. All in a transaction

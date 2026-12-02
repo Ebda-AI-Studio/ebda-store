@@ -98,7 +98,14 @@ export interface GscDashboard {
   setup?: 'verifying' | 'awaiting_data';
 }
 
-/** Average position; `null` (no impressions, so no position at all) is "—", never "0.0". */
-export function formatPosition(position: number | null): string {
-  return position === null ? '—' : position.toFixed(1);
+/**
+ * Average position, or an em dash when there is NO data. `null` (no impressions, so no position at all) is unknown, and so is 0
+ * (an older payload) or a non-finite value. A position is 1 or more, so 0 (what the API reports for zero impressions) is
+ * "unknown", never "position 0.0" (live: the Search Console card showed 0.0 with 0 impressions). `impressions` is optional: pass it
+ * wherever it is known, a zero count also means no data.
+ */
+export function formatPosition(position: number | null, impressions?: number): string {
+  if (position === null || impressions === 0 || !Number.isFinite(position) || position <= 0)
+    return '—';
+  return position.toFixed(1);
 }

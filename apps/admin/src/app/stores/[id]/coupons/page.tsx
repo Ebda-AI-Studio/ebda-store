@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useToast } from '@ebda/ui';
 import type { FormEvent } from 'react';
 import { useParams } from 'next/navigation';
@@ -78,6 +79,9 @@ export default function CouponsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingCoupon, setEditingCoupon] = useState<Coupon | null>(null);
   const [formData, setFormData] = useState<CouponFormData>(INITIAL_FORM_DATA);
+
+  // A half-typed coupon must survive a sidebar click / tab close only after a confirm.
+  useInlineFormGuard(showModal, formData, editingCoupon?.id ?? null);
 
   function resetForm() {
     setFormData(INITIAL_FORM_DATA);

@@ -19,8 +19,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { useLocale } from 'next-intl';
 import {
   CAMPAIGN_BODY_MAX,
   CAMPAIGN_NAME_MAX,
@@ -31,6 +29,7 @@ import {
   type CampaignRecipientStatusValue,
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { formatDateTime } from '@/lib/format';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
@@ -39,6 +38,7 @@ import { useRequireFeature } from '../../../../../hooks/useRequireFeature';
 import { CAMPAIGN_ERROR_KEYS } from '../_components/campaignErrorKeys';
 import { ConfirmDialog } from '../_components/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed';
 
@@ -96,26 +96,6 @@ interface FormState {
   localeStrategy: CampaignLocaleStrategy;
 }
 
-// Plain `as const` objects (no Record<K,V> annotation) mirror
-// returns/_components/types.ts's RETURN_COLORS — passed straight into
-// OrderStatusBadge's `colorMap: Record<string, StatusStyle>` prop.
-const CAMPAIGN_STATUS_COLORS = {
-  draft: { bg: 'bg-muted', text: 'text-muted-foreground', dot: 'bg-muted-foreground' },
-  scheduled: { bg: 'bg-cyan-50', text: 'text-cyan-700', dot: 'bg-cyan-500' },
-  sending: { bg: 'bg-warning/10', text: 'text-warning-ink', dot: 'bg-warning' },
-  sent: { bg: 'bg-emerald-50', text: 'text-emerald-700', dot: 'bg-emerald-500' },
-  cancelled: { bg: 'bg-muted', text: 'text-muted-foreground', dot: 'bg-muted-foreground' },
-  failed: { bg: 'bg-destructive/5', text: 'text-destructive-ink', dot: 'bg-destructive' },
-} as const;
-
-const RECIPIENT_STATUS_COLORS = {
-  queued: { bg: 'bg-cyan-50', text: 'text-cyan-700', dot: 'bg-cyan-500' },
-  sent: { bg: 'bg-emerald-50', text: 'text-emerald-700', dot: 'bg-emerald-500' },
-  failed: { bg: 'bg-destructive/5', text: 'text-destructive-ink', dot: 'bg-destructive' },
-  bounced: { bg: 'bg-warning/10', text: 'text-warning-ink', dot: 'bg-warning' },
-  unsubscribed: { bg: 'bg-muted', text: 'text-muted-foreground', dot: 'bg-muted-foreground' },
-} as const;
-
 const ERROR_KEYS = CAMPAIGN_ERROR_KEYS;
 
 function formFromCampaign(c: CampaignDetail): FormState {
@@ -142,8 +122,6 @@ export default function CampaignDetailPage() {
   const router = useRouter();
   const storeId = params?.id as string;
   const campaignId = params?.campaignId as string;
-  const locale = useLocale();
-  const isRtl = locale === 'ar';
   const t = useT('campaigns.editor');
   const tD = useT('campaigns.detail');
   const tErr = useT('campaigns.errors');
@@ -277,6 +255,7 @@ export default function CampaignDetailPage() {
     () => (form ? snapshotOf(form) !== savedSnapshot : false),
     [form, savedSnapshot]
   );
+  useUnsavedChangesGuard(isDirty);
 
   const sendable = useMemo(
     () =>
@@ -427,18 +406,14 @@ export default function CampaignDetailPage() {
 
   if (gate) return gate;
 
-  const backLink = (
-    <Link href={`/stores/${storeId}/campaigns`} className="text-sm text-primary hover:underline">
-      {isRtl ? `${tc('back')} ←` : `← ${tc('back')}`}
-    </Link>
-  );
+  // ONE back control (PAGE-HEADER-BACK-1): the header breadcrumb, never a second link in the body.
+  const parent = { label: tc('back'), href: `/stores/${storeId}/campaigns` };
 
   if (loading || !form) {
     return (
-      <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId}>
-        <div className="mx-auto max-w-3xl px-4 py-6">
-          {backLink}
-          <p className="mt-6 py-12 text-center text-sm text-muted-foreground">{tc('loading')}</p>
+      <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId} parent={parent}>
+        <div className="mx-auto page-reading px-4 py-6">
+          <p className="py-12 text-center text-sm text-muted-foreground">{tc('loading')}</p>
         </div>
       </AdminLayout>
     );
@@ -446,12 +421,11 @@ export default function CampaignDetailPage() {
 
   if (loadError || !campaign) {
     return (
-      <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId}>
-        <div className="mx-auto max-w-3xl px-4 py-6">
-          {backLink}
+      <AdminLayout title={t('loadingTitle')} mode="store_admin" storeId={storeId} parent={parent}>
+        <div className="mx-auto page-reading px-4 py-6">
           <div
             role="alert"
-            className="mt-6 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
+            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           >
             {loadError || tD('loadFailed')}
           </div>
@@ -468,15 +442,11 @@ export default function CampaignDetailPage() {
       subtitle={isDraft ? t('subtitleEditor') : tD('subtitleDetail')}
       mode="store_admin"
       storeId={storeId}
+      parent={parent}
     >
-      <div className="mx-auto max-w-3xl px-4 pb-16 pt-4">
-        <div className="mb-4 flex items-center justify-between">
-          {backLink}
-          <OrderStatusBadge
-            status={campaign.status}
-            namespace="campaigns.status"
-            colorMap={CAMPAIGN_STATUS_COLORS}
-          />
+      <div className="mx-auto page-reading px-4 pb-16 pt-4">
+        <div className="mb-4 flex items-center justify-end">
+          <OrderStatusBadge status={campaign.status} family="campaign" />
         </div>
 
         {error && (
@@ -496,7 +466,7 @@ export default function CampaignDetailPage() {
                 value={form.name}
                 maxLength={CAMPAIGN_NAME_MAX}
                 onChange={e => setForm(f => (f ? { ...f, name: e.target.value } : f))}
-                className="w-full rounded-md border px-3 py-2 text-sm"
+                className={FIELD_CLASSES}
               />
             </label>
 
@@ -517,7 +487,7 @@ export default function CampaignDetailPage() {
                       maxLength={500}
                       rows={3}
                       placeholder={t('aiDraftPlaceholder')}
-                      className="w-full rounded-md border px-3 py-2 text-sm resize-y"
+                      className={`${TEXTAREA_CLASSES} resize-y`}
                     />
                   </label>
                   {aiError && <p className="text-xs text-destructive-ink">{aiError}</p>}
@@ -562,7 +532,7 @@ export default function CampaignDetailPage() {
                   value={form.subject}
                   maxLength={CAMPAIGN_SUBJECT_MAX}
                   onChange={e => setForm(f => (f ? { ...f, subject: e.target.value } : f))}
-                  className="w-full rounded-md border px-3 py-2 text-sm"
+                  className={FIELD_CLASSES}
                 />
               </label>
               <label className="block">
@@ -574,7 +544,7 @@ export default function CampaignDetailPage() {
                   maxLength={CAMPAIGN_BODY_MAX}
                   onChange={e => setForm(f => (f ? { ...f, bodyHtml: e.target.value } : f))}
                   rows={8}
-                  className="w-full rounded-md border px-3 py-2 text-sm font-mono resize-y"
+                  className={`${TEXTAREA_CLASSES} font-mono resize-y`}
                 />
               </label>
               {form.bodyHtml.trim() && (
@@ -613,7 +583,7 @@ export default function CampaignDetailPage() {
                   dir="rtl"
                   maxLength={CAMPAIGN_SUBJECT_MAX}
                   onChange={e => setForm(f => (f ? { ...f, subjectAr: e.target.value } : f))}
-                  className="w-full rounded-md border px-3 py-2 text-sm"
+                  className={FIELD_CLASSES}
                 />
               </label>
               <label className="block">
@@ -626,7 +596,7 @@ export default function CampaignDetailPage() {
                   maxLength={CAMPAIGN_BODY_MAX}
                   onChange={e => setForm(f => (f ? { ...f, bodyHtmlAr: e.target.value } : f))}
                   rows={8}
-                  className="w-full rounded-md border px-3 py-2 text-sm font-mono resize-y"
+                  className={`${TEXTAREA_CLASSES} font-mono resize-y`}
                 />
               </label>
               {form.bodyHtmlAr.trim() && (
@@ -664,7 +634,7 @@ export default function CampaignDetailPage() {
                     f ? { ...f, localeStrategy: e.target.value as CampaignLocaleStrategy } : f
                   )
                 }
-                className="w-full rounded-md border px-3 py-2 text-sm"
+                className={FIELD_CLASSES}
               >
                 <option value="subscriber">{t('localeStrategySubscriber')}</option>
                 <option value="en">{t('localeStrategyEn')}</option>
@@ -723,7 +693,7 @@ export default function CampaignDetailPage() {
             </div>
 
             {testResult && (
-              <p className="text-sm text-emerald-700">
+              <p className="text-sm text-success-ink">
                 {t('testSentTo', {
                   email: testResult.sentTo,
                   locales: testResult.locales.join(', '),
@@ -748,7 +718,7 @@ export default function CampaignDetailPage() {
                   type="datetime-local"
                   value={scheduleInput}
                   onChange={e => setScheduleInput(e.target.value)}
-                  className="rounded-md border px-3 py-2 text-sm"
+                  className={FIELD_CLASSES}
                 />
                 <Button
                   variant="outline"
@@ -842,7 +812,7 @@ export default function CampaignDetailPage() {
                   onChange={e =>
                     setStatusFilter(e.target.value as '' | CampaignRecipientStatusValue)
                   }
-                  className="rounded-md border px-2 py-1 text-xs"
+                  className={FIELD_CLASSES}
                 >
                   <option value="">{tD('allStatuses')}</option>
                   {CAMPAIGN_RECIPIENT_STATUSES.map(s => (
@@ -874,14 +844,10 @@ export default function CampaignDetailPage() {
                     <tbody>
                       {recipients.map(r => (
                         <tr key={r.id} className="border-t">
-                          <td className="px-3 py-2 font-mono text-xs">{r.email}</td>
+                          <td className="px-3 py-2 font-mono text-sm">{r.email}</td>
                           <td className="px-3 py-2 uppercase">{r.locale}</td>
                           <td className="px-3 py-2">
-                            <OrderStatusBadge
-                              status={r.status}
-                              namespace="campaigns.recipientStatus"
-                              colorMap={RECIPIENT_STATUS_COLORS}
-                            />
+                            <OrderStatusBadge status={r.status} family="campaignRecipient" />
                           </td>
                           <td className="px-3 py-2 text-muted-foreground">
                             {r.unsubscribedAt
@@ -890,7 +856,7 @@ export default function CampaignDetailPage() {
                                 })
                               : formatDateTime(r.sentAt)}
                           </td>
-                          <td className="px-3 py-2 text-xs text-destructive-ink">
+                          <td className="px-3 py-2 text-sm text-destructive-ink">
                             {r.error || '—'}
                           </td>
                         </tr>

@@ -2,7 +2,7 @@
   "name": "@ebda/accounts",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "description": "accounts.ebda.app: the shared Ebda AI Studio identity service (Ruling ID-1/ID-2). Its own Cloudflare Worker + D1 ebda-identity.",
   "scripts": {
@@ -10,7 +10,7 @@
     "build": "wrangler deploy --dry-run --outdir dist",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint src test scripts --ext .ts,.mjs",
+    "lint": "eslint src test scripts --ext .ts,.mjs --pass-on-unpruned-suppressions",
     "lint:fix": "eslint src test scripts --ext .ts,.mjs --fix",
     "clean": "rm -rf dist node_modules"
   },

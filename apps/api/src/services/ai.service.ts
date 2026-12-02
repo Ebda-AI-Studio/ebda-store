@@ -23,7 +23,7 @@ import { prisma } from '@ebda/database';
 import { config } from '../config';
 import { redis } from './redis.service';
 import { AppError } from '../middleware/error-handler';
-import { assertAiQuota } from '../lib/ai-quota';
+import { assertAiQuota, storeAiCapFactor } from '../lib/ai-quota';
 import logger from '../lib/logger';
 import { computeCostMicros } from '../lib/ai-pricing';
 import { safeFetchImage } from '../lib/safe-fetch';
@@ -58,6 +58,8 @@ type Feature =
   | 'store-categories'
   // Visual builder Phase 5: a structured, reviewable patch to the store's page document.
   | 'builder-patch'
+  // Review tools (lib/ai/review-tools.ts): translate, spam check on submit, product summary, owner-response draft.
+  | 'reviews'
   // Smart Layer assistant turns (the Ebda assistant side panel): usage is labelled so the meter and the per-feature cost views can tell it apart.
   | 'assistant'
   // Accounting smart layer — called through accounting/gemini-ai.service.ts,
@@ -72,6 +74,8 @@ export type AccountingAiFeature =
   | 'expense-ocr'
   // InstaPay transfer receipts (money batch A): pre-fills the payer's proof form.
   | 'instapay-receipt'
+  // VAT registration change request pre-check (self-service A10): extracts two fields off a tax card image.
+  | 'tax-document'
   | 'profit-anomaly'
   | 'insights-narration-cohort'
   | 'insights-narration-funnel'
@@ -148,11 +152,13 @@ async function checkBudget(storeId: string): Promise<void> {
     _sum: { inputTokens: true, outputTokens: true },
   });
   const used = (result._sum.inputTokens ?? 0) + (result._sum.outputTokens ?? 0);
-  if (used >= config.aiDailyTokenBudgetPerStore) {
+  // A paid request pack scales the token budget too, or the extra requests would hit this wall first.
+  const budget = Math.floor(config.aiDailyTokenBudgetPerStore * (await storeAiCapFactor(storeId)));
+  if (used >= budget) {
     throw new AppError(
       429,
       'AI_BUDGET_EXCEEDED',
-      `Daily AI token budget reached (${used}/${config.aiDailyTokenBudgetPerStore}). Try again tomorrow or contact support to raise the limit.`
+      `Daily AI token budget reached (${used}/${budget}). Try again tomorrow, or buy a request pack in Billing > Add-ons.`
     );
   }
 }

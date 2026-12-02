@@ -81,6 +81,8 @@ jobs:
         env:
           # NEXT_PUBLIC_* are baked into the browser bundle at build time.
           NEXT_PUBLIC_API_URL: https://api.ebda.app
+          # The «Set up now» link on an unenrolled staff member's 403 points here (AUTH-PASSKEY-1); public, no secret.
+          NEXT_PUBLIC_ADMIN_URL: https://store.ebda.app
           NEXT_PUBLIC_SENTRY_DSN_ORDERS: ${{ secrets.NEXT_PUBLIC_SENTRY_DSN_ORDERS }}
           NEXT_PUBLIC_POSTHOG_KEY: ${{ secrets.NEXT_PUBLIC_POSTHOG_KEY }}
           NEXT_PUBLIC_POSTHOG_HOST: ${{ vars.NEXT_PUBLIC_POSTHOG_HOST }}

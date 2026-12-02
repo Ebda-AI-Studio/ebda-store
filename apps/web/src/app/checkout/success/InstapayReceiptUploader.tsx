@@ -313,7 +313,7 @@ export function InstapayReceiptUploader({
             accept={INSTAPAY_RECEIPT_MIME_TYPES.join(',')}
             disabled={uploading}
             onChange={e => void onFile(e.target.files?.[0])}
-            className="mt-1 block w-full text-base sm:text-sm"
+            className="mt-1 block min-h-11 w-full text-base sm:text-sm"
           />
           <p className="mt-1 text-xs text-muted-foreground">
             {t(

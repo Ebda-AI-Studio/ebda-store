@@ -7,6 +7,7 @@ import { api, type Category } from '../lib/api';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useStoreUrl } from '../contexts/StoreContext';
 import { findSurpriseSlug } from '../lib/surprise-product';
+import { PackEmptyState } from './PackEmptyState';
 
 /**
  * One empty state for guest wishlist, search with no hits, empty wishlist (audit 2026-11-03 #8,
@@ -17,12 +18,13 @@ import { findSurpriseSlug } from '../lib/surprise-product';
 export function EmptyStateKit({
   title,
   body,
-  icon,
   children,
+  browseLabel,
 }: {
   title: string;
   body?: string;
-  icon?: ReactNode;
+  /** Label of the "browse all" way out (default "Browse all products"). */
+  browseLabel?: string;
   /** Extra actions (e.g. a sign-in link) rendered before the generic ones. */
   children?: ReactNode;
 }) {
@@ -71,19 +73,13 @@ export function EmptyStateKit({
     'inline-flex h-12 items-center justify-center rounded-[var(--radius)] px-6 text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
 
   return (
-    <div
-      data-empty-state
-      className="mx-auto flex max-w-xl flex-col items-center gap-6 py-12 text-center"
-    >
-      {icon}
-      <div className="space-y-2">
-        <h2 className="text-balance text-xl font-semibold leading-snug">{title}</h2>
-        {body && <p className="text-sm text-foreground/70">{body}</p>}
-      </div>
+    <div data-empty-state className="mx-auto flex max-w-xl flex-col items-center gap-6 text-center">
+      {/* The pack's own empty state is the title block, so the title style is one everywhere. */}
+      <PackEmptyState title={title} description={body} isRtl={isRtl} />
       <div className="flex flex-wrap items-center justify-center gap-3">
         {children}
         <Link href={storeUrl('/products')} className={`${btn} bg-primary text-primary-foreground`}>
-          {t('Browse all products', 'تصفّح كل المنتجات')}
+          {browseLabel ?? t('Browse all products', 'تصفّح كل المنتجات')}
         </Link>
         <button
           type="button"

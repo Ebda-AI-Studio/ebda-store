@@ -4,7 +4,8 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { storeFilter } from '../../jobs/store-scope';
 import { sendAlert } from '../../../services/alerts.service';
-import { storeMoney } from '../../repo-factory';
+import { alertCodParked, alertCodRepost } from '../../accounting/cod-repost-alerts';
+import { storeMoney, storeStock } from '../../repo-factory';
 
 import { REGION } from '@ebda/shared';
 /**
@@ -72,6 +73,26 @@ export const accountingDailyClose: JobDef = inngest.createFunction(
           })
         );
       }
+
+      // Courier remittance lines an import booked but could not post (a failed posting): post them now, idempotent and
+      // bounded per store (Ruling PAYOUT-COD-1). A line that is still not in the ledger is alerted, never dropped.
+      await step.run(`cod-repost-${store.id}`, async () => {
+        const stock = await storeStock(store.id);
+        if (!stock) return null;
+        const r = await stock.repostCodRemittances();
+        await alertCodRepost({ id: store.id, name: store.name, slug: store.slug ?? undefined }, r);
+        return r;
+      });
+
+      // Receipts still parked on 2170 whose order is now paid: apply them (idempotent by ledger recompute); what an order's
+      // open 1020 cannot absorb stays parked and is reported when it changed (Rule 19).
+      await step.run(`cod-parked-sweep-${store.id}`, async () => {
+        const stock = await storeStock(store.id);
+        if (!stock) return null;
+        const r = await stock.sweepCodUnappliedReceipts();
+        await alertCodParked({ id: store.id, name: store.name, slug: store.slug ?? undefined }, r);
+        return r;
+      });
     }
 
     logger.info({ stores: stores.length, drifts }, 'accounting-daily-close completed');

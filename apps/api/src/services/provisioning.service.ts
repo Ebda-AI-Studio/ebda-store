@@ -17,6 +17,7 @@ import { bustStoreCaches } from './store.service';
 import { syncStoreDirectoryFromPg } from '../lib/store-directory-sync';
 import { syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial, type TrialChoice } from './billing/trial';
+import { netRevenue } from './revenue.service';
 import { assertStoreSlug, deriveStoreSlug } from '../lib/store-slug';
 import { AppError } from '../middleware/error-handler';
 import { EmailService } from './email.service';
@@ -31,6 +32,7 @@ import {
   REGION,
   storefrontOrigin,
   isReservedSlug,
+  isProtectedSlug,
   NEW_STORE_LAYOUT_SETTINGS,
   defaultNewStoreLook,
   isBuiltSkin,
@@ -552,7 +554,7 @@ export class ProvisioningService {
           owner: owners.get(s.ownerId) ?? null,
           _count: byId.get(s.id) ?? { products: 0, orders: 0 },
         })),
-        meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
       } as never;
     }
 
@@ -607,7 +609,7 @@ export class ProvisioningService {
 
     return {
       stores,
-      meta: {
+      pagination: {
         page,
         limit,
         total,
@@ -634,17 +636,15 @@ export class ProvisioningService {
           where: { storeId },
         })
         .then(r => r.length),
-      db.order.aggregate({
-        where: { storeId, paymentStatus: 'paid' },
-        _sum: { total: true },
-      }),
+      // The ONE revenue definition, paid-only (services/revenue.service.ts): a refunded paid order is not revenue.
+      netRevenue(storeId, { paidOnly: true }),
     ]);
 
     return {
       products: productCount,
       orders: orderCount,
       customers: customerCount,
-      revenue: revenueResult._sum.total || 0,
+      revenue: revenueResult.revenue,
     };
   }
 
@@ -688,7 +688,11 @@ export class ProvisioningService {
     const derived = deriveStoreSlug(slugifyWithFallback(name, 'store', { ascii: true }));
     // A name that derives a reserved label ("Support") gets a suffix so the
     // store is created at a legal address instead of failing.
-    return isReservedSlug(derived) ? `${derived}-1` : derived;
+    if (isReservedSlug(derived)) return `${derived}-1`;
+    // A name that derives a protected brand ("Paymob") must not get that address without the explicit override (`storeSlug` +
+    // `allowProtected`): a suffix would still match the brand, so fall back to a neutral generated slug.
+    if (isProtectedSlug(derived)) return `store-${Date.now().toString(36)}`;
+    return derived;
   }
 
   /**

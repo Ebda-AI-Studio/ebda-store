@@ -36,8 +36,13 @@ vi.mock('@api/middleware/auth', () => ({
 }));
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_req: any, _res: any, next: any) => next(),
+  requireRecentLogin: (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: h.auditLog }));
+vi.mock('@api/middleware/security', () => ({
+  auditLog: h.auditLog,
+  exportLimiter: (_q: any, _s: any, n: any) => n(),
+  adminReadLimiter: (_q: any, _s: any, n: any) => n(),
+}));
 vi.mock('@api/services/sms-queue.service', () => ({ smsQueue: h.sms }));
 vi.mock('@api/services/email-queue.service', () => ({ emailQueue: h.email }));
 vi.mock('@api/services/redis.service', () => ({

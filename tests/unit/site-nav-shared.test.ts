@@ -6,6 +6,7 @@ import { acquireSiteBuildLock } from '../helpers/site-build-lock';
 import { renderStatusPage } from '../../apps/status/src/render';
 import {
   SITE_NAV_PANEL_CSS,
+  siteNavBar,
   siteNavCta,
   siteNavLabels,
   siteNavLogin,
@@ -78,6 +79,12 @@ describe('shared header nav on docs, help and status', () => {
           ...siteNavLogin(lang).items.map(i => i.href),
           siteNavCta(lang).href,
         ];
+        // the bar is a flat row (Ruling MKT-1130-NAV-2): Store, Chat, Pricing, Help, then Log in and the CTA; the Menu repeats every link
+        const wantBar = [
+          ...siteNavBar(lang).map(l => l.href),
+          ...siteNavLogin(lang).items.map(i => i.href),
+          siteNavCta(lang).href,
+        ];
         for (const [site, html] of Object.entries(pages())) {
           const nav = navOf(html);
           const desktop = links(nav.slice(0, nav.indexOf('<details class="nav-menu">')));
@@ -87,9 +94,8 @@ describe('shared header nav on docs, help and status', () => {
           expect(
             desktop.map(l => l.href),
             site
-          ).toEqual(want);
-          for (const t of [siteNavLabels(lang).products, siteNavLabels(lang).resources])
-            expect(nav).toContain(`<summary>${t}</summary>`);
+          ).toEqual(wantBar);
+          expect(nav).toContain(`<summary>${siteNavLogin(lang).label}</summary>`);
           // the mobile menu repeats every link, grouped Products / Resources / Studio / Log in
           const menu = nav.slice(nav.indexOf('<details class="nav-menu">'));
           expect(
@@ -112,10 +118,12 @@ describe('shared header nav on docs, help and status', () => {
         const p = pages();
         for (const [site, html] of Object.entries(p)) {
           const cur = links(navOf(html)).filter(l => l.current);
+          // the mobile Menu always has the current site; the bar has it only when it is Help (the one support site in the flat row)
+          expect(cur.length, site).toBeGreaterThanOrEqual(1);
           expect(
-            cur.map(l => l.href.includes(`${site}.ebda.app`)),
+            cur.every(l => l.href.includes(`${site}.ebda.app`)),
             site
-          ).toEqual([true, true]); // desktop + mobile
+          ).toBe(true);
           expect(navOf(html)).toMatch(/<nav class="top-nav" aria-label="[^"]+">/);
           expect(html, site).toContain(lang === 'ar' ? 'dir="rtl"' : 'dir="ltr"');
         }
