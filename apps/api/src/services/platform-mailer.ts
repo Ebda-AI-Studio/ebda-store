@@ -147,7 +147,13 @@ async function deliver(
 type Lang = 'en' | 'ar';
 
 export async function sendMerchantVerificationEmail(
-  data: { email: string; name: string; verificationUrl: string; expiresInHours: number },
+  data: {
+    email: string;
+    name: string;
+    verificationUrl: string;
+    expiresInHours: number;
+    expiresInMinutes?: number;
+  },
   language?: Lang,
   /** Sent on behalf of the shared identity service: master brand (Ebda AI Studio), never the product name. */
   studio = false
