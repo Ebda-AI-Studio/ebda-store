@@ -34,11 +34,10 @@ describe('BalanceDescriptionButton compact (B7.2: one assist per group)', () => 
     expect(onBalanced).toHaveBeenCalledTimes(2);
   });
 
-  it('is a 32px ghost button whose 44px hit area also applies on touch screens', () => {
+  it('is a 44px ghost button at every width (rule 28)', () => {
     render(<BalanceDescriptionButton compact storeId="s" productId="p" />);
     const cls = screen.getByRole('button').className;
-    expect(cls).toContain('h-8');
-    expect(cls).toContain('before:-inset-y-1.5');
-    expect(cls).toContain('[@media(pointer:fine)]:before:hidden');
+    expect(cls).toContain('h-11');
+    expect(cls).not.toContain('h-8');
   });
 });
