@@ -1,0 +1,14 @@
+# PROVIDERS-ACTIVATION-3
+
+Ruling PROVIDERS-ACTIVATION-3 (2026-12-02, Opus review of #786, relayed by the controller) - amends PROVIDERS-ACTIVATION-2: a self-service activation is claimed by the DATABASE, not by a lock.
+
+Why. #786 (11-15) serialised `confirmSelfActivation` with a Redis / AuthState lock because the platform D1 `updateMany` count was not atomic. #1298 made `updateMany` one conditional statement, so a conditional claim is atomic by itself and the lock's costs (an external dependency, a TTL window with `CLAIM_EXPIRED`, a fail-open path) are no longer paid for. The lock is NOT adopted; `claim-lock.ts` never lands.
+
+Rule (`provider-activation.service.ts`, `claimActivation`). The FIRST write after the cheap checks and the token consume is the claim; the StoreDO enable and the ledger row come after it:
+(1) `provider_activation_requests` already carries a UNIQUE (store, provider) over its live rows (`requested` | `activated`), so one activation per store + provider exists at a time whichever token confirms. An open `requested` row is claimed by ONE conditional update (count must be 1); with no open row a new `activated` row is inserted and the loser of a race hits the unique index. A lost race is always 409 `ALREADY_ACTIVE`, never a 500, and the loser has switched nothing on or off (before this, the loser's compensation could switch the winner's provider OFF).
+(2) The activation ledger row is keyed by the request id: `provider_verification_events` has a UNIQUE (provider, source_store_id, ref) over `activation.activated_self` / `activation.activated_admin` rows that carry a `ref` (migration 0020, Postgres twin `20261202000300`, expand-only indexes; production checked read-only first: no duplicates). The append is insert-or-ignore, so it happens once per activation.
+(3) A claimed request WITHOUT its ledger row is a crash between the claim and the ledger: the retry finishes it (idempotent enable, then the keyed ledger row, the claimed request reused). One WITH its ledger row is finished (409).
+(4) Deactivate keeps the status `rejected` (a `deactivated` status would widen a CHECK, which D1 can only do by rebuilding the table); the ledger's `activation.deactivated` row carries the audit truth. Re-activation after a deactivate is allowed because the live slot is freed.
+(5) The token consume and the idempotency replay stay as outer layers; the database claim is the authority.
+
+Evidence: `apps/api/workers-test/provider-activation-d1.test.ts` (workerd + D1: claim loser, crash then retry finishes once, requested row claimed by one conditional update, deactivate then activate, the two indexes), `tests/unit/self-service-provider-activation.test.ts` (a lost insert race is 409). Cost if wrong: a legitimate activation refused as ALREADY_ACTIVE after a crash that left a claimed row unfinished and unhealable (a super admin can deactivate to free it); too loose, a provider enabled twice or switched off by the loser.

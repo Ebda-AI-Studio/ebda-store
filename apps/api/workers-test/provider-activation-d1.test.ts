@@ -274,4 +274,129 @@ describe.skipIf(e.E2E_DB === '1')('provider activation on workerd + D1', () => {
     expect(reuse.status, reuse.text).toBeGreaterThanOrEqual(409);
     expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
   });
+
+  // THE CLAIM (#786): the database decides, whichever token confirms. The cases below put the store in the exact state a race leaves
+  // behind, so the claim itself is under test whatever the token and idempotency layers in front of it do.
+  const reset = async () => {
+    const off = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
+      method: 'POST',
+      token: su,
+      body: { note: 'reset for the claim cases' },
+    });
+    expect([200, 409]).toContain(off.status); // 409 NOT_ACTIVE when nothing is on
+    await call(`${ADMIN}/${m.storeId}/${PROVIDER}/unblock`, {
+      method: 'POST',
+      token: su,
+      body: {},
+    });
+    expect(await isEnabled(m.storeId)).toBe(false);
+  };
+  const seedActivated = (id: string) =>
+    e.PLATFORM_DB.prepare(
+      "INSERT INTO provider_activation_requests (id, store_id, provider, status, decided_by_id, decided_at) VALUES (?1, ?2, ?3, 'activated', 'racer', ?4)"
+    )
+      .bind(id, m.storeId, PROVIDER, Date.now())
+      .run();
+  const activatedRows = async () =>
+    (
+      await e.PLATFORM_DB.prepare(
+        "SELECT id FROM provider_activation_requests WHERE store_id = ?1 AND provider = ?2 AND status = 'activated'"
+      )
+        .bind(m.storeId, PROVIDER)
+        .all<{ id: string }>()
+    ).results.map(r => r.id);
+
+  it('CLAIM LOSER: another confirm already won the claim and recorded it, so this one is 409 ALREADY_ACTIVE and switches nothing on or off', async () => {
+    await reset();
+    const token = await readyToken(); // valid, taken before the other confirm won
+    await seedActivated('pact-won-req');
+    await e.PLATFORM_DB.prepare(
+      "INSERT INTO provider_verification_events (id, provider, source_store_id, op, ok, mode, ref) VALUES ('pact-won-ledger', ?1, ?2, 'activation.activated_self', 1, 'sandbox', 'pact-won-req')"
+    )
+      .bind(PROVIDER, m.storeId)
+      .run();
+    const before = await ledger(m.storeId, 'activated_self');
+    const r = await confirm(token);
+    expect(r.status, r.text).toBe(409);
+    expect(r.json.error.code).toBe('ALREADY_ACTIVE');
+    expect(await isEnabled(m.storeId)).toBe(false); // the loser never enables, and never switches the winner's activation off
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before);
+    expect(await activatedRows()).toEqual(['pact-won-req']);
+  });
+
+  it('CRASH between the claim and the ledger: a retry FINISHES it once (the claimed request is reused, one ledger row keyed by it)', async () => {
+    await reset();
+    await seedActivated('pact-crash-req'); // the claim was made, then the process died: no enable, no ledger row
+    const before = await ledger(m.storeId, 'activated_self');
+    const token = await readyToken();
+    const r = await confirm(token);
+    expect(r.status, r.text).toBe(200);
+    expect(await isEnabled(m.storeId)).toBe(true);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    const keyed = await one<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM provider_verification_events WHERE ref = 'pact-crash-req' AND op = 'activation.activated_self'"
+    );
+    expect(keyed.n).toBe(1);
+    expect(await activatedRows()).toEqual(['pact-crash-req']); // no second request row was created
+    // and the activation is now finished: nothing can claim it again
+    const again = await preview();
+    expect(again.status, again.text).toBe(409);
+    expect(again.json.error.code).toBe('ALREADY_ACTIVE');
+  });
+
+  it('a merchant-requested activation is CLAIMED by one conditional update: the same request row becomes activated, no second row', async () => {
+    await reset();
+    await e.PLATFORM_DB.prepare(
+      "INSERT INTO provider_activation_requests (id, store_id, provider, status) VALUES ('pact-requested-req', ?1, ?2, 'requested')"
+    )
+      .bind(m.storeId, PROVIDER)
+      .run();
+    const before = await ledger(m.storeId, 'activated_self');
+    const ok = await confirm(await readyToken());
+    expect(ok.status, ok.text).toBe(200);
+    expect(await activatedRows()).toEqual(['pact-requested-req']);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    const total = await one<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM provider_activation_requests WHERE id = 'pact-requested-req'"
+    );
+    expect(total.n).toBe(1);
+  });
+
+  it('DEACTIVATE then ACTIVATE again is allowed: the slot of a finished activation is freed by the deactivate', async () => {
+    const off = await call(`${ADMIN}/${m.storeId}/${PROVIDER}/deactivate`, {
+      method: 'POST',
+      token: su,
+      body: { note: 'turned off, then back on' },
+    });
+    expect(off.status, off.text).toBeLessThan(300);
+    expect(await activatedRows()).toEqual([]);
+    await call(`${ADMIN}/${m.storeId}/${PROVIDER}/unblock`, {
+      method: 'POST',
+      token: su,
+      body: {},
+    });
+    const before = await ledger(m.storeId, 'activated_self');
+    const ok = await confirm(await readyToken());
+    expect(ok.status, ok.text).toBe(200);
+    expect(await ledger(m.storeId, 'activated_self')).toBe(before + 1);
+    expect((await activatedRows()).length).toBe(1);
+  });
+
+  it('THE INDEXES: a second live activated request, or a second activation ledger row for the same request, is refused by D1', async () => {
+    const [live] = await activatedRows();
+    expect(live).toBeTruthy();
+    await expect(seedActivated('pact-second-live')).rejects.toThrow(/UNIQUE/);
+    const ins = (id: string, ref: string | null, op = 'activation.activated_self') =>
+      e.PLATFORM_DB.prepare(
+        "INSERT INTO provider_verification_events (id, provider, source_store_id, op, ok, mode, ref) VALUES (?1, ?2, ?3, ?4, 1, 'sandbox', ?5)"
+      )
+        .bind(id, PROVIDER, m.storeId, op, ref)
+        .run();
+    await ins('pact-key-1', 'pact-dup-ref');
+    await expect(ins('pact-key-2', 'pact-dup-ref')).rejects.toThrow(/UNIQUE/);
+    await ins('pact-key-3', 'pact-other-ref'); // a different activation
+    await ins('pact-key-4', null, 'activation.activated_admin'); // admin rows carry no ref and may repeat
+    await ins('pact-key-5', null, 'activation.activated_admin');
+    await ins('pact-key-6', 'pact-dup-ref', 'activation.deactivated'); // an event, not an activation: unconstrained
+  });
 });

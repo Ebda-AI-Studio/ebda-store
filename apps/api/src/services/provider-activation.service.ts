@@ -17,6 +17,8 @@
  * ledger row and pages ops (P1). The super admin keeps `activate` (the dormant request queue) and `deactivate`.
  */
 import { isDemoStore } from '../lib/demo-store';
+import { isP2002 } from '../lib/prisma-errors';
+import { withSavepoint } from '../lib/savepoint';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { onD1 } from './platform/billing-d1';
 import {
@@ -138,6 +140,17 @@ function decideRequest(
   data: Prisma.ProviderActivationRequestUncheckedUpdateInput
 ): Promise<RequestRow> {
   return prisma.providerActivationRequest.update({ where: { id, storeId }, data });
+}
+/** The conditional claim: ONE statement that only a still-`requested` row can pass (count is D1 `changes()`). */
+function claimRequestRow(
+  id: string,
+  storeId: string,
+  data: Prisma.ProviderActivationRequestUncheckedUpdateManyInput
+): Promise<{ count: number }> {
+  return prisma.providerActivationRequest.updateMany({
+    where: { id, storeId, status: 'requested' },
+    data,
+  });
 }
 
 function escapeHtml(value: string): string {
@@ -540,6 +553,70 @@ function readLedger(
 }
 
 /**
+ * THE CLAIM of an activation (the first write of `confirmSelfActivation`, before anything is switched on). The authority is the
+ * database, not a lock: `provider_activation_requests` carries a UNIQUE (store, provider) over its live rows (`requested` |
+ * `activated`), so exactly one activation per store + provider can exist at a time, whoever confirms and with whichever token.
+ *   - an open `requested` row is claimed by ONE conditional update (count must be 1);
+ *   - no open row: a new `activated` row is inserted, and the loser of a race hits the unique index;
+ *   - an open `activated` row WITHOUT its ledger row is a crash between the claim and the ledger: the retry finishes it
+ *     (`healing`), writing the ledger row exactly once; one WITH its ledger row is a finished activation (409).
+ * A lost race is always 409 ALREADY_ACTIVE, never a 500, and the loser has switched nothing on or off.
+ */
+async function claimActivation(
+  storeId: string,
+  provider: string,
+  actor: ActivationActor
+): Promise<{ requestId: string; healing: boolean }> {
+  const already = () =>
+    new AppError(409, 'ALREADY_ACTIVE', `${provider} is already turned on for this store`);
+  const data = {
+    status: 'activated',
+    decidedById: actor.userId,
+    decidedAt: new Date(),
+    note: null,
+  };
+  return withStore(storeId, async () => {
+    const open = await findOpenRequest(storeId, provider);
+    if (open?.status === 'activated') {
+      const recorded = await readLedger(
+        {
+          provider,
+          sourceStoreId: storeId,
+          ref: open.id,
+          op: { in: [`${ACTIVATION_LEDGER_PREFIX}activated_self`] },
+        },
+        1
+      );
+      if (recorded.length > 0) throw already();
+      return { requestId: open.id, healing: true };
+    }
+    if (open) {
+      const res = await withSavepoint(() => claimRequestRow(open.id, storeId, data));
+      if (res.count !== 1) throw already();
+      return { requestId: open.id, healing: false };
+    }
+    try {
+      const row = await withSavepoint(() =>
+        createRequest(storeId, { provider, requestedById: actor.userId, ...data })
+      );
+      return { requestId: row.id, healing: false };
+    } catch (err) {
+      if (isP2002(err)) throw already();
+      throw err;
+    }
+  });
+}
+
+/** Append the `activated_self` row once per activation: the unique key makes a repeat a no-op ("already recorded"). */
+async function appendActivationLedgerOnce(e: Parameters<typeof appendActivationLedger>[0]) {
+  try {
+    await withSavepoint(() => appendActivationLedger(e));
+  } catch (err) {
+    if (!isP2002(err)) throw err;
+  }
+}
+
+/**
  * "Blocked by admin": a super-admin deactivate sticks. The flag IS the newest ledger row of this store + provider
  * (`activation.deactivated` until a later activated_admin / unblocked row), so it needs no schema change and cannot
  * be edited (the ledger is append-only on Postgres and D1).
@@ -891,31 +968,14 @@ export async function confirmSelfActivation(
           1
         )
       ).length;
+      // THE CLAIM comes first: one activation per store + provider wins here (a different valid token confirmed at the same
+      // time loses with 409 ALREADY_ACTIVE and has switched nothing on or off), then the enable, then the keyed ledger row.
+      const { requestId, healing } = await claimActivation(storeId, provider, actor);
       let enabled = false;
-      let requestId: string | null = null;
       try {
         await setProviderEnabled(storeId, provider, entry.kind, true, actor);
         enabled = true;
-        requestId = await withStore(storeId, async () => {
-          const open = await findOpenRequest(storeId, provider);
-          const data = {
-            status: 'activated',
-            decidedById: actor.userId,
-            decidedAt: new Date(),
-            note: null,
-          };
-          if (open) {
-            await decideRequest(open.id, storeId, data);
-            return open.id;
-          }
-          const row = await createRequest(storeId, {
-            provider,
-            requestedById: actor.userId,
-            ...data,
-          });
-          return row.id;
-        });
-        await appendActivationLedger({
+        await appendActivationLedgerOnce({
           storeId,
           provider,
           action: 'activated_self',
@@ -924,8 +984,9 @@ export async function confirmSelfActivation(
         });
       } catch (err) {
         // The request must not stay `activated` without its ledger row: mark it failed (status `rejected` + note,
-        // the table's check constraint has no `failed`), whatever step threw.
-        if (requestId) {
+        // the table's check constraint has no `failed`), whatever step threw. A healing retry leaves the claimed request
+        // as it was, so the next retry can finish it.
+        if (!healing) {
           const failedId = requestId;
           await withStore(storeId, () =>
             decideRequest(failedId, storeId, {
