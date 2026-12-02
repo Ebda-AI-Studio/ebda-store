@@ -53,6 +53,8 @@ vi.mock('@api/middleware/auth', async () => {
 });
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: any, _s: any, n: any) => n(),
+  // the recent sign-in gate has its own proof (step-up-guarded-routes + the workerd HTTP test): pass-through here
+  requireRecentLogin: (_q: any, _s: any, n: any) => n(),
 }));
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (req: any, res: any, next: any) =>

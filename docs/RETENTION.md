@@ -206,6 +206,7 @@ small indexed DELETE per store (`store_id, date`), so it adds no meaningful load
 - **Per-store retention overrides**: some merchants may want shorter
   retention for compliance with stricter regional regs. Today every
   store inherits the platform defaults above.
+- **After an owner deletes a store** (Ruling STORE-LIFECYCLE-1): the store's R2 media is deleted when the deletion runs; its database backups are purged automatically within **93 days** of the deletion (the longest tier below); the `media/` backup copy of R2 has no expiry and is removed by hand on request. The owner is told exactly this before and after (Settings, help article `delete-your-store`, ar + en).
 - **Backup retention** (corrected 2026-11-10; Postgres/Neon is gone since 2026-11-05): **D1 Time Travel and StoreDO
   point-in-time recovery (30 days each)** for recent damage, plus the nightly age-encrypted R2 dumps
   (`ebda-db-backups/cf/` daily 7 days, weekly 28 days, monthly **93 days**; D1 `ebda-platform`, D1 `ebda-identity`, every
