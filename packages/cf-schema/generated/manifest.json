@@ -163,7 +163,7 @@
         "billing_events": 33,
         "instapay_receipts": 38,
         "manual_payment_claims": 17,
-        "billing_reminders": 6,
+        "billing_reminders": 9,
         "store_lifecycle_emails": 6,
         "billing_webhook_events": 7,
         "provider_activation_requests": 11,
@@ -685,12 +685,6 @@
       "name": "manual_payment_claims_method_check",
       "table": "manual_payment_claims",
       "disposition": "d1:manual_payment_claims"
-    },
-    {
-      "kind": "check",
-      "name": "billing_reminders_kind_check",
-      "table": "billing_reminders",
-      "disposition": "d1:billing_reminders"
     },
     {
       "kind": "check",

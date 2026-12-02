@@ -47,7 +47,11 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
 
   const { title } = noticeText(kind, info, t, locale);
   const urgent =
-    kind === 'suspended' || kind === 'unpaid' || kind === 'overdue' || kind === 'overStoreLimit';
+    kind === 'suspended' ||
+    kind === 'unpaid' ||
+    kind === 'overdue' ||
+    kind === 'graceEnding' ||
+    kind === 'overStoreLimit';
   return (
     <div
       role={urgent ? 'alert' : 'status'}
