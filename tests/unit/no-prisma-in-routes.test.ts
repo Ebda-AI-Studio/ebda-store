@@ -18,6 +18,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { expectNoStale } from '../helpers/ratchet';
+import { passedClientSites, prismaSites } from '../helpers/prisma-sites';
 
 const ROOT = join(__dirname, '../../apps/api/src/routes');
 const API_SRC = join(__dirname, '../../apps/api/src');
@@ -81,12 +82,6 @@ function routeFiles(dir: string): string[] {
   });
 }
 
-/** `prisma.` call sites, comments stripped (a comment that NAMES the old call is not a call). */
-function prismaSites(src: string): number {
-  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-  return (code.match(/\bprisma\s*\.\s*\$?[A-Za-z]/g) ?? []).length;
-}
-
 const counts = new Map(
   routeFiles(ROOT).map(p => [relative(ROOT, p), prismaSites(readFileSync(p, 'utf8'))])
 );
@@ -117,6 +112,39 @@ describe('no prisma.<model> in Worker route handlers (NEON-ZERO)', () => {
     expect(prismaSites('await prisma.$transaction([])')).toBe(1);
     expect(prismaSites('// prisma.order.findFirst\n/* prisma.payment.create */')).toBe(0);
     expect(prismaSites("const u = 'https://x'; await prisma.user.findMany()")).toBe(1);
+  });
+
+  // The relocation guard (Ruling PROVIDERS-ACTIVATION-3): a call moved behind a client PARAMETER still counts where it is written.
+  it('a call on a client passed in as a parameter counts (relocation cannot hide a site)', () => {
+    expect(
+      passedClientSites(
+        'export async function claim(db: Db, id: string) { return db.providerActivationRequest.updateMany({ where: { id } }); }'
+      )
+    ).toBe(1);
+    expect(
+      passedClientSites(
+        'export const flip = async (client: Db) => client.providerVerification.updateMany({ where: {} });'
+      )
+    ).toBe(1);
+    // the real module that moved the claim out of the service
+    expect(
+      passedClientSites(
+        readFileSync(join(API_SRC, 'services/provider-claims.ts'), 'utf8'),
+        'provider-claims.ts'
+      )
+    ).toBe(2);
+  });
+
+  it('a local client, a framework callback client and a comment do not count as passed-in sites', () => {
+    expect(
+      passedClientSites(
+        'async function f(id: string) { const db = await storeDb(id); return db.order.findMany(); }'
+      )
+    ).toBe(0);
+    expect(passedClientSites('await withStore(id, tx => tx.order.findMany({}));')).toBe(0);
+    expect(passedClientSites('// function f(db) { return db.order.findMany(); }')).toBe(0);
+    // an unrelated object that is not a model delegate
+    expect(passedClientSites('function f(db: X) { return db.notAModel.run(); }')).toBe(0);
   });
 });
 
@@ -155,5 +183,42 @@ describe('no new prisma.<x> call anywhere in the Worker source (NEON-ZERO ratche
   it('the baseline names no file that no longer has a call (it only ever shrinks)', () => {
     const stale = Object.keys(baseline).filter(f => !nonRoute.has(f));
     expectNoStale(stale, 'rerun with UPDATE_PRISMA_BASELINE=1 to drop them');
+  });
+});
+
+/**
+ * The RELOCATION guard (Ruling PROVIDERS-ACTIVATION-3, Opus on #786): moving a model call behind a client PARAMETER
+ * (`claimRequestedActivation(db, ...)` called with `prisma`) must not take it out of the ratchet. Every call on a passed-in client
+ * in apps/api/src is pinned per file in `prisma-passed-client-baseline.json`; a new file with one, or a file that gains one, fails
+ * here. Most of these clients are already `storeDb` / D1 handles; the pin exists so that a NEW one is a visible, reasoned decision.
+ * Lower or extend it with UPDATE_PRISMA_BASELINE=1 (lowering only: it refuses while any file is over its pin).
+ */
+describe('no new model call on a passed-in client (relocation guard)', () => {
+  const PASSED_BASELINE = join(__dirname, 'prisma-passed-client-baseline.json');
+  const passed = new Map(
+    routeFiles(API_SRC)
+      .filter(p => !/__tests__/.test(p))
+      .map(p => [relative(API_SRC, p), passedClientSites(readFileSync(p, 'utf8'), p)] as const)
+      .filter(([, n]) => n > 0)
+  );
+  const pins = JSON.parse(readFileSync(PASSED_BASELINE, 'utf8')) as Record<string, number>;
+
+  it('every file stays at or under its pinned count; a new file needs a reasoned entry', () => {
+    const over: string[] = [];
+    for (const [file, n] of passed) {
+      const max = pins[file];
+      if (max === undefined) over.push(`${file}: ${n} passed-in client call(s), not pinned`);
+      else if (n > max) over.push(`${file}: ${n} > ${max}`);
+    }
+    expect(over, 'use storeDb / storeWriter / storeMoney / D1, or pin it with the reason').toEqual(
+      []
+    );
+  });
+
+  it('the pins name no file that no longer has such a call', () => {
+    expectNoStale(
+      Object.keys(pins).filter(f => !passed.has(f)),
+      'remove them from prisma-passed-client-baseline.json'
+    );
   });
 });

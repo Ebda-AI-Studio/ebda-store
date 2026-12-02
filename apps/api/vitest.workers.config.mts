@@ -188,6 +188,7 @@ export default defineConfig(async () => {
                 // An S3-compatible endpoint (R2) answering with the REAL XML shapes (workers-test/s3-xml.test.ts). Bucket 'broken'
                 // answers the XML error body of a failed call. GET /__calls reports what the API Worker sent.
                 const calls = [];
+                const telegram = [];
                 const XML = { headers: { 'content-type': 'application/xml' } };
                 async function s3(request, u) {
                   if (u.pathname === '/__calls') return Response.json(calls);
@@ -211,6 +212,13 @@ export default defineConfig(async () => {
                 export default {
                   async fetch(request) {
                     const u = new URL(request.url);
+                    // The alert sender (workers-test/provider-admin-enable-d1.test.ts): every Telegram sendMessage the API Worker makes is
+                    // recorded and answered ok; GET https://s3-stub.test/__telegram reports them (it never reaches the internet)
+                    if (u.hostname === 'api.telegram.org') {
+                      telegram.push(await request.text());
+                      return Response.json({ ok: true, result: {} });
+                    }
+                    if (u.hostname === 's3-stub.test' && u.pathname === '/__telegram') return Response.json(telegram);
                     if (u.hostname === 's3-stub.test') return s3(request, u);
                     if (!GATEWAYS.test(u.hostname)) return fetch(request);
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
@@ -218,6 +226,12 @@ export default defineConfig(async () => {
                       const id = decodeURIComponent(m[1]);
                       return Response.json({ status: 'SUCCESS', body: { transactionId: id, status: 'SUCCESS', trxType: 'pay',
                         transactions: [{ transactionId: id, operation: 'pay', status: 'SUCCESS' }] } });
+                    }
+                    // Kashier Test connection (workers-test/provider-activation-d1.test.ts): a Secret key that starts with
+                    // "reject" is refused, any other pair is accepted
+                    if (u.pathname.endsWith('/v2/merchants/validate-credentials') && request.method === 'POST') {
+                      const sent = await request.text();
+                      return Response.json(sent.includes('"key":"reject') ? { valid: false } : { valid: true });
                     }
                     // Fawry PayAtFawry charge: a fresh reference number per call (a second call = a second live reference)
                     if (u.pathname.endsWith('/ECommerceWeb/Fawry/payments/charge') && request.method === 'POST')
@@ -270,6 +284,9 @@ export default defineConfig(async () => {
                 STORAGE_SECRET_KEY: 's',
                 STORAGE_BUCKET: 'uploads',
                 STORAGE_PRIVATE_BUCKET: 'private',
+                // the alert channel is configured so a P1 is really sent, to the recording stub above and nowhere else
+                TELEGRAM_BOT_TOKEN: 'workers-test-bot-token',
+                TELEGRAM_ALERT_CHAT_ID: '1',
               },
               kvNamespaces: { KV_CACHE: 'kv-cache' },
               // The private bucket of the nightly backup sweep (cf/ops/backup-sweep.ts, G8).

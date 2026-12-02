@@ -166,7 +166,7 @@
         "billing_reminders": 9,
         "store_lifecycle_emails": 6,
         "billing_webhook_events": 7,
-        "provider_activation_requests": 11,
+        "provider_activation_requests": 12,
         "provider_verifications": 9,
         "provider_verification_events": 10,
         "billing_referrals": 3,
@@ -482,6 +482,14 @@
       "unique": true,
       "pgCols": "\"store_id\", \"cap_day\", \"cap_slot\"",
       "pgWhere": "\"kind\" = 'support' AND \"cap_slot\" IS NOT NULL"
+    },
+    {
+      "name": "provider_verification_events_activation_ref_key",
+      "table": "provider_verification_events",
+      "db": "d1",
+      "unique": true,
+      "pgCols": "\"provider\", \"source_store_id\", \"ref\"",
+      "pgWhere": "\"op\" IN ('activation.activated_self', 'activation.activated_admin') AND \"ref\" IS NOT NULL"
     }
   ],
   "supersededUniques": [
@@ -1735,6 +1743,12 @@
       "name": "products_name_doc_h_trgm_idx",
       "table": "products",
       "disposition": "skipped: Postgres trigram GIN: replaced by FTS5 (task 3.7)"
+    },
+    {
+      "kind": "index",
+      "name": "provider_verification_events_activation_ref_key",
+      "table": "provider_verification_events",
+      "disposition": "d1:provider_verification_events"
     }
   ],
   "decimals": [
