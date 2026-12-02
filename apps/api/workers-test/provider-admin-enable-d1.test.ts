@@ -79,8 +79,29 @@ async function reconcileReports(storeId: string): Promise<string[]> {
   const r = await e.S3_STUB.fetch('https://s3-stub.test/__telegram');
   // only the reports that name THIS store: other test files of the same run share the stub and the platform database
   return ((await r.json()) as string[]).filter(
-    t => t.includes('have no activation ledger row') && t.includes(storeId)
+    t => t.includes('have no activation ledger row') && namesStore(t, storeId)
   );
+}
+/**
+ * Alert text is MASKED before it is sent (D09-087): a run of digits inside a uuid can become `[phone]`, so a plain
+ * `includes(storeId)` misses a report for half of the random store ids. Match the masked token instead: every `[..]` placeholder
+ * stands for any characters, everything else must equal the store id.
+ */
+function namesStore(text: string, storeId: string): boolean {
+  if (text.includes(storeId)) return true;
+  return [...text.matchAll(/([0-9a-f[\]a-z-]{8,})\/[a-z]+/g)].some(m => {
+    const token = m[1];
+    if (!token.includes('[')) return false;
+    const re = new RegExp(
+      '^' +
+        token
+          .split(/\[[a-z]+\]/)
+          .map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+          .join('.{1,16}') +
+        '$'
+    );
+    return re.test(storeId);
+  });
 }
 async function jobOutput(): Promise<{ status: string; output?: unknown; error?: unknown }> {
   const id = `ledger-reconcile-${crypto.randomUUID()}`;
@@ -251,7 +272,9 @@ describe.skipIf(e.E2E_DB === '1')(
         await (await e.S3_STUB.fetch('https://s3-stub.test/__telegram')).json()
       ).slice(-1500);
       expect(reports, dump).toHaveLength(1);
-      expect(reports[0]).toContain(`${m.storeId}/fawry`);
+      // the platform D1 persists across files, so a report may name several stores: find THIS store's (masked ids tolerated)
+      expect(namesStore(reports[0], m.storeId), reports[0]).toBe(true);
+      expect(reports[0]).toContain('/fawry');
       expect(reports[0]).toContain('P1');
       // read-only: the unledgered provider is still on (the job reports it, it never switches it off) and no ledger row appeared
       expect(await enabledOf(m.storeId, 'fawry')).toBe(true);
