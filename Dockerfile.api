@@ -1,5 +1,5 @@
 # API Dockerfile for Railway deployment
-FROM node:20-alpine AS deps
+FROM node:25-alpine AS deps
 
 RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
@@ -16,7 +16,7 @@ COPY packages/repo/package.json ./packages/repo/
 
 RUN npm ci
 
-FROM node:20-alpine AS builder
+FROM node:25-alpine AS builder
 
 RUN apk add --no-cache openssl
 WORKDIR /app
@@ -29,7 +29,7 @@ RUN npx prisma generate --schema=packages/database/prisma/schema.prisma
 ENV NODE_ENV=production
 RUN npm run build -w @ebda/database && npm run build -w @ebda/shared && npm run build -w apps/api
 
-FROM node:20-alpine
+FROM node:25-alpine
 
 RUN apk add --no-cache openssl
 WORKDIR /app

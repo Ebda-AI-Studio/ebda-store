@@ -4,7 +4,7 @@
 # ============================================
 # Stage 1: Dependencies
 # ============================================
-FROM node:20-alpine AS deps
+FROM node:25-alpine AS deps
 
 RUN apk add --no-cache libc6-compat
 
@@ -27,7 +27,7 @@ RUN npm ci
 # ============================================
 # Stage 2a: API Builder
 # ============================================
-FROM node:20-alpine AS api-builder
+FROM node:25-alpine AS api-builder
 
 WORKDIR /app
 
@@ -42,7 +42,7 @@ RUN npm run build -w @ebda/shared && npm run build -w apps/api
 # ============================================
 # Stage 2b: Full Builder (for web + admin)
 # ============================================
-FROM node:20-alpine AS builder
+FROM node:25-alpine AS builder
 
 WORKDIR /app
 
@@ -57,7 +57,7 @@ RUN npm run build
 # ============================================
 # Stage 3: API Runner
 # ============================================
-FROM node:20-alpine AS api
+FROM node:25-alpine AS api
 
 WORKDIR /app
 
@@ -84,7 +84,7 @@ CMD ["node", "apps/api/dist/index.js"]
 # ============================================
 # Stage 4: Web Runner
 # ============================================
-FROM node:20-alpine AS web
+FROM node:25-alpine AS web
 
 WORKDIR /app
 
@@ -110,7 +110,7 @@ CMD ["node", "apps/web/server.js"]
 # ============================================
 # Stage 5: Admin Runner
 # ============================================
-FROM node:20-alpine AS admin
+FROM node:25-alpine AS admin
 
 WORKDIR /app
 
