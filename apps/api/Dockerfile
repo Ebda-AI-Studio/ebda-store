@@ -1,5 +1,5 @@
 # Ebda API - Production Dockerfile
-FROM node:20-alpine AS base
+FROM node:25-alpine AS base
 
 # Install ALL dependencies for building
 FROM base AS deps
