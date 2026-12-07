@@ -3603,12 +3603,27 @@ export class OrderService {
       include: { items: true },
     });
     // the customer lives in the directory database (a DO store has no join to it): attach it as the Postgres include does
-    const customer = r.customerId
-      ? await prisma.customer.findFirst({
-          where: { id: r.customerId, storeId },
-          select: { id: true, email: true, firstName: true, lastName: true },
-        })
-      : null;
+    // The status is already committed and every side effect already enqueued: this read only decorates the answer, so it
+    // reads the DO identity directory (Postgres is gone from the Worker; `prisma.customer` threw POSTGRES_REMOVED here
+    // for every customer-linked order, turning a saved change into a 500) and a failure of it never fails the request.
+    let customer: { id: string; email: string; firstName: string; lastName: string } | null = null;
+    if (r.customerId) {
+      try {
+        const row = await customerRow(storeId, r.customerId);
+        if (row && isLiveCustomer(row))
+          customer = {
+            id: row.id,
+            email: row.email,
+            firstName: row.firstName,
+            lastName: row.lastName,
+          };
+      } catch (err) {
+        logger.warn(
+          { err, storeId, orderId },
+          '[order.updateStatus] customer read for the response failed; status was saved'
+        );
+      }
+    }
     return { ...updated, customer } as never;
   }
 
