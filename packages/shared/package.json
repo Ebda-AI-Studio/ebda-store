@@ -43,6 +43,7 @@
     },
     "./search-franco": {
       "types": "./src/search/franco-query.ts",
+      "require": "./dist/search/franco-query.js",
       "default": "./src/search/franco-query.ts"
     },
     "./contact-enquiry": {
