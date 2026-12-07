@@ -11,6 +11,7 @@
     "GET /stores/:storeId/assistant/status",
     "POST /stores/:storeId/assistant/turn",
     "GET /stores/:storeId/assistant/conversations/:conversationId",
+    "GET /stores/:storeId/assistant/applied",
     "POST /stores/:storeId/assistant/feedback"
   ],
   "mcpTool": null,

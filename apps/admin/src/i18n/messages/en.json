@@ -5271,11 +5271,11 @@
       "title": "SMS",
       "subtitle": "SMS to your customers",
       "fields": {
-        "appSid": "App key from Unifonic",
+        "appSid": "App key from your SMS provider",
         "senderId": "Sender name the customer sees"
       },
       "placeholders": {
-        "appSid": "The key in your Unifonic account",
+        "appSid": "The key in your SMS provider account",
         "senderId": "e.g. MyStore"
       }
     },
