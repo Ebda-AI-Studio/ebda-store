@@ -46,10 +46,6 @@
 }
 
 /* products: the one night band after the hero */
-.products {
-  background: var(--t-canvas);
-  color: var(--t-fg);
-}
 .product + .product {
   margin-top: clamp(96px, 12vw, 176px);
 }
@@ -275,11 +271,7 @@
   margin-top: 40px;
 }
 
-/* contact sits on the cream tint, so the page keeps two night bands */
-.contact-home {
-  background: var(--tint);
-  color: var(--ink);
-}
+/* contact sits on the cream tint (the foundation .ebda-band-tint), so the page keeps two night bands */
 .contact-home .contact-p,
 .contact-home .ways h3 {
   color: var(--muted);

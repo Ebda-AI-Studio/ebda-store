@@ -337,8 +337,6 @@ html[lang='en'] :is(.hero-home h1, .cases h2, .offer h2) {
 
 /* contact */
 .contact-home {
-  background: var(--t-canvas);
-  color: var(--t-fg);
   scroll-margin-top: 60px;
 }
 .contact-p {
