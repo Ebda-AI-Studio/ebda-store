@@ -23,6 +23,7 @@ import {
   CONTACT_ENDPOINT,
   SITE_URL,
   absoluteUrl,
+  CHAT_URL,
   chatPageUrl,
   legalUrl,
   pagePath,
@@ -118,29 +119,21 @@ function socialLinks(l: Locale): string {
   return `<nav class="ebda-social" aria-label="${l === 'ar' ? 'حساباتنا' : 'Our profiles'}">${items.map(link).join('')}</nav>`;
 }
 
-/** System journey (design language v2.1 pattern; foundation-consumer TODO: use journeyHtml from @ebda/foundation once #201 ships, this adds the product tag). Real text in an <ol>, icons authored, no photo. */
-const J = (d: string) =>
-  `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-const JOURNEY_ICONS = [
-  J('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>'),
-  J(
-    '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4M17 18h4"/>'
-  ),
-  J('<path d="M4 8l2-4h12l2 4"/><path d="M5 8v12h14V8"/><path d="M9 20v-6h6v6"/>'),
-  J('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 13l3 3 5-6"/>'),
-  J(
-    '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.5"/><circle cx="17" cy="17.5" r="1.5"/>'
-  ),
-];
-function journey(l: Locale): string {
-  const h = COPY[l].home.journey;
-  const li = h.steps
+/** The hero: the studio's agents visibly building a feature, then the product running (company-site idea, SITES-TECH-ROLLOUT-1). Real text in an <ol>; the sequence is CSS only
+ *  (step order from :nth-child, the CSP forbids inline styles); under reduced motion every row is already done and the result is complete. The task is an example and says so. */
+function buildConsole(l: Locale): string {
+  const h = COPY[l].home;
+  const b = h.build;
+  const rows = b.rows
     .map(
-      (st, i) =>
-        `<li>${JOURNEY_ICONS[i]}<span class="ebda-journey-tag">${esc(st.tag)}</span><span class="ebda-journey-text">${esc(st.text)}</span><span data-state>${esc(h.done)}</span>${i < h.steps.length - 1 ? '<span class="ebda-journey-line" aria-hidden="true"></span>' : ''}</li>`
+      r =>
+        `<li><span class="b-n">${esc(r.n)}</span><span class="b-d">${esc(r.d)}</span><span class="b-st"><span class="b-w" aria-hidden="true">${esc(b.working)}</span><span class="b-ok">${esc(b.done)}</span></span></li>`
     )
     .join('');
-  return `<ol class="ebda-journey" aria-label="${esc(h.label)}">${li}</ol>`;
+  return `<figure class="build" aria-label="${esc(b.label)}"><div class="build-bar"><span>${esc(b.label)}</span><span class="build-tag">${esc(b.tag)}</span></div>
+<ol class="build-rows">${rows}</ol>
+<div class="build-out"><p class="build-cap">${esc(b.out)}</p>${orderTicketHtml(h.store.live)}</div>
+<p class="build-foot">${esc(b.foot)}</p></figure>`;
 }
 
 export interface Page {
@@ -248,10 +241,10 @@ function shell(
   desc: string,
   ld: unknown[],
   main: string,
-  opts: { script?: boolean; noindex?: boolean } = {}
+  opts: { script?: boolean; scripts?: string[]; noindex?: boolean } = {}
 ) {
   return `<!doctype html><html lang="${l}" dir="${l === 'ar' ? 'rtl' : 'ltr'}">${head(l, id, title, desc, ld, opts.noindex)}<body>
-<a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}</body></html>`;
+<a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}${(opts.scripts ?? []).map(src => `<script src="${src}" defer></script>`).join('')}</body></html>`;
 }
 
 const ph = (name: string, alt: string, l: Locale, hero = false, sizes?: string) => {
@@ -271,8 +264,9 @@ function productPanels(l: Locale): string {
         text,
         icon: (['template', 'payment', 'sparkle'] as const)[i],
       })),
-      live: orderTicketHtml(h.store.live),
+      live: `<p class="ebda-live-cap">${esc(h.store.live.label)}</p>${orderTicketHtml(h.store.live)}`,
       cta: { label: h.store.more, href: storePageUrl(l) },
+      bar: { status: h.status, host: new URL(storePageUrl(l)).hostname },
     },
     {
       name: h.chat.name,
@@ -281,8 +275,9 @@ function productPanels(l: Locale): string {
         text,
         icon: (['inbox', 'megaphone', 'link'] as const)[i],
       })),
-      live: chatExchangeHtml(h.chat.live),
+      live: `<p class="ebda-live-cap">${esc(h.chat.live.label)}</p>${chatExchangeHtml(h.chat.live)}`,
       cta: { label: h.chat.more, href: chatPageUrl(l) },
+      bar: { status: h.status, host: new URL(CHAT_URL).hostname },
     },
   ]);
 }
@@ -292,13 +287,12 @@ function home(l: Locale): Page {
   const c = COPY[l],
     h = c.home;
   const main = `
-<section class="hero"><div class="wrap">
+<section class="hero hero-night"><div class="wrap hero-inner">
 <div class="hero-copy"><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p>
-<p class="actions"><a class="btn btn-gold" href="#products">${h.ctaProducts}</a><a class="link-arrow" href="${pagePath(l, 'contact')}">${h.ctaContact}</a></p></div>
-</div>
-<div class="wrap hero-journey"><h2 class="vh">${h.journey.label}</h2>${journey(l)}</div>
-<div class="wrap"><dl class="facts">${h.facts.map(f => `<div><dt dir="ltr">${esc(f.k)}</dt><dd>${esc(f.v)}</dd></div>`).join('')}</dl></div></section>
-<section class="band-night" id="products"><div class="wrap">
+<p class="actions"><a class="btn btn-gold" href="#products">${h.ctaProducts}</a><a class="link-arrow" href="${pagePath(l, 'contact')}">${h.ctaContact}</a></p>
+<dl class="facts">${h.facts.map(f => `<div><dt dir="ltr">${esc(f.k)}</dt><dd>${esc(f.v)}</dd></div>`).join('')}</dl></div>
+<div class="hero-visual">${buildConsole(l)}</div></div></section>
+<section class="sec sec-products" id="products"><div class="wrap">
 <h2>${h.productsH}</h2><p class="sub">${h.productsLead}</p>
 ${productPanels(l)}
 </div></section>
@@ -323,7 +317,7 @@ ${productPanels(l)}
   return {
     path: pagePath(l, 'home'),
     sitemap: true,
-    html: shell(l, 'home', h.title, h.desc, ld, main),
+    html: shell(l, 'home', h.title, h.desc, ld, main, { scripts: ['/hero-tone.js'] }),
   };
 }
 

@@ -80,7 +80,7 @@ describe('company site pages', () => {
       const scripts = [...html.matchAll(/<script(?![^>]*application\/ld\+json)[^>]*>/g)].map(
         x => x[0]
       );
-      for (const s of scripts) expect(s, f).toContain('src="/contact.js"');
+      for (const s of scripts) expect(s, f).toMatch(/src="\/(?:contact|hero-tone)\.js"/);
       // visible copy only: the Organization `sameAs` list legitimately holds the studio's social profile URLs
       expect(
         stripScripts(html).replace(/<a class="ebda-social-link".*?<\/a>/gs, ''),
@@ -144,34 +144,45 @@ describe('company site pages', () => {
     }
   });
 
-  it('home hero is the system journey: an <ol> of 5 real-text steps with product tags, no image, no screenshot', () => {
-    for (const [file, first, last] of [
-      ['index.html', 'عميل بعت على واتساب: عندكم مقاس 38؟', 'الطلب اتشحن'],
-      [
-        'en/index.html',
-        'A customer messages on WhatsApp: do you have size 38?',
-        'The order is shipped',
-      ],
+  it('home hero is the studio agents building a feature: a night hero with an <ol> of 5 real-text stages, an example pill, the product result, no image, no screenshot', () => {
+    for (const [file, first, last, pill] of [
+      ['index.html', 'التخطيط', 'النشر', 'مثال'],
+      ['en/index.html', 'Plan', 'Ship', 'Example'],
     ]) {
       const html = read(file);
-      const hero = /<section class="hero">(.*?)<\/section>/s.exec(html)![1];
-      const ol = /<ol class="ebda-journey"[^>]*>(.*?)<\/ol>/s.exec(hero)![1];
+      const hero = /<section class="hero hero-night">(.*?)<\/section>/s.exec(html)![1];
+      const ol = /<ol class="build-rows">(.*?)<\/ol>/s.exec(hero)![1];
       expect(ol.match(/<li[ >]/g)).toHaveLength(5);
       expect(ol).toContain(first);
       expect(ol).toContain(last);
-      expect(ol.match(/ebda-journey-tag/g)).toHaveLength(5);
-      expect(ol.match(/ebda-journey-line/g)).toHaveLength(4);
+      // the working label is decoration: a screen reader reads the finished state only
+      expect(ol.match(/class="b-w" aria-hidden="true"/g)).toHaveLength(5);
+      expect(hero).toContain(`<span class="build-tag">${pill}</span>`);
+      expect(hero).toContain('class="ebda-ticket"');
       expect(hero).not.toMatch(/<img|<picture|<video/);
+      expect(html).toContain('<script src="/hero-tone.js" defer></script>');
     }
   });
 
-  it('the CSP has no style-src unsafe-inline, so no page ships an inline style attribute (the journey order is :nth-child)', () => {
+  it('hero motion is CSS only, once, and complete under reduced motion', () => {
+    const css = read('site.css');
+    const outside = css.replace(
+      /@media \(prefers-reduced-motion: no-preference\) \{(?:[^{}]|\{[^{}]*\})*\}/g,
+      ''
+    );
+    // every build-console animation sits under no-preference, so reduced motion shows the finished rows
+    expect(outside).not.toMatch(/\.(?:build|b-w|b-ok)[^{]*\{[^}]*animation/);
+    expect(css).toMatch(/\.b-w\s*\{\s*display:\s*none;/);
+    expect(css).not.toMatch(/animation-iteration-count:\s*infinite|\binfinite\b/);
+  });
+
+  it('the CSP has no style-src unsafe-inline, so no page ships an inline style attribute (the build order is :nth-child)', () => {
     const csp = /Content-Security-Policy: ([^\n]+)/.exec(read('_headers'))?.[1] ?? '';
     expect(csp).toContain("style-src 'self'");
     expect(csp).not.toMatch(/style-src[^;]*unsafe-inline/);
     for (const f of walk(OUT).filter(x => x.endsWith('.html')))
       expect(stripScripts(readFileSync(f, 'utf8')), f).not.toMatch(/\sstyle=/);
-    expect(read('site.css')).toMatch(/\.ebda-journey li:nth-child\(3\)\s*\{\s*--i:\s*2;/);
+    expect(read('site.css')).toMatch(/\.build-rows li:nth-child\(3\)\s*\{\s*--i:\s*2;/);
   });
 
   it('social links: bare official marks, once per page, only real profiles, accessible name, new tab with noopener, no X', () => {

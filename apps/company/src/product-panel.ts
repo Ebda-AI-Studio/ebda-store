@@ -57,6 +57,8 @@ interface ProductPanel {
   /** Trusted HTML from `orderTicketHtml` / `chatExchangeHtml`. */
   live: string;
   cta: { label: string; href: string };
+  /** Console bar (company site): the running status and the host it runs on. */
+  bar?: { status: string; host: string };
 }
 
 function productPanelHtml(p: ProductPanel): string {
@@ -66,7 +68,10 @@ function productPanelHtml(p: ProductPanel): string {
   const caps = p.capabilities
     .map(c => `<li>${PANEL_ICONS[c.icon]}<span>${esc(c.text)}</span></li>`)
     .join('');
-  return `<article class="ebda-product-panel"><h3>${esc(p.name)}</h3><p class="ebda-product-promise">${esc(p.promise)}</p><ul class="ebda-product-caps">${caps}</ul>${p.live}<a class="ebda-product-cta" href="${esc(p.cta.href)}">${esc(p.cta.label)}</a></article>`;
+  const bar = p.bar
+    ? `<div class="ebda-product-bar"><span>${esc(p.bar.status)}</span><span dir="ltr">${esc(p.bar.host)}</span></div>`
+    : '';
+  return `<article class="ebda-product-panel">${bar}<h3>${esc(p.name)}</h3><p class="ebda-product-promise">${esc(p.promise)}</p><ul class="ebda-product-caps">${caps}</ul>${p.live}<a class="ebda-product-cta" href="${esc(p.cta.href)}">${esc(p.cta.label)}</a></article>`;
 }
 
 /** Two panels side by side (stacked at phone width). */

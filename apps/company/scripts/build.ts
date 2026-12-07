@@ -13,6 +13,7 @@ mkdirSync(out, { recursive: true });
 cpSync(join(root, 'public'), out, { recursive: true });
 cpSync(join(root, 'src/site.css'), join(out, 'site.css'));
 cpSync(join(root, 'src/contact.js'), join(out, 'contact.js'));
+cpSync(join(root, 'src/hero-tone.js'), join(out, 'hero-tone.js'));
 
 const write = (rel: string, body: string) => {
   const f = join(out, rel);
@@ -82,7 +83,7 @@ for (const pg of pages) {
   if (pg.html.includes('ebda-social-chip'))
     throw new Error(`${pg.path}: social chip frame is banned (bare glyphs only)`);
   const band =
-    pg.html.match(/<section class="band-night" id="products">[\s\S]*?<\/section>/)?.[0] ?? '';
+    pg.html.match(/<section class="sec sec-products" id="products">[\s\S]*?<\/section>/)?.[0] ?? '';
   if (/<img\b/.test(band)) throw new Error(`${pg.path}: the products band must not contain <img>`);
 }
 console.log(`company site built: ${pages.length} pages -> ${out}`);
