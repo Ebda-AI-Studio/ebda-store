@@ -64,11 +64,21 @@ function isPlain(v: object): boolean {
   return p === Object.prototype || p === null;
 }
 
-/** Copy-on-write deep walk: every string through `redactUrlSecrets`; the input (maybe frozen) is never mutated. */
-function walk(value: unknown, depth: number, seen: WeakSet<object>): unknown {
+const TOO_DEEP = '[Filtered: too deep]';
+
+/**
+ * Deep CLONE walk: every string through `redactUrlSecrets`; the input (maybe frozen) is never mutated and no raw container
+ * of the input is ever returned. Fail closed:
+ *  - a container reached a second time (shared reference, cycle) returns its memoised SCRUBBED clone, never the original;
+ *  - a container deeper than MAX_DEPTH is replaced by a placeholder (strings at any depth are still scrubbed).
+ * The clone is always fresh and unfrozen, so the foundation scrub that runs after can edit it in place for every reference.
+ */
+function walk(value: unknown, depth: number, memo: WeakMap<object, unknown>): unknown {
   if (typeof value === 'string') return redactUrlSecrets(value);
-  if (!value || typeof value !== 'object' || depth > MAX_DEPTH || seen.has(value)) return value;
-  seen.add(value);
+  if (!value || typeof value !== 'object') return value;
+  const done = memo.get(value);
+  if (done !== undefined) return done;
+  if (depth > MAX_DEPTH) return TOO_DEEP;
   if (Array.isArray(value)) {
     // `query_string` as `[name, value]` pairs.
     if (
@@ -78,37 +88,32 @@ function walk(value: unknown, depth: number, seen: WeakSet<object>): unknown {
       value[1] &&
       SECRET_PARAM_RE.test(value[0])
     ) {
-      return [value[0], REDACTED_QUERY_VALUE];
+      const pair = [value[0], REDACTED_QUERY_VALUE];
+      memo.set(value, pair);
+      return pair;
     }
-    let out: unknown[] | undefined;
-    value.forEach((item, i) => {
-      const next = walk(item, depth + 1, seen);
-      if (next !== item) (out ??= [...value])[i] = next;
-    });
-    return out ?? value;
+    const out: unknown[] = [];
+    memo.set(value, out);
+    for (const item of value) out.push(walk(item, depth + 1, memo));
+    return out;
   }
   if (!isPlain(value)) return value;
   const obj = value as Record<string, unknown>;
-  let out: Record<string, unknown> | undefined;
-  for (const key of Object.keys(obj)) {
-    const item = obj[key];
-    const next = walk(item, depth + 1, seen);
-    if (next !== item) (out ??= { ...obj })[key] = next;
-  }
-  const qs = (out ?? obj).query_string;
+  const out: Record<string, unknown> = {};
+  memo.set(value, out);
+  for (const key of Object.keys(obj)) out[key] = walk(obj[key], depth + 1, memo);
+  const qs = out.query_string;
   if (qs && typeof qs === 'object' && !Array.isArray(qs)) {
+    // `qs` is already a clone of the input's object (nothing shared with the input); redact its secret-keyed values
     const q = qs as Record<string, unknown>;
-    let q2: Record<string, unknown> | undefined;
-    for (const k of Object.keys(q)) {
-      if (q[k] && SECRET_PARAM_RE.test(k)) (q2 ??= { ...q })[k] = REDACTED_QUERY_VALUE;
-    }
-    if (q2) (out ??= { ...obj }).query_string = q2;
+    for (const k of Object.keys(q))
+      if (q[k] && SECRET_PARAM_RE.test(k)) q[k] = REDACTED_QUERY_VALUE;
   }
-  return out ?? obj;
+  return out;
 }
 
 function scrubSecrets<T>(value: T): T {
-  return walk(value, 0, new WeakSet()) as T;
+  return walk(value, 0, new WeakMap()) as T;
 }
 
 /** Sentry `beforeSend` / `beforeSendTransaction`: URL secrets first, then the foundation scrub. Use the RETURN value. */

@@ -112,3 +112,38 @@ describe('the Sentry / PostHog hooks the apps already call', () => {
     expect(JSON.stringify(out)).not.toMatch(new RegExp(`${FAKE_SECRET}|token=abc`));
   });
 });
+
+describe('shared references, cycles and depth fail closed', () => {
+  it('one object referenced twice is scrubbed on BOTH references', () => {
+    const shared = { url: TG_URL };
+    const out = scrubSentryEvent({
+      breadcrumbs: [{ data: shared }],
+      contexts: { fetch: shared },
+    });
+    expect(JSON.stringify(out)).not.toContain(FAKE_SECRET);
+  });
+
+  it('a cycle terminates and leaks nothing', () => {
+    const a: Record<string, unknown> = { url: TG_URL };
+    a.self = a;
+    const out = scrubSentryBreadcrumb({ data: a }) as { data: Record<string, unknown> };
+    expect(out.data.self).toBe(out.data);
+    expect(out.data.url).toBe('https://api.telegram.org/bot[Filtered]/sendMessage');
+    expect(JSON.stringify(out, (_k, v) => (v === out.data ? '[cycle]' : v))).not.toContain(
+      FAKE_SECRET
+    );
+  });
+
+  it('a secret deeper than the walk limit is not sent raw', () => {
+    let deep: Record<string, unknown> = { url: TG_URL };
+    for (let i = 0; i < 40; i++) deep = { next: deep };
+    const out = scrubSentryEvent({ extra: deep });
+    expect(JSON.stringify(out)).not.toContain(FAKE_SECRET);
+  });
+
+  it('a string at any depth is still scrubbed', () => {
+    let deep: unknown = TG_URL;
+    for (let i = 0; i < 40; i++) deep = [deep];
+    expect(JSON.stringify(scrubSentryEvent({ extra: deep }))).not.toContain(FAKE_SECRET);
+  });
+});
