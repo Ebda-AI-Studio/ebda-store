@@ -4,6 +4,7 @@ import { formatPrice, intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { SalesForecast } from '@/components/insights/SalesForecast';
 import { AdminLayout } from '@/components/AdminLayout';
 import { PageState } from '@/components/PageState';
 import { useT } from '@/i18n/useT';
@@ -240,6 +241,8 @@ export default function InsightsDashboardPage() {
             )}
           </div>
         </div>
+
+        <SalesForecast storeId={storeId} />
 
         {/* Yesterday's funnel */}
         {data.yesterdayFunnel && (

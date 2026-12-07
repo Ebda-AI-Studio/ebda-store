@@ -30,6 +30,7 @@ import { EFFECTIVE_STOCK_SELECT, effectiveInventory } from '../lib/effective-inv
 import { storeTakesGuestOrders } from '../lib/guest-checkout';
 import { CustomerGroups } from '../lib/customer-groups';
 import { repeatBuyersGrouped } from '../lib/buyer-counts';
+import { revenueForecast, stockoutForecast } from '../services/forecast.service';
 import { listFunnelSnapshots } from '../services/accounting/funnel-report.service';
 import {
   NON_REVENUE_ORDER_STATUSES,
@@ -456,6 +457,33 @@ router.get(
 // ---------------------------------------------------------------------------
 // GET /:storeId/insights/products?perPage=50
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// GET /:storeId/insights/forecast
+// Stock-out forecast per product + store revenue forecast (docs/plans/2026-11-14-sales-forecasting.md). Statistics only; a store
+// without enough sales gets status 'insufficient', never a made-up number. Plan gate: every paid plan (FC-GATE-1 default).
+// ---------------------------------------------------------------------------
+
+router.get(
+  '/:storeId/insights/forecast',
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  requireAnalyticsTier('basic'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = req.params.storeId;
+      const [revenue, stockout] = await Promise.all([
+        revenueForecast(storeId),
+        stockoutForecast(storeId),
+      ]);
+      res.json({ data: { revenue, stockout } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 const productsQuerySchema = z.object({
   perPage: z.coerce.number().int().positive().max(200).default(50),

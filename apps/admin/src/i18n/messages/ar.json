@@ -8262,7 +8262,30 @@
       "colVelocity": "معدل البيع",
       "perDay": "/يوم",
       "topSegmentCustomers": "{count, plural, one {عميل} two {عميلين} few {{count} عملاء} other {{count} عميل}}",
-      "loadFailed": "معرفناش نحمّل الإحصاءات. جرّب تاني."
+      "loadFailed": "معرفناش نحمّل الإحصاءات. جرّب تاني.",
+      "forecast": {
+        "title": "توقع المبيعات والمخزون",
+        "loadFailed": "مقدرناش نحمّل التوقع.",
+        "retry": "حاول تاني",
+        "salesTitle": "المبيعات المتوقعة",
+        "notEnoughSales": "لسه مفيش مبيعات كفاية",
+        "needWeeks": "محتاجين على الأقل {weeks} أسابيع من أول بيعة. عندك {days} يوم.",
+        "nextDays": "الـ {days} يوم الجايين",
+        "range": "غالبًا بين {low} و{high}",
+        "lowAccuracy": "التوقع لسه تقريبي لمتجرك. اعتبره تقدير.",
+        "salesBasis": "بعد الإلغاء والمرتجع. طلبات الدفع عند الاستلام بتتحسب وقت الطلب.",
+        "stockTitle": "منتجات هتخلص قريب",
+        "noneRunningOut": "مفيش منتج متوقع يخلص في الـ 30 يوم الجايين.",
+        "notEnoughProducts": "لسه مفيش مبيعات كفاية نتوقع بيها منتجاتك.",
+        "inStock": "المتاح {stock}",
+        "confidence_low": "تقدير تقريبي",
+        "confidence_medium": "تقدير معقول",
+        "confidence_high": "تقدير مضبوط",
+        "runsOut": "هيخلص {date}",
+        "today": "النهارده",
+        "inDays": "بعد {days} يوم",
+        "thinProducts": "{count} منتج مبيعاته قليلة ومش بنتوقع له."
+      }
     },
     "cohorts": {
       "title": "العملاء اللي بيرجعوا",
