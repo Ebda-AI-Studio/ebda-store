@@ -119,6 +119,60 @@ describe('adapter contract', () => {
       expect(t.find(x => x.name === n)!.resultTrust, n).toBe('store-data');
     expect(t.find(x => x.name === 'quote_plan')!.resultTrust).toBe('typed-source');
   });
+  it('a read is marked store-data only when it is on the reviewed list (every value in it comes from the server or the merchant, never from a shopper or an import)', () => {
+    // Adding a name here is a review decision: the read must return only numbers, dates, fixed-list statuses, money.ts amounts and our own ids.
+    const REVIEWED = [
+      'delivery_rates',
+      'get_analytics',
+      'get_funnel',
+      'get_order',
+      'get_product',
+      'get_store_setup',
+      'list_orders',
+      'list_products',
+      // store-data on main before this branch and not touched by it: listed so the guard is exact; a review of these is a separate item
+      ...[
+        'campaigns_overview',
+        'customer_account_status',
+        'finance_balance_sheet',
+        'finance_overview',
+        'finance_profit_and_loss',
+        'finance_vat_report',
+        'invoice_get',
+        'invoices_list',
+        'lifecycle_emails_overview',
+        'loyalty_overview',
+        'merchant_mcp_status',
+        'pages_list',
+        'payment_abandonments_list',
+        'payment_events_for_order',
+        'profit_anomalies_list',
+        'push_recent_broadcasts',
+        'shopper_features_status',
+        'whatsapp_link_status',
+      ],
+    ];
+    const got = adapter()
+      .tools()
+      .filter(
+        x => x.policy === 'free' && x.resultTrust === 'store-data' && REVIEWED.indexOf(x.name) < 0
+      )
+      .map(x => x.name)
+      .sort();
+    expect(got, 'store-data reads that are not on the reviewed list').toEqual([]);
+    for (const n of REVIEWED)
+      expect(
+        adapter()
+          .tools()
+          .find(x => x.name === n)?.resultTrust,
+        n
+      ).toBe('store-data');
+    expect(
+      adapter()
+        .tools()
+        .find(x => x.name === 'get_order_details')!.resultTrust
+    ).toBe('untrusted');
+  });
   it('checkRefs: an id of another store is missing, an unknown kind fails closed, a thrown lookup is missing', async () => {
     const a = adapter({ checkRef: async (_s, r) => r.id === 'mine' });
     const refs: RefCheck[] = [

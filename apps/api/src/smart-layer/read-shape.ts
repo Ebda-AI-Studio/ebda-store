@@ -74,7 +74,6 @@ const orderRow = (o: unknown): Rec => {
     placedOn: day(r.createdAt),
     shippedOn: day(d.shippedAt),
     deliveredOn: day(d.deliveredAt),
-    area: d.area ?? d.governorate ?? null,
   };
 };
 
@@ -97,7 +96,11 @@ export function shapeOrdersList(result: unknown, window?: unknown, statusFilter?
   };
 }
 
-/** admin_get_order -> the figures a merchant asks of one order, no shopper text. */
+/**
+ * admin_get_order -> the figures a merchant asks of one order. EVERY value is ours: numbers, dates, statuses from our fixed lists, amounts written by
+ * money.ts and our own order number. No name, note, address, area, coupon text or product name (those can be typed by a shopper or come from an
+ * import): they are in `shapeOrderDetails`, which stays an untrusted read. That is what lets this read be store data.
+ */
 export function shapeOrder(result: unknown): Rec {
   const r = rec(result);
   const items = arr(r.items);
@@ -110,17 +113,13 @@ export function shapeOrder(result: unknown): Rec {
     subtotal: r.subtotal,
     shipping: r.shipping,
     discount: r.discount,
-    couponCode: r.couponCode ?? null,
     placedOn: day(r.createdAt),
     shippedOn: day(r.shippedAt ?? delivery.shippedAt),
     deliveredOn: day(r.deliveredAt ?? delivery.deliveredAt),
-    area: delivery.area ?? delivery.governorate ?? null,
     itemCount: items.length,
     items: items.slice(0, 10).map(i => {
       const x = rec(i);
       return {
-        product: x.productName,
-        variant: x.variantName ?? null,
         quantity: x.quantity,
         price: x.price,
         total: x.total,
@@ -131,7 +130,6 @@ export function shapeOrder(result: unknown): Rec {
       .map(p => {
         const x = rec(p);
         return {
-          method: x.method ?? x.provider,
           status: statusWords(PAYMENT_STATUS_WORDS, x.status),
           amount: x.amount,
         };
@@ -254,5 +252,22 @@ export function shapeProducts(result: unknown): Rec {
     countIsExact: total !== null,
     shown: rows.length,
     products: rows,
+  };
+}
+
+/** The free-text side of one order (product names, delivery place): text a shopper or an import wrote, so the read that returns it stays untrusted. */
+export function shapeOrderDetails(result: unknown): Rec {
+  const r = rec(result);
+  const d = rec(r.delivery);
+  return {
+    orderNumber: r.orderNumber,
+    area: d.area ?? d.governorate ?? null,
+    items: arr(r.items)
+      .slice(0, 10)
+      .map(i => {
+        const x = rec(i);
+        return { product: x.productName, variant: x.variantName ?? null, quantity: x.quantity };
+      }),
+    couponCode: r.couponCode ?? null,
   };
 }

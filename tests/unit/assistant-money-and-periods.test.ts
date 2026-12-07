@@ -408,6 +408,7 @@ describe('every free tool is accounted for (a new one must say how it treats mon
     'help_search',
     'show_me_where',
     'get_store_setup',
+    'get_order_details',
     'guide_chat_help',
     'guide_shopper_mcp',
     'guide_contact_enquiries',
