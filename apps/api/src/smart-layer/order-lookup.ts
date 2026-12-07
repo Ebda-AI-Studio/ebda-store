@@ -47,7 +47,7 @@ function isNoSuchOrder(e: unknown): boolean {
 }
 
 /** A typed part of a number that fits an order: never opens it, the assistant asks for the whole number. */
-export type PartialRef = { partial: true };
+type PartialRef = { partial: true };
 
 /**
  * The row id of the order a typed reference means, in this store; `null` = no such order here; `{ partial: true }` = what was typed is only a part
