@@ -158,10 +158,12 @@ export default function StorePaymentSettingsPage() {
             displayName: formData.displayName || 'InstaPay',
             displayNameAr: formData.displayNameAr || 'إنستاباي',
             testMode: false,
+            // An emptied field is sent as null: that tells the API to CLEAR it (dropping the key made the save a silent no-op
+            // and the old value came back).
             settings: Object.fromEntries(
-              Object.entries(formData.settings ?? {}).filter(
-                ([, v]) => v !== '' && v !== null && v !== undefined
-              )
+              Object.entries(formData.settings ?? {})
+                .filter(([, v]) => v !== undefined)
+                .map(([k, v]) => [k, v === '' || (typeof v === 'string' && !v.trim()) ? null : v])
             ),
           };
 

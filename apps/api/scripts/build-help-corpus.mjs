@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds the two bundled assets of the assistant (the Worker cannot read the file system):
-//   apps/api/src/smart-layer/registry.generated.json     the capability registry as the engine's RegistryCap list (the engine's own `toRegistryView`)
+//   apps/api/src/cf/modules/assistant-registry.mjs      the capability registry as the engine's RegistryCap list (the engine's own `toRegistryView`);
+//                                                       an ES module the Worker uploads separately like the corpus, NOT part of worker.js (design note docs/design/api-bundle-registry-lazy-module.md)
 //   apps/api/src/cf/modules/help-corpus.mjs             apps/help/content/{ar,en}/**/*.mdx as heading-aware chunks + a content hash (skip-if-unchanged index);
 //                                                       an ES module the Worker uploads separately (wrangler `rules`), NOT part of worker.js (Ruling BUNDLE-BUDGET-12)
 // BUILD-TIME ASSETS (docs/plans/2026-11-24-help-corpus-build-time.md): both files are git-ignored outputs, never committed. They are generated before every use:
@@ -78,14 +79,14 @@ export async function buildAssets() {
   // One entry per line: a changed capability or guide is a one-line diff, never a rewrite of the whole file.
   const lines = (head, items) => `${head}\n${items.map(i => JSON.stringify(i)).join(',\n')}\n]`;
   return {
-    registry: lines('[', registry) + '\n',
+    registry: `export default ${lines('[', registry)};\n`,
     corpus: `export default {"hash":${JSON.stringify(corpus.hash)},"docs":${lines('[', corpus.docs)}};\n`,
   };
 }
 
 /** Where each generated file goes (both are git-ignored build outputs: docs/plans/2026-11-24-help-corpus-build-time.md). */
 export const targets = ({ registry, corpus }) => [
-  ['registry.generated.json', registry],
+  [join('..', 'cf', 'modules', 'assistant-registry.mjs'), registry],
   [join('..', 'cf', 'modules', 'help-corpus.mjs'), corpus],
 ];
 

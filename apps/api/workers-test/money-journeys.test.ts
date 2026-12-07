@@ -532,6 +532,102 @@ describe.skipIf(e.E2E_DB === '1')(
       }, 120_000);
     });
 
+    it('J2b InstaPay: reading the order or the receipt never shares the paying budget (10 / min); writes stay limited', async () => {
+      const { orderId, viewToken } = await checkout('instapay');
+      // ONE shopper address for every call below (the api() helper otherwise hands out a fresh one per call)
+      const ipHeader = { 'cf-connecting-ip': '10.88.1.1' };
+      const shopper = { 'x-store-id': storeId, 'x-order-view-token': viewToken, ...ipHeader };
+      const statuses = async (n: number, path: string) => {
+        const out: number[] = [];
+        for (let i = 0; i < n; i++) out.push((await api(path, { headers: shopper })).status);
+        return out;
+      };
+
+      // a shopper opening, refreshing and polling the transfer page: 40 reads in a minute, none refused
+      expect(await statuses(40, `/payments/instapay/${orderId}`)).toEqual(Array(40).fill(200));
+
+      // the upload (a write) still works, and its draft is what the shopper's page picks up again after a reload
+      const form = new FormData();
+      form.append('file', new Blob([PNG], { type: 'image/png' }), 'receipt.png');
+      const up = await api(`/payments/instapay/${orderId}/receipt`, {
+        method: 'POST',
+        headers: shopper,
+        body: form,
+      });
+      expect(up.status, (await up.clone().text()).slice(0, 300)).toBe(201);
+      const rid = ((await up.json()) as { data: { receipt: { id: string } } }).data.receipt.id;
+      expect(await statuses(40, `/payments/instapay/${orderId}/receipt/${rid}`)).toEqual(
+        Array(40).fill(200)
+      );
+      const view = await api(`/payments/instapay/${orderId}`, { headers: shopper });
+      const proof = (
+        (await view.json()) as { data: { proof: { status: string; receiptId: string } } }
+      ).data.proof;
+      expect(proof, 'the unsent draft is named so the page can resume it').toMatchObject({
+        status: 'draft',
+        receiptId: rid,
+      });
+
+      // abuse protection on writes stays: a script hammering the paying route from one address is stopped
+      const writes: number[] = [];
+      for (let i = 0; i < 14; i++)
+        writes.push(
+          (
+            await api(`/payments/instapay/${orderId}/reference`, {
+              method: 'POST',
+              headers: { 'cf-connecting-ip': '10.88.2.2' },
+              body: JSON.stringify({}),
+            })
+          ).status
+        );
+      expect(writes.slice(0, 10)).toEqual(Array(10).fill(410));
+      expect(writes.slice(10)).toEqual(Array(4).fill(429));
+      // ...and reads from that same blocked address are still served
+      const blockedReads = await api(`/payments/instapay/${orderId}`, {
+        headers: { ...shopper, 'cf-connecting-ip': '10.88.2.2' },
+      });
+      expect(blockedReads.status).toBe(200);
+    }, 120_000);
+
+    it('J2c InstaPay: a sent receipt with a different amount reaches the merchant with a warning flag, and an unsent draft does not', async () => {
+      const { orderId, viewToken, total } = await checkout('instapay');
+      const shopper = { 'x-store-id': storeId, 'x-order-view-token': viewToken };
+      const form = new FormData();
+      form.append('file', new Blob([PNG], { type: 'image/png' }), 'receipt.png');
+      const up = await api(`/payments/instapay/${orderId}/receipt`, {
+        method: 'POST',
+        headers: shopper,
+        body: form,
+      });
+      const rid = ((await up.json()) as { data: { receipt: { id: string } } }).data.receipt.id;
+      const list = async () =>
+        (await (
+          await api(`/stores/${storeId}/orders/${orderId}/instapay-receipts`, { headers: merchant })
+        ).json()) as { data: { receipts: Array<{ status: string; flags: string[] }> } };
+      expect((await list()).data.receipts, 'a draft is not a receipt the customer sent').toEqual(
+        []
+      );
+      const wrong = Math.round(total / 3);
+      const sub = await api(`/payments/instapay/${orderId}/receipt/${rid}/submit`, {
+        method: 'POST',
+        headers: shopper,
+        body: JSON.stringify({
+          amountMinor: wrong,
+          reference: '987654321098',
+          transferDate: '2026-11-17',
+          transferTime: '12:30',
+          payerName: 'N*** B***',
+        }),
+      });
+      expect(sub.status, (await sub.clone().text()).slice(0, 300)).toBe(201);
+      const seen = (await list()).data.receipts;
+      expect(seen).toHaveLength(1);
+      expect(seen[0].status).toBe('submitted');
+      expect(seen[0].flags).toContain('AMOUNT_MISMATCH');
+      // the order is NOT paid: sending a receipt never confirms a payment
+      expect((await order(orderId)).paymentStatus).not.toBe('paid');
+    }, 120_000);
+
     it('J3 refund: a partial InstaPay refund leaves the right refundable balance and a balanced refund entry; over the remainder is 400', async () => {
       const { orderId, total } = instapayOrder;
       expect(orderId, 'J2 ran first').not.toBe('');
@@ -592,6 +688,56 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(known(after?.refundedAmount, 'refunded amount after the refusal')).toBe(PART);
       expect(after?.status).toBe('partially_refunded');
       expect(reachReport(await pgReaches())).toBe('');
+    }, 120_000);
+
+    it('J4 InstaPay payee: clearable while InstaPay is off, never while it is on with no other way to be paid; messages are human', async () => {
+      const put = (body: unknown) =>
+        api(`/payment-settings/store/${storeId}/instapay`, {
+          method: 'PUT',
+          headers: merchant,
+          body: JSON.stringify(body),
+        });
+      const settings = async () =>
+        (
+          await doRead<Array<{ settings: Record<string, unknown>; isEnabled: boolean }>>(
+            storeId,
+            'PaymentConfig',
+            { where: { storeId, provider: 'instapay' } }
+          )
+        )[0];
+      const err = async (r: Response) =>
+        ((await r.json()) as { error?: { code?: string; message?: string } }).error ?? {};
+
+      // ON with only a handle: clearing it would leave no way to pay, so it is refused and NOTHING changes
+      const refused = await put({ settings: { handle: null } });
+      expect(refused.status).toBe(422);
+      const e1 = await err(refused);
+      expect(e1.code).toBe('INSTAPAY_PAYEE_REQUIRED');
+      expect(e1.message).not.toMatch(/handle:/);
+      expect((await settings()).settings.handle).toBe('journeys@instapay');
+
+      // a wrong address is named plainly, not as "handle: Invalid"
+      const bad = await put({ settings: { handle: 'not-an-address' } });
+      expect(bad.status).toBe(422);
+      const e2 = await err(bad);
+      expect(e2.code).toBe('INSTAPAY_HANDLE_INVALID');
+      expect(e2.message).not.toMatch(/handle:|Invalid$/);
+
+      // OFF: the payee can be emptied (null or blank), and it STAYS empty
+      expect((await put({ isEnabled: false })).status).toBe(200);
+      expect((await put({ settings: { handle: null, accountName: '   ' } })).status).toBe(200);
+      const cleared = await settings();
+      expect(cleared.settings.handle).toBeUndefined();
+      expect(cleared.settings.accountName).toBeUndefined();
+      // turning it back ON with no payee is refused with the plain sentence
+      const on = await put({ isEnabled: true });
+      expect(on.status).toBe(422);
+      expect((await err(on)).code).toBe('INSTAPAY_PAYEE_REQUIRED');
+
+      // restore the fixture for any later test
+      expect((await put({ settings: { handle: 'journeys@instapay' } })).status).toBe(200);
+      expect((await put({ isEnabled: true })).status).toBe(200);
+      expect((await settings()).settings.handle).toBe('journeys@instapay');
     }, 120_000);
   }
 );

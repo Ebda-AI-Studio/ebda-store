@@ -40,6 +40,7 @@ import { StoreService } from '../services/store.service';
 import { questionLocale } from '../smart-layer/ai-guard';
 import { tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
+import { loadStoreRegistry } from '../smart-layer/registry';
 import {
   FLAG,
   assistantState,
@@ -105,6 +106,8 @@ async function engineFor(
   const user = getAuthUser(req);
   // The journal lives on the store's own Durable Object: a store not on its DO has no assistant (503, never a fallback).
   await storeSmartLayer(storeId);
+  // The registry is its own Worker module (not in worker.js): load it before the sync adapter reads it; a failed load is a 500, never an empty tool list.
+  await loadStoreRegistry();
   const adapter = storeAdapter({ storeId, locale, ...override });
   if (!contractChecked) {
     const problems = checkAdapterContract(adapter);
