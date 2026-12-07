@@ -74,7 +74,7 @@ const STEP_REQS_BUDGET = 900;
 const MAX_RUN_MS = 24 * 60 * 60_000;
 /**
  * One instance hands over after this many steps OR this many estimated subrequests, whichever comes first. 2,000 leaves room for the
- * worst step (3 products of 40 images, about 3,200) to run TWICE (a step is retried once) and still stay under 10,000; the
+ * worst step (WORST_STEP_REQS below: the step's call budget plus one largest product) to run TWICE (a step is retried once) and still stay under 10,000; the
  * estimate itself is checked against the counted subrequests on workerd (N3).
  */
 export const HANDOVER = { chunks: 20, requests: 2000 };
@@ -798,10 +798,6 @@ export const IMPORTER_OR_SYSTEM_RELATIONS = [
   'dailyViews',
   'aiRecsAsSource',
   'aiRecsAsTarget',
-  'reorderSuggestions',
-  'deadstockFlags',
-  'fbtAsProduct1',
-  'fbtAsProduct2',
 ] as const;
 // pq-allow(unused-export): imported by tests/unit/shopify-import-relations.test.ts
 export const MERCHANT_RELATIONS = [
@@ -825,6 +821,11 @@ export const MERCHANT_RELATIONS = [
   'model3d',
   'priceTiers',
   'catalogImportItems',
+  // written by merchant-facing services too (suggestion actions, manual pairings): any row keeps the draft
+  'reorderSuggestions',
+  'deadstockFlags',
+  'fbtAsProduct1',
+  'fbtAsProduct2',
 ] as const;
 /** The merchant relations that are one row, not a list (filtered with `is: null`, not `none`). */
 // pq-allow(unused-export): imported by tests/unit/shopify-import-relations.test.ts
@@ -958,7 +959,7 @@ async function settleClaim(
           reasonCode: null,
           flags: complete
             ? ['INCOMPLETE_IMPORT', 'STOCK_UNKNOWN']
-            : ['KEPT_CHANGED', 'STOCK_UNKNOWN'],
+            : ['KEPT_CHANGED', 'INCOMPLETE_IMPORT', 'STOCK_UNKNOWN'],
         },
       });
       return 'kept';
@@ -1304,7 +1305,7 @@ async function importOneProduct(
   await stampClaim(storeId, job.id, raw.id, productId);
 
   // Variants, weight, barcode and tags: one atomic section on the product's own Durable Object (replace semantics on the
-  // product just created; the writer the catalogue import uses). A failure removes the draft: half a product is worse than none.
+  // product just created; the writer the catalogue import uses). A failure goes through the same settle as a crash (removed only if untouched).
   const tagIds = p.tags.length ? await tagIdsFor(storeId, p.tags) : null;
   const rows = p.variants.length ? variantRows(p, sku, copied, variantBarcodes) : null;
   try {

@@ -2139,3 +2139,75 @@ describe('review round 3: storeId is in the product delete that goes to the stor
     for (const d of deletes) expect(d).toContain(`"storeId":"${S}"`);
   });
 });
+
+describe('review round 3: the delete conditions on a draft that stopped before the variants write', () => {
+  let n = 0;
+  it.each([
+    [
+      'stock entered on the product (updated_at never moves)',
+      async (S: string, pid: string) => {
+        await inStore(S, () => InventoryService.setInventory(S, pid, 7, 'first count', 'user-1'));
+      },
+    ],
+    [
+      'a category',
+      async (S: string, pid: string) => {
+        await sql(
+          S,
+          `INSERT INTO categories (id, store_id, name, slug) VALUES ('cat-x', '${S}', 'Mine', 'mine')`
+        );
+        await sql(
+          S,
+          `INSERT INTO product_categories (product_id, category_id, position) VALUES ('${pid}', 'cat-x', 0)`
+        );
+      },
+    ],
+    [
+      'an image the merchant added',
+      async (S: string, pid: string) => {
+        await sql(
+          S,
+          `INSERT INTO product_images (id, product_id, url, position, created_at) VALUES ('img-x', '${pid}', 'https://media.example/mine.png', 9, ${Date.now() + 5000})`
+        );
+      },
+    ],
+    [
+      'a tag the merchant added',
+      async (S: string, pid: string) => {
+        await sql(S, `INSERT INTO tags (id, store_id, name) VALUES ('t-mine', '${S}', 'mine')`);
+        await sql(S, `INSERT INTO product_tags (product_id, tag_id) VALUES ('${pid}', 't-mine')`);
+      },
+    ],
+    [
+      'a rename',
+      async (S: string) => {
+        await sql(S, "UPDATE products SET name = 'My own title', updated_at = updated_at + 5000");
+      },
+    ],
+  ])('%s keeps the draft, marked incomplete', async (_name, edit) => {
+    const S = V(41 + n++);
+    const { jobId, pid } = await stoppedBeforeVariants(S, product(1));
+    await edit(S, pid);
+    await settleDead(S, jobId);
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+    const [c] = await claimRows(S);
+    expect(c.status).toBe('created');
+    expect(c.flags).toContain('INCOMPLETE_IMPORT');
+  });
+});
+
+describe('review round 3 F5: a step has a call budget', () => {
+  it('a step ends once its estimated calls are spent: two heavy products, then the next step takes the third', async () => {
+    const S = V(50);
+    await liveStore(S);
+    const heavy = (id: number) =>
+      product(id, { images: Array.from({ length: 30 }, (_, k) => img(id, k + 1)) });
+    shop = newShop({ pages: { 1: [heavy(1), heavy(2), heavy(3)] } });
+    const jobId = await start(S);
+    const r = await inStore(S, () => runImportChunk(S, jobId));
+    expect(r.done).toBe(false);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(2);
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3);
+  }, 120_000);
+});
