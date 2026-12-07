@@ -9,6 +9,7 @@ import { stepRunUnlessEmpty, type StepLike } from '../empty-exit';
 import { goldFeedStoresFor } from '../../jobs/gold-stores';
 import { sendAlert } from '../../../services/alerts.service';
 import { EmailService } from '../../../services/email.service';
+import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import { GoldRateService } from '../../../services/gold-rate/gold-rate.service';
 import {
   DISAGREE_SANITY_BPS,
@@ -212,38 +213,51 @@ export async function handleGoldRateFeedFetch(
             const key = `gold:disagree-mail:${s.storeId}`;
             if (await wasSent(key)) return;
             const p24 = out.pending.find(p => p.karat === 24) ?? out.pending[0];
-            await EmailService.sendGoldRateNotice(s.storeId, 'disagree', {
-              to,
-              storeName: info?.name ?? s.storeId,
-              adminUrl: config.adminUrl,
-              primaryText: `${(result.primary.per24kGramPiastres / 100).toLocaleString('en-US')} EGP`,
-              fallbackText: `${(result.fallback.per24kGramPiastres / 100).toLocaleString('en-US')} EGP`,
-              jumpText: `${(result.diffBps / 100).toFixed(1)}%`,
-              karat: p24?.karat,
-            });
-            await markSent(key);
-            logger.info(
-              { storeId: s.storeId, to: maskEmail(to) },
-              'gold-rate-feed: disagreement email sent'
+            // A suppressed owner address is routine: the dedupe key is still set so it is not retried.
+            const delivered = await sendUnlessSuppressed(
+              () =>
+                EmailService.sendGoldRateNotice(s.storeId, 'disagree', {
+                  to,
+                  storeName: info?.name ?? s.storeId,
+                  adminUrl: config.adminUrl,
+                  primaryText: `${(result.primary.per24kGramPiastres / 100).toLocaleString('en-US')} EGP`,
+                  fallbackText: `${(result.fallback.per24kGramPiastres / 100).toLocaleString('en-US')} EGP`,
+                  jumpText: `${(result.diffBps / 100).toFixed(1)}%`,
+                  karat: p24?.karat,
+                }),
+              { job: 'gold-rate-feed-fetch', storeId: s.storeId, kind: 'disagree' }
             );
+            await markSent(key);
+            if (delivered) {
+              logger.info(
+                { storeId: s.storeId, to: maskEmail(to) },
+                'gold-rate-feed: disagreement email sent'
+              );
+            }
             return;
           }
           for (const p of out.pending) {
             const key = `gold:pending-mail:${s.storeId}:${p.id}`;
             if (await wasSent(key)) continue;
-            await EmailService.sendGoldRateNotice(s.storeId, 'pending', {
-              to,
-              storeName: info?.name ?? s.storeId,
-              adminUrl: config.adminUrl,
-              karat: p.karat,
-              rateText: `${(p.ratePerGram / 100).toLocaleString('en-US')} EGP`,
-              jumpText: p.jumpBps != null ? `${(p.jumpBps / 100).toFixed(1)}%` : '',
-            });
-            await markSent(key);
-            logger.info(
-              { storeId: s.storeId, to: maskEmail(to), karat: p.karat },
-              'gold-rate-feed: pending rate email sent'
+            const delivered = await sendUnlessSuppressed(
+              () =>
+                EmailService.sendGoldRateNotice(s.storeId, 'pending', {
+                  to,
+                  storeName: info?.name ?? s.storeId,
+                  adminUrl: config.adminUrl,
+                  karat: p.karat,
+                  rateText: `${(p.ratePerGram / 100).toLocaleString('en-US')} EGP`,
+                  jumpText: p.jumpBps != null ? `${(p.jumpBps / 100).toFixed(1)}%` : '',
+                }),
+              { job: 'gold-rate-feed-fetch', storeId: s.storeId, kind: 'pending' }
             );
+            await markSent(key);
+            if (delivered) {
+              logger.info(
+                { storeId: s.storeId, to: maskEmail(to), karat: p.karat },
+                'gold-rate-feed: pending rate email sent'
+              );
+            }
           }
         } catch (err) {
           logger.error({ err, storeId: s.storeId }, 'gold-rate-feed: pending-rate email failed');

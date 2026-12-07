@@ -34,6 +34,7 @@ describe('tap-targets job', () => {
     'apps/web/src/templates/dahab/ProductCard.tsx',
     'apps/web/src/app/faq/FAQClient.tsx',
     'apps/web/tailwind.config.js',
+    'apps/web/next.config.js',
     'packages/shared/src/foundation/tokens.css',
     'scripts/storedemo/seed.mjs',
     'tests/tap-targets/measure.ts',
