@@ -14,10 +14,7 @@ vi.mock('../../apps/api/src/lib/repo-factory', () => ({
   }),
 }));
 
-import {
-  heldByImportCurrency,
-  isMissingImportTable,
-} from '../../apps/api/src/lib/import-currency-hold';
+import { heldByImportCurrency } from '../../apps/api/src/lib/import-currency-hold';
 
 const postgresMissingTable = {
   code: 'P2021',
@@ -56,11 +53,9 @@ describe('heldByImportCurrency', () => {
     expect([...(await heldByImportCurrency('s1', ['p1', 'p2']))]).toEqual(['p1']);
   });
 
-  it('asks nothing for no ids; recognises only the missing import table', async () => {
+  it('asks nothing for no ids', async () => {
     findJobs.mockClear();
     expect((await heldByImportCurrency('s1', [])).size).toBe(0);
     expect(findJobs).not.toHaveBeenCalled();
-    expect(isMissingImportTable(postgresMissingTable)).toBe(true);
-    expect(isMissingImportTable(null)).toBe(false);
   });
 });

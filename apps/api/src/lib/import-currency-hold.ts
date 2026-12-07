@@ -9,7 +9,7 @@ import { storeDb } from './repo-factory';
  * P2021 naming `shopify_import_*`: nothing can be held there. ONLY that answer means "nothing"; any other error (including the
  * Durable Object database failing) is a real failure and is thrown.
  */
-export function isMissingImportTable(err: unknown): boolean {
+function isMissingImportTable(err: unknown): boolean {
   const e = err as
     | {
         code?: unknown;
