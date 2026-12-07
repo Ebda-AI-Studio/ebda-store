@@ -839,7 +839,10 @@ html[lang='ar'] .hero-sub {
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
   .story {
     --p: 0;
-    height: max(140vh, 1200px); /* approved audit S8: ~1,200px for the four steps (was 260vh) */
+    height: max(
+      110vh,
+      960px
+    ); /* approved audit S8 had ~1,200px for the four steps (was 260vh); the tidy pass: 960px */
   }
   .story-sticky {
     position: sticky;
@@ -1188,7 +1191,7 @@ html[lang='ar'] .story h2 {
   pointer-events: none;
 }
 .look-screen {
-  height: min(760px, calc(100svh - 140px));
+  height: min(600px, calc(100svh - 140px));
   min-height: 520px;
   border-radius: 24px;
   overflow: hidden;
@@ -1359,6 +1362,10 @@ html[lang='ar'] .story h2 {
 @media (min-width: 900px) {
   .fx {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fx-visual {
+    aspect-ratio: auto;
+    height: 340px;
   }
 }
 .fx-card {
@@ -1664,7 +1671,10 @@ html[lang='ar'] .price {
   margin-top: auto;
 }
 .plan-annual {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
   padding-block: var(--space-2);
   margin-top: var(--space-2);
   text-align: center;
@@ -2357,6 +2367,18 @@ html[data-nf='en'] .nf-body[data-l='en'] {
 .cmp-links a {
   font-weight: 600;
 }
+.model3d-compact {
+  padding-block: clamp(24px, 3vw, 40px);
+}
+.model3d-compact h2 {
+  margin-bottom: 16px;
+}
+.model3d-compact .lead {
+  margin-bottom: 20px;
+}
+.page-quiet {
+  margin-block: 48px 0;
+}
 .choose {
   display: grid;
   gap: 28px;
@@ -2804,7 +2826,7 @@ html[lang='ar'] :is(p, li, dd, figcaption, summary) {
 html[lang='ar'] :is(h1, h2, h3, .lead) {
   text-wrap: balance;
 }
-html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .faq p) {
+html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .page-sec p, .faq p) {
   max-width: min(100%, 62ch);
 }
 
@@ -2819,417 +2841,6 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .
 /* numbers: IBM Plex Sans Arabic tabular numerals, one family (DS-FONT-1, MKT-DESIGN-V2.1) */
 .num {
   font-variant-numeric: tabular-nums;
-}
-
-/* ---------- "Ebda AI at work": the signature (real HTML UI, RTL-native, scroll-stepped) ----------
-   Silver = working, gold = done. Without scroll timelines, or under reduced motion, it is the finished state, static. Only
-   opacity and transform animate. */
-.aiw {
-  max-width: 640px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--panel);
-  overflow: hidden;
-}
-.aiw-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-.aiw-steps {
-  list-style: none;
-  margin: 0;
-  padding: 8px 0;
-}
-.aiw-step {
-  display: grid;
-  grid-template-columns: 20px 1fr auto;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--line);
-}
-.aiw-step:last-child {
-  border-bottom: 0;
-}
-.aiw-dot {
-  position: relative;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 2px solid var(--gold);
-  background: var(--gold);
-}
-.aiw-dot::after {
-  content: '';
-  position: absolute;
-  inset: 2px 3px 3px;
-  border-inline-end: 2px solid var(--night);
-  border-bottom: 2px solid var(--night);
-  transform: rotate(40deg) scale(0.9);
-}
-.aiw-text {
-  font-size: 1rem;
-  color: var(--fg);
-}
-.aiw-t {
-  font-variant-numeric: tabular-nums;
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-@keyframes aiw-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes aiw-done {
-  from {
-    background: transparent;
-    border-color: #8a8579; /* silver: working */
-  }
-  to {
-    background: var(--gold);
-    border-color: var(--gold);
-  }
-}
-@keyframes aiw-tick {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    .aiw-step {
-      animation: aiw-in linear both;
-      animation-timeline: view();
-      animation-range: entry calc(var(--i) * 8%) entry calc(40% + var(--i) * 8%);
-    }
-    .aiw-dot {
-      animation: aiw-done linear both;
-      animation-timeline: view();
-      animation-range: entry calc(30% + var(--i) * 10%) entry calc(60% + var(--i) * 10%);
-    }
-    .aiw-dot::after {
-      animation: aiw-tick linear both;
-      animation-timeline: view();
-      animation-range: entry calc(50% + var(--i) * 10%) entry calc(60% + var(--i) * 10%);
-    }
-  }
-}
-
-/* ---------- Ebda AI Studio home (Rulings MKT-HOME-1, MKT-DESIGN-V2): cream canvas, one night band, hairlines only ---------- */
-.studio-home {
-  color: var(--fg);
-}
-.sh-hero {
-  padding-block: clamp(32px, 5vw, 80px) clamp(40px, 6vw, 88px);
-}
-.sh-hero-in {
-  display: grid;
-  gap: clamp(32px, 5vw, 64px);
-}
-@media (min-width: 900px) {
-  /* headline across both columns (two lines at most), then copy beside the storefront crop */
-  .sh-hero-in {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-    column-gap: clamp(32px, 5vw, 64px);
-    row-gap: 0;
-  }
-  .sh-head {
-    display: contents;
-  }
-  .studio-home h1 {
-    grid-column: 1 / -1;
-    max-width: 24em;
-    margin-bottom: clamp(24px, 3vw, 40px);
-  }
-  .sh-lead,
-  .sh-actions,
-  .sh-facts-strip {
-    grid-column: 1 / -1;
-    max-width: 46rem;
-  }
-  .sh-journey {
-    grid-column: 1 / -1;
-    grid-row: 5;
-    margin-top: clamp(24px, 3vw, 40px);
-  }
-}
-.studio-home h1 {
-  margin: 0 0 20px;
-  font-size: clamp(2rem, 1.2rem + 2.4vw, 3.25rem);
-  font-weight: 600;
-  line-height: 1.12;
-  text-wrap: balance;
-  color: var(--fg);
-}
-html[lang='ar'] .studio-home h1 {
-  line-height: 1.3;
-}
-html[lang='en'] .studio-home h1 {
-  font-size: clamp(2rem, 1.2rem + 2vw, 2.75rem);
-  letter-spacing: -0.02em;
-}
-.sh-lead {
-  margin: 0 0 28px;
-  max-width: 46ch;
-  font-size: clamp(1.05rem, 1.9vw, 1.2rem);
-  color: var(--muted);
-  text-wrap: pretty;
-}
-.sh-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 24px;
-  margin: 0 0 clamp(28px, 4vw, 44px);
-}
-.sh-textlink {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--fg);
-  text-decoration: underline;
-  text-decoration-color: var(--gold);
-  text-underline-offset: 6px;
-}
-/* the three facts: a hairline strip, Plex tabular numerals, no pills */
-.sh-facts-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-  border-top: 1px solid var(--line-strong);
-}
-.sh-facts-strip > div {
-  padding: 14px 0 0;
-  padding-inline-end: 12px;
-}
-.sh-facts-strip > div + div {
-  padding-inline-start: 14px;
-  border-inline-start: 1px solid var(--line);
-}
-.sh-facts-strip dt {
-  font-size: clamp(1.25rem, 2.4vw, 1.6rem);
-  font-weight: 600;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-  color: var(--fg);
-}
-.sh-facts-strip dd {
-  margin: 4px 0 0;
-  font-size: 0.9rem;
-  line-height: 1.5;
-  color: var(--muted);
-}
-.sh-facts-strip dt.sh-fact-text {
-  font-size: 1rem;
-  line-height: 1.5;
-}
-
-/* the signature band: copy beside the AI timeline, flat night ground */
-.sh-ai {
-  padding-block: clamp(56px, 8vw, 112px);
-}
-.sh-ai-in {
-  display: grid;
-  gap: clamp(32px, 5vw, 64px);
-  align-items: center;
-}
-@media (min-width: 900px) {
-  .sh-ai-in {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  }
-}
-.sh-ai h2 {
-  margin: 0 0 16px;
-  font-size: clamp(1.75rem, 1.1rem + 1.9vw, 2.75rem);
-  font-weight: 600;
-  line-height: 1.2;
-  text-wrap: balance;
-}
-html[lang='ar'] .sh-ai h2 {
-  line-height: 1.4;
-}
-.sh-ai p {
-  margin: 0;
-  max-width: 40ch;
-  font-size: 1.125rem;
-  color: var(--muted);
-  text-wrap: pretty;
-}
-
-.sh-sec {
-  border-top: 1px solid var(--line);
-  padding-block: clamp(48px, 7vw, 104px);
-}
-.sh-sec:first-of-type {
-  border-top: 0;
-}
-.sh-grid {
-  display: grid;
-  gap: 28px;
-  align-items: start;
-}
-@media (min-width: 900px) {
-  .sh-grid {
-    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
-    gap: 48px;
-  }
-}
-.sh-h2 {
-  margin: 0;
-  max-width: 14em;
-  font-size: clamp(1.5rem, 1.05rem + 1.4vw, 2.25rem);
-  font-weight: 600;
-  line-height: 1.2;
-  text-wrap: balance;
-}
-html[lang='ar'] .sh-h2 {
-  line-height: 1.45;
-}
-/* three hairline columns: the steps and the trust trio */
-.sh-cols {
-  list-style: none;
-  margin: 0 0 clamp(28px, 4vw, 44px);
-  padding: 0;
-  display: grid;
-  gap: 0;
-}
-.sh-cols li {
-  border-top: 1px solid var(--line-strong);
-  padding-block: 18px 22px;
-}
-@media (min-width: 760px) {
-  .sh-cols {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .sh-cols li {
-    padding-inline-end: 20px;
-  }
-  .sh-cols li + li {
-    padding-inline-start: 20px;
-    border-inline-start: 1px solid var(--line);
-  }
-}
-.sh-cols h3 {
-  margin: 0 0 8px;
-  font-size: 1.2rem;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.sh-cols p {
-  margin: 0;
-  max-width: 32ch;
-  color: var(--muted);
-  text-wrap: pretty;
-}
-.sh-no {
-  display: block;
-  margin-bottom: 12px;
-  font-size: 1.5rem;
-  font-weight: 500;
-  line-height: 1;
-  color: var(--accent-text);
-  font-variant-numeric: tabular-nums;
-}
-.sh-win-saving {
-  margin: 0;
-  max-width: 40ch;
-  color: var(--muted);
-  font-size: 0.95rem;
-  line-height: 1.65;
-}
-/* products: hairline rows */
-.sh-rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.sh-rows > li {
-  display: grid;
-  gap: 14px;
-  justify-items: start;
-  padding-block: 28px 32px;
-  border-top: 1px solid var(--line-strong);
-}
-.sh-rows > li:first-child {
-  padding-top: 24px;
-}
-.sh-rows h3 {
-  margin: 0;
-  font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
-  font-weight: 600;
-  line-height: 1.3;
-}
-.sh-rows > li > p {
-  margin: 0;
-  max-width: 40ch;
-  font-size: 1.125rem;
-}
-.sh-rows > li > p.sh-win-saving {
-  font-size: 0.95rem;
-}
-.sh-facts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  width: min(100%, 40ch);
-}
-.sh-facts li {
-  padding-block: 10px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-}
-/* the single coming-soon row: two names, one notify link, quieter than the live products */
-.sh-rows > li.sh-soon {
-  align-items: center;
-}
-.sh-rows .sh-soon h3 {
-  font-size: clamp(1.2rem, 2.4vw, 1.6rem);
-  color: var(--muted);
-}
-/* services: hairline grid, no icons, no panels */
-.studio-home .svc-grid {
-  gap: 0;
-  border-top: 1px solid var(--line-strong);
-}
-.studio-home .svc {
-  padding: 20px 0 24px;
-  background: none;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-}
-@media (min-width: 1100px) {
-  .studio-home .svc {
-    padding-inline: 20px;
-    border-bottom: 0;
-  }
-  .studio-home .svc:first-child {
-    padding-inline-start: 0;
-  }
-  .studio-home .svc + .svc {
-    border-inline-start: 1px solid var(--line);
-  }
-}
-.studio-home .svc-items li::before {
-  width: 8px;
-  height: 1px;
-  border-radius: 0;
-  top: 0.85em;
 }
 
 /* ---------- Ebda Chat art (Ruling MKT-CHAT-ART-1): night/gold SVG cards in the site's own palette; motion lives inside the SVG and stops under reduced motion ---------- */
@@ -3252,41 +2863,6 @@ html[lang='ar'] .sh-h2 {
   .wa-art {
     grid-template-columns: 1fr 1fr;
   }
-}
-
-/* Crawlable links to the business-type and comparison pages (ExploreLinks). */
-.explore {
-  margin-block: 2rem 0;
-  text-align: start;
-}
-.explore h3 {
-  margin: 1rem 0 0.5rem;
-  font-size: 1.125rem;
-}
-.explore ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: var(--space-3);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* approved audit S10: «متجر لكل نوع نشاط» and «قارن» are two visible rows of cards, not 12px text links */
-.explore a {
-  display: flex;
-  align-items: center;
-  min-height: 56px;
-  padding: var(--space-3) var(--space-4);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  color: var(--fg);
-  font-weight: 500;
-  line-height: 1.5;
-  text-decoration: none;
-}
-.explore a:hover {
-  border-color: var(--line-strong);
 }
 
 /* ---------- /store payment/shipping strip (designer M1) ---------- */
@@ -3363,76 +2939,8 @@ html[lang='ar'] .sh-h2 {
 .ainative .lead {
   margin-bottom: 0;
 }
-.pricing-saving {
-  max-width: 62ch;
-  margin: 0 0 32px;
-  color: var(--fg);
-  line-height: 1.7;
-}
 .ai-more {
   margin-top: 8px;
-}
-/* AI tiles (approved audit S4): three before / after cards on the night band, hairline, no shadow, no gradient */
-.ai-tiles {
-  list-style: none;
-  margin: var(--space-6) 0 var(--space-3);
-  padding: 0;
-  display: grid;
-  gap: var(--space-4);
-}
-@media (min-width: 900px) {
-  .ai-tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-.ai-tiles > li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-}
-.ai-tiles h3 {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-.ai-ba {
-  display: grid;
-  gap: var(--space-3);
-}
-.ai-before,
-.ai-after {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-}
-.ai-before {
-  border: 1px dashed var(--line-strong);
-  color: var(--muted);
-}
-.ai-after {
-  border: 1px solid var(--gold);
-  color: var(--fg);
-}
-.ai-before p,
-.ai-after p {
-  margin: 0;
-  line-height: 1.6;
-}
-.ai-tag {
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--muted);
-}
-.ai-after .ai-tag {
-  color: var(--accent-text);
-}
-.ai-note {
-  margin: 0 0 var(--space-3);
 }
 .ai-more > summary {
   min-height: 44px;
@@ -3507,9 +3015,6 @@ html[lang='ar'] .sh-h2 {
 }
 .strip-row .strip-logos {
   margin: 0;
-}
-.chat-line {
-  margin: 20px 0 0;
 }
 
 /* the cookie bar is fixed to the bottom edge: the page reserves its height (published by the tracker as --ebda-consent-h) so it never covers
@@ -3750,12 +3255,4 @@ li {
   .cmp tr td:nth-child(2) {
     font-weight: 600;
   }
-}
-
-.sh-badge {
-  margin-inline-start: 8px;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--muted);
-  border-bottom: 1px solid var(--line-strong);
 }

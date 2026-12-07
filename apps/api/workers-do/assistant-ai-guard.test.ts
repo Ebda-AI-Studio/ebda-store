@@ -211,8 +211,8 @@ describe('assistant reply language on workerd (language of the last user message
       GLM
     ).complete(req);
     expect(sent).toHaveLength(2);
-    expect(sysOf(sent[1]!)).toContain('CRITICAL');
-    expect(sysOf(sent[0]!)).not.toContain('CRITICAL');
+    expect(sysOf(sent[1]!)).toContain('REPLY LANGUAGE (CRITICAL)');
+    expect(sysOf(sent[0]!)).not.toContain('REPLY LANGUAGE (CRITICAL)');
     expect(r.text).toBeUndefined();
     expect(r.toolCalls).toBeUndefined();
     expect(r.usage.inputTokens).toBe(200);
