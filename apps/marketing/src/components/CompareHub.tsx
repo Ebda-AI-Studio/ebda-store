@@ -4,7 +4,7 @@ import { PageLink } from './PageLink';
 import { COMPARE, COMPARE_HUB } from '../lib/compare';
 import { COPY } from '../lib/content';
 import { jsonLd } from '../lib/seo';
-import { COMPARE_PAGES, SIGNUP_URL, pagePath, type Locale } from '../lib/site';
+import { COMPARE_SLUGS, SIGNUP_URL, pagePath, type Locale } from '../lib/site';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
@@ -26,16 +26,13 @@ export function CompareHub({ locale }: { locale: Locale }) {
         </header>
         <section className="page-sec" aria-label={k.h1}>
           <ul className="cmp-links">
-            {COMPARE_PAGES.map(page => {
-              const slug = page.split('/')[1] as keyof typeof COMPARE;
-              return (
-                <li key={page}>
-                  <PageLink href={pagePath(locale, page)}>
-                    {COMPARE[slug][locale].linkText}
-                  </PageLink>
-                </li>
-              );
-            })}
+            {COMPARE_SLUGS.map(slug => (
+              <li key={slug}>
+                <PageLink href={pagePath(locale, `compare/${slug}`)}>
+                  {COMPARE[slug][locale].linkText}
+                </PageLink>
+              </li>
+            ))}
           </ul>
         </section>
         <p className="actions">
