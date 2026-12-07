@@ -1830,10 +1830,29 @@ export function postAmountOnlyRefundJournal(
 }
 
 /**
+ * An amount only the provider reported (a refund made in its dashboard), not one sent from here or recorded by the merchant.
+ * It has no books event of its own: the merchant records it as a return ("record only"), and that return is what is booked.
+ */
+function onlyReportedByProvider(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  m: { refundKey?: unknown; external?: unknown }
+): boolean {
+  const key = String(m.refundKey);
+  if (m.external !== true || key.startsWith('instapay:')) return false;
+  return !db.all(
+    `SELECT 1 AS x FROM payment_events WHERE store_id = ?1 AND order_id = ?2 AND event_type = ?3
+        AND json_extract(details, '$.refundId') = ?4 LIMIT 1`,
+    [storeId, orderId, REFUND_EXECUTED_EVENT, key]
+  )[0];
+}
+
+/**
  * Book every refund of an order whose sale entry was only just posted: a refund journal asked for before the sale existed was
  * skipped (`no-original-entry`) and nothing retries it. Read from the records themselves (completed returns, cancelled
  * backorder lines, amounts refunded outside a return) and posted under the keys the live refund job uses, so a job that is
- * still queued finds them booked.
+ * still queued finds them booked. A refund made in the provider's dashboard is not booked here (`onlyReportedByProvider`).
  */
 export function replayRefundJournals(
   db: SyncSql,
@@ -1848,6 +1867,7 @@ export function replayRefundJournals(
     const m = JSON.parse(String(e.metadata ?? '{}')) as {
       refundKey?: unknown;
       amount?: unknown;
+      external?: unknown;
       items?: Array<{ orderItemId: string; quantity: number }>;
     } | null;
     if (typeof m?.refundKey !== 'string') continue;
@@ -1860,7 +1880,7 @@ export function replayRefundJournals(
           items: m.items,
           now,
         });
-    } else if (num(m.amount) > 0)
+    } else if (num(m.amount) > 0 && !onlyReportedByProvider(db, storeId, orderId, m))
       // the event holds the provider's refund id; the live job books it as `refund:<id>`
       postAmountOnlyRefundJournal(db, {
         storeId,

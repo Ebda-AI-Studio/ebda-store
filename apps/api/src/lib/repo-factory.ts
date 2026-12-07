@@ -1559,8 +1559,6 @@ export interface DoWebhookResult {
     context?: Record<string, unknown>;
   }>;
   postCommit: Array<'order_paid' | 'payment_failed' | 'order_reversed'>;
-  /** a partial refund made outside this system (provider dashboard): its refund event is the caller's to send */
-  partialRefund?: { refundId: string; amount: number };
 }
 export interface DoRefundClaim {
   claimId: string;

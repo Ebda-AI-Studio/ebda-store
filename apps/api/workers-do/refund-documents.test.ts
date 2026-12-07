@@ -529,34 +529,93 @@ describe('a card refund in flight while every line is returned', () => {
 });
 
 describe('a refund that comes from the provider', () => {
-  it('a partial refund made in the provider dashboard: receipt in the webhook section, its books event is handed to the API, replay adds nothing', async () => {
-    const f = await seed({ provider: 'paymob' });
-    const webhook = () =>
-      f.op('paymentWebhook', {
-        input: {
-          provider: 'paymob',
-          eventId: 'ev-1',
-          providerRef: 'tx1',
-          kind: 'refund',
-          status: 'completed',
-          amount: 4000,
-          refund: { refundId: 'dash_1', status: 'completed', amount: 4000 },
-          rawPayload: {},
-        },
-        confirmed: { kind: 'refund', status: 'SUCCESS' },
+  // As before this change, a partial refund made in the provider's dashboard is recorded on the payment only. The merchant
+  // records it on the order page ("Already refunded - record only"), and THAT writes its one receipt and one entry.
+  for (const first of ['dashboard', 'record only'] as const)
+    for (const noSale of [false, true])
+      it(`5000 refunded in the dashboard and recorded on the order page (${first} first${noSale ? ', sale booked later by the hourly repair' : ''}): one receipt, one entry`, async () => {
+        const f = await seed({ provider: 'paymob', noSale });
+        const webhook = () =>
+          f.op('paymentWebhook', {
+            input: {
+              provider: 'paymob',
+              eventId: 'ev-1',
+              providerRef: 'tx1',
+              kind: 'refund',
+              status: 'completed',
+              amount: 5000,
+              refund: { refundId: 'dash_1', status: 'completed', amount: 5000 },
+              rawPayload: {},
+            },
+            confirmed: { kind: 'refund', status: 'SUCCESS' },
+          });
+        if (first === 'dashboard') {
+          await webhook();
+          expect(await f.docs()).toEqual([]);
+        }
+        const r = await f.finishReturn(['a'], 'manual');
+        await f.returnEvent(r);
+        if (first === 'record only') await webhook();
+        expect((await f.q('SELECT refunded_amount AS n FROM payments'))[0].n).toBe(5000);
+        if (noSale) {
+          const window = { paidAfterMs: now - 7_200_000, paidBeforeMs: now + 1 };
+          expect((await f.op('journalRepairSales', window)).repaired).toHaveLength(1);
+        }
+        await webhook();
+        await f.returnEvent(r);
+        expect((await f.docs()).map(d => [d.ref, d.total])).toEqual([[r.returnId, 5000]]);
+        expect(
+          await f.q(
+            `SELECT source_id AS id FROM journal_entries WHERE source_id LIKE '%:partial:%' AND source_id NOT LIKE '%:cogs'`
+          )
+        ).toEqual([{ id: `${f.oid}:partial:${r.returnId}` }]);
+        expect(await f.cash()).toBe(SALE - 5000);
+        await f.balanced();
       });
-    const first = await webhook();
-    expect(first.partialRefund).toEqual({ refundId: 'dash_1', amount: 4000 });
-    expect((await f.docs()).map(d => [d.ref, d.total])).toEqual([['refund:dash_1', 4000]]);
-    expect((await webhook()).partialRefund).toBeUndefined();
-    await f.amountEvent('dash_1', 4000); // what recordRefundOutsideReturn sends
-    const r = await f.finishReturn(['a', 'b'], 'cash');
-    await f.returnEvent(r);
-    expect((await f.docs()).map(d => d.total)).toEqual([4000, 12000]);
-    expect(await f.refunded()).toBe(16000);
-    expect(await f.cash()).toBe(2000);
-    await f.balanced();
-  });
+
+  for (const confirmed of ['after the answer', 'before the answer'] as const)
+    it(`lost sale entry, two refunds of 3000: the one sent from the admin (webhook ${confirmed}) is replayed once, the dashboard one is not`, async () => {
+      const f = await seed({ provider: 'paymob', noSale: true });
+      const webhook = (refundId: string) =>
+        f.op('paymentWebhook', {
+          input: {
+            provider: 'paymob',
+            eventId: `ev-${refundId}`,
+            providerRef: 'tx1',
+            kind: 'refund',
+            status: 'completed',
+            amount: 3000,
+            refund: { refundId, status: 'completed', amount: 3000 },
+            rawPayload: {},
+          },
+          confirmed: { kind: 'refund', status: 'SUCCESS' },
+        });
+      const claim = await f.op('refundBegin', { paymentId: 'pay1', amount: 3000 });
+      if (confirmed === 'before the answer') await webhook('re_7');
+      await f.op('refundComplete', { claimId: claim.claimId, refundId: 're_7' });
+      if (confirmed === 'after the answer') await webhook('re_7');
+      await webhook('dash_7');
+      // both are recorded on the order with the same amount: only where they came from tells them apart
+      expect(
+        await f.q(
+          `SELECT json_extract(metadata, '$.refundKey') AS k, json_extract(metadata, '$.amount') AS n FROM order_events
+            WHERE to_status = 'partial_refund_recorded' ORDER BY k`
+        )
+      ).toEqual([
+        { k: 'dash_7', n: 3000 },
+        { k: 're_7', n: 3000 },
+      ]);
+      const repair = () =>
+        f.op('journalRepairSales', { paidAfterMs: now - 7_200_000, paidBeforeMs: now + 1 });
+      expect((await repair()).repaired).toHaveLength(1);
+      await repair();
+      await f.amountEvent('re_7', 3000);
+      expect(
+        await f.q(`SELECT source_id AS id FROM journal_entries WHERE source_id LIKE '%:partial:%'`)
+      ).toEqual([{ id: `${f.oid}:partial:refund:re_7` }]);
+      expect(await f.cash()).toBe(SALE - 3000);
+      await f.balanced();
+    });
 
   for (const booked of [0, 2000])
     it(`every line returned to the card (${booked} already booked by hand): the return and its receipt state what the card got`, async () => {

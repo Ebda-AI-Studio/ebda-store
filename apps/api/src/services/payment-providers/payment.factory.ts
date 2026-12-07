@@ -2951,15 +2951,6 @@ export class PaymentService {
     if (r.postCommit.includes('order_reversed'))
       // the money steps ran in the DO section (idempotent); the fan-out sends the GL reversal and the notifications
       await OrderService.applyRefundEffects(storeId, r.orderId);
-    if (r.partialRefund)
-      // a partial refund made in the provider's dashboard: the same event an in-band partial sends (books entry, keyed on the
-      // provider's refund id; its document is already issued in the DO section)
-      await OrderService.recordRefundOutsideReturn(
-        storeId,
-        r.orderId,
-        { providerRefundId: r.partialRefund.refundId, amount: r.partialRefund.amount },
-        { sendNow: true }
-      );
   }
 
   /**
