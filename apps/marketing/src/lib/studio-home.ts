@@ -29,6 +29,26 @@ export interface StudioHome {
     steps: [string, string][];
     /** Under the two product visuals: they use example names and numbers. */
     example: string;
+    /** The hero storefront: an example store on a phone (drawn in HTML, never a screenshot). */
+    storefront: {
+      label: string;
+      product: string;
+      order: string;
+      pay: string;
+      caption: string;
+    };
+    /** What the customer sees after ordering and choosing InstaPay (the same example order as the receipt). */
+    pay: {
+      label: string;
+      who: string;
+      title: string;
+      amount: string;
+      order: string;
+      hint: string;
+      action: string;
+    };
+    /** What the merchant sees for that same order. */
+    receiptWho: string;
     receipt: {
       label: string;
       title: string;
@@ -101,11 +121,28 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       steps: [
         ['ضفت منتجك بسعره وصوره', 'المنتج'],
         ['عميلك فتح متجرك وطلب', 'الطلب'],
-        ['دفع عند الاستلام، أو رفع إيصال إنستاباي', 'الدفع'],
-        ['إنت راجعت الطلب وأكدته', 'التأكيد'],
+        ['دفع بإنستاباي ورفع صورة الإيصال', 'الدفع'],
+        ['إنت راجعت الإيصال وأكدت الدفع', 'التأكيد'],
         ['شحنت الطلب', 'الشحن'],
       ],
-      example: 'الاتنين تحت مثال توضيحي من جوه المنتج، بأسماء وأرقام تجريبية.',
+      example: 'نفس الطلب في الشاشتين تحت. مثال توضيحي من جوه المنتج، بأسماء وأرقام تجريبية.',
+      storefront: {
+        label: 'مثال: متجر على الموبايل',
+        product: 'دبل دهب',
+        order: 'اطلب دلوقتي',
+        pay: 'الدفع عند الاستلام أو إنستاباي',
+        caption: 'مثال توضيحي لشكل متجر على الموبايل.',
+      },
+      pay: {
+        label: 'مثال: شاشة الدفع بإنستاباي عند العميل',
+        who: 'اللي عميلك بيشوفه',
+        title: 'الدفع بإنستاباي',
+        amount: 'المبلغ المطلوب',
+        order: 'رقم الطلب',
+        hint: 'حوّل المبلغ بالظبط، وبعدين ارفع صورة الإيصال.',
+        action: 'ارفع صورة الإيصال',
+      },
+      receiptWho: 'اللي إنت بتشوفه',
       receipt: {
         label: 'مثال: إيصال إنستاباي رفعه العميل',
         title: 'إيصال إنستاباي',
@@ -184,11 +221,29 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       steps: [
         ['You added your product with its price and photos', 'Product'],
         ['Your customer opened your store and ordered', 'Order'],
-        ['Cash on delivery, or an uploaded InstaPay receipt', 'Payment'],
-        ['You reviewed the order and confirmed it', 'Confirmation'],
+        ['They paid by InstaPay and uploaded the receipt photo', 'Payment'],
+        ['You reviewed the receipt and confirmed the payment', 'Confirmation'],
         ['You shipped the order', 'Shipping'],
       ],
-      example: 'The two below are examples from inside the product, with sample names and numbers.',
+      example:
+        'The same order on both screens below. An example from inside the product, with sample names and numbers.',
+      storefront: {
+        label: 'Example: a store on a phone',
+        product: 'Gold bands',
+        order: 'Order now',
+        pay: 'Cash on delivery or InstaPay',
+        caption: 'An illustrative example of a store on a phone.',
+      },
+      pay: {
+        label: 'Example: the InstaPay payment screen your customer sees',
+        who: 'What your customer sees',
+        title: 'Pay by InstaPay',
+        amount: 'Amount to pay',
+        order: 'Order number',
+        hint: 'Transfer the exact amount, then upload a photo of the receipt.',
+        action: 'Upload receipt photo',
+      },
+      receiptWho: 'What you see',
       receipt: {
         label: 'Example: an InstaPay receipt a customer uploaded',
         title: 'InstaPay receipt',

@@ -44,7 +44,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-/* the receipt the merchant sees: one hairline panel, same caption pattern as the WhatsApp phone beside it */
+/* the two ends of the example order: one hairline panel each, a small "who sees this" label above, a caption below */
 .rc-visual {
   margin: 0;
   display: grid;
@@ -52,7 +52,14 @@
   justify-items: center;
   inline-size: 100%;
 }
-.rc-visual figcaption {
+.rc-who {
+  inline-size: min(100%, 340px);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.rc-caption {
+  margin: 0;
   max-width: 34ch;
   text-align: center;
 }
@@ -169,13 +176,193 @@
   min-height: var(--tap);
   color: var(--fg);
 }
-/* the phone is a smaller instance here: the message is the point, not the frame */
-.sh-proof .wa-phone {
-  --w: min(230px, 62vw);
-}
 .sh-facts + .actions {
   margin-top: var(--space-5);
 }
 .sh-soon-name {
   font-weight: inherit;
+}
+
+/* quiet variant of the panel's action (the customer's upload; the merchant's confirm stays gold) */
+.rc-hint {
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  color: var(--muted);
+}
+.rc-action-quiet span {
+  background: none;
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+}
+
+/* ---------- hero storefront: an example store on a phone-shaped hairline frame, built in HTML (no bezel, no screenshot) ---------- */
+.sv {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+.sv figcaption {
+  text-align: center;
+}
+.sv-phone {
+  inline-size: min(100%, 250px);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 28px;
+  overflow: hidden;
+}
+.sv-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.sv-pic {
+  display: grid;
+  place-items: center;
+  margin: var(--space-3);
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-md);
+  background: var(--raise);
+  color: var(--accent-text);
+}
+.sv-pic svg {
+  inline-size: 56%;
+  block-size: auto;
+}
+.sv-info {
+  padding: 0 var(--space-4) var(--space-4);
+}
+.sv-info p {
+  margin: 0;
+}
+.sv-name {
+  font-weight: 600;
+}
+.sv-price {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  margin-bottom: var(--space-3) !important;
+}
+.sv-btn span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--gold);
+  color: var(--night);
+  font-weight: 600;
+}
+.sv-pay {
+  margin-top: var(--space-2) !important;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  text-align: center;
+}
+/* the hero: copy on the start side, the store on the other; on a phone the store sits right under the button and facts */
+.sh-hero-in {
+  align-items: center;
+}
+@media (min-width: 900px) {
+  .sh-hero-in {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  }
+  .sh-head {
+    display: block;
+  }
+  .studio-home h1 {
+    max-width: 14em;
+  }
+  .sh-lead,
+  .sh-actions,
+  .sh-facts-strip {
+    max-width: 38rem;
+  }
+  .sv-phone {
+    inline-size: 280px;
+  }
+}
+
+/* ---------- boxless journey (DESIGN-V22-1): text + status dot on a gold line, no card borders; compact on a phone ---------- */
+.jr-plain {
+  gap: 0;
+}
+.jr-plain > li {
+  display: grid;
+  grid-template-columns: 12px 1fr;
+  column-gap: var(--space-4);
+  padding: 0 0 var(--space-4);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-weight: 600;
+}
+.jr-plain svg,
+.jr-plain .jr-line {
+  display: none;
+}
+.jr-plain > li > span {
+  grid-column: 2;
+}
+.jr-plain [data-state] {
+  order: -1;
+  font-weight: 500;
+}
+.jr-plain > li::before,
+.jr-plain > li::after {
+  inset: auto;
+  border: 0;
+  animation: none;
+  opacity: 1;
+}
+.jr-plain > li::before {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  position: static;
+  align-self: start;
+  margin-top: 0.55em;
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 50%;
+  background: var(--accent-text);
+}
+.jr-plain > li::after {
+  position: absolute;
+  inset-inline-start: 5px;
+  inset-block: calc(0.55em + 16px) 4px;
+  inline-size: 2px;
+  background: var(--gold);
+}
+.jr-plain > li:last-child::after {
+  display: none;
+}
+@media (min-width: 760px) {
+  .jr-plain {
+    gap: var(--space-5);
+  }
+  .jr-plain > li {
+    display: block;
+    padding: 28px 0 0;
+  }
+  .jr-plain > li::before {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    margin: 0;
+  }
+  .jr-plain > li::after {
+    inset-block: 5px auto;
+    inset-inline: 18px calc(var(--space-5) * -1);
+    inline-size: auto;
+    block-size: 2px;
+  }
+  .jr-plain [data-state] {
+    display: block;
+    margin-bottom: 4px;
+  }
 }

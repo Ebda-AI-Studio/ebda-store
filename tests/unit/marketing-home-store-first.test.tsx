@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioHomePage } from '../../apps/marketing/src/components/StudioHome';
 import { PLANS } from '../../apps/marketing/src/lib/plans';
+import { EXAMPLE_ORDER } from '../../apps/marketing/src/lib/example-order';
+import { STUDIO_HOME } from '../../apps/marketing/src/lib/studio-home';
 import { FACTS } from '../../packages/shared/src/foundation/facts';
 import { BRAND, officeInfo } from '../../packages/shared/src/brand';
 
@@ -49,13 +51,27 @@ describe('studio home: Store first', () => {
     });
     it(`${l}: the example is built from product parts, labelled as an example, no demo-store screenshot, no invented timings`, () => {
       const how = section(main, 'how');
-      expect(how).toContain('class="jr"');
-      expect(how).toContain('wa-bubble');
-      expect(how).toContain('class="rc"');
+      expect(how).toContain('class="jr jr-plain"');
+      expect((how.match(/class="rc"/g) ?? []).length).toBe(2);
       expect(text(how)).toMatch(l === 'ar' ? /مثال/ : /example/i);
       expect(how).not.toMatch(/<img/);
       expect(main).not.toMatch(/\/devices\/|\/looks\//);
       expect(main).not.toMatch(/\b0\d:\d\d\b/);
+    });
+    it(`${l}: the hero SHOWS a store (HTML, labelled example) and one order runs through every visual`, () => {
+      const hero = main.slice(0, main.indexOf('id="how"'));
+      expect(hero).toContain('class="sv"');
+      expect(hero).toContain(EXAMPLE_ORDER.money(l));
+      expect(hero).toContain(STUDIO_HOME[l].how.storefront.order);
+      expect(hero).toContain(STUDIO_HOME[l].how.storefront.caption);
+      expect(hero).not.toMatch(/<img/);
+      // the same amount and order number on the customer's screen and the merchant's receipt
+      const how = section(main, 'how');
+      expect(how.split(EXAMPLE_ORDER.money(l)).length - 1).toBe(2);
+      expect((how.match(/#1042/g) ?? []).length).toBe(2);
+      // one order, paid one way: no cash-on-delivery message, no "reply yes" line
+      expect(text(how)).not.toMatch(/نعم|reply yes|cash-on-delivery order/i);
+      expect(how).not.toContain('wa-bubble');
     });
     it(`${l}: InstaPay is read by the AI and confirmed by the merchant, never "confirmed" by the AI`, () => {
       const t = text(main);

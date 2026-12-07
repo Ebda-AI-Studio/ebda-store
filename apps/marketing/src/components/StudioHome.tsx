@@ -12,9 +12,9 @@ import { AiAtWork } from './AiAtWork';
 import { Journey } from './Journey';
 import { studioJourney } from '../lib/studio-journey';
 import { JsonLd } from './JsonLd';
-import { ReceiptVisual } from './ReceiptVisual';
+import { PayVisual, ReceiptVisual } from './ReceiptVisual';
 import { SiteLink } from './SiteLink';
-import { WaChatVisual } from './WaChatVisual';
+import { StoreVisual } from './StoreVisual';
 import { WhatsApp } from './WhatsApp';
 
 /**
@@ -66,6 +66,7 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                 ))}
               </dl>
             </header>
+            <StoreVisual locale={locale} />
           </div>
         </section>
 
@@ -76,11 +77,11 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
             </h2>
             <p className="sh-how-lead">{c.how.lead}</p>
             <div className="sh-journey">
-              <Journey {...studioJourney(locale)} />
+              <Journey {...studioJourney(locale)} plain />
             </div>
             <p className="muted small sh-example">{c.how.example}</p>
             <div className="sh-proof">
-              <WaChatVisual locale={locale} />
+              <PayVisual locale={locale} />
               <ReceiptVisual locale={locale} />
             </div>
             <p className="actions">
