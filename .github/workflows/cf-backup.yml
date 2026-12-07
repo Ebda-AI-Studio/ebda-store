@@ -59,7 +59,7 @@ jobs:
   notify-failure:
     name: Notify on backup failure
     needs: [backup]
-    if: always() && needs.backup.result == 'failure'
+    if: always() && (needs.backup.result == 'failure' || needs.backup.result == 'cancelled')
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     timeout-minutes: 2
     # Environment secrets are only visible to a job that names the environment: without this line the alert saw no
