@@ -100,7 +100,7 @@ export function CategoryRail({
                       )}
                     </span>
                     {c.image && (
-                      <span className="line-clamp-2 text-center text-sm font-medium leading-snug text-foreground">
+                      <span className="line-clamp-2 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] text-center text-sm font-medium leading-snug text-foreground">
                         {name}
                       </span>
                     )}

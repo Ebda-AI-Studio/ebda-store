@@ -76,6 +76,28 @@ describe('orders list deep link', () => {
     const headers = call?.[1];
     expect(JSON.stringify(headers ?? '')).toContain('EB-1234');
   });
+  it('?status=pending (the dashboard "New orders" tile) opens on that tab and the first request filters', async () => {
+    location.search = '?status=pending';
+    render(
+      <ToastProvider>
+        <OrdersPage />
+      </ToastProvider>
+    );
+    await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+    const call = api.apiGet.mock.calls.find(c => String(c[0]).includes('/orders'));
+    expect(String(call?.[0])).toContain('status=pending');
+  });
+  it('an unknown ?status= value is ignored (all orders)', async () => {
+    location.search = '?status=bogus';
+    render(
+      <ToastProvider>
+        <OrdersPage />
+      </ToastProvider>
+    );
+    await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+    const call = api.apiGet.mock.calls.find(c => String(c[0]).includes('/orders'));
+    expect(String(call?.[0])).not.toContain('status=');
+  });
   it('no ?search= leaves the list unfiltered', async () => {
     location.search = '';
     render(

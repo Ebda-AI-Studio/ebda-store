@@ -145,12 +145,12 @@ export function CategoryTiles({
                       )}
                       {overlay && c.image && (
                         <span className="absolute inset-x-0 bottom-0 bg-background px-3 py-2 text-sm font-medium leading-snug text-foreground">
-                          {name}
+                          <span className="line-clamp-2 text-balance pb-[0.15em]">{name}</span>
                         </span>
                       )}
                     </span>
                     {!overlay && c.image && (
-                      <span className="line-clamp-2 text-sm font-medium leading-snug text-foreground">
+                      <span className="line-clamp-2 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] text-sm font-medium leading-snug text-foreground">
                         {name}
                       </span>
                     )}
