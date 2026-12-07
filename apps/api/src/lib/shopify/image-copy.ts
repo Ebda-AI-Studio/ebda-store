@@ -22,7 +22,11 @@ type ImageCopyFailure =
   | 'IMAGE_STORE_FAILED';
 
 export class ImageCopyError extends Error {
-  constructor(readonly code: ImageCopyFailure) {
+  /** `bytesRead`: what this attempt pulled over the network, whatever the outcome (the caller charges it to the job's byte budget). */
+  constructor(
+    readonly code: ImageCopyFailure,
+    readonly bytesRead = 0
+  ) {
     super(code);
   }
 }
@@ -47,35 +51,37 @@ export async function copyImageToStore(
     throw new ImageCopyError('IMAGE_QUOTA');
   }
   let buf: Buffer;
+  const cap = Math.min(
+    IMAGE_UPLOAD_MAX_BYTES,
+    Math.max(1, opts.maxBytes ?? IMAGE_UPLOAD_MAX_BYTES)
+  );
   try {
     const r = await safeFetchBounded(
       src,
       {
-        maxBytes: Math.min(
-          IMAGE_UPLOAD_MAX_BYTES,
-          Math.max(1, opts.maxBytes ?? IMAGE_UPLOAD_MAX_BYTES)
-        ),
+        maxBytes: cap,
         timeoutMs: 15_000,
       },
       { headers: { 'user-agent': IMPORTER_USER_AGENT, accept: 'image/*' } }
     );
-    if (r.status < 200 || r.status >= 300) throw new ImageCopyError('IMAGE_FETCH_FAILED');
+    if (r.status < 200 || r.status >= 300)
+      throw new ImageCopyError('IMAGE_FETCH_FAILED', r.body.byteLength);
     buf = Buffer.from(r.body);
   } catch (err) {
     if (err instanceof ImageCopyError) throw err;
     if (err instanceof FetchLimitError && err.code === 'BODY_TOO_LARGE') {
-      throw new ImageCopyError('IMAGE_TOO_LARGE');
+      throw new ImageCopyError('IMAGE_TOO_LARGE', cap);
     }
     throw new ImageCopyError('IMAGE_FETCH_FAILED');
   }
   const kind = sniffImage(buf);
-  if (!kind) throw new ImageCopyError('IMAGE_NOT_AN_IMAGE');
+  if (!kind) throw new ImageCopyError('IMAGE_NOT_AN_IMAGE', buf.length);
 
   let reservation: Awaited<ReturnType<typeof assertStorageRoom>>;
   try {
     reservation = await assertStorageRoom(storeId, buf.length);
   } catch {
-    throw new ImageCopyError('IMAGE_QUOTA');
+    throw new ImageCopyError('IMAGE_QUOTA', buf.length);
   }
   try {
     const stored = await enforceMaxDimensions(buf);
@@ -93,12 +99,12 @@ export async function copyImageToStore(
     return {
       url: uploaded.url,
       key: uploaded.key,
-      bytes: uploaded.size,
+      bytes: buf.length,
       sha256: createHash('sha256').update(buf).digest('hex'),
     };
   } catch (err) {
     reservation.release();
     if (err instanceof ImageCopyError) throw err;
-    throw new ImageCopyError('IMAGE_STORE_FAILED');
+    throw new ImageCopyError('IMAGE_STORE_FAILED', buf.length);
   }
 }

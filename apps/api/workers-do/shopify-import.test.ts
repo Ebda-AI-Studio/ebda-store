@@ -582,24 +582,51 @@ describe('review fixes on workerd', () => {
     await liveStore(S);
     shop = newShop({ pages: { 1: [flat(1)] } });
     const jobId = await start(S);
-    // anything that touches the product row after the insert fails once, like a lost reply
-    await sql(S, 'CREATE TABLE crash_flag (armed INTEGER)');
-    await sql(S, 'INSERT INTO crash_flag VALUES (1)');
-    await sql(
-      S,
-      `CREATE TRIGGER lost_reply BEFORE UPDATE ON products WHEN (SELECT armed FROM crash_flag) = 1
-       BEGIN SELECT RAISE(ABORT, 'lost reply'); END`
-    );
-    await runAll(S, jobId);
+    // The REAL fault: the store's database executes the product insert and the reply is lost on the way back (the Durable Object
+    // stub's mutate runs, then throws once). Nothing is mocked in the service: the retry-free path must clean up by itself.
+    let hits = 0;
+    const lossy = new Proxy(e as unknown as CfBindings, {
+      get(t, k) {
+        if (k !== 'STORE_DO') return (t as never as Record<string | symbol, unknown>)[k];
+        return {
+          idFromName: (n: string) => e.STORE_DO.idFromName(n),
+          get: (id: DurableObjectId) =>
+            new Proxy(e.STORE_DO.get(id), {
+              get(stub, kk) {
+                if (kk !== 'mutate') return (stub as never as Record<string | symbol, unknown>)[kk];
+                return async (...a: unknown[]) => {
+                  const r = await (
+                    stub as never as { mutate: (...x: unknown[]) => Promise<unknown> }
+                  ).mutate(...a);
+                  const text = JSON.stringify(a[1]);
+                  if (
+                    hits === 0 &&
+                    text.includes('"model":"Product"') &&
+                    text.includes('"op":"create"')
+                  ) {
+                    hits++;
+                    throw new Error('reply lost');
+                  }
+                  return r;
+                };
+              },
+            }),
+        };
+      },
+    });
+    setCfBindings(lossy);
+    try {
+      await runAll(S, jobId);
+    } finally {
+      setCfBindings(e as unknown as CfBindings);
+    }
+    // PROOF THE FAULT FIRED: the create failed, so the insert had committed and its reply never came back
+    expect(hits).toBe(1);
     expect(
-      await one(
-        S,
-        'SELECT COUNT(*) n FROM products WHERE id NOT IN (SELECT entity_id FROM shopify_import_items WHERE entity_id IS NOT NULL)'
-      )
-    ).toBe(0);
-    expect(await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'product'")).toBe(
-      1
-    );
+      await sql(S, "SELECT status, reason_code FROM shopify_import_items WHERE kind = 'product'")
+    ).toEqual([{ status: 'failed', reason_code: 'CREATE_FAILED' }]);
+    // ... and the draft that insert left behind was removed by its id: no product exists at all
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(0);
   });
 
   it('at most 500 products per import, with a clear job message', async () => {
@@ -707,5 +734,41 @@ describe('review fixes on workerd', () => {
       "SELECT r2_keys FROM shopify_import_items WHERE kind = 'product' AND status = 'created'"
     );
     expect(keysOnClaims.every(r => (JSON.parse(r.r2_keys) as string[]).length === 2)).toBe(true);
+  });
+
+  it('the byte budget is charged for every byte READ, on success and on every failure (not an image, non-2xx, svg)', async () => {
+    const S = U(9);
+    await liveStore(S);
+    shop = newShop({
+      images: { '/p1-1.png': 'html', '/p1-2.png': 404, '/p1-3.png': 'svg' },
+      pages: { 1: [flat(1, { images: [img(1, 1), img(1, 2), img(1, 3), img(1, 4)] })] },
+    });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    const html = new TextEncoder().encode('<html>not an image</html>').length;
+    const nf = new TextEncoder().encode('nf').length;
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>').length;
+    const png = 70; // the 1x1 PNG of this file
+    const cursor = JSON.parse(
+      (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+    ) as { bytes: number };
+    expect(cursor.bytes).toBe(html + nf + svg + png);
+  });
+
+  it('invalid source entries are stored with a short digit id or a position, never raw feed text, bounded per job', async () => {
+    const S = U(10);
+    await liveStore(S);
+    const bad = (page: number, n: number) => ({ id: `evil-${'x'.repeat(200)}-${page}-${n}` });
+    const pageOf = (page: number) => Array.from({ length: 60 }, (_, n) => bad(page, n));
+    shop = newShop({ pages: { 1: [flat(1), ...pageOf(1)], 2: pageOf(2), 3: pageOf(3) } });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    const rows = await sql<{ source_id: string; source_handle: string | null }>(
+      S,
+      "SELECT source_id, source_handle FROM shopify_import_items WHERE reason_code = 'SOURCE_INVALID'"
+    );
+    expect(rows.length).toBe(100); // 50 + 50 per page, the job cap stops the third
+    expect(rows.every(r => /^(\d{1,20}|bad-\d+-\d+)$/.test(r.source_id))).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain('evil');
   });
 });

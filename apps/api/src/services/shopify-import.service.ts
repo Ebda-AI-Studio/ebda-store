@@ -27,6 +27,7 @@ import {
 } from '../lib/shopify/client';
 import { mapProduct, type MappedProduct } from '../lib/shopify/mappers';
 import { copyImageToStore, ImageCopyError } from '../lib/shopify/image-copy';
+import { IMAGE_UPLOAD_MAX_BYTES } from '@ebda/shared';
 import { StorageService } from './storage.service';
 import { deleteR2ObjectIfOrphan } from './r2-cleanup.service';
 import { assertBarcodeAvailable, parseBarcodeOrThrow } from './barcode.service';
@@ -50,6 +51,8 @@ const JOB_BYTE_BUDGET = 1024 * 1024 * 1024;
 export const REQUESTS_PER_INSTANCE = 6000;
 /** Invalid source rows written as skipped items per page: a hostile feed cannot fill the table. */
 const MAX_INVALID_ROWS_WRITTEN = 50;
+/** ... and in total for one job. */
+const MAX_INVALID_ROWS_PER_JOB = 100;
 const MAX_CONSECUTIVE_SOURCE_FAILURES = 3;
 const MAX_RATE_LIMIT_PAUSES = 5;
 const IMAGE_CONCURRENCY = 3;
@@ -63,6 +66,8 @@ type Cursor = {
   n?: number;
   bytes?: number;
   reqs?: number;
+  /** invalid source entries written as skipped rows so far */
+  inv?: number;
 };
 const START_CURSOR: Cursor = { page: 1, offset: 0, fails: 0, pauses: 0, n: 0, bytes: 0, reqs: 0 };
 
@@ -443,11 +448,14 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
 
   // Invalid entries of this page that carry an id become one skipped row each (first visit of the page only), at most
   // MAX_INVALID_ROWS_WRITTEN per page: a hostile feed cannot fill the table.
+  const next0: Cursor = { ...cursor };
   if (cursor.offset === 0) {
-    for (const bad of page.data.invalid.slice(0, MAX_INVALID_ROWS_WRITTEN)) {
-      if (!bad.id) continue;
+    for (const [n, bad] of page.data.invalid.slice(0, MAX_INVALID_ROWS_WRITTEN).entries()) {
+      // a cap per JOB as well as per page, and the stored id is only ever a short digit id or a position, never raw feed text
+      if ((next0.inv ?? 0) >= MAX_INVALID_ROWS_PER_JOB) break;
+      next0.inv = (next0.inv ?? 0) + 1;
       await writeItem(storeId, job, {
-        sourceId: bad.id,
+        sourceId: bad.id && /^\d{1,20}$/.test(bad.id) ? bad.id : `bad-${cursor.page}-${n}`,
         status: 'skipped',
         reasonCode: 'SOURCE_INVALID',
         title: null,
@@ -457,7 +465,7 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
   }
 
   const slice = page.data.items.slice(cursor.offset, cursor.offset + CHUNK_PRODUCTS);
-  let next: Cursor = { ...cursor, fails: 0, pauses: 0, n: cursor.n ?? 0 };
+  let next: Cursor = { ...next0, fails: 0, pauses: 0, n: cursor.n ?? 0 };
   next.reqs = (next.reqs ?? 0) + 1; // the page fetch
   for (const raw of slice) {
     // The store must still be open and the job still running between products (a closed store stops the run).
@@ -579,8 +587,8 @@ function itemData(
     storeId,
     sourceShopId: job.sourceShopId,
     kind: v.kind,
-    sourceId: a.sourceId,
-    sourceHandle: a.handle,
+    sourceId: a.sourceId.slice(0, 64),
+    sourceHandle: a.handle ? a.handle.slice(0, 255) : null,
     title: a.title ? a.title.slice(0, 300) : null,
     status: v.status,
     reasonCode: v.reasonCode,
@@ -892,19 +900,31 @@ async function importOneProduct(
     }
     await Promise.all(
       group.map(async (imgSrc, j) => {
+        // RESERVE the per-image maximum before the fetch starts (the three of a group run at once), then return what was not
+        // read: the budget is charged for every byte pulled over the network, whatever the outcome.
+        const reserved = Math.min(IMAGE_UPLOAD_MAX_BYTES, bytesLeft);
+        if (reserved <= 0) {
+          failedImages.push({ n: i + j + 1, code: 'IMAGE_BUDGET' });
+          return;
+        }
+        bytesLeft -= reserved;
         out.reqs += 2;
+        let read = 0;
         try {
-          const c = await copyImageToStore(storeId, imgSrc, { maxBytes: bytesLeft });
+          const c = await copyImageToStore(storeId, imgSrc, { maxBytes: reserved });
+          read = c.bytes;
           copied.set(imgSrc, { url: c.url, key: c.key });
           keys.push(c.key);
-          out.bytes += c.bytes;
-          bytesLeft -= c.bytes;
           await updateClaim(storeId, job.id, raw.id, { r2Keys: [...keys] });
         } catch (err) {
           const code = err instanceof ImageCopyError ? err.code : 'IMAGE_FETCH_FAILED';
+          if (err instanceof ImageCopyError) read = err.bytesRead;
           if (code === 'IMAGE_QUOTA') quotaFull = true;
           if (!(err instanceof ImageCopyError)) logger.warn({ err }, '[shopify-import] image copy');
           failedImages.push({ n: i + j + 1, code });
+        } finally {
+          out.bytes += read;
+          bytesLeft += reserved - read;
         }
       })
     );
