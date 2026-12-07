@@ -57,16 +57,17 @@ type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === 'object' ? (v as Rec) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const CAIRO_DAY = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Africa/Cairo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
+let cairoFormat: Intl.DateTimeFormat | undefined;
 /** The store's calendar day (Africa/Cairo, with its summer time) of an instant, as YYYY-MM-DD. A UTC slice is the wrong day for 00:00-03:00 in Cairo. */
 // pq-allow(unused-export): asserted by tests/unit/assistant-read-shape.test.ts
 export function cairoDay(v: Date | string): string {
-  return CAIRO_DAY.format(typeof v === 'string' ? new Date(v) : v);
+  cairoFormat ??= new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }); // built on first use: nothing runs at Worker start-up
+  return cairoFormat.format(typeof v === 'string' ? new Date(v) : v);
 }
 const day = (v: unknown): string | null => {
   if (v instanceof Date) return cairoDay(v);

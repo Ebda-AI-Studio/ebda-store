@@ -592,6 +592,7 @@ describe('the failure sentence follows the question, not the admin UI language (
     const res = await turn(A, { text: 'how do I add a product?', locale: 'ar' });
     expect(said(res)).toContain('I could not');
     expect(said(res)).not.toMatch(/[\u0600-\u06FF]/);
+    expect(res.body.data.status).toBe('limited'); // a failed answer is recorded as failed, not as answered
   });
 
   it('a message with no letters says nothing about the language: the UI language stands', () => {

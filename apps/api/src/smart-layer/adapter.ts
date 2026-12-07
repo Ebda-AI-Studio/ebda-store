@@ -68,6 +68,8 @@ export type StoreAdapterDeps = {
   quota?: Parameters<typeof storeQuota>[1];
   controls?: Parameters<typeof storeControls>[1];
   checkRef?: (storeId: string, r: RefCheck) => Promise<boolean>;
+  /** The guard gave the plain "could not answer" sentence this turn (the route records the turn as failed). */
+  onFallback?: () => void;
 };
 
 const egp = (minor: number | null): string => String(Math.round(minor ?? 0) / 100);
@@ -183,6 +185,7 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
           ].filter(c => registry.caps.get(c)?.appPaths.length);
         },
         capOfTool: name => tools.find(t => t.name === name)?.capabilityId,
+        onFallback: d.onFallback,
       }
     ),
     models: resolveModels(),

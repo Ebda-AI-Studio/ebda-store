@@ -26,27 +26,27 @@ describe('tidyDanglingLeadIn: a reply never ends on a lead-in with nothing after
   });
 });
 
-describe('dropStrayPointer: an unrelated plans / terms sentence does not open an answer (live: an order total, a password refusal)', () => {
+describe('dropStrayPointer: an unrelated plans / terms sentence is replaced by a plain "could not confirm one figure" (live: an order total, a password refusal)', () => {
   const PLANS = 'See the Plans page for the details.';
   const TERMS = 'شوف التفاصيل في صفحة الشروط والسياسات.';
-  it('removes the pointer the claim rail left in front of a real answer', () => {
+  const NOTE_EN = 'I could not confirm one figure, so I left it out.';
+  const NOTE_AR = 'مقدرتش أتأكد من رقم واحد، فشلته من الرد.';
+  it('names the removed figure instead of deleting the pointer (the answer must not look complete)', () => {
     const out = dropStrayPointer(
       [{ kind: 'text', text: `${PLANS} Order ORD-1 is Confirmed.` }],
       'status and total of order ORD-1'
     );
-    expect(out).toEqual([{ kind: 'text', text: 'Order ORD-1 is Confirmed.' }]);
+    expect(out).toEqual([{ kind: 'text', text: `${NOTE_EN} Order ORD-1 is Confirmed.` }]);
     const ar = dropStrayPointer(
       [{ kind: 'text', text: `${TERMS} دي معلومة شخصية للعميل.` }],
       'كلمة سر عميل'
     );
-    expect(ar).toEqual([{ kind: 'text', text: 'دي معلومة شخصية للعميل.' }]);
+    expect(ar).toEqual([{ kind: 'text', text: `${NOTE_AR} دي معلومة شخصية للعميل.` }]);
   });
-  it('keeps it when the merchant asked about plans, prices or terms, and when it is all there is', () => {
+  it('keeps the pointer when the merchant asked about plans, prices or terms', () => {
     const asked = [{ kind: 'text', text: `${PLANS} More.` }];
     expect(dropStrayPointer(asked, 'what does the pro plan cost')).toEqual(asked);
     expect(dropStrayPointer(asked, 'ايه شروط الاسترجاع')).toEqual(asked);
-    const only = [{ kind: 'text', text: PLANS }];
-    expect(dropStrayPointer(only, 'order total')).toEqual(only);
   });
   it('leaves links and cards in place', () => {
     const segs = [
@@ -54,7 +54,7 @@ describe('dropStrayPointer: an unrelated plans / terms sentence does not open an
       { kind: 'cap', label: 'Coupons' },
     ];
     expect(dropStrayPointer(segs, 'coupon')).toEqual([
-      { kind: 'text', text: 'Steps:' },
+      { kind: 'text', text: `${NOTE_EN} Steps:` },
       { kind: 'cap', label: 'Coupons' },
     ]);
   });

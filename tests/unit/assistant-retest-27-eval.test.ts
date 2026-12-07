@@ -84,7 +84,8 @@ vi.mock('@api/services/order.service', () => ({
       const o =
         storeId === '11111111-1111-4111-8111-111111111111' &&
         seed.orders.find(x => x.orderNumber === n);
-      if (!o) throw Object.assign(new Error('Order not found'), { status: 404 });
+      if (!o)
+        throw Object.assign(new Error('Order not found'), { statusCode: 404, code: 'NOT_FOUND' });
       return o;
     },
     list: async (storeId: string, opts: { search?: string }) => ({

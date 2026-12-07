@@ -230,6 +230,8 @@ type GuardLinks = {
   capsOfHelp?: (articleIds: string[]) => Promise<string[]>;
   /** The capability a tool belongs to (a chip for the screen of a tool this turn called is kept, never swapped in). */
   capOfTool?: (name: string) => string | undefined;
+  /** Called when the turn ends in the plain "could not answer" sentence, so the route can record the turn as failed (the engine sees a normal answer). */
+  onFallback?: () => void;
 };
 
 /**
@@ -316,7 +318,9 @@ const FALLBACK = {
  */
 // pq-allow(unused-export): asserted by tests/unit/assistant-ai-guard.test.ts
 export function fallbackReply(locale: 'ar' | 'en', inputs: Inputs, ...billed: unknown[]): unknown {
-  const id = offeredLinks(inputs).help[0];
+  // a turn that read the store's figures is not a "how do I" question: the first retrieved guide would be the wrong pointer
+  const read = msgsOf(inputs).some(m => m?.role === 'tool');
+  const id = read ? undefined : offeredLinks(inputs).help[0];
   const content = id ? FALLBACK.guide[locale](id) : FALLBACK.plain[locale];
   const base = failureReply(...billed) as { choices: Array<{ message: Record<string, unknown> }> };
   return { ...base, choices: [{ ...base.choices[0], message: { role: 'assistant', content } }] };
@@ -403,7 +407,37 @@ const FRANCO_EXTRA = new Set([
   'e3mel',
   'a3ml',
   'a3mel',
+  // round 2 (review of #1352): "bekam el tawseel le giza", "fen el orders", "hal fi talabat gdeda"
+  'bekam',
+  'bkam',
+  'bikam',
+  'tawseel',
+  'tawsil',
+  'tawsel',
+  'fen',
+  'hal',
+  'gdeda',
+  'gedida',
+  'gdid',
+  'shahn',
+  'eh',
+  'leh',
+  'delwa2t',
 ]);
+/**
+ * English function words: two of them in a message that has no Arabic letter mean English, whatever else it holds ("price of Dahab Sora ring" is
+ * English although "dahab" and "sora" are also Franco words). Content nouns are left out on purpose: "order" is in Franco questions too.
+ */
+const ENGLISH_WORDS = new Set([
+  'the', 'of', 'on', 'in', 'for', 'and', 'or', 'to', 'is', 'are', 'was', 'were', 'my', 'me', 'i', 'you', 'do', 'does', 'did', 'can', 'could',
+  'how', 'what', 'which', 'when', 'where', 'who', 'many', 'much', 'between', 'from', 'with', 'by', 'at', 'this', 'that', 'there', 'any', 'all',
+  'show', 'give', 'tell', 'list', 'have', 'has', 'a', 'an', 'it', 'be', 'not', 'if', 'about', 'last', 'next', 'today', 'yesterday',
+]); // prettier-ignore
+/** What the digit-for-letter rule must not read as Franco: ordinals ("2nd"), sizes ("2xl"), units ("5kg"), and the English short forms with a digit. */
+const NOT_FRANCO_TOKEN =
+  /\b(?:\d+(?:st|nd|rd|th|xl|xs|x|px|kg|g|mg|ml|l|cm|mm|m|gb|mb|k|pm|am|d|h|s)|[a-z]\d[a-z]|\d+[a-z]?\d*(?:xl|x))\b/gi;
+const englishWordCount = (text: string): number =>
+  (text.toLowerCase().match(/[a-z0-9']+/g) ?? []).filter(w => ENGLISH_WORDS.has(w)).length;
 /** Converter words that are also names or English (a bare "Ana" or "mesh") count once, every other Franco word or digit-letter token counts twice. */
 const FRANCO_AMBIGUOUS = new Set([
   'ana',
@@ -427,7 +461,12 @@ const FRANCO_AMBIGUOUS = new Set([
 export function isFranco(raw: string): boolean {
   if (hasArabic(raw)) return false;
   // An order number or code in capitals ("ORD-TPOI48-AF32F", "SUMMER10") is an id, not Franco (the digit-for-letter converter read "tpoi48" as Arabic).
-  const text = raw.replace(/\b(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)*\b/g, ' ');
+  let text = raw
+    .replace(/\b(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)*\b/g, ' ')
+    .replace(NOT_FRANCO_TOKEN, ' ');
+  if (englishWordCount(text) >= 2) return false;
+  // A capitalised word inside an English sentence is a name ("price of Dahab Sora ring"), not Franco.
+  if (englishWordCount(text) >= 1) text = text.replace(/(?<=\S\s+)[A-Z][a-z0-9]+/g, ' ');
   let score = 0;
   // A lower-case word with a digit standing for an Arabic letter inside it ("a3ml", "2olly", "sa3ed") is a Franco signal on its own (worth one; English
   // words do not have it, and an upper-case order number such as AF32F is never read this way).
@@ -448,7 +487,10 @@ export function isFranco(raw: string): boolean {
  */
 // pq-allow(unused-export): imported by routes/assistant.routes.ts
 export function questionLocale(text: string, uiLocale: 'ar' | 'en'): 'ar' | 'en' {
-  if (hasArabic(text) || isFranco(text)) return 'ar';
+  // An English question with an Arabic product name in it: mostly Latin letters and English function words stay English.
+  if (hasArabic(text))
+    return arabicShare(text).share < 0.5 && englishWordCount(text) >= 2 ? 'en' : 'ar';
+  if (isFranco(text)) return 'ar';
   return /\p{L}/u.test(text) ? 'en' : uiLocale;
 }
 
@@ -606,7 +648,9 @@ export function guardAssistantAi(
       // The engine's register step re-asks with the good answer + a nudge and keeps the first answer when this call comes back empty: so an empty
       // reply there stays empty (the sentence below would replace a good answer).
       const fail = (...billed: unknown[]): unknown =>
-        isRewriteCall(inputs) ? failureReply(...billed) : fallbackReply(locale, inputs, ...billed);
+        isRewriteCall(inputs)
+          ? failureReply(...billed)
+          : (links?.onFallback?.(), fallbackReply(locale, inputs, ...billed));
       const first = await callModel(
         model,
         withLanguage(withLanguage(inputs, LANG_RULE[locale]), LANG_RULE.style)

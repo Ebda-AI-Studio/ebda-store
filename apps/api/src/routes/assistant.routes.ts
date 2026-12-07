@@ -101,7 +101,8 @@ let release: Promise<string> | undefined;
 async function engineFor(
   req: Request,
   locale: 'ar' | 'en',
-  conversationId: string
+  conversationId: string,
+  onFallback?: () => void
 ): Promise<{ adapter: SmartLayerAdapter; ctx: SessionTurnCtx }> {
   const storeId = req.params.storeId!;
   const user = getAuthUser(req);
@@ -109,7 +110,7 @@ async function engineFor(
   await storeSmartLayer(storeId);
   // The registry is its own Worker module (not in worker.js): load it before the sync adapter reads it; a failed load is a 500, never an empty tool list.
   await loadStoreRegistry();
-  const adapter = storeAdapter({ storeId, locale, ...override });
+  const adapter = storeAdapter({ storeId, locale, onFallback, ...override });
   if (!contractChecked) {
     const problems = checkAdapterContract(adapter);
     if (problems.length) throw new Error(`assistant adapter contract: ${problems.join('; ')}`);
@@ -207,11 +208,15 @@ assistantRoutes.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = turnBody.parse(req.body);
+      let failed = false;
       const { adapter, ctx } = await engineFor(
         req,
         // The failure sentence follows the question, not the admin UI language (ASSISTANT-LANG-1).
         questionLocale(body.text, body.locale),
-        ownConversation(getAuthUser(req).userId, body.conversationId)
+        ownConversation(getAuthUser(req).userId, body.conversationId),
+        () => {
+          failed = true;
+        }
       );
       const approvals: ApprovalToken[] = [];
       // Where the time goes: the milliseconds each engine stage took (stage names and numbers only, never a message), one log line per turn.
@@ -238,6 +243,7 @@ assistantRoutes.post(
           event: 'assistant_turn_timing',
           stages: Object.fromEntries(stages.filter(([, ms]) => ms > 0)),
           totalMs: stages.reduce((n, [, ms]) => n + ms, 0),
+          ...(failed ? { outcome: 'failed' } : {}),
         },
         'assistant_turn_timing'
       );
@@ -246,7 +252,8 @@ assistantRoutes.post(
       res.json({
         success: true,
         data: {
-          status: r.status,
+          // an answer that is only the "could not answer" sentence is a failed turn, not an answered one
+          status: failed && r.status === 'answered' ? 'limited' : r.status,
           segments: tidyDanglingLeadIn(dropStrayPointer(r.segments, body.text)),
           previews: r.previews,
           turnId: r.turnId,
