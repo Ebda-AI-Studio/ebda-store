@@ -207,7 +207,7 @@ export function registerCartTools(server: McpServer, store: McpStore): void {
       },
     },
     async ({ items }, extra) => {
-      await takeAgentLinkQuota(store.id, agentContextFrom(extra).ip ?? 'unknown');
+      await takeAgentLinkQuota(store.id, agentContextFrom(extra).ip);
       const r = await mintAgentCheckoutLink(store.id, items);
       if (!r.ok)
         throw new AppError(

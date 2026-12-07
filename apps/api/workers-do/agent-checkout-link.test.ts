@@ -20,9 +20,12 @@ vi.mock('../src/services/feature.service', async orig => {
   return { ...real, FeatureService: stub, featureService: stub };
 });
 const counters = new Map<string, number>();
+const limiter = { up: true, fail: false };
 vi.mock('../src/services/redis.service', () => ({
   redis: {
+    isAvailable: () => limiter.up,
     incrementFixedWindow: async (k: string) => {
+      if (limiter.fail) throw new Error('redis down');
       counters.set(k, (counters.get(k) ?? 0) + 1);
       return counters.get(k)!;
     },
@@ -167,5 +170,42 @@ describe('agent checkout link on a real StoreDO', () => {
     for (let i = 0; i < LINK_CALLER_HOURLY_CAP; i++) await takeAgentLinkQuota(A, '1.2.3.4');
     await expect(takeAgentLinkQuota(A, '1.2.3.4')).rejects.toMatchObject({ code: 'RATE_LIMITED' });
     await takeAgentLinkQuota(A, '5.6.7.8');
+  });
+
+  it('a caller over its own limit does not spend the store allowance', async () => {
+    const key = `agent-link:s:${B}`;
+    counters.delete(key);
+    for (let i = 0; i < LINK_CALLER_HOURLY_CAP; i++) await takeAgentLinkQuota(B, '2.2.2.2');
+    const used = counters.get(key);
+    for (let i = 0; i < 10; i++)
+      await expect(takeAgentLinkQuota(B, '2.2.2.2')).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+      });
+    expect(counters.get(key)).toBe(used);
+  });
+
+  it('addresses in one IPv6 range share one allowance', async () => {
+    for (let i = 0; i < LINK_CALLER_HOURLY_CAP; i++)
+      await takeAgentLinkQuota(A, `2001:db8:1:2:${i}::1`);
+    await expect(takeAgentLinkQuota(A, '2001:db8:1:2:ffff::9')).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+    });
+  });
+
+  it('no address is refused and cannot block others; a down counter refuses with a clear answer', async () => {
+    await expect(takeAgentLinkQuota(A, undefined)).rejects.toMatchObject({
+      code: 'CALLER_UNKNOWN',
+    });
+    await takeAgentLinkQuota(A, '8.8.4.4');
+    limiter.up = false;
+    await expect(takeAgentLinkQuota(A, '8.8.4.5')).rejects.toMatchObject({
+      code: 'LIMITER_UNAVAILABLE',
+    });
+    limiter.up = true;
+    limiter.fail = true;
+    await expect(takeAgentLinkQuota(A, '8.8.4.6')).rejects.toMatchObject({
+      code: 'LIMITER_UNAVAILABLE',
+    });
+    limiter.fail = false;
   });
 });

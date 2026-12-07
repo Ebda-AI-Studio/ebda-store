@@ -21,7 +21,7 @@ export interface AgentLinkLine {
   /** quantity */
   q: number;
 }
-export interface AgentLinkPayload {
+interface AgentLinkPayload {
   /** the ONE store this link belongs to */
   s: string;
   i: AgentLinkLine[];

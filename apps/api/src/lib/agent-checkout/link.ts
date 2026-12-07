@@ -14,6 +14,7 @@
 import { storeRepo, storeDb } from '../repo-factory';
 import { CartService } from '../../services/cart.service';
 import { retailUnitPrice } from '../cart-pricing';
+import { ipKeyGenerator } from 'express-rate-limit';
 import { redis } from '../../services/redis.service';
 import { AppError } from '../../middleware/error-handler';
 import logger from '../logger';
@@ -48,18 +49,40 @@ interface LinkPreviewLine {
 export const LINK_CALLER_HOURLY_CAP = 20;
 const LINK_STORE_HOURLY_CAP = 300;
 
-export async function takeAgentLinkQuota(storeId: string, caller: string): Promise<void> {
-  let perCaller = 0;
-  let perStore = 0;
+const tooMany = () =>
+  new AppError(429, 'RATE_LIMITED', 'Too many checkout links. Try again later.');
+
+/**
+ * The caller is counted and checked FIRST, the store only after, so one caller over its own limit cannot spend the store's
+ * allowance. The caller key is the network the address belongs to (IPv6 /56 via `ipKeyGenerator`, as the other limiters), so a
+ * range does not get a fresh allowance per address. No address at all is refused (one shared bucket would let one caller block
+ * everybody). A counter store that is down or errors is refused too (anonymous cart creation fails closed), with a clear answer.
+ */
+export async function takeAgentLinkQuota(storeId: string, ip: string | undefined): Promise<void> {
+  if (!ip)
+    throw new AppError(400, 'CALLER_UNKNOWN', 'Cannot tell who is calling; no checkout link made.');
+  if (!redis.isAvailable())
+    throw new AppError(
+      503,
+      'LIMITER_UNAVAILABLE',
+      'Checkout links are paused for a moment. Try again shortly.'
+    );
   try {
-    perCaller = await redis.incrementFixedWindow(`agent-link:c:${storeId}:${caller}`, 3600);
-    perStore = await redis.incrementFixedWindow(`agent-link:s:${storeId}`, 3600);
+    const perCaller = await redis.incrementFixedWindow(
+      `agent-link:c:${storeId}:${ipKeyGenerator(ip)}`,
+      3600
+    );
+    if (perCaller > LINK_CALLER_HOURLY_CAP) throw tooMany();
+    const perStore = await redis.incrementFixedWindow(`agent-link:s:${storeId}`, 3600);
+    if (perStore > LINK_STORE_HOURLY_CAP) throw tooMany();
   } catch (err) {
+    if (err instanceof AppError) throw err;
     logger.warn({ err: (err as Error).message }, '[agent-link] limiter failed, refusing');
-    throw new AppError(429, 'RATE_LIMITED', 'Too many checkout links. Try again later.');
-  }
-  if (perCaller > LINK_CALLER_HOURLY_CAP || perStore > LINK_STORE_HOURLY_CAP) {
-    throw new AppError(429, 'RATE_LIMITED', 'Too many checkout links. Try again later.');
+    throw new AppError(
+      503,
+      'LIMITER_UNAVAILABLE',
+      'Checkout links are paused for a moment. Try again shortly.'
+    );
   }
 }
 
