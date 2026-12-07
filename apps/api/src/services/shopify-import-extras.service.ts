@@ -41,7 +41,6 @@ const MEMBERSHIP_PAGES = 4;
 /** `in` lists stay far below the store's 100 bound parameters per query. */
 const IN_CHUNK = 80;
 const PUBLISH_PER_CALL = 400;
-const UNDO_PER_CALL = 400;
 
 export type PhaseCursor = { page: number; offset: number; fails: number; pauses: number };
 /** What one step cost the job: image bytes pulled, failed image copies, estimated calls (charged to the job's budgets). */
