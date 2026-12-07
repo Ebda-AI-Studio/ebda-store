@@ -259,7 +259,7 @@ const LEANS =
   /^(?:alternatively|otherwise|or|also|then|instead|after that|it|this|that|these|but|however)\b|^(?:أو|او|وكمان|كمان|وبعدين|بعدين|بعد كده|بدل كده|وإلا|والا|لكن|بس|وده|ودي|ده|دي)(?=[\s،,])/iu;
 const LEANS_HARD =
   /^(?:alternatively|otherwise|or|instead|after that)\b|^(?:أو|او|بدل كده|وإلا|والا|بعد كده)(?=[\s،,])/iu;
-const ITEM = /^(\s*)((?:\d+|[٠-٩]+)[.)]|[-*•])(\s+)(.*)$/;
+const ITEM = /^(\s*)(\p{Nd}+[.)]|[-*•])(\s+)(.*)$/u;
 const ENDS = /[.!?؟:：;؛)\]»”"]\s*$/;
 
 /** Sentences, joined back by ''. Not after a decimal, an abbreviation or inside [[...]]. */
