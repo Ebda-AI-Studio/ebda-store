@@ -386,8 +386,11 @@
           "down": "Down {percent}% on the previous period, from {ordersN, plural, one {{orders} order} other {{orders} orders}}.",
           "new": "First sales in this period, from {ordersN, plural, one {{orders} order} other {{orders} orders}}.",
           "flat": "Same as the previous period, from {ordersN, plural, one {{orders} order} other {{orders} orders}}.",
-          "unknown": "From {ordersN, plural, one {{orders} order} other {{orders} orders}}."
+          "unknown": "From {ordersN, plural, one {{orders} order} other {{orders} orders}}.",
+          "small": "{ordersN, plural, one {{orders} order} other {{orders} orders}} in this period, {previousN, plural, one {{previous} order} other {{previous} orders}} in the previous one."
         },
+        "ordersSmall": "was {previous} before",
+        "notSet": "No data yet",
         "sparkLabel": "Sales per day across this period, latest day highlighted",
         "emptyBody": "No sales in this period yet. Share your store link with your customers to get the first order.",
         "emptyCta": "Copy store link",
