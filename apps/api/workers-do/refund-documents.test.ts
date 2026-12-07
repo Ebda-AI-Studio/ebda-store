@@ -609,11 +609,17 @@ describe('a refund that comes from the provider', () => {
         f.op('journalRepairSales', { paidAfterMs: now - 7_200_000, paidBeforeMs: now + 1 });
       expect((await repair()).repaired).toHaveLength(1);
       await repair();
+      const onlyTheAdminRefund = async () => {
+        expect(
+          await f.q(
+            `SELECT source_id AS id FROM journal_entries WHERE source_id LIKE '%:partial:%'`
+          )
+        ).toEqual([{ id: `${f.oid}:partial:refund:re_7` }]);
+        expect(await f.cash()).toBe(SALE - 3000);
+      };
+      await onlyTheAdminRefund(); // booked by the repair itself, before its own job is delivered
       await f.amountEvent('re_7', 3000);
-      expect(
-        await f.q(`SELECT source_id AS id FROM journal_entries WHERE source_id LIKE '%:partial:%'`)
-      ).toEqual([{ id: `${f.oid}:partial:refund:re_7` }]);
-      expect(await f.cash()).toBe(SALE - 3000);
+      await onlyTheAdminRefund();
       await f.balanced();
     });
 
