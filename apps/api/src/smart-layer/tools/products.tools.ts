@@ -18,7 +18,9 @@ import {
   type TagMode,
 } from '../../services/product-tags.service';
 import { createProductSchemaChecked, updateProductSchema } from '../../routes/product.routes';
+import { moneyText } from '../money';
 import { change, egp, f, pair, row, shape, type Described } from './kit';
+import { poundsToPiasters } from '../money';
 
 type Obj = Record<string, unknown>;
 const CHUNK = 10;
@@ -29,7 +31,7 @@ async function mapChunked<T, R>(xs: T[], fn: (x: T) => Promise<R>): Promise<R[]>
     out.push(...(await Promise.all(xs.slice(i, i + CHUNK).map(fn))));
   return out;
 }
-const piasters = (egpValue: number) => Math.round(egpValue * 100);
+const piasters = poundsToPiasters;
 const fromPiasters = (v: unknown): number | null => (typeof v === 'number' ? v / 100 : null);
 const productRef = (id: string) => ({ kind: 'product', id });
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -76,13 +78,13 @@ const EDIT: Record<string, FieldDef> = {
   price: {
     col: 'price',
     label: ['السعر (جنيه)', 'Price (EGP)'],
-    field: f.num('Price in EGP (a decimal number such as 249.5)'),
+    field: f.pounds('Price in EGP (a decimal number such as 249.5)'),
     money: true,
   },
   compareAtPrice: {
     col: 'compareAtPrice',
     label: ['السعر قبل الخصم (جنيه)', 'Compare-at price (EGP)'],
-    field: f.nullable(f.num('Compare-at (before sale) price in EGP; null clears')),
+    field: f.nullable(f.pounds('Compare-at (before sale) price in EGP; null clears')),
     money: true,
   },
   sku: {
@@ -152,7 +154,14 @@ const toChanges = (a: UpdateArgs): Obj =>
     ])
   );
 const showMoney = (k: string, v: unknown) =>
-  EDIT[k]!.money ? egp(v as number | null) : (v ?? null);
+  EDIT[k]!.money ? moneyText(typeof v === 'number' ? v : null) : (v ?? null);
+/** How big a price change is, in whole percent of the old price (null when there is no old price to compare with). */
+export const priceChangePct = (before: unknown, after: unknown): number | null =>
+  typeof before === 'number' && before > 0 && typeof after === 'number'
+    ? Math.round(((after - before) / before) * 100)
+    : null;
+/** From this size a price change is called out as big in the card. */
+const BIG_PRICE_CHANGE_PCT = 50;
 
 const updateFields = change<UpdateArgs>({
   name: 'product_update_fields',
@@ -212,10 +221,25 @@ const updateFields = change<UpdateArgs>({
       )
     );
     const nm = String(before.name ?? '');
+    // The size of a price change is said in words the merchant reads: "+8%", and "big" from half the old price up.
+    const pct = normKeys.includes('price') ? priceChangePct(before.price, norm.price) : null;
+    if (pct !== null && pct !== 0) {
+      const big = Math.abs(pct) >= BIG_PRICE_CHANGE_PCT;
+      const sign = pct > 0 ? '+' : '';
+      rows.push(
+        row(
+          'حجم تغيير السعر',
+          'Size of the price change',
+          null,
+          big ? `${sign}${pct}% (تغيير كبير)` : `${sign}${pct}%`
+        )
+      );
+    }
+    const bigNote = pct !== null && Math.abs(pct) >= BIG_PRICE_CHANGE_PCT;
     return {
       summary: pair(
-        `هعدّل ${normKeys.length} حقل في المنتج «${nm}».`,
-        `Update ${normKeys.length} field(s) on "${nm}".`
+        `هعدّل ${normKeys.length} حقل في المنتج «${nm}».${bigNote ? ` السعر هيتغير بنسبة ${pct! > 0 ? '+' : ''}${pct}%، وده تغيير كبير.` : ''}`,
+        `Update ${normKeys.length} field(s) on "${nm}".${bigNote ? ` The price changes by ${pct! > 0 ? '+' : ''}${pct}%, a big change.` : ''}`
       ),
       rows,
       affectedCount: 1,
@@ -663,8 +687,8 @@ const updateVariant = change<VarArgs>({
     {
       productId: f.id('The product id'),
       variantId: f.id('The variant id'),
-      price: f.nullable(f.num('Variant price in EGP; null = inherit the product price')),
-      compareAtPrice: f.nullable(f.num('Compare-at price in EGP; null clears')),
+      price: f.nullable(f.pounds('Variant price in EGP; null = inherit the product price')),
+      compareAtPrice: f.nullable(f.pounds('Compare-at price in EGP; null clears')),
       sku: f.nullable(f.text('Variant SKU; null clears', { max: 100 })),
       isActive: f.bool('Whether shoppers can buy this variant'),
     },
@@ -751,7 +775,7 @@ const createProduct = change<CreateArgs>({
     {
       name: f.str('English name', { max: 255 }),
       nameAr: f.str('Arabic name', { max: 255 }),
-      price: f.num('Price in EGP'),
+      price: f.pounds('Price in EGP'),
       description: f.text('Description', { max: 5000 }),
       descriptionAr: f.text('Arabic description', { max: 5000 }),
       status: f.enum(['draft', 'active'], 'draft (default, hidden) or active (live)'),

@@ -58,6 +58,7 @@ import {
 } from '../../services/fiscal-document.service';
 import { TaxProfileService } from '../../services/tax-profile.service';
 import { change, egp, f, pair, row, shape, type Described } from './kit';
+import { poundsToPiasters } from '../money';
 
 type Rec = Record<string, unknown>;
 const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_admin', 'super_admin')`; a super admin never acts through the assistant
@@ -67,7 +68,7 @@ const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_a
  * is therefore CLOSED (empty list: every role is refused at preview and apply) until the route lets owners post; then set this to STORE_ROLES.
  */
 const JOURNAL_ROLES: readonly Role[] = []; // fail closed: no role may use the tool until the route allows owners
-const minor = (v: number) => Math.round(v * 100);
+const minor = poundsToPiasters;
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
 const ymd = {
@@ -101,8 +102,8 @@ const journalShape = shape<JournalArgs>(
       f.obj(
         {
           accountId: f.id('Chart-of-accounts id of the account.'),
-          debitEgp: f.num('Debit in EGP (decimal), or leave out.', { max: 100_000_000 }),
-          creditEgp: f.num('Credit in EGP (decimal), or leave out.', { max: 100_000_000 }),
+          debitEgp: f.pounds('Debit in EGP (decimal), or leave out.', { max: 100_000_000 }),
+          creditEgp: f.pounds('Credit in EGP (decimal), or leave out.', { max: 100_000_000 }),
           lineMemo: f.text('Note on this line.', { max: 300 }),
         },
         ['accountId']

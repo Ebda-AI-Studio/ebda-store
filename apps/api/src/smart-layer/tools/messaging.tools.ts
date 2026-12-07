@@ -49,9 +49,10 @@ import { LoyaltyService, storeCustomerIdentities } from '../../services/loyalty.
 import { WalletService, WALLET_MAX_ENTRY_FILS } from '../../services/wallet.service';
 import { listLifecycleLog } from '../../services/lifecycle-emails.service';
 import { change, egp, f, pair, row, shape, type Described } from './kit';
+import { poundsToPiasters } from '../money';
 
 const OWNER = { roles: ['store_admin'] } as const;
-const piasters = (x: number): number => Math.round(x * 100);
+const piasters = poundsToPiasters;
 const escapeText = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Plain text -> the simple paragraphs a campaign / broadcast body stores (the service sanitizes again). */

@@ -60,7 +60,9 @@ vi.mock('@api/routes/product.routes', () => ({
   createProductSchemaChecked: z.object({}).passthrough(),
 }));
 
-import { applyThenUndo } from './helpers/undo-roundtrip';
+import { applyThenUndo, journalAdapter, roundTripCtx } from './helpers/undo-roundtrip';
+import { createPreviewRecord } from '@ebda/shared/smart-layer';
+import { moneyText } from '@api/smart-layer/money';
 import { productsTools } from '@api/smart-layer/tools/products.tools';
 
 const S = '11111111-1111-4111-8111-111111111111';
@@ -197,11 +199,71 @@ describe('product_update_fields', () => {
     expect(d.etag).toMatch(/^[0-9a-f]{32}$/);
     expect(d.affectedCount).toBe(1);
     const price = d.rows.find(r => r.label.en.toLowerCase().includes('price'))!;
-    expect(price.before).toBe('250');
-    expect(price.after).toBe('300');
+    expect(price.before).toBe('250 EGP');
+    expect(price.after).toBe('300 EGP');
     expect((d.payload as { restore: Record<string, unknown> }).restore).toMatchObject({
       name: 'Ring p1',
       price: 250,
+    });
+  });
+  describe('prices the merchant types are pounds, converted once', () => {
+    const typed: Array<[unknown, number]> = [
+      [650, 65000],
+      [650.5, 65050],
+      ['650', 65000],
+      ['٦٥٠', 65000],
+      ['٦٥٠٫٥٠', 65050],
+      ['650 جنيه', 65000],
+      ['650.50 جنيه', 65050],
+      ['EGP 650', 65000],
+      ['1,250 جنيه', 125000],
+    ];
+    it.each(typed)('%s -> %i piasters, shown as EGP words', async (v, minor) => {
+      const args = parse('product_update_fields', { productId: 'p1', price: v });
+      const d = await tool('product_update_fields').preview!(ctx(), args);
+      const price = d.rows.find(r => r.label.en.toLowerCase().startsWith('price'))!;
+      expect(price.after).toBe(moneyText(minor));
+      await tool('product_update_fields').apply!(ctx(), args, d);
+      expect(m.update).toHaveBeenLastCalledWith(S, 'p1', { price: minor });
+    });
+    it.each(['abc', '650.555', '', '-5', '6e2', '650 دولار'])('%j is refused, never guessed', v => {
+      expect(
+        tool('product_update_fields').args.safeParse({ productId: 'p1', price: v }).success
+      ).toBe(false);
+    });
+    it('parsing the stored pounds again changes nothing (undo does not convert twice)', () => {
+      const once = parse('product_update_fields', { productId: 'p1', price: '650.50 جنيه' }) as {
+        price: number;
+      };
+      const twice = tool('product_update_fields').args.parse(once) as { price: number };
+      expect(twice.price).toBe(650.5);
+    });
+    it('undo of a typed 650.50 puts the old price back through the engine', async () => {
+      const r = await applyThenUndo(
+        [tool('product_update_fields')],
+        tool('product_update_fields'),
+        parse('product_update_fields', { productId: 'p1', price: '650.50 جنيه' })
+      );
+      expect(r).toMatchObject({ applied: 'applied', undo: 'undone' });
+      expect(m.update).toHaveBeenLastCalledWith(S, 'p1', { price: 25000 });
+    });
+    it('a change of more than half still needs the explicit confirmation and says how big it is', async () => {
+      const big = await preview('product_update_fields', { productId: 'p1', price: '650 جنيه' });
+      const { record } = await createPreviewRecord(
+        journalAdapter([tool('product_update_fields')]),
+        roundTripCtx({ storeId: S }),
+        tool('product_update_fields'),
+        parse('product_update_fields', { productId: 'p1', price: '650 جنيه' }),
+        't'
+      );
+      expect(record.policy).toBe('confirm');
+      expect(record.reasons).toContain('price');
+      const size = big.rows.find(r => r.label.en === 'Size of the price change')!;
+      expect(size.after).toBe('+160% (تغيير كبير)');
+      expect(big.summary.en).toContain('+160%');
+      const small = await preview('product_update_fields', { productId: 'p1', price: 260 });
+      expect(small.rows.find(r => r.label.en === 'Size of the price change')!.after).toBe('+4%');
+      expect(small.summary.en).not.toContain('big');
     });
   });
   it('a price change escalates; a text change does not', async () => {

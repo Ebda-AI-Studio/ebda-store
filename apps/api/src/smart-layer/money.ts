@@ -111,3 +111,36 @@ export function findRawMoney(value: unknown, path = '$', key: string | null = nu
     ? [path]
     : [];
 }
+
+// ---- what the merchant TYPES: pounds ----------------------------------------------------------------------------------------------------------
+/**
+ * Merchants type pounds ("650", "650.50", "٦٥٠", "650 جنيه"). ONE place reads that text and ONE place turns pounds into integer piasters:
+ *  - `parsePounds(x)` -> a number of pounds with at most two decimals, or null when it is not an amount. IDEMPOTENT (pounds in, the same pounds out),
+ *    so a schema may use it: an undo re-parses the stored arguments through the same schema and must never convert twice.
+ *  - `poundsToPiasters(p)` -> integer piasters. Called once, where a tool builds a preview row or calls a service, never inside a schema.
+ */
+const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+const CURRENCY_WORDS =
+  /(جنيها|جنيهات|جنيه|جنية|ج\.?\s?م\.?|egp|l\.?\s?e\.?|pounds?|ج)\s*$|^\s*(egp|l\.?\s?e\.?|£)/gi;
+
+export function parsePounds(v: unknown): number | null {
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return null;
+    return Math.abs(v * 100 - Math.round(v * 100)) < 1e-6 ? Math.round(v * 100) / 100 : null;
+  }
+  if (typeof v !== 'string') return null;
+  let s = v
+    .replace(/[٠-٩]/g, d => String(ARABIC_DIGITS.indexOf(d)))
+    .replace(/[۰-۹]/g, d => String(PERSIAN_DIGITS.indexOf(d)))
+    .replace(/٫/g, '.')
+    .replace(/[٬ \s]/g, m => (m === '٬' ? ',' : ' '))
+    .trim();
+  s = s.replace(CURRENCY_WORDS, '').replace(/£/g, '').trim();
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  return Number(s);
+}
+
+/** Pounds (at most two decimals) -> integer piasters. The ONE conversion of a typed amount. */
+export const poundsToPiasters = (pounds: number): number => Math.round(pounds * 100);

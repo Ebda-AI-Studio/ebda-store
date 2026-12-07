@@ -317,7 +317,7 @@ const goldRates = change<GoldArgs>({
         f.obj(
           {
             karat: f.int('24, 21 or 18.', { min: 18, max: 24 }),
-            ratePerGramEgp: f.num('Price of one gram in EGP.', { max: 10_000_000 }),
+            ratePerGramEgp: f.pounds('Price of one gram in EGP.', { max: 10_000_000 }),
           },
           ['karat', 'ratePerGramEgp']
         ),

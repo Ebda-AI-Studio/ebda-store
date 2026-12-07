@@ -6,6 +6,7 @@ import { z } from 'zod/v3';
 import type { PreviewRow, ToolSpec } from '@ebda/shared/smart-layer';
 import { ProductService } from '../../services/product.service';
 import { change, egp, f, pair, row, shape } from './kit';
+import { poundsToPiasters } from '../money';
 
 type Obj = Record<string, unknown>;
 const productRef = (id: string) => ({ kind: 'product', id });
@@ -125,7 +126,7 @@ function plan(a: BulkArgs, items: Item[]) {
     const src: Obj = mode === 'exact' ? (exact.get(p.id) ?? {}) : a;
     if (mode === 'exact') {
       if (typeof src.price === 'number' && p.priceable)
-        set.price = Math.round((src.price as number) * 100);
+        set.price = poundsToPiasters(src.price as number);
     } else if (a.pricePercent !== undefined && p.priceable)
       set.price = afterPrice(p, a.pricePercent);
     for (const k of FLAG_KEYS) if (src[k] !== undefined) set[k] = src[k];
@@ -236,7 +237,7 @@ const bulkUpdate = change<BulkArgs>({
         f.obj(
           {
             productId: f.id(),
-            price: f.num('Exact price in EGP'),
+            price: f.pounds('Exact price in EGP'),
             status: f.enum(['draft', 'active', 'archived']),
             isFeatured: f.bool(),
             isNew: f.bool(),

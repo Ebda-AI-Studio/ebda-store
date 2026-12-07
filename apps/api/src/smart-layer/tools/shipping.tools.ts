@@ -19,10 +19,11 @@ import { assertMayConfigureCarrier } from '../../services/carriers/carrier-conne
 import { CARRIER_CODES, type CarrierCode } from '../../services/carriers/types';
 import { change, egp, f, pair, row, shape } from './kit';
 import { fld, readStoreRow } from './store-settings.tools';
+import { poundsToPiasters } from '../money';
 
 type Rec = Record<string, unknown>;
 const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_admin', 'super_admin')`; a super admin never acts through the assistant
-const toMinor = (x: number) => Math.round(x * 100);
+const toMinor = poundsToPiasters;
 
 // ---- shipping.zones-rates ------------------------------------------------------------------------------------------------------------------
 type RateEdit = {
@@ -50,13 +51,19 @@ const rateBase = shape<RateArgs>(
       f.obj(
         {
           rateId: f.id('Id of an existing area rate of this store (from the shipping page).'),
-          deliveryFeeEgp: f.num('New delivery fee for the area, in EGP (a decimal, e.g. 45.5).', {
-            max: 100_000,
-          }),
+          deliveryFeeEgp: f.pounds(
+            'New delivery fee for the area, in EGP (a decimal, e.g. 45.5).',
+            {
+              max: 100_000,
+            }
+          ),
           freeShippingOverEgp: f.nullable(
-            f.num('Order total in EGP from which shipping to the area is free. null removes it.', {
-              max: 10_000_000,
-            })
+            f.pounds(
+              'Order total in EGP from which shipping to the area is free. null removes it.',
+              {
+                max: 10_000_000,
+              }
+            )
           ),
           isActive: f.bool('false stops delivering to the area at checkout; true resumes it.'),
         },
@@ -203,7 +210,7 @@ type DeliveryArgs = {
 };
 const deliveryBase = shape<DeliveryArgs>(
   {
-    minimumOrderEgp: f.num(
+    minimumOrderEgp: f.pounds(
       'Smallest order total in EGP the store accepts at checkout (decimal). 0 means no minimum.',
       { max: 10_000_000 }
     ),

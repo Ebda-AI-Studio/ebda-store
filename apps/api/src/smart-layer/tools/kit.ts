@@ -28,6 +28,7 @@ import {
   type MerchantGate,
 } from '../../mcp/run-as-merchant';
 import { assertRecentLogin } from '../step-up';
+import { parsePounds } from '../money';
 
 // ---- one declaration -> the zod schema and the JSON schema the model sees --------------------------------------------------------------------
 type Field = { z: ZodTypeAny; js: Record<string, unknown> };
@@ -71,6 +72,31 @@ export const f = {
       .number()
       .min(o.min ?? 0)
       .max(o.max ?? 1_000_000_000),
+    js: {
+      type: 'number',
+      minimum: o.min ?? 0,
+      maximum: o.max ?? 1_000_000_000,
+      ...strip(description),
+    },
+  }),
+  /** An amount the merchant typed in POUNDS: a number or text ("650", "٦٥٠", "650.50", "650 جنيه"), at most two decimals. Normalised to pounds (idempotent), never to piasters here. */
+  pounds: (description?: string, o: { min?: number; max?: number } = {}): Field => ({
+    z: z
+      .union([z.number(), z.string().max(40)])
+      .transform((v, ctx) => {
+        const p = parsePounds(v);
+        if (p === null) {
+          ctx.addIssue({ code: 'custom', message: 'not an amount in pounds (at most 2 decimals)' });
+          return z.NEVER;
+        }
+        return p;
+      })
+      .pipe(
+        z
+          .number()
+          .min(o.min ?? 0)
+          .max(o.max ?? 1_000_000_000)
+      ),
     js: {
       type: 'number',
       minimum: o.min ?? 0,

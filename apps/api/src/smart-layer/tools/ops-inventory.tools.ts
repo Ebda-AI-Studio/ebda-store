@@ -378,7 +378,7 @@ const poCreate = change<PoCreateArgs>({
             productId: f.id('The product id.'),
             variantId: f.id('The variant id, if the product has variants.'),
             qty: f.int('Units to order.', { min: 1, max: 1_000_000 }),
-            unitCostEgp: f.num('Cost per unit in EGP.', { max: 100_000_000 }),
+            unitCostEgp: f.pounds('Cost per unit in EGP.', { max: 100_000_000 }),
           },
           ['productId', 'qty', 'unitCostEgp']
         ),

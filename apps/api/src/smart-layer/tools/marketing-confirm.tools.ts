@@ -11,9 +11,10 @@ import type { ToolSpec, TurnCtx } from '@ebda/shared/smart-layer';
 import { PromotionService } from '../../services/promotion.service';
 import { CouponService } from '../../services/coupon.service';
 import { change, f, pair, row, shape, type Described } from './kit';
+import { poundsToPiasters } from '../money';
 
 const GATE = { roles: ['store_admin'] } as const;
-const toMinor = (x: number): number => Math.round(x * 100);
+const toMinor = poundsToPiasters;
 const iso = (d: Date | string | null | undefined): string | null =>
   d === null || d === undefined ? null : new Date(d).toISOString();
 const parseDate = (s: string | null | undefined): Date | null => {
@@ -64,8 +65,8 @@ const promotionCreate = change<PromoCreateArgs>({
       nameAr: f.nullable(f.str('Arabic name', { max: 150 })),
       type: f.enum(['percentage', 'fixed']),
       value: f.num('A whole percent (0-100) for percentage, or EGP off for fixed'),
-      maxDiscountEgp: f.nullable(f.num('Cap on the discount in EGP; null = no cap')),
-      minOrderEgp: f.nullable(f.num('Minimum order total in EGP; null = none')),
+      maxDiscountEgp: f.nullable(f.pounds('Cap on the discount in EGP; null = no cap')),
+      minOrderEgp: f.nullable(f.pounds('Minimum order total in EGP; null = none')),
       minQuantity: f.nullable(f.int('Minimum quantity in the cart', { min: 1 })),
       firstOrderOnly: f.bool('Only a shopper first order'),
       scopeProductIds: f.list(f.id(), {

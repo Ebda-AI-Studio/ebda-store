@@ -11,8 +11,9 @@ import { CouponService } from '../../services/coupon.service';
 import { recommendationService } from '../../services/recommendation.service';
 import { abandonedCartService } from '../../services/abandoned-cart.service';
 import { change, diffRows, f, pair, pick, row, shape, type Described } from './kit';
+import { poundsToPiasters } from '../money';
 
-const toMinor = (x: number): number => Math.round(x * 100);
+const toMinor = poundsToPiasters;
 const fromMinor = (x: number | null | undefined): number | null =>
   x === null || x === undefined ? null : x / 100;
 const iso = (d: Date | string | null | undefined): string | null =>
@@ -138,8 +139,8 @@ const couponFields = {
   value: f.num(
     'Discount value: a whole percent (1-100) for percentage, or an amount in EGP for fixed'
   ),
-  minOrderEgp: f.nullable(f.num('Minimum order total in EGP; null removes the minimum')),
-  maxDiscountEgp: f.nullable(f.num('Maximum discount in EGP; null removes the cap')),
+  minOrderEgp: f.nullable(f.pounds('Minimum order total in EGP; null removes the minimum')),
+  maxDiscountEgp: f.nullable(f.pounds('Maximum discount in EGP; null removes the cap')),
   usageLimit: f.nullable(f.int('Total uses allowed; null = unlimited', { min: 1 })),
   usageLimitPerUser: f.nullable(f.int('Uses allowed per customer; null = unlimited', { min: 1 })),
   startsAt: f.nullable(f.str('Start date-time, ISO 8601; null = starts now', { max: 40 })),
@@ -625,7 +626,7 @@ const abandonedCartSettings = change<CartCouponArgs>({
   schema: shape<CartCouponArgs>({
     autoCouponEnabled: f.bool('Automatic recovery coupon (a discount)'),
     couponDiscountPercent: f.num('0-100', { max: 100 }),
-    couponMaxDiscountEgp: f.nullable(f.num('EGP cap; null = no cap')),
+    couponMaxDiscountEgp: f.nullable(f.pounds('EGP cap; null = no cap')),
     couponExpiryHours: f.int('hours', { min: 1 }),
   }),
   undo: 'reversible',
