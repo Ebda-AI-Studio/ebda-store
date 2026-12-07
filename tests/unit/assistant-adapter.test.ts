@@ -101,17 +101,22 @@ describe('adapter contract', () => {
     expect(t.find(x => x.name === 'get_product')!.refs!({ productId: 'p1' })).toEqual([
       { kind: 'product', id: 'p1' },
     ]);
-    expect(t.find(x => x.name === 'get_order')!.refs!({ orderId: 'o1' })).toEqual([
-      { kind: 'order', id: 'o1' },
-    ]);
+    const order = t.find(x => x.name === 'get_order')!;
+    const uuid = '0b8a6f0e-4c1d-4e0e-9c3a-5d6f7a8b9c0d';
+    expect(order.refs!({ order: uuid })).toEqual([{ kind: 'order', id: uuid }]);
+    // an order NUMBER is resolved inside this store by the tool itself (order-lookup.ts), never through a global id
+    expect(order.refs!({ order: 'ORD-TPOBKP-ESDNA' })).toEqual([]);
     expect(t.find(x => x.name === 'get_customer')!.refs!({ customerId: 'c1' })).toEqual([
       { kind: 'customer', id: 'c1' },
     ]);
   });
-  it('customer-written text (orders, customers) is untrusted; plans and help are typed sources', () => {
+  it('customer-written text (customers) is untrusted; order reads carry none (no name, no notes) and are store data; plans and help are typed sources', () => {
     const t = adapter().tools();
-    for (const n of ['list_orders', 'get_order', 'list_customers', 'get_customer'])
+    for (const n of ['list_customers', 'get_customer'])
       expect(t.find(x => x.name === n)!.resultTrust, n).toBe('untrusted');
+    // an order read is store data ONLY because the shape (read-shape.ts) leaves every shopper-written field out: tests/unit/assistant-read-shape.test.ts
+    for (const n of ['list_orders', 'get_order'])
+      expect(t.find(x => x.name === n)!.resultTrust, n).toBe('store-data');
     expect(t.find(x => x.name === 'quote_plan')!.resultTrust).toBe('typed-source');
   });
   it('checkRefs: an id of another store is missing, an unknown kind fails closed, a thrown lookup is missing', async () => {

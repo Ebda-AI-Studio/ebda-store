@@ -32,13 +32,14 @@ import { requireStoreAccess } from '../middleware/store-access';
 import { assistantActionLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { storeSmartLayer } from '../lib/repo-factory';
+import logger from '../lib/logger';
 import { MerchantForbidden } from '../mcp/run-as-merchant';
 import { gateOf, needsStepUp } from '../smart-layer/tools/kit';
 import { hasRecentLogin, stepUpAppError, type SessionTurnCtx } from '../smart-layer/step-up';
 import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
 import { questionLocale } from '../smart-layer/ai-guard';
-import { tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
+import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import { loadStoreRegistry } from '../smart-layer/registry';
 import {
@@ -213,11 +214,32 @@ assistantRoutes.post(
         ownConversation(getAuthUser(req).userId, body.conversationId)
       );
       const approvals: ApprovalToken[] = [];
+      // Where the time goes: the milliseconds each engine stage took (stage names and numbers only, never a message), one log line per turn.
+      const stages: Array<[string, number]> = [];
+      let mark = Date.now();
+      let current = 'start';
       const r = await runTurn(
         adapter,
         ctx,
         { text: body.text },
-        { onApprovalToken: t => approvals.push(t) }
+        {
+          onApprovalToken: t => approvals.push(t),
+          stageHook: name => {
+            const now = Date.now();
+            stages.push([current, now - mark]);
+            mark = now;
+            current = name;
+          },
+        }
+      );
+      stages.push([current, Date.now() - mark]);
+      logger.info(
+        {
+          event: 'assistant_turn_timing',
+          stages: Object.fromEntries(stages.filter(([, ms]) => ms > 0)),
+          totalMs: stages.reduce((n, [, ms]) => n + ms, 0),
+        },
+        'assistant_turn_timing'
       );
       if (ctx.stepUpRefused) throw stepUpAppError(); // a step-up tool refused a stale sign-in: same 403 the HTTP twins give, the admin re-logs in
       res.setHeader('Cache-Control', 'private, no-store');
@@ -225,7 +247,7 @@ assistantRoutes.post(
         success: true,
         data: {
           status: r.status,
-          segments: tidyDanglingLeadIn(r.segments),
+          segments: tidyDanglingLeadIn(dropStrayPointer(r.segments, body.text)),
           previews: r.previews,
           turnId: r.turnId,
           approvals: approvalsOut(approvals),

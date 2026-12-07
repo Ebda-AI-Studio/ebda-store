@@ -26,3 +26,34 @@ export function tidyDanglingLeadIn<T extends Seg>(segments: T[]): T[] {
   }
   return out;
 }
+
+/**
+ * The engine's claim rail replaces a sentence it cannot back with a fixed pointer ("See the Plans page for the details.", "See the Terms and
+ * Policies page ..."). On a question that is not about plans, prices or terms that sentence is unrelated, and it came FIRST in live answers
+ * (2026-12-07: an order total, a password refusal). It is removed from the answer unless the merchant asked about plans, prices or terms, or it is
+ * all the answer there is.
+ */
+const POINTER_SENTENCES = [
+  'شوف التفاصيل في صفحة الباقات.',
+  'شوف التفاصيل في صفحة الشروط والسياسات.',
+  'See the Plans page for the details.',
+  'See the Terms and Policies page for the details.',
+];
+const ABOUT_PLANS_OR_TERMS =
+  /\b(plans?|pricing|prices?|billing|subscri\w*|terms|polic\w*|refunds?|commission|fees?)\b|باق[ةه]|اشتراك|اسعار|سعر|شروط|سياس|استرجاع|استرداد|فلوس|عمول[ةه]|رسوم/i;
+
+export function dropStrayPointer<T extends Seg>(segments: T[], question: string): T[] {
+  if (ABOUT_PLANS_OR_TERMS.test(question)) return segments;
+  const cut = segments.map(s => {
+    if (s.kind !== 'text' || typeof s.text !== 'string') return s;
+    let text = s.text;
+    for (const p of POINTER_SENTENCES) text = text.split(p).join('');
+    return text === s.text
+      ? s
+      : { ...s, text: text.replace(/^\s+/, '').replace(/[ \t]{2,}/g, ' ') };
+  });
+  const kept = cut.filter(
+    s => s.kind !== 'text' || (typeof s.text === 'string' && s.text.trim() !== '')
+  );
+  return kept.length ? (kept as T[]) : segments;
+}
