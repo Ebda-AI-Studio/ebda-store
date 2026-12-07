@@ -38,7 +38,6 @@ export const absoluteUrl = (path: string) => `${SITE_URL}${path}`;
 /** Legal pages live on ebda.app (one set of documents). */
 export const legalUrl = (locale: Locale, slug: 'legal' | 'privacy' | 'terms') =>
   `${PRODUCTS_URL}${locale === 'en' ? '/en' : ''}/${slug}/`;
-export const storePageUrl = (locale: Locale) =>
-  `${PRODUCTS_URL}${locale === 'en' ? '/en' : ''}/store/`;
+export const storePageUrl = (locale: Locale) => `${PRODUCTS_URL}${locale === 'en' ? '/en' : ''}/`;
 export const chatPageUrl = (locale: Locale) =>
   `${PRODUCTS_URL}${locale === 'en' ? '/en' : ''}/whatsapp/`;

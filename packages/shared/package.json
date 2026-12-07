@@ -41,6 +41,10 @@
       "types": "./src/brand/index.ts",
       "default": "./src/brand/index.ts"
     },
+    "./facts": {
+      "types": "./src/foundation/facts.ts",
+      "default": "./src/foundation/facts.ts"
+    },
     "./search-franco": {
       "types": "./src/search/franco-query.ts",
       "require": "./dist/search/franco-query.js",

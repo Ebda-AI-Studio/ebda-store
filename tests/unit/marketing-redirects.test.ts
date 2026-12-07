@@ -5,21 +5,32 @@ import { resolve } from 'node:path';
 const root = resolve(__dirname, '../../apps');
 const read = (p: string) => readFileSync(resolve(root, p), 'utf8');
 
-describe('marketing redirects and hash forward (P1-9, P1-10, P1-12)', () => {
-  it('every internal /store target carries the trailing slash so it is one hop', () => {
-    const rules = read('marketing/public/_redirects')
-      .split('\n')
-      .filter(l => l.trim() && !l.startsWith('#'));
-    const storeTargets = rules
-      .map(l => l.split(/\s+/)[1])
-      .filter(t => /^\/(en\/)?store/.test(t ?? ''));
-    expect(storeTargets.length).toBeGreaterThan(0);
-    for (const t of storeTargets) expect(t).toMatch(/^\/(en\/)?store\/(#.*)?$/);
+describe('the home is the Ebda Store page (Ruling HOME-IS-STORE-1): /store redirects to it in one hop', () => {
+  const rules = read('marketing/public/_redirects')
+    .split('\n')
+    .filter(l => l.trim() && !l.startsWith('#'))
+    .map(l => l.trim().split(/\s+/));
+  const sources = new Set(rules.map(r => r[0]));
+  it.each([
+    ['/store', '/'],
+    ['/store/', '/'],
+    ['/en/store', '/en/'],
+    ['/en/store/', '/en/'],
+    ['/ar/store', '/'],
+    ['/ar/store/', '/'],
+  ])('%s -> %s is ONE permanent redirect and the target is not itself redirected', (src, dest) => {
+    expect(rules.filter(r => r[0] === src)).toEqual([[src, dest, '301']]);
+    expect(sources.has(dest)).toBe(false);
   });
-  it('the studio home loads hash-forward.js and the file forwards to /store/', () => {
-    expect(existsSync(resolve(root, 'marketing/public/hash-forward.js'))).toBe(true);
-    expect(read('marketing/src/components/StudioHome.tsx')).toContain('src="/hash-forward.js"');
-    expect(read('marketing/public/hash-forward.js')).toContain("'/store/'");
+  it('no redirect rule points at a /store page any more, and the fragment links land on the home', () => {
+    for (const r of rules) expect(r[1]).not.toMatch(/^\/(en\/)?store/);
+    expect(rules.find(r => r[0] === '/pricing')).toEqual(['/pricing', '/#pricing', '301']);
+    expect(rules.find(r => r[0] === '/en/for/')).toEqual(['/en/for/', '/en/#looks', '301']);
+  });
+  it('there is no /store route and no hash-forward file left that would loop or shadow the redirect', () => {
+    expect(existsSync(resolve(root, 'marketing/src/app/(ar)/store'))).toBe(false);
+    expect(existsSync(resolve(root, 'marketing/src/app/(en)/en/store'))).toBe(false);
+    expect(existsSync(resolve(root, 'marketing/public/hash-forward.js'))).toBe(false);
   });
 });
 
