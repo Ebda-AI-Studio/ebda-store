@@ -27,7 +27,7 @@ export type NotificationEvent =
  * An amount for a customer message. Never a bare number: a number does not say whether it is piastres or pounds (an order of
  * 180 EGP was texted as "18000.00"). The template prints it as text with its currency, in the message's language.
  */
-export interface MessageMoney {
+interface MessageMoney {
   /** MINOR units (piastres), exactly as stored. */
   minor: number;
   /** Currency of `minor`; default the region's. */
