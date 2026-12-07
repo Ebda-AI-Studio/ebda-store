@@ -192,7 +192,11 @@ const warehouseCreate = change<{
         `هضيف مخزن جديد «${a.name}» بكود ${a.code}`,
         `Add warehouse "${a.name}" with code ${a.code}`
       ),
-      rows: [row('الاسم', 'Name', null, a.name), row('الكود', 'Code', null, a.code)],
+      rows: [
+        row('الاسم', 'Name', null, a.name),
+        row('الكود', 'Code', null, a.code),
+        ...(a.priority !== undefined ? [row('الأولوية', 'Priority', null, a.priority)] : []),
+      ],
       affectedCount: 1,
     };
   },
@@ -314,6 +318,9 @@ const supplierCreate = change<{
       ...(a.phone ? [row('التليفون', 'Phone', null, a.phone)] : []),
       ...(a.email ? [row('الإيميل', 'Email', null, a.email)] : []),
       ...(a.paymentTerms ? [row('شروط الدفع', 'Payment terms', null, a.paymentTerms)] : []),
+      ...(a.leadTimeDays !== undefined
+        ? [row('مدة التوريد (يوم)', 'Lead time (days)', null, a.leadTimeDays)]
+        : []),
     ],
     affectedCount: 1,
   }),
@@ -533,6 +540,8 @@ const poReceive = change<{
         'PO_NOT_RECEIVABLE',
         `A ${s.status} purchase order cannot receive goods.`
       );
+    if (new Set(a.receipts.map(r => r.poItemId)).size !== a.receipts.length)
+      throw new AppError(400, 'PO_ITEM_TWICE', 'Each purchase order line may appear only once.');
     let totalMinor = 0;
     const rows = a.receipts.map(r => {
       const line = s.items.find(i => i.id === r.poItemId);

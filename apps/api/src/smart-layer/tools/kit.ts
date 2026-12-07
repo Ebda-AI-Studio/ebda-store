@@ -20,6 +20,7 @@ import {
   type TurnCtx,
   type UndoClass,
 } from '@ebda/shared/smart-layer';
+import logger from '../../lib/logger';
 import { readInStoreContext } from '../../lib/store-scoped-read';
 import {
   MerchantForbidden,
@@ -199,6 +200,8 @@ type ChangeDef<A> = {
   run: (ctx: TurnCtx, a: A, state: unknown) => Promise<unknown>;
   /** Restores `restore` through a tool (usually this one). `result` is what `run` returned (a create tool needs the new id). null = nothing to restore. */
   inverse?: (a: A, restore: unknown, result: unknown) => InverseOp | null;
+  /** Text fields the tool shows masked on purpose (a shopper's number): never added in full by `completeCard`. Each one also needs an entry with a reason in the class test. */
+  masked?: string[];
   /** Rows from other shoppers' text (a review, a customer note) are untrusted. */
   resultTrust?: ToolSpec['resultTrust'];
 };
@@ -253,6 +256,124 @@ function assertCardShowsEveryWrite(tool: string, x: Pick<Described, 'items'>): v
     );
 }
 
+/** Row labels of the text fields `completeCard` may have to add. A field without one shows its own name, and the class test then fails until it has a label. */
+const FIELD_LABELS: Record<string, [string, string]> = {
+  name: ['الاسم', 'Name'],
+  nameAr: ['الاسم بالعربي', 'Arabic name'],
+  title: ['العنوان', 'Title'],
+  titleAr: ['العنوان بالعربي', 'Arabic title'],
+  slug: ['الرابط', 'Link name'],
+  description: ['الوصف', 'Description'],
+  descriptionAr: ['الوصف بالعربي', 'Arabic description'],
+  excerpt: ['الملخص', 'Summary text'],
+  excerptAr: ['الملخص بالعربي', 'Arabic summary text'],
+  content: ['النص', 'Text'],
+  contentAr: ['النص بالعربي', 'Arabic text'],
+  startsAt: ['يبدأ في', 'Starts at'],
+  expiresAt: ['ينتهي في', 'Ends at'],
+  expectedDate: ['تاريخ الوصول المتوقع', 'Expected date'],
+  note: ['ملاحظة', 'Note'],
+  notes: ['ملاحظات', 'Notes'],
+  notesAr: ['ملاحظات بالعربي', 'Arabic notes'],
+  reason: ['السبب', 'Reason'],
+  contactName: ['اسم المسؤول', 'Contact name'],
+  carrierName: ['شركة الشحن', 'Delivery company'],
+  address: ['العنوان', 'Address'],
+  phone: ['رقم الموبايل', 'Phone number'],
+};
+type JsonSchema = {
+  type?: string;
+  enum?: string[];
+  properties?: Record<string, JsonSchema>;
+  items?: JsonSchema;
+};
+const PRODUCT_KEYS = /^(product|scopeProduct|crossSellProduct|upsellProduct)Ids?$/;
+
+/** What the card says in one language: the summary and the AFTER side of each row (before = what is there now, so it does not count as "this is what I will write"). */
+const cardText = (x: Pick<Described, 'summary' | 'rows'>, lang: 'ar' | 'en'): string => {
+  const out: string[] = [x.summary[lang]];
+  const add = (v: unknown): void => {
+    if (v === null || v === undefined) return;
+    if (typeof v !== 'object') {
+      out.push(String(v));
+      return;
+    }
+    const o = v as Record<string, unknown>;
+    if (Object.keys(o).sort().join() === 'ar,en') add(o[lang]);
+    else Object.values(o).forEach(add);
+  };
+  for (const r of x.rows) add(r.after);
+  return out.join('\n').toLowerCase();
+};
+
+/**
+ * ONE place that keeps "the card shows every value that is written", from the ARGUMENTS and the rows, not from what a tool says about itself: free text (dates
+ * included) that is not on the card in both languages gets its own row, in full, and a product or variant inside a list is named. A product that cannot be named
+ * refuses the card. Numbers, yes/no and choices are the tool's own rows; workers-do/assistant-card-shows-every-value.test.ts proves those for every tool.
+ */
+async function completeCard(
+  ctx: TurnCtx,
+  schema: JsonSchema,
+  args: unknown,
+  x: Described,
+  masked: string[]
+): Promise<PreviewRow[]> {
+  const extra: PreviewRow[] = [];
+  const text = { ar: cardText(x, 'ar'), en: cardText(x, 'en') };
+  const onCard = (v: string): boolean => {
+    const t = v.toLowerCase();
+    // a very short text ("a") is inside any sentence: it counts only as a value of its own
+    const has = (s: string) => (t.length < 4 ? s.split('\n').includes(t) : s.includes(t));
+    return has(text.ar) && has(text.en);
+  };
+  const products = new Map<string, Promise<Record<string, unknown>>>();
+  const product = (id: string): Promise<Record<string, unknown>> => {
+    if (!products.has(id))
+      products.set(
+        id,
+        readInStoreContext(ctx.storeId, () => productById(ctx.storeId, id))
+      );
+    return products.get(id)!;
+  };
+  const nameProduct = async (id: string, variantId: unknown, quantity: unknown): Promise<void> => {
+    const s = subjectOf(await product(id), typeof variantId === 'string' ? variantId : null);
+    if (!s.name || (typeof variantId === 'string' && !s.variant?.title))
+      throw new Error('CARD_HIDES_VALUES: a product or option of this change cannot be named.');
+    const named = text.en.includes(s.name.toLowerCase()) || onCard(s.nameAr ?? s.name);
+    if (named && (!s.variant || onCard(s.variant.title))) return;
+    const tail = `${s.variant ? ` · ${s.variant.title}` : ''}${typeof quantity === 'number' ? ` × ${quantity}` : ''}`;
+    extra.push(
+      row('المنتج', 'Product', null, pair(`${s.nameAr ?? s.name}${tail}`, `${s.name}${tail}`))
+    );
+  };
+  const walk = async (js: JsonSchema | undefined, v: unknown, key: string, top: boolean) => {
+    if (v === null || v === undefined) return;
+    if (Array.isArray(v)) {
+      for (const item of v) await walk(js?.items, item, key, false);
+      return;
+    }
+    if (typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      // the single product of a change has its own row already (withProductSubject)
+      if (!top && typeof o.productId === 'string')
+        await nameProduct(o.productId, o.variantId, o.quantity ?? o.qty);
+      for (const [k, inner] of Object.entries(o))
+        if (k !== 'productId' && k !== 'variantId')
+          await walk(js?.properties?.[k], inner, k, false);
+      return;
+    }
+    if (typeof v !== 'string' || !v || js?.enum || masked.includes(key)) return;
+    if (PRODUCT_KEYS.test(key)) return nameProduct(v, null, undefined);
+    if (/Ids?$/.test(key)) return; // the record a change is about: its tool reads and names it
+    const day = /^\d{4}-\d\d-\d\d/.exec(v)?.[0];
+    if (onCard(day ?? v)) return;
+    const [ar, en] = FIELD_LABELS[key] ?? [key, key];
+    extra.push(row(ar, en, null, v));
+  };
+  await walk(schema, args, '', true);
+  return extra;
+}
+
 export function change<A>(d: ChangeDef<A>): ToolSpec {
   const gate = (ctx: TurnCtx) => ({
     ...d.gate,
@@ -294,7 +415,10 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
           `${d.name}: the undo of this change does not pass its own validation (restore ${JSON.stringify(x.restore)})`
         );
       // A change that targets ONE product says which one (name, photo, price now, variant) in a row every card shows at the top.
-      const rows = await withProductSubject(ctx, a, x.rows);
+      const rows = await withProductSubject(ctx, a, [
+        ...x.rows,
+        ...(await completeCard(ctx, d.schema.jsonSchema as JsonSchema, a, x, d.masked ?? [])),
+      ]);
       return {
         summary: x.summary,
         rows,
@@ -323,13 +447,20 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
           async () => d.run(ctx, a, await d.state(ctx, a))
         );
         // etagAfter is what the UNDO's preview will compute: for a same-tool inverse the targets' state; for a create tool whose inverse is another tool, that tool's state on the created id.
-        const inv = d.inverse?.(a, (draft.payload as { restore: unknown }).restore, result) ?? null;
-        const other = inv && inv.tool !== d.name ? registered.get(inv.tool) : undefined;
-        let etagAfter: string;
-        if (other) {
-          const parsed = other.args.safeParse(inv!.args);
-          etagAfter = await other.etag(ctx, parsed.success ? parsed.data : inv!.args);
-        } else etagAfter = await etagOf(await readState(ctx, a));
+        // The change is WRITTEN at this point. A read that fails now must not report "failed": the card would open again and a second press would create it twice.
+        // Without the read there is no proof that nothing changed since, so the undo of this one change is refused as stale.
+        let etagAfter = 'unread';
+        try {
+          const inv =
+            d.inverse?.(a, (draft.payload as { restore: unknown }).restore, result) ?? null;
+          const other = inv && inv.tool !== d.name ? registered.get(inv.tool) : undefined;
+          if (other) {
+            const parsed = other.args.safeParse(inv!.args);
+            etagAfter = await other.etag(ctx, parsed.success ? parsed.data : inv!.args);
+          } else etagAfter = await etagOf(await readState(ctx, a));
+        } catch (err) {
+          logger.warn({ err, tool: d.name }, 'assistant change written, the read after it failed');
+        }
         return { ok: true, etagAfter, result };
       } catch (err) {
         if (err instanceof MerchantForbidden) throw new ToolForbidden();

@@ -107,8 +107,10 @@ const promotionCreate = change<PromoCreateArgs>({
           'بينطبق على',
           'Applies to',
           null,
-          a.scopeProductIds?.length ? a.scopeProductIds : 'all products'
+          // the products themselves are named in rows of their own (kit.ts completeCard)
+          a.scopeProductIds?.length ? pair(scopeAr, scope) : pair('كل المنتجات', 'all products')
         ),
+        row('أقل عدد قطع', 'Minimum quantity', null, a.minQuantity ?? null),
         row('أقل طلب (جنيه)', 'Minimum order (EGP)', null, a.minOrderEgp ?? null),
         row('أقصى خصم (جنيه)', 'Maximum discount (EGP)', null, a.maxDiscountEgp ?? null),
         row('أول طلب بس', 'First order only', null, a.firstOrderOnly ?? false),

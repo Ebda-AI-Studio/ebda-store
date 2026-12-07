@@ -341,6 +341,8 @@ const goldRates = change<GoldArgs>({
   },
   describe: (_ctx, a, st) => {
     const s = st as GoldState;
+    if (new Set(a.rates.map(r => r.karat)).size !== a.rates.length)
+      throw new Error('Each karat may appear only once.');
     const rows = a.rates.map(r => {
       const before = s.rates.find(x => x.karat === r.karat)?.ratePerGram ?? null;
       const afterMinor = toPiasters(r.ratePerGramEgp);

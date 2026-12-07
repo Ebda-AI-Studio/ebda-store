@@ -439,6 +439,7 @@ const pushBroadcast = change<PushArgs>({
 // ---- WhatsApp consent -----------------------------------------------------------------------------------------------------------------------
 const whatsappConsentRevoke = change<{ phone: string }>({
   name: 'whatsapp_consent_revoke',
+  masked: ['phone'], // a shopper's number: the card shows it masked
   capabilityId: 'notify.whatsapp-link',
   description:
     'Withdraw ONE customer\'s WhatsApp marketing consent by phone number ("وقف رسايل الواتساب للعميل ده", "stop WhatsApp offers for this number"). Revoke only: a merchant can never grant a customer\'s consent, so this cannot be undone from here. Order and shipping messages are not affected. The card shows the number masked.',

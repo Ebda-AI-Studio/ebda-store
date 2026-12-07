@@ -9,23 +9,10 @@ import { useState } from 'react';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import type { PreviewRowData } from '@/lib/assistant';
+import { cardValueText } from '@/lib/assistant-card-text';
 
-/**
- * One value of a row, IN FULL: the card must show every character that will be written, so nothing is cut here (a long value scrolls inside its own box).
- * A value that carries both languages (`{ ar, en }`) is shown in the screen's language, so the same card reads the same in either one.
- */
-export const show = (v: unknown, lang: 'ar' | 'en' = 'en'): string => {
-  if (v === null || v === undefined || v === '') return '—';
-  if (typeof v === 'string') return v;
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  if (typeof v === 'object') {
-    const o = v as { ar?: unknown; en?: unknown };
-    const keys = Object.keys(o).sort().join();
-    if (keys === 'ar,en' && typeof o.ar === 'string' && typeof o.en === 'string')
-      return lang === 'ar' ? o.ar : o.en;
-  }
-  return JSON.stringify(v);
-};
+/** One value of a row, IN FULL (lib/assistant-card-text: the same function the API's class test reads the card with). */
+export const show = cardValueText;
 /** From this many rows the card scrolls inside itself and says how many rows it has. */
 const SCROLL_FROM = 12;
 
