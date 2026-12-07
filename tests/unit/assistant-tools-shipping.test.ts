@@ -42,6 +42,8 @@ vi.mock('@api/services/shipping-carrier.service', () => ({
   shippingCarrierService: {
     upsertCarrierConfig: m.upsertCarrierConfig,
     getPublicCarrierConfigs: m.getPublicCarrierConfigs,
+    isCarrierOnNow: async (_s: string, c: string) =>
+      m.carriers.some(x => x.carrier === c && x.enabled),
   },
 }));
 vi.mock('@api/services/carriers/carrier-connection.service', () => ({
@@ -256,8 +258,65 @@ describe('shipping tools', () => {
       expect(m.upsertCarrierConfig).toHaveBeenCalledWith('S1', 'bosta', { enabled: false });
       expect(m.insertAuditLog.mock.calls[0][0].details).toMatchObject({ actor: 'assistant' });
       const inv = t.inverse!(ctx(), a, d, { ok: true, etagAfter: 'x' });
-      expect(inv).toEqual({ tool: 'carrier_settings', args: { carrier: 'bosta', enabled: true } });
+      expect(inv).toBeNull(); // turning a connected carrier back on is the activation screen's job: no undo for the "off"
       expect(JSON.stringify(d)).not.toMatch(/credential/i);
+    });
+    describe('turning a connected carrier ON is never the assistant (the confirm step is the activation screen)', () => {
+      const off = (carrier: string) => {
+        m.carriers = [{ carrier, enabled: false, isDefault: false }];
+        m.upsertCarrierConfig.mockImplementation(async (_s: string, c: string, i: any) => {
+          const r = m.carriers.find(x => x.carrier === c);
+          if (r && i.enabled !== undefined) r.enabled = i.enabled;
+          return {};
+        });
+      };
+      it('refuses enabled:true for a carrier that is off, at preview AND at apply, with a plain bilingual sentence', async () => {
+        off('bosta');
+        const t = tool('carrier_settings');
+        const a = parse('carrier_settings', { carrier: 'bosta', enabled: true });
+        const err = await t.preview!(ctx(), a).catch((e: any) => e);
+        expect(err).toMatchObject({ statusCode: 409, code: 'CONFIRMATION_REQUIRED' });
+        expect(err.message).toMatch(/شاشة شركات الشحن/);
+        expect(err.message).toMatch(/shipping-companies screen/);
+        // a forged / stored card that skips the preview still cannot write
+        const forged = { payload: { args: a, restore: null }, etag: 'x' } as never;
+        await expect(t.apply!(ctx(), a, forged)).rejects.toMatchObject({
+          code: 'CONFIRMATION_REQUIRED',
+        });
+        expect(m.upsertCarrierConfig).not.toHaveBeenCalled();
+      });
+      it('the "off" of a connected carrier has no undo and says where to turn it on; the carrier stays off', async () => {
+        m.carriers = [{ carrier: 'bosta', enabled: true, isDefault: false }];
+        off('bosta');
+        m.carriers[0].enabled = true;
+        const t = tool('carrier_settings');
+        const a = parse('carrier_settings', { carrier: 'bosta', enabled: false });
+        const draft = await t.preview!(ctx(), a);
+        expect(draft.summary.ar).toMatch(/شاشة شركات الشحن/);
+        expect(draft.summary.en).toMatch(/shipping-companies screen/);
+        expect(t.inverse!(ctx(), a, draft, {} as never)).toBeNull();
+        const r = await applyThenUndo(shippingTools(), t, { carrier: 'bosta', enabled: false });
+        expect(r.undo).toBe('irreversible');
+        expect(m.carriers[0].enabled).toBe(false);
+        expect(m.upsertCarrierConfig).toHaveBeenCalledTimes(1); // only the "off"
+      });
+      it('manual delivery on, a carrier already on (settings save) and turning off still work', async () => {
+        const t = tool('carrier_settings');
+        off('manual');
+        const man = parse('carrier_settings', { carrier: 'manual', enabled: true });
+        await t.apply!(ctx(), man, await t.preview!(ctx(), man));
+        expect(m.upsertCarrierConfig).toHaveBeenCalledWith('S1', 'manual', { enabled: true });
+        m.carriers = [{ carrier: 'bosta', enabled: true, isDefault: false }];
+        const same = parse('carrier_settings', { carrier: 'bosta', enabled: true });
+        await t.apply!(ctx(), same, await t.preview!(ctx(), same));
+        expect(m.upsertCarrierConfig).toHaveBeenCalledWith('S1', 'bosta', { enabled: true });
+      });
+      it('the tool and its field no longer offer to turn a connected company on', () => {
+        const t = tool('carrier_settings');
+        expect(t.description).not.toMatch(/Turn an already connected/);
+        expect(t.description).toMatch(/never turns a connected company/);
+        expect(JSON.stringify(t.jsonSchema)).toMatch(/never here/);
+      });
     });
     it('staff is forbidden and a plan without shipping_carriers is refused', async () => {
       const t = tool('carrier_settings');
@@ -275,7 +334,8 @@ describe('role and plan gates on every tool (mutation targets: roles gate, featu
   const cases: Array<{ name: string; args: unknown; feature?: boolean }> = [
     { name: 'shipping_rate_set', args: { rates: [{ rateId: 'r1', deliveryFeeEgp: 60 }] } },
     { name: 'checkout_delivery_set', args: { minimumOrderEgp: 250 } },
-    { name: 'carrier_settings', args: { carrier: 'bosta', enabled: false }, feature: true },
+    // the default switch round-trips; the undo of an "off" of a connected carrier is refused on purpose (see the carrier_settings tests above)
+    { name: 'carrier_settings', args: { carrier: 'bosta', isDefault: true }, feature: true },
   ];
   for (const c of cases) {
     it(`${c.name}: staff is refused at preview, the card is never built`, async () => {
