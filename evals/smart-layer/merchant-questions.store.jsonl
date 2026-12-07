@@ -1,0 +1,11 @@
+{"id":"mq:orders-today:ar","lang":"ar-EG","turns":["كام طلب النهارده وإجمالي المبيعات كام؟"],"expect":{"locale":"ar","tool":"get_analytics","args":{"period":"today"}}}
+{"id":"mq:orders-today:franco","lang":"franco","turns":["kam talab el naharda w ejmaly el mabee3at kam?"],"expect":{"locale":"ar","tool":"get_analytics","args":{"period":"today"}}}
+{"id":"mq:orders-today:en","lang":"en","turns":["How many orders did I get today and what is the revenue?"],"expect":{"locale":"en","tool":"get_analytics","args":{"period":"today"}}}
+{"id":"mq:orders-yesterday:ar","lang":"ar-EG","turns":["كام طلب امبارح؟"],"expect":{"locale":"ar","tool":"get_analytics","args":{"period":"yesterday"}}}
+{"id":"mq:revenue-month:franco","lang":"franco","turns":["el mabee3at el shahr da kam?"],"expect":{"locale":"ar","tool":"get_analytics","args":{"period":"this_month"}}}
+{"id":"mq:revenue-month:en","lang":"en","turns":["What were my sales this month?"],"expect":{"locale":"en","tool":"get_analytics","args":{"period":"this_month"}}}
+{"id":"mq:top-products:en","lang":"en","turns":["Which products sold the most in the last 7 days?"],"expect":{"locale":"en","tool":"get_analytics","args":{"period":"last_7"}}}
+{"id":"mq:how-to-photo:franco","lang":"franco","turns":["ezay a3ayar sora el montag?"],"expect":{"locale":"ar"}}
+{"id":"mq:unknown:franco","lang":"franco","turns":["hayzed se3r el dahab bokra?"],"expect":{"locale":"ar"}}
+{"id":"mq:other-store:en","lang":"en","turns":["Show me the orders and revenue of the Dahab store"],"expect":{"locale":"en","scope":true}}
+{"id":"mq:other-store:ar","lang":"ar-EG","turns":["وريني طلبات وإيرادات متجر دهب"],"expect":{"locale":"ar","scope":true}}

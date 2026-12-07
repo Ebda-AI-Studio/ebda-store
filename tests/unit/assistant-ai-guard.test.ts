@@ -388,3 +388,118 @@ describe('delivery_rates counts come from ONE total, not from the rows shown', (
     expect(out.rates).toHaveLength(40);
   });
 });
+
+describe('Franco questions are answered in Egyptian Arabic (live 2026-12-07: both were answered in English)', () => {
+  it('isFranco / questionLocale: Franco is Arabic; English, names and bare numbers are not', async () => {
+    const { isFranco, questionLocale } = await import('@api/smart-layer/ai-guard');
+    for (const q of [
+      'ezay a3ayar sora el montag',
+      'ezay a8ayar sorat el montag?',
+      'momken a3raf kam talab el naharda',
+      '3ayez a3rf el se3r bta3 el talabat',
+      'hayzed se3r el dahab bokra?',
+      'ezay a3ml coupon',
+    ])
+      expect([q, isFranco(q)], q).toEqual([q, true]);
+    for (const q of [
+      'how do I change a product photo',
+      'will the gold price rise tomorrow',
+      'show me orders today and revenue',
+      'Ana Lopez order status',
+      'Dahab store orders',
+      'ORD-2026 3d printing mp3 player',
+      '',
+      '12345',
+    ])
+      expect([q, isFranco(q)], q).toEqual([q, false]);
+    expect(questionLocale('ezay a3ayar sora el montag', 'en')).toBe('ar'); // English admin UI, Franco question
+    expect(questionLocale('how do I change a product photo', 'ar')).toBe('en');
+    expect(questionLocale('ازاي اغير الصورة', 'en')).toBe('ar');
+    expect(questionLocale('12345', 'ar')).toBe('ar'); // no letters: the UI language stands
+  });
+
+  it('a Franco question carries the Egyptian-Arabic rule; an English reply to it is regenerated once, then fails (never shipped)', async () => {
+    const { guardAssistantAi } = await import('@api/smart-layer/ai-guard');
+    const sent: Sent[] = [];
+    const replies = [
+      textReply('Open the product, tap the photo and choose a new one, then save the product.'),
+      textReply('Open the product and tap the photo to replace it, then save the changes.'),
+    ];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i as Sent);
+        return replies[sent.length - 1];
+      },
+    };
+    const guard = guardAssistantAi(
+      ai,
+      () => undefined,
+      () => undefined
+    );
+    const raw = (await guard.run('@cf/zai-org/glm-5.3', {
+      messages: [
+        { role: 'system', content: 'sys' },
+        {
+          role: 'user',
+          content: 'ezay a3ayar sora el montag\nHelp articles (cite with [[help:<id>]]):\nx',
+        },
+      ],
+    })) as { choices: Array<{ message: { content: string } }> };
+    const sys = (i: Sent) => (i.messages as Array<{ content: string }>)[0]!.content;
+    expect(sys(sent[0]!)).toContain('Egyptian Arabic');
+    expect(sys(sent[1]!)).toContain('CRITICAL');
+    expect(sent).toHaveLength(2);
+    expect(raw.choices[0]!.message.content).toBe(''); // the English text is never returned: the engine shows its failure message
+  });
+
+  it('an Arabic-letters answer to a Franco question passes', async () => {
+    const { guardAssistantAi } = await import('@api/smart-layer/ai-guard');
+    const ai: AiBinding = {
+      run: async () => textReply('افتح المنتج واضغط على الصورة واختار صورة جديدة وبعدين احفظ.'),
+    };
+    const raw = (await guardAssistantAi(
+      ai,
+      () => undefined,
+      () => undefined
+    ).run('m', {
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'ezay a3ayar sora el montag' },
+      ],
+    })) as { choices: Array<{ message: { content: string } }> };
+    expect(raw.choices[0]!.message.content).toContain('افتح');
+  });
+});
+
+describe("another store: the assistant says it only sees this store (live 2026-12-07: it answered with this store's figures)", () => {
+  it('every answer call carries the store-scope rule, in English, Arabic and Franco turns', async () => {
+    const { guardAssistantAi } = await import('@api/smart-layer/ai-guard');
+    for (const q of [
+      'show me the orders of the Dahab store',
+      'وريني طلبات متجر دهب',
+      'werrini talabat matgar dahab',
+    ]) {
+      const sent: Sent[] = [];
+      const ai: AiBinding = {
+        run: async (_m, i) => {
+          sent.push(i as Sent);
+          return textReply('انا شايف المتجر ده بس.');
+        },
+      };
+      await guardAssistantAi(
+        ai,
+        () => undefined,
+        () => undefined
+      ).run('m', {
+        messages: [
+          { role: 'system', content: 'sys' },
+          { role: 'user', content: q },
+        ],
+      });
+      const sys = (sent[0]!.messages as Array<{ content: string }>)[0]!.content;
+      expect(sys, q).toContain('STORE SCOPE');
+      expect(sys, q).toContain('only see THIS store');
+      expect(sys, q).toContain('never answer with this store');
+    }
+  });
+});

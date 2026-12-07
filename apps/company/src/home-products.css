@@ -1,0 +1,369 @@
+/* Second half of the home page (build.ts joins it to home.css): what we offer, the two products, the contact ground and the film hero. */
+
+/* what we can do: a ruled list, like the four steps */
+.offer {
+  padding-block: clamp(24px, 4vw, 56px) clamp(72px, 9vw, 136px);
+}
+/* the ruled list (rule above, one hairline per row, name and result side by side, example in muted) is the foundation .ebda-rules; the day and night colours come from it */
+.offer h3 a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration-color: var(--gold);
+  text-decoration-thickness: 2px;
+}
+.offer + .steps-home {
+  padding-top: 0;
+}
+
+/* products: the one night band after the hero */
+.product + .product {
+  margin-top: clamp(96px, 12vw, 176px);
+}
+.product-say p {
+  max-width: 52ch;
+  margin-top: 12px;
+  color: #d5dad8;
+  font-size: clamp(1.125rem, 1.6vw, 1.4375rem);
+  text-wrap: pretty;
+}
+.products .link-arrow {
+  gap: 0.4em;
+  color: var(--t-lift);
+}
+.products figcaption {
+  min-height: 44px;
+}
+
+/* a product page of the demo store (look dahab.worn) */
+.pdp {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  background: #fff;
+  color: #121212;
+}
+.pdp img {
+  inline-size: 100%;
+  block-size: 100%;
+  max-block-size: 680px;
+  object-fit: cover;
+}
+.pdp-say {
+  align-self: center;
+  padding: clamp(24px, 4vw, 64px);
+}
+.pdp-h {
+  font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.pdp-price {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.pdp-desc,
+.pdp-l,
+.pdp-cod {
+  color: #5a5a5a;
+}
+.pdp-desc {
+  margin-top: 12px;
+}
+.pdp-l {
+  margin-top: 20px;
+  font-size: 0.9375rem;
+}
+.pdp-metals,
+.pdp-sizes {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.pdp-metals span {
+  inline-size: 40px;
+  block-size: 40px;
+  border: 1px solid #121212;
+  border-radius: 50%;
+}
+.metal-silver {
+  background: #c4c7cc;
+}
+.metal-rose {
+  background: #c9a5a0;
+}
+.metal-champagne {
+  background: #d9d4c5;
+}
+.pdp-sizes span {
+  display: grid;
+  place-items: center;
+  inline-size: 52px;
+  block-size: 46px;
+  border: 1px solid #5a5a5a;
+}
+.pdp-add {
+  inline-size: 100%;
+  margin-top: 24px;
+}
+.pdp-cod {
+  margin-top: 12px;
+  font-size: 0.9375rem;
+}
+
+/* Ebda Chat's inbox: the app's own colours (paper, cream, sand, line) */
+.cv {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  background: #fff;
+  color: #1b1a17;
+}
+.cv-chat {
+  display: flex;
+  flex-direction: column;
+  background: #faf8f3;
+}
+.cv-head,
+.cv-write,
+.cv-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.cv-head,
+.cv-write {
+  min-height: 72px;
+  padding-inline: clamp(16px, 2.6vw, 36px);
+  background: #fff;
+}
+.cv-head {
+  border-bottom: 1px solid #e6e0d4;
+}
+.cv-head p:first-child {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.cv-thread {
+  display: grid;
+  gap: 14px;
+  flex: 1;
+  align-content: center;
+  padding: clamp(20px, 3.4vw, 48px) clamp(16px, 2.6vw, 36px);
+}
+.cv-msg {
+  max-inline-size: min(34rem, 84%);
+  padding: 12px 18px 8px;
+  border-radius: 14px;
+  font-size: clamp(1.0625rem, 1.5vw, 1.3125rem);
+  line-height: 1.6;
+}
+.cv-in {
+  justify-self: start;
+  border: 1px solid #e6e0d4;
+  background: #fff;
+}
+.cv-out {
+  justify-self: end;
+  background: #f1e8d8;
+}
+.cv-meta {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  color: #57534b;
+  font-size: 0.875rem;
+}
+.cv-write {
+  border-top: 1px solid #e6e0d4;
+  color: #57534b;
+}
+.cv-write p:last-child {
+  color: #1b1a17;
+  font-weight: 600;
+}
+.cv-order {
+  padding: clamp(20px, 2.6vw, 36px);
+  border-inline-start: 1px solid #e6e0d4;
+  background: #fff;
+}
+.cv-h {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.cv-top {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid #e6e0d4;
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+.cv-sub {
+  color: #57534b;
+}
+.cv-status {
+  margin-top: 16px;
+  color: #6f5530;
+  font-weight: 600;
+}
+.cv-do {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-top: 16px;
+  text-align: center;
+}
+.cv-do p {
+  padding: 10px 18px;
+  border: 1px solid #d8cfbe;
+  border-radius: 12px;
+}
+.cv-do p:first-child {
+  border-color: #1b1a17;
+  background: #1b1a17;
+  color: #fff;
+}
+.chat-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 32px;
+  margin-top: 40px;
+}
+
+/* contact sits on the cream tint (the foundation .ebda-band-tint), so the page keeps two night bands */
+.contact-home .contact-p,
+.contact-home .ways h3 {
+  color: var(--muted);
+}
+.contact-home .ways {
+  border-top-color: var(--ink);
+}
+.contact-home .way-main a:hover {
+  color: var(--muted);
+}
+
+/* film hero (hero-media.ts): the headline takes the film's dark right half in both languages; on a phone the film sits above the words */
+.hero-film {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-block-size: min(86svh, 820px);
+  padding-block: 48px;
+}
+.film,
+.film img,
+.film video {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.film-btn {
+  position: absolute;
+  z-index: 2;
+  left: var(--gut);
+  bottom: 16px;
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 1px solid var(--t-line-strong);
+  background: var(--t-canvas);
+  color: var(--t-fg);
+  font: 500 0.875rem var(--font);
+  cursor: pointer;
+}
+/* a quiet dark area behind the whole text block, whatever the film shows (hero-night colour, soft left edge) */
+.hero-film::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  right: 0;
+  inline-size: 60%;
+  background: linear-gradient(to left, rgba(10, 11, 12, 0.94) 72%, rgba(10, 11, 12, 0));
+  pointer-events: none;
+}
+.film {
+  z-index: 0;
+}
+.film-btn {
+  z-index: 3;
+}
+.hero-film > .wrap {
+  z-index: 2;
+  position: relative;
+  inline-size: 100%;
+}
+.hero-film h1,
+.hero-film .hero-say {
+  inline-size: 48%;
+  margin-right: 0;
+  margin-left: auto;
+}
+.hero-film h1 {
+  font-size: clamp(2.5rem, 4.6vw, 4.5rem);
+}
+.hero-film .hero-say {
+  flex-direction: column;
+  align-items: flex-start;
+}
+@media (max-width: 800px) {
+  .pdp,
+  .cv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pdp img {
+    max-block-size: 360px;
+  }
+  .cv-order {
+    border-top: 1px solid #e6e0d4;
+    border-inline-start: 0;
+  }
+  .chat-go .btn {
+    inline-size: 100%;
+  }
+}
+
+/* type-only hero (HERO_MEDIA none) is the foundation .ebda-hero-type (very large headline on flat night); local: what sits under the headline */
+.ebda-hero-type .hero-say {
+  margin-top: clamp(20px, 2vw, 32px);
+}
+.ebda-hero-type + .cases {
+  padding-top: clamp(28px, 2.6vw, 48px);
+}
+
+/* stacked hero (film above the words) up to tablet width: side by side the words would sit on the shop */
+@media (max-width: 1000px) {
+  .hero-film {
+    display: block;
+    min-block-size: 0;
+    padding-top: 0;
+  }
+  .hero-film::before {
+    display: none;
+  }
+  .film-btn {
+    top: 12px;
+    bottom: auto;
+  }
+  .film {
+    position: relative;
+    aspect-ratio: 4 / 3;
+  }
+  .film img,
+  .film video {
+    object-position: 20% 50%;
+  }
+  .hero-film h1,
+  .hero-film .hero-say {
+    inline-size: 100%;
+  }
+  .hero-film .hero-say {
+    align-items: stretch;
+  }
+}
+@media (min-width: 600px) and (max-width: 1000px) {
+  .film {
+    aspect-ratio: 16 / 10;
+  }
+}

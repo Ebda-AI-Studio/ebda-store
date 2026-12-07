@@ -1,13 +1,5 @@
 import { BRAND } from '@ebda/shared/brand';
-import {
-  HOME,
-  STORE_HOME,
-  LOGIN_URL,
-  SIGNUP_URL,
-  demoLookUrl,
-  pagePath,
-  type Locale,
-} from './site';
+import { HOME, LOGIN_URL, SIGNUP_URL, demoLookUrl, pagePath, type Locale } from './site';
 
 /**
  * The 404's words and links, both languages (Egyptian Arabic in full sentences). One static 404.html serves
@@ -80,7 +72,7 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
         title: BRAND.product.nameAr,
         links: [
           { href: pagePath('ar', 'features'), label: 'المميزات' },
-          { href: `${STORE_HOME.ar}#pricing`, label: 'الأسعار' },
+          { href: `${HOME.ar}#pricing`, label: 'الأسعار' },
           { href: SIGNUP_URL, label: 'افتح متجرك' },
           { href: LOGIN_URL, label: 'دخول' },
           { href: demo, label: 'متجر تجريبي' },
@@ -126,7 +118,7 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
         title: BRAND.product.nameEn,
         links: [
           { href: pagePath('en', 'features'), label: 'Features' },
-          { href: `${STORE_HOME.en}#pricing`, label: 'Pricing' },
+          { href: `${HOME.en}#pricing`, label: 'Pricing' },
           { href: SIGNUP_URL, label: 'Open your store' },
           { href: LOGIN_URL, label: 'Log in' },
           { href: demo, label: 'Demo store' },
