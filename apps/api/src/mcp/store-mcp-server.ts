@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { McpStore } from './resolve-store';
+import { storeMcpServerName } from './server-name';
 import { registerCatalogTools } from './tools/catalog.tools';
 import { registerCartTools } from './tools/cart.tools';
 import { registerOrderTools } from './tools/order.tools';
@@ -15,7 +16,7 @@ import { registerOrderTools } from './tools/order.tools';
  * per request (see mcp.routes.ts).
  */
 export function buildStoreMcpServer(store: McpStore, opts: { searcher?: string } = {}): McpServer {
-  const server = new McpServer({ name: `force-store-${store.slug}`, version: '1.0.0' });
+  const server = new McpServer({ name: storeMcpServerName(store.slug), version: '1.0.0' });
   registerCatalogTools(server, store, { searcher: opts.searcher });
   registerCartTools(server, store);
   registerOrderTools(server, store);
