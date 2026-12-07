@@ -14,7 +14,7 @@ import path from 'node:path';
 const SRC = path.join(__dirname, '../..');
 
 const PANEL =
-  /<(Modal|Dialog|Sheet|Drawer|BottomSheet)\b|fixed inset-0|role="dialog"|\b(showForm|showModal|showCreate|formOpen|isFormOpen|showAdd|isAdding|showEditor)\b/;
+  /<(Modal|PortalModal|Dialog|Sheet|Drawer|BottomSheet)\b|fixed inset-0|role="dialog"|\b(showForm|showModal|showCreate|formOpen|isFormOpen|showAdd|isAdding|showEditor)\b/;
 const FIELD = /<(input|textarea|select|Input|Textarea|Select|FormField|TextField)\b/;
 const FORM_STATE =
   /useState<[^>]*(Form|Draft|Edit|Values|Input)[A-Za-z]*(\[\])?>|useState\((EMPTY|empty|INITIAL|initial|blank)\w*|useState\(\{\s*\w+:/;
@@ -188,6 +188,8 @@ describe('inline panel coverage: every panel with form state is registered with 
   it('detector self-test: a panel with form state is a candidate, a registered one is not', () => {
     const panel = `const [a,setA]=useState(''); const [b,setB]=useState(''); const [c,setC]=useState(''); return <Modal><input/></Modal>`;
     expect(isPanelCandidate(panel)).toBe(true);
+    // the Modal that is mounted under <body> is a panel too
+    expect(isPanelCandidate(panel.replaceAll('Modal', 'PortalModal'))).toBe(true);
     expect(isGuarded(panel)).toBe(false);
     expect(isGuarded(`useInlineFormGuard(open, form);${panel}`)).toBe(true);
     expect(isPanelCandidate(`const [a]=useState(''); return <input/>`)).toBe(false);

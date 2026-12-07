@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { PortalModal } from './PortalModal';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 afterEach(() => cleanup());
 
@@ -26,7 +27,7 @@ describe('order dialogs opened from the action bar', () => {
 
   it('is what all three refund dialogs use', () => {
     for (const file of ['PartialRefundButton', 'RefundButton', 'InstapayRefundButton']) {
-      const src = readFileSync(new URL(`./${file}.tsx`, import.meta.url), 'utf8');
+      const src = readFileSync(path.join(__dirname, `${file}.tsx`), 'utf8');
       expect(src, file).toContain('<PortalModal');
       expect(src, file).not.toMatch(/<Modal[\s>]/);
     }
