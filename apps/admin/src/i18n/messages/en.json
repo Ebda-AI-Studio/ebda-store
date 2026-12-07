@@ -6204,6 +6204,7 @@
       "confirming": "Confirming...",
       "notNow": "Not now",
       "close": "Close",
+      "expired": "That took longer than 10 minutes, so the change was not saved. You are confirmed now. Press the button once more to finish; everything you typed is still here.",
       "failed": "We could not confirm it right now. Try again in a moment.",
       "differentAccount": "That sign-in belongs to a different account, so it was not used. Confirm with the account you are signed in with.",
       "descriptionPasskey": "For your security, this change needs a recent sign-in. Confirm with your passkey (fingerprint, face or device PIN) and we will carry on right here. You stay on this page and nothing you typed is lost.",
