@@ -32,13 +32,13 @@ import {
 } from '../lib/forecast/math';
 
 /** Minimums: below these the answer is `insufficient` (constants set 2026-12-07). */
-export const MIN_REVENUE_HISTORY_DAYS = 56;
-export const MIN_SKU_HISTORY_DAYS = 28;
-export const MIN_SKU_SALE_DAYS = 4;
-export const REVENUE_WINDOW_DAYS = 182;
-export const SKU_WINDOW_DAYS = 120;
+const MIN_REVENUE_HISTORY_DAYS = 56;
+const MIN_SKU_HISTORY_DAYS = 28;
+const MIN_SKU_SALE_DAYS = 4;
+const REVENUE_WINDOW_DAYS = 182;
+const SKU_WINDOW_DAYS = 120;
 const MAX_SKUS = 300;
-export const LISTED_STOCKOUT_DAYS = 30;
+const LISTED_STOCKOUT_DAYS = 30;
 
 export type RevenueForecast =
   | { status: 'insufficient'; historyDays: number; neededDays: number }
@@ -74,7 +74,7 @@ export interface StockoutRow {
   confidence: Confidence;
 }
 
-export interface StockoutForecast {
+interface StockoutForecast {
   asOf: string;
   rows: StockoutRow[];
   /** products with stock whose sales history is too thin to forecast: never guessed */

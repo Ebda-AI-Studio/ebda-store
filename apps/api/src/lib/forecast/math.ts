@@ -73,7 +73,7 @@ export function forecastPath(
   return out;
 }
 
-export interface Backtest {
+interface Backtest {
   /** sum|actual - forecast| / sum actual over all origins; null when nothing sold in the test days */
   wape: number | null;
   /** actual - forecast per test day, all origins */
