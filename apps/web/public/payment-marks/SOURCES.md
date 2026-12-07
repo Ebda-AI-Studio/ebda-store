@@ -2,17 +2,18 @@
 
 Trademarks of their owners, shown only to name the way a shopper can pay (nominative use). Each file here is a
 byte-identical copy of the file of the same name in `apps/admin/public/provider-logos/` (see SOURCES.md there for the
-origin of each); `packages/shared/src/providers/payment-marks.test.ts` fails when a copy drifts. Never edit, recolour or
-redraw a file here: replace it with a new official download and update this table.
+origin of each); `packages/shared/src/providers/payment-marks.test.ts` fails when a copy drifts. These are NOT all
+unaltered official files: the copies are trimmed and converted to WebP, and the Fawry file had its yellow ground removed
+(a transparent background) before it entered the repo. Do not edit, recolour or redraw a file here further; the plan is
+to replace both with the official files as supplied by each brand (to be requested) and update this table.
 
 | File          | Method shown | Official source                                                 |
 | ------------- | ------------ | --------------------------------------------------------------- |
 | fawry.webp    | Pay at Fawry | https://www.fawry.com/wp-content/uploads/2023/05/fawry-Logo.png |
 | instapay.webp | InstaPay     | https://commons.wikimedia.org/wiki/File:InstaPay_Logo.png       |
 
-Note for the owner: the admin SOURCES.md says the Fawry file's yellow ground was removed and both files were trimmed and
-converted to WebP, so they are not strictly unaltered. Replace them with the files from the brand pages below if a
-stricter reading is wanted.
+Status: Fawry (yellow ground removed, trimmed, WebP) and InstaPay (trimmed, WebP; taken from Wikimedia Commons, not a
+brand kit) are stand-ins until the official files are supplied.
 
 ## Missing official files (lettered tile kept; nothing is drawn or imitated)
 

@@ -60,6 +60,17 @@ describe('deriveAcceptedPaymentBadges', () => {
     expect(badges.map(b => b.label)).toEqual(['Card']);
   });
 
+  it('two gateways that both offer card and Meeza still show each method once, in order', () => {
+    const badges = deriveAcceptedPaymentBadges({
+      methods: {
+        paymob: [{ code: 'card' }, { code: 'meeza' }],
+        kashier: [{ code: 'card' }, { code: 'meeza' }, { code: 'wallet' }],
+        fawry: [{ code: 'card' }],
+      },
+    });
+    expect(badges.map(b => b.code)).toEqual(['card', 'meeza', 'wallet']);
+  });
+
   it('an unrecognised future method code is never shown with a guessed label', () => {
     const badges = deriveAcceptedPaymentBadges({
       methods: { paymob: [{ code: 'some_new_method' }] },
