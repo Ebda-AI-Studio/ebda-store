@@ -54,7 +54,7 @@ describe('stores with no reachable data are skipped by retention sweeps', () => 
 
   it('search-log purge: the pg store is skipped (not failed), the DO store is purged', async () => {
     const r = await purgeSearchLogAcrossStores();
-    expect(r).toEqual({ purged: 3, failedStores: 0 });
+    expect(r).toEqual({ purged: 3, failedStores: 0, skippedClosed: 0 });
     expect(executeRaw).not.toHaveBeenCalled();
   });
 });
