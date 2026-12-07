@@ -322,7 +322,7 @@ export function AssistantPanel({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="mt-2 min-h-11"
+                  className="mt-2"
                   onClick={startNewChat}
                 >
                   {t('newChat')}
