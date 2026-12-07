@@ -1,35 +1,25 @@
 import type { JourneyStep } from '../components/Journey';
+import { STUDIO_HOME } from './studio-home';
 import type { Locale } from './site';
 
-/** The home hero (design v2.1 "System journey"; a hero is never a demo-store screenshot): one order across Ebda Chat and Ebda Store. Western digits. */
-const COPY = {
-  ar: {
-    label: 'رحلة طلب واحد من السؤال للشحن',
-    steps: [
-      ['عميل سأل على واتساب عن منتج وسعره', 'واتساب'],
-      ['ابدأ شات رد بالسعر والمتاح في المخزون', 'ابدأ شات'],
-      ['الطلب نزل في ابدأ ستور', 'ابدأ ستور'],
-      ['اتأكدنا من تحويل إنستاباي', 'إنستاباي'],
-      ['الأوردر اتشحن ورقم التتبع وصل للعميل', 'الشحن'],
-    ],
-  },
-  en: {
-    label: 'One order, from the question to the shipment',
-    steps: [
-      ['A customer asked on WhatsApp about a product and its price', 'WhatsApp'],
-      ['Ebda Chat replied with the price and what is in stock', 'Ebda Chat'],
-      ['The order landed in Ebda Store', 'Ebda Store'],
-      ['We checked the InstaPay transfer', 'InstaPay'],
-      ['It shipped and the tracking number reached the customer', 'Shipping'],
-    ],
-  },
+/**
+ * The home's "See it working" journey (design v2.1 "System journey"; never a demo-store screenshot): ONE order inside Ebda Store, from the
+ * first product to the shipment. Store only: Ebda Chat has its own section, so the first thing a merchant reads is one product. The
+ * steps are the copy's (`STUDIO_HOME[locale].how.steps`); only the icons are chosen here. Western digits.
+ */
+const LABEL = {
+  ar: 'رحلة طلب واحد في ابدأ ستور، من أول منتج لحد الشحن',
+  en: 'One order in Ebda Store, from the first product to the shipment',
 } as const;
-const ICONS = ['chat', 'spark', 'bag', 'card', 'truck'] as const;
+const ICONS = ['box', 'bag', 'card', 'check', 'truck'] as const;
 
 export function studioJourney(locale: Locale): { label: string; steps: JourneyStep[] } {
-  const c = COPY[locale];
   return {
-    label: c.label,
-    steps: c.steps.map(([text, state], i) => ({ icon: ICONS[i]!, text, state })),
+    label: LABEL[locale],
+    steps: STUDIO_HOME[locale].how.steps.map(([text, state], i) => ({
+      icon: ICONS[i]!,
+      text,
+      state,
+    })),
   };
 }

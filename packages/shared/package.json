@@ -41,6 +41,10 @@
       "types": "./src/brand/index.ts",
       "default": "./src/brand/index.ts"
     },
+    "./facts": {
+      "types": "./src/foundation/facts.ts",
+      "default": "./src/foundation/facts.ts"
+    },
     "./contact-enquiry": {
       "types": "./src/contact-enquiry.ts",
       "require": "./dist/contact-enquiry.js",

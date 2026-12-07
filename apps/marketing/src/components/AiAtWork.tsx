@@ -3,23 +3,25 @@ import type { Locale } from '../lib/site';
 
 const AI_AT_WORK = {
   ar: {
-    head: ['ابدأ ستور · الذكاء الاصطناعي', 'شغّال'],
-    label: 'خطوات الذكاء الاصطناعي في المتجر، من الوصف لحد تأكيد الطلب',
+    head: ['ابدأ ستور · الذكاء الاصطناعي', 'مثال توضيحي'],
+    label: 'مثال لخطوات الذكاء الاصطناعي في المتجر، من الوصف لحد تأكيدك للطلب',
     steps: [
-      ['كتبنا وصف المنتج', '00:02'],
-      ['ترجمناه للإنجليزي', '00:05'],
-      ['أكدنا تحويل إنستاباي من الصورة', '00:09'],
-      ['الطلب اتأكد', '00:10'],
+      'كتب وصف المنتج',
+      'ترجمه للإنجليزي',
+      'قرا إيصال إنستاباي اللي العميل رفعه',
+      'نبهك لأي حاجة مش مطابقة',
+      'الطلب جاهز لتأكيدك',
     ],
   },
   en: {
-    head: ['Ebda Store · AI', 'working'],
-    label: 'The AI steps inside the store, from the description to the confirmed order',
+    head: ['Ebda Store · AI', 'Example'],
+    label: 'An example of the AI steps inside the store, from the description to your confirmation',
     steps: [
-      ['Wrote the product description', '00:02'],
-      ['Translated it to English', '00:05'],
-      ['Confirmed the InstaPay transfer from the screenshot', '00:09'],
-      ['Order confirmed', '00:10'],
+      'Wrote the product description',
+      'Translated it to English',
+      'Read the InstaPay receipt the customer uploaded',
+      'Flagged anything that did not match',
+      'The order is ready for you to confirm',
     ],
   },
 } as const;
@@ -27,7 +29,8 @@ const AI_AT_WORK = {
 /**
  * "Ebda AI at work", the signature element (Ruling MKT-DESIGN-V2): real HTML UI, not an image. Each step turns from silver
  * (working) to gold (done) as it scrolls in (CSS scroll timeline; the static finished state without it or under reduced motion).
- * Illustrative of the store's AI features (writing, translation, InstaPay confirmation), not a live feed.
+ * Illustrative of the store's AI features (writing, translation, reading an InstaPay receipt), not a live feed: no timings, and the
+ * last step is the merchant's own confirmation (the AI reads and flags, the owner approves).
  */
 export function AiAtWork({ locale }: { locale: Locale }) {
   const c = AI_AT_WORK[locale];
@@ -38,13 +41,10 @@ export function AiAtWork({ locale }: { locale: Locale }) {
         <span>{c.head[1]}</span>
       </div>
       <ol className="aiw-steps">
-        {c.steps.map(([text, t], i) => (
+        {c.steps.map((text, i) => (
           <li key={text} className="aiw-step" style={{ '--i': i } as CSSProperties}>
             <span className="aiw-dot" aria-hidden="true" />
             <span className="aiw-text">{text}</span>
-            <span className="aiw-t" dir="ltr">
-              {t}
-            </span>
           </li>
         ))}
       </ol>

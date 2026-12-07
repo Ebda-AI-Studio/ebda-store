@@ -10,21 +10,21 @@ Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app).
 
 Five templates (Qamar for fashion, Souq for electronics and retail, Jasmine for beauty and care, Lamma for groceries and food, Dahab for jewellery), three looks each, and a visual editor that edits the real storefront on a phone-sized canvas. Every template has a live demo store you can open and shop without signing up.
 
-Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billing saves 25%; 14-day free Growth trial; 0% commission on orders on every plan. Full plan comparison (orders, team, stores, winning back abandoned carts, removing the Ebda Store badge, running the store from an AI assistant, 3D product models, analytics, support) is on the home page.
+Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billing saves 25%; 14-day free Growth trial; 0% commission on orders on every plan. Full plan comparison (orders, team, stores, winning back abandoned carts, removing the Ebda Store badge, running the store from an AI assistant, 3D product models, analytics, support) is on the Ebda Store page (https://ebda.app/en/store/#pricing). The home page shows the three plans and their monthly prices.
 
 ## What Ebda AI Studio does
-Besides its two products, Ebda AI Studio offers services in three categories: software (full software development); artificial intelligence; consulting and training (AI adoption workshops, training teams on AI tools and automation, technical and architecture advisory). Details: https://ebda.app/en/ (section "What we do") and https://ebda.app/en/about/. Enquiries: https://ebda.app/en/contact/
+Besides its two products, Ebda AI Studio offers services in three categories: software (full software development); artificial intelligence; consulting and training (AI adoption workshops, training teams on AI tools and automation, technical and architecture advisory). Details: https://ebdaaistudio.com/en/ (the company site) and https://ebda.app/en/about/. Enquiries: https://ebda.app/en/contact/. Help setting up an Ebda Store and moving products over from another store is free, with no condition on the plan; merchants can also upload products themselves from a Shopify export file or an Excel or CSV sheet.
 
 ## Pages
 - [Features (Arabic)](https://ebda.app/features/) ([English](https://ebda.app/en/features/)): every capability Ebda Store has today, with the plans that include it, and a FAQ
 - [Ebda Chat (Arabic)](https://ebda.app/whatsapp/) ([English](https://ebda.app/en/whatsapp/)): Ebda Chat, the second product of Ebda AI Studio: a shared WhatsApp inbox, orders and cash-on-delivery confirmations linked to Ebda Store, consent-based campaigns and an AI agent, on Meta's official WhatsApp Business Platform; one Ebda AI Studio sign-in for both products; app at https://wa.ebda.app
 - [Ebda Store vs Zid](https://ebda.app/en/compare/zid/) ([Arabic](https://ebda.app/compare/zid/)), [vs Shopify](https://ebda.app/en/compare/shopify/) ([Arabic](https://ebda.app/compare/shopify/)), [vs Wuilt](https://ebda.app/en/compare/wuilt/) ([Arabic](https://ebda.app/compare/wuilt/)), [vs YouCan](https://ebda.app/en/compare/youcan/) ([Arabic](https://ebda.app/compare/youcan/)), [vs EasyOrders](https://ebda.app/en/compare/easyorders/) ([Arabic](https://ebda.app/compare/easyorders/)), [vs ExpandCart](https://ebda.app/en/compare/expandcart/) ([Arabic](https://ebda.app/compare/expandcart/)): balanced comparisons for a seller in Egypt, including what Ebda Store does not have yet (as of November 2026; Wuilt, YouCan and ExpandCart figures read from their public pages on 2 November 2026, including where they are cheaper; EasyOrders prices could not be verified and are not shown)
 - [Full capability list for AI assistants](https://ebda.app/llms-full.txt)
-- [Ebda AI Studio home (Arabic)](https://ebda.app/) ([English](https://ebda.app/en/)): the studio and its two products, Ebda Store and Ebda Chat, each with its own sign-up
+- [Ebda AI Studio home (Arabic)](https://ebda.app/) ([English](https://ebda.app/en/)): Ebda Store first (one example order, the price, free help to start), then Ebda Chat as the second product; one account for both
 - [Ebda Store landing (Arabic, Egyptian colloquial)](https://ebda.app/store/): how it works in four steps, five templates with three looks each as working phone previews (open a product, add to cart), features, payments and shipping, pricing and plan comparison, FAQ
 - [Ebda Store landing (English)](https://ebda.app/en/store/): the same in English
 - [About Ebda AI Studio](https://ebda.app/about/) ([English](https://ebda.app/en/about/)): the company behind Ebda Store, the Ebda AI Studio story, contact
-- [Contact Ebda AI Studio](https://ebda.app/contact/) ([English](https://ebda.app/en/contact/)): email, WhatsApp, office address, enquiry form
+- [Contact Ebda AI Studio](https://ebda.app/contact/) ([English](https://ebda.app/en/contact/)): email, WhatsApp, enquiry form, and the Cairo office address (visits are by appointment only, booked in advance)
 - [Credits](https://ebda.app/credits/) ([English](https://ebda.app/en/credits/)): photo and 3D model credits
 - [Fashion store](https://ebda.app/for/fashion/)
 - [Electronics store](https://ebda.app/for/electronics/)
@@ -83,7 +83,7 @@ Ebda Store is a newer platform than Zid or Shopify, with fewer integrations.
 <!-- capabilities:end -->
 
 ## Facts
-- Store design: five templates (Qamar fashion, Souq retail, Jasmine beauty, Lamma home food, Dahab jewellery), three looks each, edited in a visual page builder (colours, photos, sections). Previews on the home page are illustrative.
+- Store design: five templates (Qamar fashion, Souq retail, Jasmine beauty, Lamma home food, Dahab jewellery), three looks each, edited in a visual page builder (colours, photos, sections). Previews on the Ebda Store page are illustrative.
 - 3D: merchants upload a .glb; shoppers turn it, switch glTF colour variants and place it in their room with AR (Android Scene Viewer, iOS Quick Look). Included on every plan.
 - Payments: cash on delivery, InstaPay, and card/wallet payments through Paymob, Kashier and FawryPay.
 - Shipping: Bosta, ShipBlu, Mylerz and Aramex, or the merchant's own delivery.

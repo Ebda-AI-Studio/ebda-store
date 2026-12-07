@@ -2848,7 +2848,7 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .
 }
 .aiw-step {
   display: grid;
-  grid-template-columns: 20px 1fr auto;
+  grid-template-columns: 20px 1fr;
   align-items: center;
   gap: 14px;
   padding: 14px 16px;
@@ -2961,11 +2961,6 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .
   .sh-facts-strip {
     grid-column: 1 / -1;
     max-width: 46rem;
-  }
-  .sh-journey {
-    grid-column: 1 / -1;
-    grid-row: 5;
-    margin-top: clamp(24px, 3vw, 40px);
   }
 }
 .studio-home h1 {

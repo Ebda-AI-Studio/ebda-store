@@ -560,23 +560,27 @@ describe('services (BRAND.services): studio home and About render all three, sep
     }
   });
   for (const lang of ['ar', 'en'] as const) {
-    it(`${lang}: the studio home and About show every service from BRAND, and the home keeps Products as its own section`, () => {
+    it(`${lang}: About shows every service from BRAND; the home shows none and links once to the company site (DOMAIN-SPLIT-CLEAN-1)`, () => {
       const home = renderToStaticMarkup(<StudioHomePage locale={lang} />);
       const about = renderToStaticMarkup(<AboutPage locale={lang} />);
-      for (const [name, html] of [
-        ['home', home],
-        ['about', about],
-      ] as const) {
-        expect((html.match(/data-service="/g) ?? []).length, name).toBe(3);
-        for (const s of serviceInfo(lang)) {
-          expect(html, `${name} ${s.id}`).toContain(s.name);
-          expect(html, `${name} ${s.id}`).toContain(s.benefit);
-          for (const i of s.items) expect(html, `${name} ${s.id}/${i.id}`).toContain(i.name);
-        }
+      expect((about.match(/data-service="/g) ?? []).length).toBe(3);
+      for (const s of serviceInfo(lang)) {
+        expect(about, `about ${s.id}`).toContain(s.name);
+        expect(about, `about ${s.id}`).toContain(s.benefit);
+        for (const i of s.items) expect(about, `about ${s.id}/${i.id}`).toContain(i.name);
       }
-      expect(home).toContain('id="products"');
-      // Store first, the studio's services below the products (design direction v2.1, C1)
-      expect(home.indexOf('id="products"')).toBeLessThan(home.indexOf('id="studio"'));
+      // company and services content belongs to ebdaaistudio.com: the home carries no service grid, only one plain link there
+      // (visible page only: the Organization JSON-LD node keeps its services until the wider domain move)
+      const main = home.slice(home.indexOf('<main'), home.indexOf('</main>'));
+      expect(main).not.toContain('data-service="');
+      for (const s of serviceInfo(lang)) expect(main, `home ${s.id}`).not.toContain(s.benefit);
+      const company =
+        lang === 'ar' ? 'href="https://ebdaaistudio.com/"' : 'href="https://ebdaaistudio.com/en/"';
+      expect((main.match(/href="https:\/\/ebdaaistudio\.com/g) ?? []).length).toBe(1);
+      expect(main).toContain(company);
+      // Store first: the Store's own section ids come before Ebda Chat's
+      expect(home.indexOf('id="how"')).toBeLessThan(home.indexOf('id="chat"'));
+      expect(home.indexOf('id="plans"')).toBeLessThan(home.indexOf('id="chat"'));
       // the CTA to /contact on About
       expect(about).toContain(lang === 'ar' ? 'كلّمنا عن مشروعك' : 'Tell us about your project');
       expect(about).toMatch(lang === 'ar' ? /href="\/contact"/ : /href="\/en\/contact"/);

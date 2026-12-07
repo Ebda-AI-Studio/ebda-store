@@ -1,0 +1,178 @@
+/* Store-first studio home (2026-12-07): loaded by the home only, so the shared CSS budget of /store is untouched. */
+/* Store-first home (2026-12-07): the help line under the hero CTA, the example order, the price rows, the quiet lines */
+.sh-help-line {
+  margin: calc(-1 * clamp(12px, 2vw, 24px)) 0 clamp(24px, 3.5vw, 40px);
+}
+.sh-help-line .sh-textlink {
+  color: var(--muted);
+}
+.sh-how {
+  display: grid;
+  gap: var(--space-5);
+}
+.sh-how .sh-h2 {
+  max-width: none;
+}
+.sh-how-lead,
+.sh-plans-lead,
+.sh-help-p {
+  margin: 0;
+  max-width: 46ch;
+  font-size: 1.125rem;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.sh-plans-lead {
+  margin-top: var(--space-4);
+  font-size: 1rem;
+}
+.sh-help-p {
+  margin-bottom: var(--space-4);
+  color: var(--fg);
+}
+.sh-example {
+  margin: 0;
+}
+.sh-proof {
+  display: grid;
+  gap: var(--space-6);
+  align-items: start;
+  justify-items: center;
+}
+@media (min-width: 760px) {
+  .sh-proof {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* the receipt the merchant sees: one hairline panel, same caption pattern as the WhatsApp phone beside it */
+.rc-visual {
+  margin: 0;
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  inline-size: 100%;
+}
+.rc-visual figcaption {
+  max-width: 34ch;
+  text-align: center;
+}
+.rc {
+  inline-size: min(100%, 340px);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.rc-head {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.rc-rows {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+}
+.rc-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.rc-rows > div:last-child {
+  border-bottom: 0;
+}
+.rc-rows dt {
+  color: var(--muted);
+}
+.rc-rows dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.rc-ok {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.rc-ok svg {
+  flex: none;
+}
+.rc-action {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-4);
+}
+.rc-action span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--gold);
+  color: var(--night);
+  font-weight: 600;
+}
+/* the three plans: one hairline row each, name and line on the start side, the price on the end side */
+.sh-plan-rows {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  max-width: 36rem;
+  border-top: 1px solid var(--line-strong);
+}
+.sh-plan-rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-4);
+  align-items: baseline;
+  padding-block: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.sh-plan-name {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+.sh-plan-tag {
+  grid-column: 1;
+  color: var(--muted);
+}
+.sh-plan-price {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font-size: 1.2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.sh-plan-price .muted {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.sh-quiet {
+  margin: var(--space-4) 0 0;
+}
+.sh-quiet .sh-badge {
+  margin-inline-start: 0;
+}
+.sh-quiet a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--fg);
+}
+/* the phone is a smaller instance here: the message is the point, not the frame */
+.sh-proof .wa-phone {
+  --w: min(230px, 62vw);
+}
+.sh-facts + .actions {
+  margin-top: var(--space-5);
+}
