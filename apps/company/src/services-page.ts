@@ -34,30 +34,14 @@ export const SERVICES_PAGE = {
   },
 } as const;
 
-/** Section labels on a line page, one shared set (the three lines read alike). */
+/** Section labels on a line page, one shared set. */
 export const LINE_UI = {
   ar: {
-    back: 'كل الخدمات',
     whatH: 'بنعمل إيه',
-    howH: 'بنشتغل إزاي',
-    whyH: 'ليه إحنا',
     faqH: 'أسئلة شائعة',
-    faqLead: 'إجابات قصيرة على الأسئلة اللي بتتسأل كتير. لو سؤالك مش هنا، ابعتهولنا.',
-    nextH: 'بعد ما تبعت',
-    illustrative: 'صورة توضيحية',
-    contactCta: 'ابعتلنا رسالة',
-    emailLead: 'أو راسلنا على',
   },
   en: {
-    back: 'All services',
     whatH: 'What we do',
-    howH: 'How we work',
-    whyH: 'Why us',
     faqH: 'Frequently asked questions',
-    faqLead: 'Short answers to the questions we hear most. If yours is not here, send it to us.',
-    nextH: 'What happens next',
-    illustrative: 'Illustrative image',
-    contactCta: 'Send us a message',
-    emailLead: 'Or write to',
   },
 } as const;

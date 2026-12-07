@@ -123,7 +123,7 @@ export const RING_URL = {
 };
 export function productPage(l: Locale): string {
   const t = RING[l];
-  return `<div class="pdp" role="img" aria-label="${t.label}"><img src="/storefront/ring-silver-1024.webp" width="1024" height="1024" alt="" loading="lazy" decoding="async">
+  return `<div class="pdp" role="img" aria-label="${t.label}"><img src="/storefront/ring-silver-1024.webp" width="1024" height="1024" alt="" decoding="async">
 <div class="pdp-say"><p class="pdp-h">${RING.piece[l]}</p><p class="pdp-price">${T[l].from} ${price(l, RING.piece.egp)}</p><p class="pdp-desc">${t.desc}</p>
 <p class="pdp-l">${t.metal}</p><p class="pdp-metals">${RING.metals.map(m => `<span class="metal-${m}"></span>`).join('')}</p>
 <p class="pdp-l">${t.size}</p><p class="pdp-sizes">${RING.sizes.map(s => `<span>${s}</span>`).join('')}</p><p class="sf-btn pdp-add">${t.add}</p><p class="pdp-cod">${t.cod}</p></div></div>`;

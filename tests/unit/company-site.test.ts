@@ -361,3 +361,59 @@ describe('home hero media (COMPANY-HERO-NO-DRAWING-1)', () => {
     expect(css).toMatch(/\.hero-film::before/); // the quiet dark area behind the text
   });
 });
+
+describe('marketing page, About and tap targets (STUDIO-SERVICES-1)', () => {
+  const mainText = (f: string) =>
+    /<main id="main">(.*?)<\/main>/s.exec(read(f))![1].replace(/<[^>]*>/g, ' ');
+
+  it('the marketing page is short and photo-free: four things, four steps, at most four questions, one contact button', () => {
+    for (const f of ['services/marketing/index.html', 'en/services/marketing/index.html']) {
+      const html = read(f);
+      const main = /<main id="main">(.*?)<\/main>/s.exec(html)![1];
+      expect(main, f).not.toMatch(/<(img|picture|video|figure|svg)\b/);
+      expect(html, f).not.toContain('/services/marketing-');
+      expect((main.match(/<li><h3>/g) ?? []).length, f).toBe(8); // 4 things + 4 steps
+      expect((main.match(/<details>/g) ?? []).length, f).toBeLessThanOrEqual(4);
+      expect(main.match(/class="btn btn-gold/g), f).toHaveLength(1);
+      // no prices, guarantees or numbers we cannot prove
+      expect(mainText(f), f).not.toMatch(/\d|guarantee|ضمان|مضمون/i);
+    }
+    expect(existsSync(join(OUT, 'services/marketing-hero-640.webp'))).toBe(false);
+    expect(existsSync('apps/company/public/services')).toBe(false);
+  });
+
+  it('About lists marketing next to software and AI, in both languages', () => {
+    expect(mainText('about/index.html')).toContain('التسويق');
+    expect(mainText('en/about/index.html')).toMatch(/Marketing/);
+  });
+
+  it('stand-alone links and small buttons are 44 px tall (header links, footer links, .btn-sm, consent line)', () => {
+    const css = read('site.css');
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(
+      m => [m[1].split(',').map(s => s.trim()), m[2]] as const
+    );
+    const body = (sel: string) => {
+      const found = rules.filter(([sels]) => sels.includes(sel)).map(r => r[1]);
+      expect(found.length, sel).toBeGreaterThan(0);
+      return found.join('\n');
+    };
+    for (const sel of [
+      '.nav a',
+      '.menu a',
+      '.btn-sm',
+      '.foot a',
+      '.cf-consent',
+      '.cf-consent a',
+      '.contact-side a',
+    ])
+      expect(body(sel), sel).toMatch(/min-height:\s*44px/);
+    expect(css).not.toMatch(/\.foot li\s*\{[^}]*padding:\s*5px/);
+  });
+
+  it('the ring photo is not lazy (a 6 KB file, so it is always there when the reader gets to it)', () => {
+    for (const f of ['index.html', 'en/index.html'])
+      expect(read(f), f).toMatch(
+        /<img src="\/storefront\/ring-silver-1024\.webp"(?![^>]*loading="lazy")/
+      );
+  });
+});

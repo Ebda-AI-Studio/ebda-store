@@ -222,12 +222,6 @@ function shell(
 <a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}${(opts.scripts ?? []).map(src => `<script src="${src}" defer></script>`).join('')}</body></html>`;
 }
 
-const ph = (name: string, alt: string, l: Locale, hero = false, sizes?: string) => {
-  const w = hero ? 832 : 1216,
-    h = hero ? 1040 : 832;
-  return `<figure class="ph${hero ? ' ph-hero' : ''}"><img src="/services/${name}-640.webp" srcset="/services/${name}-640.webp 640w, /services/${name}-${w}.webp ${w}w" sizes="${sizes ?? (hero ? '(min-width: 900px) 40vw, 92vw' : '(min-width: 900px) 50vw, 92vw')}" width="${w}" height="${h}" alt="${esc(alt)}"${hero ? ' fetchpriority="high"' : ' loading="lazy" decoding="async"'}><figcaption>${LINE_UI[l].illustrative}</figcaption></figure>`;
-};
-
 /** Home, for a business owner: what we do for you, what it looks like, how to start. No builders' words (home-copy.ts). */
 export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
   const h = HOME[l];
@@ -307,7 +301,7 @@ function servicesIndex(l: Locale): Page {
     .join('');
   const lines = LINE_IDS.map(id => {
     const x = SERVICE_LINE_CONTENT[id][l];
-    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}<span class="row-go" aria-hidden="true">→</span></span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span></a></li>`;
+    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}<span class="row-go" aria-hidden="true">→</span></span><span class="row-d">${esc(x.summary)}</span></a></li>`;
   }).join('');
   const main = `<section class="page-hero"><div class="wrap"><h1>${esc(p.h1)}</h1><p class="lead">${esc(p.lead)}</p></div></section>
 <section class="sec"><div class="wrap"><h2>${p.coreH}</h2><p class="sub">${p.coreLead}</p><ul class="rows rows-static">${core}</ul><p class="sub"><a class="link-arrow" href="${storePageUrl(l)}">${esc(p.storeLink)}</a></p></div></section>
@@ -341,34 +335,24 @@ function servicesIndex(l: Locale): Page {
   };
 }
 
-/** One service line */
+/** The marketing page: the home's own type and ruled list (hero, what we do, how we work, four questions, one button). No photos. Copy in service-lines-content.ts. */
 function linePage(l: Locale, id: LineId): Page {
-  const site = SERVICE_LINE_CONTENT[id],
-    c = site[l],
+  const c = SERVICE_LINE_CONTENT[id][l],
     u = LINE_UI[l];
   const name = lineName(l, id);
   const [metaTitle, metaDesc] = SERVICE_META[l][id];
   const contactHref = `${pagePath(l, 'contact')}?topic=${id}#form`;
   const line = SERVICE_LINES.find(s => s.id === id)!;
   const url = absoluteUrl(pagePath(l, id as PageId));
-  const main = `<section class="line-hero"><div class="wrap line-hero-grid"><div>
-<p class="crumb"><a href="${pagePath(l, 'services')}">${u.back}</a> <span aria-hidden="true">/</span> <span>${esc(name)}</span></p>
-<h1>${esc(c.hero.h1)}</h1><p class="lead">${esc(c.hero.lead)}</p>
-<p class="actions"><a class="btn btn-gold" href="${contactHref}">${esc(c.hero.cta)}</a></p></div>${ph(site.images.hero, c.alt.hero, l, true)}</div></section>
-<section class="sec"><div class="wrap"><h2>${esc(c.path.label)}</h2><p class="sub">${esc(c.path.statement)}</p>
-<ol class="path">${c.path.items.map((s, i) => `<li><span class="num" dir="ltr">${String(i + 1).padStart(2, '0')}</span><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div></section>
-<section class="sec sec-tint"><div class="wrap"><h2>${u.whatH}</h2><p class="sub">${esc(c.what.statement)}</p>
-<div class="groups">${c.what.groups.map(g => `<section><h3>${esc(g.title)}</h3><p class="muted">${esc(g.intro)}</p><ul class="items">${g.items.map(i => `<li><b>${esc(i.t)}</b><span>${esc(i.d)}</span></li>`).join('')}</ul></section>`).join('')}</div>
-<div class="photo-row">${ph(site.images.a, c.alt.a, l, false, '92vw')}</div></div></section>
-<section class="sec"><div class="wrap split"><div><h2>${u.howH}</h2><p class="sub">${esc(c.how.statement)}</p>
-<ol class="steps">${c.how.steps.map(s => `<li><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div>
-<aside class="get"><h3>${esc(c.how.getLabel)}</h3><ul>${c.how.get.map(g => `<li>${esc(g)}</li>`).join('')}</ul>${ph(site.images.b, c.alt.b, l, false, '(min-width: 900px) 40vw, 92vw')}</aside></div></section>
-<section class="sec sec-tint"><div class="wrap"><h2>${u.whyH}</h2><p class="sub">${esc(c.why.statement)}</p><div class="split">
-<div><h3 class="sub-h">${esc(c.why.edgeLabel)}</h3><ul class="items">${c.why.points.map(p => `<li><b>${esc(p.t)}</b><span>${esc(p.d)}</span></li>`).join('')}</ul></div>
-<div><h3 class="sub-h">${esc(c.why.notLabel)}</h3><ul class="not">${c.why.not.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div></div></div></section>
-<section class="sec"><div class="wrap faq"><div><h2>${u.faqH}</h2><p class="sub">${u.faqLead}</p></div><div>${c.faq.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</div></div></section>
-<section class="band-night close"><div class="wrap close-grid"><div><h2>${esc(c.closer.h)}</h2><p class="sub">${esc(c.closer.p)}</p><p class="mail">${u.emailLead} <a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></div>
-<div><h3 class="sub-h">${u.nextH}</h3><ol class="next">${c.next.map(n => `<li><b>${esc(n.t)}</b><span>${esc(n.d)}</span></li>`).join('')}</ol><p class="actions"><a class="btn btn-gold" href="${contactHref}">${u.contactCta}</a></p></div></div></section>`;
+  const main = `<section class="hero-home hero-night hero-type"><div class="wrap"><h1>${esc(c.hero.h1)}</h1>
+<div class="hero-say"><p>${esc(c.hero.lead)}</p></div></div></section>
+<section class="offer"><div class="wrap"><h2>${u.whatH}</h2>
+<ul>${c.items.map(i => `<li><h3>${esc(i.t)}</h3><div><p>${esc(i.d)}</p><p class="offer-ex">${esc(c.example)} ${esc(i.ex)}</p></div></li>`).join('')}</ul></div></section>
+<section class="steps-home"><div class="wrap"><h2>${esc(c.how.h)}</h2>
+<ol>${c.how.steps.map(s => `<li><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div></section>
+<section class="sec"><div class="wrap faq"><div><h2>${u.faqH}</h2></div><div>${c.faq.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</div></div></section>
+<section class="contact-home"><div class="wrap"><h2>${esc(c.closer.h)}</h2><p class="contact-p">${esc(c.closer.p)}</p>
+<p class="actions"><a class="btn btn-gold" href="${contactHref}">${esc(c.closer.cta)}</a></p></div></section>`;
   const ld = [
     orgNode(l),
     {
@@ -380,7 +364,7 @@ function linePage(l: Locale, id: LineId): Page {
       inLanguage: l,
       areaServed: { '@type': 'Country', name: 'Egypt' },
       provider: { '@id': ORG },
-      serviceType: c.tagline,
+      serviceType: c.summary,
     },
     {
       '@type': 'FAQPage',
@@ -406,7 +390,8 @@ function linePage(l: Locale, id: LineId): Page {
       `${metaTitle} | ${l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn}`,
       metaDesc,
       ld,
-      main
+      main,
+      { scripts: ['/hero-tone.js'], css: ['/home.css'] }
     ),
   };
 }
@@ -417,6 +402,7 @@ function about(l: Locale): Page {
     o = officeInfo(l);
   const main = `<section class="page-hero"><div class="wrap"><h1>${esc(a.h1)}</h1><p class="lead">${esc(a.lead)}</p></div></section>
 <section class="sec"><div class="wrap"><h2>${a.doH}</h2><ul class="rows rows-static">${BRAND.services.map(s => `<li><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`).join('')}
+${LINE_IDS.map(id => `<li><span class="row-t">${esc(lineName(l, id))}</span><span class="row-d">${esc(SERVICE_LINE_CONTENT[id][l].summary)}</span></li>`).join('')}
 <li><span class="row-t">${a.productsH}</span><span class="row-d">${esc(a.productsP)}</span></li></ul></div></section>
 <section class="sec sec-tint"><div class="wrap"><h2>${a.factsH}</h2><dl class="kv">
 <div><dt>${a.legal}</dt><dd>${esc(l === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn)}</dd></div>

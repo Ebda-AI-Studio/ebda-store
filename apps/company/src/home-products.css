@@ -37,6 +37,9 @@
   font-size: clamp(1.0625rem, 1.4vw, 1.25rem);
   text-wrap: pretty;
 }
+.offer + .steps-home {
+  padding-top: 0;
+}
 .offer li .offer-ex {
   margin-top: 4px;
   color: var(--muted);
