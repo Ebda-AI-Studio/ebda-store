@@ -2,6 +2,8 @@ import { prisma, Prisma } from '@ebda/database';
 import {
   searchTokens,
   searchWordPairs,
+  searchQueryForms,
+  FRANCO_WEAK_BELOW,
   escapeLike,
   normalizeArabicSearch,
   isPersonalDataTerm,
@@ -44,6 +46,13 @@ export interface ProductSearchOpts {
    * (typeahead: the merchant's curated picks win BEFORE the top N is taken).
    */
   order?: 'similarity' | 'featured';
+  /**
+   * Also search Franco (Arabizi) spellings of a Latin word and Egyptian synonyms (Ruling SEARCH-FRANCO-1). Default: on for the
+   * storefront, off for admin. Only ADDS rows after the typed query's own hits, and a word that is not surely Franco (no digit
+   * letter) only while the typed query matches fewer than FRANCO_WEAK_BELOW products. Numbers and sizes ("15", "size 38") are
+   * never expanded; a SKU or model that matches keeps its hits first.
+   */
+  franco?: boolean;
 }
 
 export interface ProductSearchIdSet {
@@ -142,12 +151,34 @@ export async function searchProductIdSet(
   // Arabic fold is the one shared TS function. The Postgres statement below is untouched.
   if (searchTokens(raw).length === 0) return { ids: [], truncated: false };
   const money = await storeMoney(storeId);
+  // The DO runs the same Franco / synonym expansion inside its own index (packages/repo/src/do/search.ts), one round trip.
   if (money) return money.searchProducts({ raw, opts });
-  const sql = productSearchSql(storeId, raw, opts);
-  if (!sql) return { ids: [], truncated: false };
   const limit = clampLimit(opts.limit);
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>(sql);
-  return { ids: rows.slice(0, limit).map(r => r.id), truncated: rows.length > limit };
+  const run = async (q: string, o: ProductSearchOpts): Promise<string[]> => {
+    const sql = productSearchSql(storeId, q, o);
+    if (!sql) return [];
+    const rows = await prisma.$queryRaw<Array<{ id: string }>>(sql);
+    return rows.map(r => r.id);
+  };
+  const first = await run(raw, opts);
+  let ids = first;
+  if (opts.franco ?? opts.scope === 'storefront') {
+    const { forms, strong } = searchQueryForms(raw);
+    if (forms.length > 0 && (strong || first.length < FRANCO_WEAK_BELOW)) {
+      // a word that is not surely Franco is looked up in names + search words only (no descriptions): see the DO twin
+      const o: ProductSearchOpts = { ...opts, field: strong ? opts.field : 'name' };
+      const seen = new Set(first);
+      ids = [...first];
+      for (const f of forms) {
+        for (const id of await run(f, o)) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+          ids.push(id);
+        }
+      }
+    }
+  }
+  return { ids: ids.slice(0, limit), truncated: ids.length > limit };
 }
 
 /** Ids only (see searchProductIdSet). Empty when the query has no tokens. */
