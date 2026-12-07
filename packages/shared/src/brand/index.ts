@@ -1099,15 +1099,33 @@ const esc = (s: string) =>
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
   );
 
-/** The studio lockup: mark + the master brand name + the site name. `markHtml` is the caller's icon (an <img> or inline SVG). The href is the studio home, always. */
-export function siteWordmarkHtml(p: {
-  lang: NavLang;
-  href: string;
-  siteLabel: string;
-  markHtml: string;
-}): string {
-  return `<a class="wordmark" href="${esc(p.href)}">${p.markHtml}<span>${esc(studioName(p.lang))}</span><span class="wm-site">${esc(p.siteLabel)}</span></a>`;
+/** The studio lockup, the same as ebda.app: mark + the master brand name, linked to the studio home. `markHtml` is the caller's icon (an <img> or inline SVG). */
+export function siteWordmarkHtml(lang: NavLang, markHtml: string): string {
+  const home = studioHomeLink(lang);
+  return `<a class="wordmark" href="${esc(home.href)}">${markHtml}<span>${esc(home.label)}</span></a>`;
 }
+
+/**
+ * The second bar of help, docs and status, the twin of ebda.app's product bar: the site you are on (linked to its home), then the
+ * other two. It sits under the sticky header and scrolls away, so an article keeps the height.
+ */
+export function siteBarHtml(lang: NavLang, active: NavSite): string {
+  const all = siteNavResources(lang);
+  const here = all.find(l => l.id === active)!;
+  return (
+    `<nav class="site-bar band-dark" aria-label="${esc(siteNavLabels(lang).resources)}"><div class="wrap site-bar-row">` +
+    `<a class="site-chip" href="${esc(here.href)}">${esc(here.label)}</a><ul>` +
+    all
+      .filter(l => l.id !== active)
+      .map(l => `<li><a href="${esc(l.href)}">${esc(l.label)}</a></li>`)
+      .join('') +
+    `</ul></div></nav>`
+  );
+}
+
+/** The magnifier of the header search field (decorative; the field has its own label). */
+export const SITE_SEARCH_ICON =
+  '<svg class="search-ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>';
 
 /** The icon as an inline <svg> string (decorative). */
 export function siteNavIconSvg(id: SiteNavProductId, lang?: NavLang): string {
@@ -1123,9 +1141,8 @@ export function siteNavIconSvg(id: SiteNavProductId, lang?: NavLang): string {
 }
 
 /**
- * The studio bar's navigation for the support sites: desktop link row with the Products, Resources, Studio (About,
- * Contact) and Log in disclosures and the one CTA (open your store), and the mobile menu grouped Products / Resources / Studio (below 1180px
- * it collapses into the menu button; wider, it is its own row under the wordmark, search and language switch).
+ * The studio bar's navigation for the support sites: the flat link row, the Log in disclosure and the one CTA (open your store),
+ * and the mobile menu grouped Products / Resources / Studio / Log in (below 1200px the row collapses into the menu button, as on ebda.app).
  */
 export function siteNavHtml(lang: NavLang, active: NavSite | null): string {
   const t = siteNavLabels(lang);
@@ -1287,28 +1304,60 @@ export const SITE_NAV_JS = `(function () {
 })();
 `;
 
-/** Stylesheet for the wordmark and the nav above. Uses the sites' shared tokens (--fg --muted --line --lift --panel --night). */
+/**
+ * Stylesheet of the whole support-site header: wordmark, nav, search field with its suggestions, language link and the site bar.
+ * The header is ebda.app's (night, one 64px row, gold pill CTA); `.band-dark` on it re-points the neutrals, so every control reads
+ * the night values. From 1200px the nav dissolves into the row, so the order is ebda.app's: links, search, language, log in, CTA.
+ * On a phone the search field is a 44px magnifier that opens across the row when focused (no script needed).
+ */
 export const SITE_NAV_CSS =
   `
-.top-nav{order:3;flex:1 1 100%;min-width:0;position:relative}
+.site-header{position:sticky;top:0;z-index:50;background:var(--canvas);border-bottom:1px solid var(--line)}
+.site-header .wrap,.site-bar .wrap{max-width:1280px}
+.header-row{position:relative;display:flex;align-items:center;gap:12px;min-height:64px;padding-block:8px}
+.wordmark{display:inline-flex;align-items:center;gap:8px;min-height:44px;flex:none;text-decoration:none;color:var(--fg);font-weight:600;font-size:1.1rem;white-space:nowrap}
+.wordmark:hover{color:var(--fg)}
+.top-nav{min-width:0;position:relative}
 .top-nav ul{list-style:none;margin:0;padding:0}
-.top-nav .nav-links{display:flex;flex-wrap:nowrap;align-items:center;gap:4px 16px;white-space:nowrap}
-.top-nav .nav-end{flex:1 1 0}
-.top-nav a{color:var(--fg);text-decoration:none;padding:6px 2px;display:inline-block}
-.top-nav a:hover{color:var(--accent-text,var(--lift))}
-.top-nav a[aria-current=page]{color:var(--accent-text,var(--lift));border-bottom:2px solid var(--accent-text,var(--lift))}
-.top-nav a.nav-cta{background:var(--gold);color:var(--night);border-radius:10px;padding:8px 14px;font-weight:600;border-bottom:0}
+.top-nav a{color:var(--fg);text-decoration:none;padding:6px 2px;min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
+.top-nav a:hover,.top-nav a[aria-current=page]{color:var(--accent-text,var(--lift))}
+.top-nav a.nav-cta{background:var(--gold);color:var(--night);border-radius:999px;padding:8px 20px;font-weight:600;justify-content:center}
 .top-nav a.nav-cta:hover{background:var(--lift);color:var(--night)}
-.top-nav summary{cursor:pointer;list-style:none;color:var(--fg);padding:6px 2px;display:inline-flex;align-items:center;gap:6px;min-height:44px}
+.top-nav summary{cursor:pointer;list-style:none;color:var(--fg);padding:6px 2px;display:inline-flex;align-items:center;gap:6px;min-height:44px;min-width:44px;white-space:nowrap}
 .top-nav summary::-webkit-details-marker{display:none}
 .nav-products>details>summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin-block-start:-3px}
 .nav-end~.nav-products>details>ul{inset-inline-start:auto;inset-inline-end:-18px}
-.nav-menu>ul{position:absolute;z-index:60;min-width:230px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;margin-block-start:6px}
+.lang-switch{display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:44px;min-width:44px;padding:6px 4px;color:var(--fg);text-decoration:none}
+.lang-switch:hover{color:var(--accent-text)}
+.site-header .search{position:relative;display:flex;align-items:center;gap:6px}
+.site-header .search-ico{position:absolute;inset-inline-start:12px;top:12px;pointer-events:none;color:var(--fg)}
+.site-header .search input{box-sizing:border-box;width:220px;min-width:0;height:44px;padding:8px 12px;padding-inline-start:40px;background:var(--panel);color:var(--fg);border:1px solid var(--line-strong);border-radius:12px;font:inherit}
+.search input::placeholder{color:var(--muted);opacity:1}
+.site-header .search button{display:none;min-height:44px;padding:8px 16px;background:var(--gold);color:var(--night);border:0;border-radius:999px;font:inherit;font-weight:600;cursor:pointer}
+.ta-list,.ta-note{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:30;inline-size:min(420px,calc(100vw - 32px));margin:0;padding:6px;list-style:none;background:var(--panel);border:1px solid var(--line-strong);border-radius:12px;text-align:start}
+.ta-note{padding:12px 14px;color:var(--muted)}
+.ta-list[hidden],.ta-note[hidden]{display:none}
+.ta-list a{display:flex;flex-direction:column;gap:2px;min-block-size:44px;justify-content:center;padding:8px 12px;border-radius:8px;color:var(--fg);text-decoration:none}
+.ta-list a[aria-selected=true],.ta-list a:hover{background:var(--raise);outline:1px solid var(--gold)}
+.ta-list mark{background:transparent;color:var(--accent-text);font-weight:600}
+.ta-sec{color:var(--muted);font-size:.8125rem}
+.ta-list .ta-all{color:var(--muted);font-size:.9rem}
 .nav-menu{display:none}
-.nav-menu>ul a{display:block;padding:10px;min-height:44px}
+.nav-menu>ul{position:absolute;inset-inline-end:0;top:100%;z-index:60;width:min(340px,calc(100vw - 32px));max-height:calc(100dvh - 80px);overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 12px;margin-block-start:6px}
+.nav-menu>ul a{display:flex;padding:10px}
 .nav-menu .menu-group+.menu-group{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
-.nav-menu .menu-cta{padding:8px 0 0}.nav-menu a.nav-cta{text-align:center}
-@media (max-width:1179px){.top-nav{order:0;flex:0 0 auto;margin-inline-start:auto}.top-nav .nav-links{display:none}.nav-menu{display:block}}
+.nav-menu .menu-cta{padding:8px 0 4px}
+.nav-menu .menu-group .np-soon{padding:8px 10px}
+.site-bar{border-bottom:1px solid var(--line)}
+.site-bar-row{display:flex;align-items:center;min-height:48px}
+.site-bar a{display:inline-flex;align-items:center;min-height:44px;color:var(--fg);text-decoration:none;white-space:nowrap}
+.site-bar a:hover{color:var(--accent-text)}
+.site-bar .site-chip{font-weight:600;padding-inline-end:18px;border-inline-end:1px solid var(--line)}
+.site-bar ul{display:flex;gap:20px;list-style:none;margin:0;padding:0;padding-inline-start:18px}
+@media (min-width:1200px){.header-row{reading-flow:flex-visual}.top-nav,.top-nav .nav-links{display:contents}.nav-links>li{order:1;margin-inline-start:6px}.nav-links>.nav-end{order:2;flex:1 1 0;margin:0}.header-row>.search{order:3}.header-row>.lang-switch{order:4}.nav-links>.nav-end~li{order:5}.nav-links>.nav-end~.nav-products~li{order:6}.site-header .search:focus-within button{display:block;position:absolute;inset-inline-end:4px;top:4px;min-height:36px;padding:4px 12px}.site-header .search:focus-within input{padding-inline-end:76px}}
+@media (max-width:1199px){.top-nav .nav-links{display:none}.nav-menu{display:block}.top-nav{order:3}.header-row>.search{margin-inline-start:auto}.header-row>.wordmark+.top-nav{margin-inline-start:0}.header-row:not(:has(>.search))>.wordmark{margin-inline-end:auto}.site-header .search:focus-within button{display:block}}
+@media (max-width:640px){.header-row{gap:4px}.wordmark{font-size:.9375rem}.nav-menu summary{justify-content:center}.nav-menu summary span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.site-header .search:not(:focus-within) input{width:44px;padding:0;border-color:transparent;background:transparent;color:transparent;cursor:pointer}.site-header .search:not(:focus-within) input::placeholder{color:transparent}.site-header .search:focus-within{position:absolute;inset-inline:16px;top:0;bottom:0;z-index:5;background:var(--canvas)}.site-header .search:focus-within .search-ico{top:22px}.site-header .search:focus-within input{flex:1 1 0;width:0}.ta-list,.ta-note{inset-inline:0;inline-size:auto}.site-bar ul{gap:16px;padding-inline-start:14px}.site-bar .site-chip{padding-inline-end:14px}}
+@media (max-width:359px){.wordmark span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 `.replace(/\n/g, '') + SITE_NAV_PANEL_CSS;
 
 /**

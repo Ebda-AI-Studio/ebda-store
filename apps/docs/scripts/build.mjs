@@ -155,6 +155,7 @@ function enPage({ slug, title, description, section, main, headings, bodyHtml })
     siteLabel: EN.site,
     homeHref: '/',
     active: 'docs',
+    theme: 'night',
     langSwitch: {
       href: hasArTwin(slug) ? arUrlOf(slug) : '/ar/',
       label: 'العربية',
@@ -182,7 +183,7 @@ for (const p of pages) {
   const { html, headings } = await renderMdx(p.body, { tableLabel: p.data.title });
   const cards =
     p.slug === 'index'
-      ? `<h2 id="topics">Topics</h2><ul class="cards">${pages
+      ? `<h2 id="topics">Topics</h2><ul class="topics">${pages
           .filter(x => x.slug !== 'index')
           .map(
             x =>
@@ -190,7 +191,7 @@ for (const p of pages) {
           )
           .join(
             ''
-          )}<li><a href="${url(REF.slug)}">${esc(REF.title)}</a><p class="muted">${esc(REF.description)}</p></li></ul><h2 id="p-whatsapp">${esc(WA.section)}</h2><ul class="cards">${waEn
+          )}<li><a href="${url(REF.slug)}">${esc(REF.title)}</a><p class="muted">${esc(REF.description)}</p></li></ul><h2 id="p-whatsapp">${esc(WA.section)}</h2><ul class="topics">${waEn
           .map(
             x =>
               `<li><a href="${url(x.slug)}">${esc(x.data.title)}</a><p class="muted">${esc(x.data.description)}</p></li>`
@@ -264,6 +265,7 @@ for (const p of waAr) {
       siteLabel: 'وثائق المطوّرين',
       homeHref: '/ar/',
       active: 'docs',
+      theme: 'night',
       langSwitch: { href: url(p.slug), label: 'English', lang: 'en' },
       search: { action: '/search/', label: 'بحث', placeholder: 'ابحث في الوثائق (بالإنجليزية)' },
       sidebar: arSidebar(p.slug),
@@ -302,6 +304,7 @@ for (const p of arPages) {
       siteLabel: 'وثائق المطوّرين',
       homeHref: '/ar/',
       active: 'docs',
+      theme: 'night',
       langSwitch: { href: url(p.slug), label: 'English', lang: 'en' },
       search: { action: '/search/', label: 'بحث', placeholder: 'ابحث في الوثائق (بالإنجليزية)' },
       sidebar: arSidebar(p.slug),
@@ -340,14 +343,14 @@ for (const p of arPages) {
 // Arabic landing page.
 {
   const { html } = await renderMdx(arIndex.body, { tableLabel: arIndex.data.title });
-  const cards = `<ul class="cards">${arPages
+  const cards = `<ul class="topics">${arPages
     .slice()
     .sort((a, b) => (a.data.order ?? 99) - (b.data.order ?? 99))
     .map(
       x =>
         `<li><a href="${arUrlOf(x.slug)}">${esc(x.data.title)}</a><p class="muted">${esc(x.data.description)}</p></li>`
     )
-    .join('')}</ul><h2 id="p-whatsapp">${esc(WA.sectionAr)}</h2><ul class="cards">${waAr
+    .join('')}</ul><h2 id="p-whatsapp">${esc(WA.sectionAr)}</h2><ul class="topics">${waAr
     .map(
       x =>
         `<li><a href="/ar${url(x.slug)}">${esc(x.data.title)}</a><p class="muted">${esc(x.data.description)}</p></li>`
@@ -364,6 +367,7 @@ for (const p of arPages) {
     ],
     siteLabel: 'وثائق المطوّرين',
     active: 'docs',
+    theme: 'night',
     homeHref: '/ar/',
     langSwitch: { href: '/', label: 'English', lang: 'en' },
     search: {
@@ -391,6 +395,7 @@ writePage(
     siteLabel: EN.site,
     homeHref: '/',
     active: 'docs',
+    theme: 'night',
     langSwitch: { href: '/ar/', label: 'العربية', lang: 'ar' },
     search: EN.search,
     sidebar: sidebarFor(''),
@@ -458,6 +463,7 @@ for (const lang of ['en', 'ar']) {
       siteLabel: ar ? 'وثائق المطوّرين' : EN.site,
       homeHref: ar ? '/ar/' : '/',
       active: 'docs',
+      theme: 'night',
       search: ar
         ? {
             action: '/search/',
