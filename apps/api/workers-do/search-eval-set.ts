@@ -6,15 +6,16 @@
  * Scored by `search-eval-franco.test.ts` on workerd with the real DO index. No AI and no embedding is involved: this set measures
  * the deterministic keyword leg only.
  */
-export interface EvalProduct {
+interface EvalProduct {
   key: string;
   name: string;
   nameAr: string;
   searchTerms: string | null;
   description?: string;
 }
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/search-eval-franco.test.ts
 export type EvalClass = 'franco-digit' | 'franco-letters' | 'egyptian' | 'plain' | 'nonsense';
-export interface EvalQuery {
+interface EvalQuery {
   q: string;
   cls: EvalClass;
   /** Every one of these must be returned. */
@@ -22,12 +23,13 @@ export interface EvalQuery {
   /** When set, nothing outside this list may be returned (precision: queries that already matched must not change). */
   only?: string[];
 }
-export interface EvalShop {
+interface EvalShop {
   shop: string;
   products: EvalProduct[];
   queries: EvalQuery[];
 }
 
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/search-eval-franco.test.ts
 export const EVAL_SHOPS: EvalShop[] = [
   {
     shop: 'jewellery',
