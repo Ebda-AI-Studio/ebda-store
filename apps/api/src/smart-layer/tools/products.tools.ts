@@ -156,7 +156,7 @@ const toChanges = (a: UpdateArgs): Obj =>
 const showMoney = (k: string, v: unknown) =>
   EDIT[k]!.money ? moneyText(typeof v === 'number' ? v : null) : (v ?? null);
 /** How big a price change is, in whole percent of the old price (null when there is no old price to compare with). */
-export const priceChangePct = (before: unknown, after: unknown): number | null =>
+const priceChangePct = (before: unknown, after: unknown): number | null =>
   typeof before === 'number' && before > 0 && typeof after === 'number'
     ? Math.round(((after - before) / before) * 100)
     : null;
