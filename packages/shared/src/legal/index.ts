@@ -313,6 +313,7 @@ export interface PendingLegalNotice {
  * are. A newer non-material version does NOT end the notice of an older sent material one: a small
  * correction must never hide a material change.
  */
+// pq-allow(unused-export): the one eligibility rule, pinned directly by tests/unit/legal-notice-eligibility.test.ts
 export function isNoticeable(
   entry: LegalVersion,
   docKey: string,
