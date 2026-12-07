@@ -25,6 +25,8 @@ const { setEmbeddingProviderForTests, EMBED_MODEL, EMBED_DIMS } =
 const {
   semanticProductIds,
   clearQueryVectorCacheForTests,
+  clearQueryInflightForTests,
+  VECTOR_LEG_DEADLINE_MS,
   QUERY_EMBED_BUDGET_MS,
   QUERY_EMBED_COLD_BUDGET_MS,
   BUDGET_STEP_TIMEOUT_MS,
@@ -46,6 +48,7 @@ describe('query embed race covers the budget step (M3)', () => {
     setLastQueryEmbedOkAtForTests(Date.now()); // warm unless a test says otherwise
   });
   afterEach(() => {
+    clearQueryInflightForTests();
     setEmbeddingProviderForTests(undefined);
     delete process.env.SEARCH_SEMANTIC_ENABLED;
     incrDelayMs = 0;
@@ -62,16 +65,23 @@ describe('query embed race covers the budget step (M3)', () => {
     expect(client.incr).toHaveBeenCalledTimes(4); // searcher + 3 daily counters, together
   });
 
-  it('a slow EMBED still loses the race (warm 400 ms), with the provider aborted', async () => {
+  it('a slow EMBED loses the warm 400 ms race, is joined once by the retry, and the whole leg ends inside the deadline', async () => {
+    let signal: AbortSignal | undefined;
     embed.mockImplementationOnce(
       (async (_t: string[], o?: { signal?: AbortSignal }) =>
-        new Promise((_res, rej) =>
-          o?.signal?.addEventListener('abort', () => rej(new Error('aborted')))
-        )) as never
+        new Promise((_res, rej) => {
+          signal = o?.signal;
+          o?.signal?.addEventListener('abort', () => rej(new Error('aborted')));
+        })) as never
     );
     const t0 = Date.now();
     await semanticProductIds(STORE, 'kotshy abyad', { searcher: 'ip:1.2.3.4' });
-    expect(Date.now() - t0).toBeLessThan(QUERY_EMBED_BUDGET_MS + 300);
+    expect(Date.now() - t0).toBeLessThan(VECTOR_LEG_DEADLINE_MS + 300);
+    expect(embed).toHaveBeenCalledTimes(1); // the retry joined it: never a second provider call
+    clearQueryInflightForTests(); // the leg gave up: the call still in flight is aborted
+    await new Promise(r => setTimeout(r, 20));
+    expect(signal?.aborted).toBe(true);
+    expect(QUERY_EMBED_BUDGET_MS).toBe(400);
   });
 
   it('COLD isolate keeps the 1200 ms safety net for the embed', () => {
@@ -79,13 +89,14 @@ describe('query embed race covers the budget step (M3)', () => {
     setLastQueryEmbedOkAtForTests(0);
   });
 
-  it('a budget step slower than BUDGET_STEP_TIMEOUT_MS fails CLOSED: no provider call, ends on time', async () => {
+  it('a budget step slower than BUDGET_STEP_TIMEOUT_MS fails CLOSED (twice, with the one retry): no provider call, ends on time', async () => {
     incrDelayMs = 1500;
     const t0 = Date.now();
     const ids = await semanticProductIds(STORE, 'kotshy abyad', { searcher: 'ip:1.2.3.4' });
     expect(ids).toEqual([]);
-    expect(Date.now() - t0).toBeLessThan(BUDGET_STEP_TIMEOUT_MS + 300);
-    await new Promise(r => setTimeout(r, 1700)); // let the slow budget answer arrive
+    // one try plus one bounded retry, each cut at the step timeout: never the 1500 ms the budget answer takes
+    expect(Date.now() - t0).toBeLessThan(2 * BUDGET_STEP_TIMEOUT_MS + 300);
+    await new Promise(r => setTimeout(r, 1700)); // let the slow budget answers arrive
     expect(embed).not.toHaveBeenCalled();
   });
 });

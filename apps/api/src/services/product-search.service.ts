@@ -21,6 +21,7 @@ import { withSavepoint } from '../lib/savepoint';
 import logger from '../lib/logger';
 import { storeDb, storeMoney, storeRepo } from '../lib/repo-factory';
 import { cfBindings } from '../cf/bindings';
+import { QUERY_EMBED_MAX_CHARS, colloquialToMsa, queryEmbedText } from '../lib/search/query-text';
 
 /** Most ids a lexical search binds into the follow-up Prisma query (list, typeahead, admin). */
 export const PRODUCT_SEARCH_ID_CAP = 1000;
@@ -318,8 +319,7 @@ export function setLastQueryEmbedOkAtForTests(t: number): void {
 }
 /** Queries shorter than this (letters/digits, spaces ignored) are keyword-only. */
 export const QUERY_EMBED_MIN_CHARS = 3;
-/** Most characters of a query that are embedded (the same 100 the route caps the term at). */
-export const QUERY_EMBED_MAX_CHARS = 100;
+export { QUERY_EMBED_MAX_CHARS, colloquialToMsa, queryEmbedText };
 /**
  * The keyword leg is "strong" at this many matches: the query is then NOT embedded and the list is
  * keyword-ranked. Equal to HYBRID_LEG, so every keyword list the fused head can hold gets semantic
@@ -378,38 +378,28 @@ export function shouldEmbedQuery(raw: string): boolean {
 }
 
 /** The query's vector (cached), raced against QUERY_EMBED_BUDGET_MS; the loser is aborted. */
-/** The exact text embedded for a query (and its cache key part): normalised, at most 100 chars. */
-export function queryEmbedText(raw: string): string {
-  return colloquialToMsa(normalizeArabicSearch(raw)).slice(0, QUERY_EMBED_MAX_CHARS).trim();
-}
-
 /**
- * Egyptian colloquial -> standard words, on ALREADY FOLDED tokens, with an optional one-letter clitic (ل ب و ف).
- * Measured on production bge-m3 (Ruling SEARCH-SEMANTIC-LIVE-3): «حاجة للبحر» tops at 0.41, «شيء للبحر» at 0.52;
- * «هدية لمراتي» 0.44, «هدية لزوجتي» 0.47. The model knows the standard word, not the dialect one.
+ * A query embed that lost its race keeps running (it is aborted only by its own hard ceiling or when the leg gives up), so the
+ * retry JOINS it instead of paying for a second call (audit 2026-12-07: the first meaning query after idle came back keyword-only
+ * and looked empty; the model answered a moment later). Key = the same key as `qCache`. In-isolate, like `qCache`.
  */
-const COLLOQUIAL: Record<string, string> = {
-  مراتي: 'زوجتي',
-  مرتي: 'زوجتي',
-  جوزي: 'زوجي',
-  حاجه: 'شيء',
-  حاجات: 'اشياء',
-};
-export function colloquialToMsa(folded: string): string {
-  return folded
-    .split(' ')
-    .map(t => {
-      if (COLLOQUIAL[t]) return COLLOQUIAL[t];
-      const c = t.slice(0, 1);
-      return 'لبوف'.includes(c) && COLLOQUIAL[t.slice(1)] ? c + COLLOQUIAL[t.slice(1)] : t;
-    })
-    .join(' ');
+const inflight = new BoundedMap<string, { promise: Promise<number[] | null>; abort: () => void }>(
+  200
+);
+/** The ceiling of one provider call: even a call nobody waits for any more is aborted here. */
+export const QUERY_EMBED_HARD_MS = 4000;
+/** Test seam: forget every in-flight embed (aborting it). */
+export function clearQueryInflightForTests(): void {
+  for (const f of inflight.values()) f.abort();
+  inflight.clear();
 }
 
 async function queryVector(
   storeId: string,
   raw: string,
-  searcher: string | undefined
+  searcher: string | undefined,
+  /** The retry: join an embed already in flight (no second charge), and spend at most this long. */
+  retryBudgetMs?: number
 ): Promise<number[] | null> {
   const provider = getEmbeddingProvider();
   if (!provider) return null;
@@ -420,6 +410,19 @@ async function queryVector(
     if (hit.exp > Date.now()) return Array.from(hit.v);
     qCache.delete(key);
   }
+  const running = inflight.get(key);
+  if (running) {
+    // the first attempt's embed is still working: wait for IT, bounded
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const v = await Promise.race([
+      running.promise,
+      new Promise<null>(r => {
+        t = setTimeout(() => r(null), retryBudgetMs ?? QUERY_EMBED_BUDGET_MS);
+      }),
+    ]).finally(() => clearTimeout(t));
+    if (v) return v;
+    throw new EmbeddingError('timeout', 'the embed in flight did not finish in time');
+  }
   // TWO bounded steps (Ruling SEARCH-WARM-1, amending E11 + review M3). 1) The charge: ONE parallel AuthState
   // round trip (embed-budget.ts), bounded by BUDGET_STEP_TIMEOUT_MS and fail-CLOSED: a slow or failed charge means no
   // provider call (a late `ok` only over-counts, never overspends). 2) The race covers ONLY the provider call
@@ -427,41 +430,68 @@ async function queryVector(
   // every uncached query. The TTL writes of the counters overlap with the embed.
   const t0 = Date.now();
   const cold = t0 - lastEmbedOkAt > QUERY_EMBED_WARM_WINDOW_MS;
-  const budgetMs = cold ? QUERY_EMBED_COLD_BUDGET_MS : QUERY_EMBED_BUDGET_MS;
+  const budgetMs = retryBudgetMs ?? (cold ? QUERY_EMBED_COLD_BUDGET_MS : QUERY_EMBED_BUDGET_MS);
   let ttlWrites: Promise<void> = Promise.resolve();
   let stepTimer: ReturnType<typeof setTimeout> | undefined;
+  let chargeTimedOut = false;
   const charged = await Promise.race([
     takeQueryEmbed(storeId, searcher, { overlap: p => (ttlWrites = p) }).catch(() => false),
     new Promise<false>(r => {
-      stepTimer = setTimeout(() => r(false), BUDGET_STEP_TIMEOUT_MS);
+      stepTimer = setTimeout(
+        () => {
+          chargeTimedOut = true;
+          r(false);
+        },
+        retryBudgetMs === undefined
+          ? BUDGET_STEP_TIMEOUT_MS
+          : Math.min(BUDGET_STEP_TIMEOUT_MS, retryBudgetMs)
+      );
     }),
   ]);
   clearTimeout(stepTimer);
-  if (!charged) return null;
+  if (!charged) {
+    // a SLOW charge is transient (the budget DO was cold); a REFUSED one (limit reached, no searcher) is final
+    if (chargeTimedOut) throw new EmbeddingError('timeout', 'the embed budget charge was slow');
+    return null;
+  }
   const tCharged = Date.now();
   const ctl = new AbortController();
+  const hard = setTimeout(() => ctl.abort(), QUERY_EMBED_HARD_MS);
+  const work: Promise<number[] | null> = provider
+    .embed([text], { signal: ctl.signal })
+    .then(async r => {
+      const v = r[0] ?? null;
+      if (v === null) return null;
+      if (!Array.isArray(v) || v.length !== EMBED_DIMS)
+        throw new EmbeddingError('shape', `embedding: expected ${EMBED_DIMS} dims`);
+      // cached even when the race was already lost: the retry (or the next shopper) finds it
+      qCache.set(key, { v: Float32Array.from(v), exp: Date.now() + QUERY_VECTOR_TTL_MS });
+      lastEmbedOkAt = Date.now();
+      // Measured in production so the budgets can be re-tuned from logs (Ruling SEARCH-WARM-1).
+      await ttlWrites;
+      logger.info(
+        { cold, budgetMs, chargeMs: tCharged - t0, embedMs: lastEmbedOkAt - tCharged },
+        '[search] query embed ok'
+      );
+      return v;
+    })
+    .finally(() => {
+      clearTimeout(hard);
+      inflight.delete(key);
+    });
+  work.catch(() => undefined); // nobody may be waiting any more: never unhandled
+  inflight.set(key, { promise: work, abort: () => ctl.abort() });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const lost = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      ctl.abort();
-      reject(new EmbeddingError('timeout', `query embed lost the ${budgetMs} ms race`));
-    }, budgetMs);
-  });
-  const work = provider.embed([text], { signal: ctl.signal }).then(r => r[0] ?? null);
-  work.catch(() => undefined); // the race's loser may reject later (aborted): never unhandled
   try {
-    const v = await Promise.race([work, lost]);
-    if (v === null) return null;
-    if (!Array.isArray(v) || v.length !== EMBED_DIMS)
-      throw new EmbeddingError('shape', `embedding: expected ${EMBED_DIMS} dims`);
-    qCache.set(key, { v: Float32Array.from(v), exp: Date.now() + QUERY_VECTOR_TTL_MS });
-    lastEmbedOkAt = Date.now();
-    // Measured in production so the budgets can be re-tuned from logs (Ruling SEARCH-WARM-1).
-    await ttlWrites;
-    logger.info(
-      { cold, budgetMs, chargeMs: tCharged - t0, embedMs: lastEmbedOkAt - tCharged },
-      '[search] query embed ok'
-    );
+    const v = await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new EmbeddingError('timeout', `query embed lost the ${budgetMs} ms race`)),
+          budgetMs
+        );
+      }),
+    ]);
     return v;
   } finally {
     clearTimeout(timer);
@@ -549,23 +579,26 @@ async function vectorLegDo(
  * provider or the SQL failed. Skipped by design (off, not embeddable) is not degraded, and a cached
  * query vector is a full answer. A degraded list must never be cached as the full one (SEARCH-T12-7).
  */
-async function vectorLeg(
+async function vectorLegOnce(
   storeId: string,
   raw: string,
-  opts: { searcher?: string; limit?: number }
-): Promise<{ ids: string[]; degraded: boolean }> {
+  opts: { searcher?: string; limit?: number },
+  retryBudgetMs?: number
+): Promise<{ ids: string[]; degraded: boolean; retryable: boolean }> {
   const limit = opts.limit ?? HYBRID_LEG;
-  if (!semanticSearchEnabled() || !shouldEmbedQuery(raw)) return { ids: [], degraded: false };
+  if (!semanticSearchEnabled() || !shouldEmbedQuery(raw))
+    return { ids: [], degraded: false, retryable: false };
   // Budget-spent MODE (SEARCH-T12-10): keyword-only is the full answer until the next Cairo day,
   // with no Redis round trip and no cached-vector exception, so every list of this mode agrees.
-  if (queryBudgetSpent(storeId)) return { ids: [], degraded: false };
+  if (queryBudgetSpent(storeId)) return { ids: [], degraded: false, retryable: false };
   try {
-    const v = await queryVector(storeId, raw, opts.searcher);
-    if (!v) return { ids: [], degraded: true };
+    const v = await queryVector(storeId, raw, opts.searcher, retryBudgetMs);
+    // refused (a limit, no searcher, no provider): final, a second ask would be refused too
+    if (!v) return { ids: [], degraded: true, retryable: false };
     // A store on its Durable Object (Ruling CF-VEC-1): its vectors are in Vectorize (namespace = store id), not in halfvec.
     // Postgres stores fall through to the halfvec query below, untouched.
     const money = await storeMoney(storeId);
-    if (money) return await vectorLegDo(storeId, v, limit, money);
+    if (money) return { ...(await vectorLegDo(storeId, v, limit, money)), retryable: false };
     const q = toHalfvecLiteral(v);
     const rows = await withSavepoint(
       () => prisma.$queryRaw<Array<{ id: string }>>`
@@ -585,13 +618,48 @@ async function vectorLeg(
         ORDER BY k.d, k.id
         LIMIT ${Math.max(1, Math.floor(limit))}`
     );
-    return { ids: rows.map(r => r.id), degraded: false };
+    return { ids: rows.map(r => r.id), degraded: false, retryable: false };
   } catch (err) {
     const kind = err instanceof EmbeddingError ? err.kind : 'sql';
     const log = kind === 'timeout' || kind === 'aborted' ? logger.info : logger.warn;
     log.call(logger, { storeId, kind }, '[search] vector leg unavailable; keyword results only');
-    return { ids: [], degraded: true };
+    // only a transient failure is worth a second look (a slow budget DO, a slow model, a 5xx), never a SQL or shape error
+    return { ids: [], degraded: true, retryable: err instanceof EmbeddingError && err.retryable };
   }
+}
+
+// pq-allow(unused-export): test seam, imported by tests/unit/vector-leg-retry.test.ts (the leg alone, without the keyword half)
+export const vectorLegForTests = (
+  storeId: string,
+  raw: string,
+  opts: { searcher?: string; limit?: number }
+) => vectorLeg(storeId, raw, opts);
+
+/** Most the whole vector leg may take, first try and one retry together (the first try alone is at most ~2.0 s). */
+export const VECTOR_LEG_DEADLINE_MS = 3000;
+/** No retry when less than this is left of the deadline: it could not finish. */
+const VECTOR_RETRY_MIN_MS = 300;
+
+/**
+ * The vector leg, with ONE bounded retry (Ruling SEARCH-DEGRADED-1). The first meaning query after idle used to answer
+ * keyword-only (a slow budget DO or a cold model lost its race) and look empty: 4 of ~135 audited requests. A transient miss is
+ * asked once more within VECTOR_LEG_DEADLINE_MS; the retry joins the embed still in flight (no second charge, no second provider
+ * call) or, when the charge itself was slow, charges again now that the budget DO is warm. Still failing: `degraded: true`, the
+ * keyword list, never cached (route `cacheIf`), and the storefront asks once more when that list is empty.
+ */
+async function vectorLeg(
+  storeId: string,
+  raw: string,
+  opts: { searcher?: string; limit?: number }
+): Promise<{ ids: string[]; degraded: boolean }> {
+  const t0 = Date.now();
+  const first = await vectorLegOnce(storeId, raw, opts);
+  if (!first.degraded || !first.retryable) return first;
+  const left = VECTOR_LEG_DEADLINE_MS - (Date.now() - t0);
+  if (left < VECTOR_RETRY_MIN_MS) return first;
+  const second = await vectorLegOnce(storeId, raw, opts, left);
+  logger.info({ storeId, recovered: !second.degraded }, '[search] vector leg retried once');
+  return second;
 }
 
 /**
