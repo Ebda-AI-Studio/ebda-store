@@ -41,6 +41,7 @@ import {
 } from '../lib/definer';
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
+import { isStoreClosedError } from '../lib/jobs/store-gone';
 import { EmailService } from './email.service';
 import { loginGate } from './login-gate';
 import { redactOrderForCustomer } from './gold-rate/public';
@@ -1513,7 +1514,7 @@ export class AuthService {
         total += (await route.client.call<{ deleted: number }>('purge', {})).deleted;
       } catch (err) {
         // a closed store keeps its rows as a retained record (Ruling NZ-D15); anything else fails the job
-        if (!(err instanceof AppError && err.code === 'STORE_CLOSED')) throw err;
+        if (!isStoreClosedError(err)) throw err;
       }
     }
     if (!(await hasStoresOnBackend('pg'))) {

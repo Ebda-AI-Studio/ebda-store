@@ -1,6 +1,7 @@
 import type { JobDef } from '../../jobs/types';
 import { acrossStores, storeDirectory } from '@ebda/database';
 import { alarmStoreId } from '../../jobs/store-scope';
+import { isStoreClosedError, noteClosedStoreSkipped } from '../../jobs/store-gone';
 import { runInStoreCtx, storeRwClient, withStoreDb } from '../../jobs/store-db';
 import { storeRepo } from '../../repo-factory';
 import {
@@ -232,7 +233,7 @@ export const webhookDeliveryPurge: JobDef = inngest.createFunction(
           const r = await repo.writer.webhookDelivery.deleteMany({
             where: { storeId: only, createdAt: { lt: cutoff } },
           });
-          return { count: r.count, failed: 0 };
+          return { count: r.count, failed: 0, skippedClosed: 0 };
         }
       }
       const allIds = only
@@ -242,6 +243,7 @@ export const webhookDeliveryPurge: JobDef = inngest.createFunction(
       const storeIds: string[] = [];
       for (const id of allIds) if (!(await storeHasNoDataHere(id))) storeIds.push(id);
       let failed = 0;
+      let skippedClosed = 0;
       const results = await acrossStores(
         async storeId =>
           (await storeRwClient(storeId)).db.webhookDelivery.deleteMany({
@@ -250,12 +252,18 @@ export const webhookDeliveryPurge: JobDef = inngest.createFunction(
         {
           storeIds,
           onStoreError: (storeId, err) => {
+            // a closed store (deleted, its DO kept as a legal record) refuses writes by design: an expected skip, counted
+            if (isStoreClosedError(err)) {
+              skippedClosed += 1;
+              noteClosedStoreSkipped('webhook-delivery-purge', storeId);
+              return;
+            }
             failed += 1;
             logger.error({ storeId, err }, '[webhooks] purge failed for store');
           },
         }
       );
-      return { count: results.reduce((n, r) => n + r.value.count, 0), failed };
+      return { count: results.reduce((n, r) => n + r.value.count, 0), failed, skippedClosed };
     });
     if (purged.failed > 0)
       throw new Error(`webhook-delivery-purge: ${purged.failed} store(s) failed`);
