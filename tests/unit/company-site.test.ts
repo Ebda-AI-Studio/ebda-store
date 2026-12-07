@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { pageIssues } from '../../apps/company/src/build-guards';
+import { STORE_PHOTOS, pageIssues } from '../../apps/company/src/build-guards';
 import { PIECES } from '../../apps/company/src/storefront';
 import { BRAND, SOCIAL_SAME_AS } from '../../packages/shared/src/brand';
 import { cssIssues, demoRasterIssues } from '../../packages/shared/src/foundation/design-guards';
@@ -85,7 +85,7 @@ describe('company site pages', () => {
       const scripts = [...html.matchAll(/<script(?![^>]*application\/ld\+json)[^>]*>/g)].map(
         x => x[0]
       );
-      for (const s of scripts) expect(s, f).toMatch(/src="\/(?:contact|hero-tone)\.js"/);
+      for (const s of scripts) expect(s, f).toMatch(/src="\/(?:contact|hero-tone|hero-film)\.js"/);
       // visible copy only: the Organization `sameAs` list legitimately holds the studio's social profile URLs
       expect(
         stripScripts(html).replace(/<a class="ebda-social-link".*?<\/a>/gs, ''),
@@ -182,9 +182,7 @@ describe('company site pages', () => {
   });
 
   it('the home’s only images are the demo store’s own photos, by exact file name (a screenshot in the same folder fails)', () => {
-    const photos = new Set(
-      ['window-1024', 'window-2048', ...PIECES.map(p => p.photo)].map(n => `/storefront/${n}.webp`)
-    );
+    const photos = STORE_PHOTOS;
     const strangers = (html: string) =>
       [...html.matchAll(/<(?:img|source)\b[^>]*>/g)]
         .flatMap(m => [...m[0].matchAll(/\bsrc(?:set)?="([^"]+)"/g)])
@@ -199,11 +197,14 @@ describe('company site pages', () => {
     const html = read('index.html');
     expect(pageIssues('/', html)).toEqual([]);
     expect(
-      pageIssues('/', html.replace('<div class="p-store">', '<img src="/store/x.webp"><div>'))
-    ).toEqual(['/: the products band must not contain <img>']);
+      pageIssues('/', html.replace('<article class="product">', '<img src="/storefront/x.webp">'))
+    ).toEqual(["/: /storefront/x.webp is not one of the demo store's product photos"]);
     expect(pageIssues('/', html.replace('id="products"', 'id="renamed"'))).toHaveLength(1);
-    expect(html).toContain('href="https://chat.ebda.app"');
-    expect(html).not.toContain('wa.ebda.app');
+    // Ebda Chat: the button talks to us, never signs up (new merchants cannot connect a number by themselves yet)
+    const chat = /<article class="product" id="chat">.*?<\/article>/s.exec(html)![0];
+    expect(chat).toContain('كلّمنا عن ابدأ شات');
+    expect(chat).toContain('مثال للتوضيح');
+    expect(chat).not.toMatch(/ابدأ دلوقتي|سجّل|اشترك|chat\.ebda\.app|wa\.ebda\.app/);
   });
 
   it('home motion: one scroll-driven move, only under no-preference, nothing looping', () => {

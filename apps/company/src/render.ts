@@ -16,8 +16,10 @@ import {
 } from '@ebda/shared/contact-enquiry';
 import { readFileSync } from 'node:fs';
 import { COPY } from './copy';
-import { HOME, PRODUCT_NAMES } from './home-copy';
-import { DEMO_STORE_URL, cart, storefront } from './storefront';
+import { chatVisual } from './chat-visual';
+import { HERO_MEDIA, filmHtml, type HeroMedia } from './hero-media';
+import { HOME } from './home-copy';
+import { DEMO_STORE_URL, RING_URL, productPage, storefront } from './storefront';
 import { SOCIAL_ICONS } from './social-icons';
 import { CONTACT_FORM_COPY } from './contact-form-copy';
 import { SERVICE_LINES, SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
@@ -26,7 +28,6 @@ import {
   CONTACT_ENDPOINT,
   SITE_URL,
   absoluteUrl,
-  CHAT_URL,
   chatPageUrl,
   legalUrl,
   pagePath,
@@ -360,24 +361,45 @@ function record(l: Locale): string {
 }
 
 /** Home, for a business owner: what we do for you, what it looks like, how to start. No builders' words (home-copy.ts). */
-function home(l: Locale): Page {
+export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
   const h = HOME[l];
-  const names = PRODUCT_NAMES[l];
   const office = officeInfo(l);
+  const film = media.kind === 'film';
+  const demoShow = `<figure class="show"><figcaption><span>${esc(h.demo)}. ${esc(h.demoPhotos)}</span><a href="${DEMO_STORE_URL[l]}" target="_blank" rel="noopener">${esc(h.demoOpen)}</a></figcaption>${storefront(l, !film)}</figure>`;
+  const ringShow = `<figure class="show"><figcaption><span>${esc(h.storeCap)} ${esc(h.demoPhotos)}</span><a href="${RING_URL[l]}" target="_blank" rel="noopener">${esc(h.demoOpen)}</a></figcaption>${productPage(l)}</figure>`;
+  const offerUrl: Record<keyof typeof h.offer, string> = {
+    store: storePageUrl(l),
+    software: `${pagePath(l, 'services')}#software`,
+    ai: `${pagePath(l, 'services')}#ai`,
+    training: `${pagePath(l, 'services')}#training`,
+    marketing: pagePath(l, 'marketing'),
+    design: pagePath(l, 'design'),
+    events: pagePath(l, 'events'),
+  };
   const result = (x: { after: string; body: string }) =>
     `<div class="case-after"><p class="case-result">${esc(x.after)}</p><p>${esc(x.body)}</p></div>`;
   const main = `
-<section class="hero-home hero-night"><div class="wrap"><h1>${esc(h.h1)}</h1>
+<section class="hero-home hero-night${film ? ' hero-film' : ''}">${media.kind === 'film' ? filmHtml(media, h.film) : ''}<div class="wrap"><h1>${esc(h.h1)}</h1>
 <div class="hero-say"><p>${esc(h.lead)}</p><a class="btn btn-gold" href="#contact">${esc(h.cta)}</a></div></div>
-<figure class="show"><figcaption><span>${esc(h.demo)}. <span class="show-ai">${esc(h.demoPhotos)}</span></span><a href="${DEMO_STORE_URL[l]}" target="_blank" rel="noopener">${esc(h.demoOpen)}</a></figcaption>${storefront(l)}</figure></section>
+${film ? '' : demoShow}</section>
 <section class="cases" id="work"><div class="wrap"><h2>${esc(h.casesH)}</h2>
 <article class="case case-orders"><div class="case-before"><h3>${esc(h.orders.before)}</h3><ul class="msgs">${h.orders.messages.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>${result(h.orders)}</article>
 <article class="case case-paper"><div class="case-before"><h3>${esc(h.paper.before)}</h3><ul class="struck">${h.paper.items.map(m => `<li><s>${esc(m)}</s></li>`).join('')}</ul></div>${result(h.paper)}</article>
 <article class="case case-repeat"><div class="case-before"><h3>${esc(h.repeat.before)}</h3><div class="again"><p>${esc(h.repeat.line)}</p>${`<p aria-hidden="true">${esc(h.repeat.line)}</p>`.repeat(4)}</div></div>${result(h.repeat)}</article>
-<p class="also">${esc(h.also)} <a href="${pagePath(l, 'services')}">${esc(h.alsoLink)}</a></p></div></section>
-<section class="products" id="products"><div class="wrap"><h2>${esc(h.productsH)}</h2>
-<div class="p-store"><div class="p-say"><h3>${esc(names.store)}</h3><p>${esc(h.storeP)}</p><p><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p></div>${cart(l)}</div>
-<div class="p-chat"><h3>${esc(names.chat)}</h3><p>${esc(h.chatP)}</p><p><a class="link-plain" href="${CHAT_URL}" dir="ltr">${new URL(CHAT_URL).hostname}</a></p></div></div></section>
+</div></section>
+<section class="offer" id="services"><div class="wrap"><h2>${esc(h.offerH)}</h2>
+<ul>${(Object.keys(offerUrl) as (keyof typeof offerUrl)[])
+    .map(k => {
+      const o = h.offer[k];
+      return `<li><h3><a href="${offerUrl[k]}">${esc(o.t)}</a></h3><div><p>${esc(o.d)}</p><p class="offer-ex">${esc(h.example)} ${esc(o.ex)}</p></div></li>`;
+    })
+    .join('')}</ul></div></section>
+<section class="products night" id="products">
+<article class="product"><div class="wrap product-say"><h2>${esc(h.storeH)}</h2><p>${esc(h.storeP)}</p><p><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p></div>${film ? demoShow : ringShow}</article>
+<article class="product" id="chat"><div class="wrap product-say"><h2>${esc(h.chatH)}</h2><p>${esc(h.chatP)}</p></div>
+<figure class="show"><figcaption><span>${esc(h.chatCap)}</span></figcaption>${chatVisual(l)}</figure>
+<div class="wrap"><ul class="chat-does">${h.chat.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ul>
+<p class="chat-go"><a class="btn btn-line" href="${pagePath(l, 'contact')}?topic=chat-support#form">${esc(h.chatCta)}</a><a class="link-arrow" href="${chatPageUrl(l)}">${esc(h.chatLink)}</a></p></div></article></section>
 <section class="steps-home"><div class="wrap"><h2>${esc(h.stepsH)}</h2>
 <ol>${h.steps.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
 <p class="steps-ai">${esc(h.ai)}</p><p class="steps-how"><a href="${pagePath(l, 'how')}">${esc(h.how)}</a></p></div></section>
@@ -400,7 +422,7 @@ function home(l: Locale): Page {
     path: pagePath(l, 'home'),
     sitemap: true,
     html: shell(l, 'home', h.title, h.desc, ld, main, {
-      scripts: ['/hero-tone.js'],
+      scripts: ['/hero-tone.js', ...(film ? ['/hero-film.js'] : [])],
       css: ['/home.css'],
     }),
   };
@@ -437,7 +459,7 @@ function servicesIndex(l: Locale): Page {
   const core = BRAND.services
     .map(
       s =>
-        `<li><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`
+        `<li id="${s.id}"><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`
     )
     .join('');
   const lines = LINE_IDS.map(id => {

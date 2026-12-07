@@ -58,11 +58,6 @@ const T = {
     row: 'بتتلبس كل يوم',
     from: 'من',
     cur: 'ج.م',
-    cartLabel: 'سلة الشراء في المتجر التجريبي: قطعتين والإجمالي',
-    cartH: 'سلة الشراء',
-    options: ['فضة، مقاس 16', 'قطعة واحدة'],
-    total: 'الإجمالي قبل التوصيل',
-    checkout: 'إتمام الطلب',
   },
   en: {
     label:
@@ -76,11 +71,6 @@ const T = {
     row: 'Worn every day',
     from: 'From',
     cur: 'EGP',
-    cartLabel: 'The bag in the demo store: two pieces and the total',
-    cartH: 'Your bag',
-    options: ['Silver, size 16', 'One piece'],
-    total: 'Total before delivery',
-    checkout: 'Check out',
   },
 } as const;
 
@@ -90,7 +80,7 @@ const price = (l: Locale, egp: number) => {
 };
 
 /** The store's home page. A picture of a store, not controls: one labelled image to assistive tech; the link to the running store sits beside it. */
-export function storefront(l: Locale): string {
+export function storefront(l: Locale, first = true): string {
   const t = T[l];
   const cards = PIECES.map(
     p =>
@@ -98,16 +88,42 @@ export function storefront(l: Locale): string {
   ).join('');
   return `<div class="sf" role="img" aria-label="${t.label}">
 <div class="sf-bar"><p class="sf-nav">${t.nav.map(n => `<span>${n}</span>`).join('')}</p><p class="sf-name">${t.name}</p><p class="sf-bag">${t.bag}</p></div>
-<div class="sf-hero"><img src="/storefront/window-1024.webp" srcset="/storefront/window-1024.webp 1024w, /storefront/window-2048.webp 2048w" sizes="(min-width: 1360px) 1280px, 100vw" width="2048" height="1152" alt="" fetchpriority="high"><div class="sf-copy"><p class="sf-h">${t.h}</p><p>${t.p}</p><p class="sf-btn">${t.cta}</p></div></div>
+<div class="sf-hero"><img src="/storefront/window-1024.webp" srcset="/storefront/window-1024.webp 1024w, /storefront/window-2048.webp 2048w" sizes="(min-width: 1360px) 1280px, 100vw" width="2048" height="1152" alt="" ${first ? `fetchpriority="high"` : `loading="lazy"`}><div class="sf-copy"><p class="sf-h">${t.h}</p><p>${t.p}</p><p class="sf-btn">${t.cta}</p></div></div>
 <div class="sf-row"><p class="sf-h2">${t.row}</p><div class="sf-cards">${cards}</div></div></div>`;
 }
 
-/** The same store one step later: the bag. No photo (the products band carries no <img>, build guard). The total is computed from the catalogue prices. */
-export function cart(l: Locale): string {
-  const t = T[l];
-  const lines = [PIECES[2], PIECES[1]];
-  const total = lines.reduce((s, p) => s + p.egp, 0);
-  return `<div class="cart" role="img" aria-label="${t.cartLabel}"><p class="cart-h">${t.cartH}</p>
-${lines.map((p, i) => `<div class="cart-line"><p>${p[l]}<span>${t.options[i]}</span></p><p>${price(l, p.egp)}</p></div>`).join('')}
-<div class="cart-total"><p>${t.total}</p><p>${price(l, total)}</p></div><p class="cart-btn">${t.checkout}</p></div>`;
+/** The plain ring's own page in the same store (templates/dahab/ProductDetail). Every value is the catalogue's: options, metal colours, description, price. */
+export const RING = {
+  piece: PIECES[2],
+  sizes: ['14', '16', '18'],
+  metals: ['silver', 'rose', 'champagne'],
+  ar: {
+    label:
+      'صفحة الخاتم السادة في المتجر التجريبي: صورته وسعره والمعادن والمقاسات وزرار الإضافة للسلة',
+    metal: 'المعدن',
+    size: 'المقاس',
+    add: 'إضافة للسلة',
+    cod: 'الدفع عند الاستلام',
+    desc: 'دبلة ناعمة مقوّسة شوية من الفضة الإسترليني، أو بطلاء روز جولد، أو بطلاء شامبانيا.',
+  },
+  en: {
+    label:
+      'The plain band ring’s page in the demo store: its photo, price, metals, sizes and the add to bag button',
+    metal: 'Metal',
+    size: 'Size',
+    add: 'Add to bag',
+    cod: 'Cash on delivery',
+    desc: 'A smooth, slightly domed band in sterling silver, rose gold plating or champagne plating.',
+  },
+} as const;
+export const RING_URL = {
+  ar: `${DEMO_STORE_URL.ar}/products/${RING.piece.slug}`,
+  en: `${DEMO_STORE_URL.en}/products/${RING.piece.slug}`,
+};
+export function productPage(l: Locale): string {
+  const t = RING[l];
+  return `<div class="pdp" role="img" aria-label="${t.label}"><img src="/storefront/ring-silver-1024.webp" width="1024" height="1024" alt="" loading="lazy" decoding="async">
+<div class="pdp-say"><p class="pdp-h">${RING.piece[l]}</p><p class="pdp-price">${T[l].from} ${price(l, RING.piece.egp)}</p><p class="pdp-desc">${t.desc}</p>
+<p class="pdp-l">${t.metal}</p><p class="pdp-metals">${RING.metals.map(m => `<span class="metal-${m}"></span>`).join('')}</p>
+<p class="pdp-l">${t.size}</p><p class="pdp-sizes">${RING.sizes.map(s => `<span>${s}</span>`).join('')}</p><p class="sf-btn pdp-add">${t.add}</p><p class="pdp-cod">${t.cod}</p></div></div>`;
 }

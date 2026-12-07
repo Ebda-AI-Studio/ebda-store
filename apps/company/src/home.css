@@ -12,6 +12,7 @@
 }
 .hero-home h1,
 .cases h2,
+.offer h2,
 .products h2,
 .steps-home h2,
 .contact-home h2 {
@@ -19,7 +20,8 @@
   line-height: 1.35;
   letter-spacing: 0;
 }
-html[lang='en'] :is(.hero-home h1, .cases h2, .products h2, .steps-home h2, .contact-home h2) {
+html[lang='en']
+  :is(.hero-home h1, .cases h2, .offer h2, .products h2, .steps-home h2, .contact-home h2) {
   line-height: 1.1;
   letter-spacing: -0.03em;
 }
@@ -33,7 +35,7 @@ html[lang='en'] :is(.hero-home h1, .cases h2, .products h2, .steps-home h2, .con
 }
 .hero-home :focus-visible,
 .products :focus-visible,
-.contact-home :focus-visible {
+.film :focus-visible {
   outline-color: var(--t-lift);
 }
 .hero-home h1 {
@@ -148,8 +150,7 @@ html[lang='en'] :is(.hero-home h1, .cases h2, .products h2, .steps-home h2, .con
   font-weight: 600;
   line-height: 1.35;
 }
-.sf-btn,
-.cart-btn {
+.sf-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -300,101 +301,6 @@ html[lang='en'] :is(.hero-home h1, .cases h2, .products h2, .steps-home h2, .con
 .again p:nth-child(5) {
   opacity: 0.07;
 }
-.also {
-  margin-top: 40px;
-  font-size: 1.125rem;
-}
-.also a,
-.steps-how a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
-
-/* ready products */
-.products {
-  background: var(--t-canvas);
-  color: var(--t-fg);
-  padding-block: clamp(72px, 9vw, 136px);
-}
-.p-store {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 48px clamp(32px, 6vw, 96px);
-  align-items: center;
-  margin-top: clamp(40px, 5vw, 72px);
-}
-.products h3 {
-  font-size: clamp(1.75rem, 3vw, 2.625rem);
-  line-height: 1.4;
-}
-.p-say p,
-.p-chat p {
-  color: #d5dad8;
-  font-size: clamp(1.125rem, 1.5vw, 1.3125rem);
-  text-wrap: pretty;
-}
-.p-say p {
-  margin-top: 12px;
-}
-.products .link-arrow {
-  gap: 0.4em;
-  color: var(--t-lift);
-}
-.cart {
-  padding: clamp(24px, 4vw, 56px);
-  background: #fff;
-  color: #121212;
-  font-variant-numeric: tabular-nums;
-}
-.cart-h {
-  font-size: clamp(1.5rem, 2.6vw, 2.25rem);
-  font-weight: 600;
-}
-.cart-line,
-.cart-total {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 24px;
-  padding-block: 20px;
-  border-bottom: 1px solid #e8e8e8;
-  font-size: clamp(1.125rem, 1.7vw, 1.5rem);
-}
-.cart-line span {
-  display: block;
-  color: #5a5a5a;
-  font-size: 1rem;
-}
-.cart-line p + p,
-.cart-total p + p {
-  flex: none;
-}
-.cart-total {
-  border: 0;
-  font-weight: 600;
-}
-.cart-btn {
-  display: flex;
-  min-height: 60px;
-  margin-top: 12px;
-  font-size: 1.125rem;
-}
-.p-chat {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) auto;
-  gap: 8px clamp(32px, 6vw, 96px);
-  align-items: baseline;
-  margin-top: clamp(56px, 7vw, 104px);
-  padding-top: 32px;
-  border-top: 1px solid var(--t-line);
-}
-.link-plain {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
-
 /* four steps */
 .steps-home {
   padding-block: clamp(72px, 9vw, 136px);
@@ -515,8 +421,10 @@ html[lang='en'] :is(.hero-home h1, .cases h2, .products h2, .steps-home h2, .con
     gap: 24px 12px;
   }
   .case,
-  .p-store,
-  .p-chat,
+  .offer li,
+  .chat-does li,
+  .pdp,
+  .cv,
   .steps-home li,
   .ways {
     grid-template-columns: minmax(0, 1fr);

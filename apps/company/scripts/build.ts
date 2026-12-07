@@ -13,9 +13,13 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(join(root, 'public'), out, { recursive: true });
 cpSync(join(root, 'src/site.css'), join(out, 'site.css'));
-cpSync(join(root, 'src/home.css'), join(out, 'home.css'));
+writeFileSync(
+  join(out, 'home.css'),
+  ['home.css', 'home-products.css'].map(f => readFileSync(join(root, 'src', f), 'utf8')).join('\n')
+);
 cpSync(join(root, 'src/contact.js'), join(out, 'contact.js'));
 cpSync(join(root, 'src/hero-tone.js'), join(out, 'hero-tone.js'));
+cpSync(join(root, 'src/hero-film.js'), join(out, 'hero-film.js'));
 
 const write = (rel: string, body: string) => {
   const f = join(out, rel);

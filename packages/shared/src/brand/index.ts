@@ -117,8 +117,8 @@ export const BRAND = {
     addressEn:
       'Heliopolis (Masr El Gedida): Almaza Main St. at El Thawra St., Bank of Alexandria building, 8th floor, Cairo, Egypt',
     mapUrl: 'https://maps.app.goo.gl/42gtfccR2egFvYHE7',
-    meetingAr: 'الاجتماعات أونلاين على Google Meet، ولقاءات المكتب في القاهرة بميعاد سابق بس.',
-    meetingEn: 'We meet online on Google Meet; in-person meetings in Cairo by appointment only.',
+    meetingAr: 'الاجتماعات أونلاين، ولقاءات المكتب في القاهرة بميعاد سابق بس.',
+    meetingEn: 'We meet online; in-person meetings in Cairo by appointment only.',
     locality: 'Cairo',
     region: 'Cairo',
     country: 'EG',
