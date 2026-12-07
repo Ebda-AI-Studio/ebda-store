@@ -7,7 +7,7 @@
  * store's cap), and an ambiguous CRM match scrubs nothing.
  */
 import crypto from 'crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma, withRlsBypass } from '@ebda/database';
 import {
   answerMoneyOp,
@@ -385,6 +385,15 @@ describe.skipIf(!hasDb)('shopper erasure: Postgres vs the store DO', () => {
     });
   }, 60_000);
 
+  // A record that an erasure leaves as it is still holds the phone every world uses (unique per store): free it for the next test.
+  afterEach(async () => {
+    if (!ids.store) return;
+    await withRlsBypass(tx =>
+      tx.customer.updateMany({ where: { storeId: ids.store }, data: { phone: null } })
+    );
+    sqlite.prepare('UPDATE customers SET phone = NULL WHERE store_id = ?').run(ids.store);
+  });
+
   it('the same rows survive, the same rows are anonymised, and the send cap counts the same', async () => {
     const p = await world('p');
     const d = await world('d');
@@ -455,11 +464,6 @@ describe.skipIf(!hasDb)('shopper erasure: Postgres vs the store DO', () => {
     // the record with the same contact is still readable, the account itself is erased
     expect(sp.customers.some((c: any) => c.first_name !== 'Erased')).toBe(true);
     expect(sp.user.firstName).not.toBe('Shop');
-    // the kept record still holds the phone every world uses (unique per store): free it for the next tests
-    await withRlsBypass(tx =>
-      tx.customer.updateMany({ where: { storeId: ids.store }, data: { phone: null } })
-    );
-    sqlite.prepare('UPDATE customers SET phone = NULL WHERE store_id = ?').run(ids.store);
   });
 
   it('an ambiguous CRM match scrubs nothing on either backend', async () => {

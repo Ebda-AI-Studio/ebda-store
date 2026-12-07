@@ -9,18 +9,21 @@ const FORM =
 export const WHEN_FORM =
   'Write it as YYYY-MM-DDTHH:MM on the Cairo clock (2027-03-10T23:59), or with Z or an offset at the end. Always give the time: when the merchant named only a day, ask which time.';
 
-const clock = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Africa/Cairo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hourCycle: 'h23',
-});
-const partsOf = (t: number): Record<string, string> =>
-  Object.fromEntries(clock.formatToParts(new Date(t)).map(x => [x.type, x.value]));
+/** Made on first use: building it costs startup time of the whole API Worker. */
+let clock: Intl.DateTimeFormat | undefined;
+const partsOf = (t: number): Record<string, string> => {
+  clock ??= new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  return Object.fromEntries(clock.formatToParts(new Date(t)).map(x => [x.type, x.value]));
+};
 /** What the Cairo clock shows at `t`, as a number that can be compared. */
 const cairoWall = (t: number): number => {
   const p = partsOf(t);
