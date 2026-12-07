@@ -49,6 +49,15 @@ declare module '@ebda-src/repo' {
     ): Promise<{ matches: Array<{ id: string; score: number }> }>;
   }
   /** STORE-QA-76: `quoteOrderRefund` (packages/repo/src/do/returns.ts) - the admin refund / new-return dialogs' read. */
+  export interface RefundFigure {
+    outside: number;
+    wallet: number;
+  }
+  export interface RefundFigures {
+    original: RefundFigure | null;
+    outside: RefundFigure | null;
+    storeCredit: RefundFigure | null;
+  }
   export interface OrderRefundQuote {
     orderId: string;
     orderNumber: string;
@@ -73,6 +82,7 @@ declare module '@ebda-src/repo' {
       bundleGroupId: string | null;
     }>;
     estimate: number | null;
+    figures: RefundFigures | null;
     coversWholeOrder: boolean;
   }
   export interface InstapayReceiptRow {

@@ -1844,6 +1844,8 @@
         "pickLines": "علّم على البنود اللي هتستردّها.",
         "estimating": "بنحسب المبلغ…",
         "estimate": "الاسترداد ده هيرجّع تقريبًا {amount} {currency}، وده نصيب البنود من الخصم والضريبة.",
+        "estimateAll": "الاسترداد ده هيرجّع {amount} {currency}، وده كل اللي باقي في الطلب ومعاه الشحن.",
+        "estimateSplit": "{wallet} {currency} هيرجعوا لمحفظة العميل، و{outside} {currency} هيرجعوا بالطريقة اللي اخترتها.",
         "toastSuccessTitle": "الاسترداد تم",
         "toastSuccessBody": "اترد مبلغ {amount} {currency}.",
         "refunding": "بنسترد…",

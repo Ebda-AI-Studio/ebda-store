@@ -1913,22 +1913,10 @@ export class ReturnService {
       );
     }
 
-    // What a non-gateway completion records: the goods' share of what was paid,
-    // for a partial and a full return alike (the DO's planReturn). The figure on
-    // the row is the line value before the order discount.
-    const recordedAmount = partial
-      ? partial.cashCredit
-      : isInventoryRestoring && returnRequest.orderId && isFullReturn
-        ? (
-            await this.allocateThisReturn(
-              storeId,
-              returnId,
-              returnRequest.orderId,
-              orderLines,
-              returnRequest.items
-            )
-          ).cashCredit
-        : returnRequest.refundAmount;
+    // What a non-gateway completion records: the net allocation for a partial
+    // return, the existing figure for a full one (see complete()). A store on a
+    // Durable Object reads its own plan instead (`figures` below).
+    const recordedAmount = partial ? partial.cashCredit : returnRequest.refundAmount;
 
     // With the customer wallet on, `store_credit` is real money into the
     // customer's wallet, and for a FULL return it is NOT `recordedAmount`
@@ -2024,13 +2012,33 @@ export class ReturnService {
       }
     }
 
+    // The amounts come from the plan the completion itself runs, in the store's own database; the figures above only say
+    // which ways are open (and stand in for a way the plan refuses).
+    const money = await storeMoney(storeId);
+    const figures = money
+      ? await money.analyticsReturnFigures({
+          returnId,
+          refundOverrides,
+          walletFeature: storeCreditToWallet !== null,
+        })
+      : null;
+    if (gateway.available && figures?.original)
+      gateway = {
+        ...gateway,
+        amount: figures.original.outside,
+        walletShare: figures.original.wallet,
+      };
+
     return {
       returnId,
       status: returnRequest.status,
       type: returnRequest.type,
       isFullReturn,
-      recordedAmount,
-      storeCreditToWallet,
+      recordedAmount: figures?.outside?.outside ?? recordedAmount,
+      /** Cash, bank, record only, credit the shop keeps: what the customer wallet gets back first, on top of `recordedAmount`. */
+      walletBack: figures?.outside?.wallet ?? 0,
+      storeCreditToWallet:
+        storeCreditToWallet !== null ? (figures?.storeCredit?.wallet ?? storeCreditToWallet) : null,
       gateway,
       /** Per item: standard refund, the tier adjustment with its reason, the adjusted refund (empty unless a line is tier-priced). */
       lines: tierAdj.lines,

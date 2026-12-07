@@ -1071,12 +1071,14 @@ function planReturn(
   ret: Row,
   refundMethod: string,
   overrides: Overrides,
-  walletFeature: boolean
+  walletFeature: boolean,
+  /** a quote: the lines of a return that does not exist yet, in the shape of its rows */
+  asked?: Row[]
 ): ReturnPlan {
   const returnId = ret.id as string;
   const orderId = (ret.order_id as string | null) ?? null;
   const type = ret.type as string;
-  const items = returnItems(db, returnId).map(r => ({
+  const items = (asked ?? returnItems(db, returnId)).map(r => ({
     id: r.id as string,
     orderItemId: r.order_item_id as string,
     quantity: num(r.quantity),
@@ -1207,6 +1209,90 @@ function planReturn(
     noRestockItemIds: items.filter(i => i.noRestock).map(i => i.orderItemId),
     outstandingClaims: orderId ? outstandingClaims(db, storeId, orderId, `return:${returnId}`) : [],
   };
+}
+
+/** Where the money of one refund goes: `outside` = card, cash, bank or credit the merchant keeps; `wallet` = the customer wallet. */
+export interface RefundFigure {
+  outside: number;
+  wallet: number;
+}
+/** What completing a return pays back per way of paying back; null = that way is refused for this return. */
+export interface RefundFigures {
+  original: RefundFigure | null;
+  outside: RefundFigure | null;
+  storeCredit: RefundFigure | null;
+}
+
+/** The figures every screen shows before a refund: read from the plan the completion itself runs, so they cannot differ. */
+function refundFigures(
+  db: SyncSql,
+  storeId: string,
+  ret: Row,
+  o: { overrides: Overrides; walletFeature: boolean; asked?: Row[] }
+): RefundFigures {
+  const figure = (method: string): RefundFigure | null => {
+    let plan: ReturnPlan;
+    try {
+      plan = planReturn(db, storeId, ret, method, o.overrides, o.walletFeature, o.asked);
+    } catch (e) {
+      if (e instanceof MoneyError) return null;
+      throw e;
+    }
+    if (plan.partial && plan.isGatewayRefund)
+      return { outside: plan.partial.gatewayShare, wallet: plan.partial.walletShare };
+    // every line through the provider, or as credit in the wallet: the whole order goes back, so the wallet also gets what it paid
+    const giveBack = (afterPaying: number): number =>
+      plan.isFullReturn && plan.isInventoryRestoring && plan.orderId
+        ? Math.max(
+            0,
+            Math.min(
+              walletSpendLeft(db, storeId, plan.orderId),
+              refundableBalance(db, storeId, plan.orderId).refundable - afterPaying
+            )
+          )
+        : 0;
+    if (plan.isGatewayRefund) {
+      if (!plan.orderId) return null;
+      const onCard = num(
+        db.all(
+          `SELECT p.amount - COALESCE(p.refunded_amount, 0) AS n FROM payments p JOIN orders o ON o.id = p.order_id
+            WHERE o.store_id = ?1 AND p.order_id = ?2 AND p.status IN ('completed', 'partially_refunded') AND p.transaction_id IS NOT NULL
+            ORDER BY p.created_at DESC LIMIT 1`,
+          [storeId, plan.orderId]
+        )[0]?.n
+      );
+      const outside = Math.max(
+        0,
+        Math.min(onCard, refundableBalance(db, storeId, plan.orderId).refundable)
+      );
+      return { outside, wallet: giveBack(outside) };
+    }
+    if (plan.walletCreditAmount !== null)
+      return {
+        outside: 0,
+        wallet: plan.walletCreditAmount + giveBack(plan.walletCreditAmount),
+      };
+    return {
+      outside: plan.allocatedAmount ?? num(ret.refund_amount),
+      wallet: plan.walletBack ?? 0,
+    };
+  };
+  return {
+    original: figure('original'),
+    outside: figure('manual'),
+    storeCredit: figure('store_credit'),
+  };
+}
+
+/** Read-only: the figures of an existing return (the Returns screen's refund step). */
+export function returnFigures(
+  db: SyncSql,
+  a: { storeId: string; returnId: string; refundOverrides?: unknown; walletFeature?: boolean }
+): RefundFigures {
+  return refundFigures(db, a.storeId, loadReturn(db, a.storeId, sid(a.returnId, 'returnId')), {
+    overrides: overridesOf(a.refundOverrides),
+    walletFeature: a.walletFeature === true,
+  });
 }
 
 function overridesOf(v: unknown): Overrides {
@@ -1979,22 +2065,27 @@ export interface OrderRefundQuote {
     trackInventory: boolean;
     bundleGroupId: string | null;
   }>;
-  /** only when `items` was asked: what completing those lines would pay back (piastres), capped at `refundable` */
+  /** only when `items` was asked: what those lines pay back in all outside the card (piastres): the goods' share */
   estimate: number | null;
-  /** the same for a refund to the original payment: every line gives back all that is left, shipping included */
-  estimateToOriginal: number | null;
+  /** only when `items` was asked: the same per way of paying back, and how much of it goes to the customer wallet */
+  figures: RefundFigures | null;
   /** only when `items` was asked: they cover every line, so the whole-order path (and its restock-everything rule) applies */
   coversWholeOrder: boolean;
 }
 
 /**
  * Read-only: what the admin refund / new-return dialogs show before anything moves. The figures come from the same helpers
- * the writers use (`refundableBalance`, the claimed-quantity rule of `createReturn`, `allocatePartialReturn`), so the number
- * shown is the number the server enforces.
+ * the writers use (`refundableBalance`, the claimed-quantity rule of `createReturn`, the completion's own `planReturn`), so the
+ * number shown is the number the server enforces.
  */
 export function quoteOrderRefund(
   db: SyncSql,
-  a: { storeId: string; orderId: string; items?: Array<{ orderItemId: string; quantity: number }> }
+  a: {
+    storeId: string;
+    orderId: string;
+    items?: Array<{ orderItemId: string; quantity: number }>;
+    walletFeature?: boolean;
+  }
 ): OrderRefundQuote {
   const storeId = sid(a.storeId, 'storeId');
   const orderId = sid(a.orderId, 'orderId');
@@ -2030,7 +2121,7 @@ export function quoteOrderRefund(
     )[0]?.provider as string | undefined) ?? null;
 
   let estimate: number | null = null;
-  let estimateToOriginal: number | null = null;
+  let figures: RefundFigures | null = null;
   let coversWholeOrder = false;
   if (a.items !== undefined) {
     const want = new Map<string, number>();
@@ -2050,27 +2141,29 @@ export function quoteOrderRefund(
         );
     }
     coversWholeOrder = lines.length > 0 && lines.every(l => (want.get(l.id) ?? 0) >= l.quantity);
-    const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId);
-    const alloc = allocatePartialReturn({
-      subtotal: order.subtotal,
-      discount: order.discount,
-      tax: order.goodsTax,
-      taxIncludedInPrice: order.taxIncludedInPrice,
-      lines: lines.map(l => ({
-        id: l.id,
-        quantity: l.quantity,
-        price: l.price,
-        priceSource: l.priceSource,
-        discountShare: l.discountShare,
-      })),
-      prevQty,
-      requested: [...want].map(([orderItemId, quantity]) => ({ orderItemId, quantity })),
-      prevAdjustment,
-      thisAdjustment: 0,
-    });
-    const left = Math.max(0, bal.refundable);
-    estimate = Math.min(alloc.cashCredit, left);
-    estimateToOriginal = coversWholeOrder ? left : estimate;
+    figures = refundFigures(
+      db,
+      storeId,
+      {
+        id: 'quote',
+        order_id: orderId,
+        type: 'refund',
+        customer_id: order.customerId ?? guestReturnCustomerId(orderId),
+        refund_amount: 0,
+      },
+      {
+        overrides: {},
+        walletFeature: a.walletFeature === true,
+        asked: [...want].map(([orderItemId, quantity]) => ({
+          id: orderItemId,
+          order_item_id: orderItemId,
+          quantity,
+          product_name: lines.find(l => l.id === orderItemId)?.productName ?? '',
+        })),
+      }
+    );
+    const goods = figures.outside;
+    estimate = goods ? Math.min(goods.outside + goods.wallet, Math.max(0, bal.refundable)) : 0;
   }
   return {
     orderId,
@@ -2097,7 +2190,7 @@ export function quoteOrderRefund(
       bundleGroupId: l.bundleGroupId,
     })),
     estimate,
-    estimateToOriginal,
+    figures,
     coversWholeOrder,
   };
 }

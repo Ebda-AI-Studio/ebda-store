@@ -85,6 +85,11 @@ export function PartialRefundButton({
   }, [methods, method]);
 
   const items = quote && sel ? selectionItems(quote, sel) : [];
+  const toOriginal = method === 'original_payment';
+  const figure =
+    quote?.figures?.[
+      toOriginal ? 'original' : method === 'store_credit' ? 'storeCredit' : 'outside'
+    ] ?? (quote?.estimate != null ? { outside: quote.estimate, wallet: 0 } : null);
   const canSubmit =
     !!quote &&
     quote.returnable.ok &&
@@ -255,12 +260,21 @@ export function PartialRefundButton({
                 >
                   {items.length === 0
                     ? t('pickLines')
-                    : loading || quote.estimate === null
+                    : loading || !figure
                       ? t('estimating')
-                      : t('estimate', {
-                          amount: minorToDecimalString(quote.estimate),
+                      : t(toOriginal && quote.coversWholeOrder ? 'estimateAll' : 'estimate', {
+                          amount: minorToDecimalString(figure.outside + figure.wallet),
                           currency,
                         })}
+                  {items.length > 0 && !loading && figure && figure.wallet > 0 && (
+                    <span className="mt-1 block">
+                      {t('estimateSplit', {
+                        wallet: minorToDecimalString(figure.wallet),
+                        outside: minorToDecimalString(figure.outside),
+                        currency,
+                      })}
+                    </span>
+                  )}
                 </p>
               </>
             )}

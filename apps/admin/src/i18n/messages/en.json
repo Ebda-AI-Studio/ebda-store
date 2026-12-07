@@ -1844,6 +1844,8 @@
         "pickLines": "Tick the lines you are refunding.",
         "estimating": "Working out the amount…",
         "estimate": "This refund pays back about {amount} {currency}, the items' share of any discount and tax.",
+        "estimateAll": "This refund pays back {amount} {currency}: everything left on the order, shipping included.",
+        "estimateSplit": "{wallet} {currency} goes to the customer's wallet and {outside} {currency} goes back the way you chose.",
         "toastSuccessTitle": "Refund done",
         "toastSuccessBody": "{amount} {currency} was refunded.",
         "refunding": "Refunding…",

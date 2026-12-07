@@ -1096,7 +1096,14 @@ export interface MoneyClient {
   analyticsRefundQuote(a: {
     orderId: string;
     items?: Array<{ orderItemId: string; quantity: number }>;
+    walletFeature?: boolean;
   }): Promise<import('@ebda-src/repo').OrderRefundQuote>;
+  /** What completing this return pays back per way of paying back, and how much of it goes to the customer wallet. A read. */
+  analyticsReturnFigures(a: {
+    returnId: string;
+    refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
+    walletFeature?: boolean;
+  }): Promise<import('@ebda-src/repo').RefundFigures>;
   analyticsNetRevenue(a: {
     startMs?: number;
     endMs?: number;
@@ -1866,6 +1873,7 @@ export function makeMoneyClient(
     analyticsPeriod: a => call('analyticsPeriod', a),
     analyticsNetRevenue: a => call('analyticsNetRevenue', a),
     analyticsRefundQuote: a => call('analyticsRefundQuote', a),
+    analyticsReturnFigures: a => call('analyticsReturnFigures', a),
     analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),
     analyticsSales: a => call('analyticsSales', a),
     analyticsItems: a => call('analyticsItems', a),
