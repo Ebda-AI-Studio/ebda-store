@@ -30,11 +30,26 @@ import { WhatsApp } from './WhatsApp';
 import { FeatureVisuals } from './FeatureVisuals';
 import { HomeCapabilities } from './Capabilities';
 import { AiNative } from './AiNative';
+import { HeroHeaderTone } from './HeroHeaderTone';
 
 /** The lowest monthly price in the plan catalogue ("1,490"), for the third hero fact. */
 const FROM_PRICE = Math.min(
   ...PLANS.flatMap(p => (p.price ? [p.price.amountMinor / 100] : []))
 ).toLocaleString('en-US');
+
+/** The payment gateways and carriers a merchant can connect today (logo file id, name): InstaPay is built in; Paymob, Kashier and FawryPay need the merchant's own account. */
+const PAY_LOGOS = [
+  ['instapay', 'InstaPay'],
+  ['paymob', 'Paymob'],
+  ['kashier', 'Kashier'],
+  ['fawry', 'FawryPay'],
+] as const;
+const SHIP_LOGOS = [
+  ['bosta', 'Bosta'],
+  ['shipblu', 'ShipBlu'],
+  ['mylerz', 'Mylerz'],
+  ['aramex', 'Aramex'],
+] as const;
 
 /** The hero phone shows the last story frame: the finished store. */
 const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
@@ -339,9 +354,50 @@ export function Home({ locale }: { locale: Locale }) {
               </ol>
             </div>
           </div>
-          <p className="wrap hero-pay">{c.hero.stripLabel}</p>
+          {/* The payment and shipping strap (Ruling MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07: "i need a strap so people can know"; it replaces MKT-NO-PROVIDER-STRIP-1).
+              Only providers a merchant can switch on today (apps/api payment-providers registry + carriers registry; cards and wallets need the merchant's own gateway
+              account, which the chip says). Official logos already in the repo (apps/admin provider-logos, SOURCES.md), two quiet rows, never auto-scrolling. */}
+          <div className="wrap hero-strip" role="group" aria-label={c.hero.strip.label}>
+            <div className="strip-row">
+              <p className="strip-label">{c.hero.strip.pay}</p>
+              <ul className="strip-logos" role="list">
+                <li className="strip-chip">{c.hero.strip.cod}</li>
+                <li className="strip-chip">{c.hero.strip.cards}</li>
+                {PAY_LOGOS.map(([id, name]) => (
+                  <li key={id}>
+                    <img
+                      src={`/providers/${id}.webp`}
+                      alt={name}
+                      width={96}
+                      height={28}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="strip-row">
+              <p className="strip-label">{c.hero.strip.ship}</p>
+              <ul className="strip-logos" role="list">
+                {SHIP_LOGOS.map(([id, name]) => (
+                  <li key={id}>
+                    <img
+                      src={`/providers/${id}.webp`}
+                      alt={name}
+                      width={96}
+                      height={28}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </section>
         <ScrollFx />
+        <HeroHeaderTone />
         {SECTION_ORDER.map(id => (
           <Fragment key={id}>{renderers[id]()}</Fragment>
         ))}

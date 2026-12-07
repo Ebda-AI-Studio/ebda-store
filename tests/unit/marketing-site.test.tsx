@@ -171,7 +171,7 @@ describe('marketing hero and structure', () => {
       expect(hero).toMatch(/<img [^>]*fetchPriority="high"/);
       // the price fact comes from the plan catalogue; the payment and shipping line sits right under the hero
       expect(hero).toContain('1,490');
-      expect(hero).toContain('class="wrap hero-pay"');
+      expect(hero).toContain('class="wrap hero-strip"');
       // Ruling STORE-IPHONE-1: /store keeps its iPhone (the hero phone shows the finished store); no raster crop of a demo store, no pill chips
       expect(hero).toContain('hero-phone');
       expect(hero).toContain('/devices/dahab-story-4-900.webp');
@@ -315,10 +315,43 @@ describe('marketing honesty', () => {
     expect(section(en)).toContain('Start with Growth');
     expect(section(ar)).toContain('ابدأ بباقة النمو');
   });
-  it('has no payment/shipping logo strip (Ahmad 2026-11-30) and no "coming soon" in pricing', () => {
+  it('the strap under the hero names only providers a merchant can switch on today, in two quiet rows that never move (MKT-PROVIDER-STRIP-2, replacing MKT-NO-PROVIDER-STRIP-1 of 2026-11-30); no "coming soon" in pricing', () => {
+    // the old separate payments section and its /logos/ rail stay gone; the strap is one block inside the night hero
     for (const html of [en, ar]) {
       expect(html).not.toContain('id="payments"');
       expect(html).not.toContain('/logos/');
+      const strip = html.match(/<div class="wrap hero-strip".*?<\/ul><\/div><\/div>/s)![0];
+      expect(strip.match(/class="strip-row"/g)).toHaveLength(2);
+      const ids = [...strip.matchAll(/src="\/providers\/([a-z]+)\.webp"/g)].map(m => m[1]);
+      // InstaPay is built in; Paymob, Kashier and FawryPay need the merchant's own account (the chip says so); the four carriers have adapters
+      expect(ids).toEqual([
+        'instapay',
+        'paymob',
+        'kashier',
+        'fawry',
+        'bosta',
+        'shipblu',
+        'mylerz',
+        'aramex',
+      ]);
+      for (const id of ids)
+        expect(
+          existsSync(path.resolve(__dirname, `../../apps/marketing/public/providers/${id}.webp`)),
+          id
+        ).toBe(true);
+      // never auto-scrolling, and no provider that is not available at all
+      expect(strip).not.toMatch(/marquee|animation|geidea|stripe|paypal|vodafone/i);
+      for (const name of [
+        'InstaPay',
+        'Paymob',
+        'Kashier',
+        'FawryPay',
+        'Bosta',
+        'ShipBlu',
+        'Mylerz',
+        'Aramex',
+      ])
+        expect(strip).toContain(`alt="${name}"`);
     }
     // "coming soon" now exists, honestly, for registry items (capability-registry.ts), but never in the
     // payments or pricing sections, and never as the pricing placeholder
@@ -395,8 +428,9 @@ describe('marketing honesty', () => {
     for (const html of [ar, en]) {
       const ai = html.match(/<section id="ainative".*?<\/section>/s)![0];
       expect(ai.match(/class="ai-console"/g)).toHaveLength(2);
-      // the agent console shows a harmless READ question (today's orders), never a write and never a confirmation step as a safety promise
-      expect(ai).toContain('admin_list_orders');
+      // the agent console shows harmless READ questions with a plain status (no raw tool name), never a write and never a confirmation step as a safety promise
+      expect(ai.match(/class="ai-pill"/g)).toHaveLength(2);
+      expect(ai).not.toMatch(/admin_[a-z_]+/);
       const shown = ai.slice(0, ai.indexOf('<details'));
       expect(shown).not.toMatch(/admin_(cancel|delete|adjust|complete|update)|data-confirm/);
       expect(shown).not.toMatch(/\u062a\u0623\u0643\u064a\u062f|confirm/i);

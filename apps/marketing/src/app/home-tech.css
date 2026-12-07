@@ -61,13 +61,46 @@ html[lang='ar'] .hero-night h1 {
 .hero-agent a:hover {
   color: var(--fg);
 }
-.hero-pay {
-  margin: 0 auto;
-  padding-block: var(--space-4);
+/* the payment and shipping strap (MKT-PROVIDER-STRIP-2): two quiet rows of names and monochrome official logos, hairline above, never moving */
+.hero-strip {
+  padding-block: var(--space-4) var(--space-5);
   border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 0.875rem;
-  text-align: start;
+  display: grid;
+  gap: var(--space-2);
+}
+.hero-strip .strip-row {
+  padding-block: 4px;
+  gap: 6px 24px;
+}
+@media (min-width: 900px) {
+  .hero-strip .strip-row {
+    grid-template-columns: 6rem 1fr;
+  }
+}
+.hero-strip .strip-logos {
+  gap: 10px 14px;
+}
+.hero-strip .strip-logos img {
+  inline-size: 88px;
+  block-size: 26px;
+  filter: brightness(0) invert(1);
+  opacity: 0.8;
+}
+.strip-chip {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--fg);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+@media (max-width: 599px) {
+  .hero-strip .strip-logos img {
+    inline-size: 68px;
+  }
 }
 
 /* the phone, lit: one brass light behind it and one silver hairline ring (no neon, no blue, no particles) */
@@ -165,11 +198,11 @@ html[lang='ar'] .hero-night h1 {
   .hero-events li[data-ev='parcel'] {
     display: grid;
     position: absolute;
-    inline-size: 184px;
-    --gap: 24px;
+    inline-size: 152px;
+    --gap: 14px;
   }
   .hero-events li[data-side='l'] {
-    left: calc(50% - var(--pw) / 2 - var(--gap) - 184px);
+    left: calc(50% - var(--pw) / 2 - var(--gap) - 152px);
   }
   .hero-events li[data-side='r'] {
     left: calc(50% + var(--pw) / 2 + var(--gap));
@@ -238,10 +271,12 @@ html[lang='ar'] .hero-night h1 {
 @media (min-width: 900px) {
   .ai-consoles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
+    align-items: stretch;
   }
 }
 .ai-console {
+  display: flex;
+  flex-direction: column;
   margin: 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
@@ -310,7 +345,7 @@ html[lang='ar'] .hero-night h1 {
 .ai-out li:last-child {
   border-bottom: 0;
 }
-.ai-out code {
+.ai-pill {
   display: inline-block;
   padding: 2px 10px;
   border: 1px solid color-mix(in srgb, var(--lift) 60%, transparent);
@@ -356,4 +391,30 @@ html[lang='ar'] .hero-night h1 {
     opacity: 1;
     transform: none;
   }
+}
+
+/* ---------- the header over the night hero ----------
+   Night while it sits over the hero (and without JavaScript, on this page), cream once the hero has scrolled under it (HeroHeaderTone.tsx writes
+   data-hero-over="false"). The header and its sub-menu re-point the shared neutrals exactly like `.band-dark`, so every control keeps using --fg / --line. */
+:root:has(.hero-night):not([data-hero-over='false']) .site-header {
+  --canvas: #0a0b0c;
+  --panel: #121415;
+  --raise: #181b1c;
+  --line: #2f3435;
+  --line-strong: #6f7775;
+  --fg: #f3f5f4;
+  --muted: #a9b1af;
+  --accent-text: #cba873;
+  background: #0a0b0c;
+  color: #f3f5f4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site-header {
+    transition:
+      background-color 0.25s var(--ease),
+      border-color 0.25s var(--ease);
+  }
+}
+.ai-step + .ai-step {
+  border-top: 1px solid var(--line);
 }

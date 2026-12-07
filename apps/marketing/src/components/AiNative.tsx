@@ -6,7 +6,7 @@ import { SiteLink } from './SiteLink';
  * The AI section (Rulings AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1, AGENTS-SELLING-POINT-1): one night band showing the product WORKING as two small
  * consoles drawn in HTML, never a screenshot of a demo store. Left: the merchant types a product line and the AI writes and translates the
  * description (capability `ai`; the merchant reviews and publishes). Right: a merchant's own AI assistant, connected with a key (Merchant MCP, Growth
- * and Business only), answers a harmless READ question about today's orders (tool `admin_list_orders`). Examples only: the numbers are made up and say so.
+ * and Business only), answers harmless READ questions about today's orders and the week's best seller (read tools only). Examples only: the numbers are made up and say so.
  * Nothing here claims the assistant creates or designs a store, works on every plan, confirms payments, connects in one click or works with a named
  * assistant; nothing shows a confirmation step as a safety promise (AI audit 2026-12-07: the confirmation returns to the same assistant, so it
  * prevents accidents, not misuse), and nothing says shoppers' assistants can order. The other AI capabilities stay once each in the collapsed list
@@ -32,9 +32,18 @@ const COPY = {
       label: 'مثال: مساعد ذكي متوصّل بالمتجر بيجاوب على سؤال عن طلبات النهارده',
       bar: 'مساعدك الذكي · MCP',
       typed: 'إنت سألت',
-      ask: 'كام طلب جالنا النهارده؟',
-      tool: 'admin_list_orders',
-      result: '3 طلبات جديدة، إجماليها 12,300 ج.م.',
+      steps: [
+        {
+          ask: 'كام طلب جالنا النهارده؟',
+          status: 'بيراجع طلبات النهارده',
+          result: '3 طلبات جديدة، إجماليها 12,300 ج.م.',
+        },
+        {
+          ask: 'إيه أكتر منتج اتباع الأسبوع ده؟',
+          status: 'بيراجع مبيعات الأسبوع',
+          result: 'إنسيال دهب رفيع، اتباع 6 مرات.',
+        },
+      ],
     },
     foot: 'متاح في باقتي النمو والأعمال، ومحتاج مساعد بيدعم MCP ومفتاح من متجرك.',
     link: 'اعرف أكتر',
@@ -62,9 +71,18 @@ const COPY = {
       label: "Example: a connected AI assistant answers a question about today's orders",
       bar: 'Your AI assistant · MCP',
       typed: 'You asked',
-      ask: 'How many orders came in today?',
-      tool: 'admin_list_orders',
-      result: '3 new orders, EGP 12,300 in total.',
+      steps: [
+        {
+          ask: 'How many orders came in today?',
+          status: "Checking today's orders",
+          result: '3 new orders, EGP 12,300 in total.',
+        },
+        {
+          ask: 'What sold best this week?',
+          status: "Checking this week's sales",
+          result: 'Slim gold chain, sold 6 times.',
+        },
+      ],
     },
     foot: 'On the Growth and Business plans, with an assistant that supports MCP and a key from your store.',
     link: 'Learn more',
@@ -121,20 +139,22 @@ export function AiNative({ locale, helpUrl }: { locale: Locale; helpUrl: string 
               <span>{c.agent.bar}</span>
               <span className="ai-ex">{c.note}</span>
             </figcaption>
-            <p className="ai-ask" aria-hidden="true">
-              <small>{c.agent.typed}</small>
-              {c.agent.ask}
-            </p>
-            <ol className="ai-out" aria-hidden="true">
-              <li style={{ '--i': 0 } as React.CSSProperties}>
-                <bdi dir="ltr">
-                  <code>{c.agent.tool}</code>
-                </bdi>
-              </li>
-              <li style={{ '--i': 1 } as React.CSSProperties}>
-                <p>{c.agent.result}</p>
-              </li>
-            </ol>
+            {c.agent.steps.map((st, n) => (
+              <div className="ai-step" key={st.ask} aria-hidden="true">
+                <p className="ai-ask">
+                  <small>{c.agent.typed}</small>
+                  {st.ask}
+                </p>
+                <ol className="ai-out">
+                  <li style={{ '--i': n * 2 } as React.CSSProperties}>
+                    <span className="ai-pill">{st.status}</span>
+                  </li>
+                  <li style={{ '--i': n * 2 + 1 } as React.CSSProperties}>
+                    <p>{st.result}</p>
+                  </li>
+                </ol>
+              </div>
+            ))}
           </figure>
         </div>
         <p className="ai-foot">

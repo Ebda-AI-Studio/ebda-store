@@ -153,8 +153,8 @@ export interface Copy {
     cta: string;
     /** Three facts in a hairline strip under the hero button: zero commission first (designer M1, design v2). */
     facts: { n: string; l: string }[];
-    /** The label of the payment + shipping line under the hero. */
-    stripLabel: string;
+    /** The payment and shipping strap right under the hero (Ruling MKT-PROVIDER-STRIP-2, replacing MKT-NO-PROVIDER-STRIP-1): names, logos in the markup. */
+    strip: { label: string; pay: string; cod: string; cards: string; ship: string };
     /** The fact about the price: "from 1,490" + unit; the number comes from the plan catalogue, never typed here. */
     priceFact: { from: string; l: string };
     /** The small product events around the hero phone, in the order they appear (Ruling HOME-MORE-TECH-1): two AI jobs finishing, an order, a parcel. */
@@ -330,7 +330,13 @@ export const COPY: Record<Locale, Copy> = {
         { n: '14', l: 'يوم ببلاش' },
       ],
       priceFact: { from: 'من', l: 'جنيه في الشهر' },
-      stripLabel: 'كاش وإنستاباي، وشحن مع بوسطة وShipBlu ومايلرز وأرامكس',
+      strip: {
+        label: 'طرق الدفع وشركات الشحن',
+        pay: 'بتقبض',
+        cod: 'الدفع عند الاستلام',
+        cards: 'كارت ومحفظة بحسابك',
+        ship: 'بتشحن مع',
+      },
       events: [
         { kind: 'ai', t: 'كتب وصف المنتج وترجمه', d: 'ذكاء اصطناعي' },
         { kind: 'order', t: 'طلب جديد · 9,800 ج.م', d: 'إنسيال دهب رفيع' },
@@ -742,7 +748,13 @@ export const COPY: Record<Locale, Copy> = {
         { n: '14', l: 'days free' },
       ],
       priceFact: { from: 'From', l: 'EGP a month' },
-      stripLabel: 'Cash and InstaPay, and shipping with Bosta, ShipBlu, Mylerz and Aramex',
+      strip: {
+        label: 'Payment methods and shipping companies',
+        pay: 'Get paid',
+        cod: 'Cash on delivery',
+        cards: 'Cards and wallets, your own account',
+        ship: 'Ship with',
+      },
       events: [
         { kind: 'ai', t: 'Wrote and translated the description', d: 'AI' },
         { kind: 'order', t: 'New order · EGP 9,800', d: 'Slim gold chain' },

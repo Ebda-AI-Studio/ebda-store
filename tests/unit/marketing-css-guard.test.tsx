@@ -19,9 +19,9 @@ const hasRule = (cls: string) => new RegExp(`\\.${cls}(?![\\w-])`).test(css);
 
 describe('marketing: rendered classes keep their CSS', () => {
   for (const locale of ['ar', 'en'] as const) {
-    it(`/store ${locale}: 3D viewer section exists and is styled; no logo strip`, () => {
+    it(`/store ${locale}: 3D viewer section exists and is styled; no provider rail`, () => {
       const html = renderToStaticMarkup(<Home locale={locale} />);
-      expect(html).not.toContain('class="rails"'); // the provider logo strip was removed (Ahmad 2026-11-30)
+      expect(html).not.toContain('class="rails"'); // the old `.rails` provider rail stays gone; the payment and shipping strap is `.hero-strip` (MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07)
       expect(html).toContain('id="model3d"');
       expect(html).toContain('m3d-wrap');
       for (const c of ['m3d-wrap']) expect(hasRule(c), `.${c}`).toBe(true);
