@@ -239,7 +239,7 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
   const result = (x: { after: string; body: string }) =>
     `<div class="case-after"><p class="case-result">${esc(x.after)}</p><p>${esc(x.body)}</p></div>`;
   const main = `
-<section class="hero-home hero-night ${film ? 'hero-film' : 'hero-type'}">${media.kind === 'film' ? filmHtml(media, h.film) : ''}<div class="wrap"><h1>${esc(h.h1)}</h1>
+<section class="hero-home hero-night ${film ? 'hero-film' : 'ebda-hero-type'}">${media.kind === 'film' ? filmHtml(media, h.film) : ''}<div class="wrap"><h1>${esc(h.h1)}</h1>
 <div class="hero-say"><p>${esc(h.lead)}</p><a class="btn btn-gold" href="#contact">${esc(h.cta)}</a></div></div>
 </section>
 <section class="cases" id="work"><div class="wrap"><h2>${esc(h.casesH)}</h2>
@@ -344,7 +344,7 @@ function linePage(l: Locale, id: LineId): Page {
   const contactHref = `${pagePath(l, 'contact')}?topic=${id}#form`;
   const line = SERVICE_LINES.find(s => s.id === id)!;
   const url = absoluteUrl(pagePath(l, id as PageId));
-  const main = `<section class="hero-home hero-night hero-type"><div class="wrap"><h1>${esc(c.hero.h1)}</h1>
+  const main = `<section class="hero-home hero-night ebda-hero-type"><div class="wrap"><h1>${esc(c.hero.h1)}</h1>
 <div class="hero-say"><p>${esc(c.hero.lead)}</p></div></div></section>
 <section class="offer"><div class="wrap"><h2>${u.whatH}</h2>
 <ul>${c.items.map(i => `<li><h3>${esc(i.t)}</h3><div><p>${esc(i.d)}</p><p class="offer-ex">${esc(c.example)} ${esc(i.ex)}</p></div></li>`).join('')}</ul></div></section>

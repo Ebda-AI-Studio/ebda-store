@@ -334,7 +334,7 @@ describe('home hero media (COMPANY-HERO-NO-DRAWING-1)', () => {
     for (const l of ['ar', 'en'] as const) {
       const html = home(l, { kind: 'none' }).html;
       const hero = html.slice(html.indexOf('<section class="hero-home'), band(html));
-      expect(hero).toContain('hero-type');
+      expect(hero).toContain('ebda-hero-type');
       expect(hero).not.toMatch(/<(img|svg|video|picture|canvas)\b/);
       expect(html).not.toContain('hero-film.js');
       expect(demoStore(html)).toBe(1);
