@@ -58,9 +58,10 @@ const JOB_BYTE_BUDGET = 1024 * 1024 * 1024;
  * MEASURED on workerd (workers-do/shopify-import.test.ts, N3): about 55 per product without images, about 20 more per image and about
  * 15 per step. The constants are those numbers with a margin; a test fails if a real run ever costs more than it reports.
  */
+// pq-allow(unused-export): imported by apps/api/workers-do/shopify-import.test.ts (the guard does not count workerd tests)
 export const REQS_PER_CHUNK = 20;
-export const REQS_PER_PRODUCT = 70;
-export const REQS_PER_IMAGE = 25;
+const REQS_PER_PRODUCT = 70;
+const REQS_PER_IMAGE = 25;
 /** One instance hands over after this many steps OR this many estimated subrequests, whichever comes first (both far inside 10,000). */
 export const HANDOVER = { chunks: 20, requests: 4000 };
 /** Invalid source rows written as skipped items per page: a hostile feed cannot fill the table. */
