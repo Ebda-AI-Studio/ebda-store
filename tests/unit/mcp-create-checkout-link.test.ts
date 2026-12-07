@@ -6,7 +6,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mint = vi.hoisted(() => vi.fn());
 const quota = vi.hoisted(() => vi.fn());
-vi.mock('@api/lib/agent-checkout/link', () => ({
+vi.mock('@api/lib/agent-checkout/link', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   mintAgentCheckoutLink: mint,
   takeAgentLinkQuota: quota,
 }));
@@ -16,6 +17,7 @@ vi.mock('@api/lib/logger', () => ({
 }));
 
 import { buildStoreMcpServer } from '@api/mcp/store-mcp-server';
+import { AGENT_CREDENTIAL_REQUIRED_MESSAGE } from '@api/mcp/agent-auth';
 
 type Handler = (args: unknown, extra: unknown) => Promise<{ content: { text: string }[] }>;
 const tool = (store: object): Handler =>
@@ -56,10 +58,34 @@ describe('create_checkout_link', () => {
   });
 
   it('refuses items the store does not sell, naming them', async () => {
-    mint.mockResolvedValue({ ok: false, bad: ['p9'] });
+    mint.mockResolvedValue({ ok: false, bad: [{ productId: 'p9', reason: 'not_sold_here' }] });
     await expect(tool(slugStore)({ items }, anonymous)).rejects.toMatchObject({
       code: 'ITEM_NOT_AVAILABLE',
+      message: expect.stringContaining('Product p9 is not sold by this store'),
     });
+  });
+
+  it('says which item needs a variant, and which variants it has', async () => {
+    mint.mockResolvedValue({
+      ok: false,
+      bad: [
+        {
+          productId: 'p1',
+          reason: 'needs_variant',
+          title: 'Ring',
+          variants: [{ id: 'v1', title: 'Large' }],
+        },
+      ],
+    });
+    await expect(tool(slugStore)({ items }, anonymous)).rejects.toMatchObject({
+      message: expect.stringContaining(
+        'Product p1 (Ring) needs a variantId. Choose one: Large = v1.'
+      ),
+    });
+  });
+
+  it('a keyless add_to_cart is told about the link', () => {
+    expect(AGENT_CREDENTIAL_REQUIRED_MESSAGE).toContain('call create_checkout_link');
   });
 
   it('stops at the rate limit before touching the store', async () => {

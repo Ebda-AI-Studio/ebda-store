@@ -6,7 +6,11 @@ import { CartService, type CartBundleView } from '../../services/cart.service';
 import { retailUnitPrice } from '../../lib/cart-pricing';
 import { storefrontOrigin } from '@ebda/shared';
 import { AGENT_LINK_MAX_LINES, AGENT_LINK_MAX_QTY } from '../../lib/agent-checkout/token';
-import { mintAgentCheckoutLink, takeAgentLinkQuota } from '../../lib/agent-checkout/link';
+import {
+  mintAgentCheckoutLink,
+  refusalText,
+  takeAgentLinkQuota,
+} from '../../lib/agent-checkout/link';
 import { AppError } from '../../middleware/error-handler';
 import {
   agentContextFrom,
@@ -210,12 +214,9 @@ export function registerCartTools(server: McpServer, store: McpStore): void {
       await takeAgentLinkQuota(store.id, agentContextFrom(extra).ip);
       const r = await mintAgentCheckoutLink(store.id, items);
       if (!r.ok)
-        throw new AppError(
-          400,
-          'ITEM_NOT_AVAILABLE',
-          'Some items are not sold by this store or need a variant. Use get_product for the ids and variants.',
-          { items: r.bad }
-        );
+        throw new AppError(400, 'ITEM_NOT_AVAILABLE', `No link was made. ${refusalText(r)}`, {
+          items: r.bad,
+        });
       const base = storefrontOrigin(store).replace(/\/+$/, '');
       return ok({
         checkoutUrl: `${base}/cart/from-wa?t=${encodeURIComponent(r.token)}`,

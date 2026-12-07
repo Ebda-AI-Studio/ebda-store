@@ -110,7 +110,7 @@ describe('agent checkout link on a real StoreDO', () => {
 
   it("another store's product id is refused at mint (cart scoped to one store)", async () => {
     const r = await run(() => mintAgentCheckoutLink(B, [{ productId: 'shop-a-p1', quantity: 1 }]));
-    expect(r).toEqual({ ok: false, bad: ['shop-a-p1'] });
+    expect(r).toEqual({ ok: false, bad: [{ productId: 'shop-a-p1', reason: 'not_sold_here' }] });
   });
 
   it("a store A link opened under store B is refused and adds nothing to B's cart", async () => {
@@ -194,7 +194,54 @@ describe('agent checkout link on a real StoreDO', () => {
         { productId: 'shop-b-p1', quantity: 60 },
       ])
     );
-    expect(over).toEqual({ ok: false, bad: ['quantity'] });
+    expect(over).toEqual({ ok: false, bad: [], invalid: 'quantity' });
+  });
+
+  it('a product with variants is refused without one, and the refusal lists its variants', async () => {
+    const T = Date.now();
+    await stub(B).seed({
+      products: [
+        {
+          id: 'shop-b-ring',
+          storeId: B,
+          name: 'Ring',
+          slug: 'ring',
+          price: 12000,
+          inventory: 0,
+          status: 'active',
+          hasVariants: true,
+          createdAt: T,
+          updatedAt: T,
+        },
+      ],
+      variants: [
+        {
+          id: 'shop-b-ring-l',
+          productId: 'shop-b-ring',
+          title: 'Large',
+          price: 12000,
+          inventory: 5,
+          isActive: true,
+          createdAt: T,
+          updatedAt: T,
+        },
+      ],
+    });
+    const r = await run(() =>
+      mintAgentCheckoutLink(B, [{ productId: 'shop-b-ring', quantity: 1 }])
+    );
+    expect(r).toEqual({
+      ok: false,
+      bad: [
+        {
+          productId: 'shop-b-ring',
+          reason: 'needs_variant',
+          title: 'Ring',
+          // the seed helper titles a variant with its id
+          variants: [{ id: 'shop-b-ring-l', title: 'shop-b-ring-l' }],
+        },
+      ],
+    });
   });
 
   it('a database error on open answers an error (retry), never "unavailable" items', async () => {
