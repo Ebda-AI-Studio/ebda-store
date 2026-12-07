@@ -98,7 +98,7 @@ export function ReturnsTable({
                     </span>
                   </div>
                   {ret.refund && ret.refund.wallet > 0 && ret.refund.outside > 0 && (
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 text-sm text-muted-foreground">
                       {tDetails('refundSplit', {
                         wallet: formatCurrency(ret.refund.wallet),
                         outside: formatCurrency(ret.refund.outside),

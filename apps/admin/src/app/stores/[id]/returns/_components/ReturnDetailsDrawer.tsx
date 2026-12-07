@@ -202,7 +202,7 @@ export function ReturnDetailsDrawer({
               <p className="mt-1 text-xs text-muted-foreground">{t('creditedToWallet')}</p>
             )}
             {!closed && record.type !== 'exchange' && (
-              <p className="mt-1 text-xs text-muted-foreground">{t('refundExpectedNote')}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{t('refundExpectedNote')}</p>
             )}
           </div>
 
