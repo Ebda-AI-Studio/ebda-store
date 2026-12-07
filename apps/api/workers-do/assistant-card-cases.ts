@@ -155,6 +155,7 @@ const LONG = {
   ar: 'خاتم ذهب عيار 18 بفص زمرد أخضر',
   en: 'Gold ring size 18 with a green emerald stone',
 };
+// pq-allow(unused-export): imported by assistant-long-names.test.ts
 export const longProductName = (lang: 'ar' | 'en', i: number): string => {
   const w = wordOf('products', lang === 'ar' ? 'name_ar' : 'name', i);
   if (i === 2) return `${(lang === 'ar' ? 'خاتم ' : 'Ring ').repeat(40)}${w}`;
