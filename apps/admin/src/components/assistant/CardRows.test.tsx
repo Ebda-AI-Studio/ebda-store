@@ -25,7 +25,7 @@ const row = (i: number, after: unknown = String(100 + i)) => ({
 });
 
 describe('CardRows shows every row and every character that will be written', () => {
-  it('renders ALL rows of a long card (no "and N more"), inside a box that scrolls and says how many rows it has', () => {
+  it('renders ALL rows of a long card (no "and N more") and says how many rows it has', () => {
     const rows = Array.from({ length: 50 }, (_, i) => row(i + 1));
     render(<CardRows rows={rows} />);
     expect(
@@ -34,12 +34,32 @@ describe('CardRows shows every row and every character that will be written', ()
     for (let i = 1; i <= 50; i++)
       expect(screen.getByText(`${100 + i}`, { selector: 'span' })).toBeTruthy();
     expect(screen.getByTestId('card-rows-count').textContent).toContain('"count":50');
-    const box = screen.getByLabelText(/card\.rowsCount/);
-    expect(box.className).toContain('overflow-y-auto');
-    expect(box.getAttribute('tabindex')).toBe('0');
   });
 
-  it('a short card is a plain list without the scroll box', () => {
+  it('nothing inside a card scrolls or is cut: the chat is the one scroll area', () => {
+    const product = { kind: 'product', id: 'p', name: 'n'.repeat(900) };
+    const rows = Array.from({ length: 50 }, (_, i) => row(i + 1, 'x'.repeat(3000)));
+    const { container } = render(<CardRows rows={[{ ...row(0), after: product }, ...rows]} />);
+    const boxed = [...container.querySelectorAll('*')].filter(e =>
+      /overflow-|max-h-|line-clamp|truncate/.test(e.getAttribute('class') ?? '')
+    );
+    expect(boxed).toEqual([]);
+  });
+
+  it('a short old value is struck through; a long old text stays readable', () => {
+    render(
+      <CardRows
+        rows={[
+          { ...row(1), before: 'old' },
+          { ...row(2), before: 'w '.repeat(200) },
+        ]}
+      />
+    );
+    expect(screen.getByText('old').className).toContain('line-through');
+    expect(screen.getByText(/^(w ){5}/).className).not.toContain('line-through');
+  });
+
+  it('a short card has no count', () => {
     render(<CardRows rows={Array.from({ length: 11 }, (_, i) => row(i + 1))} />);
     expect(screen.queryByTestId('card-rows-count')).toBeNull();
   });

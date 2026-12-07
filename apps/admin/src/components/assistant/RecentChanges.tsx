@@ -7,12 +7,12 @@
  * the new situation as a card and writes nothing (the server decides; this component only shows it).
  */
 import { ChevronDown, Undo2 } from 'lucide-react';
-import { useState, type ComponentProps } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
 import type { PreviewCardData, RecentChange, UndoData } from '@/lib/assistant';
-import { CardRows } from './CardRows';
+import { CARD_FOOT, CardRows } from './CardRows';
 import { ConfirmCard } from './ConfirmCard';
 import { PreviewCard } from './PreviewCard';
 
@@ -57,6 +57,10 @@ export function RecentChanges({
   const t = useT('assistant');
   const lang = useLocale() === 'en' ? 'en' : 'ar';
   const [open, setOpen] = useState(defaultOpen);
+  // Once the chat has something to read it gets the room: the list folds to its title, one tap away. An empty chat shows it again.
+  useEffect(() => {
+    setOpen(defaultOpen);
+  }, [defaultOpen]);
   const [busy, setBusy] = useState<string | null>(null);
   const [fresh, setFresh] = useState<Record<string, Fresh>>({});
   const [done, setDone] = useState<Record<string, 'undone' | 'failed'>>({});
@@ -147,37 +151,39 @@ export function RecentChanges({
                       {c.summary?.[lang] ?? t('recent.noSummary')}
                     </p>
                     <CardRows rows={c.rows} showPrice={false} />
-                    <p className="text-sm text-muted-foreground">
-                      {ago(lang, c.appliedAt, now)}
-                      {c.undoUntil > now && ` · ${t('recent.left', { hours: left })}`}
-                    </p>
-                    {result === 'undone' && (
-                      <p role="status" className="text-sm text-muted-foreground">
-                        {t('card.undone')}
+                    <div className={CARD_FOOT}>
+                      <p className="text-sm text-muted-foreground">
+                        {ago(lang, c.appliedAt, now)}
+                        {c.undoUntil > now && ` · ${t('recent.left', { hours: left })}`}
                       </p>
-                    )}
-                    {result === 'failed' && (
-                      <p role="alert" className="text-sm text-destructive-ink">
-                        {t('card.failed.error')}
-                      </p>
-                    )}
-                    {c.undoUntil > now && result !== 'undone' && (
-                      <div>
-                        <Button
-                          type="button"
-                          size="md"
-                          variant="outline"
-                          disabled={busy === c.appliedId}
-                          onClick={() => void undo(c.appliedId)}
-                        >
-                          <Undo2 className="h-4 w-4" aria-hidden="true" />
-                          {t('recent.undo')}
-                        </Button>
-                      </div>
-                    )}
-                    {c.undoUntil === 0 && (
-                      <p className="text-sm text-muted-foreground">{t('recent.noUndo')}</p>
-                    )}
+                      {result === 'undone' && (
+                        <p role="status" className="text-sm text-muted-foreground">
+                          {t('card.undone')}
+                        </p>
+                      )}
+                      {result === 'failed' && (
+                        <p role="alert" className="text-sm text-destructive-ink">
+                          {t('card.undoFailed')}
+                        </p>
+                      )}
+                      {c.undoUntil > now && result !== 'undone' && (
+                        <div>
+                          <Button
+                            type="button"
+                            size="md"
+                            variant="outline"
+                            disabled={busy === c.appliedId}
+                            onClick={() => void undo(c.appliedId)}
+                          >
+                            <Undo2 className="h-4 w-4" aria-hidden="true" />
+                            {t('recent.undo')}
+                          </Button>
+                        </div>
+                      )}
+                      {c.undoUntil === 0 && (
+                        <p className="text-sm text-muted-foreground">{t('recent.noUndo')}</p>
+                      )}
+                    </div>
                   </>
                 )}
               </li>

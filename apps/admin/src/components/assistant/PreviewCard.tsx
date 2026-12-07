@@ -12,14 +12,14 @@ import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
 import type { ApplyData, PreviewCardData, UndoData } from '@/lib/assistant';
-import { CardRows } from './CardRows';
+import { CARD_FOOT, CardRows } from './CardRows';
 
 type Phase =
   | { k: 'idle' }
   | { k: 'busy' }
-  | { k: 'applied'; appliedId: string; until: number }
+  | { k: 'applied'; appliedId: string; until: number; undoFailed?: boolean }
   | { k: 'undone' }
-  | { k: 'failed'; why: 'forbidden' | 'expired' | 'killed' | 'error' };
+  | { k: 'failed'; why: 'forbidden' | 'expired' | 'off' | 'killed' | 'error' };
 
 const hoursLeft = (until: number, now: number): number =>
   Math.max(0, Math.ceil((until - now) / 3_600_000));
@@ -62,9 +62,11 @@ export function PreviewCard({
           ? 'forbidden'
           : code === 'EXPIRED'
             ? 'expired'
-            : code === 'ASSISTANT_OFF' || code === 'ASSISTANT_CHANGE_OFF'
-              ? 'killed'
-              : 'error',
+            : code === 'ASSISTANT_CHANGE_OFF'
+              ? 'off'
+              : code === 'ASSISTANT_OFF'
+                ? 'killed'
+                : 'error',
     });
 
   const apply = async () => {
@@ -85,10 +87,8 @@ export function PreviewCard({
     const was = phase;
     setPhase({ k: 'busy' });
     const r = await onUndo(was.appliedId);
-    if (r.error || !r.data) {
-      setPhase(was);
-      return failWith(r.error?.code);
-    }
+    // the change is still there: never back to "apply" for something already done
+    if (r.error || !r.data) return setPhase({ ...was, undoFailed: true });
     if (r.data.status === 'undone') return setPhase({ k: 'undone' });
     // changed by hand since (or needs its own confirmation): show what undo would do as a fresh card, nothing was written
     setCard(r.data.card);
@@ -121,53 +121,59 @@ export function PreviewCard({
       )}
       <CardRows rows={card.rows} />
 
-      {phase.k === 'applied' && (
-        <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <CircleCheck className="h-4 w-4" aria-hidden="true" />
-          {canUndo ? t('card.applied') : t('card.appliedNoUndo')}
-        </p>
-      )}
-      {phase.k === 'undone' && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t('card.undone')}
-        </p>
-      )}
-      {phase.k === 'failed' && (
-        <p role="alert" className="text-sm text-destructive-ink">
-          {t(`card.failed.${phase.why}`)}
-        </p>
-      )}
+      <div className={CARD_FOOT}>
+        {phase.k === 'applied' && (
+          <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <CircleCheck className="h-4 w-4" aria-hidden="true" />
+            {canUndo ? t('card.applied') : t('card.appliedNoUndo')}
+          </p>
+        )}
+        {phase.k === 'applied' && phase.undoFailed && (
+          <p role="alert" className="text-sm text-destructive-ink">
+            {t('card.undoFailed')}
+          </p>
+        )}
+        {phase.k === 'undone' && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('card.undone')}
+          </p>
+        )}
+        {phase.k === 'failed' && (
+          <p role="alert" className="text-sm text-destructive-ink">
+            {t(`card.failed.${phase.why}`)}
+          </p>
+        )}
 
-      {confirmClass ? (
-        <p role="note" className="text-sm text-muted-foreground">
-          {t('card.needsConfirm')}
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          {(phase.k === 'idle' || phase.k === 'busy' || phase.k === 'failed') && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={phase.k === 'busy' || mode !== 'act'}
-              aria-describedby={mode !== 'act' ? `${card.previewId}-mode` : undefined}
-              onClick={() => void apply()}
-            >
-              {phase.k === 'busy' ? t('card.applying') : t('card.apply')}
-            </Button>
-          )}
-          {canUndo && (
-            <Button type="button" size="sm" variant="outline" onClick={() => void undo()}>
-              <Undo2 className="h-4 w-4" aria-hidden="true" />
-              {t('card.undo', { hours: left })}
-            </Button>
-          )}
-        </div>
-      )}
-      {!confirmClass && mode !== 'act' && phase.k !== 'applied' && (
-        <p id={`${card.previewId}-mode`} className="text-sm text-muted-foreground">
-          {t('card.suggestionMode')}
-        </p>
-      )}
+        {confirmClass ? (
+          <p role="note" className="text-sm text-muted-foreground">
+            {t('card.needsConfirm')}
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {(phase.k === 'idle' || phase.k === 'busy' || phase.k === 'failed') && (
+              <Button
+                type="button"
+                disabled={phase.k === 'busy' || mode !== 'act'}
+                aria-describedby={mode !== 'act' ? `${card.previewId}-mode` : undefined}
+                onClick={() => void apply()}
+              >
+                {phase.k === 'busy' ? t('card.applying') : t('card.apply')}
+              </Button>
+            )}
+            {canUndo && (
+              <Button type="button" variant="outline" onClick={() => void undo()}>
+                <Undo2 className="h-4 w-4" aria-hidden="true" />
+                {t('card.undo', { hours: left })}
+              </Button>
+            )}
+          </div>
+        )}
+        {!confirmClass && mode !== 'act' && phase.k !== 'applied' && (
+          <p id={`${card.previewId}-mode`} className="text-sm text-muted-foreground">
+            {t('card.suggestionMode')}
+          </p>
+        )}
+      </div>
     </article>
   );
 }

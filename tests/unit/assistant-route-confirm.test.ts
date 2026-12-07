@@ -363,6 +363,24 @@ describe('assistant route: confirm and reject (C2)', () => {
     expect(res.body.error.code).toBe('NEEDS_CONFIRM');
   });
 
+  it('a card whose tool was switched off since is refused: nothing changes and the approval is not used', async () => {
+    await propose();
+    const { approvalId, token } = grant!;
+    // the tool is gone from what the assistant may do (proven-changes.ts); the card and its token are still valid
+    configureAssistant({ ai: scripted('x'), controls: controls(), changeTools: [] } as never);
+    const res = await confirm(approvalId, token);
+    expect([res.status, res.body.error.code]).toEqual([409, 'ASSISTANT_CHANGE_OFF']);
+    expect(h.store.text).toBe('old');
+    expect(rowsOf('sl_applied')).toEqual([]);
+    expect(rowsOf('sl_decisions')).toEqual([]);
+    // the refusal came from the list, not from a broken card: switched on again, the same card works
+    configureAssistant({
+      ai: scripted('x'),
+      controls: controls(),
+      changeTools: [announce],
+    } as never);
+    expect((await confirm(approvalId, token)).body.data.status).toBe('applied');
+  });
   it('the kill switch stops a confirm and does not burn the token', async () => {
     await propose();
     configureAssistant({

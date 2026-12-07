@@ -693,6 +693,28 @@ describe('gold, shipping, purchase orders, wholesale specifics', () => {
       confirm: true,
     });
   });
+  it('the same receipt line twice and the same karat twice are refused, before any write', async () => {
+    const line = { poItemId: 'I1', qtyReceived: 1 };
+    await expect(
+      tool('purchase_order_receive').preview!(
+        ctx(),
+        parse('purchase_order_receive', { poId: 'PO1', receipts: [line, { ...line }] })
+      )
+    ).rejects.toMatchObject({ code: 'PO_ITEM_TWICE' });
+    await expect(
+      tool('gold_rate_set').preview!(
+        ctx(),
+        parse('gold_rate_set', {
+          rates: [
+            { karat: 21, ratePerGramEgp: 4400 },
+            { karat: 21, ratePerGramEgp: 4500 },
+          ],
+        })
+      )
+    ).rejects.toThrow(/karat may appear only once/);
+    expect(m.po.receive).not.toHaveBeenCalled();
+    expect(m.gold.applyRates).not.toHaveBeenCalled();
+  });
   it('purchase_order_create converts unit cost to piasters; receive refuses a line of another order', async () => {
     const t = tool('purchase_order_create');
     const args = parse('purchase_order_create', {

@@ -13,8 +13,16 @@ import { cardValueText } from '@/lib/assistant-card-text';
 
 /** One value of a row, IN FULL (lib/assistant-card-text: the same function the API's class test reads the card with). */
 export const show = cardValueText;
-/** From this many rows the card scrolls inside itself and says how many rows it has. */
-const SCROLL_FROM = 12;
+/** From this many rows the card says how many it has. */
+const COUNT_FROM = 12;
+/** A struck-through paragraph cannot be read: from this length the old text is only quieter. */
+const STRIKE_UNTIL = 80;
+/**
+ * The end of every change card: what happened and the buttons. The chat is the ONE scroll area (no box inside a card scrolls, a finger is never caught), and this
+ * part stays at the bottom of the screen while the rows of a long card pass above it.
+ */
+export const CARD_FOOT =
+  'sticky -bottom-4 z-10 -mx-3 -mb-3 grid gap-2 rounded-b-md border-t border-border bg-background p-3';
 
 interface ProductSubjectData {
   kind: 'product';
@@ -62,10 +70,7 @@ function Subject({ s, showPrice }: { s: ProductSubjectData; showPrice: boolean }
       )}
       <span className="grid min-w-0 gap-0.5">
         <span className="text-xs text-muted-foreground">{t('card.product')}</span>
-        <span
-          dir="auto"
-          className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-medium"
-        >
+        <span dir="auto" className="whitespace-pre-wrap break-words font-medium">
           {name}
         </span>
         {showPrice && s.price && (
@@ -100,21 +105,10 @@ export function CardRows({
   const lang = useLocale() === 'en' ? 'en' : 'ar';
   const subject = rows.map(r => asSubject(r.after)).find(Boolean) ?? null;
   const rest = rows.filter(r => !asSubject(r.after));
-  const long = rest.length >= SCROLL_FROM;
   return (
-    <ul
-      className={
-        long
-          ? 'm-0 grid max-h-[28rem] list-none gap-1.5 overflow-y-auto overscroll-contain p-0 pe-1'
-          : 'm-0 grid list-none gap-1.5 p-0'
-      }
-      {...(long ? { tabIndex: 0, 'aria-label': t('card.rowsCount', { count: rest.length }) } : {})}
-    >
-      {long && (
-        <li
-          data-testid="card-rows-count"
-          className="sticky top-0 z-10 rounded-lg bg-background px-2.5 py-1 text-sm font-medium text-muted-foreground"
-        >
+    <ul className="m-0 grid list-none gap-1.5 p-0">
+      {rest.length >= COUNT_FROM && (
+        <li data-testid="card-rows-count" className="text-sm font-medium text-muted-foreground">
           {t('card.rowsCount', { count: rest.length })}
         </li>
       )}
@@ -126,14 +120,18 @@ export function CardRows({
             <span className="text-xs text-muted-foreground">{t('card.before')}</span>
             <span
               dir="auto"
-              className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words line-through decoration-muted-foreground/60"
+              className={`min-w-0 justify-self-start whitespace-pre-wrap break-words ${
+                show(r.before, lang).length > STRIKE_UNTIL
+                  ? 'text-muted-foreground'
+                  : 'line-through decoration-muted-foreground/60'
+              }`}
             >
               {show(r.before, lang)}
             </span>
             <span className="text-xs text-muted-foreground">{t('card.after')}</span>
             <span
               dir="auto"
-              className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-medium"
+              className="min-w-0 justify-self-start whitespace-pre-wrap break-words font-medium"
             >
               {show(r.after, lang)}
             </span>

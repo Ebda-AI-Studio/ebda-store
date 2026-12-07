@@ -59,7 +59,7 @@ export const SMART_LAYER_TABLES = [
 ] as const;
 
 /**
- * Expand-only columns for a table that already exists (CREATE TABLE IF NOT EXISTS leaves an existing table alone). NULLABLE and with NO
+ * Expand-only columns for a table that already exists (the statements above leave an existing table alone). NULLABLE and with NO
  * default on purpose: a turn stored before the safety record existed must read back as "no record" (undefined), never as clean.
  */
 // pq-allow(unused-export): imported by the migration guard test

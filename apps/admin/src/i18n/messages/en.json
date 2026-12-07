@@ -13186,6 +13186,7 @@
       "applied": "Done. You can undo it for 24 hours.",
       "appliedNoUndo": "Done. The undo window has ended.",
       "undone": "I put it back the way it was.",
+      "undoFailed": "I could not undo it. The change is still in place, try again.",
       "stale": "The data changed, this is the new version. Review it before you apply.",
       "untrusted": "This text came from a customer or from a source outside your store.",
       "suggestionMode": "The assistant is in suggestion mode: it prepares the preview but does not apply. Applying opens later.",
@@ -13193,6 +13194,7 @@
       "failed": {
         "forbidden": "Your role does not allow this change. Ask the store owner.",
         "expired": "This preview expired. Ask the assistant to prepare it again.",
+        "off": "This change is no longer made from the chat. Nothing was changed.",
         "killed": "The assistant is paused right now. Nothing was changed.",
         "error": "I could not apply it. Nothing was changed, try again."
       },
@@ -13233,6 +13235,7 @@
         "forbidden": "Your role no longer allows this change. Nothing was changed.",
         "expired": "This confirmation expired (15 minutes). Ask the assistant to prepare it again.",
         "used": "This confirmation was already used or is no longer valid. Nothing was changed.",
+        "off": "This change is no longer made from the chat. Nothing was changed.",
         "killed": "The assistant is paused right now. Nothing was changed.",
         "error": "I could not apply it. Nothing was changed, try again."
       }

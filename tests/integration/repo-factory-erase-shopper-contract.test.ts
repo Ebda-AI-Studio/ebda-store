@@ -76,6 +76,8 @@ async function world(side: Side, opts: { ambiguousCrm?: boolean } = {}) {
       firstName: 'Shop',
       lastName: 'Per',
       phone,
+      // a proven e-mail: the DO finds an unlinked CRM row only by proven contact details (erase-shopper.ts step 1)
+      emailVerified: true,
       storeId: S,
     },
   });

@@ -49,7 +49,9 @@ const TWIN: Record<string, [string, string, string]> = {
 /** The middleware names between the path and the handler, plus what the whole router uses. */
 function routeText([file, method, path]: [string, string, string]): string {
   const src = readFileSync(join(__dirname, `../../apps/api/src/routes/${file}.routes.ts`), 'utf8');
-  const start = new RegExp(`\\.${method}\\(\\s*'${path.replace(/[/:]/g, '\\$&')}',`).exec(src);
+  const start = new RegExp(
+    `\\.${method}\\(\\s*'${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}',`
+  ).exec(src);
   if (!start) throw new Error(`no ${method} ${path} in ${file}.routes.ts`);
   const own = src.slice(start.index, src.indexOf('async (', start.index));
   return [own, ...(src.match(/^\w+\.use\([^;]*\);/gm) ?? [])].join('\n');
@@ -129,5 +131,46 @@ describe('a change that is off: the answer names the screen', () => {
       note('change the announcement bar text', reply('refused')),
     ])
       expect(r.segments).toEqual([{ kind: 'text', text: 'hm' }]);
+  });
+
+  describe('a change that is on and one that is off match equally well', () => {
+    // the same capability and description, so every question scores both the same; the names decide the order
+    const twin = (name: string) => ({
+      ...every.find(t => t.name === 'announcement_set')!,
+      name,
+    });
+    const pair = (onName: string, offName: string, locale: 'ar' | 'en' = 'en', status?: string) =>
+      withOffChangeNote(
+        reply(status),
+        'change the announcement bar text',
+        locale,
+        [twin(onName), twin(offName)],
+        n => n === onName,
+        registry
+      );
+    it.each([
+      ['the one that is on comes first by name', 'aa', 'zz'],
+      ['the one that is off comes first by name', 'zz', 'aa'],
+    ])('%s: the screen is named, without claiming that it was meant', (_n, on, off) => {
+      const r = pair(on, off);
+      expect(r.segments.at(-2)).toMatchObject({ text: expect.stringMatching(/If you mean a/) });
+      expect(r.segments.at(-1)).toMatchObject({ kind: 'cap', capabilityId: 'store.announcement' });
+      expect(pair(on, off, 'ar').segments.at(-2)).toMatchObject({
+        text: expect.stringMatching(/لو تقصد/),
+      });
+      expect(pair(on, off, 'en', 'not_covered')).toMatchObject({ status: 'answered' });
+    });
+    it('a clear best match keeps its own sentence', () => {
+      expect(note('change the announcement bar text').segments.at(-2)).toMatchObject({
+        text: expect.stringContaining('I cannot make this change'),
+      });
+    });
+    it('stays silent while the assistant asks for a detail of the change that is on', () => {
+      for (const text of ['Which code and how much off?', 'الكود إيه والخصم كام؟ ']) {
+        const asking = { ...reply(), segments: [{ kind: 'text', text }] as Segment[] };
+        expect(note('create a coupon', asking).segments).toEqual(asking.segments);
+      }
+      expect(note('create a coupon').segments.at(-1)).toMatchObject({ kind: 'cap' });
+    });
   });
 });

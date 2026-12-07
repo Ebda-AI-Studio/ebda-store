@@ -11,6 +11,8 @@ import { useT } from '@/i18n/useT';
 import {
   conversationIdFor,
   forgetConversation,
+  cardWasWaiting,
+  setCardWaiting,
   applyPreview,
   confirmApproval,
   getConversation,
@@ -83,6 +85,8 @@ export function AssistantPanel({
   const panel = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  // The page was refreshed while a card waited: the history has its sentence but not the card.
+  const [cardGone, setCardGone] = useState(() => cardWasWaiting(storeId, userId));
 
   useEffect(() => {
     let alive = true;
@@ -117,12 +121,23 @@ export function AssistantPanel({
   // After any apply or undo the list is read again (a fresh change appears, an undone one goes).
   const applyAndRefresh = async (id: string) => {
     const r = await applyPreview(storeId, id, locale);
-    if (r.data?.status === 'applied') void refreshRecent();
+    if (r.data?.status === 'applied') {
+      setCardWaiting(storeId, userId, false);
+      void refreshRecent();
+    }
     return r;
   };
   const confirmAndRefresh = async (id: string, tok: string) => {
     const r = await confirmApproval(storeId, id, tok, locale);
-    if (r.data?.status === 'applied') void refreshRecent();
+    if (r.data?.status === 'applied') {
+      setCardWaiting(storeId, userId, false);
+      void refreshRecent();
+    }
+    return r;
+  };
+  const reject = async (id: string) => {
+    const r = await rejectApproval(storeId, id, locale);
+    if (!r.error) setCardWaiting(storeId, userId, false);
     return r;
   };
   const undoAndRefresh = async (id: string) => {
@@ -132,7 +147,16 @@ export function AssistantPanel({
   };
 
   useEffect(() => {
-    log.current?.scrollTo?.({ top: log.current.scrollHeight });
+    const box = log.current;
+    const last = items.at(-1);
+    // An answer with a card is read from its start (its buttons stay in view); anything else shows its end.
+    const card = !busy && last?.role === 'assistant' && !!last.previews?.length;
+    const from = card ? box?.lastElementChild : null;
+    box?.scrollTo?.({
+      top: from
+        ? box.scrollTop + from.getBoundingClientRect().top - box.getBoundingClientRect().top - 16
+        : box.scrollHeight,
+    });
   }, [items, busy]);
 
   // Progress while the answer is being written: the step changes with the seconds waited (the answer arrives in one piece).
@@ -179,6 +203,7 @@ export function AssistantPanel({
       const clean = q.trim();
       if (!clean || busy) return;
       setFailed(null);
+      setCardGone(false);
       setBusy(true);
       setItems(cur => [...cur, { id: crypto.randomUUID(), role: 'merchant', text: clean }]);
       setText('');
@@ -191,6 +216,7 @@ export function AssistantPanel({
         setOff(true);
         return onUnavailable();
       }
+      setCardWaiting(storeId, userId, !!r.data.previews?.length);
       setItems(cur => [
         ...cur,
         {
@@ -204,7 +230,7 @@ export function AssistantPanel({
         },
       ]);
     },
-    [busy, locale, onUnavailable, storeId]
+    [busy, locale, onUnavailable, storeId, userId]
   );
 
   const startNewChat = () => {
@@ -212,6 +238,7 @@ export function AssistantPanel({
     conv.current = conversationIdFor(storeId, userId);
     setItems([]);
     setFailed(null);
+    setCardGone(false);
   };
 
   const rate = (turnId: string, thumb: 'up' | 'down') => {
@@ -254,7 +281,7 @@ export function AssistantPanel({
         grants={grants.current}
         onUndo={id => undoApplied(storeId, id, locale)} // not refreshing: the undone line stays until the next refresh
         onConfirm={confirmAndRefresh}
-        onReject={id => rejectApproval(storeId, id, locale)}
+        onReject={reject}
         onApply={applyAndRefresh}
         onChanged={() => void refreshRecent()}
         defaultOpen={items.length === 0}
@@ -311,7 +338,9 @@ export function AssistantPanel({
             <div
               key={m.id}
               data-status={m.status}
-              className="max-w-[92%] self-start rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm"
+              className={`self-start rounded-lg border border-border bg-card py-2.5 text-sm ${
+                m.previews?.length ? 'grid w-full gap-2.5 px-2.5' : 'max-w-[92%] px-3.5'
+              }`}
             >
               <span className="sr-only">{t('title')}: </span>
               <p className="whitespace-pre-wrap break-words leading-relaxed">
@@ -335,7 +364,7 @@ export function AssistantPanel({
                     card={c}
                     token={c.approvalId ? grants.current[c.approvalId] : undefined}
                     onConfirm={confirmAndRefresh}
-                    onReject={id => rejectApproval(storeId, id, locale)}
+                    onReject={reject}
                     onUndo={undoAndRefresh}
                     onFresh={(id, tok) => {
                       grants.current[id] = tok;
@@ -387,6 +416,11 @@ export function AssistantPanel({
               )}
             </div>
           )
+        )}
+        {cardGone && items.length > 0 && (
+          <p role="note" className="text-sm text-muted-foreground">
+            {t('confirm.noToken')}
+          </p>
         )}
         {busy && (
           <div

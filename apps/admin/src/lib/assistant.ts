@@ -155,7 +155,24 @@ export function conversationIdFor(storeId: string, userId: string): string {
 export function forgetConversation(storeId: string, userId: string): void {
   try {
     sessionStorage.removeItem(KEY(storeId, userId));
+    sessionStorage.removeItem(`${KEY(storeId, userId)}.card`);
   } catch {
     /* nothing to forget */
+  }
+}
+/** A card waits for an answer. Only this fact survives a reload (never the card or its token), so the chat can say that the card is gone. */
+export function setCardWaiting(storeId: string, userId: string, waiting: boolean): void {
+  try {
+    if (waiting) sessionStorage.setItem(`${KEY(storeId, userId)}.card`, '1');
+    else sessionStorage.removeItem(`${KEY(storeId, userId)}.card`);
+  } catch {
+    /* without storage the chat itself is new after a reload */
+  }
+}
+export function cardWasWaiting(storeId: string, userId: string): boolean {
+  try {
+    return sessionStorage.getItem(`${KEY(storeId, userId)}.card`) === '1';
+  } catch {
+    return false;
   }
 }

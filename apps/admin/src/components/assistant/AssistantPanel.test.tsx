@@ -336,8 +336,60 @@ describe('AssistantPanel: my recent changes survive a reload and a new chat', ()
     await screen.findByTestId('recent-change');
     ask();
     await screen.findByText('الدومين');
+    // the answer gets the room: the list is folded to its title
+    expect(screen.queryByTestId('recent-change')).toBeNull();
+    expect(screen.getByTestId('recent-changes')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'newChat' }));
     expect(screen.getByTestId('recent-change')).toBeTruthy();
+  });
+  describe('a card that waited when the page was refreshed', () => {
+    const history = () =>
+      api.apiGet.mockImplementation(async (url: string) =>
+        url.endsWith('/applied')
+          ? { data: { items: [], now: Date.now() } }
+          : { data: { items: [{ id: 'x', role: 'assistant', text: 'راجع الكارت', at: 1 }] } }
+      );
+    const card = {
+      previewId: 'p1',
+      approvalId: 'ap1',
+      summary: { ar: 'خصم', en: 'Discount' },
+      rows: [],
+      policy: 'confirm',
+      reasons: [],
+      undo: 'reversible',
+    };
+    const withCard = reply({
+      previews: [card],
+      approvals: [{ approvalId: 'ap1', token: 'tok-1' }],
+    });
+    const reload = async () => {
+      cleanup();
+      mount();
+      await screen.findByText('راجع الكارت');
+    };
+    it('the chat says that it is gone, until the next question; its token is never stored', async () => {
+      history();
+      api.apiPost.mockResolvedValue(withCard);
+      mount();
+      ask();
+      await screen.findByTestId('confirm-card');
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain('tok-1');
+      await reload();
+      expect(screen.getByText('confirm.noToken')).toBeTruthy();
+      ask();
+      await waitFor(() => expect(screen.queryByText('confirm.noToken')).toBeNull());
+    });
+    it('a card that was answered with "no" leaves no such note', async () => {
+      history();
+      api.apiPost.mockResolvedValueOnce(withCard);
+      api.apiPost.mockResolvedValueOnce({ data: { status: 'rejected' } });
+      mount();
+      ask();
+      fireEvent.click(await screen.findByRole('button', { name: 'confirm.no' }));
+      await screen.findByText('confirm.rejected');
+      await reload();
+      expect(screen.queryByText('confirm.noToken')).toBeNull();
+    });
   });
   it('no changes, no section', async () => {
     api.apiGet.mockResolvedValue({ data: { items: [], now: Date.now() } });
