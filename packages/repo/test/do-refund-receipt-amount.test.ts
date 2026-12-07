@@ -193,3 +193,39 @@ describe('refund receipt = the refunded amount, never the whole order', () => {
     expect(f.docs()[0]).toMatchObject({ total_amount: SALE, vat_amount: VAT });
   });
 });
+
+describe('store credit paid in the "keeps shipping" path is a liability, not cash', () => {
+  for (const [mode, extra, code] of [
+    ['wallet', { walletFeature: true }, '2150'],
+    ['store credit', {}, '2160'],
+  ] as const)
+    it(`every line returned, the last one paid as ${mode}: Cr 1020 5000 for the cash return, Cr ${code} 7000 for the credit`, () => {
+      const f = fx();
+      const a = f.doReturn(['i1'], 'cash');
+      const b = f.doReturn(['i2'], 'store_credit', extra);
+      expect([a.amount, b.amount]).toEqual([5000, 7000]);
+      f.op('journalRefund', { orderId: 'o1' });
+      f.op('journalRefund', { orderId: 'o1' }); // a replay books nothing new
+      const entry = (rid: string) =>
+        f.q(
+          `SELECT a.code, SUM(l.debit) AS d, SUM(l.credit) AS c FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+           JOIN accounts a ON a.id = l.account_id WHERE e.source_id = ? GROUP BY a.code ORDER BY a.code`,
+          `o1:partial:${rid}`
+        );
+      const cash = entry(a.returnId);
+      const credit = entry(b.returnId);
+      expect(cash.find(l => l.code === '1020')).toMatchObject({ c: 5000 });
+      expect(cash.find(l => l.code === code)).toBeUndefined();
+      expect(credit.find(l => l.code === code)).toMatchObject({ c: 7000 });
+      expect(credit.find(l => l.code === '1020')).toBeUndefined();
+      for (const e of [cash, credit]) {
+        expect(e.reduce((n, l) => n + l.d, 0)).toBe(e.reduce((n, l) => n + l.c, 0));
+        expect(e.find(l => l.code === '4010')).toBeUndefined(); // the kept shipping is untouched
+      }
+      expect(credit.find(l => l.code === '4000').d + credit.find(l => l.code === '2100').d).toBe(
+        7000
+      );
+      const t = f.q('SELECT SUM(debit) d, SUM(credit) c FROM journal_lines')[0];
+      expect(t.d).toBe(t.c);
+    });
+});

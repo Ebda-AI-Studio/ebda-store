@@ -1,5 +1,6 @@
 import { MoneyError, type SyncSql } from './sync-sql';
 import { MANUAL_RETURN_METHODS, recordClampedRefundJournal, refundableBalance } from './refundable';
+import { resolveReturnRefundLegs } from './returns';
 
 /**
  * General ledger on the StoreDO (INFRA-CF-1 PR D2b-3, Ruling CF-LEDGER-1). Port of
@@ -839,13 +840,34 @@ function postExactRefundJournal(
       });
     const total = lines.reduce((s, l) => s + l.debit, 0);
     if (total <= 0) continue;
-    lines.push({
-      accountId: cashAccountId,
-      debit: 0,
-      credit: total,
-      lineMemo: `Order ${orderNumber} refund`,
-      refTable: 'orders',
-      refId: orderId,
+    // where the money went, as the partial-return path books it: the gateway/cash leg to the cash account, a wallet
+    // refund to 2150, store credit to 2160 (a return paid as store credit is a liability, not a cash payout)
+    const legs = resolveReturnRefundLegs(db, { storeId, orderId, returnId: ret.id as string });
+    const legTotal = legs ? legs.gateway + legs.wallet + legs.storeCredit : 0;
+    const parts =
+      legs && legTotal > 0
+        ? splitPro(total, [legs.gateway, legs.wallet, legs.storeCredit])
+        : [total, 0, 0];
+    const legMemo = [
+      `Order ${orderNumber} refund`,
+      `Order ${orderNumber} refund to customer wallet`,
+      `Order ${orderNumber} refund as store credit`,
+    ];
+    const legAccounts = [
+      cashAccountId,
+      parts[1] > 0 ? systemAccountId(db, storeId, '2150') : cashAccountId,
+      parts[2] > 0 ? systemAccountId(db, storeId, '2160') : cashAccountId,
+    ];
+    parts.forEach((p, i) => {
+      if (p > 0)
+        lines.push({
+          accountId: legAccounts[i],
+          debit: 0,
+          credit: p,
+          lineMemo: legMemo[i],
+          refTable: 'orders',
+          refId: orderId,
+        });
     });
     if (
       postEntry(db, {
