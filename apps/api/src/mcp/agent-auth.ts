@@ -88,6 +88,8 @@ export const MCP_READ_TOOLS: ReadonlySet<string> = new Set([
   'get_product',
   'view_cart',
   'get_order_status',
+  // Writes nothing (no cart row, no hold): returns a signed link the SHOPPER opens (AGENT-CHECKOUT-LINK-1). Rate limited in the tool.
+  'create_checkout_link',
 ]);
 
 export type McpToolKind = 'read' | 'write' | 'protocol' | 'unknown';

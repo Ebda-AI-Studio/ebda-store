@@ -77,6 +77,17 @@ export const STORE_MCP_TOOL_SKILLS: readonly StoreMcpToolSkill[] = [
     ],
   },
   {
+    name: 'create_checkout_link',
+    kind: 'read',
+    summary: 'Get a checkout link for the shopper. No key needed. You never place the order.',
+    args: '`items` (1-20 lines of `productId`, `variantId` if the product has variants, `quantity` 1-99)',
+    steps: [
+      'Give the returned `checkoutUrl` to the shopper. They open it, see the total with delivery, choose cash or InstaPay and confirm.',
+      'Never put names, phones or addresses in the arguments. Nothing is reserved and the link works for 6 hours.',
+      'The `subtotal` is indicative: the store sets the real prices and delivery when the shopper opens the link.',
+    ],
+  },
+  {
     name: 'place_order',
     kind: 'write',
     summary: 'Place a guest order from a cart, cash on delivery or online payment.',
@@ -158,7 +169,7 @@ function renderWorkflowSkill(ctx: SkillStoreCtx): StoreMcpSkill {
     `2. \`search_products\`, then \`get_product\` for the chosen item.\n` +
     `3. \`add_to_cart\` (write), keep the \`cartId\`.\n` +
     `4. \`view_cart\`, confirm with the shopper.\n` +
-    `5. \`place_order\` (write), then \`get_order_status\`.\n\n` +
+    `5. No key: \`create_checkout_link\`, give the link to the shopper, who confirms. With a key: \`place_order\` (write), then \`get_order_status\`.\n\n` +
     `Each tool has its own skill with exact arguments.\n`;
   return { name: STORE_SHOPPING_SKILL_NAME, description, body };
 }

@@ -1,0 +1,234 @@
+/**
+ * Agent checkout link (Ruling AGENT-CHECKOUT-LINK-1): a shopper's AI assistant, with NO store key, names products and gets back
+ * a link. The shopper opens it, sees the total with delivery at checkout, picks cash or InstaPay and confirms. The agent never
+ * places an order. The keyed `place_order` is untouched.
+ *
+ * Properties, each held by a test:
+ *  - one store: the token names one store id and redeem refuses it under any other; every lookup carries `storeId`;
+ *  - no stock hold: nothing is reserved when the link is made or opened; stock is checked when the shopper adds the lines
+ *    and again at checkout;
+ *  - no personal data: ids and quantities only, no price (the cart re-prices on open), no note, no name, no buyer key;
+ *  - expiry: 6 hours; unguessable (HMAC-signed, tamper-proof); rate limited per caller and per store;
+ *  - opening a link only ADDS lines to the shopper's own cart (never replaces or removes one) and is idempotent.
+ */
+import { storeRepo, storeDb } from '../repo-factory';
+import { CartService } from '../../services/cart.service';
+import { retailUnitPrice } from '../cart-pricing';
+import { redis } from '../../services/redis.service';
+import { AppError } from '../../middleware/error-handler';
+import logger from '../logger';
+import {
+  AGENT_LINK_MAX_LINES,
+  AGENT_LINK_MAX_QTY,
+  signAgentLink,
+  verifyAgentLink,
+  type AgentLinkLine,
+} from './token';
+
+export interface LinkRequestLine {
+  productId: string;
+  variantId?: string;
+  quantity: number;
+}
+
+export interface LinkPreviewLine {
+  productId: string;
+  variantId?: string;
+  title: string;
+  title_ar?: string;
+  quantity: number;
+  /** integer piasters, the retail shelf price: indicative, the real total is computed at checkout */
+  unitPrice: number;
+  /** false when the shelf shows less stock than asked: nothing is reserved either way */
+  inStock: boolean;
+}
+
+/** Calls per caller per hour and per store per hour. Redis down = the account-wide `publicLimiter` is the only backstop. */
+export const LINK_CALLER_HOURLY_CAP = 20;
+export const LINK_STORE_HOURLY_CAP = 300;
+
+export async function takeAgentLinkQuota(storeId: string, caller: string): Promise<void> {
+  let perCaller = 0;
+  let perStore = 0;
+  try {
+    perCaller = await redis.incrementFixedWindow(`agent-link:c:${storeId}:${caller}`, 3600);
+    perStore = await redis.incrementFixedWindow(`agent-link:s:${storeId}`, 3600);
+  } catch (err) {
+    logger.warn({ err: (err as Error).message }, '[agent-link] limiter failed, refusing');
+    throw new AppError(429, 'RATE_LIMITED', 'Too many checkout links. Try again later.');
+  }
+  if (perCaller > LINK_CALLER_HOURLY_CAP || perStore > LINK_STORE_HOURLY_CAP) {
+    throw new AppError(429, 'RATE_LIMITED', 'Too many checkout links. Try again later.');
+  }
+}
+
+type Resolved =
+  | { ok: true; lines: AgentLinkLine[]; preview: LinkPreviewLine[] }
+  | { ok: false; bad: string[] };
+
+/** Resolve requested lines against THIS store only. A line that is not sold here (unknown, deleted, inactive, wholesale-only, a
+ *  variant of another product) is reported, never skipped silently. */
+async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<Resolved> {
+  const repo = await storeRepo(storeId);
+  const productIds = [...new Set(items.map(i => i.productId))];
+  const variantIds = items.map(i => i.variantId).filter((v): v is string => !!v);
+  const products = await repo.db.product.findMany({
+    where: { id: { in: productIds }, storeId, status: 'active', deletedAt: null },
+    select: {
+      id: true,
+      name: true,
+      nameAr: true,
+      price: true,
+      inventory: true,
+      trackInventory: true,
+      allowBackorder: true,
+      audience: true,
+      _count: { select: { variants: true } },
+    },
+  });
+  const variants = variantIds.length
+    ? await repo.db.productVariant.findMany({
+        where: { id: { in: variantIds }, productId: { in: productIds }, isActive: true },
+        select: {
+          id: true,
+          productId: true,
+          title: true,
+          price: true,
+          inventory: true,
+          allowBackorder: true,
+        },
+      })
+    : [];
+  const pById = new Map(
+    products.filter((p: any) => p.audience !== 'wholesale_only').map((p: any) => [p.id, p])
+  );
+  const vById = new Map(variants.map((v: any) => [v.id, v]));
+  const bad: string[] = [];
+  const lines: AgentLinkLine[] = [];
+  const preview: LinkPreviewLine[] = [];
+  for (const it of items) {
+    const p: any = pById.get(it.productId);
+    const v: any = it.variantId ? vById.get(it.variantId) : undefined;
+    const needsVariant = p && p._count.variants > 0;
+    if (!p || (it.variantId && (!v || v.productId !== p.id)) || (needsVariant && !it.variantId)) {
+      bad.push(it.productId);
+      continue;
+    }
+    const stock = v ? v.inventory : p.inventory;
+    const backorder = v ? v.allowBackorder || p.allowBackorder : p.allowBackorder;
+    lines.push({ p: p.id, ...(v ? { v: v.id } : {}), q: it.quantity });
+    preview.push({
+      productId: p.id,
+      ...(v ? { variantId: v.id } : {}),
+      title: v?.title ? `${p.name} - ${v.title}` : p.name,
+      ...(p.nameAr ? { title_ar: p.nameAr } : {}),
+      quantity: it.quantity,
+      unitPrice: retailUnitPrice({ variant: v ?? null, product: p }),
+      inStock: !p.trackInventory || backorder || stock >= it.quantity,
+    });
+  }
+  return bad.length ? { ok: false, bad } : { ok: true, lines, preview };
+}
+
+export type MintResult =
+  | { ok: true; token: string; preview: LinkPreviewLine[]; subtotal: number }
+  | { ok: false; bad: string[] };
+
+/** Validate the lines for this store and sign the link token. Writes nothing. */
+export async function mintAgentCheckoutLink(
+  storeId: string,
+  items: LinkRequestLine[]
+): Promise<MintResult> {
+  if (items.length === 0 || items.length > AGENT_LINK_MAX_LINES)
+    return { ok: false, bad: ['items'] };
+  if (
+    items.some(
+      i => !Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > AGENT_LINK_MAX_QTY
+    )
+  )
+    return { ok: false, bad: ['quantity'] };
+  const r = await resolveLines(storeId, items);
+  if (!r.ok) return r;
+  const subtotal = r.preview.reduce((n, l) => n + l.unitPrice * l.quantity, 0);
+  return {
+    ok: true,
+    token: signAgentLink({ s: storeId, i: r.lines }),
+    preview: r.preview,
+    subtotal,
+  };
+}
+
+export type AgentRedeemResult =
+  | { redeemed: true; added: number; unavailable: number }
+  | { redeemed: false; reason: 'invalid' };
+
+/**
+ * Add the link's lines to THIS visitor's session cart. Add-only and idempotent: a line already in the cart is left as it is
+ * (never replaced, never doubled), nothing is removed. A line that can no longer be bought is counted, not fatal.
+ */
+export async function redeemAgentCheckout(
+  storeId: string,
+  token: unknown,
+  sessionId: string,
+  customerId?: string
+): Promise<AgentRedeemResult> {
+  const p = verifyAgentLink(token);
+  if (!p || p.s !== storeId) return { redeemed: false, reason: 'invalid' };
+  const r = await resolveLines(
+    storeId,
+    p.i.map(l => ({ productId: l.p, variantId: l.v, quantity: l.q }))
+  ).catch(() => null);
+  // Lines that fail to resolve now (deleted since): buy what still exists.
+  let lines = p.i;
+  let unavailable = 0;
+  if (!r || !r.ok) {
+    lines = [];
+    for (const l of p.i) {
+      const one = await resolveLines(storeId, [
+        { productId: l.p, variantId: l.v, quantity: l.q },
+      ]).catch(() => null);
+      if (one?.ok) lines.push(l);
+      else unavailable += 1;
+    }
+  }
+  const db = await storeDb(storeId);
+  const mine = await db.cart.findFirst({ where: { storeId, sessionId }, select: { id: true } });
+  const have = new Set(
+    mine
+      ? (
+          await db.cartItem.findMany({
+            where: { cartId: mine.id },
+            select: { productId: true, variantId: true },
+          })
+        ).map((i: any) => `${i.productId}:${i.variantId ?? ''}`)
+      : []
+  );
+  const missing = lines
+    .filter(l => !have.has(`${l.p}:${l.v ?? ''}`))
+    .map(l => ({ productId: l.p, variantId: l.v, quantity: l.q }));
+  let added = 0;
+  if (missing.length > 0) {
+    try {
+      await CartService.addItems(storeId, sessionId, missing, customerId);
+      added = missing.length;
+    } catch {
+      // one line over stock must not drop the others: add line by line
+      for (const m of missing) {
+        try {
+          await CartService.addItem(
+            storeId,
+            sessionId,
+            m.productId,
+            m.quantity,
+            customerId,
+            m.variantId
+          );
+          added += 1;
+        } catch {
+          unavailable += 1;
+        }
+      }
+    }
+  }
+  return { redeemed: true, added, unavailable };
+}
