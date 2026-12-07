@@ -153,8 +153,8 @@ describe('MCP endpoint — handshake + gating', () => {
     await client.connect(transport);
 
     // Confirms we actually reached THIS store's per-request server (not a
-    // generic 200) — buildStoreMcpServer names it `force-store-${slug}`.
-    expect(client.getServerVersion()?.name).toBe(`force-store-${slug}`);
+    // generic 200) — buildStoreMcpServer names it `ebda-store-${slug}`.
+    expect(client.getServerVersion()?.name).toBe(`ebda-store-${slug}`);
 
     // All 7 tools (catalog + cart + order) are now registered by
     // buildStoreMcpServer — full name-list assertion restored (Task 6).

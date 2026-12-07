@@ -17,7 +17,7 @@ import type { ShopifyCollection, ShopifyPage, ShopifyProduct } from './schemas';
 export const MAX_VARIANTS = 100;
 // pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export const MAX_IMAGES_PER_PRODUCT = 30;
-const MAX_TAGS = 30;
+export const MAX_TAGS = 30;
 const MAX_TAG_LENGTH = 50;
 const SLUG_MAX = 80;
 

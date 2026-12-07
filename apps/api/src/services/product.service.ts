@@ -3315,6 +3315,8 @@ export class ProductService {
       where: {
         storeId,
         deletedAt: null,
+        // a hidden collection (an import's, until it is published) is not suggested
+        isActive: true,
         id: { in: categoryIds },
         // A suggestion that opens an empty page is a dead end (QA-B2, lib/storefront-categories.ts).
         products: {

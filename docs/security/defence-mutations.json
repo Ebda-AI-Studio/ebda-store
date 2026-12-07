@@ -2027,8 +2027,18 @@
       "tier": "unit",
       "why": "a sent but NON-material version becomes ackable (and shows as a banner), so a `notice_ack` acceptance is recorded for a change merchants were never told was material (Ruling LEGAL-4, amendment A6). Unit tier on purpose: the API and its integration tests import @ebda/shared from its BUILT dist, so a src-only mutation never reaches tests/integration/legal-notices.test.ts; this unit test imports the source (@ebda/shared/legal)",
       "source": "packages/shared/src/legal/index.ts",
-      "find": "  return cur.material && sent.some(s => s.docKey === docKey && s.version === cur.version);",
-      "replace": "  return sent.some(s => s.docKey === docKey && s.version === cur.version);",
+      "find": "  return entry.material && sent.some(s => s.docKey === docKey && s.version === entry.version);",
+      "replace": "  return sent.some(s => s.docKey === docKey && s.version === entry.version);",
+      "test": "tests/unit/legal-notice-eligibility.test.ts"
+    },
+    {
+      "id": "consent-legal-owed-until-newer-accepted",
+      "domain": "consent",
+      "tier": "unit",
+      "why": "a merchant who accepted the LATER minor version at sign-up, or an older version, is judged by the wrong comparison, so a sent material change is either hidden by a small correction (Ruling LEGAL-NOTICE-MATERIAL-1) or shown again for a change they already accepted",
+      "source": "packages/shared/src/legal/index.ts",
+      "find": "      e => !mine.some(v => compareLegalVersions(v, e.version) >= 0)",
+      "replace": "      e => !mine.some(v => compareLegalVersions(v, e.version) === 0)",
       "test": "tests/unit/legal-notice-eligibility.test.ts"
     },
     {

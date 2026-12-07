@@ -9,11 +9,15 @@ import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setHostResolver } from '../src/lib/safe-fetch';
 import { InventoryService } from '../src/services/inventory.service';
 import { VariantService } from '../src/services/variant.service';
+import { recommendationService } from '../src/services/recommendation.service';
+import { createReorderRule } from '../src/services/accounting/reorder-rule.service';
+import { upsertModel } from '../src/services/product-model.service';
 import { shopifyImportRun } from '../src/lib/inngest/functions/shopify-import-run';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import {
   HANDOVER,
   REQS_PER_CHUNK,
+  WORST_STEP_REQS,
   cancelJob,
   failJob,
   getJob,
@@ -21,9 +25,13 @@ import {
   runImportChunk,
   startImport,
 } from '../src/services/shopify-import.service';
-import { publishImport } from '../src/services/shopify-import-extras.service';
+import {
+  WORST_EXTRA_STEP_REQS,
+  publishImport,
+} from '../src/services/shopify-import-extras.service';
 import { ProductService } from '../src/services/product.service';
 import { BulkService } from '../src/services/bulk.service';
+import { PagesService } from '../src/services/pages.service';
 
 // Shopify cloner on REAL workerd: the real StoreDO (SQLite, migrations 0001 + 0010), D1 platform directory, the real
 // StorageService / S3 client, and an R2 bucket behind the S3 endpoint. The only fakes are the two outside parties: the
@@ -72,6 +80,9 @@ interface Shop {
   collectionProducts?: Record<string, unknown[]>;
   /** /pages.json; undefined = the shop does not expose it (404) */
   pagesList?: unknown[];
+  /** every membership read answers 429 (with this Retry-After); the pages list ignores ?page= */
+  membership429?: number;
+  pagesIgnorePage?: boolean;
 }
 const sent: unknown[] = [];
 const calls = {
@@ -129,6 +140,8 @@ async function route(req: Request): Promise<Response> {
       }
       const member = /^\/collections\/([^/]+)\/products\.json$/.exec(u.pathname);
       if (member) {
+        if (shop.membership429 !== undefined)
+          return json({}, 429, { 'retry-after': String(shop.membership429) });
         const page = Number(u.searchParams.get('page'));
         return json({
           products:
@@ -139,7 +152,7 @@ async function route(req: Request): Promise<Response> {
         if (!shop.pagesList)
           return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
         const page = Number(u.searchParams.get('page'));
-        return json({ pages: page === 1 ? shop.pagesList : [] });
+        return json({ pages: page === 1 || shop.pagesIgnorePage ? shop.pagesList : [] });
       }
       return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
     }
@@ -776,16 +789,17 @@ describe('collections, pages, publish and the currency gate on workerd', () => {
     const jobId = await start(S_C3);
     await runAll(S_C3, jobId);
     const [p] = await sql<{ id: string }>(S_C3, "SELECT id FROM products WHERE name = 'Item 1'");
-    // raw write, the normal product update, the bulk status change: the database refuses all of them
+    // raw write and the normal product update: the database refuses them; the bulk change refuses the product itself
     await expect(
       sql(S_C3, "UPDATE products SET status = 'active' WHERE id = ?", p.id)
     ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
     await expect(
       inStore(S_C3, () => ProductService.update(S_C3, p.id, { status: 'active' } as never))
     ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
-    await expect(
-      inStore(S_C3, () => BulkService.bulkUpdateStatus(S_C3, [p.id], 'active'))
-    ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
+    // the bulk change refuses that product by name and writes nothing (it does not abort a whole selection: see M3)
+    expect(
+      await inStore(S_C3, () => BulkService.bulkUpdateStatus(S_C3, [p.id], 'active'))
+    ).toMatchObject({ updated: 0, failed: 1 });
     expect(await one(S_C3, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(0);
     // a product the merchant made themselves is never held back by an import it has nothing to do with
     await sql(
@@ -1146,7 +1160,7 @@ describe('review fixes on workerd', () => {
     expect(
       await one(
         S,
-        "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'created' AND flags LIKE '%KEPT_CHANGED%'"
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'created' AND flags LIKE '%INCOMPLETE_IMPORT%'"
       )
     ).toBe(1);
     expect(await one(S, 'SELECT COUNT(*) n FROM product_images')).toBeGreaterThan(0); // its images stay with it
@@ -1464,7 +1478,7 @@ describe('N2: merchant work on a half-made draft is never deleted (real stock an
     expect(
       await one(
         S,
-        "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'created' AND flags LIKE '%KEPT_CHANGED%'"
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'created' AND flags LIKE '%INCOMPLETE_IMPORT%'"
       )
     ).toBe(1);
   };
@@ -1533,13 +1547,13 @@ describe('N2: merchant work on a half-made draft is never deleted (real stock an
     }
   });
 
-  it('an untouched half-made draft is still removed (the guard does not keep everything)', async () => {
+  it('an untouched draft whose variants are written is kept once, marked incomplete (never deleted)', async () => {
     const S = U(36);
     const { jobId } = await crashedJob(S, [flat(1)]);
     await disarm(S);
     await inStore(S, () => cancelJob(S, jobId));
     expect(await inStore(S, () => runImportChunk(S, jobId))).toEqual({ done: true });
-    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(0);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
     expect(
       await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
     ).toBe(0);
@@ -1614,7 +1628,7 @@ describe('N2: a crash BEFORE the first stamp (no stamp on the claim)', () => {
   });
 });
 
-describe('N5: when the draft cannot be removed either, the claim keeps its product id', () => {
+describe('N5: when the draft cannot be removed, it is kept and the claim keeps its product id', () => {
   /** The store database runs the Product create and the reply is lost, once (same fault as the CREATE_FAILED test above). */
   const lossyProductCreate = () => {
     let hits = 0;
@@ -1650,7 +1664,7 @@ describe('N5: when the draft cannot be removed either, the claim keeps its produ
     return { proxy, hits: () => hits };
   };
 
-  it('create reply lost AND the draft delete fails: the claim stays pending with the id, and the next import does not duplicate', async () => {
+  it('create reply lost AND the draft delete fails: the draft is kept, the claim keeps its id (created), and the next import does not duplicate', async () => {
     const S = U(50);
     await liveStore(S);
     shop = newShop({ pages: { 1: [flat(1)] } });
@@ -1679,11 +1693,11 @@ describe('N5: when the draft cannot be removed either, the claim keeps its produ
         "SELECT status, entity_id FROM shopify_import_items WHERE kind = 'product'"
       )
     )[0];
-    expect(claim.status).toBe('pending');
+    expect(claim.status).toBe('created'); // a delete that fails means kept: not pending, never blocking
     expect(claim.entity_id).toBeTruthy(); // the id is NOT lost
     await sql(S, 'UPDATE del_flag SET armed = 0');
     await inStore(S, () => cancelJob(S, jobId));
-    await inStore(S, () => runImportChunk(S, jobId)); // settles the claim: the untouched draft goes
+    await inStore(S, () => runImportChunk(S, jobId));
     await finishJob(S);
     const second = await start(S);
     await runAll(S, second);
@@ -1838,6 +1852,12 @@ async function measuredRun(S: string) {
   };
 }
 
+/** A valid EAN-13 for n (the check digit computed). */
+const ean13 = (n: number) => {
+  const b = String(622000000000 + n);
+  const sum = [...b].reduce((a, c, i) => a + Number(c) * (i % 2 ? 3 : 1), 0);
+  return b + ((10 - (sum % 10)) % 10);
+};
 describe('N3: what a run costs in subrequests, and the hand-over to a fresh instance', () => {
   it('measured on workerd: a real run never costs more than it reports (per product and per image, margins included)', async () => {
     const scenarios: Array<[string, unknown[]]> = [
@@ -1893,6 +1913,31 @@ describe('N3: what a run costs in subrequests, and the hand-over to a fresh inst
           }),
         ],
       ],
+      [
+        // every variant carries a free barcode (valid EAN-13) and the product 30 new tags: each costs calls of its own
+        'one with 100 barcoded variants and 30 tags',
+        [
+          product(8, {
+            images: [],
+            tags: Array.from({ length: 30 }, (_, n) => `tag${n}`),
+            options: [
+              {
+                name: 'Color',
+                position: 1,
+                values: Array.from({ length: 100 }, (_, n) => `C${n}`),
+              },
+            ],
+            variants: Array.from({ length: 100 }, (_, n) => ({
+              id: 8000 + n,
+              option1: `C${n}`,
+              sku: '',
+              barcode: ean13(n),
+              price: '10.00',
+              available: true,
+            })),
+          }),
+        ],
+      ],
     ];
     const seen: Record<string, unknown> = {};
     for (const [i, [label, products]] of scenarios.entries()) {
@@ -1904,8 +1949,9 @@ describe('N3: what a run costs in subrequests, and the hand-over to a fresh inst
       // the estimate the handover works from is never below what the platform counted
       expect(m.reported, `${label}: ${JSON.stringify(m)}`).toBeGreaterThanOrEqual(m.total);
     }
-    // the worst step (3 products of 40 images) plus the budget at which an instance hands over stays far inside 10,000
-    const worstStep = 3 * (70 + 25 * 40) + REQS_PER_CHUNK;
+    // the worst step (its call budget, then one product with 40 images, 101 barcodes and 30 tags) plus the budget at which an
+    // instance hands over stays far inside 10,000
+    const worstStep = WORST_STEP_REQS;
     // ... even when that worst step is retried once by the Workflow (a retry makes its calls again; the counter never saw them)
     expect(HANDOVER.requests + 2 * worstStep).toBeLessThan(10_000 * 0.9);
   }, 180_000);
@@ -2204,7 +2250,7 @@ describe('review round: the caps hold for skipped products and across hand-overs
     await liveStore(S);
     shop = newShop({ pages: { 1: [flat(1)] } });
     const jobId = await start(S);
-    await armFlip(S);
+    await armBeforeVariants(S); // stopped before the variants write: the draft is the importer's alone
     await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
     expect(
       await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
@@ -2235,7 +2281,7 @@ describe('what the importer writes on a store that has a warehouse (the untouche
     expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(2);
     expect(await one(S, 'SELECT COUNT(*) n FROM inventory_history')).toBe(0);
     expect(await one(S, 'SELECT COUNT(*) n FROM warehouse_stock')).toBe(0);
-    // the same shape, crashed at the end of its product and cancelled: zero images on the claim (`url notIn []`), still removed
+    // the same shape, stopped before its variants write and cancelled: zero images on the claim (`url notIn []`), still removed
     const T = U(96);
     await liveStore(T);
     await sql(
@@ -2244,7 +2290,7 @@ describe('what the importer writes on a store that has a warehouse (the untouche
     );
     shop = newShop({ pages: { 1: [flat(3, { images: [] })] } });
     const j2 = await start(T);
-    await armFlip(T);
+    await armBeforeVariants(T);
     await expect(inStore(T, () => runImportChunk(T, j2))).rejects.toThrow(/injected crash/);
     await disarm(T);
     await inStore(T, () => cancelJob(T, j2));
@@ -2293,5 +2339,1105 @@ describe('N1 again: the other replay order, and one active job after a restore',
         `INSERT INTO shopify_import_jobs (id, store_id, status, source_url, source_host, source_shop_id, ownership_confirmed_at, created_at, updated_at) VALUES ('j-7', '${SRC}', 'queued', 'https://x.test', 'x.test', '1', 1, ${T + 160 * H}, ${T + 160 * H})`
       )
     ).rejects.toThrow(/UNIQUE|SHOPIFY_IMPORT/i);
+  });
+});
+
+// ---- review round 3: ONE clean-up rule -----------------------------------------------------------------------------------------
+// A draft the importer alone made and that has not reached the variants write may be deleted, and only when untouched. From the
+// variants write on it is kept, marked INCOMPLETE_IMPORT. A delete that fails means kept. A later import skips what was kept.
+const V = (n: number) => `5b000000-0000-4000-8000-0000000002${String(n).padStart(2, '0')}`;
+/**
+ * A crash AFTER the first stamp and BEFORE the variants write (the tags are looked up before the create now, so no step of the
+ * importer runs between them any more). Three faults in the real database: the variants insert aborts, the draft delete of the
+ * clean-up aborts (so it is kept, not removed), and the clean-up's own claim update aborts: the error escapes the step, the claim
+ * stays pending and stamped, the draft stays whole with no variant. Exactly the state of a worker that died there.
+ */
+const armBeforeVariants = async (S: string) => {
+  await sql(S, 'CREATE TABLE IF NOT EXISTS crash_flag (armed INTEGER)');
+  await sql(S, 'DELETE FROM crash_flag');
+  await sql(S, 'INSERT INTO crash_flag VALUES (1)');
+  await sql(
+    S,
+    // the variants write starts with an UPDATE of the product row (a flat product has no variant rows to insert)
+    `CREATE TRIGGER IF NOT EXISTS crash_no_variants BEFORE UPDATE ON products
+     WHEN (SELECT armed FROM crash_flag) = 1
+     BEGIN SELECT RAISE(ABORT, 'variants refused'); END`
+  );
+  await sql(
+    S,
+    `CREATE TRIGGER IF NOT EXISTS crash_no_delete BEFORE DELETE ON products
+     WHEN (SELECT armed FROM crash_flag) = 1
+     BEGIN SELECT RAISE(ABORT, 'delete refused'); END`
+  );
+  await sql(
+    S,
+    `CREATE TRIGGER IF NOT EXISTS crash_before_variants BEFORE UPDATE ON shopify_import_items
+     WHEN (SELECT armed FROM crash_flag) = 1 AND NEW.status IN ('created', 'failed')
+     BEGIN SELECT RAISE(ABORT, 'injected crash'); END`
+  );
+};
+const claimRows = (S: string) =>
+  sql<{ status: string; reason_code: string | null; flags: string; entity_id: string | null }>(
+    S,
+    "SELECT status, reason_code, flags, entity_id FROM shopify_import_items WHERE kind = 'product'"
+  );
+const settleDead = async (S: string, jobId: string) => {
+  await inStore(S, () => cancelJob(S, jobId));
+  await inStore(S, () => runImportChunk(S, jobId));
+};
+async function stoppedBeforeVariants(S: string, p: unknown) {
+  await liveStore(S);
+  shop = newShop({ pages: { 1: [p] } });
+  const jobId = await start(S);
+  await armBeforeVariants(S);
+  await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
+  const pid = (await sql<{ id: string }>(S, 'SELECT id FROM products LIMIT 1'))[0].id;
+  expect(await one(S, 'SELECT COUNT(*) n FROM product_variants')).toBe(0); // the variants write never ran
+  await disarm(S);
+  return { jobId, pid };
+}
+async function variantsWrittenNotClosed(S: string, p: unknown) {
+  await liveStore(S);
+  shop = newShop({ pages: { 1: [p] } });
+  const jobId = await start(S);
+  await armFlip(S);
+  await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
+  const pid = (await sql<{ id: string }>(S, 'SELECT id FROM products LIMIT 1'))[0].id;
+  // the variants write is done and marked; only the closing of the claim was lost
+  expect((await claimRows(S))[0]).toMatchObject({
+    status: 'pending',
+    reason_code: 'VARIANTS_WRITTEN',
+  });
+  await disarm(S);
+  return { jobId, pid };
+}
+/** A later import of the same shop: the kept draft is skipped, never created a second time. */
+async function importAgain(S: string) {
+  await sql(S, "UPDATE shopify_import_jobs SET status = 'done' WHERE status NOT IN ('done')");
+  const second = await start(S);
+  await runAll(S, second);
+  return sql<{ reason_code: string }>(
+    S,
+    `SELECT reason_code FROM shopify_import_items WHERE job_id = '${second}' AND kind = 'product'`
+  );
+}
+const mineProduct = (S: string) =>
+  sql(
+    S,
+    `INSERT INTO products (id, store_id, name, slug, price, status) VALUES ('mine-1', '${S}', 'Mine', 'mine-1', 100, 'active')`
+  );
+
+let relationCase = 0;
+describe('review round 3 F1: one rule, the relations come from the schema', () => {
+  it('a draft that stopped before the variants write and is untouched is removed (the rule does not keep everything)', async () => {
+    const S = V(1);
+    const { jobId, pid } = await stoppedBeforeVariants(S, product(1));
+    await settleDead(S, jobId);
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(0);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+  });
+
+  it.each([
+    [
+      'a related product (recommendation service)',
+      async (S: string, pid: string) => {
+        await mineProduct(S);
+        await inStore(S, () =>
+          recommendationService.addRelation(S, pid, { targetProductId: 'mine-1', type: 'related' })
+        );
+        expect(await one(S, 'SELECT COUNT(*) n FROM product_relations')).toBe(1);
+      },
+    ],
+    [
+      'a reorder rule',
+      async (S: string, pid: string) => {
+        await inStore(S, () =>
+          createReorderRule(S, { productId: pid, minQty: 2, reorderQty: 5 } as never)
+        );
+        expect(await one(S, 'SELECT COUNT(*) n FROM reorder_rules')).toBe(1);
+      },
+    ],
+    [
+      'a 3D model',
+      async (S: string, pid: string) => {
+        await inStore(S, () =>
+          upsertModel(S, pid, {
+            modelUrl: 'https://media.test/m.glb',
+            modelBytes: 1,
+            materials: [],
+            gltfVariants: [],
+            stats: {} as never,
+          })
+        );
+        expect(await one(S, 'SELECT COUNT(*) n FROM product_models')).toBe(1);
+      },
+    ],
+  ])(
+    '%s on a draft that stopped before the variants write keeps it (updated_at never moved)',
+    async (_n, edit) => {
+      const S = V(30 + relationCase++);
+      const { jobId, pid } = await stoppedBeforeVariants(S, product(1));
+      await edit(S, pid);
+      await settleDead(S, jobId);
+      expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+      expect(await claimRows(S)).toEqual([
+        expect.objectContaining({ status: 'created', entity_id: pid }),
+      ]);
+      expect((await importAgain(S)).map(r => r.reason_code)).toEqual(['ALREADY_IMPORTED']);
+      expect(await one(S, "SELECT COUNT(*) n FROM products WHERE id != 'mine-1'")).toBe(1);
+    }
+  );
+
+  it('a draft whose variants are written is KEPT once, marked incomplete, even untouched; a later import skips it', async () => {
+    const S = V(2);
+    const { jobId, pid } = await variantsWrittenNotClosed(S, product(1));
+    await settleDead(S, jobId);
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+    const [c] = await claimRows(S);
+    expect(c.status).toBe('created');
+    expect(c.flags).toContain('INCOMPLETE_IMPORT');
+    expect((await importAgain(S)).map(r => r.reason_code)).toEqual(['ALREADY_IMPORTED']);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
+  });
+
+  it('an Arabic option name typed on a complete draft (an option row has no updated_at) is not lost', async () => {
+    const S = V(3);
+    const { jobId, pid } = await variantsWrittenNotClosed(S, product(1));
+    const o = (await sql<{ id: string }>(S, 'SELECT id FROM product_options LIMIT 1'))[0];
+    await inStore(S, () => VariantService.updateOption(S, pid, o.id, { nameAr: 'المقاس' }));
+    await settleDead(S, jobId);
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+    expect(
+      (
+        await sql<{ name_ar: string }>(
+          S,
+          `SELECT name_ar FROM product_options WHERE id = '${o.id}'`
+        )
+      )[0].name_ar
+    ).toBe('المقاس');
+  });
+
+  it('a tag swapped for another (same count) on a complete draft is not lost', async () => {
+    const S = V(4);
+    // a single-variant product: no variant row carries a timestamp that could give the edit away
+    const { jobId, pid } = await variantsWrittenNotClosed(S, flat(1));
+    await sql(S, `INSERT INTO tags (id, store_id, name) VALUES ('t-mine', '${S}', 'mine')`);
+    await sql(S, `DELETE FROM product_tags WHERE product_id = '${pid}'`);
+    await sql(S, `INSERT INTO product_tags (product_id, tag_id) VALUES ('${pid}', 't-mine')`);
+    await settleDead(S, jobId);
+    expect(await one(S, `SELECT COUNT(*) n FROM product_tags WHERE tag_id = 't-mine'`)).toBe(1);
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+  });
+
+  it('a retried step settles a complete draft once: no second product, the claim says incomplete', async () => {
+    const S = V(5);
+    const { jobId } = await variantsWrittenNotClosed(S, product(1));
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
+    expect((await claimRows(S))[0].flags).toContain('INCOMPLETE_IMPORT');
+  });
+});
+
+describe('review round 3 F2: a draft that cannot be deleted never blocks the next import', () => {
+  it('a stock-count line (RESTRICT) on a draft: kept, the claim is closed, the next import runs and skips it', async () => {
+    const S = V(6);
+    const { jobId, pid } = await stoppedBeforeVariants(S, product(1));
+    await sql(S, `INSERT INTO count_sessions (id, store_id, status) VALUES ('cs', '${S}', 'open')`);
+    await sql(
+      S,
+      `INSERT INTO count_lines (id, session_id, product_id, counted_qty, system_qty, variance) VALUES ('cl', 'cs', '${pid}', 0, 0, 0)`
+    );
+    await settleDead(S, jobId);
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+    expect((await importAgain(S)).map(r => r.reason_code)).toEqual(['ALREADY_IMPORTED']);
+  });
+
+  it('a delete that FAILS in the database means kept: no throw, no pending claim, no duplicate', async () => {
+    const S = V(7);
+    const { jobId, pid } = await stoppedBeforeVariants(S, product(1));
+    await sql(S, 'CREATE TABLE IF NOT EXISTS del_flag (armed INTEGER)');
+    await sql(S, 'DELETE FROM del_flag');
+    await sql(S, 'INSERT INTO del_flag VALUES (1)');
+    await sql(
+      S,
+      `CREATE TRIGGER IF NOT EXISTS no_product_delete BEFORE DELETE ON products
+       WHEN (SELECT armed FROM del_flag) = 1
+       BEGIN SELECT RAISE(ABORT, 'injected delete failure'); END`
+    );
+    await settleDead(S, jobId); // must not throw
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+    expect(await claimRows(S)).toEqual([
+      expect.objectContaining({ status: 'created', entity_id: pid }),
+    ]);
+    expect((await importAgain(S)).map(r => r.reason_code)).toEqual(['ALREADY_IMPORTED']);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
+  });
+});
+
+describe('review round 3 F4: the failure path follows the same rule', () => {
+  const noVariants = (S: string) =>
+    sql(
+      S,
+      "CREATE TRIGGER IF NOT EXISTS no_variants BEFORE INSERT ON product_variants BEGIN SELECT RAISE(ABORT, 'injected'); END"
+    );
+  it('a variants write that fails on an untouched draft removes it and says VARIANTS_FAILED', async () => {
+    const S = V(8);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [product(1)] } });
+    const jobId = await start(S);
+    await noVariants(S);
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(0);
+    expect(await claimRows(S)).toEqual([
+      expect.objectContaining({
+        status: 'failed',
+        reason_code: 'VARIANTS_FAILED',
+        entity_id: null,
+      }),
+    ]);
+    expect((await e.MEDIA_BUCKET.list({ prefix: `stores/${S}/products/` })).objects.length).toBe(0);
+  });
+
+  it('a draft the merchant renamed between the create and a failing variants write is kept', async () => {
+    const S = V(9);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [product(1)] } });
+    const jobId = await start(S);
+    await sql(
+      S,
+      `CREATE TRIGGER merchant_edit AFTER UPDATE ON shopify_import_items WHEN NEW.reason_code LIKE 'stamp:%'
+       BEGIN UPDATE products SET name = 'My own title', updated_at = updated_at + 5000; END`
+    );
+    await noVariants(S);
+    await runAll(S, jobId);
+    expect(await sql(S, 'SELECT name FROM products')).toEqual([{ name: 'My own title' }]);
+    expect((await claimRows(S))[0].status).toBe('created');
+  });
+});
+
+describe('review round 3 F3: settling a claim asks the merchant store only', () => {
+  it('the calls to settle one claim do not grow with the number of stores on the platform', async () => {
+    const cost: number[] = [];
+    for (const [i, extra] of [0, 6].entries()) {
+      for (let n = 0; n < extra; n++) await liveStore(V(60 + n));
+      const S = V(20 + i);
+      const { jobId } = await stoppedBeforeVariants(S, product(1)); // 2 images on the claim
+      await inStore(S, () => cancelJob(S, jobId));
+      subreq.binding = 0;
+      setCfBindings(countedBindings());
+      try {
+        await inStore(S, () => runImportChunk(S, jobId));
+      } finally {
+        setCfBindings(e as unknown as CfBindings);
+      }
+      expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(0); // it really removed the draft and its files
+      cost.push(subreq.binding);
+    }
+    expect(cost[1]).toBe(cost[0]);
+  });
+
+  it('the claim is closed before the files are removed', async () => {
+    const S = V(24);
+    const { jobId } = await stoppedBeforeVariants(S, product(1));
+    await inStore(S, () => cancelJob(S, jobId));
+    // the first storage delete finds the claim already closed (failed, no keys left to retry)
+    let seenAtFirstDelete: unknown = null;
+    const realF = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input as never, init);
+      if (req.method === 'DELETE' && seenAtFirstDelete === null)
+        seenAtFirstDelete = await claimRows(S);
+      return realF(input as never, init);
+    }) as typeof fetch;
+    try {
+      await inStore(S, () => runImportChunk(S, jobId));
+    } finally {
+      globalThis.fetch = realF;
+    }
+    expect(seenAtFirstDelete).toEqual([expect.objectContaining({ status: 'failed' })]);
+  });
+});
+
+describe('review round 3 F6: a job has a wall-clock limit', () => {
+  it('a job started more than 24 hours ago fails with RUN_TIME at its next step', async () => {
+    const S = V(25);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S);
+    await inStore(S, () => runImportChunk(S, jobId)); // started
+    await sql(S, `UPDATE shopify_import_jobs SET started_at = ${Date.now() - 25 * 3_600_000}`);
+    await sql(
+      S,
+      "UPDATE shopify_import_jobs SET cursor = json_set(cursor, '$.offset', 0, '$.page', 1)"
+    );
+    expect(await inStore(S, () => runImportChunk(S, jobId))).toEqual({ done: true });
+    const job = await inStore(S, () => getJob(S, jobId));
+    expect(job.status).toBe('failed');
+    expect(job.errorCode).toBe('RUN_TIME');
+  });
+});
+
+describe('review round 3: storeId is in the product delete that goes to the store database', () => {
+  it('every Product delete the importer sends names the store (real StoreDO, the RPC is read on the way)', async () => {
+    const S = V(26);
+    const { jobId } = await stoppedBeforeVariants(S, product(1));
+    await inStore(S, () => cancelJob(S, jobId));
+    const deletes: string[] = [];
+    const spy = new Proxy(e as unknown as CfBindings, {
+      get(t, k) {
+        if (k !== 'STORE_DO') return (t as never as Record<string | symbol, unknown>)[k];
+        return {
+          idFromName: (n: string) => e.STORE_DO.idFromName(n),
+          get: (id: DurableObjectId) =>
+            new Proxy(e.STORE_DO.get(id), {
+              get(stub, kk) {
+                if (kk !== 'mutate') return (stub as never as Record<string | symbol, unknown>)[kk];
+                return (...a: unknown[]) => {
+                  const text = JSON.stringify(a[1]);
+                  if (text.includes('"model":"Product"') && /"op":"delete/.test(text))
+                    deletes.push(text);
+                  return (
+                    stub as never as { mutate: (...x: unknown[]) => Promise<unknown> }
+                  ).mutate(...a);
+                };
+              },
+            }),
+        };
+      },
+    });
+    setCfBindings(spy);
+    try {
+      await inStore(S, () => runImportChunk(S, jobId));
+    } finally {
+      setCfBindings(e as unknown as CfBindings);
+    }
+    expect(deletes.length).toBeGreaterThan(0);
+    for (const d of deletes) expect(d).toContain(`"storeId":"${S}"`);
+  });
+});
+
+describe('review round 3: the delete conditions on a draft that stopped before the variants write', () => {
+  let n = 0;
+  it.each([
+    [
+      'stock entered on the product (updated_at never moves)',
+      async (S: string, pid: string) => {
+        await inStore(S, () => InventoryService.setInventory(S, pid, 7, 'first count', 'user-1'));
+      },
+    ],
+    [
+      'a category',
+      async (S: string, pid: string) => {
+        await sql(
+          S,
+          `INSERT INTO categories (id, store_id, name, slug) VALUES ('cat-x', '${S}', 'Mine', 'mine')`
+        );
+        await sql(
+          S,
+          `INSERT INTO product_categories (product_id, category_id, position) VALUES ('${pid}', 'cat-x', 0)`
+        );
+      },
+    ],
+    [
+      'an image the merchant added',
+      async (S: string, pid: string) => {
+        await sql(
+          S,
+          `INSERT INTO product_images (id, product_id, url, position, created_at) VALUES ('img-x', '${pid}', 'https://media.example/mine.png', 9, ${Date.now() + 5000})`
+        );
+      },
+    ],
+    [
+      'a tag the merchant added',
+      async (S: string, pid: string) => {
+        await sql(S, `INSERT INTO tags (id, store_id, name) VALUES ('t-mine', '${S}', 'mine')`);
+        await sql(S, `INSERT INTO product_tags (product_id, tag_id) VALUES ('${pid}', 't-mine')`);
+      },
+    ],
+    [
+      'a rename',
+      async (S: string) => {
+        await sql(S, "UPDATE products SET name = 'My own title', updated_at = updated_at + 5000");
+      },
+    ],
+  ])('%s keeps the draft, marked incomplete', async (_name, edit) => {
+    const S = V(41 + n++);
+    const { jobId, pid } = await stoppedBeforeVariants(S, product(1));
+    await edit(S, pid);
+    await settleDead(S, jobId);
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+    const [c] = await claimRows(S);
+    expect(c.status).toBe('created');
+    expect(c.flags).toContain('INCOMPLETE_IMPORT');
+  });
+});
+
+describe('review round 3 F5: a step has a call budget', () => {
+  it('a step ends once its estimated calls are spent: two heavy products, then the next step takes the third', async () => {
+    const S = V(50);
+    await liveStore(S);
+    const heavy = (id: number) =>
+      product(id, { images: Array.from({ length: 30 }, (_, k) => img(id, k + 1)) });
+    shop = newShop({ pages: { 1: [heavy(1), heavy(2), heavy(3)] } });
+    const jobId = await start(S);
+    const r = await inStore(S, () => runImportChunk(S, jobId));
+    expect(r.done).toBe(false);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(2);
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3);
+  }, 120_000);
+});
+
+// ---- PR 3 on top of the new rules: every kept thing is marked, a publish leaves it alone, the limits hold in every phase -----------------
+const W = (n: number) => `5c000000-0000-4000-8000-0000000003${String(n).padStart(2, '0')}`;
+const insertItem = (
+  S: string,
+  jobId: string,
+  id: string,
+  kind: string,
+  entity: string,
+  flags: string,
+  status = 'created'
+) =>
+  sql(
+    S,
+    `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, entity_id, r2_keys, flags) VALUES (?, ?, ?, '424242', ?, ?, ?, ?, '[]', ?)`,
+    id,
+    jobId,
+    S,
+    kind,
+    id,
+    status,
+    entity,
+    flags
+  );
+
+describe('PR 3: a publish never publishes what the importer kept', () => {
+  it('a draft marked INCOMPLETE_IMPORT (with or without KEPT_CHANGED) stays a draft and is reported; a clean one goes live', async () => {
+    const S = W(1);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    for (const [id, flags] of [
+      ['k1', '["INCOMPLETE_IMPORT","STOCK_UNKNOWN"]'],
+      ['k2', '["KEPT_CHANGED","INCOMPLETE_IMPORT","STOCK_UNKNOWN"]'],
+    ] as const) {
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES (?, ?, ?, ?, 1000, 5, 'draft')`,
+        id,
+        S,
+        id,
+        id
+      );
+      await insertItem(S, jobId, `i-${id}`, 'product', id, flags);
+    }
+    const r = await inStore(S, () =>
+      publishImport(S, jobId, { acknowledgeCurrency: true, acknowledgeStock: true })
+    );
+    expect(r).toMatchObject({ published: 1, incomplete: 2 });
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id IN ('k1','k2') AND status = 'draft'")
+    ).toBe(2);
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(1);
+  });
+
+  it('a collection or page the importer kept (a dead step left it) is marked INCOMPLETE_IMPORT, stays hidden and is reported', async () => {
+    const S = W(2);
+    await liveStore(S);
+    shop = fullShop();
+    const jobId = await start(S);
+    await armCollectionCrash(S);
+    let crashed = false;
+    for (let i = 0; i < 40 && !crashed; i++) {
+      try {
+        if ((await inStore(S, () => runImportChunk(S, jobId))).done) break;
+      } catch (err) {
+        crashed = /injected crash/.test(String(err));
+        if (!crashed) throw err;
+      }
+    }
+    expect(crashed).toBe(true);
+    await disarm(S);
+    await runAll(S, jobId);
+    // the category the dead step left was adopted by the retry: marked; the other one was made whole
+    const flagged = await sql<{ flags: string }>(
+      S,
+      "SELECT flags FROM shopify_import_items WHERE kind = 'collection' AND status = 'created' ORDER BY flags"
+    );
+    expect(flagged.filter(f => f.flags.includes('INCOMPLETE_IMPORT'))).toHaveLength(1);
+    // a page whose claim was left pending (cancel settles it): kept, marked
+    await sql(
+      S,
+      `INSERT INTO store_pages (id, store_id, slug, title, content_blocks, is_published) VALUES ('pg-k', ?, 'kept-page', 'Kept', '[]', 0)`,
+      S
+    );
+    await insertItem(S, jobId, 'i-pg', 'page', 'pg-k', '[]', 'pending');
+    await sql(S, "UPDATE shopify_import_jobs SET status = 'cancelled'");
+    await inStore(S, () => runImportChunk(S, jobId));
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE id = 'i-pg' AND status = 'created' AND flags LIKE '%INCOMPLETE_IMPORT%'"
+      )
+    ).toBe(1);
+    const r = await inStore(S, () =>
+      publishImport(S, jobId, { acknowledgeCurrency: true, acknowledgeStock: true })
+    );
+    expect(r).toMatchObject({ incompleteCollections: 1, incompletePages: 1 });
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories WHERE is_active = 1')).toBe(1);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM store_pages WHERE slug = 'kept-page' AND is_published = 1"
+      )
+    ).toBe(0);
+  }, 120_000);
+});
+
+describe('PR 3: the run limits hold in the collections and pages phases too', () => {
+  it.each(['collections', 'pages'] as const)(
+    'a job started more than 24 hours ago fails with RUN_TIME in the %s phase and writes nothing',
+    async phase => {
+      const S = W(phase === 'collections' ? 10 : 11);
+      await liveStore(S);
+      shop = fullShop();
+      const jobId = await start(S);
+      // run until the job has reached the phase
+      for (let i = 0; i < 40; i++) {
+        const cur = JSON.parse(
+          (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+        ) as { phase?: string };
+        if (cur.phase === phase) break;
+        await inStore(S, () => runImportChunk(S, jobId));
+      }
+      const cats = await one(S, 'SELECT COUNT(*) n FROM categories');
+      const pages = await one(S, 'SELECT COUNT(*) n FROM store_pages');
+      await sql(S, `UPDATE shopify_import_jobs SET started_at = ${Date.now() - 25 * 3_600_000}`);
+      expect(await inStore(S, () => runImportChunk(S, jobId))).toEqual({ done: true });
+      const job = await inStore(S, () => getJob(S, jobId));
+      expect(job).toMatchObject({ status: 'failed', errorCode: 'RUN_TIME' });
+      expect(await one(S, 'SELECT COUNT(*) n FROM categories')).toBe(cats);
+      expect(await one(S, 'SELECT COUNT(*) n FROM store_pages')).toBe(pages);
+    },
+    120_000
+  );
+
+  it('a collection or page step is one entity: its worst estimate is under the 900-call step limit, and every step reports at least the calls the platform counted', async () => {
+    expect(WORST_EXTRA_STEP_REQS).toBeLessThan(900);
+    const S = W(12);
+    await liveStore(S);
+    // a crowded slug: 40 categories already take "tops", "tops-2" ... so the slug search costs calls the flat estimate must cover
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug) VALUES ${Array.from({ length: 40 }, (_, n) => `('cc${n}', '${S}', 'c${n}', '${n === 0 ? 'tops' : `tops-${n + 1}`}')`).join(',')}`
+    );
+    shop = fullShop();
+    const jobId = await start(S);
+    setCfBindings(countedBindings());
+    const worst = { counted: 0, reported: 0, over: [] as string[] };
+    try {
+      for (let i = 0; i < 60; i++) {
+        const before =
+          subreq.binding +
+          calls.shop.length +
+          calls.image.length +
+          calls.s3.length +
+          calls.other.length;
+        const phase = (
+          JSON.parse(
+            (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+          ) as { phase?: string }
+        ).phase;
+        const r = await inStore(S, () => runImportChunk(S, jobId));
+        const counted =
+          subreq.binding +
+          calls.shop.length +
+          calls.image.length +
+          calls.s3.length +
+          calls.other.length -
+          before;
+        const reported = r.done ? REQS_PER_CHUNK : (r.requests ?? 0);
+        if (phase === 'collections' || phase === 'pages') {
+          worst.counted = Math.max(worst.counted, counted);
+          worst.reported = Math.max(worst.reported, reported);
+          if (reported < counted)
+            worst.over.push(`${phase}: counted ${counted} > reported ${reported}`);
+          expect(reported).toBeLessThan(900);
+        }
+        if (r.done) break;
+      }
+    } finally {
+      setCfBindings(e as unknown as CfBindings);
+    }
+    expect(worst.over).toEqual([]);
+    expect(worst.counted).toBeGreaterThan(0);
+  }, 180_000);
+});
+
+describe('PR 3: the currency gate never blocks a backup restore', () => {
+  const stubOf = (n: string) => e.STORE_DO.get(e.STORE_DO.idFromName(n));
+  it('a store with an unconfirmed USD import (active and draft products behind it) restores whole; the gate still holds on the restored store', async () => {
+    const SRC = W(20);
+    const DST = W(21);
+    await liveStore(SRC);
+    shop = newShop({ meta: { ...META, currency: 'USD' }, pages: { 1: [flat(1)] } });
+    const jobId = await start(SRC, undefined, { collections: false, pages: false });
+    await runAll(SRC, jobId);
+    // an ACTIVE product that belongs to the unconfirmed import (written by insert: the gate guards the change to active)
+    await sql(
+      SRC,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('live1', ?, 'Live', 'live1', 1000, 5, 'active')`,
+      SRC
+    );
+    await insertItem(SRC, jobId, 'i-live', 'product', 'live1', '[]');
+    const m = (await runInDurableObject(stubOf(SRC), (d: StoreDO) =>
+      d.backupNow(SRC, { snapshotRows: 10, partRows: 25 })
+    )) as { takenAt: string };
+    const res = await stubOf(DST).restoreFrom(SRC, m.takenAt.slice(0, 10));
+    expect(JSON.stringify(res).slice(0, 300)).toContain('"ok":true');
+    if (res.ok) expect(Object.entries(res.data).filter(([, t]) => !t.ok)).toEqual([]);
+    expect(
+      await one(DST, "SELECT COUNT(*) n FROM products WHERE id = 'live1' AND status = 'active'")
+    ).toBe(1);
+    expect(await one(DST, "SELECT COUNT(*) n FROM products WHERE status = 'draft'")).toBe(1);
+    // the gate is intact on the restored store: the draft cannot go live before the prices are confirmed
+    await expect(
+      sql(DST, "UPDATE products SET status = 'active' WHERE status = 'draft'")
+    ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
+  }, 120_000);
+});
+
+describe('review round 4 G1: an edit made after the create is never overwritten by the variants write', () => {
+  const editAtStamp = (S: string, body: string) =>
+    sql(
+      S,
+      `CREATE TRIGGER merchant_edit AFTER UPDATE ON shopify_import_items WHEN NEW.reason_code LIKE 'stamp:%'
+       BEGIN ${body} END`
+    );
+  const mineTag = (S: string) =>
+    `INSERT OR IGNORE INTO tags (id, store_id, name) VALUES ('t-mine', '${S}', 'mine');
+     INSERT INTO product_tags (product_id, tag_id) SELECT id, 't-mine' FROM products WHERE name = 'Item 1';`;
+
+  it('published, renamed, a tag and a variant with stock added in the gap: all stay, the draft is kept incomplete, the job goes on', async () => {
+    const S = V(70);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [product(1), product(2)] } });
+    const jobId = await start(S);
+    await editAtStamp(
+      S,
+      `${mineTag(S)}
+       INSERT INTO product_variants (id, product_id, title, inventory) SELECT 'v-mine', id, 'Mine', 7 FROM products WHERE name = 'Item 1';
+       UPDATE products SET status = 'active', name = 'My own title', updated_at = updated_at + 5000 WHERE name = 'Item 1';`
+    );
+    await runAll(S, jobId);
+    expect(await sql(S, "SELECT status, name FROM products WHERE name = 'My own title'")).toEqual([
+      { status: 'active', name: 'My own title' },
+    ]);
+    expect(await sql(S, "SELECT tag_id FROM product_tags WHERE tag_id = 't-mine'")).toHaveLength(1);
+    expect(await sql(S, "SELECT id, inventory FROM product_variants WHERE id = 'v-mine'")).toEqual([
+      { id: 'v-mine', inventory: 7 },
+    ]);
+    expect(await one(S, "SELECT COUNT(*) n FROM product_variants WHERE id != 'v-mine'")).toBe(3); // Item 2 whole
+    const rows = await claimRows(S);
+    expect(rows.map(r => r.status)).toEqual(['created', 'created']);
+    expect(rows.filter(r => r.flags.includes('INCOMPLETE_IMPORT'))).toHaveLength(1); // the kept one only; Item 2 is whole
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+  });
+
+  it('a tag alone (updated_at does not move, still a draft) is not replaced either', async () => {
+    const S = V(71);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [product(1)] } });
+    const jobId = await start(S);
+    await editAtStamp(S, mineTag(S));
+    await runAll(S, jobId);
+    expect(await sql(S, 'SELECT tag_id FROM product_tags')).toEqual([{ tag_id: 't-mine' }]);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_variants')).toBe(0);
+    expect((await claimRows(S))[0]).toMatchObject({ status: 'created' });
+  });
+
+  it('an untouched import still writes its variants and tags (the condition does not fire by itself)', async () => {
+    const S = V(72);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [product(1)] } });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_variants')).toBe(3);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_tags')).toBe(1);
+  });
+});
+
+describe('review round 4 G2: a tag on a draft that has no stamp keeps it', () => {
+  it('the step dies before the first stamp, a tag is added (updated_at does not move), the job is settled: the draft stays', async () => {
+    const S = V(73);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S);
+    await sql(S, 'CREATE TABLE IF NOT EXISTS crash_flag (armed INTEGER)');
+    await sql(S, 'DELETE FROM crash_flag');
+    await sql(S, 'INSERT INTO crash_flag VALUES (1)');
+    await sql(
+      S,
+      `CREATE TRIGGER crash_on_stamp BEFORE UPDATE ON shopify_import_items
+       WHEN NEW.reason_code LIKE 'stamp:%' AND (SELECT armed FROM crash_flag) = 1
+       BEGIN SELECT RAISE(ABORT, 'injected crash'); END`
+    );
+    await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
+    await disarm(S);
+    await sql(S, `INSERT INTO tags (id, store_id, name) VALUES ('t-mine', '${S}', 'mine')`);
+    await sql(S, "INSERT INTO product_tags (product_id, tag_id) SELECT id, 't-mine' FROM products");
+    await settleDead(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_tags')).toBe(1);
+  });
+});
+
+describe('review round 4 G3: removing files is in the call estimate', () => {
+  const tenImages = () => flat(1, { images: Array.from({ length: 10 }, (_, n) => img(1, n + 1)) });
+  const reqsOf = async (S: string) =>
+    (
+      JSON.parse(
+        (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+      ) as { reqs: number }
+    ).reqs;
+  it('a draft removed after a failed variants write adds 25 per file to the job count, and the worst step allows for it', async () => {
+    const ok = V(74);
+    await liveStore(ok);
+    shop = newShop({ pages: { 1: [tenImages()] } });
+    await runAll(ok, await start(ok));
+    const bad = V(75);
+    await liveStore(bad);
+    shop = newShop({ pages: { 1: [tenImages()] } });
+    const jobId = await start(bad);
+    await sql(
+      bad,
+      "CREATE TRIGGER no_variants BEFORE UPDATE ON products BEGIN SELECT RAISE(ABORT, 'injected'); END"
+    );
+    await runAll(bad, jobId);
+    expect(await one(bad, 'SELECT COUNT(*) n FROM products')).toBe(0);
+    expect((await reqsOf(bad)) - (await reqsOf(ok))).toBeGreaterThanOrEqual(25 * 10);
+    expect(WORST_STEP_REQS).toBeGreaterThanOrEqual(2000 + 25 * 40);
+  });
+});
+
+describe('review round 4 G5: a coupon or promotion that names the draft keeps it', () => {
+  it.each([
+    [
+      'coupon',
+      (pid: string, S: string) =>
+        `INSERT INTO coupons (id, store_id, code, name, value, scope_product_ids, scope_category_ids) VALUES ('c1', '${S}', 'X', 'X', 10, '["${pid}"]', '[]')`,
+    ],
+    [
+      'promotion',
+      (pid: string, S: string) =>
+        `INSERT INTO promotions (id, store_id, name, value, scope_product_ids, scope_category_ids) VALUES ('pr1', '${S}', 'X', 10, '["${pid}"]', '[]')`,
+    ],
+  ])('a %s naming a half-made draft: kept, marked incomplete', async (_n, ins) => {
+    const S = V(76 + (_n === 'coupon' ? 0 : 1));
+    const { jobId, pid } = await stoppedBeforeVariants(S, product(1));
+    await sql(S, ins(pid, S));
+    await settleDead(S, jobId);
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+    const [c] = await claimRows(S);
+    expect(c.status).toBe('created');
+    expect(c.flags).toContain('INCOMPLETE_IMPORT');
+  });
+});
+
+// ---- review of PR 3 (H1-H4, M1-M4 and the missing guards) -------------------------------------------------------------------------------
+const R = (n: number) => `5d000000-0000-4000-8000-0000000004${String(n).padStart(2, '0')}`;
+const publishAll = (S: string, jobId: string, o: object = {}) =>
+  inStore(S, () =>
+    publishImport(S, jobId, { acknowledgeCurrency: true, acknowledgeStock: true, ...o })
+  );
+const pg = (id: number, handle: string, body = '<p>text</p>') => ({
+  id,
+  title: `Page ${handle}`,
+  handle,
+  body_html: body,
+});
+
+describe('review of PR 3: what shoppers see and what the merchant owns', () => {
+  it('H1: an imported page never takes a built-in page name: the store keeps showing its own page text', async () => {
+    const S = R(1);
+    await liveStore(S);
+    const names = ['about', 'privacy', 'terms', 'shipping', 'returns', 'faq', 'contact'];
+    shop = newShop({
+      pages: { 1: [flat(1)] },
+      pagesList: names.map((n, i) => pg(100 + i, n)),
+    });
+    const jobId = await start(S, undefined, { collections: false });
+    await runAll(S, jobId);
+    for (const n of names)
+      expect(await inStore(S, () => PagesService.getPublic(S, n))).toEqual({ status: 'not_found' });
+    const pages = await sql<{ slug: string; is_published: number }>(
+      S,
+      'SELECT slug, is_published FROM store_pages'
+    );
+    expect(pages).toHaveLength(names.length);
+    expect(pages.every(p => p.is_published === 0 && !names.includes(p.slug))).toBe(true);
+  });
+
+  it('H2: the importer never re-points a redirect the merchant already has (product and collection)', async () => {
+    const S = R(2);
+    await liveStore(S);
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('mine5', ?, 'Mine', 'item-5', 1000, 1, 'active')`,
+      S
+    );
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug, is_active) VALUES ('mine-c', ?, 'Mine', 'tops', 1)`,
+      S
+    );
+    for (const [id, type, from, to] of [
+      ['sr-p', 'PRODUCT', 'my-old-name', 'item-5'],
+      ['sr-c', 'CATEGORY', 'old-tops', 'tops'],
+    ])
+      await e.PLATFORM_DB.prepare(
+        `INSERT INTO "SlugRedirect" (id, "storeId", "entityType", "fromSlug", "toSlug") VALUES (?1, ?2, ?3, ?4, ?5)`
+      )
+        .bind(id, S, type, from, to)
+        .run();
+    shop = fullShop({
+      pages: { 1: [flat(5, { handle: 'item-5' })] },
+      collectionProducts: { tops: [flat(5)] },
+    });
+    const jobId = await start(S, undefined, { pages: false });
+    await runAll(S, jobId);
+    expect(await redirects(S, 'PRODUCT')).toContainEqual({ f: 'my-old-name', t: 'item-5' });
+    expect(await redirects(S, 'CATEGORY')).toContainEqual({ f: 'old-tops', t: 'tops' });
+  });
+
+  it('H3: a second publish never makes visible again what the merchant hid after the first', async () => {
+    const S = R(3);
+    await liveStore(S);
+    shop = fullShop();
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    await publishAll(S, jobId);
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(4);
+    await sql(S, "UPDATE products SET status = 'draft' WHERE name = 'Item 1'");
+    await sql(S, "UPDATE categories SET is_active = 0 WHERE slug = 'tops'");
+    await sql(S, "UPDATE store_pages SET is_published = 0 WHERE slug = 'about-us'");
+    await publishAll(S, jobId);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 1' AND status = 'draft'")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM categories WHERE slug = 'tops' AND is_active = 0")
+    ).toBe(1);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM store_pages WHERE slug = 'about-us' AND is_published = 0"
+      )
+    ).toBe(1);
+  });
+
+  it('H4: a second import of the same shop finds the collections and pages of the first: nothing doubled, new products join the old category', async () => {
+    const S = R(4);
+    await liveStore(S);
+    shop = fullShop();
+    const first = await start(S);
+    await runAll(S, first);
+    shop = fullShop({
+      pages: { 1: [flat(1), flat(2), product(3), product(4), flat(5)] },
+      collectionProducts: {
+        tops: [flat(1), flat(2), product(3), flat(5)],
+        [ARABIC_COLLECTION]: [product(3), product(4)],
+      },
+    });
+    const second = await start(S);
+    await runAll(S, second);
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories')).toBe(2);
+    expect(await one(S, 'SELECT COUNT(*) n FROM store_pages')).toBe(2);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.slug = 'tops'"
+      )
+    ).toBe(4);
+    await publishAll(S, second); // nothing of the first import's collections or pages is touched by the second
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories WHERE is_active = 1')).toBe(0);
+  }, 120_000);
+
+  it('M1: a collection whose 80-character slug is taken gets another slug; one failing collection never ends the run', async () => {
+    const S = R(5);
+    await liveStore(S);
+    const long = 'x'.repeat(80);
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug) VALUES ('m1', ?, 'Mine', ?)`,
+      S,
+      long
+    );
+    shop = fullShop({ collections: [coll(3, long)], collectionProducts: { [long]: [flat(1)] } });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories')).toBe(2);
+    expect(await one(S, 'SELECT COUNT(*) n FROM store_pages')).toBe(2); // the pages after it were still imported
+  });
+
+  it('M2: a collection list that keeps answering "slow down" is waited for five times, then the collection is kept incomplete and the run goes on', async () => {
+    const S = R(6);
+    await liveStore(S);
+    shop = fullShop({ membership429: 7 });
+    const jobId = await start(S);
+    let steps = 0;
+    for (; steps < 80; steps++) if ((await inStore(S, () => runImportChunk(S, jobId))).done) break;
+    expect(steps).toBeLessThan(40);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'collection' AND status = 'created' AND flags LIKE '%INCOMPLETE_IMPORT%'"
+      )
+    ).toBe(2);
+    expect(await one(S, 'SELECT COUNT(*) n FROM store_pages')).toBe(2);
+  }, 120_000);
+
+  it('M2: a pages list that ignores ?page= is read a bounded number of times', async () => {
+    const S = R(7);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] }, pagesList: [pg(1, 'one')], pagesIgnorePage: true });
+    const jobId = await start(S, undefined, { collections: false });
+    await runAll(S, jobId);
+    expect(calls.shop.filter(c => c.startsWith('/pages.json')).length).toBeLessThanOrEqual(6);
+  });
+
+  it('M3: one held product in a bulk publish is refused by name; the rest of the selection goes live', async () => {
+    const S = R(8);
+    await liveStore(S);
+    shop = fullShop({ meta: { ...META, currency: 'USD' } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('mine', ?, 'Mine', 'mine', 1000, 1, 'draft')`,
+      S
+    );
+    const [held] = await sql<{ id: string }>(S, "SELECT id FROM products WHERE name = 'Item 1'");
+    const r = await inStore(S, () => BulkService.bulkUpdateStatus(S, [held.id, 'mine'], 'active'));
+    expect(r.updated).toBe(1);
+    expect(r.errors.join(' ')).toMatch(/Item 1/);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id = 'mine' AND status = 'active'")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id = ? AND status = 'draft'", held.id)
+    ).toBe(1);
+  });
+
+  it('M4: a hidden collection is not suggested to shoppers, a normal active one is', async () => {
+    const S = R(9);
+    await liveStore(S);
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('pa', ?, 'Alpha', 'alpha', 1000, 1, 'active')`,
+      S
+    );
+    for (const [id, name, active] of [
+      ['ch', 'Zebrastripes hidden', 0],
+      ['ca', 'Zebrastripes shown', 1],
+    ] as const) {
+      await sql(
+        S,
+        `INSERT INTO categories (id, store_id, name, slug, is_active) VALUES (?, ?, ?, ?, ?)`,
+        id,
+        S,
+        name,
+        id,
+        active
+      );
+      await sql(
+        S,
+        `INSERT INTO product_categories (product_id, category_id, position) VALUES ('pa', ?, 0)`,
+        id
+      );
+    }
+    const r = (await inStore(S, () => ProductService.getSearchSuggestions(S, 'Zebrastripes'))) as {
+      suggestions: { categories?: Array<{ slug: string }> };
+    };
+    expect((r.suggestions.categories ?? []).map(c => c.slug)).toEqual(['ca']);
+  });
+});
+
+describe('review of PR 3: guards that had no test', () => {
+  it('publish: an archived draft stays archived, a pick of ANOTHER store in the same object is never touched, a running import cannot be published', async () => {
+    const S = R(10);
+    const OTHER = R(11);
+    await liveStore(S);
+    await runInDurableObject(stubFor(S), (_i, st) => {
+      st.storage.sql.exec(
+        `INSERT INTO store_profile (store_id, name, slug, owner_id) VALUES (?, 'Other', ?, 'owner-b')`,
+        OTHER,
+        OTHER
+      );
+    });
+    shop = fullShop();
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    await sql(S, "UPDATE products SET status = 'archived' WHERE name = 'Item 2'");
+    // rows of the other store that this store's items name
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug, is_active) VALUES ('oc', ?, 'Other', 'oc', 0)`,
+      OTHER
+    );
+    await sql(
+      S,
+      `INSERT INTO store_pages (id, store_id, slug, title, content_blocks, is_published) VALUES ('op', ?, 'op', 'Other', '[]', 0)`,
+      OTHER
+    );
+    await insertItem(S, jobId, 'x-c', 'collection', 'oc', '[]');
+    await insertItem(S, jobId, 'x-p', 'page', 'op', '[]');
+    await publishAll(S, jobId);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 2' AND status = 'archived'")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM categories WHERE id = 'oc' AND is_active = 0")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM store_pages WHERE id = 'op' AND is_published = 0")
+    ).toBe(1);
+    await sql(S, "UPDATE shopify_import_jobs SET status = 'importing'");
+    await expect(publishAll(S, jobId)).rejects.toMatchObject({ code: 'IMPORT_NOT_READY' });
+  }, 120_000);
+
+  it('an import whose currency is unknown is held like a USD one, and a collection description is stored as plain text', async () => {
+    const S = R(12);
+    await liveStore(S);
+    shop = fullShop({
+      meta: { ...META, currency: null },
+      collections: [
+        coll(3, 'tops', {
+          description: '<p>Warm <b>layers</b></p><script>x()</script><img src=x onerror=y>',
+        }),
+      ],
+    });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    await expect(
+      sql(S, "UPDATE products SET status = 'active' WHERE name = 'Item 1'")
+    ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
+    await expect(inStore(S, () => publishImport(S, jobId, {}))).rejects.toMatchObject({
+      code: 'CURRENCY_NOT_ACKNOWLEDGED',
+    });
+    const [c] = await sql<{ description: string }>(
+      S,
+      "SELECT description FROM categories WHERE slug = 'tops'"
+    );
+    expect(c.description).toBe('Warm layers');
   });
 });
