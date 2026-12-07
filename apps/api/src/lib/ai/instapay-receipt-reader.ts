@@ -124,7 +124,7 @@ const text = (v: unknown, max: number): string | null => {
  * One comparable form of any receipt text (QA-120): bidi/format marks removed (they break every regex), Arabic-Indic
  * (٠-٩) and Persian (۰-۹) digits to 0-9, Arabic decimal / thousands / time separators to ASCII, tatweel dropped.
  */
-export function normalizeReceiptText(v: unknown): string {
+function normalizeReceiptText(v: unknown): string {
   return toAsciiDigits(String(v ?? ''))
     .replace(/[\u064b-\u0652\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c\ufeff\u0640]/g, '')
     .replace(/\u066b/g, '.')
