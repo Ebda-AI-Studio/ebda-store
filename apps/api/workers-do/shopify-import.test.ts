@@ -1783,15 +1783,33 @@ describe('N1 again: the other replay order, and one active job after a restore',
 // A draft the importer alone made and that has not reached the variants write may be deleted, and only when untouched. From the
 // variants write on it is kept, marked INCOMPLETE_IMPORT. A delete that fails means kept. A later import skips what was kept.
 const V = (n: number) => `5b000000-0000-4000-8000-0000000002${String(n).padStart(2, '0')}`;
-/** A crash AFTER the first stamp and BEFORE the variants write: the tag insert (which runs between them) aborts. */
+/**
+ * A crash AFTER the first stamp and BEFORE the variants write (the tags are looked up before the create now, so no step of the
+ * importer runs between them any more). Three faults in the real database: the variants insert aborts, the draft delete of the
+ * clean-up aborts (so it is kept, not removed), and the clean-up's own claim update aborts: the error escapes the step, the claim
+ * stays pending and stamped, the draft stays whole with no variant. Exactly the state of a worker that died there.
+ */
 const armBeforeVariants = async (S: string) => {
   await sql(S, 'CREATE TABLE IF NOT EXISTS crash_flag (armed INTEGER)');
   await sql(S, 'DELETE FROM crash_flag');
   await sql(S, 'INSERT INTO crash_flag VALUES (1)');
   await sql(
     S,
-    `CREATE TRIGGER IF NOT EXISTS crash_before_variants BEFORE INSERT ON tags
+    // the variants write starts with an UPDATE of the product row (a flat product has no variant rows to insert)
+    `CREATE TRIGGER IF NOT EXISTS crash_no_variants BEFORE UPDATE ON products
      WHEN (SELECT armed FROM crash_flag) = 1
+     BEGIN SELECT RAISE(ABORT, 'variants refused'); END`
+  );
+  await sql(
+    S,
+    `CREATE TRIGGER IF NOT EXISTS crash_no_delete BEFORE DELETE ON products
+     WHEN (SELECT armed FROM crash_flag) = 1
+     BEGIN SELECT RAISE(ABORT, 'delete refused'); END`
+  );
+  await sql(
+    S,
+    `CREATE TRIGGER IF NOT EXISTS crash_before_variants BEFORE UPDATE ON shopify_import_items
+     WHEN (SELECT armed FROM crash_flag) = 1 AND NEW.status IN ('created', 'failed')
      BEGIN SELECT RAISE(ABORT, 'injected crash'); END`
   );
 };
@@ -2210,4 +2228,141 @@ describe('review round 3 F5: a step has a call budget', () => {
     await runAll(S, jobId);
     expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3);
   }, 120_000);
+});
+
+describe('review round 4 G1: an edit made after the create is never overwritten by the variants write', () => {
+  const editAtStamp = (S: string, body: string) =>
+    sql(
+      S,
+      `CREATE TRIGGER merchant_edit AFTER UPDATE ON shopify_import_items WHEN NEW.reason_code LIKE 'stamp:%'
+       BEGIN ${body} END`
+    );
+  const mineTag = (S: string) =>
+    `INSERT OR IGNORE INTO tags (id, store_id, name) VALUES ('t-mine', '${S}', 'mine');
+     INSERT INTO product_tags (product_id, tag_id) SELECT id, 't-mine' FROM products WHERE name = 'Item 1';`;
+
+  it('published, renamed, a tag and a variant with stock added in the gap: all stay, the draft is kept incomplete, the job goes on', async () => {
+    const S = V(70);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [product(1), product(2)] } });
+    const jobId = await start(S);
+    await editAtStamp(
+      S,
+      `${mineTag(S)}
+       INSERT INTO product_variants (id, product_id, title, inventory) SELECT 'v-mine', id, 'Mine', 7 FROM products WHERE name = 'Item 1';
+       UPDATE products SET status = 'active', name = 'My own title', updated_at = updated_at + 5000 WHERE name = 'Item 1';`
+    );
+    await runAll(S, jobId);
+    expect(await sql(S, "SELECT status, name FROM products WHERE name = 'My own title'")).toEqual([
+      { status: 'active', name: 'My own title' },
+    ]);
+    expect(await sql(S, "SELECT tag_id FROM product_tags WHERE tag_id = 't-mine'")).toHaveLength(1);
+    expect(await sql(S, "SELECT id, inventory FROM product_variants WHERE id = 'v-mine'")).toEqual([
+      { id: 'v-mine', inventory: 7 },
+    ]);
+    expect(await one(S, "SELECT COUNT(*) n FROM product_variants WHERE id != 'v-mine'")).toBe(3); // Item 2 whole
+    const rows = await claimRows(S);
+    expect(rows.map(r => r.status)).toEqual(['created', 'created']);
+    expect(rows.filter(r => r.flags.includes('INCOMPLETE_IMPORT'))).toHaveLength(1); // the kept one only; Item 2 is whole
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+  });
+
+  it('a tag alone (updated_at does not move, still a draft) is not replaced either', async () => {
+    const S = V(71);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [product(1)] } });
+    const jobId = await start(S);
+    await editAtStamp(S, mineTag(S));
+    await runAll(S, jobId);
+    expect(await sql(S, 'SELECT tag_id FROM product_tags')).toEqual([{ tag_id: 't-mine' }]);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_variants')).toBe(0);
+    expect((await claimRows(S))[0]).toMatchObject({ status: 'created' });
+  });
+
+  it('an untouched import still writes its variants and tags (the condition does not fire by itself)', async () => {
+    const S = V(72);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [product(1)] } });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_variants')).toBe(3);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_tags')).toBe(1);
+  });
+});
+
+describe('review round 4 G2: a tag on a draft that has no stamp keeps it', () => {
+  it('the step dies before the first stamp, a tag is added (updated_at does not move), the job is settled: the draft stays', async () => {
+    const S = V(73);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S);
+    await sql(S, 'CREATE TABLE IF NOT EXISTS crash_flag (armed INTEGER)');
+    await sql(S, 'DELETE FROM crash_flag');
+    await sql(S, 'INSERT INTO crash_flag VALUES (1)');
+    await sql(
+      S,
+      `CREATE TRIGGER crash_on_stamp BEFORE UPDATE ON shopify_import_items
+       WHEN NEW.reason_code LIKE 'stamp:%' AND (SELECT armed FROM crash_flag) = 1
+       BEGIN SELECT RAISE(ABORT, 'injected crash'); END`
+    );
+    await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
+    await disarm(S);
+    await sql(S, `INSERT INTO tags (id, store_id, name) VALUES ('t-mine', '${S}', 'mine')`);
+    await sql(S, "INSERT INTO product_tags (product_id, tag_id) SELECT id, 't-mine' FROM products");
+    await settleDead(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_tags')).toBe(1);
+  });
+});
+
+describe('review round 4 G3: removing files is in the call estimate', () => {
+  const tenImages = () => flat(1, { images: Array.from({ length: 10 }, (_, n) => img(1, n + 1)) });
+  const reqsOf = async (S: string) =>
+    (
+      JSON.parse(
+        (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+      ) as { reqs: number }
+    ).reqs;
+  it('a draft removed after a failed variants write adds 25 per file to the job count, and the worst step allows for it', async () => {
+    const ok = V(74);
+    await liveStore(ok);
+    shop = newShop({ pages: { 1: [tenImages()] } });
+    await runAll(ok, await start(ok));
+    const bad = V(75);
+    await liveStore(bad);
+    shop = newShop({ pages: { 1: [tenImages()] } });
+    const jobId = await start(bad);
+    await sql(
+      bad,
+      "CREATE TRIGGER no_variants BEFORE UPDATE ON products BEGIN SELECT RAISE(ABORT, 'injected'); END"
+    );
+    await runAll(bad, jobId);
+    expect(await one(bad, 'SELECT COUNT(*) n FROM products')).toBe(0);
+    expect((await reqsOf(bad)) - (await reqsOf(ok))).toBeGreaterThanOrEqual(25 * 10);
+    expect(WORST_STEP_REQS).toBeGreaterThanOrEqual(2000 + 25 * 40);
+  });
+});
+
+describe('review round 4 G5: a coupon or promotion that names the draft keeps it', () => {
+  it.each([
+    [
+      'coupon',
+      (pid: string, S: string) =>
+        `INSERT INTO coupons (id, store_id, code, name, value, scope_product_ids, scope_category_ids) VALUES ('c1', '${S}', 'X', 'X', 10, '["${pid}"]', '[]')`,
+    ],
+    [
+      'promotion',
+      (pid: string, S: string) =>
+        `INSERT INTO promotions (id, store_id, name, value, scope_product_ids, scope_category_ids) VALUES ('pr1', '${S}', 'X', 10, '["${pid}"]', '[]')`,
+    ],
+  ])('a %s naming a half-made draft: kept, marked incomplete', async (_n, ins) => {
+    const S = V(76 + (_n === 'coupon' ? 0 : 1));
+    const { jobId, pid } = await stoppedBeforeVariants(S, product(1));
+    await sql(S, ins(pid, S));
+    await settleDead(S, jobId);
+    expect(await one(S, `SELECT COUNT(*) n FROM products WHERE id = '${pid}'`)).toBe(1);
+    const [c] = await claimRows(S);
+    expect(c.status).toBe('created');
+    expect(c.flags).toContain('INCOMPLETE_IMPORT');
+  });
 });
