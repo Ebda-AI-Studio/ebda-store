@@ -2175,6 +2175,10 @@ export async function changePlan(args: {
     };
   }
   const { planCode, interval, quote, basis } = await previewChangePlan({ ...args, now });
+  // A change that charges a card is refused first, and typed, with card billing off (BILLING_PROVIDER=none): answering
+  // "add a payment method" there would send the merchant to a card form that cannot work. A downgrade charges nothing.
+  if (quote.kind === 'upgrade' && quote.charge.totalMinor > 0)
+    void (args.provider ?? getBillingProvider());
   if (
     !sub.providerPaymentMethodRef ||
     !sub.provider ||

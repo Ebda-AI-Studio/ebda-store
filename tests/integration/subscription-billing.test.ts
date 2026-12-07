@@ -1084,6 +1084,8 @@ describe.skipIf(!hasDb)('cancel, upgrade, downgrade', () => {
   it('with card billing off a downgrade is still scheduled (it charges nothing); an upgrade is the typed 409', async () => {
     const prev = process.env.BILLING_PROVIDER;
     process.env.BILLING_PROVIDER = 'none';
+    // the suite injects the stub provider (which answers whatever the env says): drop it so the real resolver runs
+    setBillingProviderForTests(null);
     try {
       const down = await subscribedStore({ planCode: PRO, periodEnd: T0 });
       // no `provider` argument: the real resolver runs and would throw for "none" if it were asked for too early
@@ -1103,6 +1105,7 @@ describe.skipIf(!hasDb)('cancel, upgrade, downgrade', () => {
         ).code
       ).toBe('CARD_BILLING_DISABLED');
     } finally {
+      setBillingProviderForTests(stub);
       if (prev === undefined) delete process.env.BILLING_PROVIDER;
       else process.env.BILLING_PROVIDER = prev;
     }
