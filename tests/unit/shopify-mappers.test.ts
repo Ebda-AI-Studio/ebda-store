@@ -254,4 +254,11 @@ describe('collections, pages and image urls', () => {
     expect(safeImageUrl('ftp://a.test/x')).toBeNull();
     expect(safeImageUrl(null)).toBeNull();
   });
+  it('safeImageUrl applies the importer rules: default port only, never our own hosts', () => {
+    expect(safeImageUrl('https://cdn.example.com:443/x.png')).toBe('https://cdn.example.com/x.png');
+    expect(safeImageUrl('https://cdn.example.com:8443/x.png')).toBeNull();
+    expect(safeImageUrl('https://api.ebda.app/x.png')).toBeNull();
+    expect(safeImageUrl('https://shop.myebda.com/x.png')).toBeNull();
+    expect(safeImageUrl('https://user:pw@cdn.example.com/x.png')).toBeNull();
+  });
 });

@@ -2,7 +2,7 @@ import type { JobDef } from '../../jobs/types';
 import { runInStoreScope } from '@ebda/database';
 import logger from '../../logger';
 import { inngest } from '../client';
-import { failJob, runImportChunk } from '../../../services/shopify-import.service';
+import { failJob, HANDOVER, runImportChunk } from '../../../services/shopify-import.service';
 
 /**
  * Shopify cloner: read the merchant's public source store and create DRAFT products, one chunk of products per durable step.
@@ -13,7 +13,6 @@ import { failJob, runImportChunk } from '../../../services/shopify-import.servic
  *  - A failed job is never left orphaned: `onFailure` marks it failed, and the read-side sweep catches anything that dies
  *    without even that. Products land as drafts only; nothing here publishes.
  */
-const MAX_CHUNKS = 1100; // 5,000 products at 5 per chunk, plus pauses and page turns
 
 export const shopifyImportRun: JobDef = inngest.createFunction(
   {
@@ -34,14 +33,28 @@ export const shopifyImportRun: JobDef = inngest.createFunction(
       return { skipped: 'missing-ids' };
     }
     let chunks = 0;
-    for (; chunks < MAX_CHUNKS; chunks++) {
+    let used = 0;
+    // One instance runs at most HANDOVER.chunks steps (it hands over below). The whole-run limit (RUN_CAP) is counted by the service
+    // in the job's cursor, so it holds across every instance of the same job.
+    for (; ; chunks++) {
       const r = await step.run(`chunk-${chunks}`, () =>
         runInStoreScope(storeId, () => runImportChunk(storeId, jobId))
       );
       if (r.done) return { chunks: chunks + 1 };
+      used += r.requests ?? 0;
+      if (chunks + 1 >= HANDOVER.chunks || used >= HANDOVER.requests) {
+        // A Workflow instance is allowed 10,000 subrequests and a step costs about 20 per image and 55 per product (measured), so the
+        // run hands over after a small fixed number of steps or the estimated budget, far inside the limit. It continues in a FRESH
+        // instance: the job row holds the cursor, the byte budget and the claims; only the next event of the store runs (key 1).
+        // a pause the source asked for (429 Retry-After) is served before the hand-over, never skipped by it
+        if (r.pauseSec)
+          await step.sleep(`pace-${chunks}`, `${Math.min(Math.max(r.pauseSec, 1), 600)}s`);
+        await step.run('continue', () =>
+          inngest.send({ name: 'shopify-import/started', data: { jobId, storeId } } as never)
+        );
+        return { chunks: chunks + 1, continued: true };
+      }
       await step.sleep(`pace-${chunks}`, `${Math.min(Math.max(r.pauseSec ?? 1, 1), 600)}s`);
     }
-    await step.run('cap', () => failJob(storeId, jobId, 'RUN_CAP'));
-    return { chunks, capped: true };
   }
 );

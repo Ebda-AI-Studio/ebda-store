@@ -14,7 +14,7 @@ import { requireFeature } from '../middleware/feature-gate';
 import { tenantContext } from '../middleware/tenant-context';
 import { adminReadLimiter, writeLimiter, shopifyImportStoreLimiter } from '../middleware/security';
 import * as svc from '../services/shopify-import.service';
-import { publishImport, undoImport } from '../services/shopify-import-extras.service';
+import { publishImport } from '../services/shopify-import-extras.service';
 
 const router = Router();
 router.param('storeId', tenantContext);
@@ -134,15 +134,6 @@ router.post(
       success: true,
       data: await publishImport(req.params.storeId, req.params.jobId, body),
     });
-  })
-);
-
-router.post(
-  '/:storeId/shopify-import/:jobId/undo',
-  ...admin,
-  writeLimiter,
-  wrap(async (req, res) => {
-    res.json({ success: true, data: await undoImport(req.params.storeId, req.params.jobId) });
   })
 );
 

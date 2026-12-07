@@ -77,6 +77,14 @@ vi.mock('@api/services/plan-limit.service', () => ({
   assertWithinLimit: h.assertWithinLimit,
   countUsage: async () => 10,
 }));
+vi.mock('@api/lib/jobs/store-db', () => ({ storeActiveForJob: async () => true }));
+vi.mock('@api/services/r2-cleanup.service', () => ({
+  deleteR2ObjectIfOrphan: vi.fn(async () => undefined),
+}));
+vi.mock('@api/services/barcode.service', () => ({
+  parseBarcodeOrThrow: (b: string) => b,
+  assertBarcodeAvailable: async () => undefined,
+}));
 vi.mock('@api/services/plan-entitlements', () => ({
   getEntitlements: async () => ({ limits: { maxProducts: 50 } }),
 }));
@@ -325,14 +333,15 @@ describe('the run', () => {
     const urls = created.flatMap(c => (c.images as Array<{ url: string }>).map(i => i.url));
     expect(urls.length).toBe(14);
     expect(
-      urls.every(
-        u => u.startsWith('https://r2.example.com/stores/') && !u.includes('cdn.example.com')
-      )
+      urls.every(u => {
+        const parsed = new URL(u);
+        return parsed.hostname === 'r2.example.com' && parsed.pathname.startsWith('/stores/');
+      })
     ).toBe(true);
 
-    // 5 products with sizes -> 5 batches of 3 variants; the 2 flat ones have no variant rows
-    expect(h.money.importBatch).toHaveBeenCalledTimes(5);
-    const batch = (h.money.importBatch.mock.calls[0] as unknown[])[0] as {
+    // every product goes through the batch (weight, barcode, tags); the 5 sized ones carry 3 variants, the 2 flat ones none
+    expect(h.money.importBatch).toHaveBeenCalledTimes(7);
+    const batch = (h.money.importBatch.mock.calls[2] as unknown[])[0] as {
       rows: Array<{ existingId: string; variants: Array<Record<string, unknown>> }>;
     };
     expect(batch.rows[0].variants).toHaveLength(3);
@@ -405,12 +414,12 @@ describe('the run', () => {
 
   it('a replayed step (cursor lost after the writes) creates nothing twice', async () => {
     const jobId = await start();
-    await runImportChunk(STORE_A, jobId); // first 5
-    expect(h.productCreate).toHaveBeenCalledTimes(5);
+    await runImportChunk(STORE_A, jobId); // first 3 (one step = CHUNK_PRODUCTS)
+    expect(h.productCreate).toHaveBeenCalledTimes(3);
     const job = doDb().rows('shopifyImportJob')[0];
     job.cursor = { page: 1, offset: 0, fails: 0, pauses: 0 }; // the step is delivered again from the start
     await runAll(STORE_A, jobId);
-    expect(h.productCreate).toHaveBeenCalledTimes(7); // only products 6 and 7 were new
+    expect(h.productCreate).toHaveBeenCalledTimes(7); // only products 4 to 7 were new
     expect(
       doDb()
         .rows('shopifyImportItem')
@@ -464,6 +473,26 @@ describe('the run', () => {
     const imageRow = rows.find(i => i.kind === 'image');
     expect(imageRow).toMatchObject({ status: 'failed', reasonCode: 'IMAGE_NOT_AN_IMAGE' });
     expect(JSON.stringify(imageRow)).not.toContain('cdn.example.com');
+  });
+
+  it('a full storage quota stops the run with STORAGE_FULL after the product (no more downloads)', async () => {
+    const { ImageCopyError } = await import('@api/lib/shopify/image-copy');
+    h.copyImage.mockImplementation(async () => {
+      throw new ImageCopyError('IMAGE_QUOTA');
+    });
+    installSource({ meta: META, products: [product(3), product(4)] });
+    const jobId = await start();
+    await runAll(STORE_A, jobId);
+    expect(h.productCreate).toHaveBeenCalledTimes(1); // the first product is kept as a draft, the run ends
+    expect(
+      doDb()
+        .rows('shopifyImportJob')
+        .find(j => j.id === jobId)
+    ).toMatchObject({
+      status: 'review',
+      errorCode: 'STORAGE_FULL',
+    });
+    expect(h.copyImage).toHaveBeenCalledTimes(2); // the first product's two images; the second product is never reached
   });
 
   it('a plan limit hit while creating fails that product with PLAN_LIMIT and removes its copied images', async () => {
