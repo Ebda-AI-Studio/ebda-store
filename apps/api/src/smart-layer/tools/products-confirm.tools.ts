@@ -21,7 +21,14 @@ const deleteProduct = change<DelArgs>({
   capabilityId: 'product.delete',
   description:
     'Delete ONE product (it disappears from the store). Cannot be undone from the assistant; offer product_set_status draft (hide it) first when the merchant only wants it off the store.',
-  schema: shape<DelArgs>({ productId: f.id('The product id') }, ['productId']),
+  schema: shape<DelArgs>(
+    {
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
+    },
+    ['productId']
+  ),
   policy: 'confirm',
   deletes: true,
   undo: 'irreversible', // ProductService.restore exists (the admin's 8 s Undo toast), but it is not an assistant tool: the assistant gets no undo

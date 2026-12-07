@@ -17,7 +17,9 @@ import { planService } from '../../services/plan.service';
 import { ShippingService } from '../../services/shipping.service';
 import { SetupGuideService } from '../../services/setup-guide.service';
 import { readInStoreContext } from '../../lib/store-scoped-read';
+import { searchProducts } from '../product-lookup';
 import { guideTools } from './guide.tools';
+import { subjectOf, type ProductSubject } from '../product-subject';
 import { ReadForbidden, callMerchantRead, type ReadToolName } from '../merchant-read';
 import { ASSISTANT_PERIODS, windowArgs } from '../periods';
 
@@ -41,6 +43,11 @@ export type ToolDeps = {
   setupGuide?: (storeId: string) => Promise<unknown>;
   /** Test seam: the store's area rates (piasters), read from the shipping screen's own table. */
   deliveryRates?: (storeId: string) => Promise<DeliveryRateRow[]>;
+  /** Test seam: the store's own product search (the admin list's search), one query at a time. */
+  findProducts?: (
+    storeId: string,
+    query: string
+  ) => Promise<{ products: Array<Record<string, unknown>>; total: number }>;
 };
 
 type DeliveryRateRow = {
@@ -57,6 +64,7 @@ type DeliveryRateRow = {
 const MAX_RATE_ROWS = 40;
 
 const MAX_ITEMS = 10;
+const MAX_FIND = 5;
 const MAX_STR = 160;
 /** Smallest useful copy of an answer: lists cut, long strings cut. (The MCP handlers already mask e-mails and addresses.) */
 export function compact(v: unknown, depth = 0): unknown {
@@ -96,7 +104,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
     compact(await read(ctx, name, (args ?? {}) as Record<string, unknown>));
   const t = (s: ToolSpec<Args>): ToolSpec => s as unknown as ToolSpec;
   const base = { policy: 'free' as const, undo: 'none' as const };
-  const need = (ctx: TurnCtx, perm: 'store:settings'): void => {
+  const need = (ctx: TurnCtx, perm: 'store:settings' | 'products:read'): void => {
     if (!hasPermission(ctx.role as Role, perm)) throw new ReadForbidden(perm);
   };
   return [
@@ -210,6 +218,64 @@ export function readTools(d: ToolDeps): ToolSpec[] {
           ...(a.query ? { search: a.query } : {}),
           limit: MAX_ITEMS,
         }),
+    }),
+    t({
+      ...base,
+      name: 'find_product',
+      capabilityId: 'product.list-search',
+      resultTrust: 'store-data',
+      description:
+        'Find a product BY NAME (no id needed) with the store\'s own product search. ALWAYS call this first when the merchant names a product ("the plain ring", "الخاتم السادة", "el khatem el sada") and a change tool needs its productId. ' +
+        'Pass `query` as the merchant wrote it; if it is Franco (Arabic in Latin letters), ALSO pass `alternatives` with the same name spelled in Arabic and in English (up to 3). ' +
+        'Returns `matches` (id, name, photo, price now, variants) and `count`. If `needsChoice` is true (more than one fits, or none is exact), list the matches (name and price) and ask the merchant which one: NEVER pick one yourself and never use a product id the merchant did not pick or that this tool did not return. If `count` is 0 say nothing matched and ask for another spelling. Only after the merchant picks (or exactly one matches) call the change tool with that id; its preview shows the product, its photo and its price so the merchant can check it.',
+      args: z
+        .object({
+          query: z.string().trim().min(1).max(200),
+          alternatives: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
+        })
+        .strict(),
+      jsonSchema: js(
+        {
+          query: { type: 'string', description: 'the product name, as the merchant wrote it' },
+          alternatives: {
+            type: 'array',
+            maxItems: 3,
+            items: { type: 'string' },
+            description: 'the same name in Arabic and in English (use when the query is Franco)',
+          },
+        },
+        ['query']
+      ),
+      read: async (ctx, a) => {
+        need(ctx, 'products:read');
+        const run =
+          d.findProducts ??
+          ((storeId: string, q: string) => searchProducts(storeId, q, MAX_FIND + 1));
+        const queries = [String(a.query), ...((a.alternatives as string[] | undefined) ?? [])];
+        const seen = new Map<string, ProductSubject>();
+        let total = 0;
+        for (const q of queries) {
+          const r = await run(ctx.storeId, q);
+          total = Math.max(total, r.total);
+          for (const p of r.products)
+            if (!seen.has(String(p.id))) seen.set(String(p.id), subjectOf(p));
+        }
+        const all = [...seen.values()];
+        const matches = all.slice(0, MAX_FIND);
+        const folded = (x: string) => foldArabic(x).toLowerCase().trim();
+        const exact = matches.filter(m =>
+          queries.some(q => folded(q) === folded(m.name) || folded(q) === folded(m.nameAr ?? ''))
+        );
+        // One exact name, or the only product that fits: no question. Anything else (several fit, none is exact) is the merchant's choice, never ours.
+        const needsChoice = all.length > 1 && exact.length !== 1;
+        return {
+          count: Math.max(all.length, total),
+          shown: matches.length,
+          needsChoice,
+          matches,
+          note: all.length === 0 ? 'nothing matched' : undefined,
+        };
+      },
     }),
     t({
       ...base,

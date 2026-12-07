@@ -299,6 +299,71 @@ describe('assistant route: apply and undo (B7)', () => {
     expect(h.store.text).toBe('newer hand edit');
   });
 
+  describe('recent changes survive a reload (GET /applied)', () => {
+    const recent = (store = A) => request(app).get(`/stores/${store}/assistant/applied`);
+    const applyOne = async (text = 'new') =>
+      (await apply((await propose(text))!.previewId)).body.data.appliedId as string;
+
+    it('lists what changed (old and new value), when, and until when it can be undone; no stored arguments', async () => {
+      const id = await applyOne();
+      const res = await recent();
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toContain('no-store');
+      expect(res.body.data.items).toHaveLength(1);
+      const [first] = res.body.data.items;
+      expect(first).toMatchObject({ appliedId: id, rows: [{ before: 'old', after: 'new' }] });
+      expect(first.undoUntil).toBe(first.appliedAt + 24 * 3600_000);
+      expect(JSON.stringify(res.body)).not.toContain('"inverse"');
+      expect(JSON.stringify(res.body)).not.toContain('"args"');
+    });
+    it('is the same list in a new chat and after a reload (it does not depend on the conversation)', async () => {
+      await applyOne();
+      configureAssistant({
+        ai: scripted('x'),
+        controls: controls(),
+        changeTools: [announce],
+      } as never);
+      expect((await recent()).body.data.items).toHaveLength(1);
+    });
+    it('only this person: another member of the store sees none of it', async () => {
+      await applyOne();
+      h.user = { userId: 'u-staff', role: 'staff', storeId: A };
+      expect((await recent()).body.data.items).toEqual([]);
+    });
+    it('only this store: a member of another store is refused', async () => {
+      await applyOne();
+      expect((await recent(B)).status).toBe(403);
+    });
+    it('an undone change is gone from the list', async () => {
+      const id = await applyOne();
+      await request(app).post(`/stores/${A}/assistant/applied/${id}/undo`).send({});
+      expect((await recent()).body.data.items).toEqual([]);
+    });
+    it('a person who may no longer run the undo does not see the change', async () => {
+      await applyOne();
+      h.user = { userId: 'u-owner', role: 'staff', storeId: A }; // the same person, role lowered inside the 24 hours
+      configureAssistant({
+        ai: scripted('x'),
+        controls: controls(),
+        changeTools: [makeAnnounce({ gate: { permission: 'products:delete' } })],
+      } as never);
+      expect((await recent()).body.data.items).toEqual([]);
+    });
+    it('with the assistant off it is refused like every other assistant route', async () => {
+      await applyOne();
+      h.mode = 'off';
+      expect((await recent()).status).toBe(403);
+    });
+    it('after a hand edit the list still shows it and Undo answers with the new situation, writing nothing', async () => {
+      const id = await applyOne();
+      h.store = { text: 'hand', v: 9 };
+      expect((await recent()).body.data.items).toHaveLength(1);
+      const res = await request(app).post(`/stores/${A}/assistant/applied/${id}/undo`).send({});
+      expect(res.body.data.status).toBe('stale');
+      expect(h.store.text).toBe('hand');
+    });
+  });
+
   it('another member of the same store cannot apply or undo a card they did not get', async () => {
     const card = await propose();
     h.user = { userId: 'u-staff', role: 'staff', storeId: A };

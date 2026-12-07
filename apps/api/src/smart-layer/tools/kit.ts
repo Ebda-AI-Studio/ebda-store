@@ -29,6 +29,8 @@ import {
 } from '../../mcp/run-as-merchant';
 import { assertRecentLogin } from '../step-up';
 import { parsePounds } from '../money';
+import { subjectOf, subjectRow } from '../product-subject';
+import { productById } from '../product-lookup';
 
 // ---- one declaration -> the zod schema and the JSON schema the model sees --------------------------------------------------------------------
 type Field = { z: ZodTypeAny; js: Record<string, unknown> };
@@ -209,6 +211,25 @@ export const needsStepUp = (tool: ToolSpec): boolean => stepUps.has(tool);
 export const gateOf = (tool: ToolSpec): ((ctx: TurnCtx) => Promise<void>) | undefined =>
   gates.get(tool);
 
+/** The "which product" row of a card, or the rows unchanged when the change names no single product (or the product cannot be read: the tool's own state read already refused that). */
+async function withProductSubject<A>(
+  ctx: TurnCtx,
+  a: A,
+  rows: PreviewRow[]
+): Promise<PreviewRow[]> {
+  const args = a as Record<string, unknown> | null;
+  const id = args && typeof args.productId === 'string' ? args.productId : null;
+  if (!id) return rows;
+  try {
+    const p = await readInStoreContext(ctx.storeId, () => productById(ctx.storeId, id));
+    const vid = typeof args!.variantId === 'string' ? args!.variantId : null;
+    // LAST in the list so a tool's own rows keep their place; the card shows it first (isSubject)
+    return [...rows, subjectRow(subjectOf(p, vid))];
+  } catch {
+    return rows;
+  }
+}
+
 export function change<A>(d: ChangeDef<A>): ToolSpec {
   const gate = (ctx: TurnCtx) => ({
     ...d.gate,
@@ -248,9 +269,11 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
         throw new Error(
           `${d.name}: the undo of this change does not pass its own validation (restore ${JSON.stringify(x.restore)})`
         );
+      // A change that targets ONE product says which one (name, photo, price now, variant) in a row every card shows at the top.
+      const rows = await withProductSubject(ctx, a, x.rows);
       return {
         summary: x.summary,
-        rows: x.rows,
+        rows,
         affectedCount: x.affectedCount,
         etag: await etagOf(st),
         payload: { args: a, restore: x.restore ?? null },

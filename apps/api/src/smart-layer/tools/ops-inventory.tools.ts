@@ -215,7 +215,9 @@ const warehouseStockAdjust = change<AdjArgs>({
   schema: shape(
     {
       warehouseId: f.id('The warehouse id.'),
-      productId: f.id('The product id.'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it).'
+      ),
       delta: f.int('Signed whole number of units.', { min: -1_000_000, max: 1_000_000 }),
       reason: f.str('Why (kept in the stock history).', { max: 500 }),
     },
@@ -375,7 +377,9 @@ const poCreate = change<PoCreateArgs>({
       items: f.list(
         f.obj(
           {
-            productId: f.id('The product id.'),
+            productId: f.id(
+              'The product id (from find_product when the merchant named the product; never guess it).'
+            ),
             variantId: f.id('The variant id, if the product has variants.'),
             qty: f.int('Units to order.', { min: 1, max: 1_000_000 }),
             unitCostEgp: f.pounds('Cost per unit in EGP.', { max: 100_000_000 }),

@@ -51,7 +51,9 @@ const adjust = change<AdjustArgs>({
     'Products with variants keep stock on the variants and are refused. Always give a short reason.',
   schema: shape<AdjustArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       delta: f.int('Signed change in units, e.g. -3 or 10', { min: -1_000_000, max: 1_000_000 }),
       setTo: f.int('Counted total in units (0 or more)', { max: 1_000_000 }),
       reason: f.text('Why (e.g. damaged, recount)', { max: 200 }),
@@ -272,7 +274,9 @@ const setRule = change<RuleArgs>({
     'A new rule needs minQty and reorderQty.',
   schema: shape<RuleArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       variantId: f.id('The variant id, when the rule is for one variant'),
       minQty: f.int('Reorder when stock reaches this many units', { max: 1_000_000 }),
       reorderQty: f.int('Units to order (1 or more)', { min: 1, max: 1_000_000 }),
@@ -353,7 +357,9 @@ const deleteRule = change<RuleDelArgs>({
   description: 'Delete the reorder rule of a product (or one of its variants). Cannot be undone.',
   schema: shape<RuleDelArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       variantId: f.id('The variant id, when the rule is for one variant'),
     },
     ['productId']

@@ -171,7 +171,9 @@ const updateFields = change<UpdateArgs>({
     'Pass null to clear an optional field. Stock is not here (use inventory_adjust).',
   schema: shape<UpdateArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       ...Object.fromEntries(Object.entries(EDIT).map(([k, d]) => [k, d.field])),
     },
     ['productId']
@@ -269,7 +271,9 @@ const setStatus = change<StatusArgs>({
   description: 'Set ONE product to draft (hidden), active (live in the store) or archived.',
   schema: shape<StatusArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       status: f.enum(['draft', 'active', 'archived'], 'New status'),
     },
     ['productId', 'status']
@@ -575,7 +579,9 @@ const addFaq = change<FaqArgs>({
   description: 'Add one question and answer to a product page (FAQ). Arabic twins are optional.',
   schema: shape<FaqArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       question: f.str('Question', { max: 500 }),
       answer: f.str('Answer', { max: 5000 }),
       questionAr: f.str('Arabic question', { max: 500 }),
@@ -623,10 +629,15 @@ const deleteFaq = change<DelFaqArgs>({
   name: 'product_delete_faq',
   capabilityId: 'product.faqs',
   description: 'Delete one FAQ from a product page. Cannot be undone.',
-  schema: shape<DelFaqArgs>({ productId: f.id('The product id'), faqId: f.id('The FAQ id') }, [
-    'productId',
-    'faqId',
-  ]),
+  schema: shape<DelFaqArgs>(
+    {
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
+      faqId: f.id('The FAQ id'),
+    },
+    ['productId', 'faqId']
+  ),
   policy: 'confirm',
   deletes: true,
   undo: 'irreversible',
@@ -685,7 +696,9 @@ const updateVariant = change<VarArgs>({
     'Edit ONE product variant: price and compare-at price in EGP (null = use the product price), SKU, or switch it on/off. Stock is not here (use the stock tools). The variant title is not editable.',
   schema: shape<VarArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       variantId: f.id('The variant id'),
       price: f.nullable(f.pounds('Variant price in EGP; null = inherit the product price')),
       compareAtPrice: f.nullable(f.pounds('Compare-at price in EGP; null clears')),

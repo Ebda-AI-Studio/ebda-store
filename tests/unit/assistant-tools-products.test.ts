@@ -189,6 +189,41 @@ describe('tool list', () => {
   });
 });
 
+describe('every card says WHICH product it is about', () => {
+  const subjectOf = (d: PreviewDraft) =>
+    d.rows.find(r => (r.after as { kind?: string } | null)?.kind === 'product')!.after as Record<
+      string,
+      unknown
+    >;
+  it('name, photo, price now and variant are in the preview', async () => {
+    DB.p1 = p('p1', {
+      images: [{ url: 'https://cdn.example/ring.jpg' }],
+      variants: [{ id: 'v1', title: 'Size 7', price: 20000, isActive: true }],
+    });
+    const d = await preview('variant_update', { productId: 'p1', variantId: 'v1', price: 150 });
+    expect(subjectOf(d)).toMatchObject({
+      id: 'p1',
+      name: 'Ring p1',
+      photo: 'https://cdn.example/ring.jpg',
+      price: '250 EGP',
+      variant: { id: 'v1', title: 'Size 7', price: '200 EGP' },
+    });
+  });
+  it('a photo that is not https is never offered; a product without one has none', async () => {
+    DB.p1 = p('p1', { images: [{ url: 'javascript:alert(1)' }] });
+    expect(
+      subjectOf(await preview('product_set_status', { productId: 'p1', status: 'draft' })).photo
+    ).toBeNull();
+  });
+  it('every change tool that takes a single productId tells the model to get it from find_product', () => {
+    const withId = productsTools().filter(
+      t => 'productId' in (t.jsonSchema as { properties: object }).properties
+    );
+    expect(withId.length).toBeGreaterThanOrEqual(4);
+    for (const t of withId) expect(JSON.stringify(t.jsonSchema)).toContain('find_product');
+  });
+});
+
 describe('product_update_fields', () => {
   it('previews before/after rows with an etag and restore values in EGP', async () => {
     const d = await preview('product_update_fields', {

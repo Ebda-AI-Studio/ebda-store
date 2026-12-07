@@ -162,6 +162,50 @@ const OPS = {
         } as AppliedRecord)
       : null;
   },
+  /**
+   * One person's changes made with the assistant since `sinceMs` (the 24 h undo window), newest first, for the panel's "recent changes" list.
+   * Only THIS store's and THIS user's rows (a second member never sees them), and only what the card showed: the summary and its rows. The stored
+   * arguments, the inverse and the payload never leave the journal.
+   */
+  listApplied(
+    db: SyncSql,
+    [storeId, userId, sinceMs, limit]: [string, string, number, number]
+  ): Array<{
+    appliedId: string;
+    tool: string;
+    appliedAt: number;
+    undoneAt: number | null;
+    undo: string;
+    hasInverse: boolean;
+    inverseTool: string | null;
+    summary: unknown;
+    rows: unknown;
+  }> {
+    return db
+      .all(
+        `SELECT a.id AS id, a.applied_at AS applied_at, a.undone_at AS undone_at, a.json AS aj, p.json AS pj
+           FROM sl_applied a
+           LEFT JOIN sl_previews p ON p.store_id = a.store_id AND p.id = json_extract(a.json, '$.previewId')
+          WHERE a.store_id = ? AND a.user_id = ? AND a.applied_at >= ?
+          ORDER BY a.applied_at DESC, a.id LIMIT ?`,
+        [storeId, userId, sinceMs, Math.max(0, Math.min(50, Math.floor(limit)))]
+      )
+      .map(r => {
+        const a = JSON.parse(r.aj as string) as AppliedRecord;
+        const pv = r.pj ? (JSON.parse(r.pj as string) as PreviewRecord) : null;
+        return {
+          appliedId: r.id as string,
+          tool: a.tool,
+          appliedAt: r.applied_at as number,
+          undoneAt: (r.undone_at as number | null) ?? null,
+          undo: a.undo,
+          hasInverse: a.inverse !== null && a.inverse !== undefined,
+          inverseTool: a.inverse?.tool ?? null,
+          summary: pv?.draft.summary ?? null,
+          rows: pv?.draft.rows ?? [],
+        };
+      });
+  },
   markUndone(db: SyncSql, [storeId, id, now]: [string, string, number]): boolean {
     return won(
       db,
