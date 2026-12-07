@@ -148,7 +148,7 @@ describe('assistant (storeAdapter + runTurn): Arabic questions are answered, an 
     expect(plain(r)).toContain('تضيف منتج جديد');
   });
 
-  it('(b) a model that stays empty: ONE changed retry, then a FAILURE message (status limited), never an answer; both attempts are metered', async () => {
+  it('(b) a model that stays empty: ONE changed retry, then a plain sentence with the guide link, never an empty reply; both attempts are metered', async () => {
     const sent: Sent[] = [];
     const ai: AiBinding = {
       run: async (_m, i) => {
@@ -162,9 +162,11 @@ describe('assistant (storeAdapter + runTurn): Arabic questions are answered, an 
       { text: 'ازاي اضيف منتج جديد في المتجر؟' },
       { classify }
     );
-    expect(r.status).toBe('limited');
-    expect(plain(r)).toBe(MSG.emptyModel.ar);
+    expect(plain(r)).not.toBe(MSG.emptyModel.ar);
+    expect(plain(r).trim()).not.toBe('');
+    expect(plain(r)).toContain('مقدرتش');
     expect(sent).toHaveLength(2);
+    expect(JSON.stringify(sent[1]!.messages)).toContain('ANSWER NOW'); // the retry changed more than the cap
     expect(sent[1]!.max_tokens as number).toBeGreaterThan(sent[0]!.max_tokens as number);
     expect(r.usage.outputTokens).toBe(1200 + 4000);
   });
@@ -179,11 +181,17 @@ describe('assistant (storeAdapter + runTurn): Arabic questions are answered, an 
           m => m.role === 'tool'
         );
         if (!tool) return toolReply('get_analytics', {});
-        const sales = /"sales":(\d+)/.exec(tool.content)?.[1];
+        const sales = /"totalRevenue":"(\d+)/.exec(tool.content)?.[1];
         return textReply(`مبيعات النهارده ${sales} جنيه.`);
       },
     };
-    const read = vi.fn(async () => ({ sales: 5400, orders: 3 }));
+    // the shape of the Merchant MCP's analytics read (amounts already written out by the read seam's caller)
+    const read = vi.fn(async () => ({
+      currency: 'EGP',
+      stats: { totalRevenue: '5400 EGP', totalOrders: 3 },
+      topProducts: [],
+      lowStock: [],
+    }));
     const r = await runTurn(
       await engine(ai, read),
       ctx('c'),
@@ -305,7 +313,7 @@ describe('assistant reply language + delivery grounding (storeAdapter + runTurn)
     }
   });
 
-  it('(g) a model that keeps answering an Arabic question in English: ONE regenerate, then a FAILURE message in the engine (limited), the English text is never shown', async () => {
+  it('(g) a model that keeps answering an Arabic question in English: ONE regenerate, then a plain Arabic sentence, the English text is never shown', async () => {
     const sent: Sent[] = [];
     const EN = 'You can add a new product from the Products page and press Save to publish it.';
     const ai: AiBinding = {
@@ -320,8 +328,8 @@ describe('assistant reply language + delivery grounding (storeAdapter + runTurn)
       { text: 'ازاي اضيف منتج جديد في المتجر؟' },
       { classify }
     );
-    expect(r.status).toBe('limited');
-    expect(plain(r)).toBe(MSG.emptyModel.ar);
+    expect(plain(r)).not.toBe(MSG.emptyModel.ar);
+    expect(plain(r)).toContain('مقدرتش');
     expect(plain(r)).not.toContain('Products page');
     expect(sent).toHaveLength(2);
   });
@@ -449,7 +457,9 @@ describe('Franco questions are answered in Egyptian Arabic (live 2026-12-07: bot
     expect(sys(sent[0]!)).toContain('Egyptian Arabic');
     expect(sys(sent[1]!)).toContain('CRITICAL');
     expect(sent).toHaveLength(2);
-    expect(raw.choices[0]!.message.content).toBe(''); // the English text is never returned: the engine shows its failure message
+    // the English text is never returned: a plain Arabic sentence (no guide id in this prompt) takes its place, never an empty reply
+    expect(raw.choices[0]!.message.content).toContain('مقدرتش');
+    expect(raw.choices[0]!.message.content).not.toContain('Open the product');
   });
 
   it('an Arabic-letters answer to a Franco question passes', async () => {
@@ -501,5 +511,224 @@ describe("another store: the assistant says it only sees this store (live 2026-1
       expect(sys, q).toContain('only see THIS store');
       expect(sys, q).toContain('never answer with this store');
     }
+  });
+});
+
+// ---- round 2 (live retest 2026-12-07): empty answers, raw markup, empty slot, wrong chip ---------------------------------------------------------
+describe('round 2: what ships is a whole answer, in plain text, with links from the guide used', () => {
+  const GLM = '@cf/zai-org/glm-5.3';
+  const quiet = [() => undefined, () => undefined] as const;
+  const userWith = (q: string, help = 'custom-domain', caps = 'onboarding.setup-guide') =>
+    `${q}\nHelp articles (cite with [[help:<id>]]):\n[${help}] Custom domain\nsome excerpt\nScreens you may cite with [[cap:<id>]]:\n${caps}: Setup guide checklist`;
+  const run = async (
+    ai: AiBinding,
+    q: string,
+    links?: Parameters<typeof import('@api/smart-layer/ai-guard').guardAssistantAi>[4]
+  ) => {
+    const { guardAssistantAi } = await import('@api/smart-layer/ai-guard');
+    const raw = (await guardAssistantAi(ai, ...quiet, undefined, links).run(GLM, {
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: userWith(q) },
+      ],
+    })) as { choices: Array<{ message: { content: string } }> };
+    return raw.choices[0]!.message.content;
+  };
+
+  it('the empty-slot check no longer reads the gap between two bold spans as an empty bold (the coupon how-to failed it twice, live)', async () => {
+    const { hasEmptySlot } = await import('@api/smart-layer/ai-guard');
+    expect(hasEmptySlot('Choose **Percentage** **Fixed amount** and press **Save**.')).toBe(false);
+    expect(hasEmptySlot('Set the **Type**: **Percentage**')).toBe(false);
+    // a REAL empty bold still counts
+    expect(hasEmptySlot('Name it **  ** and save.')).toBe(true);
+    expect(hasEmptySlot('Use the code **** at checkout.')).toBe(true);
+  });
+
+  it('a good how-to with adjacent bold spans is shipped once, with no ** left (one model call, no regenerate)', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i as Sent);
+        return textReply(
+          '1. Open **Coupons** **Create coupon**.\n2. Pick the **Type** and press **Save**.'
+        );
+      },
+    };
+    const out = await run(ai, 'How do I add a discount coupon?');
+    expect(sent).toHaveLength(1);
+    expect(out).not.toContain('**');
+    expect(out).toContain('Open Coupons Create coupon.');
+  });
+
+  it('markup the panel cannot render is removed: bold, backticks, headings; the words stay', async () => {
+    const { plainAnswer } = await import('@api/smart-layer/ai-guard');
+    expect(plainAnswer('## Steps\n**Open** `Settings` then __Domain__.')).toBe(
+      'Steps\nOpen Settings then Domain.'
+    );
+    expect(plainAnswer('a ** b')).toBe('a  b'); // a stray marker never survives either
+  });
+
+  it('a quoted example value keeps its words: the engine\'s quoted-label rail no longer leaves "reachable at ." behind (live: the domain answer)', async () => {
+    const { plainAnswer } = await import('@api/smart-layer/ai-guard');
+    const { renderReply } = await import('@ebda/shared/smart-layer');
+    const reg = { caps: new Map(), byAppPath: () => undefined } as never;
+    const model = 'Your store will be reachable at `"shop.example.com"`. Or at “my-store.com”.';
+    const flat = (t: string) =>
+      renderReply(t, reg, 'en', [])
+        .segments.map(s => ('text' in s ? s.text : ''))
+        .join('');
+    // the defect, on the old path: the rail removes the quoted domain and leaves an empty place
+    expect(flat(model)).not.toContain('shop.example.com');
+    // the fix: the quotes are gone before the rail, the domain stays
+    expect(flat(plainAnswer(model))).toContain('reachable at shop.example.com');
+    expect(flat(plainAnswer(model))).toContain('my-store.com');
+  });
+
+  it('a screen chip outside the cited guide is replaced by the guide\'s own screen (live: "connect a domain" ended on the setup checklist)', async () => {
+    const links = {
+      capsOfHelp: async (ids: string[]) => (ids.includes('custom-domain') ? ['store.domain'] : []),
+    };
+    const out = await run(
+      {
+        run: async () =>
+          textReply(
+            'Open the domain page and add it. [[help:custom-domain]] [[cap:onboarding.setup-guide]]'
+          ),
+      },
+      'how do I connect a domain',
+      links
+    );
+    expect(out).toContain('[[cap:store.domain]]');
+    expect(out).not.toContain('onboarding.setup-guide');
+  });
+
+  it("with no guide cited a chip the engine offered (or a screen tool returned) stays; a tool's screen is not swapped for another; a chip nobody offered becomes the tool's screen, or goes", async () => {
+    const { restrictScreens } = await import('@api/smart-layer/ai-guard');
+    const offered =
+      'q\nScreens you may cite with [[cap:<id>]]:\norder.list-detail: Orders\nproduct.list-search: Products';
+    const inputs = {
+      messages: [
+        { role: 'user', content: offered },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ id: 'c', function: { name: 'get_analytics' } }],
+        },
+        { role: 'tool', content: '{"capabilityId":"shipping.zones-rates","screen":"/s"}' },
+      ],
+    };
+    // offered and no guide: kept as the model wrote it (no tool called is no reason to drop it)
+    expect(await restrictScreens('Open [[cap:order.list-detail]] and pick it.', inputs, {})).toBe(
+      'Open [[cap:order.list-detail]] and pick it.'
+    );
+    expect(await restrictScreens('See [[cap:product.list-search]] here', inputs, {})).toContain(
+      '[[cap:product.list-search]]'
+    );
+    expect(await restrictScreens('a [[cap:shipping.zones-rates]] b', inputs, {})).toContain(
+      'shipping.zones-rates'
+    );
+    // not offered: the sentence keeps its object (the title when known), never a hole
+    expect(await restrictScreens('Open [[cap:unknown.thing]] now', inputs, {})).toBe(
+      'Open [[cap:shipping.zones-rates]] now' // the screen the tool returned
+    );
+    expect(
+      await restrictScreens(
+        'Open [[cap:unknown.thing]] now',
+        { messages: [{ role: 'user', content: 'x' }] },
+        {}
+      )
+    ).toBe('Open now');
+    const titled = { messages: [{ role: 'user', content: offered }] };
+    expect(await restrictScreens('Open [[cap:order.list-detail]] now', titled, {})).toContain(
+      'order.list-detail'
+    );
+  });
+
+  it("the engine's style rewrite coming back empty stays empty, so the engine keeps its good first answer (never the 'could not answer' sentence)", async () => {
+    const { guardAssistantAi } = await import('@api/smart-layer/ai-guard');
+    const ai: AiBinding = { run: async (_m, i) => emptyReply(i.max_tokens as number) };
+    const raw = (await guardAssistantAi(ai, ...quiet, undefined, undefined).run(GLM, {
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: userWith('كام طلب النهارده؟') },
+        { role: 'assistant', content: 'النهارده 11 طلب بإجمالي 43,936 جنيه.' },
+        {
+          role: 'user',
+          content: 'أعد كتابة الرد بالعربي المصري البسيط في جمل كاملة، من غير فصحى رسمية.',
+        },
+      ],
+      tools: [],
+    })) as { choices: Array<{ message: { content: string } }> };
+    expect(raw.choices[0]!.message.content).toBe('');
+  });
+
+  it('a row id the read returned never reaches the merchant', async () => {
+    const id = '0b8a6f0e-4c1d-4e0e-9c3a-5d6f7a8b9c0d';
+    const out = await run(
+      { run: async () => textReply(`Order ORD-1 (${id}) is Confirmed. Id: ${id}.`) },
+      'status of order ORD-1'
+    );
+    expect(out).not.toContain(id);
+    expect(out).toContain('Order ORD-1 is Confirmed.');
+  });
+
+  it("a model that gives nothing twice gets a plain sentence with the guide link in the question's language, never an empty reply", async () => {
+    const mk = (): AiBinding => ({ run: async (_m, i) => emptyReply(i.max_tokens as number) });
+    const ar = await run(mk(), 'ازاي اضيف كوبون خصم؟');
+    expect(ar).toContain('مقدرتش');
+    expect(ar).toContain('[[help:custom-domain]]'); // the guide the engine retrieved for the question
+    const en = await run(mk(), 'How do I add a discount coupon?');
+    expect(en).toContain('I could not write the full answer');
+    expect(en).toContain('[[help:custom-domain]]');
+  });
+
+  it('a retry is not the same request with more room: it tells the model to answer now', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i as Sent);
+        return sent.length === 1 ? emptyReply(1200) : textReply('Open Coupons and press Create.');
+      },
+    };
+    const out = await run(ai, 'How do I add a discount coupon?');
+    expect(out).toBe('Open Coupons and press Create.');
+    expect(JSON.stringify(sent[1]!.messages)).toContain('ANSWER NOW');
+    expect(JSON.stringify(sent[0]!.messages)).not.toContain('ANSWER NOW');
+  });
+
+  it('an answer that fails the language check twice is a plain sentence, not an empty reply', async () => {
+    const ai: AiBinding = {
+      run: async () => textReply('You can add a coupon from the Coupons page and save it.'),
+    };
+    const out = await run(ai, 'ازاي اضيف كوبون خصم؟');
+    expect(out).toContain('مقدرتش');
+    expect(out).not.toContain('Coupons page');
+  });
+});
+
+describe('round 2: the reply language is decided once from the question (Franco product questions, order numbers)', () => {
+  it('Franco questions about price, stock and quantity are Egyptian Arabic (live: a Franco product question was answered in English)', async () => {
+    const { isFranco, questionLocale } = await import('@api/smart-layer/ai-guard');
+    for (const q of [
+      'se3r w el makhzoun bta3 Calm Rings Bracelet',
+      'fadel kam men Echo Earrings',
+      'kam se3r Calm Rings Bracelet w kam fadel menha?',
+      'ezay a3ml kod khasm',
+      'momken te2olly se3r Calm Rings w el kamya',
+    ]) {
+      expect(isFranco(q), q).toBe(true);
+      expect(questionLocale(q, 'en'), q).toBe('ar');
+    }
+  });
+  it('an English question that names an order number or a code stays English', async () => {
+    const { questionLocale } = await import('@api/smart-layer/ai-guard');
+    for (const q of [
+      'status of order ORD-TPOI48-AF32F',
+      'show order ORD-TPOBKP-ESDNA total',
+      'what is the code SUMMER10 worth',
+      'price and stock of Calm Rings Bracelet',
+      'Dahab store sales yesterday',
+    ])
+      expect(questionLocale(q, 'ar'), q).toBe('en');
   });
 });
