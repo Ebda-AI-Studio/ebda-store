@@ -1,51 +1,36 @@
 /* The home, made technical in OUR brand (Rulings AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1, AGENTS-SELLING-POINT-1). Loaded by the home only, so the shared CSS
    budget is untouched. Night ground = `.band-dark` (shared tokens, AA measured on #0A0B0C: --muted #A9B1AF 8.5:1, gold lift #CBA873 9.1:1). One easing (--ease), short
    durations, elements snap into place; CSS only; nothing animates under reduced motion and everything is complete without JavaScript.
-   LOCAL PRIMITIVES to move into ebda-foundation: .hero-night (night hero + one soft brass light), .hero-events (the product's own push notifications around the phone),
+   LOCAL PRIMITIVES still to move into ebda-foundation: .hero-events (the product's own push notifications around the phone),
    .adm (a faithful, static view of an admin screen on a night band). */
 
 /* ---------- hero on night ---------- */
-.hero-night {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  padding-block: clamp(40px, 6vw, 88px) 0;
-  border-bottom: 1px solid var(--line);
-}
-.hero-night .hero-inner {
+.ebda-hero-night .hero-inner {
   padding-bottom: clamp(32px, 4vw, 56px);
   gap: clamp(32px, 4vw, 48px);
 }
-.hero-night h1 {
-  max-width: 18ch;
-  font-size: clamp(2.25rem, 6vw, 3.75rem);
-  line-height: 1.12;
-  letter-spacing: -0.025em;
+/* local: the shared .hero h1 keeps its 20px bottom margin here (the foundation heading has margin 0, which would move the paragraph under it) */
+.ebda-hero-night h1 {
+  margin: 0 0 20px;
 }
-html[lang='ar'] .hero-night h1 {
-  max-width: 17ch;
-  font-size: clamp(2.25rem, 5.4vw, 3.5rem);
-  line-height: 1.3;
-  letter-spacing: 0;
-}
-.hero-night .facts dt {
+.ebda-hero-night .facts dt {
   white-space: nowrap;
 }
 @media (max-width: 899px) {
-  .hero-night .facts dt {
+  .ebda-hero-night .facts dt {
     font-size: 1.25rem;
   }
 }
-.hero-night .hero-sub {
+.ebda-hero-night .hero-sub {
   max-width: 44ch;
 }
-.hero-night .facts {
+.ebda-hero-night .facts {
   border-top-color: var(--line);
 }
-.hero-night .facts > div + div {
+.ebda-hero-night .facts > div + div {
   border-inline-start-color: var(--line);
 }
-.hero-night .facts > div:first-child dt {
+.ebda-hero-night .facts > div:first-child dt {
   color: var(--accent-text);
 }
 .hero-agent {
@@ -104,14 +89,14 @@ html[lang='ar'] .hero-night h1 {
 }
 
 /* the phone, lit by one very soft brass light (no ring, no neon, no blue, no particles) */
-.hero-night .hero-visual {
+.ebda-hero-night .hero-visual {
   display: grid;
   position: relative;
   place-items: center;
   padding: 0;
   --pw: min(240px, 62vw);
 }
-.hero-night .hero-visual::before {
+.ebda-hero-night .hero-visual::before {
   content: '';
   position: absolute;
   inset: -8% -14%;
@@ -123,7 +108,7 @@ html[lang='ar'] .hero-night h1 {
     transparent 74%
   );
 }
-.hero-night .hero-phone {
+.ebda-hero-night .hero-phone {
   --w: var(--pw);
 }
 
@@ -169,10 +154,10 @@ html[lang='ar'] .hero-night h1 {
   font-size: var(--text-min);
 }
 @media (min-width: 900px) {
-  .hero-night .hero-inner {
+  .ebda-hero-night .hero-inner {
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   }
-  .hero-night .hero-visual {
+  .ebda-hero-night .hero-visual {
     --pw: min(320px, calc((100svh - 210px) / 2.07));
     min-block-size: 560px;
   }
@@ -357,9 +342,10 @@ html[lang='ar'] .hero-night h1 {
 }
 
 /* ---------- the header over the night hero ----------
+   LOCAL on purpose: foundation's .ebda-header uses the home easing and does not re-point the shared neutrals (--canvas, --fg, ...) the way this header must.
    Night while it sits over the hero (and without JavaScript, on this page), cream once the hero has scrolled under it (HeroHeaderTone.tsx writes
    data-hero-over="false"). The header and its sub-menu re-point the shared neutrals exactly like `.band-dark`, so every control keeps using --fg / --line. */
-:root:has(.hero-night):not([data-hero-over='false']) .site-header {
+:root:has(.ebda-hero-night):not([data-hero-over='false']) .site-header {
   --canvas: #0a0b0c;
   --panel: #121415;
   --raise: #181b1c;

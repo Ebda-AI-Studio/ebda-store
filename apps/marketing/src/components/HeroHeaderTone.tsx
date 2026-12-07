@@ -9,7 +9,7 @@ import { useEffect } from 'react';
  */
 export function HeroHeaderTone() {
   useEffect(() => {
-    const hero = document.querySelector('main > .hero-night');
+    const hero = document.querySelector('main > .ebda-hero-night');
     const header = document.querySelector('.site-header');
     if (!hero || !header || typeof IntersectionObserver === 'undefined') return;
     const root = document.documentElement;
