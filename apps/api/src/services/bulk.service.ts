@@ -1902,6 +1902,14 @@ export class BulkService {
       for (const r of free) refused.push(`${r.name}: ${PRICE_REQUIRED_MESSAGE.messageEn}`);
       const freeIds = new Set(free.map(r => r.id));
       allowedIds = productIds.filter(id => !freeIds.has(id));
+      // A draft of an import whose prices are not confirmed yet cannot go live (the store database refuses it). Only THAT product
+      // is refused here; the rest of the selection goes through.
+      const heldIds = await BulkService.heldByImportCurrency(storeId, allowedIds);
+      if (heldIds.size > 0) {
+        for (const r of rows.filter(r => heldIds.has(r.id)))
+          refused.push(`${r.name}: its prices came from an import and are not confirmed yet`);
+        allowedIds = allowedIds.filter(id => !heldIds.has(id));
+      }
       if (allowedIds.length === 0) {
         return { updated: 0, failed: productIds.length, errors: refused };
       }
@@ -1922,6 +1930,35 @@ export class BulkService {
       failed: productIds.length - result.count,
       errors: refused,
     };
+  }
+
+  /** The same rule as the store database's currency gate (trigger 0012), asked first so one held product never aborts a selection. */
+  private static async heldByImportCurrency(storeId: string, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const db = await storeDb(storeId);
+    const jobs = await db.shopifyImportJob.findMany({
+      where: {
+        storeId,
+        currencyAcknowledged: false,
+        OR: [{ sourceCurrency: null }, { sourceCurrency: { not: 'EGP' } }],
+      },
+      select: { id: true },
+    });
+    if (jobs.length === 0) return new Set();
+    const held = new Set<string>();
+    for (let i = 0; i < ids.length; i += 80) {
+      const items = await db.shopifyImportItem.findMany({
+        where: {
+          storeId,
+          kind: 'product',
+          jobId: { in: jobs.map(j => j.id) },
+          entityId: { in: ids.slice(i, i + 80) },
+        },
+        select: { entityId: true },
+      });
+      for (const it of items) if (it.entityId) held.add(it.entityId);
+    }
+    return held;
   }
 
   // Helper methods

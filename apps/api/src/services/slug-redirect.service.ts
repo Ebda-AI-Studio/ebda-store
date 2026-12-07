@@ -54,6 +54,31 @@ export async function recordSlugRedirect(
 }
 
 /**
+ * Write ONE redirect row and nothing else: no reuse guard, no chain-collapse, no overwrite. For a bulk importer, whose rows must
+ * never change a redirect the merchant already has. Returns false when a row from `oldSlug` or from `newSlug` already exists
+ * (the first is the merchant's, the second would make a two-step loop) and nothing was written.
+ */
+export async function createSlugRedirectIfAbsent(
+  storeId: string,
+  entityType: SlugEntityType,
+  oldSlug: string,
+  newSlug: string
+): Promise<boolean> {
+  if (!oldSlug || !newSlug || oldSlug === newSlug) return false;
+  const db = await slugRedirectDb(storeId);
+  for (const fromSlug of [oldSlug, newSlug]) {
+    const row = await db.slugRedirect.findUnique({
+      where: { storeId_entityType_fromSlug: { storeId, entityType, fromSlug } },
+    });
+    if (row) return false;
+  }
+  await db.slugRedirect.create({
+    data: { storeId, entityType, fromSlug: oldSlug, toSlug: newSlug },
+  });
+  return true;
+}
+
+/**
  * Resolve a (possibly stale) slug to its current one, following the
  * SlugRedirect chain. recordSlugRedirect keeps chains collapsed to a single
  * hop, so the 3-hop cap here is purely a defensive backstop for legacy rows

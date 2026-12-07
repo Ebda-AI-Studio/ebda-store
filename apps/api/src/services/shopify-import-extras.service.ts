@@ -8,7 +8,6 @@
  * Every query carries `storeId` from the caller.
  */
 import { randomUUID } from 'node:crypto';
-import { prisma } from '@ebda/database';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import logger from '../lib/logger';
 import { invalidateStoreProductCaches } from '../lib/public-cache';
@@ -29,11 +28,23 @@ import { AppError } from '../middleware/error-handler';
 import { StorageService } from './storage.service';
 import { BulkService } from './bulk.service';
 import { IMAGE_UPLOAD_MAX_BYTES } from '@ebda/shared';
-import { recordSlugRedirect, resolveSlugRedirect } from './slug-redirect.service';
+import { createSlugRedirectIfAbsent } from './slug-redirect.service';
 import { deleteR2ObjectIfOrphan } from './r2-cleanup.service';
 
 /** Shopify's two built-in collections: not merchant collections, never imported. */
 const SYSTEM_COLLECTIONS = new Set(['frontpage', 'all']);
+/** The pages the storefront shows by itself (default text, footer links, sitemap). An imported page never takes one of these names. */
+const BUILT_IN_PAGE_SLUGS = new Set([
+  'about',
+  'privacy',
+  'terms',
+  'shipping',
+  'returns',
+  'faq',
+  'contact',
+]);
+/** List pages read per source list: a source that ignores ?page= is not read again and again. */
+const MAX_LIST_PAGES = 5;
 const MAX_COLLECTIONS = 100;
 const MAX_PAGES_IMPORTED = 100;
 /** Membership pages read per collection (250 products each): 1,000 products per collection. */
@@ -206,10 +217,8 @@ export async function recordHandleRedirect(
   const from = decodedHandle(handle);
   if (!from || from === slug) return;
   try {
-    // A redirect that already answers this old URL (the merchant renamed something away from that handle) is theirs: kept.
-    const present = await resolveSlugRedirect(storeId, entityType, from);
-    if (present !== null && present !== slug) return;
-    await recordSlugRedirect(prisma as never, storeId, entityType, from, slug);
+    // Only the importer's own row: a redirect the merchant already has (from or to this handle) is never touched.
+    await createSlugRedirectIfAbsent(storeId, entityType, from, slug);
   } catch (err) {
     logger.warn({ err, entityType }, '[shopify-import] redirect row not written');
   }
@@ -222,8 +231,14 @@ async function freeSlug(
   base: string
 ): Promise<{ slug: string; calls: number }> {
   const db = await storeDb(storeId);
+  const max = model === 'storePage' ? 64 : 80;
   for (let n = 0; n <= 100; n++) {
-    const slug = n === 0 ? base : `${base}-${n + 1}`.slice(0, 80);
+    // The base is cut BEFORE the suffix is added, so every n gives a different slug.
+    const suffix = `-${n + 1}`;
+    const slug =
+      n === 0 ? base : `${base.slice(0, max - suffix.length).replace(/-+$/, '')}${suffix}`;
+    // A built-in page name is taken even with no row: a hidden row of that name switches the store's own page off.
+    if (model === 'storePage' && BUILT_IN_PAGE_SLUGS.has(slug)) continue;
     const hit = await (
       db[model] as unknown as { findFirst: (a: unknown) => Promise<unknown> }
     ).findFirst({
@@ -249,6 +264,7 @@ export async function runCollectionsStep(
   cursor: PhaseCursor,
   budget: PhaseBudget
 ): Promise<PhaseStep> {
+  if (cursor.page > MAX_LIST_PAGES) return { kind: 'next', ...NOTHING };
   const list = await fetchCollectionsPage(job.sourceUrl, cursor.page);
   if (!list.ok) {
     if (sourceFailure(list.code) === 'retry' && cursor.pauses < 5)
@@ -282,10 +298,15 @@ export async function runCollectionsStep(
   ).shopifyImportItem.count({ where: { storeId, jobId: job.id, kind: 'collection' } });
   if (done >= MAX_COLLECTIONS) return { kind: 'next', ...NOTHING };
 
-  const r = await importCollection(storeId, job, c, budget);
+  const r = await importCollection(storeId, job, c, budget, cursor.pauses);
   const spent: Spent = { bytes: r.bytes, imageFails: r.imageFails, reqs: r.reqs };
   if (r.outcome === 'retry')
-    return { kind: 'continue', cursor: { pauses: cursor.pauses + 1 }, pauseSec: 30, ...spent };
+    return {
+      kind: 'continue',
+      cursor: { pauses: cursor.pauses + 1 },
+      pauseSec: r.retryAfterSec ?? 30,
+      ...spent,
+    };
   const nextOffset = cursor.offset + 1;
   return {
     kind: 'continue',
@@ -308,8 +329,9 @@ async function importCollection(
     image?: { src: string } | null;
     products_count?: number;
   },
-  budget: PhaseBudget
-): Promise<{ outcome: 'ok' | 'retry' } & Spent> {
+  budget: PhaseBudget,
+  pauses: number
+): Promise<{ outcome: 'ok' | 'retry'; retryAfterSec?: number } & Spent> {
   const spent: Spent = { bytes: 0, imageFails: 0, reqs: REQS_PER_ENTITY };
   const base = { kind: 'collection' as const, sourceId: c.id, handle: c.handle, title: c.title };
   const own = await findClaim(storeId, job.id, 'collection', c.id);
@@ -325,12 +347,20 @@ async function importCollection(
 
   // Membership is read BEFORE anything is written: a rate limit here leaves nothing half made.
   const sourceIds: string[] = [];
+  let partial = false;
   for (let page = 1; page <= MEMBERSHIP_PAGES; page++) {
     spent.reqs += REQS_PER_MEMBERSHIP_PAGE;
     const r = await fetchCollectionProductsPage(job.sourceUrl, decodedHandle(c.handle), page);
     if (!r.ok) {
-      if (sourceFailure(r.code) === 'retry') return { outcome: 'retry', ...spent };
-      break; // partial membership is better than none: the collection is still created
+      // a source that keeps answering "slow down" is waited for five times, then the membership read so far is used
+      if (sourceFailure(r.code) === 'retry' && pauses < 5)
+        return {
+          outcome: 'retry',
+          ...(r.retryAfterSec !== undefined ? { retryAfterSec: r.retryAfterSec } : {}),
+          ...spent,
+        };
+      partial = true;
+      break; // partial membership is better than none: the collection is still created, marked, and left hidden by publish
     }
     if (r.data.rawCount === 0) break;
     for (const p of r.data.items) sourceIds.push(p.id);
@@ -338,6 +368,22 @@ async function importCollection(
 
   const db = await storeDb(storeId);
   const w = await storeWriter(storeId);
+  // A collection an EARLIER import of this shop already made (and that still exists) is not made again: this import's products
+  // are added to it, nothing else about it changes, and this job records it as skipped (so a publish never touches it).
+  if (!own) {
+    const earlier = await earlierEntity(storeId, job, 'collection', c.id);
+    if (earlier) {
+      spent.reqs += REQS_PER_MEMBERSHIP_GROUP;
+      const have = await db.productCategory.count({ where: { categoryId: earlier } });
+      await addMembership(storeId, job, earlier, sourceIds, have, spent);
+      await writeFinal(storeId, job, {
+        ...base,
+        status: 'skipped',
+        reasonCode: 'ALREADY_IMPORTED',
+      });
+      return { outcome: 'ok', ...spent };
+    }
+  }
   // A step that died after its claim: when the category already exists it is ADOPTED as it is (it may carry the merchant's edits),
   // never deleted and never rewritten. Only a claim whose category was never made is redone.
   const found =
@@ -398,10 +444,10 @@ async function importCollection(
       }
     }
 
-    const free = await freeSlug(storeId, 'category', categorySlugForHandle(c.handle, c.id));
-    slug = free.slug;
-    spent.reqs += free.calls;
     try {
+      const free = await freeSlug(storeId, 'category', categorySlugForHandle(c.handle, c.id));
+      slug = free.slug;
+      spent.reqs += free.calls;
       await w.category.create({
         data: {
           id: categoryId,
@@ -416,6 +462,7 @@ async function importCollection(
       });
     } catch (err) {
       logger.error({ err, sourceId: c.id }, '[shopify-import] category create failed');
+      spent.reqs += 101; // the worst the slug search can have cost
       // The insert may have committed with the reply lost: then the category (and its picture) exists and is KEPT, marked
       // incomplete. Only when it is surely not there are the files dropped and the claim failed. When in doubt, keep.
       const exists = await categoryExists(storeId, categoryId);
@@ -440,7 +487,33 @@ async function importCollection(
   }
 
   // Membership: only products THIS import created (earlier runs' products keep the links they got then). Additive only.
-  let position = 0;
+  await addMembership(storeId, job, categoryId, sourceIds, 0, spent);
+
+  spent.reqs += REQS_PER_REDIRECT;
+  await recordHandleRedirect(storeId, 'CATEGORY', c.handle, slug);
+  // A category a dead step left is ADOPTED, not made by this step: it may carry the merchant's edits, so it is marked and the
+  // publish leaves it for the merchant. A category this step made whole is complete.
+  await updateClaim(storeId, job.id, 'collection', c.id, {
+    status: 'created',
+    entityId: categoryId,
+    r2Keys: keys,
+    ...(found || partial ? { flags: [INCOMPLETE] } : {}),
+  });
+  return { outcome: 'ok', ...spent };
+}
+
+/** Link this job's created products (by source id) to a category. Additive; a link that exists stays. */
+async function addMembership(
+  storeId: string,
+  job: PhaseJob,
+  categoryId: string,
+  sourceIds: string[],
+  startPosition: number,
+  spent: Spent
+) {
+  const db = await storeDb(storeId);
+  const w = await storeWriter(storeId);
+  let position = startPosition;
   for (const group of chunks(sourceIds)) {
     const rows = await db.shopifyImportItem.findMany({
       where: {
@@ -460,18 +533,43 @@ async function importCollection(
     });
     if (data.length) await w.productCategory.createMany({ data, skipDuplicates: true });
   }
+}
 
-  spent.reqs += REQS_PER_REDIRECT;
-  await recordHandleRedirect(storeId, 'CATEGORY', c.handle, slug);
-  // A category a dead step left is ADOPTED, not made by this step: it may carry the merchant's edits, so it is marked and the
-  // publish leaves it for the merchant. A category this step made whole is complete.
-  await updateClaim(storeId, job.id, 'collection', c.id, {
-    status: 'created',
-    entityId: categoryId,
-    r2Keys: keys,
-    ...(found ? { flags: [INCOMPLETE] } : {}),
+/** The entity an EARLIER job of the same shop made for this source item, when it still exists (else null). */
+async function earlierEntity(
+  storeId: string,
+  job: PhaseJob,
+  kind: 'collection' | 'page',
+  sourceId: string
+): Promise<string | null> {
+  const db = await storeDb(storeId);
+  const rows = await db.shopifyImportItem.findMany({
+    where: {
+      storeId,
+      sourceShopId: job.sourceShopId,
+      kind,
+      sourceId,
+      status: 'created',
+      jobId: { not: job.id },
+    },
+    select: { entityId: true },
+    take: 5,
   });
-  return { outcome: 'ok', ...spent };
+  for (const r of rows) {
+    if (!r.entityId) continue;
+    const there =
+      kind === 'collection'
+        ? await db.category.findFirst({
+            where: { id: r.entityId, storeId, deletedAt: null },
+            select: { id: true },
+          })
+        : await db.storePage.findFirst({
+            where: { id: r.entityId, storeId },
+            select: { id: true },
+          });
+    if (there) return r.entityId;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -484,6 +582,7 @@ export async function runPagesStep(
   cursor: PhaseCursor,
   _budget: PhaseBudget
 ): Promise<PhaseStep> {
+  if (cursor.page > MAX_LIST_PAGES) return { kind: 'next', ...NOTHING };
   const list = await fetchPagesPage(job.sourceUrl, cursor.page);
   if (!list.ok) {
     if (sourceFailure(list.code) === 'retry' && cursor.pauses < 5)
@@ -538,6 +637,11 @@ async function importPage(
   const own = await findClaim(storeId, job.id, 'page', p.id);
   if (own && own.status !== 'pending') return reqs;
   const w = await storeWriter(storeId);
+  // A page an EARLIER import of this shop already made (and that still exists) is not made again.
+  if (!own && (await earlierEntity(storeId, job, 'page', p.id))) {
+    await writeFinal(storeId, job, { ...base, status: 'skipped', reasonCode: 'ALREADY_IMPORTED' });
+    return reqs + REQS_PER_ENTITY;
+  }
   // A claim whose page already exists: adopted as it is (never deleted or rewritten, it may be edited by now).
   const found =
     own?.entityId &&
@@ -584,10 +688,11 @@ async function importPage(
       throw err;
     }
   }
-  const free = await freeSlug(storeId, 'storePage', pageSlugForHandle(p.handle, p.id));
-  const slug = free.slug;
-  reqs += free.calls;
+  let slug = '';
   try {
+    const free = await freeSlug(storeId, 'storePage', pageSlugForHandle(p.handle, p.id));
+    slug = free.slug;
+    reqs += free.calls;
     await w.storePage.create({
       data: {
         id: pageId,
@@ -601,6 +706,7 @@ async function importPage(
     });
   } catch (err) {
     logger.error({ err, sourceId: p.id }, '[shopify-import] page create failed');
+    if (!slug) reqs += 101; // the slug search itself failed: the worst it can have cost
     // the insert may have committed with the reply lost: a page that is there (or may be) is kept and marked, never failed
     if ((await pageExists(storeId, pageId)) === 'no')
       await updateClaim(storeId, job.id, 'page', p.id, {
@@ -686,11 +792,12 @@ async function createdEntities(
     await storeDb(storeId)
   ).shopifyImportItem.findMany({
     where: { storeId, jobId, kind, status: 'created' },
-    select: { entityId: true, r2Keys: true, flags: true },
+    select: { id: true, entityId: true, r2Keys: true, flags: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: 5000,
   });
   return rows.filter(r => r.entityId) as Array<{
+    id: string;
     entityId: string;
     r2Keys: unknown;
     flags: unknown;
@@ -721,6 +828,28 @@ interface PublishResult {
 const INCOMPLETE_FLAGS = ['INCOMPLETE_IMPORT', 'KEPT_CHANGED'];
 const isIncomplete = (flags: unknown) =>
   Array.isArray(flags) && flags.some(f => INCOMPLETE_FLAGS.includes(String(f)));
+/** Put on an item once a publish made it visible: a later publish never makes it visible again (what the merchant hid since stays hidden). */
+const PUBLISHED = 'PUBLISHED';
+const isPublishedBefore = (flags: unknown) => Array.isArray(flags) && flags.includes(PUBLISHED);
+
+/** Mark items as published: one write per distinct flag set (nearly always one: the empty set). */
+async function markPublished(storeId: string, items: Array<{ id: string; flags: unknown }>) {
+  const w = await storeWriter(storeId);
+  const bySet = new Map<string, { flags: unknown[]; ids: string[] }>();
+  for (const it of items) {
+    const flags = Array.isArray(it.flags) ? it.flags : [];
+    const key = JSON.stringify(flags);
+    const g = bySet.get(key) ?? { flags, ids: [] };
+    g.ids.push(it.id);
+    bySet.set(key, g);
+  }
+  for (const g of bySet.values())
+    for (const ids of chunks(g.ids))
+      await w.shopifyImportItem.updateMany({
+        where: { id: { in: ids }, storeId },
+        data: { flags: [...g.flags, PUBLISHED] },
+      });
+}
 
 /**
  * Publish the drafts of one import, a bounded batch per call (call again while `remaining > 0`).
@@ -754,8 +883,9 @@ export async function publishImport(
 
   const db = await storeDb(storeId);
   const allProducts = await createdEntities(storeId, jobId, 'product');
-  const products = allProducts.filter(p => !isIncomplete(p.flags));
-  const incomplete = allProducts.length - products.length;
+  const products = allProducts.filter(p => !isIncomplete(p.flags) && !isPublishedBefore(p.flags));
+  const incomplete = allProducts.filter(p => isIncomplete(p.flags)).length;
+  const itemOf = new Map(products.map(p => [p.entityId, p]));
   const drafts: Array<{ id: string; noStock: boolean }> = [];
   for (const group of chunks(products.map(p => p.entityId))) {
     const rows = await db.product.findMany({
@@ -789,6 +919,15 @@ export async function publishImport(
     const r = await BulkService.bulkUpdateStatus(storeId, group, 'active');
     published += r.updated;
     refused.push(...r.errors);
+    // what is live now was published by this call: it is marked, so a later call (another batch, a pick) never repeats it
+    const live = await db.product.findMany({
+      where: { id: { in: group }, storeId, status: 'active' },
+      select: { id: true },
+    });
+    await markPublished(
+      storeId,
+      live.flatMap(l => itemOf.get(l.id) ?? [])
+    );
   }
   // Refused ones stay drafts and would be offered again: they do not count as "remaining" work.
   const remaining = Math.max(0, drafts.length - batch.length);
@@ -798,8 +937,10 @@ export async function publishImport(
   const w = await storeWriter(storeId);
   const allCollections = await createdEntities(storeId, jobId, 'collection');
   const allPages = await createdEntities(storeId, jobId, 'page');
-  const collections = allCollections.filter(c => !isIncomplete(c.flags));
-  const pages = allPages.filter(c => !isIncomplete(c.flags));
+  const collections = allCollections.filter(
+    c => !isIncomplete(c.flags) && !isPublishedBefore(c.flags)
+  );
+  const pages = allPages.filter(c => !isIncomplete(c.flags) && !isPublishedBefore(c.flags));
   for (const group of chunks(collections.map(c => c.entityId)))
     await w.category.updateMany({
       where: { id: { in: group }, storeId },
@@ -810,6 +951,8 @@ export async function publishImport(
       where: { id: { in: group }, storeId },
       data: { isPublished: true },
     });
+  await markPublished(storeId, collections);
+  await markPublished(storeId, pages);
 
   if (remaining === 0)
     await w.shopifyImportJob.updateMany({
@@ -823,7 +966,7 @@ export async function publishImport(
     refused,
     noStock,
     incomplete,
-    incompleteCollections: allCollections.length - collections.length,
-    incompletePages: allPages.length - pages.length,
+    incompleteCollections: allCollections.filter(c => isIncomplete(c.flags)).length,
+    incompletePages: allPages.filter(c => isIncomplete(c.flags)).length,
   };
 }
