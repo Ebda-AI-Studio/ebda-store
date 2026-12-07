@@ -14,6 +14,7 @@ import { requireFeature } from '../middleware/feature-gate';
 import { tenantContext } from '../middleware/tenant-context';
 import { adminReadLimiter, writeLimiter, shopifyImportStoreLimiter } from '../middleware/security';
 import * as svc from '../services/shopify-import.service';
+import { publishImport } from '../services/shopify-import-extras.service';
 
 const router = Router();
 router.param('storeId', tenantContext);
@@ -39,7 +40,14 @@ const urlBody = z.object({ url: z.string().min(3).max(2048) });
 const startBody = urlBody.extend({
   // The merchant's own confirmation that the store is theirs or they have its owner's permission. Stored with who and when.
   ownershipConfirmed: z.literal(true),
+  include: z
+    .object({ collections: z.boolean().optional(), pages: z.boolean().optional() })
+    .strict()
+    .optional(),
 });
+const publishBody = z
+  .object({ acknowledgeCurrency: z.boolean().optional(), acknowledgeStock: z.boolean().optional() })
+  .strict();
 
 router.post(
   '/:storeId/shopify-import/preview',
@@ -62,6 +70,7 @@ router.post(
     const { jobId } = await svc.startImport(req.params.storeId, req.user?.userId, {
       url: body.url,
       ownershipConfirmed: true,
+      include: body.include,
     });
     res.status(202).json({ success: true, data: { jobId } });
   })
@@ -93,6 +102,7 @@ router.get(
     const q = z
       .object({
         status: z.enum(['created', 'skipped', 'failed']).optional(),
+        kind: z.enum(['product', 'collection', 'page', 'image']).optional(),
         limit: z.coerce.number().int().min(1).max(100).optional(),
         cursor: z.string().uuid().optional(),
       })
@@ -111,6 +121,19 @@ router.post(
   wrap(async (req, res) => {
     await svc.cancelJob(req.params.storeId, req.params.jobId);
     res.json({ success: true });
+  })
+);
+
+router.post(
+  '/:storeId/shopify-import/:jobId/publish',
+  ...admin,
+  writeLimiter,
+  wrap(async (req, res) => {
+    const body = publishBody.parse(req.body ?? {});
+    res.json({
+      success: true,
+      data: await publishImport(req.params.storeId, req.params.jobId, body),
+    });
   })
 );
 

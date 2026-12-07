@@ -25,6 +25,14 @@ import {
   runImportChunk,
   startImport,
 } from '../src/services/shopify-import.service';
+import {
+  WORST_EXTRA_STEP_REQS,
+  publishImport,
+} from '../src/services/shopify-import-extras.service';
+import { ProductService } from '../src/services/product.service';
+import { BulkService } from '../src/services/bulk.service';
+import { PagesService } from '../src/services/pages.service';
+import { resolveSlugRedirect } from '../src/services/slug-redirect.service';
 
 // Shopify cloner on REAL workerd: the real StoreDO (SQLite, migrations 0001 + 0010), D1 platform directory, the real
 // StorageService / S3 client, and an R2 bucket behind the S3 endpoint. The only fakes are the two outside parties: the
@@ -68,6 +76,14 @@ interface Shop {
   images: Record<string, 'html' | 404 | 'svg' | 'big' | 'stall' | 'reset'>;
   /** the Nth request to products.json page P answers 429 with this Retry-After, once */
   rateLimit?: { page: number; retryAfter: number };
+  /** /collections.json (first page) and the products of each collection by handle */
+  collections?: unknown[];
+  collectionProducts?: Record<string, unknown[]>;
+  /** /pages.json; undefined = the shop does not expose it (404) */
+  pagesList?: unknown[];
+  /** every membership read answers 429 (with this Retry-After); the pages list ignores ?page= */
+  membership429?: number;
+  pagesIgnorePage?: boolean;
 }
 const sent: unknown[] = [];
 const calls = {
@@ -118,6 +134,26 @@ async function route(req: Request): Promise<Response> {
           return json({}, 429, { 'retry-after': String(shop.rateLimit.retryAfter) });
         }
         return json({ products: shop.pages[page] ?? [] });
+      }
+      if (u.pathname === '/collections.json') {
+        const page = Number(u.searchParams.get('page'));
+        return json({ collections: page === 1 ? (shop.collections ?? []) : [] });
+      }
+      const member = /^\/collections\/([^/]+)\/products\.json$/.exec(u.pathname);
+      if (member) {
+        if (shop.membership429 !== undefined)
+          return json({}, 429, { 'retry-after': String(shop.membership429) });
+        const page = Number(u.searchParams.get('page'));
+        return json({
+          products:
+            page === 1 ? (shop.collectionProducts?.[decodeURIComponent(member[1])] ?? []) : [],
+        });
+      }
+      if (u.pathname === '/pages.json') {
+        if (!shop.pagesList)
+          return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+        const page = Number(u.searchParams.get('page'));
+        return json({ pages: page === 1 || shop.pagesIgnorePage ? shop.pagesList : [] });
       }
       return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
     }
@@ -237,10 +273,15 @@ async function liveStore(id: string, plan = 'enterprise') {
     );
   });
 }
-const start = (store: string, url = 'https://fake-shop.example') =>
+const start = (
+  store: string,
+  url = 'https://fake-shop.example',
+  include?: { collections?: boolean; pages?: boolean }
+) =>
   inStore(
     store,
-    async () => (await startImport(store, 'user-1', { url, ownershipConfirmed: true })).jobId
+    async () =>
+      (await startImport(store, 'user-1', { url, ownershipConfirmed: true, include })).jobId
   );
 async function runAll(store: string, jobId: string, max = 60) {
   for (let i = 0; i < max; i++) {
@@ -525,7 +566,8 @@ describe('a whole import on workerd (real StoreDO + D1 + R2 behind the S3 client
         ],
       },
     });
-    const jobId = await start(S_BIG);
+    // products only: this test pins the products' own bounded work (collections and pages have their own tests)
+    const jobId = await start(S_BIG, undefined, { collections: false, pages: false });
     const before = calls.shop.length + calls.image.length + calls.s3.length;
     await runAll(S_BIG, jobId);
     expect(await one(S_BIG, 'SELECT COUNT(*) n FROM product_variants')).toBe(100);
@@ -534,6 +576,485 @@ describe('a whole import on workerd (real StoreDO + D1 + R2 behind the S3 client
     expect(calls.shop.length + calls.image.length + calls.s3.length - before).toBeLessThanOrEqual(
       1 + 30 + 30 + 2
     );
+  });
+});
+
+// ---- PR 3: collections, pages, publish, currency gate, redirect rows --------------------------------------------------------------------
+const S_C1 = '5a000000-0000-4000-8000-0000000000c2';
+const S_C2 = '5a000000-0000-4000-8000-0000000000c3';
+const S_C3 = '5a000000-0000-4000-8000-0000000000c4';
+const S_C4 = '5a000000-0000-4000-8000-0000000000c5';
+const S_C5 = '5a000000-0000-4000-8000-0000000000c6';
+const S_C6 = '5a000000-0000-4000-8000-0000000000c7';
+const S_C7 = '5a000000-0000-4000-8000-0000000000c8';
+const S_C8 = '5a000000-0000-4000-8000-0000000000c9';
+const S_C9 = '5a000000-0000-4000-8000-0000000000ca';
+/** A database fault at the exact point where a collection's claim would be marked made: the category exists, its claim says pending. */
+const armCollectionCrash = async (S: string) => {
+  await sql(S, 'CREATE TABLE IF NOT EXISTS crash_flag (armed INTEGER)');
+  await sql(S, 'DELETE FROM crash_flag');
+  await sql(S, 'INSERT INTO crash_flag VALUES (1)');
+  await sql(
+    S,
+    `CREATE TRIGGER IF NOT EXISTS crash_coll BEFORE UPDATE ON shopify_import_items
+     WHEN NEW.kind = 'collection' AND NEW.status = 'created' AND (SELECT armed FROM crash_flag) = 1
+     BEGIN SELECT RAISE(ABORT, 'injected crash'); END`
+  );
+};
+const ARABIC_COLLECTION = 'مجموعة-الشتاء';
+const ARABIC_PAGE = 'من-نحن';
+
+const coll = (id: number, handle: string, over: Record<string, unknown> = {}) => ({
+  id,
+  title: `Collection ${handle}`,
+  handle,
+  description: 'A shelf',
+  image: { src: `https://cdn.fake-shop.example/c${id}.png` },
+  products_count: 2,
+  ...over,
+});
+const fullShop = (over: Partial<Shop> = {}) =>
+  newShop({
+    pages: { 1: [flat(1), flat(2), product(3), product(4)] },
+    collections: [
+      coll(1, 'frontpage'),
+      coll(2, 'all'),
+      coll(3, 'tops'),
+      coll(4, encodeURIComponent(ARABIC_COLLECTION)),
+      coll(5, 'empty', { products_count: 0 }),
+    ],
+    collectionProducts: {
+      tops: [flat(1), flat(2), product(3)],
+      [ARABIC_COLLECTION]: [product(3), product(4)],
+    },
+    pagesList: [
+      {
+        id: 11,
+        title: 'About us',
+        handle: 'about-us',
+        body_html: '<p>We sell things.</p><ul><li>One</li><li>Two</li></ul><script>x()</script>',
+      },
+      { id: 12, title: 'من نحن', handle: encodeURIComponent(ARABIC_PAGE), body_html: '<p>نص</p>' },
+      { id: 13, title: 'Blank', handle: 'blank', body_html: '' },
+    ],
+    ...over,
+  });
+const redirects = async (store: string, type: string) =>
+  (
+    await e.PLATFORM_DB.prepare(
+      'SELECT "fromSlug" f, "toSlug" t FROM "SlugRedirect" WHERE "storeId" = ?1 AND "entityType" = ?2'
+    )
+      .bind(store, type)
+      .all<{ f: string; t: string }>()
+  ).results;
+
+describe('collections, pages, publish and the currency gate on workerd', () => {
+  it('collections become categories with membership (system and empty ones skipped), pages become hidden StorePages, old handles get redirect rows', async () => {
+    await liveStore(S_C1);
+    shop = fullShop();
+    const jobId = await start(S_C1);
+    await runAll(S_C1, jobId);
+    expect(await inStore(S_C1, () => getJob(S_C1, jobId))).toMatchObject({ status: 'review' });
+    const cats = await sql<{ slug: string; is_active: number; image: string | null; name: string }>(
+      S_C1,
+      'SELECT slug, is_active, image, name FROM categories ORDER BY slug'
+    );
+    expect(cats.map(c => c.slug).sort()).toEqual(['tops', ARABIC_COLLECTION].sort());
+    expect(cats.every(c => c.is_active === 0)).toBe(true);
+    expect(cats.every(c => c.image && !c.image.includes('fake-shop'))).toBe(true);
+    // membership: tops has 3 of our products, the Arabic one 2; a product can sit in two
+    expect(
+      await one(
+        S_C1,
+        "SELECT COUNT(*) n FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.slug = 'tops'"
+      )
+    ).toBe(3);
+    expect(
+      await one(
+        S_C1,
+        `SELECT COUNT(*) n FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.slug = '${ARABIC_COLLECTION}'`
+      )
+    ).toBe(2);
+    const reasons = await sql<{ source_handle: string; reason_code: string }>(
+      S_C1,
+      "SELECT source_handle, reason_code FROM shopify_import_items WHERE kind = 'collection' AND status = 'skipped' ORDER BY source_id"
+    );
+    expect(reasons.map(r => r.reason_code)).toEqual([
+      'SYSTEM_COLLECTION',
+      'SYSTEM_COLLECTION',
+      'COLLECTION_EMPTY',
+    ]);
+    // pages: hidden, ASCII slug, the Arabic handle falls back to page-<id> with a redirect row; an empty page is skipped
+    const pages = await sql<{ slug: string; is_published: number; content_blocks: string }>(
+      S_C1,
+      'SELECT slug, is_published, content_blocks FROM store_pages ORDER BY slug'
+    );
+    expect(pages.map(p => p.slug)).toEqual(['about-us', 'page-12']);
+    expect(pages.every(p => p.is_published === 0)).toBe(true);
+    expect(pages[0].content_blocks).not.toContain('script');
+    expect(JSON.parse(pages[0].content_blocks)).toEqual([
+      { type: 'paragraph', text: 'We sell things.' },
+      { type: 'bullets', items: ['One', 'Two'] },
+    ]);
+    expect(await redirects(S_C1, 'PAGE')).toEqual([{ f: ARABIC_PAGE, t: 'page-12' }]);
+    expect(
+      await one(
+        S_C1,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'page' AND reason_code = 'PAGE_EMPTY'"
+      )
+    ).toBe(1);
+  });
+
+  it('a crash after the category claim leaves one category after the retry', async () => {
+    await liveStore(S_C4);
+    shop = fullShop();
+    const jobId = await start(S_C4);
+    await sql(S_C4, 'CREATE TABLE crash_flag (armed INTEGER)');
+    await sql(S_C4, 'INSERT INTO crash_flag VALUES (1)');
+    await sql(
+      S_C4,
+      `CREATE TRIGGER crash_on_collection_done BEFORE UPDATE ON shopify_import_items
+       WHEN NEW.kind = 'collection' AND NEW.status = 'created' AND (SELECT armed FROM crash_flag) = 1
+       BEGIN SELECT RAISE(ABORT, 'injected crash'); END`
+    );
+    let crashed = false;
+    for (let i = 0; i < 40 && !crashed; i++) {
+      try {
+        const r = await inStore(S_C4, () => runImportChunk(S_C4, jobId));
+        if (r.done) break;
+      } catch (err) {
+        crashed = /injected crash/.test(String(err));
+        if (!crashed) throw err;
+      }
+    }
+    expect(crashed).toBe(true);
+    expect(await one(S_C4, 'SELECT COUNT(*) n FROM categories')).toBe(1); // the category exists, its row does not say so
+    await sql(S_C4, 'UPDATE crash_flag SET armed = 0');
+    await runAll(S_C4, jobId);
+    expect(await one(S_C4, 'SELECT COUNT(*) n FROM categories')).toBe(2); // tops + the Arabic one, NOT 3
+    expect(
+      await one(
+        S_C4,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'collection' AND status = 'pending'"
+      )
+    ).toBe(0);
+  });
+
+  it('publish: a non-EGP import needs the currency confirmation; no stock needs its own; zero prices stay drafts; stock stays tracked (sold out until entered)', async () => {
+    await liveStore(S_C2);
+    shop = fullShop({
+      meta: { ...META, currency: 'USD' },
+      pages: {
+        1: [
+          flat(1),
+          product(3),
+          flat(9, {
+            variants: [
+              { id: 90, option1: 'Default Title', sku: 'FREE', price: '0.00', available: true },
+            ],
+          }),
+        ],
+      },
+    });
+    const jobId = await start(S_C2);
+    await runAll(S_C2, jobId);
+    const publish = (o: object) => inStore(S_C2, () => publishImport(S_C2, jobId, o));
+    await expect(publish({})).rejects.toMatchObject({ code: 'CURRENCY_NOT_ACKNOWLEDGED' });
+    await expect(publish({ acknowledgeCurrency: true })).rejects.toMatchObject({
+      code: 'STOCK_NOT_ENTERED',
+      details: { count: 3 },
+    });
+    expect(await one(S_C2, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(0);
+    // what a shopper sees for an import whose stock was never entered: tracked and zero = sold out, never unlimited
+    expect(
+      await one(
+        S_C2,
+        'SELECT COUNT(*) n FROM products WHERE track_inventory = 1 AND inventory = 0 AND allow_backorder = 0'
+      )
+    ).toBe(3);
+    const r = await publish({ acknowledgeCurrency: true, acknowledgeStock: true });
+    expect(r).toMatchObject({ published: 2, remaining: 0, noStock: 3 });
+    expect(r.refused.join(' ')).toMatch(/Item 9/);
+    expect(await one(S_C2, "SELECT COUNT(*) n FROM products WHERE status = 'draft'")).toBe(1); // the zero-price one
+    expect(await one(S_C2, 'SELECT COUNT(*) n FROM categories WHERE is_active = 1')).toBe(2);
+    expect(await one(S_C2, 'SELECT COUNT(*) n FROM store_pages WHERE is_published = 1')).toBe(2);
+    expect(await inStore(S_C2, () => getJob(S_C2, jobId))).toMatchObject({
+      currencyAcknowledged: true,
+    });
+  });
+
+  it('a USD import cannot go live by ANY path before the merchant confirms the prices; an EGP import is not held back', async () => {
+    await liveStore(S_C3);
+    shop = fullShop({ meta: { ...META, currency: 'USD' } });
+    const jobId = await start(S_C3);
+    await runAll(S_C3, jobId);
+    const [p] = await sql<{ id: string }>(S_C3, "SELECT id FROM products WHERE name = 'Item 1'");
+    // raw write and the normal product update: the database refuses them; the bulk change refuses the product itself
+    await expect(
+      sql(S_C3, "UPDATE products SET status = 'active' WHERE id = ?", p.id)
+    ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
+    await expect(
+      inStore(S_C3, () => ProductService.update(S_C3, p.id, { status: 'active' } as never))
+    ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
+    // the bulk change refuses that product by name and writes nothing (it does not abort a whole selection: see M3)
+    expect(
+      await inStore(S_C3, () => BulkService.bulkUpdateStatus(S_C3, [p.id], 'active'))
+    ).toMatchObject({ updated: 0, failed: 1 });
+    expect(await one(S_C3, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(0);
+    // a product the merchant made themselves is never held back by an import it has nothing to do with
+    await sql(
+      S_C3,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('mine', ?, 'Mine', 'mine', 1000, 1, 'draft')`,
+      S_C3
+    );
+    await sql(S_C3, "UPDATE products SET status = 'active' WHERE id = 'mine'");
+    // after the confirmation (publish sets it) the same write works
+    await inStore(S_C3, () =>
+      publishImport(S_C3, jobId, { acknowledgeCurrency: true, acknowledgeStock: true })
+    );
+    expect(await one(S_C3, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(5);
+
+    // EGP: not held back, and a draft is only ever published by the merchant's own action
+    await liveStore(S_C5);
+    shop = fullShop();
+    const egp = await start(S_C5);
+    await runAll(S_C5, egp);
+    expect(await one(S_C5, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(0);
+    await sql(S_C5, "UPDATE products SET status = 'active' WHERE name = 'Item 1'");
+    expect(await one(S_C5, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(1);
+  });
+
+  it('a stopped or cancelled USD import can still be confirmed and published (its drafts are not stuck)', async () => {
+    await liveStore(S_C6);
+    shop = fullShop({ meta: { ...META, currency: 'USD' } });
+    const jobId = await start(S_C6);
+    await inStore(S_C6, () => cancelJob(S_C6, jobId));
+    await sql(
+      S_C6,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('d1', ?, 'Half', 'half', 1000, 5, 'draft')`,
+      S_C6
+    );
+    await sql(
+      S_C6,
+      `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, entity_id, r2_keys, flags) VALUES ('i1', ?, ?, '424242', 'product', '1', 'created', 'd1', '[]', '[]')`,
+      jobId,
+      S_C6
+    );
+    // a draft the importer KEPT after a dead step may be incomplete: it is never published by the import's publish
+    await sql(
+      S_C6,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('d2', ?, 'Kept', 'kept', 1000, 5, 'draft')`,
+      S_C6
+    );
+    await sql(
+      S_C6,
+      `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, entity_id, r2_keys, flags) VALUES ('i2', ?, ?, '424242', 'product', '2', 'created', 'd2', '[]', '["KEPT_CHANGED"]')`,
+      jobId,
+      S_C6
+    );
+    await expect(
+      inStore(S_C6, () => publishImport(S_C6, jobId, { acknowledgeStock: true }))
+    ).rejects.toMatchObject({ code: 'CURRENCY_NOT_ACKNOWLEDGED' });
+    const r = await inStore(S_C6, () =>
+      publishImport(S_C6, jobId, { acknowledgeCurrency: true, acknowledgeStock: true })
+    );
+    expect(r).toMatchObject({ published: 1, incomplete: 1 });
+    expect(
+      await one(S_C6, "SELECT COUNT(*) n FROM products WHERE id = 'd2' AND status = 'draft'")
+    ).toBe(1);
+  });
+
+  it('a retry adopts a category the merchant already edited: never deleted, never rewritten; a cancelled job keeps it too', async () => {
+    await liveStore(S_C7);
+    shop = fullShop();
+    const jobId = await start(S_C7);
+    await armCollectionCrash(S_C7);
+    let crashed = false;
+    for (let i = 0; i < 40 && !crashed; i++) {
+      try {
+        const r = await inStore(S_C7, () => runImportChunk(S_C7, jobId));
+        if (r.done) break;
+      } catch (err) {
+        crashed = /injected crash/.test(String(err));
+        if (!crashed) throw err;
+      }
+    }
+    expect(crashed).toBe(true);
+    // the category exists but its claim still says pending; the merchant renames it and switches it on
+    await sql(
+      S_C7,
+      "UPDATE categories SET name = 'My own name', description = 'mine', is_active = 1 WHERE slug IN ('tops', ?)",
+      ARABIC_COLLECTION
+    );
+    await disarm(S_C7);
+    await runAll(S_C7, jobId);
+    expect(await one(S_C7, 'SELECT COUNT(*) n FROM categories')).toBe(2);
+    expect(
+      await one(
+        S_C7,
+        "SELECT COUNT(*) n FROM categories WHERE name = 'My own name' AND description = 'mine' AND is_active = 1"
+      )
+    ).toBe(1);
+    expect(
+      await one(S_C7, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+
+    // a cancel after a crash settles the claim the same way: the category exists, it is kept and counted
+    await liveStore(S_C8);
+    shop = fullShop();
+    const j2 = await start(S_C8);
+    await armCollectionCrash(S_C8);
+    let c2 = false;
+    for (let i = 0; i < 40 && !c2; i++) {
+      try {
+        const r = await inStore(S_C8, () => runImportChunk(S_C8, j2));
+        if (r.done) break;
+      } catch (err) {
+        c2 = /injected crash/.test(String(err));
+        if (!c2) throw err;
+      }
+    }
+    expect(c2).toBe(true);
+    await sql(S_C8, "UPDATE categories SET name = 'Kept by me'");
+    await disarm(S_C8);
+    await inStore(S_C8, () => cancelJob(S_C8, j2));
+    await inStore(S_C8, () => runImportChunk(S_C8, j2)); // the cancelled job settles what its last step half made
+    expect(
+      await one(S_C8, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+    expect(await one(S_C8, "SELECT COUNT(*) n FROM categories WHERE name = 'Kept by me'")).toBe(1);
+    expect(
+      await one(
+        S_C8,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'collection' AND status = 'created'"
+      )
+    ).toBe(1);
+  });
+
+  it('the run-wide budgets go on across phases: steps, calls and bytes (collection pictures included) are not reset', async () => {
+    await liveStore(S_C9);
+    shop = fullShop();
+    const jobId = await start(S_C9);
+    let reqsInExtras = 0;
+    let calls = 0;
+    for (let i = 0; i < 60; i++) {
+      const [row] = await sql<{ cursor: string }>(S_C9, 'SELECT cursor FROM shopify_import_jobs');
+      const phase = JSON.parse(row.cursor).phase;
+      const r = await inStore(S_C9, () => runImportChunk(S_C9, jobId));
+      calls++;
+      if (phase !== 'products' && !r.done)
+        reqsInExtras += (r as { requests?: number }).requests ?? 0;
+      if (r.done) break;
+    }
+    const [row] = await sql<{ cursor: string }>(S_C9, 'SELECT cursor FROM shopify_import_jobs');
+    const cur = JSON.parse(row.cursor);
+    const images = (await one(S_C9, 'SELECT COUNT(*) n FROM product_images')) + 2; // + the two collection pictures
+    expect(cur.steps).toBe(calls - 1); // the step that finishes the job does not write the cursor again
+    expect(cur.bytes).toBe(PNG.length * images);
+    // the collections and pages steps report what they cost (the hand-over to a fresh instance reads it)
+    expect(reqsInExtras).toBeGreaterThan(0);
+    expect(cur.reqs).toBeGreaterThan(reqsInExtras);
+  });
+
+  it('a store that closes while collections are being imported stops the run before the next write', async () => {
+    const S = U(70);
+    await liveStore(S);
+    shop = fullShop();
+    const jobId = await start(S);
+    for (let i = 0; i < 60; i++) {
+      const [row] = await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs');
+      if (JSON.parse(row.cursor).phase === 'collections') break;
+      await inStore(S, () => runImportChunk(S, jobId));
+    }
+    await e.PLATFORM_DB.prepare("UPDATE stores SET status = 'suspended' WHERE id = ?1")
+      .bind(S)
+      .run();
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories')).toBe(0);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({
+      status: 'failed',
+      errorCode: 'STORE_NOT_ACTIVE',
+    });
+  });
+
+  it('old-URL rows: a redirect the merchant already has is never overwritten; a draft removed for a failed variant step leaves no redirect', async () => {
+    const S = U(71);
+    await liveStore(S);
+    await e.PLATFORM_DB.prepare(
+      `INSERT INTO "SlugRedirect" (id, "storeId", "entityType", "fromSlug", "toSlug") VALUES ('sr-mine', ?1, 'PRODUCT', 'old-1', 'renamed-by-merchant')`
+    )
+      .bind(S)
+      .run();
+    // the merchant already has products on the handles of imported items 1, 3 and 5: each import gets another slug
+    for (const h of ['old-1', 'item-3', 'item-5'])
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES (?, ?, ?, ?, 1000, 1, 'draft')`,
+        `m-${h}`,
+        S,
+        `Mine ${h}`,
+        h
+      );
+    // Item 3 loses its variants step (a database fault at exactly that write): its draft is removed again
+    await sql(
+      S,
+      `CREATE TRIGGER fail_item3_variants BEFORE INSERT ON product_variants
+       WHEN (SELECT name FROM products WHERE id = NEW.product_id) = 'Item 3'
+       BEGIN SELECT RAISE(ABORT, 'injected variants fault'); END`
+    );
+    shop = newShop({
+      pages: { 1: [flat(1, { handle: 'old-1' }), product(3), flat(5, { handle: 'item-5' })] },
+    });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 3'")).toBe(0);
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 1'")).toBe(1);
+    const rows = await redirects(S, 'PRODUCT');
+    // the merchant's own redirect is untouched
+    expect(rows.find(r => r.f === 'old-1')).toEqual({ f: 'old-1', t: 'renamed-by-merchant' });
+    // a removed draft has no redirect
+    expect(rows.find(r => r.f === 'item-3')).toBeUndefined();
+    // and the importer does write one when nothing is in the way
+    expect(rows.find(r => r.f === 'item-5')?.t).toMatch(/^item-5-/);
+  });
+
+  it('publish and the job of ANOTHER store that lives in the same object: not found, nothing touched', async () => {
+    const A = U(72);
+    const Bid = U(73);
+    await liveStore(A);
+    await runInDurableObject(stubFor(A), (_i, st) => {
+      st.storage.sql.exec(
+        `INSERT INTO store_profile (store_id, name, slug, owner_id) VALUES (?, 'Other', ?, 'owner-b')`,
+        Bid,
+        Bid
+      );
+      st.storage.sql.exec(
+        `INSERT INTO shopify_import_jobs (id, store_id, status, source_url, source_host, source_shop_id, source_currency, ownership_confirmed_at) VALUES ('b-job', ?, 'review', 'https://x.test', 'x.test', '9', 'USD', 1)`,
+        Bid
+      );
+      st.storage.sql.exec(
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('b-prod', ?, 'B', 'b', 1000, 0, 'draft')`,
+        Bid
+      );
+      st.storage.sql.exec(
+        `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, entity_id, r2_keys, flags) VALUES ('b-item', 'b-job', ?, '9', 'product', '1', 'created', 'b-prod', '[]', '[]')`,
+        Bid
+      );
+    });
+    await expect(
+      inStore(A, () =>
+        publishImport(A, 'b-job', { acknowledgeCurrency: true, acknowledgeStock: true })
+      )
+    ).rejects.toMatchObject({ statusCode: 404 });
+    expect(
+      await one(
+        A,
+        "SELECT COUNT(*) n FROM shopify_import_jobs WHERE id = 'b-job' AND currency_acknowledged = 0"
+      )
+    ).toBe(1);
+    expect(
+      await one(A, "SELECT COUNT(*) n FROM products WHERE id = 'b-prod' AND status = 'draft'")
+    ).toBe(1);
   });
 });
 
@@ -1448,7 +1969,8 @@ describe('N3: what a run costs in subrequests, and the hand-over to a fresh inst
     const S = U(80);
     await liveStore(S);
     shop = newShop({ pages: { 1: eightProducts() } });
-    const jobId = await start(S);
+    // products only: this test pins the products' own hand-over (collections and pages have their own tests)
+    const jobId = await start(S, undefined, { collections: false, pages: false });
     const before = HANDOVER.chunks;
     HANDOVER.chunks = 2;
     try {
@@ -2230,6 +2752,227 @@ describe('review round 3 F5: a step has a call budget', () => {
   }, 120_000);
 });
 
+// ---- PR 3 on top of the new rules: every kept thing is marked, a publish leaves it alone, the limits hold in every phase -----------------
+const W = (n: number) => `5c000000-0000-4000-8000-0000000003${String(n).padStart(2, '0')}`;
+const insertItem = (
+  S: string,
+  jobId: string,
+  id: string,
+  kind: string,
+  entity: string,
+  flags: string,
+  status = 'created'
+) =>
+  sql(
+    S,
+    `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, entity_id, r2_keys, flags) VALUES (?, ?, ?, '424242', ?, ?, ?, ?, '[]', ?)`,
+    id,
+    jobId,
+    S,
+    kind,
+    id,
+    status,
+    entity,
+    flags
+  );
+
+describe('PR 3: a publish never publishes what the importer kept', () => {
+  it('a draft marked INCOMPLETE_IMPORT (with or without KEPT_CHANGED) stays a draft and is reported; a clean one goes live', async () => {
+    const S = W(1);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    for (const [id, flags] of [
+      ['k1', '["INCOMPLETE_IMPORT","STOCK_UNKNOWN"]'],
+      ['k2', '["KEPT_CHANGED","INCOMPLETE_IMPORT","STOCK_UNKNOWN"]'],
+    ] as const) {
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES (?, ?, ?, ?, 1000, 5, 'draft')`,
+        id,
+        S,
+        id,
+        id
+      );
+      await insertItem(S, jobId, `i-${id}`, 'product', id, flags);
+    }
+    const r = await inStore(S, () =>
+      publishImport(S, jobId, { acknowledgeCurrency: true, acknowledgeStock: true })
+    );
+    expect(r).toMatchObject({ published: 1, incomplete: 2 });
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id IN ('k1','k2') AND status = 'draft'")
+    ).toBe(2);
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(1);
+  });
+
+  it('a collection or page the importer kept (a dead step left it) is marked INCOMPLETE_IMPORT, stays hidden and is reported', async () => {
+    const S = W(2);
+    await liveStore(S);
+    shop = fullShop();
+    const jobId = await start(S);
+    await armCollectionCrash(S);
+    let crashed = false;
+    for (let i = 0; i < 40 && !crashed; i++) {
+      try {
+        if ((await inStore(S, () => runImportChunk(S, jobId))).done) break;
+      } catch (err) {
+        crashed = /injected crash/.test(String(err));
+        if (!crashed) throw err;
+      }
+    }
+    expect(crashed).toBe(true);
+    await disarm(S);
+    await runAll(S, jobId);
+    // the category the dead step left was adopted by the retry: marked; the other one was made whole
+    const flagged = await sql<{ flags: string }>(
+      S,
+      "SELECT flags FROM shopify_import_items WHERE kind = 'collection' AND status = 'created' ORDER BY flags"
+    );
+    expect(flagged.filter(f => f.flags.includes('INCOMPLETE_IMPORT'))).toHaveLength(1);
+    // a page whose claim was left pending (cancel settles it): kept, marked
+    await sql(
+      S,
+      `INSERT INTO store_pages (id, store_id, slug, title, content_blocks, is_published) VALUES ('pg-k', ?, 'kept-page', 'Kept', '[]', 0)`,
+      S
+    );
+    await insertItem(S, jobId, 'i-pg', 'page', 'pg-k', '[]', 'pending');
+    await sql(S, "UPDATE shopify_import_jobs SET status = 'cancelled'");
+    await inStore(S, () => runImportChunk(S, jobId));
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE id = 'i-pg' AND status = 'created' AND flags LIKE '%INCOMPLETE_IMPORT%'"
+      )
+    ).toBe(1);
+    const r = await inStore(S, () =>
+      publishImport(S, jobId, { acknowledgeCurrency: true, acknowledgeStock: true })
+    );
+    expect(r).toMatchObject({ incompleteCollections: 1, incompletePages: 1 });
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories WHERE is_active = 1')).toBe(1);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM store_pages WHERE slug = 'kept-page' AND is_published = 1"
+      )
+    ).toBe(0);
+  }, 120_000);
+});
+
+describe('PR 3: the run limits hold in the collections and pages phases too', () => {
+  it.each(['collections', 'pages'] as const)(
+    'a job started more than 24 hours ago fails with RUN_TIME in the %s phase and writes nothing',
+    async phase => {
+      const S = W(phase === 'collections' ? 10 : 11);
+      await liveStore(S);
+      shop = fullShop();
+      const jobId = await start(S);
+      // run until the job has reached the phase
+      for (let i = 0; i < 40; i++) {
+        const cur = JSON.parse(
+          (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+        ) as { phase?: string };
+        if (cur.phase === phase) break;
+        await inStore(S, () => runImportChunk(S, jobId));
+      }
+      const cats = await one(S, 'SELECT COUNT(*) n FROM categories');
+      const pages = await one(S, 'SELECT COUNT(*) n FROM store_pages');
+      await sql(S, `UPDATE shopify_import_jobs SET started_at = ${Date.now() - 25 * 3_600_000}`);
+      expect(await inStore(S, () => runImportChunk(S, jobId))).toEqual({ done: true });
+      const job = await inStore(S, () => getJob(S, jobId));
+      expect(job).toMatchObject({ status: 'failed', errorCode: 'RUN_TIME' });
+      expect(await one(S, 'SELECT COUNT(*) n FROM categories')).toBe(cats);
+      expect(await one(S, 'SELECT COUNT(*) n FROM store_pages')).toBe(pages);
+    },
+    120_000
+  );
+
+  it('a collection or page step is one entity: its worst estimate is under the 900-call step limit, and every step reports at least the calls the platform counted', async () => {
+    expect(WORST_EXTRA_STEP_REQS).toBeLessThan(900);
+    const S = W(12);
+    await liveStore(S);
+    // a crowded slug: 40 categories already take "tops", "tops-2" ... so the slug search costs calls the flat estimate must cover
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug) VALUES ${Array.from({ length: 40 }, (_, n) => `('cc${n}', '${S}', 'c${n}', '${n === 0 ? 'tops' : `tops-${n + 1}`}')`).join(',')}`
+    );
+    shop = fullShop();
+    const jobId = await start(S);
+    setCfBindings(countedBindings());
+    const worst = { counted: 0, reported: 0, over: [] as string[] };
+    try {
+      for (let i = 0; i < 60; i++) {
+        const before =
+          subreq.binding +
+          calls.shop.length +
+          calls.image.length +
+          calls.s3.length +
+          calls.other.length;
+        const phase = (
+          JSON.parse(
+            (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+          ) as { phase?: string }
+        ).phase;
+        const r = await inStore(S, () => runImportChunk(S, jobId));
+        const counted =
+          subreq.binding +
+          calls.shop.length +
+          calls.image.length +
+          calls.s3.length +
+          calls.other.length -
+          before;
+        const reported = r.done ? REQS_PER_CHUNK : (r.requests ?? 0);
+        if (phase === 'collections' || phase === 'pages') {
+          worst.counted = Math.max(worst.counted, counted);
+          worst.reported = Math.max(worst.reported, reported);
+          if (reported < counted)
+            worst.over.push(`${phase}: counted ${counted} > reported ${reported}`);
+          expect(reported).toBeLessThan(900);
+        }
+        if (r.done) break;
+      }
+    } finally {
+      setCfBindings(e as unknown as CfBindings);
+    }
+    expect(worst.over).toEqual([]);
+    expect(worst.counted).toBeGreaterThan(0);
+  }, 180_000);
+});
+
+describe('PR 3: the currency gate never blocks a backup restore', () => {
+  const stubOf = (n: string) => e.STORE_DO.get(e.STORE_DO.idFromName(n));
+  it('a store with an unconfirmed USD import (active and draft products behind it) restores whole; the gate still holds on the restored store', async () => {
+    const SRC = W(20);
+    const DST = W(21);
+    await liveStore(SRC);
+    shop = newShop({ meta: { ...META, currency: 'USD' }, pages: { 1: [flat(1)] } });
+    const jobId = await start(SRC, undefined, { collections: false, pages: false });
+    await runAll(SRC, jobId);
+    // an ACTIVE product that belongs to the unconfirmed import (written by insert: the gate guards the change to active)
+    await sql(
+      SRC,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('live1', ?, 'Live', 'live1', 1000, 5, 'active')`,
+      SRC
+    );
+    await insertItem(SRC, jobId, 'i-live', 'product', 'live1', '[]');
+    const m = (await runInDurableObject(stubOf(SRC), (d: StoreDO) =>
+      d.backupNow(SRC, { snapshotRows: 10, partRows: 25 })
+    )) as { takenAt: string };
+    const res = await stubOf(DST).restoreFrom(SRC, m.takenAt.slice(0, 10));
+    expect(JSON.stringify(res).slice(0, 300)).toContain('"ok":true');
+    if (res.ok) expect(Object.entries(res.data).filter(([, t]) => !t.ok)).toEqual([]);
+    expect(
+      await one(DST, "SELECT COUNT(*) n FROM products WHERE id = 'live1' AND status = 'active'")
+    ).toBe(1);
+    expect(await one(DST, "SELECT COUNT(*) n FROM products WHERE status = 'draft'")).toBe(1);
+    // the gate is intact on the restored store: the draft cannot go live before the prices are confirmed
+    await expect(
+      sql(DST, "UPDATE products SET status = 'active' WHERE status = 'draft'")
+    ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
+  }, 120_000);
+});
+
 describe('review round 4 G1: an edit made after the create is never overwritten by the variants write', () => {
   const editAtStamp = (S: string, body: string) =>
     sql(
@@ -2365,4 +3108,388 @@ describe('review round 4 G5: a coupon or promotion that names the draft keeps it
     expect(c.status).toBe('created');
     expect(c.flags).toContain('INCOMPLETE_IMPORT');
   });
+});
+
+// ---- review of PR 3 (H1-H4, M1-M4 and the missing guards) -------------------------------------------------------------------------------
+const R = (n: number) => `5d000000-0000-4000-8000-0000000004${String(n).padStart(2, '0')}`;
+const publishAll = (S: string, jobId: string, o: object = {}) =>
+  inStore(S, () =>
+    publishImport(S, jobId, { acknowledgeCurrency: true, acknowledgeStock: true, ...o })
+  );
+const pg = (id: number, handle: string, body = '<p>text</p>') => ({
+  id,
+  title: `Page ${handle}`,
+  handle,
+  body_html: body,
+});
+
+describe('review of PR 3: what shoppers see and what the merchant owns', () => {
+  it('H1: an imported page never takes a built-in page name: the store keeps showing its own page text', async () => {
+    const S = R(1);
+    await liveStore(S);
+    const names = ['about', 'privacy', 'terms', 'shipping', 'returns', 'faq', 'contact'];
+    shop = newShop({
+      pages: { 1: [flat(1)] },
+      pagesList: names.map((n, i) => pg(100 + i, n)),
+    });
+    const jobId = await start(S, undefined, { collections: false });
+    await runAll(S, jobId);
+    for (const n of names)
+      expect(await inStore(S, () => PagesService.getPublic(S, n))).toEqual({ status: 'not_found' });
+    const pages = await sql<{ slug: string; is_published: number }>(
+      S,
+      'SELECT slug, is_published FROM store_pages'
+    );
+    expect(pages).toHaveLength(names.length);
+    expect(pages.every(p => p.is_published === 0 && !names.includes(p.slug))).toBe(true);
+  });
+
+  it('H2: the importer never re-points a redirect the merchant already has (product and collection)', async () => {
+    const S = R(2);
+    await liveStore(S);
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('mine5', ?, 'Mine', 'item-5', 1000, 1, 'active')`,
+      S
+    );
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug, is_active) VALUES ('mine-c', ?, 'Mine', 'tops', 1)`,
+      S
+    );
+    for (const [id, type, from, to] of [
+      ['sr-p', 'PRODUCT', 'my-old-name', 'item-5'],
+      ['sr-c', 'CATEGORY', 'old-tops', 'tops'],
+    ])
+      await e.PLATFORM_DB.prepare(
+        `INSERT INTO "SlugRedirect" (id, "storeId", "entityType", "fromSlug", "toSlug") VALUES (?1, ?2, ?3, ?4, ?5)`
+      )
+        .bind(id, S, type, from, to)
+        .run();
+    shop = fullShop({
+      pages: { 1: [flat(5, { handle: 'item-5' })] },
+      collectionProducts: { tops: [flat(5)] },
+    });
+    const jobId = await start(S, undefined, { pages: false });
+    await runAll(S, jobId);
+    expect(await redirects(S, 'PRODUCT')).toContainEqual({ f: 'my-old-name', t: 'item-5' });
+    expect(await redirects(S, 'CATEGORY')).toContainEqual({ f: 'old-tops', t: 'tops' });
+    // and WHERE the old links lead (the reader follows chains): still the merchant's own product and category
+    expect(await resolveSlugRedirect(S, 'PRODUCT' as never, 'my-old-name')).toBe('item-5');
+    expect(await resolveSlugRedirect(S, 'CATEGORY' as never, 'old-tops')).toBe('tops');
+  });
+
+  it('H3: a second publish never makes visible again what the merchant hid after the first', async () => {
+    const S = R(3);
+    await liveStore(S);
+    shop = fullShop();
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    await publishAll(S, jobId);
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(4);
+    await sql(S, "UPDATE products SET status = 'draft' WHERE name = 'Item 1'");
+    await sql(S, "UPDATE categories SET is_active = 0 WHERE slug = 'tops'");
+    await sql(S, "UPDATE store_pages SET is_published = 0 WHERE slug = 'about-us'");
+    await publishAll(S, jobId);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 1' AND status = 'draft'")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM categories WHERE slug = 'tops' AND is_active = 0")
+    ).toBe(1);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM store_pages WHERE slug = 'about-us' AND is_published = 0"
+      )
+    ).toBe(1);
+  });
+
+  it('H4: a second import of the same shop finds the collections and pages of the first: nothing doubled, new products join the old category', async () => {
+    const S = R(4);
+    await liveStore(S);
+    shop = fullShop();
+    const first = await start(S);
+    await runAll(S, first);
+    shop = fullShop({
+      pages: { 1: [flat(1), flat(2), product(3), product(4), flat(5)] },
+      collectionProducts: {
+        tops: [flat(1), flat(2), product(3), flat(5)],
+        [ARABIC_COLLECTION]: [product(3), product(4)],
+      },
+    });
+    const second = await start(S);
+    await runAll(S, second);
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories')).toBe(2);
+    expect(await one(S, 'SELECT COUNT(*) n FROM store_pages')).toBe(2);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.slug = 'tops'"
+      )
+    ).toBe(4);
+    await publishAll(S, second); // nothing of the first import's collections or pages is touched by the second
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories WHERE is_active = 1')).toBe(0);
+  }, 120_000);
+
+  it('M1: a collection whose 80-character slug is taken gets another slug; one failing collection never ends the run', async () => {
+    const S = R(5);
+    await liveStore(S);
+    const long = 'x'.repeat(80);
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug) VALUES ('m1', ?, 'Mine', ?)`,
+      S,
+      long
+    );
+    shop = fullShop({ collections: [coll(3, long)], collectionProducts: { [long]: [flat(1)] } });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories')).toBe(2);
+    expect(await one(S, 'SELECT COUNT(*) n FROM store_pages')).toBe(2); // the pages after it were still imported
+  });
+
+  it('M2: a collection list that keeps answering "slow down" is waited for five times, then the collection is kept incomplete and the run goes on', async () => {
+    const S = R(6);
+    await liveStore(S);
+    shop = fullShop({ membership429: 7 });
+    const jobId = await start(S);
+    let steps = 0;
+    for (; steps < 80; steps++) if ((await inStore(S, () => runImportChunk(S, jobId))).done) break;
+    expect(steps).toBeLessThan(40);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'collection' AND status = 'created' AND flags LIKE '%INCOMPLETE_IMPORT%'"
+      )
+    ).toBe(2);
+    expect(await one(S, 'SELECT COUNT(*) n FROM store_pages')).toBe(2);
+  }, 120_000);
+
+  it('M2: a pages list that ignores ?page= is read a bounded number of times', async () => {
+    const S = R(7);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] }, pagesList: [pg(1, 'one')], pagesIgnorePage: true });
+    const jobId = await start(S, undefined, { collections: false });
+    await runAll(S, jobId);
+    expect(calls.shop.filter(c => c.startsWith('/pages.json')).length).toBeLessThanOrEqual(6);
+  });
+
+  it('M3: one held product in a bulk publish is refused by name; the rest of the selection goes live', async () => {
+    const S = R(8);
+    await liveStore(S);
+    shop = fullShop({ meta: { ...META, currency: 'USD' } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('mine', ?, 'Mine', 'mine', 1000, 1, 'draft')`,
+      S
+    );
+    const [held] = await sql<{ id: string }>(S, "SELECT id FROM products WHERE name = 'Item 1'");
+    const r = await inStore(S, () => BulkService.bulkUpdateStatus(S, [held.id, 'mine'], 'active'));
+    expect(r.updated).toBe(1);
+    expect(r.errors.join(' ')).toMatch(/Item 1/);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id = 'mine' AND status = 'active'")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id = ? AND status = 'draft'", held.id)
+    ).toBe(1);
+  });
+
+  it('M4: a hidden collection is not suggested to shoppers, a normal active one is', async () => {
+    const S = R(9);
+    await liveStore(S);
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('pa', ?, 'Alpha', 'alpha', 1000, 1, 'active')`,
+      S
+    );
+    for (const [id, name, active] of [
+      ['ch', 'Zebrastripes hidden', 0],
+      ['ca', 'Zebrastripes shown', 1],
+    ] as const) {
+      await sql(
+        S,
+        `INSERT INTO categories (id, store_id, name, slug, is_active) VALUES (?, ?, ?, ?, ?)`,
+        id,
+        S,
+        name,
+        id,
+        active
+      );
+      await sql(
+        S,
+        `INSERT INTO product_categories (product_id, category_id, position) VALUES ('pa', ?, 0)`,
+        id
+      );
+    }
+    const r = (await inStore(S, () => ProductService.getSearchSuggestions(S, 'Zebrastripes'))) as {
+      suggestions: { categories?: Array<{ slug: string }> };
+    };
+    expect((r.suggestions.categories ?? []).map(c => c.slug)).toEqual(['ca']);
+  });
+});
+
+describe('review of PR 3: guards that had no test', () => {
+  it('publish: an archived draft stays archived, a pick of ANOTHER store in the same object is never touched, a running import cannot be published', async () => {
+    const S = R(10);
+    const OTHER = R(11);
+    await liveStore(S);
+    await runInDurableObject(stubFor(S), (_i, st) => {
+      st.storage.sql.exec(
+        `INSERT INTO store_profile (store_id, name, slug, owner_id) VALUES (?, 'Other', ?, 'owner-b')`,
+        OTHER,
+        OTHER
+      );
+    });
+    shop = fullShop();
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    await sql(S, "UPDATE products SET status = 'archived' WHERE name = 'Item 2'");
+    // rows of the other store that this store's items name
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug, is_active) VALUES ('oc', ?, 'Other', 'oc', 0)`,
+      OTHER
+    );
+    await sql(
+      S,
+      `INSERT INTO store_pages (id, store_id, slug, title, content_blocks, is_published) VALUES ('op', ?, 'op', 'Other', '[]', 0)`,
+      OTHER
+    );
+    await insertItem(S, jobId, 'x-c', 'collection', 'oc', '[]');
+    await insertItem(S, jobId, 'x-p', 'page', 'op', '[]');
+    await publishAll(S, jobId);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 2' AND status = 'archived'")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM categories WHERE id = 'oc' AND is_active = 0")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM store_pages WHERE id = 'op' AND is_published = 0")
+    ).toBe(1);
+    await sql(S, "UPDATE shopify_import_jobs SET status = 'importing'");
+    await expect(publishAll(S, jobId)).rejects.toMatchObject({ code: 'IMPORT_NOT_READY' });
+  }, 120_000);
+
+  it('an import whose currency is unknown is held like a USD one, and a collection description is stored as plain text', async () => {
+    const S = R(12);
+    await liveStore(S);
+    shop = fullShop({
+      meta: { ...META, currency: null },
+      collections: [
+        coll(3, 'tops', {
+          description: '<p>Warm <b>layers</b></p><script>x()</script><img src=x onerror=y>',
+        }),
+      ],
+    });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    await expect(
+      sql(S, "UPDATE products SET status = 'active' WHERE name = 'Item 1'")
+    ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
+    await expect(inStore(S, () => publishImport(S, jobId, {}))).rejects.toMatchObject({
+      code: 'CURRENCY_NOT_ACKNOWLEDGED',
+    });
+    const [c] = await sql<{ description: string }>(
+      S,
+      "SELECT description FROM categories WHERE slug = 'tops'"
+    );
+    expect(c.description).toBe('Warm layers');
+  });
+});
+
+describe('review of PR 3, round 2', () => {
+  it('H3: a product the merchant made live by hand is marked at the next publish, so hiding it later sticks', async () => {
+    const S = R(20);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1), flat(2)] } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    await sql(S, "UPDATE products SET status = 'active' WHERE name = 'Item 1'"); // by hand
+    await publishAll(S, jobId);
+    await sql(S, "UPDATE products SET status = 'draft' WHERE name = 'Item 1'"); // hidden again
+    await publishAll(S, jobId);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 1' AND status = 'draft'")
+    ).toBe(1);
+  });
+
+  it("M3: the products mass edit refuses only the held product, by name; the merchant's own goes live", async () => {
+    const S = R(21);
+    await liveStore(S);
+    shop = fullShop({ meta: { ...META, currency: 'USD' } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('mine', ?, 'Mine', 'mine', 1000, 1, 'draft')`,
+      S
+    );
+    const [held] = await sql<{ id: string }>(S, "SELECT id FROM products WHERE name = 'Item 1'");
+    const r = await inStore(S, () =>
+      ProductService.bulkUpdate(S, [held.id, 'mine'], { status: 'active' })
+    );
+    expect(r.updated).toBe(1);
+    expect(r.refused?.join(' ')).toMatch(/Item 1/);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id = 'mine' AND status = 'active'")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id = ? AND status = 'draft'", held.id)
+    ).toBe(1);
+  });
+
+  it('L1: a second import whose membership list is rate limited says the links are incomplete', async () => {
+    const S = R(22);
+    await liveStore(S);
+    shop = fullShop();
+    await runAll(S, await start(S));
+    shop = fullShop({
+      pages: { 1: [flat(1), flat(2), product(3), product(4), flat(5)] },
+      membership429: 1,
+    });
+    await runAll(S, await start(S));
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE reason_code = 'ALREADY_IMPORTED_LINKS_INCOMPLETE'"
+      )
+    ).toBe(2);
+  }, 120_000);
+
+  it('L2: once one collection has used its five waits, the next one is not waited for', async () => {
+    const S = R(23);
+    await liveStore(S);
+    shop = fullShop({ membership429: 1 });
+    await runAll(S, await start(S));
+    // first collection: 5 waits + the read that gives up = 6; second: one read, no wait
+    expect(calls.shop.filter(c => /^\/collections\/[^/]+\/products\.json/.test(c))).toHaveLength(7);
+  }, 120_000);
+
+  it('L3: a collection the merchant deleted comes back marked incomplete (it only holds the new products)', async () => {
+    const S = R(24);
+    await liveStore(S);
+    shop = fullShop();
+    await runAll(S, await start(S));
+    await sql(S, 'DELETE FROM product_categories');
+    await sql(S, "DELETE FROM categories WHERE slug = 'tops'");
+    shop = fullShop({
+      pages: { 1: [flat(1), flat(2), product(3), product(4), flat(5)] },
+      collectionProducts: { tops: [flat(5)], [ARABIC_COLLECTION]: [product(3), product(4)] },
+    });
+    await runAll(S, await start(S));
+    expect(await one(S, "SELECT COUNT(*) n FROM categories WHERE slug LIKE 'tops%'")).toBe(1);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items i JOIN categories c ON c.id = i.entity_id WHERE c.slug LIKE 'tops%' AND i.flags LIKE '%INCOMPLETE_IMPORT%'"
+      )
+    ).toBe(1);
+  }, 120_000);
 });
