@@ -4096,7 +4096,9 @@
     },
     "shopifyImport": {
       "title": "Bring your products over from Shopify",
-      "intro": "Paste the address of your Shopify shop. We read its products, photos, collections and pages and add them here. Nothing is written until you press Start, and nothing goes live until you publish it.",
+      "intro": "Paste the address of your Shopify shop and press Look at this shop. Looking only reads the shop and changes nothing here. If it is the right shop, press Start import and we bring over its products, photos, collections and pages. Nothing goes live until you publish it.",
+      "checkNeedsAddress": "Type your shop address above first, then Look at this shop works.",
+      "startNeedsOwnership": "Tick that this shop is yours first, then Start import works.",
       "addressLabel": "Your Shopify shop address",
       "addressHint": "The address you open in the browser, like myshop.com",
       "check": "Look at this shop",
@@ -4137,7 +4139,7 @@
         "cancelled": "Stopped by you"
       },
       "back": "Back to import",
-      "interrupted": "We lost the connection, so this page may be out of date. Your import keeps running. Press the button to check again.",
+      "interrupted": "We lost the connection, so this page may be out of date. Your import keeps running. Press Try again to check.",
       "page": {
         "title": "Shopify"
       },
@@ -4147,7 +4149,7 @@
         "aria": "Import progress",
         "counts": "{done} of about {total} products done",
         "countsUnknown": "{done} products done so far",
-        "safeToClose": "You can close this page. The import keeps going, and you will find it again under Import products."
+        "safeToClose": "You can close this page. The import keeps going, and you will find it again in Bulk Operations, on the From Shopify tab."
       },
       "stop": {
         "button": "Stop the import",

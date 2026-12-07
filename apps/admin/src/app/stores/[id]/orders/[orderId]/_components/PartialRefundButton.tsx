@@ -2,7 +2,8 @@
 
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, useToast } from '@ebda/ui';
+import { useToast } from '@ebda/ui';
+import { PortalModal } from './PortalModal';
 import { minorToDecimalString } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -149,7 +150,7 @@ export function PartialRefundButton({
         {t('button')}
       </Button>
 
-      <Modal isOpen={open} onClose={close} title={t('title', { orderNumber })} size="md">
+      <PortalModal isOpen={open} onClose={close} title={t('title', { orderNumber })} size="md">
         {loading && !quote ? (
           <p role="status" className="text-sm text-muted-foreground">
             {t('loading')}
@@ -285,7 +286,7 @@ export function PartialRefundButton({
             </div>
           </div>
         )}
-      </Modal>
+      </PortalModal>
     </>
   );
 }

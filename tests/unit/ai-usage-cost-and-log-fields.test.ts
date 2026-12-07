@@ -22,9 +22,8 @@ vi.mock('@api/lib/store-ai-switch', () => ({
   requireAiEnabled: (_q: unknown, _s: unknown, next: () => void) => next(),
 }));
 // The store's own daily limit (base slice + packs), what assertAiQuota enforces: not the platform-wide cap.
-vi.mock('@api/lib/ai-quota', async importOriginal => ({
-  ...(await importOriginal<typeof import('@api/lib/ai-quota')>()),
-  storeEffectiveDailyCap: async () => 150,
+vi.mock('@api/services/billing/addons.service', () => ({
+  storeAiDailyLimit: async () => 150,
 }));
 vi.mock('@ebda/database', () => ({
   prisma: mockPrisma,
@@ -131,6 +130,14 @@ describe('GET /usage/summary (#1036)', () => {
 
     expect(res.body.data.dailyCap).toBe(150);
     expect(res.body.data.dailyCap).not.toBe(1800);
+  });
+
+  it('gives the store no monthly limit (0 = none): the platform pool is not its limit', async () => {
+    priced({ today: 1500000, month: 45000000, unpriced: 0 });
+
+    const res = await request(app).get(`/api/v1/stores/${STORE_ID}/ai/usage/summary`);
+
+    expect(res.body.data.monthlyCap).toBe(0);
   });
 
   it('reports cost as null (not 0) when nothing in the window has a configured rate', async () => {

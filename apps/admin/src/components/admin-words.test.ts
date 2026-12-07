@@ -29,13 +29,13 @@ describe('super-admin user form words', () => {
   it('the role hint never shows the raw token super_admin, in either language', () => {
     for (const lang of ['en', 'ar']) {
       const m = read(lang);
-      const hint = Object.values(m).flatMap(function find(v: unknown): string[] {
-        return typeof v === 'object' && v
+      const find = (v: unknown): string[] =>
+        typeof v === 'object' && v
           ? Object.entries(v).flatMap(([k, x]) =>
               k === 'roleHint' && typeof x === 'string' ? [x] : find(x)
             )
           : [];
-      });
+      const hint = Object.values(m).flatMap(v => find(v));
       expect(hint.length, lang).toBeGreaterThan(0);
       for (const h of hint) expect(h, lang).not.toContain('super_admin');
     }

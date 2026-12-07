@@ -241,6 +241,8 @@ export function AiUsageSummaryCard({
   }
 
   const dailyPct = Math.min(100, Math.round((summary.today / Math.max(summary.dailyCap, 1)) * 100));
+  // 0 = the store has no monthly limit of its own: show no bar rather than the platform pool as if it were its limit.
+  const hasMonthlyCap = summary.monthlyCap > 0;
   const monthlyPct = Math.min(
     100,
     Math.round((summary.thisMonth / Math.max(summary.monthlyCap, 1)) * 100)
@@ -294,12 +296,14 @@ export function AiUsageSummaryCard({
               cap={summary.dailyCap}
               pct={dailyPct}
             />
-            <QuotaBar
-              label={t('quotaBarMonthly')}
-              current={summary.thisMonth}
-              cap={summary.monthlyCap}
-              pct={monthlyPct}
-            />
+            {hasMonthlyCap && (
+              <QuotaBar
+                label={t('quotaBarMonthly')}
+                current={summary.thisMonth}
+                cap={summary.monthlyCap}
+                pct={monthlyPct}
+              />
+            )}
           </div>
 
           {/* Right: mini stats + sparkline */}
@@ -362,12 +366,14 @@ export function AiUsageSummaryCard({
           cap={summary.dailyCap}
           pct={dailyPct}
         />
-        <QuotaBar
-          label={t('quotaBarMonthly')}
-          current={summary.thisMonth}
-          cap={summary.monthlyCap}
-          pct={monthlyPct}
-        />
+        {hasMonthlyCap && (
+          <QuotaBar
+            label={t('quotaBarMonthly')}
+            current={summary.thisMonth}
+            cap={summary.monthlyCap}
+            pct={monthlyPct}
+          />
+        )}
       </div>
 
       {/* Stat chips */}

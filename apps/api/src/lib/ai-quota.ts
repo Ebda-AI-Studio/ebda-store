@@ -148,16 +148,6 @@ export async function storeAiUsageByFeature(
     .sort((a, b) => b.count - a.count);
 }
 
-/**
- * The ONE daily request limit that applies to this store: its base slice plus any running pack, never above the store's
- * maximum share of the platform day. This is the number assertAiQuota enforces, so every screen that shows "of N" for the
- * store must show this and not the platform-wide cap (the shared pool the whole studio draws on).
- */
-export async function storeEffectiveDailyCap(storeId: string): Promise<number> {
-  const extra = await storeAiExtraRequests(storeId);
-  return Math.min(baseStoreDailyCap() + extra, maxStoreDailyRequests());
-}
-
 /** What the merchant sees in AI settings: base cap, paid extra, used today, remaining. */
 export async function storeAiAllowance(storeId: string) {
   const startOfDay = new Date();
