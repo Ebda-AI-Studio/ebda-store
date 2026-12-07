@@ -16,6 +16,7 @@
 type Words = { ar: string; en: string };
 
 /** The admin's own words for an order's status (apps/admin messages `orders.status`), Arabic + English. A parity test keeps both in step. */
+// pq-allow(unused-export): asserted by tests/unit/assistant-read-shape.test.ts
 export const ORDER_STATUS_WORDS: Readonly<Record<string, Words>> = {
   pending: { ar: 'قيد الانتظار', en: 'Pending' },
   awaiting_payment_confirmation: {
@@ -30,6 +31,7 @@ export const ORDER_STATUS_WORDS: Readonly<Record<string, Words>> = {
   refunded: { ar: 'مُسترد', en: 'Refunded' },
 };
 /** The admin's own words for a payment status (`orders.status.paid` / `unpaid` and the rest the orders page shows). */
+// pq-allow(unused-export): asserted by tests/unit/assistant-read-shape.test.ts
 export const PAYMENT_STATUS_WORDS: Readonly<Record<string, Words>> = {
   paid: { ar: 'مدفوع', en: 'Paid' },
   unpaid: { ar: 'غير مدفوع', en: 'Unpaid' },
@@ -54,6 +56,7 @@ const day = (v: unknown): string | null => {
 };
 
 /** The exact number of rows a read matched: the list's own total (`pagination.total` / `meta.total`), else null (never the length of a page). */
+// pq-allow(unused-export): asserted by tests/unit/assistant-read-shape.test.ts
 export function totalOf(result: unknown): number | null {
   const r = rec(result);
   return num(rec(r.pagination).total) ?? num(rec(r.meta).total);
@@ -223,8 +226,10 @@ export function shapeAnalytics(
 }
 
 /** The engine cuts a tool result at this many characters (loop.ts TOOL_RESULT_MAX): a total past it never reaches the model. */
+// pq-allow(unused-export): asserted by tests/unit/assistant-read-shape.test.ts
 export const ENGINE_TOOL_CUT = 4000;
 /** True when the first `ENGINE_TOOL_CUT` characters of the serialised result still contain `needle` (the guard's eye for "the total is not cut"). */
+// pq-allow(unused-export): asserted by tests/unit/assistant-read-shape.test.ts
 export function survivesEngineCut(result: unknown, needle: string): boolean {
   return (JSON.stringify(result) ?? '').slice(0, ENGINE_TOOL_CUT).includes(needle);
 }

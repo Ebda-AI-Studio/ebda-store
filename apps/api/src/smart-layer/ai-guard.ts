@@ -205,7 +205,7 @@ function offeredLinks(inputs: Inputs): { help: string[]; caps: string[] } {
 }
 
 /** What the guard may need to know about links; the adapter supplies it (the registry and the help corpus load there, not here). */
-export type GuardLinks = {
+type GuardLinks = {
   /** Capability ids of the screens a help guide belongs to (in the guide order given). */
   capsOfHelp?: (articleIds: string[]) => Promise<string[]>;
   /** The capability a tool belongs to. */
