@@ -231,10 +231,9 @@ router.put(
       // Checkout-visible: a merchant turns a carrier ON through /provider-activation/.../activate (confirm step).
       // Only the OFF -> ON transition: re-sending enabled:true for a carrier that is already on (a settings save) is not an enable.
       if (body.enabled === true) {
-        const existing = (await shippingCarrierService.getPublicCarrierConfigs(storeId)).find(
-          c => c.carrier === carrier
-        );
-        if (!existing?.enabled) refuseUnconfirmedEnable(req.user?.role, carrier);
+        // the row as it is NOW, never the cached rows
+        if (!(await shippingCarrierService.isCarrierOnNow(storeId, carrier)))
+          refuseUnconfirmedEnable(req.user?.role, carrier);
       }
       const result = await shippingCarrierService.upsertCarrierConfig(storeId, carrier, {
         credentials: body.credentials

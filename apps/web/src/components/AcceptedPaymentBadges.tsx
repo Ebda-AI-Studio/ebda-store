@@ -3,9 +3,11 @@
 import { useLanguage } from '../contexts/LanguageContext';
 import { useStorePaymentConfig } from '../hooks/useStorePaymentConfig';
 import { deriveAcceptedPaymentBadges } from '../lib/accepted-payment-badges';
+import { PaymentMark } from './PaymentIcons';
 
-/** Informational badges: fresh per mount/store; checkout revalidates availability.
+/** Informational marks: fresh per mount/store; checkout revalidates availability.
  * No cross-page cache or merchant display override may claim a payment capability.
+ * STOREFRONT-PAYMENT-LOGOS-1: each method is its real mark (or a lettered tile) on a neutral plate.
  */
 export function AcceptedPaymentBadges({
   variant = 'cart',
@@ -21,27 +23,15 @@ export function AcceptedPaymentBadges({
   const marks = (
     <ul
       aria-label={t('Ways to pay', 'طرق الدفع')}
-      className={[
-        'flex flex-wrap items-center',
-        variant === 'dahab' ? 'gap-2' : 'gap-2',
-        variant === 'dahab' ? className : undefined,
-      ]
+      className={['flex flex-wrap items-center gap-2', variant === 'dahab' ? className : undefined]
         .filter(Boolean)
         .join(' ')}
     >
       {badges.map((badge, i) => (
-        <li
-          key={`${badge.label}:${i}`}
-          aria-label={t(badge.label, badge.labelAr)}
-          className={
-            variant === 'dahab'
-              ? 'flex h-7 items-center rounded-[3px] border border-foreground/20 px-2.5 text-xs font-medium text-foreground/70'
-              : // P2-6: plain text; a bordered chip read as a button that did nothing (S-04).
-                'flex items-center gap-2 text-xs text-muted-foreground'
-          }
-        >
-          {variant !== 'dahab' && i > 0 && <span aria-hidden="true">·</span>}
-          {t(badge.label, badge.labelAr)}
+        <li key={`${badge.code}:${i}`} className="flex items-center">
+          <PaymentMark id={badge.code} labelled decorative />
+          {/* The mark is decorative for assistive tech; the store's own name for the method is read out. */}
+          <span className="sr-only">{t(badge.label, badge.labelAr)}</span>
         </li>
       ))}
     </ul>

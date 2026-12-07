@@ -966,6 +966,7 @@ export interface MoneyClient {
       includeDeleted?: boolean;
       withSku?: boolean;
       order?: 'similarity' | 'featured';
+      franco?: boolean;
     };
   }): Promise<{ ids: string[]; truncated: boolean }>;
   /** Registered customers and guest orders matching a typed term, from the DO's index (Ruling CF-R6A-1). A read. */
@@ -2281,7 +2282,9 @@ export async function sendMoneyAlerts(
         title:
           a.kind === 'cod_receipt_pending'
             ? 'Collected cash-on-delivery order has no receipt number'
-            : `Refund needs review: ${a.kind}`,
+            : a.kind === 'instapay_receipt_pending'
+              ? 'Confirmed InstaPay order has no receipt number'
+              : `Refund needs review: ${a.kind}`,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);
