@@ -18,11 +18,10 @@ import {
   normalizeArabicSearch,
   searchTokens,
   searchWordPairs,
-  searchWordAlternatives,
-  FRANCO_WEAK_BELOW,
   stemSearchDoc,
   stemSearchToken,
 } from '../../../shared/src/search';
+import { searchWordAlternatives, FRANCO_WEAK_BELOW } from '../../../shared/src/search/franco-query';
 import { MoneyError, type SyncSql } from './sync-sql';
 import { indexCustomer, indexGuestOrder } from './search-customers';
 import { VECTOR_STATEMENTS } from './search-vectors';

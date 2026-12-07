@@ -2,12 +2,11 @@ import { prisma, Prisma } from '@ebda/database';
 import {
   searchTokens,
   searchWordPairs,
-  searchQueryForms,
-  FRANCO_WEAK_BELOW,
   escapeLike,
   normalizeArabicSearch,
   isPersonalDataTerm,
 } from '@ebda/shared';
+import { searchQueryForms, FRANCO_WEAK_BELOW } from '@ebda/shared/search-franco';
 import { BoundedMap } from '../lib/bounded-map';
 import {
   EMBED_DIMS,

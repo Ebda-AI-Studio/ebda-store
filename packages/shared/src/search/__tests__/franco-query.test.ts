@@ -212,3 +212,12 @@ describe('recall on the #886 hand-written shopper set', () => {
     expect(hit / n).toBeGreaterThanOrEqual(MEASURED_886);
   });
 });
+
+describe('the storefront bundle does not carry the Franco tables', () => {
+  // The web Worker imports the shared barrel; the Franco forms and the Egyptian synonym table are for the API and the StoreDO only
+  // and reach them through `@ebda/shared/search-franco` (they cost ~12 KB of the web bundle, which has a fixed budget).
+  it('the search barrel does not re-export them', () => {
+    const barrel = readFileSync(resolve(__dirname, '../index.ts'), 'utf8');
+    expect(barrel).not.toMatch(/franco-query|egyptian-synonyms/);
+  });
+});
