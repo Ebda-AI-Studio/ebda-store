@@ -40,6 +40,12 @@ interface AllowEntry {
 }
 
 const ALLOW: Record<string, AllowEntry> = {
+  'lib/shopify/mappers.ts': {
+    category: 'writer',
+    reason:
+      'Shopify cloner: a pure mapper that turns the source feed prices (strings in the SOURCE currency) into integer minor units for a DRAFT product via parsePriceCell. It reads no Ebda product price, decides no charged price and has no buyer context; drafts are repriced by the merchant before publishing',
+    reads: { mapProduct: 4 },
+  },
   'lib/wa/bridge/do-port.ts': {
     category: 'retail-display',
     reason:

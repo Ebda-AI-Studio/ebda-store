@@ -10,14 +10,19 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const FLOORS: Record<string, string> = { minimatch: '11.0.8', terser: '5.51.3' };
+// dompurify: GHSA-hrxw-jjj6-2g2j (fixed in 3.5.0) and GHSA-qm7q-q8h9-jg8q (fixed in 3.4.18), red on main from 2026-12-04
+const FLOORS: Record<string, string> = {
+  minimatch: '11.0.8',
+  terser: '5.51.3',
+  dompurify: '3.5.0',
+};
 
 const root = (f: string) => new URL(`../../${f}`, import.meta.url);
 const pkg = JSON.parse(fs.readFileSync(root('package.json'), 'utf8')) as {
   overrides?: Record<string, unknown>;
 };
 const lock = JSON.parse(fs.readFileSync(root('package-lock.json'), 'utf8')) as {
-  packages: Record<string, { version?: string }>;
+  packages: Record<string, { version?: string; dev?: boolean }>;
 };
 
 const parts = (v: string) =>
@@ -50,4 +55,13 @@ describe('audit override floors (minimatch, terser)', () => {
       expect(below, `${name} resolved below ${floor}`).toEqual([]);
     });
   }
+
+  // glob GHSA-c6wh-w8c3-cv3g, fixed in 14.0.6: exceljs pulled 7.2.3 into production. A dev-only copy is outside the blocking gate.
+  it('package-lock.json resolves no production glob below 14.0.6', () => {
+    const found = Object.entries(lock.packages)
+      .filter(([path, p]) => /(^|\/)node_modules\/glob$/.test(path) && !p.dev)
+      .map(([path, p]) => ({ path, version: p.version ?? '0.0.0' }));
+    expect(found.length, 'glob is in the lockfile').toBeGreaterThan(0);
+    expect(found.filter(f => lessThan(f.version, '14.0.6'))).toEqual([]);
+  });
 });

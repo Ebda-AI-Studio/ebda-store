@@ -19,6 +19,7 @@ import { affiliateService } from '../../../services/affiliate.service';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { resolveOrderInvoiceRecipient } from '../../order-notification-address';
+import { orderContact } from '../../order-contact';
 
 /**
  * Fans out the post-purchase side effects of an order STATUS transition
@@ -51,7 +52,7 @@ export async function handleOrderStatusChanged(
   status: string,
   hadCapturedPayment: boolean,
   step: FanoutStep
-): Promise<{ skipped?: string; ran: string[] }> {
+): Promise<{ skipped?: string; ran: string[]; noRecipient?: string[] }> {
   if (!orderId || !storeId) {
     logger.warn({ orderId, storeId }, 'order/status-changed fired without ids — skipping');
     return { skipped: 'missing-ids', ran: [] };
@@ -115,11 +116,8 @@ export async function handleOrderStatusChanged(
   }
 
   const orderLocale = (order.locale ?? undefined) as 'en' | 'ar' | undefined;
-  const customerEmail = order.customer?.email || '';
-  const customerName =
-    `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() ||
-    customerEmail ||
-    'Customer';
+  // A guest order has no customer row: the checkout address carries the email and the name (see order-contact.ts).
+  const { email: customerEmail, name: customerName } = orderContact(order);
   const shippingAddrFull = order.shippingAddress as {
     firstName: string;
     lastName: string;
@@ -160,7 +158,21 @@ export async function handleOrderStatusChanged(
     status === 'shipped' || status === 'confirmed'
       ? await step.run('check-store-operational', () => storeOperational(storeId))
       : false;
-  const receiptMailOk = storeMailOk || isPaidForReceipt(order.paymentStatus);
+  // Unchanged rule for a registered customer (an active store sends the payment-success mail whatever the payment status).
+  // A GUEST never got that mail (no address was read for them), so it is NOT switched on for them unless the money was
+  // taken: the text says "payment received" and an unpaid cash-on-delivery guest must not be told that.
+  // `Order.paymentStatus` is unpaid|paid|...; `isPaidForReceipt` speaks the Payment enum, so 'paid' is checked here too.
+  const orderPaid = order.paymentStatus === 'paid' || isPaidForReceipt(order.paymentStatus);
+  const receiptMailOk = (storeMailOk || orderPaid) && (!!order.customer?.email || orderPaid);
+  // A customer mail with nobody to send to is a skip, never a silent drop: named in the result and logged (ids only).
+  const noRecipientSteps: string[] = [];
+  const noRecipient = (id: string) => {
+    noRecipientSteps.push(id);
+    logger.warn(
+      { orderId, storeId, status, step: id },
+      'order/status-changed: customer mail skipped, the order has no email address'
+    );
+  };
   const add = (id: string, fn: () => Promise<unknown>) => {
     ran.push(id);
     jobs.push(step.run(id, fn));
@@ -200,7 +212,8 @@ export async function handleOrderStatusChanged(
     add('auto-ship', () =>
       inngest.send({ name: 'shipment/create.requested', data: { storeId, orderId } })
     );
-    if (shippingAddrFull) {
+    if (shippingAddrFull && receiptMailOk && !customerEmail) noRecipient('email-payment-success');
+    else if (shippingAddrFull) {
       // Ruling SUSPEND-OUT-1b: the payment-success mail is a RECEIPT: it still sends for a suspended store, but only when
       // the money was taken (an unpaid COD order must not read "payment successful").
       add('email-payment-success', () =>
@@ -249,15 +262,17 @@ export async function handleOrderStatusChanged(
       );
     }
   } else if (status === 'shipped') {
-    add('email-shipped', () =>
-      !storeMailOk
-        ? Promise.resolve(undefined)
-        : EmailService.sendOrderShipped(
-            storeId,
-            { customerEmail, customerName, orderNumber: order.orderNumber },
-            orderLocale
-          )
-    );
+    if (storeMailOk && !customerEmail) noRecipient('email-shipped');
+    else
+      add('email-shipped', () =>
+        !storeMailOk
+          ? Promise.resolve(undefined)
+          : EmailService.sendOrderShipped(
+              storeId,
+              { customerEmail, customerName, orderNumber: order.orderNumber },
+              orderLocale
+            )
+      );
     add('dispatch-shipped', () =>
       notificationDispatcher.dispatch(storeId, 'order_shipped', {
         customerName,
@@ -377,7 +392,7 @@ export async function handleOrderStatusChanged(
         )
   );
 
-  return { ran };
+  return noRecipientSteps.length ? { ran, noRecipient: noRecipientSteps } : { ran };
 }
 
 export const orderStatusChanged: JobDef = inngest.createFunction(

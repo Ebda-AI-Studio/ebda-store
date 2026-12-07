@@ -261,6 +261,7 @@ export { isHostInjectedScriptEvent } from './sentry-host-injected-filter';
 export {
   redactSensitiveQuery,
   redactPathSecrets,
+  redactUrlSecrets,
   urlCarriesSensitiveQuery,
   scrubSentryEvent,
   scrubSentryBreadcrumb,

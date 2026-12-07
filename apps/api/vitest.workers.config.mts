@@ -219,6 +219,12 @@ export default defineConfig(async () => {
                       return Response.json({ status: 'SUCCESS', body: { transactionId: id, status: 'SUCCESS', trxType: 'pay',
                         transactions: [{ transactionId: id, operation: 'pay', status: 'SUCCESS' }] } });
                     }
+                    // Kashier Test connection (workers-test/provider-activation-d1.test.ts): a Secret key that starts with
+                    // "reject" is refused, any other pair is accepted
+                    if (u.pathname.endsWith('/v2/merchants/validate-credentials') && request.method === 'POST') {
+                      const sent = await request.text();
+                      return Response.json(sent.includes('"key":"reject') ? { valid: false } : { valid: true });
+                    }
                     // Fawry PayAtFawry charge: a fresh reference number per call (a second call = a second live reference)
                     if (u.pathname.endsWith('/ECommerceWeb/Fawry/payments/charge') && request.method === 'POST')
                       return Response.json({ statusCode: 200, statusDescription: 'Operation done successfully',
