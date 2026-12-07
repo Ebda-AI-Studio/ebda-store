@@ -956,12 +956,18 @@ class ApiClient {
       // 401 happens to trigger the same path.
       let shouldRefreshRetry = response.status === 401;
       let csrfRejected = false;
-      if (response.status === 403) {
+      // A wrong password at the step-up is a 401 too, but not an expired session: sending it again would count it twice.
+      if (
+        response.status === 403 ||
+        (shouldRefreshRetry && endpoint === '/auth/passkeys/step-up')
+      ) {
         try {
           const peek = await response.clone().json();
           if (typeof peek?.error?.code === 'string' && peek.error.code.startsWith('CSRF_')) {
             shouldRefreshRetry = true;
             csrfRejected = true;
+          } else if (peek?.error?.code === 'STEP_UP_FAILED') {
+            shouldRefreshRetry = false;
           }
         } catch {
           // Non-JSON 403 — treat as a normal failure, not a CSRF problem.

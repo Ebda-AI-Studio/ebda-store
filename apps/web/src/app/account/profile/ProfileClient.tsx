@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useStoreUrl } from '../../../contexts/StoreContext';
+import ConfirmPassword from '../../../components/ConfirmPassword';
 
 import { REGION } from '@ebda/shared';
 export default function ProfileClient() {
@@ -18,6 +19,8 @@ export default function ProfileClient() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  // The API wants the password before a stored phone number changes.
+  const [confirming, setConfirming] = useState(false);
   const [profile, setProfile] = useState({
     firstName: '',
     lastName: '',
@@ -50,8 +53,9 @@ export default function ProfileClient() {
     }
   }, [user, isAuthenticated, authLoading, router]);
 
-  async function handleSaveProfile(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSaveProfile(e?: React.FormEvent) {
+    e?.preventDefault();
+    setConfirming(false);
     setIsSaving(true);
 
     try {
@@ -67,6 +71,8 @@ export default function ProfileClient() {
           t('Profile updated', 'الملف الشخصي اتحدّث'),
           t('Your profile has been saved successfully.', 'ملفك الشخصي اتحفظ.')
         );
+      } else if (result.error?.code === 'STEP_UP_REQUIRED') {
+        setConfirming(true);
       } else {
         toastError(
           t('Update failed', 'معرفناش نحدّث'),
@@ -188,6 +194,14 @@ export default function ProfileClient() {
               {t('Save Changes', 'حفظ التغييرات')}
             </Button>
           </form>
+          {confirming && (
+            <div className="mt-4">
+              <ConfirmPassword
+                onConfirmed={() => void handleSaveProfile()}
+                onCancel={() => setConfirming(false)}
+              />
+            </div>
+          )}
         </div>
 
         {/* Change Password */}

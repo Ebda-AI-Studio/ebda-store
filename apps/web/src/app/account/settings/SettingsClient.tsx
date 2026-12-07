@@ -8,6 +8,7 @@ import { useLanguage, translations } from '../../../contexts/LanguageContext';
 import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
 import { forgetCheckoutOnSignOut } from '../../checkout/_lib/savedCheckout';
 import PasskeysCard from '../../../components/PasskeysCard';
+import ConfirmPassword from '../../../components/ConfirmPassword';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
 
 interface User {
@@ -33,6 +34,8 @@ export default function SettingsClient() {
   const [, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  // The API wants the password before a stored phone number changes.
+  const [confirming, setConfirming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -112,8 +115,9 @@ export default function SettingsClient() {
     }
   }
 
-  async function handleProfileSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleProfileSubmit(e?: React.FormEvent) {
+    e?.preventDefault();
+    setConfirming(false);
     setIsSaving(true);
     setMessage(null);
 
@@ -133,6 +137,8 @@ export default function SettingsClient() {
           t('Profile saved', 'الملف الشخصي اتحفظ'),
           t('Your profile has been updated.', 'ملفك الشخصي اتحدّث.')
         );
+      } else if (result.error?.code === 'STEP_UP_REQUIRED') {
+        setConfirming(true);
       } else {
         const msg =
           result.error?.message || t('Failed to update profile', 'معرفناش نحدّث الملف الشخصي');
@@ -434,6 +440,12 @@ export default function SettingsClient() {
             </Button>
           </div>
         </form>
+        {confirming && (
+          <ConfirmPassword
+            onConfirmed={() => void handleProfileSubmit()}
+            onCancel={() => setConfirming(false)}
+          />
+        )}
       </div>
 
       {/* Password Settings */}
