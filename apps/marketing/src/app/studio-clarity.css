@@ -176,3 +176,6 @@
 .sh-facts + .actions {
   margin-top: var(--space-5);
 }
+.sh-soon-name {
+  font-weight: inherit;
+}

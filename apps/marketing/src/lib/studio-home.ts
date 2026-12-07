@@ -166,7 +166,7 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
   en: {
     meta: {
       title: `${STUDIO_EN}: ${STORE_EN} and ${CHAT_EN}`,
-      desc: `${STORE_EN}: your online store in Arabic in minutes, with zero commission, cash on delivery and InstaPay. And ${CHAT_EN} for your customers' WhatsApp messages. From ${STUDIO_EN}.`,
+      desc: `${STORE_EN}: your online store in Arabic in minutes, with zero commission, cash on delivery and InstaPay. Plus ${CHAT_EN} for WhatsApp. From ${STUDIO_EN}.`,
     },
     h1: 'Open your online store in minutes, with zero commission.',
     lead: `${STORE_EN} builds you a store in Arabic in your own style. Your customer orders and pays on delivery or by InstaPay, and you ship.`,

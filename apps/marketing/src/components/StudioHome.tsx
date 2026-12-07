@@ -202,10 +202,10 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
               {soon.length > 0 && (
                 <p className="muted small sh-quiet" data-coming-soon="row">
                   {soon.map((it, i) => (
-                    <span key={it.id} data-coming-soon={it.id}>
+                    <strong key={it.id} className="sh-soon-name" data-coming-soon={it.id}>
                       {i > 0 ? ' · ' : ''}
                       {it.name}
-                    </span>
+                    </strong>
                   ))}{' '}
                   <span className="sh-badge">{soonLabels.label}</span>{' '}
                   <PageLink
