@@ -658,10 +658,16 @@ export async function publishImport(
   for (const group of chunks(products.map(p => p.entityId))) {
     const rows = await db.product.findMany({
       where: { id: { in: group }, storeId, deletedAt: null, status: 'draft' },
-      select: { id: true, inventory: true, variants: { select: { inventory: true } } },
+      select: {
+        id: true,
+        inventory: true,
+        variants: { select: { inventory: true, isActive: true } },
+      },
     });
     for (const r of rows) {
-      const stock = (r.inventory ?? 0) + r.variants.reduce((n, v) => n + (v.inventory ?? 0), 0);
+      const stock =
+        (r.inventory ?? 0) +
+        r.variants.reduce((n, v) => n + (v.isActive ? (v.inventory ?? 0) : 0), 0);
       drafts.push({ id: r.id, noStock: stock <= 0 });
     }
   }
