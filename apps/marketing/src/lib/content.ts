@@ -8,7 +8,6 @@ import {
 import { LEGAL_AR } from './legal-ar';
 import { LEGAL_EN } from './legal-en';
 import type { LegalPages } from './legal-types';
-import { heroSavingAr, heroSavingEn } from './positioning';
 import type { Locale } from './site';
 import { CONTACT_FORM_COPY, type ContactFormCopy } from './contact-form-copy';
 
@@ -63,6 +62,8 @@ export interface Model3dCopy {
   load: string;
   qr: { title: string; hint: string; alt: string };
   footnote: string;
+  /** The home shows 3D as one compact item; this links to the live viewer on /features. */
+  more: string;
   verticals: Record<'qamar' | 'lamma' | 'jasmine' | 'dahab', Model3dVertical>;
 }
 
@@ -149,13 +150,19 @@ export interface Copy {
     /** Names the product (BRAND.product), then what it gives you. */
     sub: string;
     /** Ruling POSITION-1: the eliminated monthly cost, from lib/positioning.ts. */
-    saving: string;
     cta: string;
     /** Three facts in a hairline strip under the hero button: zero commission first (designer M1, design v2). */
     facts: { n: string; l: string }[];
-    /** The hero storefront crop: alt text. */
-    /** The label of the payment + shipping logo strip under the hero. */
-    stripLabel: string;
+    /** The payment and shipping strap right under the hero (Ruling MKT-PROVIDER-STRIP-2, replacing MKT-NO-PROVIDER-STRIP-1): names, logos in the markup. */
+    strip: { label: string; pay: string; cod: string; cards: string; ship: string };
+    /** The fact about the price: "from 1,490" + unit; the number comes from the plan catalogue, never typed here. */
+    priceFact: { from: string; l: string };
+    /** The product's own new-order push notifications around the hero phone (heading and body exactly as the merchant's phone shows them: `<number> من <customer> — <total>`), three at most. */
+    events: { t: string; d: string }[];
+    /** The one quiet link to the AI section (agent access, Growth and Business). */
+    agentLine: string;
+    /** aria-label of the decorative product events. */
+    eventsLabel: string;
   };
   /** The /credits page (Ruling MKT-12): attribution for the third-party 3D models and the illustrative photos. */
   creditsPage: {
@@ -289,9 +296,9 @@ export interface Copy {
 export const COPY: Record<Locale, Copy> = {
   ar: {
     meta: {
-      title: `${PN.nameAr} — اعمل متجرك أونلاين في دقايق`,
+      title: `${PN.nameAr} — افتح متجرك والذكاء الاصطناعي يشتغل معاك`,
       description:
-        'ابدأ ستور من ابدأ ستوديو للذكاء الاصطناعي: متجرك أونلاين في دقايق بلينك باسمك، كاش وإنستاباي من أول يوم والكارت ببوابتك، وشحن مع بوسطة وShipBlu ومايلرز وأرامكس.',
+        'ابدأ ستور: متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتبلك عنوان المنتج في جوجل. كاش وإنستاباي من أول يوم، وصفر عمولة.',
     },
     skip: 'روح للمحتوى',
     nav: {
@@ -314,16 +321,28 @@ export const COPY: Record<Locale, Copy> = {
       about: 'عن الستوديو',
     },
     hero: {
-      h1: 'افتح متجرك أونلاين في دقايق، بصفر عمولة.',
-      sub: `${PN.nameAr} بيديك لينك باسمك، ومنتجاتك، وطلباتك. كله من موبايلك.`,
-      saving: heroSavingAr(PN.nameAr),
+      h1: 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.',
+      sub: 'متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتبلك عنوان كل منتج في جوجل بالعربي والإنجليزي، وإنت اللي بتراجعه.',
       cta: 'افتح متجرك',
       facts: [
         { n: '0%', l: 'عمولة على طلباتك' },
         { n: '14', l: 'يوم ببلاش' },
-        { n: 'مصري', l: 'دفع وشحن' },
       ],
-      stripLabel: 'بتبيع وبتقبض وبتشحن بشركات مصرية',
+      priceFact: { from: 'من', l: 'جنيه في الشهر' },
+      strip: {
+        label: 'طرق الدفع وشركات الشحن',
+        pay: 'بتقبض',
+        cod: 'الدفع عند الاستلام',
+        cards: 'كارت ومحفظة بحسابك',
+        ship: 'بتشحن مع',
+      },
+      events: [
+        { t: 'طلب جديد', d: '#1043 من نهى سمير — 9800.00 EGP' },
+        { t: 'طلب جديد', d: '#1044 من مريم عادل — 3500.00 EGP' },
+        { t: 'طلب جديد', d: '#1045 من أحمد فتحي — 14500.00 EGP' },
+      ],
+      agentLine: 'والذكاء الاصطناعي بيكتب عنوان منتجك في جوجل، شوف إزاي',
+      eventsLabel: 'إشعارات طلبات جديدة على موبايلك',
     },
     model3d: {
       title: 'خلّي عميلك يقلّب المنتج بإيده.',
@@ -345,6 +364,7 @@ export const COPY: Record<Locale, Copy> = {
         alt: 'كود QR بيفتح موديل {name} على موبايلك',
       },
       footnote: 'متاح في كل الباقات.',
+      more: 'جرّب الموديل بنفسك',
       verticals: {
         qamar: {
           name: 'قمر',
@@ -402,7 +422,7 @@ export const COPY: Record<Locale, Copy> = {
       toasts: [
         { t: 'طلب جديد · 9,800 ج.م', d: 'إنسيال دهب رفيع · الدفع عند الاستلام' },
         { t: 'بوسطة استلمت الشحنة', d: 'الطلب رقم 1043 في الطريق للعميل' },
-        { t: 'وصلك دفع إنستاباي', d: '18,500 ج.م من سارة م.' },
+        { t: 'وصلك إيصال إنستاباي', d: '18,500 ج.م · جاهز لتأكيدك' },
         { t: 'عميل جديد اشترك في النشرة', d: 'نهى اشتركت في عروض الأسبوع' },
       ],
       phoneLabel:
@@ -410,7 +430,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     looks: {
       title: 'اختار قالب، وبعدين اختار شكله.',
-      lead: '5 قوالب، وكل قالب بـ3 أشكال. لفّ جوه أي موبايل واضغط على الفلاتر زي ما عميلك هيعمل. وبعد ما تختار، المحرر بيغيّر لك أي حاجة.',
+      lead: '5 قوالب، وكل قالب بـ3 أشكال. لفّ جوه أي موبايل واضغط زي ما عميلك هيعمل.',
       tablistLabel: 'القوالب',
       badge: 'صور توضيحية',
       switchLabel: 'الشكل',
@@ -516,7 +536,7 @@ export const COPY: Record<Locale, Copy> = {
       },
     },
     features: {
-      title: 'كل اللي محتاجه عشان تبيع.',
+      title: 'عدّل المتجر بإيدك، وإشعار على موبايلك مع كل طلب.',
       hero: {
         editor: {
           t: 'عدّل متجرك زي ما تحب',
@@ -548,8 +568,8 @@ export const COPY: Record<Locale, Copy> = {
       ],
     },
     pricing: {
-      title: 'باقة على قد متجرك.',
-      lead: 'جرّب باقة النمو 14 يوم ببلاش، ومن غير عمولة على طلباتك.',
+      title: 'تلات باقات بالجنيه، وصفر عمولة.',
+      lead: 'جرّب باقة النمو 14 يوم ببلاش.',
       note: 'وفّر 25% لو دفعت سنوي. رسوم بوابات الدفع منفصلة.',
       perMonth: 'في الشهر',
       annual: 'سنوي',
@@ -565,20 +585,12 @@ export const COPY: Record<Locale, Copy> = {
       title: 'أسئلة بتتسأل كتير',
       items: [
         {
-          q: 'محتاج دومين؟',
-          a: 'لأ. متجرك بيبقى على <اسمك>.ebda.app، ولو عندك دومين تقدر تربطه.',
-        },
-        {
           q: 'محتاج أعرف برمجة؟',
           a: 'خالص. لو بتعرف تنزّل بوست، هتعرف تعمل متجرك.',
         },
         {
           q: 'عملائي يقدروا يدفعوا أونلاين؟',
           a: 'أيوه. الدفع عند الاستلام وإنستاباي شغالين من أول يوم. والكارت والمحفظة بيشتغلوا لما تربط حسابك إنت في Paymob أو Kashier أو FawryPay، والحساب ده بيتفتح باسمك وبموافقتهم.',
-        },
-        {
-          q: 'الشحن بيشتغل إزاي؟',
-          a: 'اربط بوسطة أو ShipBlu أو مايلرز أو أرامكس من لوحة التحكم، أو وصّل بنفسك.',
         },
         {
           q: 'فيه عمولة على الطلبات؟',
@@ -671,7 +683,7 @@ export const COPY: Record<Locale, Copy> = {
       label: 'واتساب',
       aria: 'كلّمنا على واتساب',
       faq: 'لسه عندك سؤال؟ كلّمنا على واتساب وهنرد عليك:',
-      close: 'محتاج تسأل قبل ما تبدأ؟ كلّمنا على واتساب:',
+      close: 'تجهيز متجرك ونقل منتجاتك ببلاش. كلّمنا على واتساب ونظبطها معاك:',
     },
     contact: {
       title: 'تواصل معنا',
@@ -679,8 +691,8 @@ export const COPY: Record<Locale, Copy> = {
       security: 'الإبلاغ عن ثغرة أمنية',
     },
     start: {
-      title: 'الدور عليك.',
-      lead: 'اعمل متجرك النهاردة، وابدأ تبيع بكرة.',
+      title: 'افتح متجرك النهاردة.',
+      lead: '',
       firstMerchantLabel: 'أول تاجر على ابدأ ستور',
       cta: 'افتح متجرك',
       login: 'عندك متجر؟ ادخل',
@@ -693,9 +705,9 @@ export const COPY: Record<Locale, Copy> = {
   },
   en: {
     meta: {
-      title: `${PN.nameEn} — Open your store online in minutes`,
+      title: `${PN.nameEn} — Open your store, the AI works alongside you`,
       description:
-        'Ebda Store by Ebda AI Studio: your store online in minutes, cash and InstaPay from day one, cards via your own gateway, and Bosta, ShipBlu, Mylerz or Aramex.',
+        'Ebda Store: your online store in minutes, with AI that writes your product’s Google title. Cash and InstaPay, 0% commission.',
     },
     skip: 'Skip to content',
     nav: {
@@ -718,16 +730,28 @@ export const COPY: Record<Locale, Copy> = {
       about: 'About the studio',
     },
     hero: {
-      h1: 'Open your store in minutes, at zero commission.',
-      sub: `${PN.nameEn} gives you your own link, products and orders. All from your phone.`,
-      saving: heroSavingEn(),
+      h1: 'Open your store. The AI works alongside you.',
+      sub: 'Your online store in minutes. The AI writes each product’s Google title in Arabic and English, and you review it.',
       cta: 'Open your store',
       facts: [
         { n: '0%', l: 'commission on your orders' },
         { n: '14', l: 'days free' },
-        { n: 'Egyptian', l: 'payments and shipping' },
       ],
-      stripLabel: 'Sell, get paid and ship with Egyptian companies',
+      priceFact: { from: 'From', l: 'EGP a month' },
+      strip: {
+        label: 'Payment methods and shipping companies',
+        pay: 'Get paid',
+        cod: 'Cash on delivery',
+        cards: 'Cards and wallets, your own account',
+        ship: 'Ship with',
+      },
+      events: [
+        { t: 'New order', d: '#1043 from Noha Samir — 9800.00 EGP' },
+        { t: 'New order', d: '#1044 from Mariam Adel — 3500.00 EGP' },
+        { t: 'New order', d: '#1045 from Ahmed Fathy — 14500.00 EGP' },
+      ],
+      agentLine: 'And the AI writes your product’s Google title. See how',
+      eventsLabel: 'New order notifications on your phone',
     },
     model3d: {
       title: 'Let shoppers turn it in their hands.',
@@ -749,6 +773,7 @@ export const COPY: Record<Locale, Copy> = {
         alt: 'QR code that opens the {name} model on your phone',
       },
       footnote: 'Included on every plan.',
+      more: 'Try the viewer',
       verticals: {
         qamar: {
           name: 'Qamar',
@@ -810,7 +835,7 @@ export const COPY: Record<Locale, Copy> = {
       toasts: [
         { t: 'New order · EGP 9,800', d: 'Slim gold bangle · cash on delivery' },
         { t: 'Bosta picked up the parcel', d: 'Order 1043 is on its way' },
-        { t: 'InstaPay payment received', d: 'EGP 18,500 from Sara M.' },
+        { t: 'InstaPay receipt received', d: 'EGP 18,500 · ready for you to confirm' },
         { t: 'New newsletter subscriber', d: 'Noha joined this week’s offers' },
       ],
       phoneLabel:
@@ -818,7 +843,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     looks: {
       title: 'Pick a template, then pick its look.',
-      lead: '5 templates, 3 looks each. Scroll inside any phone and tap the filters the way your customers will. Once you choose, the editor changes anything.',
+      lead: '5 templates, 3 looks each. Scroll and tap inside a phone the way your customers will.',
       tablistLabel: 'Templates',
       badge: 'Illustrative',
       switchLabel: 'Look',
@@ -925,7 +950,7 @@ export const COPY: Record<Locale, Copy> = {
       },
     },
     features: {
-      title: 'Everything you need to sell.',
+      title: 'Edit the store yourself. A push on your phone for every order.',
       hero: {
         editor: {
           t: 'Edit your store your way',
@@ -960,8 +985,8 @@ export const COPY: Record<Locale, Copy> = {
       ],
     },
     pricing: {
-      title: 'A plan that fits your store.',
-      lead: 'Try Growth free for 14 days. No commission on your orders.',
+      title: 'Three plans in pounds, 0% commission.',
+      lead: 'Try Growth free for 14 days.',
       note: 'Save 25% when you pay yearly. Payment gateway fees are separate.',
       perMonth: 'a month',
       annual: 'yearly',
@@ -977,20 +1002,12 @@ export const COPY: Record<Locale, Copy> = {
       title: 'Common questions',
       items: [
         {
-          q: 'Do I need a domain?',
-          a: 'No. Your store lives at <you>.ebda.app, and you can connect your own domain.',
-        },
-        {
           q: 'Do I need to code?',
           a: 'Not at all. If you can post on Instagram, you can build your store.',
         },
         {
           q: 'Can customers pay online?',
           a: 'Yes. Cash on delivery and InstaPay work from day one. Card and wallet payments work once you connect your own Paymob, Kashier or FawryPay account, opened in your name and approved by them.',
-        },
-        {
-          q: 'How does shipping work?',
-          a: 'Connect Bosta, ShipBlu, Mylerz or Aramex from your dashboard, or deliver yourself.',
         },
         {
           q: 'Is there a commission on orders?',
@@ -1089,7 +1106,7 @@ export const COPY: Record<Locale, Copy> = {
       label: 'WhatsApp',
       aria: 'Chat with us on WhatsApp',
       faq: 'Still have a question? Message us on WhatsApp:',
-      close: 'Want to ask something first? Message us on WhatsApp:',
+      close: 'Setting up your store and moving your products is free. Message us on WhatsApp:',
     },
     contact: {
       title: 'Contact us',
@@ -1097,8 +1114,8 @@ export const COPY: Record<Locale, Copy> = {
       security: 'Report a security issue',
     },
     start: {
-      title: 'Your turn.',
-      lead: 'Set up your store today. Start selling tomorrow.',
+      title: 'Open your store today.',
+      lead: '',
       firstMerchantLabel: 'First merchant on Ebda Store',
       cta: 'Open your store',
       login: 'Have a store? Log in',

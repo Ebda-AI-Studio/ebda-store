@@ -14,7 +14,7 @@ import { PLANS, PRICING_PUBLISHED } from './plans';
 /**
  * The studio's founder, Ahmad Sharaf, under the same Person @id mypovonai.com and whisky11.com publish, so the three
  * sites' entity graphs join for answer engines (Ahmad, 2026-11-11). Identity only: no role claims beyond founder. Not on
- * the legal pages (operator without a personal name). Declared once, on the studio home (studioJsonLd), where the
+ * the legal pages (operator without a personal name). Declared in studioJsonLd (the home and About), where the
  * Organization is described in full; the other graphs reference the same @id (and stay inside their HTML budgets).
  */
 export const FOUNDER = {
@@ -26,10 +26,8 @@ export const FOUNDER = {
   sameAs: ['https://mypovonai.com'],
 } as const;
 import { WHATSAPP_APP_URL, WHATSAPP_PAGE } from './whatsapp-page';
-import { STUDIO_HOME } from './studio-home';
 import {
   HOME,
-  STORE_HOME,
   SIGNUP_URL,
   SITE_URL,
   absoluteUrl,
@@ -210,14 +208,14 @@ export function jsonLd(
         '@id': brand,
         name: BRAND.product.nameEn,
         alternateName: [BRAND.product.nameAr, brandLine()],
-        url: absoluteUrl(STORE_HOME[locale]),
+        url: absoluteUrl(HOME[locale]),
         logo: `${SITE_URL}/logo-store.png`,
         email: BRAND.supportEmail,
       },
       {
         '@type': 'WebSite',
         '@id': site,
-        url: absoluteUrl(STORE_HOME[locale]),
+        url: absoluteUrl(HOME[locale]),
         name: productLabel(locale),
         alternateName: productAlt(locale),
         inLanguage: locale,
@@ -251,7 +249,7 @@ export function jsonLd(
               unitCode: 'MON',
             },
             url: SIGNUP_URL,
-            availability: 'https://schema.org/PreOrder',
+            availability: 'https://schema.org/InStock',
           })),
         }),
       },
@@ -278,7 +276,7 @@ export function jsonLd(
  */
 export function studioJsonLd(locale: Locale) {
   const org = `${SITE_URL}/#organization`;
-  const c = STUDIO_HOME[locale];
+  const c = COPY[locale];
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -304,7 +302,7 @@ export function studioJsonLd(locale: Locale) {
         url: absoluteUrl(HOME[locale]),
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        description: c.meta.desc,
+        description: c.meta.description,
         inLanguage: locale,
         publisher: { '@id': org },
       },
@@ -313,7 +311,7 @@ export function studioJsonLd(locale: Locale) {
         '@id': `${SITE_URL}/#store`,
         name: BRAND.product.nameEn,
         alternateName: [BRAND.product.nameAr, brandLine()],
-        url: absoluteUrl(STORE_HOME[locale]),
+        url: absoluteUrl(HOME[locale]),
       },
       {
         '@type': 'Brand',
@@ -322,6 +320,28 @@ export function studioJsonLd(locale: Locale) {
         alternateName: [BRAND.productWhatsapp.nameAr, whatsappBrandLine()],
         url: absoluteUrl(pagePath(locale, 'whatsapp')),
       },
+    ],
+  };
+}
+
+/**
+ * JSON-LD of the home, which is the Ebda Store page (Ruling HOME-IS-STORE-1): the studio graph (Organization with its
+ * founder, the one WebSite, both product Brands) plus the Store's product data (SoftwareApplication with its offers) and the FAQ.
+ */
+export function homeJsonLd(locale: Locale) {
+  const studio = studioJsonLd(locale);
+  const store = jsonLd(locale)['@graph'].filter(
+    n => n['@type'] === 'SoftwareApplication' || n['@type'] === 'FAQPage'
+  );
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      ...studio['@graph'].map(n =>
+        n['@id'] === `${SITE_URL}/#store`
+          ? { ...n, logo: `${SITE_URL}/logo-store.png`, email: BRAND.supportEmail }
+          : n
+      ),
+      ...store,
     ],
   };
 }
@@ -455,7 +475,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
               unitCode: yearly ? 'ANN' : 'MON',
             },
             url: WHATSAPP_APP_URL,
-            availability: 'https://schema.org/PreOrder',
+            availability: 'https://schema.org/InStock',
           };
         }),
       },

@@ -91,7 +91,7 @@ describe('JSON-LD', () => {
       expect(brand.alternateName).toContain('ابدأ ستور');
       expect(brand.alternateName).toContain('Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app)');
       expect(brand['@id']).toBe('https://ebda.app/#store');
-      expect(brand.url).toBe(`https://ebda.app/${locale === 'en' ? 'en/' : ''}store/`);
+      expect(brand.url).toBe(`https://ebda.app/${locale === 'en' ? 'en/' : ''}`);
       expect(byType.SoftwareApplication.brand['@id']).toBe(brand['@id']);
       expect(byType.SoftwareApplication.featureList.length).toBeGreaterThan(10);
       const product = locale === 'ar' ? 'ابدأ ستور' : 'Ebda Store';
@@ -142,7 +142,7 @@ describe('every page exports metadata with a canonical', () => {
       // the studio's own pages (the home, About, Contact, Credits, the studio-level legal pages) say Ebda AI Studio, never
       // Ebda Store (NAV-PRODUCT-OF-PAGE-1); /store and its family say Ebda Store; Chat and its documents say Ebda Chat
       const studio = kind === 'studio';
-      const landing = page === '' || page === 'store';
+      const landing = page === '';
       const product = wa
         ? isEn
           ? 'Ebda Chat'
@@ -189,4 +189,12 @@ describe('every page exports metadata with a canonical', () => {
       expect(meta.twitter.card).toBe('summary_large_image');
     });
   }
+});
+
+describe('plans are on sale today', () => {
+  it('no offer says PreOrder, and the plan offers say InStock', () => {
+    expect(JSON.stringify(jsonLd('ar'))).not.toContain('PreOrder');
+    expect(JSON.stringify(jsonLd('en'))).not.toContain('PreOrder');
+    expect(JSON.stringify(jsonLd('en'))).toContain('https://schema.org/InStock');
+  });
 });
