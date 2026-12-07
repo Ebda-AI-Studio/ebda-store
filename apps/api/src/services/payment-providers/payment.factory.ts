@@ -585,7 +585,10 @@ export async function findOutstandingRefundClaims(
   refundKey: string,
   storeId: string
 ): Promise<string[]> {
-  const rows = await prisma.paymentEvent.findMany({
+  // the store's own database: the refund preview of a card order reads this before any claim exists
+  const rows = await (
+    await storeDb(storeId)
+  ).paymentEvent.findMany({
     where: {
       storeId,
       paymentId,
