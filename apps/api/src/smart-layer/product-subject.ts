@@ -22,7 +22,7 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
 
 /** Only a plain https (or same-site) address is ever offered as a photo. */
-export const safePhoto = (u: unknown): string | null => {
+const safePhoto = (u: unknown): string | null => {
   const s = str(u);
   return s && (s.startsWith('https://') || (s.startsWith('/') && !s.startsWith('//'))) ? s : null;
 };
@@ -49,14 +49,9 @@ export function subjectOf(p: Rec, variantId?: string | null): ProductSubject {
   };
 }
 
-export const SUBJECT_ROW_LABEL = { ar: 'المنتج', en: 'Product' } as const;
+const SUBJECT_ROW_LABEL = { ar: 'المنتج', en: 'Product' } as const;
 export const subjectRow = (s: ProductSubject) => ({
   label: { ...SUBJECT_ROW_LABEL },
   before: null,
   after: s,
 });
-export const isSubject = (v: unknown): v is ProductSubject =>
-  !!v &&
-  typeof v === 'object' &&
-  (v as Rec).kind === 'product' &&
-  typeof (v as Rec).id === 'string';
