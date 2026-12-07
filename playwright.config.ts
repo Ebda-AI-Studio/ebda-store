@@ -30,7 +30,7 @@ export default defineConfig({
     // environment is unaffected.
     {
       name: 'commerce-b0',
-      testMatch: /commerce-b0\.spec\.ts$/,
+      testMatch: /(commerce-b0|instapay-shopper-path)\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'] },
     },
     // Chromium (Desktop Chrome)

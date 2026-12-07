@@ -933,7 +933,12 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       receiptId: id(a.receiptId, 'receiptId'),
       orderId: typeof a.orderId === 'string' ? a.orderId : undefined,
     }),
-  receiptList: (db, storeId, a) => listReceipts(db, { storeId, orderId: id(a.orderId, 'orderId') }),
+  receiptList: (db, storeId, a) =>
+    listReceipts(db, {
+      storeId,
+      orderId: id(a.orderId, 'orderId'),
+      draftsOnly: a.draftsOnly === true,
+    }),
   receiptProof: (db, storeId, a) =>
     proofState(db, {
       storeId,
