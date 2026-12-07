@@ -385,13 +385,18 @@ describe.skipIf(!hasDb)('shopper erasure: Postgres vs the store DO', () => {
     });
   }, 60_000);
 
-  // A record that an erasure leaves as it is still holds the phone every world uses (unique per store): free it for the next test.
+  // A record that an erasure leaves as it is still holds the phone every world uses (unique per store): each test starts without the records of the last.
   afterEach(async () => {
     if (!ids.store) return;
-    await withRlsBypass(tx =>
-      tx.customer.updateMany({ where: { storeId: ids.store }, data: { phone: null } })
+    await withRlsBypass(
+      tx => tx.customer.deleteMany({ where: { storeId: ids.store } }) // its addresses go with it
     );
-    sqlite.prepare('UPDATE customers SET phone = NULL WHERE store_id = ?').run(ids.store);
+    sqlite
+      .prepare(
+        'DELETE FROM customer_addresses WHERE customer_id IN (SELECT id FROM customers WHERE store_id = ?)'
+      )
+      .run(ids.store);
+    sqlite.prepare('DELETE FROM customers WHERE store_id = ?').run(ids.store);
   });
 
   it('the same rows survive, the same rows are anonymised, and the send cap counts the same', async () => {
