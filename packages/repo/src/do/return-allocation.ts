@@ -38,6 +38,11 @@ export interface AllocationLine {
    * disagree with the others.
    */
   priceSource: string | null;
+  /**
+   * The order discount this whole line carried, recorded at checkout when a coupon or promotion covered only some products.
+   * Used when EVERY line has it; otherwise the discount is spread over the discount-eligible lines.
+   */
+  discountShare?: number | null;
 }
 
 /** Ruling B2B-5: only base-priced lines were in the discount basis. */
@@ -157,9 +162,21 @@ export function allocatePartialReturn<L extends AllocationLine>(input: {
   // for KEPT units being repriced, which says nothing about how much discount the RETURNED units received (when the
   // adjustment lands on a base-priced item of the same product, Ruling B2B-17, that item's coupon share still comes back
   // in full). With no tier / group line and no adjustment this is exactly the old whole-subtotal figure.
+  // A recorded split (`discountShare`) is followed line by line, cumulative over the units of each line.
+  const split = lines.length > 0 && lines.every(l => typeof l.discountShare === 'number');
+  const shareOf = (l: L, units: number): number =>
+    l.quantity > 0 ? Math.floor(((l.discountShare ?? 0) * units) / l.quantity) : 0;
   const discountThis = Math.min(
-    entitledOver(discount, prevEligible + curEligible, discountBasis) -
-      entitledOver(discount, prevEligible, discountBasis),
+    split
+      ? lines.reduce(
+          (s, l) =>
+            s +
+            shareOf(l, claimed.get(l.id) ?? 0) -
+            shareOf(l, Math.min(prevQty.get(l.id) ?? 0, l.quantity)),
+          0
+        )
+      : entitledOver(discount, prevEligible + curEligible, discountBasis) -
+          entitledOver(discount, prevEligible, discountBasis),
     curCredited
   );
   // The line value the customer is being credited for, less their discount

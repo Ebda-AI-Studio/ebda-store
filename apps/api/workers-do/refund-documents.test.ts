@@ -309,9 +309,12 @@ describe('a full return: the receipt is written with the refund itself', () => {
       expect(await f.net('2150')).toBe(feature ? 15000 : 0); // -3000 spent, +3000 given back, +15000 new credit
       expect(await f.net('2160')).toBe(method === 'store_credit' && !feature ? 9000 : 0);
       expect(await f.cash()).toBe(method === 'cash' ? 6000 : 15000);
-      // items (revenue + VAT) come off first, the rest is shipping
-      expect((await f.net('4000')) + (await f.net('2100'))).toBe(0);
-      expect(await f.net('4010')).toBe(SALE - back);
+      // the item revenue comes off; the kept shipping keeps its VAT on 2100, as on the receipt (it used to lose all VAT)
+      const vatKept = VAT - (await f.docs())[0].vat;
+      expect(vatKept).toBe(back === SALE ? 0 : 840);
+      expect(await f.net('4000')).toBe(0);
+      expect(await f.net('2100')).toBe(vatKept);
+      expect(await f.net('4010')).toBe(SALE - back - vatKept);
       await f.balanced();
     }
   });

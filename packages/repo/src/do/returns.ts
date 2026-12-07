@@ -1,4 +1,5 @@
 import { MoneyError, type SyncSql } from './sync-sql';
+import { discountSplit } from './order-discount';
 import { allocatePartialReturn, splitByPaymentMix, type AllocationLine } from './return-allocation';
 import {
   productReturnAdjustment,
@@ -29,11 +30,14 @@ import {
   healableAccountId,
   postEntry,
   postRefundJournal,
+  refundDebitLines,
   refundJournalHeadroom,
+  refundVat,
   saleCashAccount,
   systemAccountId,
   type JournalLine,
 } from './ledger';
+import { mulDivRound } from './tax';
 import { recordClampedRefundJournal } from './refundable';
 
 /**
@@ -114,8 +118,11 @@ interface OrderLine {
   goldSnapshot: boolean;
   costPrice: number | null;
   productName: string;
+  /** see AllocationLine.discountShare */
+  discountShare: number | null;
 }
-function orderLines(db: SyncSql, orderId: string): OrderLine[] {
+function orderLines(db: SyncSql, storeId: string, orderId: string): OrderLine[] {
+  const split = discountSplit(db, storeId, orderId);
   return db
     .all(
       `SELECT id, product_id, variant_id, bundle_group_id, bundle_name, quantity, price, list_price, price_source,
@@ -147,6 +154,7 @@ function orderLines(db: SyncSql, orderId: string): OrderLine[] {
         goldSnapshot: r.gold_snapshot !== null && r.gold_snapshot !== undefined,
         costPrice: (r.cost_price as number | null) ?? null,
         productName: r.product_name as string,
+        discountShare: split?.get(r.id as string) ?? null,
       };
     });
 }
@@ -211,9 +219,22 @@ function priorReversed(db: SyncSql, storeId: string, orderId: string, excludeKey
   return { prevQty, reasons, prevAdjustment };
 }
 
+/**
+ * The part of the order tax that belongs to the goods. VAT added on top also covers the shipping and the COD fee, and that part is
+ * not owed back while they are kept. VAT inside the prices never changes what is owed, and an order without a recorded taxable
+ * amount keeps its whole tax on the goods.
+ */
+function goodsTaxOf(o: Row): number {
+  const goods = Math.max(0, num(o.subtotal) - num(o.discount));
+  const base = num(o.taxable_amount);
+  return o.tax_included_in_price === 1 || base <= goods
+    ? num(o.tax)
+    : mulDivRound(num(o.tax), goods, base);
+}
+
 function orderMoney(db: SyncSql, storeId: string, orderId: string) {
   const o = db.all(
-    `SELECT id, customer_id, order_number, status, subtotal, discount, tax, tax_included_in_price, shipping, wallet_amount, total,
+    `SELECT id, customer_id, order_number, status, subtotal, discount, tax, tax_included_in_price, taxable_amount, shipping, wallet_amount, total,
             delivered_at, updated_at, locale
        FROM orders WHERE id = ?1 AND store_id = ?2 AND deleted_at IS NULL`,
     [orderId, storeId]
@@ -227,6 +248,7 @@ function orderMoney(db: SyncSql, storeId: string, orderId: string) {
         subtotal: num(o.subtotal),
         discount: num(o.discount),
         tax: num(o.tax),
+        goodsTax: goodsTaxOf(o),
         taxIncludedInPrice: o.tax_included_in_price === 1,
         shipping: num(o.shipping),
         walletAmount: num(o.wallet_amount),
@@ -576,7 +598,7 @@ export function createReturn(db: SyncSql, a: ReturnCreateArgs): { returnId: stri
           ? o.customer_id
           : guestReturnCustomerId(o.id as string)
         : (a.customerId as string);
-    const lines = orderLines(db, o.id as string);
+    const lines = orderLines(db, storeId, o.id as string);
 
     // the merchant's published return window binds the seller (evaluateReturnWindow)
     const days = (
@@ -974,7 +996,7 @@ function allocateThisReturn(
   const base = {
     subtotal: order?.subtotal ?? 0,
     discount: order?.discount ?? 0,
-    tax: order?.tax ?? 0,
+    tax: order?.goodsTax ?? 0,
     taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
   };
   const alloc = allocatePartialReturn({
@@ -1029,7 +1051,8 @@ function computeStoreCreditAmount(
   const alloc = allocatePartialReturn({
     subtotal: order?.subtotal ?? 0,
     discount: order?.discount ?? 0,
-    tax: order?.tax ?? 0,
+    // every line back as wallet credit gives the shipping back too, so its VAT goes with it
+    tax: (isFullReturn ? order?.tax : order?.goodsTax) ?? 0,
     taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
     lines,
     prevQty,
@@ -1073,7 +1096,7 @@ function planReturn(
   let isFullReturn = false;
   let lines: OrderLine[] = [];
   if (orderId) {
-    lines = orderLines(db, orderId);
+    lines = orderLines(db, storeId, orderId);
     const returned = new Map<string, number>();
     for (const it of items)
       returned.set(it.orderItemId, (returned.get(it.orderItemId) ?? 0) + it.quantity);
@@ -1084,6 +1107,7 @@ function planReturn(
     quantity: l.quantity,
     price: l.price,
     priceSource: l.priceSource,
+    discountShare: l.discountShare,
   }));
 
   // a whole-order return runs the whole-order reversal (every unit back, the full inventory GL reversal): it cannot honour a
@@ -1518,9 +1542,9 @@ export function backorderCancelAllocation(
   const alloc = allocatePartialReturn({
     subtotal: order.subtotal,
     discount: order.discount,
-    tax: order.tax,
+    tax: order.goodsTax,
     taxIncludedInPrice: order.taxIncludedInPrice,
-    lines: orderLines(db, orderId).map(l => ({ ...l, priceSource: l.priceSource })),
+    lines: orderLines(db, storeId, orderId).map(l => ({ ...l, priceSource: l.priceSource })),
     prevQty,
     requested,
     prevAdjustment,
@@ -1550,7 +1574,7 @@ export function postPartialReturnJournal(
   return db.transactionSync(() => {
     const order = orderMoney(db, storeId, orderId);
     if (!order) return { posted: 0, skipped: 'order-not-found' };
-    const lines = orderLines(db, orderId);
+    const lines = orderLines(db, storeId, orderId);
     const provider =
       (db.all(
         `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
@@ -1593,7 +1617,7 @@ export function postPartialReturnJournal(
     const alloc = allocatePartialReturn({
       subtotal: order.subtotal,
       discount: order.discount,
-      tax: order.tax,
+      tax: order.goodsTax,
       taxIncludedInPrice: order.taxIncludedInPrice,
       lines: lines.map(l => ({ ...l, priceSource: l.priceSource })),
       prevQty,
@@ -1601,7 +1625,7 @@ export function postPartialReturnJournal(
       prevAdjustment,
       thisAdjustment,
     });
-    const { taxThis, revenueDebit, cashCredit, returnedLines } = alloc;
+    const { cashCredit, returnedLines } = alloc;
     if (returnedLines.length === 0) return { posted: 0, skipped: 'nothing-to-adjust' };
 
     let posted = 0;
@@ -1610,7 +1634,6 @@ export function postPartialReturnJournal(
       const cashAccountId =
         saleCashAccount(db, storeId, cashOriginal.id as string) ??
         systemAccountId(db, storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
-      const revenueAccountId = systemAccountId(db, storeId, '4000');
       const legs = isBackorderCancel
         ? null
         : resolveReturnRefundLegs(db, { storeId, orderId, returnId: refundKey });
@@ -1645,50 +1668,33 @@ export function postPartialReturnJournal(
       } else {
         legLine(cashAccountId, cashCredit, `Order ${order.orderNumber} partial refund`);
       }
-      const salesReturnDebit = legs ? creditTotal - taxThis : revenueDebit;
-      if (salesReturnDebit < 0)
-        throw new MoneyError(
-          'REFUND_BELOW_TAX_SHARE',
-          `postPartialReturnJournal: refund ${refundKey} on order ${orderId} recorded ${creditTotal} piastres, less than its tax share ${taxThis}`,
-          409
-        );
-      const entryLines: JournalLine[] = [];
-      if (salesReturnDebit > 0)
-        entryLines.push({
-          accountId: revenueAccountId,
-          debit: salesReturnDebit,
-          credit: 0,
-          lineMemo: order.discount > 0 ? 'Sales return (net of pro-rata discount)' : 'Sales return',
-          refTable: 'orders',
-          refId: order.id,
-        });
-      if (taxThis > 0)
-        entryLines.push({
-          accountId: systemAccountId(db, storeId, '2100'),
-          debit: taxThis,
-          credit: 0,
-          lineMemo: 'Tax reversed (pro-rata)',
-          refTable: 'orders',
-          refId: order.id,
-        });
-      entryLines.push(...creditLines);
       // the refund-reversal invariant (ledger.ts refundJournalHeadroom): this return can never reverse more than the sale
       // still has booked, whichever order the refund events ran in. Clamp, record, alert; never abort.
       const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
-      const wantedDebit = entryLines.reduce((s, l) => s + l.debit, 0);
-      let postLines = entryLines;
-      if (wantedDebit > room) {
+      const post = Math.min(creditTotal, room);
+      if (post < creditTotal)
         recordClampedRefundJournal(db, {
           storeId,
           orderId,
-          wanted: wantedDebit,
-          posted: room,
+          wanted: creditTotal,
+          posted: post,
           source: `partial_return:${refundKey}`,
           now: a.now ?? Date.now(),
         });
-        postLines = clampLinesToRoom(entryLines, room);
-      }
-      if (creditTotal > 0 && postLines.length > 0) {
+      const postLines = [
+        ...refundDebitLines(db, {
+          storeId,
+          orderId,
+          amount: post,
+          revenueMemo:
+            order.discount > 0 ? 'Sales return (net of pro-rata discount)' : 'Sales return',
+        }),
+        ...clampLinesToRoom(
+          [{ accountId: cashAccountId, debit: creditTotal, credit: 0 }, ...creditLines],
+          post
+        ).filter(l => l.credit > 0),
+      ];
+      if (post > 0) {
         postEntry(db, {
           storeId,
           source: 'order',
@@ -1816,6 +1822,21 @@ export function postAmountOnlyRefundJournal(
       if (room <= 0) return { posted: 0, skipped: 'clamped' };
     }
     const bookAmount = Math.min(amount, room);
+    // the same VAT as on this refund's document, or the shipping's VAT would stay on 2100 after the shipping is refunded
+    const vat = refundVat(db, { storeId, orderId, amount: bookAmount });
+    const vatLines: JournalLine[] =
+      vat > 0
+        ? [
+            {
+              accountId: systemAccountId(db, storeId, '2100'),
+              debit: vat,
+              credit: 0,
+              lineMemo: 'Tax reversed (pro-rata)',
+              refTable: 'orders',
+              refId: order.id,
+            },
+          ]
+        : [];
     postEntry(db, {
       storeId,
       source: 'order',
@@ -1825,12 +1846,13 @@ export function postAmountOnlyRefundJournal(
       lines: [
         {
           accountId: systemAccountId(db, storeId, '4090'),
-          debit: bookAmount,
+          debit: bookAmount - vat,
           credit: 0,
           lineMemo: 'Revenue refunded (no goods returned)',
           refTable: 'orders',
           refId: order.id,
         },
+        ...vatLines,
         {
           accountId: cashAccountId,
           debit: 0,
@@ -1984,7 +2006,7 @@ export function quoteOrderRefund(
   )[0];
   const paymentStatus = String(head?.payment_status ?? '');
   const bal = refundableBalance(db, storeId, orderId);
-  const lines = orderLines(db, orderId);
+  const lines = orderLines(db, storeId, orderId);
   const claimed = backorderCancelled(db, storeId, orderId).qty;
   for (const r of db.all(
     `SELECT ri.order_item_id, ri.quantity FROM return_items ri JOIN returns r ON r.id = ri.return_id
@@ -2032,13 +2054,14 @@ export function quoteOrderRefund(
     const alloc = allocatePartialReturn({
       subtotal: order.subtotal,
       discount: order.discount,
-      tax: order.tax,
+      tax: order.goodsTax,
       taxIncludedInPrice: order.taxIncludedInPrice,
       lines: lines.map(l => ({
         id: l.id,
         quantity: l.quantity,
         price: l.price,
         priceSource: l.priceSource,
+        discountShare: l.discountShare,
       })),
       prevQty,
       requested: [...want].map(([orderItemId, quantity]) => ({ orderItemId, quantity })),
