@@ -43,6 +43,7 @@ import {
 import { requestStoreReindex, touchesEmbedDoc } from '../lib/search/reindex';
 import { sendOnboardingHelpToCi } from '../lib/ci/emit';
 import { resolveAiCaps } from '../lib/usage-caps';
+import { storeEffectiveDailyCap } from '../lib/ai-quota';
 import aiBulkEstimateRoutes from './ai-bulk-estimate.routes';
 
 const router = Router({ mergeParams: true });
@@ -1099,9 +1100,11 @@ router.get('/usage/summary', async (req: Request, res: Response, next: NextFunct
     startOfMonth.setUTCDate(1);
     startOfMonth.setUTCHours(0, 0, 0, 0);
 
-    const { dailyCap, monthlyCap } = resolveAiCaps();
+    const { monthlyCap } = resolveAiCaps();
 
-    const [todayCount, monthCount, todayCost, monthCost, last30] = await Promise.all([
+    const [dailyCap, todayCount, monthCount, todayCost, monthCost, last30] = await Promise.all([
+      // The store's OWN daily limit (what assertAiQuota enforces), not the platform-wide cap.
+      storeEffectiveDailyCap(storeId),
       prisma.aiUsage.count({
         where: { storeId, createdAt: { gte: startOfDay }, cachedHit: false },
       }),
