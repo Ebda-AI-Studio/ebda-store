@@ -32,7 +32,7 @@ import {
 } from '../../../shared/src/refunds/refund-settlement';
 import { cancelOrder, refundOrder } from './refund';
 import { issueCodReceiptTolerant, orderHasCodPayment } from './fiscal';
-import { assertRefundable, refundableBalance } from './refundable';
+import { assertRefundable, queueMoneyAlert, refundableBalance } from './refundable';
 import { approveSubmittedReceipts, ensureReceiptSchema } from './instapay-receipts';
 import { MoneyError, type SyncSql } from './sync-sql';
 
@@ -1697,6 +1697,17 @@ export function confirmInstapay(
       actorId: a.actorUserId,
       now,
     });
+    // INSTAPAY-RECEIPT-AT-PAYMENT-1: the money is confirmed, so the sale's RCT- serial is allocated NOW, in this same section, by the
+    // same tolerant issue the COD paths use (a failure is rolled back alone, never aborts the confirmation, and is alerted; the
+    // hourly receipt repair completes it). An order that already holds a number (placed before the ruling) gets that one back.
+    const r = issueCodReceiptTolerant(db, a.storeId, o.id, o.order_number as string, now);
+    if (r.status === 'pending')
+      queueMoneyAlert({
+        kind: 'instapay_receipt_pending',
+        orderId: o.id,
+        body: `Order ${o.order_number as string}: the InstaPay transfer was confirmed but its receipt number was not issued (${r.error ?? 'unknown'}). The hourly repair retries it.`,
+        context: { error: r.error },
+      });
     return { changed: true, orderId: o.id, status: 'confirmed', approvedReceiptIds };
   });
 }

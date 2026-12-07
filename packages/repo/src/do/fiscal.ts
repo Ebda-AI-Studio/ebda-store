@@ -187,6 +187,8 @@ interface SaleOrder {
   paymentProvider: string | null;
   /** any payment row of the order is cash on delivery (not only the first) */
   hasCodPayment: boolean;
+  /** any payment row of the order is an InstaPay transfer (INSTAPAY-RECEIPT-AT-PAYMENT-1: its receipt waits for the confirmation) */
+  hasInstapayPayment: boolean;
 }
 
 export function buildSaleLines(order: SaleOrder): {
@@ -388,6 +390,10 @@ function loadSaleOrder(db: SyncSql, storeId: string, orderId: string): SaleOrder
       db.all("SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' LIMIT 1", [
         orderId,
       ]).length > 0,
+    hasInstapayPayment:
+      db.all("SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'instapay' LIMIT 1", [
+        orderId,
+      ]).length > 0,
     paymentStatus: (o.payment_status as string | undefined) ?? 'unpaid',
   };
 }
@@ -430,7 +436,15 @@ const saleDoc = (db: SyncSql, storeId: string, orderId: string): DocRow | undefi
 export function issueSaleDocument(
   db: SyncSql,
   /** `cod`: placement of a cash-on-delivery order (its payment row is created later, so it cannot be read here yet). */
-  a: { storeId: string; orderId: string; now: number; cod?: boolean; collected?: boolean }
+  a: {
+    storeId: string;
+    orderId: string;
+    now: number;
+    cod?: boolean;
+    /** `instapay`: placement of an InstaPay order (its payment row is created later); the receipt waits for the merchant's confirmation. */
+    instapay?: boolean;
+    collected?: boolean;
+  }
 ): { id: string; number: string; docType: SaleDocType } | null {
   const { storeId, orderId, now } = a;
   const existing = saleDoc(db, storeId, orderId);
@@ -465,9 +479,12 @@ export function issueSaleDocument(
   // receipt number at placement (its order number is its confirmation number); the RCT- serial is allocated when the cash is
   // collected, by the settle paths calling this again. A tax invoice is a tax document, not a payment proof: it still issues now.
   // `collected`: the caller knows the cash was taken although the order has since moved on (refunded): the receipt is due.
+  // INSTAPAY-RECEIPT-AT-PAYMENT-1 extends the same rule to a transfer: the RCT- serial is allocated when the merchant confirms the
+  // money arrived (`confirmInstapay`, same section). An order that already holds a number (placed before this ruling) returned
+  // it above, so confirming it never issues a second one.
   if (
     !isTaxInvoice &&
-    (a.cod === true || order.hasCodPayment) &&
+    (a.cod === true || order.hasCodPayment || a.instapay === true || order.hasInstapayPayment) &&
     order.paymentStatus !== 'paid' &&
     a.collected !== true
   )
@@ -578,7 +595,9 @@ export interface CodReceiptResult {
 /** A COD payment row that is neither open nor dead: the cash was collected (it may have been refunded since). */
 const orderHadCodCash = (db: SyncSql, orderId: string): boolean =>
   db.all(
-    "SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' AND status NOT IN ('cod_pending', 'cancelled', 'failed', 'expired') LIMIT 1",
+    `SELECT 1 AS x FROM payments WHERE order_id = ?
+       AND ((provider = 'cod' AND status NOT IN ('cod_pending', 'cancelled', 'failed', 'expired'))
+         OR (provider = 'instapay' AND status IN ('completed', 'refunded', 'partially_refunded'))) LIMIT 1`,
     [orderId]
   ).length > 0;
 
