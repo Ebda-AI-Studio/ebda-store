@@ -22,6 +22,8 @@ const { mockPrisma, mockClearCache, mockAuditLog, currentUser, decryptSpy } = vi
       delete: vi.fn(),
     },
     store: { findUnique: vi.fn() },
+    // the block check at the OFF -> ON write reads the activation ledger: nothing blocked here
+    providerVerificationEvent: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
   mockClearCache: vi.fn(),
@@ -171,6 +173,112 @@ describe('legacy enable routes need the confirm step', () => {
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('CONFIRMATION_REQUIRED');
   });
+  describe('the block rule lives at the OFF -> ON write itself (even for a super_admin who skips the confirm step)', () => {
+    const ledger = mockPrisma.providerVerificationEvent.findMany;
+    const BLOCKED = [{ op: 'activation.deactivated' }];
+    const offWrites = () =>
+      mockPrisma.paymentConfig.updateMany.mock.calls.filter(
+        ([a]: any[]) => a?.data?.isEnabled === false
+      );
+    const put = () =>
+      request(app)
+        .put(`${BASE}/store/${STORE_ID}/kashier`)
+        .send({ provider: 'kashier', isEnabled: true });
+    beforeEach(() => {
+      currentUser.role = 'super_admin';
+      mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', false));
+      ledger.mockReset().mockResolvedValue([]);
+    });
+
+    it('a blocked gateway: the toggle and the PUT refuse before any write', async () => {
+      ledger.mockResolvedValue(BLOCKED);
+      for (const res of [await toggle('kashier', true), await put()]) {
+        expect(res.status).toBe(409);
+        expect(res.body.error.code).toBe('PROVIDER_BLOCKED');
+      }
+      expect(mockPrisma.paymentConfig.update).not.toHaveBeenCalled();
+    });
+    it('a block that lands AFTER the write: the toggle and the PUT switch it off again and refuse', async () => {
+      for (const send of [() => toggle('kashier', true), put]) {
+        mockPrisma.paymentConfig.updateMany.mockClear();
+        ledger.mockReset().mockResolvedValueOnce([]).mockResolvedValue(BLOCKED);
+        const res = await send();
+        expect(res.status).toBe(409);
+        expect(res.body.error.code).toBe('PROVIDER_BLOCKED');
+        expect(offWrites()).toHaveLength(1);
+      }
+    });
+    it('an unreadable ledger refuses to turn a gateway on (503) and writes nothing', async () => {
+      ledger.mockRejectedValue(new Error('db down'));
+      const res = await toggle('kashier', true);
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('PROVIDER_STATE_UNAVAILABLE');
+      expect(mockPrisma.paymentConfig.update).not.toHaveBeenCalled();
+    });
+    it('turning OFF, saving an already-on gateway and a manual provider never read the ledger', async () => {
+      ledger.mockRejectedValue(new Error('db down'));
+      mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', true));
+      mockPrisma.paymentConfig.update.mockImplementation(async ({ data }: any) => ({
+        ...row('kashier', true),
+        ...data,
+      }));
+      expect((await toggle('kashier', false)).status).toBe(200);
+      expect((await put()).status).toBe(200);
+      mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('cod', false));
+      expect((await toggle('cod', true)).status).toBe(200);
+      expect(ledger).not.toHaveBeenCalled();
+    });
+  });
+  describe('an ordinary save never sets the switch of a provider that was read as on', () => {
+    // the route read the row as ON; by write time the admin has turned it off (the row the write meets is OFF)
+    beforeEach(() => {
+      currentUser.role = 'store_admin';
+      mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', true));
+      mockPrisma.paymentConfig.update.mockImplementation(async ({ data }: any) => ({
+        ...row('kashier', false),
+        ...data, // a write that carries isEnabled:true would set it back on
+      }));
+    });
+    it('the settings PUT never writes the switch on the already-on path, saves the rest and answers 409', async () => {
+      const res = await request(app)
+        .put(`${BASE}/store/${STORE_ID}/kashier`)
+        .send({ provider: 'kashier', isEnabled: true, displayName: 'Kashier shop' });
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('PROVIDER_TURNED_OFF');
+      const data = mockPrisma.paymentConfig.update.mock.calls[0][0].data;
+      expect('isEnabled' in data).toBe(false);
+      expect(data.displayName).toBe('Kashier shop'); // the merchant's other settings are not lost
+    });
+    it('the toggle never SETS the switch on the already-on path: it only proceeds while the row is still on', async () => {
+      currentUser.role = 'super_admin';
+      mockPrisma.paymentConfig.updateMany.mockResolvedValue({ count: 0 }); // the conditional write met an OFF row
+      const res = await toggle('kashier', true);
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('PROVIDER_TURNED_OFF');
+      // the sentence is bilingual and true for a merchant whose provider the team blocked: no "turn it on again", no claim about saved settings
+      const msg = String(res.body.error.message);
+      expect(msg).toMatch(/[؀-ۿ]/);
+      expect(msg).toContain('contact support');
+      expect(msg).not.toMatch(/turn it on again|were saved/i);
+      expect(mockPrisma.paymentConfig.update).not.toHaveBeenCalled();
+      expect(mockPrisma.paymentConfig.updateMany.mock.calls[0][0].where).toMatchObject({
+        isEnabled: true,
+      });
+    });
+    it('an ordinary save on a provider that stays on works, and the toggle on an already-on provider is fine', async () => {
+      mockPrisma.paymentConfig.update.mockImplementation(async ({ data }: any) => ({
+        ...row('kashier', true),
+        ...data,
+      }));
+      mockPrisma.paymentConfig.updateMany.mockResolvedValue({ count: 1 });
+      const put = await request(app)
+        .put(`${BASE}/store/${STORE_ID}/kashier`)
+        .send({ provider: 'kashier', isEnabled: true, displayName: 'Kashier shop' });
+      expect(put.status).toBe(200);
+      currentUser.role = 'super_admin'; // a merchant's toggle-on of a gateway always needs the activation screen
+      expect((await toggle('kashier', true)).status).toBe(200);
+    });
+  });
   it('the carrier PUT is wired to the same gate', () => {
     const src = readFileSync(
       join(__dirname, '../../apps/api/src/routes/shipping-carrier.routes.ts'),
@@ -178,7 +286,7 @@ describe('legacy enable routes need the confirm step', () => {
     );
     // gated on the off -> on transition only: behaviour is proven in carrier-put-enable-transition.test.ts
     expect(src).toMatch(
-      /if \(!existing\?\.enabled\) refuseUnconfirmedEnable\(req\.user\?\.role, carrier\)/
+      /isCarrierOnNow\(storeId, carrier\)\)\)\s+refuseUnconfirmedEnable\(req\.user\?\.role, carrier\)/
     );
   });
 });

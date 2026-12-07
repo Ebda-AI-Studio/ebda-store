@@ -15,3 +15,12 @@ export function refuseUnconfirmedEnable(role: string | undefined, provider: stri
     'Turning a provider on needs a confirmation: POST /provider-activation/store/:storeId/:provider/activate/preview, then .../activate/confirm with the token and an Idempotency-Key'
   );
 }
+
+/** A save or toggle that found the provider off since it was read: nothing turned it back on. The sentence is true for a blocked merchant too. */
+export function providerTurnedOff(provider: string): AppError {
+  return new AppError(
+    409,
+    'PROVIDER_TURNED_OFF',
+    `${provider} مقفولة دلوقتي ومتشغّلتش تاني. لو إنت مقفلتهاش، كلّم الدعم. / ${provider} is off now and was not turned on again. If you did not turn it off, contact support.`
+  );
+}

@@ -237,6 +237,25 @@ describe('Shopify client over the bounded fetch', () => {
     expect(new Headers(calls[0].init?.headers).get('user-agent')).toMatch(/^EbdaStoreImporter\/1/);
   });
 
+  it('reads at most 250 entries of a page, and refuses ids that are not short digit strings', async () => {
+    const item = (id: number | string) => ({
+      id,
+      title: 'A',
+      handle: 'a',
+      variants: [{ id: 1, price: '1.00' }],
+      options: [],
+      images: [],
+    });
+    responder = () => json({ products: Array.from({ length: 300 }, (_, i) => item(i + 1)) });
+    const r = await fetchProductsPage(O, 1);
+    expect(r.ok && r.data.items).toHaveLength(250);
+    expect(r.ok && r.data.rawCount).toBe(300); // the page is not empty: pagination goes on
+    responder = () => json({ products: [item('9'.repeat(30)), item(2 ** 60), item('12ab')] });
+    const bad = await fetchProductsPage(O, 1);
+    expect(bad.ok && bad.data.items).toHaveLength(0);
+    expect(bad.ok && bad.data.invalid).toHaveLength(3);
+  });
+
   it('an empty page ends pagination', async () => {
     responder = () => json({ products: [] });
     expect(await fetchProductsPage(O, 9)).toMatchObject({

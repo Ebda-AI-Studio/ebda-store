@@ -144,6 +144,8 @@ export type WritableModel =
   | 'catalogImportJob'
   | 'catalogImportFile'
   | 'catalogImportItem'
+  | 'shopifyImportJob'
+  | 'shopifyImportItem'
   | 'ciHintLog'
   | 'ciStoreGate'
   | 'searchQueryDaily'

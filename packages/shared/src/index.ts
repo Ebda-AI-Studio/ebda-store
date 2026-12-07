@@ -59,6 +59,7 @@ export * from './builder';
 export * from './providers/catalog';
 export * from './attention';
 export * from './providers/logos';
+export * from './providers/payment-marks';
 export * from './providers/credential-fields';
 export * from './providers/connection-check';
 export * from './model3d';

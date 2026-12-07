@@ -8,6 +8,7 @@ import { sendEventAfterCommit } from '../lib/inngest/send-after-commit';
 import { CI_SHIPMENT_BOOKED_EVENT, CI_SHIPMENT_TRACKED_EVENT } from '../lib/ci/events';
 import { shipmentStamps } from '../lib/ci/shipment-stamps';
 import { areaKeyFor } from '../lib/ci/area-key';
+import { providerTurnedOff } from '../lib/provider-confirm-gate';
 import crypto from 'node:crypto';
 import {
   currentStoreId,
@@ -124,6 +125,14 @@ function shipmentErrorCode(err: unknown): string {
   return err instanceof Error ? err.name.slice(0, 60) : 'UNKNOWN';
 }
 
+type CarrierConfigInput = {
+  credentials?: CarrierCredentialUpdate;
+  activate?: boolean;
+  enabled?: boolean;
+  isDefault?: boolean;
+  settings?: Record<string, unknown>;
+};
+
 class ShippingCarrierService {
   private trackingCronTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -188,16 +197,70 @@ class ShippingCarrierService {
    *    mode) of an ENABLED carrier disables it: the new keys have not been tested.
    *  - enabling (or making default) passes the enable gate: PROVIDERS-2 + a current Test connection.
    */
-  async upsertCarrierConfig(
+  async upsertCarrierConfig(storeId: string, carrier: CarrierCode, input: CarrierConfigInput) {
+    // The block rule lives at the OFF -> ON write, so every caller gets it (routes, the assistant, the confirm step): a
+    // carrier an admin turned off cannot come back on here until an admin unblocks it. A save that leaves an already-on
+    // carrier on, turning off, and manual delivery never read the ledger.
+    if (input.enabled === true) {
+      const current = await (
+        await storeDb(storeId)
+      ).shippingCarrierConfig.findUnique({
+        where: { storeId_carrier: { storeId, carrier } },
+        select: { enabled: true },
+      });
+      if (!current?.enabled) {
+        const { enableWithBlockCheck } = await import('./provider-activation.service.js');
+        return enableWithBlockCheck(
+          storeId,
+          carrier,
+          () => this.saveCarrierConfig(storeId, carrier, input),
+          () => this.forceCarrierOff(storeId, carrier)
+        );
+      }
+      // Read as already ON: a settings save, never an enable. The switch is left OUT, so the save keeps whatever the row says at
+      // WRITE time (inside the row lock / compare-and-swap) and can never set it; the default flag is checked against that same
+      // row (NOT_ENABLED). If an admin turned the carrier off since the read, the other settings are saved, the carrier stays off
+      // and the caller gets a plain conflict.
+      const rest = { ...input };
+      delete rest.enabled;
+      const out = await this.saveCarrierConfig(storeId, carrier, rest);
+      if (!out.config.enabled && !out.disabledUntilRetested) {
+        throw providerTurnedOff(carrier);
+      }
+      return out;
+    }
+    return this.saveCarrierConfig(storeId, carrier, input);
+  }
+
+  /** Whether the carrier is ON in the store's own row right now (never the cached rows: a decision to allow or refuse a turn-on reads this). */
+  async isCarrierOnNow(storeId: string, carrier: CarrierCode): Promise<boolean> {
+    const row = await (
+      await storeDb(storeId)
+    ).shippingCarrierConfig.findUnique({
+      where: { storeId_carrier: { storeId, carrier } },
+      select: { enabled: true },
+    });
+    return Boolean(row?.enabled);
+  }
+
+  /**
+   * Switch a carrier off (and out of the default slot) with one unconditional write: no merge, no gate, no compare-and-swap, so
+   * it cannot answer 409 or be reverted by a concurrent save. The compensation of a refused enable and the admin deactivate use it.
+   */
+  async forceCarrierOff(storeId: string, carrier: CarrierCode) {
+    await (
+      await storeWriter(storeId)
+    ).shippingCarrierConfig.updateMany({
+      where: { storeId, carrier },
+      data: { enabled: false, isDefault: false },
+    });
+    await this.invalidateCarrierConfigCache(storeId);
+  }
+
+  private async saveCarrierConfig(
     storeId: string,
     carrier: CarrierCode,
-    input: {
-      credentials?: CarrierCredentialUpdate;
-      activate?: boolean;
-      enabled?: boolean;
-      isDefault?: boolean;
-      settings?: Record<string, unknown>;
-    }
+    input: CarrierConfigInput
   ) {
     const entry = carrierEntry(carrier);
     type Existing = Awaited<ReturnType<typeof prisma.shippingCarrierConfig.findUnique>>;

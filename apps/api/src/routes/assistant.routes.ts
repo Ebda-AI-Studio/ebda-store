@@ -320,6 +320,17 @@ assistantRoutes.post(
   }
 );
 
+/** The undo window of an applied change: 0 (no undo offered) when the change was recorded without an inverse. */
+async function undoUntilFor(
+  adapter: Awaited<ReturnType<typeof engineFor>>['adapter'],
+  storeId: string,
+  appliedId: string,
+  until: number
+): Promise<number> {
+  const rec = await adapter.storage.getApplied(storeId, appliedId);
+  return rec && rec.inverse ? until : 0;
+}
+
 // Apply a preview card: the engine re-reads the controls, re-previews and checks the etag, then applies (a changed etag returns the NEW card instead).
 // Confirm-class cards never apply here: they need the approval route (C2).
 assistantRoutes.post(
@@ -345,7 +356,11 @@ assistantRoutes.post(
       if (out.status === 'applied')
         return void res.json({
           success: true,
-          data: { status: 'applied', appliedId: out.appliedId, undoUntil: out.undoUntil },
+          data: {
+            status: 'applied',
+            appliedId: out.appliedId,
+            undoUntil: await undoUntilFor(adapter, storeId, out.appliedId, out.undoUntil),
+          },
         });
       if (out.status === 'stale') {
         const tokens: ApprovalToken[] = [];
@@ -521,7 +536,12 @@ assistantRoutes.post(
           data: {
             status: 'applied',
             appliedId: out.appliedId,
-            undoUntil: ctx.now + UNDO_WINDOW_MS,
+            undoUntil: await undoUntilFor(
+              adapter,
+              storeId,
+              out.appliedId,
+              ctx.now + UNDO_WINDOW_MS
+            ),
           },
         });
       if (out.status === 'stale')
