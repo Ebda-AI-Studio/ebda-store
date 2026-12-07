@@ -31,6 +31,7 @@ export const REQUEST_ERROR_CODES = [
 ] as const;
 
 /** The whole import stopped or ended early (the job's `errorCode`). */
+// pq-allow(unused-export): imported by codes.test.ts, which fails when a code has no sentence
 export const JOB_ERROR_CODES = [
   'PRODUCT_CAP',
   'PLAN_LIMIT',
@@ -55,6 +56,7 @@ export const JOB_ERROR_CODES = [
 ] as const;
 
 /** One product was skipped or could not be saved (an item's `reasonCode`). */
+// pq-allow(unused-export): imported by codes.test.ts, which fails when a code has no sentence
 export const ITEM_REASON_CODES = [
   'SOURCE_INVALID',
   'NO_VARIANTS',
