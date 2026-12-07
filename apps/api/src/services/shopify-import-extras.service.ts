@@ -872,7 +872,7 @@ async function markPublished(storeId: string, items: Array<{ id: string; flags: 
 export async function publishImport(
   storeId: string,
   jobId: string,
-  opts: { acknowledgeCurrency?: boolean; acknowledgeStock?: boolean }
+  opts: { acknowledgeCurrency?: boolean; acknowledgeStock?: boolean; itemIds?: string[] }
 ): Promise<PublishResult> {
   // A stopped or cancelled import still made drafts: they can be reviewed and published (or confirmed) like any other.
   const job = await requireReadyJob(storeId, jobId, ['review', 'done', 'failed', 'cancelled']);
@@ -893,7 +893,12 @@ export async function publishImport(
   }
 
   const db = await storeDb(storeId);
-  const allProducts = await createdEntities(storeId, jobId, 'product');
+  // `itemIds` (the merchant's own pick): only this job's created products can be named, anything else is ignored. Every gate
+  // above and below still applies to the picked ones; a pick never publishes collections or pages and never closes the job.
+  const picked = opts.itemIds ? new Set(opts.itemIds) : null;
+  const allProducts = (await createdEntities(storeId, jobId, 'product')).filter(
+    p => !picked || picked.has(p.id)
+  );
   const products = allProducts.filter(p => !isIncomplete(p.flags) && !isPublishedBefore(p.flags));
   const incomplete = allProducts.filter(p => isIncomplete(p.flags)).length;
   const itemOf = new Map(products.map(p => [p.entityId, p]));
@@ -956,45 +961,47 @@ export async function publishImport(
   const w = await storeWriter(storeId);
   const allCollections = await createdEntities(storeId, jobId, 'collection');
   const allPages = await createdEntities(storeId, jobId, 'page');
-  let collections = allCollections.filter(
-    c => !isIncomplete(c.flags) && !isPublishedBefore(c.flags)
-  );
-  let pages = allPages.filter(c => !isIncomplete(c.flags) && !isPublishedBefore(c.flags));
-  // Already visible: marked first (the same catch-up as the products), only the rest is switched on.
-  const liveCats = new Set<string>();
-  for (const group of chunks(collections.map(c => c.entityId)))
-    for (const r of await db.category.findMany({
-      where: { id: { in: group }, storeId, isActive: true },
-      select: { id: true },
-    }))
-      liveCats.add(r.id);
-  const livePages = new Set<string>();
-  for (const group of chunks(pages.map(c => c.entityId)))
-    for (const r of await db.storePage.findMany({
-      where: { id: { in: group }, storeId, isPublished: true },
-      select: { id: true },
-    }))
-      livePages.add(r.id);
-  await markPublished(storeId, [
-    ...collections.filter(c => liveCats.has(c.entityId)),
-    ...pages.filter(c => livePages.has(c.entityId)),
-  ]);
-  collections = collections.filter(c => !liveCats.has(c.entityId));
-  pages = pages.filter(c => !livePages.has(c.entityId));
-  for (const group of chunks(collections.map(c => c.entityId)))
-    await w.category.updateMany({
-      where: { id: { in: group }, storeId },
-      data: { isActive: true },
-    });
-  for (const group of chunks(pages.map(c => c.entityId)))
-    await w.storePage.updateMany({
-      where: { id: { in: group }, storeId },
-      data: { isPublished: true },
-    });
-  await markPublished(storeId, collections);
-  await markPublished(storeId, pages);
+  if (!picked) {
+    let collections = allCollections.filter(
+      c => !isIncomplete(c.flags) && !isPublishedBefore(c.flags)
+    );
+    let pages = allPages.filter(c => !isIncomplete(c.flags) && !isPublishedBefore(c.flags));
+    // Already visible: marked first (the same catch-up as the products), only the rest is switched on.
+    const liveCats = new Set<string>();
+    for (const group of chunks(collections.map(c => c.entityId)))
+      for (const r of await db.category.findMany({
+        where: { id: { in: group }, storeId, isActive: true },
+        select: { id: true },
+      }))
+        liveCats.add(r.id);
+    const livePages = new Set<string>();
+    for (const group of chunks(pages.map(c => c.entityId)))
+      for (const r of await db.storePage.findMany({
+        where: { id: { in: group }, storeId, isPublished: true },
+        select: { id: true },
+      }))
+        livePages.add(r.id);
+    await markPublished(storeId, [
+      ...collections.filter(c => liveCats.has(c.entityId)),
+      ...pages.filter(c => livePages.has(c.entityId)),
+    ]);
+    collections = collections.filter(c => !liveCats.has(c.entityId));
+    pages = pages.filter(c => !livePages.has(c.entityId));
+    for (const group of chunks(collections.map(c => c.entityId)))
+      await w.category.updateMany({
+        where: { id: { in: group }, storeId },
+        data: { isActive: true },
+      });
+    for (const group of chunks(pages.map(c => c.entityId)))
+      await w.storePage.updateMany({
+        where: { id: { in: group }, storeId },
+        data: { isPublished: true },
+      });
+    await markPublished(storeId, collections);
+    await markPublished(storeId, pages);
+  }
 
-  if (remaining === 0)
+  if (remaining === 0 && !picked)
     await w.shopifyImportJob.updateMany({
       where: { id: jobId, storeId, status: { in: ['review', 'done'] } },
       data: { status: 'done' },

@@ -589,6 +589,7 @@ const S_C6 = '5a000000-0000-4000-8000-0000000000c7';
 const S_C7 = '5a000000-0000-4000-8000-0000000000c8';
 const S_C8 = '5a000000-0000-4000-8000-0000000000c9';
 const S_C9 = '5a000000-0000-4000-8000-0000000000ca';
+const S_C10 = '5a000000-0000-4000-8000-0000000000cb';
 /** A database fault at the exact point where a collection's claim would be marked made: the category exists, its claim says pending. */
 const armCollectionCrash = async (S: string) => {
   await sql(S, 'CREATE TABLE IF NOT EXISTS crash_flag (armed INTEGER)');
@@ -862,6 +863,47 @@ describe('collections, pages, publish and the currency gate on workerd', () => {
     expect(
       await one(S_C6, "SELECT COUNT(*) n FROM products WHERE id = 'd2' AND status = 'draft'")
     ).toBe(1);
+  });
+
+  it("publish with a pick: only the picked products of THIS job go live, the stock gate counts only them, collections and pages wait for 'publish all'", async () => {
+    await liveStore(S_C10);
+    shop = fullShop();
+    const jobId = await start(S_C10);
+    await runAll(S_C10, jobId);
+    const items = await sql<{ id: string; kind: string }>(
+      S_C10,
+      "SELECT id, kind FROM shopify_import_items WHERE status = 'created' ORDER BY created_at, id"
+    );
+    const prod = items.filter(i => i.kind === 'product').map(i => i.id);
+    const collItem = items.find(i => i.kind === 'collection')!.id;
+    expect(prod.length).toBe(4);
+    const publish = (o: object) => inStore(S_C10, () => publishImport(S_C10, jobId, o));
+    const active = () => one(S_C10, "SELECT COUNT(*) n FROM products WHERE status = 'active'");
+
+    // the gate still applies, and counts the picked product only (not all four)
+    await expect(publish({ itemIds: [prod[0]] })).rejects.toMatchObject({
+      code: 'STOCK_NOT_ENTERED',
+      details: { count: 1 },
+    });
+    expect(await active()).toBe(0);
+
+    // ids that are not this job's created products (a collection's item, a made-up id) name nothing
+    const r = await publish({
+      itemIds: [prod[0], collItem, '00000000-0000-4000-8000-000000000000'],
+      acknowledgeStock: true,
+    });
+    expect(r).toMatchObject({ published: 1, remaining: 0 });
+    expect(await active()).toBe(1);
+    expect(await one(S_C10, 'SELECT COUNT(*) n FROM categories WHERE is_active = 1')).toBe(0);
+    expect(await one(S_C10, 'SELECT COUNT(*) n FROM store_pages WHERE is_published = 1')).toBe(0);
+    expect(await inStore(S_C10, () => getJob(S_C10, jobId))).toMatchObject({ status: 'review' });
+
+    // publish all (no pick) is unchanged: the rest go live with the collections and pages, and the job closes
+    const all = await publish({ acknowledgeStock: true });
+    expect(all).toMatchObject({ published: 3, remaining: 0 });
+    expect(await active()).toBe(4);
+    expect(await one(S_C10, 'SELECT COUNT(*) n FROM categories WHERE is_active = 1')).toBe(2);
+    expect(await inStore(S_C10, () => getJob(S_C10, jobId))).toMatchObject({ status: 'done' });
   });
 
   it('a retry adopts a category the merchant already edited: never deleted, never rewritten; a cancelled job keeps it too', async () => {
@@ -2805,6 +2847,52 @@ describe('PR 3: a publish never publishes what the importer kept', () => {
       await one(S, "SELECT COUNT(*) n FROM products WHERE id IN ('k1','k2') AND status = 'draft'")
     ).toBe(2);
     expect(await one(S, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(1);
+  });
+
+  it('a pick, an unfinished draft and an already published one together: only the clean picked draft goes live, the rest stay as they are', async () => {
+    const S = W(30);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    for (const [id, flags] of [
+      ['kept', '["INCOMPLETE_IMPORT","STOCK_UNKNOWN"]'],
+      ['was-live', '["PUBLISHED"]'],
+      ['clean', '[]'],
+    ] as const) {
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES (?, ?, ?, ?, 1000, 5, 'draft')`,
+        id,
+        S,
+        id,
+        id
+      );
+      await insertItem(S, jobId, `i-${id}`, 'product', id, flags);
+    }
+    const publish = (o: object) =>
+      inStore(S, () => publishImport(S, jobId, { acknowledgeCurrency: true, ...o }));
+    const status = (id: string) =>
+      sql<{ status: string }>(S, 'SELECT status FROM products WHERE id = ?', id).then(
+        r => r[0].status
+      );
+
+    const r = await publish({
+      itemIds: ['i-kept', 'i-was-live', 'i-clean'],
+      acknowledgeStock: true,
+    });
+    expect(r).toMatchObject({ published: 1, incomplete: 1, remaining: 0 });
+    expect(await status('clean')).toBe('active');
+    expect(await status('kept')).toBe('draft');
+    // hidden by the merchant after an earlier publish: a later publish never shows it again
+    expect(await status('was-live')).toBe('draft');
+    // the importer's own product was not picked
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(1);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+    // the picked one is now marked: picking it again publishes nothing
+    expect(await publish({ itemIds: ['i-clean'], acknowledgeStock: true })).toMatchObject({
+      published: 0,
+    });
   });
 
   it('a collection or page the importer kept (a dead step left it) is marked INCOMPLETE_IMPORT, stays hidden and is reported', async () => {
