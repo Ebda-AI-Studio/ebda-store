@@ -36,6 +36,8 @@ const m = vi.hoisted(() => ({
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
+// the read tools import the order lookup, which pulls the whole order service graph; this file never looks an order up
+vi.mock('@api/smart-layer/order-lookup', () => ({ resolveOrderRef: vi.fn() }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
 vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
 vi.mock('@api/services/feature.service', () => ({

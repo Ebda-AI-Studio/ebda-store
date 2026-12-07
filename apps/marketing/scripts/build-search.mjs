@@ -30,6 +30,8 @@ for (const file of htmlFiles(out)) {
   if (/<meta name="robots" content="[^"]*noindex/.test(html)) continue;
   const rel = '/' + path.relative(out, path.dirname(file)).split(path.sep).join('/');
   const url = rel === '/' ? '/' : rel + '/';
+  // COMPARE-OFF-MAIN-1: competitor names stay out of the typeahead (the hub and the comparison pages).
+  if (/^\/(en\/)?compare\//.test(url)) continue;
   const lang = url === '/en/' || url.startsWith('/en/') ? 'en' : 'ar';
   const title = strip((html.match(/<title>([\s\S]*?)<\/title>/) ?? [])[1] ?? '').split(' | ')[0];
   const main = (html.match(/<main[\s\S]*?<\/main>/) ?? [html])[0];

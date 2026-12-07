@@ -10,7 +10,7 @@ Stacked on #1225 (Ruling CONSENT-AFFILIATE-1: cookie only after Accept; code kep
 
 - Web: `consentedAffiliateRef()` in `lib/affiliate-referral.ts` returns the `affiliate_ref` cookie only while the consent cookie says Accept; `CheckoutClient` passes it on createOrder only (not on the quote).
 - API: `affiliateRefFromBody` reads `affiliateRef` outside the order schema (malformed = no code, never a 400) and passes it to `OrderService.create`. `linkOrderToReferral` now also requires THIS store's affiliate for the code to be `approved` and the referral to be that affiliate's.
-- Unchanged by design: window (`cookieExpiresAt`), conditional claim (idempotent), commission at `delivered` (`round(total x rate / 100)`), reversal on refund. No self-referral rule exists (follow-up, not invented here).
+- Unchanged by design: window (`cookieExpiresAt`), conditional claim (idempotent), commission at `delivered`, reversal on refund. The commission base changed under Ruling AFFILIATE-BASE-1 (2026-12-01): `round((subtotal - discount) x rate / 100)`, the goods after discounts, NOT `order.total` (shipping, COD fee, a payment link's custom fee and tax on top are excluded; tax-inclusive prices stay as charged). One shared helper, `affiliateCommissionMinor`, serves the Postgres branch and the StoreDO op; the reversal reads the stored commission, so it is on the same base. No self-referral rule exists (follow-up, not invented here).
 
 ## Done when
 

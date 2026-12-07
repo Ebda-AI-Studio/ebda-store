@@ -71,7 +71,7 @@ export function DahabTile({
           )}
         />
       </div>
-      <p className="font-display mt-4 text-[17px] leading-tight text-foreground transition-colors group-hover/tile:text-primary sm:text-lg rtl:text-xl">
+      <p className="font-display mt-4 line-clamp-2 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] text-[17px] leading-tight text-foreground transition-colors group-hover/tile:text-primary sm:text-lg rtl:text-xl">
         {label}
       </p>
       {meta && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{meta}</p>}

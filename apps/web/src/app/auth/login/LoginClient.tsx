@@ -5,11 +5,10 @@ import { useAuthFormSubmit } from '../../../hooks/useAuthFormSubmit';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from '../../../components/StoreLink';
 import { Button, Input } from '@ebda/ui';
-import { api } from '@/lib/api';
 import { MinimalChrome } from '../../../components';
 import { safeInternalPath } from '@ebda/shared';
 import { useCart } from '../../../contexts/CartContext';
-import { useStoreUrl, useStore } from '../../../contexts/StoreContext';
+import { useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import ResendVerification from '../../../components/ResendVerification';
@@ -32,10 +31,9 @@ export default function LoginClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const storeUrl = useStoreUrl();
-  const { store } = useStore();
   const { syncCartToBackend } = useCart();
   const { t } = useLanguage();
-  const { loginWithPasskey } = useAuth();
+  const { login, loginWithPasskey } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -104,10 +102,12 @@ export default function LoginClient() {
     setUnverified(false);
     await submit(
       async () => {
-        const result = await api.login(formData.email, formData.password, store?.id);
+        // Through the AuthProvider, never `api.login` directly: a sign-in it does not hear about leaves the
+        // account guard reading "guest" and bouncing the shopper back here (SHOPPER-SIGNOUT-1).
+        const result = await login(formData.email, formData.password);
 
         if (!result.success) {
-          if (result.error?.code === 'EMAIL_NOT_VERIFIED') {
+          if (result.refusal?.code === 'EMAIL_NOT_VERIFIED') {
             setUnverified(true);
             throw new Error(
               t(
@@ -117,8 +117,8 @@ export default function LoginClient() {
             );
           }
           throw new Error(
-            authRefusalText(result.error, t) ||
-              result.error?.message ||
+            authRefusalText(result.refusal, t) ||
+              result.refusal?.message ||
               t('Sign-in did not work. Try again.', 'تسجيل الدخول منفعش. جرّب تاني.')
           );
         }

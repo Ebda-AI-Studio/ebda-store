@@ -7,6 +7,7 @@ import { stepRunUnlessEmpty } from '../empty-exit';
 import { alarmStoreId } from '../../jobs/store-scope';
 import { storeMoney } from '../../repo-factory';
 import { logSweepRun } from '../sweep-run-log';
+import { codReceiptStaleCountCall, journalStaleCountCall } from '../../jobs/daily-keyed-count';
 
 /**
  * Stuck order-created sweep — scheduled safety net (hourly, Ruling INNGEST-BUDGET-1).
@@ -222,11 +223,8 @@ async function repairMissingJournals(
     });
     // Detection past the window: counted once per UTC day (keyed op; a same-day replay returns the stored count with its
     // original countedAt), so the P1 below fires once a day per store, not every hour.
-    const day = new Date(now).toISOString().slice(0, 10);
-    const stale = await money.journalStaleCount(
-      { day, maxAgeHours: JOURNAL_REPAIR_MAX_AGE_HOURS },
-      `journal-stale:${day}`
-    );
+    const jc = journalStaleCountCall(now, JOURNAL_REPAIR_MAX_AGE_HOURS);
+    const stale = await money.journalStaleCount(jc.args, jc.key);
     const freshCount = now - stale.countedAt < STALE_COUNT_FRESH_MS;
     return {
       ...fixed,
@@ -378,12 +376,11 @@ async function repairMissingCodReceipts(
     const fixed = await money.codReceiptRepair({ paidAfterMs: windowStart, take: SWEEP_TAKE });
     // A receipt that keeps failing must not go silent when it ages out of the repair window: count them once a UTC day
     // (keyed op: a same-day replay returns the stored count with its original countedAt) and page. Only orders paid since
-    // receipts could be pending at all (one year) count.
-    const day = new Date(now).toISOString().slice(0, 10);
-    const stale = await money.codReceiptStaleCount(
-      { day, paidBeforeMs: windowStart, sinceMs: windowStart - 365 * 86_400_000 },
-      `cod-receipt-stale:${day}`
-    );
+    // receipts could be pending at all (one year) count. The window is measured from the START of the UTC day, never from
+    // `now`: the key is per day, and arguments that move every hour made the second tick a refused key reuse (prod alert
+    // 2026-12-02). An order paid in the last hours of the window is counted by the next day's tick.
+    const cc = codReceiptStaleCountCall(now, COD_RECEIPT_REPAIR_MAX_AGE_DAYS);
+    const stale = await money.codReceiptStaleCount(cc.args, cc.key);
     return {
       ...fixed,
       staleMissing: now - stale.countedAt < STALE_COUNT_FRESH_MS ? stale.missing : 0,

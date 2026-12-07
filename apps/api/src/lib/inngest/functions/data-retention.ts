@@ -131,9 +131,11 @@ export const searchLogPurge: JobDef = inngest.createFunction(
   },
   async ({ step }) => {
     // Every store, soft-deleted ones included; one failing store never stops the rest.
-    const { purged, failedStores } = await step.run('purge', () => purgeSearchLogAcrossStores());
+    const { purged, failedStores, skippedClosed } = await step.run('purge', () =>
+      purgeSearchLogAcrossStores()
+    );
     logger.info(
-      { purged, failedStores, retentionDays: SEARCH_LOG_RETENTION_DAYS },
+      { purged, failedStores, skippedClosed, retentionDays: SEARCH_LOG_RETENTION_DAYS },
       'search-log-purge: completed'
     );
     // The AI replace undo history rides this daily run (Ruling AITOOLS-5, 90 days, batch-bounded per store).
@@ -141,7 +143,11 @@ export const searchLogPurge: JobDef = inngest.createFunction(
       purgeReplaceBackupsAcrossStores()
     );
     logger.info(
-      { purged: replace.purged, failedStores: replace.failedStores },
+      {
+        purged: replace.purged,
+        failedStores: replace.failedStores,
+        skippedClosed: replace.skippedClosed,
+      },
       'ai-replace-backups-purge: completed'
     );
     // Loud, after every other store was purged: the run fails, so the failure watch sees it.

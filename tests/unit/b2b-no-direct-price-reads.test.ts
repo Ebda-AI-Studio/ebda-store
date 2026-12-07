@@ -40,6 +40,18 @@ interface AllowEntry {
 }
 
 const ALLOW: Record<string, AllowEntry> = {
+  'services/shopify-import.service.ts': {
+    category: 'writer',
+    reason:
+      'Shopify cloner: previewImport shows the SOURCE store sample price strings (read from the source feed, never a store price); importOneProduct and variantRows hand the mapped source prices (integer minor units, parsed by parsePriceCell in the mapper) to ProductService.create and the DO variant batch as DRAFTS. No Ebda price is read and no charged price is decided; the merchant reviews prices before publishing',
+    reads: { previewImport: 1, importOneProduct: 1, variantRows: 2 },
+  },
+  'lib/shopify/mappers.ts': {
+    category: 'writer',
+    reason:
+      'Shopify cloner: a pure mapper that turns the source feed prices (strings in the SOURCE currency) into integer minor units for a DRAFT product via parsePriceCell. It reads no Ebda product price, decides no charged price and has no buyer context; drafts are repriced by the merchant before publishing',
+    reads: { mapProduct: 4 },
+  },
   'lib/wa/bridge/do-port.ts': {
     category: 'retail-display',
     reason:
@@ -312,6 +324,12 @@ const ALLOW: Record<string, AllowEntry> = {
       b2bPublicFields: 3, // product price + variant.price ?? product.price: hides a stale variant tier (final review minor 2)
     },
   },
+  'smart-layer/read-shape.ts': {
+    category: 'admin-display',
+    reason:
+      'merchant-facing assistant read: the list price / line price of one order and of the products the merchant asks about, already written out by money.ts, handed to the answer as is',
+    reads: { shapeOrder: 1, shapeProducts: 1 },
+  },
   'smart-layer/tools/products.tools.ts': {
     category: 'admin-display',
     reason:
@@ -419,6 +437,11 @@ const ALLOW: Record<string, AllowEntry> = {
     category: 'bundle-base',
     reason: 'retailUnitPrice: the labelled retail helper',
     reads: { retailUnitPrice: 2 },
+  },
+  'services/billing/account.service.ts': {
+    category: 'unrelated',
+    reason: 'subscription plan price (manual payment amount guard)',
+    reads: { recordManualPayment: 1 },
   },
   'services/billing/subscription-billing.service.ts': {
     category: 'unrelated',

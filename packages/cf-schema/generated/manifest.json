@@ -2,7 +2,7 @@
   "generatedBy": "packages/cf-schema/scripts/generate.mjs",
   "databases": {
     "store-do": {
-      "tables": 132,
+      "tables": 134,
       "maxColumns": 62,
       "columnCounts": {
         "store_credentials": 4,
@@ -132,6 +132,8 @@
         "catalog_import_jobs": 16,
         "catalog_import_files": 20,
         "catalog_import_items": 26,
+        "shopify_import_jobs": 20,
+        "shopify_import_items": 15,
         "store_profile": 62,
         "store_config": 24,
         "commerce_outcomes": 14,
@@ -163,7 +165,7 @@
         "billing_events": 33,
         "instapay_receipts": 38,
         "manual_payment_claims": 17,
-        "billing_reminders": 6,
+        "billing_reminders": 9,
         "store_lifecycle_emails": 6,
         "billing_webhook_events": 7,
         "provider_activation_requests": 11,
@@ -685,12 +687,6 @@
       "name": "manual_payment_claims_method_check",
       "table": "manual_payment_claims",
       "disposition": "d1:manual_payment_claims"
-    },
-    {
-      "kind": "check",
-      "name": "billing_reminders_kind_check",
-      "table": "billing_reminders",
-      "disposition": "d1:billing_reminders"
     },
     {
       "kind": "check",

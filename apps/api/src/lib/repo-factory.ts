@@ -144,6 +144,8 @@ export type WritableModel =
   | 'catalogImportJob'
   | 'catalogImportFile'
   | 'catalogImportItem'
+  | 'shopifyImportJob'
+  | 'shopifyImportItem'
   | 'ciHintLog'
   | 'ciStoreGate'
   | 'searchQueryDaily'
@@ -462,6 +464,21 @@ export interface StockClient {
       beforeCutoverChanged: boolean;
     };
   }>;
+  undoCodImport(a: { entryId: string; reason: string; userId?: string | null }): Promise<{
+    alreadyUndone: boolean;
+    entryNumber: string;
+    reversedEntries: number;
+    linesFreed: number;
+    bankLinesUnmatched: number;
+    ordersStillPaid: string[];
+  }>;
+  sweepCodUnappliedReceipts(): Promise<{
+    applied: number;
+    orders: number;
+    failed: Array<{ orderId: string; code: string }>;
+    parked: number;
+    parkedChanged: boolean;
+  }>;
   repostCodRemittances(): Promise<{
     entries: number;
     lines: number;
@@ -689,7 +706,7 @@ export interface MoneyClient {
     error?: string | null;
   }): Promise<{ updated: boolean }>;
   receiptGet(a: { receiptId: string; orderId?: string }): Promise<DoReceipt>;
-  receiptList(a: { orderId: string }): Promise<DoReceipt[]>;
+  receiptList(a: { orderId: string; draftsOnly?: boolean }): Promise<DoReceipt[]>;
   receiptProof(a: {
     orderId: string;
     sha256?: string;
@@ -949,6 +966,7 @@ export interface MoneyClient {
       includeDeleted?: boolean;
       withSku?: boolean;
       order?: 'similarity' | 'featured';
+      franco?: boolean;
     };
   }): Promise<{ ids: string[]; truncated: boolean }>;
   /** Registered customers and guest orders matching a typed term, from the DO's index (Ruling CF-R6A-1). A read. */
@@ -1082,6 +1100,11 @@ export interface MoneyClient {
     windows: Array<{ fromMs: number; toMs: number }>;
     paidOnly?: boolean;
   }): Promise<Array<{ revenue: number; orders: number }>>;
+  /** Units sold per product / variant in each window, grouped in the store's database; the `limit` best sellers, full series each. */
+  analyticsProductDays(a: {
+    windows: Array<{ fromMs: number; toMs: number }>;
+    limit: number;
+  }): Promise<Array<{ productId: string; variantId: string | null; units: number[] }>>;
   analyticsSales(a: {
     startMs: number;
     endMs: number;
@@ -1335,11 +1358,11 @@ export interface MoneyClient {
     restoreInventory?: boolean;
     returnId?: string;
   }): Promise<{ claimed: boolean }>;
+  /** The DO computes the amount itself from the order row (Ruling AFFILIATE-BASE-1); `commissionAmount` is accepted only for an older DO and is ignored. */
   affiliateCommission(a: {
     referralId: string;
-    commissionAmount: number;
-    rate?: number;
-  }): Promise<{ claimed: boolean }>;
+    rate: number;
+  }): Promise<{ claimed: boolean; commissionAmount: number }>;
   affiliateReverse(a: { orderId: string }): Promise<{ amount: number | null }>;
   /** AffiliateService.createPayout: balance debit + payout row + event, one section (INSUFFICIENT_BALANCE when it does not cover). */
   affiliatePayout(
@@ -1747,6 +1770,8 @@ export function makeStockClient(
     bulkSetInventory: a => call('bulkSetInventory', withActor(a)),
     importCodRemittances: a => call('importCodRemittances', a),
     repostCodRemittances: () => call('repostCodRemittances', {}),
+    undoCodImport: a => call('undoCodImport', a),
+    sweepCodUnappliedReceipts: () => call('sweepCodUnappliedReceipts', {}),
     reconcileWarehouseSku: a => call('reconcileWarehouseSku', a),
     reconcileWarehouseAll: a => call('reconcileWarehouseAll', a),
     pickOrderItem: a => call('pickOrderItem', a),
@@ -1838,6 +1863,7 @@ export function makeMoneyClient(
     analyticsNetRevenue: a => call('analyticsNetRevenue', a),
     analyticsRefundQuote: a => call('analyticsRefundQuote', a),
     analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),
+    analyticsProductDays: a => call('analyticsProductDays', a),
     analyticsSales: a => call('analyticsSales', a),
     analyticsItems: a => call('analyticsItems', a),
     analyticsOrdersBy: a => call('analyticsOrdersBy', a),
@@ -2084,7 +2110,8 @@ async function doClients(storeId: string): Promise<{
     const r = await stub.stockOp(storeId, op, encodeRpc(args), key);
     if (!r.ok) throw new AppError(r.status, r.code, r.message);
     // a courier statement import can mark COD orders paid (S3-O7): the revenue caches must not keep the old figures (STORE-QA-74)
-    if (op === 'importCodRemittances') await invalidateStoreRevenueCaches(storeId);
+    if (op === 'importCodRemittances' || op === 'undoCodImport')
+      await invalidateStoreRevenueCaches(storeId);
     return decodeRpc<any>(r.json);
   };
   const callMoney = async (op: string, args: unknown, key?: string) => {
@@ -2261,7 +2288,9 @@ export async function sendMoneyAlerts(
         title:
           a.kind === 'cod_receipt_pending'
             ? 'Collected cash-on-delivery order has no receipt number'
-            : `Refund needs review: ${a.kind}`,
+            : a.kind === 'instapay_receipt_pending'
+              ? 'Confirmed InstaPay order has no receipt number'
+              : `Refund needs review: ${a.kind}`,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);

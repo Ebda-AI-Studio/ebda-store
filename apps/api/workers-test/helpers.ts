@@ -95,6 +95,8 @@ export async function identityAccessToken(claims: {
   stores: Array<{ id: string; role: string }>;
   /** Seconds since epoch of the sign-in; default now. */
   authTime?: number;
+  /** true = no auth_time claim at all (an emailed-code session: weak, cannot step up). */
+  omitAuthTime?: boolean;
   /** Platform-admin claim: a super admin identity session (fresh auth_time required). */
   pa?: 'super_admin';
 }): Promise<string> {
@@ -118,7 +120,7 @@ export async function identityAccessToken(claims: {
       stores: claims.stores,
       email: claims.email ?? 'tester@exit-test.invalid',
       email_verified: true,
-      auth_time: claims.authTime ?? now,
+      ...(claims.omitAuthTime ? {} : { auth_time: claims.authTime ?? now }),
       ...(claims.pa ? { pa: claims.pa } : {}),
       iat: now,
       exp: now + 600,

@@ -71,6 +71,18 @@ export interface ReconReport {
 
 export class CodReconciliationService {
   /**
+   * Undo a courier statement import by its batch journal entry (shape C, Ruling PAYOUT-UNDO-1): the entry and the receipt
+   * applications that depend on it are reversed, the lines are freed for a re-import. StoreDO stores only (Postgres is
+   * removed in production and a Postgres store never had a COD ledger entry).
+   */
+  async undoImport(storeId: string, entryId: string, reason: string, userId: string | undefined) {
+    const stock = await storeStock(storeId);
+    if (!stock)
+      throw new AppError(409, 'UNDO_UNSUPPORTED', 'This store has no courier statement ledger');
+    return stock.undoCodImport({ entryId, reason, userId: userId ?? null });
+  }
+
+  /**
    * Import a carrier's COD settlement statement (CSV). Idempotent: a line already imported
    * (same reference, or same tracking/date/amounts) is counted as a duplicate and changes
    * nothing. A line for a tracking number the store does not know is kept as `unmatched` and
@@ -247,7 +259,12 @@ export class CodReconciliationService {
         take: COD_REPORT_MAX_SHIPMENTS + 1,
       }),
       (await storeDb(storeId)).codRemittance.findMany({
-        where: { storeId, ...(opts.carrier ? { carrier: opts.carrier } : {}) },
+        where: {
+          storeId,
+          // an undone import's lines are kept for the audit trail but are no longer collected cash
+          NOT: { source: { endsWith: ':undone' } },
+          ...(opts.carrier ? { carrier: opts.carrier } : {}),
+        },
         orderBy: { remittedAt: 'asc' },
         take: COD_REPORT_MAX_LINES + 1,
       }),

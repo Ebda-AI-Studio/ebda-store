@@ -12,6 +12,8 @@ import {
   computePendingNotices,
   feeNoticeTooLate,
   isNoticeable,
+  latestMaterialVersion,
+  noticeableVersions,
   currentLegalVersion,
   findLegalVersion,
   formatLegalDate,
@@ -214,5 +216,67 @@ describe('isNoticeable (the one eligibility rule for banner and ack)', () => {
     expect(isNoticeable(v({ material: false }), 'terms', sent)).toBe(false);
     expect(isNoticeable(v({ material: true }), 'terms', [])).toBe(false);
     expect(isNoticeable(v({ material: true }), 'privacy', sent)).toBe(false);
+  });
+});
+
+describe('a small correction never hides a material change', () => {
+  const mat = (version: string, ar: string, en: string) =>
+    v({
+      version,
+      publishedAt: '2026-11-01',
+      effectiveAt: '2026-11-01',
+      material: true,
+      summary: { ar, en },
+    });
+  const minor = (version: string) =>
+    v({
+      version,
+      publishedAt: '2026-12-07',
+      effectiveAt: '2026-12-07',
+      material: false,
+      summary: { ar: 'تصحيح.', en: 'Fix.' },
+    });
+  const sent = (...vs: string[]) => vs.map(version => ({ docKey: 'terms', version }));
+  const acc = (...vs: string[]) => sent(...vs);
+
+  it('material then minor: the sent material notice stays owed, with its own summary and version', () => {
+    const p = withTerms([v(), mat('1.1', 'مادي.', 'Material.'), minor('1.2')]);
+    const out = computePendingNotices(p, sent('1.1'), acc('1.0'));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ version: '1.1', summary: { ar: 'مادي.', en: 'Material.' } });
+    expect(noticeableVersions(p, sent('1.1'))).toEqual([{ docKey: 'terms', version: '1.1' }]);
+  });
+  it('material then minor: acknowledging the material version clears it', () => {
+    const p = withTerms([v(), mat('1.1', 'م.', 'M.'), minor('1.2')]);
+    expect(computePendingNotices(p, sent('1.1'), acc('1.0', '1.1'))).toEqual([]);
+  });
+  it('material then minor: a merchant who signed up on the minor one already accepted the change', () => {
+    const p = withTerms([v(), mat('1.1', 'م.', 'M.'), minor('1.2')]);
+    expect(computePendingNotices(p, sent('1.1'), acc('1.2'))).toEqual([]);
+  });
+  it('minor then material: the material notice is owed to a merchant who accepted only the minor one', () => {
+    const p = withTerms([v(), minor('1.1'), mat('1.2', 'م.', 'M.')]);
+    expect(computePendingNotices(p, sent('1.2'), acc('1.1')).map(n => n.version)).toEqual(['1.2']);
+    expect(computePendingNotices(p, sent('1.2'), acc('1.2'))).toEqual([]);
+  });
+  it('an unsent material version is never owed, even when a minor one follows it', () => {
+    const p = withTerms([v(), mat('1.1', 'م.', 'M.'), minor('1.2')]);
+    expect(computePendingNotices(p, [], acc('1.0'))).toEqual([]);
+    expect(latestMaterialVersion(p, 'terms')?.version).toBe('1.1');
+  });
+  it('two sent material versions: one notice, newest version, both summaries, until the newest is accepted', () => {
+    const p = withTerms([v(), mat('1.1', 'أول.', 'First.'), mat('1.2', 'ثان.', 'Second.')]);
+    const out = computePendingNotices(p, sent('1.1', '1.2'), acc('1.0'));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      version: '1.2',
+      summary: { ar: 'أول. ثان.', en: 'First. Second.' },
+    });
+    expect(
+      computePendingNotices(p, sent('1.1', '1.2'), acc('1.0', '1.1')).map(n => n.version)
+    ).toEqual(['1.2']);
+  });
+  it('a document with no material version has no latest material version', () => {
+    expect(latestMaterialVersion(withTerms([v(), minor('1.1')]), 'terms')).toBeNull();
   });
 });

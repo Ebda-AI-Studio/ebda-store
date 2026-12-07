@@ -34,6 +34,7 @@ import {
   priceFor,
   type BillingInterval,
   addIntervalAnchored,
+  intervalsCovered,
 } from './period';
 import { normalizeInstapayReference, type InstapayReceiptFields } from '@ebda/shared';
 import {
@@ -56,6 +57,8 @@ import {
   onD1,
 } from '../platform/billing-d1';
 import { platformFamilyOnD1 } from '../platform/cutover';
+import { cfBindings } from '../../cf/bindings';
+import { updateOpenClaim } from './claim-cas';
 import { billingParentOf, childCoverage, isBillableStore, sortOwnerStores } from './billing-parent';
 import { goLiveVerdict } from './go-live-verdict';
 import {
@@ -753,11 +756,32 @@ async function submitSubscriptionReceiptInner(args: {
   storeId: string;
   receiptId: string;
   fields: InstapayReceiptFields;
+  /**
+   * An add-on purchase paid by InstaPay (Ruling ADDON-SS-6): the SAME claim + receipt + super-admin review as a plan,
+   * with the add-on's code and quoted total instead of the plan's. Nothing is granted here, ever.
+   */
+  addon?: { planCode: string; amountMinor: number };
   now?: Date;
 }) {
   const now = args.now ?? new Date();
   await assertPayableStore(args.storeId);
-  const details = await instapayDetails(args.storeId);
+  const details = args.addon
+    ? {
+        handle: instapayHandle(),
+        reference:
+          (
+            await withStore(args.storeId, tx =>
+              tx.storeSubscription.findUnique({
+                where: { storeId: args.storeId },
+                select: { paymentReference: true },
+              })
+            )
+          )?.paymentReference ?? newPaymentReference(),
+        planCode: args.addon.planCode,
+        interval: 'monthly' as BillingInterval,
+        amountMinor: args.addon.amountMinor,
+      }
+    : await instapayDetails(args.storeId);
   if (!details?.reference || !details.amountMinor) {
     throw new AppError(409, 'INSTAPAY_NOT_CHOSEN', 'Choose a plan and InstaPay first');
   }
@@ -767,8 +791,27 @@ async function submitSubscriptionReceiptInner(args: {
     // QA-123 (b): InstaPay is transfer first, receipt second, so the money may already be sent. NEVER refuse the
     // receipt: it becomes a claim flagged PAYMENT_NOT_DUE and waits for the operator (never-reject-an-external-money-fact).
     const notDue = await paymentNotDueYet(sub, details, now);
+    if (args.addon) {
+      // One open confirmation per add-on: a second submit while one waits is a duplicate, not another purchase.
+      // FAST PATH ONLY: count-then-insert is not atomic, so this check alone cannot stop two concurrent submits. The
+      // AUTHORITY is the conditional INSERT at the claim write below; if this check is removed it yields the same 409.
+      const open = await tx.manualPaymentClaim.count({
+        where: { storeId: args.storeId, status: 'pending', planCode: args.addon.planCode },
+      });
+      if (open > 0)
+        throw new AppError(
+          409,
+          'ADDON_AWAITING_CONFIRMATION',
+          'This add-on is already waiting for confirmation'
+        );
+    }
+    // plan claims and add-on claims are capped separately: waiting add-ons must never block a plan renewal receipt (m3)
     const pending = await tx.manualPaymentClaim.count({
-      where: { storeId: args.storeId, status: 'pending' },
+      where: {
+        storeId: args.storeId,
+        status: 'pending',
+        planCode: args.addon ? { startsWith: 'addon:' } : { not: { startsWith: 'addon:' } },
+      },
     });
     if (pending >= 3) {
       throw new AppError(
@@ -798,22 +841,62 @@ async function submitSubscriptionReceiptInner(args: {
     // The receipt is a draft again: its D1 reference claim (Ruling INSTAPAY-DO-1) is freed once this transaction commits.
     const undoReceiptSubmit = () => undoSubmittedReceipt(tx, receipt, args.storeId);
     let claim;
+    const claimData = {
+      storeId: args.storeId,
+      subscriptionId: sub?.id ?? null,
+      planCode: details.planCode,
+      billingInterval: details.interval,
+      amountMinor: details.amountMinor!,
+      method: 'instapay',
+      paymentReference: details.reference!,
+      payerReference: reference,
+    };
     try {
-      claim = await withSavepoint(() =>
-        tx.manualPaymentClaim.create({
-          data: {
-            storeId: args.storeId,
-            subscriptionId: sub?.id ?? null,
-            planCode: details.planCode,
-            billingInterval: details.interval,
-            amountMinor: details.amountMinor!,
-            method: 'instapay',
-            paymentReference: details.reference!,
-            payerReference: reference,
-          },
-        })
-      );
+      claim = await withSavepoint(async () => {
+        // The count above is only the cheap early refusal: count-then-insert is not atomic, so two concurrent submits both read 0.
+        // On D1 the claim row goes in through ONE conditional INSERT that only lands when no open claim for this store and
+        // add-on exists (the same statement checks and writes); the loser undoes its receipt and is refused 409.
+        const db = args.addon ? addonClaimDb() : undefined;
+        if (!db || !(await platformFamilyOnD1('payments')))
+          return tx.manualPaymentClaim.create({ data: { ...claimData, storeId: args.storeId } });
+        const id = crypto.randomUUID();
+        const ins = await db
+          .prepare(
+            `INSERT INTO manual_payment_claims
+               (id, store_id, subscription_id, plan_code, billing_interval, amount_minor, method, payment_reference, payer_reference)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+              WHERE NOT EXISTS (SELECT 1 FROM manual_payment_claims WHERE store_id = ?2 AND plan_code = ?4 AND status = 'pending')`
+          )
+          .bind(
+            id,
+            claimData.storeId,
+            claimData.subscriptionId,
+            claimData.planCode,
+            claimData.billingInterval,
+            claimData.amountMinor,
+            claimData.method,
+            claimData.paymentReference,
+            claimData.payerReference
+          )
+          .run()
+          .catch((e: unknown) => {
+            // the raw statement surfaces the payer-reference unique index the way the ORM shim does (P2002)
+            if (/UNIQUE constraint failed/i.test(String((e as Error)?.message)))
+              throw Object.assign(new Error('unique'), { code: 'P2002' });
+            throw e;
+          });
+        if ((ins.meta?.changes ?? 0) === 0) throw new AddonClaimRaceLost();
+        return tx.manualPaymentClaim.findUniqueOrThrow({ where: { id, storeId: args.storeId } });
+      });
     } catch (err) {
+      if (err instanceof AddonClaimRaceLost) {
+        await undoReceiptSubmit();
+        throw new AppError(
+          409,
+          'ADDON_AWAITING_CONFIRMATION',
+          'This add-on is already waiting for confirmation'
+        );
+      }
       if ((err as { code?: string }).code !== 'P2002') {
         // Postgres rolls the receipt submit back with this transaction; on D1 (Ruling NZ-10D-3) there is no transaction, so the
         // receipt would stay `submitted` without a claim. Undo it by hand, then surface the original error.
@@ -847,6 +930,15 @@ async function submitSubscriptionReceiptInner(args: {
     return { claim, receipt: toReceiptView(linked) };
   });
 }
+
+class AddonClaimRaceLost extends Error {}
+type ClaimD1 = {
+  prepare(sql: string): {
+    bind(...v: unknown[]): { run(): Promise<{ meta?: { changes?: number } }> };
+  };
+};
+const addonClaimDb = (): ClaimD1 | undefined =>
+  (cfBindings() as { PLATFORM_DB?: ClaimD1 } | undefined)?.PLATFORM_DB;
 
 export async function listStoreClaims(storeId: string) {
   return withStore(storeId, async tx => {
@@ -955,6 +1047,7 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
       storeSuspendedReason: c.store.billingSuspendedReason,
       subscriptionStatus: subStatus,
       planCode: c.planCode,
+      isAddon: c.planCode.startsWith('addon:'),
       billingInterval: c.billingInterval,
       amountMinor: c.amountMinor,
       method: c.method,
@@ -972,7 +1065,7 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
 }
 
 /** A rejected/voided claim frees its transfer reference (the claim's unique index) for re-filing. */
-const freedReference = (ref: string, claimId: string, tag: 'rejected' | 'voided') =>
+export const freedReference = (ref: string, claimId: string, tag: 'rejected' | 'voided') =>
   `${ref}#${tag}-${claimId.slice(0, 8)}`.slice(0, 120);
 
 async function rejectClaimInner(args: {
@@ -989,9 +1082,19 @@ async function rejectClaimInner(args: {
       where: { id: args.claimId, storeId: args.storeId, status: 'pending' },
     });
     if (!claim) throw new AppError(409, 'CLAIM_NOT_PENDING', 'This claim is not pending');
-    await tx.manualPaymentClaim.update({
-      where: { id: claim.id, storeId: args.storeId },
-      data: {
+    // An add-on approval takes the claim first (reviewedBy set while it is still pending): never reject under it.
+    if (claim.reviewedBy)
+      throw new AppError(
+        409,
+        'APPROVAL_IN_PROGRESS',
+        'This claim is being approved: finish the approval instead of rejecting it'
+      );
+    // ONE conditional statement on D1 (see claim-cas.ts): a SELECT-then-UPDATE here let an approval that took the claim in between
+    // be overwritten by this reject.
+    const guarded = await updateOpenClaim(tx, {
+      storeId: args.storeId,
+      claimId: claim.id,
+      set: {
         status: 'rejected',
         payerReference: freedReference(claim.payerReference, claim.id, 'rejected'),
         reviewNote: note.slice(0, 500),
@@ -999,6 +1102,8 @@ async function rejectClaimInner(args: {
         reviewedAt: new Date(),
       },
     });
+    if (guarded.count === 0)
+      throw new AppError(409, 'CLAIM_NOT_PENDING', 'This claim is no longer pending');
     const receipt = await tx.instapayReceipt.findFirst({
       where: { storeId: args.storeId, claimId: claim.id },
       select: { id: true },
@@ -1035,6 +1140,12 @@ export interface ManualPaymentInput {
   actorId: string;
   claimId?: string;
   /**
+   * Ruling BILLING-AMOUNT-GUARD-1: the amount must equal the charge for plan + interval (list price through the VAT
+   * seam). A different amount (partial transfer, discount, typo) is refused unless the operator states why here; the
+   * reason lands in the ledger row and the audit trail.
+   */
+  overrideAmountReason?: string | null;
+  /**
    * The ledger is append-only, so a VOIDED payment keeps its key. To record the same
    * transfer reference for the right store, name the voided payment here: it must be a
    * voided manual payment with exactly this reference; it can be replaced once.
@@ -1051,6 +1162,9 @@ export type ManualPaymentResult = {
   /** @internal receipts approved by this payment; consumed (and stripped) by recordManualPayment */
   approvedReceiptIds?: string[];
 };
+
+/** An explicit manual period longer than this many intervals is refused outright (a typo or abuse, not a prepay). */
+const MAX_MANUAL_PERIOD_INTERVALS = 120;
 
 /** The idempotency key of a manual payment: one per (method, payer reference). */
 export const manualPaymentKey = (method: ManualMethod, reference: string) =>
@@ -1080,7 +1194,26 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
   if (explicit && !(input.periodEnd!.getTime() > input.periodStart!.getTime())) {
     throw new AppError(400, 'INVALID_PERIOD', 'The period must end after it starts');
   }
-  const { plan } = await loadPayablePlan(input.planCode, input.interval);
+  if (input.claimId) {
+    // An add-on claim is approved by `approveAddonClaim` only: through this plan path it would activate a plan.
+    const c = await withStore(input.storeId, tx =>
+      tx.manualPaymentClaim.findFirst({
+        where: { id: input.claimId, storeId: input.storeId },
+        select: { planCode: true },
+      })
+    );
+    if (c?.planCode.startsWith('addon:'))
+      throw new AppError(
+        409,
+        'USE_ADDON_APPROVAL',
+        'This claim is for an add-on: approve it with Approve add-on'
+      );
+  }
+  const { plan, price } = await loadPayablePlan(input.planCode, input.interval);
+  const overrideReason = input.overrideAmountReason?.trim() || null;
+  if (overrideReason && (overrideReason.length < 3 || overrideReason.length > 300)) {
+    throw new AppError(400, 'INVALID_OVERRIDE_REASON', 'Give a short reason (3-300 characters)');
+  }
   let key = manualPaymentKey(input.method, reference);
   if (input.replacesVoidedEventId) {
     const vStore = await getEntityStoreId('billing_event', input.replacesVoidedEventId);
@@ -1126,6 +1259,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       where: {
         storeId: input.storeId,
         status: 'pending',
+        NOT: { planCode: { startsWith: 'addon:' } },
         ...(input.claimId
           ? { id: input.claimId }
           : {
@@ -1177,10 +1311,80 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       }
       return { duplicate: true, billingEventId: existing.id } as ManualPaymentResult;
     }
-    // Row lock first: a free-month grant (grants.service) moves currentPeriodEnd under the same lock, so the
-    // period computed below is never from a read a grant is about to change.
+    // Ruling BILLING-AMOUNT-GUARD-1 - AFTER the replay check above, so a retry of an already recorded payment returns
+    // `duplicate` even when the price has moved since. The expected amount is what the merchant was told and the receipt
+    // was checked against: the stored claim's amount (named, or the pending one with this reference); the current list
+    // price only when there is no claim.
+    const claim = await tx.manualPaymentClaim.findFirst({
+      where: {
+        storeId: input.storeId,
+        ...(input.claimId
+          ? { id: input.claimId }
+          : {
+              status: 'pending',
+              method: input.method,
+              payerReference: {
+                in: [reference, normalizeInstapayReference(reference) ?? reference],
+              },
+            }),
+      },
+      select: { amountMinor: true, billingInterval: true },
+    });
+    // Ruling BILLING-AMOUNT-GUARD-1 + PERIOD-INTERVALS-1. Row lock first: a free-month grant (grants.service) moves
+    // currentPeriodEnd under the same lock, so the period computed below is never from a read a grant is about to change.
     await lockSubscription(tx, input.storeId);
     const sub = await tx.storeSubscription.findUnique({ where: { storeId: input.storeId } });
+    const rule = manualPeriodFor(sub, input.interval, now);
+    const { periodStart, periodEnd } = explicit
+      ? { periodStart: input.periodStart!, periodEnd: input.periodEnd! }
+      : rule;
+    // Paid time is counted from where it RESUMES (`rule.periodStart` = max(now, current paid end, trial end), read under the
+    // row lock above) to `periodEnd`, never from the operator's own `periodStart` (a future start or a gap would be free).
+    let periodIntervals = 1;
+    let expectedAmountMinor: number;
+    if (claim) {
+      // A claim fixes BOTH amount and period: what the merchant was quoted for ONE interval of the claim's own billing
+      // interval. An explicit period longer than that is refused, and a reason does NOT lift it (a different period needs
+      // its own claim); the amount reason below still covers a deliberate amount difference.
+      const claimInterval: BillingInterval = isInterval(claim.billingInterval)
+        ? claim.billingInterval
+        : input.interval;
+      if (explicit && intervalsCovered(rule.periodStart, periodEnd, claimInterval, 2) > 1) {
+        throw new AppError(
+          409,
+          'PERIOD_NOT_IN_CLAIM',
+          'This claim pays for one billing period. Record a longer period against a new claim.',
+          { claimIntervals: 1 }
+        );
+      }
+      expectedAmountMinor = claim.amountMinor;
+    } else {
+      // No claim: the list price for EVERY interval of the explicit period, so a 12-month period cannot ride on a 1-month payment.
+      if (explicit) {
+        periodIntervals = intervalsCovered(
+          rule.periodStart,
+          periodEnd,
+          input.interval,
+          MAX_MANUAL_PERIOD_INTERVALS
+        );
+        if (periodIntervals > MAX_MANUAL_PERIOD_INTERVALS) {
+          throw new AppError(400, 'INVALID_PERIOD', 'The period is too long for a manual payment');
+        }
+      }
+      expectedAmountMinor = (await chargeFor(price)).totalMinor * periodIntervals;
+    }
+    if (input.amountMinor !== expectedAmountMinor && !overrideReason) {
+      throw new AppError(
+        409,
+        'AMOUNT_MISMATCH',
+        'The amount is not what this payment was quoted at. Check it, or give a reason to record it anyway.',
+        {
+          expectedAmountMinor,
+          amountMinor: input.amountMinor,
+          ...(!claim && explicit ? { periodIntervals } : {}),
+        }
+      );
+    }
     // QA-123 (b): a downgrade is not paid for a year ahead; an operator who really means it gives the period explicitly.
     if (
       !explicit &&
@@ -1192,9 +1396,6 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         'This plan change starts when the current plan ends, so there is nothing to pay yet'
       );
     }
-    const { periodStart, periodEnd } = explicit
-      ? { periodStart: input.periodStart!, periodEnd: input.periodEnd! }
-      : manualPeriodFor(sub, input.interval, now);
     // D1: the event id is derived from the idempotency key, so a retry after a partial run reuses it; the D1 write is the
     // FIRST change (fail closed), the idempotent Postgres half follows (Ruling NZ-10-2).
     const d1 = await onD1();
@@ -1210,6 +1411,10 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       previousPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       previousStatus: sub?.status ?? null,
       recordedBy: input.actorId,
+      ...(explicit ? { periodIntervals } : {}),
+      ...(input.amountMinor !== expectedAmountMinor
+        ? { expectedAmountMinor, amountOverrideReason: overrideReason }
+        : {}),
     };
     const hasCard = !!sub?.provider && !!sub?.providerPaymentMethodRef;
     const billingMethod = sub?.billingMethod === 'instapay' || !hasCard ? 'instapay' : 'card';
@@ -1601,6 +1806,7 @@ export const rejectClaim = (args: Parameters<typeof rejectClaimInner>[0]) =>
   withClaimReleases(() => rejectClaimInner(args));
 export const recordManualRefund = (input: Parameters<typeof recordManualRefundInner>[0]) =>
   withClaimReleases(() => recordManualRefundInner(input));
+/** Same wrapper for both: a plan receipt and an add-on receipt release their reference claims alike. */
 export const submitSubscriptionReceipt = (
   args: Parameters<typeof submitSubscriptionReceiptInner>[0]
 ) => withClaimReleases(() => submitSubscriptionReceiptInner(args));

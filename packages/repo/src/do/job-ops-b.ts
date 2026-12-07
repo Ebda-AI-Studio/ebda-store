@@ -602,7 +602,7 @@ export function codMarkPaidOp(
 export const COD_RECEIPT_PENDING_WHERE = `o.store_id = ?1 AND o.deleted_at IS NULL AND o.payment_status = 'paid'
         AND o.status NOT IN ('cancelled', 'refunded')
         AND EXISTS (SELECT 1 FROM payments c WHERE c.order_id = o.id AND c.status = 'completed' AND c.paid_at >= ?2)
-        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider = 'cod')
+        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider IN ('cod', 'instapay'))
         AND NOT EXISTS (SELECT 1 FROM fiscal_documents f WHERE f.store_id = o.store_id AND f.order_id = o.id
                            AND f.doc_type IN ('tax_invoice', 'receipt'))`;
 
@@ -689,7 +689,7 @@ export function codReceiptStaleCountOp(
       WHERE o.store_id = ?1 AND o.deleted_at IS NULL
         AND ((o.payment_status = 'paid' AND o.status NOT IN ('cancelled', 'refunded'))
              OR o.payment_status IN ('refunded', 'partially_refunded') OR o.status = 'refunded')
-        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider = 'cod')
+        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.provider IN ('cod', 'instapay'))
         AND NOT EXISTS (SELECT 1 FROM fiscal_documents f WHERE f.store_id = o.store_id AND f.order_id = o.id
                            AND f.doc_type IN ('tax_invoice', 'receipt'))`,
     [storeId, before, since]

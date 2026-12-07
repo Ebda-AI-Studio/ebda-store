@@ -99,6 +99,13 @@ describe('Builder E2E on pull requests (BUILDER-E2E-PR-1)', () => {
       'packages/shared/src/design.ts',
       'packages/shared/src/index.ts',
     ],
+    'app build config (CI-AFFECTED-BUILD-CONFIG-1: #1279 got E2E skipping)': [
+      'apps/web/next.config.js',
+      'apps/web/open-next.config.ts',
+      'apps/web/wrangler.jsonc',
+      'apps/web/tsconfig.json',
+      'apps/admin/next.config.mjs',
+    ],
     'ui package': ['packages/ui/src/components/Button.tsx'],
     'database package (built by the job)': ['packages/database/prisma/schema.prisma'],
     'root manifests': ['package.json', 'package-lock.json', 'tsconfig.base.json'],

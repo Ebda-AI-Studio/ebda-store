@@ -61,6 +61,9 @@ async function pay(reference: string) {
     planCode: 'growth',
     interval: 'monthly',
     amountMinor: 100_000,
+    // BILLING-AMOUNT-GUARD-1: this suite is about refunds and pays a round fixture amount, not the plan price, so it states the
+    // operator's reason (the guard's documented path) instead of changing every refund amount below
+    overrideAmountReason: 'refund suite fixture: a round amount, not the plan price',
     method: 'instapay',
     reference,
     paidAt: new Date().toISOString(),

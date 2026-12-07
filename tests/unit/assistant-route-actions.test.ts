@@ -249,6 +249,22 @@ describe('assistant route: apply and undo (B7)', () => {
     expect((h.audit[0]!.details as Record<string, unknown>).actor).toBe('assistant');
   });
 
+  it('a change recorded without an inverse offers no undo window (undoUntil 0)', async () => {
+    configureAssistant({
+      ai: scripted('new'),
+      controls: controls(),
+      changeTools: [makeAnnounce({ inverse: () => null })],
+    } as never);
+    const turn = await request(app)
+      .post(`/stores/${A}/assistant/turn`)
+      .send({ conversationId: CONV, text: 'set announcement bar text', locale: 'ar' });
+    const res = await apply(turn.body.data.previews[0].previewId);
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe('applied');
+    expect(res.body.data.undoUntil).toBe(0);
+    expect(h.store.text).toBe('new');
+  });
+
   it('with the assistant switched off, apply and undo are refused (403 ASSISTANT_OFF) and read nothing', async () => {
     const card = await propose();
     configureAssistant({

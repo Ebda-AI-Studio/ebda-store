@@ -66,6 +66,13 @@
     --input: 220 13% 91%;
     --ring: 36 36% 52%;
 
+    /* Payment mark plate (STOREFRONT-PAYMENT-LOGOS-1): the SAME white plate on every look and in dark mode, so a
+       coloured logo reads on any ground. Not themed on purpose; allowed only in PaymentIcons.tsx
+       (tests/unit/purchase-path-gates.test.ts). */
+    --payment-plate: 0 0% 100%;
+    --payment-plate-ink: 0 0% 9%;
+    --payment-plate-border: 0 0% 0% / 0.1;
+
     /* Border Radius */
     --radius: 0.75rem;
 

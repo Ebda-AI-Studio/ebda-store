@@ -5,6 +5,7 @@ import { bulkImportProducts } from './bulk-import';
 import { catalogImportRun } from './catalog-import-run';
 import { catalogImportCreateDrafts } from './catalog-import-create-drafts';
 import { catalogImportUploadsSweep } from './catalog-import-uploads-sweep';
+import { shopifyImportRun } from './shopify-import-run';
 import { bulkImportOrphanCleanup } from './bulk-import-orphan-cleanup';
 import { invoiceEmail } from './invoice-email';
 import { heartbeat } from './heartbeat';
@@ -63,6 +64,7 @@ import { orderAutoCancelUnpaid } from './order-auto-cancel-unpaid';
 import { instapayExpiry } from './instapay-expiry';
 import { shipmentCreate } from './shipment-create';
 import { storeUsageSnapshot } from './store-usage-snapshot';
+import { addonOverlapReconcile } from './addon-overlap-reconcile';
 import { billingRenewalDaily } from './billing-renewal';
 import { domainClaimSweep } from './domain-claim-sweep';
 import { r2OrphanSweep } from './r2-orphan-sweep';
@@ -114,6 +116,7 @@ const allInngestFunctions: JobDef[] = [
   catalogImportRun,
   catalogImportCreateDrafts,
   catalogImportUploadsSweep,
+  shopifyImportRun,
   bulkImportOrphanCleanup,
   invoiceEmail,
   heartbeat,
@@ -189,6 +192,7 @@ const allInngestFunctions: JobDef[] = [
   // SP7: carrier booking off the order path, retried, merchant notified when it gives up.
   shipmentCreate,
   storeUsageSnapshot,
+  addonOverlapReconcile,
   billingRenewalDaily,
   domainClaimSweep,
   // Weekly R2 orphan sweep: lists bucket vs DB references and reports

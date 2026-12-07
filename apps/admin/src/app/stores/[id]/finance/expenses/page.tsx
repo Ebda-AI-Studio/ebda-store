@@ -37,7 +37,7 @@ interface ExpenseRow {
   expenseAccount: { nameEn: string } | null;
   amount: number;
   taxAmount: number;
-  totalAmount: number;
+  total: number;
   status: ExpenseStatus;
   createdById: string;
   /** A public URL (older receipts, or a link typed by hand) or `private:...` (an uploaded receipt in the private bucket). */
@@ -222,7 +222,7 @@ export default function ExpensesPage() {
     {
       header: t('total'),
       alignEnd: true,
-      cell: exp => <span className="font-mono font-medium">{major(exp.totalAmount)}</span>,
+      cell: exp => <span className="font-mono font-medium">{major(exp.total)}</span>,
     },
     {
       header: t('status'),

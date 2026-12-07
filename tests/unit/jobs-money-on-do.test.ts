@@ -9,6 +9,7 @@ vi.mock('@api/lib/store-operational', () => ({
   STORE_NOT_OPERATIONAL: 'STORE_NOT_OPERATIONAL',
   isStoreOperational: (s: unknown) => s === 'active',
   storeOperational: async () => true,
+  isPaidForReceipt: (s: unknown) => s === 'completed',
   storeMayMessageCustomers: async () => true,
   assertStoreOperational: async () => undefined,
   activeStoreIds: async () => ({ has: () => true }) as unknown as Set<string>,
@@ -92,6 +93,13 @@ const h = vi.hoisted(() => ({
       courierPayableChanged: [] as Array<{ carrier: string; amount: number }>,
       beforeCutover: [] as Array<{ carrier: string; lines: number; gross: number; fee: number }>,
       beforeCutoverChanged: false,
+    })),
+    sweepCodUnappliedReceipts: vi.fn(async () => ({
+      applied: 0,
+      orders: 0,
+      failed: [] as Array<{ orderId: string; code: string }>,
+      parked: 0,
+      parkedChanged: false,
     })),
   },
   reconcileSku: vi.fn(async () => ({ reconciled: false, diff: 0 })),
@@ -397,6 +405,15 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
     });
     await handleOrderCreatedStuckSweep(step, alarm);
     expect(h.sendAlert).not.toHaveBeenCalled();
+    // The key is per UTC day, so the arguments must be too (prod alert 2026-12-02: arguments built from `now` made the second
+    // tick of the day a refused key reuse, "key used for another operation"). Both ticks send the SAME, day-aligned window.
+    const [first, second] = h.money.codReceiptStaleCount.mock.calls.slice(-2) as unknown as [
+      [{ paidBeforeMs: number; sinceMs: number }, string],
+      [{ paidBeforeMs: number; sinceMs: number }, string],
+    ];
+    expect(second).toEqual(first);
+    expect(first[0].paidBeforeMs % 86_400_000).toBe(0);
+    expect(first[0].sinceMs % 86_400_000).toBe(0);
   });
   it('nothing missing: no alert; the platform cron tick (no store) never calls the DO', async () => {
     h.doDb.order.findMany.mockResolvedValue([]);
@@ -582,6 +599,27 @@ describe('accounting jobs on a DO store', () => {
       expect.objectContaining({ level: 'p1', source: 'cron.cod-remittance-repost' })
     );
   });
+  it('the daily close sweeps courier receipts parked on 2170 per DO store, alerting only on a failure or a change', async () => {
+    const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
+    h.sendAlert.mockClear();
+    await run();
+    expect(h.stock.sweepCodUnappliedReceipts).toHaveBeenCalled();
+    expect(h.sendAlert).not.toHaveBeenCalled();
+    h.stock.sweepCodUnappliedReceipts.mockResolvedValueOnce({
+      applied: 0,
+      orders: 0,
+      failed: [{ orderId: 'o1', code: 'JOURNAL_NOT_FOUND' }],
+      parked: 2000,
+      parkedChanged: true,
+    });
+    await run();
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cron.cod-parked-receipts' })
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'info', source: 'cron.cod-parked-receipts' })
+    );
+  });
 });
 
 describe('wa-store-events: the erasure step runs for a DO store', () => {
@@ -653,7 +691,8 @@ describe('order-status-changed-fanout on a DO store', () => {
     locale: 'ar',
     total: 1000,
     currency: 'EGP',
-    shippingAddress: { firstName: 'A', lastName: 'B', phone: '0100' },
+    // a guest order: the address typed at checkout is the only copy of the email (no customer row)
+    shippingAddress: { firstName: 'A', lastName: 'B', phone: '0100', email: 'guest@example.com' },
     items: [],
   };
   it('claims and completes the transition in the DO, sends the shipped mail once; a second delivery does nothing', async () => {

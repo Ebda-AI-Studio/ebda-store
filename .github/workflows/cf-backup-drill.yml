@@ -41,7 +41,7 @@ jobs:
   notify-failure:
     name: Notify on drill failure
     needs: [drill]
-    if: always() && needs.drill.result == 'failure'
+    if: always() && (needs.drill.result == 'failure' || needs.drill.result == 'cancelled')
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     timeout-minutes: 2
     steps:
