@@ -100,6 +100,58 @@ describe('franco lookup stays inside the Durable Object SQLite limits', () => {
   });
 });
 
+// The contract the (removed, Postgres-only) unit test pinned, now on the production runtime: typed hits keep their place,
+// the added hits follow without duplicates, admin stays literal, a plain word is looked up by name only (Ruling SEARCH-FRANCO-1).
+describe('franco expansion contract on the Durable Object', () => {
+  const idOf = async (store: string, sku: string) =>
+    out<{ ids: string[] }>(
+      await op(store, 'searchProducts', { raw: sku, opts: { scope: 'admin', limit: 5 } })
+    ).ids[0]!;
+
+  it('a typed hit stays first, the Arabic spelling adds its product after it, no duplicates; admin stays literal', async () => {
+    const store = 'contract-order';
+    await seed(store, [
+      ['5atem box', 'علبة'],
+      ['Gold ring', 'خاتم ذهب'],
+    ]);
+    const typed = await idOf(store, 'K2Z');
+    const added = await idOf(store, 'K3Z');
+    const ids = out<{ ids: string[] }>(await find(store, '5atem')).ids;
+    expect(ids).toEqual([typed, added]);
+    expect(new Set(ids).size).toBe(ids.length);
+    const literal = out<{ ids: string[] }>(
+      await op(store, 'searchProducts', { raw: '5atem', opts: { scope: 'admin', limit: 50 } })
+    ).ids;
+    expect(literal).toEqual([typed]);
+  });
+
+  it('a plain English word that matches is expanded by name only, never by description', async () => {
+    const store = 'contract-name-only';
+    await op(store, 'cancel', { orderId: 'nope' });
+    const mk = (i: number, name: string, nameAr: string, description?: string) => {
+      const r = row(i, name, nameAr);
+      if (description) (r.fields as Record<string, unknown>).description = description;
+      return r;
+    };
+    const r = await op(store, 'importBatch', {
+      rows: [
+        mk(2, 'Shirt plain', 'قميص'),
+        mk(3, 'Top one', 'شيرت رجالي'),
+        mk(4, 'Top two', 'منتج', 'شيرت قطن مريح'),
+      ],
+      aiFields: ['name'],
+      userId: 'u1',
+    });
+    expect(r.ok).toBe(true);
+    const typed = await idOf(store, 'K2Z');
+    const byName = await idOf(store, 'K3Z');
+    const byDescription = await idOf(store, 'K4Z');
+    const ids = out<{ ids: string[] }>(await find(store, 'shirt', { field: 'doc' })).ids;
+    expect(ids).toEqual([typed, byName]);
+    expect(ids).not.toContain(byDescription);
+  });
+});
+
 describe('lookup cost on a 3,000-product store', () => {
   it('prints before/after timings and stays fast', async () => {
     const store = 'lim-3000';
