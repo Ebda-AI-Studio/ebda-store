@@ -308,7 +308,7 @@ export function Home({ locale }: { locale: Locale }) {
             </div>
             {/* The finished store in the same phone the story below builds (Ruling STORE-IPHONE-1), lit by one brass light, with the product running around it:
                 an AI job, an order, another AI job, a parcel (Ruling HOME-MORE-TECH-1). CSS only, run once, then they rest. */}
-            <div className="hero-visual" aria-hidden="true">
+            <div className="ebda-hero-visual" aria-hidden="true">
               <Phone className="hero-phone">
                 {/* The ONE replaceable media slot of the hero: the phone screen, a fixed box (width 0.932 x the phone width, height 2.076 x the phone width, so
                     298 x 665 CSS px at the 320px desktop phone; ratio 0.449), so swapping the content never shifts layout. A future silent loop would replace the

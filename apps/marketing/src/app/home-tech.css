@@ -88,28 +88,9 @@
   }
 }
 
-/* the phone, lit by one very soft brass light (no ring, no neon, no blue, no particles) */
-.ebda-hero-night .hero-visual {
-  display: grid;
-  position: relative;
-  place-items: center;
-  padding: 0;
-  --pw: min(240px, 62vw);
-}
-.ebda-hero-night .hero-visual::before {
-  content: '';
-  position: absolute;
-  inset: -8% -14%;
-  z-index: -1;
-  background: radial-gradient(
-    closest-side,
-    rgb(203 168 115 / 0.12),
-    rgb(203 168 115 / 0.04) 58%,
-    transparent 74%
-  );
-}
+/* the phone sits in the foundation hero visual (.ebda-hero-visual: grid, one soft brass light, --ebda-pw); local: its width follows that variable */
 .ebda-hero-night .hero-phone {
-  --w: var(--pw);
+  --w: var(--ebda-pw);
 }
 
 /* the product's own push notifications around it (what the merchant's phone shows for a new order: app icon, «طلب جديد», "<number> من <customer> — <total>"):
@@ -157,10 +138,6 @@
   .ebda-hero-night .hero-inner {
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   }
-  .ebda-hero-night .hero-visual {
-    --pw: min(320px, calc((100svh - 210px) / 2.07));
-    min-block-size: 560px;
-  }
   .hero-events {
     display: contents;
   }
@@ -170,10 +147,10 @@
     --gap: 18px;
   }
   .hero-events li[data-side='l'] {
-    left: calc(50% - var(--pw) / 2 - var(--gap) - 206px);
+    left: calc(50% - var(--ebda-pw) / 2 - var(--gap) - 206px);
   }
   .hero-events li[data-side='r'] {
-    left: calc(50% + var(--pw) / 2 + var(--gap));
+    left: calc(50% + var(--ebda-pw) / 2 + var(--gap));
   }
   .hero-events li:nth-child(1) {
     top: 16%;
