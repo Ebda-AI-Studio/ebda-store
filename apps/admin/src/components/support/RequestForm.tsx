@@ -10,6 +10,7 @@ import { SUPPORT_TOPICS } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
+import { runIfLeaveConfirmed } from '@/hooks/unsaved-navigation';
 import { apiPost } from '@/lib/api';
 
 type RequestMode = 'support' | 'appeal' | 'slug' | 'cap';
@@ -146,7 +147,12 @@ export function RequestForm({
       )}
       <div className="flex justify-end gap-3">
         {onCancel && (
-          <Button variant="outline" type="button" onClick={onCancel} disabled={busy}>
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => runIfLeaveConfirmed(onCancel)}
+            disabled={busy}
+          >
             {t('cancel')}
           </Button>
         )}

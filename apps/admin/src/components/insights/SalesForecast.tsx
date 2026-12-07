@@ -34,7 +34,13 @@ interface StockoutRow {
 }
 interface ForecastData {
   revenue: RevenueForecast;
-  stockout: { rows: StockoutRow[]; notEnoughSales: number; fineForNow: number };
+  stockout: {
+    rows: StockoutRow[];
+    notEnoughSales: number;
+    fineForNow: number;
+    capped?: boolean;
+    maxProducts?: number;
+  };
 }
 
 export function SalesForecast({ storeId }: { storeId: string }) {
@@ -163,6 +169,11 @@ export function SalesForecast({ storeId }: { storeId: string }) {
                   );
                 })}
               </ul>
+            )}
+            {data.stockout.capped && (
+              <p className="text-sm text-muted-foreground">
+                {t('cappedProducts', { count: data.stockout.maxProducts ?? 300 })}
+              </p>
             )}
             {data.stockout.notEnoughSales > 0 && (
               <p className="text-sm text-muted-foreground">

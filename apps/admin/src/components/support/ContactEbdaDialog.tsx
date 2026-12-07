@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { Modal } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { runIfLeaveConfirmed } from '@/hooks/unsaved-navigation';
 import { RequestForm } from './RequestForm';
 
 const EVENT = 'ebda:open-contact';
@@ -55,7 +56,12 @@ export function ContactEbdaDialog({ storeId }: { storeId: string | null }) {
 
   if (!storeId) return null;
   return (
-    <Modal isOpen={open} onClose={() => setOpen(false)} title={t('title')} size="md">
+    <Modal
+      isOpen={open}
+      onClose={() => runIfLeaveConfirmed(() => setOpen(false))}
+      title={t('title')}
+      size="md"
+    >
       {/* remount per open so a sent form does not linger */}
       {open && (
         <RequestForm

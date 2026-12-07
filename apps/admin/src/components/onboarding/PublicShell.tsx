@@ -11,6 +11,7 @@ import { usePinnedLightTheme } from '@/lib/use-pinned-light-theme';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/lib/auth';
 import { maskEmail } from '@/lib/mask-email';
+import { ConfirmHost } from '@/hooks/useConfirm';
 
 /**
  * A signed-in person on a setup/gate page (onboarding with no store yet, a refused invite, verify-email) must never be stuck on the wrong
@@ -61,6 +62,9 @@ export function PublicShell({
       className="min-h-dvh bg-background px-4 pt-5 pb-[calc(1.25rem+var(--ebda-consent-h,0px))] sm:px-6"
     >
       <DocumentTitle title={title} />
+      {/* This surface has no AdminLayout, so it hosts the confirm dialog itself: the unsaved-changes warning (Back, links)
+          opens through it, and without a host the first Back press was a dead press. */}
+      <ConfirmHost />
       <div className="mx-auto flex min-h-[calc(100dvh-2.5rem-var(--ebda-consent-h,0px))] max-w-6xl flex-col">
         <header className="flex items-center justify-between gap-4 border-b border-border pb-4">
           <a href={BRAND_MARKETING_URL} aria-label={t('back')} className="flex items-center gap-3">
