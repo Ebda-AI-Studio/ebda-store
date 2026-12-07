@@ -11,7 +11,7 @@ export type Handler = (req: { method: string; path: string; body: unknown }) => 
   error?: { code: string; message?: string; details?: Record<string, unknown> };
 } | null;
 
-export interface EdgeCall {
+interface EdgeCall {
   method: string;
   path: string;
   body: unknown;

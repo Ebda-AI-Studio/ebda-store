@@ -72,16 +72,6 @@ export const ITEM_REASON_CODES = [
   'GENERIC',
 ] as const;
 
-/** Flags on a draft the merchant should look at (an item's `flags`). */
-export const NOTE_FLAGS = [
-  'IMAGE_FAILED',
-  'NO_IMAGES',
-  'IMAGES_TRUNCATED',
-  'ZERO_PRICE',
-  'KEPT_INCOMPLETE',
-  'KEPT_CHANGED',
-] as const;
-
 /** A draft with one of these is never published by "publish all": the merchant reviews it and publishes it by hand. */
 export const INCOMPLETE_FLAGS = ['KEPT_CHANGED', 'KEPT_INCOMPLETE'] as const;
 

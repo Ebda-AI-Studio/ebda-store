@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../../../../../i18n/messages/en.json';
 import ar from '../../../../../../i18n/messages/ar.json';
-import {
-  ITEM_REASON_CODES,
-  JOB_ERROR_CODES,
-  NOTE_FLAGS,
-  REQUEST_ERROR_CODES,
-  codeKey,
-} from './codes';
+import { ITEM_REASON_CODES, JOB_ERROR_CODES, REQUEST_ERROR_CODES, codeKey } from './codes';
 
 type Tree = { [k: string]: string | Tree };
 const locales = { en: en as unknown as Tree, ar: ar as unknown as Tree };
@@ -35,7 +29,6 @@ describe('shopify import messages', () => {
       expect(get(b, `jobErrors.${c}`), `jobErrors.${c}`).toBeTruthy();
     for (const c of ITEM_REASON_CODES)
       expect(get(b, `details.reasons.${c}`), `reasons.${c}`).toBeTruthy();
-    expect(NOTE_FLAGS.length).toBeGreaterThan(0);
   });
 
   it('no sentence is a bare code, and none mentions a provider or an internal word', () => {
