@@ -2,11 +2,7 @@ import type { JobDef } from '../../jobs/types';
 import { runInStoreScope } from '@ebda/database';
 import logger from '../../logger';
 import { inngest } from '../client';
-import {
-  failJob,
-  REQUESTS_PER_INSTANCE,
-  runImportChunk,
-} from '../../../services/shopify-import.service';
+import { failJob, HANDOVER, runImportChunk } from '../../../services/shopify-import.service';
 
 /**
  * Shopify cloner: read the merchant's public source store and create DRAFT products, one chunk of products per durable step.
@@ -45,9 +41,13 @@ export const shopifyImportRun: JobDef = inngest.createFunction(
       );
       if (r.done) return { chunks: chunks + 1 };
       used += r.requests ?? 0;
-      if (used >= REQUESTS_PER_INSTANCE) {
-        // A Workflow instance is allowed about 10,000 calls: past the budget the run continues in a FRESH instance (the job
-        // row holds the cursor; only the next event of the same store runs, the concurrency key is 1).
+      if (chunks + 1 >= HANDOVER.chunks || used >= HANDOVER.requests) {
+        // A Workflow instance is allowed 10,000 subrequests and a step costs about 20 per image and 55 per product (measured), so the
+        // run hands over after a small fixed number of steps or the estimated budget, far inside the limit. It continues in a FRESH
+        // instance: the job row holds the cursor, the byte budget and the claims; only the next event of the store runs (key 1).
+        // a pause the source asked for (429 Retry-After) is served before the hand-over, never skipped by it
+        if (r.pauseSec)
+          await step.sleep(`pace-${chunks}`, `${Math.min(Math.max(r.pauseSec, 1), 600)}s`);
         await step.run('continue', () =>
           inngest.send({ name: 'shopify-import/started', data: { jobId, storeId } } as never)
         );

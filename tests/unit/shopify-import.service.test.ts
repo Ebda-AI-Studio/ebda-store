@@ -333,9 +333,10 @@ describe('the run', () => {
     const urls = created.flatMap(c => (c.images as Array<{ url: string }>).map(i => i.url));
     expect(urls.length).toBe(14);
     expect(
-      urls.every(
-        u => u.startsWith('https://r2.example.com/stores/') && !u.includes('cdn.example.com')
-      )
+      urls.every(u => {
+        const parsed = new URL(u);
+        return parsed.hostname === 'r2.example.com' && parsed.pathname.startsWith('/stores/');
+      })
     ).toBe(true);
 
     // every product goes through the batch (weight, barcode, tags); the 5 sized ones carry 3 variants, the 2 flat ones none
@@ -413,12 +414,12 @@ describe('the run', () => {
 
   it('a replayed step (cursor lost after the writes) creates nothing twice', async () => {
     const jobId = await start();
-    await runImportChunk(STORE_A, jobId); // first 5
-    expect(h.productCreate).toHaveBeenCalledTimes(5);
+    await runImportChunk(STORE_A, jobId); // first 3 (one step = CHUNK_PRODUCTS)
+    expect(h.productCreate).toHaveBeenCalledTimes(3);
     const job = doDb().rows('shopifyImportJob')[0];
     job.cursor = { page: 1, offset: 0, fails: 0, pauses: 0 }; // the step is delivered again from the start
     await runAll(STORE_A, jobId);
-    expect(h.productCreate).toHaveBeenCalledTimes(7); // only products 6 and 7 were new
+    expect(h.productCreate).toHaveBeenCalledTimes(7); // only products 4 to 7 were new
     expect(
       doDb()
         .rows('shopifyImportItem')

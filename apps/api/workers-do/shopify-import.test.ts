@@ -7,9 +7,15 @@ import { inngest } from '../src/lib/inngest/client';
 import { encodeRpc } from '@ebda-src/repo';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setHostResolver } from '../src/lib/safe-fetch';
+import { InventoryService } from '../src/services/inventory.service';
+import { VariantService } from '../src/services/variant.service';
+import { shopifyImportRun } from '../src/lib/inngest/functions/shopify-import-run';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import {
+  HANDOVER,
+  REQS_PER_CHUNK,
   cancelJob,
+  failJob,
   getJob,
   listItems,
   runImportChunk,
@@ -820,5 +826,696 @@ describe('review fixes on workerd', () => {
       )
     ).toBeGreaterThan(0);
     expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3); // the products themselves still import
+  });
+});
+
+// ---- review round 2 (N1..N6) ---------------------------------------------------------------------------------------------------
+describe('N1: backup and restore with many old import jobs', () => {
+  const stubOf = (n: string) => e.STORE_DO.get(e.STORE_DO.idFromName(n));
+  it('a store with five old jobs and one running job restores, rows replayed in primary-key order (oldest job last)', async () => {
+    const SRC = U(20);
+    const DST = U(21);
+    await liveStore(SRC);
+    const T = Date.UTC(2026, 0, 1);
+    const H = 3_600_000;
+    // ids sort OPPOSITE to age: the restore replays by primary key, so the OLDEST job is inserted LAST.
+    const jobs = [
+      ['j-e-oldest', T, 'done'],
+      ['j-d', T + 30 * H, 'done'],
+      ['j-c', T + 60 * H, 'review'],
+      ['j-b', T + 90 * H, 'cancelled'],
+      ['j-a', T + 120 * H, 'failed'],
+      ['j-0-running', T + 150 * H, 'importing'],
+    ] as const;
+    // inserted oldest first: the live trigger (at most 3 per rolling day) lets every one of them in
+    for (const [id, at, status] of jobs)
+      await sql(
+        SRC,
+        `INSERT INTO shopify_import_jobs (id, store_id, status, source_url, source_host, source_shop_id, ownership_confirmed_at, created_at, updated_at) VALUES ('${id}', '${SRC}', '${status}', 'https://x.test', 'x.test', '1', 1, ${at}, ${at})`
+      );
+    const m = (await runInDurableObject(stubOf(SRC), (d: StoreDO) =>
+      d.backupNow(SRC, { snapshotRows: 10, partRows: 25 })
+    )) as { takenAt: string; tables: Record<string, { rows: number }> };
+    expect(m.tables.shopify_import_jobs.rows).toBe(6);
+    const res = await stubOf(DST).restoreFrom(SRC, m.takenAt.slice(0, 10));
+    expect(JSON.stringify(res).slice(0, 400)).toContain('"ok":true');
+    if (res.ok) expect(Object.entries(res.data).filter(([, t]) => !t.ok)).toEqual([]);
+    expect(await one(DST, 'SELECT COUNT(*) n FROM shopify_import_jobs')).toBe(6);
+    expect(
+      await one(DST, "SELECT COUNT(*) n FROM shopify_import_jobs WHERE status = 'importing'")
+    ).toBe(1);
+  });
+
+  it('the daily limit still holds on the live path: a fourth job inside 24 hours is refused, a job a day later is not', async () => {
+    const S = U(22);
+    await liveStore(S);
+    const T = Date.UTC(2026, 0, 1);
+    const H = 3_600_000;
+    const ins = (id: string, at: number) =>
+      sql(
+        S,
+        `INSERT INTO shopify_import_jobs (id, store_id, status, source_url, source_host, source_shop_id, ownership_confirmed_at, created_at, updated_at) VALUES ('${id}', '${S}', 'done', 'https://x.test', 'x.test', '1', 1, ${at}, ${at})`
+      );
+    await ins('k1', T);
+    await ins('k2', T + H);
+    await ins('k3', T + 2 * H);
+    await expect(ins('k4', T + 3 * H)).rejects.toThrow(/SHOPIFY_IMPORT_DAILY_LIMIT/);
+    await ins('k5', T + 26 * H); // k1..k3 are all older than 24 h by now
+    expect(await one(S, 'SELECT COUNT(*) n FROM shopify_import_jobs')).toBe(4);
+  });
+});
+
+describe('N2: merchant work on a half-made draft is never deleted (real stock and variant services)', () => {
+  /** A job that dies at the very end of its first product (its claim is pending, stamped), with the draft written whole. */
+  async function crashedJob(S: string, products: unknown[]) {
+    await liveStore(S);
+    shop = newShop({ pages: { 1: products } });
+    const jobId = await start(S);
+    await armFlip(S);
+    await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
+    const pid = (await sql<{ id: string }>(S, 'SELECT id FROM products LIMIT 1'))[0].id;
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(1);
+    return { jobId, pid };
+  }
+  const keptAndPlain = async (S: string, jobId: string) => {
+    await disarm(S);
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1); // NOT deleted, NOT duplicated
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'created' AND flags LIKE '%KEPT_CHANGED%'"
+      )
+    ).toBe(1);
+  };
+
+  it('stock entered on the product (InventoryService.setInventory, which never touches products.updated_at) keeps the draft', async () => {
+    const S = U(30);
+    const { jobId, pid } = await crashedJob(S, [flat(1)]);
+    await inStore(S, () => InventoryService.setInventory(S, pid, 7, 'first count', 'user-1'));
+    // the premise of the finding: the product row's updated_at did not move
+    await keptAndPlain(S, jobId);
+    expect(await one(S, `SELECT inventory n FROM products WHERE id = '${pid}'`)).toBe(7);
+  });
+
+  it('stock entered on one size (VariantService.updateVariant inventory) keeps the draft and its variants', async () => {
+    const S = U(31);
+    const { jobId, pid } = await crashedJob(S, [product(2)]);
+    const v = (
+      await sql<{ id: string }>(S, 'SELECT id FROM product_variants ORDER BY id LIMIT 1')
+    )[0];
+    await inStore(S, () => VariantService.updateVariant(S, pid, v.id, { inventory: 4 }));
+    await keptAndPlain(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_variants')).toBe(3);
+    expect(await one(S, `SELECT inventory n FROM product_variants WHERE id = '${v.id}'`)).toBe(4);
+  });
+
+  it('a variant edit (price) keeps the draft', async () => {
+    const S = U(32);
+    const { jobId, pid } = await crashedJob(S, [product(3)]);
+    const v = (
+      await sql<{ id: string }>(S, 'SELECT id FROM product_variants ORDER BY id LIMIT 1')
+    )[0];
+    await inStore(S, () => VariantService.updateVariant(S, pid, v.id, { price: 61000 }));
+    await keptAndPlain(S, jobId);
+    expect(await one(S, `SELECT price n FROM product_variants WHERE id = '${v.id}'`)).toBe(61000);
+  });
+
+  it('a category, an added image or a removed variant keeps the draft (child rows changed after the stamp)', async () => {
+    for (const [i, change] of [
+      async (S: string, pid: string) => {
+        await sql(
+          S,
+          `INSERT INTO categories (id, store_id, name, slug) VALUES ('cat-x', '${S}', 'Mine', 'mine')`
+        );
+        await sql(
+          S,
+          `INSERT INTO product_categories (product_id, category_id, position) VALUES ('${pid}', 'cat-x', 0)`
+        );
+      },
+      async (S: string, pid: string) => {
+        await sql(
+          S,
+          `INSERT INTO product_images (id, product_id, url, position, created_at) VALUES ('img-x', '${pid}', 'https://media.example/mine.png', 9, ${Date.now() + 5000})`
+        );
+      },
+      async (S: string, _pid: string) => {
+        await sql(
+          S,
+          'DELETE FROM product_variants WHERE id = (SELECT id FROM product_variants LIMIT 1)'
+        );
+      },
+    ].entries()) {
+      const S = U(33 + i);
+      const { jobId, pid } = await crashedJob(S, [product(4)]);
+      await change(S, pid);
+      await keptAndPlain(S, jobId);
+    }
+  });
+
+  it('an untouched half-made draft is still removed (the guard does not keep everything)', async () => {
+    const S = U(36);
+    const { jobId } = await crashedJob(S, [flat(1)]);
+    await disarm(S);
+    await inStore(S, () => cancelJob(S, jobId));
+    expect(await inStore(S, () => runImportChunk(S, jobId))).toEqual({ done: true });
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(0);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+  });
+
+  it('after a cancel the claim is settled with the same rule: stock entered keeps the draft', async () => {
+    const S = U(37);
+    const { jobId, pid } = await crashedJob(S, [flat(1)]);
+    await inStore(S, () => InventoryService.setInventory(S, pid, 3, 'count', 'user-1'));
+    await disarm(S);
+    await inStore(S, () => cancelJob(S, jobId));
+    await inStore(S, () => runImportChunk(S, jobId));
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+  });
+
+  it('the stale sweep settles the dead job claims and keeps a draft with stock', async () => {
+    const S = U(38);
+    const { jobId, pid } = await crashedJob(S, [flat(1)]);
+    await inStore(S, () => InventoryService.setInventory(S, pid, 5, 'count', 'user-1'));
+    await disarm(S);
+    await sql(S, `UPDATE shopify_import_jobs SET updated_at = ${Date.now() - 31 * 60_000}`);
+    await inStore(S, () => getJob(S, jobId)); // the read-side sweep fails the stuck job
+    expect((await inStore(S, () => getJob(S, jobId))).status).toBe('failed');
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
+    expect(await one(S, `SELECT inventory n FROM products WHERE id = '${pid}'`)).toBe(5);
+  });
+});
+
+describe('N2: a crash BEFORE the first stamp (no stamp on the claim)', () => {
+  async function unstamped(S: string) {
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S);
+    await sql(S, 'CREATE TABLE IF NOT EXISTS crash_flag (armed INTEGER)');
+    await sql(S, 'DELETE FROM crash_flag');
+    await sql(S, 'INSERT INTO crash_flag VALUES (1)');
+    await sql(
+      S,
+      `CREATE TRIGGER IF NOT EXISTS crash_on_stamp BEFORE UPDATE ON shopify_import_items
+       WHEN NEW.reason_code LIKE 'stamp:%' AND (SELECT armed FROM crash_flag) = 1
+       BEGIN SELECT RAISE(ABORT, 'injected crash'); END`
+    );
+    await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE reason_code LIKE 'stamp:%'")
+    ).toBe(0);
+    await disarm(S);
+    return jobId;
+  }
+  it('an untouched draft is removed', async () => {
+    const S = U(40);
+    const jobId = await unstamped(S);
+    await inStore(S, () => cancelJob(S, jobId));
+    await inStore(S, () => runImportChunk(S, jobId));
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(0);
+  });
+  it('a draft with stock entered is kept', async () => {
+    const S = U(41);
+    const jobId = await unstamped(S);
+    const pid = (await sql<{ id: string }>(S, 'SELECT id FROM products LIMIT 1'))[0].id;
+    await inStore(S, () => InventoryService.setInventory(S, pid, 2, 'count', 'user-1'));
+    await inStore(S, () => cancelJob(S, jobId));
+    await inStore(S, () => runImportChunk(S, jobId));
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
+    expect(await one(S, `SELECT inventory n FROM products WHERE id = '${pid}'`)).toBe(2);
+  });
+});
+
+describe('N5: when the draft cannot be removed either, the claim keeps its product id', () => {
+  /** The store database runs the Product create and the reply is lost, once (same fault as the CREATE_FAILED test above). */
+  const lossyProductCreate = () => {
+    let hits = 0;
+    const proxy = new Proxy(e as unknown as CfBindings, {
+      get(t, k) {
+        if (k !== 'STORE_DO') return (t as never as Record<string | symbol, unknown>)[k];
+        return {
+          idFromName: (n: string) => e.STORE_DO.idFromName(n),
+          get: (id: DurableObjectId) =>
+            new Proxy(e.STORE_DO.get(id), {
+              get(stub, kk) {
+                if (kk !== 'mutate') return (stub as never as Record<string | symbol, unknown>)[kk];
+                return async (...a: unknown[]) => {
+                  const r = await (
+                    stub as never as { mutate: (...x: unknown[]) => Promise<unknown> }
+                  ).mutate(...a);
+                  const text = JSON.stringify(a[1]);
+                  if (
+                    hits === 0 &&
+                    text.includes('"model":"Product"') &&
+                    text.includes('"op":"create"')
+                  ) {
+                    hits++;
+                    throw new Error('reply lost');
+                  }
+                  return r;
+                };
+              },
+            }),
+        };
+      },
+    });
+    return { proxy, hits: () => hits };
+  };
+
+  it('create reply lost AND the draft delete fails: the claim stays pending with the id, and the next import does not duplicate', async () => {
+    const S = U(50);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S);
+    await sql(S, 'CREATE TABLE IF NOT EXISTS del_flag (armed INTEGER)');
+    await sql(S, 'DELETE FROM del_flag');
+    await sql(S, 'INSERT INTO del_flag VALUES (1)');
+    await sql(
+      S,
+      `CREATE TRIGGER IF NOT EXISTS no_product_delete BEFORE DELETE ON products
+       WHEN (SELECT armed FROM del_flag) = 1
+       BEGIN SELECT RAISE(ABORT, 'injected delete failure'); END`
+    );
+    const lossy = lossyProductCreate();
+    setCfBindings(lossy.proxy);
+    try {
+      await inStore(S, () => runImportChunk(S, jobId));
+    } finally {
+      setCfBindings(e as unknown as CfBindings);
+    }
+    expect(lossy.hits()).toBe(1); // the fault fired: the insert committed, the reply never came back
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1); // the orphan draft is still there
+    const claim = (
+      await sql<{ status: string; entity_id: string | null }>(
+        S,
+        "SELECT status, entity_id FROM shopify_import_items WHERE kind = 'product'"
+      )
+    )[0];
+    expect(claim.status).toBe('pending');
+    expect(claim.entity_id).toBeTruthy(); // the id is NOT lost
+    await sql(S, 'UPDATE del_flag SET armed = 0');
+    await inStore(S, () => cancelJob(S, jobId));
+    await inStore(S, () => runImportChunk(S, jobId)); // settles the claim: the untouched draft goes
+    await finishJob(S);
+    const second = await start(S);
+    await runAll(S, second);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1); // NOT 2
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+  });
+});
+
+describe('N4: products already imported do not count towards the 500 cap', () => {
+  it('a shop of 600 with 300 already imported imports the other 300, no PRODUCT_CAP', async () => {
+    const S = U(60);
+    await liveStore(S);
+    const OLD = 'old-job';
+    await runInDurableObject(stubFor(S), (_i, st) => {
+      st.storage.sql.exec(
+        `INSERT INTO shopify_import_jobs (id, store_id, status, source_url, source_host, source_shop_id, ownership_confirmed_at, created_at, updated_at) VALUES (?, ?, 'done', 'https://x.test', 'x.test', '424242', 1, 1000, 1000)`,
+        OLD,
+        S
+      );
+      for (let i = 0; i < 300; i++) {
+        const pid = `old-p-${i}`;
+        st.storage.sql.exec(
+          `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES (?, ?, 'Old', ?, 1000, 0, 'draft')`,
+          pid,
+          S,
+          `old-${i}`
+        );
+        st.storage.sql.exec(
+          `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, entity_id, r2_keys, flags) VALUES (?, ?, ?, '424242', 'product', ?, 'created', ?, '[]', '[]')`,
+          `old-i-${i}`,
+          OLD,
+          S,
+          String(1000 + i),
+          pid
+        );
+      }
+    });
+    const all = Array.from({ length: 600 }, (_, i) => flat(1000 + i, { images: [] }));
+    shop = newShop({
+      pages: { 1: all.slice(0, 250), 2: all.slice(250, 500), 3: all.slice(500) },
+    });
+    const jobId = await start(S);
+    await runAll(S, jobId, 600);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(600); // 300 old + 300 new
+    const job = await inStore(S, () => getJob(S, jobId));
+    expect(job.errorCode ?? null).toBe(null);
+    expect(job.itemCounts).toMatchObject({ created: 300, skipped: 300 });
+  }, 240_000);
+});
+
+// ---- N3: the subrequests a chunk really makes (measured on workerd), against the Workflow limit of 10,000 per instance -----------
+/** Counts what the platform counts as a subrequest: every fetch, every Durable Object stub call, every D1 statement execution. */
+const subreq = { binding: 0 };
+const D1_TERMINAL = new Set(['run', 'first', 'all', 'raw']);
+const countedStatement = (st: object): object =>
+  new Proxy(st, {
+    get(t, k) {
+      const v = (t as Record<string | symbol, unknown>)[k];
+      if (typeof v !== 'function') return v;
+      return (...a: unknown[]) => {
+        const r = (v as (...x: unknown[]) => unknown).apply(t, a);
+        if (k === 'bind') return countedStatement(r as object);
+        if (D1_TERMINAL.has(String(k))) subreq.binding++;
+        return r;
+      };
+    },
+  });
+const countedBindings = () =>
+  new Proxy(e as unknown as CfBindings, {
+    get(t, k) {
+      const v = (t as never as Record<string | symbol, unknown>)[k];
+      if (k === 'STORE_DO')
+        return {
+          idFromName: (n: string) => e.STORE_DO.idFromName(n),
+          get: (id: DurableObjectId) =>
+            new Proxy(e.STORE_DO.get(id), {
+              get(stub, kk) {
+                const f = (stub as never as Record<string | symbol, unknown>)[kk];
+                if (typeof f !== 'function' || kk === 'then') return f;
+                return (...a: unknown[]) => {
+                  subreq.binding++;
+                  return (stub as never as Record<string, (...x: unknown[]) => unknown>)[
+                    String(kk)
+                  ](...a);
+                };
+              },
+            }),
+        };
+      if (k === 'PLATFORM_DB')
+        return new Proxy(e.PLATFORM_DB, {
+          get(d, kk) {
+            const f = (d as never as Record<string | symbol, unknown>)[kk];
+            if (typeof f !== 'function') return f;
+            return (...a: unknown[]) => {
+              const r = (f as (...x: unknown[]) => unknown).apply(d, a);
+              if (kk === 'prepare') return countedStatement(r as object);
+              if (kk === 'batch' || kk === 'exec') subreq.binding++;
+              return r;
+            };
+          },
+        });
+      return v;
+    },
+  });
+/** Subrequests of a whole run of `S` over the current `shop`: fetches (source + images + storage) plus binding calls. */
+async function measuredRun(S: string) {
+  const jobId = await start(S);
+  subreq.binding = 0;
+  calls.shop.length = calls.image.length = calls.s3.length = 0;
+  setCfBindings(countedBindings());
+  let chunks = 0;
+  const perChunk: number[] = [];
+  let reported = 0;
+  try {
+    for (;;) {
+      const before = subreq.binding + calls.shop.length + calls.image.length + calls.s3.length;
+      const r = await inStore(S, () => runImportChunk(S, jobId));
+      chunks++;
+      perChunk.push(
+        subreq.binding + calls.shop.length + calls.image.length + calls.s3.length - before
+      );
+      reported += r.done ? REQS_PER_CHUNK : (r.requests ?? 0);
+      if (r.done) break;
+    }
+  } finally {
+    setCfBindings(e as unknown as CfBindings);
+  }
+  return {
+    chunks,
+    total: subreq.binding + calls.shop.length + calls.image.length + calls.s3.length,
+    net: calls.shop.length + calls.image.length + calls.s3.length,
+    binding: subreq.binding,
+    max: Math.max(...perChunk),
+    reported,
+  };
+}
+
+describe('N3: what a run costs in subrequests, and the hand-over to a fresh instance', () => {
+  it('measured on workerd: a real run never costs more than it reports (per product and per image, margins included)', async () => {
+    const scenarios: Array<[string, unknown[]]> = [
+      ['five flat, 0 images', Array.from({ length: 5 }, (_, i) => flat(1 + i, { images: [] }))],
+      [
+        'five flat, 10 images',
+        Array.from({ length: 5 }, (_, i) =>
+          flat(21 + i, { images: Array.from({ length: 10 }, (_, n) => img(21 + i, n + 1)) })
+        ),
+      ],
+      ['five sized (3 variants), 2 images', Array.from({ length: 5 }, (_, i) => product(31 + i))],
+      [
+        'one at the platform maxima: 100 variants, 30 images',
+        [
+          product(9, {
+            options: [
+              { name: 'Color', position: 1, values: ['A0', 'A1', 'A2', 'A3', 'A4'] },
+              { name: 'Size', position: 2, values: ['B0', 'B1', 'B2', 'B3', 'B4'] },
+              { name: 'Fit', position: 3, values: ['C0', 'C1', 'C2', 'C3'] },
+            ],
+            variants: Array.from({ length: 100 }, (_, n) => ({
+              id: 9000 + n,
+              option1: `A${n % 5}`,
+              option2: `B${Math.floor(n / 5) % 5}`,
+              option3: `C${Math.floor(n / 25)}`,
+              sku: `V-${n}`,
+              price: '10.00',
+              available: true,
+            })),
+            images: Array.from({ length: 30 }, (_, n) => img(9, n + 1)),
+          }),
+        ],
+      ],
+    ];
+    const seen: Record<string, unknown> = {};
+    for (const [i, [label, products]] of scenarios.entries()) {
+      const S = U(70 + i);
+      await liveStore(S);
+      shop = newShop({ pages: { 1: products } });
+      const m = await measuredRun(S);
+      seen[label] = m;
+      // the estimate the handover works from is never below what the platform counted
+      expect(m.reported, `${label}: ${JSON.stringify(m)}`).toBeGreaterThanOrEqual(m.total);
+    }
+    // the worst step (3 products of 40 images) plus the budget at which an instance hands over stays far inside 10,000
+    const worstStep = 3 * (70 + 25 * 40) + REQS_PER_CHUNK;
+    expect(HANDOVER.requests + worstStep).toBeLessThan(10_000 * 0.8);
+  }, 180_000);
+
+  // ---- the hand-over --------------------------------------------------------------------------------------------------------
+  const startedFor = (jobId: string) =>
+    (sent as Array<{ name: string; data: { jobId: string } }>).filter(
+      ev => ev.name === 'shopify-import/started' && ev.data.jobId === jobId
+    );
+  /** A stand-in for the Workflow step: runs the function, JSON round-trips the result, retries once; optionally dies right after `continue` sent its event. */
+  const fakeStep = (opts: { crashAfterContinueOnce?: boolean } = {}) => {
+    let crashed = false;
+    const ran: string[] = [];
+    return {
+      ran,
+      step: {
+        run: async (id: string, fn: () => unknown) => {
+          ran.push(id);
+          for (let attempt = 0; ; attempt++) {
+            try {
+              const r = await fn();
+              if (id === 'continue' && opts.crashAfterContinueOnce && !crashed) {
+                crashed = true;
+                throw new Error('crash right after the hand-over event was sent');
+              }
+              return JSON.parse(JSON.stringify(r ?? null));
+            } catch (err) {
+              if (attempt >= 1) throw err;
+            }
+          }
+        },
+        sleep: async () => undefined,
+        sleepUntil: async () => undefined,
+        sendEvent: async () => ({}),
+      },
+    };
+  };
+  const instance = (S: string, jobId: string, step: ReturnType<typeof fakeStep>['step']) =>
+    shopifyImportRun.handler({
+      event: { name: 'shopify-import/started', data: { jobId, storeId: S } },
+      step: step as never,
+      runId: 'run',
+      attempt: 0,
+    } as never) as Promise<{ chunks: number; continued?: boolean }>;
+  /** Run every hand-over event that was sent for the job, one instance after the other (the concurrency key of 1). */
+  const cursorOf = async (S: string) =>
+    JSON.parse(
+      (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+    ) as { n: number; bytes: number; reqs: number };
+  const eightProducts = () =>
+    Array.from({ length: 8 }, (_, i) =>
+      flat(100 + i, { images: [img(100 + i, 1), img(100 + i, 2)] })
+    );
+
+  it('an instance hands over after the fixed number of steps; counters, claims and the byte budget survive and the import completes once', async () => {
+    const S = U(80);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: eightProducts() } });
+    const jobId = await start(S);
+    const before = HANDOVER.chunks;
+    HANDOVER.chunks = 2;
+    try {
+      const first = await instance(S, jobId, fakeStep().step);
+      expect(first).toEqual({ chunks: 2, continued: true });
+      const mid = await cursorOf(S);
+      expect(mid.n).toBe(6); // 2 steps x 3 products, written to the job row
+      expect(mid.bytes).toBe(6 * 2 * 70);
+      expect(mid.reqs).toBeGreaterThan(0);
+      expect(
+        await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+      ).toBe(0);
+      expect(startedFor(jobId).length).toBe(2); // the start event + the hand-over event
+      await instance(S, jobId, fakeStep().step); // the fresh instance picks up the cursor
+    } finally {
+      HANDOVER.chunks = before;
+    }
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(8);
+    const end = await cursorOf(S);
+    expect(end.n).toBe(8);
+    expect(end.bytes).toBe(8 * 2 * 70); // cumulative across the hand-over, never reset
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+  });
+
+  it('a cancel that arrives at the hand-over stops the run in the fresh instance', async () => {
+    const S = U(81);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: eightProducts() } });
+    const jobId = await start(S);
+    const before = HANDOVER.chunks;
+    HANDOVER.chunks = 1;
+    try {
+      expect(await instance(S, jobId, fakeStep().step)).toEqual({ chunks: 1, continued: true });
+      await inStore(S, () => cancelJob(S, jobId));
+      expect(await instance(S, jobId, fakeStep().step)).toEqual({ chunks: 1 });
+    } finally {
+      HANDOVER.chunks = before;
+    }
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3); // only the first step's products
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'cancelled' });
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+  });
+
+  it('a crash exactly at the hand-over neither stops nor doubles the import (the event is sent twice, both run)', async () => {
+    const S = U(82);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: eightProducts() } });
+    const jobId = await start(S);
+    const before = HANDOVER.chunks;
+    HANDOVER.chunks = 2;
+    try {
+      // the step that sends the hand-over event dies AFTER the send, the Workflow retries it: a second identical event
+      const fs = fakeStep({ crashAfterContinueOnce: true });
+      expect(await instance(S, jobId, fs.step)).toMatchObject({ continued: true });
+      expect(startedFor(jobId).length).toBe(3); // start + the event sent twice
+      // both queued events run, one after the other
+      for (let i = 0; i < 2; i++) await instance(S, jobId, fakeStep().step);
+    } finally {
+      HANDOVER.chunks = before;
+    }
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(8); // NOT 16, NOT 6
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE kind='product' AND status = 'created'"
+      )
+    ).toBe(8);
+    expect((await cursorOf(S)).bytes).toBe(8 * 2 * 70);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+  });
+
+  it('a step stops taking new products once its time budget is spent (one product at least), the next step goes on', async () => {
+    const S = U(83);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: eightProducts().slice(0, 3) } });
+    const jobId = await start(S);
+    expect(await inStore(S, () => runImportChunk(S, jobId, { stepBudgetMs: 0 }))).toMatchObject({
+      done: false,
+    });
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1); // not 3
+    await inStore(S, () => runImportChunk(S, jobId, { stepBudgetMs: 0 }));
+    await inStore(S, () => runImportChunk(S, jobId, { stepBudgetMs: 0 }));
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3);
+    await runAll(S, jobId);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3);
+  });
+});
+
+describe('two stores in ONE Durable Object: only the storeId in the query keeps them apart', () => {
+  // Every other test gives each store its own Durable Object, where a missing `storeId` filter cannot show. Here the rows of store B
+  // are written INTO store A's object, so the filter is the only thing between them. Removing it from requireJob (reads), from
+  // failJob's update (writes without a read in front) or from the stale sweep turns a case below red.
+  it('store A cannot read, list, cancel, fail, run or sweep the jobs and items of store B that live in the same object', async () => {
+    const A = U(90);
+    const Bid = U(91);
+    await liveStore(A);
+    await runInDurableObject(stubFor(A), (_i, st) => {
+      st.storage.sql.exec(
+        `INSERT INTO store_profile (store_id, name, slug, owner_id) VALUES (?, 'Other', ?, 'owner-b')`,
+        Bid,
+        Bid
+      );
+      const stale = Date.now() - 40 * 60_000;
+      st.storage.sql.exec(
+        `INSERT INTO shopify_import_jobs (id, store_id, status, source_url, source_host, source_shop_id, ownership_confirmed_at, created_at, updated_at) VALUES ('b-job', ?, 'importing', 'https://x.test', 'x.test', '9', 1, ?, ?)`,
+        Bid,
+        stale,
+        stale
+      );
+      st.storage.sql.exec(
+        `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, r2_keys, flags) VALUES ('b-item', 'b-job', ?, '9', 'product', '1', 'created', '[]', '[]')`,
+        Bid
+      );
+    });
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const aJob = await start(A); // A has a running job of its own
+    const bState = () =>
+      sql<{ status: string; error_code: string | null }>(
+        A,
+        "SELECT status, error_code FROM shopify_import_jobs WHERE id = 'b-job'"
+      );
+    const bItems = () =>
+      one(
+        A,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE id = 'b-item' AND status = 'created'"
+      );
+
+    await expect(inStore(A, () => getJob(A, 'b-job'))).rejects.toMatchObject({ statusCode: 404 });
+    await expect(inStore(A, () => listItems(A, 'b-job', {}))).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    await expect(inStore(A, () => cancelJob(A, 'b-job'))).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    expect(await inStore(A, () => runImportChunk(A, 'b-job'))).toEqual({ done: true });
+    await inStore(A, () => failJob(A, 'b-job', 'X')); // a write with no read in front of it
+    // the read-side sweep of A (getJob of A's own job) must not fail B's stale job
+    await sql(
+      A,
+      `UPDATE shopify_import_jobs SET updated_at = ${Date.now() - 31 * 60_000} WHERE id = '${aJob}'`
+    );
+    await inStore(A, () => getJob(A, aJob));
+    expect((await inStore(A, () => getJob(A, aJob))).status).toBe('failed'); // A's own stale job WAS swept
+    expect(await bState()).toEqual([{ status: 'importing', error_code: null }]); // B's job is exactly as it was
+    expect(await bItems()).toBe(1);
   });
 });

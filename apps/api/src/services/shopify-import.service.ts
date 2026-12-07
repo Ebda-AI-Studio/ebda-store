@@ -42,13 +42,27 @@ const STALE_IMPORTING_MS = 30 * 60_000;
 /** Jobs a store may start per rolling 24 hours (plan section 4). */
 const MAX_JOBS_PER_DAY = 3;
 /** Products handled per durable step: bounds the subrequests (one product = at most 30 image fetches) and the step time. */
-const CHUNK_PRODUCTS = 5;
+const CHUNK_PRODUCTS = 3;
+/**
+ * A step stops taking new products after this long (the product in hand always finishes), so one slow source cannot run a step past
+ * the platform's 15 minute limit and overlap its own retry. The cursor is saved, the next step continues.
+ */
+const STEP_BUDGET_MS = 8 * 60_000;
 /** v1 ceiling for ONE import: a clear message (job error PRODUCT_CAP) when the source has more. */
 const MAX_PRODUCTS_PER_IMPORT = 500;
 /** Total bytes of images one job may copy (the plan's own storage quota is checked before every download as well). */
 const JOB_BYTE_BUDGET = 1024 * 1024 * 1024;
-/** Outbound + store calls one Workflow instance may make before the run continues in a fresh one (platform: 10,000). */
-export const REQUESTS_PER_INSTANCE = 6000;
+/**
+ * Subrequests (source fetches, storage calls, Durable Object calls, D1 statements) one Workflow instance may make: 10,000 on Workers
+ * Paid (Cloudflare Workflows limits, read 2026-12-07). The run hands over to a fresh instance long before that.
+ * MEASURED on workerd (workers-do/shopify-import.test.ts, N3): about 55 per product without images, about 20 more per image and about
+ * 15 per step. The constants are those numbers with a margin; a test fails if a real run ever costs more than it reports.
+ */
+export const REQS_PER_CHUNK = 20;
+export const REQS_PER_PRODUCT = 70;
+export const REQS_PER_IMAGE = 25;
+/** One instance hands over after this many steps OR this many estimated subrequests, whichever comes first (both far inside 10,000). */
+export const HANDOVER = { chunks: 20, requests: 4000 };
 /** Invalid source rows written as skipped items per page: a hostile feed cannot fill the table. */
 const MAX_INVALID_ROWS_WRITTEN = 50;
 /** ... and in total for one job. */
@@ -263,6 +277,18 @@ export async function failJob(storeId: string, jobId: string, errorCode: string)
 export async function sweepStaleJobs(storeId: string) {
   const now = Date.now();
   const w = await storeWriter(storeId);
+  const db = await storeDb(storeId);
+  const stale = (await db.shopifyImportJob.findMany({
+    where: {
+      storeId,
+      OR: [
+        { status: 'queued', updatedAt: { lt: new Date(now - STALE_QUEUED_MS) } },
+        { status: 'importing', updatedAt: { lt: new Date(now - STALE_IMPORTING_MS) } },
+      ],
+    },
+    select: { id: true, status: true },
+  })) as Array<{ id: string; status: string }>;
+  if (stale.length === 0) return;
   await w.shopifyImportJob.updateMany({
     where: { storeId, status: 'queued', updatedAt: { lt: new Date(now - STALE_QUEUED_MS) } },
     data: { status: 'failed', errorCode: 'NOT_STARTED', completedAt: new Date() },
@@ -271,6 +297,8 @@ export async function sweepStaleJobs(storeId: string) {
     where: { storeId, status: 'importing', updatedAt: { lt: new Date(now - STALE_IMPORTING_MS) } },
     data: { status: 'failed', errorCode: 'STUCK', completedAt: new Date() },
   });
+  // A dead job leaves no pending claim behind: what it half made is removed if untouched, kept if anything changed.
+  for (const j of stale) await settleJobClaims(storeId, j.id);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -411,7 +439,12 @@ async function recount(storeId: string, jobId: string, discovered: number) {
   return { discovered, created: n('created'), skipped: n('skipped'), failed: n('failed') };
 }
 
-export async function runImportChunk(storeId: string, jobId: string): Promise<ChunkResult> {
+export async function runImportChunk(
+  storeId: string,
+  jobId: string,
+  opts: { stepBudgetMs?: number } = {}
+): Promise<ChunkResult> {
+  const t0 = Date.now();
   const w = await storeWriter(storeId);
   // Only a `queued` job starts (an at-least-once event can arrive twice); `importing` continues.
   await w.shopifyImportJob.updateMany({
@@ -421,7 +454,12 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
   const job = await (
     await storeDb(storeId)
   ).shopifyImportJob.findFirst({ where: { id: jobId, storeId } });
-  if (!job || job.status !== 'importing') return { done: true };
+  if (!job || job.status !== 'importing') {
+    // a cancelled or failed job: whatever its last step half made is settled now (removed if untouched, kept if changed)
+    if (job && (job.status === 'cancelled' || job.status === 'failed'))
+      await settleJobClaims(storeId, jobId);
+    return { done: true };
+  }
 
   const cursor = { ...START_CURSOR, ...((job.cursor ?? {}) as Partial<Cursor>) };
   const counts = (job.counts ?? {}) as { discovered?: number };
@@ -470,7 +508,7 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
 
   const slice = page.data.items.slice(cursor.offset, cursor.offset + CHUNK_PRODUCTS);
   let next: Cursor = { ...next0, fails: 0, pauses: 0, n: cursor.n ?? 0 };
-  next.reqs = (next.reqs ?? 0) + 1; // the page fetch
+  next.reqs = (next.reqs ?? 0) + REQS_PER_CHUNK; // the page fetch, the job reads, the recount
   for (const raw of slice) {
     // The store must still be open and the job still running between products (a closed store stops the run).
     if (!(await storeActiveForJob(storeId, 'shopify-import-run'))) {
@@ -485,16 +523,17 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
       await settleJobClaims(storeId, jobId);
       return { done: true };
     }
-    if ((next.n ?? 0) >= MAX_PRODUCTS_PER_IMPORT)
-      return finish(storeId, jobId, discovered, 'review', 'PRODUCT_CAP');
+    // The cap counts NEW attempts only (`n`): products already imported are skipped without using it up, so a shop with more
+    // than 500 products can be imported in several runs. The pages read per run stay bounded by MAX_PAGES.
     const r = await importOneProduct(storeId, job, raw, {
       bytesLeft: JOB_BYTE_BUDGET - (next.bytes ?? 0),
       imageFailsLeft: MAX_IMAGE_FAILURES_PER_JOB - (next.imgFails ?? 0),
+      allowNew: (next.n ?? 0) < MAX_PRODUCTS_PER_IMPORT,
     });
     next = {
       ...next,
       offset: next.offset + 1,
-      n: (next.n ?? 0) + 1,
+      n: (next.n ?? 0) + (r.attempted ? 1 : 0),
       bytes: (next.bytes ?? 0) + r.bytes,
       imgFails: (next.imgFails ?? 0) + r.imageFails,
       reqs: (next.reqs ?? 0) + r.reqs,
@@ -504,9 +543,10 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
       return finish(storeId, jobId, discovered, 'review', r.stop);
     }
     await setCursor(storeId, jobId, next);
+    // time is up: the product in hand is done, the rest of the slice is the next step's (at least one product per step)
+    if (Date.now() - t0 >= (opts.stepBudgetMs ?? STEP_BUDGET_MS)) break;
   }
-  const consumed = cursor.offset + slice.length;
-  if (consumed >= page.data.items.length) {
+  if (next.offset >= page.data.items.length) {
     // Page finished. A page shorter than the page size is the last one (saves a request); otherwise ask for the next.
     next = { ...next, page: cursor.page + 1, offset: 0, fails: 0, pauses: 0 };
     const total = await recount(storeId, jobId, discovered);
@@ -543,8 +583,6 @@ const isUnique = (err: unknown) =>
 
 /** Most images one product may bring: bounds the copies per step and every `in` list below the 100-parameter limit. */
 const MAX_IMAGES_PER_PRODUCT = 40;
-/** A product the importer wrote is "untouched" while its updatedAt is within this window of the claim (no stamp yet). */
-const UNSTAMPED_GRACE_MS = 5 * 60_000;
 
 /** A finished row for an item that made no product (skipped / failed), or one image report. */
 async function writeItem(
@@ -642,17 +680,103 @@ async function updateClaim(
 }
 
 /**
- * Remember the product's updatedAt as the importer last wrote it (on a pending claim the `reasonCode` is free). Whatever the
- * merchant (or anything else) changes afterwards makes updatedAt differ, which is what cleanup compares.
+ * Remember what the importer last wrote, as DATABASE clock values (never this Worker's clock): the product's updatedAt, the newest
+ * child timestamp (variants updatedAt, images createdAt) and the child counts. Cleanup keeps the draft when any of it differs.
+ * Format `stamp:<productUpdatedAt>:<childMax>:<variants>.<images>.<tags>` (an older `stamp:<ms>` is still read).
  */
 async function stampClaim(storeId: string, jobId: string, sourceId: string, productId: string) {
-  const p = await (
+  const p = (await (
     await storeDb(storeId)
-  ).product.findFirst({ where: { id: productId, storeId }, select: { updatedAt: true } });
-  if (p?.updatedAt)
-    await updateClaim(storeId, jobId, sourceId, {
-      reasonCode: `stamp:${new Date(p.updatedAt).getTime()}`,
-    });
+  ).product.findFirst({
+    where: { id: productId, storeId },
+    select: {
+      updatedAt: true,
+      variants: { select: { updatedAt: true } },
+      images: { select: { createdAt: true } },
+      tags: { select: { tagId: true } },
+    },
+  })) as {
+    updatedAt?: Date;
+    variants: Array<{ updatedAt: Date }>;
+    images: Array<{ createdAt: Date }>;
+    tags: unknown[];
+  } | null;
+  if (!p?.updatedAt) return;
+  const pu = new Date(p.updatedAt).getTime();
+  const childMax = Math.max(
+    pu,
+    ...p.variants.map(v => new Date(v.updatedAt).getTime()),
+    ...p.images.map(i => new Date(i.createdAt).getTime())
+  );
+  await updateClaim(storeId, jobId, sourceId, {
+    reasonCode: `stamp:${pu}:${childMax}:${p.variants.length}.${p.images.length}.${p.tags.length}`,
+  });
+}
+
+type Stamp = { pu: number; since: number; counts: [number, number, number] | null };
+function parseStamp(reasonCode: string | null): Stamp | null {
+  const m = /^stamp:(\d+)(?::(\d+):(\d+)\.(\d+)\.(\d+))?$/.exec(reasonCode ?? '');
+  if (!m) return null;
+  const pu = Number(m[1]);
+  return m[2]
+    ? { pu, since: Number(m[2]), counts: [Number(m[3]), Number(m[4]), Number(m[5])] }
+    : { pu, since: pu, counts: null };
+}
+
+/** How long after createdAt an UNSTAMPED draft may have been updated by its own create (DB clock). */
+const UNSTAMPED_WINDOW_MS = 2000;
+
+/** Child tables the importer never writes: ANY row there is the merchant's (or an order's), so the draft is kept. */
+const MERCHANT_ONLY_CHILDREN = [
+  'categories',
+  'orderItems',
+  'reviews',
+  'faqs',
+  'warehouseStock',
+  'priceTiers',
+  'bundleItems',
+  'stockAdjustmentItems',
+  'purchaseOrderItems',
+] as const;
+
+/**
+ * The condition of the delete itself: the product is still a draft, still has the stamped updatedAt, no stock (the importer wrote 0),
+ * no stock history, no variant or image written after the stamp, no variant with stock, nothing in the merchant-only child tables.
+ * Evaluated by the database inside the DELETE, so an edit between a check and the delete cannot be lost.
+ */
+function untouchedWhere(
+  storeId: string,
+  id: string,
+  productUpdatedAt: Date,
+  since: Date,
+  ourImageUrls: string[],
+  stamped: boolean
+) {
+  return {
+    id,
+    storeId,
+    status: 'draft',
+    deletedAt: null,
+    // stamped: exactly the stamped updatedAt. Unstamped: within a short DATABASE-clock window of createdAt (the create itself moves
+    // updatedAt a few ms after createdAt, measured 6 ms on workerd; stock and children are guarded below, not by this)
+    updatedAt: stamped
+      ? productUpdatedAt
+      : { lte: new Date(productUpdatedAt.getTime() + UNSTAMPED_WINDOW_MS) },
+    inventory: 0,
+    variants: { none: { OR: [{ updatedAt: { gt: since } }, { inventory: { not: 0 } }] } },
+    // an image the importer did not copy (its own urls are on the claim) or one added after the stamp is the merchant's
+    images: {
+      none: {
+        OR: [
+          // unstamped: the importer's own images were written after the product row, so only their urls tell them apart
+          ...(stamped ? [{ createdAt: { gt: since } }] : []),
+          { url: { notIn: ourImageUrls } },
+        ],
+      },
+    },
+    inventoryHistory: { none: { createdAt: { gt: since } } },
+    ...Object.fromEntries(MERCHANT_ONLY_CHILDREN.map(k => [k, { none: {} }])),
+  };
 }
 
 const keysOf = (c: { r2Keys: unknown }) => (Array.isArray(c.r2Keys) ? (c.r2Keys as string[]) : []);
@@ -664,35 +788,65 @@ async function removeKeys(storeId: string, keys: string[]) {
 }
 
 /**
- * Settle a claim whose step never finished (a crash, a dead job, a cancel): remove what the importer half made, but NEVER
- * anything that changed since the importer wrote it. A draft whose updatedAt still equals the stamp (or, with no stamp yet,
- * sits within a few minutes of the claim) and that is still a draft is removed with its images; anything else is KEPT, counted
- * as imported and flagged so the merchant sees it.
+ * Settle a claim whose step never finished (a crash, a dead job, a cancel): remove what the importer half made, but NEVER anything
+ * that may have changed since the importer wrote it. When in doubt the draft is KEPT, counted as imported and flagged. The delete
+ * carries the whole "untouched" condition (untouchedWhere), so it is decided inside the database, not by an earlier read.
  */
 async function settleClaim(storeId: string, c: ClaimRow): Promise<'removed' | 'kept'> {
   const db = await storeDb(storeId);
   const w = await storeWriter(storeId);
   const p = c.entityId
-    ? await db.product.findFirst({
+    ? ((await db.product.findFirst({
         where: { id: c.entityId, storeId },
-        select: { id: true, status: true, updatedAt: true, deletedAt: true },
-      })
+        select: {
+          id: true,
+          status: true,
+          updatedAt: true,
+          createdAt: true,
+          deletedAt: true,
+          _count: { select: { variants: true, images: true, tags: true } },
+        },
+      })) as {
+        id: string;
+        status: string;
+        updatedAt: Date;
+        createdAt: Date;
+        deletedAt: Date | null;
+        _count: { variants: number; images: number; tags: number };
+      } | null)
     : null;
   if (p) {
-    const stamp = /^stamp:(\d+)$/.exec(c.reasonCode ?? '')?.[1];
-    const at = new Date(p.updatedAt).getTime();
-    const untouched =
-      p.status === 'draft' &&
-      !p.deletedAt &&
-      (stamp ? at === Number(stamp) : at <= new Date(c.createdAt).getTime() + UNSTAMPED_GRACE_MS);
-    if (!untouched) {
+    const st = parseStamp(c.reasonCode);
+    const countsMoved =
+      st?.counts !== null &&
+      st !== null &&
+      (st.counts![0] !== p._count.variants ||
+        st.counts![1] !== p._count.images ||
+        st.counts![2] !== p._count.tags);
+    // No stamp yet: the product must still be exactly as created (updatedAt = createdAt) with no child at all.
+    const stampAt = st ? new Date(st.pu) : new Date(p.createdAt);
+    const since = st ? new Date(st.since) : new Date(p.createdAt);
+    let removed = false;
+    if (!countsMoved && !p.deletedAt) {
+      const r = (await w.product.deleteMany({
+        where: untouchedWhere(
+          storeId,
+          p.id,
+          stampAt,
+          since,
+          keysOf(c).map(k => StorageService.getPublicUrl(k)),
+          st !== null
+        ),
+      })) as { count?: number };
+      removed = (r?.count ?? 0) > 0;
+    }
+    if (!removed) {
       await w.shopifyImportItem.updateMany({
         where: { id: c.id, storeId },
         data: { status: 'created', reasonCode: null, flags: ['KEPT_CHANGED', 'STOCK_UNKNOWN'] },
       });
       return 'kept';
     }
-    await w.product.deleteMany({ where: { id: p.id, storeId, status: 'draft' } });
   }
   await removeKeys(storeId, keysOf(c));
   await w.shopifyImportItem.deleteMany({
@@ -745,6 +899,8 @@ async function alreadyImported(storeId: string, shopId: string, sourceId: string
 }
 
 interface ProductOutcome {
+  /** true once this product got a claim (a new attempt: only these count towards the per-import cap) */
+  attempted?: boolean;
   /** set when the whole run must end here: PLAN_LIMIT, STORAGE_FULL or BYTE_BUDGET */
   stop?: string;
   bytes: number;
@@ -802,9 +958,10 @@ async function importOneProduct(
   storeId: string,
   job: JobRow,
   raw: Parameters<typeof mapProduct>[0],
-  budget: { bytesLeft: number; imageFailsLeft: number }
+  budget: { bytesLeft: number; imageFailsLeft: number; allowNew: boolean }
 ): Promise<ProductOutcome> {
-  const out: ProductOutcome = { bytes: 0, reqs: 0, imageFails: 0 };
+  // everything a product costs besides its images (measured, with margin) is counted up front, so every exit reports it
+  const out: ProductOutcome = { bytes: 0, reqs: REQS_PER_PRODUCT, imageFails: 0 };
   const base: ItemBase = { sourceId: raw.id, title: raw.title, handle: raw.handle };
   const db = await storeDb(storeId);
 
@@ -840,6 +997,9 @@ async function importOneProduct(
   }
   const p = mapped.product;
   const flags = new Set<string>(p.flags);
+
+  // A NEW product past the per-import cap ends the run here (one that was already imported was skipped above and cost nothing).
+  if (!budget.allowNew && !own) return { ...out, stop: 'PRODUCT_CAP' };
 
   // The plan, and the job's byte budget, are checked BEFORE any image is copied: the run stops at the first product that does
   // not fit, and nothing is downloaded for it.
@@ -884,6 +1044,7 @@ async function importOneProduct(
   } else {
     await updateClaim(storeId, job.id, raw.id, { r2Keys: [], entityId: productId });
   }
+  out.attempted = true;
 
   // Images are copied BEFORE the product exists; each key is written to the claim AS IT IS COPIED, so a crash cannot orphan it.
   const copied = new Map<string, { url: string; key: string }>();
@@ -924,7 +1085,7 @@ async function importOneProduct(
           return;
         }
         bytesLeft -= reserved;
-        out.reqs += 2;
+        out.reqs += REQS_PER_IMAGE;
         let read = 0;
         try {
           const c = await copyImageToStore(storeId, imgSrc, { maxBytes: reserved });
@@ -963,8 +1124,12 @@ async function importOneProduct(
       r2Keys: [],
     });
   };
-  /** Remove OUR draft by its id (this very step just wrote it), and the files; never anything else. */
-  const removeOurDraft = async () => {
+  /**
+   * Remove OUR draft by its id (this very step just wrote it), and the files; never anything else. Returns false when the delete
+   * itself failed: then the draft and its files still exist, so the claim must keep the product id (and the keys) and stay pending
+   * for the settle that retries the removal. Clearing the id would make the next import create the product a second time.
+   */
+  const removeOurDraft = async (): Promise<boolean> => {
     try {
       await (
         await storeWriter(storeId)
@@ -973,8 +1138,10 @@ async function importOneProduct(
       });
     } catch (err) {
       logger.error({ err, sourceId: raw.id }, '[shopify-import] could not remove the draft');
+      return false;
     }
     await Promise.all(keys.map(k => StorageService.delete(k).catch(() => undefined)));
+    return true;
   };
 
   // A product's own SKU is unique per store (live products): a clash drops the SKU (the product is kept) and says so.
@@ -1011,7 +1178,8 @@ async function importOneProduct(
     } as never)) as { slug?: string; updatedAt?: Date };
   } catch (err) {
     // The insert may have committed with the reply lost: remove OUR draft by its id too, not only the files.
-    await removeOurDraft();
+    // If even that fails the claim stays pending WITH the id (settled later), never failed without it.
+    if (!(await removeOurDraft())) return { ...out, ...(stop ? { stop } : {}) };
     const e = err as { code?: string };
     const reason =
       e.code === 'PLAN_LIMIT_REACHED' || e.code === 'PLAN_LIMIT'
@@ -1056,11 +1224,10 @@ async function importOneProduct(
     });
   } catch (err) {
     logger.error({ err, sourceId: raw.id }, '[shopify-import] variants failed; removing the draft');
-    await removeOurDraft();
+    if (!(await removeOurDraft())) return { ...out, ...(stop ? { stop } : {}) };
     await failClaim('VARIANTS_FAILED');
     return { ...out, ...(stop ? { stop } : {}) };
   }
-  out.reqs += 8;
   await stampClaim(storeId, job.id, raw.id, productId);
 
   // Per-image report: one row per image that could not be copied (never the source URL). The product stays a draft.
