@@ -67,6 +67,8 @@ const NOTHING: Spent = { bytes: 0, imageFails: 0, reqs: 0 };
 /** Estimated calls: one membership page, one copied image (the source fetch, the storage calls, the variants). */
 const REQS_PER_MEMBERSHIP_PAGE = 5;
 const REQS_PER_IMAGE = 25;
+/** Removing one copied file (the same count the products use). */
+const REQS_PER_FILE_REMOVAL = 25;
 const REQS_PER_ENTITY = 20;
 /** The old-URL row: one read for a row that already answers, one write (measured on workerd with margin, N3). */
 const REQS_PER_REDIRECT = 4;
@@ -82,6 +84,7 @@ export const WORST_EXTRA_STEP_REQS =
   REQS_PER_ENTITY +
   MEMBERSHIP_PAGES * REQS_PER_MEMBERSHIP_PAGE +
   REQS_PER_IMAGE +
+  2 * REQS_PER_FILE_REMOVAL +
   101 +
   REQS_PER_REDIRECT +
   Math.ceil((MEMBERSHIP_PAGES * 250) / IN_CHUNK) * REQS_PER_MEMBERSHIP_GROUP;
@@ -399,7 +402,10 @@ async function importCollection(
     slug = found.slug;
   } else {
     // Files a step copied before it died, for a category that was never made: ours alone, safe to drop.
-    if (own) await dropKeys(storeId, keysOf(own));
+    if (own) {
+      spent.reqs += REQS_PER_FILE_REMOVAL * keysOf(own).length;
+      await dropKeys(storeId, keysOf(own));
+    }
     if (!own) {
       try {
         await w.shopifyImportItem.create({
@@ -467,6 +473,7 @@ async function importCollection(
       // incomplete. Only when it is surely not there are the files dropped and the claim failed. When in doubt, keep.
       const exists = await categoryExists(storeId, categoryId);
       if (exists === 'no') {
+        spent.reqs += REQS_PER_FILE_REMOVAL * keys.length;
         await dropKeys(storeId, keys);
         await updateClaim(storeId, job.id, 'collection', c.id, {
           status: 'failed',
@@ -835,11 +842,11 @@ const isPublishedBefore = (flags: unknown) => Array.isArray(flags) && flags.incl
 /** Mark items as published: one write per distinct flag set (nearly always one: the empty set). */
 async function markPublished(storeId: string, items: Array<{ id: string; flags: unknown }>) {
   const w = await storeWriter(storeId);
-  const bySet = new Map<string, { flags: unknown[]; ids: string[] }>();
+  const bySet = new Map<string, { flags: string[]; ids: string[] }>();
   for (const it of items) {
-    const flags = Array.isArray(it.flags) ? it.flags : [];
+    const flags = Array.isArray(it.flags) ? it.flags.map(String) : [];
     const key = JSON.stringify(flags);
-    const g = bySet.get(key) ?? { flags, ids: [] };
+    const g = bySet.get(key) ?? { flags, ids: [] as string[] };
     g.ids.push(it.id);
     bySet.set(key, g);
   }
