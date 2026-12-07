@@ -153,9 +153,11 @@ p {
 }
 .nav a,
 .lang {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   text-decoration: none;
   font-size: 0.9375rem;
-  padding: 8px 0;
 }
 .nav a:hover,
 .lang:hover {
@@ -207,8 +209,9 @@ p {
   gap: 4px;
 }
 .menu a {
-  display: block;
-  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .btn {
@@ -228,7 +231,7 @@ p {
     color 0.2s;
 }
 .btn-sm {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 18px;
   font-size: 0.9375rem;
 }
@@ -393,25 +396,10 @@ p {
     transition: none;
   }
 }
-.close {
-  padding-block: clamp(48px, 7vw, 80px);
-}
-.close .sub {
-  margin-top: 16px;
-}
-.close-grid {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 32px;
-  align-items: center;
-}
 .cf-reply {
   margin: 16px 0 0;
   color: var(--muted);
   font-size: 0.875rem;
-}
-.close .actions {
-  margin: 0;
 }
 
 /* inner pages */
@@ -420,134 +408,6 @@ p {
 }
 .page-hero h1 {
   max-width: 24ch;
-}
-.line-hero {
-  padding-block: clamp(40px, 6vw, 80px);
-}
-.line-hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  gap: clamp(32px, 5vw, 72px);
-  align-items: center;
-}
-.crumb {
-  font-size: 0.875rem;
-  color: var(--muted);
-  margin-bottom: 20px;
-}
-.ph {
-  margin: 0;
-}
-.ph img {
-  border: 1px solid var(--hair);
-  border-radius: var(--r);
-  width: 100%;
-}
-.ph figcaption {
-  font-size: 0.8125rem;
-  color: var(--muted);
-  margin-top: 8px;
-}
-.path {
-  list-style: none;
-  margin: 40px 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  border-top: 1px solid var(--hair);
-}
-.path li {
-  padding: 24px 24px 8px 0;
-  padding-inline: 0 24px;
-}
-.num {
-  font: 500 0.8125rem var(--mono);
-  color: var(--muted);
-  display: block;
-  margin-bottom: 12px;
-}
-.path h3 {
-  margin-bottom: 6px;
-}
-.path p {
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-.groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 40px;
-  margin-top: 40px;
-}
-.groups section > h3 {
-  padding-bottom: 8px;
-  border-bottom: 2px solid var(--ink);
-}
-.groups .muted {
-  margin-top: 10px;
-  font-size: 0.9375rem;
-}
-.items {
-  list-style: none;
-  margin: 16px 0 0;
-  padding: 0;
-}
-.items li {
-  display: grid;
-  gap: 2px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--hair);
-}
-.items span {
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-.photo-row {
-  margin-top: 48px;
-  max-width: 760px;
-}
-.split {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(32px, 5vw, 72px);
-  margin-top: 8px;
-}
-.steps {
-  list-style: none;
-  counter-reset: s;
-  margin: 32px 0 0;
-  padding: 0;
-}
-.steps li {
-  counter-increment: s;
-  padding: 16px 0 16px 0;
-  border-bottom: 1px solid var(--hair);
-}
-.steps li p {
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-.get {
-  background: var(--tint);
-  border-radius: var(--r);
-  padding: 28px;
-}
-.get ul {
-  margin: 16px 0 24px;
-  padding-inline-start: 1.25rem;
-}
-.get li {
-  padding: 4px 0;
-}
-.sub-h {
-  margin-top: 32px;
-  font-size: 1rem;
-  color: var(--muted);
-}
-.not {
-  margin: 16px 0 0;
-  padding-inline-start: 1.25rem;
-  color: var(--muted);
 }
 .faq {
   display: grid;
@@ -565,25 +425,6 @@ summary {
 details p {
   color: var(--muted);
   padding-bottom: 18px;
-}
-.next {
-  list-style: none;
-  margin: 16px 0 0;
-  padding: 0;
-}
-.next li {
-  display: grid;
-  gap: 2px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--night-hair);
-}
-.next span {
-  color: var(--night-muted);
-  font-size: 0.9375rem;
-}
-.mail {
-  margin-top: 24px;
-  color: var(--night-muted);
 }
 .kv {
   margin: 32px 0 0;
@@ -677,11 +518,23 @@ details p {
   align-items: start;
   gap: 12px;
 }
+.cf-consent {
+  min-height: 44px;
+}
 .cf-consent input {
-  margin-top: 6px;
-  width: 20px;
-  height: 20px;
+  margin: 10px 0 0;
+  width: 24px;
+  height: 24px;
   accent-color: var(--ink);
+}
+.cf-consent label,
+.cf-consent a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.cf-consent label {
+  display: block;
 }
 .cf-hp {
   position: absolute;
@@ -732,6 +585,11 @@ details p {
 .contact-side p {
   margin: 6px 0 28px;
 }
+.contact-side a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 
 /* footer */
 .foot {
@@ -745,9 +603,7 @@ details p {
   gap: 32px;
 }
 .foot h2 {
-  font: 500 0.75rem/1 var(--mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font: 500 0.875rem/1.6 var(--font);
   color: var(--muted);
   margin-bottom: 16px;
 }
@@ -757,9 +613,12 @@ details p {
   padding: 0;
 }
 .foot li {
-  padding: 5px 0;
+  padding: 0;
 }
 .foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   text-decoration: none;
 }
 .foot a:hover {
@@ -796,11 +655,8 @@ details p {
     display: none;
   }
   .hero-grid,
-  .line-hero-grid,
-  .split,
   .faq,
-  .contact-grid,
-  .close-grid {
+  .contact-grid {
     grid-template-columns: 1fr;
   }
   .facts {
@@ -887,339 +743,53 @@ details p {
   border-radius: 8px;
 }
 
-/* System journey hero (v2.1): 4-5 hairline cards on the cream canvas joined by thin gold lines, lighting up in sequence (silver = in progress, gold = done).
-   An <ol> with real text. Order follows `dir` (right to left in ar, left to right in en); stacks vertically under 640px with a vertical gold line.
-   Transform and opacity only, 300ms per step, plays once; add `data-paused` on the <ol> until it is in view; reduced motion = static, fully lit.
-   Step order comes from `:nth-child` (no inline style: the CSP has no style-src 'unsafe-inline'). No glow, no gradient, no device frame, no photo. */
-.ebda-journey li:nth-child(2) {
-  --i: 1;
-}
-.ebda-journey li:nth-child(3) {
-  --i: 2;
-}
-.ebda-journey li:nth-child(4) {
-  --i: 3;
-}
-.ebda-journey li:nth-child(5) {
-  --i: 4;
-}
-.ebda-journey li:nth-child(6) {
-  --i: 5;
-}
-.ebda-journey {
-  --step: 300ms;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  gap: 32px;
-  background: var(--ebda-cream-app);
-}
-.ebda-journey > li {
-  position: relative;
-  flex: 1 1 0;
-  min-inline-size: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  background: #fff;
-  border: 1px solid var(--ebda-cream-line);
-  border-radius: var(--ebda-radius-surface);
-  color: var(--ebda-cream-ink);
-  font: 500 var(--ebda-text-body)/1.6 var(--ebda-font-ui);
-}
-.ebda-journey svg {
-  inline-size: 24px;
-  block-size: 24px;
-  color: var(--ebda-cream-ink);
-}
-.ebda-journey [data-state] {
-  font: 500 var(--ebda-text-caption)/1.4 var(--ebda-font-ui);
-  color: var(--ebda-cream-muted);
-}
-/* state borders are overlay layers whose opacity animates: silver while in progress, gold when done */
-.ebda-journey > li::before,
-.ebda-journey > li::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  border: 1px solid;
-  opacity: 0;
-  pointer-events: none;
-}
-.ebda-journey > li::before {
-  border-color: var(--ebda-night-muted);
-  animation: ebda-journey-work calc(var(--step) * 2) calc(var(--i, 0) * var(--step)) both;
-}
-.ebda-journey > li::after {
-  border-color: var(--ebda-gold);
-  animation: ebda-journey-done var(--step) calc(var(--i, 0) * var(--step) + var(--step)) both;
-}
-.ebda-journey-line {
-  position: absolute;
-  background: var(--ebda-gold);
-  pointer-events: none;
-  inset-inline-end: -32px;
-  inset-block-start: 50%;
-  inline-size: 32px;
-  block-size: 1px;
-  transform: scaleX(0);
-  transform-origin: left;
-  animation: ebda-journey-line var(--step) calc(var(--i, 0) * var(--step) + var(--step)) both;
-}
-.ebda-journey-line:dir(rtl) {
-  transform-origin: right;
-}
-.ebda-journey[data-paused] > li,
-.ebda-journey[data-paused] > li::before,
-.ebda-journey[data-paused] > li::after,
-.ebda-journey[data-paused] .ebda-journey-line {
-  animation-play-state: paused;
-}
-@keyframes ebda-journey-work {
-  0% {
-    opacity: 0;
-  }
-  30%,
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes ebda-journey-done {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes ebda-journey-line {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-@media (max-width: 639px) {
-  .ebda-journey {
-    flex-direction: column;
-    gap: 24px;
-  }
-  .ebda-journey-line {
-    inset-inline-end: auto;
-    inset-inline-start: 50%;
-    inset-block-start: auto;
-    inset-block-end: -24px;
-    inline-size: 1px;
-    block-size: 24px;
-    transform: scaleY(0);
-    transform-origin: top;
-    animation-name: ebda-journey-line-v;
-  }
-  .ebda-journey-line:dir(rtl) {
-    transform-origin: top;
-  }
-}
-@keyframes ebda-journey-line-v {
-  from {
-    transform: scaleY(0);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ebda-journey > li::before {
-    animation: none;
-    opacity: 0;
-  }
-  .ebda-journey > li::after {
-    animation: none;
-    opacity: 1;
-  }
-  .ebda-journey-line {
-    animation: none;
-    transform: none;
-  }
-}
-
-/* Home hero: the journey replaces a picture (Ahmad 2026-11-30). Product tag + text stack inside each card. */
-.hero-journey {
-  margin-top: clamp(32px, 5vw, 56px);
-}
-.ebda-journey {
-  background: transparent;
-}
-.ebda-journey > li {
-  padding: 18px 16px 20px;
-}
-.ebda-journey-tag {
-  font: 500 0.6875rem/1 var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ebda-cream-muted);
-}
-.ebda-journey-text {
-  font-weight: 500;
-  line-height: 1.6;
-}
-.ebda-journey [data-state] {
-  margin-top: auto;
-}
-[dir='ltr'] .ebda-journey-tag {
-  direction: ltr;
-}
 .foot-brand .ebda-social {
   margin-top: 14px;
 }
 
-/* Vendored from ebda-foundation#201 components.css (FOUNDATION-CONSUMER TODO: import @ebda/foundation/components.css). */
-/* Product panel (v2.1): two hairline panels (Store + Chat) on a night band, stacked at phone width. Name + promise, 3 capability lines with a small line icon, one live
-   micro-element (order ticket / chat exchange) and a text-link CTA. HTML/CSS only: no raster, no screenshot, no glow, no gradient. Gold is the accent only. */
-.ebda-product-panels {
-  margin-block-start: 48px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-}
-.ebda-product-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 28px;
-  min-inline-size: 0;
-  background: var(--night-2);
-  color: var(--cream);
-  border: 1px solid var(--night-hair);
-  border-radius: var(--r);
-  font: 400 1rem/1.7 var(--font);
-}
-.ebda-product-panel h3 {
-  margin: 0;
-  font: 600 1.5rem/1.3 var(--font);
-}
-.ebda-product-promise {
-  margin: -8px 0 0;
-  color: var(--night-muted);
-}
-.ebda-product-caps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-block-start: 1px solid var(--night-hair);
-}
-.ebda-product-caps li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-block-end: 1px solid var(--night-hair);
-}
-.ebda-product-caps svg {
-  flex: none;
-  color: var(--lift);
-}
-.ebda-product-cta {
-  margin-block-start: auto;
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 44px;
-  color: var(--lift);
-  font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.ebda-product-cta:hover {
-  color: var(--cream);
-}
-.ebda-ticket,
-.ebda-chat {
-  padding: 0;
-  font-size: 0.875rem;
-  line-height: 1.6;
-}
-.ebda-ticket p,
-.ebda-chat p {
-  margin: 0;
-}
-.ebda-ticket-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding-block-end: 10px;
-  border-block-end: 1px solid var(--night-hair);
-  font-weight: 600;
-}
-.ebda-ticket [data-state] {
-  color: var(--gold);
-  font: 500 0.75rem/1.4 var(--font);
-  border: 1px solid var(--gold);
-  border-radius: 999px;
-  padding: 2px 10px;
-}
-.ebda-ticket ul {
-  list-style: none;
-  margin: 0;
-  padding: 8px 0;
-}
-.ebda-ticket li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 2px 0;
-  color: var(--night-muted);
-}
-.ebda-ticket-total {
-  padding-block-start: 10px;
-  border-block-start: 1px solid var(--night-hair);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.ebda-chat {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.ebda-chat-in,
-.ebda-chat-out {
-  max-inline-size: 86%;
-  padding: 10px 14px;
-  border-radius: 14px;
-}
-.ebda-chat-in {
-  align-self: flex-start;
-  border: 1px solid var(--night-hair);
-  color: var(--cream);
-  border-end-start-radius: 4px;
-}
-.ebda-chat-out {
-  align-self: flex-end;
-  background: var(--night-2);
-  border: 1px solid var(--gold);
-  border-end-end-radius: 4px;
-}
-.ebda-chat-tag {
-  display: block;
-  color: var(--lift);
-  font: 500 0.75rem/1.4 var(--font);
-  margin-block-end: 2px;
-}
-@media (max-width: 768px) {
-  .ebda-product-panels {
-    grid-template-columns: 1fr;
-  }
-  .ebda-product-panel {
-    padding: 20px;
-  }
-}
 .foot-brand p {
   text-wrap: pretty;
+}
+
+/* ---------- Tech language on the company site (rulings HERO-OK-1, SITES-TECH-ROLLOUT-1). Night values are the foundation tech tokens (ebda-foundation PR 294, tech.css);
+   FOUNDATION-CONSUMER TODO: import @ebda/foundation/tech.css and drop these copies once it ships. Material, not decoration: the hero is a real work record on a strict grid,
+   the product section shows real screens. One family, no cards, no pills, no icons. The only motion is the record drawing along its time axis once. ---------- */
+:root {
+  --t-canvas: #0a0b0c;
+  --t-panel: #121415;
+  --t-line: #2f3435;
+  --t-line-strong: #6f7775;
+  --t-fg: #f3f5f4;
+  --t-muted: #a9b1af;
+  --t-lift: #cba873;
+  --t-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* header: night over the night hero (and without script, on the home), cream once the hero has scrolled under it */
+:root:has(.hero-night):not([data-hero-over='false']) .bar {
+  background: var(--t-canvas);
+  color: var(--t-fg);
+  border-bottom-color: var(--t-line);
+}
+:root:has(.hero-night):not([data-hero-over='false']) .bar :focus-visible {
+  outline-color: var(--t-lift);
+}
+.menu nav {
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar {
+    transition:
+      background-color 0.25s var(--t-ease),
+      border-color 0.25s var(--t-ease);
+  }
+}
+.brand,
+.link-arrow {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.brand {
+  display: flex;
 }
