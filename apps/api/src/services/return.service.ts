@@ -1913,9 +1913,22 @@ export class ReturnService {
       );
     }
 
-    // What a non-gateway completion records: the net allocation for a partial
-    // return, the existing figure for a full one (see complete()).
-    const recordedAmount = partial ? partial.cashCredit : returnRequest.refundAmount;
+    // What a non-gateway completion records: the goods' share of what was paid,
+    // for a partial and a full return alike (the DO's planReturn). The figure on
+    // the row is the line value before the order discount.
+    const recordedAmount = partial
+      ? partial.cashCredit
+      : isInventoryRestoring && returnRequest.orderId && isFullReturn
+        ? (
+            await this.allocateThisReturn(
+              storeId,
+              returnId,
+              returnRequest.orderId,
+              orderLines,
+              returnRequest.items
+            )
+          ).cashCredit
+        : returnRequest.refundAmount;
 
     // With the customer wallet on, `store_credit` is real money into the
     // customer's wallet, and for a FULL return it is NOT `recordedAmount`

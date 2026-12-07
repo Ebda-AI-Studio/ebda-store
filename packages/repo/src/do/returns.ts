@@ -1141,18 +1141,16 @@ function planReturn(
         400
       );
   }
-  // Store credit the merchant keeps outside the wallet, for every line: the recorded estimate is the gross line value, so a
-  // discounted order would record more credit than the goods cost. Never more than the goods' share of what was paid.
-  const offWalletCredit =
-    refundMethod === 'store_credit' &&
+  // Every line back, paid outside the provider and the wallet (cash, bank, record only, credit the merchant keeps): the goods'
+  // share of what was paid, as a partial return records it. The estimate on the row is the line value before the order discount
+  // and before a tax added on top, so it is never what the customer is owed.
+  const fullOffPlatform =
     isInventoryRestoring &&
     orderId &&
     isFullReturn &&
-    !walletFeature
-      ? Math.min(
-          num(ret.refund_amount),
-          allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit
-        )
+    !isGatewayRefund &&
+    walletCreditAmount === null
+      ? allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit
       : null;
   return {
     returnId,
@@ -1165,7 +1163,7 @@ function planReturn(
     partial,
     tierLines: tier.lines,
     tierTotal: tier.total,
-    allocatedAmount: partial ? partial.cashCredit : offWalletCredit,
+    allocatedAmount: partial ? partial.cashCredit : fullOffPlatform,
     walletCreditAmount,
     walletShare,
     skipProvider,
@@ -1942,6 +1940,8 @@ export interface OrderRefundQuote {
   }>;
   /** only when `items` was asked: what completing those lines would pay back (piastres), capped at `refundable` */
   estimate: number | null;
+  /** the same for a refund to the original payment: every line gives back all that is left, shipping included */
+  estimateToOriginal: number | null;
   /** only when `items` was asked: they cover every line, so the whole-order path (and its restock-everything rule) applies */
   coversWholeOrder: boolean;
 }
@@ -1989,6 +1989,7 @@ export function quoteOrderRefund(
     )[0]?.provider as string | undefined) ?? null;
 
   let estimate: number | null = null;
+  let estimateToOriginal: number | null = null;
   let coversWholeOrder = false;
   if (a.items !== undefined) {
     const want = new Map<string, number>();
@@ -2008,27 +2009,26 @@ export function quoteOrderRefund(
         );
     }
     coversWholeOrder = lines.length > 0 && lines.every(l => (want.get(l.id) ?? 0) >= l.quantity);
-    if (coversWholeOrder) estimate = Math.max(0, bal.refundable);
-    else {
-      const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId);
-      const alloc = allocatePartialReturn({
-        subtotal: order.subtotal,
-        discount: order.discount,
-        tax: order.tax,
-        taxIncludedInPrice: order.taxIncludedInPrice,
-        lines: lines.map(l => ({
-          id: l.id,
-          quantity: l.quantity,
-          price: l.price,
-          priceSource: l.priceSource,
-        })),
-        prevQty,
-        requested: [...want].map(([orderItemId, quantity]) => ({ orderItemId, quantity })),
-        prevAdjustment,
-        thisAdjustment: 0,
-      });
-      estimate = Math.min(alloc.cashCredit, Math.max(0, bal.refundable));
-    }
+    const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId);
+    const alloc = allocatePartialReturn({
+      subtotal: order.subtotal,
+      discount: order.discount,
+      tax: order.tax,
+      taxIncludedInPrice: order.taxIncludedInPrice,
+      lines: lines.map(l => ({
+        id: l.id,
+        quantity: l.quantity,
+        price: l.price,
+        priceSource: l.priceSource,
+      })),
+      prevQty,
+      requested: [...want].map(([orderItemId, quantity]) => ({ orderItemId, quantity })),
+      prevAdjustment,
+      thisAdjustment: 0,
+    });
+    const left = Math.max(0, bal.refundable);
+    estimate = Math.min(alloc.cashCredit, left);
+    estimateToOriginal = coversWholeOrder ? left : estimate;
   }
   return {
     orderId,
@@ -2055,6 +2055,7 @@ export function quoteOrderRefund(
       bundleGroupId: l.bundleGroupId,
     })),
     estimate,
+    estimateToOriginal,
     coversWholeOrder,
   };
 }

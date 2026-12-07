@@ -528,6 +528,54 @@ describe('a card refund in flight while every line is returned', () => {
   });
 });
 
+describe('every line returned outside the card, on an order paid partly from the wallet', () => {
+  // goods 12000 + shipping 6000 = 18000, 3000 of it from the wallet; the shipping is kept, so 12000 goes back in all
+  for (const method of ['cash', 'bank_transfer', 'manual', 'store_credit'])
+    it(`${method}: 3000 to the wallet and 9000 outside it, not 12000 on top of the wallet`, async () => {
+      const f = await seed({ wallet: 3000 });
+      const r = await f.finishReturn(['a', 'b'], method);
+      const toWallet = (
+        await f.q(
+          `SELECT COALESCE(SUM(amount), 0) AS n FROM wallet_transactions WHERE order_id = ? AND amount > 0`,
+          f.oid
+        )
+      )[0].n as number;
+      expect({ toWallet, outside: r.amount, total: toWallet + r.amount }).toEqual({
+        toWallet: 3000,
+        outside: 9000,
+        total: 12000,
+      });
+    });
+});
+
+describe('a return of every line of an order with a coupon', () => {
+  // 12000 of goods - 2000 coupon + 6000 shipping = 16000 paid: the goods cost the shopper 10000
+  for (const method of ['cash', 'bank_transfer', 'manual', 'store_credit'])
+    it(`${method}: records what the goods cost after the coupon, on the return, the receipt and the books`, async () => {
+      const f = await seed({ discount: 2000 });
+      const r = await f.finishReturn(['a', 'b'], method);
+      await f.returnEvent(r);
+      await f.returnEvent(r);
+      expect(r.amount).toBe(10000);
+      expect((await f.docs()).map(d => d.total)).toEqual([10000]);
+      expect(await f.refunded()).toBe(10000);
+      expect(await f.cash()).toBe(method === 'store_credit' ? 16000 : 6000);
+      await f.balanced();
+    });
+
+  it('cash, no shipping: the order can be returned at all', async () => {
+    const f = await seed({ discount: 2000, shipping: 0 });
+    expect((await f.finishReturn(['a', 'b'], 'cash')).amount).toBe(10000);
+  });
+
+  it('line by line gives the same total as all at once', async () => {
+    const f = await seed({ discount: 2000 });
+    const a = await f.finishReturn(['a'], 'cash');
+    const b = await f.finishReturn(['b'], 'cash');
+    expect(a.amount + b.amount).toBe(10000);
+  });
+});
+
 describe('a refund that comes from the provider', () => {
   // As before this change, a partial refund made in the provider's dashboard is recorded on the payment only. The merchant
   // records it on the order page ("Already refunded - record only"), and THAT writes its one receipt and one entry.
