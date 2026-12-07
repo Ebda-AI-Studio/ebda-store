@@ -15,6 +15,7 @@ import {
   runImportChunk,
   startImport,
 } from '../src/services/shopify-import.service';
+import { publishImport, undoImport } from '../src/services/shopify-import-extras.service';
 
 // Shopify cloner on REAL workerd: the real StoreDO (SQLite, migrations 0001 + 0010), D1 platform directory, the real
 // StorageService / S3 client, and an R2 bucket behind the S3 endpoint. The only fakes are the two outside parties: the
@@ -58,6 +59,11 @@ interface Shop {
   images: Record<string, 'html' | 404 | 'svg' | 'big'>;
   /** the Nth request to products.json page P answers 429 with this Retry-After, once */
   rateLimit?: { page: number; retryAfter: number };
+  /** /collections.json (first page) and the products of each collection by handle */
+  collections?: unknown[];
+  collectionProducts?: Record<string, unknown[]>;
+  /** /pages.json; undefined = the shop does not expose it (404) */
+  pagesList?: unknown[];
 }
 const sent: unknown[] = [];
 const calls = { shop: [] as string[], image: [] as string[], s3: [] as string[] };
@@ -103,6 +109,24 @@ async function route(req: Request): Promise<Response> {
           return json({}, 429, { 'retry-after': String(shop.rateLimit.retryAfter) });
         }
         return json({ products: shop.pages[page] ?? [] });
+      }
+      if (u.pathname === '/collections.json') {
+        const page = Number(u.searchParams.get('page'));
+        return json({ collections: page === 1 ? (shop.collections ?? []) : [] });
+      }
+      const member = /^\/collections\/([^/]+)\/products\.json$/.exec(u.pathname);
+      if (member) {
+        const page = Number(u.searchParams.get('page'));
+        return json({
+          products:
+            page === 1 ? (shop.collectionProducts?.[decodeURIComponent(member[1])] ?? []) : [],
+        });
+      }
+      if (u.pathname === '/pages.json') {
+        if (!shop.pagesList)
+          return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+        const page = Number(u.searchParams.get('page'));
+        return json({ pages: page === 1 ? shop.pagesList : [] });
       }
       return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
     }
@@ -505,7 +529,264 @@ describe('a whole import on workerd (real StoreDO + D1 + R2 behind the S3 client
     expect(await one(S_BIG, 'SELECT COUNT(*) n FROM product_images')).toBe(30);
     // bounded work: one page + 30 image fetches + 30 puts (+ the empty last page)
     expect(calls.shop.length + calls.image.length + calls.s3.length - before).toBeLessThanOrEqual(
-      1 + 30 + 30 + 2
+      1 + 30 + 30 + 8 // + the empty page, collections.json twice, pages.json twice
     );
+  });
+});
+
+// ---- PR 3: collections, pages, publish, undo, redirect rows --------------------------------------------------------------------
+const S_C1 = '5a000000-0000-4000-8000-0000000000c2';
+const S_C2 = '5a000000-0000-4000-8000-0000000000c3';
+const S_C3 = '5a000000-0000-4000-8000-0000000000c4';
+const S_C4 = '5a000000-0000-4000-8000-0000000000c5';
+const ARABIC_COLLECTION = 'مجموعة-الشتاء';
+const ARABIC_PAGE = 'من-نحن';
+
+const coll = (id: number, handle: string, over: Record<string, unknown> = {}) => ({
+  id,
+  title: `Collection ${handle}`,
+  handle,
+  description: 'A shelf',
+  image: { src: `https://cdn.fake-shop.example/c${id}.png` },
+  products_count: 2,
+  ...over,
+});
+const fullShop = (over: Partial<Shop> = {}) =>
+  newShop({
+    pages: { 1: [flat(1), flat(2), product(3), product(4)] },
+    collections: [
+      coll(1, 'frontpage'),
+      coll(2, 'all'),
+      coll(3, 'tops'),
+      coll(4, encodeURIComponent(ARABIC_COLLECTION)),
+      coll(5, 'empty', { products_count: 0 }),
+    ],
+    collectionProducts: {
+      tops: [flat(1), flat(2), product(3)],
+      [ARABIC_COLLECTION]: [product(3), product(4)],
+    },
+    pagesList: [
+      {
+        id: 11,
+        title: 'About us',
+        handle: 'about-us',
+        body_html: '<p>We sell things.</p><ul><li>One</li><li>Two</li></ul><script>x()</script>',
+      },
+      { id: 12, title: 'من نحن', handle: encodeURIComponent(ARABIC_PAGE), body_html: '<p>نص</p>' },
+      { id: 13, title: 'Blank', handle: 'blank', body_html: '' },
+    ],
+    ...over,
+  });
+const redirects = async (store: string, type: string) =>
+  (
+    await e.PLATFORM_DB.prepare(
+      'SELECT "fromSlug" f, "toSlug" t FROM "SlugRedirect" WHERE "storeId" = ?1 AND "entityType" = ?2'
+    )
+      .bind(store, type)
+      .all<{ f: string; t: string }>()
+  ).results;
+
+describe('collections, pages, publish and undo on workerd', () => {
+  it('collections become categories with membership (system and empty ones skipped), pages become hidden StorePages, old handles get redirect rows', async () => {
+    await liveStore(S_C1);
+    shop = fullShop();
+    const jobId = await start(S_C1);
+    await runAll(S_C1, jobId);
+    expect(await inStore(S_C1, () => getJob(S_C1, jobId))).toMatchObject({ status: 'review' });
+    const cats = await sql<{ slug: string; is_active: number; image: string | null; name: string }>(
+      S_C1,
+      'SELECT slug, is_active, image, name FROM categories ORDER BY slug'
+    );
+    expect(cats.map(c => c.slug).sort()).toEqual(['tops', ARABIC_COLLECTION].sort());
+    expect(cats.every(c => c.is_active === 0)).toBe(true);
+    expect(cats.every(c => c.image && !c.image.includes('fake-shop'))).toBe(true);
+    // membership: tops has 3 of our products, the Arabic one 2; a product can sit in two
+    expect(
+      await one(
+        S_C1,
+        "SELECT COUNT(*) n FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.slug = 'tops'"
+      )
+    ).toBe(3);
+    expect(
+      await one(
+        S_C1,
+        `SELECT COUNT(*) n FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE c.slug = '${ARABIC_COLLECTION}'`
+      )
+    ).toBe(2);
+    const reasons = await sql<{ source_handle: string; reason_code: string }>(
+      S_C1,
+      "SELECT source_handle, reason_code FROM shopify_import_items WHERE kind = 'collection' AND status = 'skipped' ORDER BY source_id"
+    );
+    expect(reasons.map(r => r.reason_code)).toEqual([
+      'SYSTEM_COLLECTION',
+      'SYSTEM_COLLECTION',
+      'COLLECTION_EMPTY',
+    ]);
+    // pages: hidden, ASCII slug, the Arabic handle falls back to page-<id> with a redirect row; an empty page is skipped
+    const pages = await sql<{ slug: string; is_published: number; content_blocks: string }>(
+      S_C1,
+      'SELECT slug, is_published, content_blocks FROM store_pages ORDER BY slug'
+    );
+    expect(pages.map(p => p.slug)).toEqual(['about-us', 'page-12']);
+    expect(pages.every(p => p.is_published === 0)).toBe(true);
+    expect(pages[0].content_blocks).not.toContain('script');
+    expect(JSON.parse(pages[0].content_blocks)).toEqual([
+      { type: 'paragraph', text: 'We sell things.' },
+      { type: 'bullets', items: ['One', 'Two'] },
+    ]);
+    expect(await redirects(S_C1, 'PAGE')).toEqual([{ f: ARABIC_PAGE, t: 'page-12' }]);
+    expect(
+      await one(
+        S_C1,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'page' AND reason_code = 'PAGE_EMPTY'"
+      )
+    ).toBe(1);
+  });
+
+  it('a crash after the category claim leaves one category after the retry', async () => {
+    await liveStore(S_C4);
+    shop = fullShop();
+    const jobId = await start(S_C4);
+    await sql(S_C4, 'CREATE TABLE crash_flag (armed INTEGER)');
+    await sql(S_C4, 'INSERT INTO crash_flag VALUES (1)');
+    await sql(
+      S_C4,
+      `CREATE TRIGGER crash_on_collection_done BEFORE UPDATE ON shopify_import_items
+       WHEN NEW.kind = 'collection' AND NEW.status = 'created' AND (SELECT armed FROM crash_flag) = 1
+       BEGIN SELECT RAISE(ABORT, 'injected crash'); END`
+    );
+    let crashed = false;
+    for (let i = 0; i < 40 && !crashed; i++) {
+      try {
+        const r = await inStore(S_C4, () => runImportChunk(S_C4, jobId));
+        if (r.done) break;
+      } catch (err) {
+        crashed = /injected crash/.test(String(err));
+        if (!crashed) throw err;
+      }
+    }
+    expect(crashed).toBe(true);
+    expect(await one(S_C4, 'SELECT COUNT(*) n FROM categories')).toBe(1); // the category exists, its row does not say so
+    await sql(S_C4, 'UPDATE crash_flag SET armed = 0');
+    await runAll(S_C4, jobId);
+    expect(await one(S_C4, 'SELECT COUNT(*) n FROM categories')).toBe(2); // tops + the Arabic one, NOT 3
+    expect(
+      await one(
+        S_C4,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'collection' AND status = 'pending'"
+      )
+    ).toBe(0);
+  });
+
+  it('publish: a non-EGP import needs the currency confirmation; no stock needs its own; zero prices stay drafts; stock stays tracked (sold out until entered)', async () => {
+    await liveStore(S_C2);
+    shop = fullShop({
+      meta: { ...META, currency: 'USD' },
+      pages: {
+        1: [
+          flat(1),
+          product(3),
+          flat(9, {
+            variants: [
+              { id: 90, option1: 'Default Title', sku: 'FREE', price: '0.00', available: true },
+            ],
+          }),
+        ],
+      },
+    });
+    const jobId = await start(S_C2);
+    await runAll(S_C2, jobId);
+    const publish = (o: object) => inStore(S_C2, () => publishImport(S_C2, jobId, o));
+    await expect(publish({})).rejects.toMatchObject({ code: 'CURRENCY_NOT_ACKNOWLEDGED' });
+    await expect(publish({ acknowledgeCurrency: true })).rejects.toMatchObject({
+      code: 'STOCK_NOT_ENTERED',
+      details: { count: 3 },
+    });
+    expect(await one(S_C2, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(0);
+    // what a shopper sees for an import whose stock was never entered: tracked and zero = sold out, never unlimited
+    expect(
+      await one(
+        S_C2,
+        'SELECT COUNT(*) n FROM products WHERE track_inventory = 1 AND inventory = 0 AND allow_backorder = 0'
+      )
+    ).toBe(3);
+    const r = await publish({ acknowledgeCurrency: true, acknowledgeStock: true });
+    expect(r).toMatchObject({ published: 2, remaining: 0, noStock: 3 });
+    expect(r.refused.join(' ')).toMatch(/Item 9/);
+    expect(await one(S_C2, "SELECT COUNT(*) n FROM products WHERE status = 'draft'")).toBe(1); // the zero-price one
+    expect(await one(S_C2, 'SELECT COUNT(*) n FROM categories WHERE is_active = 1')).toBe(2);
+    expect(await one(S_C2, 'SELECT COUNT(*) n FROM store_pages WHERE is_published = 1')).toBe(2);
+    expect(await inStore(S_C2, () => getJob(S_C2, jobId))).toMatchObject({
+      currencyAcknowledged: true,
+    });
+  });
+
+  it('undo removes products, variants, images, categories, pages and the copied files; keeps an image another product now uses; refused once an order exists', async () => {
+    await liveStore(S_C3);
+    shop = fullShop();
+    const jobId = await start(S_C3);
+    await runAll(S_C3, jobId);
+    const keysBefore = (await e.MEDIA_BUCKET.list({ prefix: `stores/${S_C3}/` })).objects.length;
+    expect(keysBefore).toBeGreaterThan(0);
+    // the merchant reuses one imported image on a product of their own
+    const [shared] = await sql<{ url: string }>(
+      S_C3,
+      "SELECT url FROM product_images WHERE url LIKE '%p3-1%' LIMIT 1"
+    );
+    await runInDurableObject(stubFor(S_C3), (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('mine', ?, 'Mine', 'mine', 1000, 1, 'active')`,
+        S_C3
+      );
+      s.storage.sql.exec(
+        `INSERT INTO product_images (id, product_id, url, position) VALUES ('mine-img', 'mine', ?, 0)`,
+        shared.url
+      );
+    });
+    // an order on one imported product blocks the WHOLE undo
+    const [victim] = await sql<{ id: string }>(
+      S_C3,
+      "SELECT id FROM products WHERE name = 'Item 1'"
+    );
+    await runInDurableObject(stubFor(S_C3), (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO orders (id, store_id, order_number, subtotal, total, shipping_address, billing_address) VALUES ('o1', ?, '1', 1800, 1800, '{}', '{}')`,
+        S_C3
+      );
+      s.storage.sql.exec(
+        `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total) VALUES ('oi1', 'o1', ?, 'Item 1', 1, 1800, 1800)`,
+        victim.id
+      );
+    });
+    await expect(inStore(S_C3, () => undoImport(S_C3, jobId))).rejects.toMatchObject({
+      code: 'UNDO_BLOCKED_HAS_ORDERS',
+    });
+    expect(await one(S_C3, "SELECT COUNT(*) n FROM products WHERE id <> 'mine'")).toBe(4);
+    await sql(S_C3, 'DELETE FROM order_items; DELETE FROM orders');
+    const r = await inStore(S_C3, () => undoImport(S_C3, jobId));
+    expect(r).toMatchObject({
+      removedProducts: 4,
+      remaining: 0,
+      removedCategories: 2,
+      removedPages: 2,
+    });
+    expect(await one(S_C3, "SELECT COUNT(*) n FROM products WHERE id <> 'mine'")).toBe(0);
+    for (const t of ['product_variants', 'product_categories', 'categories', 'store_pages'])
+      expect(await one(S_C3, `SELECT COUNT(*) n FROM ${t}`)).toBe(0);
+    expect(
+      await one(S_C3, "SELECT COUNT(*) n FROM product_images WHERE product_id <> 'mine'")
+    ).toBe(0);
+    expect(await inStore(S_C3, () => getJob(S_C3, jobId))).toMatchObject({ status: 'undone' });
+    // the files: only the shared one is left
+    const left = (await e.MEDIA_BUCKET.list({ prefix: `stores/${S_C3}/` })).objects;
+    expect(left).toHaveLength(1);
+    expect(shared.url.endsWith(left[0].key)).toBe(true);
+    // another store's job is not reachable for publish or undo
+    await expect(inStore(S_B, () => publishImport(S_B, jobId, {}))).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    await expect(inStore(S_B, () => undoImport(S_B, jobId))).rejects.toMatchObject({
+      statusCode: 404,
+    });
   });
 });

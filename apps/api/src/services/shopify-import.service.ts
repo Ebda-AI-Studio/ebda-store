@@ -27,6 +27,11 @@ import {
 import { mapProduct, type MappedProduct } from '../lib/shopify/mappers';
 import { copyImageToStore, ImageCopyError } from '../lib/shopify/image-copy';
 import { StorageService } from './storage.service';
+import {
+  recordHandleRedirect,
+  runCollectionsStep,
+  runPagesStep,
+} from './shopify-import-extras.service';
 import { ProductService } from './product.service';
 import type { VariantImportRow } from './bulk.service';
 import { assertWithinLimit, countUsage } from './plan-limit.service';
@@ -44,7 +49,8 @@ const MAX_CONSECUTIVE_SOURCE_FAILURES = 3;
 const MAX_RATE_LIMIT_PAUSES = 5;
 const IMAGE_CONCURRENCY = 3;
 
-type Cursor = { page: number; offset: number; fails: number; pauses: number };
+type Phase = 'products' | 'collections' | 'pages';
+type Cursor = { page: number; offset: number; fails: number; pauses: number; phase?: Phase };
 const START_CURSOR: Cursor = { page: 1, offset: 0, fails: 0, pauses: 0 };
 
 const FAILURE_STATUS: Record<ShopifyFailureCode, number> = {
@@ -129,7 +135,11 @@ export async function previewImport(storeId: string, rawUrl: string): Promise<Im
 export async function startImport(
   storeId: string,
   userId: string | undefined,
-  input: { url: string; ownershipConfirmed: true }
+  input: {
+    url: string;
+    ownershipConfirmed: true;
+    include?: { collections?: boolean; pages?: boolean };
+  }
 ) {
   const origin = normalizeShopifyOrigin(input.url);
   if (!origin.ok) throw sourceError(origin.code, origin.detail);
@@ -173,8 +183,11 @@ export async function startImport(
       sourceCurrency: meta.data.currency,
       ownershipConfirmedAt: now,
       ownershipConfirmedBy: userId ?? null,
-      options: {},
-      cursor: START_CURSOR,
+      options: {
+        collections: input.include?.collections !== false,
+        pages: input.include?.pages !== false,
+      },
+      cursor: { ...START_CURSOR, phase: 'products' },
       counts: {
         discovered: meta.data.productCount ?? 0,
         created: 0,
@@ -309,14 +322,19 @@ async function requireJob(storeId: string, jobId: string) {
 export async function listItems(
   storeId: string,
   jobId: string,
-  opts: { status?: string; limit?: number; cursor?: string }
+  opts: { status?: string; kind?: string; limit?: number; cursor?: string }
 ) {
   await requireJob(storeId, jobId);
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
   const rows = await (
     await storeDb(storeId)
   ).shopifyImportItem.findMany({
-    where: { jobId, storeId, ...(opts.status ? { status: opts.status } : {}) },
+    where: {
+      jobId,
+      storeId,
+      ...(opts.status ? { status: opts.status } : {}),
+      ...(opts.kind ? { kind: opts.kind } : {}),
+    },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: limit + 1,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
@@ -382,7 +400,9 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
   const counts = (job.counts ?? {}) as { discovered?: number };
   const discovered = counts.discovered ?? 0;
 
-  if (cursor.page > MAX_PAGES) return finish(storeId, jobId, discovered, 'review');
+  if (cursor.phase === 'collections' || cursor.phase === 'pages')
+    return runExtraPhase(storeId, job, cursor, discovered);
+  if (cursor.page > MAX_PAGES) return endOfProducts(storeId, job, discovered);
 
   const page = await fetchProductsPage(job.sourceUrl, cursor.page);
   if (!page.ok) {
@@ -403,7 +423,7 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
     await setCursor(storeId, jobId, { ...cursor, fails });
     return { done: false, pauseSec: 5 };
   }
-  if (page.data.rawCount === 0) return finish(storeId, jobId, discovered, 'review');
+  if (page.data.rawCount === 0) return endOfProducts(storeId, job, discovered);
 
   // Invalid entries of this page that carry an id become one skipped row each (first visit of the page only).
   if (cursor.offset === 0) {
@@ -444,6 +464,57 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
     await setCursor(storeId, jobId, next, await recount(storeId, jobId, discovered));
   }
   return { done: false };
+}
+
+/** The phases after the products, in order, that this job asked for (options default to on). */
+function phasesAfterProducts(options: unknown): Phase[] {
+  const o = (options ?? {}) as { collections?: boolean; pages?: boolean };
+  return [
+    ...(o.collections === false ? [] : ['collections' as const]),
+    ...(o.pages === false ? [] : ['pages' as const]),
+  ];
+}
+
+async function goToPhase(
+  storeId: string,
+  job: { id: string; options?: unknown },
+  from: Phase,
+  discovered: number
+): Promise<ChunkResult> {
+  const order: Phase[] = ['products', ...phasesAfterProducts(job.options)];
+  const next = order[order.indexOf(from) + 1];
+  if (!next) return finish(storeId, job.id, discovered, 'review');
+  await setCursor(
+    storeId,
+    job.id,
+    { ...START_CURSOR, phase: next },
+    await recount(storeId, job.id, discovered)
+  );
+  return { done: false };
+}
+
+const endOfProducts = (
+  storeId: string,
+  job: { id: string; options?: unknown },
+  discovered: number
+) => goToPhase(storeId, job, 'products', discovered);
+
+/** One bounded step of the collections / pages phase (a single collection or page), then the next phase when it is done. */
+async function runExtraPhase(
+  storeId: string,
+  job: { id: string; sourceShopId: string; sourceUrl: string; options?: unknown },
+  cursor: Cursor,
+  discovered: number
+): Promise<ChunkResult> {
+  const phase = cursor.phase as 'collections' | 'pages';
+  const step = await (phase === 'collections' ? runCollectionsStep : runPagesStep)(
+    storeId,
+    job,
+    cursor
+  );
+  if (step.kind === 'next') return goToPhase(storeId, job, phase, discovered);
+  await setCursor(storeId, job.id, { ...cursor, ...step.cursor, phase });
+  return { done: false, ...(step.pauseSec ? { pauseSec: step.pauseSec } : {}) };
 }
 
 async function finish(
@@ -725,7 +796,7 @@ async function importOneProduct(
   if (p.sku && !sku) flags.add('SKU_CONFLICT_DROPPED');
 
   try {
-    await ProductService.create(storeId, {
+    const made = (await ProductService.create(storeId, {
       id: productId,
       name: p.name,
       nameAr: p.nameAr,
@@ -741,7 +812,9 @@ async function importOneProduct(
       // The feed carries no quantity: every draft starts at 0 and the merchant enters real stock.
       inventory: 0,
       images,
-    } as never);
+    } as never)) as { slug?: string };
+    // the old Shopify URL /products/<handle> reaches the product even when its slug had to change (one hop)
+    if (made.slug) await recordHandleRedirect(storeId, 'PRODUCT', raw.handle, made.slug);
   } catch (err) {
     await cleanupImages();
     const e = err as { code?: string };
