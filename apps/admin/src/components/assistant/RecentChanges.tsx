@@ -146,7 +146,7 @@ export function RecentChanges({
                     <p className="font-medium" dir="auto">
                       {c.summary?.[lang] ?? t('recent.noSummary')}
                     </p>
-                    <CardRows rows={c.rows} />
+                    <CardRows rows={c.rows} showPrice={false} />
                     <p className="text-sm text-muted-foreground">
                       {ago(lang, c.appliedAt, now)}
                       {c.undoUntil > now && ` · ${t('recent.left', { hours: left })}`}

@@ -112,7 +112,9 @@ describe('RecentChanges (the assistant panel, survives a reload)', () => {
       change({ rows: [subject('https://cdn.example/r.jpg')] }),
     ]);
     expect(screen.getByText('خاتم سادة')).toBeTruthy();
-    expect(screen.getByText(/card\.priceNow:\{"price":"600 EGP"\}/)).toBeTruthy();
+    // the price on the product row was read BEFORE the change: the recent list never calls it "now" (the row's before/after says the rest)
+    expect(screen.queryByText(/card\.priceNow/)).toBeNull();
+    expect(screen.queryByText(/·\s*600 EGP/)).toBeNull();
     expect(screen.getByText(/card\.variant:\{"title":"مقاس 7"\}/)).toBeTruthy();
     expect(container.querySelector('img')?.getAttribute('src')).toBe('https://cdn.example/r.jpg');
     rerender(

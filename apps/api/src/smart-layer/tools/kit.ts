@@ -82,9 +82,14 @@ export const f = {
     },
   }),
   /** An amount the merchant typed in POUNDS: a number or text ("650", "٦٥٠", "650.50", "650 جنيه"), at most two decimals. Normalised to pounds (idempotent), never to piasters here. */
-  pounds: (description?: string, o: { min?: number; max?: number } = {}): Field => ({
+  pounds: (
+    description?: string,
+    o: { min?: number; max?: number; textOnly?: boolean } = {}
+  ): Field => ({
+    // textOnly: a JSON number from the model is refused, so nothing (a trailing zero, a separator) is lost before the parser. The tool's own
+    // inverse then carries its amounts as text too (see `poundsText`).
     z: z
-      .union([z.number(), z.string().max(40)])
+      .union([o.textOnly ? z.never() : z.number(), z.string().max(40)])
       .transform((v, ctx) => {
         const p = parsePounds(v);
         if (p === null) {

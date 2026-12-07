@@ -20,6 +20,7 @@ import { readInStoreContext } from '../../lib/store-scoped-read';
 import { searchProducts } from '../product-lookup';
 import { guideTools } from './guide.tools';
 import { subjectOf, type ProductSubject } from '../product-subject';
+import { moneyText } from '../money';
 import { ReadForbidden, callMerchantRead, type ReadToolName } from '../merchant-read';
 import { ASSISTANT_PERIODS, windowArgs } from '../periods';
 
@@ -229,7 +230,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       description:
         'Find a product BY NAME (no id needed) with the store\'s own product search. ALWAYS call this first when the merchant names a product ("the plain ring", "الخاتم السادة", "el khatem el sada") and a change tool needs its productId. ' +
         'Pass `query` as the merchant wrote it; if it is Franco (Arabic in Latin letters), ALSO pass `alternatives` with the same name spelled in Arabic and in English (up to 3). ' +
-        'Returns `matches` (id, name, photo, price now, variants) and `count`. If `needsChoice` is true (more than one fits, or none is exact), list the matches (name and price) and ask the merchant which one: NEVER pick one yourself and never use a product id the merchant did not pick or that this tool did not return. If `count` is 0 say nothing matched and ask for another spelling. Only after the merchant picks (or exactly one matches) call the change tool with that id; its preview shows the product, its photo and its price so the merchant can check it.',
+        'Returns `matches` (id, name, photo, price now, variantCount and `variants` with each variant id and price; a null variant price means it sells at the product price) and `count`. If `needsChoice` is true (more than one fits, or none is exact), list the matches (name and price) and ask the merchant which one: NEVER pick one yourself and never use a product id the merchant did not pick or that this tool did not return. If `count` is 0 say nothing matched and ask for another spelling. Only after the merchant picks (or exactly one matches) call the change tool with that id; its preview shows the product, its photo and its price so the merchant can check it.',
       args: z
         .object({
           query: z.string().trim().min(1).max(200),
@@ -254,14 +255,30 @@ export function readTools(d: ToolDeps): ToolSpec[] {
           d.findProducts ??
           ((storeId: string, q: string) => searchProducts(storeId, q, MAX_FIND_SCAN));
         const queries = [String(a.query), ...((a.alternatives as string[] | undefined) ?? [])];
-        const seen = new Map<string, ProductSubject>();
+        // the variants' ids and prices (words) travel with each match, so "set size 7 to 650" can name the variant (titles: get_product)
+        const seen = new Map<string, ProductSubject & { variants?: unknown[] }>();
         // every query is read to the end: `looked` is false when the store has more matches than we fetched
         let looked = true;
         for (const q of queries) {
           const r = await run(ctx.storeId, q);
           if (r.total > r.products.length) looked = false;
           for (const p of r.products)
-            if (!seen.has(String(p.id))) seen.set(String(p.id), subjectOf(p));
+            if (!seen.has(String(p.id))) {
+              const vs = Array.isArray(p.variants)
+                ? (p.variants as Array<Record<string, unknown>>)
+                : [];
+              seen.set(String(p.id), {
+                ...subjectOf(p),
+                ...(vs.length
+                  ? {
+                      variants: vs.map(v => ({
+                        id: String(v.id),
+                        price: moneyText(typeof v.price === 'number' ? v.price : null),
+                      })),
+                    }
+                  : {}),
+              });
+            }
         }
         const all = [...seen.values()];
         const folded = (x: string) => foldArabic(x).toLowerCase().trim();

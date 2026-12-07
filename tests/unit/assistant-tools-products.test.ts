@@ -200,7 +200,7 @@ describe('every card says WHICH product it is about', () => {
       images: [{ url: 'https://cdn.example/ring.jpg' }],
       variants: [{ id: 'v1', title: 'Size 7', price: 20000, isActive: true }],
     });
-    const d = await preview('variant_update', { productId: 'p1', variantId: 'v1', price: 150 });
+    const d = await preview('variant_update', { productId: 'p1', variantId: 'v1', price: '150' });
     expect(subjectOf(d)).toMatchObject({
       id: 'p1',
       name: 'Ring p1',
@@ -229,7 +229,7 @@ describe('product_update_fields', () => {
     const d = await preview('product_update_fields', {
       productId: 'p1',
       name: 'Gold ring',
-      price: 300,
+      price: '300',
     });
     expect(d.etag).toMatch(/^[0-9a-f]{32}$/);
     expect(d.affectedCount).toBe(1);
@@ -238,13 +238,11 @@ describe('product_update_fields', () => {
     expect(price.after).toBe('300 EGP');
     expect((d.payload as { restore: Record<string, unknown> }).restore).toMatchObject({
       name: 'Ring p1',
-      price: 250,
+      price: '250',
     });
   });
   describe('prices the merchant types are pounds, converted once', () => {
     const typed: Array<[unknown, number]> = [
-      [650, 65000],
-      [650.5, 65050],
       ['650', 65000],
       ['٦٥٠', 65000],
       ['٦٥٠٫٥٠', 65050],
@@ -291,12 +289,11 @@ describe('product_update_fields', () => {
       const r = tool('product_update_fields').args.safeParse({ productId: 'p1', price: '£650' });
       expect(JSON.stringify(r.success ? '' : r.error.issues)).toContain('ask the merchant');
     });
-    it('parsing the stored pounds again changes nothing (undo does not convert twice)', () => {
+    it('the typed text is parsed once into pounds (the undo gets its restore as text, see below)', () => {
       const once = parse('product_update_fields', { productId: 'p1', price: '650.50 جنيه' }) as {
         price: number;
       };
-      const twice = tool('product_update_fields').args.parse(once) as { price: number };
-      expect(twice.price).toBe(650.5);
+      expect(once.price).toBe(650.5);
     });
     it('undo of a typed 650.50 puts the old price back through the engine', async () => {
       const r = await applyThenUndo(
@@ -321,14 +318,14 @@ describe('product_update_fields', () => {
       const size = big.rows.find(r => r.label.en === 'Size of the price change')!;
       expect(size.after).toBe('+160% (تغيير كبير)');
       expect(big.summary.en).toContain('+160%');
-      const small = await preview('product_update_fields', { productId: 'p1', price: 260 });
+      const small = await preview('product_update_fields', { productId: 'p1', price: '260' });
       expect(small.rows.find(r => r.label.en === 'Size of the price change')!.after).toBe('+4%');
       expect(small.summary.en).not.toContain('big');
     });
   });
   it('a price change escalates; a text change does not', async () => {
     expect(
-      (await preview('product_update_fields', { productId: 'p1', price: 100 })).changesPrice
+      (await preview('product_update_fields', { productId: 'p1', price: '100' })).changesPrice
     ).toBe(true);
     expect(
       (await preview('product_update_fields', { productId: 'p1', compareAtPrice: null }))
@@ -339,7 +336,7 @@ describe('product_update_fields', () => {
     ).toBeUndefined();
   });
   it('applies through runAsMerchant as the assistant, converting EGP to piasters', async () => {
-    const { applied } = await apply('product_update_fields', { productId: 'p1', price: 99.5 });
+    const { applied } = await apply('product_update_fields', { productId: 'p1', price: '99.5' });
     expect(applied.ok).toBe(true);
     expect(m.update).toHaveBeenCalledWith(S, 'p1', { price: 9950 });
     expect(auditActor()).toBe('assistant');
@@ -361,11 +358,11 @@ describe('product_update_fields', () => {
   });
   it('the inverse restores exactly the touched fields (price back to EGP before)', async () => {
     const t = tool('product_update_fields');
-    const args = parse('product_update_fields', { productId: 'p1', price: 99, sku: 'NEW' });
+    const args = parse('product_update_fields', { productId: 'p1', price: '99', sku: 'NEW' });
     const draft = await t.preview!(ctx(), args);
     const inv = t.inverse!(ctx(), args, draft, { ok: true, etagAfter: 'x' })!;
     expect(inv.tool).toBe('product_update_fields');
-    expect(inv.args).toEqual({ productId: 'p1', price: 250, sku: 'SKU-p1' });
+    expect(inv.args).toEqual({ productId: 'p1', price: '250', sku: 'SKU-p1' });
   });
   it('the etag changes when the product is edited by hand between preview and apply', async () => {
     const a = await preview('product_update_fields', { productId: 'p1', sku: 'X' });
@@ -582,10 +579,143 @@ describe('product_add_faq / product_delete_faq', () => {
   });
 });
 
+describe('a product price on a product whose variants have their own prices', () => {
+  const rowOf = (d: PreviewDraft, en: string) => d.rows.find(r => r.label.en === en);
+  it('is refused with a plain sentence that names the variants and offers one, several or all', async () => {
+    DB.p1 = p('p1', {
+      variants: [
+        { id: 'v1', title: 'Size 6', price: 60000 },
+        { id: 'v2', title: 'Size 7', price: 65000 },
+        { id: 'v3', title: 'Size 8', price: null },
+      ],
+    });
+    const err = await preview('product_update_fields', { productId: 'p1', price: '700' }).then(
+      () => null,
+      (e: Error) => e.message
+    );
+    expect(err).toContain('PRICE_ON_VARIANTS');
+    expect(err).toContain('Size 6');
+    expect(err).toContain('Size 7');
+    expect(err).toContain('v2'); // the id the variant tool needs
+    expect(err).toContain('650 EGP');
+    expect(err).toContain('one variant, several or all');
+    expect(err).toContain('variant_update');
+  });
+  it('is fine when no variant has its own price (they all follow the product)', async () => {
+    DB.p1 = p('p1', { variants: [{ id: 'v1', title: 'Size 6', price: null }] });
+    await expect(
+      preview('product_update_fields', { productId: 'p1', price: '300' })
+    ).resolves.toBeTruthy();
+  });
+  it('other fields of a variant product still change', async () => {
+    DB.p1 = p('p1', { variants: [{ id: 'v1', title: 'Size 6', price: 60000 }] });
+    await expect(
+      preview('product_update_fields', { productId: 'p1', description: 'hi' })
+    ).resolves.toBeTruthy();
+  });
+  it('the variant card shows old price, new price and the percentage of THIS variant', async () => {
+    m.getProductVariants.mockResolvedValue({
+      variants: [{ id: 'v1', title: 'Size 7', price: 20000, isActive: true }],
+    });
+    const d = await preview('variant_update', { productId: 'p1', variantId: 'v1', price: '300' });
+    expect(rowOf(d, 'Variant price (EGP)')).toMatchObject({ before: '200', after: 300 });
+    expect(rowOf(d, 'Size of the price change')!.after).toBe('+50% (تغيير كبير)');
+    expect(d.summary.en).toContain('Size 7');
+  });
+  it('a variant without its own price is compared with the product price', async () => {
+    m.getProductVariants.mockResolvedValue({
+      variants: [{ id: 'v1', title: 'Size 7', price: null, isActive: true }],
+    });
+    const d = await preview('variant_update', { productId: 'p1', variantId: 'v1', price: '260' });
+    expect(rowOf(d, 'Size of the price change')!.after).toBe('+4%');
+  });
+});
+
+describe('a saved discount when the price changes', () => {
+  const sale = (over: Record<string, unknown> = {}) =>
+    p('p1', {
+      price: 8000,
+      compareAtPrice: 10000,
+      discountType: 'percentage',
+      discountValue: 2000,
+      ...over,
+    });
+  const note = (d: PreviewDraft) =>
+    d.rows.find(r => r.label.en === 'Saved discount')?.after as string;
+  const en = (name: string, a: unknown) =>
+    tool(name).preview!({ ...ctx(), locale: 'en' }, parse(name, a));
+  it('says the shopper pays the confirmed price and what a later save on the product page would do', async () => {
+    DB.p1 = sale();
+    const d = await en('product_update_fields', { productId: 'p1', price: '90' });
+    expect(note(d)).toContain('saved later from the product page');
+    expect(note(d)).toContain('90 EGP');
+    expect(note(d)).toContain('80 EGP'); // the price the product page would work out again
+    expect(d.summary.en).toContain('80 EGP');
+  });
+  it('speaks Arabic on an Arabic card', async () => {
+    DB.p1 = sale();
+    const d = await tool('product_update_fields').preview!(
+      { ...ctx(), locale: 'ar' },
+      parse('product_update_fields', { productId: 'p1', price: '90' })
+    );
+    expect(note(d)).toContain('الخصم المحفوظ');
+  });
+  it('saying "remove the discount" clears the old price and the saved discount with the new price, and undo restores the prices', async () => {
+    DB.p1 = sale();
+    const args = parse('product_update_fields', {
+      productId: 'p1',
+      price: '90',
+      savedDiscount: 'remove',
+    });
+    const d = await tool('product_update_fields').preview!({ ...ctx(), locale: 'en' }, args);
+    expect(note(d)).toContain('removed');
+    await tool('product_update_fields').apply!(ctx(), args, d);
+    expect(m.update).toHaveBeenLastCalledWith(S, 'p1', {
+      price: 9000,
+      compareAtPrice: null,
+      discountType: null,
+      discountValue: null,
+    });
+    expect((d.payload as { restore: Record<string, unknown> }).restore).toMatchObject({
+      price: '80',
+      compareAtPrice: '100',
+    });
+  });
+  it('a product without a sale gets no discount row', async () => {
+    DB.p1 = p('p1', { compareAtPrice: null });
+    expect(
+      note(await preview('product_update_fields', { productId: 'p1', price: '90' }))
+    ).toBeUndefined();
+  });
+});
+
+describe('the price is text: a JSON number from the model is refused', () => {
+  it.each([650, 1.25])('%s as a number is refused on every price field', n => {
+    expect(
+      tool('product_update_fields').args.safeParse({ productId: 'p1', price: n }).success
+    ).toBe(false);
+    expect(
+      tool('product_update_fields').args.safeParse({ productId: 'p1', compareAtPrice: n }).success
+    ).toBe(false);
+    expect(
+      tool('variant_update').args.safeParse({ productId: 'p1', variantId: 'v1', price: n }).success
+    ).toBe(false);
+    expect(tool('product_create').args.safeParse({ name: 'R', price: n }).success).toBe(false);
+  });
+  it('the restore the undo parses again is text and passes', async () => {
+    const d = await preview('product_update_fields', { productId: 'p1', price: '650.50 جنيه' });
+    const restore = (d.payload as { restore: { price: unknown } }).restore;
+    expect(restore.price).toBe('250');
+    expect(
+      tool('product_update_fields').args.safeParse({ productId: 'p1', ...restore }).success
+    ).toBe(true);
+  });
+});
+
 describe('variant_update', () => {
   it('a price change escalates and the inverse restores the before values (EGP)', async () => {
     const t = tool('variant_update');
-    const args = parse('variant_update', { productId: 'p1', variantId: 'v1', price: 150 });
+    const args = parse('variant_update', { productId: 'p1', variantId: 'v1', price: '150' });
     const d = await t.preview!(ctx(), args);
     expect(d.changesPrice).toBe(true);
     expect(d.rows[0]!.before).toBe('200');
@@ -594,7 +724,7 @@ describe('variant_update', () => {
     expect(auditActor()).toBe('assistant');
     expect(t.inverse!(ctx(), args, d, { ok: true, etagAfter: 'x' })).toEqual({
       tool: 'variant_update',
-      args: { productId: 'p1', variantId: 'v1', price: 200 },
+      args: { productId: 'p1', variantId: 'v1', price: '200' },
     });
   });
   it('a non-price change does not escalate; stock is not a field', () => {
@@ -624,7 +754,7 @@ describe('product_create', () => {
     const args = parse('product_create', {
       name: 'Ring',
       nameAr: 'خاتم',
-      price: 120,
+      price: '120',
       categoryIds: ['c1'],
     });
     const d: PreviewDraft = await t.preview!(ctx(), args);
@@ -641,15 +771,15 @@ describe('product_create', () => {
     });
   });
   it('an active product with a price escalates', async () => {
-    const d = await preview('product_create', { name: 'Ring', price: 120, status: 'active' });
+    const d = await preview('product_create', { name: 'Ring', price: '120', status: 'active' });
     expect(d.changesPrice).toBe(true);
   });
   it('a category of another store is refused; forbidden without products:write', async () => {
     await expect(
-      preview('product_create', { name: 'R', price: 1, categoryIds: ['foreign'] })
+      preview('product_create', { name: 'R', price: '1', categoryIds: ['foreign'] })
     ).rejects.toThrow();
     const t = tool('product_create');
-    const args = parse('product_create', { name: 'R', price: 1 });
+    const args = parse('product_create', { name: 'R', price: '1' });
     const draft = await t.preview!(ctx(), args);
     await expect(t.apply!(ctx('customer'), args, draft)).rejects.toBeInstanceOf(ToolForbidden);
     expect(m.create).not.toHaveBeenCalled();
@@ -677,7 +807,7 @@ const CASES: Array<[string, Record<string, unknown>, string[]]> = [
   ['product_set_tags', { productIds: ['p1'], tags: ['sale'], mode: 'add' }, ['customer', 'staff']],
   ['product_add_faq', { productId: 'p1', question: 'Q?', answer: 'A.' }, ['customer']],
   ['variant_update', { productId: 'p1', variantId: 'v1', sku: 'X' }, ['customer']],
-  ['product_create', { name: 'Ring', price: 10 }, ['customer']],
+  ['product_create', { name: 'Ring', price: '10' }, ['customer']],
 ];
 describe.each(CASES)('%s role gate', (name, args, denied) => {
   it.each(denied)(
@@ -726,7 +856,7 @@ describe('undo round trips through the engine', () => {
     const r = await applyThenUndo(
       all(),
       tool('product_create'),
-      parse('product_create', { name: 'Ring', price: 10 })
+      parse('product_create', { name: 'Ring', price: '10' })
     );
     expect(r).toMatchObject({ applied: 'applied', undo: 'undone' });
     expect(m.update).toHaveBeenCalledWith(S, 'pNEW', { status: 'archived' });
@@ -749,12 +879,12 @@ describe('undo round trips through the engine', () => {
   const UPDATES: Array<[string, Record<string, unknown>]> = [
     [
       'product_update_fields',
-      { productId: 'p1', price: 99, sku: 'n', isFeatured: true, description: 'd' },
+      { productId: 'p1', price: '99', sku: 'n', isFeatured: true, description: 'd' },
     ],
     ['product_set_status', { productId: 'p1', status: 'active' }],
     ['product_set_categories', { productIds: ['p1', 'p2'], categoryIds: ['c2'], mode: 'add' }],
     ['product_set_tags', { productIds: ['p1'], tags: ['sale'], mode: 'add' }],
-    ['variant_update', { productId: 'p1', variantId: 'v1', price: 150, isActive: false }],
+    ['variant_update', { productId: 'p1', variantId: 'v1', price: '150', isActive: false }],
   ];
   it.each(UPDATES)(
     '%s: undo is undone and its args pass the tool own validation',

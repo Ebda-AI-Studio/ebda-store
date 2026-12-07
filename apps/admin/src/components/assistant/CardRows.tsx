@@ -40,7 +40,7 @@ const safeSrc = (u: unknown): string | null =>
     ? u
     : null;
 
-function Subject({ s }: { s: ProductSubjectData }) {
+function Subject({ s, showPrice }: { s: ProductSubjectData; showPrice: boolean }) {
   const t = useT('assistant');
   const lang = useLocale() === 'en' ? 'en' : 'ar';
   const [broken, setBroken] = useState(false);
@@ -67,7 +67,7 @@ function Subject({ s }: { s: ProductSubjectData }) {
         <span dir="auto" className="break-words font-medium">
           {name}
         </span>
-        {s.price && (
+        {showPrice && s.price && (
           <span dir="auto" className="text-xs text-muted-foreground">
             {t('card.priceNow', { price: s.price })}
           </span>
@@ -75,7 +75,7 @@ function Subject({ s }: { s: ProductSubjectData }) {
         {s.variant ? (
           <span dir="auto" className="text-xs text-muted-foreground">
             {t('card.variant', { title: s.variant.title })}
-            {s.variant.price ? ` · ${s.variant.price}` : ''}
+            {showPrice && s.variant.price ? ` · ${s.variant.price}` : ''}
           </span>
         ) : s.variantCount ? (
           <span className="text-xs text-muted-foreground">
@@ -87,14 +87,21 @@ function Subject({ s }: { s: ProductSubjectData }) {
   );
 }
 
-export function CardRows({ rows }: { rows: PreviewRowData[] }) {
+/** `showPrice` is false in the recent-changes list: the price on the product row was read BEFORE the change, so it must not read as "now". */
+export function CardRows({
+  rows,
+  showPrice = true,
+}: {
+  rows: PreviewRowData[];
+  showPrice?: boolean;
+}) {
   const t = useT('assistant');
   const lang = useLocale() === 'en' ? 'en' : 'ar';
   const subject = rows.map(r => asSubject(r.after)).find(Boolean) ?? null;
   const rest = rows.filter(r => !asSubject(r.after));
   return (
     <ul className="m-0 grid list-none gap-1.5 p-0">
-      {subject && <Subject s={subject} />}
+      {subject && <Subject s={subject} showPrice={showPrice} />}
       {rest.map((r, i) => (
         <li key={i} className="grid gap-0.5 rounded-lg bg-muted/60 px-2.5 py-1.5">
           <span className="text-xs text-muted-foreground">{r.label[lang]}</span>

@@ -18,6 +18,7 @@ import {
   type TagMode,
 } from '../../services/product-tags.service';
 import { createProductSchemaChecked, updateProductSchema } from '../../routes/product.routes';
+import { applyDiscount } from '@ebda/shared';
 import { moneyText } from '../money';
 import { change, egp, f, pair, row, shape, type Described } from './kit';
 import { poundsToPiasters } from '../money';
@@ -32,7 +33,9 @@ async function mapChunked<T, R>(xs: T[], fn: (x: T) => Promise<R>): Promise<R[]>
   return out;
 }
 const piasters = poundsToPiasters;
-const fromPiasters = (v: unknown): number | null => (typeof v === 'number' ? v / 100 : null);
+/** Pounds as TEXT (the amount fields take text only), for the restore values the undo parses again. */
+const fromPiasters = (v: unknown): string | null =>
+  typeof v === 'number' ? String(v / 100) : null;
 const productRef = (id: string) => ({ kind: 'product', id });
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 
@@ -78,13 +81,15 @@ const EDIT: Record<string, FieldDef> = {
   price: {
     col: 'price',
     label: ['السعر (جنيه)', 'Price (EGP)'],
-    field: f.pounds('Price in EGP (a decimal number such as 249.5)'),
+    field: f.pounds('Price in EGP', { textOnly: true }),
     money: true,
   },
   compareAtPrice: {
     col: 'compareAtPrice',
     label: ['السعر قبل الخصم (جنيه)', 'Compare-at price (EGP)'],
-    field: f.nullable(f.pounds('Compare-at (before sale) price in EGP; null clears')),
+    field: f.nullable(
+      f.pounds('Compare-at (before sale) price in EGP; null clears', { textOnly: true })
+    ),
     money: true,
   },
   sku: {
@@ -146,13 +151,17 @@ const EDIT: Record<string, FieldDef> = {
 };
 type UpdateArgs = { productId: string } & Obj;
 const touchedKeys = (a: UpdateArgs) => Object.keys(EDIT).filter(k => a[k] !== undefined);
-const toChanges = (a: UpdateArgs): Obj =>
-  Object.fromEntries(
+/** The merchant said "remove the saved discount" together with a new price: the old price and the saved discount go, the new price is the only price. */
+const removesSale = (a: UpdateArgs) => a.savedDiscount === 'remove' && a.price !== undefined;
+const toChanges = (a: UpdateArgs): Obj => ({
+  ...(removesSale(a) ? { compareAtPrice: null, discountType: null, discountValue: null } : {}),
+  ...Object.fromEntries(
     touchedKeys(a).map(k => [
       k,
       EDIT[k]!.money && typeof a[k] === 'number' ? piasters(a[k] as number) : a[k],
     ])
-  );
+  ),
+});
 const showMoney = (k: string, v: unknown) =>
   EDIT[k]!.money ? moneyText(typeof v === 'number' ? v : null) : (v ?? null);
 /** How big a price change is, in whole percent of the old price (null when there is no old price to compare with). */
@@ -162,12 +171,105 @@ const priceChangePct = (before: unknown, after: unknown): number | null =>
     : null;
 /** From this size a price change is called out as big in the card. */
 const BIG_PRICE_CHANGE_PCT = 50;
+/** The size of a price change as a card row, plus the sentence for a big one; shared by the product card and the variant card. */
+const sizeOfChange = (pct: number | null) => {
+  if (pct === null || pct === 0) return null;
+  const big = Math.abs(pct) >= BIG_PRICE_CHANGE_PCT;
+  const sign = pct > 0 ? '+' : '';
+  return {
+    row: row(
+      'حجم تغيير السعر',
+      'Size of the price change',
+      null,
+      big ? `${sign}${pct}% (تغيير كبير)` : `${sign}${pct}%`
+    ),
+    ar: big ? ` السعر هيتغير بنسبة ${sign}${pct}%، وده تغيير كبير.` : '',
+    en: big ? ` The price changes by ${sign}${pct}%, a big change.` : '',
+  };
+};
+type VariantLine = { id: string; title: string | null; price: number | null };
+const variantLines = (v: unknown): VariantLine[] =>
+  Array.isArray(v)
+    ? (v as Obj[]).map(x => ({
+        id: String(x.id),
+        title: typeof x.title === 'string' && x.title ? x.title : null,
+        price: typeof x.price === 'number' ? x.price : null,
+      }))
+    : [];
+/**
+ * A price on the PRODUCT does not move a variant that has its own price (checkout uses variant.price ?? product.price), so the tool refuses it, names
+ * the variants in plain words and offers the variant tool for one, several or all of them.
+ */
+function refuseProductPriceOnVariants(name: string, variants: VariantLine[]): never {
+  const list = (ar: boolean) =>
+    variants
+      .map(
+        v =>
+          `${v.title ?? v.id} [${v.id}] (${v.price !== null ? moneyText(v.price) : ar ? 'بسعر المنتج' : "the product's price"})`
+      )
+      .join(ar ? '، ' : ', ');
+  throw new Error(
+    `PRICE_ON_VARIANTS: «${name}» ليه نسخ، وفيها نسخ ليها سعرها الخاص: ${list(true)}. تغيير سعر المنتج نفسه مش هيحرّك النسخ دي، فمفيش كارت اتجهّز. اسأل التاجر يغيّر سعر نسخة واحدة ولا كذا نسخة ولا كلها، وبأنهي سعر، وبعدين جهّز كارت variant_update لكل نسخة. | ` +
+      `"${name}" has variants with their own prices: ${list(false)}. Changing the product price would not move them, so no card was prepared. Ask the merchant whether to change one variant, several or all of them, and to what price, then prepare one variant_update card per variant.`
+  );
+}
+/**
+ * What a SAVED sale does when the price changes here. The shop stores the selling price (`price`) and, for a sale, the old price (`compareAtPrice`,
+ * shown struck through) and maybe a saved discount (`discountType`/`discountValue`). Only the product page recomputes price = old price - discount, when
+ * the product is saved from there. So the shopper pays the confirmed price now, but a later save on the product page would price it from the saved
+ * discount. `differs` is true when the shopper's price is not (or would later not be) the confirmed one.
+ */
+function savedSaleNote(before: Obj, newPrice: number, removing: boolean) {
+  const old = typeof before.compareAtPrice === 'number' ? before.compareAtPrice : null;
+  const type =
+    before.discountType === 'percentage' || before.discountType === 'fixed'
+      ? before.discountType
+      : null;
+  const value = typeof before.discountValue === 'number' ? before.discountValue : null;
+  const hasSale = old !== null && typeof before.price === 'number' && old > before.price;
+  if (!hasSale && !(type && value !== null)) return null;
+  const oldT = moneyText(old ?? (before.price as number));
+  const newT = moneyText(newPrice);
+  if (removing)
+    return {
+      differs: false,
+      ar: `الخصم المحفوظ هيتشال، والعميل هيدفع ${newT} ومش هيظهر سعر قبل الخصم.`,
+      en: `The saved discount is removed: the shopper pays ${newT} and no old price is shown.`,
+    };
+  const stillSale = old !== null && newPrice < old;
+  // what the product page would charge after its next save: the old price minus the saved discount
+  const fromForm =
+    type && value !== null && old !== null ? applyDiscount(old, type, value).price : null;
+  const legacy = fromForm === null && old !== null && typeof before.price === 'number';
+  const later = fromForm ?? (legacy ? (before.price as number) : null); // legacy sale: the form would keep the old gap, i.e. the old price
+  const laterDiffers = later !== null && later !== newPrice;
+  const laterT = moneyText(later);
+  const tail = ' قول «شيل الخصم» لو عايزه يتشال.';
+  const tailEn = ' Say "remove the discount" to remove it.';
+  const ar =
+    (stillSale
+      ? `المنتج عليه خصم محفوظ: السعر قبل الخصم ${oldT} هيفضل ظاهر مشطوب والعميل هيدفع ${newT} بالظبط.`
+      : `المنتج عليه خصم محفوظ (السعر قبل الخصم ${oldT}) والسعر الجديد ${newT} مش أقل منه، فالعميل مش هيشوف خصم وهيدفع ${newT}.`) +
+    (laterDiffers
+      ? ` لو المنتج اتحفظ بعد كده من صفحة المنتج هيتحسب السعر من الخصم المحفوظ ويبقى ${laterT} بدل ${newT}.${tail}`
+      : '');
+  const en =
+    (stillSale
+      ? `This product has a saved discount: the old price ${oldT} stays shown struck through and the shopper pays exactly ${newT}.`
+      : `This product has a saved discount (old price ${oldT}) but the new price ${newT} is not lower than it, so the shopper sees no discount and pays ${newT}.`) +
+    (laterDiffers
+      ? ` If the product is saved later from the product page, the price is worked out from the saved discount again and becomes ${laterT} instead of ${newT}.${tailEn}`
+      : '');
+  return { differs: laterDiffers || !stillSale, ar, en };
+}
 
 const updateFields = change<UpdateArgs>({
   name: 'product_update_fields',
   capabilityId: 'product.edit',
   description:
-    'Edit text, flags, SKU or price of ONE product. Send only the fields to change. Prices are in EGP (a decimal such as 249.5), not piasters. ' +
+    'Edit text, flags, SKU or price of ONE product. Send only the fields to change. Prices are in EGP as the merchant typed them, never piasters. ' +
+    'A product whose variants have their own prices is refused for a product price: offer variant_update for one, several or all variants. ' +
+    'If the card says the product has a saved discount, tell the merchant; only when they say to remove it, send savedDiscount "remove" with the price. ' +
     'Pass null to clear an optional field. Stock is not here (use inventory_adjust).',
   schema: shape<UpdateArgs>(
     {
@@ -175,6 +277,10 @@ const updateFields = change<UpdateArgs>({
         'The product id (from find_product when the merchant named the product; never guess it)'
       ),
       ...Object.fromEntries(Object.entries(EDIT).map(([k, d]) => [k, d.field])),
+      savedDiscount: f.enum(
+        ['keep', 'remove'],
+        'Only with a price change: "remove" also clears the saved sale (old price and discount) so the new price is the only price; default keep'
+      ),
     },
     ['productId']
   ),
@@ -185,11 +291,18 @@ const updateFields = change<UpdateArgs>({
   refs: a => [productRef(a.productId)],
   state: async (ctx, a) => {
     const p = (await ProductService.getById(ctx.storeId, a.productId)) as Obj;
-    return Object.fromEntries(
-      ['id', ...Object.values(EDIT).map(d => d.col)].map(k => [k, p[k] ?? null])
-    );
+    return {
+      ...Object.fromEntries(
+        ['id', 'discountType', 'discountValue', ...Object.values(EDIT).map(d => d.col)].map(k => [
+          k,
+          p[k] ?? null,
+        ])
+      ),
+      // read for a price change: variants with their own price, and the saved discount (neither is a field of this tool)
+      variants: variantLines(p.variants),
+    };
   },
-  describe: (_ctx, a, state) => {
+  describe: (ctx, a, state) => {
     const before = state as Obj;
     const keys = touchedKeys(a);
     if (keys.length === 0)
@@ -223,25 +336,28 @@ const updateFields = change<UpdateArgs>({
       )
     );
     const nm = String(before.name ?? '');
+    // A product-level price never moves a variant that has its own price: refuse, name them, offer the variant tool.
+    const vars = (before.variants as VariantLine[] | undefined) ?? [];
+    if (normKeys.includes('price') && vars.some(v => v.price !== null))
+      refuseProductPriceOnVariants(nm, vars);
     // The size of a price change is said in words the merchant reads: "+8%", and "big" from half the old price up.
-    const pct = normKeys.includes('price') ? priceChangePct(before.price, norm.price) : null;
-    if (pct !== null && pct !== 0) {
-      const big = Math.abs(pct) >= BIG_PRICE_CHANGE_PCT;
-      const sign = pct > 0 ? '+' : '';
+    const size = sizeOfChange(
+      normKeys.includes('price') ? priceChangePct(before.price, norm.price) : null
+    );
+    if (size) rows.push(size.row);
+    // A saved sale: say what the shopper pays now and what a later save on the product page would do, before the merchant confirms.
+    const sale =
+      normKeys.includes('price') && typeof norm.price === 'number'
+        ? savedSaleNote(before, norm.price, removesSale(a))
+        : null;
+    if (sale)
       rows.push(
-        row(
-          'حجم تغيير السعر',
-          'Size of the price change',
-          null,
-          big ? `${sign}${pct}% (تغيير كبير)` : `${sign}${pct}%`
-        )
+        row('الخصم المحفوظ', 'Saved discount', null, ctx.locale === 'en' ? sale.en : sale.ar)
       );
-    }
-    const bigNote = pct !== null && Math.abs(pct) >= BIG_PRICE_CHANGE_PCT;
     return {
       summary: pair(
-        `هعدّل ${normKeys.length} حقل في المنتج «${nm}».${bigNote ? ` السعر هيتغير بنسبة ${pct! > 0 ? '+' : ''}${pct}%، وده تغيير كبير.` : ''}`,
-        `Update ${normKeys.length} field(s) on "${nm}".${bigNote ? ` The price changes by ${pct! > 0 ? '+' : ''}${pct}%, a big change.` : ''}`
+        `هعدّل ${normKeys.length} حقل في المنتج «${nm}».${size?.ar ?? ''}${sale?.differs ? ` ${sale.ar}` : ''}`,
+        `Update ${normKeys.length} field(s) on "${nm}".${size?.en ?? ''}${sale?.differs ? ` ${sale.en}` : ''}`
       ),
       rows,
       affectedCount: 1,
@@ -700,8 +816,12 @@ const updateVariant = change<VarArgs>({
         'The product id (from find_product when the merchant named the product; never guess it)'
       ),
       variantId: f.id('The variant id'),
-      price: f.nullable(f.pounds('Variant price in EGP; null = inherit the product price')),
-      compareAtPrice: f.nullable(f.pounds('Compare-at price in EGP; null clears')),
+      price: f.nullable(
+        f.pounds('Variant price in EGP; null = inherit the product price', { textOnly: true })
+      ),
+      compareAtPrice: f.nullable(
+        f.pounds('Compare-at price in EGP; null clears', { textOnly: true })
+      ),
       sku: f.nullable(f.text('Variant SKU; null clears', { max: 100 })),
       isActive: f.bool('Whether shoppers can buy this variant'),
     },
@@ -722,12 +842,22 @@ const updateVariant = change<VarArgs>({
     };
     const v = r.variants.find(x => x.id === a.variantId);
     if (!v) throw new Error('NOT_FOUND: that variant is not on this product');
+    // the product's own price and name: a variant without a price of its own sells at the product price, and the percentage is against what is sold now
+    let product: Obj | null = null;
+    try {
+      product = (await ProductService.getById(ctx.storeId, a.productId)) as Obj;
+    } catch {
+      product = null;
+    }
     return {
       id: v.id,
+      title: typeof v.title === 'string' ? v.title : null,
       price: v.price ?? null,
       compareAtPrice: v.compareAtPrice ?? null,
       sku: v.sku ?? null,
       isActive: v.isActive !== false, // a boolean: the undo must pass the tool's own (non-null) validation
+      productName: typeof product?.name === 'string' ? product.name : null,
+      productPrice: typeof product?.price === 'number' ? product.price : null,
     };
   },
   describe: (_ctx, a, state) => {
@@ -737,16 +867,38 @@ const updateVariant = change<VarArgs>({
       throw new Error('variant_update: nothing to change; send at least one field.');
     const restore: Obj = {};
     for (const k of keys) restore[k] = VAR_FIELDS[k]!.money ? fromPiasters(v[k]) : (v[k] ?? null);
+    const rows = keys.map(k =>
+      row(
+        VAR_FIELDS[k]!.label[0],
+        VAR_FIELDS[k]!.label[1],
+        VAR_FIELDS[k]!.money ? egp(v[k] as number | null) : (v[k] ?? null),
+        (a as Obj)[k]
+      )
+    );
+    // old price, new price and the size of the change for THIS variant
+    const sellsAt = typeof v.price === 'number' ? v.price : (v.productPrice as number | null);
+    const newPrice =
+      a.price === undefined
+        ? null
+        : a.price === null
+          ? ((v.productPrice as number | null) ?? null)
+          : piasters(a.price);
+    const size = sizeOfChange(priceChangePct(sellsAt, newPrice));
+    if (size) rows.push(size.row);
+    const label = [v.title, v.productName].every(x => typeof x === 'string' && x)
+      ? [String(v.title), String(v.productName)]
+      : null;
     return {
-      summary: pair('هعدّل نسخة من المنتج.', 'Update a product variant.'),
-      rows: keys.map(k =>
-        row(
-          VAR_FIELDS[k]!.label[0],
-          VAR_FIELDS[k]!.label[1],
-          VAR_FIELDS[k]!.money ? egp(v[k] as number | null) : (v[k] ?? null),
-          (a as Obj)[k]
-        )
-      ),
+      summary: label
+        ? pair(
+            `هعدّل النسخة «${label[0]}» من المنتج «${label[1]}».${size?.ar ?? ''}`,
+            `Update the variant "${label[0]}" of "${label[1]}".${size?.en ?? ''}`
+          )
+        : pair(
+            `هعدّل نسخة من المنتج.${size?.ar ?? ''}`,
+            `Update a product variant.${size?.en ?? ''}`
+          ),
+      rows,
       affectedCount: 1,
       restore,
       ...(keys.includes('price') || keys.includes('compareAtPrice') ? { changesPrice: true } : {}),
@@ -788,7 +940,7 @@ const createProduct = change<CreateArgs>({
     {
       name: f.str('English name', { max: 255 }),
       nameAr: f.str('Arabic name', { max: 255 }),
-      price: f.pounds('Price in EGP'),
+      price: f.pounds('Price in EGP', { textOnly: true }),
       description: f.text('Description', { max: 5000 }),
       descriptionAr: f.text('Arabic description', { max: 5000 }),
       status: f.enum(['draft', 'active'], 'draft (default, hidden) or active (live)'),
