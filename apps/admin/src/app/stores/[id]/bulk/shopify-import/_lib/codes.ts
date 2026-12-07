@@ -5,6 +5,7 @@
  */
 
 /** A request was refused (preview, start, cancel, publish, reads). */
+// pq-allow(unused-export): imported by codes.test.ts, which fails when a code has no sentence
 export const REQUEST_ERROR_CODES = [
   'SHOPIFY_INVALID_URL',
   'SHOPIFY_SELF_HOST',

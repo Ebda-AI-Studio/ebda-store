@@ -15,10 +15,10 @@ export interface Preview {
   planLimit: { maxProducts: number | null; used: number | null; overCap: boolean };
 }
 
-export type JobStatus = 'queued' | 'importing' | 'review' | 'done' | 'failed' | 'cancelled';
+type JobStatus = 'queued' | 'importing' | 'review' | 'done' | 'failed' | 'cancelled';
 export const RUNNING_STATUSES: ReadonlySet<string> = new Set(['queued', 'importing']);
 
-export interface JobCounts {
+interface JobCounts {
   discovered?: number;
   created?: number;
   skipped?: number;
@@ -45,7 +45,7 @@ export interface Job extends JobSummary {
   needsStock: number;
 }
 
-export type ItemKind = 'product' | 'collection' | 'page' | 'image';
+type ItemKind = 'product' | 'collection' | 'page' | 'image';
 export interface Item {
   id: string;
   kind: ItemKind;
@@ -67,12 +67,12 @@ export interface PublishResult {
   incomplete: number;
 }
 
-export interface Include {
+interface Include {
   collections: boolean;
   pages: boolean;
 }
 
-export interface CallError {
+interface CallError {
   code: string;
   details?: Record<string, unknown>;
 }
