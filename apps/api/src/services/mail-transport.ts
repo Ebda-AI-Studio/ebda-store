@@ -119,7 +119,7 @@ export async function sendMail(msg: OutboundMail): Promise<{ id: string }> {
 }
 
 /** The provider refused the recipient because it is on the account suppression list (bounce, complaint). */
-export function isSuppressedRecipientError(err: unknown): boolean {
+function isSuppressedRecipientError(err: unknown): boolean {
   return err instanceof EmailSendError && err.code === 'E_RECIPIENT_SUPPRESSED';
 }
 

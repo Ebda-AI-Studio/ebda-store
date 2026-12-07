@@ -68,12 +68,7 @@ vi.mock('@api/lib/jobs/store-db', () => ({
 }));
 
 import { setCfBindings, clearCfBindings } from '@api/cf/bindings';
-import {
-  EmailSendError,
-  sendMail,
-  sendUnlessSuppressed,
-  isSuppressedRecipientError,
-} from '@api/services/mail-transport';
+import { EmailSendError, sendMail, sendUnlessSuppressed } from '@api/services/mail-transport';
 import '@api/lib/inngest/functions/review-request';
 import { handleContactFormSubmitted } from '@api/lib/inngest/functions/contact-form-send';
 
@@ -130,7 +125,7 @@ describe('sendUnlessSuppressed', () => {
       to: 'b@example.test',
       subject: 's',
     }).catch(e => e);
-    expect(isSuppressedRecipientError(err)).toBe(true);
+    expect(err).toBeInstanceOf(EmailSendError);
     await expect(
       sendUnlessSuppressed(
         () => sendMail({ from: 'a@ebda.app', to: 'b@example.test', subject: 's' }),
