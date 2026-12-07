@@ -4,6 +4,7 @@
    The hero, notifications, strip and admin screen are ebda-foundation pieces (tech.css); what stays here is local to the home and says why. */
 
 /* ---------- hero on night ---------- */
+/* the hero section also carries .ebda-tech: the foundation defines its night tokens (--ebda-tech-line, ...) on .ebda-tech, not on .ebda-hero-night or .ebda-strip, so the hairlines below need it */
 .ebda-hero-night .hero-inner {
   padding-bottom: clamp(32px, 4vw, 56px);
   gap: clamp(32px, 4vw, 48px);

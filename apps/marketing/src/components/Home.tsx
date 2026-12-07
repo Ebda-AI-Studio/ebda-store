@@ -278,7 +278,7 @@ export function Home({ locale }: { locale: Locale }) {
       <JsonLd data={homeJsonLd(locale)} />
       <Header locale={locale} page="" />
       <main id="main">
-        <section className="hero ebda-hero-night band-dark" aria-labelledby="hero-h">
+        <section className="hero ebda-hero-night ebda-tech band-dark" aria-labelledby="hero-h">
           <div className="wrap hero-inner">
             <div className="hero-copy">
               <h1 id="hero-h">{c.hero.h1}</h1>

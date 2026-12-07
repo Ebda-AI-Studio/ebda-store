@@ -149,7 +149,9 @@ describe('marketing hero and structure', () => {
       [ar, 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.', 'بيكتبلك عنوان كل منتج في جوجل'],
       [en, 'Open your store. The AI works alongside you.', 'writes each product’s Google title'],
     ] as const) {
-      const hero = html.match(/<section class="hero ebda-hero-night band-dark".*?<\/section>/s)![0];
+      const hero = html.match(
+        /<section class="hero ebda-hero-night ebda-tech band-dark".*?<\/section>/s
+      )![0];
       expect(hero).toContain(h1);
       expect(hero).toContain(job);
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
