@@ -15,7 +15,7 @@ export function registerChangeRequestTools(server: McpServer, store: McpStore): 
     'admin_get_change_request',
     {
       description:
-        'Read the outcome of a change that was waiting for the merchant’s approval in Ebda: waiting, approved and applied, ' +
+        'Read the outcome of a change that was waiting for the merchant’s approval in your dashboard: waiting, approved and applied, ' +
         'rejected, expired or cancelled. Pass the requestId a write tool returned with status pending_approval.',
       inputSchema: { requestId: z.string().min(1).max(100) },
     },

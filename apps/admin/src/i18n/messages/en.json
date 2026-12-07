@@ -9526,7 +9526,7 @@
   "merchantKeys": {
     "writeSwitch": {
       "title": "Let AI assistants make changes (write tools)",
-      "body": "When on, keys with the write or destructive scope can change orders, products, stock, coupons and returns. Everyday changes run at once and you can undo them for 24 hours. Large price drops, large or open-ended coupons, deleting, cancelling, money going back to a customer and return decisions wait for your approval in Ebda. Included with {plans}. Turn off to keep every key read-only.",
+      "body": "When on, keys with the write or destructive scope can change orders, products, stock, coupons and returns. Everyday changes run at once and you can undo them for 24 hours. Large price drops, large or open-ended coupons, deleting, cancelling, money going back to a customer and return decisions wait for your approval in your dashboard. Included with {plans}. Turn off to keep every key read-only.",
       "on": "On",
       "off": "Off",
       "saveFailed": "Could not change the setting"
@@ -9571,7 +9571,7 @@
       "scope": {
         "read": "See store settings, products, orders and analytics.",
         "write": "Create and edit products, and update order status.",
-        "destructive": "Ask to delete, cancel, pay back or decide returns. Each one waits for your approval in Ebda."
+        "destructive": "Ask to delete, cancel, pay back or decide returns. Each one waits for your approval in your dashboard."
       },
       "expiryLabel": "Expires after (days)",
       "expiryPlaceholder": "Leave blank for no expiry"

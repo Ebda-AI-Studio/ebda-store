@@ -21,7 +21,7 @@ import { applyToolPolicy } from './tool-policy';
  * adds the first WRITE tools, gated by their own scope (`merchant:write` /
  * `merchant:destructive`) AND a per-store write switch under `merchant_mcp`
  * itself (`merchant_mcp_write` — see merchant-write.ts); destructive tools
- * additionally always wait for the merchant's approval in Ebda. The scope a tool needs
+ * additionally always wait for the merchant's approval in the dashboard. The scope a tool needs
  * stays visible at its registration site, which is why each concern keeps
  * its own registrar rather than one growing file.
  */

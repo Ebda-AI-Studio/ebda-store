@@ -64,7 +64,7 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     name: 'admin_cancel_order',
     description:
       'Request cancelling an order. DESTRUCTIVE: nothing is cancelled until the merchant approves it in ' +
-      'Ebda; the call returns status pending_approval. Does not move money; money goes back only through ' +
+      'the dashboard; the call returns status pending_approval. Does not move money; money goes back only through ' +
       'the return flow (admin_complete_return).',
     input: {
       orderId: z.string().min(1),
@@ -134,7 +134,7 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     // product.routes.ts DELETE /:id — products:delete
     name: 'admin_delete_product',
     description:
-      'Request deleting a product. DESTRUCTIVE: nothing is deleted until the merchant approves it in Ebda; ' +
+      'Request deleting a product. DESTRUCTIVE: nothing is deleted until the merchant approves it in the dashboard; ' +
       'the call returns status pending_approval.',
     input: { productId: z.string().min(1) },
     destructive: true,
@@ -279,7 +279,7 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     // coupon.routes.ts DELETE /:id — same guards
     name: 'admin_delete_coupon',
     description:
-      'Request deleting a coupon. DESTRUCTIVE: nothing is deleted until the merchant approves it in Ebda; ' +
+      'Request deleting a coupon. DESTRUCTIVE: nothing is deleted until the merchant approves it in the dashboard; ' +
       'the call returns status pending_approval.',
     input: { couponId: z.string().min(1) },
     destructive: true,
@@ -366,7 +366,7 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     name: 'admin_complete_return',
     description:
       'Request completing a return, paying the customer back with the chosen refundMethod. DESTRUCTIVE and MOVES ' +
-      'MONEY: nothing is paid back until the merchant approves it in Ebda; the call returns status pending_approval. ' +
+      'MONEY: nothing is paid back until the merchant approves it in the dashboard; the call returns status pending_approval. ' +
       'Refunding to the original payment method (gateway) or as store_credit needs the orders:refund permission, which ' +
       'staff do not have.',
     input: { returnId: z.string().min(1), refundMethod: z.enum(REFUND_METHODS) },
