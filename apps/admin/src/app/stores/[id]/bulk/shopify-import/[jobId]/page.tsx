@@ -9,7 +9,7 @@ import { AdminLayout } from '../../../../../../components/AdminLayout';
 import { useRequireFeature } from '../../../../../../hooks/useRequireFeature';
 import { ImportDetails } from '../_components/ImportDetails';
 import { PublishDone, PublishStep, type Outcome } from '../_components/PublishStep';
-import { INCOMPLETE_FLAGS, codeKey } from '../_lib/codes';
+import { PUBLISHED_FLAG, codeKey, isIncomplete } from '../_lib/codes';
 import {
   RUNNING_STATUSES,
   cancelJob,
@@ -35,7 +35,14 @@ export default function ShopifyImportJobPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [interrupted, setInterrupted] = useState(false);
   const [products, setProducts] = useState<Item[] | null>(null);
-  const [extras, setExtras] = useState<{ collections: number; pages: number } | null>(null);
+  const [extras, setExtras] = useState<{
+    collections: number;
+    pages: number;
+    collectionsAlready: number;
+    pagesAlready: number;
+    collectionsIncomplete: number;
+    pagesIncomplete: number;
+  } | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const [stopBusy, setStopBusy] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
@@ -77,10 +84,19 @@ export default function ShopifyImportJobPage() {
     ]);
     if (p.error) return setLoadError(codeKey(t, 'errors', p.error.code));
     setProducts(p.data);
-    const made = (rows: Item[]) => rows.filter(i => i.status === 'created').length;
+    const made = (rows: Item[] | null) => (rows ?? []).filter(i => i.status === 'created').length;
+    const already = (rows: Item[] | null) =>
+      (rows ?? []).filter(i => i.status === 'skipped' && i.reasonCode === 'ALREADY_IMPORTED')
+        .length;
+    const kept = (rows: Item[] | null) =>
+      (rows ?? []).filter(i => i.status === 'created' && isIncomplete(i.flags)).length;
     setExtras({
-      collections: c.data ? made(c.data) : 0,
-      pages: g.data ? made(g.data) : 0,
+      collections: made(c.data),
+      pages: made(g.data),
+      collectionsAlready: already(c.data),
+      pagesAlready: already(g.data),
+      collectionsIncomplete: kept(c.data),
+      pagesIncomplete: kept(g.data),
     });
   }, [storeId, jobId, t]);
 
@@ -104,8 +120,15 @@ export default function ShopifyImportJobPage() {
   const drafts = useMemo(
     () =>
       created.filter(
-        p => !INCOMPLETE_FLAGS.some(f => p.flags.includes(f)) && !p.flags.includes('ZERO_PRICE')
+        p =>
+          !isIncomplete(p.flags) &&
+          !p.flags.includes('ZERO_PRICE') &&
+          !p.flags.includes(PUBLISHED_FLAG)
       ),
+    [created]
+  );
+  const publishedBefore = useMemo(
+    () => created.filter(p => p.flags.includes(PUBLISHED_FLAG)).length,
     [created]
   );
 
@@ -261,6 +284,23 @@ export default function ShopifyImportJobPage() {
                 )}
                 {extras && extras.pages > 0 && (
                   <li>{t('result.pages', { count: extras.pages })}</li>
+                )}
+                {extras && extras.collectionsAlready > 0 && (
+                  <li>{t('result.collectionsAlready', { count: extras.collectionsAlready })}</li>
+                )}
+                {extras && extras.pagesAlready > 0 && (
+                  <li>{t('result.pagesAlready', { count: extras.pagesAlready })}</li>
+                )}
+                {extras && extras.collectionsIncomplete > 0 && (
+                  <li>
+                    {t('result.collectionsIncomplete', { count: extras.collectionsIncomplete })}
+                  </li>
+                )}
+                {extras && extras.pagesIncomplete > 0 && (
+                  <li>{t('result.pagesIncomplete', { count: extras.pagesIncomplete })}</li>
+                )}
+                {publishedBefore > 0 && (
+                  <li>{t('result.alreadyPublished', { count: publishedBefore })}</li>
                 )}
               </ul>
             </section>

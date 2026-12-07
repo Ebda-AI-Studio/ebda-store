@@ -164,7 +164,7 @@ describe('import result', () => {
   const products = () => [
     itemFixture({ title: 'Linen shirt' }),
     itemFixture({ title: 'Canvas bag', flags: ['IMAGE_FAILED'] }),
-    itemFixture({ title: 'Half-saved coat', flags: ['KEPT_INCOMPLETE'] }),
+    itemFixture({ title: 'Half-saved coat', flags: ['INCOMPLETE_IMPORT'] }),
     itemFixture({
       title: 'Free sample',
       status: 'skipped',
@@ -360,6 +360,83 @@ describe('import result', () => {
     ui();
     expect(await screen.findByText('Your products are published')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Publish/ })).toBeNull();
+  });
+
+  it('a pick, an unfinished draft and an already published one together: only the clean draft is offered and sent, the rest are explained', async () => {
+    const list = [
+      itemFixture({ title: 'Clean tee' }),
+      itemFixture({ title: 'Unfinished coat', flags: ['KEPT_CHANGED', 'INCOMPLETE_IMPORT'] }),
+      itemFixture({ title: 'Live hat', flags: ['PUBLISHED'] }),
+      itemFixture({ kind: 'collection', title: 'Summer', flags: ['INCOMPLETE_IMPORT'] }),
+      itemFixture({
+        kind: 'collection',
+        title: 'Sale',
+        status: 'skipped',
+        reasonCode: 'ALREADY_IMPORTED',
+        entityId: null,
+      }),
+      itemFixture({ kind: 'page', title: 'About', flags: ['INCOMPLETE_IMPORT'] }),
+      itemFixture({
+        kind: 'page',
+        title: 'Shipping',
+        status: 'skipped',
+        reasonCode: 'ALREADY_IMPORTED',
+        entityId: null,
+      }),
+    ];
+    const edge = installEdge([
+      jobRoute(() => jobFixture({ sourceCurrency: 'USD' })),
+      itemsRoute(list),
+      ({ method, path }) =>
+        method === 'POST' && path === `${BASE}/publish`
+          ? {
+              data: publishFixture({
+                published: 1,
+                incomplete: 1,
+                incompleteCollections: 1,
+                incompletePages: 1,
+                refused: ['x: not confirmed'],
+              }),
+            }
+          : null,
+    ]);
+    ui();
+    // the result says what was left alone
+    expect(await screen.findByText(/1 product is already published/)).toBeTruthy();
+    expect(screen.getByText(/1 collection was already in your store/)).toBeTruthy();
+    expect(screen.getByText(/1 page was already in your store/)).toBeTruthy();
+    expect(screen.getByText(/1 collection was kept hidden/)).toBeTruthy();
+    expect(screen.getByText(/1 page was kept hidden/)).toBeTruthy();
+    // before the tick: confirming covers the whole import, and only this import is held
+    expect(screen.getByText(/covers every product of this import/)).toBeTruthy();
+    expect(screen.getByText(/only the products of this import are held back/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/I checked the prices/));
+    fireEvent.click(screen.getByLabelText('Only the products I choose'));
+    // only the clean draft can be picked: not the unfinished one, not the published one
+    expect(screen.getByLabelText('Clean tee')).toBeTruthy();
+    expect(screen.queryByLabelText('Unfinished coat')).toBeNull();
+    expect(screen.queryByLabelText('Live hat')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Clean tee'));
+    expect(
+      screen.getByText(/Collections and pages stay hidden until you publish all/)
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish 1 product' }));
+    expect(await screen.findByText('1 product is now visible to shoppers')).toBeTruthy();
+    expect(edge.calls.find(c => c.path === `${BASE}/publish`)?.body).toEqual({
+      acknowledgeCurrency: true,
+      itemIds: [list[0].id],
+    });
+    expect(screen.getByText(/1 product was not published/)).toBeTruthy();
+    expect(screen.getByText(/1 unfinished draft was kept back/)).toBeTruthy();
+    expect(screen.getByText(/1 unfinished collection was kept hidden/)).toBeTruthy();
+    expect(screen.getByText(/1 unfinished page was kept hidden/)).toBeTruthy();
+  });
+
+  it('says in Egyptian Arabic that the price confirmation covers the whole import, before the tick', async () => {
+    installEdge([jobRoute(() => jobFixture({ sourceCurrency: 'USD' })), itemsRoute(products())]);
+    ui('ar');
+    expect(await screen.findByText(/التأكيد بيشمل كل منتجات الاستيراد ده/)).toBeTruthy();
+    expect(screen.getByText(/منتجات الاستيراد ده بس هي اللي بتتمسك/)).toBeTruthy();
   });
 
   it('renders the result in Egyptian Arabic', async () => {

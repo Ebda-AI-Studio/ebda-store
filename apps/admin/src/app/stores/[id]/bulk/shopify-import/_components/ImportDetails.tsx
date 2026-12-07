@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
-import { codeKey } from '../_lib/codes';
+import { codeKey, isIncomplete } from '../_lib/codes';
 import type { Item } from '../_lib/api';
 
 const FIRST = 10;
@@ -60,7 +60,7 @@ export function ImportDetails({ products }: { products: Item[] }) {
       <Block
         title={t('incompleteTitle')}
         hint={t('incompleteHint')}
-        items={created.filter(p => has(p, 'KEPT_INCOMPLETE') || has(p, 'KEPT_CHANGED'))}
+        items={created.filter(p => isIncomplete(p.flags))}
         line={() => null}
       />
       <Block

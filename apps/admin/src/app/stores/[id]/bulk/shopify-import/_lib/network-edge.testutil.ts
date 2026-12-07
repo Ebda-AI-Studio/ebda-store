@@ -113,5 +113,7 @@ export const publishFixture = (over: Partial<PublishResult> = {}): PublishResult
   refused: [],
   noStock: 0,
   incomplete: 0,
+  incompleteCollections: 0,
+  incompletePages: 0,
   ...over,
 });

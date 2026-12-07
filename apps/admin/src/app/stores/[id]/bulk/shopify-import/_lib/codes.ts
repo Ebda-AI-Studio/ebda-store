@@ -40,6 +40,7 @@ export const JOB_ERROR_CODES = [
   'BYTE_BUDGET',
   'STORE_NOT_ACTIVE',
   'RUN_CAP',
+  'RUN_TIME',
   'ENQUEUE_FAILED',
   'NOT_STARTED',
   'STUCK',
@@ -75,8 +76,13 @@ export const ITEM_REASON_CODES = [
   'GENERIC',
 ] as const;
 
-/** A draft with one of these is never published by "publish all": the merchant reviews it and publishes it by hand. */
-export const INCOMPLETE_FLAGS = ['KEPT_CHANGED', 'KEPT_INCOMPLETE'] as const;
+/** Same words the API puts on what it kept: such a draft, collection or page is never published by "publish all"; the merchant reviews it. */
+export const INCOMPLETE_FLAGS = ['INCOMPLETE_IMPORT', 'KEPT_CHANGED'] as const;
+/** Put by the API on an item once a publish made it visible: a later publish never touches it again. */
+export const PUBLISHED_FLAG = 'PUBLISHED';
+
+export const isIncomplete = (flags: readonly string[]) =>
+  INCOMPLETE_FLAGS.some(f => flags.includes(f));
 
 type Has = { has: (key: string) => boolean };
 

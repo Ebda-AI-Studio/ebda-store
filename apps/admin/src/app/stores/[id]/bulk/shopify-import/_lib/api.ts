@@ -65,6 +65,8 @@ export interface PublishResult {
   refused: string[];
   noStock: number;
   incomplete: number;
+  incompleteCollections: number;
+  incompletePages: number;
 }
 
 interface Include {

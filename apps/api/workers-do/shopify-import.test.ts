@@ -2848,6 +2848,52 @@ describe('PR 3: a publish never publishes what the importer kept', () => {
     expect(await one(S, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(1);
   });
 
+  it('a pick, an unfinished draft and an already published one together: only the clean picked draft goes live, the rest stay as they are', async () => {
+    const S = W(30);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    for (const [id, flags] of [
+      ['kept', '["INCOMPLETE_IMPORT","STOCK_UNKNOWN"]'],
+      ['was-live', '["PUBLISHED"]'],
+      ['clean', '[]'],
+    ] as const) {
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES (?, ?, ?, ?, 1000, 5, 'draft')`,
+        id,
+        S,
+        id,
+        id
+      );
+      await insertItem(S, jobId, `i-${id}`, 'product', id, flags);
+    }
+    const publish = (o: object) =>
+      inStore(S, () => publishImport(S, jobId, { acknowledgeCurrency: true, ...o }));
+    const status = (id: string) =>
+      sql<{ status: string }>(S, 'SELECT status FROM products WHERE id = ?', id).then(
+        r => r[0].status
+      );
+
+    const r = await publish({
+      itemIds: ['i-kept', 'i-was-live', 'i-clean'],
+      acknowledgeStock: true,
+    });
+    expect(r).toMatchObject({ published: 1, incomplete: 1, remaining: 0 });
+    expect(await status('clean')).toBe('active');
+    expect(await status('kept')).toBe('draft');
+    // hidden by the merchant after an earlier publish: a later publish never shows it again
+    expect(await status('was-live')).toBe('draft');
+    // the importer's own product was not picked
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(1);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({ status: 'review' });
+    // the picked one is now marked: picking it again publishes nothing
+    expect(await publish({ itemIds: ['i-clean'], acknowledgeStock: true })).toMatchObject({
+      published: 0,
+    });
+  });
+
   it('a collection or page the importer kept (a dead step left it) is marked INCOMPLETE_IMPORT, stays hidden and is reported', async () => {
     const S = W(2);
     await liveStore(S);

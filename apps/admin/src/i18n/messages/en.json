@@ -4164,7 +4164,12 @@
         "skipped": "{count, plural, one {{count} product was skipped, see why below.} other {{count} products were skipped, see why below.}}",
         "failed": "{count, plural, one {{count} product could not be saved, see below.} other {{count} products could not be saved, see below.}}",
         "collections": "{count, plural, one {{count} collection added} other {{count} collections added}}",
-        "pages": "{count, plural, one {{count} page added} other {{count} pages added}}"
+        "pages": "{count, plural, one {{count} page added} other {{count} pages added}}",
+        "collectionsAlready": "{count, plural, one {{count} collection was already in your store, so it was left as it is.} other {{count} collections were already in your store, so they were left as they are.}}",
+        "pagesAlready": "{count, plural, one {{count} page was already in your store, so it was left as it is.} other {{count} pages were already in your store, so they were left as they are.}}",
+        "collectionsIncomplete": "{count, plural, one {{count} collection was kept hidden because the import stopped while saving it.} other {{count} collections were kept hidden because the import stopped while saving them.}}",
+        "pagesIncomplete": "{count, plural, one {{count} page was kept hidden because the import stopped while saving it.} other {{count} pages were kept hidden because the import stopped while saving them.}}",
+        "alreadyPublished": "{count, plural, one {{count} product is already published. Publishing again does not touch it.} other {{count} products are already published. Publishing again does not touch them.}}"
       },
       "next": {
         "title": "What to do next",
@@ -4178,7 +4183,7 @@
         "intro": "Publishing makes products visible to shoppers. Until then they stay drafts.",
         "currencyOther": "The prices were read in {currency}. We did not change them.",
         "currencyUnknown": "We could not tell which currency the prices were in. We did not change them.",
-        "currencyCheck": "I checked the prices and they are right in Egyptian pounds.",
+        "currencyCheck": "I checked the prices and they are right in Egyptian pounds, for this whole import.",
         "modeLegend": "What to publish",
         "modeAll": "Publish all {count, plural, one {{count} product} other {{count} products}}",
         "modeChosen": "Only the products I choose",
@@ -4198,7 +4203,13 @@
         "doneRemaining": "{count, plural, one {{count} product is still a draft. Open this page again to publish it.} other {{count} products are still drafts. Open this page again to publish them.}}",
         "doneIncomplete": "{count, plural, one {{count} unfinished draft was kept back. Check it and publish it by hand.} other {{count} unfinished drafts were kept back. Check them and publish them by hand.}}",
         "seeProducts": "See your products",
-        "nothingToPublish": "There is nothing to publish yet. Products that are unfinished or have a price of 0 are kept as drafts for you to fix."
+        "nothingToPublish": "There is nothing to publish yet. Products that are unfinished or have a price of 0 are kept as drafts for you to fix.",
+        "currencyScope": "Confirming the prices once covers every product of this import, even if you only choose some of them below.",
+        "currencyHeldOnly": "Until you confirm, only the products of this import are held back. Your other products are not affected.",
+        "chosenNoExtras": "Collections and pages stay hidden until you publish all.",
+        "doneRefused": "{count, plural, one {{count} product was not published. It has a price of 0 or its prices are not confirmed yet, so it stays a draft.} other {{count} products were not published. They have a price of 0 or their prices are not confirmed yet, so they stay drafts.}}",
+        "doneIncompleteCollections": "{count, plural, one {{count} unfinished collection was kept hidden. Check it in your collections and show it yourself.} other {{count} unfinished collections were kept hidden. Check them in your collections and show them yourself.}}",
+        "doneIncompletePages": "{count, plural, one {{count} unfinished page was kept hidden. Check it in your pages and publish it yourself.} other {{count} unfinished pages were kept hidden. Check them in your pages and publish them yourself.}}"
       },
       "details": {
         "untitled": "Product without a name",
@@ -4276,7 +4287,8 @@
         "SOURCE_NOT_SHOPIFY": "The address no longer answers like a Shopify shop. Check it and start again.",
         "SOURCE_BODY_TOO_LARGE": "The shop's list is too big for us to read this way. What was added is kept.",
         "SOURCE_SOURCE_ERROR": "The shop stopped answering. What was added is kept. Try again in a few minutes.",
-        "GENERIC": "The import stopped. What was added is kept. Start it again to continue."
+        "GENERIC": "The import stopped. What was added is kept. Start it again to continue.",
+        "RUN_TIME": "The import ran for too long and stopped. What was added is kept. Wait a few minutes, then start another import for the rest."
       }
     },
     "catalogImport": {

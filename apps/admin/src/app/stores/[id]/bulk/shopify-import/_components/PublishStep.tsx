@@ -22,6 +22,9 @@ interface Props {
 export interface Outcome {
   published: number;
   incomplete: number;
+  incompleteCollections: number;
+  incompletePages: number;
+  refused: number;
   remaining: number;
 }
 
@@ -39,9 +42,22 @@ export function PublishDone({ storeId, outcome }: { storeId: string; outcome: Ou
           {t('doneRemaining', { count: outcome.remaining })}
         </p>
       )}
+      {outcome.refused > 0 && (
+        <p className="text-sm text-foreground">{t('doneRefused', { count: outcome.refused })}</p>
+      )}
       {outcome.incomplete > 0 && (
         <p className="text-sm text-foreground">
           {t('doneIncomplete', { count: outcome.incomplete })}
+        </p>
+      )}
+      {outcome.incompleteCollections > 0 && (
+        <p className="text-sm text-foreground">
+          {t('doneIncompleteCollections', { count: outcome.incompleteCollections })}
+        </p>
+      )}
+      {outcome.incompletePages > 0 && (
+        <p className="text-sm text-foreground">
+          {t('doneIncompletePages', { count: outcome.incompletePages })}
         </p>
       )}
       <Link
@@ -102,6 +118,10 @@ export function PublishStep({ storeId, job, drafts, onPublished }: Props) {
     onPublished({
       published,
       incomplete: last?.incomplete ?? 0,
+      incompleteCollections: last?.incompleteCollections ?? 0,
+      incompletePages: last?.incompletePages ?? 0,
+      // the last call's refused list is what is still held back (a refused product is offered again on every call)
+      refused: last?.refused.length ?? 0,
       remaining: last?.remaining ?? 0,
     });
   }
@@ -133,6 +153,8 @@ export function PublishStep({ storeId, job, drafts, onPublished }: Props) {
               ? t('currencyOther', { currency: job.sourceCurrency })
               : t('currencyUnknown')}
           </p>
+          <p className="text-sm text-foreground">{t('currencyScope')}</p>
+          <p className="text-sm text-muted-foreground">{t('currencyHeldOnly')}</p>
           <CheckRow id="cur-ok" checked={currencyOk} onChange={setCurrencyOk}>
             {t('currencyCheck')}
           </CheckRow>
@@ -202,6 +224,7 @@ export function PublishStep({ storeId, job, drafts, onPublished }: Props) {
 
       <p className="text-sm text-foreground">
         {mode === 'all' ? t('willShowAll', { count }) : t('willShowChosen', { count })}
+        {mode === 'chosen' && count > 0 && ` ${t('chosenNoExtras')}`}
       </p>
 
       {stockCount !== null && (
