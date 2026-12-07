@@ -71,6 +71,8 @@ const REQS_PER_IMAGE = 25;
 /** A barcode is parsed, then read for a clash (at least 2 calls); a tag is looked up and created (2 calls); measured, with margin (N3). */
 const REQS_PER_BARCODE = 4;
 const REQS_PER_TAG = 4;
+/** Removing one copied file asks the store and the platform tables first, then deletes; measured about 18 per file, counted with margin. */
+const REQS_PER_FILE_REMOVAL = 25;
 /**
  * A step stops taking new products once the products so far have used this many estimated calls (the product in hand always
  * finishes). Barcodes and tags make one product cost up to ~1,500 calls, so three per step could pass what a retried step may use.
@@ -79,11 +81,11 @@ const STEP_REQS_BUDGET = 900;
 /** One import may run this long in all (pauses included), then it fails with RUN_TIME: a source that keeps answering 429 cannot hold the one slot. */
 const MAX_RUN_MS = 24 * 60 * 60_000;
 /**
- * One instance hands over after this many steps OR this many estimated subrequests, whichever comes first. 2,000 leaves room for the
+ * One instance hands over after this many steps OR this many estimated subrequests, whichever comes first. 1,900 leaves room for the
  * worst step (WORST_STEP_REQS below: the step's call budget plus one largest product) to run TWICE (a step is retried once) and still stay under 10,000; the
  * estimate itself is checked against the counted subrequests on workerd (N3).
  */
-export const HANDOVER = { chunks: 20, requests: 2000 };
+export const HANDOVER = { chunks: 20, requests: 1900 };
 /** Invalid source rows written as skipped items per page: a hostile feed cannot fill the table. */
 const MAX_INVALID_ROWS_WRITTEN = 50;
 /** ... and in total for one job. */
@@ -739,7 +741,9 @@ export const WORST_STEP_REQS =
   REQS_PER_PRODUCT +
   REQS_PER_IMAGE * MAX_IMAGES_PER_PRODUCT +
   REQS_PER_BARCODE * (MAX_VARIANTS + 1) +
-  REQS_PER_TAG * MAX_TAGS;
+  REQS_PER_TAG * MAX_TAGS +
+  // the product in hand may fail after its copies and have its files removed again
+  REQS_PER_FILE_REMOVAL * MAX_IMAGES_PER_PRODUCT;
 
 /** A finished row for an item that made no product (skipped / failed), or one image report. */
 async function writeItem(
@@ -841,7 +845,12 @@ async function updateClaim(
  * child timestamp (variants updatedAt, images createdAt) and the child counts. Cleanup keeps the draft when any of it differs.
  * Format `stamp:<productUpdatedAt>:<childMax>:<variants>.<images>.<tags>` (an older `stamp:<ms>` is still read).
  */
-async function stampClaim(storeId: string, jobId: string, sourceId: string, productId: string) {
+async function stampClaim(
+  storeId: string,
+  jobId: string,
+  sourceId: string,
+  productId: string
+): Promise<number | null> {
   const p = (await (
     await storeDb(storeId)
   ).product.findFirst({
@@ -858,7 +867,7 @@ async function stampClaim(storeId: string, jobId: string, sourceId: string, prod
     images: Array<{ createdAt: Date }>;
     tags: unknown[];
   } | null;
-  if (!p?.updatedAt) return;
+  if (!p?.updatedAt) return null;
   const pu = new Date(p.updatedAt).getTime();
   const childMax = Math.max(
     pu,
@@ -868,6 +877,7 @@ async function stampClaim(storeId: string, jobId: string, sourceId: string, prod
   await updateClaim(storeId, jobId, sourceId, {
     reasonCode: `stamp:${pu}:${childMax}:${p.variants.length}.${p.images.length}.${p.tags.length}`,
   });
+  return pu;
 }
 
 type Stamp = { pu: number; since: number; counts: [number, number, number] | null };
@@ -974,6 +984,8 @@ function untouchedWhere(
       },
     },
     inventoryHistory: { none: { createdAt: { gt: since } } },
+    // the importer writes tags only in the variants write (after which a draft is never deleted): any tag row is the merchant's
+    tags: { none: {} },
     ...Object.fromEntries(
       MERCHANT_RELATIONS.map(k => [k, TO_ONE_RELATIONS.includes(k) ? { is: null } : { none: {} }])
     ),
@@ -999,7 +1011,8 @@ async function removeKeys(storeId: string, keys: string[]) {
 async function settleClaim(
   storeId: string,
   c: ClaimRow,
-  reason = 'ABANDONED'
+  reason = 'ABANDONED',
+  spent?: { reqs: number }
 ): Promise<'removed' | 'kept'> {
   const db = await storeDb(storeId);
   const w = await storeWriter(storeId);
@@ -1038,7 +1051,18 @@ async function settleClaim(
     // untouched. A delete that fails (a row that restricts it, a lost reply) is "kept" too.
     const complete = c.reasonCode === VARIANTS_WRITTEN;
     let removed = false;
-    if (!complete && !countsMoved && !p.deletedAt) {
+    // A coupon or promotion that names the draft keeps it (those lists are ids, not relations, so the delete condition cannot see them).
+    const named =
+      !complete &&
+      ((await db.coupon.findFirst({
+        where: { storeId, scopeProductIds: { has: p.id } },
+        select: { id: true },
+      })) ||
+        (await db.promotion.findFirst({
+          where: { storeId, scopeProductIds: { has: p.id } },
+          select: { id: true },
+        })));
+    if (!complete && !countsMoved && !p.deletedAt && !named) {
       try {
         const r = (await w.product.deleteMany({
           where: untouchedWhere(
@@ -1070,7 +1094,8 @@ async function settleClaim(
     }
   }
   // The claim is closed FIRST, then the files go: running out of calls while removing files leaves a closed claim and a leaked
-  // file (found by the storage sweep), never a pending claim that blocks the next import.
+  // file (left for the weekly storage sweep, which only reports unless R2_ORPHAN_SWEEP_APPLY is on), never a pending claim that
+  // blocks the next import.
   await w.shopifyImportItem.deleteMany({
     where: { storeId, jobId: c.jobId, kind: 'image', sourceHandle: c.sourceId },
   });
@@ -1078,6 +1103,7 @@ async function settleClaim(
     where: { id: c.id, storeId },
     data: { status: 'failed', reasonCode: reason, entityId: null, r2Keys: [] },
   });
+  if (spent) spent.reqs += REQS_PER_FILE_REMOVAL * keysOf(c).length;
   await removeKeys(storeId, keysOf(c));
   return 'removed';
 }
@@ -1101,7 +1127,13 @@ async function settleJobClaims(storeId: string, jobId: string) {
 }
 
 /** Earlier jobs of the same source: a created product that still exists, or a dead claim to settle (then it counts if kept). */
-async function alreadyImported(storeId: string, shopId: string, sourceId: string, jobId: string) {
+async function alreadyImported(
+  storeId: string,
+  shopId: string,
+  sourceId: string,
+  jobId: string,
+  spent?: { reqs: number }
+) {
   const db = await storeDb(storeId);
   const prior = (await db.shopifyImportItem.findMany({
     where: { storeId, sourceShopId: shopId, kind: 'product', sourceId },
@@ -1110,7 +1142,7 @@ async function alreadyImported(storeId: string, shopId: string, sourceId: string
   for (const p of prior) {
     if (p.jobId === jobId) continue;
     if (p.status === 'pending') {
-      if ((await settleClaim(storeId, p)) === 'kept') return true;
+      if ((await settleClaim(storeId, p, undefined, spent)) === 'kept') return true;
       continue;
     }
     if (p.status !== 'created' || !p.entityId) continue;
@@ -1198,9 +1230,10 @@ async function importOneProduct(
   // end (the job runs one step at a time per store): settle it (remove what is untouched, keep what changed) and go on.
   if (own && own.status !== 'pending') return out;
   if (own) {
-    if ((await settleClaim(storeId, own)) === 'kept') return { ...out, attempted: true }; // changed since: the merchant's, kept and reported
+    if ((await settleClaim(storeId, own, undefined, out)) === 'kept')
+      return { ...out, attempted: true }; // changed since: the merchant's, kept and reported
     await updateClaim(storeId, job.id, raw.id, { status: 'pending', reasonCode: null, flags: [] });
-  } else if (await alreadyImported(storeId, job.sourceShopId, raw.id, job.id)) {
+  } else if (await alreadyImported(storeId, job.sourceShopId, raw.id, job.id, out)) {
     await writeItem(storeId, job, { ...base, status: 'skipped', reasonCode: 'ALREADY_IMPORTED' });
     return out;
   }
@@ -1355,7 +1388,7 @@ async function importOneProduct(
       where: { storeId, jobId: job.id, kind: 'product', sourceId: raw.id },
       select: CLAIM_SELECT,
     })) as ClaimRow | null;
-    return !row || (await settleClaim(storeId, row, reason)) === 'removed';
+    return !row || (await settleClaim(storeId, row, reason, out)) === 'removed';
   };
 
   // A product's own SKU is unique per store (live products): a clash drops the SKU (the product is kept) and says so.
@@ -1375,6 +1408,9 @@ async function importOneProduct(
     variantBarcodes.set(v.sourceId, code);
     if (v.barcode && !code) flags.add('BARCODE_DROPPED');
   }
+
+  // Tags are looked up (or created) BEFORE the draft exists: the gap between the create and the variants write stays as short as it can.
+  const tagIds = p.tags.length ? await tagIdsFor(storeId, p.tags) : null;
 
   let made: { slug?: string; updatedAt?: Date } = {};
   try {
@@ -1409,11 +1445,10 @@ async function importOneProduct(
     if (!(await giveUp(reason))) return { ...out, ...(stop ? { stop } : {}) };
     return { ...out, ...(reason === 'PLAN_LIMIT' ? { stop: 'PLAN_LIMIT' } : stop ? { stop } : {}) };
   }
-  await stampClaim(storeId, job.id, raw.id, productId);
+  const stampedAt = await stampClaim(storeId, job.id, raw.id, productId);
 
   // Variants, weight, barcode and tags: one atomic section on the product's own Durable Object (replace semantics on the
   // product just created; the writer the catalogue import uses). A failure goes through the same settle as a crash (removed only if untouched).
-  const tagIds = p.tags.length ? await tagIdsFor(storeId, p.tags) : null;
   const rows = p.variants.length ? variantRows(p, sku, copied, variantBarcodes) : null;
   try {
     const money = await storeMoney(storeId);
@@ -1435,6 +1470,8 @@ async function importOneProduct(
           tagIds,
           imageUrls: null,
           variants: rows,
+          // the merchant can already edit the draft: refused when anything changed since the stamp (kept, marked incomplete)
+          ...(stampedAt !== null ? { onlyIfUntouchedAt: stampedAt } : {}),
         },
       ],
       aiFields: [],

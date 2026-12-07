@@ -137,8 +137,9 @@ async function isStillReferenced(url: string, key: string, onlyStoreId?: string)
   // `stores` is under RLS too, R-EBDA-005) is store-scoped, so "referenced ANYWHERE" is
   // the OR over every store's own view. Soft-deleted stores count (the safe direction).
   // Stops at the first store that still references it.
-  // `onlyStoreId`: the caller owns a key under its own store namespace that no other store can hold (a fresh upload), so only
-  // that store is asked, not the whole directory (about 14 Durable Object calls per store per file).
+  // `onlyStoreId`: the caller owns a key under its own store namespace (a fresh upload with a random name), so only that store
+  // is asked, not the whole directory (about 14 Durable Object calls per store per file). Not proven for every case: another of the
+  // merchant's stores could hold the same address if they pasted it there by hand, so this is for the importer's own fresh files only.
   const stores = onlyStoreId
     ? [{ id: onlyStoreId }]
     : await storeDirectory(undefined, { includeDeleted: true });
