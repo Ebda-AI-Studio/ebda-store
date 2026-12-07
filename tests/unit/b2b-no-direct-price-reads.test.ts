@@ -328,7 +328,7 @@ const ALLOW: Record<string, AllowEntry> = {
     category: 'admin-display',
     reason:
       'merchant-facing assistant read: the list price / line price of one order and of the products the merchant asks about, already written out by money.ts, handed to the answer as is',
-    reads: { shapeOrder: 1, shapeProducts: 1 },
+    reads: { shapeOrder: 1, shapeProduct: 2, shapeProducts: 1 },
   },
   'smart-layer/tools/products.tools.ts': {
     category: 'admin-display',

@@ -45,6 +45,8 @@ type Item =
       turnId?: string;
       status?: AssistantStatus;
       previews?: PreviewCardData[];
+      /** The server ran this turn with the change tools off (marked text in the chat): the fixed sentence is in the segments; a New chat button sits next to it. */
+      strict?: boolean;
     };
 
 export function AssistantPanel({
@@ -198,11 +200,19 @@ export function AssistantPanel({
           turnId: r.data!.turnId,
           status: r.data!.status,
           previews: r.data!.previews,
+          strict: r.data!.strict === true,
         },
       ]);
     },
     [busy, locale, onUnavailable, storeId]
   );
+
+  const startNewChat = () => {
+    forgetConversation(storeId, userId);
+    conv.current = conversationIdFor(storeId, userId);
+    setItems([]);
+    setFailed(null);
+  };
 
   const rate = (turnId: string, thumb: 'up' | 'down') => {
     if (rated[turnId]) return;
@@ -229,17 +239,7 @@ export function AssistantPanel({
           {t('title')}
         </h2>
         {items.length > 0 && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              forgetConversation(storeId, userId);
-              conv.current = conversationIdFor(storeId, userId);
-              setItems([]);
-              setFailed(null);
-            }}
-          >
+          <Button type="button" variant="outline" size="sm" onClick={startNewChat}>
             {t('newChat')}
           </Button>
         )}
@@ -317,6 +317,17 @@ export function AssistantPanel({
               <p className="whitespace-pre-wrap break-words leading-relaxed">
                 <Segments segments={m.segments} storeId={storeId} onNavigate={() => undefined} />
               </p>
+              {m.strict && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 min-h-11"
+                  onClick={startNewChat}
+                >
+                  {t('newChat')}
+                </Button>
+              )}
               {m.previews?.map(c =>
                 c.policy === 'confirm' ? (
                   <ConfirmCard

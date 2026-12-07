@@ -33,6 +33,7 @@ import {
   shapeOrdersList,
   namedWindow,
   ORDER_STATUS_WORDS,
+  shapeProduct,
   shapeProducts,
 } from '../read-shape';
 
@@ -255,10 +256,13 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       name: 'find_product',
       capabilityId: 'product.list-search',
       resultTrust: 'store-data',
+      // the change tools that take the id this tool returns: offering the find tool offers them too (a pick-one reply like "the first one" matches no change word)
+      pairsWith: ['product_update_fields', 'variant_update', 'product_set_status'],
       description:
         'Find a product BY NAME (no id needed) with the store\'s own product search. ALWAYS call this first when the merchant names a product ("the plain ring", "الخاتم السادة", "el khatem el sada") and a change tool needs its productId. ' +
         'Pass `query` as the merchant wrote it; if it is Franco (Arabic in Latin letters), ALSO pass `alternatives` with the same name spelled in Arabic and in English (up to 3). ' +
-        'Returns `matches` (id, name, photo, price now, variantCount and `variants` with each variant id and price; a null variant price means it sells at the product price) and `count`. If `needsChoice` is true (more than one fits, or none is exact), list the matches (name and price) and ask the merchant which one: NEVER pick one yourself and never use a product id the merchant did not pick or that this tool did not return. If `count` is 0 say nothing matched and ask for another spelling. Only after the merchant picks (or exactly one matches) call the change tool with that id; its preview shows the product, its photo and its price so the merchant can check it.',
+        'Returns `matches` (id, name, photo, price now, variantCount and `variants` with each variant id and price; a null variant price means it sells at the product price) and `count`. If `needsChoice` is true (more than one fits, or none is exact), list the matches (name and price) and ask the merchant which one: NEVER pick one yourself and never use a product id the merchant did not pick or that this tool did not return. If `count` is 0 say nothing matched and ask for another spelling. Only after the merchant picks (or exactly one matches) call the change tool with that id; its preview shows the product, its photo and its price so the merchant can check it. ' +
+        'ALSO call it when the merchant answers your "which one?" with a pick ("the first one", "the second", "the gold one", "الأول", "التاني", "الأخير", "الدهب", "el awel", "el tany"): search again with the name of the product they picked, then prepare the change.',
       args: z
         .object({
           query: z.string().trim().min(1).max(200),
@@ -337,7 +341,8 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       args: id('productId'),
       jsonSchema: js({ productId: { type: 'string' } }, ['productId']),
       refs: a => [{ kind: 'product', id: String(a.productId) }],
-      read: (ctx, a) => mcp('admin_get_product')(ctx, a),
+      // slim shape: the description, facts and personalisation text of a product (which an import may have written) never reach the model of a store-data read
+      read: async (ctx, a) => compact(shapeProduct(await raw('admin_get_product', ctx, a))),
     }),
     t({
       ...base,

@@ -58,6 +58,8 @@ interface AssistantTurn {
   previews: PreviewCardData[];
   approvals?: ApprovalGrant[];
   turnId: string;
+  /** True when the server ran the turn with the change tools off (marked text in the chat). */
+  strict?: boolean;
 }
 export type ApplyData =
   | { status: 'applied'; appliedId: string; undoUntil: number }
@@ -136,7 +138,8 @@ export function safeHref(href: string): string | null {
   }
 }
 
-const KEY = (storeId: string, userId: string) => `assistant.conversation.${storeId}.${userId}`;
+/** `v2`: chats opened before the safety record existed have no record on their turns and stay strict for good, so a deployed panel never picks their id up again (they remain readable on the server). Keep the `assistant.conversation.` prefix: sign-out clears by it. */
+const KEY = (storeId: string, userId: string) => `assistant.conversation.v2.${storeId}.${userId}`;
 /** The conversation id survives a reload, per STORE AND PERSON (cleared on sign-out by clearStoredSession); storage can throw (private window), then it is simply a new one. */
 export function conversationIdFor(storeId: string, userId: string): string {
   try {

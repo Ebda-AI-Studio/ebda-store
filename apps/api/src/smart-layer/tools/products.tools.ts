@@ -354,10 +354,24 @@ const updateFields = change<UpdateArgs>({
       rows.push(
         row('الخصم المحفوظ', 'Saved discount', null, ctx.locale === 'en' ? sale.en : sale.ar)
       );
+    // Removing the saved sale clears the old price, the discount type and the discount value together; the tool's own undo cannot put the discount type and value back,
+    // so no undo is offered for it and the card says so before the merchant confirms (an undo that restored only part of it would be a lie).
+    const noUndo = removesSale(a);
+    if (noUndo)
+      rows.push(
+        row(
+          'التراجع',
+          'Undo',
+          null,
+          ctx.locale === 'en'
+            ? 'Not available: the old price and the saved discount cannot be brought back with Undo.'
+            : 'مش متاح: السعر قبل الخصم والخصم المحفوظ مش هيرجعوا بزرار التراجع.'
+        )
+      );
     return {
       summary: pair(
-        `هعدّل ${normKeys.length} حقل في المنتج «${nm}».${size?.ar ?? ''}${sale?.differs ? ` ${sale.ar}` : ''}`,
-        `Update ${normKeys.length} field(s) on "${nm}".${size?.en ?? ''}${sale?.differs ? ` ${sale.en}` : ''}`
+        `هعدّل ${normKeys.length} حقل في المنتج «${nm}».${size?.ar ?? ''}${sale?.differs ? ` ${sale.ar}` : ''}${noUndo ? ' مفيش تراجع للتغيير ده.' : ''}`,
+        `Update ${normKeys.length} field(s) on "${nm}".${size?.en ?? ''}${sale?.differs ? ` ${sale.en}` : ''}${noUndo ? ' This cannot be undone.' : ''}`
       ),
       rows,
       affectedCount: 1,
@@ -373,10 +387,13 @@ const updateFields = change<UpdateArgs>({
       a.productId,
       updateProductSchema.parse(toChanges(a)) as never
     ),
-  inverse: (a, restore) => ({
-    tool: 'product_update_fields',
-    args: { productId: a.productId, ...(restore as Obj) },
-  }),
+  inverse: (a, restore) =>
+    removesSale(a)
+      ? null // the saved discount (type and value) cannot be restored through this tool: no undo is offered, and the card says so
+      : {
+          tool: 'product_update_fields',
+          args: { productId: a.productId, ...(restore as Obj) },
+        },
 });
 
 // ---- product_set_status ----------------------------------------------------------------------------------------------------------------------

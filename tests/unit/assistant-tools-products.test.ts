@@ -660,7 +660,7 @@ describe('a saved discount when the price changes', () => {
     );
     expect(note(d)).toContain('الخصم المحفوظ');
   });
-  it('saying "remove the discount" clears the old price and the saved discount with the new price, and undo restores the prices', async () => {
+  it('saying "remove the discount" clears the old price and the saved discount with the new price, offers NO undo (the discount type and value cannot be restored exactly) and says so on the card', async () => {
     DB.p1 = sale();
     const args = parse('product_update_fields', {
       productId: 'p1',
@@ -676,10 +676,25 @@ describe('a saved discount when the price changes', () => {
       discountType: null,
       discountValue: null,
     });
-    expect((d.payload as { restore: Record<string, unknown> }).restore).toMatchObject({
-      price: '80',
-      compareAtPrice: '100',
-    });
+    expect(d.rows.find(r => r.label.en === 'Undo')?.after).toContain('Not available');
+    expect(d.summary.en).toContain('cannot be undone');
+    // no inverse: the journal records the change as not undoable, so no Undo button is ever shown for it
+    const draft = d as PreviewDraft;
+    expect(
+      tool('product_update_fields').inverse!(ctx(), args, draft, {
+        ok: true,
+        etagAfter: 'e',
+      } as never)
+    ).toBeNull();
+  });
+  it('a plain price change keeps its exact undo, and its card has no undo row', async () => {
+    DB.p1 = sale();
+    const args = parse('product_update_fields', { productId: 'p1', price: '90' });
+    const d = await tool('product_update_fields').preview!({ ...ctx(), locale: 'en' }, args);
+    expect(d.rows.find(r => r.label.en === 'Undo')).toBeUndefined();
+    expect(
+      tool('product_update_fields').inverse!(ctx(), args, d as PreviewDraft, {} as never)
+    ).toMatchObject({ tool: 'product_update_fields', args: { productId: 'p1', price: '80' } });
   });
   it('a product without a sale gets no discount row', async () => {
     DB.p1 = p('p1', { compareAtPrice: null });

@@ -62,7 +62,9 @@ export type StoreAdapterDeps = {
   ai?: AiBinding;
   /** The turn's language from the merchant's question (`questionLocale`); the model guard answers and validates in it. */
   locale?: 'ar' | 'en';
-  tools?: Partial<Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates'>>;
+  tools?: Partial<
+    Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates' | 'findProducts'>
+  >;
   /** Test seam: replaces the write tools (production never sets it). */
   changeTools?: ToolSpec[];
   quota?: Parameters<typeof storeQuota>[1];

@@ -833,6 +833,7 @@ const anomaliesList = readTool<Record<string, never>>({
     'Open profit anomalies (شذوذ الربحية): up to 10 unacknowledged alerts with id, metric, severity and the change. Acknowledge one with profit_anomaly_ack.',
   schema: shape<Record<string, never>>({}),
   gate: { roles: STORE_ROLES, feature: 'accounting.profit_anomaly' },
+  untrusted: true, // `explanation` is text a model wrote from the store's figures
   read: async ctx => {
     const rows = await (
       await storeDb(ctx.storeId)

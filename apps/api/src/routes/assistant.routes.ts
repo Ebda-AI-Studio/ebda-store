@@ -263,6 +263,8 @@ assistantRoutes.post(
           previews: r.previews,
           turnId: r.turnId,
           approvals: approvalsOut(approvals),
+          // the panel shows New chat next to the fixed sentence; a field the route does not copy is a field the screen never sees
+          strict: r.strict === true,
         },
       });
     } catch (err) {

@@ -994,6 +994,7 @@ const campaignsOverview = readTool({
     'Show the latest email campaigns (status, how many were sent) and how many newsletter subscribers a campaign would reach now, with the daily sending limit ("حملاتي", "كام مشترك هيوصله الايميل", "my campaigns").',
   roles: ['store_admin'],
   feature: 'email_campaigns',
+  trust: 'untrusted', // `lastError` is the sending provider's own error text (third party)
   read: async ctx => ({
     reach: await reachOf(ctx.storeId),
     campaigns: (

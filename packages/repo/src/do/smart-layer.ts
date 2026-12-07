@@ -23,7 +23,8 @@ export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 // pq-allow(unused-export): imported by tests/unit/cf-erasure-registry.test.ts
 export const SMART_LAYER_DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS sl_turns (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, store_id TEXT NOT NULL, thread_id TEXT NOT NULL,
-     user_id TEXT NOT NULL, role TEXT NOT NULL, masked_text TEXT NOT NULL, at INTEGER NOT NULL, release_id TEXT NOT NULL)`,
+     user_id TEXT NOT NULL, role TEXT NOT NULL, masked_text TEXT NOT NULL, at INTEGER NOT NULL, release_id TEXT NOT NULL,
+     untrusted INTEGER, tools_offered TEXT)`,
   `CREATE INDEX IF NOT EXISTS sl_turns_thread ON sl_turns (store_id, thread_id, seq)`,
   `CREATE INDEX IF NOT EXISTS sl_turns_at ON sl_turns (at)`,
   `CREATE TABLE IF NOT EXISTS sl_audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, store_id TEXT NOT NULL, user_id TEXT NOT NULL,
@@ -56,8 +57,24 @@ export const SMART_LAYER_TABLES = [
   'sl_counters',
 ] as const;
 
+/**
+ * Expand-only columns for a table that already exists (CREATE TABLE IF NOT EXISTS leaves an existing table alone). NULLABLE and with NO
+ * default on purpose: a turn stored before the safety record existed must read back as "no record" (undefined), never as clean.
+ */
+// pq-allow(unused-export): imported by the migration guard test
+export const SMART_LAYER_ADDED_COLUMNS: ReadonlyArray<
+  readonly [table: string, column: string, type: string]
+> = [
+  ['sl_turns', 'untrusted', 'INTEGER'],
+  ['sl_turns', 'tools_offered', 'TEXT'],
+];
+
 export function ensureSmartLayerSchema(db: SyncSql): void {
   for (const s of SMART_LAYER_DDL) db.run(s, []);
+  for (const [table, column, type] of SMART_LAYER_ADDED_COLUMNS) {
+    const have = db.all(`PRAGMA table_info(${table})`, []).some(c => c.name === column);
+    if (!have) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`, []);
+  }
 }
 
 type Row = Record<string, unknown>;
@@ -79,14 +96,26 @@ const str = (v: unknown, name: string): string => {
 const OPS = {
   appendTurn(db: SyncSql, [r]: [TurnRow]) {
     db.run(
-      'INSERT INTO sl_turns (id, store_id, thread_id, user_id, role, masked_text, at, release_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [r.id, r.storeId, r.conversationId, r.userId, r.role, r.maskedText, r.at, r.releaseId]
+      'INSERT INTO sl_turns (id, store_id, thread_id, user_id, role, masked_text, at, release_id, untrusted, tools_offered) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        r.id,
+        r.storeId,
+        r.conversationId,
+        r.userId,
+        r.role,
+        r.maskedText,
+        r.at,
+        r.releaseId,
+        // 1 / 0 / NULL: a missing record stays NULL (no record), it is never written as 0
+        r.untrusted === undefined ? null : r.untrusted ? 1 : 0,
+        r.toolsOffered === undefined ? null : JSON.stringify(r.toolsOffered),
+      ]
     );
   },
   loadTurns(db: SyncSql, [storeId, conversationId, limit]: [string, string, number]): TurnRow[] {
     return db
       .all(
-        'SELECT id, store_id, thread_id, user_id, role, masked_text, at, release_id FROM (SELECT * FROM sl_turns WHERE store_id = ? AND thread_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq',
+        'SELECT id, store_id, thread_id, user_id, role, masked_text, at, release_id, untrusted, tools_offered FROM (SELECT * FROM sl_turns WHERE store_id = ? AND thread_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq',
         [storeId, conversationId, Math.max(0, Math.floor(limit))]
       )
       .map(t => ({
@@ -98,6 +127,13 @@ const OPS = {
         maskedText: t.masked_text as string,
         at: t.at as number,
         releaseId: t.release_id as string,
+        // NULL = no record = undefined (strict for the engine); only a stored 1 / 0 becomes a boolean
+        ...(t.untrusted === null || t.untrusted === undefined
+          ? {}
+          : { untrusted: t.untrusted === 1 }),
+        ...(t.tools_offered === null || t.tools_offered === undefined
+          ? {}
+          : { toolsOffered: JSON.parse(String(t.tools_offered)) as string[] }),
       }));
   },
   appendAudit(db: SyncSql, [r]: [AuditRow]) {
