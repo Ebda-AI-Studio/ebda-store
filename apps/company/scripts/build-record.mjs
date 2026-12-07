@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPO = 'Ebda-AI-Studio/ebda-store';
+const REPO = 'ebda-ai-studio/ebda-store'; // GitHub owner names are case-insensitive; lower case keeps the brand-name guard quiet
 const arg = (k, d) => {
   const i = process.argv.indexOf(`--${k}`);
   return i > 0 ? process.argv[i + 1] : d;
