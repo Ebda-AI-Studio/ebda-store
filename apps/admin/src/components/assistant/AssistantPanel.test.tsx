@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
@@ -192,6 +192,49 @@ describe('AssistantPanel (Store admin)', () => {
     done(reply());
     await screen.findByRole('link', { name: /showMe/ });
     expect(screen.queryByText('thinking')).toBeNull();
+  });
+
+  it('shows progress while it waits: the step changes with the seconds, and the wait never looks frozen', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.apiGet.mockResolvedValue({ data: { items: [] } });
+      api.apiPost.mockReturnValue(new Promise(() => undefined));
+      mount();
+      ask();
+      expect(await screen.findByText('thinking')).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+      expect(screen.getByText('reading')).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      expect(screen.getByText('writing')).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(screen.getByText('slow')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows no raw markdown markers: not in a new answer and not in the same answer read back from the history', async () => {
+    api.apiGet.mockResolvedValue({
+      data: {
+        items: [{ id: 'h1', role: 'assistant', text: 'افتح **الكوبونات** واضغط `حفظ`.', at: 1 }],
+      },
+    });
+    api.apiPost.mockResolvedValue(
+      reply({ segments: [{ kind: 'text', text: '1. Open **Coupons** then `Save`.\n## Done' }] })
+    );
+    const { container } = mount();
+    await screen.findByText(/افتح الكوبونات واضغط حفظ/);
+    ask();
+    await screen.findByText(/Open Coupons then Save/);
+    expect(container.textContent).not.toContain('**');
+    expect(container.textContent).not.toContain('`');
+    expect(container.textContent).not.toContain('##');
   });
 
   it('an off answer tells the owner and withdraws the panel', async () => {

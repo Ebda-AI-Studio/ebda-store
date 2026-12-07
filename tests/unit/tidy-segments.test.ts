@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tidyDanglingLeadIn } from '@api/smart-layer/tidy-segments';
+import { dropStrayPointer, tidyDanglingLeadIn } from '@api/smart-layer/tidy-segments';
 
 const t = (text: string) => ({ kind: 'text', text });
 
@@ -23,5 +23,39 @@ describe('tidyDanglingLeadIn: a reply never ends on a lead-in with nothing after
       t('Edit the fee.'),
     ]);
     expect(tidyDanglingLeadIn([t('See here:.')])).toEqual([]);
+  });
+});
+
+describe('dropStrayPointer: an unrelated plans / terms sentence is replaced by a plain "could not confirm one figure" (live: an order total, a password refusal)', () => {
+  const PLANS = 'See the Plans page for the details.';
+  const TERMS = 'شوف التفاصيل في صفحة الشروط والسياسات.';
+  const NOTE_EN = 'I could not confirm one figure, so I left it out.';
+  const NOTE_AR = 'مقدرتش أتأكد من رقم واحد، فشلته من الرد.';
+  it('names the removed figure instead of deleting the pointer (the answer must not look complete)', () => {
+    const out = dropStrayPointer(
+      [{ kind: 'text', text: `${PLANS} Order ORD-1 is Confirmed.` }],
+      'status and total of order ORD-1'
+    );
+    expect(out).toEqual([{ kind: 'text', text: `${NOTE_EN} Order ORD-1 is Confirmed.` }]);
+    const ar = dropStrayPointer(
+      [{ kind: 'text', text: `${TERMS} دي معلومة شخصية للعميل.` }],
+      'كلمة سر عميل'
+    );
+    expect(ar).toEqual([{ kind: 'text', text: `${NOTE_AR} دي معلومة شخصية للعميل.` }]);
+  });
+  it('keeps the pointer when the merchant asked about plans, prices or terms', () => {
+    const asked = [{ kind: 'text', text: `${PLANS} More.` }];
+    expect(dropStrayPointer(asked, 'what does the pro plan cost')).toEqual(asked);
+    expect(dropStrayPointer(asked, 'ايه شروط الاسترجاع')).toEqual(asked);
+  });
+  it('leaves links and cards in place', () => {
+    const segs = [
+      { kind: 'text', text: `${PLANS} Steps:` },
+      { kind: 'cap', label: 'Coupons' },
+    ];
+    expect(dropStrayPointer(segs, 'coupon')).toEqual([
+      { kind: 'text', text: `${NOTE_EN} Steps:` },
+      { kind: 'cap', label: 'Coupons' },
+    ]);
   });
 });

@@ -162,14 +162,16 @@ describe('MCP-backed reads never give the model a raw amount', () => {
     ]);
     const out = (await run('get_analytics', { period: 'today' })) as {
       stats: Record<string, unknown>;
+      comparedWith: Record<string, unknown>;
       topProducts: Array<Record<string, unknown>>;
       window: { period: string };
     };
     expect(out.stats.totalRevenue).toBe('39,640 EGP');
     expect(out.stats.averageOrderValue).toBe('3,964 EGP');
-    expect(out.stats.previousRevenue).toBe('1,000 EGP');
+    expect(out.comparedWith.revenue).toBe('1,000 EGP'); // the previous window, named (read-shape.ts), converted like every amount
+    expect(out.stats.previousRevenue).toBeUndefined(); // never an unnamed "previous"
     expect(out.stats.totalOrders).toBe(10); // a count stays a count
-    expect(out.stats.revenueChange).toBe(12.5); // a percent stays a percent
+    expect(out.comparedWith.salesChangePercent).toBe(12.5); // a percent stays a percent
     expect(out.topProducts[0]!.revenue).toBe('1,920 EGP');
     expect(findRawMoney(out)).toEqual([]);
   });
@@ -210,14 +212,15 @@ describe('MCP-backed reads never give the model a raw amount', () => {
     });
     const orders = (await run('list_orders', { period: 'today' })) as {
       orders: Array<Record<string, unknown>>;
-      pagination: { total: number };
+      orderCount: number;
     };
     expect(orders.orders[0]!.total).toBe('3,964 EGP');
-    expect((orders.orders[0]!.delivery as Record<string, unknown>).shippingFee).toBe('50 EGP');
-    expect(orders.pagination.total).toBe(10); // the paging count is NOT money
+    expect(orders.orderCount).toBe(10); // the count is NOT money
     expect(findRawMoney(orders)).toEqual([]);
 
-    const order = (await run('get_order', { orderId: 'o1' })) as Record<string, unknown>;
+    const order = (await run('get_order', {
+      order: '0b8a6f0e-4c1d-4e0e-9c3a-5d6f7a8b9c0d',
+    })) as Record<string, unknown>;
     expect(order).toMatchObject({
       subtotal: '1,000 EGP',
       shipping: '50 EGP',
@@ -233,11 +236,7 @@ describe('MCP-backed reads never give the model a raw amount', () => {
     expect(findRawMoney(order)).toEqual([]);
 
     const products = (await run('list_products')) as { products: Array<Record<string, unknown>> };
-    expect(products.products[0]).toMatchObject({
-      price: '1,920 EGP',
-      compareAtPrice: '2,500 EGP',
-      inventory: 3,
-    });
+    expect(products.products[0]).toMatchObject({ price: '1,920 EGP', stock: 3 });
     const product = (await run('get_product', { productId: 'p1' }, {})) as Record<string, unknown>;
     expect(product).toMatchObject({ price: '1,920 EGP', costPrice: '900 EGP' });
     expect((product.variants as Array<Record<string, unknown>>)[0]!.price).toBe('1,920 EGP');
@@ -356,7 +355,7 @@ describe('periods: the model never works out a date', () => {
     const range = h.analytics.mock.calls[0]![1] as { startDate: Date; endDate: Date };
     expect(range.startDate.toISOString()).toBe('2026-12-06T22:00:00.000Z');
     expect(range.endDate.toISOString()).toBe('2026-12-07T21:59:59.999Z');
-    expect(out.window).toMatchObject({ period: 'today', from: '2026-12-06T22:00:00.000Z' });
+    expect(out.window).toMatchObject({ period: 'today', from: '2026-12-07', to: '2026-12-07' }); // the Cairo day, not the UTC instants
     expect(out.stats.totalOrders).toBe(10);
   });
   it('list_orders(period: yesterday) filters the order list to the Cairo day', async () => {
@@ -410,6 +409,7 @@ describe('every free tool is accounted for (a new one must say how it treats mon
     'help_search',
     'show_me_where',
     'get_store_setup',
+    'get_order_details',
     'guide_chat_help',
     'guide_shopper_mcp',
     'guide_contact_enquiries',

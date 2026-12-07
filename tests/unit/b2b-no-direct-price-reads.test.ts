@@ -324,6 +324,12 @@ const ALLOW: Record<string, AllowEntry> = {
       b2bPublicFields: 3, // product price + variant.price ?? product.price: hides a stale variant tier (final review minor 2)
     },
   },
+  'smart-layer/read-shape.ts': {
+    category: 'admin-display',
+    reason:
+      'merchant-facing assistant read: the list price / line price of one order and of the products the merchant asks about, already written out by money.ts, handed to the answer as is',
+    reads: { shapeOrder: 1, shapeProducts: 1 },
+  },
   'smart-layer/tools/products.tools.ts': {
     category: 'admin-display',
     reason:
