@@ -328,7 +328,13 @@ const ALLOW: Record<string, AllowEntry> = {
     category: 'admin-display',
     reason:
       'merchant-facing assistant card: the list price the merchant is changing, shown before and after',
-    reads: { state: 1, createInput: 1, describe: 1 },
+    reads: { state: 1, createInput: 1, describe: 3 }, // + the size of a price change (before / after, in percent)
+  },
+  'smart-layer/product-subject.ts': {
+    category: 'admin-display',
+    reason:
+      'merchant-facing assistant card: which product (name, photo, the list price now, the variant price) the change is about',
+    reads: { subjectOf: 3 },
   },
   'smart-layer/tools/orders.tools.ts': {
     category: 'admin-display',
