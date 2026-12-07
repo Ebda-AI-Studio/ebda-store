@@ -143,11 +143,13 @@ describe('refund receipt = the refunded amount, never the whole order', () => {
     expect(f.sum('total_amount')).toBeLessThanOrEqual(SALE);
   });
 
-  it('card and InstaPay refunds of 12000 recorded on the payment: the event credits 12000', () => {
+  it('card and InstaPay refunds of 12000 recorded on the payment: their own event credits 12000, a whole-order event adds nothing', () => {
     for (const provider of ['paymob', 'instapay'] as const) {
       const f = fx(provider);
       f.x(`UPDATE payments SET refunded_amount = 12000, status = 'partially_refunded'`);
       f.wholeEvent();
+      f.partialEvent('refund:re_1', 12000);
+      f.partialEvent('refund:re_1', 12000);
       f.wholeEvent();
       expect(f.docs()).toHaveLength(1);
       expect(f.docs()[0]).toMatchObject({ total_amount: 12000, vat_amount: f.vatOf(12000) });

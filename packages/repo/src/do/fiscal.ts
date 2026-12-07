@@ -9,7 +9,6 @@
 // section that throws (an unbalanced invoice, a refused order) rolls the bump back with the document: no gaps, no duplicates.
 import { MoneyError, type SyncSql } from './sync-sql';
 import { mulDivRound } from './tax';
-import { refundableBalance } from './refundable';
 
 export type SaleDocType = 'tax_invoice' | 'receipt';
 export type RefundDocType = 'credit_note' | 'refund_receipt';
@@ -654,10 +653,9 @@ export function issueRefundDocument(
     orderId: string;
     refundRef: string;
     /**
-     * `refunded`: the order-aware whole-order amount. A cancelled / refunded order credits what is left of the sale
-     * (`remaining`, key `refundRef`). An order that still STANDS (a return of every line that kept the shipping, or any
-     * refund short of the full sale) credits only the money refunded so far and not yet credited, keyed
-     * `<refundRef>:upto:<refunded>`, so a later refund gets its own document and a replay gets none.
+     * `refunded`: the order-aware whole-order event. A cancelled / refunded order credits what is left of the sale
+     * (`remaining`, key `refundRef`). An order that still STANDS gets one document per completed return, for what that
+     * return gave back, keyed on the return id (`issueReturnDocuments`).
      */
     amount: number | 'remaining' | 'refunded';
     reason?: string | null;
@@ -666,23 +664,14 @@ export function issueRefundDocument(
     onRefundWithoutDocument?: (x: { orderId: string; error: string }) => void;
   }
 ): { number: string; docType: RefundDocType } | null {
-  const { storeId, orderId, now } = a;
-  let amountMode: number | 'remaining' = a.amount === 'refunded' ? 'remaining' : a.amount;
-  let refundRef = a.refundRef;
+  const { storeId, orderId, refundRef, now } = a;
   if (a.amount === 'refunded') {
     const st = db.all('SELECT status FROM orders WHERE id = ? AND store_id = ?', [
       orderId,
       storeId,
     ])[0];
-    if (st && st.status !== 'cancelled' && st.status !== 'refunded') {
-      const b = refundableBalance(db, storeId, orderId);
-      if (b.refunded < b.paid) {
-        // the order stands: credit only the refunded money (never the whole sale), one key per refunded total
-        if (b.refunded <= 0) return null;
-        amountMode = b.refunded;
-        refundRef = `${a.refundRef}:upto:${b.refunded}`;
-      }
-    }
+    if (st && st.status !== 'cancelled' && st.status !== 'refunded')
+      return issueReturnDocuments(db, a);
   }
   const dup = db.all(
     'SELECT number, doc_type FROM fiscal_documents WHERE store_id = ? AND refund_ref = ?',
@@ -715,13 +704,7 @@ export function issueRefundDocument(
   const creditedTotal = prior.reduce((n, d) => n + num(d.total_amount), 0);
   const creditedVat = prior.reduce((n, d) => n + num(d.vat_amount), 0);
   const remaining = Math.max(0, sale.total_amount - creditedTotal);
-  // a standing order's refunded total is cumulative: what earlier documents already credit is not credited twice
-  const requested =
-    amountMode === 'remaining'
-      ? remaining
-      : a.amount === 'refunded'
-        ? Math.max(0, amountMode - creditedTotal)
-        : Math.max(0, amountMode);
+  const requested = typeof a.amount === 'number' ? Math.max(0, a.amount) : remaining;
   const total = Math.min(requested, remaining);
   if (total <= 0) return null;
   const vat =
@@ -788,10 +771,47 @@ export function issueRefundDocument(
 }
 
 /**
+ * The refund documents of a STANDING order's completed returns: one per return, keyed on the return id, the same key its own
+ * item-level event uses, so a return is credited once whichever event runs first and a replay issues nothing. Money refunded
+ * outside a return (a card, dashboard or InstaPay amount) gets its document from its own event and is never counted here: it
+ * may still be in flight, and the provider may yet refuse it. The return of every line also gave back what the order had
+ * spent from the customer wallet (`order_payment_reversal`, no event of its own), so its document states both.
+ */
+function issueReturnDocuments(
+  db: SyncSql,
+  a: Parameters<typeof issueRefundDocument>[1]
+): { number: string; docType: RefundDocType } | null {
+  const { storeId, orderId } = a;
+  const walletBack = num(
+    db.all(
+      `SELECT COALESCE(SUM(amount), 0) AS s FROM wallet_transactions
+        WHERE store_id = ? AND order_id = ? AND type = 'order_payment_reversal' AND amount > 0`,
+      [storeId, orderId]
+    )[0]?.s
+  );
+  let last: { number: string; docType: RefundDocType } | null = null;
+  for (const r of db.all(
+    `SELECT r.id, r.refund_amount,
+            NOT EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = r.order_id AND oi.quantity >
+              COALESCE((SELECT SUM(ri.quantity) FROM return_items ri WHERE ri.return_id = r.id AND ri.order_item_id = oi.id), 0)
+            ) AS every_line
+       FROM returns r
+      WHERE r.store_id = ? AND r.order_id = ? AND r.status = 'completed' AND r.type IN ('return', 'refund')
+      ORDER BY r.refunded_at, r.id`,
+    [storeId, orderId]
+  )) {
+    const amount = num(r.refund_amount) + (r.every_line ? walletBack : 0);
+    if (amount > 0)
+      last = issueRefundDocument(db, { ...a, refundRef: r.id as string, amount }) ?? last;
+  }
+  return last;
+}
+
+/**
  * The fiscal step of a WHOLE-order cancel / refund (the `fiscal-document` step of the `order/refunded` fanout, ruling
  * MONEYB-1), inside the reversal's section: a sale that took no money keeps its number, marked cancelled; one that took money
  * gets the credit note (tax invoice) or refund receipt (receipt) for what is left, keyed `order:<id>:full` so a replay issues
- * nothing new. Money was taken when the order is paid / refunded or any payment completed, refunded or was partly refunded.
+ * nothing new; an order that still stands after a return of every line gets the document of that return. Money was taken when the order is paid / refunded or any payment completed, refunded or was partly refunded.
  */
 export function settleFiscalOnReversal(
   db: SyncSql,
