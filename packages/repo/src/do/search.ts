@@ -336,9 +336,15 @@ export function searchProductIdSet(
   for (const r of rankProductHits(db, storeId, raw, opts)) byId.set(r.id, r);
   if (opts.franco ?? opts.scope === 'storefront') {
     const alt = searchWordAlternatives(raw);
-    if (alt.expanded && (alt.strong || byId.size < FRANCO_WEAK_BELOW))
-      for (const r of rankAlternativeHits(db, storeId, alt.words, opts, alt.strong))
-        if (!byId.has(r.id)) byId.set(r.id, { ...r, group: 1 });
+    if (alt.expanded && (alt.strong || byId.size < FRANCO_WEAK_BELOW)) {
+      // The alternatives only ADD rows: if their lookup fails for any reason the typed hits still answer (never a failed search).
+      try {
+        for (const r of rankAlternativeHits(db, storeId, alt.words, opts, alt.strong))
+          if (!byId.has(r.id)) byId.set(r.id, { ...r, group: 1 });
+      } catch (err) {
+        console.warn('[search] franco/synonym lookup failed; typed hits only', String(err));
+      }
+    }
   }
   const ranked = [...byId.values()].sort(
     (a, b) =>
@@ -466,12 +472,28 @@ function rankAlternativeHits(
   strong: boolean
 ): Ranked[] {
   const col = strong && opts.field !== 'name' ? 'doc' : 'name_doc';
+  // SQLite on a Durable Object binds at most 100 parameters and a LIKE pattern of at most 50 bytes (Ruling CF-SCHEMA-8): the
+  // alternatives therefore go into ONE FTS MATCH string (OR inside AND, as rankProductHits does), one parameter however many
+  // words and candidates there are, no pattern length limit, served by the trigram index. Only a word with no alternative of 3+
+  // letters (a trigram cannot match it) is tested by LIKE, one short pattern of at most 2 letters.
+  const matchParts: string[] = [];
   const where: string[] = ['f.store_id = ?'];
-  const params: unknown[] = [];
+  const params: unknown[] = [storeId];
   for (const alts of words) {
-    where.push(`(${alts.map(() => `f.${col} LIKE ? ESCAPE '\\'`).join(' OR ')})`);
-    for (const a of alts) params.push(`%${escapeLike(a)}%`);
+    const long = alts.filter(a => [...a].length >= 3);
+    if (long.length > 0) {
+      matchParts.push(`(${long.map(a => `${col} : ${ftsPhrase(a)}`).join(' OR ')})`);
+    } else {
+      where.push(`(${alts.map(() => `f.${col} LIKE ? ESCAPE '\\'`).join(' OR ')})`);
+      for (const a of alts) params.push(`%${escapeLike(a.slice(0, 2))}%`);
+    }
   }
+  const sqlParams: unknown[] = [];
+  if (matchParts.length > 0) {
+    where.unshift('product_search_fts MATCH ?');
+    sqlParams.push(matchParts.join(' AND '));
+  }
+  sqlParams.push(...params);
   const storefront = opts.scope === 'storefront';
   const status = storefront ? "AND p.status = 'active' AND p.audience = 'public'" : '';
   const deleted = opts.includeDeleted && !storefront ? '' : 'AND p.deleted_at IS NULL';
@@ -479,7 +501,7 @@ function rankAlternativeHits(
     `SELECT p.id AS id, p.name AS name, p.featured AS featured, f.name_doc AS name_doc
        FROM product_search_fts f JOIN products p ON p.id = f.product_id AND p.store_id = ?
       WHERE ${where.join(' AND ')} ${status} ${deleted}`,
-    [storeId, storeId, ...params]
+    [storeId, ...sqlParams]
   );
   const q = words.map(w => w[1] ?? w[0]).join(' ');
   return rows.map(r => ({
