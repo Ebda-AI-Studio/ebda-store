@@ -372,7 +372,7 @@ describe('marketing honesty', () => {
       'Team members',
       'Stores',
       'Win back shoppers who left their cart',
-      'Run your store from an AI assistant',
+      'Read your orders and products from an AI assistant',
       'Analytics',
       'Support',
     ])

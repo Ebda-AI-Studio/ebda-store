@@ -342,7 +342,7 @@ export const COPY: Record<Locale, Copy> = {
         { kind: 'ai', t: 'قرا إيصال إنستاباي', d: 'جاهز لتأكيدك' },
         { kind: 'parcel', t: 'بوسطة استلمت الشحنة', d: 'الطلب 1043 في الطريق' },
       ],
-      agentLine: 'ومساعدك الذكي يقدر يدير متجرك، شوف إزاي',
+      agentLine: 'ومساعدك الذكي يقدر يقرا طلباتك ومنتجاتك، شوف إزاي',
       eventsLabel: 'أمثلة لما بيحصل في متجرك',
     },
     model3d: {
@@ -752,7 +752,7 @@ export const COPY: Record<Locale, Copy> = {
         { kind: 'ai', t: 'Read an InstaPay receipt', d: 'Ready for you to confirm' },
         { kind: 'parcel', t: 'Bosta picked up the parcel', d: 'Order 1043 is on its way' },
       ],
-      agentLine: 'And your AI assistant can run your store. See how',
+      agentLine: 'And your own AI assistant can read your orders and products. See how',
       eventsLabel: 'Examples of what happens in your store',
     },
     model3d: {

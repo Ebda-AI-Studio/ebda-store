@@ -15,7 +15,7 @@ import { SiteLink } from './SiteLink';
 const COPY = {
   ar: {
     title: 'إنت بتبيع، والذكاء الاصطناعي بيكمّل الشغل.',
-    lead: 'بيكتب لك الوصف ويترجمه، وتقدر توصّل مساعدك الذكي بمتجرك يقرا طلباتك ومنتجاتك ومبيعاتك ويعمل معاك التعديلات اليومية.',
+    lead: 'بيكتب لك الوصف ويترجمه، وتقدر توصّل مساعدك الذكي بمتجرك يقرا طلباتك ومنتجاتك.',
     note: 'مثال',
     write: {
       label: 'مثال: الذكاء الاصطناعي بيكتب وصف المنتج ويترجمه',
@@ -51,7 +51,7 @@ const COPY = {
   },
   en: {
     title: 'You sell. The AI keeps the work moving.',
-    lead: 'It writes and translates your descriptions, and you can connect your own AI assistant to read your orders, products and sales and make everyday changes.',
+    lead: 'It writes and translates your descriptions, and you can connect your own AI assistant to read your orders and products.',
     note: 'Example',
     write: {
       label: 'Example: the AI writes a product description and translates it',

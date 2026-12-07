@@ -105,8 +105,8 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
       d: 'عميلك بيكتب زي ما بيتكلم: بالعامية المصرية أو بالإنجليزي، والبحث بيفهم أشكال الحروف زي أ وا وه وة، وبيلاقي المنتج حتى لو الكتابة مش مظبوطة. كل منتج بياخد لوحده كلمات بحث بالمصري والإنجليزي وأشهر أخطاء الكتابة، وتقدر تعدّلها. وتشوف عملاءك بحثوا عن إيه، وإيه اللي مالقوش له نتيجة، عشان تضيف المنتج الناقص.',
     },
     assistant: {
-      t: 'شغّل متجرك من مساعد ذكاء اصطناعي',
-      d: 'وصّل مساعدك المفضل بمتجرك، واطلب منه يضيف منتجات ويعدّل أسعار ويراجع الطلبات بدل ما تفتح لوحة التحكم.',
+      t: 'اقرا طلباتك ومنتجاتك من مساعد ذكاء اصطناعي',
+      d: 'وصّل مساعدك الذكي بمتجرك بمفتاح من المتجر، واسأله عن طلباتك ومنتجاتك بدل ما تفتح لوحة التحكم.',
       plan: 'باقتَي النمو والأعمال',
     },
     accounting: {
@@ -129,7 +129,7 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     seo: {
       t: 'SEO وظهور في إجابات الذكاء الاصطناعي',
-      d: 'عناوين وأوصاف لمحركات البحث، وتحويلات للينكات القديمة، وأسئلة شائعة منظّمة. ومتجرك بيظهر لمساعدات الذكاء الاصطناعي: بنجهّزلهم تعريف بمتجرك وقائمة منتجات محدّثة دايمًا يقدروا يقروها. وكمان تقدر تتابع هل مساعدات الذكاء الاصطناعي بتذكر متجرك.',
+      d: 'عناوين وأوصاف لمحركات البحث، وتحويلات للينكات القديمة، وأسئلة شائعة منظّمة. ومتجرك بيظهر لمساعدات الذكاء الاصطناعي: بنجهّزلهم تعريف بمتجرك وقائمة منتجات محدّثة دايمًا يقدروا يقروها.',
     },
     builder: {
       t: 'قوالب وأشكال جاهزة ومحرر صفحات',
@@ -201,8 +201,8 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
       d: 'Your shoppers type the way they talk: in Egyptian Arabic or in English. Search understands letter variants such as أ/ا and ه/ة, and still finds the product when the spelling is not exact. Every product gets its own search words in Egyptian Arabic and English plus the common misspellings, and you can edit them. You also see what shoppers searched for and found nothing, so you can add the missing product.',
     },
     assistant: {
-      t: 'Run your store from an AI assistant',
-      d: 'Connect your favourite assistant to your store and ask it to add products, change prices and review orders instead of opening the dashboard.',
+      t: 'Read your orders and products from an AI assistant',
+      d: 'Connect your own AI assistant to your store with a key from the store, and ask it about your orders and products instead of opening the dashboard.',
       plan: 'Growth and Business plans',
     },
     accounting: {
@@ -225,7 +225,7 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     seo: {
       t: 'SEO and visibility in AI answers',
-      d: 'Search-engine titles and descriptions, redirects for old links and structured FAQs. Your store also shows up for AI assistants: we prepare an always-current store profile (llms.txt) and product feed they can read. You can also track whether AI assistants mention your store.',
+      d: 'Search-engine titles and descriptions, redirects for old links and structured FAQs. Your store also shows up for AI assistants: we prepare an always-current store profile (llms.txt) and product feed they can read.',
     },
     builder: {
       t: 'Templates, ready-made looks and a page builder',

@@ -8,11 +8,11 @@ Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app).
 
 > Ebda Store, from Ebda AI Studio — Your doorway to business. A self-serve online store builder for sellers in Egypt; a product of Ebda AI Studio (ابدأ ستوديو للذكاء الاصطناعي). Arabic-first (RTL) with English. Merchants sign up, build and run their own store; every store gets a free <slug>.ebda.app address and can attach a custom domain.
 
-AI in the product (what works today): the AI writes and translates product descriptions between Arabic and English (the merchant reviews and publishes); search understands Egyptian Arabic and letter variants; the AI reads the InstaPay receipt a customer uploads and flags anything that does not match, and the merchant confirms the payment. Agent access, Growth and Business plans only: a merchant can connect an AI assistant that supports MCP to their store with a key, to read orders, products and sales and to make everyday changes such as creating and editing products, setting stock and moving order status. It needs an MCP client that accepts a key header; it does not create or design the store and it does not confirm payments. Guide: https://help.ebda.app/en/merchant-mcp-write-tools/. AI assistants can also find and read a store's products.
+AI in the product (what works today): the AI writes and translates product descriptions between Arabic and English (the merchant reviews and publishes); search understands Egyptian Arabic and letter variants; the AI reads the InstaPay receipt a customer uploads and flags anything that does not match, and the merchant confirms the payment. Agent access, Growth and Business plans only: a merchant can connect an AI assistant that supports MCP to their store with a key, to read orders and products. It needs an MCP client that accepts a key header; it does not create or design the store and it does not confirm payments. Guide: https://help.ebda.app/en/merchant-mcp-write-tools/. AI assistants can also find and read a store's products.
 
 Five templates (Qamar for fashion, Souq for electronics and retail, Jasmine for beauty and care, Lamma for groceries and food, Dahab for jewellery), three looks each, and a visual editor that edits the real storefront on a phone-sized canvas. Every template has a live demo store you can open and shop without signing up.
 
-Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billing saves 25%; 14-day free Growth trial; 0% commission on orders on every plan. Full plan comparison (orders, team, stores, winning back abandoned carts, removing the Ebda Store badge, running the store from an AI assistant, 3D product models, analytics, support) is on the home page (https://ebda.app/en/#pricing).
+Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billing saves 25%; 14-day free Growth trial; 0% commission on orders on every plan. Full plan comparison (orders, team, stores, winning back abandoned carts, removing the Ebda Store badge, reading orders and products from an AI assistant, 3D product models, analytics, support) is on the home page (https://ebda.app/en/#pricing).
 
 ## What Ebda AI Studio does
 Besides its two products, Ebda AI Studio offers services in three categories: software (full software development); artificial intelligence; consulting and training (AI adoption workshops, training teams on AI tools and automation, technical and architecture advisory). Details: https://ebdaaistudio.com/en/ (the company site) and https://ebda.app/en/about/. Enquiries: https://ebda.app/en/contact/. Help setting up an Ebda Store and moving products over from another store is free, with no condition on the plan; merchants can also upload products themselves from an export file of another platform or an Excel or CSV sheet.
@@ -49,7 +49,7 @@ Besides its two products, Ebda AI Studio offers services in three categories: so
 ### AI inside everything, not a button on the side.
 - AI that writes, translates and optimises (Included in every paid plan, within fair-use limits.)
 - Search that understands Egyptian Arabic
-- Run your store from an AI assistant (Growth and Business plans)
+- Read your orders and products from an AI assistant (Growth and Business plans)
 - Your books close faster (Receipt reading is on the Growth and Business plans.)
 - Your stock tells you what to do (The low-stock warning email is on the Growth and Business plans.)
 - Your numbers explain themselves

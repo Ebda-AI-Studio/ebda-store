@@ -177,8 +177,11 @@ export function comparisonRows(locale: Locale): { label: string; cells: Cell[] }
         : `Remove the ${BRAND.product.nameEn} badge from your store`,
       p => p.limits.brandingRemoval
     ),
-    row(ar ? 'شغّل متجرك من مساعد ذكاء اصطناعي' : 'Run your store from an AI assistant', p =>
-      planIncludesMerchantMcp(p.id, p.limits)
+    row(
+      ar
+        ? 'اقرا طلباتك ومنتجاتك من مساعد ذكاء اصطناعي'
+        : 'Read your orders and products from an AI assistant',
+      p => planIncludesMerchantMcp(p.id, p.limits)
     ),
     // Not a plan limit: every plan includes it (Ahmad 2026-10-07; R-EBDA-COPY-12).
     row(ar ? 'موديلات 3D للمنتجات' : '3D product models', () => true),
