@@ -4136,7 +4136,7 @@
       "back": "Back to import",
       "interrupted": "We lost the connection, so this page may be out of date. Your import keeps running. Press the button to check again.",
       "page": {
-        "title": "Shopify import"
+        "title": "Shopify"
       },
       "progress": {
         "queued": "Getting ready to start",
@@ -4236,6 +4236,7 @@
           "PRICE_TOO_MANY_DECIMALS": "Its price has too many digits after the point.",
           "PRICE_REQUIRED": "It has no price.",
           "ALREADY_IMPORTED": "It was already brought over before.",
+          "ALREADY_IMPORTED_LINKS_INCOMPLETE": "It was brought over before, but its collections or old links did not finish. Check it by hand.",
           "PLAN_LIMIT": "Your plan's product limit was reached.",
           "SKU_CONFLICT": "Its code is already used by another product.",
           "CREATE_FAILED": "We could not save it.",
@@ -4330,6 +4331,14 @@
         "createDrafts": "Create drafts for accepted ({count})",
         "publishSelected": "Publish selected ({count})",
         "published": "{published} published, {refused} not ready",
+        "refusedReasons": {
+          "NOT_DRAFT": "A product is no longer a draft, so there is nothing to publish.",
+          "NAME_MISSING": "A product has no name. Give it a name first.",
+          "PRICE_MISSING": "A product has a price of 0 or no price. Set its price first.",
+          "FLAG_UNACKNOWLEDGED": "A product has a warning you have not accepted yet. Review it first.",
+          "IMPORT_PRICES_NOT_CONFIRMED": "A product came from a Shopify import and its prices are not confirmed yet. Confirm the prices on the import page, then publish it.",
+          "GENERIC": "A product could not be published. Check it and try again."
+        },
         "draftsHidden": "{count} drafts. Shoppers cannot see drafts until you publish them.",
         "confidenceAria": "Confidence: {level}",
         "band": {

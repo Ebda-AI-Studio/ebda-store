@@ -1,13 +1,13 @@
 {
   "id": "product.import-from-shopify",
   "status": "in-pr",
-  "pr": "ebda-store#1330, ebda-store#1346",
+  "pr": "ebda-store#1330, ebda-store#1346, ebda-store#1347",
   "area": "products",
   "version": 1,
   "versionDate": "2026-12-07",
   "titleAr": "انسخ منتجاتك وتصنيفاتك وصفحاتك من شوبيفاي",
   "titleEn": "Copy products, collections and pages from a Shopify store, then publish them yourself",
-  "screens": [],
+  "screens": ["/stores/[id]/bulk/shopify-import/[jobId]"],
   "api": [
     "POST /stores/:storeId/shopify-import/preview",
     "POST /stores/:storeId/shopify-import",
@@ -44,7 +44,7 @@
     "Provider/outage or rate limit (writeLimiter) returns an error: assistant reports the exact failure and does not claim success"
   ],
   "gaps": [
-    "Admin screen and help article come with the UI PR",
+    "Help article comes later",
     "No undo of a whole import: cancel stops a run, published products are unpublished by hand"
   ]
 }
