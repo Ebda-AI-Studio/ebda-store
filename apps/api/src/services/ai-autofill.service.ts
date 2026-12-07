@@ -253,15 +253,22 @@ export async function generateFill(plan: FillPlan): Promise<FillGeneration> {
       // "translation" in nameAr (a swapped pair, onboarding 2026-11-10, Ruling NAME-PAIR-1).
       const wrongScript = from === 'en' ? isArabicText(text) : isLatinText(text);
       if (canWrite(target, product[target]) && text?.trim() && !wrongScript) {
-        const { translation, cached } = await AIService.translate({
-          storeId,
-          text,
-          from,
-          to: from === 'ar' ? 'en' : 'ar',
-          kind,
-        });
-        spent(cached);
-        if (translation) writes[target] = translation;
+        let result: { translation: string; cached: boolean };
+        try {
+          result = await AIService.translate({
+            storeId,
+            text,
+            from,
+            to: from === 'ar' ? 'en' : 'ar',
+            kind,
+          });
+        } catch (err) {
+          // An empty model reply fails that one field (nothing is written or cached); the rest of the fill goes on.
+          if ((err as { code?: string })?.code === 'AI_EMPTY_RESPONSE') continue;
+          throw err;
+        }
+        spent(result.cached);
+        if (result.translation) writes[target] = result.translation;
       }
     }
 

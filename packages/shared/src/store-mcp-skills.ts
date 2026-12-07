@@ -80,10 +80,11 @@ export const STORE_MCP_TOOL_SKILLS: readonly StoreMcpToolSkill[] = [
     name: 'place_order',
     kind: 'write',
     summary: 'Place a guest order from a cart, cash on delivery or online payment.',
-    args: '`cartId`, `paymentMethod` ("cod" | "online"), `customer` (name, phone, email, address, country), `acknowledgePrices` (optional)',
+    args: '`cartId`, `paymentMethod` ("cod" | "online"), `customer` (name, phone, email, address, city, country), `acknowledgePrices` (optional)',
     steps: [
       'WRITE tool: needs the `x-agent-key` header, as for `add_to_cart`.',
       'Confirm the cart and the shopper details with the human first; this commits money and stock.',
+      'Always send `customer.city` (and the phone): delivery is priced from the city, and an unknown city can refuse the order.',
       '"cod" completes at once if the store offers it. "online" returns a `paymentUrl` that a human must open to pay; never open or pay it yourself.',
       'If the order is refused with PRICE_CHANGED (gold-rate items), show the new price from `view_cart` and retry with `acknowledgePrices: true` only after the shopper agrees.',
     ],

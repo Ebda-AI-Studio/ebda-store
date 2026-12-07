@@ -3,6 +3,7 @@ import type { McpStore } from './resolve-store';
 import { registerAdminReadTools } from './tools/admin-read.tools';
 import { registerAdminCustomerMarketingReadTools } from './tools/admin-read-customers-marketing.tools';
 import { registerAdminWriteTools } from './tools/admin-write.tools';
+import { applyToolPolicy } from './tool-policy';
 
 /**
  * Builds a per-request MCP server for the MERCHANT-ADMIN surface, scoped to a
@@ -25,6 +26,7 @@ import { registerAdminWriteTools } from './tools/admin-write.tools';
  */
 export function buildMerchantMcpServer(store: McpStore): McpServer {
   const server = new McpServer({ name: `force-merchant-${store.slug}`, version: '1.0.0' });
+  applyToolPolicy(server, store);
   registerAdminReadTools(server, store);
   registerAdminCustomerMarketingReadTools(server, store);
   registerAdminWriteTools(server, store);
