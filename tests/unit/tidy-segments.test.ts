@@ -30,7 +30,7 @@ describe('dropStrayPointer: an unrelated plans / terms sentence is replaced by a
   const PLANS = 'See the Plans page for the details.';
   const TERMS = 'شوف التفاصيل في صفحة الشروط والسياسات.';
   const NOTE_EN = 'I could not confirm one figure, so I left it out.';
-  const NOTE_AR = 'مقدرتش أتأكد من رقم واحد، فشلته من الرد.';
+  const NOTE_AR = 'مقدرتش أتأكد من رقم واحد، فشيلته من الرد.';
   it('names the removed figure instead of deleting the pointer (the answer must not look complete)', () => {
     const out = dropStrayPointer(
       [{ kind: 'text', text: `${PLANS} Order ORD-1 is Confirmed.` }],

@@ -40,7 +40,7 @@ const POINTERS: Array<{ sentence: string; lang: 'ar' | 'en' }> = [
   { sentence: 'See the Terms and Policies page for the details.', lang: 'en' },
 ];
 const UNCONFIRMED = {
-  ar: 'مقدرتش أتأكد من رقم واحد، فشلته من الرد.',
+  ar: 'مقدرتش أتأكد من رقم واحد، فشيلته من الرد.',
   en: 'I could not confirm one figure, so I left it out.',
 } as const;
 
