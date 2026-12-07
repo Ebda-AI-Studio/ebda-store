@@ -104,6 +104,10 @@ export interface AdminActivationRequest extends PublicActivationRequest {
   storeSlug: string;
   kind: 'payments' | 'shipping';
   lastTest: LastTest | null;
+  /** An admin turned this provider off for the store and has not lifted it: the screen offers Unblock, not Activate. */
+  blocked: boolean;
+  /** The provider is switched ON for checkout right now (read from the store's own row), whatever the request or block says. */
+  providerOn: boolean;
 }
 
 type RequestRow = Prisma.ProviderActivationRequestGetPayload<object>;
@@ -328,6 +332,11 @@ export async function listAllRequests(
     const found = await prisma.providerActivationRequest.findMany({
       where: { storeId, ...(status ? { status } : {}) },
     });
+    const blockedAt = await blockedProviders(storeId);
+    const where = {
+      storeName: stores.get(storeId)?.name ?? storeId,
+      storeSlug: stores.get(storeId)?.slug ?? '',
+    };
     const out: AdminActivationRequest[] = [];
     for (const r of found) {
       const entry = getProviderEntry(r.provider);
@@ -336,11 +345,35 @@ export async function listAllRequests(
       out.push({
         ...toPublic(r),
         storeId,
-        storeName: stores.get(storeId)?.name ?? storeId,
-        storeSlug: stores.get(storeId)?.slug ?? '',
+        ...where,
         kind: entry.kind,
         lastTest: conn ? lastTestOf(conn) : null,
+        blocked: blockedAt.has(r.provider),
+        providerOn: conn ? rowEnabled(conn) : false,
       });
+    }
+    // A blocked provider with no request row of its own (a verified one never has one) still gets a line, so the block
+    // can be lifted from the screen.
+    if (!status || status === 'rejected') {
+      for (const [provider, at] of blockedAt) {
+        const entry = getProviderEntry(provider);
+        if (!entry || entry.manual || found.some(r => r.provider === provider)) continue;
+        const conn = await loadConnection(storeId, provider, entry.kind);
+        out.push({
+          id: `blocked:${provider}`,
+          provider,
+          status: 'rejected',
+          note: null,
+          requestedAt: at.toISOString(),
+          decidedAt: at.toISOString(),
+          storeId,
+          ...where,
+          kind: entry.kind,
+          lastTest: conn ? lastTestOf(conn) : null,
+          blocked: true,
+          providerOn: conn ? rowEnabled(conn) : false,
+        });
+      }
     }
     return out;
   };
@@ -429,6 +462,9 @@ export async function activateForStore(
   provider: string,
   actor: ActivationActor
 ): Promise<PublicActivationRequest> {
+  activatableEntry(provider);
+  // A blocked provider is unblocked first (its own button); never a 404/409 about a request that no longer exists.
+  await assertNotBlocked(storeId, provider);
   const entry = requestableEntry(provider);
   let testedMode = 'sandbox';
   const updated = await withStore(storeId, async () => {
@@ -531,28 +567,47 @@ function readLedger(where: Prisma.ProviderVerificationEventWhereInput, take: num
     where,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take,
-    select: { op: true },
+    select: { op: true, provider: true, createdAt: true },
   });
 }
 
 /**
- * "Blocked by admin": a super-admin deactivate sticks. The flag IS the newest ledger row of this store + provider
- * (`activation.deactivated` until a later activated_admin / unblocked row), so it needs no schema change and cannot
- * be edited (the ledger is append-only on Postgres and D1).
+ * "Blocked by admin": a super-admin deactivate sticks. The flag IS the newest ledger row of this store + provider among
+ * the ADMIN decisions (`activation.deactivated` until a later activated_admin / unblocked row), so it needs no schema
+ * change and cannot be edited (the ledger is append-only on Postgres and D1). A merchant's own `activated_self` row never
+ * lifts a block: it is not an admin decision, so it is not read here (a self-activation that raced a deactivation cannot
+ * hide it). An unreadable ledger is a refusal (503), never a pass.
  */
+const BLOCK_DECISION_OPS = ['activated_admin', 'deactivated', 'unblocked'].map(
+  a => `${ACTIVATION_LEDGER_PREFIX}${a}`
+);
+/** The store's providers an admin turned off and has not lifted (provider -> when), from the same admin-decision rows. */
+async function blockedProviders(storeId: string): Promise<Map<string, Date>> {
+  const rows = await readLedger({ sourceStoreId: storeId, op: { in: BLOCK_DECISION_OPS } }, 500);
+  const newest = new Map<string, { op: string; at: Date }>();
+  for (const r of rows)
+    if (!newest.has(r.provider)) newest.set(r.provider, { op: r.op, at: r.createdAt });
+  const out = new Map<string, Date>();
+  for (const [provider, v] of newest) {
+    if (v.op === `${ACTIVATION_LEDGER_PREFIX}deactivated`) out.set(provider, v.at);
+  }
+  return out;
+}
 async function assertNotBlocked(storeId: string, provider: string): Promise<void> {
-  const [last] = await readLedger(
-    {
-      provider,
-      sourceStoreId: storeId,
-      op: {
-        in: ['activated_self', 'activated_admin', 'deactivated', 'unblocked'].map(
-          a => `${ACTIVATION_LEDGER_PREFIX}${a}`
-        ),
-      },
-    },
-    1
-  );
+  let last: { op: string } | undefined;
+  try {
+    [last] = await readLedger(
+      { provider, sourceStoreId: storeId, op: { in: BLOCK_DECISION_OPS } },
+      1
+    );
+  } catch (err) {
+    logger.error({ err, storeId, provider }, '[ACTIVATION] ledger unreadable: refusing to turn on');
+    throw new AppError(
+      503,
+      'PROVIDER_STATE_UNAVAILABLE',
+      'Try again shortly; the provider was not turned on'
+    );
+  }
   if (last?.op === `${ACTIVATION_LEDGER_PREFIX}deactivated`) {
     throw new AppError(
       409,
@@ -560,6 +615,92 @@ async function assertNotBlocked(storeId: string, provider: string): Promise<void
       `${provider} was turned off for this store by the Ebda Store team. Contact support to have it unblocked.`
     );
   }
+}
+
+/**
+ * The rule at the OFF -> ON write itself: a provider the Ebda Store team turned off stays off until an admin unblocks or
+ * activates it, whoever calls the writer (settings routes, the assistant, the confirm step). Manual providers (COD,
+ * InstaPay, manual delivery) and turning OFF never read the ledger. The caller passes its own write and a forced-off
+ * write: check, write ON, check again, and if a block landed in between switch it off and refuse. Both sides write
+ * before they re-read (deactivate: block row, then re-read the provider), so one of the two always sees the other and no
+ * lock is needed (an in-memory lock would not span Workers isolates).
+ */
+export async function enableWithBlockCheck<T>(
+  storeId: string,
+  provider: string,
+  write: () => Promise<T>,
+  switchOff: () => Promise<unknown>
+): Promise<T> {
+  const entry = getProviderEntry(provider);
+  if (!entry || entry.manual) return write();
+  await assertNotBlocked(storeId, provider);
+  const out = await write();
+  try {
+    await assertNotBlocked(storeId, provider);
+  } catch (err) {
+    await switchOffOrPage(storeId, provider, switchOff);
+    throw err;
+  }
+  return out;
+}
+
+/**
+ * The one way a provider is forced off after a refused or failed enable (and by the admin turn-off): the off write is tried twice,
+ * and when both fail ops is paged (P1) because the provider may still be ON. Returns whether it is off now.
+ */
+async function switchOffOrPage(
+  storeId: string,
+  provider: string,
+  switchOff: () => Promise<unknown>,
+  storeName: string = storeId
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await switchOff();
+      return true;
+    } catch (err) {
+      logger.error({ err, storeId, provider, attempt }, '[ACTIVATION] could not switch off');
+    }
+  }
+  await sendAlert({
+    level: 'p1',
+    scope: 'store',
+    store: { id: storeId, name: storeName },
+    source: 'provider.activation.compensation_failed',
+    title: `Could not switch off ${provider}`,
+    body: `${storeName}: ${provider} may be ON when it should be off. Switch it off for this store.`,
+    context: { provider, storeId },
+  }).catch(() => undefined);
+  return false;
+}
+
+/** Refuse before any write when the provider is blocked (a create-enabled path). Manual providers pass. */
+export async function assertProviderMayTurnOn(storeId: string, provider: string): Promise<void> {
+  const entry = getProviderEntry(provider);
+  if (!entry || entry.manual) return;
+  await assertNotBlocked(storeId, provider);
+}
+
+/** Force a provider OFF for checkout: no merge, no gate, no compare-and-swap, so it cannot lose a race with a save. */
+async function forceProviderOff(
+  storeId: string,
+  provider: string,
+  kind: 'payments' | 'shipping',
+  userId: string
+): Promise<void> {
+  await withStore(storeId, async () => {
+    if (kind === 'payments') {
+      await (
+        await storeWriter(storeId)
+      ).paymentConfig.updateMany({
+        where: { storeId, provider },
+        data: { isEnabled: false, updatedBy: userId },
+      });
+    } else {
+      await shippingCarrierService.forceCarrierOff(storeId, provider as never);
+    }
+  });
+  clearProviderCaches(storeId);
 }
 
 /** Switch the provider on/off FOR CHECKOUT. Enabling goes through the exact gate of the settings routes. */
@@ -570,23 +711,34 @@ async function setProviderEnabled(
   enabled: boolean,
   actor: ActivationActor
 ): Promise<void> {
-  await withStore(storeId, async () => {
-    if (kind === 'payments') {
-      const row = await (
-        await storeDb(storeId)
-      ).paymentConfig.findFirst({ where: { provider, storeId } });
-      if (!row) throw new AppError(404, 'NOT_FOUND', 'The store has not saved credentials');
-      if (enabled) assertEnableAllowed(row as unknown as ConnectableRow);
-      await (
-        await storeWriter(storeId)
-      ).paymentConfig.update({
-        where: { id: row.id, storeId },
-        data: { isEnabled: enabled, updatedBy: actor.userId },
-      });
-    } else {
-      await shippingCarrierService.upsertCarrierConfig(storeId, provider as never, { enabled });
-    }
-  });
+  // Turning OFF never reads the ledger and never goes through a merge-save.
+  if (!enabled) return forceProviderOff(storeId, provider, kind, actor.userId);
+  await enableWithBlockCheck(
+    storeId,
+    provider,
+    () =>
+      withStore(storeId, async () => {
+        if (kind === 'payments') {
+          const row = await (
+            await storeDb(storeId)
+          ).paymentConfig.findFirst({ where: { provider, storeId } });
+          if (!row) throw new AppError(404, 'NOT_FOUND', 'The store has not saved credentials');
+          assertEnableAllowed(row as unknown as ConnectableRow);
+          await (
+            await storeWriter(storeId)
+          ).paymentConfig.update({
+            where: { id: row.id, storeId },
+            data: { isEnabled: true, updatedBy: actor.userId },
+          });
+        } else {
+          // the carrier writer is itself guarded; this outer guard covers the payments branch and keeps one rule here
+          await shippingCarrierService.upsertCarrierConfig(storeId, provider as never, {
+            enabled: true,
+          });
+        }
+      }),
+    () => forceProviderOff(storeId, provider, kind, actor.userId)
+  );
   clearProviderCaches(storeId);
 }
 
@@ -769,8 +921,9 @@ export async function confirmSelfActivation(
       let enabled = false;
       let requestId: string | null = null;
       try {
-        await setProviderEnabled(storeId, provider, entry.kind, true, actor);
+        // marked BEFORE the call: whatever the enable did before it threw, the catch below forces the provider off
         enabled = true;
+        await setProviderEnabled(storeId, provider, entry.kind, true, actor);
         requestId = await withStore(storeId, async () => {
           const open = await findOpenRequest(storeId, provider);
           const data = {
@@ -790,6 +943,9 @@ export async function confirmSelfActivation(
           });
           return row.id;
         });
+        // A block that landed since the enable: refuse here, so the catch below switches it off and fails the request
+        // (this append never reads like a decision that overrides the block: `activated_self` lifts nothing).
+        await assertNotBlocked(storeId, provider);
         await appendActivationLedger({
           storeId,
           provider,
@@ -797,6 +953,9 @@ export async function confirmSelfActivation(
           mode: last.mode,
           ref: requestId,
         });
+        // One more look after the row is written: if the Ebda team blocked it meanwhile the provider ends off, so say so
+        // (409) instead of answering "activated". The catch below keeps it off and closes the request.
+        await assertNotBlocked(storeId, provider);
       } catch (err) {
         // The request must not stay `activated` without its ledger row: mark it failed (status `rejected` + note,
         // the table's check constraint has no `failed`), whatever step threw.
@@ -813,15 +972,14 @@ export async function confirmSelfActivation(
           );
         }
         if (enabled) {
-          try {
-            await setProviderEnabled(storeId, provider, entry.kind, false, actor);
-          } catch (undoErr) {
-            compensationFailed = true;
-            logger.error(
-              { undoErr, storeId, provider },
-              '[ACTIVATION] could not switch off after a failed ledger write'
-            );
-          }
+          // the off write is unconditional and never reads the ledger; the shared helper tries it twice and pages ops
+          const off = await switchOffOrPage(
+            storeId,
+            provider,
+            () => setProviderEnabled(storeId, provider, entry.kind, false, actor),
+            store.name
+          );
+          if (!off) compensationFailed = true;
         }
         throw err;
       }
@@ -894,7 +1052,21 @@ export async function deactivateForStore(
     mode: conn ? (lastTestOf(conn)?.mode ?? 'sandbox') : 'sandbox',
     ref: null,
   });
-  if (wasEnabled) await setProviderEnabled(storeId, provider, entry.kind, false, actor);
+  // Re-read AFTER the block row: a confirm that enabled in between is seen here and switched off (a confirm that enables
+  // later meets the block in its own re-check). The earlier read only decides whether there was anything to deactivate.
+  const after = await withStore(storeId, () => loadConnection(storeId, provider, entry.kind));
+  if (wasEnabled || (after !== null && rowEnabled(after))) {
+    const off = await switchOffOrPage(storeId, provider, () =>
+      setProviderEnabled(storeId, provider, entry.kind, false, actor)
+    );
+    if (!off) {
+      throw new AppError(
+        503,
+        'PROVIDER_STILL_ON',
+        `The block was recorded, but ${provider} could not be switched off. Ops was paged. Press Turn off again.`
+      );
+    }
+  }
   await auditLog({
     action: 'provider_activation.deactivated',
     storeId,

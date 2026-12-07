@@ -42,6 +42,7 @@ export default defineConfig(async () => {
         '@ebda/shared/observe': here('../../packages/shared/src/observe-kit.ts'),
         '@ebda/shared/wa-v1': here('../../packages/shared/src/foundation/contracts/wa-v1.ts'),
         '@ebda/shared/request-guard': here('../../packages/shared/src/foundation/request-guard.ts'),
+        '@ebda/shared/search-franco': here('../../packages/shared/src/search/franco-query.ts'),
         '@ebda/shared/web-search': here('../../packages/shared/src/web-search-kit.ts'),
         '@ebda/shared': here('../../packages/shared/src/index.ts'),
         // storefront-first-party-session.test.ts runs the storefront's /api/v1 proxy route handler on workerd ('@/' = apps/web/src)

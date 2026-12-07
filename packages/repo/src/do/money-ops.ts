@@ -1226,6 +1226,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       withSku: typeof o.withSku === 'boolean' ? o.withSku : undefined,
       order:
         o.order === 'featured' ? 'featured' : o.order === 'similarity' ? 'similarity' : undefined,
+      franco: typeof o.franco === 'boolean' ? o.franco : undefined,
     });
   },
   /** Registered-customer and guest-order matching for the admin palette and customer typeahead (Ruling CF-R6A-1). A read. */
