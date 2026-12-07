@@ -17,6 +17,7 @@ export interface EdgeCall {
   body: unknown;
 }
 
+// pq-allow(unused-export): imported by both screen tests
 export function installEdge(handlers: Handler[]) {
   const calls: EdgeCall[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -52,6 +53,7 @@ export function installEdge(handlers: Handler[]) {
   return { calls, fetchMock };
 }
 
+// pq-allow(unused-export): imported by ShopifyImportPanel.test.tsx
 export const previewFixture = (over: Partial<Preview> = {}): Preview => ({
   shopId: '1001',
   shopName: 'Sample Shop',
