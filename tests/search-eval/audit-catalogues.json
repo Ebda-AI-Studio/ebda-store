@@ -1,0 +1,203 @@
+{
+  "note": "Public storefront catalogue of the two audited QA stores (Amelia Aurum jewellery, demo fashion), read 2026-12-07 through GET /public/products. Names and descriptions only.",
+  "jewellery": [
+    {
+      "key": "ring-gold",
+      "name": "21k gold ring — QA test",
+      "nameAr": "خاتم ذهب عيار 21 — اختبار / 21k gold ring — QA test",
+      "description": null,
+      "descriptionAr": null
+    },
+    {
+      "key": "qa-test",
+      "name": "QA Test Product",
+      "nameAr": "QA منتج اختبار",
+      "description": null,
+      "descriptionAr": null
+    },
+    {
+      "key": "ring-tide",
+      "name": "Low Tide Ring",
+      "nameAr": "خاتم الجَزر",
+      "description": "A slim band that sits close, like the sea pulling back.",
+      "descriptionAr": "خاتم رفيع قريب من الإيد، زي البحر وهو بيرجع."
+    },
+    {
+      "key": "brac-calm",
+      "name": "Calm Rings Bracelet",
+      "nameAr": "إسورة الحلقات الهادية",
+      "description": null,
+      "descriptionAr": null
+    },
+    {
+      "key": "brac-shore",
+      "name": "Shore Bracelet",
+      "nameAr": "إسورة الشط",
+      "description": null,
+      "descriptionAr": null
+    },
+    {
+      "key": "ear-swim",
+      "name": "Night Swim Earrings",
+      "nameAr": "حلق سباحة الليل",
+      "description": null,
+      "descriptionAr": null
+    },
+    {
+      "key": "ear-current",
+      "name": "Current Earrings",
+      "nameAr": "حلق التيار",
+      "description": null,
+      "descriptionAr": null
+    },
+    {
+      "key": "ear-echo",
+      "name": "Echo Earrings",
+      "nameAr": "حلق الصدى",
+      "description": null,
+      "descriptionAr": null
+    },
+    {
+      "key": "chain-52",
+      "name": "Fifty-Two Chain",
+      "nameAr": "سلسلة اتنين وخمسين",
+      "description": null,
+      "descriptionAr": null
+    },
+    {
+      "key": "neck-deep",
+      "name": "Deep Water Necklace",
+      "nameAr": "قلادة المية العميقة",
+      "description": null,
+      "descriptionAr": null
+    },
+    {
+      "key": "ring-signet",
+      "name": "Signal Signet Ring",
+      "nameAr": "خاتم الإشارة",
+      "description": null,
+      "descriptionAr": null
+    }
+  ],
+  "fashion": [
+    {
+      "key": "dress-pleated",
+      "name": "Pleated dress",
+      "nameAr": "فستان بليسيه",
+      "description": "Long plum dress in fine knife pleats.",
+      "descriptionAr": "فستان طويل بلون البرقوق ببليسيه رفيع."
+    },
+    {
+      "key": "kaftan-wedding",
+      "name": "Wedding guest kaftan",
+      "nameAr": "قفطان فرح",
+      "description": "Dusty rose chiffon kaftan with a champagne trim, for a wedding night.",
+      "descriptionAr": "قفطان شيفون وردي هادي بشريط شامبين، لليلة الفرح."
+    },
+    {
+      "key": "dress-beaded",
+      "name": "Beaded evening dress in champagne, long sleeves, fully lined",
+      "nameAr": "فستان سهرة مطرز بالخرز",
+      "description": "Champagne dress with glass bead embroidery on the sleeves. The long English name is part of the demo.",
+      "descriptionAr": "فستان شامبين بتطريز خرز على الأكمام."
+    },
+    {
+      "key": "dress-tulle",
+      "name": "Tulle engagement dress",
+      "nameAr": "فستان خطوبة تول",
+      "description": "Blush tulle in soft layers, lined, with long sleeves.",
+      "descriptionAr": "تول بينك فاتح طبقات ناعمة، مبطن، بأكمام طويلة."
+    },
+    {
+      "key": "dress-midi",
+      "name": "Satin midi dress",
+      "nameAr": "فستان ستان ميدي",
+      "description": "Deep teal satin midi dress with long sleeves and covered buttons.",
+      "descriptionAr": "فستان ستان ميدي تركواز غامق بأكمام طويلة وزراير متغلفة."
+    },
+    {
+      "key": "scarf-cotton",
+      "name": "Cotton scarf set (3 pieces)",
+      "nameAr": "طقم طرح قطن (3 قطع)",
+      "description": "Three cotton jersey scarves: black, ivory and tobacco brown.",
+      "descriptionAr": "تلات طرح قطن جيرسيه: أسود وأوف وايت وبني."
+    },
+    {
+      "key": "shawl-silk",
+      "name": "Silk shawl",
+      "nameAr": "شال حرير",
+      "description": "Champagne silk shawl with a hand-rolled hem.",
+      "descriptionAr": "شال حرير شامبين بحاشية ملفوفة باليد."
+    },
+    {
+      "key": "kaftan-velvet",
+      "name": "Velvet kaftan",
+      "nameAr": "قفطان قطيفة",
+      "description": "Deep oxblood velvet kaftan for winter evenings.",
+      "descriptionAr": "قفطان قطيفة نبيتي غامق لسهرات الشتا."
+    },
+    {
+      "key": "kaftan-linen",
+      "name": "Linen kaftan",
+      "nameAr": "قفطان كتان",
+      "description": "Teal linen kaftan with side slits and wooden buttons.",
+      "descriptionAr": "قفطان كتان تركواز بفتحات جانبية وزراير خشب."
+    },
+    {
+      "key": "abaya-open",
+      "name": "Open-front abaya",
+      "nameAr": "عباية مفتوحة",
+      "description": "An open abaya to wear over a dress, with a fine piping along the front.",
+      "descriptionAr": "عباية مفتوحة تتلبس فوق فستان، بكردون رفيع على الطرف."
+    },
+    {
+      "key": "abaya-black",
+      "name": "Classic black abaya",
+      "nameAr": "عباية سوداء كلاسيك",
+      "description": "The everyday black abaya, cut straight, with a hidden button placket.",
+      "descriptionAr": "العباية السودا اللي بتلبسيها كل يوم، قصة مستقيمة وزراير مخفية."
+    },
+    {
+      "key": "abaya-gold",
+      "name": "Black abaya, gold hand embroidery and belt",
+      "nameAr": "عباية سوداء مطرزة يدويًا بخيط ذهبي مع حزام جلد طبيعي وأكمام واسعة للسهرات",
+      "description": "Black abaya with gold thread embroidery down the front and a natural leather belt. The long name is part of the demo.",
+      "descriptionAr": "عباية سودا بتطريز بخيط دهبي على الصدر وحزام جلد طبيعي. الاسم الطويل جزء من التجربة."
+    },
+    {
+      "key": "gown-satin",
+      "name": "Satin evening gown",
+      "nameAr": "فستان سهرة ستان",
+      "description": "Dusty rose satin gown with long sleeves. Out of stock now: order it and we ship it as soon as the next run is ready.",
+      "descriptionAr": "فستان ستان وردي هادي بأكمام طويلة. خلصان دلوقتي: ينفع يتطلب ونشحنه أول ما الدفعة الجاية تجهز."
+    },
+    {
+      "key": "scarf-chiffon",
+      "name": "Chiffon scarf",
+      "nameAr": "طرحة شيفون",
+      "description": "A soft chiffon scarf, 180 by 70 cm, in seven colours.",
+      "descriptionAr": "طرحة شيفون ناعمة، 180 في 70 سم، بسبع ألوان."
+    },
+    {
+      "key": "abaya-crepe",
+      "name": "Crepe abaya",
+      "nameAr": "عباية كريب",
+      "description": "A flowing black crepe abaya that does not crease. Last pieces of the season.",
+      "descriptionAr": "عباية كريب سودا بتنزل حلو ومبتتكرمشش. آخر قطع من الموسم."
+    },
+    {
+      "key": "kaftan-emb",
+      "name": "Embroidered kaftan",
+      "nameAr": "قفطان مطرز",
+      "description": "Ivory kaftan with oxblood hand embroidery around the neck. Made to order: each one is embroidered after you order it.",
+      "descriptionAr": "قفطان أوف وايت بتطريز يدوي نبيتي حوالين الرقبة. بيتعمل مخصوص: كل قطعة بتتطرز بعد ما تطلبيها."
+    },
+    {
+      "key": "abaya-linen",
+      "name": "Linen abaya",
+      "nameAr": "عباية كتان",
+      "description": "A loose abaya in Egyptian linen with wide sleeves. Light for the Cairo summer, made in our workshop in Heliopolis.",
+      "descriptionAr": "عباية واسعة من الكتان المصري بأكمام عريضة. خفيفة لصيف القاهرة، ومتفصلة في ورشتنا في مصر الجديدة."
+    }
+  ]
+}

@@ -94,13 +94,27 @@ export async function startEmbedProxy(maxBatch: number): Promise<EmbedProxy> {
     async embed(texts) {
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += maxBatch) {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', [EVAL_SECRET_HEADER]: secret },
-          body: JSON.stringify({ text: texts.slice(i, i + maxBatch) }),
-        });
-        if (!res.ok) throw new Error(`embed proxy HTTP ${res.status}`);
-        out.push(...((await res.json()) as { data: number[][] }).data);
+        // a transient 5xx from the remote model is asked again (3 tries); a 4xx is the caller's mistake and stops at once
+        for (let attempt = 1; ; attempt++) {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', [EVAL_SECRET_HEADER]: secret },
+            body: JSON.stringify({ text: texts.slice(i, i + maxBatch) }),
+          });
+          if (res.ok) {
+            out.push(...((await res.json()) as { data: number[][] }).data);
+            break;
+          }
+          // wrangler's dev error page is HTML: keep the words of the failure, not the markup and styles
+          const text = (await res.text())
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (res.status < 500 || attempt >= 3)
+            throw new Error(`embed proxy HTTP ${res.status}: ${text.slice(0, 400)}`);
+          await new Promise(r => setTimeout(r, 1500 * attempt));
+        }
       }
       return out;
     },

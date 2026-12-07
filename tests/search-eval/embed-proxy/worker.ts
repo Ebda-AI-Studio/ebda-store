@@ -51,6 +51,13 @@ export default {
       text.some(t => typeof t !== 'string')
     )
       return new Response('text must be 1-100 strings', { status: 400 });
-    return Response.json(await env.AI.run('@cf/baai/bge-m3', { text: text as string[] }));
+    try {
+      return Response.json(await env.AI.run('@cf/baai/bge-m3', { text: text as string[] }));
+    } catch (e) {
+      // a readable reason instead of wrangler's HTML error page (the harness prints it)
+      return new Response(`AI.run failed: ${e instanceof Error ? e.message : String(e)}`, {
+        status: 502,
+      });
+    }
   },
 };
