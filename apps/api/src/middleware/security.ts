@@ -1831,10 +1831,7 @@ export const paymentLimiter = plannedRateLimit('payment', {
  * changes nothing and the order id is an unguessable UUID, so this is generous for a person (page loads + a 2 s poll for up
  * to a minute) and a hard stop for a script. The writes keep `paymentLimiter`.
  */
-export function createInstapayReadLimiter(opts?: {
-  skip?: (req: Request) => boolean;
-  max?: number;
-}) {
+function createInstapayReadLimiter(opts?: { skip?: (req: Request) => boolean; max?: number }) {
   return plannedRateLimit('instapay-read', {
     windowMs: 60 * 1000,
     max: opts?.max ?? 120,
