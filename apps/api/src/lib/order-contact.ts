@@ -3,7 +3,7 @@
  * customer row (`customerId` null), so the address typed at checkout, snapshotted in `shippingAddress.email`, is the only copy.
  * One reader for every order fan-out (status changes, created, refunded) so a guest is never silently dropped.
  */
-export interface OrderContact {
+interface OrderContact {
   email: string;
   name: string;
 }
