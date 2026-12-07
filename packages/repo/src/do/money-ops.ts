@@ -1184,7 +1184,12 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       storeId,
       orderId: id(a.orderId, 'orderId'),
       refundRef: id(a.refundRef, 'refundRef'),
-      amount: a.amount === 'remaining' ? 'remaining' : typeof a.amount === 'number' ? a.amount : 0,
+      amount:
+        a.amount === 'remaining' || a.amount === 'refunded'
+          ? a.amount
+          : typeof a.amount === 'number'
+            ? a.amount
+            : 0,
       reason: typeof a.reason === 'string' ? a.reason : null,
       now: Date.now(),
       onRefundWithoutDocument: x => (refundWithoutDocument = x),

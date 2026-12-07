@@ -729,7 +729,7 @@ describe('order-refunded-fanout on a DO store', () => {
     h.doDb.order.findUnique.mockResolvedValue(row);
     await handleOrderRefunded('o1', DO_STORE, true, true, step);
     expect(h.money.fiscalRefund).toHaveBeenCalledWith(
-      expect.objectContaining({ orderId: 'o1', refundRef: 'order:o1:full', amount: 'remaining' })
+      expect.objectContaining({ orderId: 'o1', refundRef: 'order:o1:full', amount: 'refunded' })
     );
     expect(h.money.refundNotifyClaim).toHaveBeenCalledWith({ orderId: 'o1' });
     expect(h.sendRefunded).toHaveBeenCalledTimes(1);

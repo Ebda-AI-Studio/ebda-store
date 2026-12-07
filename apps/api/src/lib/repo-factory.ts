@@ -911,7 +911,12 @@ export interface MoneyClient {
   goldRepriceProduct(a: { productId: string }, key?: string): Promise<{ repriced: number }>;
   /** The credit note / refund receipt of a refund event, keyed per refund (Ruling CF-R2-1); `document` is null when nothing is left to credit. */
   fiscalRefund(
-    a: { orderId: string; refundRef: string; amount: number | 'remaining'; reason?: string | null },
+    a: {
+      orderId: string;
+      refundRef: string;
+      amount: number | 'remaining' | 'refunded';
+      reason?: string | null;
+    },
     key?: string
   ): Promise<{
     document: { number: string; docType: string } | null;

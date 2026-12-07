@@ -173,6 +173,8 @@ describe('cancel and credit notes', () => {
     const r = rig();
     const id = r.order({ trn: '123456789', paid: true });
     r.issue(id);
+    // the reversal always runs after the order's own status flip (cancelOrder / refundOrder): a cancelled order
+    r.raw.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").run(id);
     for (let i = 0; i < 2; i++)
       r.db.transactionSync(() =>
         settleFiscalOnReversal(r.db, { storeId: 's1', orderId: id, now: 3_000 })

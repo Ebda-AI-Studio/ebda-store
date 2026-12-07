@@ -9,6 +9,7 @@
 // section that throws (an unbalanced invoice, a refused order) rolls the bump back with the document: no gaps, no duplicates.
 import { MoneyError, type SyncSql } from './sync-sql';
 import { mulDivRound } from './tax';
+import { refundableBalance } from './refundable';
 
 export type SaleDocType = 'tax_invoice' | 'receipt';
 export type RefundDocType = 'credit_note' | 'refund_receipt';
@@ -652,7 +653,13 @@ export function issueRefundDocument(
     storeId: string;
     orderId: string;
     refundRef: string;
-    amount: number | 'remaining';
+    /**
+     * `refunded`: the order-aware whole-order amount. A cancelled / refunded order credits what is left of the sale
+     * (`remaining`, key `refundRef`). An order that still STANDS (a return of every line that kept the shipping, or any
+     * refund short of the full sale) credits only the money refunded so far and not yet credited, keyed
+     * `<refundRef>:upto:<refunded>`, so a later refund gets its own document and a replay gets none.
+     */
+    amount: number | 'remaining' | 'refunded';
     reason?: string | null;
     now: number;
     /** called when a COD order's pending sale document could not be issued at refund time */
@@ -660,9 +667,26 @@ export function issueRefundDocument(
   }
 ): { number: string; docType: RefundDocType } | null {
   const { storeId, orderId, now } = a;
+  let amountMode: number | 'remaining' = a.amount === 'refunded' ? 'remaining' : a.amount;
+  let refundRef = a.refundRef;
+  if (a.amount === 'refunded') {
+    const st = db.all('SELECT status FROM orders WHERE id = ? AND store_id = ?', [
+      orderId,
+      storeId,
+    ])[0];
+    if (st && st.status !== 'cancelled' && st.status !== 'refunded') {
+      const b = refundableBalance(db, storeId, orderId);
+      if (b.refunded < b.paid) {
+        // the order stands: credit only the refunded money (never the whole sale), one key per refunded total
+        if (b.refunded <= 0) return null;
+        amountMode = b.refunded;
+        refundRef = `${a.refundRef}:upto:${b.refunded}`;
+      }
+    }
+  }
   const dup = db.all(
     'SELECT number, doc_type FROM fiscal_documents WHERE store_id = ? AND refund_ref = ?',
-    [storeId, a.refundRef]
+    [storeId, refundRef]
   )[0];
   if (dup) return { number: dup.number as string, docType: dup.doc_type as RefundDocType };
   let sale = saleDoc(db, storeId, orderId);
@@ -691,7 +715,13 @@ export function issueRefundDocument(
   const creditedTotal = prior.reduce((n, d) => n + num(d.total_amount), 0);
   const creditedVat = prior.reduce((n, d) => n + num(d.vat_amount), 0);
   const remaining = Math.max(0, sale.total_amount - creditedTotal);
-  const requested = a.amount === 'remaining' ? remaining : Math.max(0, a.amount);
+  // a standing order's refunded total is cumulative: what earlier documents already credit is not credited twice
+  const requested =
+    amountMode === 'remaining'
+      ? remaining
+      : a.amount === 'refunded'
+        ? Math.max(0, amountMode - creditedTotal)
+        : Math.max(0, amountMode);
   const total = Math.min(requested, remaining);
   if (total <= 0) return null;
   const vat =
@@ -749,7 +779,7 @@ export function issueRefundDocument(
       sale.vat_rate_bps,
       sale.seller_trn,
       JSON.stringify(payload),
-      a.refundRef,
+      refundRef,
       retainUntil(now),
       now,
     ]
@@ -794,7 +824,7 @@ export function settleFiscalOnReversal(
   issueRefundDocument(db, {
     ...a,
     refundRef: `order:${a.orderId}:full`,
-    amount: 'remaining',
+    amount: 'refunded',
     reason: typeof reason === 'string' ? reason : null,
   });
 }
