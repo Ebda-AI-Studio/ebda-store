@@ -42,12 +42,12 @@ const MEMBERSHIP_PAGES = 4;
 const IN_CHUNK = 80;
 const PUBLISH_PER_CALL = 400;
 
-export type PhaseCursor = { page: number; offset: number; fails: number; pauses: number };
+type PhaseCursor = { page: number; offset: number; fails: number; pauses: number };
 /** What one step cost the job: image bytes pulled, failed image copies, estimated calls (charged to the job's budgets). */
 export type Spent = { bytes: number; imageFails: number; reqs: number };
 /** What the job still has: the same budgets the products draw on. */
-export type PhaseBudget = { bytesLeft: number; imageFailsLeft: number };
-export type PhaseStep = (
+type PhaseBudget = { bytesLeft: number; imageFailsLeft: number };
+type PhaseStep = (
   | { kind: 'continue'; cursor: Partial<PhaseCursor>; pauseSec?: number }
   | { kind: 'next' }
 ) &
@@ -57,7 +57,7 @@ const NOTHING: Spent = { bytes: 0, imageFails: 0, reqs: 0 };
 const REQS_PER_MEMBERSHIP_PAGE = 5;
 const REQS_PER_IMAGE = 25;
 const REQS_PER_ENTITY = 20;
-export type PhaseJob = { id: string; sourceShopId: string; sourceUrl: string };
+type PhaseJob = { id: string; sourceShopId: string; sourceUrl: string };
 
 const isUnique = (err: unknown) =>
   (err as { code?: string }).code === 'P2002' || /UNIQUE/i.test(String((err as Error)?.message));
@@ -601,7 +601,7 @@ async function createdEntities(
   }>;
 }
 
-export interface PublishResult {
+interface PublishResult {
   published: number;
   remaining: number;
   /** Drafts left alone, each with the reason (a price of zero cannot be sold). */

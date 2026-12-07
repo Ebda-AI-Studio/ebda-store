@@ -7,7 +7,7 @@ import { htmlToText } from './html-text';
  * markup; unsupported structure becomes paragraphs. Lines starting "- " (how the flattener writes list items) become bullets.
  * Limits mirror the page routes' validator: paragraph 10,000 chars, bullet 2,000, at most 100 bullets and 200 blocks.
  */
-export type PageBlock = { type: 'paragraph'; text: string } | { type: 'bullets'; items: string[] };
+type PageBlock = { type: 'paragraph'; text: string } | { type: 'bullets'; items: string[] };
 
 const MAX_BLOCKS = 200;
 
