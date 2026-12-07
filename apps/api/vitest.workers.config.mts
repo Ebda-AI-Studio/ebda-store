@@ -230,6 +230,17 @@ export default defineConfig(async () => {
                       }
                       return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
                     }
+                    // A third made-up shop: 61 products without images, so one import needs more steps than one Workflow instance runs.
+                    if (u.hostname === 'big-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777003, name: 'Big Shop', currency: 'EGP', published_products_count: 61 });
+                      if (u.pathname === '/products.json') {
+                        const items = [];
+                        if (Number(u.searchParams.get('page')) === 1)
+                          for (let i = 0; i < 61; i++) items.push({ id: 6000 + i, title: 'Big Item ' + i, handle: 'big-item-' + i, body_html: '<p>x</p>', product_type: '', tags: [], options: [{ name: 'Title', position: 1, values: ['Default Title'] }], variants: [{ id: 60000 + i, option1: 'Default Title', sku: '', price: '10.00', compare_at_price: null, grams: 0, available: true }], images: [] });
+                        return Response.json({ products: items });
+                      }
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
                     if (u.hostname === 'cdn.flow-shop.test') {
                       const b = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
                       return new Response(b, { headers: { 'content-type': 'image/png' } });

@@ -271,4 +271,46 @@ describe.skipIf(e.E2E_DB === '1')('shopify import routes by role', () => {
       ((await job.json()) as { data: { itemCounts: Record<string, number> } }).data.itemCounts
     ).toMatchObject({ created: 1 });
   }, 90_000);
+
+  it('the REAL Workflow hands a long import over to fresh instances: 61 products, each created once, no claim left pending', async () => {
+    const made = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+      method: 'POST',
+      body: JSON.stringify({
+        ownerId: 'owner-shp-h',
+        name: 'Shp H',
+        slug: 'shp-shop-h',
+        operator: true,
+      }),
+    });
+    const hid = ((await made.json()) as { id: string }).id;
+    await authState('user:tv:owner-shp-h', [['set', 'user:tv:owner-shp-h', '0', {}]]);
+    const tok = await accessToken({ userId: 'owner-shp-h', jti: 'j-shp-h', storeId: hid });
+    const start = await call('POST', `/stores/${hid}/shopify-import`, tok, {
+      url: 'big-shop.test',
+      ownershipConfirmed: true,
+    });
+    expect(start.status).toBe(202);
+    const jobId = ((await start.json()) as { data: { jobId: string } }).data.jobId;
+    // A step takes 3 products and about 230 estimated calls; an instance hands over at 2,000, i.e. after about 9 steps (27 products).
+    // 61 products need 21 steps, so at least two hand-overs happen: each ends the instance and queues an event that the next
+    // instance picks up once the store's concurrency lease (limit 1) is free again.
+    let job: {
+      status: string;
+      cursor: { steps: number; n: number; reqs: number };
+      itemCounts: Record<string, number>;
+    } | null = null;
+    for (let i = 0; i < 170 && !['review', 'done', 'failed'].includes(job?.status ?? ''); i++) {
+      await new Promise(r => setTimeout(r, 1000));
+      const j = await call('GET', `/stores/${hid}/shopify-import/${jobId}`, tok);
+      job = ((await j.json()) as { data: NonNullable<typeof job> }).data;
+    }
+    expect(job?.status).toBe('review');
+    expect(job?.itemCounts).toMatchObject({ created: 61 });
+    // 21 steps over 61 products: more than one instance can run before it hands over, so the fresh instances did the rest
+    expect(job?.cursor.steps).toBeGreaterThanOrEqual(21);
+    expect(job?.cursor.n).toBe(61);
+    expect(job?.itemCounts.pending ?? 0).toBe(0);
+    // the calls the run reports are more than TWICE the 2,000 one instance may use, so at least three instances ran it
+    expect(job?.cursor.reqs).toBeGreaterThan(4000);
+  }, 200_000);
 });

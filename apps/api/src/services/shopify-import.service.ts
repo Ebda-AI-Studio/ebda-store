@@ -62,8 +62,12 @@ const JOB_BYTE_BUDGET = 1024 * 1024 * 1024;
 export const REQS_PER_CHUNK = 20;
 const REQS_PER_PRODUCT = 70;
 const REQS_PER_IMAGE = 25;
-/** One instance hands over after this many steps OR this many estimated subrequests, whichever comes first (both far inside 10,000). */
-export const HANDOVER = { chunks: 20, requests: 4000 };
+/**
+ * One instance hands over after this many steps OR this many estimated subrequests, whichever comes first. 2,000 leaves room for the
+ * worst step (3 products of 40 images, about 3,200) to run TWICE (a step is retried once) and still stay under 10,000; the
+ * estimate itself is checked against the counted subrequests on workerd (N3).
+ */
+export const HANDOVER = { chunks: 20, requests: 2000 };
 /** Invalid source rows written as skipped items per page: a hostile feed cannot fill the table. */
 const MAX_INVALID_ROWS_WRITTEN = 50;
 /** ... and in total for one job. */
@@ -87,8 +91,21 @@ type Cursor = {
   inv?: number;
   /** failed image copies so far: past MAX_IMAGE_FAILURES_PER_JOB the source's images are left alone */
   imgFails?: number;
+  /** steps this job has started, across every Workflow instance: the whole-run limit survives a hand-over */
+  steps?: number;
 };
-const START_CURSOR: Cursor = { page: 1, offset: 0, fails: 0, pauses: 0, n: 0, bytes: 0, reqs: 0 };
+const START_CURSOR: Cursor = {
+  page: 1,
+  offset: 0,
+  fails: 0,
+  pauses: 0,
+  n: 0,
+  bytes: 0,
+  reqs: 0,
+  steps: 0,
+};
+/** Steps one job may take in total (5,000 products at 3 per step, plus pauses and page turns), then it fails with RUN_CAP. */
+const MAX_STEPS = 2200;
 
 const FAILURE_STATUS: Record<ShopifyFailureCode, number> = {
   INVALID_URL: 400,
@@ -443,7 +460,7 @@ async function recount(storeId: string, jobId: string, discovered: number) {
 export async function runImportChunk(
   storeId: string,
   jobId: string,
-  opts: { stepBudgetMs?: number } = {}
+  opts: { stepBudgetMs?: number; maxSteps?: number } = {}
 ): Promise<ChunkResult> {
   const t0 = Date.now();
   const w = await storeWriter(storeId);
@@ -465,6 +482,13 @@ export async function runImportChunk(
   const cursor = { ...START_CURSOR, ...((job.cursor ?? {}) as Partial<Cursor>) };
   const counts = (job.counts ?? {}) as { discovered?: number };
   const discovered = counts.discovered ?? 0;
+
+  // The whole-run step limit lives on the job row, so a hand-over to a fresh Workflow instance does not reset it.
+  cursor.steps = (cursor.steps ?? 0) + 1;
+  if (cursor.steps > (opts.maxSteps ?? MAX_STEPS)) {
+    await failJob(storeId, jobId, 'RUN_CAP');
+    return { done: true };
+  }
 
   if (cursor.page > MAX_PAGES) return finish(storeId, jobId, discovered, 'review');
 
@@ -565,6 +589,8 @@ async function finish(
   status: 'review' | 'done',
   errorCode?: string
 ): Promise<ChunkResult> {
+  // A normal end leaves no pending claim (and no orphan draft or file) behind either: settled first, so the counts below are final.
+  await settleJobClaims(storeId, jobId);
   const total = await recount(storeId, jobId, discovered);
   await (
     await storeWriter(storeId)
@@ -756,7 +782,7 @@ function untouchedWhere(
   return {
     id,
     storeId,
-    status: 'draft',
+    status: 'draft' as const,
     deletedAt: null,
     // stamped: exactly the stamped updatedAt. Unstamped: within a short DATABASE-clock window of createdAt (the create itself moves
     // updatedAt a few ms after createdAt, measured 6 ms on workerd; stock and children are guarded below, not by this)
@@ -974,12 +1000,18 @@ async function importOneProduct(
   // end (the job runs one step at a time per store): settle it (remove what is untouched, keep what changed) and go on.
   if (own && own.status !== 'pending') return out;
   if (own) {
-    if ((await settleClaim(storeId, own)) === 'kept') return out; // changed since: the merchant's, kept and reported
+    if ((await settleClaim(storeId, own)) === 'kept') return { ...out, attempted: true }; // changed since: the merchant's, kept and reported
     await updateClaim(storeId, job.id, raw.id, { status: 'pending', reasonCode: null, flags: [] });
   } else if (await alreadyImported(storeId, job.sourceShopId, raw.id, job.id)) {
     await writeItem(storeId, job, { ...base, status: 'skipped', reasonCode: 'ALREADY_IMPORTED' });
     return out;
   }
+
+  // The per-import cap counts every NEW source product this job looks at, whatever becomes of it (created, failed or skipped by the
+  // mapper): a feed of unusable products cannot make the run write rows forever. Only products already imported (skipped above)
+  // are free. Past the cap the run ends here.
+  if (!budget.allowNew && !own) return { ...out, stop: 'PRODUCT_CAP' };
+  out.attempted = true;
 
   const src = await db.shopifyImportJob.findFirst({
     where: { id: job.id, storeId },
@@ -998,9 +1030,6 @@ async function importOneProduct(
   }
   const p = mapped.product;
   const flags = new Set<string>(p.flags);
-
-  // A NEW product past the per-import cap ends the run here (one that was already imported was skipped above and cost nothing).
-  if (!budget.allowNew && !own) return { ...out, stop: 'PRODUCT_CAP' };
 
   // The plan, and the job's byte budget, are checked BEFORE any image is copied: the run stops at the first product that does
   // not fit, and nothing is downloaded for it.
@@ -1039,13 +1068,12 @@ async function importOneProduct(
         }),
       });
     } catch (err) {
-      if (isUnique(err)) return out; // another delivery of this step claimed it first
+      if (isUnique(err)) return { ...out, attempted: false }; // another delivery of this step claimed it first (it counts it)
       throw err;
     }
   } else {
     await updateClaim(storeId, job.id, raw.id, { r2Keys: [], entityId: productId });
   }
-  out.attempted = true;
 
   // Images are copied BEFORE the product exists; each key is written to the claim AS IT IS COPIED, so a crash cannot orphan it.
   const copied = new Map<string, { url: string; key: string }>();

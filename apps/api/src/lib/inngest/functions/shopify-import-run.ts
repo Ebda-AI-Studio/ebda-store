@@ -13,7 +13,6 @@ import { failJob, HANDOVER, runImportChunk } from '../../../services/shopify-imp
  *  - A failed job is never left orphaned: `onFailure` marks it failed, and the read-side sweep catches anything that dies
  *    without even that. Products land as drafts only; nothing here publishes.
  */
-const MAX_CHUNKS = 1100; // 5,000 products at 5 per chunk, plus pauses and page turns
 
 export const shopifyImportRun: JobDef = inngest.createFunction(
   {
@@ -35,7 +34,9 @@ export const shopifyImportRun: JobDef = inngest.createFunction(
     }
     let chunks = 0;
     let used = 0;
-    for (; chunks < MAX_CHUNKS; chunks++) {
+    // One instance runs at most HANDOVER.chunks steps (it hands over below). The whole-run limit (RUN_CAP) is counted by the service
+    // in the job's cursor, so it holds across every instance of the same job.
+    for (; ; chunks++) {
       const r = await step.run(`chunk-${chunks}`, () =>
         runInStoreScope(storeId, () => runImportChunk(storeId, jobId))
       );
@@ -55,7 +56,5 @@ export const shopifyImportRun: JobDef = inngest.createFunction(
       }
       await step.sleep(`pace-${chunks}`, `${Math.min(Math.max(r.pauseSec ?? 1, 1), 600)}s`);
     }
-    await step.run('cap', () => failJob(storeId, jobId, 'RUN_CAP'));
-    return { chunks, capped: true };
   }
 );
