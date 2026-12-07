@@ -1081,6 +1081,33 @@ describe.skipIf(!hasDb)('cancel, upgrade, downgrade', () => {
     expect((await storeTier(storeId)).plan).toBe('starter');
   });
 
+  it('with card billing off a downgrade is still scheduled (it charges nothing); an upgrade is the typed 409', async () => {
+    const prev = process.env.BILLING_PROVIDER;
+    process.env.BILLING_PROVIDER = 'none';
+    try {
+      const down = await subscribedStore({ planCode: PRO, periodEnd: T0 });
+      // no `provider` argument: the real resolver runs and would throw for "none" if it were asked for too early
+      const out = await changePlan({
+        storeId: down.storeId,
+        planCode: LITE,
+        now: addDays(T0, -5),
+      });
+      expect(out).toMatchObject({ mode: 'scheduled', planCode: LITE });
+      expect(await getSub(down.storeId)).toMatchObject({ planCode: PRO, pendingPlanCode: LITE });
+      const up = await subscribedStore({ planCode: LITE, periodEnd: T0 });
+      expect(
+        (
+          await changePlan({ storeId: up.storeId, planCode: PRO, now: addDays(T0, -5) }).catch(
+            e => e
+          )
+        ).code
+      ).toBe('CARD_BILLING_DISABLED');
+    } finally {
+      if (prev === undefined) delete process.env.BILLING_PROVIDER;
+      else process.env.BILLING_PROVIDER = prev;
+    }
+  });
+
   it('refuses to change a comped store or to a null-price plan', async () => {
     const comped = await subscribedStore({
       planCode: 'comped',

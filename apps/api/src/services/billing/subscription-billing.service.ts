@@ -1115,8 +1115,8 @@ export async function startCheckout(args: {
   if (resolveTrialCardMode(args.provider) !== 'card_on_file') {
     throw new AppError(
       409,
-      'CARD_PAYMENTS_DISABLED',
-      'Card payments are not available; pay by InstaPay from this page'
+      'CARD_BILLING_DISABLED',
+      'Card payments are not available on Ebda Store right now. Pay by InstaPay instead.'
     );
   }
   const provider = args.provider ?? getBillingProvider();
@@ -2159,7 +2159,8 @@ export async function changePlan(args: {
 }): Promise<ChangePlanResult> {
   await assertPayableStore(args.storeId);
   const now = args.now ?? new Date();
-  const provider = args.provider ?? getBillingProvider();
+  // The card provider is resolved only where a card is charged (the upgrade below): a downgrade or a switch to the free
+  // plan charges nothing, so it must work with card billing off (BILLING_PROVIDER=none throws CARD_BILLING_DISABLED).
   const sub = await loadSub(args.storeId);
   if (!sub) throw new AppError(409, 'NO_SUBSCRIPTION', 'Start a plan first');
   if (sub.status === 'comped' || isGrantedPlan(sub.planCode)) {
@@ -2223,6 +2224,7 @@ export async function changePlan(args: {
         amountMinor: pending.amountMinor,
       };
     }
+    const provider = args.provider ?? getBillingProvider();
     const key = upgradeKey(sub.id, plan.code, sub.currentPeriodEnd, prior.length + 1);
     const eventId = await claimEvent({
       storeId: args.storeId,

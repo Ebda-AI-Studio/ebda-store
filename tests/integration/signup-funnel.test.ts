@@ -1042,7 +1042,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
         });
         await expect(
           startCheckout({ storeId, planCode: 'growth', provider: stub })
-        ).rejects.toMatchObject({ code: 'CARD_PAYMENTS_DISABLED' });
+        ).rejects.toMatchObject({ code: 'CARD_BILLING_DISABLED' });
         expect((await getSubscriptionBillingState(storeId)).trialCardMode).toBe('pay_at_trial_end');
         await chooseInstapay(storeId);
         await expect(assertStoreMayGoLive(storeId)).resolves.toMatchObject({
