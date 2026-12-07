@@ -123,7 +123,7 @@ export function findRawMoney(value: unknown, path = '$', key: string | null = nu
 const ARABIC_ZERO = 0x0660;
 const PERSIAN_ZERO = 0x06f0;
 const CURRENCY_WORDS =
-  /(جنيها|جنيهات|جنيه|جنية|ج\.?\s?م\.?|egp|l\.?\s?e\.?|pounds?|ج)\s*$|^\s*(egp|l\.?\s?e\.?|£)/gi;
+  /(جنيها|جنيهات|جنيه|جنية|ج\.?\s?م\.?|egp|l\.?\s?e\.?|pounds?|ج)\s*$|^\s*(egp|l\.?\s?e\.?)/gi;
 
 export function parsePounds(v: unknown): number | null {
   if (typeof v === 'number') {
@@ -137,7 +137,7 @@ export function parsePounds(v: unknown): number | null {
     .replace(/\u066b/g, '.')
     .replace(/[\u066c\u00a0\s]/g, m => (m === '\u066c' ? ',' : ' '))
     .trim();
-  s = s.replace(CURRENCY_WORDS, '').replace(/£/g, '').trim();
+  s = s.replace(CURRENCY_WORDS, '').trim();
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
   if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
   return Number(s);

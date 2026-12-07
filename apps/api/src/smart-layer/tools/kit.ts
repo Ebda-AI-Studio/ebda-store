@@ -88,7 +88,11 @@ export const f = {
       .transform((v, ctx) => {
         const p = parsePounds(v);
         if (p === null) {
-          ctx.addIssue({ code: 'custom', message: 'not an amount in pounds (at most 2 decimals)' });
+          ctx.addIssue({
+            code: 'custom',
+            message:
+              'unclear amount: do not guess, ask the merchant to write it as plain Egyptian pounds (for example 650 or 650.50)',
+          });
           return z.NEVER;
         }
         return p;
@@ -99,11 +103,12 @@ export const f = {
           .min(o.min ?? 0)
           .max(o.max ?? 1_000_000_000)
       ),
+    // TEXT in the schema, on purpose: a `number` made the model convert what the merchant typed ("1.250", "650 الف") before our one parser saw it.
     js: {
-      type: 'number',
-      minimum: o.min ?? 0,
-      maximum: o.max ?? 1_000_000_000,
-      ...strip(description),
+      type: 'string',
+      ...strip(
+        `${description ?? 'An amount in EGP'}. Copy EXACTLY what the merchant typed (digits, separators and currency word as written); never convert, round or translate it. If it is unclear (1.250, 1,25, 650 الف, another currency sign), ask the merchant instead of calling the tool.`
+      ),
     },
   }),
   bool: (description?: string): Field => ({

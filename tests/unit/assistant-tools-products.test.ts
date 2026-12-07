@@ -261,10 +261,35 @@ describe('product_update_fields', () => {
       await tool('product_update_fields').apply!(ctx(), args, d);
       expect(m.update).toHaveBeenLastCalledWith(S, 'p1', { price: minor });
     });
-    it.each(['abc', '650.555', '', '-5', '6e2', '650 دولار'])('%j is refused, never guessed', v => {
+    it.each([
+      'abc',
+      '650.555',
+      '',
+      '-5',
+      '6e2',
+      '650 دولار',
+      '1.250',
+      '1,25',
+      '650 الف',
+      '£650',
+      '650£',
+      '$650',
+      '650 €',
+    ])('%j is refused, never guessed', v => {
       expect(
         tool('product_update_fields').args.safeParse({ productId: 'p1', price: v }).success
       ).toBe(false);
+    });
+    it('the model is told to send the TEXT the merchant typed, and to ask when it is unclear', () => {
+      const js = tool('product_update_fields').jsonSchema as {
+        properties: Record<string, { type: string; description?: string }>;
+      };
+      expect(js.properties.price!.type).toBe('string');
+      expect(js.properties.price!.description).toContain('ask the merchant');
+    });
+    it('a refused amount tells the model to ask, not to guess', () => {
+      const r = tool('product_update_fields').args.safeParse({ productId: 'p1', price: '£650' });
+      expect(JSON.stringify(r.success ? '' : r.error.issues)).toContain('ask the merchant');
     });
     it('parsing the stored pounds again changes nothing (undo does not convert twice)', () => {
       const once = parse('product_update_fields', { productId: 'p1', price: '650.50 جنيه' }) as {

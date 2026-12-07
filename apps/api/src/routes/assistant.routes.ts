@@ -403,6 +403,7 @@ assistantRoutes.get(
         30,
       ])) as Array<{
         appliedId: string;
+        tool: string;
         appliedAt: number;
         undoneAt: number | null;
         undo: string;
@@ -422,16 +423,29 @@ assistantRoutes.get(
       for (const r of rows) {
         if (r.undoneAt !== null) continue; // already put back: nothing left to show or press
         const undoable = r.hasInverse && r.undo !== 'none' && r.undo !== 'irreversible';
+        // The person's rights AS THEY ARE NOW (a role can change inside the 24 h), for EVERY row: first the tool that made the change, so a change
+        // nobody can undo stays hidden from someone whose role was lowered; then, when there is an undo button, the undo tool.
+        const madeBy = tools.find(t => t.name === r.tool);
+        if (!madeBy) continue; // the tool that made it is gone: we cannot say who may see it
+        const checks = [madeBy];
         if (undoable) {
           const undoTool = tools.find(t => t.name === r.inverseTool);
           if (!undoTool) continue; // its undo tool is gone: no button to offer
+          checks.push(undoTool);
+        }
+        let allowed = true;
+        for (const tool of checks) {
           try {
-            await gateOf(undoTool)?.(ctx); // the permission this person has NOW (a role can change inside the 24 h)
+            await gateOf(tool)?.(ctx);
           } catch (err) {
-            if (err instanceof MerchantForbidden) continue;
+            if (err instanceof MerchantForbidden) {
+              allowed = false;
+              break;
+            }
             throw err;
           }
         }
+        if (!allowed) continue;
         items.push({
           appliedId: r.appliedId,
           appliedAt: r.appliedAt,

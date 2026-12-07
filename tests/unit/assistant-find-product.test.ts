@@ -77,8 +77,53 @@ describe('find_product', () => {
     const franco = await find({ query: 'sol7a khatem' });
     expect(franco.count).toBe(0);
     const r = await find({ query: 'khatem sada', alternatives: ['خاتم سادة', 'plain ring'] });
-    expect(r.matches.map(m => m.id).sort()).toEqual(['a', 'b']);
+    expect(r.matches.map(m => m.id)).toEqual(['a']); // only the exact one is returned
     expect(r.needsChoice).toBe(false); // the Arabic spelling is exactly product a's name
+  });
+  describe('"which one?" is skipped only for one exact NAME among all matches of the store', () => {
+    const findIn = async (
+      catalog: ReturnType<typeof P>[],
+      a: Record<string, unknown>,
+      total?: number
+    ) => {
+      const t = readTools({
+        helpSearch: async () => [],
+        registry: { caps: new Map() } as never,
+        assistantCapability: 'ai.merchant-assistant',
+        findProducts: async () => ({ products: catalog, total: total ?? catalog.length }),
+      }).find(x => x.name === 'find_product')!;
+      return (await t.read!(ctx(), t.args.parse(a) as never)) as {
+        needsChoice: boolean;
+        count: number;
+        matches: Array<{ id: string }>;
+      };
+    };
+    it('a second product with the same name beyond the first five still asks', async () => {
+      const many = [1, 2, 3, 4, 5].map(i => P(`o${i}`, `Ring set ${i}`, `طقم خاتم ${i}`, 1000));
+      const r = await findIn(
+        [...many, P('r1', 'Ring', 'خاتم', 1000), P('r2', 'Ring', 'خاتم', 2000)],
+        {
+          query: 'Ring',
+        }
+      );
+      expect(r.needsChoice).toBe(true);
+    });
+    it('a search that fetched fewer rows than the store has matching asks (a second exact name may be hidden)', async () => {
+      const r = await findIn([P('r1', 'Ring', 'خاتم', 1000)], { query: 'Ring' }, 7);
+      expect(r.needsChoice).toBe(true);
+    });
+    it('the one exact name among partial hits is returned alone, even when it is not among the first five', async () => {
+      const many = [1, 2, 3, 4, 5, 6].map(i => P(`o${i}`, `Ring set ${i}`, `طقم خاتم ${i}`, 1000));
+      const r = await findIn([...many, P('r1', 'Ring', 'خاتم', 1000)], { query: 'ring' });
+      expect(r.needsChoice).toBe(false);
+      expect(r.matches.map(m => m.id)).toEqual(['r1']);
+      expect(r.count).toBe(1);
+    });
+    it('a hit by description alone always asks', async () => {
+      const r = await findIn([P('g', 'Gold bracelet', 'سوار دهب', 5000)], { query: 'plain ring' });
+      expect(r.needsChoice).toBe(true);
+      expect(r.matches.map(m => m.id)).toEqual(['g']);
+    });
   });
   it('nothing fits: count 0, nothing to pick', async () => {
     const r = await find({ query: 'ساعة' });

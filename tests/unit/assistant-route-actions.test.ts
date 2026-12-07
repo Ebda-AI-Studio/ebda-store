@@ -366,6 +366,27 @@ describe('assistant route: apply and undo (B7)', () => {
       } as never);
       expect((await recent()).body.data.items).toEqual([]);
     });
+    it('a change with NO undo is hidden too once the person lost the right to the tool that made it', async () => {
+      configureAssistant({
+        ai: scripted('new'),
+        controls: controls(),
+        changeTools: [makeAnnounce({ inverse: () => null })],
+      } as never);
+      const turn = await request(app)
+        .post(`/stores/${A}/assistant/turn`)
+        .send({ conversationId: CONV, text: 'set announcement bar text', locale: 'ar' });
+      expect((await apply(turn.body.data.previews[0].previewId)).body.data.undoUntil).toBe(0);
+      expect((await recent()).body.data.items).toHaveLength(1); // still the owner: shown, without a button
+      h.user = { userId: 'u-owner', role: 'staff', storeId: A }; // the same person, role lowered inside the 24 hours
+      configureAssistant({
+        ai: scripted('x'),
+        controls: controls(),
+        changeTools: [
+          makeAnnounce({ inverse: () => null, gate: { permission: 'products:delete' } }),
+        ],
+      } as never);
+      expect((await recent()).body.data.items).toEqual([]);
+    });
     it('with the assistant off it is refused like every other assistant route', async () => {
       await applyOne();
       h.mode = 'off';

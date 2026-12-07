@@ -65,6 +65,8 @@ const MAX_RATE_ROWS = 40;
 
 const MAX_ITEMS = 10;
 const MAX_FIND = 5;
+/** How many matches one name search reads, so "is exactly one of them this exact name" is decided over the store's matches, not the first few shown. */
+const MAX_FIND_SCAN = 100;
 const MAX_STR = 160;
 /** Smallest useful copy of an answer: lists cut, long strings cut. (The MCP handlers already mask e-mails and addresses.) */
 export function compact(v: unknown, depth = 0): unknown {
@@ -250,26 +252,30 @@ export function readTools(d: ToolDeps): ToolSpec[] {
         need(ctx, 'products:read');
         const run =
           d.findProducts ??
-          ((storeId: string, q: string) => searchProducts(storeId, q, MAX_FIND + 1));
+          ((storeId: string, q: string) => searchProducts(storeId, q, MAX_FIND_SCAN));
         const queries = [String(a.query), ...((a.alternatives as string[] | undefined) ?? [])];
         const seen = new Map<string, ProductSubject>();
-        let total = 0;
+        // every query is read to the end: `looked` is false when the store has more matches than we fetched
+        let looked = true;
         for (const q of queries) {
           const r = await run(ctx.storeId, q);
-          total = Math.max(total, r.total);
+          if (r.total > r.products.length) looked = false;
           for (const p of r.products)
             if (!seen.has(String(p.id))) seen.set(String(p.id), subjectOf(p));
         }
         const all = [...seen.values()];
-        const matches = all.slice(0, MAX_FIND);
         const folded = (x: string) => foldArabic(x).toLowerCase().trim();
-        const exact = matches.filter(m =>
+        // EXACT = the product's NAME (either language) equals what was asked, over ALL matches of the store, not only the first few shown. A hit by
+        // description, SKU or search words is never exact.
+        const exact = all.filter(m =>
           queries.some(q => folded(q) === folded(m.name) || folded(q) === folded(m.nameAr ?? ''))
         );
-        // One exact name, or the only product that fits: no question. Anything else (several fit, none is exact) is the merchant's choice, never ours.
-        const needsChoice = all.length > 1 && exact.length !== 1;
+        // No question only for ONE exact name among everything that matched (and we saw every match); then that product alone is returned.
+        // Anything else (several fit, none is exact, a description-only hit) is the merchant's choice, never ours.
+        const needsChoice = !(exact.length === 1 && looked);
+        const matches = needsChoice ? all.slice(0, MAX_FIND) : exact;
         return {
-          count: Math.max(all.length, total),
+          count: needsChoice ? all.length : 1,
           shown: matches.length,
           needsChoice,
           matches,
