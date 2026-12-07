@@ -254,16 +254,16 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
       return `<li><h3><a href="${offerUrl[k]}">${esc(o.t)}</a></h3><div><p>${esc(o.d)}</p><p class="offer-ex">${esc(h.example)} ${esc(o.ex)}</p></div></li>`;
     })
     .join('')}</ul></div></section>
-<section class="products night" id="products">
+<section class="products night ebda-sec-large" id="products">
 <article class="product"><div class="wrap product-say"><h2>${esc(h.storeH)}</h2><p>${esc(h.storeP)}</p><p><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p></div>${demoShow}${ringShow}</article>
 <article class="product" id="chat"><div class="wrap product-say"><h2>${esc(h.chatH)}</h2><p>${esc(h.chatP)}</p></div>
 <figure class="show"><figcaption><span>${esc(h.chatCap)}</span></figcaption>${chatVisual(l)}</figure>
 <div class="wrap"><ul class="chat-does">${h.chat.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ul>
 <p class="chat-go"><a class="btn btn-line" href="${pagePath(l, 'contact')}?topic=chat-support#form">${esc(h.chatCta)}</a><a class="link-arrow" href="${chatPageUrl(l)}">${esc(h.chatLink)}</a></p></div></article></section>
-<section class="steps-home"><div class="wrap"><h2>${esc(h.stepsH)}</h2>
+<section class="steps-home ebda-sec-large"><div class="wrap"><h2>${esc(h.stepsH)}</h2>
 <ol>${h.steps.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
 <p class="steps-ai">${esc(h.ai)}</p></div></section>
-<section class="contact-home" id="contact"><div class="wrap"><h2>${esc(h.contactH)}</h2><p class="contact-p">${esc(h.contactP)}</p>
+<section class="contact-home ebda-sec-large" id="contact"><div class="wrap"><h2>${esc(h.contactH)}</h2><p class="contact-p">${esc(h.contactP)}</p>
 <div class="ways"><div class="way-main"><h3>${esc(h.whatsapp)}</h3><p><a href="${esc(whatsappUrl())}" target="_blank" rel="noopener" dir="ltr">${esc(whatsappDisplay())}</a></p></div>
 <div><h3>${esc(h.write)}</h3><p><a href="${pagePath(l, 'contact')}">${esc(h.writeLink)}</a></p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></div>
 <div><h3>${esc(h.officeH)}</h3><p>${esc(h.officeP)}</p><p><a href="${esc(office.mapUrl)}" target="_blank" rel="noopener">${esc(office.address)}</a></p></div></div></div></section>`;
@@ -348,10 +348,10 @@ function linePage(l: Locale, id: LineId): Page {
 <div class="hero-say"><p>${esc(c.hero.lead)}</p></div></div></section>
 <section class="offer"><div class="wrap"><h2>${u.whatH}</h2>
 <ul>${c.items.map(i => `<li><h3>${esc(i.t)}</h3><div><p>${esc(i.d)}</p><p class="offer-ex">${esc(c.example)} ${esc(i.ex)}</p></div></li>`).join('')}</ul></div></section>
-<section class="steps-home"><div class="wrap"><h2>${esc(c.how.h)}</h2>
+<section class="steps-home ebda-sec-large"><div class="wrap"><h2>${esc(c.how.h)}</h2>
 <ol>${c.how.steps.map(s => `<li><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div></section>
 <section class="sec"><div class="wrap faq"><div><h2>${u.faqH}</h2></div><div>${c.faq.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</div></div></section>
-<section class="contact-home"><div class="wrap"><h2>${esc(c.closer.h)}</h2><p class="contact-p">${esc(c.closer.p)}</p>
+<section class="contact-home ebda-sec-large"><div class="wrap"><h2>${esc(c.closer.h)}</h2><p class="contact-p">${esc(c.closer.p)}</p>
 <p class="actions"><a class="btn btn-gold" href="${contactHref}">${esc(c.closer.cta)}</a></p></div></section>`;
   const ld = [
     orgNode(l),

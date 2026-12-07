@@ -10,18 +10,15 @@
 .btn-quiet:hover {
   text-decoration: underline;
 }
+/* the very large section headings are the foundation .ebda-sec-large (steps, products, contact); the hero and the two sections with their own padding keep this local rule */
 .hero-home h1,
 .cases h2,
-.offer h2,
-.products h2,
-.steps-home h2,
-.contact-home h2 {
+.offer h2 {
   font-size: clamp(2.25rem, 5.4vw, 4.75rem);
   line-height: 1.35;
   letter-spacing: 0;
 }
-html[lang='en']
-  :is(.hero-home h1, .cases h2, .offer h2, .products h2, .steps-home h2, .contact-home h2) {
+html[lang='en'] :is(.hero-home h1, .cases h2, .offer h2) {
   line-height: 1.1;
   letter-spacing: -0.03em;
 }
@@ -302,9 +299,6 @@ html[lang='en']
   opacity: 0.07;
 }
 /* four steps */
-.steps-home {
-  padding-block: clamp(72px, 9vw, 136px);
-}
 .steps-home ol {
   margin: clamp(32px, 4vw, 56px) 0 0;
   padding: 0;
@@ -345,7 +339,6 @@ html[lang='en']
 .contact-home {
   background: var(--t-canvas);
   color: var(--t-fg);
-  padding-block: clamp(72px, 9vw, 136px);
   scroll-margin-top: 60px;
 }
 .contact-p {

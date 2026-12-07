@@ -49,7 +49,6 @@
 .products {
   background: var(--t-canvas);
   color: var(--t-fg);
-  padding-block: clamp(72px, 9vw, 136px);
 }
 .product + .product {
   margin-top: clamp(96px, 12vw, 176px);
