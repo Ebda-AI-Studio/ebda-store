@@ -1,0 +1,87 @@
+import { createHash } from 'node:crypto';
+import { IMAGE_UPLOAD_MAX_BYTES } from '@ebda/shared';
+import { FetchLimitError, safeFetchBounded } from '../safe-fetch';
+import { IMAGE_EXT, renameByKind, sniffImage } from '../upload-sniff';
+import { StorageService } from '../../services/storage.service';
+import { assertStorageRoom } from '../../services/plan-limit.service';
+import { enforceMaxDimensions } from '../../services/image-resize.service';
+import { generateImageVariants } from '../../services/image-variants.service';
+import { IMPORTER_USER_AGENT } from './client';
+
+/**
+ * Copy ONE source image into the merchant's own storage: never hotlinked, because the source store goes away when the merchant
+ * cancels it. Same checks as the image upload route: byte cap while streaming, content sniffed from the BYTES (svg and anything
+ * that is not jpeg/png/webp/gif is refused), storage quota reserved first, stored under the sniffed type, variants generated.
+ * A failure is an `ImageCopyError` with a code; the caller skips that image, never the product.
+ */
+export type ImageCopyFailure =
+  | 'IMAGE_FETCH_FAILED'
+  | 'IMAGE_TOO_LARGE'
+  | 'IMAGE_NOT_AN_IMAGE'
+  | 'IMAGE_QUOTA'
+  | 'IMAGE_STORE_FAILED';
+
+export class ImageCopyError extends Error {
+  constructor(readonly code: ImageCopyFailure) {
+    super(code);
+  }
+}
+
+export interface CopiedImage {
+  url: string;
+  key: string;
+  bytes: number;
+  sha256: string;
+}
+
+export async function copyImageToStore(storeId: string, src: string): Promise<CopiedImage> {
+  let buf: Buffer;
+  try {
+    const r = await safeFetchBounded(
+      src,
+      { maxBytes: IMAGE_UPLOAD_MAX_BYTES, timeoutMs: 15_000 },
+      { headers: { 'user-agent': IMPORTER_USER_AGENT, accept: 'image/*' } }
+    );
+    if (r.status < 200 || r.status >= 300) throw new ImageCopyError('IMAGE_FETCH_FAILED');
+    buf = Buffer.from(r.body);
+  } catch (err) {
+    if (err instanceof ImageCopyError) throw err;
+    if (err instanceof FetchLimitError && err.code === 'BODY_TOO_LARGE') {
+      throw new ImageCopyError('IMAGE_TOO_LARGE');
+    }
+    throw new ImageCopyError('IMAGE_FETCH_FAILED');
+  }
+  const kind = sniffImage(buf);
+  if (!kind) throw new ImageCopyError('IMAGE_NOT_AN_IMAGE');
+
+  let reservation: Awaited<ReturnType<typeof assertStorageRoom>>;
+  try {
+    reservation = await assertStorageRoom(storeId, buf.length);
+  } catch {
+    throw new ImageCopyError('IMAGE_QUOTA');
+  }
+  try {
+    const stored = await enforceMaxDimensions(buf);
+    const storedKind = sniffImage(stored) ?? kind;
+    const name =
+      (new URL(src).pathname.split('/').pop() || 'image')
+        .replace(/[^A-Za-z0-9._-]/g, '')
+        .slice(0, 80) || 'image';
+    const uploaded = await StorageService.upload(
+      stored,
+      renameByKind(name, IMAGE_EXT[storedKind], 'image'),
+      { folder: 'products', storeId }
+    );
+    await generateImageVariants(uploaded.key, stored);
+    return {
+      url: uploaded.url,
+      key: uploaded.key,
+      bytes: uploaded.size,
+      sha256: createHash('sha256').update(buf).digest('hex'),
+    };
+  } catch (err) {
+    reservation.release();
+    if (err instanceof ImageCopyError) throw err;
+    throw new ImageCopyError('IMAGE_STORE_FAILED');
+  }
+}

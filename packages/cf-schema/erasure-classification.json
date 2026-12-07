@@ -1507,6 +1507,29 @@
     "note": "extracted product text; phone numbers, emails and links are redacted before staging (packages/shared/src/catalogue/pii.ts)",
     "reviewedNotPii": ["category_name"]
   },
+  "store-do:shopify_import_jobs": {
+    "db": "store-do",
+    "class": "merchant-pii",
+    "action": "scrub",
+    "piiColumns": ["created_by", "ownership_confirmed_by"],
+    "subjectKeys": ["userId"],
+    "note": "the acting user ids are nulled on user erasure or offboarding; the source store URL and name are the merchant's own public storefront (a business record that leaves with the store)",
+    "userIdColumns": ["created_by", "ownership_confirmed_by"],
+    "actorScrub": {
+      "created_by": null,
+      "ownership_confirmed_by": null
+    },
+    "reviewedNotPii": ["source_url", "source_host", "source_shop_name"]
+  },
+  "store-do:shopify_import_items": {
+    "db": "store-do",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "public catalogue ids, handles and titles of the merchant's own source store, plus storage keys of the images copied for them",
+    "reviewedNotPii": ["title", "source_handle"]
+  },
   "store-do:ci_store_gates": {
     "db": "store-do",
     "class": "no-pii",

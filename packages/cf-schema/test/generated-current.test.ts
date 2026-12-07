@@ -27,6 +27,7 @@ describe('generated schema is current', () => {
       'cf-0006_template_expand_only',
       'cf-0007_journal_sources',
       'cf-0009_ai_replace_backups',
+      'cf-0010_shopify_import',
     ]);
     expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
     expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));

@@ -21,6 +21,7 @@ function cmp(v: unknown, f: unknown): boolean {
     if ('gt' in o && !((t(v) as number) > (t(o.gt) as number))) return false;
     if ('gte' in o && !((t(v) as number) >= (t(o.gte) as number))) return false;
     if ('equals' in o && t(v) !== t(o.equals)) return false;
+    if ('has' in o && !(Array.isArray(v) && v.includes(o.has))) return false;
     return true;
   }
   return (f instanceof Date ? f.getTime() : f) === (v instanceof Date ? v.getTime() : v);
