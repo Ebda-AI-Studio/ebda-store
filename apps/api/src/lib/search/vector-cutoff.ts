@@ -4,11 +4,13 @@
  * (tests/unit/search-vector-cutoff-eval.test.ts) run the SAME function.
  * Scores are cosine similarities in [-1, 1] (distance = 1 - score).
  */
+// pq-allow(unused-export): wip branch, not wired in yet
 export interface VectorScore {
   id: string;
   score: number;
 }
 
+// pq-allow(unused-export): wip branch, not wired in yet
 export interface VectorCutoff {
   /** Keep a hit only within this cosine distance (1 - score). */
   maxDistance: number;
@@ -18,6 +20,7 @@ export interface VectorCutoff {
   minTopScore: number;
 }
 
+// pq-allow(unused-export): wip branch, not wired in yet
 export const DEFAULT_VECTOR_CUTOFF: VectorCutoff = {
   maxDistance: 0.55,
   band: 0.1,
@@ -25,6 +28,7 @@ export const DEFAULT_VECTOR_CUTOFF: VectorCutoff = {
 };
 
 /** The hits the cut-off keeps, best first. */
+// pq-allow(unused-export): wip branch, not wired in yet
 export function cutVectorHits(hits: readonly VectorScore[], cut: VectorCutoff): VectorScore[] {
   if (hits.length === 0) return [];
   const top = Math.max(...hits.map(h => h.score));

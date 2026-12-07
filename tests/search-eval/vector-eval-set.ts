@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
  * through the local Workers AI proxy); `tests/unit/search-vector-cutoff-eval.test.ts` replays them offline. NOT in the set: the
  * AI search-words vector (`terms_embedding`), which a product may also be matched by (the nearer of the two vectors wins).
  */
+// pq-allow(unused-export): wip branch, not wired in yet
 export interface VProduct {
   key: string;
   name: string;
@@ -20,12 +21,14 @@ export interface VProduct {
   description?: string | null;
   descriptionAr?: string | null;
 }
+// pq-allow(unused-export): wip branch, not wired in yet
 export interface VQuery {
   q: string;
   kind: 'meaning' | 'offtopic';
   /** meaning: good answers (at least one must be returned); offtopic: empty. */
   expect: string[];
 }
+// pq-allow(unused-export): wip branch, not wired in yet
 export interface VShop {
   shop: string;
   products: VProduct[];
@@ -37,6 +40,7 @@ const audit = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'audit-catalogues.json'), 'utf8')
 ) as { jewellery: VProduct[]; fashion: VProduct[] };
 
+// pq-allow(unused-export): wip branch, not wired in yet
 export const VECTOR_SHOPS: VShop[] = [
   {
     shop: 'jewellery',
