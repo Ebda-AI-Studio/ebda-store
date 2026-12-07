@@ -9032,6 +9032,8 @@
         "stepUpTitle": "Confirm it is you",
         "stepUpDescription": "Enter your password to manage passkeys.",
         "stepUpDescriptionMfa": "Enter your password and a current 2FA code to manage passkeys.",
+        "stepUpDescriptionCode": "Your passkey is confirmed. Enter the current code from your authenticator app to continue.",
+        "stepUpCodeFailed": "That code did not match. Enter the code your app shows now and try again.",
         "passwordLabel": "Password",
         "codeLabel": "2FA code",
         "stepUpConfirm": "Confirm",
