@@ -15,26 +15,26 @@
 /services/ https://ebdaaistudio.com/services/ 301
 /services/marketing https://ebdaaistudio.com/services/marketing/ 301
 /services/marketing/ https://ebdaaistudio.com/services/marketing/ 301
-/services/design https://ebdaaistudio.com/services/design/ 301
-/services/design/ https://ebdaaistudio.com/services/design/ 301
-/services/events https://ebdaaistudio.com/services/events/ 301
-/services/events/ https://ebdaaistudio.com/services/events/ 301
+/services/design https://ebdaaistudio.com/services/ 301
+/services/design/ https://ebdaaistudio.com/services/ 301
+/services/events https://ebdaaistudio.com/services/ 301
+/services/events/ https://ebdaaistudio.com/services/ 301
 /en/services https://ebdaaistudio.com/en/services/ 301
 /en/services/ https://ebdaaistudio.com/en/services/ 301
 /en/services/marketing https://ebdaaistudio.com/en/services/marketing/ 301
 /en/services/marketing/ https://ebdaaistudio.com/en/services/marketing/ 301
-/en/services/design https://ebdaaistudio.com/en/services/design/ 301
-/en/services/design/ https://ebdaaistudio.com/en/services/design/ 301
-/en/services/events https://ebdaaistudio.com/en/services/events/ 301
-/en/services/events/ https://ebdaaistudio.com/en/services/events/ 301
+/en/services/design https://ebdaaistudio.com/en/services/ 301
+/en/services/design/ https://ebdaaistudio.com/en/services/ 301
+/en/services/events https://ebdaaistudio.com/en/services/ 301
+/en/services/events/ https://ebdaaistudio.com/en/services/ 301
 /ar/services https://ebdaaistudio.com/services/ 301
 /ar/services/ https://ebdaaistudio.com/services/ 301
 /ar/services/marketing https://ebdaaistudio.com/services/marketing/ 301
 /ar/services/marketing/ https://ebdaaistudio.com/services/marketing/ 301
-/ar/services/design https://ebdaaistudio.com/services/design/ 301
-/ar/services/design/ https://ebdaaistudio.com/services/design/ 301
-/ar/services/events https://ebdaaistudio.com/services/events/ 301
-/ar/services/events/ https://ebdaaistudio.com/services/events/ 301
+/ar/services/design https://ebdaaistudio.com/services/ 301
+/ar/services/design/ https://ebdaaistudio.com/services/ 301
+/ar/services/events https://ebdaaistudio.com/services/ 301
+/ar/services/events/ https://ebdaaistudio.com/services/ 301
 
 # Ruling HOME-IS-STORE-1 (Ahmad 2026-12-07): the home IS the Ebda Store page, so every old Store-landing URL (both slash forms, /en and the old /ar prefix)
 # goes to the matching home in ONE permanent hop. Workers Static Assets keeps the query string on a redirect whose target has none, and the browser keeps

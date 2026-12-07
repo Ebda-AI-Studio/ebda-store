@@ -190,3 +190,11 @@ describe('every page exports metadata with a canonical', () => {
     });
   }
 });
+
+describe('plans are on sale today', () => {
+  it('no offer says PreOrder, and the plan offers say InStock', () => {
+    expect(JSON.stringify(jsonLd('ar'))).not.toContain('PreOrder');
+    expect(JSON.stringify(jsonLd('en'))).not.toContain('PreOrder');
+    expect(JSON.stringify(jsonLd('en'))).toContain('https://schema.org/InStock');
+  });
+});

@@ -249,7 +249,7 @@ export function jsonLd(
               unitCode: 'MON',
             },
             url: SIGNUP_URL,
-            availability: 'https://schema.org/PreOrder',
+            availability: 'https://schema.org/InStock',
           })),
         }),
       },
@@ -475,7 +475,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
               unitCode: yearly ? 'ANN' : 'MON',
             },
             url: WHATSAPP_APP_URL,
-            availability: 'https://schema.org/PreOrder',
+            availability: 'https://schema.org/InStock',
           };
         }),
       },
