@@ -157,8 +157,8 @@ export interface Copy {
     strip: { label: string; pay: string; cod: string; cards: string; ship: string };
     /** The fact about the price: "from 1,490" + unit; the number comes from the plan catalogue, never typed here. */
     priceFact: { from: string; l: string };
-    /** The small product events around the hero phone, in the order they appear (Ruling HOME-MORE-TECH-1): two AI jobs finishing, an order, a parcel. */
-    events: { kind: 'ai' | 'order' | 'parcel'; t: string; d: string }[];
+    /** The product's own new-order push notifications around the hero phone (heading and body exactly as the merchant's phone shows them: `<number> من <customer> — <total>`), three at most. */
+    events: { t: string; d: string }[];
     /** The one quiet link to the AI section (agent access, Growth and Business). */
     agentLine: string;
     /** aria-label of the decorative product events. */
@@ -337,13 +337,12 @@ export const COPY: Record<Locale, Copy> = {
         ship: 'بتشحن مع',
       },
       events: [
-        { kind: 'ai', t: 'كتب وصف المنتج وترجمه', d: 'ذكاء اصطناعي' },
-        { kind: 'order', t: 'طلب جديد · 9,800 ج.م', d: 'إنسيال دهب رفيع' },
-        { kind: 'ai', t: 'قرا إيصال إنستاباي', d: 'جاهز لتأكيدك' },
-        { kind: 'parcel', t: 'بوسطة استلمت الشحنة', d: 'الطلب 1043 في الطريق' },
+        { t: 'طلب جديد', d: '#1043 من نهى سمير — 9800.00 EGP' },
+        { t: 'طلب جديد', d: '#1044 من مريم عادل — 3500.00 EGP' },
+        { t: 'طلب جديد', d: '#1045 من أحمد فتحي — 14500.00 EGP' },
       ],
       agentLine: 'ومساعدك الذكي يقدر يقرا طلباتك ومنتجاتك، شوف إزاي',
-      eventsLabel: 'أمثلة لما بيحصل في متجرك',
+      eventsLabel: 'إشعارات طلبات جديدة على موبايلك',
     },
     model3d: {
       title: 'خلّي عميلك يقلّب المنتج بإيده.',
@@ -537,7 +536,7 @@ export const COPY: Record<Locale, Copy> = {
       },
     },
     features: {
-      title: 'كل اللي محتاجه عشان تبيع.',
+      title: 'عدّل المتجر بإيدك، وإشعار على موبايلك مع كل طلب.',
       hero: {
         editor: {
           t: 'عدّل متجرك زي ما تحب',
@@ -569,8 +568,8 @@ export const COPY: Record<Locale, Copy> = {
       ],
     },
     pricing: {
-      title: 'باقة على قد متجرك.',
-      lead: 'جرّب باقة النمو 14 يوم ببلاش، ومن غير عمولة على طلباتك.',
+      title: 'تلات باقات بالجنيه، وصفر عمولة.',
+      lead: 'جرّب باقة النمو 14 يوم ببلاش.',
       note: 'وفّر 25% لو دفعت سنوي. رسوم بوابات الدفع منفصلة.',
       perMonth: 'في الشهر',
       annual: 'سنوي',
@@ -692,8 +691,8 @@ export const COPY: Record<Locale, Copy> = {
       security: 'الإبلاغ عن ثغرة أمنية',
     },
     start: {
-      title: 'الدور عليك.',
-      lead: 'اعمل متجرك النهاردة، وابدأ تبيع بكرة.',
+      title: 'افتح متجرك النهاردة.',
+      lead: '',
       firstMerchantLabel: 'أول تاجر على ابدأ ستور',
       cta: 'افتح متجرك',
       login: 'عندك متجر؟ ادخل',
@@ -747,13 +746,12 @@ export const COPY: Record<Locale, Copy> = {
         ship: 'Ship with',
       },
       events: [
-        { kind: 'ai', t: 'Wrote and translated the description', d: 'AI' },
-        { kind: 'order', t: 'New order · EGP 9,800', d: 'Slim gold chain' },
-        { kind: 'ai', t: 'Read an InstaPay receipt', d: 'Ready for you to confirm' },
-        { kind: 'parcel', t: 'Bosta picked up the parcel', d: 'Order 1043 is on its way' },
+        { t: 'New order', d: '#1043 from Noha Samir — 9800.00 EGP' },
+        { t: 'New order', d: '#1044 from Mariam Adel — 3500.00 EGP' },
+        { t: 'New order', d: '#1045 from Ahmed Fathy — 14500.00 EGP' },
       ],
       agentLine: 'And your own AI assistant can read your orders and products. See how',
-      eventsLabel: 'Examples of what happens in your store',
+      eventsLabel: 'New order notifications on your phone',
     },
     model3d: {
       title: 'Let shoppers turn it in their hands.',
@@ -952,7 +950,7 @@ export const COPY: Record<Locale, Copy> = {
       },
     },
     features: {
-      title: 'Everything you need to sell.',
+      title: 'Edit the store yourself. A push on your phone for every order.',
       hero: {
         editor: {
           t: 'Edit your store your way',
@@ -987,8 +985,8 @@ export const COPY: Record<Locale, Copy> = {
       ],
     },
     pricing: {
-      title: 'A plan that fits your store.',
-      lead: 'Try Growth free for 14 days. No commission on your orders.',
+      title: 'Three plans in pounds, 0% commission.',
+      lead: 'Try Growth free for 14 days.',
       note: 'Save 25% when you pay yearly. Payment gateway fees are separate.',
       perMonth: 'a month',
       annual: 'yearly',
@@ -1116,8 +1114,8 @@ export const COPY: Record<Locale, Copy> = {
       security: 'Report a security issue',
     },
     start: {
-      title: 'Your turn.',
-      lead: 'Set up your store today. Start selling tomorrow.',
+      title: 'Open your store today.',
+      lead: '',
       firstMerchantLabel: 'First merchant on Ebda Store',
       cta: 'Open your store',
       login: 'Have a store? Log in',

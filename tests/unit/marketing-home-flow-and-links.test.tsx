@@ -50,10 +50,9 @@ describe('home: one flow, no repeats', () => {
       );
     });
   }
-  it('ar: one spelling of "عشان" and the "كل اللي محتاجه" line only once', () => {
+  it('ar: one spelling of "عشان"', () => {
     const ar = textOf(renderToStaticMarkup(<Home locale="ar" />));
     expect(ar).not.toContain('علشان');
-    expect(ar.match(/كل اللي محتاجه/g) ?? []).toHaveLength(1);
   });
   it('the WhatsApp card claims only what exists: a prefilled message the customer sends, and a push', () => {
     const ar = textOf(renderToStaticMarkup(<Home locale="ar" />));

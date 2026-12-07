@@ -246,7 +246,7 @@ export function Home({ locale }: { locale: Locale }) {
     ),
     start: () => (
       <Section id="start" title={c.start.title} className="closing">
-        <p className="lead">{c.start.lead}</p>
+        {c.start.lead && <p className="lead">{c.start.lead}</p>}
         <p className="actions">
           <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
             {c.start.cta}
@@ -336,13 +336,18 @@ export function Home({ locale }: { locale: Locale }) {
               <ol className="hero-events" aria-label={c.hero.eventsLabel}>
                 {c.hero.events.map((e, i) => (
                   <li
-                    key={e.t}
-                    data-ev={e.kind}
+                    key={e.d}
+                    data-ev="order"
                     data-side={i % 2 === 0 ? 'l' : 'r'}
                     style={{ '--i': i } as React.CSSProperties}
                   >
-                    <b>{e.t}</b>
-                    <span>{e.d}</span>
+                    <img src="/icon-192.png" width={30} height={30} alt="" loading="lazy" />
+                    <div>
+                      <b>{e.t}</b>
+                      <span>
+                        {e.d.split(' — ')[0]} <bdi dir="ltr">— {e.d.split(' — ')[1]}</bdi>
+                      </span>
+                    </div>
                   </li>
                 ))}
               </ol>

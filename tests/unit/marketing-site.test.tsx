@@ -161,11 +161,13 @@ describe('marketing hero and structure', () => {
       // the main button plus ONE quiet link down to the agent access in the AI section, nothing else
       expect(hero.match(/<a /g)).toHaveLength(2);
       expect(hero).toContain('href="#ainative"');
-      // the product runs around the phone: four small events, two of them AI jobs finishing, then they rest (CSS only)
-      expect(hero.match(/<li [^>]*data-ev="/g)).toHaveLength(4);
-      expect(hero.match(/data-ev="ai"/g)).toHaveLength(2);
-      expect(hero).toContain('data-ev="order"');
-      expect(hero).toContain('data-ev="parcel"');
+      // the product's own new-order push notifications around the phone: three at most, the admin's wording («طلب جديد» / "New order", then
+      // "<number> من <customer> — <total> EGP"), no AI-job chips and no parcel chip (the "feels AI-made" pass)
+      expect(hero.match(/<li [^>]*data-ev="order"/g)).toHaveLength(3);
+      expect(hero).not.toContain('data-ev="ai"');
+      expect(hero).toMatch(
+        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ <bdi dir="ltr">— \d+\.\d{2} EGP<\/bdi>/
+      );
       // the phone image is the largest paint: eager and high priority, with its size (no layout shift)
       expect(hero).toMatch(/<img [^>]*loading="eager"/);
       expect(hero).toMatch(/<img [^>]*fetchPriority="high"/);
@@ -423,12 +425,14 @@ describe('marketing honesty', () => {
       expect(html).not.toMatch(/class="wa-teaser"/);
     }
   });
-  it('AI section (AI-NATIVE-POSITIONING-1, AGENTS-SELLING-POINT-1): two html consoles, the confirm step shown, the plan gate and the help article stated, the other capabilities collapsed', () => {
+  it('AI section (AI-NATIVE-POSITIONING-1, AGENTS-SELLING-POINT-1): one rebuilt product screen (no consoles, no pills), one plain assistant sentence with the plan gate and the help article, the other capabilities collapsed', () => {
     for (const html of [ar, en]) {
       const ai = html.match(/<section id="ainative".*?<\/section>/s)![0];
-      expect(ai.match(/class="ai-console"/g)).toHaveLength(2);
-      // the agent console shows harmless READ questions with a plain status (no raw tool name), never a write and never a confirmation step as a safety promise
-      expect(ai.match(/class="ai-pill"/g)).toHaveLength(2);
+      expect(ai.match(/class="adm"/g)).toHaveLength(1);
+      expect(ai).not.toMatch(/ai-console|ai-pill|class="ai-ex"/);
+      // the screen carries the admin's own labels and the AI ownership chip on the fields the AI filled
+      expect(ai.match(/class="adm-chip"/g)).toHaveLength(6);
+      expect(ai).toMatch(html === ar ? /تعبئة الفراغات بالذكاء الاصطناعي/ : /AI fill empty/);
       expect(ai).not.toMatch(/admin_[a-z_]+/);
       const shown = ai.slice(0, ai.indexOf('<details'));
       expect(shown).not.toMatch(/admin_(cancel|delete|adjust|complete|update)|data-confirm/);
@@ -439,14 +443,13 @@ describe('marketing honesty', () => {
           ? /\u0628\u0627\u0642\u062a\u064a \u0627\u0644\u0646\u0645\u0648 \u0648\u0627\u0644\u0623\u0639\u0645\u0627\u0644/
           : /Growth and Business/
       );
-      expect(ai.match(/class="ai-ex"/g)).toHaveLength(2);
       expect(ai).toContain('merchant-mcp-write-tools/');
       // no claim that the assistant builds the store, works on every plan, works with a named assistant or that shoppers' assistants can order
       expect(shown).not.toMatch(
         /\u0643\u0644 \u0627\u0644\u0628\u0627\u0642\u0627\u062a|every plan|designs your store|Claude|ChatGPT|place an order/i
       );
       const more = ai.match(/<details class="ai-more">.*?<\/details>/s)![0];
-      expect(more.match(/data-ai-area=/g)).toHaveLength(7);
+      expect(more.match(/data-ai-area=/g)).toHaveLength(8);
       expect(ai).not.toMatch(/<picture|[\u0660-\u0669]/);
     }
   });

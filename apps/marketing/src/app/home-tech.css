@@ -1,8 +1,8 @@
 /* The home, made technical in OUR brand (Rulings AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1, AGENTS-SELLING-POINT-1). Loaded by the home only, so the shared CSS
    budget is untouched. Night ground = `.band-dark` (shared tokens, AA measured on #0A0B0C: --muted #A9B1AF 8.5:1, gold lift #CBA873 9.1:1). One easing (--ease), short
    durations, elements snap into place; CSS only; nothing animates under reduced motion and everything is complete without JavaScript.
-   LOCAL PRIMITIVES to move into ebda-foundation: .hero-night (night hero + brass light), .hero-events (product event chips joined to the phone by a hairline),
-   .ai-console (a night console with a bar, rows and a state chip). */
+   LOCAL PRIMITIVES to move into ebda-foundation: .hero-night (night hero + one soft brass light), .hero-events (the product's own push notifications around the phone),
+   .adm (a faithful, static view of an admin screen on a night band). */
 
 /* ---------- hero on night ---------- */
 .hero-night {
@@ -103,7 +103,7 @@ html[lang='ar'] .hero-night h1 {
   }
 }
 
-/* the phone, lit: one brass light behind it and one silver hairline ring (no neon, no blue, no particles) */
+/* the phone, lit by one very soft brass light (no ring, no neon, no blue, no particles) */
 .hero-night .hero-visual {
   display: grid;
   position: relative;
@@ -118,70 +118,55 @@ html[lang='ar'] .hero-night h1 {
   z-index: -1;
   background: radial-gradient(
     closest-side,
-    rgb(203 168 115 / 0.22),
-    rgb(203 168 115 / 0.07) 58%,
+    rgb(203 168 115 / 0.12),
+    rgb(203 168 115 / 0.04) 58%,
     transparent 74%
   );
-}
-.hero-night .hero-visual::after {
-  content: '';
-  position: absolute;
-  inset: 4% 8%;
-  z-index: -1;
-  border: 1px solid rgb(169 177 175 / 0.16);
-  border-radius: 50%;
 }
 .hero-night .hero-phone {
   --w: var(--pw);
 }
 
-/* the product running around it: events as small hairline chips; on a phone they are a quiet list under it */
+/* the product's own push notifications around it (what the merchant's phone shows for a new order: app icon, «طلب جديد», "<number> من <customer> — <total>"):
+   three, no dot, no connector, no glow; on a phone they are a short stack under it */
 .hero-events {
   list-style: none;
   margin: var(--space-5) 0 0;
   padding: 0;
   display: grid;
   gap: var(--space-2);
-  width: min(100%, 300px);
+  width: min(100%, 320px);
 }
 .hero-events li {
   position: relative;
-  display: grid;
-  gap: 2px;
-  padding: 10px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: #1c1c1e;
+  color: #fff;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.38);
   font-size: 0.8125rem;
-  line-height: 1.45;
+  line-height: 1.4;
 }
-.hero-events li[data-ev='ai'] {
-  border-color: color-mix(in srgb, var(--lift) 60%, transparent);
+.hero-events img {
+  flex: none;
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 7px;
 }
 .hero-events b {
+  display: block;
   font-weight: 600;
-  color: var(--fg);
 }
-.hero-events b::before {
-  content: '';
-  display: inline-block;
-  inline-size: 6px;
-  block-size: 6px;
-  margin-inline-end: 8px;
-  border-radius: 50%;
-  background: var(--muted);
-  vertical-align: middle;
-}
-.hero-events li[data-ev='ai'] b::before {
-  background: var(--lift);
+.hero-events bdi {
+  white-space: nowrap;
 }
 .hero-events span {
-  color: var(--muted);
+  display: block;
+  color: rgb(255 255 255 / 0.78);
   font-size: var(--text-min);
-}
-/* a phone shows three of the four */
-.hero-events li[data-ev='parcel'] {
-  display: none;
 }
 @media (min-width: 900px) {
   .hero-night .hero-inner {
@@ -194,60 +179,31 @@ html[lang='ar'] .hero-night h1 {
   .hero-events {
     display: contents;
   }
-  .hero-events li,
-  .hero-events li[data-ev='parcel'] {
-    display: grid;
+  .hero-events li {
     position: absolute;
-    inline-size: 152px;
-    --gap: 14px;
+    inline-size: 206px;
+    --gap: 18px;
   }
   .hero-events li[data-side='l'] {
-    left: calc(50% - var(--pw) / 2 - var(--gap) - 152px);
+    left: calc(50% - var(--pw) / 2 - var(--gap) - 206px);
   }
   .hero-events li[data-side='r'] {
     left: calc(50% + var(--pw) / 2 + var(--gap));
   }
   .hero-events li:nth-child(1) {
-    top: 14%;
+    top: 16%;
   }
   .hero-events li:nth-child(2) {
-    top: 28%;
+    top: 44%;
   }
   .hero-events li:nth-child(3) {
-    top: 56%;
-  }
-  .hero-events li:nth-child(4) {
     top: 70%;
-  }
-  /* the fine line from each chip to the phone, ending in a dot on the bezel */
-  .hero-events li::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    inline-size: var(--gap);
-    block-size: 1px;
-    background: linear-gradient(var(--line-strong), var(--line-strong));
-  }
-  .hero-events li[data-side='l']::after {
-    left: 100%;
-    transform-origin: left;
-  }
-  .hero-events li[data-side='r']::after {
-    right: 100%;
-    transform-origin: right;
-  }
-  .hero-events li[data-ev='ai']::after {
-    background: var(--lift);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   .hero-events li {
     animation: ev-in 0.4s var(--ease) both;
     animation-delay: calc(0.5s + var(--i) * 0.8s);
-  }
-  .hero-events li::after {
-    animation: ev-line 0.25s var(--ease) both;
-    animation-delay: calc(0.75s + var(--i) * 0.8s);
   }
 }
 @keyframes ev-in {
@@ -256,110 +212,138 @@ html[lang='ar'] .hero-night h1 {
     transform: translateY(8px);
   }
 }
-@keyframes ev-line {
-  from {
-    transform: scaleX(0);
-  }
-}
 
-/* ---------- the AI section: two night consoles ---------- */
-.ai-consoles {
+/* ---------- the AI section: the product's own screen, rebuilt (AiProductScreen.tsx) ----------
+   The admin is a LIGHT product, so it sits on the night band as a light, sharp surface: its own tokens (white card, 8px radius controls, 14px text, 12px counters),
+   one hairline border per card, no shadow, no glow. Nothing in it is a control. */
+.adm {
+  --a-ink: #141414;
+  --a-muted: #5b6160;
+  --a-line: #d9dbd9;
+  --a-soft: #f1f2f1;
+  max-width: 760px;
+  margin-top: var(--space-5);
+  color: var(--a-ink);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.adm [aria-hidden] {
+  display: grid;
+  gap: var(--space-3);
+}
+.adm-card {
   display: grid;
   gap: var(--space-5);
-  margin-top: var(--space-6);
+  padding: var(--space-5);
+  border: 1px solid var(--a-line);
+  border-radius: 10px;
+  background: #fff;
 }
-@media (min-width: 900px) {
-  .ai-consoles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
-  }
-}
-.ai-console {
-  display: flex;
-  flex-direction: column;
+.adm-title {
   margin: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 600;
 }
-.ai-console small {
-  display: block;
-  color: var(--muted);
-  font-size: var(--text-min);
-}
-.ai-console p {
-  margin: 0;
-}
-.ai-bar {
+.adm-bar {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  padding: 10px var(--space-4);
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
+}
+.adm-hint {
+  flex: 1 1 14rem;
+  margin: 0;
+  color: var(--a-muted);
+}
+.adm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding-inline: 12px;
+  border: 1px solid var(--a-line);
+  border-radius: 8px;
+  font-weight: 500;
+}
+.adm-btn-main {
+  border-color: #b08d57;
+}
+.adm-group {
+  display: grid;
+  gap: 8px;
+}
+.adm-label {
+  margin: 0;
+  font-weight: 500;
+}
+.adm-side {
+  display: grid;
+  gap: 4px;
+}
+.adm-field {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 8px;
+  border: 1px solid var(--a-line);
+  border-radius: 8px;
+  background: #fff;
+}
+.adm-field[data-multiline] {
+  min-block-size: 4.5rem;
+}
+.adm-tag {
+  flex: none;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--a-soft);
+  color: var(--a-muted);
   font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 24px;
 }
-.ai-bar > span:first-child::before {
-  content: '';
-  display: inline-block;
-  inline-size: 8px;
-  block-size: 8px;
-  margin-inline-end: 8px;
-  border-radius: 50%;
-  background: var(--lift);
+.adm-value {
+  flex: 1;
+  min-inline-size: 0;
 }
-.ai-ex {
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-}
-.ai-row {
+.adm-meta {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4);
-  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  gap: var(--space-2);
 }
-.ai-row img {
-  inline-size: 56px;
-  block-size: 56px;
-  flex: none;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
+.adm-count {
+  color: var(--a-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
 }
-.ai-ask {
-  padding: var(--space-4);
-  border-bottom: 1px solid var(--line);
-}
-.ai-out {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.ai-out li {
-  padding: var(--space-4);
-  border-bottom: 1px solid var(--line);
-}
-.ai-out li:last-child {
-  border-bottom: 0;
-}
-.ai-pill {
-  display: inline-block;
-  padding: 2px 10px;
-  border: 1px solid color-mix(in srgb, var(--lift) 60%, transparent);
+.adm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
   border-radius: 999px;
-  color: var(--lift);
-  font: inherit;
+  background: rgb(176 141 87 / 0.14);
+  color: #6b4f1f;
   font-size: 0.8125rem;
-  letter-spacing: 0;
+  font-weight: 500;
 }
-.ai-status {
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--line);
-  color: var(--lift);
-  font-size: 0.8125rem;
+.ai-grid {
+  display: grid;
+  gap: var(--space-5);
+  align-items: start;
+}
+@media (min-width: 1000px) {
+  .ai-grid {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: var(--space-7, 64px);
+  }
+  .ai-grid .adm {
+    margin-top: 0;
+  }
+}
+.ai-text h2 {
+  margin-bottom: var(--space-4);
 }
 .ai-foot {
   margin: var(--space-5) 0 var(--space-3);
@@ -370,27 +354,6 @@ html[lang='ar'] .hero-night h1 {
   display: inline-block;
   padding-block: var(--space-3);
   color: var(--accent-text);
-}
-/* the rows snap in one after another as the console scrolls into view (browsers with scroll timelines; the others, and reduced motion, get the finished console) */
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    .ai-out li,
-    .ai-status {
-      animation: ai-snap linear both;
-      animation-timeline: view();
-      animation-range: entry 15% entry 45%;
-    }
-  }
-}
-@keyframes ai-snap {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 /* ---------- the header over the night hero ----------
@@ -414,7 +377,4 @@ html[lang='ar'] .hero-night h1 {
       background-color 0.25s var(--ease),
       border-color 0.25s var(--ease);
   }
-}
-.ai-step + .ai-step {
-  border-top: 1px solid var(--line);
 }
