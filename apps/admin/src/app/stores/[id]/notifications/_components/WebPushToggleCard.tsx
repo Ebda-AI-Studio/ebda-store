@@ -52,7 +52,13 @@ export function WebPushToggleCard({ storeId, bare = false }: { storeId: string; 
         bare ? 'py-1' : 'rounded-md border border-border bg-card p-4'
       }`}
     >
-      <label htmlFor="webpush-switch" className="min-w-0 flex-1 cursor-pointer">
+      {/* The text is a bigger tap area for the same switch (the switch itself is the labelled control). */}
+      <div
+        className="min-w-0 flex-1 cursor-pointer"
+        onClick={() => {
+          if (!busy) void onChange(!enabled);
+        }}
+      >
         <span
           id="webpush-title"
           data-setting-id="branding.web-push"
@@ -63,7 +69,7 @@ export function WebPushToggleCard({ storeId, bare = false }: { storeId: string; 
         <span id="webpush-hint" className="mt-0.5 block text-xs text-muted-foreground">
           {t('hint')}
         </span>
-      </label>
+      </div>
       <Toggle
         id="webpush-switch"
         checked={enabled}
