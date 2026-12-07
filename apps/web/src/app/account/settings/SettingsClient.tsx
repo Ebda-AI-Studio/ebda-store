@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Button, Input, useToast } from '@ebda/ui';
 import { api, type SmsConsentResponse } from '@/lib/api';
 import { useLanguage, translations } from '../../../contexts/LanguageContext';
-import { useStoreUrl } from '../../../contexts/StoreContext';
+import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
+import { forgetCheckoutOnSignOut } from '../../checkout/_lib/savedCheckout';
 import PasskeysCard from '../../../components/PasskeysCard';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
 
@@ -21,6 +22,7 @@ export default function SettingsClient() {
   const router = useRouter();
   const { t } = useLanguage();
   const storeUrl = useStoreUrl();
+  const { store } = useStore();
   const money = useLocalePrice();
   // Read from the SERVER at the moment the dialog opens, whatever the store's wallet feature flag says: the erase forfeits a
   // remaining balance either way, so the shopper must always see it.
@@ -318,6 +320,7 @@ export default function SettingsClient() {
         if (typeof window !== 'undefined') {
           localStorage.removeItem('refreshToken');
         }
+        forgetCheckoutOnSignOut(store.id);
         toastSuccess(
           t('Account deleted', 'الحساب اتمسح'),
           t('Your account data has been anonymized.', 'بياناتك الشخصية اتشالت من الحساب.')
