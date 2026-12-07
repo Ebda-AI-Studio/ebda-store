@@ -1,8 +1,7 @@
 /* The home, made technical in OUR brand (Rulings AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1, AGENTS-SELLING-POINT-1). Loaded by the home only, so the shared CSS
    budget is untouched. Night ground = `.band-dark` (shared tokens, AA measured on #0A0B0C: --muted #A9B1AF 8.5:1, gold lift #CBA873 9.1:1). One easing (--ease), short
    durations, elements snap into place; CSS only; nothing animates under reduced motion and everything is complete without JavaScript.
-   LOCAL PRIMITIVES still to move into ebda-foundation: .hero-events (the product's own push notifications around the phone),
-   .adm (a faithful, static view of an admin screen on a night band). */
+   The hero, notifications, strip and admin screen are ebda-foundation pieces (tech.css); what stays here is local to the home and says why. */
 
 /* ---------- hero on night ---------- */
 .ebda-hero-night .hero-inner {
@@ -77,117 +76,9 @@
 /* ---------- the AI section: the product's own screen, rebuilt (AiProductScreen.tsx) ----------
    The admin is a LIGHT product, so it sits on the night band as a light, sharp surface: its own tokens (white card, 8px radius controls, 14px text, 12px counters),
    one hairline border per card, no shadow, no glow. Nothing in it is a control. */
-.adm {
-  --a-ink: #141414;
-  --a-muted: #5b6160;
-  --a-line: #d9dbd9;
-  --a-soft: #f1f2f1;
-  max-width: 760px;
-  margin-top: var(--space-5);
-  color: var(--a-ink);
-  font-size: 0.875rem;
-  line-height: 1.6;
-}
-.adm [aria-hidden] {
-  display: grid;
-  gap: var(--space-3);
-}
-.adm-card {
-  display: grid;
-  gap: var(--space-5);
-  padding: var(--space-5);
-  border: 1px solid var(--a-line);
-  border-radius: 10px;
-  background: #fff;
-}
-.adm-title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-}
-.adm-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-.adm-hint {
-  flex: 1 1 14rem;
-  margin: 0;
-  color: var(--a-muted);
-}
-.adm-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-block-size: 36px;
-  padding-inline: 12px;
-  border: 1px solid var(--a-line);
-  border-radius: 8px;
-  font-weight: 500;
-}
-.adm-btn-main {
-  border-color: #b08d57;
-}
-.adm-group {
-  display: grid;
-  gap: 8px;
-}
-.adm-label {
-  margin: 0;
-  font-weight: 500;
-}
-.adm-side {
-  display: grid;
-  gap: 4px;
-}
-.adm-field {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 8px 8px;
-  border: 1px solid var(--a-line);
-  border-radius: 8px;
-  background: #fff;
-}
-.adm-field[data-multiline] {
-  min-block-size: 4.5rem;
-}
-.adm-tag {
-  flex: none;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: var(--a-soft);
-  color: var(--a-muted);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 24px;
-}
-.adm-value {
-  flex: 1;
-  min-inline-size: 0;
-}
-.adm-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.adm-count {
-  color: var(--a-muted);
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-}
-.adm-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: rgb(176 141 87 / 0.14);
-  color: #6b4f1f;
-  font-size: 0.8125rem;
-  font-weight: 500;
+/* the product screen is the foundation .ebda-screen; local: the site's own font stack (not the foundation UI stack) */
+.ebda-screen {
+  font-family: inherit;
 }
 .ai-grid {
   display: grid;
@@ -199,7 +90,7 @@
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
     gap: var(--space-7, 64px);
   }
-  .ai-grid .adm {
+  .ai-grid .ebda-screen {
     margin-top: 0;
   }
 }

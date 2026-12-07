@@ -70,29 +70,29 @@ function Group({
   chipTitle: string;
 }) {
   return (
-    <div className="adm-group">
-      <p className="adm-label">{g.label}</p>
+    <div className="ebda-screen-group">
+      <p className="ebda-screen-label">{g.label}</p>
       {g.rows.map(r => (
-        <div key={r.lang} className="adm-side">
+        <div key={r.lang} className="ebda-screen-side">
           <div
-            className="adm-field"
+            className="ebda-screen-field"
             data-multiline={g.multiline ? '' : undefined}
             dir={r.lang === 'ar' ? 'rtl' : 'ltr'}
             lang={r.lang}
           >
-            <span className="adm-tag">{r.tag}</span>
-            <span className="adm-value">{r.value}</span>
+            <span className="ebda-screen-tag">{r.tag}</span>
+            <span className="ebda-screen-value">{r.value}</span>
           </div>
-          <div className="adm-meta">
+          <div className="ebda-screen-meta">
             {r.max !== undefined ? (
-              <bdi dir="ltr" className="adm-count">
+              <bdi dir="ltr" className="ebda-screen-count">
                 {r.value.length} / {r.max}
               </bdi>
             ) : (
               <span />
             )}
             {r.ai && (
-              <span className="adm-chip" title={chipTitle}>
+              <span className="ebda-screen-chip" title={chipTitle}>
                 <Sparkle /> {chip}
               </span>
             )}
@@ -108,18 +108,18 @@ export function AiProductScreen({ locale }: { locale: Locale }) {
   const seo = c.groups.filter(g => g.card === 'seo');
   return (
     <div
-      className="adm"
+      className="ebda-screen"
       data-ai-area="ai"
       role="img"
       aria-label={c.label}
       dir={locale === 'ar' ? 'rtl' : 'ltr'}
     >
       <div aria-hidden="true">
-        <div className="adm-card">
-          <h3 className="adm-title">{c.seo}</h3>
-          <div className="adm-bar">
-            <p className="adm-hint">{c.hint}</p>
-            <span className="adm-btn adm-btn-main">
+        <div className="ebda-screen-card">
+          <h3 className="ebda-screen-title">{c.seo}</h3>
+          <div className="ebda-screen-bar">
+            <p className="ebda-screen-hint">{c.hint}</p>
+            <span className="ebda-screen-btn ebda-screen-btn-main">
               <Sparkle /> {c.fill}
             </span>
           </div>
