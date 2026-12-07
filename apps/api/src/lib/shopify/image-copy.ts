@@ -72,7 +72,11 @@ export async function copyImageToStore(
     if (err instanceof FetchLimitError && err.code === 'BODY_TOO_LARGE') {
       throw new ImageCopyError('IMAGE_TOO_LARGE', cap);
     }
-    throw new ImageCopyError('IMAGE_FETCH_FAILED');
+    // FAIL CLOSED: a timeout, or any error once the connection is open (a reset in the middle of the body), may have pulled up
+    // to `cap` bytes: charge all of it, so a server that sends most of an image and then stalls cannot be read again for free.
+    // Only a refusal before any connection (the SSRF / DNS checks) is known to have read nothing.
+    const refusedBeforeConnect = err instanceof Error && /^SSRF_BLOCKED/.test(err.message);
+    throw new ImageCopyError('IMAGE_FETCH_FAILED', refusedBeforeConnect ? 0 : cap);
   }
   const kind = sniffImage(buf);
   if (!kind) throw new ImageCopyError('IMAGE_NOT_AN_IMAGE', buf.length);

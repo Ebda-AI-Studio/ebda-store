@@ -53,6 +53,8 @@ export const REQUESTS_PER_INSTANCE = 6000;
 const MAX_INVALID_ROWS_WRITTEN = 50;
 /** ... and in total for one job. */
 const MAX_INVALID_ROWS_PER_JOB = 100;
+/** Failed image copies one job tolerates before it stops fetching images from that source. */
+const MAX_IMAGE_FAILURES_PER_JOB = 30;
 const MAX_CONSECUTIVE_SOURCE_FAILURES = 3;
 const MAX_RATE_LIMIT_PAUSES = 5;
 const IMAGE_CONCURRENCY = 3;
@@ -68,6 +70,8 @@ type Cursor = {
   reqs?: number;
   /** invalid source entries written as skipped rows so far */
   inv?: number;
+  /** failed image copies so far: past MAX_IMAGE_FAILURES_PER_JOB the source's images are left alone */
+  imgFails?: number;
 };
 const START_CURSOR: Cursor = { page: 1, offset: 0, fails: 0, pauses: 0, n: 0, bytes: 0, reqs: 0 };
 
@@ -485,12 +489,14 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
       return finish(storeId, jobId, discovered, 'review', 'PRODUCT_CAP');
     const r = await importOneProduct(storeId, job, raw, {
       bytesLeft: JOB_BYTE_BUDGET - (next.bytes ?? 0),
+      imageFailsLeft: MAX_IMAGE_FAILURES_PER_JOB - (next.imgFails ?? 0),
     });
     next = {
       ...next,
       offset: next.offset + 1,
       n: (next.n ?? 0) + 1,
       bytes: (next.bytes ?? 0) + r.bytes,
+      imgFails: (next.imgFails ?? 0) + r.imageFails,
       reqs: (next.reqs ?? 0) + r.reqs,
     };
     if (r.stop) {
@@ -743,6 +749,8 @@ interface ProductOutcome {
   stop?: string;
   bytes: number;
   reqs: number;
+  /** image copies that failed in this product (counted per job: a failing source is left alone after a few dozen) */
+  imageFails: number;
 }
 
 /** One normalised barcode, or null (invalid, already used in the store, or repeated inside this product). */
@@ -794,9 +802,9 @@ async function importOneProduct(
   storeId: string,
   job: JobRow,
   raw: Parameters<typeof mapProduct>[0],
-  budget: { bytesLeft: number }
+  budget: { bytesLeft: number; imageFailsLeft: number }
 ): Promise<ProductOutcome> {
-  const out: ProductOutcome = { bytes: 0, reqs: 0 };
+  const out: ProductOutcome = { bytes: 0, reqs: 0, imageFails: 0 };
   const base: ItemBase = { sourceId: raw.id, title: raw.title, handle: raw.handle };
   const db = await storeDb(storeId);
 
@@ -890,11 +898,19 @@ async function importOneProduct(
   const failedImages: Array<{ n: number; code: string }> = [];
   let quotaFull = false;
   let bytesLeft = budget.bytesLeft;
+  let failsLeft = budget.imageFailsLeft;
   for (let i = 0; i < toCopy.length; i += IMAGE_CONCURRENCY) {
     const group = toCopy.slice(i, i + IMAGE_CONCURRENCY);
-    if (quotaFull || bytesLeft <= 0) {
+    if (quotaFull || bytesLeft <= 0 || failsLeft <= 0) {
       group.forEach((_s, j) =>
-        failedImages.push({ n: i + j + 1, code: quotaFull ? 'IMAGE_QUOTA' : 'IMAGE_BUDGET' })
+        failedImages.push({
+          n: i + j + 1,
+          code: quotaFull
+            ? 'IMAGE_QUOTA'
+            : failsLeft <= 0
+              ? 'IMAGE_SOURCE_FAILING'
+              : 'IMAGE_BUDGET',
+        })
       );
       continue;
     }
@@ -922,6 +938,8 @@ async function importOneProduct(
           if (code === 'IMAGE_QUOTA') quotaFull = true;
           if (!(err instanceof ImageCopyError)) logger.warn({ err }, '[shopify-import] image copy');
           failedImages.push({ n: i + j + 1, code });
+          failsLeft -= 1;
+          out.imageFails += 1;
         } finally {
           out.bytes += read;
           bytesLeft += reserved - read;

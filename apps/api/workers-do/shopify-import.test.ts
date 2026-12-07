@@ -55,7 +55,7 @@ interface Shop {
   /** products.json pages by page number; a missing page is the empty page */
   pages: Record<number, unknown[]>;
   /** image path -> how it answers; default is a valid PNG */
-  images: Record<string, 'html' | 404 | 'svg' | 'big'>;
+  images: Record<string, 'html' | 404 | 'svg' | 'big' | 'stall' | 'reset'>;
   /** the Nth request to products.json page P answers 429 with this Retry-After, once */
   rateLimit?: { page: number; retryAfter: number };
 }
@@ -118,6 +118,17 @@ async function route(req: Request): Promise<Response> {
         return new Response('<svg xmlns="http://www.w3.org/2000/svg"/>', {
           headers: { 'content-type': 'image/svg+xml' },
         });
+      // sends bytes, then never finishes (the importer's own 15 s deadline ends it) / sends bytes, then the connection resets
+      if (how === 'stall' || how === 'reset')
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new Uint8Array(1000));
+              if (how === 'reset') c.error(new Error('connection reset'));
+            },
+          }),
+          { headers: { 'content-type': 'image/png' } }
+        );
       if (how === 'big')
         return new Response(new Uint8Array(11 * 1024 * 1024), {
           headers: { 'content-type': 'image/png' },
@@ -770,5 +781,44 @@ describe('review fixes on workerd', () => {
     expect(rows.length).toBe(100); // 50 + 50 per page, the job cap stops the third
     expect(rows.every(r => /^(\d{1,20}|bad-\d+-\d+)$/.test(r.source_id))).toBe(true);
     expect(JSON.stringify(rows)).not.toContain('evil');
+  });
+
+  it('an image server that sends bytes and then stalls, or resets the connection, is charged the full per-image cap (fail closed)', async () => {
+    const S = U(11);
+    await liveStore(S);
+    shop = newShop({
+      images: { '/p1-1.png': 'stall', '/p1-2.png': 'reset' },
+      pages: { 1: [flat(1, { images: [img(1, 1), img(1, 2)] })] },
+    });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    const cursor = JSON.parse(
+      (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+    ) as { bytes: number };
+    // both failed, and neither is free: 2 x the 10 MB per-image maximum
+    expect(cursor.bytes).toBe(2 * 10 * 1024 * 1024);
+    expect(await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'image'")).toBe(
+      2
+    );
+  }, 60_000);
+
+  it('after 30 failed image copies a job stops fetching from that source', async () => {
+    const S = U(12);
+    await liveStore(S);
+    const gone = (id: number) =>
+      flat(id, { images: Array.from({ length: 25 }, (_, n) => img(id, n + 1)) });
+    const images: Record<string, 404> = {};
+    for (const id of [1, 2, 3]) for (let n = 1; n <= 25; n++) images[`/p${id}-${n}.png`] = 404;
+    shop = newShop({ images, pages: { 1: [gone(1), gone(2), gone(3)] } });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    expect(calls.image.length).toBeLessThanOrEqual(33); // 30 failures, plus at most the group already in flight
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE reason_code = 'IMAGE_SOURCE_FAILING'"
+      )
+    ).toBeGreaterThan(0);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3); // the products themselves still import
   });
 });
