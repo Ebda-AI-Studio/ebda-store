@@ -11726,7 +11726,8 @@
       "requested": "مستنية",
       "activated": "اتفعّلت",
       "rejected": "اترفضت",
-      "blocked": "مقفولة من ابدأ ستور"
+      "blocked": "مقفولة من ابدأ ستور",
+      "blockedStillOn": "مقفولة من ابدأ ستور بس لسه شغالة"
     },
     "kind": {
       "payments": "دفع",

@@ -106,6 +106,8 @@ export interface AdminActivationRequest extends PublicActivationRequest {
   lastTest: LastTest | null;
   /** An admin turned this provider off for the store and has not lifted it: the screen offers Unblock, not Activate. */
   blocked: boolean;
+  /** The provider is switched ON for checkout right now (read from the store's own row), whatever the request or block says. */
+  providerOn: boolean;
 }
 
 type RequestRow = Prisma.ProviderActivationRequestGetPayload<object>;
@@ -347,6 +349,7 @@ export async function listAllRequests(
         kind: entry.kind,
         lastTest: conn ? lastTestOf(conn) : null,
         blocked: blockedAt.has(r.provider),
+        providerOn: conn ? rowEnabled(conn) : false,
       });
     }
     // A blocked provider with no request row of its own (a verified one never has one) still gets a line, so the block
@@ -368,6 +371,7 @@ export async function listAllRequests(
           kind: entry.kind,
           lastTest: conn ? lastTestOf(conn) : null,
           blocked: true,
+          providerOn: conn ? rowEnabled(conn) : false,
         });
       }
     }
@@ -634,17 +638,40 @@ export async function enableWithBlockCheck<T>(
   try {
     await assertNotBlocked(storeId, provider);
   } catch (err) {
-    try {
-      await switchOff();
-    } catch (undoErr) {
-      logger.error(
-        { undoErr, storeId, provider },
-        '[ACTIVATION] could not switch off a blocked provider'
-      );
-    }
+    await switchOffOrPage(storeId, provider, switchOff);
     throw err;
   }
   return out;
+}
+
+/**
+ * The one way a provider is forced off after a refused or failed enable (and by the admin turn-off): the off write is tried twice,
+ * and when both fail ops is paged (P1) because the provider may still be ON. Returns whether it is off now.
+ */
+export async function switchOffOrPage(
+  storeId: string,
+  provider: string,
+  switchOff: () => Promise<unknown>,
+  storeName: string = storeId
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await switchOff();
+      return true;
+    } catch (err) {
+      logger.error({ err, storeId, provider, attempt }, '[ACTIVATION] could not switch off');
+    }
+  }
+  await sendAlert({
+    level: 'p1',
+    scope: 'store',
+    store: { id: storeId, name: storeName },
+    source: 'provider.activation.compensation_failed',
+    title: `Could not switch off ${provider}`,
+    body: `${storeName}: ${provider} may be ON when it should be off. Switch it off for this store.`,
+    context: { provider, storeId },
+  }).catch(() => undefined);
+  return false;
 }
 
 /** Refuse before any write when the provider is blocked (a create-enabled path). Manual providers pass. */
@@ -945,31 +972,14 @@ export async function confirmSelfActivation(
           );
         }
         if (enabled) {
-          // the off write is unconditional and never reads the ledger: try it twice, and page ops when it still fails
-          let off = false;
-          for (let attempt = 0; attempt < 2 && !off; attempt++) {
-            try {
-              await setProviderEnabled(storeId, provider, entry.kind, false, actor);
-              off = true;
-            } catch (undoErr) {
-              logger.error(
-                { undoErr, storeId, provider, attempt },
-                '[ACTIVATION] could not switch off after a failed activation'
-              );
-            }
-          }
-          if (!off) {
-            compensationFailed = true;
-            await sendAlert({
-              level: 'p1',
-              scope: 'store',
-              store,
-              source: 'provider.activation.compensation_failed',
-              title: `Could not switch off ${provider} after a failed activation`,
-              body: `${store.name}: ${provider} may be ON without its activation record. Switch it off for this store.`,
-              context: { provider, storeId },
-            }).catch(() => undefined);
-          }
+          // the off write is unconditional and never reads the ledger; the shared helper tries it twice and pages ops
+          const off = await switchOffOrPage(
+            storeId,
+            provider,
+            () => setProviderEnabled(storeId, provider, entry.kind, false, actor),
+            store.name
+          );
+          if (!off) compensationFailed = true;
         }
         throw err;
       }
@@ -1046,7 +1056,16 @@ export async function deactivateForStore(
   // later meets the block in its own re-check). The earlier read only decides whether there was anything to deactivate.
   const after = await withStore(storeId, () => loadConnection(storeId, provider, entry.kind));
   if (wasEnabled || (after !== null && rowEnabled(after))) {
-    await setProviderEnabled(storeId, provider, entry.kind, false, actor);
+    const off = await switchOffOrPage(storeId, provider, () =>
+      setProviderEnabled(storeId, provider, entry.kind, false, actor)
+    );
+    if (!off) {
+      throw new AppError(
+        503,
+        'PROVIDER_STILL_ON',
+        `The block was recorded, but ${provider} could not be switched off. Ops was paged. Press Turn off again.`
+      );
+    }
   }
   await auditLog({
     action: 'provider_activation.deactivated',

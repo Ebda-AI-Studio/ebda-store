@@ -16,11 +16,11 @@ export function refuseUnconfirmedEnable(role: string | undefined, provider: stri
   );
 }
 
-/** A save or toggle that found the provider turned off since it was read: nothing turned it back on. */
+/** A save or toggle that found the provider off since it was read: nothing turned it back on. The sentence is true for a blocked merchant too. */
 export function providerTurnedOff(provider: string): AppError {
   return new AppError(
     409,
     'PROVIDER_TURNED_OFF',
-    `${provider} was turned off a moment ago, so it was not turned back on. Your other settings were saved. Turn it on again from the activation screen.`
+    `${provider} مقفولة دلوقتي ومتشغّلتش تاني. لو إنت مقفلتهاش، كلّم الدعم. / ${provider} is off now and was not turned on again. If you did not turn it off, contact support.`
   );
 }

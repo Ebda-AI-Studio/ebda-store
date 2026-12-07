@@ -255,6 +255,11 @@ describe('legacy enable routes need the confirm step', () => {
       const res = await toggle('kashier', true);
       expect(res.status).toBe(409);
       expect(res.body.error.code).toBe('PROVIDER_TURNED_OFF');
+      // the sentence is bilingual and true for a merchant whose provider the team blocked: no "turn it on again", no claim about saved settings
+      const msg = String(res.body.error.message);
+      expect(msg).toMatch(/[؀-ۿ]/);
+      expect(msg).toContain('contact support');
+      expect(msg).not.toMatch(/turn it on again|were saved/i);
       expect(mockPrisma.paymentConfig.update).not.toHaveBeenCalled();
       expect(mockPrisma.paymentConfig.updateMany.mock.calls[0][0].where).toMatchObject({
         isEnabled: true,

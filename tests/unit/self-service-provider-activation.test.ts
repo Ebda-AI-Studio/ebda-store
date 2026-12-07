@@ -572,6 +572,22 @@ describe('a super-admin deactivate sticks (blocked by admin)', () => {
     expect(m.state.row!.isEnabled).toBe(false);
   });
 
+  it('a turn-off whose off write keeps failing is tried twice, pages ops and answers 503 (the block stays recorded)', async () => {
+    expect(
+      (await confirm((await preview()).body.data.confirmToken, 'attempt-offdeact')).status
+    ).toBe(200);
+    m.state.offFails = true;
+    m.state.offCalls = 0;
+    const res = await deactivate();
+    expect(res.status, JSON.stringify(res.body)).toBe(503);
+    expect(res.body.error.code).toBe('PROVIDER_STILL_ON');
+    expect(m.state.offCalls).toBe(2);
+    expect(m.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'provider.activation.compensation_failed', level: 'p1' })
+    );
+    expect(m.state.ledger.some(l => l.op === 'activation.deactivated')).toBe(true);
+  });
+
   it('unblock lifts the flag; only super_admin can, and only when blocked', async () => {
     expect((await unblock()).status).toBe(409); // not blocked
     const token = (await preview()).body.data.confirmToken;
@@ -608,6 +624,19 @@ describe('the admin screen can lift a block', () => {
     expect((await listed()).some(r => r.provider === 'kashier' && r.blocked)).toBe(true);
     expect((await admin('post', `/${STORE}/kashier/unblock`)).status).toBe(200);
     expect((await listed()).some(r => r.blocked)).toBe(false);
+  });
+
+  it('the list never says off while the provider is on: a blocked row carries providerOn from the store row', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    await confirm(token);
+    m.state.offFails = true; // the block is recorded, the off write keeps failing
+    expect((await admin('post', `/${STORE}/kashier/deactivate`)).status).toBe(503);
+    const stillOn = (await listed()).find(r => r.provider === 'kashier' && r.blocked);
+    expect(stillOn?.providerOn).toBe(true);
+    m.state.offFails = false;
+    expect((await admin('post', `/${STORE}/kashier/deactivate`)).status).toBe(200);
+    const off = (await listed()).find(r => r.provider === 'kashier' && r.blocked);
+    expect(off?.providerOn).toBe(false);
   });
 });
 
@@ -749,10 +778,33 @@ describe('the block is not lifted by the merchant, fails closed, and survives an
     expect(seen.some(x => x.endsWith(':409'))).toBe(true);
   });
 
-  it("an admin deactivation landing right before confirm's final re-check refuses the confirm: no activated_self row, no activated request", async () => {
+  it("an admin deactivation landing at confirm's LAST re-check (after the activated_self row) still answers 409, never 'activated'", async () => {
     fresh();
     const token = (await preview()).body.data.confirmToken;
-    // reads of the ledger in a confirm: block check, "ever before", the writer's two checks, then the final re-check = the 5th
+    // reads of the ledger in a confirm: block check, "ever before", the writer's two checks, the re-check before the row, then the last = the 6th
+    let ran = false;
+    m.state.hook = {
+      at: 6,
+      seen: 0,
+      ran: false,
+      label: 'ledger.read',
+      fn: async () => {
+        ran = true;
+        expect((await deactivate()).status).toBe(200);
+      },
+    };
+    const res = await confirm(token, 'attempt-last-recheck');
+    expect(ran, 'the deactivation must have landed at the last re-check').toBe(true);
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.error.code).toBe('PROVIDER_BLOCKED');
+    expect(m.state.row!.isEnabled).toBe(false);
+    expect(m.state.requests.every(r => r.status !== 'activated')).toBe(true);
+  });
+
+  it("an admin deactivation landing right before the re-check ahead of confirm's ledger row refuses the confirm: no activated_self row, no activated request", async () => {
+    fresh();
+    const token = (await preview()).body.data.confirmToken;
+    // reads of the ledger in a confirm: block check, "ever before", the writer's two checks, then the re-check before the row = the 5th
     let ran = false;
     m.state.hook = {
       at: 5,

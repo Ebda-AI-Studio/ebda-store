@@ -11726,7 +11726,8 @@
       "requested": "Pending",
       "activated": "Activated",
       "rejected": "Rejected",
-      "blocked": "Turned off by Ebda Store"
+      "blocked": "Turned off by Ebda Store",
+      "blockedStillOn": "Blocked by Ebda Store but still on"
     },
     "kind": {
       "payments": "Payments",

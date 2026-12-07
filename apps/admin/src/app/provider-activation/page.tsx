@@ -54,6 +54,8 @@ interface ActivationRow {
   decidedAt: string | null;
   lastTest: LastTest | null;
   blocked?: boolean;
+  /** The provider is switched on for checkout right now (the API reads the store's own row). */
+  providerOn?: boolean;
 }
 
 const rowId = (r: ActivationRow) => `${r.storeId}:${r.provider}`;
@@ -147,14 +149,15 @@ function ActivationRequestsInner() {
     setNoteError(false);
     setBusy(rowId(rejecting));
     // Super-admin override: an ACTIVATED row is turned off (deactivate); a pending one is rejected.
-    const action = rejecting.status === 'activated' ? 'deactivate' : 'reject';
+    const turnOff = rejecting.status === 'activated' || Boolean(rejecting.providerOn);
+    const action = turnOff ? 'deactivate' : 'reject';
     const { error } = await apiPost(`${base(rejecting)}/${action}`, { note: trimmed });
     setBusy(null);
     if (error) {
       toastError(t('actions.failed', { message: error.message }));
       return;
     }
-    toastSuccess(t(rejecting.status === 'activated' ? 'actions.deactivated' : 'actions.rejected'));
+    toastSuccess(t(turnOff ? 'actions.deactivated' : 'actions.rejected'));
     setRejecting(null);
     setNote('');
     setRefreshKey(k => k + 1);
@@ -197,7 +200,9 @@ function ActivationRequestsInner() {
       cell: r => (
         <div>
           <Badge variant={r.blocked ? 'destructive' : STATUS_VARIANT[r.status]}>
-            {r.blocked ? t('status.blocked') : t(`status.${r.status}`)}
+            {r.blocked
+              ? t(r.providerOn ? 'status.blockedStillOn' : 'status.blocked')
+              : t(`status.${r.status}`)}
           </Badge>
           {r.status === 'rejected' && r.note && (
             <p className="mt-1 max-w-[220px] text-xs text-muted-foreground">{r.note}</p>
@@ -240,12 +245,12 @@ function ActivationRequestsInner() {
                 {t('actions.unblock')}
               </Button>
             )}
-            {r.status !== 'activated' && !r.blocked && (
+            {r.status === 'requested' && !r.blocked && (
               <Button size="sm" disabled={working || !canActivate} onClick={() => activate(r)}>
                 {t('actions.activate')}
               </Button>
             )}
-            {r.status !== 'rejected' && (
+            {(r.status !== 'rejected' || (r.blocked && r.providerOn)) && (
               <Button
                 size="sm"
                 variant="outline"
@@ -256,7 +261,9 @@ function ActivationRequestsInner() {
                   setNoteError(false);
                 }}
               >
-                {t(r.status === 'activated' ? 'actions.deactivate' : 'actions.reject')}
+                {t(
+                  r.status === 'activated' || r.providerOn ? 'actions.deactivate' : 'actions.reject'
+                )}
               </Button>
             )}
           </div>
