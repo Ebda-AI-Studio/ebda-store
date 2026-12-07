@@ -126,7 +126,7 @@ export function CardRows({
       {long && (
         <li
           data-testid="card-rows-count"
-          className="sticky top-0 z-10 rounded-lg bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground"
+          className="sticky top-0 z-10 rounded-lg bg-background px-2.5 py-1 text-sm font-medium text-muted-foreground"
         >
           {t('card.rowsCount', { count: rest.length })}
         </li>
