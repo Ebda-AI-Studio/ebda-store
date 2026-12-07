@@ -356,7 +356,7 @@ describe.skipIf(!hasDb)('read API, retention and erasure', () => {
       const res = await asApp(() =>
         purgeSearchLogAcrossStores({ storeIds: ['not-a-store-id', storeId] })
       );
-      expect(res).toEqual({ purged: 1, failedStores: 1 });
+      expect(res).toEqual({ purged: 1, failedStores: 1, skippedClosed: 0 });
       expect((await rowsOf(storeId)).map(r => r.term)).toEqual(['جديد']);
       const logged = JSON.stringify(err.mock.calls);
       expect(logged).toContain('not-a-store-id');

@@ -12,8 +12,12 @@
 
 export type StepUpOutcome = 'confirmed' | 'cancelled';
 
-/** The registered dialog: opened with a callback that settles the prompt exactly once. */
-type StepUpHost = (settle: (outcome: StepUpOutcome) => void) => void;
+/**
+ * The registered dialog: opened with a callback that settles the prompt exactly once. It answers `true` when this call settled
+ * the prompt and `false` when the prompt had already ended (the backstop timed it out): the refused request was then given up,
+ * so the dialog must say so instead of letting a late confirmation look like it will carry on.
+ */
+type StepUpHost = (settle: (outcome: StepUpOutcome) => boolean) => void;
 
 let host: StepUpHost | null = null;
 let inFlight: Promise<StepUpOutcome> | null = null;
@@ -43,12 +47,18 @@ export function requestStepUp(startedAt: number = Date.now()): Promise<StepUpOut
   if (!open) return Promise.resolve('cancelled');
   inFlight = new Promise<StepUpOutcome>(resolve => {
     let settled = false;
-    const settle = (outcome: StepUpOutcome) => {
-      if (settled) return;
+    const settle = (outcome: StepUpOutcome): boolean => {
+      if (settled) {
+        // Late: the person did confirm, so remember it (a button pressed again goes straight through), but the request that was
+        // refused has already been answered as cancelled.
+        if (outcome === 'confirmed') lastConfirmedAt = Date.now();
+        return false;
+      }
       settled = true;
       clearTimeout(timer);
       if (outcome === 'confirmed') lastConfirmedAt = Date.now();
       resolve(outcome);
+      return true;
     };
     const timer = setTimeout(() => settle('cancelled'), STEP_UP_PROMPT_TIMEOUT_MS);
     open(settle);

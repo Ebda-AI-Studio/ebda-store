@@ -174,7 +174,7 @@ describe.skipIf(!hasDb)('merchant-admin MCP surface', () => {
   it('completes the handshake with a valid key', async () => {
     const res = await rpc(A.slug, initialize, A.readKey);
     expect(res.status).toBe(200);
-    expect(res.text).toContain('force-merchant-');
+    expect(res.text).toContain(`ebda-merchant-${A.slug}`);
   });
 
   it('refuses the handshake with NO key — the tool list is never advertised', async () => {

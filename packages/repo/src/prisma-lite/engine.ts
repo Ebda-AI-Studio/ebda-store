@@ -287,6 +287,43 @@ export class Engine {
           else out.push(`${col} LIKE ? ESCAPE '\\' AND ${caseSensitiveCheck(op, col, params, v)}`);
           break;
         }
+        // Scalar-list filters (`String[]` etc). A list column is a JSON array in TEXT (a CHECK pins json_type = 'array').
+        // Postgres lists are never NULL, so `isEmpty: false` is "has an element" and a NULL cell matches neither side.
+        case 'isEmpty':
+          if (!f.list) throw new Error(`prisma-lite: isEmpty needs a list field`);
+          out.push(`json_array_length(${col}) ${v ? '=' : '>'} 0`);
+          break;
+        case 'has':
+          if (!f.list) throw new Error(`prisma-lite: has needs a list field`);
+          params.push(v);
+          out.push(`EXISTS (SELECT 1 FROM json_each(${col}) WHERE value = ?)`);
+          break;
+        case 'hasSome': {
+          if (!f.list) throw new Error(`prisma-lite: hasSome needs a list field`);
+          const list = inList(v);
+          if (list.length === 0)
+            out.push('0'); // Prisma: hasSome [] matches nothing
+          else {
+            params.push(JSON.stringify(list));
+            out.push(
+              `EXISTS (SELECT 1 FROM json_each(${col}) WHERE value IN (SELECT value FROM json_each(?)))`
+            );
+          }
+          break;
+        }
+        case 'hasEvery': {
+          if (!f.list) throw new Error(`prisma-lite: hasEvery needs a list field`);
+          const list = inList(v);
+          if (list.length === 0)
+            out.push('1'); // Prisma: hasEvery [] matches every row
+          else {
+            params.push(JSON.stringify(list));
+            out.push(
+              `NOT EXISTS (SELECT 1 FROM json_each(?) WHERE value NOT IN (SELECT value FROM json_each(${col})))`
+            );
+          }
+          break;
+        }
         default:
           throw new Error(`prisma-lite: unsupported scalar filter ${op}`);
       }

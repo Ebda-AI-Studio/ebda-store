@@ -23,6 +23,7 @@ import { requirePermission } from '../middleware/rbac';
 import { withStore, type Prisma } from '@ebda/database';
 import {
   paymentLimiter,
+  instapayReadLimiter,
   auditLog,
   auditLogStrict,
   uploadLimiter,
@@ -1054,7 +1055,7 @@ router.post(
  */
 router.get(
   '/instapay/:orderId',
-  paymentLimiter,
+  instapayReadLimiter, // a read: its own budget, so refreshing the page never eats the paying budget (INSTAPAY-READ-1)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orderId = z.string().uuid().parse(req.params.orderId);
@@ -1124,7 +1125,7 @@ router.post(
 /** GET /payments/instapay/:orderId/receipt/:receiptId — the AI's pre-filled fields (poll). */
 router.get(
   '/instapay/:orderId/receipt/:receiptId',
-  paymentLimiter,
+  instapayReadLimiter, // the 2 s reading poll: its own budget (INSTAPAY-READ-1)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orderId = z.string().uuid().parse(req.params.orderId);

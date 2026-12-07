@@ -110,6 +110,21 @@ describe('useUnsavedChangesGuard', () => {
     }
   });
 
+  it('the deferred sentinel drop is harmless when the window is already gone (test environment teardown)', () => {
+    // The 300 ms timer must outlive the unmount (it drops the parked entry AFTER the page left), so it cannot be cleared there;
+    // a test file that ends inside that window tears jsdom down first, and the timer then threw "window is not defined".
+    vi.useFakeTimers();
+    try {
+      const { unmount } = render(<Probe dirty />);
+      unmount();
+      vi.stubGlobal('window', undefined);
+      expect(() => vi.advanceTimersByTime(400)).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('after the merchant confirms Leave there is no second (browser) prompt for that exit', async () => {
     requestConfirm.mockResolvedValue(true);
     const { getByTestId } = render(<Probe dirty />);
