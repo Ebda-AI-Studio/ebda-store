@@ -11725,7 +11725,8 @@
     "status": {
       "requested": "Pending",
       "activated": "Activated",
-      "rejected": "Rejected"
+      "rejected": "Rejected",
+      "blocked": "Turned off by Ebda"
     },
     "kind": {
       "payments": "Payments",
@@ -11755,7 +11756,15 @@
       "activated": "Activated. The merchant can enable it now.",
       "rejected": "Rejected. The merchant was emailed.",
       "notTested": "Run a passing test on the current credentials first.",
+      "unblock": "Unblock",
+      "unblocked": "Unblocked. The merchant can run the test and turn it on again.",
       "failed": "Failed: {message}"
+    },
+    "unblockDialog": {
+      "title": "Unblock {provider} for {store}",
+      "body": "{provider} was turned off for this store by the Ebda team and cannot be turned on until you unblock it. After you unblock it, the merchant can run the test and turn it on again.",
+      "confirm": "Unblock",
+      "cancel": "Cancel"
     },
     "rejectDialog": {
       "title": "Reject {provider} for {store}",

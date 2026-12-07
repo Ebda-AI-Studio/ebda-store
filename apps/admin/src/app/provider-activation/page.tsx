@@ -53,6 +53,7 @@ interface ActivationRow {
   requestedAt: string;
   decidedAt: string | null;
   lastTest: LastTest | null;
+  blocked?: boolean;
 }
 
 const rowId = (r: ActivationRow) => `${r.storeId}:${r.provider}`;
@@ -68,6 +69,7 @@ function ActivationRequestsInner() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const [unblocking, setUnblocking] = useState<ActivationRow | null>(null);
   const [rejecting, setRejecting] = useState<ActivationRow | null>(null);
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState(false);
@@ -121,6 +123,20 @@ function ActivationRequestsInner() {
       return;
     }
     toastSuccess(t('actions.activated'));
+    setRefreshKey(k => k + 1);
+  }
+
+  async function unblock() {
+    if (!unblocking) return;
+    setBusy(rowId(unblocking));
+    const { error } = await apiPost(`${base(unblocking)}/unblock`);
+    setBusy(null);
+    if (error) {
+      toastError(t('actions.failed', { message: error.message }));
+      return;
+    }
+    toastSuccess(t('actions.unblocked'));
+    setUnblocking(null);
     setRefreshKey(k => k + 1);
   }
 
@@ -180,7 +196,9 @@ function ActivationRequestsInner() {
       mobileBadge: true,
       cell: r => (
         <div>
-          <Badge variant={STATUS_VARIANT[r.status]}>{t(`status.${r.status}`)}</Badge>
+          <Badge variant={r.blocked ? 'destructive' : STATUS_VARIANT[r.status]}>
+            {r.blocked ? t('status.blocked') : t(`status.${r.status}`)}
+          </Badge>
           {r.status === 'rejected' && r.note && (
             <p className="mt-1 max-w-[220px] text-xs text-muted-foreground">{r.note}</p>
           )}
@@ -217,7 +235,12 @@ function ActivationRequestsInner() {
             <Button size="sm" variant="outline" disabled={working} onClick={() => runTest(r)}>
               {t('actions.runTest')}
             </Button>
-            {r.status !== 'activated' && (
+            {r.blocked && (
+              <Button size="sm" disabled={working} onClick={() => setUnblocking(r)}>
+                {t('actions.unblock')}
+              </Button>
+            )}
+            {r.status !== 'activated' && !r.blocked && (
               <Button size="sm" disabled={working || !canActivate} onClick={() => activate(r)}>
                 {t('actions.activate')}
               </Button>
@@ -289,6 +312,36 @@ function ActivationRequestsInner() {
           }
         />
       )}
+
+      <Modal
+        isOpen={unblocking !== null}
+        onClose={() => setUnblocking(null)}
+        title={
+          unblocking
+            ? t('unblockDialog.title', {
+                store: unblocking.storeName,
+                provider: providerName(unblocking.provider),
+              })
+            : ''
+        }
+        size="md"
+      >
+        <ModalBody>
+          <p className="text-sm">
+            {unblocking
+              ? t('unblockDialog.body', { provider: providerName(unblocking.provider) })
+              : ''}
+          </p>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="outline" onClick={() => setUnblocking(null)} disabled={busy !== null}>
+            {t('unblockDialog.cancel')}
+          </Button>
+          <Button onClick={unblock} disabled={busy !== null}>
+            {busy !== null ? t('rejectDialog.working') : t('unblockDialog.confirm')}
+          </Button>
+        </ModalFooter>
+      </Modal>
 
       <Modal
         isOpen={rejecting !== null}

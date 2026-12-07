@@ -104,6 +104,8 @@ export interface AdminActivationRequest extends PublicActivationRequest {
   storeSlug: string;
   kind: 'payments' | 'shipping';
   lastTest: LastTest | null;
+  /** An admin turned this provider off for the store and has not lifted it: the screen offers Unblock, not Activate. */
+  blocked: boolean;
 }
 
 type RequestRow = Prisma.ProviderActivationRequestGetPayload<object>;
@@ -328,6 +330,11 @@ export async function listAllRequests(
     const found = await prisma.providerActivationRequest.findMany({
       where: { storeId, ...(status ? { status } : {}) },
     });
+    const blockedAt = await blockedProviders(storeId);
+    const where = {
+      storeName: stores.get(storeId)?.name ?? storeId,
+      storeSlug: stores.get(storeId)?.slug ?? '',
+    };
     const out: AdminActivationRequest[] = [];
     for (const r of found) {
       const entry = getProviderEntry(r.provider);
@@ -336,11 +343,33 @@ export async function listAllRequests(
       out.push({
         ...toPublic(r),
         storeId,
-        storeName: stores.get(storeId)?.name ?? storeId,
-        storeSlug: stores.get(storeId)?.slug ?? '',
+        ...where,
         kind: entry.kind,
         lastTest: conn ? lastTestOf(conn) : null,
+        blocked: blockedAt.has(r.provider),
       });
+    }
+    // A blocked provider with no request row of its own (a verified one never has one) still gets a line, so the block
+    // can be lifted from the screen.
+    if (!status || status === 'rejected') {
+      for (const [provider, at] of blockedAt) {
+        const entry = getProviderEntry(provider);
+        if (!entry || entry.manual || found.some(r => r.provider === provider)) continue;
+        const conn = await loadConnection(storeId, provider, entry.kind);
+        out.push({
+          id: `blocked:${provider}`,
+          provider,
+          status: 'rejected',
+          note: null,
+          requestedAt: at.toISOString(),
+          decidedAt: at.toISOString(),
+          storeId,
+          ...where,
+          kind: entry.kind,
+          lastTest: conn ? lastTestOf(conn) : null,
+          blocked: true,
+        });
+      }
     }
     return out;
   };
@@ -429,6 +458,9 @@ export async function activateForStore(
   provider: string,
   actor: ActivationActor
 ): Promise<PublicActivationRequest> {
+  activatableEntry(provider);
+  // A blocked provider is unblocked first (its own button); never a 404/409 about a request that no longer exists.
+  await assertNotBlocked(storeId, provider);
   const entry = requestableEntry(provider);
   let testedMode = 'sandbox';
   const updated = await withStore(storeId, async () => {
@@ -531,7 +563,7 @@ function readLedger(where: Prisma.ProviderVerificationEventWhereInput, take: num
     where,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take,
-    select: { op: true },
+    select: { op: true, provider: true, createdAt: true },
   });
 }
 
@@ -545,6 +577,18 @@ function readLedger(where: Prisma.ProviderVerificationEventWhereInput, take: num
 const BLOCK_DECISION_OPS = ['activated_admin', 'deactivated', 'unblocked'].map(
   a => `${ACTIVATION_LEDGER_PREFIX}${a}`
 );
+/** The store's providers an admin turned off and has not lifted (provider -> when), from the same admin-decision rows. */
+async function blockedProviders(storeId: string): Promise<Map<string, Date>> {
+  const rows = await readLedger({ sourceStoreId: storeId, op: { in: BLOCK_DECISION_OPS } }, 500);
+  const newest = new Map<string, { op: string; at: Date }>();
+  for (const r of rows)
+    if (!newest.has(r.provider)) newest.set(r.provider, { op: r.op, at: r.createdAt });
+  const out = new Map<string, Date>();
+  for (const [provider, v] of newest) {
+    if (v.op === `${ACTIVATION_LEDGER_PREFIX}deactivated`) out.set(provider, v.at);
+  }
+  return out;
+}
 async function assertNotBlocked(storeId: string, provider: string): Promise<void> {
   let last: { op: string } | undefined;
   try {

@@ -227,6 +227,8 @@ vi.mock('@ebda/database', async () => {
         Object.assign(r, data);
         return r;
       },
+      findMany: async ({ where }: any) =>
+        state.requests.filter(r => where.status === undefined || r.status === where.status),
       updateMany: async ({ where, data }: any) => {
         const hit = state.requests.filter(r => r.status === where.status);
         hit.forEach(r => Object.assign(r, data));
@@ -247,16 +249,28 @@ vi.mock('@ebda/database', async () => {
           .reverse()
           .filter(
             l =>
-              l.provider === where.provider &&
+              (where.provider === undefined || l.provider === where.provider) &&
               (where.sourceStoreId === undefined || l.sourceStoreId === where.sourceStoreId) &&
               where.op.in.includes(l.op)
           )
           .slice(0, take)
-          .map(l => ({ op: l.op }));
+          .map(l => ({
+            op: l.op,
+            provider: l.provider,
+            createdAt: l.createdAt ?? new Date(0),
+          }));
       },
     },
   };
-  return { ...real, prisma, withStore: async (_id: string, fn: any) => fn(prisma) };
+  return {
+    ...real,
+    prisma,
+    withStore: async (_id: string, fn: any) => fn(prisma),
+    storeDirectory: async () => [
+      { id: '00000000-0000-4000-8000-000000000001', name: 'Shop A', slug: 'shop-a' },
+    ],
+    acrossStoresFlat: async (fn: any) => fn('00000000-0000-4000-8000-000000000001'),
+  };
 });
 
 const HUMAN = { sentence: 'Check that the key belongs to this mode.' };
@@ -567,6 +581,33 @@ describe('a super-admin deactivate sticks (blocked by admin)', () => {
     expect((await unblock()).status).toBe(200);
     expect((await preview()).body.data.outcome).toBe('ready');
     expect(m.state.ledger.map(l => l.op)).toContain('activation.unblocked');
+  });
+});
+
+describe('the admin screen can lift a block', () => {
+  const STORE = '00000000-0000-4000-8000-000000000001';
+  const admin = (verb: 'get' | 'post', path: string) =>
+    request(app)
+      [verb](`/admin/provider-activation${path}`)
+      .set('x-role', 'super_admin')
+      .send({ note: 'turned off by the team' });
+  const listed = async (status?: string) =>
+    (await admin('get', status ? `?status=${status}` : '')).body.data.requests as any[];
+
+  it('a blocked provider is listed as blocked, also without a request row; Activate refuses with the block code', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    await confirm(token);
+    await admin('post', `/${STORE}/kashier/deactivate`);
+    const rows = await listed('rejected');
+    expect(rows.filter(r => r.provider === 'kashier' && r.blocked)).not.toHaveLength(0);
+    const act = await admin('post', `/${STORE}/kashier/activate`);
+    expect(act.status).toBe(409);
+    expect(act.body.error.code).toBe('PROVIDER_BLOCKED');
+    // no request row at all (a verified provider never has one): still listed so it can be unblocked
+    m.state.requests.length = 0;
+    expect((await listed()).some(r => r.provider === 'kashier' && r.blocked)).toBe(true);
+    expect((await admin('post', `/${STORE}/kashier/unblock`)).status).toBe(200);
+    expect((await listed()).some(r => r.blocked)).toBe(false);
   });
 });
 
