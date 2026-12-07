@@ -11616,7 +11616,7 @@
       "DATE_TOO_OLD": "Transfer is too old",
       "DATE_IN_FUTURE": "Transfer date is in the future",
       "LOW_CONFIDENCE": "Hard to read, low confidence",
-      "LOOKS_EDITED": "Image looks edited",
+      "LOOKS_EDITED": "The image may have been edited (automatic check, not proof)",
       "FIELDS_CORRECTED": "Details were changed after the automatic read",
       "SAME_IMAGE_USED_BEFORE": "This image was used before",
       "AI_UNAVAILABLE": "Automatic read was unavailable",
