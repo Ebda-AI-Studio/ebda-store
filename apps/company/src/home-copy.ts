@@ -73,16 +73,6 @@ export const HOME = {
         d: 'ناس أكتر تعرفك، وانت عارف كل إعلان جاب إيه.',
         ex: 'مطعم نصوّر أكله ونعمل إعلاناته، ونوريك النتيجة بالأرقام.',
       },
-      design: {
-        t: 'تصميم وتنفيذ البيوت',
-        d: 'تشوف المكان في صورة واقعية وتعرف تكلفته المبدئية قبل التنفيذ.',
-        ex: 'شقة جديدة نصمّمها وننفّذها بالمطبخ والأثاث.',
-      },
-      events: {
-        t: 'فعاليات',
-        d: 'فريق واحد ماسك اليوم كله، من الدعوة لحد المتابعة بعده.',
-        ex: 'شركة بتطلق منتج جديد، والمدعوين بيأكّدوا حضورهم على واتساب.',
-      },
     },
     storeH: `${STORE.nameAr}: متجر باسمك.`,
     storeP: 'العميل يختار ويطلب منه، وانت تتابع الطلبات من موبايلك.',
@@ -191,16 +181,6 @@ export const HOME = {
         t: 'Marketing',
         d: 'More people know you, and you know what each ad brought in.',
         ex: 'we photograph a restaurant’s food, make its ads and show the results in numbers.',
-      },
-      design: {
-        t: 'Home design and build',
-        d: 'You see the place in a realistic picture, with a first cost, before work starts.',
-        ex: 'a new flat, designed and finished with its kitchen and furniture.',
-      },
-      events: {
-        t: 'Events',
-        d: 'One team runs the whole day, from the invitation to the follow-up.',
-        ex: 'a company launches a product, and guests confirm on WhatsApp.',
       },
     },
     storeH: `${STORE.nameEn}: a shop in your name.`,

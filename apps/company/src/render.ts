@@ -214,7 +214,7 @@ ${col(c.products, [
   [l === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn, storePageUrl(l)],
   [l === 'ar' ? BRAND.productWhatsapp.nameAr : BRAND.productWhatsapp.nameEn, chatPageUrl(l)],
 ])}
-${col(c.services, [[nav.services, pagePath(l, 'services')], ...LINE_IDS.map(i => [lineName(l, i), pagePath(l, i as PageId)] as [string, string])])}
+${col(c.services, [[nav.services, pagePath(l, 'services')], ...LINE_IDS.filter(i => i === 'marketing').map(i => [lineName(l, i), pagePath(l, i as PageId)] as [string, string])])}
 ${col(c.legal, [
   [c.legalNotice, legalUrl(l, 'legal')],
   [c.privacy, legalUrl(l, 'privacy')],
@@ -373,8 +373,6 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
     ai: `${pagePath(l, 'services')}#ai`,
     training: `${pagePath(l, 'services')}#training`,
     marketing: pagePath(l, 'marketing'),
-    design: pagePath(l, 'design'),
-    events: pagePath(l, 'events'),
   };
   const result = (x: { after: string; body: string }) =>
     `<div class="case-after"><p class="case-result">${esc(x.after)}</p><p>${esc(x.body)}</p></div>`;
