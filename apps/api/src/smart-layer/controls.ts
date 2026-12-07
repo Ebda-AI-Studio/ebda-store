@@ -77,6 +77,7 @@ export async function readPlatformFlags(
  * cap alone decides how far the assistant goes. A mode a super admin SAVED (including `off`) is an explicit choice and is returned as saved.
  * Only `PUT /admin/assistant/stores/:id/mode` writes the key; creation and seeds never do, so absent really means "never chosen".
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/assistant-default-mode.test.ts
 export const storeModeOf = (saved: unknown): Mode =>
   MODES.includes(saved as Mode) ? (saved as Mode) : 'act';
 
