@@ -601,10 +601,15 @@ const orderHadCodCash = (db: SyncSql, orderId: string): boolean =>
     [orderId]
   ).length > 0;
 
-/** Any payment row of the order is cash on delivery. */
-export const orderHasCodPayment = (db: SyncSql, orderId: string): boolean =>
-  db.all("SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' LIMIT 1", [orderId])
-    .length > 0;
+/** Which deferred-receipt method the order carries (cash on delivery wins over a transfer), or null when it carries neither. */
+export const deferredReceiptMethod = (db: SyncSql, orderId: string): 'cod' | 'instapay' | null => {
+  const rows = db.all(
+    "SELECT DISTINCT provider FROM payments WHERE order_id = ? AND provider IN ('cod', 'instapay')",
+    [orderId]
+  );
+  if (rows.some(r => r.provider === 'cod')) return 'cod';
+  return rows.length > 0 ? 'instapay' : null;
+};
 
 /**
  * Issue the RCT- receipt of an order whose cash was just recorded, in its OWN savepoint: a failure rolls back only the

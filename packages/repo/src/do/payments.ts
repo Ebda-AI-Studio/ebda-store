@@ -31,7 +31,7 @@ import {
   selectOpenExecutedClaims,
 } from '../../../shared/src/refunds/refund-settlement';
 import { cancelOrder, refundOrder } from './refund';
-import { issueCodReceiptTolerant, orderHasCodPayment } from './fiscal';
+import { issueCodReceiptTolerant, deferredReceiptMethod } from './fiscal';
 import { assertRefundable, queueMoneyAlert, refundableBalance } from './refundable';
 import { approveSubmittedReceipts, ensureReceiptSchema } from './instapay-receipts';
 import { MoneyError, type SyncSql } from './sync-sql';
@@ -1299,23 +1299,28 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
         now
       );
   }
-  // COD-RECEIPT-ATOMIC-1: a COD order paid through a gateway (a merchant payment link) never passes the COD settle paths, so its
-  // receipt is issued here, in this same section; a failure is recorded as pending (never aborts the capture) and alerted.
-  if (
+  // COD-RECEIPT-ATOMIC-1 / INSTAPAY-RECEIPT-AT-PAYMENT-1: a COD or InstaPay order paid through a gateway (a merchant payment link)
+  // never passes the COD settle or InstaPay confirm paths, so its receipt is issued here, in this same section; a failure is
+  // recorded as pending (never aborts the capture) and alerted. An order that already holds a number gets it back (one number).
+  const deferredMethod =
     status === 'completed' &&
     orderPay === 'paid' &&
     !orderWasPaid &&
     !blockedTransition &&
-    !failureOnSettledOrder &&
-    orderHasCodPayment(db, o.id)
-  ) {
+    !failureOnSettledOrder
+      ? deferredReceiptMethod(db, o.id)
+      : null;
+  if (deferredMethod) {
     const r = issueCodReceiptTolerant(db, input.storeId, o.id, o.order_number, now);
     if (r.status === 'pending')
       alerts.push({
-        kind: 'cod_receipt_pending',
+        kind: deferredMethod === 'cod' ? 'cod_receipt_pending' : 'instapay_receipt_pending',
         paymentId: p.id,
         orderId: o.id,
-        body: `Order ${o.order_number}: the ${input.provider} payment captured the cash of a cash-on-delivery order but its receipt number was not issued (${r.error ?? 'unknown'}). The hourly repair retries it.`,
+        body:
+          deferredMethod === 'cod'
+            ? `Order ${o.order_number}: the ${input.provider} payment captured the cash of a cash-on-delivery order but its receipt number was not issued (${r.error ?? 'unknown'}). The hourly repair retries it.`
+            : `Order ${o.order_number}: the ${input.provider} payment covered an InstaPay order but its receipt number was not issued (${r.error ?? 'unknown'}). The hourly repair retries it.`,
         context: { error: r.error },
       });
   }

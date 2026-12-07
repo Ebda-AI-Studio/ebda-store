@@ -218,4 +218,76 @@ describe('InstaPay receipt number at payment (StoreDO)', () => {
     ).toHaveLength(0);
     expect(await docs(stub, id)).toHaveLength(1);
   });
+
+  // The merchant sends a gateway link for an order still awaiting the transfer and the customer pays through it: the order turns
+  // paid in the gateway section, so the number is issued there, once, and a later confirmation adds none.
+  const payByLink = async (
+    stub: Stub,
+    store: string,
+    orderId: string,
+    total: number,
+    ref: string
+  ) => {
+    await op(stub, store, 'paymentCreate', {
+      orderId,
+      provider: 'paymob',
+      amount: total,
+      transactionId: ref,
+    });
+    return op(stub, store, 'paymentWebhook', {
+      input: {
+        provider: 'paymob',
+        eventId: `evt-${ref}`,
+        providerRef: ref,
+        kind: 'payment',
+        status: 'completed',
+        amount: total,
+        currency: 'EGP',
+      },
+      confirmed: null,
+    });
+  };
+  const totalOf = async (stub: Stub, orderId: string) =>
+    (await sql<{ total: number }>(stub, `SELECT total FROM orders WHERE id = ?`, orderId))[0].total;
+
+  it('an InstaPay order paid through a gateway link gets its number in that same step, once, never a second one', async () => {
+    const stub = await seed('ipr-link');
+    const id = await placed(stub, 'ipr-link');
+    const total = await totalOf(stub, id);
+    expect(await docs(stub, id)).toEqual([]);
+    expect((await payByLink(stub, 'ipr-link', id, total, 'tx-link')).ok).toBe(true);
+    expect((await orderRow(stub, id)).payment_status).toBe('paid');
+    const issued = await docs(stub, id);
+    expect(issued, 'issued at once, no hourly repair needed').toHaveLength(1);
+    expect(issued[0].number).toMatch(/^RCT-\d{6}$/);
+    // a replayed webhook and a later merchant confirmation add nothing
+    await payByLink(stub, 'ipr-link', id, total, 'tx-link');
+    await confirm(stub, 'ipr-link', id);
+    expect(await docs(stub, id)).toEqual(issued);
+    expect(await lastSerial(stub)).toBe(1);
+  });
+
+  it('a number that cannot be issued at the gateway payment never aborts it: it is alerted as an InstaPay receipt, and the repair completes it once', async () => {
+    const stub = await seed('ipr-link-fail');
+    const id = await placed(stub, 'ipr-link-fail');
+    const total = await totalOf(stub, id);
+    await run(stub, `DELETE FROM store_profile`);
+    const out = await payByLink(stub, 'ipr-link-fail', id, total, 'tx-fail');
+    expect(out.ok).toBe(true);
+    expect((await orderRow(stub, id)).payment_status, 'the money fact is recorded').toBe('paid');
+    expect(await docs(stub, id)).toEqual([]);
+    const alerts = out.ok
+      ? (decodeRpc<{ alerts?: Array<{ kind: string; body: string }> }>(out.json).alerts ?? [])
+      : [];
+    expect(alerts.map(a => a.kind)).toEqual(['instapay_receipt_pending']);
+    expect(alerts[0].body).toContain('InstaPay');
+    expect(alerts[0].body).not.toContain('cash-on-delivery');
+    await run(
+      stub,
+      `INSERT INTO store_profile (store_id, name, slug, owner_id) VALUES ('ipr-link-fail', 'Shop', 'ipr-link-fail', 'owner')`
+    );
+    await op(stub, 'ipr-link-fail', 'codReceiptRepair', { paidAfterMs: 0 });
+    await op(stub, 'ipr-link-fail', 'codReceiptRepair', { paidAfterMs: 0 });
+    expect(await docs(stub, id)).toHaveLength(1);
+  });
 });
