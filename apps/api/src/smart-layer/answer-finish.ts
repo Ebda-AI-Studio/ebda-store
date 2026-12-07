@@ -22,7 +22,7 @@ import { foldArabic } from '@ebda/shared/smart-layer';
 import { aboutPlansOrTerms } from './tidy-segments';
 
 type Locale = 'ar' | 'en';
-export type TurnEvidence = {
+type TurnEvidence = {
   question: string;
   hits: HelpHit[];
   /** Guide text of this turn: the retrieved articles and every help_search result. */
@@ -32,7 +32,7 @@ export type TurnEvidence = {
   typedFacts: string[];
   hasPreview: boolean;
 };
-export type FinishDeps = {
+type FinishDeps = {
   registry: RegistryView;
   sources: BindingSource[];
   domains: string[];
