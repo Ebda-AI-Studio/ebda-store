@@ -24,6 +24,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireAnalyticsTier } from '../middleware/analytics-tier';
 import { requireStoreAccess } from '../middleware/store-access';
+import { adminReadLimiter } from '../middleware/security';
 import { generateInsightNarration } from '../services/accounting/insights-narration.service';
 import { inngest } from '../lib/inngest/client';
 import { EFFECTIVE_STOCK_SELECT, effectiveInventory } from '../lib/effective-inventory';
@@ -466,6 +467,7 @@ router.get(
 
 router.get(
   '/:storeId/insights/forecast',
+  adminReadLimiter,
   authenticate,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),

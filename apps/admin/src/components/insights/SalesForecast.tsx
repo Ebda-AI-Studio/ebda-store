@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
+import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '@/lib/api';
 import { formatPrice, intlLocaleForUi } from '@/lib/format';
@@ -72,13 +73,9 @@ export function SalesForecast({ storeId }: { storeId: string }) {
       {failed && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-border px-4 py-3 text-sm text-muted-foreground">
           <span>{t('loadFailed')}</span>
-          <button
-            type="button"
-            className="min-h-11 rounded-md border border-border px-4 font-medium text-foreground"
-            onClick={() => setReload(k => k + 1)}
-          >
+          <Button variant="outline" size="lg" onClick={() => setReload(k => k + 1)}>
             {t('retry')}
-          </button>
+          </Button>
         </div>
       )}
       {!failed && !data && (
@@ -110,7 +107,7 @@ export function SalesForecast({ storeId }: { storeId: string }) {
                         <span className="block font-mono text-lg font-semibold">
                           {formatPrice(h.total)}
                         </span>
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="block text-sm text-muted-foreground">
                           {t('range', { low: formatPrice(h.low), high: formatPrice(h.high) })}
                         </span>
                       </span>
@@ -120,7 +117,7 @@ export function SalesForecast({ storeId }: { storeId: string }) {
                 {data.revenue.lowAccuracy && (
                   <p className="text-sm font-medium">{t('lowAccuracy')}</p>
                 )}
-                <p className="text-xs text-muted-foreground">{t('salesBasis')}</p>
+                <p className="text-sm text-muted-foreground">{t('salesBasis')}</p>
               </>
             )}
           </div>
@@ -145,7 +142,7 @@ export function SalesForecast({ storeId }: { storeId: string }) {
                           {name}
                           {r.variantName ? ` - ${r.variantName}` : ''}
                         </span>
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="block text-sm text-muted-foreground">
                           {t('inStock', { stock: r.stock })} · {t(`confidence_${r.confidence}`)}
                         </span>
                       </span>
@@ -153,7 +150,7 @@ export function SalesForecast({ storeId }: { storeId: string }) {
                         <span className="block font-medium">
                           {t('runsOut', { date: day(r.stockoutDate) })}
                         </span>
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="block text-sm text-muted-foreground">
                           {r.daysOfCover === 0 ? t('today') : t('inDays', { days: r.daysOfCover })}
                         </span>
                       </span>
@@ -163,7 +160,7 @@ export function SalesForecast({ storeId }: { storeId: string }) {
               </ul>
             )}
             {data.stockout.notEnoughSales > 0 && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 {t('thinProducts', { count: data.stockout.notEnoughSales })}
               </p>
             )}
