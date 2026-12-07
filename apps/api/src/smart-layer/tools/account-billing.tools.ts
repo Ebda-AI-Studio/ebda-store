@@ -47,6 +47,7 @@ import { listStaffWithUsers, removeStaffFromStore } from '../../services/staff-m
 import { storeDb } from '../../lib/repo-factory';
 import { readInStoreContext } from '../../lib/store-scoped-read';
 import { ReadForbidden } from '../merchant-read';
+import { formatMoneyFields } from '../money';
 import { compact } from './read.tools';
 import { change, egp, f, pair, row, shape } from './kit';
 
@@ -124,7 +125,11 @@ const billingInvoices = readTool(
   'My Ebda Store subscription charges and invoices (date, plan, amount, VAT, status). Say: "show my invoices", "what did Ebda Store charge me", "فواتير الاشتراك", "الضريبة على الفاتورة".',
   async ctx => {
     ownerOnly(ctx);
-    return compact(await readInStoreContext(ctx.storeId, () => listStoreCharges(ctx.storeId, 10)));
+    return compact(
+      formatMoneyFields(
+        await readInStoreContext(ctx.storeId, () => listStoreCharges(ctx.storeId, 10))
+      )
+    );
   }
 );
 

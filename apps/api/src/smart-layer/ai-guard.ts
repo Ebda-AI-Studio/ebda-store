@@ -17,7 +17,7 @@
  *     the answer is wrong when Arabic letters are under ARABIC_SHARE_MIN (50%) of Arabic + Latin letters, and has at least MIN_LETTERS of them.
  *     Structured calls (the classifier: "JSON only") get no instruction and no check.
  */
-import { readChatResult, type AiBinding } from '@ebda/shared/smart-layer';
+import { francoToArabic, readChatResult, type AiBinding } from '@ebda/shared/smart-layer';
 import logger from '../lib/logger';
 
 const GLM_REASONING_EFFORT = 'low';
@@ -112,7 +112,9 @@ const LANG_RULE = {
   // Style of an answer (every answer call): steps first, whole sentences. Live QA 2026-12-01: answers opened with a pointer to the Terms and Policies page
   // although steps existed, and one ended on a lead-in with nothing after it.
   style:
-    '\n\nANSWER STYLE: give the steps first. Do not open with a pointer to the Terms and Policies page when you have the steps. Finish every sentence; never end on a lead-in such as "here:". For any count of areas or zones use the `total` the delivery_rates tool returns, never your own count of the rows shown. For a shipping price, delivery fee or rate (including "how do I change it") call the `delivery_rates` tool first and quote the real fee in EGP for the area asked, then point to the shipping screen: never answer a shipping price question with only a pointer to a page. Never leave a name or value slot empty (no "an area like  needs..."): if you do not have the name, write the word generically.',
+    '\n\nANSWER STYLE: give the steps first. Do not open with a pointer to the Terms and Policies page when you have the steps. Finish every sentence; never end on a lead-in such as "here:". For any count of areas or zones use the `total` the delivery_rates tool returns, never your own count of the rows shown. For a shipping price, delivery fee or rate (including "how do I change it") call the `delivery_rates` tool first and quote the real fee in EGP for the area asked, then point to the shipping screen: never answer a shipping price question with only a pointer to a page. Never leave a name or value slot empty (no "an area like  needs..."): if you do not have the name, write the word generically.' +
+    // Live 2026-12-07: asked for another store's orders it answered with THIS store's figures "for your store" as if they were the other's.
+    '\n\nSTORE SCOPE (CRITICAL): you can only see THIS store, the one the merchant is signed in to. When the merchant asks about another store, another brand or another merchant (by name, or "the other store", "متجر تاني", "matgar tany"), say plainly in your answer that you can only see this store (orders, products, customers and figures) and cannot see or compare other stores; tell the merchant to open that store to see its data. You may name the merchant\'s own other stores (list_my_stores) but never their data. Do not call a data tool for it and never answer with this store\'s figures as if they belonged to the other store.',
   slot: '\n\nANSWER SLOT (CRITICAL): your previous answer had an empty slot where a name or value belongs (an empty pair of quotes, brackets or bold, or a gap after "like"). Write the answer again with every name and value filled in; if you do not have a name, say "the area" / "your area" instead of leaving a gap.',
 } as const;
 
@@ -155,14 +157,78 @@ function failureReply(...billed: unknown[]): unknown {
 const isGlm = (model: string): boolean => /glm/i.test(model);
 const hasArabic = (s: string): boolean => /[؀-ۿ]/.test(s);
 
+/** Franco words the engine's converter does not know (it feeds retrieval; this feeds the reply language). One alone is not enough, see {@link isFranco}. */
+const FRANCO_EXTRA = new Set([
+  'bokra',
+  'bukra',
+  'naharda',
+  'enaharda',
+  'nharda',
+  'delwa2ty',
+  'delwaqty',
+  'talab',
+  'talabat',
+  'talabaat',
+  'dahab',
+  'se3r',
+  'so3r',
+  'as3ar',
+  'montag',
+  'mntg',
+  'sora',
+  'soura',
+  'kam',
+  'kaza',
+  'ghayar',
+  'ghayyar',
+  'gedid',
+  'gedeed',
+  'hayzed',
+  'hayzeed',
+  'haghayar',
+  'ezzay',
+  'fein',
+  'feen',
+]);
+/** Converter words that are also names or English (a bare "Ana" or "mesh") count once, every other Franco word or digit-letter token counts twice. */
+const FRANCO_AMBIGUOUS = new Set([
+  'ana',
+  'el',
+  'mesh',
+  'msh',
+  'tamam',
+  'ahlan',
+  'khalas',
+  'enty',
+  'enta',
+  'dah',
+  'deh',
+]);
 /**
- * The language a turn answers (and fails) in: the language of the merchant's message, by the detector `localeOf` uses (an Arabic letter = 'ar').
- * A message with no letters at all (a number, an emoji) says nothing, so the UI locale stands. The engine renders its fixed failure sentences
- * (empty answer, provider failure) from `ctx.locale`, so the turn route passes this as the locale instead of the admin UI language.
+ * True when Latin-letter text is Egyptian Arabic written in Franco ("ezay a3ayar sora el montag", "3ayez a3rf el talabat"). A Franco question is
+ * answered in Egyptian Arabic, in Arabic letters (live 2026-12-07: both Franco questions were answered in English). Needs a score of 2, so one
+ * name or one English look-alike ("Dahab store", "Ana") never flips an English question.
+ */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function isFranco(text: string): boolean {
+  if (hasArabic(text)) return false;
+  let score = 0;
+  for (const tok of text.toLowerCase().match(/[a-z0-9']+/g) ?? []) {
+    if (francoToArabic(tok) !== tok) score += FRANCO_AMBIGUOUS.has(tok) ? 1 : 2;
+    else if (FRANCO_EXTRA.has(tok)) score += 1;
+    if (score >= 2) return true;
+  }
+  return false;
+}
+/**
+ * The language a turn answers (and fails) in: the language of the merchant's message. An Arabic letter = 'ar'; Franco (Egyptian Arabic in Latin
+ * letters) = 'ar' too; any other text = 'en'. A message with no letters at all (a number, an emoji) says nothing, so the UI locale stands. The
+ * engine renders its fixed failure sentences (empty answer, provider failure) from `ctx.locale`, so the turn route passes this as the locale
+ * instead of the admin UI language.
  */
 // pq-allow(unused-export): imported by routes/assistant.routes.ts
 export function questionLocale(text: string, uiLocale: 'ar' | 'en'): 'ar' | 'en' {
-  if (hasArabic(text)) return 'ar';
+  if (hasArabic(text) || isFranco(text)) return 'ar';
   return /\p{L}/u.test(text) ? 'en' : uiLocale;
 }
 
@@ -184,7 +250,7 @@ function localeOf(inputs: Inputs): 'ar' | 'en' {
     const m = msgs[i];
     // The engine appends the retrieved help excerpts, screen titles and attached context (often Arabic) AFTER the question: only the question counts.
     if (m?.role === 'user' && typeof m.content === 'string')
-      return hasArabic(questionPart(m.content)) ? 'ar' : 'en';
+      return questionLocale(questionPart(m.content), 'en');
   }
   return 'en';
 }
