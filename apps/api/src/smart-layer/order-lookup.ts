@@ -7,12 +7,11 @@
 import { OrderService } from '../services/order.service';
 import { readInStoreContext } from '../lib/store-scoped-read';
 
-const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 /** Letters and digits only, upper case, Arabic-Indic digits written as Latin ones: the one spelling every typed form folds to. */
 // pq-allow(unused-export): asserted by tests/unit/assistant-order-lookup.test.ts
 export function orderKey(ref: string): string {
   return ref
-    .replace(/[٠-٩]/g, d => String(ARABIC_DIGITS.indexOf(d)))
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '');
 }
@@ -62,7 +61,7 @@ export async function resolveOrderRef(
       }
     }
     // The admin search box: by number, by the longest chunk of it too (a number typed with spaces or half of it).
-    const chunks = typed.split(/[^A-Za-z0-9٠-٩]+/).filter(Boolean);
+    const chunks = typed.split(/[^A-Za-z0-9\u0660-\u0669]+/).filter(Boolean);
     const longest = chunks.sort((a, b) => b.length - a.length)[0] ?? typed;
     for (const search of new Set([typed.toUpperCase(), longest])) {
       if (search.length < 3) continue;

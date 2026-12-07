@@ -57,7 +57,7 @@ describe('order number spellings (resolved in this store)', () => {
     expect(await resolveOrderRef(STORE, 'ord-1717171717171-a1b2c3d4', svc() as never)).toBe(
       'id-old'
     );
-    expect(orderKey('ORD-١٢٣-ABC')).toBe('ORD123ABC');
+    expect(orderKey('ORD-\u0661\u0662\u0663-ABC')).toBe('ORD123ABC');
   });
   it('the search fallback finds a number typed in a shape no stored form matches (a pasted fragment with extra words)', async () => {
     expect(await resolveOrderRef(STORE, 'ORD-TPOI48-AF32F', svc() as never)).toBe('id-2');
