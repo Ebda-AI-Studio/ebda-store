@@ -352,12 +352,12 @@ export function Home({ locale }: { locale: Locale }) {
           {/* The payment and shipping strap (Ruling MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07: "i need a strap so people can know"; it replaces MKT-NO-PROVIDER-STRIP-1).
               Only providers a merchant can switch on today (apps/api payment-providers registry + carriers registry; cards and wallets need the merchant's own gateway
               account, which the chip says). Official logos already in the repo (apps/admin provider-logos, SOURCES.md), two quiet rows, never auto-scrolling. */}
-          <div className="wrap hero-strip" role="group" aria-label={c.hero.strip.label}>
-            <div className="strip-row">
+          <div className="wrap ebda-strip" role="group" aria-label={c.hero.strip.label}>
+            <div className="ebda-strip-row">
               <p className="strip-label">{c.hero.strip.pay}</p>
-              <ul className="strip-logos" role="list">
-                <li className="strip-chip">{c.hero.strip.cod}</li>
-                <li className="strip-chip">{c.hero.strip.cards}</li>
+              <ul className="ebda-strip-logos" role="list">
+                <li className="ebda-strip-chip">{c.hero.strip.cod}</li>
+                <li className="ebda-strip-chip">{c.hero.strip.cards}</li>
                 {PAY_LOGOS.map(([id, name]) => (
                   <li key={id}>
                     <img
@@ -372,9 +372,9 @@ export function Home({ locale }: { locale: Locale }) {
                 ))}
               </ul>
             </div>
-            <div className="strip-row">
+            <div className="ebda-strip-row">
               <p className="strip-label">{c.hero.strip.ship}</p>
-              <ul className="strip-logos" role="list">
+              <ul className="ebda-strip-logos" role="list">
                 {SHIP_LOGOS.map(([id, name]) => (
                   <li key={id}>
                     <img

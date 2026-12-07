@@ -46,46 +46,17 @@
 .hero-agent a:hover {
   color: var(--fg);
 }
-/* the payment and shipping strap (MKT-PROVIDER-STRIP-2): two quiet rows of names and monochrome official logos, hairline above, never moving */
-.hero-strip {
-  padding-block: var(--space-4) var(--space-5);
-  border-top: 1px solid var(--line);
-  display: grid;
-  gap: var(--space-2);
-}
-.hero-strip .strip-row {
-  padding-block: 4px;
-  gap: 6px 24px;
-}
-@media (min-width: 900px) {
-  .hero-strip .strip-row {
-    grid-template-columns: 6rem 1fr;
-  }
-}
-.hero-strip .strip-logos {
-  gap: 10px 14px;
-}
-.hero-strip .strip-logos img {
-  inline-size: 88px;
-  block-size: 26px;
-  filter: brightness(0) invert(1);
-  opacity: 0.8;
-}
-.strip-chip {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
+/* the payment and shipping strap (MKT-PROVIDER-STRIP-2) is the foundation .ebda-strip; local: its label is the site's own .strip-label, and a logo is display:block so it adds no line gap under it */
+.ebda-strip-row .strip-label {
+  margin: 0;
+  font-weight: 600;
   color: var(--fg);
-  font-size: 0.8125rem;
-  line-height: 1.3;
 }
-@media (max-width: 599px) {
-  .hero-strip .strip-logos img {
-    inline-size: 68px;
-  }
+.ebda-strip-logos img {
+  display: block;
+}
+.ebda-strip-chip {
+  font-family: inherit; /* the site's own stack, not the foundation UI stack */
 }
 
 /* the phone sits in the foundation hero visual (.ebda-hero-visual: grid, one soft brass light, --ebda-pw); local: its width follows that variable */
