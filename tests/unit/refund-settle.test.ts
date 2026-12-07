@@ -40,7 +40,7 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock('@ebda/database', () => ({
   Prisma: {},
-  // no `$queryRaw`: the settlement issues no raw SQL (no row lock); a call would throw
+  // no raw-SQL method: the settlement issues no raw SQL (no row lock); a call would throw
   prisma: {
     payment: {
       findUnique: async () => {
