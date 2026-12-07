@@ -7,7 +7,7 @@ import {
   type TierLadderSnapshot,
 } from './return-adjustment';
 import { settleFiscalOnReversal } from './fiscal';
-import { applyWalletEntry, refundOrder, reverseOrderEffects } from './refund';
+import { applyWalletEntry, refundOrder, reverseOrderEffects, walletSpendLeft } from './refund';
 import {
   assertRefundable,
   assertWithinPaid,
@@ -950,6 +950,8 @@ export interface ReturnPlan {
   /** store credit that lands in the wallet (null: wallet off / not applicable) */
   walletCreditAmount: number | null;
   walletShare: number;
+  /** every line back, paid outside the wallet: the part of the goods' share the wallet gets back first (null: not this case) */
+  walletBack: number | null;
   skipProvider: boolean;
   items: Array<{ orderItemId: string; quantity: number }>;
   /** order items whose goods the merchant chose NOT to put back on the shelf (STORE-QA-76): no stock move, no inventory GL reversal */
@@ -1143,14 +1145,19 @@ function planReturn(
   }
   // Every line back, paid outside the provider and the wallet (cash, bank, record only, credit the merchant keeps): the goods'
   // share of what was paid, as a partial return records it. The estimate on the row is the line value before the order discount
-  // and before a tax added on top, so it is never what the customer is owed.
-  const fullOffPlatform =
+  // and before a tax added on top, so it is never what the customer is owed. What the order took from the customer wallet goes
+  // back there first and only the rest is paid outside it: together they are the goods' share, never more.
+  const goodsShare =
     isInventoryRestoring &&
     orderId &&
     isFullReturn &&
     !isGatewayRefund &&
     walletCreditAmount === null
       ? allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit
+      : null;
+  const walletBack =
+    goodsShare !== null && orderId
+      ? Math.min(goodsShare, walletSpendLeft(db, storeId, orderId))
       : null;
   return {
     returnId,
@@ -1163,9 +1170,14 @@ function planReturn(
     partial,
     tierLines: tier.lines,
     tierTotal: tier.total,
-    allocatedAmount: partial ? partial.cashCredit : fullOffPlatform,
+    allocatedAmount: partial
+      ? partial.cashCredit
+      : goodsShare !== null
+        ? goodsShare - (walletBack ?? 0)
+        : null,
     walletCreditAmount,
     walletShare,
+    walletBack,
     skipProvider,
     items: items.map(i => ({ orderItemId: i.orderItemId, quantity: i.quantity })),
     noRestockItemIds: items.filter(i => i.noRestock).map(i => i.orderItemId),
@@ -1251,12 +1263,13 @@ function assertOrderNotRefunded(db: SyncSql, storeId: string, orderId: string): 
 /** The money a return completion pays out through the DO itself (store credit, a cash/bank/manual payout, a wallet share). */
 function nonProviderPayout(plan: ReturnPlan, method: string, ret: Row): number {
   if (plan.isGatewayRefund) return plan.walletShare;
+  const walletBack = plan.walletBack ?? 0;
   if (method === 'store_credit')
     return plan.isInventoryRestoring
-      ? (plan.walletCreditAmount ?? plan.allocatedAmount ?? num(ret.refund_amount))
+      ? (plan.walletCreditAmount ?? plan.allocatedAmount ?? num(ret.refund_amount)) + walletBack
       : 0;
   if ((MANUAL_RETURN_METHODS as readonly string[]).includes(method))
-    return plan.allocatedAmount ?? num(ret.refund_amount);
+    return (plan.allocatedAmount ?? num(ret.refund_amount)) + walletBack;
   return 0;
 }
 
@@ -1359,7 +1372,13 @@ export function finishReturn(
     // the stock effects first (the refund ceiling reads the wallet ledger), then the money legs
     if (plan.isInventoryRestoring && plan.orderId && !a.gatewayRanFullEffects) {
       if (plan.isFullReturn)
-        reverseOrderEffects(db, { storeId: a.storeId, orderId: plan.orderId, now });
+        reverseOrderEffects(db, {
+          storeId: a.storeId,
+          orderId: plan.orderId,
+          walletUpTo: plan.walletBack ?? undefined,
+          returnId: a.returnId,
+          now,
+        });
       else {
         refundOrder(db, {
           storeId: a.storeId,

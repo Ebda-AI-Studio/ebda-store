@@ -292,9 +292,11 @@ describe('a full return: the receipt is written with the refund itself', () => {
   });
 
   it('paid partly from the wallet: the give-back is on the receipt and on 2150', async () => {
+    // The goods cost 12000, so 12000 goes back: 3000 to the wallet and 9000 outside it. This test used to expect 12000 + 3000,
+    // which paid the customer's own wallet money back twice. Credit in the wallet also gives the shipping back (18000).
     for (const [method, feature, back] of [
-      ['cash', false, 12000 + 3000],
-      ['store_credit', false, 12000 + 3000],
+      ['cash', false, 9000 + 3000],
+      ['store_credit', false, 9000 + 3000],
       ['store_credit', true, 18000],
     ] as const) {
       const f = await seed({ wallet: 3000 });
@@ -305,8 +307,8 @@ describe('a full return: the receipt is written with the refund itself', () => {
       expect(await f.credited()).toBe(back);
       expect(await f.refunded()).toBe(back);
       expect(await f.net('2150')).toBe(feature ? 15000 : 0); // -3000 spent, +3000 given back, +15000 new credit
-      expect(await f.net('2160')).toBe(method === 'store_credit' && !feature ? 12000 : 0);
-      expect(await f.cash()).toBe(method === 'cash' ? 3000 : 15000);
+      expect(await f.net('2160')).toBe(method === 'store_credit' && !feature ? 9000 : 0);
+      expect(await f.cash()).toBe(method === 'cash' ? 6000 : 15000);
       // items (revenue + VAT) come off first, the rest is shipping
       expect((await f.net('4000')) + (await f.net('2100'))).toBe(0);
       expect(await f.net('4010')).toBe(SALE - back);
@@ -545,6 +547,25 @@ describe('every line returned outside the card, on an order paid partly from the
         outside: 9000,
         total: 12000,
       });
+    });
+
+  for (const wallet of [15000, 18000])
+    it(`the wallet paid ${wallet}, more than the goods: 12000 to the wallet, no cash; the shipping part only with a full refund`, async () => {
+      const f = await seed({ wallet });
+      const r = await f.finishReturn(['a', 'b'], 'cash');
+      const balance = async () =>
+        (await f.q(`SELECT balance FROM customer_wallets WHERE customer_id = 'cust'`))[0].balance;
+      expect([r.amount, await balance(), await f.credited()]).toEqual([0, 12000, 12000]);
+      await f.returnEvent(r);
+      await f.returnEvent(r);
+      expect(await f.net('2150')).toBe(12000 - wallet);
+      expect(await f.cash()).toBe(18000 - wallet);
+      await f.balanced();
+      // later the merchant refunds the whole order: the wallet gets the rest of what it paid, once
+      await f.op('refundBook', { orderId: f.oid });
+      await f.op('refundBook', { orderId: f.oid });
+      expect(await balance()).toBe(wallet);
+      await f.balanced();
     });
 });
 
