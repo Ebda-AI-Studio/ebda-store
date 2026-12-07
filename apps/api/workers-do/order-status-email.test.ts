@@ -3,6 +3,7 @@ import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
+import { TEST_PASSWORD_HASH } from '../workers-test/fixtures/test-password-hash';
 
 // The customer's "shipped" mail on a store served by its Durable Object, for a GUEST order (no customer row: the address the
 // shopper typed at checkout is the only place the email lives). Real StoreDO + real D1 directory + real EmailService templates;
@@ -23,6 +24,9 @@ vi.mock('../src/services/email-queue.service', () => ({
 }));
 vi.mock('../src/services/notification-dispatcher.service', () => ({
   notificationDispatcher: { dispatch: vi.fn(async () => undefined) },
+}));
+vi.mock('../src/services/socket.service', () => ({
+  socketService: { orderStatusNotification: vi.fn() },
 }));
 vi.mock('../src/services/loyalty.service', () => ({ LoyaltyService: {} }));
 vi.mock('../src/services/affiliate.service', () => ({ affiliateService: {} }));
@@ -57,6 +61,7 @@ vi.mock('@ebda/database', async orig => {
 
 import '../src/lib/store-scope-resolver';
 import { handleOrderStatusChanged } from '../src/lib/inngest/functions/order-status-changed';
+import { OrderService } from '../src/services/order.service';
 
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -66,11 +71,13 @@ const e = env as unknown as {
 type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
 const passThrough = { run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn() };
 
+const seeded = new Set<string>();
 async function guestOrder(
   store: string,
   locale: 'en' | 'ar',
   paymentMethod = 'cod',
-  email: string | undefined = 'guest@example.com'
+  email: string | undefined = 'guest@example.com',
+  customerId?: string
 ) {
   const stub = e.STORE_DO.get(e.STORE_DO.idFromName(store));
   await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never).catch(
@@ -78,32 +85,42 @@ async function guestOrder(
   );
   const now = Date.now();
   await e.PLATFORM_DB.prepare(
-    "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, 'Amelia', ?1, 'owner', 'do', 'active', ?2, ?2)"
+    "INSERT OR IGNORE INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, 'Amelia', ?1, 'owner', 'do', 'active', ?2, ?2)"
   )
     .bind(store, now)
     .run();
-  await stub.seed({
-    store: { id: store, slug: store, name: store, currency: 'EGP', createdAt: now, updatedAt: now },
-    products: [
-      {
-        id: 'p1',
-        storeId: store,
-        name: 'Widget',
-        slug: 'widget',
-        price: 1000,
-        inventory: 50,
-        status: 'active',
-        hasVariants: false,
+  if (!seeded.has(store))
+    await stub.seed({
+      store: {
+        id: store,
+        slug: store,
+        name: store,
+        currency: 'EGP',
         createdAt: now,
         updatedAt: now,
       },
-    ],
-  });
+      products: [
+        {
+          id: 'p1',
+          storeId: store,
+          name: 'Widget',
+          slug: 'widget',
+          price: 1000,
+          inventory: 50,
+          status: 'active',
+          hasVariants: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    });
+  seeded.add(store);
   const a = (await stub.moneyOp(
     store,
     'createOrder',
     encodeRpc({
       lines: [{ productId: 'p1', quantity: 1 }],
+      ...(customerId ? { customerId } : {}),
       locale,
       paymentMethod,
       shippingAddress: {
@@ -204,5 +221,66 @@ describe('guest order on a DO store: customer mail per status', () => {
     ]);
     expect(live.filter(x => x.ran.includes('email-shipped'))).toHaveLength(1);
     expect(sent.mails.map(m => m.to)).toEqual(['guest@example.com']);
+  });
+});
+
+// A REAL signed-in customer: an identity row in the store's DO (customer auth moved to the DO, as in production), an order
+// linked to it. The status answer carries the customer and the mails go to the customer's own address.
+describe('registered customer on a DO store (PAID-MAIL-1)', () => {
+  const S = 'reg-customer';
+  const setup = async () => {
+    await e.PLATFORM_DB.prepare(
+      'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'
+    )
+      .bind('reg-marker', `customer_auth_cutover.${S}`)
+      .run()
+      .catch(() => undefined);
+    const stub = e.STORE_DO.get(e.STORE_DO.idFromName(S));
+    await stub.authOp(
+      S,
+      'register',
+      JSON.stringify({
+        id: 'u-real',
+        email: 'real@example.com',
+        passwordHash: TEST_PASSWORD_HASH,
+        firstName: 'Real',
+        lastName: 'Customer',
+        verification: { tokenHash: 'v'.repeat(64), expiresAt: Date.now() + 1e9, rowId: 'v1' },
+      })
+    );
+  };
+
+  it('unpaid cash on delivery: the status answer carries the customer, Confirmed sends no payment notice, Shipped mails the customer', async () => {
+    await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never).catch(
+      () => undefined
+    );
+    await setup();
+    const { stub, orderId } = await guestOrder(S, 'ar', 'cod', undefined, 'u-real');
+    const confirmed = (await OrderService.updateStatus(S, orderId, 'confirmed')) as {
+      status: string;
+      customer: { email: string } | null;
+    };
+    expect(confirmed.status).toBe('confirmed');
+    expect(confirmed.customer?.email).toBe('real@example.com');
+    sent.mails.length = 0;
+    await handleOrderStatusChanged(orderId, S, 'confirmed', false, passThrough);
+    expect(sent.mails).toEqual([]);
+    await move(stub, S, orderId, 'shipped');
+    await handleOrderStatusChanged(orderId, S, 'shipped', false, passThrough);
+    expect(sent.mails.map(m => m.to)).toEqual(['real@example.com']);
+  });
+
+  it('paid: Confirmed sends the payment notice to the customer address', async () => {
+    const { stub, orderId } = await guestOrder(S, 'en', 'card', undefined, 'u-real');
+    await runInDurableObject(
+      stub,
+      (_i, st) =>
+        void st.storage.sql.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = ?`, orderId)
+    );
+    await move(stub, S, orderId, 'confirmed');
+    sent.mails.length = 0;
+    const r = await handleOrderStatusChanged(orderId, S, 'confirmed', true, passThrough);
+    expect(r.ran).toContain('email-payment-success');
+    expect(sent.mails.map(m => m.to)).toEqual(['real@example.com']);
   });
 });

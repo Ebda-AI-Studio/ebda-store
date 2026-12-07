@@ -158,12 +158,11 @@ export async function handleOrderStatusChanged(
     status === 'shipped' || status === 'confirmed'
       ? await step.run('check-store-operational', () => storeOperational(storeId))
       : false;
-  // Unchanged rule for a registered customer (an active store sends the payment-success mail whatever the payment status).
-  // A GUEST never got that mail (no address was read for them), so it is NOT switched on for them unless the money was
-  // taken: the text says "payment received" and an unpaid cash-on-delivery guest must not be told that.
-  // `Order.paymentStatus` is unpaid|paid|...; `isPaidForReceipt` speaks the Payment enum, so 'paid' is checked here too.
-  const orderPaid = order.paymentStatus === 'paid' || isPaidForReceipt(order.paymentStatus);
-  const receiptMailOk = (storeMailOk || orderPaid) && (!!order.customer?.email || orderPaid);
+  // Ruling PAID-MAIL-1: the payment-success mail says "payment received", so it goes out only when the money was taken,
+  // for a guest and a registered customer alike (an unpaid cash-on-delivery order at Confirmed gets no such mail), and
+  // for a suspended store too (SUSPEND-OUT-1b: a receipt). `Order.paymentStatus` is unpaid|paid|...; `isPaidForReceipt`
+  // speaks the Payment enum, so 'paid' is checked here too.
+  const receiptMailOk = order.paymentStatus === 'paid' || isPaidForReceipt(order.paymentStatus);
   // A customer mail with nobody to send to is a skip, never a silent drop: named in the result and logged (ids only).
   const noRecipientSteps: string[] = [];
   const noRecipient = (id: string) => {
