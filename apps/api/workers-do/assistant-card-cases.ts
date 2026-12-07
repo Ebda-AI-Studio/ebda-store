@@ -129,6 +129,7 @@ export function outsideRecords(storeId: string): unknown {
 }
 
 /** Products 3-6: one name inside another, and two products with the same name. */
+// pq-allow(unused-export): imported by assistant-card-shows-every-value.test.ts
 export const TRICKY = { inside: [3, 4], equal: [5, 6] };
 const SPECIAL: Record<number, string> = { 3: 'Ring', 4: 'Gold Ring', 5: 'Twin', 6: 'Twin' };
 /** Columns of the seeded world that need a real status, amount or shape. */

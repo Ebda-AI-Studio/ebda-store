@@ -5,6 +5,7 @@
  *   - workers-do/assistant-card-shows-every-value.test.ts: every value it writes can be read on its card;
  *   - tests/unit/assistant-proven-changes.test.ts: it asks for at least what the admin route of the same change asks for.
  */
+// pq-allow(unused-export): imported by tests/unit/assistant-proven-changes.test.ts and workers-do/assistant-card-shows-every-value.test.ts
 export const PROVEN_CHANGES: ReadonlySet<string> = new Set<string>([
   // products, options and stock
   'product_create',
@@ -32,6 +33,7 @@ export const PROVEN_CHANGES: ReadonlySet<string> = new Set<string>([
 ]);
 
 /** Off whatever the card test says: money that leaves, a customer's data erased, or a message a customer receives. Taking one off this list is a decision, not a test result. */
+// pq-allow(unused-export): imported by workers-do/assistant-card-shows-every-value.test.ts
 export const HELD_BACK: Readonly<Record<string, string>> = {
   order_refund: 'money out',
   return_complete_refund: 'money out',

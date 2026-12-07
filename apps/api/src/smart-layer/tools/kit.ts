@@ -290,6 +290,7 @@ const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?$
 const ISO_DAY = /^\d{4}-\d\d-\d\d$/;
 
 /** A moment as the merchant reads it: the day AND the time, on the Cairo clock (an end at 00:00 and one at 23:59 are different offers). */
+// pq-allow(unused-export): imported by workers-do/assistant-card-shows-every-value.test.ts
 export function whenText(v: string): { ar: string; en: string } {
   const d = new Date(v);
   const p = Object.fromEntries(

@@ -23,7 +23,7 @@ const SUMMARY = {
 };
 
 type Obj = Record<string, unknown>;
-export interface CardSubject {
+interface CardSubject {
   /** Account id, CRM ids, order ids and the ids of what hangs on them. */
   ids: string[];
   emails: string[];
