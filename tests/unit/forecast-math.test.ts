@@ -5,6 +5,7 @@ import {
   confidenceOf,
   forecastPath,
   historyDays,
+  likelySpread,
   stockoutIndex,
 } from '../../apps/api/src/lib/forecast/math';
 
@@ -38,6 +39,15 @@ describe('forecast math', () => {
     expect(historyDays(s)).toBe(3);
     expect(historyDays([0, 0])).toBe(0);
     expect(chooseMethod(s, 0)).toEqual(chooseMethod(s, 0));
+  });
+
+  it('the same error every week gives a wide range, wide enough to hold that error', () => {
+    expect(likelySpread([100, 100, 100, 100], 90 / 7, 1.28)).toBeCloseTo((100 * 90) / 7);
+    expect(likelySpread([-100, -100, -100, -100], 1, 1.28)).toBeCloseTo(128);
+    // errors that cancel out: the square-root rule on their size
+    expect(likelySpread([100, -100, 100, -100], 4, 1.28)).toBeCloseTo(256);
+    expect(likelySpread([0, 0, 0, 0], 4, 1.28)).toBe(0);
+    expect(likelySpread([], 4, 1.28)).not.toBeNaN();
   });
 
   it('confidence is low without a score and never high on short history', () => {

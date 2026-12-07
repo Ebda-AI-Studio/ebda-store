@@ -111,9 +111,11 @@ export function SalesForecast({ storeId }: { storeId: string }) {
                           {formatPrice(h.total)}
                         </span>
                       </span>
-                      <span className="block text-end text-sm text-muted-foreground">
-                        {t('range', { low: formatPrice(h.low), high: formatPrice(h.high) })}
-                      </span>
+                      {h.low < h.high && (
+                        <span className="block text-end text-sm text-muted-foreground">
+                          {t('range', { low: formatPrice(h.low), high: formatPrice(h.high) })}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

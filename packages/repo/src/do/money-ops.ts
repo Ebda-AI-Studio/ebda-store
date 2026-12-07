@@ -115,6 +115,7 @@ import {
   analyticsNetRevenueOp,
   analyticsOrdersByOp,
   analyticsPeriodOp,
+  analyticsProductDaysOp,
   analyticsBuyerIdentitiesOp,
   taxReportLinesOp,
   analyticsSalesOp,
@@ -336,6 +337,7 @@ export type MoneyOpName =
   | 'analyticsNetRevenue'
   | 'analyticsRefundQuote'
   | 'analyticsNetRevenueDays'
+  | 'analyticsProductDays'
   | 'analyticsSales'
   | 'analyticsItems'
   | 'analyticsOrdersBy'
@@ -489,6 +491,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsNetRevenue',
   'analyticsRefundQuote',
   'analyticsNetRevenueDays',
+  'analyticsProductDays',
   'analyticsSales',
   'analyticsItems',
   'analyticsOrdersBy',
@@ -1099,6 +1102,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         : undefined,
     }),
   analyticsNetRevenueDays: (db, storeId, a) => analyticsNetRevenueDaysOp(db, storeId, a),
+  analyticsProductDays: (db, storeId, a) => analyticsProductDaysOp(db, storeId, a),
   analyticsSales: (db, storeId, a) => analyticsSalesOp(db, storeId, a),
   analyticsItems: (db, storeId, a) => analyticsItemsOp(db, storeId, a),
   analyticsOrdersBy: (db, storeId, a) => analyticsOrdersByOp(db, storeId, a),

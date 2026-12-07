@@ -7,17 +7,12 @@
  *  - days are CAIRO days (regionDayStartOffset); today is partial and left out of the history, the forecast starts today;
  *  - revenue = the ONE revenue definition (`netRevenueWindows`): cancelled, refunded, failed and unconfirmed orders are out,
  *    unpaid cash-on-delivery counts when ordered, each order net of what was refunded. Integer piastres;
- *  - product demand = order lines of the same order population (status/payment exclusions of `revenue-sql`), in units;
+ *  - product demand = order lines of the same order population, in units, summed per day in the store's database;
  *  - every read carries `storeId`; one store's failure is its own (the caller catches per store).
  * Computed on request from the order history (no new table, no job), so a store that fails never affects another.
  */
-import {
-  regionDayStartOffset,
-  zonedIsoDay,
-  REGION,
-  NON_REVENUE_ORDER_STATUSES,
-} from '@ebda/shared';
-import { storeDb } from '../lib/repo-factory';
+import { regionDayStartOffset, zonedIsoDay, REGION } from '@ebda/shared';
+import { storeDb, storeMoney } from '../lib/repo-factory';
 import { readInStoreContext } from '../lib/store-scoped-read';
 import { netRevenueWindows } from './revenue.service';
 import {
@@ -25,7 +20,7 @@ import {
   confidenceOf,
   forecastPath,
   historyDays,
-  std,
+  likelySpread,
   stockoutIndex,
   type Confidence,
   type ForecastMethod,
@@ -112,11 +107,10 @@ export async function revenueForecast(
   const liveDow = (startDow + first) % 7;
   const chosen = chooseMethod(live, liveDow);
   const path = forecastPath(chosen.method, live, liveDow, 90);
-  // Likely range: the store's own weekly errors, grown with the square root of the horizon (no distribution is assumed beyond that).
-  const sigmaWeek = std(chosen.test.horizonErrors);
+  // Likely range: from the store's own weekly errors in the backtest.
   const horizons = ([30, 60, 90] as const).map(days => {
     const total = Math.round(path.slice(0, days).reduce((a, b) => a + b, 0));
-    const spread = Math.round(1.28 * sigmaWeek * Math.sqrt(days / 7));
+    const spread = Math.round(likelySpread(chosen.test.horizonErrors, days / 7, 1.28));
     return { days, total, low: Math.max(0, total - spread), high: total + spread };
   });
   const wape = chosen.test.wape;
@@ -133,51 +127,28 @@ export async function revenueForecast(
   };
 }
 
+/**
+ * Units sold per product on each Cairo day of the window (oldest first), grouped in the store's own database: no order line is
+ * loaded here, and every order of the window is in the sums. At most MAX_SKUS products, the best sellers.
+ */
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/sales-forecast.test.ts
+export async function productDemandDays(storeId: string, now: Date) {
+  const { starts, ends, startDow } = cairoDays(now, SKU_WINDOW_DAYS);
+  const money = await storeMoney(storeId);
+  if (!money) throw new Error(`forecast: store ${storeId} is not on its Durable Object`);
+  const products = await money.analyticsProductDays({
+    windows: starts.map((from, i) => ({ fromMs: from.getTime(), toMs: ends[i]!.getTime() })),
+    limit: MAX_SKUS,
+  });
+  return { starts, startDow, products };
+}
+
 export async function stockoutForecast(
   storeId: string,
   now: Date = new Date()
 ): Promise<StockoutForecast> {
-  const { starts, startDow } = cairoDays(now, SKU_WINDOW_DAYS);
-  const since = starts[0]!;
-  const todayStart = regionDayStartOffset(now, 0, REGION.timezone);
+  const { starts, startDow, products: candidates } = await productDemandDays(storeId, now);
   const db = await storeDb(storeId);
-  const lines = await readInStoreContext(storeId, () =>
-    db.orderItem.findMany({
-      where: {
-        order: {
-          storeId,
-          status: { notIn: [...NON_REVENUE_ORDER_STATUSES] },
-          paymentStatus: { notIn: ['failed', 'refunded'] },
-          createdAt: { gte: since, lt: todayStart },
-        },
-      },
-      select: {
-        productId: true,
-        variantId: true,
-        quantity: true,
-        order: { select: { createdAt: true } },
-      },
-    })
-  );
-  const bySku = new Map<string, { productId: string; variantId: string | null; s: number[] }>();
-  for (const l of lines) {
-    const i = starts.findIndex((st, k) => {
-      const t = new Date(l.order.createdAt).getTime();
-      return t >= st.getTime() && (k === starts.length - 1 || t < starts[k + 1]!.getTime());
-    });
-    if (i < 0) continue;
-    const key = `${l.productId}:${l.variantId ?? ''}`;
-    const e = bySku.get(key) ?? {
-      productId: l.productId,
-      variantId: l.variantId ?? null,
-      s: Array.from({ length: SKU_WINDOW_DAYS }, () => 0),
-    };
-    e.s[i] = (e.s[i] ?? 0) + Math.max(0, l.quantity);
-    bySku.set(key, e);
-  }
-  const candidates = [...bySku.values()]
-    .sort((a, b) => b.s.reduce((x, y) => x + y, 0) - a.s.reduce((x, y) => x + y, 0))
-    .slice(0, MAX_SKUS);
   const productIds = [...new Set(candidates.map(c => c.productId))];
   const [products, variants] = productIds.length
     ? await readInStoreContext(storeId, () =>
@@ -205,8 +176,9 @@ export async function stockoutForecast(
     if (!p || p.trackInventory === false || (c.variantId && !v)) continue;
     const stock = v ? v.inventory : p.inventory;
     if (stock <= 0) continue; // already out: the low-stock alerts own that case
-    const first = c.s.findIndex(x => x > 0);
-    const live = c.s.slice(first);
+    const first = c.units.findIndex(x => x > 0);
+    if (first < 0) continue;
+    const live = c.units.slice(first);
     const saleDays = live.filter(x => x > 0).length;
     if (live.length < MIN_SKU_HISTORY_DAYS || saleDays < MIN_SKU_SALE_DAYS) {
       notEnoughSales += 1;
@@ -221,7 +193,6 @@ export async function stockoutForecast(
       continue;
     }
     const p50 = path.slice(0, 30).reduce((a, b) => a + b, 0);
-    const sigma = std(chosen.test.residuals);
     rows.push({
       productId: c.productId,
       variantId: c.variantId,
@@ -232,7 +203,7 @@ export async function stockoutForecast(
       stockoutDate: zonedIsoDay(regionDayStartOffset(now, idx, REGION.timezone), REGION.timezone),
       daysOfCover: idx,
       demand30d: Math.round(p50),
-      demand30dHigh: Math.round(p50 + 0.84 * sigma * Math.sqrt(30)),
+      demand30dHigh: Math.round(p50 + likelySpread(chosen.test.residuals, 30, 0.84)),
       method: chosen.method,
       confidence: confidenceOf(live.length, chosen.test.wape),
     });

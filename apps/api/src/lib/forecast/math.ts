@@ -140,11 +140,16 @@ export function chooseMethod(series: number[], startDow: number): Chosen {
   return best!;
 }
 
-export const std = (xs: number[]): number => {
-  if (xs.length < 2) return 0;
-  const m = mean(xs);
-  return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1));
-};
+/**
+ * How far the sum of the next `periods` may be from its forecast, from the errors of past periods. The size of the errors is their
+ * root mean square (NOT their deviation from their own mean), so a method that is wrong by the same amount every time is not
+ * called certain. Random errors grow with the square root of the periods; a steady error adds up in full, so the spread is
+ * never smaller than the average error times the periods.
+ */
+export function likelySpread(errors: number[], periods: number, z: number): number {
+  const rms = Math.sqrt(mean(errors.map(e => e * e)));
+  return Math.max(z * rms * Math.sqrt(periods), Math.abs(mean(errors)) * periods);
+}
 
 /** Days from the first non-zero entry to the end of the series (0 when nothing ever sold). */
 export function historyDays(series: number[]): number {
