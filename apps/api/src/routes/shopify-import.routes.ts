@@ -12,7 +12,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { tenantContext } from '../middleware/tenant-context';
-import { writeLimiter, shopifyImportStoreLimiter } from '../middleware/security';
+import { adminReadLimiter, writeLimiter, shopifyImportStoreLimiter } from '../middleware/security';
 import * as svc from '../services/shopify-import.service';
 
 const router = Router();
@@ -70,6 +70,7 @@ router.post(
 router.get(
   '/:storeId/shopify-import',
   ...admin,
+  adminReadLimiter,
   wrap(async (req, res) => {
     res.json({ success: true, data: await svc.listJobs(req.params.storeId) });
   })
@@ -78,6 +79,7 @@ router.get(
 router.get(
   '/:storeId/shopify-import/:jobId',
   ...admin,
+  adminReadLimiter,
   wrap(async (req, res) => {
     res.json({ success: true, data: await svc.getJob(req.params.storeId, req.params.jobId) });
   })
@@ -86,6 +88,7 @@ router.get(
 router.get(
   '/:storeId/shopify-import/:jobId/items',
   ...admin,
+  adminReadLimiter,
   wrap(async (req, res) => {
     const q = z
       .object({

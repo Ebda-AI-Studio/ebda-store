@@ -10,7 +10,7 @@
  * `{ id, storeId }` inside `runInStoreScope`.
  */
 import { randomUUID } from 'node:crypto';
-import { prisma, runInStoreScope, withMoneyTx } from '@ebda/database';
+import { runInStoreScope } from '@ebda/database';
 import { storeDb, storeMoney, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
 import logger from '../lib/logger';
@@ -28,7 +28,7 @@ import { mapProduct, type MappedProduct } from '../lib/shopify/mappers';
 import { copyImageToStore, ImageCopyError } from '../lib/shopify/image-copy';
 import { StorageService } from './storage.service';
 import { ProductService } from './product.service';
-import { createVariantsForProductTx, type VariantImportRow } from './bulk.service';
+import type { VariantImportRow } from './bulk.service';
 import { assertWithinLimit, countUsage } from './plan-limit.service';
 import { getEntitlements } from './plan-entitlements';
 
@@ -633,29 +633,27 @@ async function importOneProduct(
   if (p.variants.length > 0) {
     const rows = variantRows(p, sku, copied);
     try {
+      // Production stores run on their Durable Object (there is no Postgres on the Worker): the variants are one atomic
+      // section (replace semantics on the product just created), the writer the catalogue import uses.
       const money = await storeMoney(storeId);
-      if (money) {
-        // Durable Object store: the variants are one atomic section (replace semantics on the product just created).
-        await money.importBatch({
-          rows: [
-            {
-              rowIndex: 0,
-              existingId: productId,
-              existingSlug: null,
-              slug: '',
-              fields: { status: 'draft' },
-              imported: {},
-              categoryIds: null,
-              tagIds: null,
-              imageUrls: null,
-              variants: rows,
-            },
-          ],
-          aiFields: [],
-        });
-      } else {
-        await withMoneyTx(prisma, tx => createVariantsForProductTx(tx, storeId, productId, rows));
-      }
+      if (!money) throw new Error('NO_DO_BACKEND');
+      await money.importBatch({
+        rows: [
+          {
+            rowIndex: 0,
+            existingId: productId,
+            existingSlug: null,
+            slug: '',
+            fields: { status: 'draft' },
+            imported: {},
+            categoryIds: null,
+            tagIds: null,
+            imageUrls: null,
+            variants: rows,
+          },
+        ],
+        aiFields: [],
+      });
     } catch (err) {
       // A draft with half its variants is worse than no draft: remove it and the images it owned.
       logger.error(
