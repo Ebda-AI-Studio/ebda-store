@@ -61,3 +61,63 @@ export async function updateOpenClaim(
     .run();
   return { count: res.meta?.changes ?? 0 };
 }
+
+/**
+ * Two more guarded writes on a claim the AUTOMATIC path took (`reviewed_by` = its actor while the claim is still `pending`). Same reason as
+ * `updateOpenClaim`: the predicate is part of the ONE `UPDATE`, so a person who confirmed or rejected the claim in the meantime wins and
+ * `changes()` says so (a plain read-then-write would clear that person's `reviewed_by`).
+ *  - `releaseTakenClaim`: give the claim back to the human flow (clear the take).
+ *  - `confirmTakenClaim`: finish a claim whose payment IS recorded in the ledger (`billing_event_id` = that row), instead of handing it back.
+ */
+async function guardedTakenUpdate(
+  tx: Prisma.TransactionClient,
+  a: { storeId: string; claimId: string; by: string },
+  orm: Prisma.ManualPaymentClaimUpdateManyMutationInput,
+  sets: Array<[string, unknown]>
+): Promise<{ count: number }> {
+  const db = (cfBindings() as { PLATFORM_DB?: ClaimD1 } | undefined)?.PLATFORM_DB;
+  if (!db || !(await platformFamilyOnD1('payments'))) {
+    return tx.manualPaymentClaim.updateMany({
+      where: { id: a.claimId, storeId: a.storeId, status: 'pending', reviewedBy: a.by },
+      data: orm,
+    });
+  }
+  const cols = sets.map(([c], i) => `${c} = ?${i + 1}`);
+  const vals: unknown[] = sets.map(([, v]) => v);
+  vals.push(a.claimId, a.storeId, a.by);
+  const n = vals.length;
+  const res = await db
+    .prepare(
+      `UPDATE manual_payment_claims SET ${cols.join(', ')}
+        WHERE id = ?${n - 2} AND store_id = ?${n - 1} AND status = 'pending' AND reviewed_by = ?${n}`
+    )
+    .bind(...vals)
+    .run();
+  return { count: res.meta?.changes ?? 0 };
+}
+
+export const releaseTakenClaim = (
+  tx: Prisma.TransactionClient,
+  a: { storeId: string; claimId: string; by: string }
+) =>
+  guardedTakenUpdate(tx, a, { reviewedBy: null, reviewedAt: null }, [
+    ['reviewed_by', null],
+    ['reviewed_at', null],
+    ['updated_at', Date.now()],
+  ]);
+
+export const confirmTakenClaim = (
+  tx: Prisma.TransactionClient,
+  a: { storeId: string; claimId: string; by: string; billingEventId: string; at: Date }
+) =>
+  guardedTakenUpdate(
+    tx,
+    a,
+    { status: 'confirmed', billingEventId: a.billingEventId, reviewedAt: a.at },
+    [
+      ['status', 'confirmed'],
+      ['billing_event_id', a.billingEventId],
+      ['reviewed_at', a.at.getTime()],
+      ['updated_at', Date.now()],
+    ]
+  );

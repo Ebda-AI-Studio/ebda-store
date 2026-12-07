@@ -48,6 +48,10 @@ const apiVars = {
   SIGNUP_MIN_FILL_MS: '0',
   // merchant-journey.test.ts: the onboarding billing step chooses InstaPay (unset = the option is refused, fail closed).
   EBDA_INSTAPAY_HANDLE: 'ebda@instapay',
+  // instapay-auto-confirm-d1.test.ts: the HMAC secret of the brain's signed not-received tap (>= 16 chars)
+  INSTAPAY_BRIDGE_SECRET: 'workers-test-instapay-bridge-secret',
+  // the brain's notify URL (answered by the gateway stub, never the internet); with the secret, the dedupe D1 and the handle it makes auto-confirm "ready"
+  BRAIN_BRIDGE_URL: 'https://brain-stub.test/api/instapay/notify',
   // The cutover target state (Ruling NZ-PG-8): background jobs follow each store's D1 backend flag, so a cron run hides the DO
   // stores from a sweep that is not ported and their alarms own the ported ones. The cron-tick group asserts no job reaches Postgres.
   JOBS_ON_DO: '1',
@@ -109,7 +113,7 @@ export default defineConfig(async () => {
             ...apiVars,
             TEST_ACCOUNTS_PRIVATE_JWK: JSON.stringify(ACCOUNTS_PRIVATE_JWK),
           },
-          d1Databases: { PLATFORM_DB: 'platform-db' },
+          d1Databases: { PLATFORM_DB: 'platform-db', INSTAPAY_DEDUPE_DB: 'instapay-dedupe-db' },
           serviceBindings: { API: 'api', API_ZONE: 'api-zone', S3_STUB: 'gateway-stub' },
           durableObjects: {
             // Defined in the test worker itself (workers-test/entry.ts): runDurableObjectAlarm needs that.
@@ -211,6 +215,7 @@ export default defineConfig(async () => {
                 export default {
                   async fetch(request) {
                     const u = new URL(request.url);
+                    if (u.hostname === 'brain-stub.test') return Response.json({ ok: true });
                     if (u.hostname === 's3-stub.test') return s3(request, u);
                     if (!GATEWAYS.test(u.hostname)) return fetch(request);
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
@@ -274,7 +279,7 @@ export default defineConfig(async () => {
               kvNamespaces: { KV_CACHE: 'kv-cache' },
               // The private bucket of the nightly backup sweep (cf/ops/backup-sweep.ts, G8).
               r2Buckets: { STORE_BACKUPS: 'store-backups' },
-              d1Databases: { PLATFORM_DB: 'platform-db' },
+              d1Databases: { PLATFORM_DB: 'platform-db', INSTAPAY_DEDUPE_DB: 'instapay-dedupe-db' },
               durableObjects: {
                 AUTH_STATE: { className: 'AuthState', useSQLite: true },
                 STORE_REALTIME: { className: 'StoreRealtime', useSQLite: true },
