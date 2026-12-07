@@ -3,9 +3,6 @@ import { DEMO_STORES } from '../lib/demo-stores';
 import type { Locale } from '../lib/site';
 import { Phone } from './Devices';
 
-/** The example order every product visual on the site uses (the message, the receipt), so they tell one story. */
-export const EXAMPLE_ORDER_NO = '1042';
-
 const CAPTION: Record<Locale, string> = {
   ar: 'الرسالة الجاهزة اللي العميل بيبعتها بضغطة واحدة بعد طلب الدفع عند الاستلام.',
   en: 'The ready-made message a customer sends with one tap after a cash-on-delivery order.',
@@ -23,7 +20,7 @@ export function WaChatVisual({ locale }: { locale: Locale }) {
   const chain = store.products[3];
   const message = buildCodConfirmationMessage({
     locale,
-    orderNumber: EXAMPLE_ORDER_NO,
+    orderNumber: '1042',
     storeName: store.name[locale],
     items: [
       { name: bands.name.en, nameAr: bands.name.ar, quantity: 1 },
