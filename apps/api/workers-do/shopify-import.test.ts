@@ -25,7 +25,10 @@ import {
   runImportChunk,
   startImport,
 } from '../src/services/shopify-import.service';
-import { publishImport } from '../src/services/shopify-import-extras.service';
+import {
+  WORST_EXTRA_STEP_REQS,
+  publishImport,
+} from '../src/services/shopify-import-extras.service';
 import { ProductService } from '../src/services/product.service';
 import { BulkService } from '../src/services/bulk.service';
 
@@ -2720,5 +2723,226 @@ describe('review round 3 F5: a step has a call budget', () => {
     expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(2);
     await runAll(S, jobId);
     expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3);
+  }, 120_000);
+});
+
+// ---- PR 3 on top of the new rules: every kept thing is marked, a publish leaves it alone, the limits hold in every phase -----------------
+const W = (n: number) => `5c000000-0000-4000-8000-0000000003${String(n).padStart(2, '0')}`;
+const insertItem = (
+  S: string,
+  jobId: string,
+  id: string,
+  kind: string,
+  entity: string,
+  flags: string,
+  status = 'created'
+) =>
+  sql(
+    S,
+    `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, entity_id, r2_keys, flags) VALUES (?, ?, ?, '424242', ?, ?, ?, ?, '[]', ?)`,
+    id,
+    jobId,
+    S,
+    kind,
+    id,
+    status,
+    entity,
+    flags
+  );
+
+describe('PR 3: a publish never publishes what the importer kept', () => {
+  it('a draft marked INCOMPLETE_IMPORT (with or without KEPT_CHANGED) stays a draft and is reported; a clean one goes live', async () => {
+    const S = W(1);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    for (const [id, flags] of [
+      ['k1', '["INCOMPLETE_IMPORT","STOCK_UNKNOWN"]'],
+      ['k2', '["KEPT_CHANGED","INCOMPLETE_IMPORT","STOCK_UNKNOWN"]'],
+    ] as const) {
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES (?, ?, ?, ?, 1000, 5, 'draft')`,
+        id,
+        S,
+        id,
+        id
+      );
+      await insertItem(S, jobId, `i-${id}`, 'product', id, flags);
+    }
+    const r = await inStore(S, () =>
+      publishImport(S, jobId, { acknowledgeCurrency: true, acknowledgeStock: true })
+    );
+    expect(r).toMatchObject({ published: 1, incomplete: 2 });
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id IN ('k1','k2') AND status = 'draft'")
+    ).toBe(2);
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE status = 'active'")).toBe(1);
+  });
+
+  it('a collection or page the importer kept (a dead step left it) is marked INCOMPLETE_IMPORT, stays hidden and is reported', async () => {
+    const S = W(2);
+    await liveStore(S);
+    shop = fullShop();
+    const jobId = await start(S);
+    await armCollectionCrash(S);
+    let crashed = false;
+    for (let i = 0; i < 40 && !crashed; i++) {
+      try {
+        if ((await inStore(S, () => runImportChunk(S, jobId))).done) break;
+      } catch (err) {
+        crashed = /injected crash/.test(String(err));
+        if (!crashed) throw err;
+      }
+    }
+    expect(crashed).toBe(true);
+    await disarm(S);
+    await runAll(S, jobId);
+    // the category the dead step left was adopted by the retry: marked; the other one was made whole
+    const flagged = await sql<{ flags: string }>(
+      S,
+      "SELECT flags FROM shopify_import_items WHERE kind = 'collection' AND status = 'created' ORDER BY flags"
+    );
+    expect(flagged.filter(f => f.flags.includes('INCOMPLETE_IMPORT'))).toHaveLength(1);
+    // a page whose claim was left pending (cancel settles it): kept, marked
+    await sql(
+      S,
+      `INSERT INTO store_pages (id, store_id, slug, title, content_blocks, is_published) VALUES ('pg-k', ?, 'kept-page', 'Kept', '[]', 0)`,
+      S
+    );
+    await insertItem(S, jobId, 'i-pg', 'page', 'pg-k', '[]', 'pending');
+    await sql(S, "UPDATE shopify_import_jobs SET status = 'cancelled'");
+    await inStore(S, () => runImportChunk(S, jobId));
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE id = 'i-pg' AND status = 'created' AND flags LIKE '%INCOMPLETE_IMPORT%'"
+      )
+    ).toBe(1);
+    const r = await inStore(S, () =>
+      publishImport(S, jobId, { acknowledgeCurrency: true, acknowledgeStock: true })
+    );
+    expect(r).toMatchObject({ incompleteCollections: 1, incompletePages: 1 });
+    expect(await one(S, 'SELECT COUNT(*) n FROM categories WHERE is_active = 1')).toBe(1);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM store_pages WHERE slug = 'kept-page' AND is_published = 1"
+      )
+    ).toBe(0);
+  }, 120_000);
+});
+
+describe('PR 3: the run limits hold in the collections and pages phases too', () => {
+  it.each(['collections', 'pages'] as const)(
+    'a job started more than 24 hours ago fails with RUN_TIME in the %s phase and writes nothing',
+    async phase => {
+      const S = W(phase === 'collections' ? 10 : 11);
+      await liveStore(S);
+      shop = fullShop();
+      const jobId = await start(S);
+      // run until the job has reached the phase
+      for (let i = 0; i < 40; i++) {
+        const cur = JSON.parse(
+          (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+        ) as { phase?: string };
+        if (cur.phase === phase) break;
+        await inStore(S, () => runImportChunk(S, jobId));
+      }
+      const cats = await one(S, 'SELECT COUNT(*) n FROM categories');
+      const pages = await one(S, 'SELECT COUNT(*) n FROM store_pages');
+      await sql(S, `UPDATE shopify_import_jobs SET started_at = ${Date.now() - 25 * 3_600_000}`);
+      expect(await inStore(S, () => runImportChunk(S, jobId))).toEqual({ done: true });
+      const job = await inStore(S, () => getJob(S, jobId));
+      expect(job).toMatchObject({ status: 'failed', errorCode: 'RUN_TIME' });
+      expect(await one(S, 'SELECT COUNT(*) n FROM categories')).toBe(cats);
+      expect(await one(S, 'SELECT COUNT(*) n FROM store_pages')).toBe(pages);
+    },
+    120_000
+  );
+
+  it('a collection or page step is one entity: its worst estimate is under the 900-call step limit, and every step reports at least the calls the platform counted', async () => {
+    expect(WORST_EXTRA_STEP_REQS).toBeLessThan(900);
+    const S = W(12);
+    await liveStore(S);
+    // a crowded slug: 40 categories already take "tops", "tops-2" ... so the slug search costs calls the flat estimate must cover
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug) VALUES ${Array.from({ length: 40 }, (_, n) => `('cc${n}', '${S}', 'c${n}', '${n === 0 ? 'tops' : `tops-${n + 1}`}')`).join(',')}`
+    );
+    shop = fullShop();
+    const jobId = await start(S);
+    setCfBindings(countedBindings());
+    const worst = { counted: 0, reported: 0, over: [] as string[] };
+    try {
+      for (let i = 0; i < 60; i++) {
+        const before =
+          subreq.binding +
+          calls.shop.length +
+          calls.image.length +
+          calls.s3.length +
+          calls.other.length;
+        const phase = (
+          JSON.parse(
+            (await sql<{ cursor: string }>(S, 'SELECT cursor FROM shopify_import_jobs'))[0].cursor
+          ) as { phase?: string }
+        ).phase;
+        const r = await inStore(S, () => runImportChunk(S, jobId));
+        const counted =
+          subreq.binding +
+          calls.shop.length +
+          calls.image.length +
+          calls.s3.length +
+          calls.other.length -
+          before;
+        const reported = r.done ? REQS_PER_CHUNK : (r.requests ?? 0);
+        if (phase === 'collections' || phase === 'pages') {
+          worst.counted = Math.max(worst.counted, counted);
+          worst.reported = Math.max(worst.reported, reported);
+          if (reported < counted)
+            worst.over.push(`${phase}: counted ${counted} > reported ${reported}`);
+          expect(reported).toBeLessThan(900);
+        }
+        if (r.done) break;
+      }
+    } finally {
+      setCfBindings(e as unknown as CfBindings);
+    }
+    expect(worst.over).toEqual([]);
+    expect(worst.counted).toBeGreaterThan(0);
+  }, 180_000);
+});
+
+describe('PR 3: the currency gate never blocks a backup restore', () => {
+  const stubOf = (n: string) => e.STORE_DO.get(e.STORE_DO.idFromName(n));
+  it('a store with an unconfirmed USD import (active and draft products behind it) restores whole; the gate still holds on the restored store', async () => {
+    const SRC = W(20);
+    const DST = W(21);
+    await liveStore(SRC);
+    shop = newShop({ meta: { ...META, currency: 'USD' }, pages: { 1: [flat(1)] } });
+    const jobId = await start(SRC, undefined, { collections: false, pages: false });
+    await runAll(SRC, jobId);
+    // an ACTIVE product that belongs to the unconfirmed import (written by insert: the gate guards the change to active)
+    await sql(
+      SRC,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('live1', ?, 'Live', 'live1', 1000, 5, 'active')`,
+      SRC
+    );
+    await insertItem(SRC, jobId, 'i-live', 'product', 'live1', '[]');
+    const m = (await runInDurableObject(stubOf(SRC), (d: StoreDO) =>
+      d.backupNow(SRC, { snapshotRows: 10, partRows: 25 })
+    )) as { takenAt: string };
+    const res = await stubOf(DST).restoreFrom(SRC, m.takenAt.slice(0, 10));
+    expect(JSON.stringify(res).slice(0, 300)).toContain('"ok":true');
+    if (res.ok) expect(Object.entries(res.data).filter(([, t]) => !t.ok)).toEqual([]);
+    expect(
+      await one(DST, "SELECT COUNT(*) n FROM products WHERE id = 'live1' AND status = 'active'")
+    ).toBe(1);
+    expect(await one(DST, "SELECT COUNT(*) n FROM products WHERE status = 'draft'")).toBe(1);
+    // the gate is intact on the restored store: the draft cannot go live before the prices are confirmed
+    await expect(
+      sql(DST, "UPDATE products SET status = 'active' WHERE status = 'draft'")
+    ).rejects.toThrow(/IMPORT_CURRENCY_NOT_ACKNOWLEDGED/);
   }, 120_000);
 });
