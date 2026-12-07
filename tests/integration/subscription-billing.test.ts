@@ -526,9 +526,12 @@ describe.skipIf(!hasDb)('renewal is idempotent', () => {
   });
 
   it('M-023: a charge the gateway really took but whose answer was lost is found by the sweep and settled once', async () => {
-    const { storeId, subId } = await subscribedStore({});
+    // Due NOW, not at the fixed T0: the sweep runs on the real clock (the row's createdAt is the database's), and a period
+    // lapsed by a whole interval restarts at the settle time by design. With T0 this went red on 2026-12-03.
+    const dueAt = new Date();
+    const { storeId, subId } = await subscribedStore({ periodEnd: dueAt });
     stub.timeoutNextCharges(1, true);
-    expect(await renewSubscription(subId, T0, stub)).toMatchObject({ status: 'pending' });
+    expect(await renewSubscription(subId, dueAt, stub)).toMatchObject({ status: 'pending' });
     const later = new Date(Date.now() + 2 * 3_600_000);
     const out = await sweepStuckCharges(later, stub);
     expect(out.settled).toBeGreaterThanOrEqual(1);
@@ -536,12 +539,12 @@ describe.skipIf(!hasDb)('renewal is idempotent', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe('succeeded');
     expect((await getSub(storeId)).currentPeriodEnd!.toISOString()).toBe(
-      addInterval(T0, 'monthly').toISOString()
+      addInterval(dueAt, 'monthly').toISOString()
     );
     await sweepStuckCharges(later, stub); // idempotent
     expect(stub.chargeCalls).toHaveLength(1); // never re-sent
     expect((await getSub(storeId)).currentPeriodEnd!.toISOString()).toBe(
-      addInterval(T0, 'monthly').toISOString()
+      addInterval(dueAt, 'monthly').toISOString()
     );
   });
 
