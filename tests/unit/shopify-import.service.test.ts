@@ -188,8 +188,11 @@ beforeEach(() => {
   h.doBox.current.defaults.shopifyImportItem = () => ({ createdAt: new Date() });
   setHostResolver(async () => [{ address: '93.184.216.34' }]);
   h.productCreate.mockImplementation(
-    async (storeId: string, data: { sku?: string | null; slug?: string; name: string }) => {
-      const id = `prod-${doDb().rows('product').length + 1}`;
+    async (
+      storeId: string,
+      data: { id?: string; sku?: string | null; slug?: string; name: string }
+    ) => {
+      const id = data.id ?? `prod-${doDb().rows('product').length + 1}`;
       doDb().seed('product', {
         id,
         storeId,
@@ -455,9 +458,12 @@ describe('the run', () => {
     installSource({ meta: META, products: [product(3)] });
     await runAll(STORE_A, await start());
     expect((h.productCreate.mock.calls[0][1] as { images: unknown[] }).images).toHaveLength(1);
-    expect(doDb().rows('shopifyImportItem')[0].flags).toEqual(
-      expect.arrayContaining(['IMAGE_FAILED', 'IMAGE_NOT_AN_IMAGE'])
-    );
+    const rows = doDb().rows('shopifyImportItem');
+    expect(rows.find(i => i.kind === 'product')?.flags).toContain('IMAGE_FAILED');
+    // one report row per failed image, with the code and no source URL
+    const imageRow = rows.find(i => i.kind === 'image');
+    expect(imageRow).toMatchObject({ status: 'failed', reasonCode: 'IMAGE_NOT_AN_IMAGE' });
+    expect(JSON.stringify(imageRow)).not.toContain('cdn.example.com');
   });
 
   it('a plan limit hit while creating fails that product with PLAN_LIMIT and removes its copied images', async () => {

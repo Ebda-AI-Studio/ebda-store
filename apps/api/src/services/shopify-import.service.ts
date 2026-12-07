@@ -290,9 +290,8 @@ export async function getJob(storeId: string, jobId: string) {
   const itemCounts: Record<string, number> = {};
   for (const g of grouped) itemCounts[g.status] = g._count._all;
   // The next step the merchant must take: real stock. The feed carries no quantities, so every created draft starts at 0.
-  const needsStock = await db.shopifyImportItem.count({
-    where: { jobId, storeId, kind: 'product', status: 'created', flags: { has: 'STOCK_UNKNOWN' } },
-  });
+  // (a `flags has` filter is not supported by the store client; the count of created drafts is the same number)
+  const needsStock = itemCounts.created ?? 0;
   return { ...job, itemCounts, needsStock };
 }
 
@@ -427,7 +426,8 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
       await storeDb(storeId)
     ).shopifyImportJob.findFirst({ where: { id: jobId, storeId }, select: { status: true } });
     if (current?.status !== 'importing') return { done: true }; // cancelled between products
-    await importOneProduct(storeId, job, raw);
+    const outcome = await importOneProduct(storeId, job, raw);
+    if (outcome === 'stop') return finish(storeId, jobId, discovered, 'review', 'PLAN_LIMIT');
     next = { ...next, offset: next.offset + 1 };
     await setCursor(storeId, jobId, next);
   }
@@ -465,51 +465,71 @@ async function finish(
 }
 
 type JobRow = { id: string; sourceShopId: string; createdAt: Date };
+type ItemBase = { sourceId: string; title: string | null; handle: string | null };
 
+const isUnique = (err: unknown) =>
+  (err as { code?: string }).code === 'P2002' || /UNIQUE/i.test(String((err as Error)?.message));
+
+/** Most images one product may bring: bounds the copies per step and every `in` list below the 100-parameter limit. */
+const MAX_IMAGES_PER_PRODUCT = 60;
+
+/** A finished row for an item that made no product (skipped / failed), or one image report. */
 async function writeItem(
   storeId: string,
   job: JobRow,
-  a: {
-    sourceId: string;
-    status: 'created' | 'skipped' | 'failed';
-    reasonCode?: string | null;
-    entityId?: string | null;
-    r2Keys?: string[];
-    flags?: string[];
-    title: string | null;
-    handle: string | null;
+  a: ItemBase & {
+    kind?: 'product' | 'image';
+    status: 'skipped' | 'failed';
+    reasonCode: string;
   }
 ) {
   try {
     await (
       await storeWriter(storeId)
     ).shopifyImportItem.create({
-      data: {
-        jobId: job.id,
-        storeId,
-        sourceShopId: job.sourceShopId,
-        kind: 'product',
-        sourceId: a.sourceId,
-        sourceHandle: a.handle,
-        title: a.title ? a.title.slice(0, 300) : null,
+      data: itemData(storeId, job, a, {
+        kind: a.kind ?? 'product',
         status: a.status,
-        reasonCode: a.reasonCode ?? null,
-        entityId: a.entityId ?? null,
-        createdNew: true,
-        r2Keys: a.r2Keys ?? [],
-        flags: a.flags ?? [],
-      },
+        reasonCode: a.reasonCode,
+        entityId: null,
+        flags: [],
+        r2Keys: [],
+      }),
     });
   } catch (err) {
     // The unique (store, job, kind, sourceId): a replayed step already wrote this row. Anything else is real.
-    if (
-      (err as { code?: string }).code === 'P2002' ||
-      /UNIQUE/i.test(String((err as Error)?.message))
-    ) {
-      return;
-    }
-    throw err;
+    if (!isUnique(err)) throw err;
   }
+}
+
+function itemData(
+  storeId: string,
+  job: JobRow,
+  a: ItemBase,
+  v: {
+    kind: string;
+    status: string;
+    reasonCode: string | null;
+    entityId: string | null;
+    flags: string[];
+    r2Keys: string[];
+  }
+) {
+  return {
+    jobId: job.id,
+    storeId,
+    sourceShopId: job.sourceShopId,
+    kind: v.kind,
+    sourceId: a.sourceId,
+    sourceHandle: a.handle,
+    title: a.title ? a.title.slice(0, 300) : null,
+    status: v.status,
+    reasonCode: v.reasonCode,
+    entityId: v.entityId,
+    createdNew: true,
+    r2Keys: v.r2Keys,
+    flags: v.flags,
+  };
 }
 
 /** The rows of earlier runs (any job of this store from the same source shop) that already made a product that still exists. */
@@ -530,23 +550,67 @@ async function alreadyImported(storeId: string, shopId: string, sourceId: string
   return false;
 }
 
+/** Update the claim row of one product (the row is the fact "this source product has this entity"). */
+async function updateClaim(
+  storeId: string,
+  jobId: string,
+  sourceId: string,
+  data: Record<string, unknown>
+) {
+  await (
+    await storeWriter(storeId)
+  ).shopifyImportItem.updateMany({
+    where: { storeId, jobId, kind: 'product', sourceId },
+    data,
+  });
+}
+
+/**
+ * A step that died after it claimed a product: remove whatever it half made (the draft by its pre-allocated id, the images it
+ * copied) so the retry starts clean. Only a DRAFT is ever removed.
+ */
+async function discardHalfMade(
+  storeId: string,
+  claim: { entityId: string | null; r2Keys: unknown },
+  jobId: string,
+  sourceId: string
+) {
+  if (claim.entityId) {
+    await (
+      await storeWriter(storeId)
+    ).product.deleteMany({
+      where: { id: claim.entityId, storeId, status: 'draft' },
+    });
+  }
+  const keys = Array.isArray(claim.r2Keys) ? (claim.r2Keys as string[]) : [];
+  await Promise.all(keys.map(k => StorageService.delete(k).catch(() => undefined)));
+  await (
+    await storeWriter(storeId)
+  ).shopifyImportItem.deleteMany({
+    where: { storeId, jobId, kind: 'image', sourceHandle: `${sourceId}` },
+  });
+}
+
+/** `stop` = the plan has no room for more products: the run ends here and says so. */
 async function importOneProduct(
   storeId: string,
   job: JobRow,
   raw: Parameters<typeof mapProduct>[0]
-): Promise<void> {
-  const base = { sourceId: raw.id, title: raw.title, handle: raw.handle };
+): Promise<'ok' | 'stop'> {
+  const base: ItemBase = { sourceId: raw.id, title: raw.title, handle: raw.handle };
   const db = await storeDb(storeId);
 
-  // Replay safety: this job already has a row for it (the step ran before).
   const own = await db.shopifyImportItem.findFirst({
     where: { storeId, jobId: job.id, kind: 'product', sourceId: raw.id },
-    select: { id: true },
+    select: { id: true, status: true, entityId: true, r2Keys: true },
   });
-  if (own) return;
-  if (await alreadyImported(storeId, job.sourceShopId, raw.id)) {
+  // Replay safety: a finished row means the step ran before. A `pending` row is a step that died between its claim and its
+  // end (the job runs one step at a time per store): clean what it half made and redo the product under the same claim.
+  if (own && own.status !== 'pending') return 'ok';
+  if (own) await discardHalfMade(storeId, own, job.id, raw.id);
+  else if (await alreadyImported(storeId, job.sourceShopId, raw.id)) {
     await writeItem(storeId, job, { ...base, status: 'skipped', reasonCode: 'ALREADY_IMPORTED' });
-    return;
+    return 'ok';
   }
 
   const src = await db.shopifyImportJob.findFirst({
@@ -555,54 +619,118 @@ async function importOneProduct(
   });
   const mapped = mapProduct(raw, { currency: src?.sourceCurrency ?? null });
   if (!mapped.ok) {
-    await writeItem(storeId, job, { ...base, status: 'skipped', reasonCode: mapped.reason });
-    return;
+    if (own)
+      await updateClaim(storeId, job.id, raw.id, {
+        status: 'skipped',
+        reasonCode: mapped.reason,
+        entityId: null,
+      });
+    else await writeItem(storeId, job, { ...base, status: 'skipped', reasonCode: mapped.reason });
+    return 'ok';
   }
   const p = mapped.product;
   const flags = new Set<string>(p.flags);
 
-  // A product SKU is unique per store (live products): a clash drops the SKU (the product is kept) and says so.
-  const sku = p.sku && !(await skuTaken(storeId, p.sku)) ? p.sku : null;
-  if (p.sku && !sku) flags.add('SKU_CONFLICT_DROPPED');
+  // The plan is checked BEFORE any image is copied: a store at its limit copies nothing and the run stops at the first product.
+  try {
+    await assertWithinLimit(storeId, 'maxProducts');
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === 'PLAN_LIMIT_REACHED' || code === 'PLAN_LIMIT') {
+      if (own)
+        await updateClaim(storeId, job.id, raw.id, {
+          status: 'failed',
+          reasonCode: 'PLAN_LIMIT',
+          entityId: null,
+        });
+      else await writeItem(storeId, job, { ...base, status: 'failed', reasonCode: 'PLAN_LIMIT' });
+      return 'stop';
+    }
+    throw err;
+  }
 
-  // Images are copied BEFORE the product exists; if anything later fails they are deleted again.
+  // The claim: ONE row, written before anything else exists, naming the id the product will have. A crash at any later point
+  // leaves this row; the retry finds it, removes the half-made draft by this id and redoes the product. No second product.
+  const productId = own?.entityId ?? randomUUID();
+  if (!own) {
+    try {
+      await (
+        await storeWriter(storeId)
+      ).shopifyImportItem.create({
+        data: itemData(storeId, job, base, {
+          kind: 'product',
+          status: 'pending',
+          reasonCode: null,
+          entityId: productId,
+          flags: [],
+          r2Keys: [],
+        }),
+      });
+    } catch (err) {
+      if (isUnique(err)) return 'ok'; // another delivery of this step claimed it first
+      throw err;
+    }
+  } else {
+    await updateClaim(storeId, job.id, raw.id, { r2Keys: [], flags: [], entityId: productId });
+  }
+
+  // Images are copied BEFORE the product exists; the keys are written to the claim at once, so a crash cannot orphan them.
   const copied = new Map<string, { url: string; key: string }>();
-  let failedImages = 0;
   const queue = [
     ...p.images.map(i => i.src),
     ...p.variants.map(v => v.imageSrc).filter((s): s is string => !!s),
   ];
   const unique = [...new Set(queue)];
-  for (let i = 0; i < unique.length; i += IMAGE_CONCURRENCY) {
+  if (unique.length > MAX_IMAGES_PER_PRODUCT) flags.add('IMAGES_TRUNCATED');
+  const toCopy = unique.slice(0, MAX_IMAGES_PER_PRODUCT);
+  const failedImages: Array<{ n: number; code: string }> = [];
+  for (let i = 0; i < toCopy.length; i += IMAGE_CONCURRENCY) {
     await Promise.all(
-      unique.slice(i, i + IMAGE_CONCURRENCY).map(async src => {
+      toCopy.slice(i, i + IMAGE_CONCURRENCY).map(async (imgSrc, j) => {
         try {
-          const c = await copyImageToStore(storeId, src);
-          copied.set(src, { url: c.url, key: c.key });
+          const c = await copyImageToStore(storeId, imgSrc);
+          copied.set(imgSrc, { url: c.url, key: c.key });
         } catch (err) {
-          failedImages++;
           if (!(err instanceof ImageCopyError)) logger.warn({ err }, '[shopify-import] image copy');
-          flags.add(err instanceof ImageCopyError ? err.code : 'IMAGE_FETCH_FAILED');
+          failedImages.push({
+            n: i + j + 1,
+            code: err instanceof ImageCopyError ? err.code : 'IMAGE_FETCH_FAILED',
+          });
         }
       })
     );
   }
   const keys = [...copied.values()].map(c => c.key);
+  await updateClaim(storeId, job.id, raw.id, { r2Keys: keys });
   const images = p.images.flatMap(i => {
     const c = copied.get(i.src);
     return c ? [{ url: c.url, alt: i.alt ?? undefined }] : [];
   });
-  if (failedImages > 0) flags.add('IMAGE_FAILED');
+  if (failedImages.length > 0) flags.add('IMAGE_FAILED');
   if (images.length === 0) flags.add('NO_IMAGES');
 
   const cleanupImages = () =>
     Promise.all(keys.map(k => StorageService.delete(k).catch(() => undefined)));
+  const failClaim = async (reason: string) => {
+    await updateClaim(storeId, job.id, raw.id, {
+      status: 'failed',
+      reasonCode: reason,
+      entityId: null,
+      r2Keys: [],
+    });
+  };
 
-  let productId: string;
+  // A product's own SKU is unique per store (live products): a clash drops the SKU (the product is kept) and says so.
+  const sku = p.sku && !(await skuTaken(storeId, p.sku)) ? p.sku : null;
+  if (p.sku && !sku) flags.add('SKU_CONFLICT_DROPPED');
+
   try {
-    const product = await ProductService.create(storeId, {
+    await ProductService.create(storeId, {
+      id: productId,
       name: p.name,
       nameAr: p.nameAr,
+      // the source handle is the slug (Arabic letters kept); a clash gets a numeric suffix from the create path
+      slug: p.slug,
       description: p.description || null,
       descriptionAr: p.descriptionAr,
       price: p.price,
@@ -614,7 +742,6 @@ async function importOneProduct(
       inventory: 0,
       images,
     } as never);
-    productId = product.id;
   } catch (err) {
     await cleanupImages();
     const e = err as { code?: string };
@@ -626,8 +753,8 @@ async function importOneProduct(
           : 'CREATE_FAILED';
     if (reason === 'CREATE_FAILED')
       logger.error({ err, sourceId: raw.id }, '[shopify-import] create failed');
-    await writeItem(storeId, job, { ...base, status: 'failed', reasonCode: reason });
-    return;
+    await failClaim(reason);
+    return reason === 'PLAN_LIMIT' ? 'stop' : 'ok';
   }
 
   if (p.variants.length > 0) {
@@ -664,18 +791,29 @@ async function importOneProduct(
         .deleteMany({ where: { id: productId, storeId, status: 'draft' } })
         .catch(() => undefined);
       await cleanupImages();
-      await writeItem(storeId, job, { ...base, status: 'failed', reasonCode: 'VARIANTS_FAILED' });
-      return;
+      await failClaim('VARIANTS_FAILED');
+      return 'ok';
     }
   }
 
-  await writeItem(storeId, job, {
-    ...base,
+  // Per-image report: one row per image that could not be copied (never the source URL). The product stays a draft.
+  for (const f of failedImages)
+    await writeItem(storeId, job, {
+      sourceId: `${raw.id}:${f.n}`,
+      title: raw.title,
+      handle: `${raw.id}`,
+      kind: 'image',
+      status: 'failed',
+      reasonCode: f.code,
+    });
+
+  await updateClaim(storeId, job.id, raw.id, {
     status: 'created',
     entityId: productId,
     r2Keys: keys,
     flags: [...flags],
   });
+  return 'ok';
 }
 
 function variantRows(

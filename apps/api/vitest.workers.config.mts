@@ -212,6 +212,18 @@ export default defineConfig(async () => {
                   async fetch(request) {
                     const u = new URL(request.url);
                     if (u.hostname === 's3-stub.test') return s3(request, u);
+                    // Shopify cloner (workers-test/shopify-import-routes.test.ts): DoH answers a public address for a reserved
+                    // .test name only, and fake-shop.test is a made-up Shopify storefront (one EGP product, no real data).
+                    if (u.hostname === 'cloudflare-dns.com') {
+                      const n = u.searchParams.get('name') || '';
+                      if (n.endsWith('.test'))
+                        return Response.json({ Status: 0, Answer: u.searchParams.get('type') === 'A' ? [{ name: n, type: 1, TTL: 60, data: '93.184.216.34' }] : [] });
+                    }
+                    if (u.hostname === 'fake-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777001, name: 'Made Up Shop', currency: 'EGP', published_products_count: 1 });
+                      if (u.pathname === '/products.json') return Response.json({ products: [] });
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
                     if (!GATEWAYS.test(u.hostname)) return fetch(request);
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
                     if (m && u.hostname.endsWith('kashier.io')) {
