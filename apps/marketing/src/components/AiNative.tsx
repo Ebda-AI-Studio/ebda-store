@@ -10,13 +10,13 @@ import { AiProductScreen } from './AiProductScreen';
  */
 const COPY = {
   ar: {
-    title: 'الذكاء الاصطناعي بيكتبلك عنوان المنتج في جوجل، وإنت بتراجعه.',
-    lead: 'بضغطة واحدة العنوان بيتكتب بالعربي والإنجليزي. بتقراه وتعدّله لو عايز، وبعدين تحفظه.',
+    title: 'بضغطة واحدة، عنوان منتجك في جوجل يتكتب بالعربي والإنجليزي.',
+    lead: 'بتقراه، وتعدّله لو محتاج، وبعدين تحفظه.',
     foot: 'ومساعد الذكاء الاصطناعي اللي مع عميلك يقدر يبحث في منتجاتك بالعربي أو الإنجليزي، حتى لو وصف اللي عايزه بالمعنى.',
   },
   en: {
-    title: 'The AI writes your product’s Google title. You review it.',
-    lead: 'One click writes the title in Arabic and English. You read it, change it if you like, then save it.',
+    title: 'One click, and your product’s Google title is written in Arabic and English.',
+    lead: 'You read it, edit it if needed, then save it.',
     foot: 'And the AI assistant a shopper uses can search your products in Arabic or English, even when they describe what they want by meaning.',
   },
 } as const;

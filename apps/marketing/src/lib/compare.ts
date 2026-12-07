@@ -85,8 +85,8 @@ const ROWS: readonly RowDef[] = [
     group: 'strength',
     label: { ar: 'الذكاء الاصطناعي', en: 'AI tools' },
     ebda: {
-      ar: 'وصف وترجمة وSEO وكلمات بحث، وإيصالات المصروفات واقتراحات إعادة الطلب وشرح الأرقام، مشمولة في الباقات المدفوعة.',
-      en: 'Descriptions, translation, SEO and search words, plus receipt-to-expense drafts, reorder suggestions and plain-language explanations of your numbers, included in the paid plans.',
+      ar: 'عنوان ووصف جوجل بالعربي والإنجليزي، وترجمة نص المنتج، وكلمات بحث لكل منتج، مشمولة في الباقات المدفوعة. إنت اللي بتراجع وتحفظ.',
+      en: 'Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save.',
     },
   },
   {

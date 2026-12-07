@@ -1,8 +1,4 @@
-import {
-  LOCKED_PUBLIC_PLANS,
-  planIncludesMerchantMcp,
-  type PlanLimits,
-} from '@ebda/shared/plan-limits';
+import { LOCKED_PUBLIC_PLANS, type PlanLimits } from '@ebda/shared/plan-limits';
 import { BRAND } from '@ebda/shared/brand';
 import type { Locale } from './site';
 
@@ -176,12 +172,6 @@ export function comparisonRows(locale: Locale): { label: string; cells: Cell[] }
         ? `شيل علامة ${BRAND.product.nameAr} من متجرك`
         : `Remove the ${BRAND.product.nameEn} badge from your store`,
       p => p.limits.brandingRemoval
-    ),
-    row(
-      ar
-        ? 'اقرا طلباتك ومنتجاتك من مساعد ذكاء اصطناعي'
-        : 'Read your orders and products from an AI assistant',
-      p => planIncludesMerchantMcp(p.id, p.limits)
     ),
     // Not a plan limit: every plan includes it (Ahmad 2026-10-07; R-EBDA-COPY-12).
     row(ar ? 'موديلات 3D للمنتجات' : '3D product models', () => true),

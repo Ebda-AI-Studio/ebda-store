@@ -162,7 +162,7 @@ describe('marketing hero and structure', () => {
       expect(hero.match(/<li [^>]*data-ev="order"/g)).toHaveLength(3);
       expect(hero).not.toContain('data-ev="ai"');
       expect(hero).toMatch(
-        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ <bdi dir="ltr">— \d+\.\d{2} EGP<\/bdi>/
+        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi dir="ltr">\d+\.\d{2} EGP<\/bdi>/
       );
       // the phone image is the largest paint: eager and high priority, with its size (no layout shift)
       expect(hero).toMatch(/<img [^>]*loading="eager"/);
@@ -370,7 +370,6 @@ describe('marketing honesty', () => {
       'Team members',
       'Stores',
       'Win back shoppers who left their cart',
-      'Read your orders and products from an AI assistant',
       'Analytics',
       'Support',
     ])

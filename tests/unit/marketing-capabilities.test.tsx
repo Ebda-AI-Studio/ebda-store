@@ -172,7 +172,7 @@ describe('sourced compare pages (Wuilt, YouCan, EasyOrders, ExpandCart)', () => 
   it('COMPARE-1 (2 November 2026): corrected figures, EGP for ExpandCart, nothing unverifiable for EasyOrders', () => {
     const yc = COMPARE.youcan.cells;
     expect(yc.currency.text.en).toContain('Premium $149');
-    expect(yc.currency.text.en).toContain('Unlimited plan (up to 5 stores) at $229');
+    expect(yc.currency.text.en).toContain('Unlimited plan (up to 3 stores) at $229');
     expect(yc.currency.text.en).not.toContain('$187');
     expect(yc.commission.text.en).toContain('$0 in transaction fees');
     expect(yc.commission.text.en).toContain('pay-as-you-go');

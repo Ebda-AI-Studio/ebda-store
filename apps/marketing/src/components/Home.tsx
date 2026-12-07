@@ -339,7 +339,7 @@ export function Home({ locale }: { locale: Locale }) {
                     <div>
                       <b>{e.t}</b>
                       <span>
-                        {e.d.split(' — ')[0]} <bdi dir="ltr">— {e.d.split(' — ')[1]}</bdi>
+                        {e.d.split(' — ')[0]} — <bdi dir="ltr">{e.d.split(' — ')[1]}</bdi>
                       </span>
                     </div>
                   </li>
