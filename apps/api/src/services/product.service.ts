@@ -158,6 +158,8 @@ function stampManualProvenance(
 export { enrichStockFlags };
 
 interface CreateProductData {
+  /** Caller-allocated id (the Shopify importer pre-allocates it so a retried step can find its half-made draft). */
+  id?: string;
   name: string;
   /** `name` is the untranslated copy of `nameAr` (Ruling NAME-PAIR-1): never stamped as typed, so the autofill fills it. */
   namePlaceholder?: boolean;
@@ -972,6 +974,7 @@ export class ProductService {
     const openingStockOnDo = data.inventory ? await storeStock(storeId) : null;
     const product = await w.product.create({
       data: {
+        ...(data.id ? { id: data.id } : {}),
         storeId,
         name: data.name,
         nameAr: data.nameAr,

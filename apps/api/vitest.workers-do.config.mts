@@ -26,6 +26,12 @@ export default defineConfig(async () => {
           bindings: {
             CUSTOMER_AUTH_BACKUP_KEY: Buffer.alloc(32, 7).toString('base64'),
             TEST_PLATFORM_MIGRATIONS: platformMigrations,
+            // workers-do/shopify-import.test.ts: the real S3 client of StorageService, pointed at a host the test routes to R2
+            STORAGE_ENDPOINT: 'https://s3-stub.test',
+            STORAGE_ACCESS_KEY: 'k',
+            STORAGE_SECRET_KEY: 's',
+            STORAGE_BUCKET: 'uploads',
+            STORAGE_PUBLIC_URL: 'https://media.test',
           },
           durableObjects: { STORE_DO: { className: 'StoreDO', useSQLite: true } },
           r2Buckets: ['STORE_BACKUPS', 'MEDIA_BUCKET', 'CI_BUCKET'],

@@ -1894,6 +1894,23 @@ export const catalogImportStoreLimiter = plannedRateLimit('catalog-import-store'
   validate: { keyGeneratorIpFallback: false },
 });
 
+// Shopify cloner: previews and imports per STORE per hour (every preview is two requests to a third-party site). Keyed on the
+// store from the route, never the body.
+export const shopifyImportStoreLimiter = plannedRateLimit('shopify-import-store', {
+  windowMs: 60 * 60 * 1000,
+  max: parseInt(process.env.SHOPIFY_IMPORT_PER_HOUR || '20', 10),
+  message: {
+    success: false,
+    error: { code: 'RATE_LIMITED', message: 'Too many imports this hour, try again later.' },
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  skip: skipForLoadTest,
+  keyGenerator: req => `store:${req.params.storeId || 'unknown'}`,
+  validate: { keyGeneratorIpFallback: false },
+});
+
 // Daily upload limit per user
 export const dailyUploadLimiter = withoutLimitPlan(
   rateLimit({

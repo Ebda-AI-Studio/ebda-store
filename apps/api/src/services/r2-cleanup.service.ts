@@ -132,12 +132,17 @@ function referencedInPostgres(id: string, url: string, key: string): Promise<boo
   });
 }
 
-async function isStillReferenced(url: string, key: string): Promise<boolean> {
+async function isStillReferenced(url: string, key: string, onlyStoreId?: string): Promise<boolean> {
   // Store by store: each registered column (including the store's own brand columns:
   // `stores` is under RLS too, R-EBDA-005) is store-scoped, so "referenced ANYWHERE" is
   // the OR over every store's own view. Soft-deleted stores count (the safe direction).
   // Stops at the first store that still references it.
-  const stores = await storeDirectory(undefined, { includeDeleted: true });
+  // `onlyStoreId`: the caller owns a key under its own store namespace (a fresh upload with a random name), so only that store
+  // is asked, not the whole directory (about 14 Durable Object calls per store per file). Not proven for every case: another of the
+  // merchant's stores could hold the same address if they pasted it there by hand, so this is for the importer's own fresh files only.
+  const stores = onlyStoreId
+    ? [{ id: onlyStoreId }]
+    : await storeDirectory(undefined, { includeDeleted: true });
   for (const { id } of stores) {
     // A Postgres-flagged store on a Worker with no Postgres (the soft-deleted qa-merchant-test) has no rows to read here; its
     // withStore would throw POSTGRES_REMOVED, the caller would KEEP every object, and no image would ever be deleted again.
@@ -170,7 +175,7 @@ export const ORPHAN_CHECK_STATEMENT_TIMEOUT_MS = 5000;
  */
 export async function deleteR2ObjectIfOrphan(
   url: string | null | undefined,
-  opts: { ownerStoreId?: string | null } = {}
+  opts: { ownerStoreId?: string | null; ownStoreOnly?: boolean } = {}
 ): Promise<void> {
   // Every caller fires this AFTER its own write, without awaiting, so under a
   // store-scoped request it used to run on the request's tenant transaction
@@ -186,7 +191,7 @@ export async function deleteR2ObjectIfOrphan(
   // global deferred-work cap must count it twice.
   await deferAfterTenantCommit(
     'r2-cleanup.deleteOrphan',
-    () => deleteR2ObjectIfOrphanNow(url, opts.ownerStoreId),
+    () => deleteR2ObjectIfOrphanNow(url, opts.ownerStoreId, opts.ownStoreOnly),
     {
       connections: 2,
     }
@@ -195,7 +200,8 @@ export async function deleteR2ObjectIfOrphan(
 
 async function deleteR2ObjectIfOrphanNow(
   url: string | null | undefined,
-  ownerStoreId?: string | null
+  ownerStoreId?: string | null,
+  ownStoreOnly?: boolean
 ): Promise<void> {
   if (!url) return;
   const key = urlToR2Key(url);
@@ -213,7 +219,11 @@ async function deleteR2ObjectIfOrphanNow(
     return;
   }
   try {
-    const stillUsed = await isStillReferenced(url, key);
+    const stillUsed = await isStillReferenced(
+      url,
+      key,
+      ownStoreOnly && ownerStoreId ? ownerStoreId : undefined
+    );
     if (stillUsed) {
       logger.info({ key, url }, '[r2-cleanup] skipping delete — URL still referenced elsewhere');
       return;
