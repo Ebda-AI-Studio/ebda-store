@@ -372,6 +372,7 @@ const goldRates = change<GoldArgs>({
         ),
       ],
       affectedCount: rows.length,
+      items: { shown: rows.length, written: a.rates.length },
       changesPrice: true,
       restore: {
         rates: rows

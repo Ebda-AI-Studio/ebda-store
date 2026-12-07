@@ -435,10 +435,7 @@ describe('the one place that refuses a card that hides a write (kit)', () => {
       'marketing-confirm.tools.ts': '0 or 1',
       'finance-suggest.tools.ts': '0 or 1',
       'messaging.tools.ts': 'a broadcast: the audience is a count; points award declares items',
-      'notifications.tools.ts': 'one block of rows per event, all listed',
-      'ops-people.tools.ts': 'gold rates: one row per karat, all listed',
-      'shipping.tools.ts': 'one block of rows per area, all listed',
-      'storefront.tools.ts': 'redirects all listed; AI jobs are a count',
+      'storefront.tools.ts': 'redirects: every one listed; AI jobs: a count',
     };
     const offenders: string[] = [];
     for (const file of readdirSync(dir).filter(x => x.endsWith('.tools.ts'))) {

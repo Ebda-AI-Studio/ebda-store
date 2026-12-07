@@ -156,12 +156,37 @@ describe('find_product through the real search', () => {
       id: 'ring1',
       variantCount: 3,
       variants: [
-        { id: 'v6', title: 'Size 6', price: '600 EGP', active: true },
-        { id: 'v7', title: 'Size 7', price: '620 EGP', active: true },
-        { id: 'v8', title: 'Size 8', price: null, active: true },
+        { id: 'v6', title: 'Size 6', price: '600 EGP' },
+        { id: 'v7', title: 'Size 7', price: '620 EGP' },
+        { id: 'v8', title: 'Size 8', price: null },
       ],
     });
     expect(String(r.matches[0]!.priceHint)).toContain('variant_update');
+  });
+  it('a long variant list still fits the 4000-character result limit with "Size 7" intact', async () => {
+    m.getProductVariants.mockResolvedValue({
+      ...VARIANTS,
+      variants: Array.from({ length: 45 }, (_, i) => ({
+        id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        title: `Size ${i + 1}`,
+        price: 60000 + i,
+        isActive: true,
+      })),
+    });
+    const r = await find('Plain ring');
+    expect(JSON.stringify(r).length).toBeLessThan(4000);
+    expect(r.matches[0]).toMatchObject({ variantsShown: 30 });
+    expect((r.matches[0]!.variants as unknown[]).length).toBe(30);
+  });
+  it('several matches ask first and carry no variants (they would be cut by the result limit)', async () => {
+    m.list.mockResolvedValue({
+      products: [RING_LISTED, { ...RING_LISTED, id: 'ring2', name: 'Plain ring gold' }],
+      meta: { total: 2 },
+    });
+    const r = await find('plain');
+    expect(r.needsChoice).toBe(true);
+    expect(m.getProductVariants).not.toHaveBeenCalled();
+    for (const x of r.matches) expect(x).not.toHaveProperty('variants');
   });
   it('a product without variants carries none and no hint', async () => {
     m.list.mockResolvedValue({

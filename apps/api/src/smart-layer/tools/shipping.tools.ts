@@ -181,6 +181,7 @@ const shippingRateSet = change<RateArgs>({
       ),
       rows,
       affectedCount: a.rates.length,
+      items: { shown: restore.length, written: a.rates.length },
       restore: { rates: restore },
       touchesCheckout: true, // the rate shoppers pay at checkout
       ...(priceTouched ? { changesPrice: true } : {}),

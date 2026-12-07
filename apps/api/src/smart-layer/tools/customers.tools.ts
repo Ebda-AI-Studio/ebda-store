@@ -6,7 +6,7 @@
  *   - review_moderate (product.reviews): routes/review.routes.ts admin approve / reject / update (`authorize('store_admin')` + `requireFeature('reviews')`).
  *     The review text is a shopper's: the card marks it untrusted and the tool's result trust is `untrusted`.
  */
-import type { ToolSpec } from '@ebda/shared/smart-layer';
+import type { PreviewRow, ToolSpec } from '@ebda/shared/smart-layer';
 import { storeDb } from '../../lib/repo-factory';
 import { assertWholesaleEntitled, enablesWholesale } from '../../lib/b2b-invalidate';
 import { CustomerGroupService } from '../../services/customer-group.service';
@@ -104,7 +104,10 @@ function movesOf(a: GroupArgs): Map<string, string | null> {
   return m;
 }
 
-type GroupState = { group: Rec | null; customers: Array<{ id: string; groupId: string | null }> };
+type GroupState = {
+  group: Rec | null;
+  customers: Array<{ id: string; groupId: string | null; name?: string }>;
+};
 
 const groupTool = (creating: boolean) =>
   change<GroupArgs>({
@@ -140,7 +143,7 @@ const groupTool = (creating: boolean) =>
             await storeDb(ctx.storeId)
           ).customer.findMany({
             where: { id: { in: ids }, storeId: ctx.storeId },
-            select: { id: true, groupId: true },
+            select: { id: true, groupId: true, firstName: true, lastName: true },
           })
         : [];
       if (customers.length !== ids.length)
@@ -148,7 +151,11 @@ const groupTool = (creating: boolean) =>
       return {
         group,
         customers: customers
-          .map(c => ({ id: c.id, groupId: c.groupId ?? null }))
+          .map(c => ({
+            id: c.id,
+            groupId: c.groupId ?? null,
+            name: `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim(),
+          }))
           .sort((x, y) => x.id.localeCompare(y.id)),
       };
     },
@@ -199,6 +206,24 @@ const groupTool = (creating: boolean) =>
         ([id, t]) => t === THIS && before.get(id) !== (a.groupId ?? null)
       ).length;
       const name = (a.name ?? (s.group?.name as string | undefined) ?? '').trim();
+      // EVERY customer that moves is on the card, with the group they leave and the group they join (a group can reprice them at checkout)
+      const groupLabel = async (id: string | null): Promise<string> =>
+        id ? String(((await groupOf(id)) as Rec | null)?.name ?? id) : '—';
+      const byCustomer = new Map(s.customers.map(c => [c.id, c]));
+      const moveRows: PreviewRow[] = [];
+      for (const [customerId, target] of moves) {
+        const c = byCustomer.get(customerId);
+        const to = target === THIS ? (a.groupId ?? null) : target;
+        moveRows.push(
+          row(
+            c?.name || customerId,
+            c?.name || customerId,
+            await groupLabel(c?.groupId ?? null),
+            target === THIS ? name || '—' : await groupLabel(to)
+          )
+        );
+      }
+      rows.push(...moveRows);
       if (pricingTouched && members > 0)
         rows.push(
           row('عدد الأعضاء اللي سعرهم هيتغير', 'Members whose price changes', members, members)
@@ -211,6 +236,7 @@ const groupTool = (creating: boolean) =>
         affectedCount: pricingTouched
           ? Math.max(members + incoming, moves.size, 1)
           : moves.size || 1,
+        ...(moves.size > 0 ? { items: { shown: moveRows.length, written: moves.size } } : {}),
         ...(changesPrice ? { changesPrice: true, touchesCheckout: true } : {}),
         restore: { group: pick(s.group, keys), customers: s.customers },
       };
