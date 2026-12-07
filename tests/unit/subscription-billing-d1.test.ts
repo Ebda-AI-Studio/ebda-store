@@ -195,7 +195,7 @@ function installD1() {
       }
     },
   };
-  for (const family of ['billing', 'access', 'platform'])
+  for (const family of ['billing', 'access', 'platform', 'payments'])
     raw
       .prepare(`INSERT INTO system_settings (id, key, value) VALUES (?, ?, '{}')`)
       .run(`m-${family}`, cutoverKey(family as never));

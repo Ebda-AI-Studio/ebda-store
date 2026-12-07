@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { type Express } from 'express';
 import request from 'supertest';
+import crypto from 'node:crypto';
 
 process.env.ENCRYPTION_KEY = '0'.repeat(64);
 
@@ -32,7 +33,10 @@ vi.mock('@ebda/database', async importOriginal => {
                   ownerId: 'owner-1',
                 }),
               }
-            : boom(`prisma.${String(p)}`)(),
+            : // the activation ledger is read before a provider is turned on: the platform D1 (rig), never Postgres
+              p === 'providerVerificationEvent' || p === 'providerActivationRequest'
+              ? (real.prisma as never as Record<string, unknown>)[p]
+              : boom(`prisma.${String(p)}`)(),
       }
     ),
     runInTenantContext: boom('runInTenantContext'),
@@ -48,8 +52,35 @@ vi.mock('@api/middleware/auth', () => ({
     n();
   },
 }));
+// The Idempotency-Key claim and the single-use confirm token live on the AuthState DO (`SET NX EX`): an in-memory double here.
+const idemKv = new Map<string, string>();
+vi.mock('@api/services/redis.service', async importOriginal => {
+  const real = await importOriginal<typeof import('@api/services/redis.service')>();
+  const client = {
+    set: async (k: string, v: string, ...rest: unknown[]) => {
+      if (rest.includes('NX') && idemKv.has(k)) return null;
+      idemKv.set(k, v);
+      return 'OK';
+    },
+    get: async (k: string) => idemKv.get(k) ?? null,
+    del: async (k: string) => (idemKv.delete(k) ? 1 : 0),
+  };
+  return {
+    ...real,
+    // only the two `SET NX` claims see a client; every cache call stays "unavailable" (null), as with no Redis in this test
+    redis: new Proxy(real.redis, {
+      get: (t, p) => {
+        if (p === 'isAvailable') return () => true;
+        if (p === 'getClient') return () => client;
+        const v = (t as unknown as Record<string | symbol, unknown>)[p];
+        return typeof v === 'function' ? async () => null : v;
+      },
+    }),
+  };
+});
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: unknown, _s: unknown, n: () => void) => n(),
+  requireRecentLogin: (_q: unknown, _s: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (_q: unknown, _s: unknown, n: () => void) => n(),
@@ -58,8 +89,10 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/tenant-context', () => ({
   tenantContext: (_q: unknown, _s: unknown, n: () => void) => n(),
   paymentSettingsRouteContext: (_q: unknown, _s: unknown, n: () => void) => n(),
+  storeScopeContext: (_q: unknown, _s: unknown, n: () => void) => n(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async importOriginal => ({
+  ...(await importOriginal<object>()),
   auditLog: async (e: Record<string, unknown>) => void h.audit.push(e),
 }));
 vi.mock('@api/lib/logger', () => ({
@@ -76,7 +109,9 @@ import {
 import { withRepo } from '@api/lib/repo-factory';
 import { getProviderEntry } from '@ebda/shared';
 import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
+import providerActivationRoutes from '@api/routes/provider-activation.routes';
 import { errorHandler } from '@api/middleware/error-handler';
+import { installPlatformD1, uninstallPlatformD1 } from '../helpers/platform-d1-rig';
 import { PaymentService } from '@api/services/payment-providers/payment.factory';
 import { META, openSqlite } from '../../packages/repo/test/diff-harness';
 import { nodeSqlRunner } from '../../packages/repo/test/node-sql';
@@ -113,6 +148,12 @@ async function asUnverifiedKashier<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 beforeAll(async () => {
+  // the activation ledger (read before a provider is turned on) lives on the platform D1
+  installPlatformD1()
+    .prepare(
+      `INSERT INTO stores (id, name, slug, owner_id, status) VALUES (?, 'pcr', 'pcr-store', 'owner-1', 'active')`
+    )
+    .run(STORE);
   const sql = nodeSqlRunner(sqlite);
   ensureIdempotencySchema(sql);
   const lite = createPrismaLite(META as never, sql, 'store-do', { storeId: STORE }) as never;
@@ -127,11 +168,13 @@ beforeAll(async () => {
   app.use(express.json());
   app.use((_q, _s, next) => void withRepo(repo as never, async () => next()));
   app.use('/api/v1/payment-settings', paymentSettingsRoutes);
+  app.use('/api/v1/provider-activation', providerActivationRoutes);
   app.use(errorHandler);
 });
 afterAll(async () => {
   await stubServer.close();
   delete process.env.KASHIER_BASE_URL;
+  uninstallPlatformD1();
 });
 beforeEach(() => {
   h.audit.length = 0;
@@ -146,6 +189,17 @@ const post = (path: string, body: unknown = {}) =>
   request(app)
     .post(path)
     .send(body as object);
+// Turning a gateway ON is the confirm flow (the legacy /toggle refuses an unconfirmed ON): the server runs the check, a pass
+// returns a token, the token + an Idempotency-Key turn it on.
+const turnOn = async () => {
+  const root = `/api/v1/provider-activation/store/${STORE}/kashier/activate`;
+  const pv = await post(`${root}/preview`);
+  if (pv.status !== 200 || pv.body.data.outcome !== 'ready') return pv;
+  return request(app)
+    .post(`${root}/confirm`)
+    .set('Idempotency-Key', `connect-${crypto.randomUUID()}`)
+    .send({ confirmToken: pv.body.data.confirmToken });
+};
 const saveSandbox = (fields: Record<string, string>) =>
   put(`${BASE}/credentials`, { mode: 'sandbox', fields, activate: true });
 const full = {
@@ -205,7 +259,7 @@ describe('connect a provider on the DO: credentials, Test connection, enable gat
     expect(JSON.stringify(test.body)).not.toContain(SECRET_KEY);
     expect(stub.requests.some(r => r.path === '/v2/merchants/validate-credentials')).toBe(true);
 
-    expect((await post(`${BASE}/toggle`, { enabled: true })).status).toBe(200);
+    expect((await turnOn()).status).toBe(200);
     expect(row().is_enabled).toBe(1);
 
     // Rotating the active secret disables the gateway until it is tested again
@@ -218,10 +272,21 @@ describe('connect a provider on the DO: credentials, Test connection, enable gat
     expect((await post(`${BASE}/toggle`, { enabled: false })).status).toBe(200); // disabling is always allowed
   });
 
+  it('the old toggle refuses a merchant turning a tested gateway ON (409 CONFIRMATION_REQUIRED); OFF stays free', async () => {
+    await saveSandbox(full);
+    expect((await post(`${BASE}/test`)).body.data.test.ok).toBe(true);
+    const on = await post(`${BASE}/toggle`, { enabled: true });
+    expect(on.status).toBe(409);
+    expect(on.body.error.code).toBe('CONFIRMATION_REQUIRED');
+    expect(row().is_enabled).toBe(0);
+    expect((await turnOn()).status).toBe(200);
+    expect((await post(`${BASE}/toggle`, { enabled: false })).status).toBe(200);
+  });
+
   it('switching an enabled gateway to the other mode is refused until that mode is tested', async () => {
     await saveSandbox(full);
     expect((await post(`${BASE}/test`)).body.data.test.ok).toBe(true);
-    expect((await post(`${BASE}/toggle`, { enabled: true })).status).toBe(200);
+    expect((await turnOn()).status).toBe(200);
     const sw = await put(BASE, { testMode: false });
     expect(sw.status).toBe(409);
     expect(sw.body.error.code).toBe('CONNECTION_NOT_TESTED');
@@ -289,7 +354,7 @@ describe('connect a provider on the DO: credentials, Test connection, enable gat
       expect(save.body.data.check.messageEn).toBeTruthy();
       expect(JSON.stringify(save.body)).not.toContain(SECRET_KEY);
       expect(JSON.parse(row().connection_test)).toMatchObject({ ok: true, mode: 'sandbox' });
-      const on = await post(`${BASE}/toggle`, { enabled: true });
+      const on = await turnOn();
       expect(on.status, JSON.stringify(on.body)).toBe(200);
       expect(row().is_enabled).toBe(1);
     });
@@ -298,7 +363,7 @@ describe('connect a provider on the DO: credentials, Test connection, enable gat
   it('PROVIDERS-3 at runtime: an enabled unverified row is offered at checkout', async () => {
     await saveSandbox(full);
     expect((await post(`${BASE}/test`)).body.data.test.ok).toBe(true);
-    expect((await post(`${BASE}/toggle`, { enabled: true })).status).toBe(200);
+    expect((await turnOn()).status).toBe(200);
     await asUnverifiedKashier(async () => {
       PaymentService.clearCache(STORE);
       expect(

@@ -72,8 +72,35 @@ vi.mock('@api/middleware/auth', async importOriginal => ({
     n();
   },
 }));
+// The Idempotency-Key claim and the single-use confirm token live on the AuthState DO (`SET NX EX`): an in-memory double here.
+const idemKv = new Map<string, string>();
+vi.mock('@api/services/redis.service', async importOriginal => {
+  const real = await importOriginal<typeof import('@api/services/redis.service')>();
+  const client = {
+    set: async (k: string, v: string, ...rest: unknown[]) => {
+      if (rest.includes('NX') && idemKv.has(k)) return null;
+      idemKv.set(k, v);
+      return 'OK';
+    },
+    get: async (k: string) => idemKv.get(k) ?? null,
+    del: async (k: string) => (idemKv.delete(k) ? 1 : 0),
+  };
+  return {
+    ...real,
+    // only the two `SET NX` claims see a client; every cache call stays "unavailable" (null), as with no Redis in this test
+    redis: new Proxy(real.redis, {
+      get: (t, p) => {
+        if (p === 'isAvailable') return () => true;
+        if (p === 'getClient') return () => client;
+        const v = (t as unknown as Record<string | symbol, unknown>)[p];
+        return typeof v === 'function' ? async () => null : v;
+      },
+    }),
+  };
+});
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: unknown, _s: unknown, n: () => void) => n(),
+  requireRecentLogin: (_q: unknown, _s: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/middleware/feature-gate', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -163,7 +190,17 @@ const pay = (s: { id: string }, path = '') =>
 const saveKashier = (s: Actor, fields: Record<string, string> = GOOD) =>
   call('put', s, pay(s, '/credentials'), { mode: 'sandbox', fields, activate: true });
 const testKashier = (s: Actor) => call('post', s, pay(s, '/test'));
-const toggleKashier = (s: Actor, enabled = true) => call('post', s, pay(s, '/toggle'), { enabled });
+// Turning a provider ON is the confirm flow (the legacy toggle / carrier PUT refuse an unconfirmed ON from a merchant).
+const turnOnProvider = async (s: Actor, provider: string) => {
+  const root = `/api/v1/provider-activation/store/${s.id}/${provider}/activate`;
+  const pv = await call('post', s, `${root}/preview`);
+  if (pv.status !== 200 || pv.body.data.outcome !== 'ready') return pv;
+  return request(app)
+    .post(`${root}/confirm`)
+    .set('x-test-user', s.userId)
+    .set('Idempotency-Key', `activation-${crypto.randomUUID()}`)
+    .send({ confirmToken: pv.body.data.confirmToken });
+};
 const requestUrl = (s: { id: string }, provider: string) =>
   `/api/v1/provider-activation/store/${s.id}/${provider}/request`;
 const adminUrl = (s: { id: string }, provider: string, action: string) =>
@@ -243,7 +280,7 @@ describe('provider activation on request (platform D1 requests + per-store DO co
       const t = await testKashier(s);
       expect(t.status).toBe(200);
       expect(t.body.data.test.ok).toBe(true);
-      const on = await toggleKashier(s);
+      const on = await turnOnProvider(s, 'kashier');
       expect(on.status, JSON.stringify(on.body)).toBe(200);
       expect((await offered(s)).includes('kashier' as never)).toBe(true);
     });
@@ -309,7 +346,7 @@ describe('provider activation on request (platform D1 requests + per-store DO co
       expect((await call('get', s, '/api/v1/admin/provider-activation')).status).toBe(403);
       expect(requests(s)[0].status).toBe('requested');
       // PROVIDERS-3: a request is not a gate any more; the passing test alone enables it
-      expect((await toggleKashier(s)).status).toBe(200);
+      expect((await turnOnProvider(s, 'kashier')).status).toBe(200);
 
       // a second merchant (own store, own owner) cannot file a request for THIS store, nor read its list
       const other = mkStore('self-other');
@@ -374,7 +411,7 @@ describe('provider activation on request (platform D1 requests + per-store DO co
       expect(act.status, JSON.stringify(act.body)).toBe(200);
       expect(act.body.data.request.status).toBe('activated');
 
-      expect((await toggleKashier(a)).status).toBe(200);
+      expect((await turnOnProvider(a, 'kashier')).status).toBe(200);
       expect(await offered(a)).toContain('kashier');
       expect(
         await worlds.withStoreRepo(a.id, () => isProviderUsableForStore('kashier', a.id))
@@ -385,12 +422,12 @@ describe('provider activation on request (platform D1 requests + per-store DO co
       expect((await activatedProvidersForStore(b.id)).size).toBe(0);
 
       // store B (PROVIDERS-3): activation is no longer a gate, B enables on its own passing test
-      const on = await toggleKashier(b);
+      const on = await turnOnProvider(b, 'kashier');
       expect(on.status, JSON.stringify(on.body)).toBe(200);
       expect(await offered(b)).toContain('kashier');
-      // and it cannot be activated without its own request: A's request never leaks across stores
-      expect((await call('post', op, adminUrl(b, 'kashier', 'activate'))).status).toBe(404);
-      expect(requests(b)).toHaveLength(0);
+      // the self-activation recorded B's own row, so the operator activate is an idempotent no-op (A's request never leaks)
+      expect((await call('post', op, adminUrl(b, 'kashier', 'activate'))).status).toBe(200);
+      expect(requests(b).map(r => r.status)).toEqual(['activated']);
 
       expect(
         auditActions(a)
@@ -399,7 +436,9 @@ describe('provider activation on request (platform D1 requests + per-store DO co
       ).toEqual([
         'provider_activation.activated',
         'provider_activation.requested',
-        'provider_activation.test_run',
+        'provider_activation.self_activated',
+        'provider_activation.test_run', // the operator's re-run
+        'provider_activation.test_run', // the preview of the merchant's own "Test and turn on"
       ]);
 
       // the list shows store, provider, requested-at and the last test, never a credential
@@ -408,8 +447,9 @@ describe('provider activation on request (platform D1 requests + per-store DO co
       const mine = list.body.data.requests.find((r: { storeId: string }) => r.storeId === a.id);
       expect(mine).toMatchObject({ provider: 'kashier', kind: 'payments', status: 'activated' });
       expect(mine.lastTest).toMatchObject({ ok: true, current: true });
+      // B turned it on itself (self-activation): its own activated row is listed, A's activation did not create it
       expect(list.body.data.requests.some((r: { storeId: string }) => r.storeId === b.id)).toBe(
-        false
+        true
       );
       expect(JSON.stringify(list.body)).not.toContain(SECRET_KEY);
     });
@@ -441,12 +481,13 @@ describe('provider activation on request (platform D1 requests + per-store DO co
         note: 'Merchant ID is for another account',
       });
       // PROVIDERS-3: a rejected request no longer blocks a connection whose test passed
-      expect((await toggleKashier(s)).status).toBe(200);
+      expect((await turnOnProvider(s, 'kashier')).status).toBe(200);
       expect(await offered(s)).toContain('kashier');
-      // activating a rejected request is impossible; re-filing makes a new open one
-      expect((await call('post', op, adminUrl(s, 'kashier', 'activate'))).status).toBe(404);
-      expect((await call('post', s, requestUrl(s, 'kashier'))).status).toBe(201);
-      expect(requests(s).map(r => r.status)).toEqual(['rejected', 'requested']);
+      // the self-activation after the rejection recorded a NEW activated row: the operator activate is a no-op and
+      // a second request is refused (already activated)
+      expect((await call('post', op, adminUrl(s, 'kashier', 'activate'))).status).toBe(200);
+      expect((await call('post', s, requestUrl(s, 'kashier'))).status).toBe(409);
+      expect(requests(s).map(r => r.status)).toEqual(['rejected', 'activated']);
     });
   });
 
@@ -463,20 +504,23 @@ describe('provider activation on request (platform D1 requests + per-store DO co
         });
         expect(save.status, JSON.stringify(save.body)).toBe(200);
         expect((await call('post', s, carrierTest(s))).body.data.test.ok).toBe(true);
-        const on = await call('put', s, carrierCfg(s), { enabled: true });
+        const on = await turnOnProvider(s, 'bosta');
         expect(on.status, JSON.stringify(on.body)).toBe(200); // PROVIDERS-3: no activation gate
       }
-      expect((await call('post', a, requestUrl(a, 'bosta'))).status).toBe(201);
+      // turning on recorded an activated row, so a request is refused (already activated)
+      expect((await call('post', a, requestUrl(a, 'bosta'))).status).toBe(409);
       const t = await call('post', op, adminUrl(a, 'bosta', 'test'));
       expect(t.body.data.test).toMatchObject({ ok: true, current: true });
       expect((await call('post', op, adminUrl(a, 'bosta', 'activate'))).status).toBe(200);
-      // B never asked: nothing to activate, and A's activation does not touch B
-      expect((await call('post', op, adminUrl(b, 'bosta', 'activate'))).status).toBe(404);
+      // B never asked but turned it on itself: its own row is already activated, so the operator activate is a no-op
+      expect((await call('post', op, adminUrl(b, 'bosta', 'activate'))).status).toBe(200);
+      expect(requests(b, 'bosta').map(r => r.status)).toEqual(['activated']);
       // B's merchant cannot file a request against A
       expect([403, 404]).toContain((await call('post', b, requestUrl(a, 'bosta'))).status);
 
-      expect((await call('put', a, carrierCfg(a), { enabled: true })).status).toBe(200);
-      expect((await call('put', b, carrierCfg(b), { enabled: true })).status).toBe(200);
+      // both carriers are already on: a second turn-on is refused, not repeated
+      expect((await turnOnProvider(a, 'bosta')).status).toBe(409);
+      expect((await turnOnProvider(b, 'bosta')).status).toBe(409);
       expect(await worlds.withStoreRepo(a.id, () => isProviderUsableForStore('bosta', a.id))).toBe(
         true
       );

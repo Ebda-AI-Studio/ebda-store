@@ -71,6 +71,7 @@ vi.mock('@api/middleware/auth', async importOriginal => {
 });
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: unknown, _s: unknown, n: () => void) => n(),
+  requireRecentLogin: (_q: unknown, _s: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/middleware/security', async importOriginal => ({
   ...(await importOriginal<object>()),

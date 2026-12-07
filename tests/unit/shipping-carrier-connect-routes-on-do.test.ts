@@ -69,8 +69,35 @@ vi.mock('@api/middleware/auth', async importOriginal => ({
     n();
   },
 }));
+// The Idempotency-Key claim and the single-use confirm token live on the AuthState DO (`SET NX EX`): an in-memory double here.
+const idemKv = new Map<string, string>();
+vi.mock('@api/services/redis.service', async importOriginal => {
+  const real = await importOriginal<typeof import('@api/services/redis.service')>();
+  const client = {
+    set: async (k: string, v: string, ...rest: unknown[]) => {
+      if (rest.includes('NX') && idemKv.has(k)) return null;
+      idemKv.set(k, v);
+      return 'OK';
+    },
+    get: async (k: string) => idemKv.get(k) ?? null,
+    del: async (k: string) => (idemKv.delete(k) ? 1 : 0),
+  };
+  return {
+    ...real,
+    // only the two `SET NX` claims see a client; every cache call stays "unavailable" (null), as with no Redis in this test
+    redis: new Proxy(real.redis, {
+      get: (t, p) => {
+        if (p === 'isAvailable') return () => true;
+        if (p === 'getClient') return () => client;
+        const v = (t as unknown as Record<string | symbol, unknown>)[p];
+        return typeof v === 'function' ? async () => null : v;
+      },
+    }),
+  };
+});
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: unknown, _s: unknown, n: () => void) => n(),
+  requireRecentLogin: (_q: unknown, _s: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/middleware/feature-gate', async importOriginal => ({
   ...(await importOriginal<object>()),

@@ -84,6 +84,7 @@ vi.mock('@api/middleware/auth', async importOriginal => {
 });
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: unknown, _s: unknown, n: () => void) => n(),
+  requireRecentLogin: (_q: unknown, _s: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/middleware/security', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -188,7 +189,7 @@ afterAll(() => {
 describe('super-admin policy updates on the platform D1', () => {
   it('lists every document with its current version; only a super admin may read it', async () => {
     const res = await call('get', op, policies);
-    expect(res.status).toBe(200);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     const list = res.body.data.policies as Array<{
       docKey: string;
