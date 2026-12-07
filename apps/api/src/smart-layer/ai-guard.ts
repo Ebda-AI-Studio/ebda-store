@@ -321,7 +321,13 @@ export function fallbackReply(locale: 'ar' | 'en', inputs: Inputs, ...billed: un
   // a turn that read the store's figures is not a "how do I" question: the first retrieved guide would be the wrong pointer
   const read = msgsOf(inputs).some(m => m?.role === 'tool');
   const id = read ? undefined : offeredLinks(inputs).help[0];
-  const content = id ? FALLBACK.guide[locale](id) : FALLBACK.plain[locale];
+  const content = id
+    ? locale === 'ar'
+      ? FALLBACK.guide.ar(id)
+      : FALLBACK.guide.en(id)
+    : locale === 'ar'
+      ? FALLBACK.plain.ar
+      : FALLBACK.plain.en;
   const base = failureReply(...billed) as { choices: Array<{ message: Record<string, unknown> }> };
   return { ...base, choices: [{ ...base.choices[0], message: { role: 'assistant', content } }] };
 }
