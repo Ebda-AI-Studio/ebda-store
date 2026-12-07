@@ -436,8 +436,8 @@ export const COMPARE: Record<CompareSlug, CompareDef> = (() => {
         'راجع موقع شوبيفاي لعملة الاشتراك في مصر.'
       ),
       commission: same(
-        'A transaction fee applies on orders paid through third-party gateways unless you use Shopify Payments. Check whether it is available for Egypt.',
-        'فيه رسوم معاملة على الطلبات اللي بتتدفع عن طريق بوابات خارجية، إلا لو استخدمت Shopify Payments. اتأكد إذا كانت متاحة في مصر.'
+        'A transaction fee applies on orders paid through third-party gateways unless you use Shopify Payments, and manual payment methods such as cash on delivery are not charged this fee. Check whether Shopify Payments is available for Egypt.',
+        'فيه رسوم معاملة على الطلبات اللي بتتدفع عن طريق بوابات خارجية، إلا لو استخدمت Shopify Payments، والدفع بطرق يدوية زي الدفع عند الاستلام مفيهوش الرسوم دي. اتأكد إذا كانت Shopify Payments متاحة في مصر.'
       ),
       arabic: same(
         'Arabic and right-to-left are supported, mainly through themes and apps.',
@@ -612,8 +612,8 @@ export const COMPARE: Record<CompareSlug, CompareDef> = (() => {
         'صفحتها الرئيسية بتقول إنها بتخدم أكتر من 166 دولة. مش بتقول مقرها فين ومش بتذكر مصر.'
       ),
       currency: same(
-        'Plans are priced in dollars ($ shown): Solopreneur $29, Starter $49, Entrepreneur $89 and Premium $149 a month, and an Unlimited plan (up to 5 stores) at $229 a month, with a lower yearly price. No pound price is shown.',
-        'الباقات متسعّرة بالدولار: Solopreneur بـ29$ وStarter بـ49$ وEntrepreneur بـ89$ وPremium بـ149$ في الشهر، وفيه باقة Unlimited (لحد 5 متاجر) بـ229$ في الشهر، وفيه سعر أقل للسنوي. مفيش سعر بالجنيه.'
+        'Plans are priced in dollars ($ shown): Solopreneur $29, Starter $49, Entrepreneur $89 and Premium $149 a month, and an Unlimited plan (up to 3 stores) at $229 a month, with a lower yearly price. No pound price is shown.',
+        'الباقات متسعّرة بالدولار: Solopreneur بـ29$ وStarter بـ49$ وEntrepreneur بـ89$ وPremium بـ149$ في الشهر، وفيه باقة Unlimited (لحد 3 متاجر) بـ229$ في الشهر، وفيه سعر أقل للسنوي. مفيش سعر بالجنيه.'
       ),
       commission: same(
         'The paid subscription plans show $0 in transaction fees. The fees (cash on delivery 0.5% and online payment 1% on the first $5K, then 0.25% and 0.5% above $5K) apply only to its separate pay-as-you-go option, which has no monthly price. Plans also cap monthly sales, from up to $50K to unlimited.',

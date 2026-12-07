@@ -378,3 +378,8 @@ html[lang='ar'] .hero-night h1 {
       border-color 0.25s var(--ease);
   }
 }
+.adm-note {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}

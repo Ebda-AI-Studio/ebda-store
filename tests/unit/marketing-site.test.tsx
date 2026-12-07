@@ -146,12 +146,8 @@ describe('marketing hero and structure', () => {
   });
   it('hero = the AI-native promise, one sentence of concrete jobs, ONE main button and one quiet link, the phone, three facts, the product running around it (AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1)', () => {
     for (const [html, h1, job] of [
-      [ar, 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.', 'بيكتب وصف منتجاتك ويترجمه'],
-      [
-        en,
-        'Open your store. The AI works alongside you.',
-        'writes and translates your product descriptions',
-      ],
+      [ar, 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.', 'بيكتبلك عنوان كل منتج في جوجل'],
+      [en, 'Open your store. The AI works alongside you.', 'writes each product’s Google title'],
     ] as const) {
       const hero = html.match(/<section class="hero hero-night band-dark".*?<\/section>/s)![0];
       expect(hero).toContain(h1);
@@ -425,32 +421,21 @@ describe('marketing honesty', () => {
       expect(html).not.toMatch(/class="wa-teaser"/);
     }
   });
-  it('AI section (AI-NATIVE-POSITIONING-1, AGENTS-SELLING-POINT-1): one rebuilt product screen (no consoles, no pills), one plain assistant sentence with the plan gate and the help article, the other capabilities collapsed', () => {
+  it('AI section (claims trimmed to proven live): one rebuilt product screen labelled as an example, showing only the Google title, no unproven claims', () => {
     for (const html of [ar, en]) {
       const ai = html.match(/<section id="ainative".*?<\/section>/s)![0];
       expect(ai.match(/class="adm"/g)).toHaveLength(1);
-      expect(ai).not.toMatch(/ai-console|ai-pill|class="ai-ex"/);
-      // the screen carries the admin's own labels and the AI ownership chip on the fields the AI filled
-      expect(ai.match(/class="adm-chip"/g)).toHaveLength(6);
-      expect(ai).toMatch(html === ar ? /تعبئة الفراغات بالذكاء الاصطناعي/ : /AI fill empty/);
-      expect(ai).not.toMatch(/admin_[a-z_]+/);
-      const shown = ai.slice(0, ai.indexOf('<details'));
-      expect(shown).not.toMatch(/admin_(cancel|delete|adjust|complete|update)|data-confirm/);
-      expect(shown).not.toMatch(/\u062a\u0623\u0643\u064a\u062f|confirm/i);
-      // honest limits: Growth and Business only, an example label on both consoles
-      expect(ai).toMatch(
-        html === ar
-          ? /\u0628\u0627\u0642\u062a\u064a \u0627\u0644\u0646\u0645\u0648 \u0648\u0627\u0644\u0623\u0639\u0645\u0627\u0644/
-          : /Growth and Business/
+      expect(ai).not.toMatch(/ai-console|ai-pill|class="ai-ex"|<details/);
+      // only the Google title is shown (both languages), and it is labelled an example, not a real result
+      expect(ai.match(/class="adm-chip"/g)).toHaveLength(2);
+      expect(ai.match(/class="adm-note"/g)).toHaveLength(1);
+      expect(ai).toMatch(html === ar ? /مثال توضيحي/ : /illustrative example/i);
+      expect(ai).toMatch(html === ar ? /عنوان جوجل/ : /Google title/);
+      // nothing proven-not-live: description, English name, answers for search engines, receipts, invented delivery, merchant assistant
+      expect(ai).not.toMatch(
+        /الوصف|وصف جوجل|Google description|Description|إيصال|receipt|MCP|merchant-mcp|ملا|fills in|الخليج|Gulf/i
       );
-      expect(ai).toContain('merchant-mcp-write-tools/');
-      // no claim that the assistant builds the store, works on every plan, works with a named assistant or that shoppers' assistants can order
-      expect(shown).not.toMatch(
-        /\u0643\u0644 \u0627\u0644\u0628\u0627\u0642\u0627\u062a|every plan|designs your store|Claude|ChatGPT|place an order/i
-      );
-      const more = ai.match(/<details class="ai-more">.*?<\/details>/s)![0];
-      expect(more.match(/data-ai-area=/g)).toHaveLength(8);
-      expect(ai).not.toMatch(/<picture|[\u0660-\u0669]/);
+      expect(ai).not.toMatch(/admin_[a-z_]+|<picture|[٠-٩]/);
     }
   });
   it('pricing: three stacked cards (no tab switcher that hides two prices) and the comparison collapsed in a details', () => {

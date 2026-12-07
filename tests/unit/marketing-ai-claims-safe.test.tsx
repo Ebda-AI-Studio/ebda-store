@@ -30,9 +30,9 @@ describe('AI claims stay inside the verified list', () => {
         UNSAFE
       );
   });
-  it('the assistant is described as read access to orders and products', () => {
+  it('the home page does not claim the merchant assistant (read orders and products) until it is proven live', () => {
     const en = renderToStaticMarkup(<Home locale="en" />);
-    expect(en).toContain('read your orders and products');
-    expect(en).toContain('Growth and Business plans');
+    expect(en).not.toContain('read your orders and products');
+    expect(en).toContain('Google title');
   });
 });

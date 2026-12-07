@@ -1,6 +1,5 @@
 import { Fragment } from 'react';
 import '@/app/home-tech.css';
-import { hostUrl } from '@ebda/shared/facts';
 import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
@@ -109,12 +108,7 @@ export function Home({ locale }: { locale: Locale }) {
         <HomeCapabilities locale={locale} />
       </Section>
     ),
-    ainative: () => (
-      <AiNative
-        locale={locale}
-        helpUrl={`${hostUrl('help')}${rtl ? '' : '/en'}/merchant-mcp-write-tools/`}
-      />
-    ),
+    ainative: () => <AiNative locale={locale} />,
     model3d: () => (
       <Section id="model3d" title={c.model3d.title} className="model3d model3d-compact">
         <p className="lead">{c.model3d.lead}</p>

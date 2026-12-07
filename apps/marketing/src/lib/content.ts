@@ -298,7 +298,7 @@ export const COPY: Record<Locale, Copy> = {
     meta: {
       title: `${PN.nameAr} — افتح متجرك والذكاء الاصطناعي يشتغل معاك`,
       description:
-        'ابدأ ستور: متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتب الوصف ويترجمه ويقرا إيصالات إنستاباي. كاش وإنستاباي من أول يوم، وصفر عمولة.',
+        'ابدأ ستور: متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتبلك عنوان المنتج في جوجل. كاش وإنستاباي من أول يوم، وصفر عمولة.',
     },
     skip: 'روح للمحتوى',
     nav: {
@@ -322,7 +322,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     hero: {
       h1: 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.',
-      sub: 'متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتب وصف منتجاتك ويترجمه، وبيقرا إيصالات إنستاباي عشان تراجعها إنت.',
+      sub: 'متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتبلك عنوان كل منتج في جوجل بالعربي والإنجليزي، وإنت اللي بتراجعه.',
       cta: 'افتح متجرك',
       facts: [
         { n: '0%', l: 'عمولة على طلباتك' },
@@ -341,7 +341,7 @@ export const COPY: Record<Locale, Copy> = {
         { t: 'طلب جديد', d: '#1044 من مريم عادل — 3500.00 EGP' },
         { t: 'طلب جديد', d: '#1045 من أحمد فتحي — 14500.00 EGP' },
       ],
-      agentLine: 'ومساعدك الذكي يقدر يقرا طلباتك ومنتجاتك، شوف إزاي',
+      agentLine: 'والذكاء الاصطناعي بيكتب عنوان منتجك في جوجل، شوف إزاي',
       eventsLabel: 'إشعارات طلبات جديدة على موبايلك',
     },
     model3d: {
@@ -707,7 +707,7 @@ export const COPY: Record<Locale, Copy> = {
     meta: {
       title: `${PN.nameEn} — Open your store, the AI works alongside you`,
       description:
-        'Ebda Store: your online store in minutes, with AI that writes and translates descriptions and reads InstaPay receipts. Cash and InstaPay, 0% commission.',
+        'Ebda Store: your online store in minutes, with AI that writes your product’s Google title. Cash and InstaPay, 0% commission.',
     },
     skip: 'Skip to content',
     nav: {
@@ -731,7 +731,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     hero: {
       h1: 'Open your store. The AI works alongside you.',
-      sub: 'Your online store in minutes. The AI writes and translates your product descriptions, and reads InstaPay receipts for you to check.',
+      sub: 'Your online store in minutes. The AI writes each product’s Google title in Arabic and English, and you review it.',
       cta: 'Open your store',
       facts: [
         { n: '0%', l: 'commission on your orders' },
@@ -750,7 +750,7 @@ export const COPY: Record<Locale, Copy> = {
         { t: 'New order', d: '#1044 from Mariam Adel — 3500.00 EGP' },
         { t: 'New order', d: '#1045 from Ahmed Fathy — 14500.00 EGP' },
       ],
-      agentLine: 'And your own AI assistant can read your orders and products. See how',
+      agentLine: 'And the AI writes your product’s Google title. See how',
       eventsLabel: 'New order notifications on your phone',
     },
     model3d: {

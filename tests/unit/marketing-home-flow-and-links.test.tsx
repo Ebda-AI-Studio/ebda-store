@@ -39,12 +39,11 @@ describe('home: one flow, no repeats', () => {
         );
       }
     });
-    it(`${locale}: AI writing and analytics are only in the AI section`, () => {
+    it(`${locale}: the AI section carries only the proven claim (Google title), the features section carries no AI writing`, () => {
       const feat = sections.find(s => s.id === 'features')!;
       expect(feat.html).not.toContain('data-feature="ai"');
       const ai = sections.find(s => s.id === 'ainative')!;
       expect(ai.html).toContain('data-ai-area="ai"');
-      expect(ai.html).toContain('data-ai-area="analytics"');
       expect(feat.html).toContain(
         'href="' + (locale === 'ar' ? '/features' : '/en/features') + '"'
       );
