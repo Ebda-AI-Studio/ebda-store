@@ -22,6 +22,8 @@ const ROOT = join(__dirname, '../..');
 const SKILLS_DIR = join(ROOT, 'skills');
 const TOOL_SOURCES = [
   'apps/api/src/mcp/tools/admin-read.tools.ts',
+  'apps/api/src/mcp/tools/admin-read-customers-marketing.tools.ts',
+  'apps/api/src/mcp/tools/admin-change-requests.tools.ts',
   'apps/api/src/mcp/tools/catalog.tools.ts',
   'apps/api/src/mcp/tools/cart.tools.ts',
   'apps/api/src/mcp/tools/order.tools.ts',
@@ -34,6 +36,9 @@ function registeredTools(): Set<string> {
     const src = readFileSync(join(ROOT, rel), 'utf8');
     for (const m of src.matchAll(/registerTool\(\s*'([a-z0-9_]+)'/g)) names.add(m[1]);
   }
+  // The write tools are declared as table rows (`name: 'admin_...'`) and registered through registerMerchantWriteTool.
+  const writes = readFileSync(join(ROOT, 'apps/api/src/mcp/tools/admin-write.tools.ts'), 'utf8');
+  for (const m of writes.matchAll(/^\s+name: '(admin_[a-z0-9_]+)'/gm)) names.add(m[1]);
   return names;
 }
 

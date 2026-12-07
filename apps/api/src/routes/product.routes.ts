@@ -147,6 +147,10 @@ const createProductSchema = z.object({
   image: z.string().url().optional(),
 });
 
+/** Every field the product form can send (used by tests/unit/agent-change-guard.test.ts to keep the assistant's price rules complete). */
+// pq-allow(unused-export): a test seam
+export const productFieldKeys: string[] = Object.keys(createProductSchema.shape);
+
 /** Fold the single-photo `image` into `images` (an explicit `images` wins); the service only knows `images`. */
 function foldImage<T extends { image?: string; images?: Array<{ url: string; alt?: string }> }>(
   d: T

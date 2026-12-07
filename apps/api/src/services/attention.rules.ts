@@ -34,6 +34,8 @@ interface AttentionFacts {
   awaitingInstapayOrders: number;
   /** Orders from the last 14 days whose online payment failed and that are still open. */
   failedPaymentOrders: number;
+  /** Changes the merchant's assistant is waiting to make, until the merchant approves them in the admin. */
+  pendingAgentRequests?: number;
 }
 
 export function computeAttention(f: AttentionFacts): AttentionItem[] {
@@ -240,6 +242,20 @@ export function computeAttention(f: AttentionFacts): AttentionItem[] {
         ar: 'عملاء حاولوا يدفعوا أونلاين والدفع فشل. كلّمهم أو سيبهم يحاولوا تاني.',
       },
       count: f.failedPaymentOrders,
+    });
+  }
+
+  if ((f.pendingAgentRequests ?? 0) > 0) {
+    items.push({
+      id: 'agent_requests_waiting',
+      severity: 'action',
+      section: 'agent-activity',
+      title: { en: 'Your assistant is waiting for your approval', ar: 'مساعدك مستنّي موافقتك' },
+      message: {
+        en: 'Your connected assistant asked to make a change that needs your approval. Review it and approve or reject it. Nothing changes until you do.',
+        ar: 'المساعد المتوصّل طلب تغيير محتاج موافقتك. راجعه ووافق عليه أو ارفضه. مفيش حاجة بتتغيّر قبل ما توافق.',
+      },
+      count: f.pendingAgentRequests,
     });
   }
 

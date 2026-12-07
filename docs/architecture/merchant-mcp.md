@@ -180,12 +180,30 @@ as the matching admin route:
    Merchant MCP keys page, `PUT .../merchant-mcp/write-switch`);
 3. RBAC of the key's owning user (`MerchantAuth.role`) — the route's
    `requirePermission`/`authorize` set plus its `requireFeature` key;
-4. destructive tools: first call returns summary + HMAC confirm token (tool,
-   store, key, actor, deep-canonical args, 2-minute expiry, nonce); second call
-   with the token executes. The token is single-use (atomic `SET NX` on the
-   AuthState Durable Object) and the claim FAILS CLOSED;
+4. the decision (`mcp/agent-change/engine.ts`, Ruling AGENT-MERCHANT-RULE-1,
+   standard ai-agents section 2). Per tool a fail-closed class in
+   `agent-change/adapters.ts`: everyday and reversible = runs at once, journaled
+   in the store's existing assistant journal (`sl_applied`, tool name `mcp:*`),
+   undo for 24 hours from the admin (Settings, Assistant activity); everyday but
+   not reversible (order status, return received) = runs at once, journaled,
+   the missing undo is stated; delete, cancel, pay-back and return decisions
+   always wait. Risk rules (`agent-change/risk.ts`) also make an everyday tool
+   wait: a price (or compare-at) falling more than the store's limit against its
+   value at the START of the rolling window (default 20 percent, 24 hours), a
+   price of zero, a discount that sets the price, a coupon above the limit or
+   with no end date or use limit (judged on the state it will have), and more
+   than the limit of product changes in an hour (counted per store).
+   A waiting request is a journal row (`sl_previews`); the merchant approves or
+   rejects it on the signed-in admin routes (`routes/agent-activity.routes.ts`,
+   merchant session only, recent sign-in), which re-read the store and refuse
+   (409) if what the merchant saw changed; a key that is revoked, expired, or
+   whose owner left the store kills its requests; the outcome is readable by the
+   same key through `admin_get_change_request`. No token is part of this.
+   Undo refuses (409) if a restored field was edited since; stock is undone by
+   the opposite delta;
 5. an `intent` audit row (actor=mcp, key id) is written before the mutation via
-   the append-only definer; if it cannot be written the write is refused;
+   the append-only definer, and the journal row before it runs; if either
+   cannot be written the write is refused;
 6. 30 writes/minute per key (`merchantMcpWriteLimiter`); batched JSON-RPC
    bodies containing writes are rejected.
 

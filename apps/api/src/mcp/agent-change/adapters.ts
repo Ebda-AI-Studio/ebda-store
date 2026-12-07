@@ -1,0 +1,543 @@
+import { ProductService } from '../../services/product.service';
+import { OrderService } from '../../services/order.service';
+import { CouponService } from '../../services/coupon.service';
+import { ReturnService } from '../../services/return.service';
+import { InventoryService } from '../../services/inventory.service';
+import type { InventoryChangeType } from '@ebda/database';
+import type { WriteToolContext } from '../merchant-write';
+import {
+  couponReasons,
+  priceReasons,
+  type CouponFacts,
+  type Reason,
+  PRODUCT_DERIVED_PRICE_KEYS,
+  PRODUCT_PRICE_KEYS,
+} from './risk';
+import type { AgentApprovalSettings } from './settings';
+
+/**
+ * One adapter per merchant-MCP write tool: reads the REAL current values of exactly the fields a call touches (from the store, inside its
+ * tenant scope), says what they become, which risk reasons apply, and how to undo it. The engine (engine.ts) decides instant / pending / undo
+ * from this and nothing the assistant wrote. A tool with no adapter is treated as pending-only with no values (fail closed).
+ */
+
+/** What the engine does with a tool, before any risk rule: apply now and keep an undo, apply now with no undo, or always wait for approval. */
+export type ChangeClass = 'instant_undo' | 'instant_no_undo' | 'pending';
+
+// pq-allow(unused-export): a test seam, tests/unit/agent-change-guard.test.ts binds this table to the real write-tool list
+export const CHANGE_CLASS: Readonly<Record<string, ChangeClass>> = {
+  admin_update_product: 'instant_undo',
+  admin_create_product: 'instant_undo',
+  admin_set_inventory: 'instant_undo',
+  admin_adjust_inventory: 'instant_undo',
+  admin_create_coupon: 'instant_undo',
+  admin_update_coupon: 'instant_undo',
+  admin_toggle_coupon: 'instant_undo',
+  // Customers may already have been told; there is no honest way back.
+  admin_update_order_status: 'instant_no_undo',
+  admin_mark_return_received: 'instant_no_undo',
+  // Delete, cancel, refund and return decisions always wait for the merchant.
+  admin_delete_product: 'pending',
+  admin_delete_coupon: 'pending',
+  admin_cancel_order: 'pending',
+  admin_complete_return: 'pending',
+  admin_approve_return: 'pending',
+  admin_reject_return: 'pending',
+};
+
+/** How a change is put back. Opaque to everything except `applyInverse` / `readLive` below. */
+export type InverseSpec =
+  | { kind: 'product_fields'; productId: string; restore: Record<string, unknown> }
+  | { kind: 'stock_delta'; productId: string; delta: number }
+  | { kind: 'coupon_fields'; couponId: string; restore: Record<string, unknown> }
+  | { kind: 'coupon_deactivate'; couponId: string }
+  | { kind: 'product_archive'; productId: string };
+
+export interface FieldChange {
+  before: unknown;
+  after: unknown;
+}
+
+interface PlanEnv {
+  settings: AgentApprovalSettings;
+  /** The value `key` of product `productId` had at the START of the rolling window (the oldest journaled `before`), if the assistant changed it in the window. */
+  baseline: (productId: string, key: string) => number | undefined;
+}
+
+export interface Plan {
+  label: string;
+  /** Present for a change to one product: feeds the rolling price window and the many-products counter. */
+  productId?: string;
+  fields: Record<string, FieldChange>;
+  reasons: Reason[];
+  /** Counts toward "many product changes in an hour". */
+  productChange: boolean;
+  /** Why there is no undo (shown to the merchant and the assistant). */
+  undoNote?: string;
+  /** Built AFTER the run (a create needs the new id; a stock change needs the real delta). null = nothing to undo. */
+  inverse: (result: Record<string, unknown>, ctx: WriteToolContext) => Promise<InverseSpec | null>;
+}
+
+type Row = Record<string, unknown>;
+const pickKeys = (row: Row, keys: string[]): Record<string, unknown> =>
+  Object.fromEntries(keys.map(k => [k, row[k] === undefined ? null : row[k]]));
+const defined = (o: Record<string, unknown>): string[] =>
+  Object.keys(o).filter(k => o[k] !== undefined);
+
+const noUndo = async (): Promise<null> => null;
+const NO_UNDO_ORDER =
+  'An order status change cannot be undone from here: the customer may already have been told.';
+
+/** Product scalar columns an undo can restore with the value read before the change. */
+// pq-allow(unused-export): a test seam, the guard classifies every product schema key against these lists
+export const PRODUCT_UNDOABLE_KEYS = [
+  'name',
+  'nameAr',
+  'description',
+  'descriptionAr',
+  'excerpt',
+  'excerptAr',
+  'price',
+  'compareAtPrice',
+  'costPrice',
+  'sku',
+  'barcode',
+  'lowStockThreshold',
+  'status',
+  'isFeatured',
+  'isNew',
+  'isBestSeller',
+  'badgeLabel',
+  'badgeLabelAr',
+  'leadTimeDays',
+  'searchTerms',
+  'metaTitle',
+  'metaTitleAr',
+  'metaDescription',
+  'metaDescriptionAr',
+  'metaDescriptionAeo',
+  'metaDescriptionAeoAr',
+  'moq',
+  'audience',
+  'namePlaceholder',
+] as const;
+/** Product keys that are judged but not restored automatically (stock goes through the inventory tools; the rest are structured or relational). */
+// pq-allow(unused-export): a test seam, the guard classifies every product schema key against these lists
+export const PRODUCT_OTHER_KEYS = [
+  'inventory',
+  'slug',
+  'facts',
+  'personalisation',
+  'sizeChartId',
+  'categories',
+  'images',
+  'image',
+  'nameEn',
+  'sourceLang',
+  ...PRODUCT_DERIVED_PRICE_KEYS,
+] as const;
+const COMPLEX_KEYS = new Set<string>(['categories', 'images', 'image', 'facts', 'personalisation']);
+
+const COUPON_RESTORABLE = [
+  'code',
+  'name',
+  'nameAr',
+  'description',
+  'descriptionAr',
+  'type',
+  'value',
+  'minOrderAmount',
+  'maxDiscount',
+  'usageLimit',
+  'usageLimitPerUser',
+  'isActive',
+  'startsAt',
+  'expiresAt',
+  'customerGroupId',
+  'firstOrderOnly',
+  'minQuantity',
+  'scopeProductIds',
+  'scopeCategoryIds',
+];
+const COUPON_RISK_KEYS = ['type', 'value', 'expiresAt', 'usageLimit', 'isActive'];
+
+const asCouponFacts = (c: Row): CouponFacts => ({
+  type: String(c.type),
+  value: Number(c.value),
+  isActive: c.isActive !== false,
+  expiresAt: (c.expiresAt as Date | string | null | undefined) ?? null,
+  usageLimit: (c.usageLimit as number | null | undefined) ?? null,
+});
+
+const productOf = (ctx: WriteToolContext, id: string) =>
+  ctx.inStore(() => ProductService.getById(ctx.store.id, id)) as Promise<Row>;
+const couponOf = (ctx: WriteToolContext, id: string) =>
+  ctx.inStore(() => CouponService.getById(ctx.store.id, id)) as Promise<Row>;
+
+/** The live values of the fields an undo would touch (and that the engine compared after the change), read from the store. */
+export async function readLive(
+  inv: InverseSpec,
+  ctx: WriteToolContext
+): Promise<Record<string, unknown>> {
+  switch (inv.kind) {
+    case 'product_fields':
+      return pickKeys(await productOf(ctx, inv.productId), Object.keys(inv.restore));
+    case 'product_archive':
+      return pickKeys(await productOf(ctx, inv.productId), ['status']);
+    case 'coupon_fields':
+      return pickKeys(await couponOf(ctx, inv.couponId), Object.keys(inv.restore));
+    case 'coupon_deactivate':
+      return pickKeys(await couponOf(ctx, inv.couponId), ['isActive']);
+    case 'stock_delta':
+      return {}; // sales and restocks since are expected; undo moves by the opposite DELTA, never to the old count
+  }
+}
+
+const reviveDates = (restore: Record<string, unknown>): Record<string, unknown> => {
+  const out = { ...restore };
+  for (const k of ['startsAt', 'expiresAt'])
+    if (typeof out[k] === 'string') out[k] = new Date(out[k] as string);
+  return out;
+};
+
+/** Performs the inverse through the same services the tools use. */
+export async function applyInverse(inv: InverseSpec, ctx: WriteToolContext): Promise<void> {
+  const id = ctx.store.id;
+  switch (inv.kind) {
+    case 'product_fields':
+      await ctx.inStore(() => ProductService.update(id, inv.productId, inv.restore as never));
+      return;
+    case 'product_archive':
+      await ctx.inStore(() => ProductService.update(id, inv.productId, { status: 'archived' }));
+      return;
+    case 'coupon_fields':
+      await ctx.inStore(() =>
+        CouponService.update(id, inv.couponId, reviveDates(inv.restore) as never)
+      );
+      return;
+    case 'coupon_deactivate':
+      await ctx.inStore(() => CouponService.update(id, inv.couponId, { isActive: false }));
+      return;
+    case 'stock_delta':
+      await ctx.inStore(() =>
+        InventoryService.adjustInventory(
+          id,
+          {
+            productId: inv.productId,
+            quantity: inv.delta,
+            type: 'adjustment' as InventoryChangeType,
+            reason: 'Undo of an assistant change',
+          },
+          ctx.auth.userId
+        )
+      );
+      return;
+  }
+}
+
+type Adapter = (
+  ctx: WriteToolContext,
+  // pq-allow(no-any): each adapter reads the zod-parsed arguments of ITS tool (same convention as the tool declarations in admin-write.tools.ts)
+  args: any,
+  env: PlanEnv
+) => Promise<Omit<Plan, 'reasons'> & { reasons?: Reason[] }>;
+
+const stockOf = (p: Row): number => (typeof p.inventory === 'number' ? p.inventory : 0);
+
+const ADAPTERS: Record<string, Adapter> = {
+  admin_update_product: async (ctx, a, env) => {
+    const changes = (a.changes ?? {}) as Record<string, unknown>;
+    const keys = defined(changes);
+    const p = await productOf(ctx, a.productId);
+    const fields: Record<string, FieldChange> = {};
+    for (const k of keys)
+      fields[k] = {
+        before: COMPLEX_KEYS.has(k) ? '(structured)' : (p[k] ?? null),
+        after: COMPLEX_KEYS.has(k) ? '(structured)' : changes[k],
+      };
+    const reasons = priceReasons({
+      changes,
+      current: pickKeys(p, [...PRODUCT_PRICE_KEYS]) as Record<string, number | null>,
+      baseline: Object.fromEntries(
+        PRODUCT_PRICE_KEYS.map(k => [k, env.baseline(String(a.productId), k)])
+      ),
+      s: env.settings,
+    });
+    if (keys.includes('inventory')) reasons.push('stock_via_update');
+    const undoable =
+      keys.length > 0 && keys.every(k => (PRODUCT_UNDOABLE_KEYS as readonly string[]).includes(k));
+    const restore = pickKeys(p, keys);
+    // A name change also rewrites the placeholder flag; restore it with the pair.
+    if ('name' in restore || 'nameAr' in restore) {
+      restore.name = p.name ?? null;
+      restore.nameAr = p.nameAr ?? null;
+      if ('namePlaceholder' in p) restore.namePlaceholder = p.namePlaceholder;
+    }
+    return {
+      label: String(p.name ?? a.productId),
+      productId: String(a.productId),
+      fields,
+      reasons,
+      productChange: true,
+      ...(undoable
+        ? {
+            inverse: async () => ({
+              kind: 'product_fields' as const,
+              productId: String(a.productId),
+              restore,
+            }),
+          }
+        : {
+            undoNote:
+              'This change touches fields that cannot be restored automatically. Change them back by hand if needed.',
+            inverse: noUndo,
+          }),
+    };
+  },
+
+  admin_create_product: async (_ctx, a, env) => {
+    const prod = (a.product ?? {}) as Record<string, unknown>;
+    const fields: Record<string, FieldChange> = {};
+    for (const k of ['name', 'nameAr', 'price', 'compareAtPrice', 'status', 'sku'])
+      if (prod[k] !== undefined) fields[k] = { before: null, after: prod[k] };
+    return {
+      label: String(prod.name ?? prod.nameAr ?? 'New product'),
+      fields,
+      reasons: priceReasons({ changes: prod, current: {}, baseline: {}, s: env.settings }),
+      productChange: true,
+      inverse: async result =>
+        typeof result.productId === 'string'
+          ? { kind: 'product_archive' as const, productId: result.productId }
+          : null,
+    };
+  },
+
+  admin_set_inventory: async (ctx, a) => {
+    const p = await productOf(ctx, a.productId);
+    return {
+      label: String(p.name ?? a.productId),
+      productId: String(a.productId),
+      fields: { inventory: { before: stockOf(p), after: a.quantity } },
+      productChange: true,
+      inverse: stockInverse(ctx, String(a.productId), stockOf(p)),
+    };
+  },
+
+  admin_adjust_inventory: async (ctx, a) => {
+    const id = String(a.adjustment.productId);
+    const p = await productOf(ctx, id);
+    return {
+      label: String(p.name ?? id),
+      productId: id,
+      fields: {
+        inventory: {
+          before: stockOf(p),
+          after: `${stockOf(p)} (${a.adjustment.type} ${a.adjustment.quantity})`,
+        },
+      },
+      productChange: true,
+      inverse: stockInverse(ctx, id, stockOf(p)),
+    };
+  },
+
+  admin_create_coupon: async (_ctx, a, env) => {
+    const c = (a.coupon ?? {}) as Row;
+    const facts = asCouponFacts({ ...c, isActive: c.isActive ?? true });
+    const fields: Record<string, FieldChange> = {};
+    for (const k of ['code', 'type', 'value', 'isActive', 'expiresAt', 'usageLimit'])
+      fields[k] = { before: null, after: k === 'isActive' ? facts.isActive : (c[k] ?? null) };
+    return {
+      label: String(c.code ?? 'New coupon'),
+      fields,
+      reasons: couponReasons(facts, env.settings),
+      productChange: false,
+      inverse: async result =>
+        typeof result.couponId === 'string'
+          ? { kind: 'coupon_deactivate' as const, couponId: result.couponId }
+          : null,
+    };
+  },
+
+  admin_update_coupon: async (ctx, a, env) => {
+    const changes = (a.changes ?? {}) as Record<string, unknown>;
+    const keys = defined(changes);
+    const cur = await couponOf(ctx, a.couponId);
+    const fields: Record<string, FieldChange> = {};
+    for (const k of keys) fields[k] = { before: cur[k] ?? null, after: changes[k] };
+    const merged = asCouponFacts({ ...cur, ...Object.fromEntries(keys.map(k => [k, changes[k]])) });
+    const touchesRisk = keys.some(k => COUPON_RISK_KEYS.includes(k));
+    const restorable = keys.length > 0 && keys.every(k => COUPON_RESTORABLE.includes(k));
+    return {
+      label: String(cur.code ?? a.couponId),
+      fields,
+      reasons: touchesRisk ? couponReasons(merged, env.settings) : [],
+      productChange: false,
+      ...(restorable
+        ? {
+            inverse: async () => ({
+              kind: 'coupon_fields' as const,
+              couponId: String(a.couponId),
+              restore: pickKeys(cur, keys),
+            }),
+          }
+        : { undoNote: 'This change cannot be restored automatically.', inverse: noUndo }),
+    };
+  },
+
+  admin_toggle_coupon: async (ctx, a, env) => {
+    const cur = await couponOf(ctx, a.couponId);
+    const next = cur.isActive === false;
+    return {
+      label: String(cur.code ?? a.couponId),
+      fields: { isActive: { before: cur.isActive !== false, after: next } },
+      reasons: next ? couponReasons(asCouponFacts({ ...cur, isActive: true }), env.settings) : [],
+      productChange: false,
+      inverse: async () => ({
+        kind: 'coupon_fields' as const,
+        couponId: String(a.couponId),
+        restore: { isActive: cur.isActive !== false },
+      }),
+    };
+  },
+
+  admin_update_order_status: async (ctx, a) => {
+    const o = (await ctx.inStore(() => OrderService.getById(ctx.store.id, a.orderId))) as Row;
+    return {
+      label: `#${o.orderNumber}`,
+      fields: { status: { before: o.status, after: a.status } },
+      productChange: false,
+      undoNote: NO_UNDO_ORDER,
+      inverse: noUndo,
+    };
+  },
+
+  admin_mark_return_received: async (ctx, a) => {
+    const r = (await ctx.inStore(() => ReturnService.getById(ctx.store.id, a.returnId))) as Row;
+    return {
+      label: String(r.returnNumber ?? a.returnId),
+      fields: { status: { before: r.status, after: 'received' } },
+      productChange: false,
+      undoNote: 'Recording that goods arrived cannot be undone from here.',
+      inverse: noUndo,
+    };
+  },
+
+  admin_delete_product: async (ctx, a) => {
+    const p = await productOf(ctx, a.productId);
+    return {
+      label: String(p.name ?? a.productId),
+      fields: {
+        name: { before: p.name ?? null, after: '(deleted)' },
+        sku: { before: p.sku ?? null, after: '(deleted)' },
+        price: { before: p.price ?? null, after: '(deleted)' },
+        status: { before: p.status ?? null, after: '(deleted)' },
+      },
+      reasons: ['delete'],
+      productChange: false,
+      undoNote: 'A deleted product cannot be undone from here.',
+      inverse: noUndo,
+    };
+  },
+
+  admin_delete_coupon: async (ctx, a) => {
+    const c = await couponOf(ctx, a.couponId);
+    return {
+      label: String(c.code ?? a.couponId),
+      fields: {
+        code: { before: c.code ?? null, after: '(deleted)' },
+        type: { before: c.type ?? null, after: '(deleted)' },
+        value: { before: c.value ?? null, after: '(deleted)' },
+        isActive: { before: c.isActive !== false, after: '(deleted)' },
+      },
+      reasons: ['delete'],
+      productChange: false,
+      undoNote: 'A deleted coupon cannot be undone from here.',
+      inverse: noUndo,
+    };
+  },
+
+  admin_cancel_order: async (ctx, a) => {
+    const o = (await ctx.inStore(() => OrderService.getById(ctx.store.id, a.orderId))) as Row;
+    return {
+      label: `#${o.orderNumber}`,
+      fields: {
+        status: { before: o.status, after: 'cancelled' },
+        total: { before: o.total ?? null, after: o.total ?? null },
+        restoreInventory: { before: null, after: a.restoreInventory },
+      },
+      reasons: ['cancel'],
+      productChange: false,
+      undoNote: 'A cancelled order cannot be undone from here.',
+      inverse: noUndo,
+    };
+  },
+
+  admin_complete_return: async (ctx, a) => {
+    const r = (await ctx.inStore(() => ReturnService.getById(ctx.store.id, a.returnId))) as Row;
+    return {
+      label: String(r.returnNumber ?? a.returnId),
+      fields: {
+        status: { before: r.status, after: 'completed' },
+        refundMethod: { before: null, after: a.refundMethod },
+      },
+      reasons: ['refund'],
+      productChange: false,
+      undoNote: 'A refund cannot be undone from here.',
+      inverse: noUndo,
+    };
+  },
+
+  admin_approve_return: async (ctx, a) => returnDecision(ctx, a, 'approved'),
+  admin_reject_return: async (ctx, a) => returnDecision(ctx, a, 'rejected'),
+};
+
+// pq-allow(no-any): zod-parsed arguments of the return tools, as in the adapters above
+async function returnDecision(ctx: WriteToolContext, a: any, to: string) {
+  const r = (await ctx.inStore(() => ReturnService.getById(ctx.store.id, a.returnId))) as Row;
+  return {
+    label: String(r.returnNumber ?? a.returnId),
+    fields: {
+      status: { before: r.status, after: to },
+      ...(a.reason ? { reason: { before: null, after: a.reason } } : {}),
+    },
+    reasons: ['return_decision'] as Reason[],
+    productChange: false,
+    undoNote: 'A decision on a return cannot be undone from here.',
+    inverse: noUndo,
+  };
+}
+
+/** Stock is undone by the opposite of what actually changed (read before and after), never by setting the old count back over later sales. */
+function stockInverse(ctx: WriteToolContext, productId: string, before: number) {
+  return async (): Promise<InverseSpec | null> => {
+    const after = stockOf(await productOf(ctx, productId));
+    const delta = before - after;
+    return delta === 0 ? null : { kind: 'stock_delta', productId, delta };
+  };
+}
+
+/** The engine's view of a tool: its class and a Plan from the live store. An unknown tool is pending-only with no values. */
+export async function planFor(
+  tool: string,
+  ctx: WriteToolContext,
+  args: unknown,
+  env: PlanEnv
+): Promise<{ cls: ChangeClass; plan: Plan }> {
+  const cls = CHANGE_CLASS[tool] ?? 'pending';
+  const adapter = ADAPTERS[tool];
+  if (!adapter)
+    return {
+      cls: 'pending',
+      plan: {
+        label: tool,
+        fields: {},
+        reasons: ['delete'],
+        productChange: false,
+        undoNote: 'No automatic undo.',
+        inverse: noUndo,
+      },
+    };
+  const p = await adapter(ctx, args, env);
+  const forced: Reason[] = cls === 'pending' && !(p.reasons ?? []).length ? ['delete'] : [];
+  return { cls, plan: { ...p, reasons: [...(p.reasons ?? []), ...forced] } };
+}

@@ -16,9 +16,8 @@
  *  1. Permitted write succeeds; the `audit_logs` rows carry `details.actor === 'mcp'`
  *     + the key id (intent AND completed phases).
  *  2. A wrong-store orderId is refused with FORBIDDEN and the foreign order is untouched.
- *  3. `admin_cancel_order` does NOT cancel on the first call; it cancels once with the
- *     token, and the SAME token cannot cancel again (replay).
- *  4. A token minted for one order does not confirm a DIFFERENT order.
+ *  3. `admin_cancel_order` never cancels: it waits for the merchant's approval, with or without a token.
+ *  4. A request for one order never touches a DIFFERENT order.
  *  5. Plan gate: a Basic store (no `merchant_mcp_write`) is refused.
  *  6. Merchant switch: `settings.mcpWriteEnabled=false` refuses writes on a Business store.
  *  7. A key holding only `merchant:read` cannot call a write tool.
@@ -27,7 +26,7 @@
  * a module-scope constant — vitest's `--retry=1` re-runs this file's
  * `beforeAll` in the same process on a retry.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { prisma, withStore } from '@ebda/database';
 import { hasDb } from '../../helpers/bundle-fixtures';
@@ -35,6 +34,27 @@ import { registerAdminWriteTools } from '@api/mcp/tools/admin-write.tools';
 import { featureService } from '@api/services/feature.service';
 import { MERCHANT_SCOPES, type MerchantAuth } from '@api/mcp/merchant-auth';
 import type { McpStore } from '@api/mcp/resolve-store';
+
+// The change journal lives in the store's Durable Object (proven on workerd, workers-test/merchant-mcp-do.test.ts); this suite runs on
+// Postgres, so an in-memory stand-in takes its place. Everything else (services, RLS, audit definer, risk rules) is the real thing.
+vi.mock('@api/mcp/agent-change/journal', async importOriginal => {
+  const real = await importOriginal<Record<string, unknown>>();
+  const applied = new Map<string, unknown>();
+  const requests = new Map<string, any>();
+  return {
+    ...real,
+    putApplied: async (_s: string, r: { id: string }) => void applied.set(r.id, r),
+    getApplied: async (_s: string, id: string) => applied.get(id) ?? null,
+    markUndone: async () => true,
+    unmarkUndone: async () => true,
+    listApplied: async () => [],
+    putRequest: async (_s: string, r: { id: string }) => void requests.set(r.id, r),
+    getRequest: async (_s: string, id: string) => requests.get(id) ?? null,
+    listRequests: async () => [...requests.values()].filter(r => r.status === 'open'),
+    moveRequest: async () => true,
+    bumpCounter: async () => 1,
+  };
+});
 
 const uid = () => randomUUID().slice(0, 10);
 
@@ -202,7 +222,7 @@ describe.skipIf(!hasDb)('merchant MCP write tools (admin-write.tools.ts)', () =>
     expect(stillPending!.status).toBe('pending');
   });
 
-  it('unconfirmed destructive action: admin_cancel_order refuses to cancel until confirmed', async () => {
+  it('destructive action: admin_cancel_order never cancels; it waits for the merchant, with or without a token', async () => {
     const order = await makeOrder(storeA.id);
     const handlers = buildHandlers(storeA);
     const auth = authFor({
@@ -215,30 +235,23 @@ describe.skipIf(!hasDb)('merchant MCP write tools (admin-write.tools.ts)', () =>
     const first = textOf(
       await handlers.get('admin_cancel_order')!({ orderId: order.id }, { authInfo: auth })
     );
-    expect(first.confirmationRequired).toBe(true);
-    expect(typeof first.confirmToken).toBe('string');
+    expect(first.status).toBe('pending_approval');
+    expect(typeof first.requestId).toBe('string');
 
-    const stillPending = await prisma.order.findUnique({ where: { id: order.id } });
-    expect(stillPending!.status).toBe('pending');
-
-    const second = textOf(
+    // A token (real or invented) is not an approval.
+    const again = textOf(
       await handlers.get('admin_cancel_order')!(
-        { orderId: order.id, confirmToken: first.confirmToken },
+        { orderId: order.id, confirmToken: 'anything' },
         { authInfo: auth }
       )
     );
-    expect(second.status).toBe('cancelled');
+    expect(again.status).toBe('pending_approval');
 
-    // Replay: the same token is single-use.
-    await expect(
-      handlers.get('admin_cancel_order')!(
-        { orderId: order.id, confirmToken: first.confirmToken },
-        { authInfo: auth }
-      )
-    ).rejects.toThrow(/already used/);
+    const stillPending = await prisma.order.findUnique({ where: { id: order.id } });
+    expect(stillPending!.status).toBe('pending');
   });
 
-  it('a confirm token minted for one order does not confirm a different one', async () => {
+  it('a request for one order never touches a different one', async () => {
     const order = await makeOrder(storeA.id);
     const otherOrder = await makeOrder(storeA.id);
     const handlers = buildHandlers(storeA);
@@ -248,22 +261,15 @@ describe.skipIf(!hasDb)('merchant MCP write tools (admin-write.tools.ts)', () =>
       storeId: storeA.id,
       scopes: [MERCHANT_SCOPES.destructive],
     });
-
-    const first = textOf(
+    const a = textOf(
       await handlers.get('admin_cancel_order')!({ orderId: order.id }, { authInfo: auth })
     );
-
-    const mismatched = textOf(
-      await handlers.get('admin_cancel_order')!(
-        { orderId: otherOrder.id, confirmToken: first.confirmToken },
-        { authInfo: auth }
-      )
+    const b = textOf(
+      await handlers.get('admin_cancel_order')!({ orderId: otherOrder.id }, { authInfo: auth })
     );
-    // Refused and reissued — not cancelled with the wrong token.
-    expect(mismatched.confirmationRequired).toBe(true);
-
-    const otherRow = await prisma.order.findUnique({ where: { id: otherOrder.id } });
-    expect(otherRow!.status).toBe('pending');
+    expect(a.requestId).not.toBe(b.requestId);
+    for (const id of [order.id, otherOrder.id])
+      expect((await prisma.order.findUnique({ where: { id } }))!.status).toBe('pending');
   });
 
   it('plan gate: a Basic store (no merchant_mcp_write) is refused', async () => {

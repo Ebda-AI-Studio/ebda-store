@@ -341,6 +341,12 @@ const ALLOW: Record<string, AllowEntry> = {
     reason: 'merchant-facing assistant card: the list price a bundle or coupon is computed against',
     reads: { state: 2 },
   },
+  'mcp/agent-change/adapters.ts': {
+    category: 'admin-display',
+    reason:
+      'merchant approval card of an assistant change: the stored list price shown as the BEFORE value of a product delete; it decides no charged price and has no buyer context',
+    reads: { admin_delete_product: 1 },
+  },
   'mcp/tools/admin-read.tools.ts': {
     category: 'admin-display',
     reason: 'merchant read of list price',

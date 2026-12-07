@@ -62,6 +62,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { card: 'agentKey', path: 'agent-key', featureKey: 'agent_checkout' },
       { card: 'webhooks', path: 'webhooks' },
       { card: 'merchantKeys', path: 'merchant-keys', featureKey: 'merchant_mcp' },
+      { card: 'agentActivity', path: 'agent-activity', featureKey: 'merchant_mcp' },
     ],
   },
 ];

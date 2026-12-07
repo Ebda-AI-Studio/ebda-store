@@ -63,10 +63,9 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     // order.routes.ts PUT /:id/status with status=cancelled — same guards
     name: 'admin_cancel_order',
     description:
-      'Cancel an order. DESTRUCTIVE: the first call changes nothing and returns a confirmToken and a ' +
-      'summary; call again with the SAME arguments plus that token to cancel. Refused if the order ' +
-      'cannot be cancelled from its current status. Does not refund money; refunds go through the ' +
-      'return flow (admin_complete_return).',
+      'Request cancelling an order. DESTRUCTIVE: nothing is cancelled until the merchant approves it in ' +
+      'the dashboard; the call returns status pending_approval. Does not move money; money goes back only through ' +
+      'the return flow (admin_complete_return).',
     input: {
       orderId: z.string().min(1),
       restoreInventory: z.boolean().default(true).describe('Put the cancelled order’s stock back.'),
@@ -79,13 +78,6 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
       resourceType: 'order',
       resourceId: a => a.orderId,
       details: (a, r) => ({ restoreInventory: a.restoreInventory, orderNumber: r?.orderNumber }),
-    },
-    summarize: async (a, ctx) => {
-      const o: any = await ctx.inStore(() => OrderService.getById(ctx.store.id, a.orderId));
-      return (
-        `Cancel order ${o.orderNumber} (status ${o.status}, total ${o.total}). ` +
-        `Stock ${a.restoreInventory ? 'WILL' : 'will NOT'} be returned to inventory.`
-      );
     },
     run: async (a, ctx) => {
       const o: any = await ctx.inStore(() =>
@@ -142,8 +134,8 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     // product.routes.ts DELETE /:id — products:delete
     name: 'admin_delete_product',
     description:
-      'Delete a product. DESTRUCTIVE: the first call changes nothing and returns a confirmToken and ' +
-      'a summary; call again with the SAME productId plus that token to delete.',
+      'Request deleting a product. DESTRUCTIVE: nothing is deleted until the merchant approves it in the dashboard; ' +
+      'the call returns status pending_approval.',
     input: { productId: z.string().min(1) },
     destructive: true,
     permission: 'products:delete',
@@ -152,10 +144,6 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
       resourceType: 'product',
       resourceId: a => a.productId,
       details: (_a, r) => ({ name: r?.name }),
-    },
-    summarize: async (a, ctx) => {
-      const p: any = await ctx.inStore(() => ProductService.getById(ctx.store.id, a.productId));
-      return `Delete product "${p.name}" (SKU ${p.sku ?? 'none'}). It disappears from the storefront.`;
     },
     run: async (a, ctx) => {
       const p: any = await ctx.inStore(() => ProductService.getById(ctx.store.id, a.productId));
@@ -291,8 +279,8 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     // coupon.routes.ts DELETE /:id — same guards
     name: 'admin_delete_coupon',
     description:
-      'Delete a coupon. DESTRUCTIVE: the first call changes nothing and returns a confirmToken and a ' +
-      'summary; call again with the SAME couponId plus that token to delete.',
+      'Request deleting a coupon. DESTRUCTIVE: nothing is deleted until the merchant approves it in the dashboard; ' +
+      'the call returns status pending_approval.',
     input: { couponId: z.string().min(1) },
     destructive: true,
     roles: ['store_admin', 'super_admin'],
@@ -302,10 +290,6 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
       resourceType: 'coupon',
       resourceId: a => a.couponId,
       details: (_a, r) => ({ code: r?.code }),
-    },
-    summarize: async (a, ctx) => {
-      const c: any = await ctx.inStore(() => CouponService.getById(ctx.store.id, a.couponId));
-      return `Delete coupon ${c.code} (${c.type} ${c.value}). Shoppers can no longer use it.`;
     },
     run: async (a, ctx) => {
       const c: any = await ctx.inStore(() => CouponService.getById(ctx.store.id, a.couponId));
@@ -381,9 +365,8 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
     // GATEWAY method (money back to the shopper's card) additionally needs orders:refund.
     name: 'admin_complete_return',
     description:
-      'Complete a return and refund the customer with the chosen refundMethod. DESTRUCTIVE and MOVES ' +
-      'MONEY: the first call changes nothing and returns a confirmToken plus what would be refunded ' +
-      '(read it to the merchant); call again with the SAME arguments plus the token to refund. ' +
+      'Request completing a return, paying the customer back with the chosen refundMethod. DESTRUCTIVE and MOVES ' +
+      'MONEY: nothing is paid back until the merchant approves it in the dashboard; the call returns status pending_approval. ' +
       'Refunding to the original payment method (gateway) or as store_credit needs the orders:refund permission, which ' +
       'staff do not have.',
     input: { returnId: z.string().min(1), refundMethod: z.enum(REFUND_METHODS) },
@@ -409,16 +392,6 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
       resourceId: a => a.returnId,
       details: (a, r) => ({ refundMethod: a.refundMethod, returnNumber: r?.returnNumber }),
     },
-    summarize: async (a, ctx) => {
-      const preview: any = await ctx.inStore(() =>
-        ReturnService.refundPreview(ctx.store.id, a.returnId)
-      );
-      return (
-        `Complete return ${a.returnId} and refund via "${a.refundMethod}". ` +
-        `Gateway refund available: ${preview?.gateway?.available ?? 'unknown'}, ` +
-        `gateway amount: ${preview?.gateway?.amount ?? 'n/a'}. This may move real money and cannot be undone.`
-      );
-    },
     run: async (a, ctx) => {
       const r: any = await ctx.inStore(() =>
         ReturnService.complete(ctx.store.id, a.returnId, ctx.auth.userId, a.refundMethod)
@@ -433,6 +406,10 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
  * rate limiter that counts only `tools/call` for these names; reads stay on the
  * router-wide limiter.
  */
+/** One write tool's declaration by name (the admin routes approve and undo through the same `run`). */
+export const getWriteToolSpec = (name: string): WriteToolSpec<ZodRawShape> | undefined =>
+  WRITE_TOOLS.find(t => t.name === name);
+
 export const ADMIN_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(WRITE_TOOLS.map(t => t.name));
 
 export function registerAdminWriteTools(server: McpServer, store: McpStore): void {
