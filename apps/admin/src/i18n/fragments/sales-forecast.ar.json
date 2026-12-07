@@ -7,7 +7,7 @@
         "retry": "حاول تاني",
         "salesTitle": "المبيعات المتوقعة",
         "notEnoughSales": "لسه مفيش مبيعات كفاية",
-        "needWeeks": "محتاجين على الأقل {weeks} أسابيع من أول بيعة. عندك {days} يوم.",
+        "needWeeks": "محتاجين على الأقل {weeks} أسابيع من أول بيعة. {days, plural, =0 {لسه مفيش أول بيعة.} one {عندك يوم واحد.} two {عندك يومين.} few {عندك {days, number, latn} أيام.} many {عندك {days, number, latn} يوم.} other {عندك {days, number, latn} يوم.}}",
         "nextDays": "الـ {days} يوم الجايين",
         "range": "غالبًا بين {low} و{high}",
         "lowAccuracy": "التوقع لسه تقريبي لمتجرك. اعتبره تقدير.",
@@ -21,8 +21,8 @@
         "confidence_high": "تقدير مضبوط",
         "runsOut": "هيخلص {date}",
         "today": "النهارده",
-        "inDays": "بعد {days} يوم",
-        "thinProducts": "{count} منتج مبيعاته قليلة ومش بنتوقع له."
+        "inDays": "بعد {days, plural, one {يوم واحد} two {يومين} few {{days, number, latn} أيام} many {{days, number, latn} يوم} other {{days, number, latn} يوم}}",
+        "thinProducts": "{count, plural, one {منتج واحد مبيعاته قليلة ومش بنتوقع له.} two {منتجين مبيعاتهم قليلة ومش بنتوقع لهم.} few {{count, number, latn} منتجات مبيعاتهم قليلة ومش بنتوقع لهم.} many {{count, number, latn} منتج مبيعاتهم قليلة ومش بنتوقع لهم.} other {{count, number, latn} منتج مبيعاتهم قليلة ومش بنتوقع لهم.}}"
       }
     }
   }

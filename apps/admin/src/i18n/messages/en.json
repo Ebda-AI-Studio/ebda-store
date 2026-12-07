@@ -8269,7 +8269,7 @@
         "retry": "Try again",
         "salesTitle": "Expected sales",
         "notEnoughSales": "Not enough sales yet",
-        "needWeeks": "We need at least {weeks} weeks since your first sale. You have {days} days.",
+        "needWeeks": "We need at least {weeks} weeks since your first sale. {days, plural, =0 {You have no sale yet.} one {You have 1 day.} other {You have {days, number, latn} days.}}",
         "nextDays": "Next {days} days",
         "range": "Likely between {low} and {high}",
         "lowAccuracy": "The forecast is still rough for your store. Treat it as an estimate.",
@@ -8283,8 +8283,8 @@
         "confidence_high": "solid estimate",
         "runsOut": "Runs out {date}",
         "today": "today",
-        "inDays": "in {days} days",
-        "thinProducts": "{count} products have too few sales to forecast."
+        "inDays": "in {days, plural, one {1 day} other {{days, number, latn} days}}",
+        "thinProducts": "{count, plural, one {1 product has too few sales to forecast.} other {{count, number, latn} products have too few sales to forecast.}}"
       }
     },
     "cohorts": {

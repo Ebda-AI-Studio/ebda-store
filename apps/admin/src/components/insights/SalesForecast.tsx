@@ -79,7 +79,10 @@ export function SalesForecast({ storeId }: { storeId: string }) {
         </div>
       )}
       {!failed && !data && (
-        <div className="h-24 animate-pulse rounded-md border border-border" aria-hidden />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-hidden>
+          <div className="h-64 animate-pulse rounded-md border border-border bg-muted/40" />
+          <div className="h-64 animate-pulse rounded-md border border-border bg-muted/40" />
+        </div>
       )}
       {data && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -97,19 +100,19 @@ export function SalesForecast({ storeId }: { storeId: string }) {
               </div>
             ) : (
               <>
-                <ul className={data.revenue.lowAccuracy ? 'space-y-3 opacity-60' : 'space-y-3'}>
+                <ul className="space-y-3">
                   {data.revenue.horizons.map(h => (
-                    <li key={h.days} className="flex items-baseline justify-between gap-3">
-                      <span className="text-sm text-muted-foreground">
-                        {t('nextDays', { days: h.days })}
-                      </span>
-                      <span className="text-end">
-                        <span className="block font-mono text-lg font-semibold">
+                    <li key={h.days}>
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="text-sm text-muted-foreground">
+                          {t('nextDays', { days: h.days })}
+                        </span>
+                        <span className="text-lg font-semibold tabular-nums">
                           {formatPrice(h.total)}
                         </span>
-                        <span className="block text-sm text-muted-foreground">
-                          {t('range', { low: formatPrice(h.low), high: formatPrice(h.high) })}
-                        </span>
+                      </span>
+                      <span className="block text-end text-sm text-muted-foreground">
+                        {t('range', { low: formatPrice(h.low), high: formatPrice(h.high) })}
                       </span>
                     </li>
                   ))}
@@ -138,7 +141,7 @@ export function SalesForecast({ storeId }: { storeId: string }) {
                       className="flex min-h-11 items-center justify-between gap-3 py-2"
                     >
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium">
+                        <span className="line-clamp-2 text-sm font-medium">
                           {name}
                           {r.variantName ? ` - ${r.variantName}` : ''}
                         </span>

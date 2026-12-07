@@ -135,7 +135,7 @@ export default function InsightsDashboardPage() {
     {
       header: t('colSku'),
       cell: (sku, i) => (
-        <span className="font-mono text-xs text-muted-foreground">{sku.sku ?? `#${i + 1}`}</span>
+        <span className="tabular-nums text-xs text-muted-foreground">{sku.sku ?? `#${i + 1}`}</span>
       ),
     },
     {
@@ -146,13 +146,13 @@ export default function InsightsDashboardPage() {
     {
       header: t('colSold7d'),
       alignEnd: true,
-      cell: sku => <span className="font-mono">{sku.unitsSold7d}</span>,
+      cell: sku => <span className="tabular-nums">{sku.unitsSold7d}</span>,
     },
     {
       header: t('colVelocity'),
       alignEnd: true,
       cell: sku => (
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="tabular-nums text-xs text-muted-foreground">
           {num(sku.velocity, 2)}
           {t('perDay')}
         </span>
@@ -183,7 +183,7 @@ export default function InsightsDashboardPage() {
           {/* AOV */}
           <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">{t('aov')}</p>
-            <p className="text-2xl font-semibold font-mono">{major(aovThis)}</p>
+            <p className="text-2xl font-semibold tabular-nums">{major(aovThis)}</p>
             <p className="text-xs text-muted-foreground">
               {tc('egp')}
               {aovChange !== 0 && (
@@ -202,7 +202,7 @@ export default function InsightsDashboardPage() {
           {/* MRR / 30d revenue */}
           <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">{t('mrr30d')}</p>
-            <p className="text-2xl font-semibold font-mono text-success-ink">
+            <p className="text-2xl font-semibold tabular-nums text-success-ink">
               {major(data.mrr30d)}
             </p>
             <p className="text-xs text-muted-foreground">{tc('egp')}</p>
@@ -213,7 +213,7 @@ export default function InsightsDashboardPage() {
             <p className="text-xs text-muted-foreground uppercase tracking-wide">
               {t('repeatPurchase')}
             </p>
-            <p className="text-2xl font-semibold font-mono">{pct(data.repeatPurchaseRate)}</p>
+            <p className="text-2xl font-semibold tabular-nums">{pct(data.repeatPurchaseRate)}</p>
             <p className="text-xs text-muted-foreground">
               {data.repeatPurchaseRate === null
                 ? t('repeatPurchaseUnknown')
@@ -277,7 +277,7 @@ export default function InsightsDashboardPage() {
                     </p>
                   ) : (
                     <p
-                      className={`text-xl font-semibold font-mono ${
+                      className={`text-xl font-semibold tabular-nums ${
                         step.highlight ? 'text-primary' : ''
                       }`}
                     >
