@@ -333,9 +333,16 @@ export const SIGN_IN_PAGE_CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+/**
+ * For every HTML page of this Worker. `no-transform`: Cloudflare then does not add its Web Analytics script, which the page's CSP
+ * (rightly) blocks and the browser logs as an error. It also turns off edge compression for the page itself, a few KB; the
+ * script and style files are separate responses and stay compressed. Ruling ACCOUNTS-NO-BEACON-1.
+ */
+export const HTML_CACHE_CONTROL = 'no-store, no-transform';
+
 export const SIGN_IN_PAGE_HEADERS: Readonly<Record<string, string>> = {
   'Content-Type': 'text/html; charset=utf-8',
-  'Cache-Control': 'no-store',
+  'Cache-Control': HTML_CACHE_CONTROL,
   Vary: 'Accept-Language',
   'X-Robots-Tag': 'noindex, nofollow',
   'X-Frame-Options': 'DENY',
