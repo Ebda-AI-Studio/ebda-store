@@ -412,7 +412,7 @@
       },
       "assistantMode": {
         "title": "Store assistant",
-        "subtitle": "Per-store rollout. Off by default; only a super admin can change it.",
+        "subtitle": "Per-store mode. On by default, up to the platform-wide cap; only a super admin can change it, and a mode saved as off stays off.",
         "modeLabel": "Assistant mode",
         "loading": "Loading…",
         "loadFailed": "Could not load the assistant mode.",
@@ -424,7 +424,7 @@
         "confirmBody": "This store's team will get the assistant in mode \"{mode}\".",
         "saveFailed": "Could not save the mode. Nothing was changed.",
         "lastChanged": "Last changed by {by} at {at}",
-        "neverChanged": "Never changed (default: off).",
+        "neverChanged": "Never changed (default: Act, up to the platform-wide cap).",
         "unknownActor": "an unknown user",
         "modes": {
           "off": {
@@ -11103,9 +11103,9 @@
       "stop": "Stop the assistant everywhere",
       "stopHint": "The emergency switch: no store gets the assistant while this is on.",
       "mode": "Highest mode any store can reach",
-      "modeHint": "A store's own mode can never go above this. Per-store modes are set on each store's dashboard.",
+      "modeHint": "A store's own mode can never go above this, and a store with no saved mode follows it. Not set means the assistant is off for every store. A store whose mode was saved as off stays off.",
       "modes": {
-        "inherit": "No limit (stores decide)",
+        "inherit": "Not set (assistant is off for every store)",
         "off": "Off",
         "answer-only": "Answer only",
         "suggest": "Suggest",
@@ -12411,7 +12411,7 @@
   },
   "aiSwitch": {
     "title": "Use AI features",
-    "onHint": "The assistant can translate, write SEO text, tag products and draft campaigns for this store. Turn it off and no AI call is made for your store.",
+    "onHint": "AI is on by default for your store: the assistant can translate, write SEO text, tag products, draft campaigns and answer your questions. Turn this off and no AI call is made for your store, the store assistant included.",
     "offHint": "AI is off for your store. Nothing is sent to an AI model, and every AI button and automatic fill is paused until you turn it back on.",
     "failed": "Could not change this setting. Try again.",
     "quotaLink": "Get more requests"
