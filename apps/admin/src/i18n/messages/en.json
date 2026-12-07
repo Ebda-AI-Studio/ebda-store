@@ -11315,7 +11315,7 @@
       "mode": "Highest mode any store can reach",
       "modeHint": "A store's own mode can never go above this. Per-store modes are set on each store's dashboard.",
       "modes": {
-        "inherit": "No limit (stores decide)",
+        "inherit": "Not set (same as Off: no store gets the assistant)",
         "off": "Off",
         "answer-only": "Answer only",
         "suggest": "Suggest",

@@ -8,8 +8,9 @@ import { apiGet, apiPut } from '../../../../../lib/api';
 /**
  * "Browser notifications for customers" switch. It used to sit in the branding theme tab, far from everything else
  * about notifications (UX:B-1); it still lives in `theme.storefrontWebPushEnabled`, so only that one key is sent.
+ * `bare` drops the frame: PushChannelCard shows it inside its own block, so the page has ONE push block, not two.
  */
-export function WebPushToggleCard({ storeId }: { storeId: string }) {
+export function WebPushToggleCard({ storeId, bare = false }: { storeId: string; bare?: boolean }) {
   const t = useT('notifications.webPush');
   const { success, error } = useToast();
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -45,7 +46,11 @@ export function WebPushToggleCard({ storeId }: { storeId: string }) {
   }
 
   return (
-    <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-md border border-border bg-card p-4">
+    <label
+      className={`flex min-h-11 cursor-pointer items-center justify-between gap-4 ${
+        bare ? 'py-1' : 'rounded-md border border-border bg-card p-4'
+      }`}
+    >
       <span className="min-w-0 flex-1">
         <span
           data-setting-id="branding.web-push"
