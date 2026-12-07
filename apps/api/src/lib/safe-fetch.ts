@@ -301,6 +301,7 @@ export function safeFetchImage(rawUrl: string, init?: RequestInit): Promise<Resp
   return safeFetch(rawUrl, init);
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export interface BoundedFetchOptions {
   /** Refuse any hop that is not https (default true: this helper is for catalogue sources). */
   httpsOnly?: boolean;
@@ -312,6 +313,7 @@ export interface BoundedFetchOptions {
   timeoutMs?: number;
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export type BoundedFetchResult = {
   status: number;
   headers: Headers;

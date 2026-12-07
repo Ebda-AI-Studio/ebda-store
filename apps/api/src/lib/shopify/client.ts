@@ -21,13 +21,16 @@ import {
  * list, one 250-product page is 1.0 to 1.7 MB.
  */
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export const IMPORTER_USER_AGENT = 'EbdaStoreImporter/1 (+https://ebda.app/importer)';
 export const PAGE_SIZE = 250;
 /** 1.7 MB measured for 250 products; a 250 x 100-variant page can be several times that. */
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export const MAX_JSON_BYTES = 8 * 1024 * 1024;
 /** Hard ceiling on pages walked for one list (5,000 products at 250 per page = 20 pages; headroom for pages/collections). */
 export const MAX_PAGES = 40;
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export type ShopifyFailureCode =
   | 'INVALID_URL'
   | 'SELF_HOST'
@@ -40,6 +43,7 @@ export type ShopifyFailureCode =
   | 'BODY_TOO_LARGE'
   | 'SOURCE_ERROR';
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export type ShopifyResult<T> =
   | { ok: true; data: T }
   | { ok: false; code: ShopifyFailureCode; detail: string; retryAfterSec?: number };
@@ -50,6 +54,7 @@ const OWN_HOST_SUFFIXES = ['ebda.app', 'myebda.com', 'ebdaaistudio.com'];
  * Reduce what the merchant pasted to a bare https origin. Accepts `shop.com`, `https://shop.com/products/x?y=1`; refuses other
  * schemes, credentials, ports other than 443, IP literals and Ebda's own hosts. DNS / private-range checks happen at fetch time.
  */
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export function normalizeShopifyOrigin(
   input: string
 ): ShopifyResult<{ origin: string; host: string }> {
@@ -131,6 +136,7 @@ async function getJson(url: string): Promise<ShopifyResult<unknown>> {
   }
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export interface ShopifyIdentity {
   /** Stable source identity for idempotency: Shopify's numeric shop id, NOT the pasted host (a shop has several hosts). */
   shopId: string;
@@ -143,6 +149,7 @@ export interface ShopifyIdentity {
   country: string | null;
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export async function fetchShopMeta(origin: string): Promise<ShopifyResult<ShopifyIdentity>> {
   const r = await getJson(urls.meta(origin));
   if (!r.ok) return r;
@@ -151,6 +158,7 @@ export async function fetchShopMeta(origin: string): Promise<ShopifyResult<Shopi
   return { ok: true, data: identityFromMeta(parsed.data) };
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export function identityFromMeta(m: ShopifyMeta): ShopifyIdentity {
   const cur = (m.currency ?? '').trim().toUpperCase();
   return {
@@ -163,6 +171,7 @@ export function identityFromMeta(m: ShopifyMeta): ShopifyIdentity {
   };
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export interface ParsedPage<T> {
   items: T[];
   /** Items that failed validation: a skip with a reason, never a failed run. `id` is whatever could be read. */
@@ -214,23 +223,27 @@ async function fetchList<T>(
   return r.ok ? parseList<T>(r.data, key, schema) : r;
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export const fetchProductsPage = (
   origin: string,
   page: number
 ): Promise<ShopifyResult<ParsedPage<ShopifyProduct>>> =>
   fetchList(urls.products(origin, page), 'products', shopifyProductSchema);
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export const fetchCollectionsPage = (
   origin: string,
   page: number
 ): Promise<ShopifyResult<ParsedPage<ShopifyCollection>>> =>
   fetchList(urls.collections(origin, page), 'collections', shopifyCollectionSchema);
 /** Membership of one collection: ids only matter, but the feed returns full products (up to 1 MB a page): the job uses `id` + `handle`. */
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export const fetchCollectionProductsPage = (
   origin: string,
   handle: string,
   page: number
 ): Promise<ShopifyResult<ParsedPage<ShopifyProduct>>> =>
   fetchList(urls.collectionProducts(origin, handle, page), 'products', shopifyProductSchema);
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export const fetchPagesPage = (
   origin: string,
   page: number

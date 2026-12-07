@@ -14,6 +14,7 @@ import type { ShopifyCollection, ShopifyPage, ShopifyProduct } from './schemas';
 
 /** Shopify allows 100 variants and 3 options per product. */
 export const MAX_VARIANTS = 100;
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export const MAX_IMAGES_PER_PRODUCT = 30;
 const MAX_TAGS = 30;
 const MAX_TAG_LENGTH = 50;
@@ -21,6 +22,7 @@ const SLUG_MAX = 80;
 
 const ARABIC_SCRIPT = /[؀-ۿ]/;
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export type SkipReason =
   | 'NO_VARIANTS'
   | 'VARIANT_LIMIT'
@@ -30,6 +32,7 @@ export type SkipReason =
   | 'PRICE_TOO_MANY_DECIMALS'
   | 'PRICE_REQUIRED';
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export type ProductFlag =
   | 'PRICE_CURRENCY_MISMATCH'
   | 'CURRENCY_UNKNOWN'
@@ -41,6 +44,7 @@ export type ProductFlag =
   | 'IMAGE_URL_REJECTED'
   | 'OPTIONS_DROPPED';
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export interface MappedVariant {
   sourceId: string;
   title: string;
@@ -56,6 +60,7 @@ export interface MappedVariant {
   availableAtSource: boolean | null;
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export interface MappedProduct {
   sourceId: string;
   sourceHandle: string;
@@ -81,11 +86,13 @@ export interface MappedProduct {
   flags: ProductFlag[];
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export type MapProductResult =
   | { ok: true; product: MappedProduct }
   | { ok: false; reason: SkipReason; detail: string };
 
 /** https URLs only: `javascript:`, `data:`, `http:` and anything unparsable are rejected. `//cdn...` is made https. */
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export function safeImageUrl(raw: string | null | undefined): string | null {
   const t = (raw ?? '').trim();
   if (!t) return null;
@@ -99,6 +106,7 @@ export function safeImageUrl(raw: string | null | undefined): string | null {
   }
 }
 
+// pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
 export function normalizeTags(tags: ShopifyProduct['tags']): string[] {
   const list = Array.isArray(tags) ? tags : typeof tags === 'string' ? tags.split(',') : [];
   const seen = new Set<string>();
