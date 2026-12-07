@@ -235,7 +235,7 @@ vi.mock('@ebda/database', async () => {
         return data;
       },
       findMany: async ({ where, take }: any) => {
-        await m.tick();
+        await m.tick('ledger.read');
         if (state.ledgerReadFails) throw new Error('db down');
         return [...state.ledger]
           .reverse()
@@ -680,6 +680,30 @@ describe('the block is not lifted by the merchant, fails closed, and survives an
     }
     // some points were refused by the post-enable re-checks (the interesting ones), not all passed by luck
     expect(seen.some(x => x.endsWith(':409'))).toBe(true);
+  });
+
+  it("an admin deactivation landing right before confirm's final re-check refuses the confirm: no activated_self row, no activated request", async () => {
+    fresh();
+    const token = (await preview()).body.data.confirmToken;
+    // reads of the ledger in a confirm: block check, "ever before", the writer's two checks, then the final re-check = the 5th
+    let ran = false;
+    m.state.hook = {
+      at: 5,
+      seen: 0,
+      ran: false,
+      label: 'ledger.read',
+      fn: async () => {
+        ran = true;
+        expect((await deactivate()).status).toBe(200);
+      },
+    };
+    const res = await confirm(token, 'attempt-recheck');
+    expect(ran, 'the deactivation must have landed at the final re-check').toBe(true);
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.error.code).toBe('PROVIDER_BLOCKED');
+    expect(m.state.row!.isEnabled).toBe(false);
+    expect(m.state.ledger.map(l => l.op)).not.toContain('activation.activated_self');
+    expect(m.state.requests.every(r => r.status !== 'activated')).toBe(true);
   });
 
   it('a deactivation whose first read saw the provider off still switches it off when a confirm enabled it before the block row landed', async () => {
