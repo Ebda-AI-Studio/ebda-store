@@ -22,7 +22,6 @@ function viewOf(stored: readonly StoredCap[]): RegistryView {
 }
 
 let cached: RegistryView | undefined;
-let loading: Promise<RegistryView> | undefined;
 
 type Importer = (spec: string) => Promise<unknown>;
 const nativeImport: Importer = spec => import(/* @vite-ignore */ spec);
@@ -46,20 +45,19 @@ export async function readRegistryModule(
   return viewOf(stored as StoredCap[]);
 }
 
-export function loadStoreRegistry(): Promise<RegistryView> {
-  if (cached) return Promise.resolve(cached);
+// pq-allow(unused-export): `importer` is the test seam (tests/unit/assistant-registry-load.test.ts); production passes none
+export async function loadStoreRegistry(importer: Importer = nativeImport): Promise<RegistryView> {
+  if (cached) return cached;
   const nav = (globalThis as { navigator?: { userAgent?: string } }).navigator;
   const spec =
     nav?.userAgent === 'Cloudflare-Workers'
       ? './cf/modules/assistant-registry.mjs'
       : '../cf/modules/assistant-registry.mjs';
-  loading ??= readRegistryModule(spec)
-    .then(view => (cached = view))
-    .catch(err => {
-      loading = undefined; // a failed load is retried, not cached
-      throw err;
-    });
-  return loading;
+  // Only the RESOLVED view is cached, never the promise: on Workers a promise belongs to the request that made it, so another
+  // request awaiting it could hang if that one is cancelled (the runtime loads the module once anyway). Two parallel first loads
+  // may both build the view; a failed load leaves nothing behind, so the next call tries again (the pattern of help-index.ts).
+  cached = await readRegistryModule(spec, importer);
+  return cached;
 }
 
 /** Sync read for the adapter: the route awaits `loadStoreRegistry()` first. Throws (never returns an empty registry) when it has not been loaded. */
