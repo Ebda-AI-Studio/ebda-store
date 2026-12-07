@@ -93,85 +93,13 @@
   --w: var(--ebda-pw);
 }
 
-/* the product's own push notifications around it (what the merchant's phone shows for a new order: app icon, «طلب جديد», "<number> من <customer> — <total>"):
-   three, no dot, no connector, no glow; on a phone they are a short stack under it */
-.hero-events {
-  list-style: none;
-  margin: var(--space-5) 0 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-2);
-  width: min(100%, 320px);
-}
-.hero-events li {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 16px;
-  background: #1c1c1e;
-  color: #fff;
-  box-shadow: 0 10px 28px rgb(0 0 0 / 0.38);
-  font-size: 0.8125rem;
-  line-height: 1.4;
-}
-.hero-events img {
-  flex: none;
-  inline-size: 30px;
-  block-size: 30px;
-  border-radius: 7px;
-}
-.hero-events b {
-  display: block;
-  font-weight: 600;
-}
-.hero-events bdi {
-  white-space: nowrap;
-}
-.hero-events span {
-  display: block;
-  color: rgb(255 255 255 / 0.78);
-  font-size: var(--text-min);
+/* the product's own push notifications are the foundation .ebda-events; local: the phone's inner grid on desktop and the font family (this site's own stack, not the foundation UI stack) */
+.ebda-events li {
+  font-family: inherit;
 }
 @media (min-width: 900px) {
   .ebda-hero-night .hero-inner {
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  }
-  .hero-events {
-    display: contents;
-  }
-  .hero-events li {
-    position: absolute;
-    inline-size: 206px;
-    --gap: 18px;
-  }
-  .hero-events li[data-side='l'] {
-    left: calc(50% - var(--ebda-pw) / 2 - var(--gap) - 206px);
-  }
-  .hero-events li[data-side='r'] {
-    left: calc(50% + var(--ebda-pw) / 2 + var(--gap));
-  }
-  .hero-events li:nth-child(1) {
-    top: 16%;
-  }
-  .hero-events li:nth-child(2) {
-    top: 44%;
-  }
-  .hero-events li:nth-child(3) {
-    top: 70%;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .hero-events li {
-    animation: ev-in 0.4s var(--ease) both;
-    animation-delay: calc(0.5s + var(--i) * 0.8s);
-  }
-}
-@keyframes ev-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
   }
 }
 

@@ -329,7 +329,7 @@ export function Home({ locale }: { locale: Locale }) {
                   </picture>
                 </div>
               </Phone>
-              <ol className="hero-events" aria-label={c.hero.eventsLabel}>
+              <ol className="ebda-events" aria-label={c.hero.eventsLabel}>
                 {c.hero.events.map((e, i) => (
                   <li
                     key={e.d}
