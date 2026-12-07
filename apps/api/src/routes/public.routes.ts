@@ -1,4 +1,5 @@
 import { redeemWaCheckout } from '../lib/wa/bridge/redeem';
+import { redeemAgentCheckout } from '../lib/agent-checkout/link';
 import { signOrderStatusLinkToken } from '../lib/order-status-link-token';
 import { Router, Request, Response, NextFunction } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
@@ -1202,7 +1203,9 @@ router.post(
       }
       const { token } = z.object({ token: z.string().max(4000) }).parse(req.body);
       const storeId = await getStoreIdFromRequest(req);
-      const result = await redeemWaCheckout(storeId, token, sessionId);
+      // Two link kinds share this one path (no new page on the web Worker): an assistant's link (AGENT-CHECKOUT-LINK-1), then Chat's.
+      const agent = await redeemAgentCheckout(storeId, token, sessionId);
+      const result = agent.redeemed ? agent : await redeemWaCheckout(storeId, token, sessionId);
       if (!result.redeemed) {
         res
           .status(400)
