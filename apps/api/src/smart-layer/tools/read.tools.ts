@@ -21,15 +21,26 @@ import { guideTools } from './guide.tools';
 import { ReadForbidden, callMerchantRead, type ReadToolName } from '../merchant-read';
 import { ASSISTANT_PERIODS, windowArgs } from '../periods';
 import { resolveOrderRef } from '../order-lookup';
+
 import {
   shapeAnalytics,
   shapeCustomers,
   shapeOrder,
   shapeOrderDetails,
   shapeOrdersList,
+  namedWindow,
+  ORDER_STATUS_WORDS,
   shapeProducts,
 } from '../read-shape';
 
+const ORDER_STATUSES = Object.keys(ORDER_STATUS_WORDS) as [string, ...string[]];
+
+/** What a typed part of a number answers: not found, and the model asks for the whole number (it never guesses an order). */
+const partialOrder = {
+  found: false,
+  partialMatch: true,
+  note: 'What was typed is only a part of an order number, so no order was opened. Ask the merchant for the whole order number.',
+};
 type Args = Record<string, unknown>;
 export type ToolDeps = {
   helpSearch: (q: string, locale: TurnCtx['locale'], k: number) => Promise<HelpHit[]>;
@@ -246,9 +257,9 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       resultTrust: 'store-data',
       description:
         'The merchant\'s orders (number, status in the admin\'s own words, total, items, dates), newest first, optionally for a period and/or a status (pending, confirmed, processing, shipped, delivered, cancelled, refunded). `orderCount` is the exact NUMBER of orders that match (the list shows at most 10): for any count of orders, including "how many pending orders", use `orderCount`, never count the rows shown. You CAN count orders by status: pass `status`. The `status` of a row is the admin\'s word: say it as given. Say: "my orders today", "latest orders", "pending orders", "الطلبات المعلقة", "الطلبات النهارده", "طلبات امبارح", "talabat el naharda", "talabat mo3alaka".',
-      args: z.object({ status: z.string().trim().max(40).optional(), period: periodArg }).strict(),
+      args: z.object({ status: z.enum(ORDER_STATUSES).optional(), period: periodArg }).strict(),
       jsonSchema: js({
-        status: { type: 'string' },
+        status: { type: 'string', enum: [...ORDER_STATUSES] },
         period: { type: 'string', enum: [...ASSISTANT_PERIODS], description: PERIOD_DESC },
       }),
       read: async (ctx, a) => {
@@ -258,7 +269,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
           ...w.args,
           limit: MAX_ITEMS,
         });
-        return compact(shapeOrdersList(r, a.period ? w.window : undefined, a.status));
+        return compact(shapeOrdersList(r, a.period ? namedWindow(w.window) : undefined, a.status));
       },
     }),
     t({
@@ -267,7 +278,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       capabilityId: 'order.list-detail',
       resultTrust: 'store-data',
       description:
-        'One order of the merchant\'s store by its ORDER NUMBER (as the merchant types it: "ORD-TPOBKP-ESDNA", lower case, with spaces, without the prefix, or Arabic digits all work) or by its id. Returns its status in the admin\'s own words, its total, subtotal, shipping, discount, items and payments. If `found` is false there is no such order in this store: say so plainly. Say: "order ORD-1234", "الطلب رقم", "talab raqam", "status of order", "total of order".',
+        'One order of the merchant\'s store by its ORDER NUMBER (as the merchant types it: "ORD-TPOBKP-ESDNA", lower case, with spaces, without the prefix, or Arabic digits all work) or by its id. Returns its status in the admin\'s own words, its total, subtotal, shipping, discount, items and payments. If `found` is false there is no such order in this store: say so plainly (when `partialMatch` is true, ask for the whole order number instead). Say: "order ORD-1234", "الطلب رقم", "talab raqam", "status of order", "total of order".',
       args: z.object({ order: z.string().trim().min(1).max(64) }).strict(),
       jsonSchema: js(
         {
@@ -284,7 +295,8 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       read: async (ctx, a) => {
         if (!hasPermission(ctx.role as Role, 'orders:read')) throw new ReadForbidden('get_order');
         const id = await resolveOrderRef(ctx.storeId, String(a.order));
-        if (!id) return { found: false, searched: String(a.order).slice(0, 64) };
+        if (!id) return { found: false };
+        if (typeof id !== 'string') return partialOrder;
         return compact({
           found: true,
           ...shapeOrder(await raw('admin_get_order', ctx, { orderId: id })),
@@ -315,6 +327,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
           throw new ReadForbidden('get_order_details');
         const id = await resolveOrderRef(ctx.storeId, String(a.order));
         if (!id) return { found: false };
+        if (typeof id !== 'string') return partialOrder;
         return compact({
           found: true,
           ...shapeOrderDetails(await raw('admin_get_order', ctx, { orderId: id })),
@@ -377,7 +390,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       read: async (ctx, a) => {
         const w = windowArgs(a, new Date(ctx.now));
         const r = await raw('admin_get_analytics', ctx, w.args);
-        return compact({ window: w.window, ...shapeAnalytics(r, w.window) });
+        return compact({ window: namedWindow(w.window), ...shapeAnalytics(r, w.window) });
       },
     }),
     t({

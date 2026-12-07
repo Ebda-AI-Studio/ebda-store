@@ -587,7 +587,6 @@ describe('round 2: what ships is a whole answer, in plain text, with links from 
   it('a screen chip outside the cited guide is replaced by the guide\'s own screen (live: "connect a domain" ended on the setup checklist)', async () => {
     const links = {
       capsOfHelp: async (ids: string[]) => (ids.includes('custom-domain') ? ['store.domain'] : []),
-      capOfTool: () => undefined,
     };
     const out = await run(
       {
@@ -603,39 +602,74 @@ describe('round 2: what ships is a whole answer, in plain text, with links from 
     expect(out).not.toContain('onboarding.setup-guide');
   });
 
-  it("with no guide cited, only the screen a screen tool returned (or a tool this turn called) may be a chip; the model's own pick is dropped", async () => {
+  it("with no guide cited a chip the engine offered (or a screen tool returned) stays; a tool's screen is not swapped for another; a chip nobody offered becomes the tool's screen, or goes", async () => {
     const { restrictScreens } = await import('@api/smart-layer/ai-guard');
+    const offered =
+      'q\nScreens you may cite with [[cap:<id>]]:\norder.list-detail: Orders\nproduct.list-search: Products';
     const inputs = {
       messages: [
-        { role: 'user', content: 'x' },
+        { role: 'user', content: offered },
         {
           role: 'assistant',
           content: '',
-          tool_calls: [{ id: 'c', function: { name: 'list_orders' } }],
+          tool_calls: [{ id: 'c', function: { name: 'get_analytics' } }],
         },
         { role: 'tool', content: '{"capabilityId":"shipping.zones-rates","screen":"/s"}' },
       ],
     };
-    const links = {
-      capOfTool: (n: string) => (n === 'list_orders' ? 'order.list-detail' : undefined),
-    };
-    expect(await restrictScreens('a [[cap:shipping.zones-rates]] b', inputs, links)).toContain(
+    // offered and no guide: kept as the model wrote it (no tool called is no reason to drop it)
+    expect(await restrictScreens('Open [[cap:order.list-detail]] and pick it.', inputs, {})).toBe(
+      'Open [[cap:order.list-detail]] and pick it.'
+    );
+    expect(await restrictScreens('See [[cap:product.list-search]] here', inputs, {})).toContain(
+      '[[cap:product.list-search]]'
+    );
+    expect(await restrictScreens('a [[cap:shipping.zones-rates]] b', inputs, {})).toContain(
       'shipping.zones-rates'
     );
-    expect(await restrictScreens('a [[cap:order.list-detail]] b', inputs, links)).toContain(
-      'order.list-detail'
-    );
-    // a pick outside the set becomes the first allowed screen (one chip, never a row); with nothing allowed it is dropped
-    expect(await restrictScreens('a [[cap:billing.plans-compare]] b', inputs, links)).toContain(
-      '[[cap:shipping.zones-rates]]'
+    // not offered: the sentence keeps its object (the title when known), never a hole
+    expect(await restrictScreens('Open [[cap:unknown.thing]] now', inputs, {})).toBe(
+      'Open [[cap:shipping.zones-rates]] now' // the screen the tool returned
     );
     expect(
       await restrictScreens(
-        'a [[cap:billing.plans-compare]] b',
+        'Open [[cap:unknown.thing]] now',
         { messages: [{ role: 'user', content: 'x' }] },
-        links
+        {}
       )
-    ).not.toContain('[[cap:');
+    ).toBe('Open now');
+    const titled = { messages: [{ role: 'user', content: offered }] };
+    expect(await restrictScreens('Open [[cap:order.list-detail]] now', titled, {})).toContain(
+      'order.list-detail'
+    );
+  });
+
+  it("the engine's style rewrite coming back empty stays empty, so the engine keeps its good first answer (never the 'could not answer' sentence)", async () => {
+    const { guardAssistantAi } = await import('@api/smart-layer/ai-guard');
+    const ai: AiBinding = { run: async (_m, i) => emptyReply(i.max_tokens as number) };
+    const raw = (await guardAssistantAi(ai, ...quiet, undefined, undefined).run(GLM, {
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: userWith('كام طلب النهارده؟') },
+        { role: 'assistant', content: 'النهارده 11 طلب بإجمالي 43,936 جنيه.' },
+        {
+          role: 'user',
+          content: 'أعد كتابة الرد بالعربي المصري البسيط في جمل كاملة، من غير فصحى رسمية.',
+        },
+      ],
+      tools: [],
+    })) as { choices: Array<{ message: { content: string } }> };
+    expect(raw.choices[0]!.message.content).toBe('');
+  });
+
+  it('a row id the read returned never reaches the merchant', async () => {
+    const id = '0b8a6f0e-4c1d-4e0e-9c3a-5d6f7a8b9c0d';
+    const out = await run(
+      { run: async () => textReply(`Order ORD-1 (${id}) is Confirmed. Id: ${id}.`) },
+      'status of order ORD-1'
+    );
+    expect(out).not.toContain(id);
+    expect(out).toContain('Order ORD-1 is Confirmed.');
   });
 
   it("a model that gives nothing twice gets a plain sentence with the guide link in the question's language, never an empty reply", async () => {

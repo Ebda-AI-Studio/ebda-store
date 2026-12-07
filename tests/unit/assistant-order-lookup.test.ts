@@ -27,7 +27,8 @@ const svc = () => {
     getByOrderNumber: vi.fn(async (storeId: string, n: string) => {
       calls.push(`exact:${n}`);
       const o = ORDERS.find(x => x.storeId === storeId && x.orderNumber === n);
-      if (!o) throw Object.assign(new Error('Order not found'), { status: 404 });
+      if (!o)
+        throw Object.assign(new Error('Order not found'), { statusCode: 404, code: 'NOT_FOUND' });
       return o;
     }),
     list: vi.fn(async (storeId: string, opts: { search?: string }) => {
@@ -73,6 +74,31 @@ describe('order number spellings (resolved in this store)', () => {
     expect(await resolveOrderRef(STORE, 'ORD-NOPE00-NOPE0', svc() as never)).toBeNull();
     expect(await resolveOrderRef(STORE, 'ab', svc() as never)).toBeNull();
     expect(await resolveOrderRef(STORE, '   ', svc() as never)).toBeNull();
+  });
+  it('a database error is an error, never "no such order"; "too many matches" and 404 are the only not-found answers', async () => {
+    const boom = svc();
+    boom.getByOrderNumber.mockRejectedValue(new Error('D1_ERROR: database is locked'));
+    await expect(resolveOrderRef(STORE, 'ORD-TPOBKP-ESDNA', boom as never)).rejects.toThrow(
+      /locked/
+    );
+    const searchBoom = svc();
+    searchBoom.list.mockRejectedValue(new Error('network down'));
+    await expect(resolveOrderRef(STORE, 'ORD-NOPE00-NOPE0', searchBoom as never)).rejects.toThrow(
+      /network/
+    );
+    const broad = svc();
+    broad.list.mockRejectedValue(
+      Object.assign(new Error('too many'), { statusCode: 422, code: 'ORDER_SEARCH_TOO_BROAD' })
+    );
+    expect(await resolveOrderRef(STORE, 'ORD-NOPE00-NOPE0', broad as never)).toBeNull();
+  });
+  it('part of a number never opens another order: it is reported as a partial match', async () => {
+    const part = svc();
+    part.list.mockResolvedValue({
+      orders: [{ id: 'id-old', orderNumber: 'ORD-1717123456171-A1B2C3D4' }],
+    });
+    expect(await resolveOrderRef(STORE, '123456', part as never)).toEqual({ partial: true });
+    expect(await resolveOrderRef(STORE, 'TPOBKP', svc() as never)).toEqual({ partial: true });
   });
   it('every lookup carries the store of the turn', async () => {
     const s = svc();

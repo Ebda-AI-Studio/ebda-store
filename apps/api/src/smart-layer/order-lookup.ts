@@ -40,12 +40,25 @@ export function numberCandidates(ref: string): string[] {
 type Svc = Pick<typeof OrderService, 'getByOrderNumber' | 'list'>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The row id of the order a typed reference means, in this store; `null` = no such order here. A row id is passed through (the admin read still scopes it). */
+/** Only these two errors mean "no such order": the order is not in this store (404), or the search matched too many orders. Anything else is a real failure. */
+function isNoSuchOrder(e: unknown): boolean {
+  const x = e as { statusCode?: unknown; code?: unknown } | null;
+  return x?.statusCode === 404 || x?.code === 'NOT_FOUND' || x?.code === 'ORDER_SEARCH_TOO_BROAD';
+}
+
+/** A typed part of a number that fits an order: never opens it, the assistant asks for the whole number. */
+export type PartialRef = { partial: true };
+
+/**
+ * The row id of the order a typed reference means, in this store; `null` = no such order here; `{ partial: true }` = what was typed is only a part
+ * of some order's number (it never opens that order). A row id is passed through (the admin read still scopes it). A database or network error is
+ * NOT "no such order": it is thrown, and the engine tells the merchant it could not look now.
+ */
 export async function resolveOrderRef(
   storeId: string,
   ref: string,
   svc: Svc = OrderService
-): Promise<string | null> {
+): Promise<string | PartialRef | null> {
   const typed = ref.trim();
   if (!typed) return null;
   if (UUID.test(typed)) return typed;
@@ -56,13 +69,14 @@ export async function resolveOrderRef(
       try {
         const o = (await svc.getByOrderNumber(storeId, number)) as { id?: string } | null;
         if (o?.id) return o.id;
-      } catch {
-        /* 404 = not this spelling */
+      } catch (e) {
+        if (!isNoSuchOrder(e)) throw e; // 404 = not this spelling
       }
     }
     // The admin search box: by number, by the longest chunk of it too (a number typed with spaces or half of it).
     const chunks = typed.split(/[^A-Za-z0-9\u0660-\u0669]+/).filter(Boolean);
     const longest = chunks.sort((a, b) => b.length - a.length)[0] ?? typed;
+    let partial = false;
     for (const search of new Set([typed.toUpperCase(), longest])) {
       if (search.length < 3) continue;
       try {
@@ -71,14 +85,11 @@ export async function resolveOrderRef(
         };
         const hits = (r.orders ?? []).filter(o => orderKey(o.orderNumber) === key);
         if (hits.length) return hits[0]!.id;
-        const part = (r.orders ?? []).filter(
-          o => key.length >= 6 && orderKey(o.orderNumber).includes(key)
-        );
-        if (part.length === 1) return part[0]!.id;
-      } catch {
-        /* a search that matches too many orders is not a lookup */
+        if ((r.orders ?? []).some(o => orderKey(o.orderNumber).includes(key))) partial = true;
+      } catch (e) {
+        if (!isNoSuchOrder(e)) throw e; // a search that matches too many orders is not a lookup
       }
     }
-    return null;
+    return partial ? { partial: true } : null;
   });
 }

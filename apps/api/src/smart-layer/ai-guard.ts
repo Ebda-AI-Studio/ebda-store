@@ -180,11 +180,26 @@ export function plainAnswer(text: string): string {
     .replace(/\*\*/g, '');
 }
 
+/** Our own row ids (order, product) are for the tools, never for the merchant: a row id written into an answer is removed with its brackets. */
+// pq-allow(unused-export): asserted by tests/unit/assistant-ai-guard.test.ts
+export function hideRowIds(text: string): string {
+  return text
+    .replace(
+      /[ \t]*[([]?[ \t]*\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b[ \t]*[)\]]?/gi,
+      ''
+    )
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
 type Msg = Record<string, unknown>;
 const msgsOf = (inputs: Inputs): Msg[] =>
   Array.isArray(inputs.messages) ? (inputs.messages as Msg[]) : [];
 /** Where the engine put the retrieved help hits and the screens it offers, in the composed user message (loop.ts): `[articleId] title` and `capId: title`. */
-function offeredLinks(inputs: Inputs): { help: string[]; caps: string[] } {
+function offeredLinks(inputs: Inputs): {
+  help: string[];
+  caps: string[];
+  titles: Map<string, string>;
+} {
   const users = msgsOf(inputs).filter(m => m?.role === 'user' && typeof m.content === 'string');
   // The composed question carries the blocks; a later user message (the engine's register nudge) does not: take the latest one that has them.
   const last =
@@ -201,6 +216,11 @@ function offeredLinks(inputs: Inputs): { help: string[]; caps: string[] } {
   return {
     help: [...helpBlock.matchAll(/^\[([^\]\s]+)\] /gm)].map(m => m[1]!),
     caps: [...capBlock.matchAll(/^([a-z][\w.-]*): /gm)].map(m => m[1]!),
+    titles: new Map(
+      [...capBlock.matchAll(/^([a-z][\w.-]*): ([^\n]+)$/gm)].map(
+        m => [m[1]!, m[2]!.trim()] as [string, string]
+      )
+    ),
   };
 }
 
@@ -208,15 +228,15 @@ function offeredLinks(inputs: Inputs): { help: string[]; caps: string[] } {
 type GuardLinks = {
   /** Capability ids of the screens a help guide belongs to (in the guide order given). */
   capsOfHelp?: (articleIds: string[]) => Promise<string[]>;
-  /** The capability a tool belongs to. */
+  /** The capability a tool belongs to (a chip for the screen of a tool this turn called is kept, never swapped in). */
   capOfTool?: (name: string) => string | undefined;
 };
 
 /**
- * A screen chip (`[[cap:id]]`) comes from the guide or the screen the answer used, never from the model's pick among the screens it was offered
- * (live 2026-12-07: "connect a domain" ended on the setup checklist). The allowed screens are: those of the guide the answer cites (they win when
- * a guide is cited), else the screens a screen/guide tool returned and the screens of the tools this turn called. A chip outside the set is
- * replaced by the first allowed one, or dropped when there is none.
+ * A screen chip (`[[cap:id]]`) is kept when the engine offered that screen (or a tool returned it, or a tool this turn called belongs to it); when the answer cites a guide, a chip of a
+ * screen outside that guide is swapped for the guide's own screen (live 2026-12-07: "connect a domain" ended on the setup checklist). A chip
+ * that was offered is never swapped for the screen of a tool the turn called. A chip nobody offered becomes the screen the turn's tool gave, else
+ * its title when the engine gave one (the sentence keeps its object), else is dropped.
  */
 // pq-allow(unused-export): asserted by tests/unit/assistant-ai-guard.test.ts
 export async function restrictScreens(
@@ -225,30 +245,40 @@ export async function restrictScreens(
   links: GuardLinks | undefined
 ): Promise<string> {
   if (!/\[\[cap:/.test(text)) return text;
-  const msgs = msgsOf(inputs);
-  const shown = msgs
+  const shown = msgsOf(inputs)
     .filter(m => m?.role === 'tool' && typeof m.content === 'string')
     .flatMap(m =>
       [...(m.content as string).matchAll(/"capabilityId"\s*:\s*"([^"]+)"/g)].map(x => x[1]!)
     );
-  const called = msgs
+  const cited = [...text.matchAll(/\[\[help:([^\]\s]+)\]\]/g)].map(m => m[1]!);
+  const guide =
+    cited.length && links?.capsOfHelp ? await links.capsOfHelp(cited).catch(() => []) : [];
+  const offered = offeredLinks(inputs);
+  const titles = offered.titles;
+  const called = msgsOf(inputs)
     .flatMap(m =>
       Array.isArray(m?.tool_calls) ? (m.tool_calls as Array<{ function?: { name?: string } }>) : []
     )
     .map(c => links?.capOfTool?.(c.function?.name ?? ''))
     .filter((x): x is string => !!x);
-  const cited = [...text.matchAll(/\[\[help:([^\]\s]+)\]\]/g)].map(m => m[1]!);
-  const guide =
-    cited.length && links?.capsOfHelp ? await links.capsOfHelp(cited).catch(() => []) : [];
-  const allowed = [...new Set(guide.length ? [...guide, ...shown] : [...shown, ...called])];
+  const known = new Set([...offered.caps, ...shown, ...called, ...guide]);
   let used = false;
   return text
     .replace(/\[\[cap:([^\]\s]+)\]\]/g, (m, id: string) => {
-      if (allowed.includes(id)) return m;
-      const swap = allowed[0];
-      if (!swap || used) return '';
-      used = true; // one replacement chip, never a row of them
-      return `[[cap:${swap}]]`;
+      if (guide.length) {
+        if (guide.includes(id)) return m;
+        if (used) return '';
+        used = true; // one replacement chip, never a row of them
+        return `[[cap:${guide[0]}]]`;
+      }
+      if (known.has(id)) return m;
+      // a screen nobody offered: the screen the tool this turn used gave, else its title, else nothing
+      const own = shown[0] ?? called[0];
+      if (own && !used) {
+        used = true;
+        return `[[cap:${own}]]`;
+      }
+      return titles.get(id) ?? '';
     })
     .replace(/[ \t]{2,}/g, ' ');
 }
@@ -290,6 +320,23 @@ export function fallbackReply(locale: 'ar' | 'en', inputs: Inputs, ...billed: un
   const content = id ? FALLBACK.guide[locale](id) : FALLBACK.plain[locale];
   const base = failureReply(...billed) as { choices: Array<{ message: Record<string, unknown> }> };
   return { ...base, choices: [{ ...base.choices[0], message: { role: 'assistant', content } }] };
+}
+
+/** The engine's style rewrite: no tools, and the messages end in the model's own answer followed by one user nudge. */
+function isRewriteCall(inputs: Inputs): boolean {
+  const m = msgsOf(inputs);
+  const a = m[m.length - 2];
+  const u = m[m.length - 1];
+  return (
+    u?.role === 'user' &&
+    typeof u.content === 'string' &&
+    /^(أعد كتابة الرد|Rewrite the reply)/.test(u.content) &&
+    a?.role === 'assistant' &&
+    typeof a.content === 'string' &&
+    a.content.length > 0 &&
+    !(Array.isArray(a.tool_calls) && a.tool_calls.length) &&
+    (!Array.isArray(inputs.tools) || inputs.tools.length === 0)
+  );
 }
 
 const isGlm = (model: string): boolean => /glm/i.test(model);
@@ -556,17 +603,21 @@ export function guardAssistantAi(
     async run(model, inputs) {
       if (isStructuredCall(inputs)) return callModel(model, inputs);
       const locale = turnLocale ?? localeOf(inputs);
+      // The engine's register step re-asks with the good answer + a nudge and keeps the first answer when this call comes back empty: so an empty
+      // reply there stays empty (the sentence below would replace a good answer).
+      const fail = (...billed: unknown[]): unknown =>
+        isRewriteCall(inputs) ? failureReply(...billed) : fallbackReply(locale, inputs, ...billed);
       const first = await callModel(
         model,
         withLanguage(withLanguage(inputs, LANG_RULE[locale]), LANG_RULE.style)
       );
       // Nothing came back even after the retries: never an empty reply (the engine would show "the answer came back empty"): a plain sentence + the guide.
-      if (isEmptyReply(first).empty) return fallbackReply(locale, inputs, first);
+      if (isEmptyReply(first).empty) return fail(first);
       const text1 = answerText(first);
       if (text1 === null) return first;
       // The language and the slot are judged on what the model wrote; the markup is removed from what ships.
       const ship = async (raw: unknown, text: string): Promise<unknown> =>
-        withAnswerText(raw, await restrictScreens(plainAnswer(text), inputs, links));
+        withAnswerText(raw, await restrictScreens(hideRowIds(plainAnswer(text)), inputs, links));
       const wrongLang1 = isWrongLanguage(text1, locale);
       const emptySlot1 = !wrongLang1 && hasEmptySlot(text1);
       if (!wrongLang1 && !emptySlot1) return ship(first, text1);
@@ -574,7 +625,7 @@ export function guardAssistantAi(
       if (languageRetried) {
         // the turn's one regenerate is spent: an answer in the other language is a failure, never shipped
         languageLog({ model, share, attempt: 1, outcome: 'failed' });
-        return fallbackReply(locale, inputs, first);
+        return fail(first);
       }
       languageRetried = true;
       languageLog({ model, share, attempt: 1, outcome: 'regenerate' });
@@ -592,11 +643,11 @@ export function guardAssistantAi(
           LANG_RULE.style
         )
       );
-      if (isEmptyReply(second).empty) return fallbackReply(locale, inputs, first, second);
+      if (isEmptyReply(second).empty) return fail(first, second);
       const text2 = answerText(second);
       if (text2 !== null && (isWrongLanguage(text2, locale) || hasEmptySlot(text2))) {
         languageLog({ model, share: arabicShare(text2).share, attempt: 2, outcome: 'failed' });
-        return fallbackReply(locale, inputs, first, second);
+        return fail(first, second);
       }
       return addUsage(text2 === null ? second : await ship(second, text2), first);
     },

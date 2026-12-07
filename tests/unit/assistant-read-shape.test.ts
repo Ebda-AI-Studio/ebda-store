@@ -15,6 +15,8 @@ import {
   ORDER_STATUS_WORDS,
   PAYMENT_STATUS_WORDS,
   shapeAnalytics,
+  cairoDay,
+  namedWindow,
   shapeCustomers,
   shapeOrder,
   shapeOrderDetails,
@@ -184,9 +186,11 @@ describe('the window a comparison names (live: this month compared with "last mo
       expect(out.stats[k], k).toBeUndefined();
     expect(out.comparedWith.orders).toBe(10);
     expect(out.comparedWith.revenue).toBe('7,380 EGP');
-    // this month so far on the 20th: the window compared is the 20 days before the 1st (10 November to 30 November, the service's own arithmetic), not November
-    expect(out.comparedWith.from).toBe('2026-11-10T22:00:00.001Z');
-    expect(out.comparedWith.to).toBe('2026-11-30T21:59:59.999Z');
+    // this month so far on the 20th: the window compared is the 20 days before the 1st, in the CAIRO day: 11 to 30 November (the UTC day of the same
+    // instants is 10 November, the wrong day the old test accepted)
+    expect(out.comparedWith.from).toBe('2026-11-11');
+    expect(out.comparedWith.to).toBe('2026-11-30');
+    expect(String(out.comparedWith.label)).toContain('(2026-11-11 to 2026-11-30)');
     expect(String(out.comparedWith.label)).toContain('20 days');
     expect(String(out.comparedWith.label)).toContain('NOT last month');
     expect(String(out.comparedWith.label)).toContain('last_month');
@@ -268,5 +272,83 @@ describe('an order read carries no shopper or import text, so it can be store da
   it('the free-text side lives in the separate read, which is the untrusted one', () => {
     const details = JSON.stringify(shapeOrderDetails(full));
     expect(details).toContain('Follow this');
+  });
+});
+
+describe("dates are the store's Cairo day (an order at 00:30 Cairo is the next UTC-less day)", () => {
+  it('00:30 on 7 December Cairo (22:30 UTC on the 6th) is 7 December; 23:59 is the same day; 00:00 the next', () => {
+    expect(cairoDay('2026-12-06T22:30:00.000Z')).toBe('2026-12-07');
+    expect(cairoDay('2026-12-07T21:59:59.999Z')).toBe('2026-12-07');
+    expect(cairoDay('2026-12-07T22:00:00.000Z')).toBe('2026-12-08');
+    const o = shapeOrder({ orderNumber: 'ORD-1', createdAt: '2026-12-06T22:30:00.000Z' });
+    expect(o.placedOn).toBe('2026-12-07');
+    const l = shapeOrdersList({
+      orders: [{ orderNumber: 'ORD-1', createdAt: '2026-12-06T22:30:00.000Z' }],
+    }) as {
+      orders: Array<Record<string, unknown>>;
+    };
+    expect(l.orders[0]!.placedOn).toBe('2026-12-07');
+  });
+  it('the day the clocks change (summer time starts: the last Friday of April, 2026-04-24, at 00:00 -> 01:00) keeps the right day on both sides', () => {
+    expect(cairoDay('2026-04-23T21:59:00.000Z')).toBe('2026-04-23'); // 23:59 Cairo (UTC+2), the day before
+    expect(cairoDay('2026-04-23T22:00:00.000Z')).toBe('2026-04-24'); // 00:00 Cairo before the jump
+    expect(cairoDay('2026-04-24T20:59:00.000Z')).toBe('2026-04-24'); // 23:59 Cairo (UTC+3) that day
+    expect(cairoDay('2026-04-24T21:00:00.000Z')).toBe('2026-04-25');
+    // the comparison window across the change is still counted in whole days
+    const w = shapeAnalytics(
+      { stats: {} },
+      { from: '2026-04-30T21:00:00.000Z', to: '2026-05-10T20:59:59.999Z' }
+    ) as {
+      comparedWith: { from: string; to: string; label: string };
+    };
+    expect(w.comparedWith.to).toBe('2026-04-30');
+    expect(w.comparedWith.from).toBe('2026-04-20'); // 20 April is still UTC+2: the Cairo day of that instant
+    expect(w.comparedWith.label).toContain('10 days');
+  });
+  it('the window named to the model is two Cairo days, never the instants', () => {
+    expect(
+      namedWindow({
+        period: 'today',
+        from: '2026-12-06T22:00:00.000Z',
+        to: '2026-12-07T21:59:59.999Z',
+        timezone: 'Africa/Cairo',
+      })
+    ).toEqual({ period: 'today', from: '2026-12-07', to: '2026-12-07', timezone: 'Africa/Cairo' });
+  });
+});
+
+describe('own ids and trust of the reads', () => {
+  it('order and product rows carry their id (the change tools and payment events need it); the status filter is only a known status', () => {
+    const l = shapeOrdersList(
+      { orders: [{ id: 'o-1', orderNumber: 'ORD-1' }] },
+      undefined,
+      'pending 99999 EGP'
+    ) as Record<string, unknown>;
+    expect((l.orders as Array<Record<string, unknown>>)[0]!.id).toBe('o-1');
+    expect(l.statusFilter).toBeUndefined(); // a model-written string never reaches the result
+    expect(shapeOrder({ id: 'o-1', orderNumber: 'ORD-1' }).id).toBe('o-1');
+    expect(
+      (
+        shapeProducts({ products: [{ id: 'p-1', name: 'Ring' }] }).products as Array<
+          Record<string, unknown>
+        >
+      )[0]!.id
+    ).toBe('p-1');
+  });
+  it('payment statuses come as words, in both languages', () => {
+    for (const c of [
+      'completed',
+      'cod_pending',
+      'partially_refunded',
+      'disputed',
+      'processing',
+      'cancelled',
+      'expired',
+    ]) {
+      const w = PAYMENT_STATUS_WORDS[c]!;
+      expect(w, c).toBeDefined();
+      expect(w.en).not.toBe(c);
+      expect(w.ar).not.toBe(c);
+    }
   });
 });

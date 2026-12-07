@@ -355,7 +355,7 @@ describe('periods: the model never works out a date', () => {
     const range = h.analytics.mock.calls[0]![1] as { startDate: Date; endDate: Date };
     expect(range.startDate.toISOString()).toBe('2026-12-06T22:00:00.000Z');
     expect(range.endDate.toISOString()).toBe('2026-12-07T21:59:59.999Z');
-    expect(out.window).toMatchObject({ period: 'today', from: '2026-12-06T22:00:00.000Z' });
+    expect(out.window).toMatchObject({ period: 'today', from: '2026-12-07', to: '2026-12-07' }); // the Cairo day, not the UTC instants
     expect(out.stats.totalOrders).toBe(10);
   });
   it('list_orders(period: yesterday) filters the order list to the Cairo day', async () => {

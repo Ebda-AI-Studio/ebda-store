@@ -38,6 +38,13 @@ export const PAYMENT_STATUS_WORDS: Readonly<Record<string, Words>> = {
   pending: { ar: 'قيد الانتظار', en: 'Pending' },
   refunded: { ar: 'مُسترد', en: 'Refunded' },
   failed: { ar: 'فشل', en: 'Failed' },
+  completed: { ar: 'مدفوع', en: 'Paid' },
+  cod_pending: { ar: 'الدفع عند الاستلام', en: 'Cash on delivery' },
+  partially_refunded: { ar: 'مُسترد جزئيًا', en: 'Partly refunded' },
+  disputed: { ar: 'متنازع عليه', en: 'Disputed' },
+  processing: { ar: 'قيد المعالجة', en: 'Processing' },
+  cancelled: { ar: 'ملغى', en: 'Cancelled' },
+  expired: { ar: 'منتهي', en: 'Expired' },
 };
 
 const wordsOf = (table: Readonly<Record<string, Words>>, code: unknown): Words | undefined =>
@@ -50,10 +57,39 @@ type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === 'object' ? (v as Rec) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const CAIRO_DAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Cairo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+/** The store's calendar day (Africa/Cairo, with its summer time) of an instant, as YYYY-MM-DD. A UTC slice is the wrong day for 00:00-03:00 in Cairo. */
+// pq-allow(unused-export): asserted by tests/unit/assistant-read-shape.test.ts
+export function cairoDay(v: Date | string): string {
+  return CAIRO_DAY.format(typeof v === 'string' ? new Date(v) : v);
+}
 const day = (v: unknown): string | null => {
+  if (v instanceof Date) return cairoDay(v);
   if (typeof v !== 'string') return null;
-  return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : v;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v; // already a calendar day
+  const t = new Date(v);
+  return Number.isNaN(t.getTime()) ? v : cairoDay(t);
 };
+
+/** The window a read names to the model: the period and its first and last Cairo day (the instants stay on the server). */
+export function namedWindow(w: {
+  period: string;
+  from: string | null;
+  to: string | null;
+  timezone: string;
+}): Rec {
+  return {
+    period: w.period,
+    from: w.from ? cairoDay(w.from) : null,
+    to: w.to ? cairoDay(w.to) : null,
+    timezone: w.timezone,
+  };
+}
 
 /** The exact number of rows a read matched: the list's own total (`pagination.total` / `meta.total`), else null (never the length of a page). */
 // pq-allow(unused-export): asserted by tests/unit/assistant-read-shape.test.ts
@@ -66,6 +102,7 @@ const orderRow = (o: unknown): Rec => {
   const r = rec(o);
   const d = rec(r.delivery);
   return {
+    id: r.id,
     orderNumber: r.orderNumber,
     status: statusWords(ORDER_STATUS_WORDS, r.status),
     paymentStatus: statusWords(PAYMENT_STATUS_WORDS, r.paymentStatus),
@@ -87,7 +124,9 @@ export function shapeOrdersList(result: unknown, window?: unknown, statusFilter?
   const total = totalOf(result);
   return {
     ...(window ? { window } : {}),
-    ...(typeof statusFilter === 'string' && statusFilter ? { statusFilter } : {}),
+    ...(typeof statusFilter === 'string' && Object.hasOwn(ORDER_STATUS_WORDS, statusFilter)
+      ? { statusFilter }
+      : {}),
     orderCount: total ?? rows.length,
     countIsExact: total !== null,
     shown: rows.length,
@@ -106,6 +145,7 @@ export function shapeOrder(result: unknown): Rec {
   const items = arr(r.items);
   const delivery = rec(r.delivery);
   return {
+    id: r.id,
     orderNumber: r.orderNumber,
     status: statusWords(ORDER_STATUS_WORDS, r.status),
     paymentStatus: statusWords(PAYMENT_STATUS_WORDS, r.paymentStatus),
@@ -200,10 +240,10 @@ export function shapeAnalytics(
   let cTo: string | null = null;
   if (Number.isFinite(from) && Number.isFinite(to)) {
     const len = to - from;
-    cFrom = new Date(from - len).toISOString();
-    cTo = new Date(from - 1).toISOString();
-    const days = Math.max(1, Math.round((len + 1) / DAY_MS));
-    label = `the ${days} day${days === 1 ? '' : 's'} right before this window (${cFrom.slice(0, 10)} to ${cTo.slice(0, 10)}). It is NOT last month and NOT the same period a month ago: for last month call this read again with period "last_month"`;
+    cFrom = cairoDay(new Date(from - len));
+    cTo = cairoDay(new Date(from - 1));
+    const days = Math.max(1, Math.round((len + 1) / DAY_MS)); // a DST change makes one day 23 or 25 hours: rounding keeps the count
+    label = `the ${days} day${days === 1 ? '' : 's'} right before this window (${cFrom} to ${cTo}). It is NOT last month and NOT the same period a month ago: for last month call this read again with period "last_month"`;
   }
   return {
     ...(r.currency ? { currency: r.currency } : {}),
@@ -238,6 +278,7 @@ export function shapeProducts(result: unknown): Rec {
   const rows = arr(r.products).map(p => {
     const x = rec(p);
     return {
+      id: x.id,
       name: x.name,
       nameAr: x.nameAr ?? null,
       price: x.price,
