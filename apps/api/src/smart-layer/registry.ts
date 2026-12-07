@@ -1,6 +1,11 @@
-/** The capability registry as the engine reads it. `registry.generated.json` is a git-ignored BUILD OUTPUT of `apps/api/scripts/build-help-corpus.mjs` (through the engine's own `toRegistryView`), generated before every build, deploy, test and typecheck (docs/plans/2026-11-24-help-corpus-build-time.md); `npm run gen:assistant-assets` writes it by hand. */
+/**
+ * The capability registry as the engine reads it. It ships as its own Worker module (apps/api/src/cf/modules/assistant-registry.mjs, a git-ignored BUILD OUTPUT of
+ * `apps/api/scripts/build-help-corpus.mjs` through the engine's own `toRegistryView`, generated before every build, deploy, test and typecheck: docs/plans/2026-11-24-help-corpus-build-time.md;
+ * `npm run gen:assistant-assets` writes it by hand), so its 97 KB is not part of worker.js (design note docs/design/api-bundle-registry-lazy-module.md).
+ * `loadStoreRegistry()` loads it on first use and caches it per isolate; a variable specifier is left alone by the bundler: on the Worker it resolves to the uploaded module (named
+ * relative to src/), in Node to the file next to the sources. A module that fails to load or is empty rejects with a clear error: it is never an empty tool list.
+ */
 import type { RegistryCap, RegistryView } from '@ebda/shared/smart-layer';
-import generated from './registry.generated.json';
 
 type StoredCap = Omit<RegistryCap, 'uiLabels'>;
 
@@ -17,5 +22,51 @@ function viewOf(stored: readonly StoredCap[]): RegistryView {
 }
 
 let cached: RegistryView | undefined;
-export const storeRegistry = (): RegistryView =>
-  (cached ??= viewOf(generated as unknown as StoredCap[]));
+let loading: Promise<RegistryView> | undefined;
+
+type Importer = (spec: string) => Promise<unknown>;
+const nativeImport: Importer = spec => import(/* @vite-ignore */ spec);
+
+/** Reads the module through `importer` and checks it: a failed import or an empty/malformed list is an Error with the specifier, never an empty registry. */
+// pq-allow(unused-export): imported by tests/unit/assistant-registry-load.test.ts (failed-load cases)
+export async function readRegistryModule(
+  spec: string,
+  importer: Importer = nativeImport
+): Promise<RegistryView> {
+  let stored: unknown;
+  try {
+    stored = ((await importer(spec)) as { default: unknown }).default;
+  } catch (err) {
+    throw new Error(
+      `assistant registry module failed to load (${spec}): ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  if (!Array.isArray(stored) || stored.length === 0)
+    throw new Error(`assistant registry module is empty or malformed (${spec})`);
+  return viewOf(stored as StoredCap[]);
+}
+
+export function loadStoreRegistry(): Promise<RegistryView> {
+  if (cached) return Promise.resolve(cached);
+  const nav = (globalThis as { navigator?: { userAgent?: string } }).navigator;
+  const spec =
+    nav?.userAgent === 'Cloudflare-Workers'
+      ? './cf/modules/assistant-registry.mjs'
+      : '../cf/modules/assistant-registry.mjs';
+  loading ??= readRegistryModule(spec)
+    .then(view => (cached = view))
+    .catch(err => {
+      loading = undefined; // a failed load is retried, not cached
+      throw err;
+    });
+  return loading;
+}
+
+/** Sync read for the adapter: the route awaits `loadStoreRegistry()` first. Throws (never returns an empty registry) when it has not been loaded. */
+export const storeRegistry = (): RegistryView => {
+  if (!cached)
+    throw new Error(
+      'assistant registry not loaded: await loadStoreRegistry() before storeAdapter()'
+    );
+  return cached;
+};
