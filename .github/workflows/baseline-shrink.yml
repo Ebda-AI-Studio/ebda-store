@@ -41,6 +41,14 @@ jobs:
         with:
           node-version: '24'
       - uses: ./.github/actions/npm-ci
+      # The vitest steps below import apps/api, which imports the BUILT @ebda/database (and @ebda/shared). Without these three the job failed
+      # at "Failed to resolve entry for package @ebda/database" every night from 2026-12-01 (same three steps as the unit job in ci.yml).
+      - name: Generate Prisma Client
+        run: npm run db:generate
+      - name: Build database package
+        run: npm run build -w packages/database
+      - name: Build shared package
+        run: npm run build -w packages/shared
       - name: Slop baseline (--update refuses to add an id)
         run: node .github/pr-quality/slop-guard.mjs --update
       - name: Capability baselines

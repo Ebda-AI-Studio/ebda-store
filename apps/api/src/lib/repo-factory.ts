@@ -1100,6 +1100,11 @@ export interface MoneyClient {
     windows: Array<{ fromMs: number; toMs: number }>;
     paidOnly?: boolean;
   }): Promise<Array<{ revenue: number; orders: number }>>;
+  /** Units sold per product / variant in each window, grouped in the store's database; the `limit` best sellers, full series each. */
+  analyticsProductDays(a: {
+    windows: Array<{ fromMs: number; toMs: number }>;
+    limit: number;
+  }): Promise<Array<{ productId: string; variantId: string | null; units: number[] }>>;
   analyticsSales(a: {
     startMs: number;
     endMs: number;
@@ -1858,6 +1863,7 @@ export function makeMoneyClient(
     analyticsNetRevenue: a => call('analyticsNetRevenue', a),
     analyticsRefundQuote: a => call('analyticsRefundQuote', a),
     analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),
+    analyticsProductDays: a => call('analyticsProductDays', a),
     analyticsSales: a => call('analyticsSales', a),
     analyticsItems: a => call('analyticsItems', a),
     analyticsOrdersBy: a => call('analyticsOrdersBy', a),
