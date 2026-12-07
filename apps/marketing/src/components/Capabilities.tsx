@@ -60,17 +60,14 @@ export function CapabilityGrid({
   );
 }
 
-/** Home closing line before pricing: no capability list (each capability lives in one section), a link to every feature. */
+/** Home: no capability list (each capability lives in one section), one link to every feature. */
 export function HomeCapabilities({ locale }: { locale: Locale }) {
   const p = FEATURES_PAGE[locale];
   return (
-    <>
-      <p className="lead">{p.homeLead}</p>
-      <p className="cap-more">
-        <PageLink href={pagePath(locale, 'features')} className="btn btn-ghost">
-          {p.homeAll}
-        </PageLink>
-      </p>
-    </>
+    <p className="cap-more">
+      <PageLink href={pagePath(locale, 'features')} className="btn btn-ghost">
+        {p.homeAll}
+      </PageLink>
+    </p>
   );
 }

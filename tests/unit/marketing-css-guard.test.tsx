@@ -22,8 +22,14 @@ describe('marketing: rendered classes keep their CSS', () => {
     it(`/store ${locale}: 3D viewer section exists and is styled; no provider rail`, () => {
       const html = renderToStaticMarkup(<Home locale={locale} />);
       expect(html).not.toContain('class="rails"'); // the old `.rails` provider rail stays gone; the payment and shipping strap is `.hero-strip` (MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07)
+      // the home shows 3D as one compact item that links to the live viewer on /features (the tidy pass); the viewer itself is styled there
       expect(html).toContain('id="model3d"');
-      expect(html).toContain('m3d-wrap');
+      expect(html).toContain('model3d-compact');
+      expect(html).toMatch(/\/features\/?#model3d/);
+      expect(html).not.toContain('m3d-wrap');
+      expect(hasRule('model3d-compact')).toBe(true);
+      const features = renderToStaticMarkup(<FeaturesPage locale={locale} />);
+      expect(features).toContain('m3d-wrap');
       for (const c of ['m3d-wrap']) expect(hasRule(c), `.${c}`).toBe(true);
     });
     it(`/features ${locale}: the "and more" list exists and is styled`, () => {

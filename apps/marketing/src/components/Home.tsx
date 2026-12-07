@@ -8,6 +8,7 @@ import { homeJsonLd } from '../lib/seo';
 import {
   FIRST_MERCHANT,
   LOGIN_URL,
+  pagePath,
   SECTION_ORDER,
   SIGNUP_URL,
   type Locale,
@@ -19,7 +20,7 @@ import { JsonLd } from './JsonLd';
 import { Reveal, ScrollFx, StoryScroll } from './Motion';
 import { StickyCta } from './StickyCta';
 import { LooksShowcase } from './LooksShowcase';
-import { Product3D } from './Product3D';
+import { PageLink } from './PageLink';
 import { BillingToggle } from './BillingToggle';
 import { Phone } from './Devices';
 import { STORY_FRAMES } from '../lib/story-frames';
@@ -105,14 +106,6 @@ export function Home({ locale }: { locale: Locale }) {
     features: () => (
       <Section id="features" title={c.features.title}>
         <FeatureVisuals copy={c.features.hero} locale={locale} />
-        <ul className="feature-list">
-          {c.features.items.map((f, i) => (
-            <li key={f.t} data-rv style={{ '--i': i % 3 } as React.CSSProperties}>
-              <h3>{f.t}</h3>
-              <p>{f.d}</p>
-            </li>
-          ))}
-        </ul>
         <HomeCapabilities locale={locale} />
       </Section>
     ),
@@ -123,9 +116,13 @@ export function Home({ locale }: { locale: Locale }) {
       />
     ),
     model3d: () => (
-      <Section id="model3d" title={c.model3d.title} className="model3d">
+      <Section id="model3d" title={c.model3d.title} className="model3d model3d-compact">
         <p className="lead">{c.model3d.lead}</p>
-        <Product3D copy={c.model3d} locale={locale} />
+        <p className="cap-more">
+          <PageLink href={`${pagePath(locale, 'features')}/#model3d`} className="btn btn-ghost">
+            {c.model3d.more}
+          </PageLink>
+        </p>
       </Section>
     ),
     pricing: () => (

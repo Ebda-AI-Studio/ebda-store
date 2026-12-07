@@ -234,7 +234,6 @@ describe('marketing hero and structure', () => {
         expect(s).toContain(`href="https://storedemo.ebda.app/?look=qamar.${l}"`);
       expect(s).toContain('id="demo"');
     }
-    expect(en).toContain('Every template ships in Arabic and English');
     // the looks fetch is extensionless: Workers Static Assets 307-redirect /looks/x.html to /looks/x
     const showcase = readFileSync(
       path.resolve(__dirname, '../../apps/marketing/src/components/LooksShowcase.tsx'),
@@ -483,14 +482,14 @@ describe('marketing honesty', () => {
         expect(p.limits.supportTier).toBe('priority');
     }
   });
-  it('features: two hands-on hero features each with a visual, then a compact list of the rest', () => {
+  it('features: two hands-on hero features each with a visual, then one link to the rest', () => {
     for (const html of [ar, en]) {
       const f = html.match(/<section id="features".*?<\/section>/s)![0];
       expect(f.match(/class="fx-card"/g)).toHaveLength(2);
       for (const k of ['editor', 'orders']) expect(f).toContain(`data-feature="${k}"`);
       expect(f).not.toContain('data-feature="ai"');
       expect(f.match(/class="fx-visual[^"]*" role="img" aria-label="[^"]+"/g)).toHaveLength(2);
-      expect(f.match(/<ul class="feature-list">.*?<\/ul>/s)![0].match(/<li[ >]/g)).toHaveLength(3);
+      expect(f).not.toContain('feature-list'); // the tidy pass: two visuals and one link, the rest lives on /features
       expect(f).not.toMatch(/<svg[^>]*class="[^"]*illustration/);
     }
   });

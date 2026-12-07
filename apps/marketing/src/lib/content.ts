@@ -62,6 +62,8 @@ export interface Model3dCopy {
   load: string;
   qr: { title: string; hint: string; alt: string };
   footnote: string;
+  /** The home shows 3D as one compact item; this links to the live viewer on /features. */
+  more: string;
   verticals: Record<'qamar' | 'lamma' | 'jasmine' | 'dahab', Model3dVertical>;
 }
 
@@ -363,6 +365,7 @@ export const COPY: Record<Locale, Copy> = {
         alt: 'كود QR بيفتح موديل {name} على موبايلك',
       },
       footnote: 'متاح في كل الباقات.',
+      more: 'جرّب الموديل بنفسك',
       verticals: {
         qamar: {
           name: 'قمر',
@@ -428,7 +431,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     looks: {
       title: 'اختار قالب، وبعدين اختار شكله.',
-      lead: '5 قوالب، وكل قالب بـ3 أشكال. لفّ جوه أي موبايل واضغط على الفلاتر زي ما عميلك هيعمل. وبعد ما تختار، المحرر بيغيّر لك أي حاجة.',
+      lead: '5 قوالب، وكل قالب بـ3 أشكال. لفّ جوه أي موبايل واضغط زي ما عميلك هيعمل.',
       tablistLabel: 'القوالب',
       badge: 'صور توضيحية',
       switchLabel: 'الشكل',
@@ -583,20 +586,12 @@ export const COPY: Record<Locale, Copy> = {
       title: 'أسئلة بتتسأل كتير',
       items: [
         {
-          q: 'محتاج دومين؟',
-          a: 'لأ. متجرك بيبقى على <اسمك>.ebda.app، ولو عندك دومين تقدر تربطه.',
-        },
-        {
           q: 'محتاج أعرف برمجة؟',
           a: 'خالص. لو بتعرف تنزّل بوست، هتعرف تعمل متجرك.',
         },
         {
           q: 'عملائي يقدروا يدفعوا أونلاين؟',
           a: 'أيوه. الدفع عند الاستلام وإنستاباي شغالين من أول يوم. والكارت والمحفظة بيشتغلوا لما تربط حسابك إنت في Paymob أو Kashier أو FawryPay، والحساب ده بيتفتح باسمك وبموافقتهم.',
-        },
-        {
-          q: 'الشحن بيشتغل إزاي؟',
-          a: 'اربط بوسطة أو ShipBlu أو مايلرز أو أرامكس من لوحة التحكم، أو وصّل بنفسك.',
         },
         {
           q: 'فيه عمولة على الطلبات؟',
@@ -689,7 +684,7 @@ export const COPY: Record<Locale, Copy> = {
       label: 'واتساب',
       aria: 'كلّمنا على واتساب',
       faq: 'لسه عندك سؤال؟ كلّمنا على واتساب وهنرد عليك:',
-      close: 'محتاج تسأل قبل ما تبدأ؟ كلّمنا على واتساب:',
+      close: 'تجهيز متجرك ونقل منتجاتك ببلاش. كلّمنا على واتساب ونظبطها معاك:',
     },
     contact: {
       title: 'تواصل معنا',
@@ -780,6 +775,7 @@ export const COPY: Record<Locale, Copy> = {
         alt: 'QR code that opens the {name} model on your phone',
       },
       footnote: 'Included on every plan.',
+      more: 'Try the viewer',
       verticals: {
         qamar: {
           name: 'Qamar',
@@ -849,7 +845,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     looks: {
       title: 'Pick a template, then pick its look.',
-      lead: '5 templates, 3 looks each. Scroll inside any phone and tap the filters the way your customers will. Once you choose, the editor changes anything.',
+      lead: '5 templates, 3 looks each. Scroll and tap inside a phone the way your customers will.',
       tablistLabel: 'Templates',
       badge: 'Illustrative',
       switchLabel: 'Look',
@@ -1008,20 +1004,12 @@ export const COPY: Record<Locale, Copy> = {
       title: 'Common questions',
       items: [
         {
-          q: 'Do I need a domain?',
-          a: 'No. Your store lives at <you>.ebda.app, and you can connect your own domain.',
-        },
-        {
           q: 'Do I need to code?',
           a: 'Not at all. If you can post on Instagram, you can build your store.',
         },
         {
           q: 'Can customers pay online?',
           a: 'Yes. Cash on delivery and InstaPay work from day one. Card and wallet payments work once you connect your own Paymob, Kashier or FawryPay account, opened in your name and approved by them.',
-        },
-        {
-          q: 'How does shipping work?',
-          a: 'Connect Bosta, ShipBlu, Mylerz or Aramex from your dashboard, or deliver yourself.',
         },
         {
           q: 'Is there a commission on orders?',
@@ -1120,7 +1108,7 @@ export const COPY: Record<Locale, Copy> = {
       label: 'WhatsApp',
       aria: 'Chat with us on WhatsApp',
       faq: 'Still have a question? Message us on WhatsApp:',
-      close: 'Want to ask something first? Message us on WhatsApp:',
+      close: 'Setting up your store and moving your products is free. Message us on WhatsApp:',
     },
     contact: {
       title: 'Contact us',
