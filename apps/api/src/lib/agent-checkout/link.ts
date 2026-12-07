@@ -25,13 +25,13 @@ import {
   type AgentLinkLine,
 } from './token';
 
-export interface LinkRequestLine {
+interface LinkRequestLine {
   productId: string;
   variantId?: string;
   quantity: number;
 }
 
-export interface LinkPreviewLine {
+interface LinkPreviewLine {
   productId: string;
   variantId?: string;
   title: string;
@@ -44,8 +44,9 @@ export interface LinkPreviewLine {
 }
 
 /** Calls per caller per hour and per store per hour. Redis down = the account-wide `publicLimiter` is the only backstop. */
+// pq-allow(unused-export): test seam, the workerd test reads the cap
 export const LINK_CALLER_HOURLY_CAP = 20;
-export const LINK_STORE_HOURLY_CAP = 300;
+const LINK_STORE_HOURLY_CAP = 300;
 
 export async function takeAgentLinkQuota(storeId: string, caller: string): Promise<void> {
   let perCaller = 0;
@@ -100,15 +101,15 @@ async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<
       })
     : [];
   const pById = new Map(
-    products.filter((p: any) => p.audience !== 'wholesale_only').map((p: any) => [p.id, p])
+    products.filter(p => p.audience !== 'wholesale_only').map(p => [p.id, p] as const)
   );
-  const vById = new Map(variants.map((v: any) => [v.id, v]));
+  const vById = new Map(variants.map(v => [v.id, v] as const));
   const bad: string[] = [];
   const lines: AgentLinkLine[] = [];
   const preview: LinkPreviewLine[] = [];
   for (const it of items) {
-    const p: any = pById.get(it.productId);
-    const v: any = it.variantId ? vById.get(it.variantId) : undefined;
+    const p = pById.get(it.productId);
+    const v = it.variantId ? vById.get(it.variantId) : undefined;
     const needsVariant = p && p._count.variants > 0;
     if (!p || (it.variantId && (!v || v.productId !== p.id)) || (needsVariant && !it.variantId)) {
       bad.push(it.productId);
@@ -130,7 +131,7 @@ async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<
   return bad.length ? { ok: false, bad } : { ok: true, lines, preview };
 }
 
-export type MintResult =
+type MintResult =
   | { ok: true; token: string; preview: LinkPreviewLine[]; subtotal: number }
   | { ok: false; bad: string[] };
 
@@ -158,7 +159,7 @@ export async function mintAgentCheckoutLink(
   };
 }
 
-export type AgentRedeemResult =
+type AgentRedeemResult =
   | { redeemed: true; added: number; unavailable: number }
   | { redeemed: false; reason: 'invalid' };
 
@@ -200,7 +201,7 @@ export async function redeemAgentCheckout(
             where: { cartId: mine.id },
             select: { productId: true, variantId: true },
           })
-        ).map((i: any) => `${i.productId}:${i.variantId ?? ''}`)
+        ).map(i => `${i.productId}:${i.variantId ?? ''}`)
       : []
   );
   const missing = lines

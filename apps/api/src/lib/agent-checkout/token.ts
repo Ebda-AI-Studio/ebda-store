@@ -8,6 +8,7 @@ import { derivedSecret } from '../derived-secret';
  * link token cannot be replayed here and the other way round. Stateless: no row is created, nothing is held in stock.
  *   token = base64url(JSON payload) . base64url(HMAC-SHA256)
  */
+// pq-allow(unused-export): test seam, the unit test reads the lifetime
 export const AGENT_LINK_TTL_MS = 6 * 60 * 60 * 1000;
 export const AGENT_LINK_MAX_LINES = 20;
 export const AGENT_LINK_MAX_QTY = 99;
