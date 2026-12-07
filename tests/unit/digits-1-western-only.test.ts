@@ -33,7 +33,11 @@ const isTest = (f: string) => /\.test\.|\/__tests__\/|\/test\/|\.spec\./.test(f)
 // the vendored pdf-lib build (Ruling BUNDLE-BUDGET-7) is third-party minified code, not first-party source
 const SOURCE = ALL.filter(
   f =>
-    /\.(ts|tsx|mjs|js)$/.test(f) && !isTest(f) && !f.endsWith('apps/api/src/cf/modules/pdf-lib.mjs')
+    /\.(ts|tsx|mjs|js)$/.test(f) &&
+    !isTest(f) &&
+    !f.endsWith('apps/api/src/cf/modules/pdf-lib.mjs') &&
+    // generated from capabilities/*.capability.json (scanned at their source); it was registry.generated.json, skipped as generated
+    !f.endsWith('apps/api/src/cf/modules/assistant-registry.mjs')
 );
 // foundation/vectors = vendored cross-product test vectors that deliberately contain Arabic-Indic input
 const COPY = ALL.filter(

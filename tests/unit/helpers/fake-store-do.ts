@@ -40,6 +40,19 @@ export function matches(row: Row, where: Where = {}): boolean {
     )
       return matches(row, f as Where);
     if (f === undefined) return true;
+    // a relation filter (none / some / every / is / isNot) on a field this stand-in holds no related rows for: the relation is
+    // EMPTY, so `none` / `every` / `is: null` hold and `some` / `is: {..}` / `isNot: null` do not. The real filters run on workerd.
+    if (
+      !(k in row) &&
+      f !== null &&
+      typeof f === 'object' &&
+      !(f instanceof Date) &&
+      Object.keys(f).length > 0 &&
+      Object.keys(f).every(x => ['none', 'some', 'every', 'is', 'isNot'].includes(x))
+    ) {
+      const o = f as Record<string, unknown>;
+      return !('some' in o) && !('isNot' in o && o.isNot === null) && !('is' in o && o.is !== null);
+    }
     return cmp(row[k], f);
   });
 }
@@ -74,7 +87,19 @@ export class FakeStoreDo {
     return Object.fromEntries(
       Object.entries(select)
         .filter(([, v]) => v)
-        .map(([k]) => [k, r[k]])
+        .map(([k, v]) => {
+          // a nested relation select on a field this stand-in holds no related rows for: an empty list, zero counts
+          if (r[k] === undefined && typeof v === 'object') {
+            const inner = (v as { select?: Record<string, unknown> }).select;
+            return [
+              k,
+              k === '_count' && inner
+                ? Object.fromEntries(Object.keys(inner).map(c => [c, 0]))
+                : [],
+            ];
+          }
+          return [k, r[k]];
+        })
     );
   }
 
