@@ -1671,7 +1671,10 @@ html[lang='ar'] .price {
   margin-top: auto;
 }
 .plan-annual {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
   padding-block: var(--space-2);
   margin-top: var(--space-2);
   text-align: center;

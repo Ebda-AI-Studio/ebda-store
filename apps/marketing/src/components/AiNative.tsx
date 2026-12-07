@@ -103,11 +103,11 @@ export function AiNative({ locale, helpUrl }: { locale: Locale; helpUrl: string 
         </h2>
         <p className="lead">{c.lead}</p>
         <div className="ai-consoles">
-          <figure className="ai-console" data-ai-area="ai" role="img" aria-label={c.write.label}>
-            <figcaption className="ai-bar">
+          <div className="ai-console" data-ai-area="ai" role="img" aria-label={c.write.label}>
+            <div className="ai-bar">
               <span>{c.write.bar}</span>
               <span className="ai-ex">{c.note}</span>
-            </figcaption>
+            </div>
             <div className="ai-row" aria-hidden="true">
               <img
                 src="/looks/img/da__ring.webp"
@@ -133,12 +133,12 @@ export function AiNative({ locale, helpUrl }: { locale: Locale; helpUrl: string 
             <p className="ai-status" aria-hidden="true">
               {c.write.status}
             </p>
-          </figure>
-          <figure className="ai-console" data-ai-area="agent" role="img" aria-label={c.agent.label}>
-            <figcaption className="ai-bar">
+          </div>
+          <div className="ai-console" data-ai-area="agent" role="img" aria-label={c.agent.label}>
+            <div className="ai-bar">
               <span>{c.agent.bar}</span>
               <span className="ai-ex">{c.note}</span>
-            </figcaption>
+            </div>
             {c.agent.steps.map((st, n) => (
               <div className="ai-step" key={st.ask} aria-hidden="true">
                 <p className="ai-ask">
@@ -155,7 +155,7 @@ export function AiNative({ locale, helpUrl }: { locale: Locale; helpUrl: string 
                 </ol>
               </div>
             ))}
-          </figure>
+          </div>
         </div>
         <p className="ai-foot">
           {c.foot}{' '}
