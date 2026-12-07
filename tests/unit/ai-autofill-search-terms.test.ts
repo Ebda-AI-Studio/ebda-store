@@ -243,6 +243,49 @@ describe('fillProductFields — searchTerms', () => {
     expect((data.aiFieldSources as Record<string, string>).searchTerms).toBeUndefined();
   });
 
+  it("blank words stamped 'ai' are still a gap: the sweep refills them (a stamp with no value is not a fill)", async () => {
+    // Before: provenance 'ai' with a null value was neither empty nor 'source changed', so no run ever refilled it.
+    productRow = {
+      ...baseProduct,
+      searchTerms: null,
+      aiFieldSources: { ...humanSources, searchTerms: 'ai' },
+    };
+    await fillProductFields('s1', 'p1', { op: 'sweep' });
+    expect(generateProductSearchTerms).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ searchTerms: 'جزمه, gazma, shoes' }),
+      })
+    );
+  });
+
+  it("blank words the merchant owns ('human', a clear is an edit) are never refilled", async () => {
+    productRow = {
+      ...baseProduct,
+      searchTerms: null,
+      aiFieldSources: { ...humanSources, searchTerms: 'human' },
+    };
+    await fillProductFields('s1', 'p1', { op: 'sweep' });
+    expect(generateProductSearchTerms).not.toHaveBeenCalled();
+  });
+
+  it('a failing translate does not skip the search words of the same run (audit 2026-12-07: words missing)', async () => {
+    // Before: translate threw, the one try/catch around every step ended the run, and the words step was never reached.
+    translate.mockRejectedValue(new Error('translate provider down'));
+    productRow = {
+      ...baseProduct,
+      name: '',
+      searchTerms: null,
+      aiFieldSources: { ...humanSources, name: undefined },
+    };
+    await fillProductFields('s1', 'p1', { op: 'create' });
+    expect(generateProductSearchTerms).toHaveBeenCalledTimes(1);
+    const data = (updateSpy.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0]
+      .data;
+    expect(data.searchTerms).toBe('جزمه, gazma, shoes');
+    expect(data).not.toHaveProperty('name');
+  });
+
   it('M8: on a product with no category, the words use the categories picked in the same run', async () => {
     productRow = {
       ...baseProduct,
