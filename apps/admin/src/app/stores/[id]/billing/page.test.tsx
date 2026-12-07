@@ -575,6 +575,39 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(link.getAttribute('href')).toBe('#instapay-upload');
   });
 
+  it('card billing off with a saved card: no "Switch to" button (the API would refuse it); on, it is offered', async () => {
+    const withCard = (cardBilling: boolean) =>
+      billing({
+        subscription: { ...trialing, status: 'active' },
+        availablePlans: [
+          {
+            code: 'growth',
+            nameEn: 'Growth',
+            nameAr: 'النمو',
+            priceMonthlyMinor: 49900,
+            priceYearlyMinor: 499000,
+            limits,
+          },
+        ],
+        plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
+        billing: billingFixture({
+          cardBilling,
+          hasPaymentMethod: true,
+          trialCardMode: 'card_on_file',
+          pendingPlanCode: null,
+        }),
+      });
+    mockApi(withCard(true));
+    const on = render(<StoreBillingPage />);
+    expect(await screen.findByRole('button', { name: 'switchTo' })).toBeTruthy();
+    on.unmount();
+    cleanup();
+    mockApi(withCard(false));
+    render(<StoreBillingPage />);
+    await screen.findByText('subscribeBodyInstapay');
+    expect(screen.queryByRole('button', { name: 'switchTo' })).toBeNull();
+  });
+
   it('InstaPay merchant: plan buttons and cancel are offered (not only for card holders)', async () => {
     mockApi(
       billing({

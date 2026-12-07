@@ -173,6 +173,8 @@ describe('cancel and credit notes', () => {
     const r = rig();
     const id = r.order({ trn: '123456789', paid: true });
     r.issue(id);
+    // the reversal always runs after the order's own status flip (cancelOrder / refundOrder): a cancelled order
+    r.raw.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").run(id);
     for (let i = 0; i < 2; i++)
       r.db.transactionSync(() =>
         settleFiscalOnReversal(r.db, { storeId: 's1', orderId: id, now: 3_000 })
@@ -291,6 +293,25 @@ describe('COD-RECEIPT-ATOMIC-1: the cash flip and the receipt are one unit, and 
     (r.raw.prepare('SELECT payment_status p FROM orders WHERE id = ?').get(id) as any).p;
   const collect = (r: ReturnType<typeof rig>, ids: string[]) =>
     r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: ids }));
+
+  it('an older cancelled COD row never takes the flip: the live cod_pending row is the one completed', () => {
+    const r = rig();
+    const o = r.order();
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at) VALUES ('dead', ?, 'cod', 'cod', 'cancelled', 1140, 'EGP', 1, 1)`
+      )
+      .run(o);
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at) VALUES ('live', ?, 'cod', 'cod', 'cod_pending', 1140, 'EGP', 2, 2)`
+      )
+      .run(o);
+    expect(collect(r, [o]).updated.map(u => u.paymentId)).toEqual(['live']);
+    const st = (id: string) =>
+      (r.raw.prepare('SELECT status s FROM payments WHERE id = ?').get(id) as any).s;
+    expect([st('dead'), st('live')]).toEqual(['cancelled', 'completed']);
+  });
 
   it('a COD order that cannot balance is refused at PLACEMENT, so it never reaches collection', () => {
     const r = rig();

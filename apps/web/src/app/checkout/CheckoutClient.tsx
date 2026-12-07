@@ -2180,6 +2180,12 @@ export default function CheckoutClient() {
             router.push(storeUrl(`/checkout/success?orderId=${createdOrderId}`));
           }
           break;
+        case 'ORDER_NOT_PAYABLE':
+          friendly = t(
+            'This order was cancelled or refunded, so it cannot be paid. Please place a new order.',
+            'الطلب ده اتلغى أو فلوسه رجعت، فمش هينفع يتدفع. اعمل طلب جديد.'
+          );
+          break;
         case 'TIMEOUT':
           friendly = t(
             'The server took too long to respond. Please try again.',
