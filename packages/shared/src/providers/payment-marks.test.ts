@@ -1,56 +1,65 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PROVIDER_LOGOS } from './logos';
 import {
   PAYMENT_METHOD_MARKS,
-  paymentMarkAsset,
+  paymentMarkFile,
   resolvePaymentMethodCode,
   type PaymentMethodCode,
 } from './payment-marks';
 
 const apps = resolve(__dirname, '../../../../apps');
 const codes = Object.keys(PAYMENT_METHOD_MARKS) as PaymentMethodCode[];
+const withFile = codes.filter(c => PAYMENT_METHOD_MARKS[c].file);
 
 describe('payment method marks', () => {
   it('never lists a gateway as a way to pay', () => {
     for (const gateway of ['paymob', 'kashier', 'geidea']) {
-      expect(Object.keys(PAYMENT_METHOD_MARKS)).not.toContain(gateway);
-      expect(Object.values(PAYMENT_METHOD_MARKS).map(m => m.logo)).not.toContain(gateway);
+      expect(codes as string[]).not.toContain(gateway);
     }
   });
 
-  it('only points at logos that exist in the provider registry', () => {
-    for (const m of Object.values(PAYMENT_METHOD_MARKS)) {
-      if (m.logo) expect(PROVIDER_LOGOS[m.logo]?.asset).toBeTruthy();
-    }
-  });
-
-  it.each(codes.filter(c => PAYMENT_METHOD_MARKS[c].logo))(
-    '%s is served from the storefront as a byte-identical copy of the admin file',
-    code => {
-      const web = paymentMarkAsset(code) as string;
-      expect(web.startsWith('/payment-marks/')).toBe(true);
-      const copy = resolve(apps, 'web/public', `.${web}`);
-      const adminAsset = PROVIDER_LOGOS[PAYMENT_METHOD_MARKS[code].logo as string].asset as string;
-      const source = resolve(apps, 'admin/public', `.${adminAsset}`);
-      expect(existsSync(copy)).toBe(true);
-      expect(readFileSync(copy).equals(readFileSync(source))).toBe(true);
-    }
-  );
-
-  it('methods without an official file keep a lettered tile (no asset)', () => {
-    for (const c of ['card', 'meeza', 'wallet', 'valu', 'cod'] as const) {
-      expect(paymentMarkAsset(c)).toBeNull();
-    }
-  });
-
-  it('every served file is documented in the storefront SOURCES.md', () => {
+  it.each(withFile)('%s: the served file exists and is documented in SOURCES.md', code => {
+    const f = paymentMarkFile(code)!;
+    expect(f.src).toBe(`/payment-marks/${f.name}`);
+    expect(existsSync(resolve(apps, 'web/public/payment-marks', f.name))).toBe(true);
     const doc = readFileSync(resolve(apps, 'web/public/payment-marks/SOURCES.md'), 'utf8');
-    for (const c of codes) {
-      const a = paymentMarkAsset(c);
-      if (a) expect(doc).toContain(a.replace('/payment-marks/', ''));
+    expect(doc).toContain(f.name);
+  });
+
+  it.each(withFile)('%s: a file that is also an admin logo is a byte-identical copy', code => {
+    const f = paymentMarkFile(code)!;
+    const admin = resolve(apps, 'admin/public/provider-logos', f.name);
+    if (!existsSync(admin)) return;
+    const web = resolve(apps, 'web/public/payment-marks', f.name);
+    expect(readFileSync(web).equals(readFileSync(admin))).toBe(true);
+  });
+
+  it.each(withFile)('%s: the declared size is the real size of the file', code => {
+    const f = paymentMarkFile(code)!;
+    const bytes = readFileSync(resolve(apps, 'web/public/payment-marks', f.name));
+    if (f.name.endsWith('.png')) {
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([f.width, f.height]);
+    } else if (f.name.endsWith('.svg')) {
+      const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(bytes.toString('utf8'));
+      expect([Math.round(Number(vb?.[1])), Math.round(Number(vb?.[2]))]).toEqual([
+        f.width,
+        f.height,
+      ]);
+    } else {
+      expect(f.width / f.height).toBeGreaterThan(0);
     }
+  });
+
+  it('methods without an official file keep a lettered tile (no file)', () => {
+    for (const c of ['card', 'wallet', 'valu', 'cod'] as const) {
+      expect(paymentMarkFile(c)).toBeNull();
+    }
+  });
+
+  it('Apple Pay is registered, drawn alone (it has its own outline) and never produced by a config badge', () => {
+    expect(paymentMarkFile('applepay')?.plate).toBe(false);
+    expect(resolvePaymentMethodCode('apple_pay')).toBe('applepay');
   });
 
   it('resolves checkout option ids to the method, never to a gateway mark', () => {

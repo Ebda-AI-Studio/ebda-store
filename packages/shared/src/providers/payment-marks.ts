@@ -2,17 +2,18 @@
  * Payment METHOD marks: the ONE place that says how a way to pay is drawn on the storefront.
  *
  * A shopper recognises methods (Meeza, Fawry, InstaPay, valU, wallets), never gateways, so this
- * registry is keyed by METHOD code and never lists Paymob, Kashier or Geidea. It extends
- * `logos.ts`: `logo` names a provider-logo entry whose official file is already vendored in the repo
- * (the storefront serves a byte-identical copy from its own host under `/payment-marks/`).
- * `logo: null` = no official file in the repo yet -> the UI keeps a lettered tile. We never draw or
- * imitate a brand mark (Visa, Mastercard, Meeza, valU, Apple Pay and the wallets are missing on
- * purpose: see apps/web/public/payment-marks/SOURCES.md for the brand page of each).
+ * registry is keyed by METHOD code and never lists Paymob, Kashier or Geidea. A method with an
+ * official file names it in `file`; the storefront serves that file from its own host under
+ * `/payment-marks/` (apps/web/public/payment-marks, sources in its SOURCES.md). `file: null` = no
+ * official file yet -> the UI keeps a lettered tile. We never draw or imitate a brand mark.
  *
- * Which methods a store shows still comes from its live `/payments/config`, never from here.
+ * Adding a mark (Visa, Mastercard, valU ...) is ONE edit here: copy the official file into
+ * apps/web/public/payment-marks, set `file` on the method, list its source in SOURCES.md.
+ *
+ * Which methods a store shows still comes from its live `/payments/config`, never from here: a
+ * method that `deriveAcceptedPaymentBadges` does not produce (Apple Pay today) is never drawn.
  * Ruling STOREFRONT-PAYMENT-LOGOS-1.
  */
-import { getProviderLogo } from './logos';
 
 export type PaymentMethodCode =
   | 'card'
@@ -21,55 +22,85 @@ export type PaymentMethodCode =
   | 'valu'
   | 'payatfawry'
   | 'instapay'
+  | 'applepay'
   | 'cod';
+
+/** An official mark file served from `/payment-marks/<name>`. */
+interface PaymentMarkFile {
+  name: string;
+  /** Intrinsic pixel size (the viewBox size for an SVG), so the box is reserved before it loads. */
+  width: number;
+  height: number;
+  /**
+   * true = the mark sits on the shared neutral plate; false = the file carries its own outline (Apple
+   * Pay) and is shown alone, unaltered, with clear space of 1/10 of its height.
+   */
+  plate: boolean;
+  /** Displayed height in px (the file is only ever scaled, never changed). */
+  displayHeight: number;
+}
 
 interface PaymentMethodMark {
   name: string;
   nameAr: string;
-  /** Short word for the lettered tile when there is no official logo. */
+  /** Short word for the lettered tile when there is no official file. */
   tile: string;
   tileAr: string;
-  /** `logos.ts` key whose vendored official file is this method's mark, or null. */
-  logo: string | null;
+  file: PaymentMarkFile | null;
 }
 
 export const PAYMENT_METHOD_MARKS: Record<PaymentMethodCode, PaymentMethodMark> = {
-  card: { name: 'Card', nameAr: 'بطاقة', tile: 'Card', tileAr: 'بطاقة', logo: null },
-  meeza: { name: 'Meeza', nameAr: 'ميزة', tile: 'Meeza', tileAr: 'ميزة', logo: null },
+  card: { name: 'Card', nameAr: 'بطاقة', tile: 'Card', tileAr: 'بطاقة', file: null },
+  meeza: {
+    name: 'Meeza',
+    nameAr: 'ميزة',
+    tile: 'Meeza',
+    tileAr: 'ميزة',
+    // The Meeza site's own 512 px image (a square with its own white margin), so it shows a little taller.
+    file: { name: 'meeza.png', width: 512, height: 512, plate: true, displayHeight: 28 },
+  },
   wallet: {
     name: 'Mobile wallet',
     nameAr: 'محفظة إلكترونية',
     tile: 'Wallet',
     tileAr: 'محفظة',
-    logo: null,
+    file: null,
   },
   valu: {
     name: 'valU installments',
     nameAr: 'تقسيط فاليو',
     tile: 'valU',
     tileAr: 'valU',
-    logo: null,
+    file: null,
   },
   payatfawry: {
     name: 'Pay at Fawry',
     nameAr: 'ادفع في فوري',
     tile: 'Fawry',
     tileAr: 'فوري',
-    logo: 'fawry',
+    file: { name: 'fawry.webp', width: 260, height: 64, plate: true, displayHeight: 20 },
   },
   instapay: {
     name: 'InstaPay',
     nameAr: 'إنستاباي',
     tile: 'InstaPay',
     tileAr: 'إنستاباي',
-    logo: 'instapay',
+    file: { name: 'instapay.webp', width: 102, height: 64, plate: true, displayHeight: 20 },
+  },
+  // Registered, not drawn: `/payments/config` does not say Apple Pay is enabled, so no badge carries this code.
+  applepay: {
+    name: 'Apple Pay',
+    nameAr: 'Apple Pay',
+    tile: 'Apple Pay',
+    tileAr: 'Apple Pay',
+    file: { name: 'applepay.svg', width: 166, height: 106, plate: false, displayHeight: 26 },
   },
   cod: {
     name: 'Cash on Delivery',
     nameAr: 'الدفع عند الاستلام',
     tile: 'COD',
     tileAr: 'عند الاستلام',
-    logo: null,
+    file: null,
   },
 };
 
@@ -83,6 +114,7 @@ const GATEWAY_IDS = new Set(['paymob', 'kashier', 'geidea', 'fawry']);
 export function resolvePaymentMethodCode(id: string): PaymentMethodCode | null {
   const lower = id.toLowerCase();
   const method = lower.includes(':') ? lower.slice(lower.indexOf(':') + 1) : lower;
+  if (method === 'apple_pay') return 'applepay';
   if (Object.prototype.hasOwnProperty.call(PAYMENT_METHOD_MARKS, method)) {
     return method as PaymentMethodCode;
   }
@@ -92,10 +124,10 @@ export function resolvePaymentMethodCode(id: string): PaymentMethodCode | null {
   return null;
 }
 
-/** Path of the official file served from the store's own host, or null for the lettered tile. */
-export function paymentMarkAsset(code: PaymentMethodCode): string | null {
-  const logo = PAYMENT_METHOD_MARKS[code].logo;
-  if (!logo) return null;
-  const asset = getProviderLogo(logo).asset;
-  return asset ? asset.replace('/provider-logos/', '/payment-marks/') : null;
+/** The method's official file (served from the store's own host), or null for the lettered tile. */
+export function paymentMarkFile(
+  code: PaymentMethodCode
+): (PaymentMarkFile & { src: string }) | null {
+  const file = PAYMENT_METHOD_MARKS[code].file;
+  return file ? { ...file, src: `/payment-marks/${file.name}` } : null;
 }

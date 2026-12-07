@@ -2,7 +2,7 @@
 
 import {
   PAYMENT_METHOD_MARKS,
-  paymentMarkAsset,
+  paymentMarkFile,
   resolvePaymentMethodCode,
   type PaymentMethodCode,
 } from '@ebda/shared';
@@ -19,12 +19,6 @@ import { useLanguage } from '../contexts/LanguageContext';
  */
 const PLATE =
   'inline-flex h-8 min-w-12 shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius)] border border-payment-plate-border bg-payment-plate px-2 text-payment-plate-ink';
-/** Intrinsic size of each served file, so the browser reserves the box before it loads (no layout shift). */
-const FILE_SIZE: Record<string, [number, number]> = {
-  '/payment-marks/fawry.webp': [260, 64],
-  '/payment-marks/instapay.webp': [102, 64],
-};
-const MARK_HEIGHT = 20;
 
 function CardGlyph() {
   return (
@@ -87,22 +81,33 @@ export function PaymentMark({
   const a11y = decorative
     ? ({ 'aria-hidden': true } as const)
     : ({ role: 'img', 'aria-label': name } as const);
-  const file = paymentMarkAsset(code);
+  const file = paymentMarkFile(code);
   if (file) {
-    const [w, h] = FILE_SIZE[file] ?? [MARK_HEIGHT * 4, MARK_HEIGHT];
-    return (
+    // A plain img: a small static asset served from this host (no loader, no CSP change). The file is only
+    // scaled; width and height reserve the box so nothing shifts when it loads.
+    const img = (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={file.src}
+        alt=""
+        width={Math.round((file.displayHeight * file.width) / file.height)}
+        height={file.displayHeight}
+        className="block max-w-[5.5rem] object-contain"
+        draggable={false}
+      />
+    );
+    // A file that carries its own outline (Apple Pay) is shown alone, with clear space of 1/10 of its height.
+    return file.plate ? (
       <span className={PLATE} {...a11y}>
-        {/* A plain img: the file is a small static asset served from this host (no loader, no CSP change). */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={file}
-          alt=""
-          width={Math.round((MARK_HEIGHT * w) / h)}
-          height={MARK_HEIGHT}
-          className="block max-w-[5.5rem] object-contain"
-          style={{ height: MARK_HEIGHT, width: 'auto' }}
-          draggable={false}
-        />
+        {img}
+      </span>
+    ) : (
+      <span
+        className="inline-flex shrink-0 items-center justify-center"
+        style={{ padding: file.displayHeight / 10 }}
+        {...a11y}
+      >
+        {img}
       </span>
     );
   }
