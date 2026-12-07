@@ -9,6 +9,7 @@ vi.mock('@api/lib/store-operational', () => ({
   STORE_NOT_OPERATIONAL: 'STORE_NOT_OPERATIONAL',
   isStoreOperational: (s: unknown) => s === 'active',
   storeOperational: async () => true,
+  isPaidForReceipt: (s: unknown) => s === 'completed',
   storeMayMessageCustomers: async () => true,
   assertStoreOperational: async () => undefined,
   activeStoreIds: async () => ({ has: () => true }) as unknown as Set<string>,
@@ -690,7 +691,8 @@ describe('order-status-changed-fanout on a DO store', () => {
     locale: 'ar',
     total: 1000,
     currency: 'EGP',
-    shippingAddress: { firstName: 'A', lastName: 'B', phone: '0100' },
+    // a guest order: the address typed at checkout is the only copy of the email (no customer row)
+    shippingAddress: { firstName: 'A', lastName: 'B', phone: '0100', email: 'guest@example.com' },
     items: [],
   };
   it('claims and completes the transition in the DO, sends the shipped mail once; a second delivery does nothing', async () => {
