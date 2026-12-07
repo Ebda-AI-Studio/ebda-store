@@ -144,6 +144,7 @@ export function registerMerchantWriteTool<S extends ZodRawShape>(
   server.registerTool(
     spec.name,
     { description: `${spec.description} ${WRITE_NOTE}`, inputSchema },
+    // pq-allow(no-any): the SDK hands the handler the zod-parsed arguments of this tool and the auth info; both are checked right below
     async (args: any, extra: any) => {
       // 1. Scope, then store match (the 403 case), then plan + switch.
       const auth = assertScope(extra?.authInfo, scope, spec.name);
