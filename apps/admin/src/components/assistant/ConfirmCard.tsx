@@ -11,8 +11,8 @@ import { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
-import type { ConfirmData, PreviewCardData, PreviewRowData, UndoData } from '@/lib/assistant';
-import { show } from './PreviewCard';
+import type { ConfirmData, PreviewCardData, UndoData } from '@/lib/assistant';
+import { CardRows } from './CardRows';
 
 type Phase =
   | { k: 'idle' }
@@ -156,26 +156,7 @@ export function ConfirmCard({
           {t('card.stale')}
         </p>
       )}
-      <ul className="m-0 grid list-none gap-1.5 p-0">
-        {card.rows.map((r: PreviewRowData, i) => (
-          <li key={i} className="grid gap-0.5 rounded-lg bg-muted/60 px-2.5 py-1.5">
-            <span className="text-xs text-muted-foreground">{r.label[lang]}</span>
-            <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
-              <span className="text-xs text-muted-foreground">{t('card.before')}</span>
-              <span dir="auto" className="break-words line-through decoration-muted-foreground/60">
-                {show(r.before)}
-              </span>
-              <span className="text-xs text-muted-foreground">{t('card.after')}</span>
-              <span dir="auto" className="break-words font-medium">
-                {show(r.after)}
-              </span>
-            </span>
-            {r.source === 'untrusted' && (
-              <span className="text-xs text-muted-foreground">{t('card.untrusted')}</span>
-            )}
-          </li>
-        ))}
-      </ul>
+      <CardRows rows={card.rows} />
       {card.costCredits !== undefined && (
         <p className="text-sm text-muted-foreground">
           {t('confirm.cost', { credits: card.costCredits })}

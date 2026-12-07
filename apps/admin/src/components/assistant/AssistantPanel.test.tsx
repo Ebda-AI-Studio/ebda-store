@@ -235,6 +235,55 @@ describe('AssistantPanel (Store admin)', () => {
   });
 });
 
+describe('AssistantPanel: my recent changes survive a reload and a new chat', () => {
+  const recentItem = {
+    appliedId: 'a1',
+    appliedAt: Date.now() - 3_600_000,
+    undoUntil: Date.now() + 23 * 3_600_000,
+    summary: { ar: 'هعدّل السعر.', en: 'Update the price.' },
+    rows: [{ label: { ar: 'السعر', en: 'Price' }, before: '600 EGP', after: '650 EGP' }],
+  };
+  const serve = () =>
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/applied')
+        ? { data: { items: [recentItem], now: Date.now() } }
+        : { data: { items: [] } }
+    );
+
+  it('a fresh mount (after a reload, no chat history) lists the change with its Undo, and Undo posts for that change', async () => {
+    serve();
+    api.apiPost.mockResolvedValue({ data: { status: 'undone' } });
+    mount();
+    const item = await screen.findByTestId('recent-change');
+    expect(item.textContent).toContain('650 EGP');
+    expect(api.apiGet).toHaveBeenCalledWith('/api/v1/stores/s1/assistant/applied');
+    fireEvent.click(screen.getByRole('button', { name: 'recent.undo' }));
+    await waitFor(() =>
+      expect(api.apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/assistant/applied/a1/undo', {
+        locale: 'ar',
+      })
+    );
+  });
+  it('a new chat keeps the list', async () => {
+    serve();
+    api.apiPost.mockResolvedValue(reply());
+    mount();
+    await screen.findByTestId('recent-change');
+    ask();
+    await screen.findByText('الدومين');
+    fireEvent.click(screen.getByRole('button', { name: 'newChat' }));
+    expect(screen.getByTestId('recent-change')).toBeTruthy();
+  });
+  it('no changes, no section', async () => {
+    api.apiGet.mockResolvedValue({ data: { items: [], now: Date.now() } });
+    mount();
+    await waitFor(() =>
+      expect(api.apiGet).toHaveBeenCalledWith('/api/v1/stores/s1/assistant/applied')
+    );
+    expect(screen.queryByTestId('recent-changes')).toBeNull();
+  });
+});
+
 describe('AssistantDock', () => {
   it('renders nothing when the server says the assistant is off (or the status fails); shows the launcher when on; Ctrl/Cmd+J toggles', async () => {
     api.apiGet.mockResolvedValueOnce({ data: { enabled: false } });

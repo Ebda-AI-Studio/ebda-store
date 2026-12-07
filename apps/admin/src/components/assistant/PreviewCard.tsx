@@ -11,7 +11,8 @@ import { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
-import type { ApplyData, PreviewCardData, PreviewRowData, UndoData } from '@/lib/assistant';
+import type { ApplyData, PreviewCardData, UndoData } from '@/lib/assistant';
+import { CardRows } from './CardRows';
 
 type Phase =
   | { k: 'idle' }
@@ -19,14 +20,6 @@ type Phase =
   | { k: 'applied'; appliedId: string; until: number }
   | { k: 'undone' }
   | { k: 'failed'; why: 'forbidden' | 'expired' | 'killed' | 'error' };
-
-export const show = (v: unknown): string => {
-  if (v === null || v === undefined || v === '') return '—';
-  if (typeof v === 'string') return v.length > 300 ? `${v.slice(0, 300)}…` : v;
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  const j = JSON.stringify(v);
-  return j.length > 300 ? `${j.slice(0, 300)}…` : j;
-};
 
 const hoursLeft = (until: number, now: number): number =>
   Math.max(0, Math.ceil((until - now) / 3_600_000));
@@ -126,26 +119,7 @@ export function PreviewCard({
           {t('card.stale')}
         </p>
       )}
-      <ul className="m-0 grid list-none gap-1.5 p-0">
-        {card.rows.map((r: PreviewRowData, i) => (
-          <li key={i} className="grid gap-0.5 rounded-lg bg-muted/60 px-2.5 py-1.5">
-            <span className="text-xs text-muted-foreground">{r.label[lang]}</span>
-            <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
-              <span className="text-xs text-muted-foreground">{t('card.before')}</span>
-              <span dir="auto" className="break-words line-through decoration-muted-foreground/60">
-                {show(r.before)}
-              </span>
-              <span className="text-xs text-muted-foreground">{t('card.after')}</span>
-              <span dir="auto" className="break-words font-medium">
-                {show(r.after)}
-              </span>
-            </span>
-            {r.source === 'untrusted' && (
-              <span className="text-xs text-muted-foreground">{t('card.untrusted')}</span>
-            )}
-          </li>
-        ))}
-      </ul>
+      <CardRows rows={card.rows} />
 
       {phase.k === 'applied' && (
         <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">

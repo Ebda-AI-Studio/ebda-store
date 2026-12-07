@@ -1,0 +1,17 @@
+{
+  "assistant": {
+    "recent": {
+      "title": "تغييراتي الأخيرة مع المساعد ({count})",
+      "undo": "ارجّعها زي ما كانت",
+      "left": "تقدر تتراجع لسه {hours, plural, one {ساعة} two {ساعتين} few {{hours} ساعات} other {{hours} ساعة}}",
+      "noUndo": "التغيير ده مفيهوش تراجع.",
+      "noSummary": "تغيير عملته مع المساعد."
+    },
+    "card": {
+      "product": "المنتج",
+      "priceNow": "سعره دلوقتي {price}",
+      "variant": "النوع: {title}",
+      "hasVariants": "{count, plural, one {له نوع واحد} two {له نوعين} few {له {count} أنواع} other {له {count} نوع}}"
+    }
+  }
+}

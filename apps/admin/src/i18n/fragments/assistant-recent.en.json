@@ -1,0 +1,17 @@
+{
+  "assistant": {
+    "recent": {
+      "title": "My recent changes with the assistant ({count})",
+      "undo": "Put it back",
+      "left": "You can still undo it for {hours, plural, one {{hours} hour} other {{hours} hours}}",
+      "noUndo": "This change cannot be undone.",
+      "noSummary": "A change you made with the assistant."
+    },
+    "card": {
+      "product": "Product",
+      "priceNow": "Price now: {price}",
+      "variant": "Variant: {title}",
+      "hasVariants": "{count, plural, one {{count} variant} other {{count} variants}}"
+    }
+  }
+}

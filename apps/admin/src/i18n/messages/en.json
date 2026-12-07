@@ -5061,11 +5061,11 @@
       "title": "SMS",
       "subtitle": "SMS to your customers",
       "fields": {
-        "appSid": "App key from your SMS provider",
+        "appSid": "App key from Unifonic",
         "senderId": "Sender name the customer sees"
       },
       "placeholders": {
-        "appSid": "The key in your SMS provider account",
+        "appSid": "The key in your Unifonic account",
         "senderId": "e.g. MyStore"
       }
     },
@@ -12972,7 +12972,11 @@
         "expired": "This preview expired. Ask the assistant to prepare it again.",
         "killed": "The assistant is paused right now. Nothing was changed.",
         "error": "I could not apply it. Nothing was changed, try again."
-      }
+      },
+      "product": "Product",
+      "priceNow": "Price now: {price}",
+      "variant": "Variant: {title}",
+      "hasVariants": "{count, plural, one {{count} variant} other {{count} variants}}"
     },
     "introDo": "I tell you how to do something, show you the screen and prepare the change as a preview. You review and apply it, and you can undo it.",
     "confirm": {
@@ -13001,6 +13005,13 @@
         "killed": "The assistant is paused right now. Nothing was changed.",
         "error": "I could not apply it. Nothing was changed, try again."
       }
+    },
+    "recent": {
+      "title": "My recent changes with the assistant ({count})",
+      "undo": "Put it back",
+      "left": "You can still undo it for {hours, plural, one {{hours} hour} other {{hours} hours}}",
+      "noUndo": "This change cannot be undone.",
+      "noSummary": "A change you made with the assistant."
     }
   },
   "attention": {

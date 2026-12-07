@@ -14,6 +14,8 @@ import {
   applyPreview,
   confirmApproval,
   getConversation,
+  getRecentChanges,
+  type RecentChange,
   postTurn,
   rejectApproval,
   sendFeedback,
@@ -29,6 +31,7 @@ import { cn } from '@ebda/ui/cn';
 import { Segments } from './Citation';
 import { ConfirmCard } from './ConfirmCard';
 import { PreviewCard } from './PreviewCard';
+import { RecentChanges } from './RecentChanges';
 
 const MAX = 2000;
 type Item =
@@ -64,6 +67,11 @@ export function AssistantPanel({
   const [failed, setFailed] = useState<string | null>(null);
   const [off, setOff] = useState(false);
   const [rated, setRated] = useState<Record<string, 'up' | 'down'>>({});
+  // My recent changes (24 h): outside the chat so a reload and a new chat still show them with their Undo.
+  const [recent, setRecent] = useState<{ items: RecentChange[]; now: number }>({
+    items: [],
+    now: 0,
+  });
   // One-time confirmation tokens, in memory only: never stored, never in the URL, gone on reload (the card then asks to be prepared again).
   const grants = useRef<Record<string, string>>({});
   const conv = useRef(conversationIdFor(storeId, userId));
@@ -89,6 +97,30 @@ export function AssistantPanel({
       alive = false;
     };
   }, [storeId]);
+
+  const refreshRecent = useCallback(async () => {
+    const r = await getRecentChanges(storeId);
+    if (r?.data) setRecent({ items: r.data.items ?? [], now: r.data.now });
+  }, [storeId]);
+  useEffect(() => {
+    void refreshRecent();
+  }, [refreshRecent]);
+  // After any apply or undo the list is read again (a fresh change appears, an undone one goes).
+  const applyAndRefresh = async (id: string) => {
+    const r = await applyPreview(storeId, id, locale);
+    if (r.data?.status === 'applied') void refreshRecent();
+    return r;
+  };
+  const confirmAndRefresh = async (id: string, tok: string) => {
+    const r = await confirmApproval(storeId, id, tok, locale);
+    if (r.data?.status === 'applied') void refreshRecent();
+    return r;
+  };
+  const undoAndRefresh = async (id: string) => {
+    const r = await undoApplied(storeId, id, locale);
+    if (r.data?.status === 'undone') void refreshRecent();
+    return r;
+  };
 
   useEffect(() => {
     log.current?.scrollTo?.({ top: log.current.scrollHeight });
@@ -200,6 +232,18 @@ export function AssistantPanel({
         </Button>
       </header>
 
+      <RecentChanges
+        items={recent.items}
+        now={recent.now}
+        grants={grants.current}
+        onUndo={id => undoApplied(storeId, id, locale)} // not refreshing: the undone line stays until the next refresh
+        onConfirm={confirmAndRefresh}
+        onReject={id => rejectApproval(storeId, id, locale)}
+        onApply={applyAndRefresh}
+        onChanged={() => void refreshRecent()}
+        defaultOpen={items.length === 0}
+      />
+
       <div
         ref={log}
         role="log"
@@ -263,9 +307,9 @@ export function AssistantPanel({
                     key={c.previewId}
                     card={c}
                     token={c.approvalId ? grants.current[c.approvalId] : undefined}
-                    onConfirm={(id, tok) => confirmApproval(storeId, id, tok, locale)}
+                    onConfirm={confirmAndRefresh}
                     onReject={id => rejectApproval(storeId, id, locale)}
-                    onUndo={id => undoApplied(storeId, id, locale)}
+                    onUndo={undoAndRefresh}
                     onFresh={(id, tok) => {
                       grants.current[id] = tok;
                     }}
@@ -275,8 +319,8 @@ export function AssistantPanel({
                     key={c.previewId}
                     card={c}
                     mode={mode}
-                    onApply={id => applyPreview(storeId, id, locale)}
-                    onUndo={id => undoApplied(storeId, id, locale)}
+                    onApply={applyAndRefresh}
+                    onUndo={undoAndRefresh}
                   />
                 )
               )}

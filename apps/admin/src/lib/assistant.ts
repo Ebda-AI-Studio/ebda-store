@@ -51,6 +51,14 @@ export type ConfirmData =
 export type UndoData =
   | { status: 'undone' }
   | { status: 'stale' | 'needs_confirm'; card: PreviewCardData; approvals?: ApprovalGrant[] };
+/** One change this person made with the assistant in the last 24 hours (`GET /assistant/applied`): what the card showed, when, and until when Undo works (0 = no undo). */
+export interface RecentChange {
+  appliedId: string;
+  appliedAt: number;
+  undoUntil: number;
+  summary: { ar: string; en: string } | null;
+  rows: PreviewRowData[];
+}
 interface StoredTurn {
   id: string;
   role: 'merchant' | 'assistant';
@@ -62,6 +70,8 @@ const base = (storeId: string) => `/api/v1/stores/${encodeURIComponent(storeId)}
 
 export const getAssistantStatus = (storeId: string) =>
   apiGet<{ enabled: boolean; mode?: AssistantMode }>(`${base(storeId)}/status`);
+export const getRecentChanges = (storeId: string) =>
+  apiGet<{ items: RecentChange[]; now: number }>(`${base(storeId)}/applied`);
 export const applyPreview = (storeId: string, previewId: string, locale: 'ar' | 'en') =>
   apiPost<ApplyData>(`${base(storeId)}/previews/${encodeURIComponent(previewId)}/apply`, {
     locale,
