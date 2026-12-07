@@ -3008,8 +3008,6 @@ export class PaymentService {
         'INVALID_REFUND_AMOUNT',
         'Refund amount must be greater than zero. Omit it to refund the full payment.'
       );
-    const alreadyRefunded = payment.refundedAmount ?? 0;
-    const refundableRemaining = payment.amount - alreadyRefunded;
     let claim;
     try {
       claim = await money.refundBegin({
@@ -3044,6 +3042,29 @@ export class PaymentService {
         );
       }
     };
+    if (!Number.isSafeInteger(claim.amount) || claim.amount <= 0) {
+      const bad = new AppError(
+        500,
+        'REFUND_CLAIM_WITHOUT_AMOUNT',
+        'This refund has no valid amount, so nothing was sent to the payment provider.'
+      );
+      await release('claim_without_amount', bad);
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store: { id: storeId, name: storeId },
+        source: 'payment.refund.claim_without_amount',
+        title: 'A refund claim has no valid amount',
+        body: 'Nothing was sent to the payment provider. Check the payment timeline of the order.',
+        context: {
+          storeId,
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          claimId: claim.claimId,
+        },
+      }).catch(() => undefined);
+      throw bad;
+    }
     let providerImpl: IPaymentProvider;
     try {
       providerImpl = await factory.getProvider(providerName, storeId);
@@ -3056,8 +3077,9 @@ export class PaymentService {
       response = await providerImpl.refund({
         transactionId: request.transactionId,
         reason: request.reason,
-        amount:
-          request.amount == null && alreadyRefunded > 0 ? refundableRemaining : request.amount,
+        // Always the claimed amount, as a number: no amount means "all that is left on the payment" to a provider, and the claim
+        // is capped by what is left on the ORDER (cash, store credit and wallet refunds count).
+        amount: claim.amount,
       });
     } catch (providerError) {
       if (providerError instanceof ProviderRejectedError) {

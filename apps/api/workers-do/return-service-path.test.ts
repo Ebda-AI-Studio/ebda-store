@@ -1,0 +1,629 @@
+// A return through the routes the admin calls (create, approve, receive, refund-preview, complete, list), the real ReturnService,
+// PaymentService, refund job, books job and refund email, on workerd with a real StoreDO. Stubbed: sign-in, the plan gate, the payment
+// provider, and what leaves the system (mail queue, WhatsApp / SMS, push, the event queue, whose event is then handed to the two jobs).
+// Every case: the previewed amount = the recorded one = what the provider is asked for = receipt = books = the shopper's message.
+import { createServer } from 'node:http';
+import express from 'express';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
+import { handleAsNodeRequest } from 'cloudflare:node';
+import { decodeRpc, doSyncSql, encodeRpc } from '@ebda-src/repo';
+import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
+import { issueSaleDocument } from '../../../packages/repo/src/do/fiscal';
+import type { StoreDO } from '../src/cf/store-do/store-do';
+import { setCfBindings, type CfBindings } from '../src/cf/bindings';
+
+type Row = Record<string, any>;
+const out = vi.hoisted(() => ({
+  events: [] as Array<{ name: string; data: any }>,
+  mails: [] as Array<{ html: string }>,
+  messages: [] as Array<{ event: string; amount: number }>,
+  pushes: [] as number[],
+  /** what the provider was asked for; an absent amount = all that is left on the payment */
+  asked: [] as Array<{ transactionId: string; amount?: number }>,
+  answer: 'ok' as 'ok' | 'refuse' | 'timeout',
+}));
+const { pass } = vi.hoisted(() => ({
+  pass: (_q: unknown, _s: unknown, next: () => void) => next(),
+}));
+
+// as wrangler.jsonc does for the Worker
+vi.mock('@sentry/node', () => import('../src/cf/stubs/sentry-node'));
+vi.mock('@sentry/profiling-node', () => import('../src/cf/stubs/sentry-profiling-node'));
+
+vi.mock('../src/middleware/auth', async orig => ({
+  ...(await orig<object>()),
+  authenticate: (req: Row, _res: unknown, next: () => void) => {
+    req.user = { userId: 'merchant', role: 'store_admin' };
+    next();
+  },
+  rejectImpersonated: pass,
+}));
+vi.mock('../src/middleware/store-access', async orig => ({
+  ...(await orig<object>()),
+  requireStoreAccess: pass,
+}));
+vi.mock('../src/middleware/feature-gate', async orig => ({
+  ...(await orig<object>()),
+  requireFeature: () => pass,
+}));
+vi.mock('../src/middleware/security', async orig => ({
+  ...(await orig<object>()),
+  auditLog: vi.fn(async () => undefined),
+  writeLimiter: pass,
+}));
+vi.mock('../src/services/feature.service', () => ({
+  featureService: {
+    isFeatureEnabled: vi.fn(async (_s: string, f: string) => f !== 'customer_wallet'),
+  },
+}));
+vi.mock('../src/services/alerts.service', () => ({ sendAlert: vi.fn(async () => ({})) }));
+vi.mock('../src/services/email-queue.service', () => ({
+  SKIPPED_INVALID_RECIPIENT_ID: 'skipped-invalid-recipient',
+  emailQueue: {
+    enqueue: vi.fn(async (_s: string | null, m: { html: string }) => {
+      out.mails.push(m);
+      return 'queued';
+    }),
+  },
+}));
+vi.mock('../src/services/notification-dispatcher.service', () => ({
+  notificationDispatcher: {
+    dispatch: vi.fn(async (_s: string, event: string, d: { amount: number }) => {
+      out.messages.push({ event, amount: d.amount });
+    }),
+  },
+}));
+vi.mock('../src/services/onesignal.service', () => ({
+  OneSignalService: {
+    notifyAdminsOfRefund: vi.fn(async (d: { total: number }) => void out.pushes.push(d.total)),
+  },
+}));
+vi.mock('../src/lib/inngest/client', () => ({
+  inngest: {
+    send: vi.fn(async (e: { name: string; data: unknown }) => void out.events.push(e)),
+    createFunction: (_o: unknown, fn: unknown) => ({ fn }),
+  },
+}));
+vi.mock('../src/services/payment-providers/credentials', async orig => ({
+  ...(await orig<object>()),
+  toProviderCredentials: () => ({ apiKey: 'stub' }),
+}));
+vi.mock('../src/services/payment-providers/v2-bridge', async orig => {
+  const { ProviderRejectedError } =
+    await import('../src/services/payment-providers/refund-outcome');
+  return {
+    ...(await orig<object>()),
+    V2ProviderBridge: class {
+      async refund(r: { transactionId: string; amount?: number }) {
+        out.asked.push({ transactionId: r.transactionId, amount: r.amount });
+        if (out.answer === 'refuse') throw new ProviderRejectedError('refused', 400);
+        if (out.answer === 'timeout') throw new Error('timeout');
+        return { refundId: `re-${crypto.randomUUID()}`, status: 'completed' };
+      }
+    },
+  };
+});
+vi.mock('@ebda/database', async orig => {
+  const real = await orig<typeof import('@ebda/database')>();
+  const store = { id: 'x', name: 'Shop', nameAr: 'Shop', settings: {}, emailSenderLocalPart: 'o' };
+  return {
+    ...real,
+    withStore: vi.fn(async (_id: string, fn: (tx: unknown) => unknown) =>
+      fn({ store: { findUnique: async () => store, findFirst: async () => store } })
+    ),
+  };
+});
+
+import '../src/lib/store-scope-resolver';
+import returnRoutes from '../src/routes/return.routes';
+import * as repo from '../src/lib/repo-factory';
+import { sendAlert } from '../src/services/alerts.service';
+import { ReturnService } from '../src/services/return.service';
+import { partialRefundBody, type PartialRefundResult } from '../src/lib/partial-refund-response';
+import { PaymentService } from '../src/services/payment-providers/payment.factory';
+import { emailMoney } from '../src/services/email-templates/_util';
+import { handleOrderRefunded } from '../src/lib/inngest/functions/order-refunded';
+import { accountingPostRefundJournal } from '../src/lib/inngest/functions/accounting-post-refund-journal';
+
+const e = env as unknown as {
+  PLATFORM_DB: D1Database;
+  TEST_PLATFORM_MIGRATIONS: unknown[];
+  STORE_DO: DurableObjectNamespace<StoreDO>;
+};
+const PORT = 4871;
+const step = { run: <T>(_id: string, fn: () => Promise<T>): Promise<T> => fn() };
+const inRequest = <T>(f: () => Promise<T>) =>
+  runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+
+beforeAll(async () => {
+  setCfBindings(e as unknown as CfBindings);
+  await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
+  // the customers live in the store's own database, as in production
+  await e.PLATFORM_DB.prepare(
+    `INSERT OR REPLACE INTO system_settings (id, key, value) VALUES ('auth', 'customer_auth_cutover.__all', '{"on":true}')`
+  ).run();
+  const app = express();
+  app.use(express.json());
+  app.use('/stores/:storeId/returns', returnRoutes);
+  app.use((err: Row, _req: unknown, res: any, _next: unknown) =>
+    res.status(err.statusCode ?? 500).json({ error: { code: err.code, message: err.message } })
+  );
+  createServer(app).listen(PORT);
+});
+beforeEach(() => {
+  for (const list of [out.events, out.mails, out.messages, out.pushes, out.asked]) list.length = 0;
+  out.answer = 'ok';
+});
+
+/** goods 5000 + 7000; the coupon (2000) is on the first product only */
+async function shop(o: {
+  provider?: 'cod' | 'paymob';
+  coupon?: boolean;
+  wallet?: number;
+  shipping?: number;
+}) {
+  const store = crypto.randomUUID();
+  const provider = o.provider ?? 'cod';
+  const stub = e.STORE_DO.get(e.STORE_DO.idFromName(store));
+  const op = async (name: string, args: object): Promise<Row> => {
+    const a = (await stub.moneyOp(store, name, encodeRpc(args))) as
+      | { ok: true; json: string }
+      | { ok: false; code: string };
+    if (!a.ok) throw new Error(`${name} refused ${a.code}`);
+    return decodeRpc<Row>(a.json);
+  };
+  const q = (sql: string, ...p: unknown[]) =>
+    runInDurableObject(stub, (_i, s) => s.storage.sql.exec(sql, ...p).toArray() as Row[]);
+  const ts = Date.now() - 1000;
+  await e.PLATFORM_DB.prepare(
+    "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, 'Shop', ?1, 'owner', 'do', 'active', ?2, ?2)"
+  )
+    .bind(store, ts)
+    .run();
+  await stub.moneyOp(store, 'cancel', encodeRpc({ orderId: 'nope' })); // binds the store
+  await q(
+    `INSERT OR REPLACE INTO store_config (store_id, accounting_enabled) VALUES (?, 1)`,
+    store
+  );
+  await q(
+    `INSERT OR REPLACE INTO store_profile (store_id, name, slug, owner_id) VALUES (?, 'Shop', 'shop', 'owner')`,
+    store
+  );
+  await q(
+    `INSERT INTO customers (id, store_id, first_name, last_name, user_id) VALUES ('crm', ?, 'A', 'B', 'cust')`,
+    store
+  );
+  await q(
+    `INSERT INTO payment_configs (id, store_id, provider, is_enabled, is_default) VALUES ('pc', ?, 'paymob', 1, 1)`,
+    store
+  );
+  if (o.shipping)
+    await q(
+      `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', ?, 'All', '[]', ?)`,
+      store,
+      o.shipping
+    );
+  const products = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const [i, price] of [5000, 7000].entries())
+    await q(
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES (?, ?, ?, ?, ?, 50, 'active')`,
+      products[i],
+      store,
+      `p${i}`,
+      `p${i}`,
+      price
+    );
+  for (const [code, type] of Object.entries({
+    1000: 'asset',
+    1020: 'asset',
+    1200: 'asset',
+    2100: 'liability',
+    2150: 'liability',
+    2160: 'liability',
+    4000: 'revenue',
+    4010: 'revenue',
+    4090: 'revenue',
+    5000: 'expense',
+  }))
+    await q(
+      `INSERT INTO accounts (id, store_id, code, name_en, type, is_system) VALUES (?, ?, ?, ?, ?, 1)`,
+      `a${code}`,
+      store,
+      code,
+      code,
+      type
+    );
+  if (o.coupon)
+    await q(
+      `INSERT INTO coupons (id, store_id, code, name, type, value, scope_product_ids, scope_category_ids) VALUES ('c', ?, 'C', 'C', 'fixed', 2000, ?, '[]')`,
+      store,
+      JSON.stringify([products[0]])
+    );
+  if (o.wallet)
+    await op('walletEntry', {
+      customerId: 'cust',
+      amount: o.wallet,
+      type: 'admin_adjust',
+      idempotencyKey: 'gift',
+    });
+  const orderId = (
+    await op('createOrder', {
+      lines: products.map(productId => ({ productId, quantity: 1 })),
+      customerId: 'cust',
+      couponCode: o.coupon ? 'C' : undefined,
+      walletAmount: o.wallet,
+      paymentMethod: provider,
+      locale: 'en',
+      shippingAddress: {
+        name: 'A',
+        firstName: 'A',
+        email: 'shopper@example.com',
+        phone: '+201001234567',
+        area: 'Cairo',
+        city: 'Cairo',
+      },
+    })
+  ).orderId as string;
+  const total = (await q('SELECT total FROM orders WHERE id = ?', orderId))[0].total as number;
+  const onPayment = total - (o.wallet ?? 0);
+  await q(
+    `UPDATE orders SET status = 'delivered', payment_status = 'paid', delivered_at = ? WHERE id = ?`,
+    ts,
+    orderId
+  );
+  await q('DELETE FROM payments WHERE order_id = ?', orderId);
+  await q(
+    `INSERT INTO payments (id, order_id, provider, status, amount, transaction_id, paid_at, created_at, updated_at) VALUES ('pay', ?, ?, 'completed', ?, ?, ?, ?, ?)`,
+    orderId,
+    provider,
+    onPayment,
+    provider === 'paymob' ? `tx-${store}` : null,
+    ts,
+    ts,
+    ts
+  );
+  await runInDurableObject(stub, (_i, s) => {
+    const db = doSyncSql(s.storage);
+    db.transactionSync(() => issueSaleDocument(db, { storeId: store, orderId, now: ts }));
+  });
+  await op('journalSale', { orderId });
+  const items = await q('SELECT id, product_id FROM order_items WHERE order_id = ?', orderId);
+
+  const lineOf = (i: number) => items.find(x => x.product_id === products[i])!.id as string;
+
+  const call = async (method: string, path: string, body?: object) => {
+    const json = body ? JSON.stringify(body) : undefined;
+    const res = await inRequest(() =>
+      handleAsNodeRequest(
+        PORT,
+        new Request(`http://api.test/stores/${store}/returns${path}`, {
+          method,
+          headers: json
+            ? { 'content-type': 'application/json', 'content-length': String(json.length) }
+            : {},
+          body: json,
+        })
+      )
+    );
+    return { status: res.status, body: (await res.json()) as Row };
+  };
+  const sum = async (sql: string, ...p: unknown[]) => ((await q(sql, ...p))[0].n as number) ?? 0;
+  /** money out so far, read from the receipts, the books and the wallet */
+  const facts = async () => {
+    const net = (codes: string) =>
+      sum(
+        `SELECT COALESCE(SUM(l.credit - l.debit), 0) AS n FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE a.code IN (${codes})`
+      );
+    return {
+      receipts: await sum(
+        `SELECT COALESCE(SUM(total_amount), 0) AS n FROM fiscal_documents WHERE doc_type IN ('credit_note', 'refund_receipt')`
+      ),
+      booksOutside: (await net(`'1000', '1020'`)) + onPayment,
+      booksWallet: (await net(`'2150'`)) + (o.wallet ?? 0),
+      wallet: await sum(
+        `SELECT COALESCE(SUM(amount), 0) AS n FROM wallet_transactions WHERE order_id = ? AND amount > 0`,
+        orderId
+      ),
+    };
+  };
+  /** the queued order/refunded events, delivered twice to the refund job and the books job */
+  const deliver = async () => {
+    const events = out.events.splice(0).filter(x => x.name === 'order/refunded');
+    for (const [i, ev] of [...events, ...events].entries())
+      await inRequest(async () => {
+        const d = ev.data;
+        await handleOrderRefunded(
+          d.orderId,
+          d.storeId,
+          d.restoreInventory,
+          // the second round is the stuck-refund sweep's: it sends the event again without the notice
+          d.notify && i < events.length,
+          step,
+          d.partial,
+          d.reverseWallet
+        );
+        await (
+          accountingPostRefundJournal as unknown as { fn: (c: object) => Promise<unknown> }
+        ).fn({ event: ev, step });
+      });
+    return events.length;
+  };
+  const open = async (lines: number[]) => {
+    const made = await call('POST', '/admin', {
+      orderId,
+      type: 'return',
+      reason: 'wrong size',
+      items: lines.map(i => ({
+        orderItemId: lineOf(i),
+        quantity: 1,
+      })),
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const id = made.body.data.return.id as string;
+    for (const next of ['approve', 'received']) {
+      const r = await call('POST', `/admin/${id}/${next}`, {});
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+    return id;
+  };
+  const preview = async (id: string, method: string) => {
+    const r = await call('GET', `/admin/${id}/refund-preview`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const p = r.body.data.preview;
+    return method === 'original'
+      ? { outside: p.gateway.amount, wallet: p.gateway.walletShare }
+      : { outside: p.recordedAmount, wallet: p.walletBack };
+  };
+  const complete = (id: string, refundMethod: string) =>
+    call('POST', `/admin/${id}/complete`, { refundMethod });
+  const listed = async (id: string) =>
+    (await call('GET', '/admin/list')).body.data.returns.find((r: Row) => r.id === id).refund;
+
+  /** one return from the preview to the message; every place must name `want` */
+  const giveBack = async (lines: number[], method: string, want: Row) => {
+    const id = await open(lines);
+    return finish(id, method, want);
+  };
+  const finish = async (id: string, method: string, want: Row) => {
+    const before = await facts();
+    const left = await sum(`SELECT amount - COALESCE(refunded_amount, 0) AS n FROM payments`);
+    expect(await preview(id, method), 'preview').toEqual(want);
+    out.asked.length = out.mails.length = out.messages.length = out.pushes.length = 0;
+    const done = await complete(id, method);
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(done.body.data.return.refund, 'answer').toEqual(want);
+    expect(await listed(id), 'list').toEqual(want);
+    expect(
+      out.asked.map(a => a.amount ?? left),
+      'asked of the provider'
+    ).toEqual(method === 'original' && want.outside > 0 ? [want.outside] : []);
+    expect(await deliver()).toBeGreaterThan(0);
+    const after = await facts();
+    const all = want.outside + want.wallet;
+    expect(
+      {
+        receipts: after.receipts - before.receipts,
+        booksOutside: after.booksOutside - before.booksOutside,
+        booksWallet: after.booksWallet - before.booksWallet,
+        wallet: after.wallet - before.wallet,
+      },
+      'receipt, books, wallet'
+    ).toEqual({
+      receipts: all,
+      booksOutside: want.outside,
+      booksWallet: want.wallet,
+      wallet: want.wallet,
+    });
+    expect(out.messages, 'WhatsApp / SMS').toEqual([
+      { event: 'refund_processed', amount: all / 100 },
+    ]);
+    expect(out.pushes, 'push').toEqual([all]);
+    expect(out.mails).toHaveLength(1);
+    const html = out.mails[0].html;
+    expect(html).toContain(`A refund of <strong>${emailMoney(all, 'EGP', 'en')}</strong>`);
+    if (want.wallet > 0)
+      expect(html).toContain(`${emailMoney(want.wallet, 'EGP', 'en')} of it went to your wallet`);
+    else expect(html).not.toContain('went to your wallet');
+    expect(html.includes('payment provider')).toBe(method === 'original' && want.outside > 0);
+  };
+  return {
+    store,
+    orderId,
+    total,
+    q,
+    op,
+    call,
+    lineOf,
+    open,
+    preview,
+    complete,
+    finish,
+    giveBack,
+    facts,
+    deliver,
+  };
+}
+
+describe('a return through the admin routes: one amount everywhere', () => {
+  it('a coupon order returned for cash: the goods after the coupon', async () => {
+    const s = await shop({ coupon: true, shipping: 6000 });
+    expect(s.total).toBe(16000);
+    await s.giveBack([0, 1], 'cash', { outside: 10000, wallet: 0 });
+  });
+
+  it('a coupon order returned line by line for cash: the line with the coupon gives back less', async () => {
+    const s = await shop({ coupon: true, shipping: 6000 });
+    await s.giveBack([0], 'cash', { outside: 3000, wallet: 0 });
+    await s.giveBack([1], 'cash', { outside: 7000, wallet: 0 });
+  });
+
+  it('a part-wallet order returned for cash: the wallet first, the rest in cash', async () => {
+    const s = await shop({ wallet: 3000, shipping: 6000 });
+    await s.giveBack([0, 1], 'cash', { outside: 9000, wallet: 3000 });
+  });
+
+  it('a part-wallet card order returned in full to the card: all that was paid, each part where it came from', async () => {
+    const s = await shop({ provider: 'paymob', wallet: 3000, shipping: 6000 });
+    await s.giveBack([0, 1], 'original', { outside: 15000, wallet: 3000 });
+  });
+
+  for (const shipping of [6000, 0])
+    it(`a full card return, shipping ${shipping}: everything left on the card`, async () => {
+      const s = await shop({ provider: 'paymob', coupon: true, shipping });
+      await s.giveBack([0, 1], 'original', { outside: 10000 + shipping, wallet: 0 });
+    });
+
+  it('a card order returned line by line to the card: each line, the shipping stays', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true, shipping: 6000 });
+    await s.giveBack([0], 'original', { outside: 3000, wallet: 0 });
+    await s.giveBack([1], 'original', { outside: 7000, wallet: 0 });
+  });
+
+  it('a full card return after part of the order was paid back in cash: the provider is asked only for what is left', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    await s.op('refundBook', { orderId: s.orderId, amount: 4000, refundKey: 'cash-1' });
+    const id = await s.open([0, 1]);
+    const said = await s.preview(id, 'original');
+    expect(said).toEqual({ outside: 14000, wallet: 0 });
+    expect((await s.complete(id, 'original')).status).toBe(200);
+    expect(out.asked.map(a => a.amount)).toEqual([14000]);
+  });
+
+  it('store credit for one line, the card for the other, then the rest from the order page: never more than was paid', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const refund = (amount?: number) =>
+      inRequest(() =>
+        PaymentService.refund({ transactionId: `tx-${s.store}`, amount }, undefined, s.store)
+      );
+    expect((await s.complete(await s.open([0]), 'store_credit')).status).toBe(200);
+    expect((await s.complete(await s.open([1]), 'original')).status).toBe(200);
+    await refund(1000);
+    await refund(); // "all that is left": 18000 - 5000 credit - 7000 - 1000, not the 10000 still on the card
+    expect(out.asked.map(a => a.amount)).toEqual([7000, 1000, 5000]);
+    await expect(refund()).rejects.toThrow();
+    expect(out.asked).toHaveLength(3);
+  });
+
+  it('a claim without a valid amount sends nothing, alerts and is released', async () => {
+    const s = await shop({ provider: 'paymob' });
+    const real = await repo.storeMoney(s.store);
+    for (const amount of [0, -5, undefined]) {
+      vi.mocked(sendAlert).mockClear();
+      const begin = real!.refundBegin.bind(real);
+      const spy = vi.spyOn(repo, 'storeMoney').mockResolvedValue({
+        ...real!,
+        refundBegin: async (a: Parameters<typeof begin>[0]) => ({ ...(await begin(a)), amount }),
+      } as never);
+      await expect(
+        inRequest(() =>
+          PaymentService.refund({ transactionId: `tx-${s.store}` }, undefined, s.store)
+        )
+      ).rejects.toMatchObject({ code: 'REFUND_CLAIM_WITHOUT_AMOUNT' });
+      spy.mockRestore();
+      expect(sendAlert).toHaveBeenCalledTimes(1);
+      expect(out.asked).toEqual([]);
+      expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 0 }]);
+    }
+  });
+
+  it('the provider refuses: nothing is recorded or announced, and the same return can be paid in cash', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true, shipping: 6000 });
+    const id = await s.open([0, 1]);
+    const before = await s.facts();
+    out.answer = 'refuse';
+    const r = await s.complete(id, 'original');
+    expect([r.status, r.body.error.code]).toEqual([502, 'PROVIDER_REFUND_FAILED']);
+    expect(out.events.filter(x => x.name === 'order/refunded')).toEqual([]);
+    expect(await s.facts()).toEqual(before);
+    expect((await s.q('SELECT status, refunded_amount AS n FROM payments'))[0]).toEqual({
+      status: 'completed',
+      n: 0,
+    });
+    await s.finish(id, 'cash', { outside: 10000, wallet: 0 });
+  });
+
+  it('a part-wallet card order returned line by line to the card: each step is split between the card and the wallet', async () => {
+    const s = await shop({ provider: 'paymob', wallet: 3000, shipping: 6000 });
+    // 3000 of the 18000 paid came from the wallet: 5000 -> 833, then 12000 -> 2000 in all
+    await s.giveBack([0], 'original', { outside: 4167, wallet: 833 });
+    await s.giveBack([1], 'original', { outside: 5833, wallet: 1167 });
+  });
+
+  it('the refund on the order page: the quote, the answer, the provider, the receipt and the message are one amount', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true, shipping: 6000 });
+    const items = [{ orderItemId: s.lineOf(0), quantity: 1 }];
+    const quote = await s.op('analyticsRefundQuote', { orderId: s.orderId, items });
+    expect(quote.figures.original).toEqual({ outside: 3000, wallet: 0 });
+    const ret = await inRequest(() =>
+      ReturnService.adminPartialRefund(
+        s.store,
+        'merchant',
+        { orderId: s.orderId, reason: 'x', refundMethod: 'original', items },
+        crypto.randomUUID()
+      )
+    );
+    expect(partialRefundBody(ret as PartialRefundResult, false)).toMatchObject({
+      refundAmount: 3000,
+      walletAmount: 0,
+    });
+    expect(out.asked.map(a => a.amount)).toEqual([3000]);
+    await s.deliver();
+    expect(await s.facts()).toEqual({
+      receipts: 3000,
+      booksOutside: 3000,
+      booksWallet: 0,
+      wallet: 0,
+    });
+    expect(out.messages).toEqual([{ event: 'refund_processed', amount: 30 }]);
+  });
+
+  for (const [lines, amount] of [
+    [[0], 3000],
+    [[0, 1], 16000],
+  ] as const)
+    it(`the provider times out on ${lines.length} of 2 lines and confirms later: paid once, the previewed amount`, async () => {
+      const s = await shop({ provider: 'paymob', coupon: true, shipping: 6000 });
+      const id = await s.open([...lines]);
+      expect(await s.preview(id, 'original')).toEqual({ outside: amount, wallet: 0 });
+      out.answer = 'timeout';
+      const r = await s.complete(id, 'original');
+      expect([r.status, r.body.error.code]).toEqual([502, 'PROVIDER_REFUND_INDETERMINATE']);
+      // not known yet: nobody is told, nothing is booked, and the amount is held on the payment
+      expect(out.events).toEqual([]);
+      expect(await s.facts()).toEqual({ receipts: 0, booksOutside: 0, booksWallet: 0, wallet: 0 });
+      const held = () => s.q('SELECT refunded_amount AS n FROM payments');
+      expect(await held()).toEqual([{ n: amount }]);
+      // the open claim is read from the store's own database: the dialog no longer offers the card
+      const gateway = (await s.call('GET', `/admin/${id}/refund-preview`)).body.data.preview
+        .gateway;
+      expect(gateway).toMatchObject({
+        available: false,
+        unavailableReason: 'REFUND_ALREADY_ISSUED',
+      });
+      out.answer = 'ok';
+      for (let i = 0; i < 2; i++)
+        await inRequest(() =>
+          PaymentService.applyPolledRefundOnDo(
+            s.store,
+            { provider: 'paymob', transactionId: `tx-${s.store}` },
+            { refundId: `late-${s.store}`, status: 'completed', amount }
+          )
+        );
+      // a second try by the merchant never pays again
+      expect((await s.complete(id, 'original')).status).toBe(409);
+      expect(out.asked.map(a => a.amount ?? 16000)).toEqual([amount]);
+      expect(await held()).toEqual([{ n: amount }]);
+      // The whole payment: the order is refunded, with its receipt, books and message. NOT covered for one line: its receipt,
+      // books and message wait for the merchant to record the return, which is refused today (open, as before this change).
+      if (lines.length < 2) return;
+      await s.deliver();
+      expect(await s.facts()).toEqual({
+        receipts: amount,
+        booksOutside: amount,
+        booksWallet: 0,
+        wallet: 0,
+      });
+      expect(out.messages).toEqual([{ event: 'refund_processed', amount: amount / 100 }]);
+    });
+});
