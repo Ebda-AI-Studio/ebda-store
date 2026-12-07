@@ -181,6 +181,20 @@ describe('company site pages', () => {
     expect(existsSync(join(OUT, 'store'))).toBe(false); // the v2 demo-store screenshots are gone
   });
 
+  it('the home’s only images are the demo store’s own photos, by exact file name (a screenshot in the same folder fails)', () => {
+    const photos = new Set(
+      ['window-1024', 'window-2048', ...PIECES.map(p => p.photo)].map(n => `/storefront/${n}.webp`)
+    );
+    const strangers = (html: string) =>
+      [...html.matchAll(/<(?:img|source)\b[^>]*>/g)]
+        .flatMap(m => [...m[0].matchAll(/\bsrc(?:set)?="([^"]+)"/g)])
+        .flatMap(m => m[1].split(',').map(s => s.trim().split(/\s+/)[0]))
+        .filter(u => !photos.has(u));
+    expect(strangers('<img src="/storefront/home-screen.webp">')).toHaveLength(1); // negative control
+    for (const f of ['index.html', 'en/index.html']) expect(strangers(read(f)), f).toEqual([]);
+    expect(read('home.css')).not.toMatch(/url\(/);
+  });
+
   it('build guard: a raster in the products band fails, and so does a home without the band', () => {
     const html = read('index.html');
     expect(pageIssues('/', html)).toEqual([]);

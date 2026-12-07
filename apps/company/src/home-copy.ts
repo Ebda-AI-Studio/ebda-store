@@ -34,7 +34,7 @@ export const HOME = {
     },
     paper: {
       before: 'الشغل متوزّع على ورق وملفات.',
-      items: ['كشكول المخزن', 'ملف الإكسل', 'ورقة المواعيد'],
+      items: ['كشكول المخزن', 'شيت الحسابات', 'ورقة المواعيد'],
       after: 'شاشة واحدة على قد شغلك.',
       body: 'بنبني برنامج ماشي بخطوات شغلك انت، على الموبايل والكمبيوتر. لمصنع، أو عيادة، أو مطعم، أو شركة تجارة.',
     },
@@ -46,7 +46,7 @@ export const HOME = {
     },
     also: 'وبنعمل كمان تدريب لفريقك، وتسويق، وتصميم، وفعاليات.',
     alsoLink: 'كل الخدمات',
-    productsH: 'عايز تبدأ بحاجة جاهزة؟',
+    productsH: 'عايز تبدأ بمتجر جاهز؟',
     storeP: 'متجر باسمك، العميل يختار ويطلب منه، وانت تتابع الطلبات من موبايلك.',
     storeLink: `شوف ${STORE.nameAr}`,
     chatP: 'رسايل واتساب بتاعة شغلك في مكان واحد، جنب متجرك.',
@@ -92,7 +92,7 @@ export const HOME = {
     },
     paper: {
       before: 'The work is spread over paper and files.',
-      items: ['The stock notebook', 'The Excel file', 'The appointments sheet'],
+      items: ['The stock notebook', 'The accounts sheet', 'The appointments sheet'],
       after: 'One screen that fits how you work.',
       body: 'We build software around your own steps, on phone and computer. For a factory, a clinic, a restaurant or a trading company.',
     },
@@ -104,7 +104,7 @@ export const HOME = {
     },
     also: 'We also train teams, and do marketing, design and events.',
     alsoLink: 'All services',
-    productsH: 'Want to start with something ready?',
+    productsH: 'Want to start with a ready-made store?',
     storeP:
       'A store in your name. Customers choose and order, and you follow the orders from your phone.',
     storeLink: `See ${STORE.nameEn}`,
