@@ -101,6 +101,7 @@ export function InstapayReceiptUploader({
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const polls = useRef(0);
+  const [pollTick, setPollTick] = useState(0);
   const prefilledFor = useRef<string | null>(null);
   const resumedFor = useRef<string | null>(null);
   const [resumed, setResumed] = useState(false);
@@ -151,12 +152,15 @@ export function InstapayReceiptUploader({
         const res = await api.get<{ receipt: InstapayReceiptView }>(`${base}/${receiptId}`);
         if (res.success && res.data?.receipt) setReceipt(res.data.receipt);
       } catch {
-        // Network blip: the next tick retries until the cap.
+        // Network blip: the next poll is scheduled below, until the cap.
       }
       if (polls.current >= MAX_POLLS) setTimedOut(true);
+      // A refused (429) or failed poll leaves `receipt` unchanged, so without this the effect never re-ran and the page
+      // stayed on "reading" for good (QA 2026-12-07). Every attempt schedules the next one.
+      else setPollTick(n => n + 1);
     }, POLL_MS);
     return () => clearTimeout(timer);
-  }, [receiptId, pending, base, receipt]);
+  }, [receiptId, pending, base, receipt, pollTick]);
 
   // A receipt uploaded but never sent (the shopper reloaded, or came back from the WhatsApp link): pick it up again,
   // so the form and its Send button are back and the shopper is not asked to upload twice.
@@ -286,8 +290,8 @@ export function InstapayReceiptUploader({
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
           {t(
-            'The store checks the transfer and confirms your order. There is nothing else to do, and your order stays held for you meanwhile.',
-            'المتجر هيتأكد من التحويل ويأكد طلبك. مفيش حاجة تانية مطلوبة منك، وطلبك فضل محجوز ليك لحد ما ده يحصل.'
+            'The store checks the transfer and confirms your order. There is nothing else to do, and your order stays held for you until the store confirms.',
+            'المتجر هيتأكد من التحويل ويأكد طلبك. مفيش حاجة تانية مطلوبة منك، وطلبك هيفضل محجوز ليك لحد ما المتجر يتأكد.'
           )}
         </p>
       </div>
@@ -412,8 +416,8 @@ export function InstapayReceiptUploader({
           </p>
           <p className="text-sm text-muted-foreground" data-testid="instapay-next-steps">
             {t(
-              'Then press Send receipt. The store confirms your order after it checks the transfer, and your order stays held for you until then.',
-              'وبعدها اضغط «أرسل الإيصال». المتجر هيتأكد من التحويل ويأكد طلبك، وطلبك فضل محجوز ليك لحد ما ده يحصل.'
+              'Then press Send receipt before the time shown above. The store confirms your order after it checks the transfer, and once you have sent it your order stays held for you until the store decides.',
+              'وبعدها اضغط «أرسل الإيصال» قبل الميعاد اللي فوق. المتجر هيتأكد من التحويل ويأكد طلبك، ولما تبعته طلبك هيفضل محجوز ليك لحد ما المتجر يقرر.'
             )}
           </p>
           {field('amount', t('Amount (EGP)', 'المبلغ (ج.م)'), { dir: 'ltr' })}

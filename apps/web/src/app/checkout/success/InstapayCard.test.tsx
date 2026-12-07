@@ -304,3 +304,26 @@ describe('InstapayCard: the shopper is always told what happened and what comes 
     expect(fmt.formatDate.mock.calls[0][1]).toMatchObject({ style: 'datetime' });
   });
 });
+
+describe('InstapayCard: a refused poll never freezes the reading', () => {
+  it('a 429 on one poll is retried, and the form still appears (live QA 2026-12-07: stuck on "reading")', async () => {
+    let polls = 0;
+    api.get.mockImplementation(async (url: string) => {
+      if (url !== '/payments/instapay/o1/receipt/r1') return orderView();
+      polls += 1;
+      return polls === 1
+        ? { success: false, error: { code: 'RATE_LIMITED' } }
+        : { success: true, data: { receipt: receipt() } };
+    });
+    api.postForm.mockResolvedValue({
+      success: true,
+      data: { receipt: receipt({ extractionStatus: 'pending', extracted: null }) },
+    });
+    render(<InstapayCard orderId="o1" />);
+    await screen.findByTestId('instapay-card');
+    pickFile(png());
+    await screen.findByTestId('instapay-reading');
+    await screen.findByTestId('instapay-receipt-form', {}, { timeout: 9000 });
+    expect(polls).toBe(2);
+  }, 15000);
+});
