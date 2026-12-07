@@ -333,7 +333,7 @@ export function latestMaterialVersion(
 }
 
 /** Every sent material version of a document, oldest first. */
-export function sentMaterialVersions(
+function sentMaterialVersions(
   policies: LegalPolicies,
   key: LegalDocKey,
   sent: readonly LegalDocRef[]
