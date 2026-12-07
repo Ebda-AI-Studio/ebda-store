@@ -64,7 +64,12 @@ vi.mock('@api/services/bulk.service', () => ({
     throw new Error('Postgres touched: createVariantsForProductTx');
   }),
 }));
-vi.mock('@api/services/storage.service', () => ({ StorageService: { delete: h.storageDelete } }));
+vi.mock('@api/services/storage.service', () => ({
+  StorageService: {
+    delete: h.storageDelete,
+    getPublicUrl: (k: string) => `https://media.test/${k}`,
+  },
+}));
 vi.mock('@api/lib/shopify/image-copy', () => ({
   copyImageToStore: h.copyImage,
   ImageCopyError: class ImageCopyError extends Error {
@@ -79,7 +84,8 @@ vi.mock('@api/services/plan-limit.service', () => ({
 }));
 vi.mock('@api/lib/jobs/store-db', () => ({ storeActiveForJob: async () => true }));
 vi.mock('@api/services/r2-cleanup.service', () => ({
-  deleteR2ObjectIfOrphan: vi.fn(async () => undefined),
+  // the files of a removed draft: the settle removes each key through here (the real one checks the store's own references first)
+  deleteR2ObjectIfOrphan: vi.fn(async (url: string) => h.storageDelete(url)),
 }));
 vi.mock('@api/services/barcode.service', () => ({
   parseBarcodeOrThrow: (b: string) => b,
@@ -208,6 +214,10 @@ beforeEach(() => {
         sku: data.sku ?? null,
         deletedAt: null,
         name: data.name,
+        // what the real insert leaves on the row: no stock, and the clock the clean-up compares against
+        inventory: 0,
+        createdAt: new Date(),
+        updatedAt: new Date(),
       });
       return { id };
     }

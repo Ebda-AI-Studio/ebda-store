@@ -25,7 +25,7 @@ import {
   normalizeShopifyOrigin,
   type ShopifyFailureCode,
 } from '../lib/shopify/client';
-import { mapProduct, type MappedProduct } from '../lib/shopify/mappers';
+import { MAX_TAGS, MAX_VARIANTS, mapProduct, type MappedProduct } from '../lib/shopify/mappers';
 import { copyImageToStore, ImageCopyError } from '../lib/shopify/image-copy';
 import { IMAGE_UPLOAD_MAX_BYTES } from '@ebda/shared';
 import { StorageService } from './storage.service';
@@ -62,6 +62,16 @@ const JOB_BYTE_BUDGET = 1024 * 1024 * 1024;
 export const REQS_PER_CHUNK = 20;
 const REQS_PER_PRODUCT = 70;
 const REQS_PER_IMAGE = 25;
+/** A barcode is parsed, then read for a clash (at least 2 calls); a tag is looked up and created (2 calls); measured, with margin (N3). */
+const REQS_PER_BARCODE = 4;
+const REQS_PER_TAG = 4;
+/**
+ * A step stops taking new products once the products so far have used this many estimated calls (the product in hand always
+ * finishes). Barcodes and tags make one product cost up to ~1,500 calls, so three per step could pass what a retried step may use.
+ */
+const STEP_REQS_BUDGET = 900;
+/** One import may run this long in all (pauses included), then it fails with RUN_TIME: a source that keeps answering 429 cannot hold the one slot. */
+const MAX_RUN_MS = 24 * 60 * 60_000;
 /**
  * One instance hands over after this many steps OR this many estimated subrequests, whichever comes first. 2,000 leaves room for the
  * worst step (3 products of 40 images, about 3,200) to run TWICE (a step is retried once) and still stay under 10,000; the
@@ -490,6 +500,11 @@ export async function runImportChunk(
     return { done: true };
   }
 
+  if (job.startedAt && Date.now() - new Date(job.startedAt).getTime() > MAX_RUN_MS) {
+    await failJob(storeId, jobId, 'RUN_TIME');
+    return { done: true };
+  }
+
   if (cursor.page > MAX_PAGES) return finish(storeId, jobId, discovered, 'review');
 
   const page = await fetchProductsPage(job.sourceUrl, cursor.page);
@@ -570,6 +585,7 @@ export async function runImportChunk(
     await setCursor(storeId, jobId, next);
     // time is up: the product in hand is done, the rest of the slice is the next step's (at least one product per step)
     if (Date.now() - t0 >= (opts.stepBudgetMs ?? STEP_BUDGET_MS)) break;
+    if ((next.reqs ?? 0) - (cursor.reqs ?? 0) >= STEP_REQS_BUDGET) break; // the step's call budget is spent
   }
   if (next.offset >= page.data.items.length) {
     // Page finished. A page shorter than the page size is the last one (saves a request); otherwise ask for the next.
@@ -610,6 +626,16 @@ const isUnique = (err: unknown) =>
 
 /** Most images one product may bring: bounds the copies per step and every `in` list below the 100-parameter limit. */
 const MAX_IMAGES_PER_PRODUCT = 40;
+
+/** The most calls ONE step can be estimated to use: the budget it stops at plus the largest single product (N3 checks it against the limit). */
+// pq-allow(unused-export): imported by apps/api/workers-do/shopify-import.test.ts (the guard does not count workerd tests)
+export const WORST_STEP_REQS =
+  STEP_REQS_BUDGET +
+  REQS_PER_CHUNK +
+  REQS_PER_PRODUCT +
+  REQS_PER_IMAGE * MAX_IMAGES_PER_PRODUCT +
+  REQS_PER_BARCODE * (MAX_VARIANTS + 1) +
+  REQS_PER_TAG * MAX_TAGS;
 
 /** A finished row for an item that made no product (skipped / failed), or one image report. */
 async function writeItem(
@@ -753,18 +779,59 @@ function parseStamp(reasonCode: string | null): Stamp | null {
 /** How long after createdAt an UNSTAMPED draft may have been updated by its own create (DB clock). */
 const UNSTAMPED_WINDOW_MS = 2000;
 
-/** Child tables the importer never writes: ANY row there is the merchant's (or an order's), so the draft is kept. */
-const MERCHANT_ONLY_CHILDREN = [
-  'categories',
-  'orderItems',
-  'reviews',
-  'faqs',
-  'warehouseStock',
-  'priceTiers',
-  'bundleItems',
-  'stockAdjustmentItems',
-  'purchaseOrderItems',
+/**
+ * Product relations the importer writes itself, or the system fills by itself (computed rows that go with the draft). Everything
+ * else on the Product model is the merchant's work or an order's, and ANY row there keeps the draft. The two lists together must
+ * name every relation of the Product model in schema.prisma (tests/unit/shopify-import-relations.test.ts fails when one is added
+ * and not considered), so a new table related to products is never silently left out.
+ */
+// pq-allow(unused-export): imported by tests/unit/shopify-import-relations.test.ts
+export const IMPORTER_OR_SYSTEM_RELATIONS = [
+  'store',
+  'sizeChart',
+  'images',
+  'tags',
+  'variants',
+  'inventoryHistory',
+  'embedding',
+  'embedFailure',
+  'dailyViews',
+  'aiRecsAsSource',
+  'aiRecsAsTarget',
+  'reorderSuggestions',
+  'deadstockFlags',
+  'fbtAsProduct1',
+  'fbtAsProduct2',
 ] as const;
+// pq-allow(unused-export): imported by tests/unit/shopify-import-relations.test.ts
+export const MERCHANT_RELATIONS = [
+  'categories',
+  'cartItems',
+  'orderItems',
+  'wishlists',
+  'reviews',
+  'returnItems',
+  'options',
+  'relationsAsSource',
+  'relationsAsTarget',
+  'faqs',
+  'purchaseOrderItems',
+  'stockAdjustmentItems',
+  'reorderRules',
+  'backorderLines',
+  'warehouseStock',
+  'countLines',
+  'bundleItems',
+  'model3d',
+  'priceTiers',
+  'catalogImportItems',
+] as const;
+/** The merchant relations that are one row, not a list (filtered with `is: null`, not `none`). */
+// pq-allow(unused-export): imported by tests/unit/shopify-import-relations.test.ts
+export const TO_ONE_RELATIONS: readonly string[] = ['model3d'];
+
+/** The claim mark once the variants write succeeded: from then on the draft is complete and is never deleted by a clean-up. */
+const VARIANTS_WRITTEN = 'VARIANTS_WRITTEN';
 
 /**
  * The condition of the delete itself: the product is still a draft, still has the stamped updatedAt, no stock (the importer wrote 0),
@@ -802,7 +869,9 @@ function untouchedWhere(
       },
     },
     inventoryHistory: { none: { createdAt: { gt: since } } },
-    ...Object.fromEntries(MERCHANT_ONLY_CHILDREN.map(k => [k, { none: {} }])),
+    ...Object.fromEntries(
+      MERCHANT_RELATIONS.map(k => [k, TO_ONE_RELATIONS.includes(k) ? { is: null } : { none: {} }])
+    ),
   };
 }
 
@@ -811,7 +880,10 @@ const keysOf = (c: { r2Keys: unknown }) => (Array.isArray(c.r2Keys) ? (c.r2Keys 
 /** Copied files of a claim, removed only when nothing in the store still uses them. */
 async function removeKeys(storeId: string, keys: string[]) {
   for (const k of keys)
-    await deleteR2ObjectIfOrphan(StorageService.getPublicUrl(k), { ownerStoreId: storeId });
+    await deleteR2ObjectIfOrphan(StorageService.getPublicUrl(k), {
+      ownerStoreId: storeId,
+      ownStoreOnly: true,
+    });
 }
 
 /**
@@ -819,7 +891,11 @@ async function removeKeys(storeId: string, keys: string[]) {
  * that may have changed since the importer wrote it. When in doubt the draft is KEPT, counted as imported and flagged. The delete
  * carries the whole "untouched" condition (untouchedWhere), so it is decided inside the database, not by an earlier read.
  */
-async function settleClaim(storeId: string, c: ClaimRow): Promise<'removed' | 'kept'> {
+async function settleClaim(
+  storeId: string,
+  c: ClaimRow,
+  reason = 'ABANDONED'
+): Promise<'removed' | 'kept'> {
   const db = await storeDb(storeId);
   const w = await storeWriter(storeId);
   const p = c.entityId
@@ -853,36 +929,51 @@ async function settleClaim(storeId: string, c: ClaimRow): Promise<'removed' | 'k
     // No stamp yet: the product must still be exactly as created (updatedAt = createdAt) with no child at all.
     const stampAt = st ? new Date(st.pu) : new Date(p.createdAt);
     const since = st ? new Date(st.since) : new Date(p.createdAt);
+    // Once the variants write succeeded the draft is complete: it is never deleted, only marked. Before that, deleted only when
+    // untouched. A delete that fails (a row that restricts it, a lost reply) is "kept" too.
+    const complete = c.reasonCode === VARIANTS_WRITTEN;
     let removed = false;
-    if (!countsMoved && !p.deletedAt) {
-      const r = (await w.product.deleteMany({
-        where: untouchedWhere(
-          storeId,
-          p.id,
-          stampAt,
-          since,
-          keysOf(c).map(k => StorageService.getPublicUrl(k)),
-          st !== null
-        ),
-      })) as { count?: number };
-      removed = (r?.count ?? 0) > 0;
+    if (!complete && !countsMoved && !p.deletedAt) {
+      try {
+        const r = (await w.product.deleteMany({
+          where: untouchedWhere(
+            storeId,
+            p.id,
+            stampAt,
+            since,
+            keysOf(c).map(k => StorageService.getPublicUrl(k)),
+            st !== null
+          ),
+        })) as { count?: number };
+        removed = (r?.count ?? 0) > 0;
+      } catch (err) {
+        logger.error({ err, jobId: c.jobId }, '[shopify-import] could not remove a draft; kept');
+      }
     }
     if (!removed) {
       await w.shopifyImportItem.updateMany({
         where: { id: c.id, storeId },
-        data: { status: 'created', reasonCode: null, flags: ['KEPT_CHANGED', 'STOCK_UNKNOWN'] },
+        data: {
+          status: 'created',
+          reasonCode: null,
+          flags: complete
+            ? ['INCOMPLETE_IMPORT', 'STOCK_UNKNOWN']
+            : ['KEPT_CHANGED', 'STOCK_UNKNOWN'],
+        },
       });
       return 'kept';
     }
   }
-  await removeKeys(storeId, keysOf(c));
+  // The claim is closed FIRST, then the files go: running out of calls while removing files leaves a closed claim and a leaked
+  // file (found by the storage sweep), never a pending claim that blocks the next import.
   await w.shopifyImportItem.deleteMany({
     where: { storeId, jobId: c.jobId, kind: 'image', sourceHandle: c.sourceId },
   });
   await w.shopifyImportItem.updateMany({
     where: { id: c.id, storeId },
-    data: { status: 'failed', reasonCode: 'ABANDONED', entityId: null, r2Keys: [] },
+    data: { status: 'failed', reasonCode: reason, entityId: null, r2Keys: [] },
   });
+  await removeKeys(storeId, keysOf(c));
   return 'removed';
 }
 
@@ -1145,37 +1236,28 @@ async function importOneProduct(
   if (images.length === 0) flags.add('NO_IMAGES');
   const stop = quotaFull ? 'STORAGE_FULL' : bytesLeft <= 0 ? 'BYTE_BUDGET' : undefined;
 
-  const failClaim = async (reason: string) => {
-    await updateClaim(storeId, job.id, raw.id, {
-      status: 'failed',
-      reasonCode: reason,
-      entityId: null,
-      r2Keys: [],
-    });
-  };
   /**
-   * Remove OUR draft by its id (this very step just wrote it), and the files; never anything else. Returns false when the delete
-   * itself failed: then the draft and its files still exist, so the claim must keep the product id (and the keys) and stay pending
-   * for the settle that retries the removal. Clearing the id would make the next import create the product a second time.
+   * This step failed: it goes through the SAME settle as a crash, so one rule decides. The draft is removed only when it is
+   * untouched and short of the variants write; otherwise it is kept and marked for the merchant. Returns true when the product is
+   * gone (the claim is then failed with `reason`), false when it is kept (the claim is `created`, never a second product).
    */
-  const removeOurDraft = async (): Promise<boolean> => {
-    try {
-      await (
-        await storeWriter(storeId)
-      ).product.deleteMany({
-        where: { id: productId, storeId, status: 'draft' },
-      });
-    } catch (err) {
-      logger.error({ err, sourceId: raw.id }, '[shopify-import] could not remove the draft');
-      return false;
-    }
-    await Promise.all(keys.map(k => StorageService.delete(k).catch(() => undefined)));
-    return true;
+  const giveUp = async (reason: string): Promise<boolean> => {
+    const row = (await (
+      await storeDb(storeId)
+    ).shopifyImportItem.findFirst({
+      where: { storeId, jobId: job.id, kind: 'product', sourceId: raw.id },
+      select: CLAIM_SELECT,
+    })) as ClaimRow | null;
+    return !row || (await settleClaim(storeId, row, reason)) === 'removed';
   };
 
   // A product's own SKU is unique per store (live products): a clash drops the SKU (the product is kept) and says so.
   const sku = p.sku && !(await skuTaken(storeId, p.sku)) ? p.sku : null;
   if (p.sku && !sku) flags.add('SKU_CONFLICT_DROPPED');
+  // Each barcode checked and each tag looked up or created costs calls of its own: counted here, not left to the flat estimate.
+  out.reqs +=
+    REQS_PER_BARCODE * [p.barcode, ...p.variants.map(v => v.barcode)].filter(Boolean).length +
+    REQS_PER_TAG * p.tags.length;
   // Barcodes: valid and unused in the store, or dropped with a flag (never a failed product).
   const seenBarcodes = new Set<string>();
   const productBarcode = await usableBarcode(storeId, p.barcode, seenBarcodes);
@@ -1206,9 +1288,7 @@ async function importOneProduct(
       images,
     } as never)) as { slug?: string; updatedAt?: Date };
   } catch (err) {
-    // The insert may have committed with the reply lost: remove OUR draft by its id too, not only the files.
-    // If even that fails the claim stays pending WITH the id (settled later), never failed without it.
-    if (!(await removeOurDraft())) return { ...out, ...(stop ? { stop } : {}) };
+    // The insert may have committed with the reply lost: the settle rule decides about the draft (removed only if untouched).
     const e = err as { code?: string };
     const reason =
       e.code === 'PLAN_LIMIT_REACHED' || e.code === 'PLAN_LIMIT'
@@ -1218,7 +1298,7 @@ async function importOneProduct(
           : 'CREATE_FAILED';
     if (reason === 'CREATE_FAILED')
       logger.error({ err, sourceId: raw.id }, '[shopify-import] create failed');
-    await failClaim(reason);
+    if (!(await giveUp(reason))) return { ...out, ...(stop ? { stop } : {}) };
     return { ...out, ...(reason === 'PLAN_LIMIT' ? { stop: 'PLAN_LIMIT' } : stop ? { stop } : {}) };
   }
   await stampClaim(storeId, job.id, raw.id, productId);
@@ -1252,12 +1332,12 @@ async function importOneProduct(
       aiFields: [],
     });
   } catch (err) {
-    logger.error({ err, sourceId: raw.id }, '[shopify-import] variants failed; removing the draft');
-    if (!(await removeOurDraft())) return { ...out, ...(stop ? { stop } : {}) };
-    await failClaim('VARIANTS_FAILED');
+    logger.error({ err, sourceId: raw.id }, '[shopify-import] variants failed');
+    await giveUp('VARIANTS_FAILED');
     return { ...out, ...(stop ? { stop } : {}) };
   }
-  await stampClaim(storeId, job.id, raw.id, productId);
+  // The variants are written: the draft is complete from here on and no clean-up deletes it any more.
+  await updateClaim(storeId, job.id, raw.id, { reasonCode: VARIANTS_WRITTEN });
 
   // Per-image report: one row per image that could not be copied (never the source URL). The product stays a draft.
   for (const f of failedImages)
