@@ -4,6 +4,7 @@ import {
   officeInfo,
   SOCIAL_SAME_AS,
   officePostalAddress,
+  whatsappDisplay,
   whatsappUrl,
 } from '@ebda/shared/brand';
 import {
@@ -14,8 +15,11 @@ import {
   type ContactTopicId,
 } from '@ebda/shared/contact-enquiry';
 import { COPY } from './copy';
+import { chatVisual } from './chat-visual';
+import { HERO_MEDIA, filmHtml, type HeroMedia } from './hero-media';
+import { HOME } from './home-copy';
+import { DEMO_STORE_URL, RING_URL, productPage, storefront } from './storefront';
 import { SOCIAL_ICONS } from './social-icons';
-import { chatExchangeHtml, orderTicketHtml, productPanelsHtml } from './product-panel';
 import { CONTACT_FORM_COPY } from './contact-form-copy';
 import { SERVICE_LINES, SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
 import { LINE_UI, SERVICES_PAGE } from './services-page';
@@ -44,27 +48,11 @@ const SERVICE_META = {
       'التسويق والإعلان وإنتاج المحتوى',
       'خدمة تسويق وإعلان وإنتاج محتوى من ابدأ ستوديو للذكاء الاصطناعي: خطة بهدف واضح، محتوى وإعلانات، ورد على كل عميل على واتساب، وتقرير بالأرقام.',
     ],
-    design: [
-      'التصميم والتنفيذ للبيوت',
-      'تصميم داخلي وخارجي وديكور وتنفيذ كامل من ابدأ ستوديو للذكاء الاصطناعي: تشوف بيتك صورة واقعية وتكلفته بالجنيه قبل ما يتنفذ، وتتابع على واتساب.',
-    ],
-    events: [
-      'تنظيم الفعاليات',
-      'تنظيم فعاليات الشركات والمؤتمرات والمعارض وإطلاق المنتجات من ابدأ ستوديو للذكاء الاصطناعي: دعوات على واتساب وتسجيل بالـ QR وخطة وميزانية ومتابعة بعد الفعالية.',
-    ],
   },
   en: {
     marketing: [
       'Marketing, advertising and content',
       'Marketing, advertising and content production from Ebda AI Studio: a plan with a clear goal, content, ads, every customer answered on WhatsApp, clear numbers.',
-    ],
-    design: [
-      'Home design and build',
-      'Interior and exterior design, decor and full execution from Ebda AI Studio: see your home as a realistic image with an early cost in EGP before it is built.',
-    ],
-    events: [
-      'Event organising',
-      'Corporate events, conferences, exhibitions and launches organised by Ebda AI Studio: WhatsApp invitations, QR check-in, a clear plan and budget, and follow-up.',
     ],
   },
 } as const;
@@ -118,31 +106,6 @@ function socialLinks(l: Locale): string {
   return `<nav class="ebda-social" aria-label="${l === 'ar' ? 'حساباتنا' : 'Our profiles'}">${items.map(link).join('')}</nav>`;
 }
 
-/** System journey (design language v2.1 pattern; foundation-consumer TODO: use journeyHtml from @ebda/foundation once #201 ships, this adds the product tag). Real text in an <ol>, icons authored, no photo. */
-const J = (d: string) =>
-  `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-const JOURNEY_ICONS = [
-  J('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>'),
-  J(
-    '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4M17 18h4"/>'
-  ),
-  J('<path d="M4 8l2-4h12l2 4"/><path d="M5 8v12h14V8"/><path d="M9 20v-6h6v6"/>'),
-  J('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 13l3 3 5-6"/>'),
-  J(
-    '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.5"/><circle cx="17" cy="17.5" r="1.5"/>'
-  ),
-];
-function journey(l: Locale): string {
-  const h = COPY[l].home.journey;
-  const li = h.steps
-    .map(
-      (st, i) =>
-        `<li>${JOURNEY_ICONS[i]}<span class="ebda-journey-tag">${esc(st.tag)}</span><span class="ebda-journey-text">${esc(st.text)}</span><span data-state>${esc(h.done)}</span>${i < h.steps.length - 1 ? '<span class="ebda-journey-line" aria-hidden="true"></span>' : ''}</li>`
-    )
-    .join('');
-  return `<ol class="ebda-journey" aria-label="${esc(h.label)}">${li}</ol>`;
-}
-
 export interface Page {
   path: string;
   html: string;
@@ -166,13 +129,17 @@ function orgNode(l: Locale) {
     foundingDate: BRAND.company.foundedOn,
     sameAs: SOCIAL_SAME_AS,
     email: BRAND.supportEmail,
-    makesOffer: SERVICE_LINES.map(s => ({
+    // STUDIO-SERVICES-1: the studio offers software (online stores included), AI (training and advice included) and marketing, nothing else.
+    makesOffer: [
+      ['Software, including online stores', `${pagePath('en', 'services')}#software`],
+      [
+        'Artificial intelligence, including training and advice',
+        `${pagePath('en', 'services')}#ai`,
+      ],
+      [lineName('en', 'marketing'), pagePath('en', 'marketing')],
+    ].map(([name, path]) => ({
       '@type': 'Offer',
-      itemOffered: {
-        '@type': 'Service',
-        name: s.nameEn,
-        url: absoluteUrl(pagePath('en', s.id as PageId)),
-      },
+      itemOffered: { '@type': 'Service', name, url: absoluteUrl(path) },
     })),
   };
 }
@@ -204,13 +171,13 @@ function header(l: Locale, id: PageId) {
   const other: Locale = l === 'ar' ? 'en' : 'ar';
   const cur = (ids: PageId[]) => (ids.includes(id) ? ' aria-current="page"' : '');
   const links = `<li><a href="${pagePath(l, 'home')}#products">${c.nav.products}</a></li>
-<li><a href="${pagePath(l, 'services')}"${cur(['services', 'design', 'events', 'marketing'])}>${c.nav.services}</a></li>
+<li><a href="${pagePath(l, 'services')}"${cur(['services', 'marketing'])}>${c.nav.services}</a></li>
 <li><a href="${pagePath(l, 'about')}"${cur(['about'])}>${c.nav.about}</a></li>`;
   const lang = `<a class="lang" href="${pagePath(other, id)}" hreflang="${other}" lang="${other}">${c.langLabel}</a>`;
   return `<header class="bar"><div class="wrap bar-in">
 <a class="brand" href="${pagePath(l, 'home')}"${id === 'home' ? ' aria-current="page"' : ''}>${brandMarkSvg({ size: 30 })}<span>${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</span></a>
 <nav class="nav" aria-label="${l === 'ar' ? 'صفحات الموقع' : 'Site pages'}"><ul>${links}</ul></nav>
-<div class="bar-end">${lang}<a class="btn btn-gold btn-sm" href="${pagePath(l, 'contact')}"${cur(['contact'])}>${c.nav.contact}</a>
+<div class="bar-end">${lang}<a class="btn ${id === 'home' ? 'btn-quiet' : 'btn-gold'} btn-sm" href="${pagePath(l, 'contact')}"${cur(['contact'])}>${c.nav.contact}</a>
 <details class="menu"><summary><span class="vh">${c.menu}</span><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
 <nav aria-label="${c.menu}"><ul>${links}<li><a href="${pagePath(l, 'contact')}">${c.nav.contact}</a></li><li>${lang}</li></ul></nav></details></div>
 </div></header>`;
@@ -232,7 +199,7 @@ ${col(c.products, [
   [l === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn, storePageUrl(l)],
   [l === 'ar' ? BRAND.productWhatsapp.nameAr : BRAND.productWhatsapp.nameEn, chatPageUrl(l)],
 ])}
-${col(c.services, [[nav.services, pagePath(l, 'services')], ...LINE_IDS.map(i => [lineName(l, i), pagePath(l, i as PageId)] as [string, string])])}
+${col(c.services, [[nav.services, pagePath(l, 'services')], ...LINE_IDS.filter(i => i === 'marketing').map(i => [lineName(l, i), pagePath(l, i as PageId)] as [string, string])])}
 ${col(c.legal, [
   [c.legalNotice, legalUrl(l, 'legal')],
   [c.privacy, legalUrl(l, 'privacy')],
@@ -248,67 +215,58 @@ function shell(
   desc: string,
   ld: unknown[],
   main: string,
-  opts: { script?: boolean; noindex?: boolean } = {}
+  opts: { script?: boolean; scripts?: string[]; css?: string[]; noindex?: boolean } = {}
 ) {
-  return `<!doctype html><html lang="${l}" dir="${l === 'ar' ? 'rtl' : 'ltr'}">${head(l, id, title, desc, ld, opts.noindex)}<body>
-<a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}</body></html>`;
+  const links = (opts.css ?? []).map(href => `<link rel="stylesheet" href="${href}">`).join('');
+  return `<!doctype html><html lang="${l}" dir="${l === 'ar' ? 'rtl' : 'ltr'}">${head(l, id, title, desc, ld, opts.noindex).replace('</head>', `${links}</head>`)}<body>
+<a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}${(opts.scripts ?? []).map(src => `<script src="${src}" defer></script>`).join('')}</body></html>`;
 }
 
-const ph = (name: string, alt: string, l: Locale, hero = false, sizes?: string) => {
-  const w = hero ? 832 : 1216,
-    h = hero ? 1040 : 832;
-  return `<figure class="ph${hero ? ' ph-hero' : ''}"><img src="/services/${name}-640.webp" srcset="/services/${name}-640.webp 640w, /services/${name}-${w}.webp ${w}w" sizes="${sizes ?? (hero ? '(min-width: 900px) 40vw, 92vw' : '(min-width: 900px) 50vw, 92vw')}" width="${w}" height="${h}" alt="${esc(alt)}"${hero ? ' fetchpriority="high"' : ' loading="lazy" decoding="async"'}><figcaption>${LINE_UI[l].illustrative}</figcaption></figure>`;
-};
-
-/** Products band: two HTML/CSS product panels (no screenshots), design language v2.1 "Product panel". */
-function productPanels(l: Locale): string {
-  const h = COPY[l].home;
-  return productPanelsHtml([
-    {
-      name: h.store.name,
-      promise: h.store.blurb,
-      capabilities: h.store.facts.map((text, i) => ({
-        text,
-        icon: (['template', 'payment', 'sparkle'] as const)[i],
-      })),
-      live: orderTicketHtml(h.store.live),
-      cta: { label: h.store.more, href: storePageUrl(l) },
-    },
-    {
-      name: h.chat.name,
-      promise: h.chat.blurb,
-      capabilities: h.chat.facts.map((text, i) => ({
-        text,
-        icon: (['inbox', 'megaphone', 'link'] as const)[i],
-      })),
-      live: chatExchangeHtml(h.chat.live),
-      cta: { label: h.chat.more, href: chatPageUrl(l) },
-    },
-  ]);
-}
-
-/** Home */
-function home(l: Locale): Page {
-  const c = COPY[l],
-    h = c.home;
+/** Home, for a business owner: what we do for you, what it looks like, how to start. No builders' words (home-copy.ts). */
+export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
+  const h = HOME[l];
+  const office = officeInfo(l);
+  const film = media.kind === 'film'; // film: the headline takes its dark half; otherwise the hero is type only. The demo store is in the Ebda Store section either way
+  const demoShow = `<figure class="show"><figcaption><span>${esc(h.demo)}. ${esc(h.demoPhotos)}</span><a href="${DEMO_STORE_URL[l]}" target="_blank" rel="noopener">${esc(h.demoOpen)}</a></figcaption>${storefront(l, false)}</figure>`;
+  const ringShow = `<figure class="show"><figcaption><span>${esc(h.storeCap)} ${esc(h.demoPhotos)}</span><a href="${RING_URL[l]}" target="_blank" rel="noopener">${esc(h.demoOpen)}</a></figcaption>${productPage(l)}</figure>`;
+  const offerUrl: Record<keyof typeof h.offer, string> = {
+    store: storePageUrl(l),
+    software: `${pagePath(l, 'services')}#software`,
+    ai: `${pagePath(l, 'services')}#ai`,
+    training: `${pagePath(l, 'services')}#training`,
+    marketing: pagePath(l, 'marketing'),
+  };
+  const result = (x: { after: string; body: string }) =>
+    `<div class="case-after"><p class="case-result">${esc(x.after)}</p><p>${esc(x.body)}</p></div>`;
   const main = `
-<section class="hero"><div class="wrap">
-<div class="hero-copy"><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p>
-<p class="actions"><a class="btn btn-gold" href="#products">${h.ctaProducts}</a><a class="link-arrow" href="${pagePath(l, 'contact')}">${h.ctaContact}</a></p></div>
-</div>
-<div class="wrap hero-journey"><h2 class="vh">${h.journey.label}</h2>${journey(l)}</div>
-<div class="wrap"><dl class="facts">${h.facts.map(f => `<div><dt dir="ltr">${esc(f.k)}</dt><dd>${esc(f.v)}</dd></div>`).join('')}</dl></div></section>
-<section class="band-night" id="products"><div class="wrap">
-<h2>${h.productsH}</h2><p class="sub">${h.productsLead}</p>
-${productPanels(l)}
+<section class="hero-home hero-night ${film ? 'hero-film' : 'ebda-hero-type'}">${media.kind === 'film' ? filmHtml(media, h.film) : ''}<div class="wrap"><h1>${esc(h.h1)}</h1>
+<div class="hero-say"><p>${esc(h.lead)}</p><a class="btn btn-gold" href="#contact">${esc(h.cta)}</a></div></div>
+</section>
+<section class="cases" id="work"><div class="wrap"><h2>${esc(h.casesH)}</h2>
+<article class="case case-orders"><div class="case-before"><h3>${esc(h.orders.before)}</h3><ul class="msgs">${h.orders.messages.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>${result(h.orders)}</article>
+<article class="case case-paper"><div class="case-before"><h3>${esc(h.paper.before)}</h3><ul class="struck">${h.paper.items.map(m => `<li><s>${esc(m)}</s></li>`).join('')}</ul></div>${result(h.paper)}</article>
+<article class="case case-repeat"><div class="case-before"><h3>${esc(h.repeat.before)}</h3><div class="again"><p>${esc(h.repeat.line)}</p>${`<p aria-hidden="true">${esc(h.repeat.line)}</p>`.repeat(4)}</div></div>${result(h.repeat)}</article>
 </div></section>
-<section class="sec" id="services"><div class="wrap"><h2>${h.servicesH}</h2><p class="sub">${h.servicesLead}</p>
-<ul class="rows">${LINE_IDS.map(id => {
-    const x = SERVICE_LINE_CONTENT[id][l];
-    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}<span class="row-go" aria-hidden="true">→</span></span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span></a></li>`;
-  }).join('')}</ul>
-<p class="actions"><a class="link-arrow" href="${pagePath(l, 'services')}">${h.servicesAll}</a></p></div></section>
-<section class="band-night close"><div class="wrap close-grid"><div><h2>${h.closeH}</h2><p class="sub">${h.closeP}</p></div><p class="actions"><a class="btn btn-gold" href="${pagePath(l, 'contact')}">${h.closeCta}</a></p></div></section>`;
+<section class="offer" id="services"><div class="wrap"><h2>${esc(h.offerH)}</h2>
+<ul class="ebda-rules">${(Object.keys(offerUrl) as (keyof typeof offerUrl)[])
+    .map(k => {
+      const o = h.offer[k];
+      return `<li><h3><a href="${offerUrl[k]}">${esc(o.t)}</a></h3><div><p>${esc(o.d)}</p><p class="ebda-rules-ex">${esc(h.example)} ${esc(o.ex)}</p></div></li>`;
+    })
+    .join('')}</ul></div></section>
+<section class="products night ebda-sec-large ebda-tech" id="products">
+<article class="product"><div class="wrap product-say"><h2>${esc(h.storeH)}</h2><p>${esc(h.storeP)}</p><p><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p></div>${demoShow}${ringShow}</article>
+<article class="product" id="chat"><div class="wrap product-say"><h2>${esc(h.chatH)}</h2><p>${esc(h.chatP)}</p></div>
+<figure class="show"><figcaption><span>${esc(h.chatCap)}</span></figcaption>${chatVisual(l)}</figure>
+<div class="wrap"><ul class="ebda-rules">${h.chat.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ul>
+<p class="chat-go"><a class="btn btn-line" href="${pagePath(l, 'contact')}?topic=chat-support#form">${esc(h.chatCta)}</a><a class="link-arrow" href="${chatPageUrl(l)}">${esc(h.chatLink)}</a></p></div></article></section>
+<section class="steps-home ebda-sec-large"><div class="wrap"><h2>${esc(h.stepsH)}</h2>
+<ol class="ebda-rules">${h.steps.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
+<p class="steps-ai">${esc(h.ai)}</p></div></section>
+<section class="contact-home ebda-sec-large ebda-band-tint" id="contact"><div class="wrap"><h2>${esc(h.contactH)}</h2><p class="contact-p">${esc(h.contactP)}</p>
+<div class="ways"><div class="way-main"><h3>${esc(h.whatsapp)}</h3><p><a href="${esc(whatsappUrl())}" target="_blank" rel="noopener" dir="ltr">${esc(whatsappDisplay())}</a></p></div>
+<div><h3>${esc(h.write)}</h3><p><a href="${pagePath(l, 'contact')}">${esc(h.writeLink)}</a></p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></div>
+<div><h3>${esc(h.officeH)}</h3><p>${esc(h.officeP)}</p><p><a href="${esc(office.mapUrl)}" target="_blank" rel="noopener">${esc(office.address)}</a></p></div></div></div></section>`;
   const ld = [
     orgNode(l),
     {
@@ -323,25 +281,30 @@ ${productPanels(l)}
   return {
     path: pagePath(l, 'home'),
     sitemap: true,
-    html: shell(l, 'home', h.title, h.desc, ld, main),
+    html: shell(l, 'home', h.title, h.desc, ld, main, {
+      scripts: ['/hero-tone.js', ...(film ? ['/hero-film.js'] : [])],
+      css: ['/home.css', '/tech.css'],
+    }),
   };
 }
 
 /** Services index */
 function servicesIndex(l: Locale): Page {
   const p = SERVICES_PAGE[l];
+  const row = (id: string, t: string, d: string) =>
+    `<li id="${id}"><span class="row-t">${esc(t)}</span><span class="row-d">${esc(d)}</span></li>`;
   const core = BRAND.services
-    .map(
-      s =>
-        `<li><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`
-    )
+    .map(s => {
+      const d = l === 'ar' ? s.benefitAr : s.benefitEn;
+      return row(s.id, l === 'ar' ? s.ar : s.en, s.id === 'software' ? `${d} ${p.storeNote}` : d);
+    })
     .join('');
   const lines = LINE_IDS.map(id => {
     const x = SERVICE_LINE_CONTENT[id][l];
-    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}<span class="row-go" aria-hidden="true">→</span></span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span></a></li>`;
+    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}<span class="row-go" aria-hidden="true">→</span></span><span class="row-d">${esc(x.summary)}</span></a></li>`;
   }).join('');
   const main = `<section class="page-hero"><div class="wrap"><h1>${esc(p.h1)}</h1><p class="lead">${esc(p.lead)}</p></div></section>
-<section class="sec"><div class="wrap"><h2>${p.coreH}</h2><p class="sub">${p.coreLead}</p><ul class="rows rows-static">${core}</ul></div></section>
+<section class="sec"><div class="wrap"><h2>${p.coreH}</h2><p class="sub">${p.coreLead}</p><ul class="rows rows-static">${core}</ul><p class="sub"><a class="link-arrow" href="${storePageUrl(l)}">${esc(p.storeLink)}</a></p></div></section>
 <section class="sec sec-tint"><div class="wrap"><h2>${p.linesH}</h2><p class="sub">${p.linesLead}</p><ul class="rows">${lines}</ul></div></section>`;
   const ld = [
     orgNode(l),
@@ -372,34 +335,24 @@ function servicesIndex(l: Locale): Page {
   };
 }
 
-/** One service line */
+/** The marketing page: the home's own type and ruled list (hero, what we do, how we work, four questions, one button). No photos. Copy in service-lines-content.ts. */
 function linePage(l: Locale, id: LineId): Page {
-  const site = SERVICE_LINE_CONTENT[id],
-    c = site[l],
+  const c = SERVICE_LINE_CONTENT[id][l],
     u = LINE_UI[l];
   const name = lineName(l, id);
   const [metaTitle, metaDesc] = SERVICE_META[l][id];
   const contactHref = `${pagePath(l, 'contact')}?topic=${id}#form`;
   const line = SERVICE_LINES.find(s => s.id === id)!;
   const url = absoluteUrl(pagePath(l, id as PageId));
-  const main = `<section class="line-hero"><div class="wrap line-hero-grid"><div>
-<p class="crumb"><a href="${pagePath(l, 'services')}">${u.back}</a> <span aria-hidden="true">/</span> <span>${esc(name)}</span></p>
-<h1>${esc(c.hero.h1)}</h1><p class="lead">${esc(c.hero.lead)}</p>
-<p class="actions"><a class="btn btn-gold" href="${contactHref}">${esc(c.hero.cta)}</a></p></div>${ph(site.images.hero, c.alt.hero, l, true)}</div></section>
-<section class="sec"><div class="wrap"><h2>${esc(c.path.label)}</h2><p class="sub">${esc(c.path.statement)}</p>
-<ol class="path">${c.path.items.map((s, i) => `<li><span class="num" dir="ltr">${String(i + 1).padStart(2, '0')}</span><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div></section>
-<section class="sec sec-tint"><div class="wrap"><h2>${u.whatH}</h2><p class="sub">${esc(c.what.statement)}</p>
-<div class="groups">${c.what.groups.map(g => `<section><h3>${esc(g.title)}</h3><p class="muted">${esc(g.intro)}</p><ul class="items">${g.items.map(i => `<li><b>${esc(i.t)}</b><span>${esc(i.d)}</span></li>`).join('')}</ul></section>`).join('')}</div>
-<div class="photo-row">${ph(site.images.a, c.alt.a, l, false, '92vw')}</div></div></section>
-<section class="sec"><div class="wrap split"><div><h2>${u.howH}</h2><p class="sub">${esc(c.how.statement)}</p>
-<ol class="steps">${c.how.steps.map(s => `<li><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div>
-<aside class="get"><h3>${esc(c.how.getLabel)}</h3><ul>${c.how.get.map(g => `<li>${esc(g)}</li>`).join('')}</ul>${ph(site.images.b, c.alt.b, l, false, '(min-width: 900px) 40vw, 92vw')}</aside></div></section>
-<section class="sec sec-tint"><div class="wrap"><h2>${u.whyH}</h2><p class="sub">${esc(c.why.statement)}</p><div class="split">
-<div><h3 class="sub-h">${esc(c.why.edgeLabel)}</h3><ul class="items">${c.why.points.map(p => `<li><b>${esc(p.t)}</b><span>${esc(p.d)}</span></li>`).join('')}</ul></div>
-<div><h3 class="sub-h">${esc(c.why.notLabel)}</h3><ul class="not">${c.why.not.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div></div></div></section>
-<section class="sec"><div class="wrap faq"><div><h2>${u.faqH}</h2><p class="sub">${u.faqLead}</p></div><div>${c.faq.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</div></div></section>
-<section class="band-night close"><div class="wrap close-grid"><div><h2>${esc(c.closer.h)}</h2><p class="sub">${esc(c.closer.p)}</p><p class="mail">${u.emailLead} <a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></div>
-<div><h3 class="sub-h">${u.nextH}</h3><ol class="next">${c.next.map(n => `<li><b>${esc(n.t)}</b><span>${esc(n.d)}</span></li>`).join('')}</ol><p class="actions"><a class="btn btn-gold" href="${contactHref}">${u.contactCta}</a></p></div></div></section>`;
+  const main = `<section class="hero-home hero-night ebda-hero-type"><div class="wrap"><h1>${esc(c.hero.h1)}</h1>
+<div class="hero-say"><p>${esc(c.hero.lead)}</p></div></div></section>
+<section class="offer"><div class="wrap"><h2>${u.whatH}</h2>
+<ul class="ebda-rules">${c.items.map(i => `<li><h3>${esc(i.t)}</h3><div><p>${esc(i.d)}</p><p class="ebda-rules-ex">${esc(c.example)} ${esc(i.ex)}</p></div></li>`).join('')}</ul></div></section>
+<section class="steps-home ebda-sec-large"><div class="wrap"><h2>${esc(c.how.h)}</h2>
+<ol class="ebda-rules">${c.how.steps.map(s => `<li><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div></section>
+<section class="sec"><div class="wrap faq"><div><h2>${u.faqH}</h2></div><div>${c.faq.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</div></div></section>
+<section class="contact-home ebda-sec-large ebda-band-tint"><div class="wrap"><h2>${esc(c.closer.h)}</h2><p class="contact-p">${esc(c.closer.p)}</p>
+<p class="actions"><a class="btn btn-gold" href="${contactHref}">${esc(c.closer.cta)}</a></p></div></section>`;
   const ld = [
     orgNode(l),
     {
@@ -411,7 +364,7 @@ function linePage(l: Locale, id: LineId): Page {
       inLanguage: l,
       areaServed: { '@type': 'Country', name: 'Egypt' },
       provider: { '@id': ORG },
-      serviceType: c.tagline,
+      serviceType: c.summary,
     },
     {
       '@type': 'FAQPage',
@@ -437,7 +390,8 @@ function linePage(l: Locale, id: LineId): Page {
       `${metaTitle} | ${l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn}`,
       metaDesc,
       ld,
-      main
+      main,
+      { scripts: ['/hero-tone.js'], css: ['/home.css', '/tech.css'] }
     ),
   };
 }
@@ -448,6 +402,7 @@ function about(l: Locale): Page {
     o = officeInfo(l);
   const main = `<section class="page-hero"><div class="wrap"><h1>${esc(a.h1)}</h1><p class="lead">${esc(a.lead)}</p></div></section>
 <section class="sec"><div class="wrap"><h2>${a.doH}</h2><ul class="rows rows-static">${BRAND.services.map(s => `<li><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`).join('')}
+${LINE_IDS.map(id => `<li><span class="row-t">${esc(lineName(l, id))}</span><span class="row-d">${esc(SERVICE_LINE_CONTENT[id][l].summary)}</span></li>`).join('')}
 <li><span class="row-t">${a.productsH}</span><span class="row-d">${esc(a.productsP)}</span></li></ul></div></section>
 <section class="sec sec-tint"><div class="wrap"><h2>${a.factsH}</h2><dl class="kv">
 <div><dt>${a.legal}</dt><dd>${esc(l === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn)}</dd></div>
@@ -476,12 +431,14 @@ function contact(l: Locale): Page {
     f = CONTACT_FORM_COPY[l],
     o = officeInfo(l);
   const lineIds = LINE_IDS as string[];
+  const dropped = ['design', 'events']; // STUDIO-SERVICES-1: still valid in the shared enquiry contract, not offered here
   const support = CONTACT_TOPIC_IDS.filter(t => t === 'store-support' || t === 'chat-support');
   const core = CONTACT_TOPIC_IDS.filter(
     t =>
       !(support as readonly string[]).includes(t) &&
       t !== 'other' &&
       t !== 'products' &&
+      !dropped.includes(t) &&
       !lineIds.includes(t)
   );
   const label = (t: ContactTopicId) => CONTACT_TOPIC_LABELS[t][l];

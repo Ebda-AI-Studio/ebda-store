@@ -302,3 +302,26 @@ describe('StepUpDialog', () => {
     });
   });
 });
+
+describe('StepUpDialog: a confirmation that comes after the prompt timed out', () => {
+  it('the refused change was already given up, so the dialog says plainly to press the button again, never "carry on" silently', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      m.accountsLogin.mockResolvedValue(grant('u1'));
+      m.establishApiSession.mockResolvedValue({});
+      const outcome = open();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10 * 60_000 + 1);
+      });
+      await expect(outcome).resolves.toBe('cancelled');
+      fireEvent.change(screen.getByLabelText('auth.stepUp.password'), {
+        target: { value: 'pw-123456' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'auth.stepUp.confirm' }));
+      await screen.findByTestId('stepup-expired');
+      expect(screen.getByTestId('stepup-expired').textContent).toBe('auth.stepUp.expired');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

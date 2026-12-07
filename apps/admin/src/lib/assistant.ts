@@ -13,6 +13,23 @@ export type AssistantStatus =
   | 'handoff'
   | 'off'
   | 'limited';
+/**
+ * The panel shows plain text. Markdown the model writes ("**Coupons**", backticks, a "## " heading) would show as literal characters (live
+ * 2026-12-07), and so would the same text read back from the saved history. The words stay, the markers go.
+ */
+export function plainText(text: string): string {
+  return text
+    .replace(/```[a-z]*\n?([\s\S]*?)```/gi, '$1')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/`([^`\n]*)`/g, '$1')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
+    .replace(/\*\*/g, '');
+}
+/** The label of the step a waiting merchant sees, by seconds waited (the server answers in one piece: this is progress by time, not by stage). */
+export function waitStep(seconds: number): 'thinking' | 'reading' | 'writing' | 'slow' {
+  return seconds < 3 ? 'thinking' : seconds < 7 ? 'reading' : seconds < 12 ? 'writing' : 'slow';
+}
+
 export type AssistantMode = 'answer-only' | 'suggest' | 'act';
 export interface PreviewRowData {
   label: { ar: string; en: string };

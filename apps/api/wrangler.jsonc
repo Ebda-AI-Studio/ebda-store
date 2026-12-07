@@ -309,6 +309,7 @@
     "@ebda/shared/observe": "../../packages/shared/src/observe-kit.ts",
     "@ebda/shared/wa-v1": "../../packages/shared/src/foundation/contracts/wa-v1.ts",
     "@ebda/shared/request-guard": "../../packages/shared/src/foundation/request-guard.ts",
+    "@ebda/shared/search-franco": "../../packages/shared/src/search/franco-query.ts",
     "@ebda/shared": "../../packages/shared/src/index.ts",
     "@ebda/database": "../../packages/database/src/index.ts",
     // StoreDO sources (apps/api/src/cf/repo-modules.d.ts explains why these names are not the package names).

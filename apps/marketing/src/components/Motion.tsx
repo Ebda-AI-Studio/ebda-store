@@ -165,10 +165,10 @@ export function StoryScroll({
                       width={f.w}
                       height={f.h}
                       alt=""
-                      // frame 1 is the first thing the story paints and, on phones, sits in the first
-                      // screen: it is the LCP element, so it loads eagerly at high priority
-                      loading={i === 0 ? 'eager' : 'lazy'}
-                      {...(i === 0 ? ({ fetchPriority: 'high' } as object) : {})}
+                      // the story is below the night hero, whose phone is the largest paint and
+                      // loads at high priority: no frame competes with it, the idle warm-up above
+                      // fetches and decodes them before the scroll reaches the story
+                      loading="lazy"
                       decoding="async"
                     />
                   </picture>

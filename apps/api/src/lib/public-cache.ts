@@ -136,7 +136,19 @@ export async function getCached<T>(
    * `cacheIf(data) === false` = return this value but store it in NO layer (a degraded answer,
    * e.g. a keyword-only fallback of a hybrid search, must never stand in for the full one).
    */
-  opts: { cacheIf?: (data: T) => boolean } = {}
+  opts: {
+    cacheIf?: (data: T) => boolean;
+    /**
+     * Prefix generations an earlier step of THIS request already read, before any data read (the edge fill snapshot,
+     * `edgeGenValuesOf`). Only for a LIST key whose own exact generation no writer ever bumps (writers bust the
+     * `public:products:<store>:` prefix, never one list key): the fill then reuses those values as its "before" read
+     * instead of making its own AuthState round trip in front of the data read, and watches the prefix names only
+     * (same names before and after, so the fill-race check is unchanged). A value read earlier is more conservative
+     * than one read now (a bump in between only makes the fill skip its write), never less. Any prefix name missing
+     * from the map falls back to the full read.
+     */
+    prefixGens?: ReadonlyMap<string, string>;
+  } = {}
 ): Promise<T> {
   // FIX-002: the in-memory layer is a fallback for a DOWN Redis only. While
   // Redis is healthy another replica's invalidation clears Redis but can never
@@ -184,7 +196,16 @@ export async function getCached<T>(
     try {
       const genNames = generationNamesFor(key);
       const localBefore = readLocalGens(genNames);
-      const sharedBefore = await readSharedGens(genNames);
+      const prefixNames = opts.prefixGens ? genNames.slice(0, -1) : undefined;
+      const reuse =
+        prefixNames !== undefined && prefixNames.every(n => opts.prefixGens!.has(n))
+          ? prefixNames
+          : undefined;
+      // The names the fill-race guard watches, before the fetch and again after it.
+      const watched = reuse ?? genNames;
+      const sharedBefore = reuse
+        ? reuse.map(n => opts.prefixGens!.get(n)).join(',')
+        : await readSharedGens(genNames);
       // A cache fill is a read by construction, so a dropped pooler connection
       // (Neon idling a socket — EBDA-API-2D/2E/2F) is re-run a bounded number of
       // times instead of 500ing the storefront. `fetchFn` MUST stay a pure read.
@@ -195,12 +216,12 @@ export async function getCached<T>(
       const cacheable = opts.cacheIf ? opts.cacheIf(data) : true;
       if (cacheable && sharedBefore !== null) {
         const writeBack = async () => {
-          if ((await readSharedGens(genNames)) !== sharedBefore) return;
+          if ((await readSharedGens(watched)) !== sharedBefore) return;
           try {
             await redis.set(key, JSON.stringify(data), ttlSeconds);
             // An invalidation that bumped between the check above and this write
             // has already run (or is running) its delete; take our entry back out.
-            if ((await readSharedGens(genNames)) !== sharedBefore) {
+            if ((await readSharedGens(watched)) !== sharedBefore) {
               await redis.delete(key);
             }
           } catch {

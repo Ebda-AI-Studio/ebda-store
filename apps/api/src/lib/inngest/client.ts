@@ -50,6 +50,11 @@ type CatalogImportStartedEvent = EventPayload & {
   data: { jobId: string; storeId: string };
 };
 
+type ShopifyImportStartedEvent = EventPayload & {
+  name: 'shopify-import/started';
+  data: { jobId: string; storeId: string };
+};
+
 type CatalogImportCreateDraftsEvent = EventPayload & {
   name: 'catalog-import/create-drafts';
   data: { jobId: string; storeId: string; itemIds?: string[] };
@@ -457,6 +462,7 @@ export type AppEvent =
   | BulkAiTagsEvent
   | CatalogImportStartedEvent
   | CatalogImportCreateDraftsEvent
+  | ShopifyImportStartedEvent
   | AccountErasedEvent
   | AnswerEngineScanRequestedEvent
   | GscIngestRequestedEvent

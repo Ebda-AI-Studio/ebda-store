@@ -171,6 +171,7 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   // `storeWriter` / `storeMoney.importBatch` (tests/unit/integ-1-on-do.test.ts)
   'catalog-import-run',
   'catalog-import-create-drafts',
+  'shopify-import-run',
   'ci-hint-calibration-weekly',
 ]);
 

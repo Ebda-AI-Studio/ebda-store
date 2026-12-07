@@ -212,12 +212,56 @@ export default defineConfig(async () => {
                   async fetch(request) {
                     const u = new URL(request.url);
                     if (u.hostname === 's3-stub.test') return s3(request, u);
+                    // Shopify cloner (workers-test/shopify-import-routes.test.ts): DoH answers a public address for a reserved
+                    // .test name only, and fake-shop.test is a made-up Shopify storefront (one EGP product, no real data).
+                    if (u.hostname === 'cloudflare-dns.com') {
+                      const n = u.searchParams.get('name') || '';
+                      if (n.endsWith('.test'))
+                        return Response.json({ Status: 0, Answer: u.searchParams.get('type') === 'A' ? [{ name: n, type: 1, TTL: 60, data: '93.184.216.34' }] : [] });
+                    }
+                    // A second made-up shop for the Workflow test: its first products.json answers 500 (the job pauses and the real
+                    // Workflow resumes it), then one product with one image; images are a 1x1 PNG.
+                    if (u.hostname === 'flow-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777002, name: 'Flow Shop', currency: 'EGP', published_products_count: 1 });
+                      if (u.pathname === '/products.json') {
+                        if (!globalThis.flowShopFailed) { globalThis.flowShopFailed = true; return Response.json({ error: 'boom' }, { status: 500 }); }
+                        const page = Number(u.searchParams.get('page'));
+                        return Response.json({ products: page === 1 ? [{ id: 5001, title: 'Flow Item', handle: 'flow-item', body_html: '<p>x</p>', product_type: '', tags: [], options: [{ name: 'Title', position: 1, values: ['Default Title'] }], variants: [{ id: 50011, option1: 'Default Title', sku: '', price: '10.00', compare_at_price: null, grams: 0, available: true }], images: [{ id: 50012, src: 'https://cdn.flow-shop.test/a.png', position: 1, variant_ids: [] }] }] : [] });
+                      }
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
+                    // A third made-up shop: 61 products without images, so one import needs more steps than one Workflow instance runs.
+                    if (u.hostname === 'big-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777003, name: 'Big Shop', currency: 'EGP', published_products_count: 61 });
+                      if (u.pathname === '/products.json') {
+                        const items = [];
+                        if (Number(u.searchParams.get('page')) === 1)
+                          for (let i = 0; i < 61; i++) items.push({ id: 6000 + i, title: 'Big Item ' + i, handle: 'big-item-' + i, body_html: '<p>x</p>', product_type: '', tags: [], options: [{ name: 'Title', position: 1, values: ['Default Title'] }], variants: [{ id: 60000 + i, option1: 'Default Title', sku: '', price: '10.00', compare_at_price: null, grams: 0, available: true }], images: [] });
+                        return Response.json({ products: items });
+                      }
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
+                    if (u.hostname === 'cdn.flow-shop.test') {
+                      const b = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+                      return new Response(b, { headers: { 'content-type': 'image/png' } });
+                    }
+                    if (u.hostname === 'fake-shop.test') {
+                      if (u.pathname === '/meta.json') return Response.json({ id: 777001, name: 'Made Up Shop', currency: 'EGP', published_products_count: 1 });
+                      if (u.pathname === '/products.json') return Response.json({ products: [] });
+                      return new Response('nf', { status: 404, headers: { 'content-type': 'text/html' } });
+                    }
                     if (!GATEWAYS.test(u.hostname)) return fetch(request);
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
                     if (m && u.hostname.endsWith('kashier.io')) {
                       const id = decodeURIComponent(m[1]);
                       return Response.json({ status: 'SUCCESS', body: { transactionId: id, status: 'SUCCESS', trxType: 'pay',
                         transactions: [{ transactionId: id, operation: 'pay', status: 'SUCCESS' }] } });
+                    }
+                    // Kashier Test connection (workers-test/provider-activation-d1.test.ts): a Secret key that starts with
+                    // "reject" is refused, any other pair is accepted
+                    if (u.pathname.endsWith('/v2/merchants/validate-credentials') && request.method === 'POST') {
+                      const sent = await request.text();
+                      return Response.json(sent.includes('"key":"reject') ? { valid: false } : { valid: true });
                     }
                     // Fawry PayAtFawry charge: a fresh reference number per call (a second call = a second live reference)
                     if (u.pathname.endsWith('/ECommerceWeb/Fawry/payments/charge') && request.method === 'POST')
@@ -334,6 +378,10 @@ export default defineConfig(async () => {
         {
           find: '@ebda/shared/request-guard',
           replacement: here('../../packages/shared/src/foundation/request-guard.ts'),
+        },
+        {
+          find: '@ebda/shared/search-franco',
+          replacement: here('../../packages/shared/src/search/franco-query.ts'),
         },
         { find: '@ebda/shared', replacement: here('../../packages/shared/src/index.ts') },
         // the same swap as wrangler.jsonc's alias block: the SDK's DOM-free XML parser (a Worker has no DOMParser).

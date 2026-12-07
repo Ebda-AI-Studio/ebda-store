@@ -144,6 +144,8 @@ export type WritableModel =
   | 'catalogImportJob'
   | 'catalogImportFile'
   | 'catalogImportItem'
+  | 'shopifyImportJob'
+  | 'shopifyImportItem'
   | 'ciHintLog'
   | 'ciStoreGate'
   | 'searchQueryDaily'
@@ -704,7 +706,7 @@ export interface MoneyClient {
     error?: string | null;
   }): Promise<{ updated: boolean }>;
   receiptGet(a: { receiptId: string; orderId?: string }): Promise<DoReceipt>;
-  receiptList(a: { orderId: string }): Promise<DoReceipt[]>;
+  receiptList(a: { orderId: string; draftsOnly?: boolean }): Promise<DoReceipt[]>;
   receiptProof(a: {
     orderId: string;
     sha256?: string;
@@ -964,6 +966,7 @@ export interface MoneyClient {
       includeDeleted?: boolean;
       withSku?: boolean;
       order?: 'similarity' | 'featured';
+      franco?: boolean;
     };
   }): Promise<{ ids: string[]; truncated: boolean }>;
   /** Registered customers and guest orders matching a typed term, from the DO's index (Ruling CF-R6A-1). A read. */
@@ -1097,6 +1100,11 @@ export interface MoneyClient {
     windows: Array<{ fromMs: number; toMs: number }>;
     paidOnly?: boolean;
   }): Promise<Array<{ revenue: number; orders: number }>>;
+  /** Units sold per product / variant in each window, grouped in the store's database; the `limit` best sellers, full series each. */
+  analyticsProductDays(a: {
+    windows: Array<{ fromMs: number; toMs: number }>;
+    limit: number;
+  }): Promise<Array<{ productId: string; variantId: string | null; units: number[] }>>;
   analyticsSales(a: {
     startMs: number;
     endMs: number;
@@ -1855,6 +1863,7 @@ export function makeMoneyClient(
     analyticsNetRevenue: a => call('analyticsNetRevenue', a),
     analyticsRefundQuote: a => call('analyticsRefundQuote', a),
     analyticsNetRevenueDays: a => call('analyticsNetRevenueDays', a),
+    analyticsProductDays: a => call('analyticsProductDays', a),
     analyticsSales: a => call('analyticsSales', a),
     analyticsItems: a => call('analyticsItems', a),
     analyticsOrdersBy: a => call('analyticsOrdersBy', a),
@@ -2279,7 +2288,9 @@ export async function sendMoneyAlerts(
         title:
           a.kind === 'cod_receipt_pending'
             ? 'Collected cash-on-delivery order has no receipt number'
-            : `Refund needs review: ${a.kind}`,
+            : a.kind === 'instapay_receipt_pending'
+              ? 'Confirmed InstaPay order has no receipt number'
+              : `Refund needs review: ${a.kind}`,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);

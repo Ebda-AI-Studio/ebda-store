@@ -167,10 +167,11 @@ describe.skipIf(!hasDb)('hybrid storefront search (Task 12)', () => {
       price: 1500,
       createdAt: new Date('2026-01-02T00:00:00Z'),
     });
-    // Semantic-only target: no keyword in common with "كوتشي".
+    // Semantic-only target: no keyword in common with "كوتشي", and not the Egyptian synonym's words either (Ruling SEARCH-SYN-1
+    // looks كوتشي up as «حذاء رياضي» / sneaker, so a name that carried them would be a keyword hit, not a semantic-only one).
     p.sneaker = await mkProduct(S, {
       name: 'Sport trainer',
-      nameAr: 'حذاء رياضي',
+      nameAr: 'حذاء للجري',
       price: 5000,
       createdAt: new Date('2026-01-04T00:00:00Z'),
     });

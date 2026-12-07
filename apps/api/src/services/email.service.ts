@@ -494,18 +494,22 @@ export class EmailService {
       /** Shell direction + brand name; default = the platform default language. */
       language?: 'en' | 'ar';
       headers?: Record<string, string>;
+      /** Mail the studio sends in its own name (not the product's): studio header, copyright, From, no "Powered by". */
+      studio?: boolean;
     },
     opts?: { queue?: boolean }
   ): Promise<void> {
+    const studio = args.studio === true;
     const html = renderBrandedShell(args.content, {
-      name: BRAND.product.nameEn,
-      nameAr: BRAND.product.nameAr,
+      name: studio ? BRAND.name : BRAND.product.nameEn,
+      nameAr: studio ? BRAND.nameAr : BRAND.product.nameAr,
       logo: BRAND_EMAIL_LOGO_URL,
       theme: null,
       email: null,
       phone: null,
       address: null,
       defaultLanguage: args.language ?? resolveDefaultLanguage(undefined),
+      ...(studio ? { hidePoweredBy: true } : {}),
     });
     if (opts?.queue) {
       // Durable retry queue (storeId=null → platform sender on drain).
@@ -514,12 +518,13 @@ export class EmailService {
         subject: args.subject,
         html,
         text: args.text,
+        ...(studio ? { fromName: BRAND.name } : {}),
         ...(args.headers ? { headers: args.headers } : {}),
       });
       return;
     }
     await sendMail({
-      from: brandFrom(),
+      from: studio ? brandFrom(BRAND.name) : brandFrom(),
       to: args.to,
       subject: args.subject,
       html,
@@ -1414,6 +1419,7 @@ export class EmailService {
       text: contactEnquiryText(data),
       replyTo: data.email,
       language: 'en',
+      studio: true,
     });
   }
 
@@ -1427,6 +1433,7 @@ export class EmailService {
       subject: contactEnquiryReceipt.subject[data.lang],
       content: contactEnquiryReceipt[data.lang](data),
       language: data.lang,
+      studio: true,
     });
   }
 

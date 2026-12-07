@@ -1035,6 +1035,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       orderId,
       now,
       cod: input.paymentMethod === 'cod',
+      instapay: input.paymentMethod === 'instapay',
     });
     // Abandoned-cart recovery (best effort on Postgres, a plain UPDATE here): the cart's own row, else the same customer's open
     // one. A guest cart (no customer) matches only its own row.

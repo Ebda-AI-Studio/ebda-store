@@ -138,9 +138,14 @@ const WORKER_ROOT =
  * Left out on purpose: apps/api (the suite uses tests/builder-e2e/mock-api.mjs, not the real API), the other apps (marketing, orders, docs, ...), docs.
  * Pinned by tests/unit/ci-builder-e2e-on-pr.test.ts with real representative paths, one per group.
  */
+const BUILD_CONFIG =
+  /^apps\/(web|admin)\/(next\.config\.[cm]?[jt]s|open-next\.config\.ts|wrangler\.(jsonc|json|toml)|package\.json|tsconfig\.json|postcss\.config\.[cm]?js|tailwind\.config\.[cm]?[jt]s)$/;
 export const BUILDER_E2E_PATHS = [
   /^apps\/admin\//,
   /^apps\/web\/src\/(templates|builder)\//,
+  // CI-AFFECTED-BUILD-CONFIG-1: how an app is BUILT (next / open-next / wrangler / tsconfig / postcss / tailwind / package.json) can break
+  // the suite without a source file changing (#1279: an experimental Turbopack flag in apps/web/next.config.js left E2E "skipping").
+  BUILD_CONFIG,
   /^packages\/(shared|ui|database)\//,
   /^(package\.json|package-lock\.json|tsconfig(\.base)?\.json)$/,
   /^tests\/(builder-e2e|editor-live-e2e)\//,
@@ -165,6 +170,7 @@ export function builderE2eNeeded(files) {
  */
 export const TAP_TARGETS_PATHS = [
   /^apps\/web\/(src\/|tailwind\.config\.js$|postcss\.config\.js$|package\.json$)/,
+  BUILD_CONFIG, // CI-AFFECTED-BUILD-CONFIG-1: next.config / open-next / wrangler / tsconfig of the app the guard renders
   /^packages\/(shared|ui|database)\//,
   /^scripts\/(storedemo|dahab-demo|qamar-demo|souq-demo|jasmine-demo|lamma-demo)\//,
   /^(package\.json|package-lock\.json)$/,

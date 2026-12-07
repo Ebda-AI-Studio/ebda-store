@@ -4,40 +4,20 @@
 
 Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billing saves 25%; 14-day free Growth trial; 0% commission on every plan. Sign up: https://store.ebda.app/signup
 
-## AI inside everything, not a button on the side.
-Ebda Store works alongside you in your store, search, accounts, stock and numbers. You decide, and the AI prepares the work.
+## AI in Ebda Store
+It writes your product’s Google title, and search understands meaning. You review and save.
 
-### AI that writes, translates and optimises
-It writes product descriptions and translates them between Arabic and English, and drafts search-engine titles and descriptions, FAQs, categories, tags and image alt text, for one product or your whole store. You review and publish. Included in every paid plan, within fair-use limits.
-Arabic: كتابة وترجمة وتحسين بالذكاء الاصطناعي
+### The AI writes your product’s Google title
+With one click it writes a product’s Google title and description in Arabic and English, and translates the product’s text between Arabic and English. You read what it wrote, edit it if needed, then save it. Included in every paid plan, within fair-use limits.
+Arabic: الذكاء الاصطناعي بيكتب عنوان منتجك في جوجل
 
-### Search that understands Egyptian Arabic and Franco
-Your shoppers type the way they talk: in Egyptian Arabic, in Franco like "gazma" or "kotshy", or in English. Search understands letter variants such as أ/ا and ه/ة, and still finds the product when the spelling is not exact. Every product gets its own search words in Egyptian Arabic, Franco and English plus the common misspellings, and you can edit them. You also see what shoppers searched for and found nothing, so you can add the missing product.
-Arabic: بحث بيفهم المصري والفرانكو
+### Search that understands Egyptian Arabic
+Your shoppers type the way they talk: in Egyptian Arabic or in English. Search understands letter variants such as أ/ا and ه/ة, and still finds the product when the spelling is not exact. Every product gets its own search words in Egyptian Arabic and English plus the common misspellings, and you can edit them. You also see what shoppers searched for and found nothing, so you can add the missing product.
+Arabic: بحث بيفهم المصري
 
-### Run your store from an AI assistant
-Connect your favourite assistant to your store and ask it to add products, change prices and review orders instead of opening the dashboard. Available on: Growth and Business plans.
-Arabic: شغّل متجرك من مساعد ذكاء اصطناعي
-
-### Your books close faster
-Snap a photo of a supplier receipt and upload it, and it becomes a draft expense for you to review. When your margin drops, costs jump, revenue falls or refunds rise, you get an alert explained in Arabic and English. Receipt reading is on the Growth and Business plans.
-Arabic: حساباتك بتخلص أسرع
-
-### Your stock tells you what to do
-Reorder suggestions: it works out how fast each product sells and tells you when to reorder and how much, with the reason. Slow-moving products are flagged on their own, with ready-made clearance copy. The low-stock warning email is on the Growth and Business plans.
-Arabic: مخزونك بيقولك تعمل إيه
-
-### Your numbers explain themselves
-See what sells and your revenue, with two lines in Arabic and English above your numbers explaining what changed. Products that sell together show up for shoppers on the product page and in the cart. The level of detail grows with the plan.
-Arabic: أرقام متجرك بتتشرح
-
-### InstaPay receipts read themselves
-The receipt a customer uploads is read automatically, so nobody types the transfer details.
-Arabic: إيصال إنستاباي بيتقري لوحده
-
-### SEO and visibility in AI answers
-Search-engine titles and descriptions, redirects for old links and structured FAQs. Your store also shows up for AI assistants: we prepare an always-current store profile (llms.txt) and product feed they can read. You can also track whether AI assistants mention your store.
-Arabic: SEO وظهور في إجابات الذكاء الاصطناعي
+### SEO and files AI assistants can read
+Redirects for old links and structured FAQs. Every store also publishes its own profile (llms.txt) and an always-current product feed that an AI assistant can read.
+Arabic: SEO وملفات يقراها مساعدو الذكاء الاصطناعي
 
 ## Your store and its design
 Pick how your store looks, tune it yourself, and sell from a free link or your own domain.
@@ -119,8 +99,8 @@ A: Yes. There are five templates with three ready-made looks each, and you can c
 Q: Can I connect my own domain?
 A: Yes, on every plan. If you would rather wait, your store runs on a free yourname.ebda.app address.
 
-Q: Does search understand Egyptian Arabic and Franco?
-A: Yes. A shopper can type "gazma", "كوتشي" or English, search understands letter variants, and every product gets AI search words that you can edit.
+Q: Does search understand Egyptian Arabic?
+A: Yes. A shopper can type "كوتشي", "جزمة" or English, search understands letter variants, and every product gets AI search words that you can edit.
 
 Q: Does it recover abandoned carts?
 A: Yes, on the Growth and Business plans. The store reminds shoppers in steps by email (when they opted in at checkout, guests included), by notification. SMS is on the Business plan, through your own SMS account, when the shopper agreed to it.
@@ -147,7 +127,7 @@ Q: Is there a commission on orders?
 A: No. It is 0% on every plan. You pay the subscription, and the payment gateway charges its own fee when a customer pays online.
 
 Q: What is not there yet?
-A: There is no app marketplace, no custom code editor, no point-of-sale and no multi-currency store. The comparison pages for Zid and Shopify go through the details.
+A: There is no app marketplace, no custom code editor, no point-of-sale and no multi-currency store.
 
 ## Comparisons (as of November 2026)
 Competitor facts come from their public pages (Wuilt, YouCan, EasyOrders and ExpandCart were read on 22 October 2026; the others are general and say to check their sites). Check their sites before deciding.
@@ -158,8 +138,8 @@ Both Ebda Store and Zid let you open an online store in Arabic. The difference i
 - Subscription currency: Ebda Store — In pounds: EGP 1,490, 3,490 and 9,990 a month. Zid — Check Zid's site for current pricing and billing currency.
 - Commission on orders: Ebda Store — 0% on every order on every plan. Payment gateway fees are separate. Zid — Check Zid's current plan terms. Payment gateway fees apply on any platform.
 - Arabic: Ebda Store — Store and dashboard are Arabic-first, with Egyptian Arabic copy. Zid — Zid is Arabic-first.
-- Egyptian and Franco search: Ebda Store — Search understands Egyptian Arabic, Franco, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. Zid — Check Zid's site for its current search features.
-- AI tools: Ebda Store — Descriptions, translation, SEO and search words, plus receipt-to-expense drafts, reorder suggestions and plain-language explanations of your numbers, included in the paid plans. Zid — Check Zid's site for its AI features and which plan includes them.
+- Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. Zid — Check Zid's site for its current search features.
+- AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. Zid — Check Zid's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. Zid — Check which Egyptian gateways and carriers Zid supports for your account.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. Zid — Check Zid's site for its themes and editor.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Zid — Check Zid's site for cart recovery and loyalty options.
@@ -176,10 +156,10 @@ Both Ebda Store and Zid let you open an online store in Arabic. The difference i
 Shopify is a large global platform serving merchants in many countries, while Ebda Store is built for Egypt only. This page says where each is stronger, including what Ebda Store does not have yet.
 - Home market: Ebda Store — Egypt first: Egyptian pounds, InstaPay and Egyptian carriers. Shopify — Global, with merchants in many countries.
 - Subscription currency: Ebda Store — In pounds: EGP 1,490, 3,490 and 9,990 a month. Shopify — Check Shopify's site for the billing currency in Egypt.
-- Commission on orders: Ebda Store — 0% on every order on every plan. Payment gateway fees are separate. Shopify — A transaction fee applies on orders paid through third-party gateways unless you use Shopify Payments. Check whether it is available for Egypt.
+- Commission on orders: Ebda Store — 0% on every order on every plan. Payment gateway fees are separate. Shopify — A transaction fee applies on orders paid through third-party gateways unless you use Shopify Payments, and manual payment methods such as cash on delivery are not charged this fee. Check whether Shopify Payments is available for Egypt.
 - Arabic: Ebda Store — Store and dashboard are Arabic-first, with Egyptian Arabic copy. Shopify — Arabic and right-to-left are supported, mainly through themes and apps.
-- Egyptian and Franco search: Ebda Store — Search understands Egyptian Arabic, Franco, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. Shopify — Compare the current search features and apps.
-- AI tools: Ebda Store — Descriptions, translation, SEO and search words, plus receipt-to-expense drafts, reorder suggestions and plain-language explanations of your numbers, included in the paid plans. Shopify — Has AI features. Compare the current scope and which plan includes them.
+- Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. Shopify — Compare the current search features and apps.
+- AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. Shopify — Has AI features. Compare the current scope and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. Shopify — Egyptian gateways and carriers depend on apps and integrations. Check what is available.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. Shopify — A very large theme store and a theme editor.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Shopify — Available, built in or through apps.
@@ -198,8 +178,8 @@ Wuilt is an Egypt-focused platform with a free store, which is a real advantage 
 - Subscription currency: Ebda Store — In pounds: EGP 1,490, 3,490 and 9,990 a month. Wuilt — There is a free store. Paid plans are billed annually and listed in dollars with pound equivalents: Personal EGP 1,250 a year, Basic EGP 7,500, Premium EGP 10,500, Business EGP 17,500 (plan cards on its pricing page; the top plan is now named Business). Cheaper than Ebda Store at the entry level.
 - Commission on orders: Ebda Store — 0% on every order on every plan. Payment gateway fees are separate. Wuilt — Its pricing page does not state a commission on orders. Unverified.
 - Arabic: Ebda Store — Store and dashboard are Arabic-first, with Egyptian Arabic copy. Wuilt — Arabic-first: it calls itself the fastest way to design an online store in the Arab world.
-- Egyptian and Franco search: Ebda Store — Search understands Egyptian Arabic, Franco, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. Wuilt — Check Wuilt's site for its current search features.
-- AI tools: Ebda Store — Descriptions, translation, SEO and search words, plus receipt-to-expense drafts, reorder suggestions and plain-language explanations of your numbers, included in the paid plans. Wuilt — AI features are not stated on its homepage. Unverified.
+- Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. Wuilt — Check Wuilt's site for its current search features.
+- AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. Wuilt — AI features are not stated on its homepage. Unverified.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. Wuilt — Says you can connect different electronic payment methods and ship with the largest carriers in Egypt. It names no gateway or carrier, and cash on delivery and InstaPay are not stated. Unverified.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. Wuilt — A store builder managed from one dashboard and from your phone. Paid plans cap pages and languages: Basic has 10 pages and 2 languages, Premium 20 pages and 4.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Wuilt — Check Wuilt's site for cart recovery and loyalty options.
@@ -215,11 +195,11 @@ Wuilt is an Egypt-focused platform with a free store, which is a real advantage 
 ### Ebda Store vs YouCan — https://ebda.app/en/compare/youcan/
 YouCan serves merchants in many countries and bills its plans in dollars; its paid plans show no transaction fees. Ebda Store bills in pounds with 0% commission. Figures come from their public pages, checked 2 November 2026.
 - Home market: Ebda Store — Egypt first: Egyptian pounds, InstaPay and Egyptian carriers. YouCan — Its homepage says it serves 166+ countries. It does not say where it is based and does not mention Egypt.
-- Subscription currency: Ebda Store — In pounds: EGP 1,490, 3,490 and 9,990 a month. YouCan — Plans are priced in dollars ($ shown): Solopreneur $29, Starter $49, Entrepreneur $89 and Premium $149 a month, and an Unlimited plan (up to 5 stores) at $229 a month, with a lower yearly price. No pound price is shown.
+- Subscription currency: Ebda Store — In pounds: EGP 1,490, 3,490 and 9,990 a month. YouCan — Plans are priced in dollars ($ shown): Solopreneur $29, Starter $49, Entrepreneur $89 and Premium $149 a month, and an Unlimited plan (up to 3 stores) at $229 a month, with a lower yearly price. No pound price is shown.
 - Commission on orders: Ebda Store — 0% on every order on every plan. Payment gateway fees are separate. YouCan — The paid subscription plans show $0 in transaction fees. The fees (cash on delivery 0.5% and online payment 1% on the first $5K, then 0.25% and 0.5% above $5K) apply only to its separate pay-as-you-go option, which has no monthly price. Plans also cap monthly sales, from up to $50K to unlimited.
 - Arabic: Ebda Store — Store and dashboard are Arabic-first, with Egyptian Arabic copy. YouCan — The language menu lists English, French and Arabic.
-- Egyptian and Franco search: Ebda Store — Search understands Egyptian Arabic, Franco, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. YouCan — Check YouCan's site for its current search features.
-- AI tools: Ebda Store — Descriptions, translation, SEO and search words, plus receipt-to-expense drafts, reorder suggestions and plain-language explanations of your numbers, included in the paid plans. YouCan — Check YouCan's site for its AI features and which plan includes them.
+- Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. YouCan — Check YouCan's site for its current search features.
+- AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. YouCan — Check YouCan's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. YouCan — YouCan Ship offers a list of local shipping companies, none named on its homepage. Cash on delivery and Egyptian gateways are not stated. Unverified.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. YouCan — Check YouCan's site for its themes and editor.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. YouCan — Check YouCan's site for cart recovery and loyalty options.
@@ -238,8 +218,8 @@ EasyOrders offers a free plan and a fixed plan. We could not reach its pricing p
 - Subscription currency: Ebda Store — In pounds: EGP 1,490, 3,490 and 9,990 a month. EasyOrders — Prices are in dollars. A free plan and a fixed plan are listed. We could not verify the figures on 2 November 2026: check their site.
 - Commission on orders: Ebda Store — 0% on every order on every plan. Payment gateway fees are separate. EasyOrders — The fixed plan says no commission on orders. The fee on the free plan could not be verified on 2 November 2026: check their site.
 - Arabic: Ebda Store — Store and dashboard are Arabic-first, with Egyptian Arabic copy. EasyOrders — The site and its pricing page are in Arabic.
-- Egyptian and Franco search: Ebda Store — Search understands Egyptian Arabic, Franco, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. EasyOrders — Check EasyOrders's site for its current search features.
-- AI tools: Ebda Store — Descriptions, translation, SEO and search words, plus receipt-to-expense drafts, reorder suggestions and plain-language explanations of your numbers, included in the paid plans. EasyOrders — Check EasyOrders's site for its AI features and which plan includes them.
+- Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. EasyOrders — Check EasyOrders's site for its current search features.
+- AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. EasyOrders — Check EasyOrders's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. EasyOrders — Check which Egyptian gateways and carriers EasyOrders supports for your account.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. EasyOrders — Both plans list unlimited products, orders and visits, and a lifetime-active store. Theme and funnel documentation is published for developers.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. EasyOrders — Check EasyOrders's site for cart recovery and loyalty options.
@@ -258,8 +238,8 @@ ExpandCart says it takes no commission on sales, and it offers multiple currenci
 - Subscription currency: Ebda Store — In pounds: EGP 1,490, 3,490 and 9,990 a month. ExpandCart — Served in pounds to visitors in Egypt (as of November 2026): Standard EGP 599, Professional EGP 1,199 and Ultimate EGP 4,599 a month, or EGP 5,999, 11,999 and 45,999 a year. The dollar prices were not re-checked.
 - Commission on orders: Ebda Store — 0% on every order on every plan. Payment gateway fees are separate. ExpandCart — Its pricing page says no commissions no matter how big your sales are.
 - Arabic: Ebda Store — Store and dashboard are Arabic-first, with Egyptian Arabic copy. ExpandCart — Multi-language is listed on the Standard plan, and the site is in English and Arabic.
-- Egyptian and Franco search: Ebda Store — Search understands Egyptian Arabic, Franco, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. ExpandCart — Check ExpandCart's site for its current search features.
-- AI tools: Ebda Store — Descriptions, translation, SEO and search words, plus receipt-to-expense drafts, reorder suggestions and plain-language explanations of your numbers, included in the paid plans. ExpandCart — Check ExpandCart's site for its AI features and which plan includes them.
+- Egyptian Arabic search: Ebda Store — Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find. ExpandCart — Check ExpandCart's site for its current search features.
+- AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. ExpandCart — Check ExpandCart's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. ExpandCart — Lists 100+ payment and shipping integrations. Which of them are Egyptian is not stated. Unverified.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. ExpandCart — Standard includes 1 template and an advanced template editor with up to 100 products; Professional has 4 templates and up to 1,000 products.
 - Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. ExpandCart — Check ExpandCart's site for cart recovery and loyalty options.

@@ -2,6 +2,7 @@ import '@/app/compare.css';
 import { SiteLink } from './SiteLink';
 import { PageLink } from './PageLink';
 import {
+  COMPARE_HUB,
   CHECKED_ON,
   CHECKED_ON_AR,
   COMPARE,
@@ -144,6 +145,9 @@ export function ComparePage({ locale, slug }: { locale: Locale; slug: CompareSlu
           </SiteLink>
           <PageLink href={pagePath(locale, 'features')} className="btn btn-ghost btn-lg">
             {k.allFeatures}
+          </PageLink>
+          <PageLink href={pagePath(locale, 'compare')} className="btn btn-ghost btn-lg">
+            {COMPARE_HUB[locale].title}
           </PageLink>
         </p>
       </main>

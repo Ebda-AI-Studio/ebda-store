@@ -135,6 +135,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 ## design - Design and UI work
 
 - [design/DESIGNER-ONBOARDING.md](design/DESIGNER-ONBOARDING.md) - Designer onboarding: redesign branch workflow, running the marketing site, brand rules
+- [design/api-bundle-registry-lazy-module.md](design/api-bundle-registry-lazy-module.md) - Design note: the assistant capability registry leaves the API worker.js as a lazy Worker module (raw-size headroom)
 - [design/api-bundle-barcode-masks-lazy-module.md](design/api-bundle-barcode-masks-lazy-module.md) - Design note: barcode shape masks leave the API worker.js as a lazy Worker module (gzip headroom)
 
 ## decisions - Decision logs
@@ -175,6 +176,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [ebda/plans/sp4-stores-rls-followup.md](ebda/plans/sp4-stores-rls-followup.md) - SP4 follow-up: strict RLS on `stores`
 - [ebda/research/2026-10-24-provider-docs-reverify.md](ebda/research/2026-10-24-provider-docs-reverify.md) - Provider docs re-verification, 2026-10-24
 - [ebda/research/README.md](ebda/research/README.md) - Ebda research (SP10, 2026-10-03)
+- [ebda/research/shopify-public-endpoints.md](ebda/research/shopify-public-endpoints.md) - Shopify public storefront endpoints: measured facts, 2026-12-07
 - [ebda/research/egypt-payment-providers.md](ebda/research/egypt-payment-providers.md) - Egypt Payment Providers: Research Brief for Ebda
 - [ebda/research/egypt-shipping-carriers.md](ebda/research/egypt-shipping-carriers.md) - Egypt Shipping Carriers: Research Brief for Ebda
 - [ebda/research/pricing-and-packaging.md](ebda/research/pricing-and-packaging.md) - Ebda pricing and packaging research
