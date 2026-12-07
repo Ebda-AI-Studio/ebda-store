@@ -41,7 +41,6 @@ const { setEmbeddingProviderForTests, EMBED_MODEL, EMBED_DIMS } =
 const {
   vectorLegForTests,
   clearQueryVectorCacheForTests,
-  clearQueryInflightForTests,
   setLastQueryEmbedOkAtForTests,
   QUERY_EMBED_COLD_BUDGET_MS,
   VECTOR_LEG_DEADLINE_MS,
@@ -79,7 +78,6 @@ describe('vector leg: one bounded retry on a transient miss', () => {
     setLastQueryEmbedOkAtForTests(0); // a COLD isolate: the audited case
   });
   afterEach(() => {
-    clearQueryInflightForTests();
     setEmbeddingProviderForTests(undefined);
     delete process.env.SEARCH_SEMANTIC_ENABLED;
   });
@@ -111,9 +109,23 @@ describe('vector leg: one bounded retry on a transient miss', () => {
     expect(r).toMatchObject({ ids: [], degraded: true });
     expect(embed).toHaveBeenCalledTimes(1);
     expect(took).toBeLessThan(VECTOR_LEG_DEADLINE_MS + 500);
-    clearQueryInflightForTests(); // the leg gave up: the call still in flight is aborted
+    // the leg gave up and aborted its own call
     await new Promise(r2 => setTimeout(r2, 20));
     expect(embedSignals[0]?.aborted).toBe(true);
+  }, 10_000);
+
+  it('two concurrent requests with the same cold query each run their OWN embed: nothing is shared across requests', async () => {
+    // On Workers an I/O promise belongs to the request that started it: a second shopper must never wait on the first one's embed.
+    embedDelay = QUERY_EMBED_COLD_BUDGET_MS + 400;
+    const t0 = Date.now();
+    const [a, b] = await Promise.all([
+      vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:1.1.1.1' }),
+      vectorLegForTests(STORE, 'ring for anniversary', { searcher: 'ip:2.2.2.2' }),
+    ]);
+    expect(a.degraded).toBe(false);
+    expect(b.degraded).toBe(false);
+    expect(embed).toHaveBeenCalledTimes(2); // one per request (a module-level map made it 1: the second awaited the first's I/O)
+    expect(Date.now() - t0).toBeLessThan(VECTOR_LEG_DEADLINE_MS);
   }, 10_000);
 
   it('a refusal is final: no retry, no provider call (no searcher means no charge)', async () => {

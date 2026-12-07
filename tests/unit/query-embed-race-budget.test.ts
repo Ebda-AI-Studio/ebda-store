@@ -25,7 +25,6 @@ const { setEmbeddingProviderForTests, EMBED_MODEL, EMBED_DIMS } =
 const {
   semanticProductIds,
   clearQueryVectorCacheForTests,
-  clearQueryInflightForTests,
   VECTOR_LEG_DEADLINE_MS,
   QUERY_EMBED_BUDGET_MS,
   QUERY_EMBED_COLD_BUDGET_MS,
@@ -48,7 +47,6 @@ describe('query embed race covers the budget step (M3)', () => {
     setLastQueryEmbedOkAtForTests(Date.now()); // warm unless a test says otherwise
   });
   afterEach(() => {
-    clearQueryInflightForTests();
     setEmbeddingProviderForTests(undefined);
     delete process.env.SEARCH_SEMANTIC_ENABLED;
     incrDelayMs = 0;
@@ -78,7 +76,7 @@ describe('query embed race covers the budget step (M3)', () => {
     await semanticProductIds(STORE, 'kotshy abyad', { searcher: 'ip:1.2.3.4' });
     expect(Date.now() - t0).toBeLessThan(VECTOR_LEG_DEADLINE_MS + 300);
     expect(embed).toHaveBeenCalledTimes(1); // the retry joined it: never a second provider call
-    clearQueryInflightForTests(); // the leg gave up: the call still in flight is aborted
+    // the leg gave up and aborted its own call
     await new Promise(r => setTimeout(r, 20));
     expect(signal?.aborted).toBe(true);
     expect(QUERY_EMBED_BUDGET_MS).toBe(400);

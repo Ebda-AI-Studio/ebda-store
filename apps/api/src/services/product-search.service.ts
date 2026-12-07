@@ -412,27 +412,21 @@ export function shouldEmbedQuery(raw: string): boolean {
 /**
  * A query embed that lost its race keeps running (it is aborted only by its own hard ceiling or when the leg gives up), so the
  * retry JOINS it instead of paying for a second call (audit 2026-12-07: the first meaning query after idle came back keyword-only
- * and looked empty; the model answered a moment later). Key = the same key as `qCache`. In-isolate, like `qCache`.
+ * and looked empty; the model answered a moment later). The holder is LOCAL to one `vectorLeg` call, never module state: on
+ * Workers an I/O promise belongs to the request that started it, so another shopper's request must never wait on it. Only the
+ * finished vector goes into `qCache` (plain data).
  */
-const inflight = new BoundedMap<string, { promise: Promise<number[] | null>; abort: () => void }>(
-  200
-);
+type InflightHolder = Map<string, { promise: Promise<number[] | null>; abort: () => void }>;
 /** The ceiling of one provider call: even a call nobody waits for any more is aborted here. */
-// pq-allow(unused-export): test seam, imported by tests/unit/vector-leg-retry.test.ts
-export const QUERY_EMBED_HARD_MS = 4000;
-/** Test seam: forget every in-flight embed (aborting it). */
-// pq-allow(unused-export): test seam, imported by tests/unit/vector-leg-retry.test.ts
-export function clearQueryInflightForTests(): void {
-  for (const f of inflight.values()) f.abort();
-  inflight.clear();
-}
+const QUERY_EMBED_HARD_MS = 4000;
 
 async function queryVector(
   storeId: string,
   raw: string,
   searcher: string | undefined,
   /** The retry: join an embed already in flight (no second charge), and spend at most this long. */
-  retryBudgetMs?: number
+  retryBudgetMs?: number,
+  holder: InflightHolder = new Map()
 ): Promise<number[] | null> {
   const provider = getEmbeddingProvider();
   if (!provider) return null;
@@ -443,7 +437,7 @@ async function queryVector(
     if (hit.exp > Date.now()) return Array.from(hit.v);
     qCache.delete(key);
   }
-  const running = inflight.get(key);
+  const running = holder.get(key);
   if (running) {
     // the first attempt's embed is still working: wait for IT, bounded
     let t: ReturnType<typeof setTimeout> | undefined;
@@ -510,10 +504,16 @@ async function queryVector(
     })
     .finally(() => {
       clearTimeout(hard);
-      inflight.delete(key);
+      holder.delete(key);
     });
   work.catch(() => undefined); // nobody may be waiting any more: never unhandled
-  inflight.set(key, { promise: work, abort: () => ctl.abort() });
+  holder.set(key, {
+    promise: work,
+    abort: () => {
+      clearTimeout(hard);
+      ctl.abort();
+    },
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const v = await Promise.race([
@@ -616,7 +616,8 @@ async function vectorLegOnce(
   storeId: string,
   raw: string,
   opts: { searcher?: string; limit?: number },
-  retryBudgetMs?: number
+  retryBudgetMs?: number,
+  holder?: InflightHolder
 ): Promise<{ ids: string[]; degraded: boolean; retryable: boolean }> {
   const limit = opts.limit ?? HYBRID_LEG;
   if (!semanticSearchEnabled() || !shouldEmbedQuery(raw))
@@ -625,7 +626,7 @@ async function vectorLegOnce(
   // with no Redis round trip and no cached-vector exception, so every list of this mode agrees.
   if (queryBudgetSpent(storeId)) return { ids: [], degraded: false, retryable: false };
   try {
-    const v = await queryVector(storeId, raw, opts.searcher, retryBudgetMs);
+    const v = await queryVector(storeId, raw, opts.searcher, retryBudgetMs, holder);
     // refused (a limit, no searcher, no provider): final, a second ask would be refused too
     if (!v) return { ids: [], degraded: true, retryable: false };
     // A store on its Durable Object (Ruling CF-VEC-1): its vectors are in Vectorize (namespace = store id), not in halfvec.
@@ -687,13 +688,21 @@ async function vectorLeg(
   opts: { searcher?: string; limit?: number }
 ): Promise<{ ids: string[]; degraded: boolean }> {
   const t0 = Date.now();
-  const first = await vectorLegOnce(storeId, raw, opts);
-  if (!first.degraded || !first.retryable) return first;
-  const left = VECTOR_LEG_DEADLINE_MS - (Date.now() - t0);
-  if (left < VECTOR_RETRY_MIN_MS) return first;
-  const second = await vectorLegOnce(storeId, raw, opts, left);
-  logger.info({ storeId, recovered: !second.degraded }, '[search] vector leg retried once');
-  return second;
+  // local to THIS request (see InflightHolder): only this leg's own retry may join its embed
+  const holder: InflightHolder = new Map();
+  try {
+    const first = await vectorLegOnce(storeId, raw, opts, undefined, holder);
+    if (!first.degraded || !first.retryable) return first;
+    const left = VECTOR_LEG_DEADLINE_MS - (Date.now() - t0);
+    if (left < VECTOR_RETRY_MIN_MS) return first;
+    const second = await vectorLegOnce(storeId, raw, opts, left, holder);
+    logger.info({ storeId, recovered: !second.degraded }, '[search] vector leg retried once');
+    return second;
+  } finally {
+    // the leg is over: nothing it started may outlive the request (the abort also stops the hard timer's call)
+    for (const f of holder.values()) f.abort();
+    holder.clear();
+  }
 }
 
 /**
