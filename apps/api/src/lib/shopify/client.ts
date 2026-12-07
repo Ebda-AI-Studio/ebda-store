@@ -1,4 +1,5 @@
 import { BRAND_MARKETING_URL, isBrandHost } from '@ebda/shared';
+import { assertImporterUrl } from './url-rules';
 import { safeFetchBounded, FetchLimitError } from '../safe-fetch';
 import {
   shopifyCollectionSchema,
@@ -99,7 +100,12 @@ async function getJson(url: string): Promise<ShopifyResult<unknown>> {
   try {
     res = await safeFetchBounded(
       url,
-      { maxBytes: MAX_JSON_BYTES, contentTypes: ['application/json'], httpsOnly: true },
+      {
+        maxBytes: MAX_JSON_BYTES,
+        contentTypes: ['application/json'],
+        httpsOnly: true,
+        assertUrl: assertImporterUrl, // the same port / own-host rule on every redirect hop of the catalogue reads
+      },
       { headers: { 'user-agent': IMPORTER_USER_AGENT, accept: 'application/json' } }
     );
   } catch (err) {
@@ -194,7 +200,8 @@ function parseList<T>(
   if (!Array.isArray(list)) return fail('NOT_SHOPIFY', `response has no "${key}" array`);
   const items: T[] = [];
   const invalid: ParsedPage<T>['invalid'] = [];
-  list.forEach((raw, index) => {
+  // At most one page's worth of entries is read, whatever the feed sends (a hostile feed cannot make one step unbounded).
+  list.slice(0, PAGE_SIZE).forEach((raw, index) => {
     const p = schema.safeParse(raw);
     if (p.success) items.push(p.data);
     else {

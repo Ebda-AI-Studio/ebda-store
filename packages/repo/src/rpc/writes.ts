@@ -112,6 +112,9 @@ export const DO_WRITABLE_MODELS: ReadonlySet<string> = new Set([
   'CatalogImportJob',
   'CatalogImportFile',
   'CatalogImportItem',
+  // Shopify cloner job + item rows (written by the import job inside the store's scope)
+  'ShopifyImportJob',
+  'ShopifyImportItem',
   'CiHintLog',
   'CiStoreGate',
   // the per-store audit trail (NEON-ZERO N-10d): appended by services/audit-sink.ts, which only ever `create`s

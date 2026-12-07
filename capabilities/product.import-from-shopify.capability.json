@@ -1,0 +1,41 @@
+{
+  "id": "product.import-from-shopify",
+  "status": "in-pr",
+  "pr": "ebda-store#1330",
+  "area": "products",
+  "version": 1,
+  "versionDate": "2026-12-07",
+  "titleAr": "انسخ منتجاتك من شوبيفاي",
+  "titleEn": "Copy products from a Shopify store as drafts",
+  "screens": [],
+  "api": [
+    "POST /stores/:storeId/shopify-import/preview",
+    "POST /stores/:storeId/shopify-import",
+    "GET /stores/:storeId/shopify-import",
+    "GET /stores/:storeId/shopify-import/:jobId",
+    "GET /stores/:storeId/shopify-import/:jobId/items",
+    "POST /stores/:storeId/shopify-import/:jobId/cancel"
+  ],
+  "mcpTool": null,
+  "planGate": "feature bulk_operations",
+  "roles": ["owner", "staff", "super_admin"],
+  "policy": "confirm",
+  "undo": {
+    "class": "reversible",
+    "note": "every product is created as a draft; cancel stops the run"
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": ["عايز انقل منتجاتي من شوبيفاي"],
+    "en": ["Copy my products from Shopify"]
+  },
+  "steps": ["Paste the shop address > preview > start > review the drafts."],
+  "edgeCases": [
+    "Only drafts are created; stock starts at zero and the merchant enters it",
+    "Three imports per rolling day and one running at a time per store",
+    "Suspended store is read-only (billing suspension): writes fail, assistant must explain and link Billing",
+    "Team member lacking the permission gets 403: assistant states who can do it (store owner) instead of retrying",
+    "Provider/outage or rate limit (writeLimiter) returns an error: assistant reports the exact failure and does not claim success"
+  ],
+  "gaps": ["Admin screen and help article come with the UI PR"]
+}
