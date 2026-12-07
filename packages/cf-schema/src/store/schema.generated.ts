@@ -243,6 +243,28 @@ export const aiRecommendation = sqliteTable('ai_recommendation', {
     .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
 });
 
+export const aiReplaceBackups = sqliteTable('ai_replace_backups', {
+  id: text('id')
+    .primaryKey()
+    .notNull()
+    .$defaultFn(() => crypto.randomUUID()),
+  storeId: text('store_id').notNull(),
+  jobId: text('job_id'),
+  tool: text('tool').notNull(),
+  entityKind: text('entity_kind').notNull(),
+  entityId: text('entity_id').notNull(),
+  productId: text('product_id'),
+  field: text('field').notNull(),
+  previousValue: text('previous_value'),
+  newValue: text('new_value'),
+  userId: text('user_id'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+  restoredAt: integer('restored_at', { mode: 'timestamp_ms' }),
+  restoredBy: text('restored_by'),
+});
+
 export const answerEngineChecks = sqliteTable('answer_engine_checks', {
   id: text('id')
     .primaryKey()
@@ -1401,6 +1423,9 @@ export const journalEntries = sqliteTable('journal_entries', {
       'manual',
       'period_close',
       'opening_balance',
+      'gateway_payout',
+      'cod_remittance',
+      'bank_import',
     ],
   }).notNull(),
   sourceId: text('source_id'),
@@ -2577,6 +2602,61 @@ export const shippingZones = sqliteTable('shipping_zones', {
   estimatedDaysMax: integer('estimated_days_max'),
   position: integer('position').notNull().default(0),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+});
+
+export const shopifyImportItems = sqliteTable('shopify_import_items', {
+  id: text('id')
+    .primaryKey()
+    .notNull()
+    .$defaultFn(() => crypto.randomUUID()),
+  jobId: text('job_id').notNull(),
+  storeId: text('store_id').notNull(),
+  sourceShopId: text('source_shop_id').notNull(),
+  kind: text('kind').notNull(),
+  sourceId: text('source_id').notNull(),
+  sourceHandle: text('source_handle'),
+  title: text('title'),
+  status: text('status').notNull(),
+  reasonCode: text('reason_code'),
+  entityId: text('entity_id'),
+  createdNew: integer('created_new', { mode: 'boolean' }).notNull().default(true),
+  r2Keys: text('r2_keys', { mode: 'json' }).$type<string[]>().notNull(),
+  flags: text('flags', { mode: 'json' }).$type<string[]>().notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+});
+
+export const shopifyImportJobs = sqliteTable('shopify_import_jobs', {
+  id: text('id')
+    .primaryKey()
+    .notNull()
+    .$defaultFn(() => crypto.randomUUID()),
+  storeId: text('store_id').notNull(),
+  createdBy: text('created_by'),
+  status: text('status').notNull().default('queued'),
+  sourceUrl: text('source_url').notNull(),
+  sourceHost: text('source_host').notNull(),
+  sourceShopId: text('source_shop_id').notNull(),
+  sourceShopName: text('source_shop_name'),
+  sourceCurrency: text('source_currency'),
+  currencyAcknowledged: integer('currency_acknowledged', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  ownershipConfirmedAt: integer('ownership_confirmed_at', { mode: 'timestamp_ms' }).notNull(),
+  ownershipConfirmedBy: text('ownership_confirmed_by'),
+  options: text('options', { mode: 'json' }).$type<unknown>().notNull().default({}),
+  cursor: text('cursor', { mode: 'json' }).$type<unknown>().notNull().default({}),
+  counts: text('counts', { mode: 'json' }).$type<unknown>().notNull().default({}),
+  errorCode: text('error_code'),
+  startedAt: integer('started_at', { mode: 'timestamp_ms' }),
+  completedAt: integer('completed_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .notNull()
     .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),

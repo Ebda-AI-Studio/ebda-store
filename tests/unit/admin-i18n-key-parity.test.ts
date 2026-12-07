@@ -39,6 +39,15 @@ const arFlat = flatten(ar as Messages);
 
 // Reviewed exceptions where en === ar is correct, not a missed translation.
 const IDENTICAL_VALUE_ALLOWLIST = new Set<string>([
+  // Bilingual field language tags (B7.2): each language names itself in its own script in both UI languages.
+  'components.bilingualField.tagAr',
+  'components.bilingualField.tagEn',
+  // The SKU code is shown as-is in both UI languages.
+  'products.edit.summary.sku',
+  // Pure ICU interpolation: the amount is formatted with its own currency (formatMoney / useLocalePrice, Ruling
+  // MONEY-TRUTH), so the template is `{amount}` in both locales (#890).
+  'orders.list.table.totalValue',
+  'abandonedCarts.stats.baseValue',
   // Spacing control readout: a pure ICU template ({px}px), same in both locales.
   'builder.settings.spacing.px',
   // Language toggle names each language in its own script, same in both locales.
@@ -54,6 +63,8 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set<string>([
   'paymentSettings.instapay.phonePlaceholder',
   'onboarding.flow.payment.phonePlaceholder',
   'onboarding.signup.emailPlaceholder',
+  // Consent row separator between the five document links: a middle dot, same in both locales (UIUX B1.6).
+  'onboarding.signup.legal.sep',
   'onboarding.signup.phonePlaceholder',
   'onboarding.flow.product.pricePlaceholder',
   // Numeric amount example (0.000 EGP), same digits in both locales.
@@ -84,9 +95,6 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set<string>([
   'products.list.table.sku',
   'products.detail.fields.sku',
   'products.edit.sections.seo',
-  'products.edit.fields.nameArPlaceholder',
-  'products.edit.fields.descriptionArPlaceholder',
-  'products.edit.fields.excerptArPlaceholder',
   'products.edit.fields.pricePlaceholder',
   'products.edit.fields.discountValuePlaceholder',
   'products.edit.fields.discountPercentagePlaceholder',

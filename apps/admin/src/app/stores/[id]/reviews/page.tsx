@@ -1,5 +1,6 @@
 'use client';
 
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { Badge, Modal, useToast } from '@ebda/ui';
@@ -51,6 +52,7 @@ interface OwnerResponseDraft {
 }
 
 import { formatDate } from '@/lib/format';
+import { TEXTAREA_CLASSES } from '@/components/ui/tokens';
 import { EmptyState } from '@/components/EmptyState';
 
 function StarRating({ rating }: { rating: number }) {
@@ -59,7 +61,7 @@ function StarRating({ rating }: { rating: number }) {
       {Array.from({ length: 5 }).map((_, i) => (
         <svg
           key={i}
-          className={`h-4 w-4 ${i < rating ? 'text-warning-ink fill-yellow-400' : 'text-muted-foreground/60'}`}
+          className={`h-4 w-4 ${i < rating ? 'text-warning-ink fill-warning' : 'text-muted-foreground/60'}`}
           viewBox="0 0 20 20"
           fill="currentColor"
         >
@@ -114,6 +116,8 @@ export default function ReviewsPage() {
   const [draftEn, setDraftEn] = useState('');
   const [draftAr, setDraftAr] = useState('');
   const [savingResponse, setSavingResponse] = useState(false);
+  // The reply modal opens once the draft has loaded, so the snapshot is the loaded draft.
+  useInlineFormGuard(!!draftTarget && !draftLoading, { draftEn, draftAr }, draftTarget);
 
   // Client-side filter: match customer name, product name, or review body
   // (case-insensitive). Applied on top of the status filter + pagination.
@@ -332,7 +336,7 @@ export default function ReviewsPage() {
       </div>
 
       {/* Reviews List */}
-      <div className="rounded-xl border bg-card shadow-sm">
+      <div className="rounded-md border bg-card shadow-sm">
         {isLoading ? (
           <div className="p-8 text-center text-muted-foreground">{t('loading')}</div>
         ) : filteredReviews.length === 0 ? (
@@ -597,22 +601,22 @@ export default function ReviewsPage() {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1">
+            <label className="block text-sm font-medium text-muted-foreground mb-1">
               {t('aiDraftEnLabel')}
             </label>
             <textarea
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-primary/50"
+              className={`${TEXTAREA_CLASSES} resize-none`}
               rows={4}
               value={draftEn}
               onChange={e => setDraftEn(e.target.value)}
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1">
+            <label className="block text-sm font-medium text-muted-foreground mb-1">
               {t('aiDraftArLabel')}
             </label>
             <textarea
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-primary/50"
+              className={`${TEXTAREA_CLASSES} resize-none`}
               rows={4}
               dir="rtl"
               value={draftAr}

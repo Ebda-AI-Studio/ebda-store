@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { McpStore } from './resolve-store';
+import { merchantMcpServerName } from './server-name';
 import { registerAdminReadTools } from './tools/admin-read.tools';
 import { registerAdminCustomerMarketingReadTools } from './tools/admin-read-customers-marketing.tools';
 import { registerAdminWriteTools } from './tools/admin-write.tools';
@@ -24,7 +25,7 @@ import { registerAdminWriteTools } from './tools/admin-write.tools';
  * its own registrar rather than one growing file.
  */
 export function buildMerchantMcpServer(store: McpStore): McpServer {
-  const server = new McpServer({ name: `force-merchant-${store.slug}`, version: '1.0.0' });
+  const server = new McpServer({ name: merchantMcpServerName(store.slug), version: '1.0.0' });
   registerAdminReadTools(server, store);
   registerAdminCustomerMarketingReadTools(server, store);
   registerAdminWriteTools(server, store);

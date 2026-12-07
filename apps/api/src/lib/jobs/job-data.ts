@@ -21,7 +21,11 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'gmail-alert-poller',
   'alerts-failure-watch',
   'audit-log-archive-weekly',
+  // storefront cache purge by store id over the service binding: no store table is read (#663)
+  'storefront-order-purge',
   'billing-renewal-daily',
+  // platform billing rows only (the paid add-on terms in the ledger); no store table is opened
+  'addon-overlap-reconcile',
   // reads the webhook inbox (a platform table) and re-sends events; it never opens a store table (Ruling CF-JOBS-4)
   'payment-webhook-stuck-sweep',
   // Ruling CF-JOBS-4: platform tables only (the ad-attribution ledger `BillingEvent` and the identity `User`; the legal
@@ -30,6 +34,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'legal-notice-send',
   // identity rows only (the erasure itself already reaches the DO half)
   'soft-deleted-user-anonymize-monthly',
+  // touches DO store data only through the per-store customer-auth route (each call keyed by an explicit store id); the same erasure the monthly job runs
+  'pending-erasure-sweep-daily',
   // Ruling CF-JOBS-4: jobs that touch only platform (D1) rows or third parties, never a store-do table
   // third-party erasure (OneSignal, PostHog) + the CI bucket in R2, keyed by ids the event carries; the DO erasure scope is finalized by its last step (Ruling CF-OPUS-1)
   'account-erased-propagation',
@@ -165,6 +171,7 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   // `storeWriter` / `storeMoney.importBatch` (tests/unit/integ-1-on-do.test.ts)
   'catalog-import-run',
   'catalog-import-create-drafts',
+  'shopify-import-run',
   'ci-hint-calibration-weekly',
 ]);
 

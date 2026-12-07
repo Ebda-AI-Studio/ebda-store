@@ -43,6 +43,7 @@ describe('Arabic legal pages carry no colloquial markers', () => {
     'merchant',
     'dataDeletion',
     'refund',
+    'cookies',
     'waTerms',
     'waPrivacy',
     'waDpa',

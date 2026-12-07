@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { useEffect, useTransition } from 'react';
 import { useLocale } from 'next-intl';
 import { isLocale, type Locale } from '@/i18n/config';
+import { runIfLeaveConfirmed } from '@/hooks/unsaved-navigation';
 import { persistLocale, restorableLocale } from '@/i18n/locale-storage';
 import { useT } from '@/i18n/useT';
 
@@ -29,9 +30,12 @@ export default function AdminLanguageSwitcher({ className = '' }: { className?: 
   const next: Locale = isLocale(active) && active === 'en' ? 'ar' : 'en';
 
   const change = () => {
-    persistLocale(next);
-    startTransition(() => {
-      window.location.reload();
+    // The switch reloads the page: a dirty form asks first, and the cookie is only written if the user leaves.
+    runIfLeaveConfirmed(() => {
+      persistLocale(next);
+      startTransition(() => {
+        window.location.reload();
+      });
     });
   };
 

@@ -86,6 +86,8 @@ export function HeroSlider({
     };
   }, [autoplayMs, slides.length]);
 
+  // The hero starter slot is owned by PageRenderer (it knows the first slide to select); a second
+  // one here duplicated it in slider mode.
   if (slides.length === 0) return null;
   if (slides.length === 1) {
     return (

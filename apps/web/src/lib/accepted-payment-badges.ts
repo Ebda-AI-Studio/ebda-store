@@ -31,17 +31,19 @@ export interface PaymentConfigResponse {
 }
 
 export interface PaymentBadge {
+  /** Method code the mark is drawn from (packages/shared payment-marks.ts). */
+  code: string;
   label: string;
   labelAr: string;
 }
 
 /** Mirrors `METHOD_LABELS` in `apps/api/src/services/payment-providers/provider-methods.ts`. */
 const METHOD_BADGES: Record<string, PaymentBadge> = {
-  card: { label: 'Card', labelAr: 'بطاقة' },
-  meeza: { label: 'Meeza', labelAr: 'ميزة' },
-  wallet: { label: 'Mobile wallet', labelAr: 'محفظة إلكترونية' },
-  valu: { label: 'valU installments', labelAr: 'تقسيط فاليو' },
-  payatfawry: { label: 'Pay at Fawry', labelAr: 'ادفع في فوري' },
+  card: { code: 'card', label: 'Card', labelAr: 'بطاقة' },
+  meeza: { code: 'meeza', label: 'Meeza', labelAr: 'ميزة' },
+  wallet: { code: 'wallet', label: 'Mobile wallet', labelAr: 'محفظة إلكترونية' },
+  valu: { code: 'valu', label: 'valU installments', labelAr: 'تقسيط فاليو' },
+  payatfawry: { code: 'payatfawry', label: 'Pay at Fawry', labelAr: 'ادفع في فوري' },
 };
 
 export function deriveAcceptedPaymentBadges(config: PaymentConfigResponse): PaymentBadge[] {
@@ -66,11 +68,13 @@ export function deriveAcceptedPaymentBadges(config: PaymentConfigResponse): Paym
 
   if (config.cod)
     badges.push({
+      code: 'cod',
       label: config.cod.displayName || 'Cash on Delivery',
       labelAr: config.cod.displayNameAr || 'الدفع عند الاستلام',
     });
   if (config.instapay)
     badges.push({
+      code: 'instapay',
       label: config.instapay.displayName || 'InstaPay',
       labelAr: config.instapay.displayNameAr || 'إنستاباي',
     });

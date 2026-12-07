@@ -5,6 +5,7 @@ import { useStore } from '../../contexts/StoreContext';
 import { SectionHeading } from './SectionHeading';
 import { pickLocalizedName } from './display-helpers';
 import type { CategoryStripProps } from '../types';
+import { StarterSlot } from './StarterSlot';
 
 /**
  * Aisle tint (Phase B4, Ruling B4-2): a 20% wash of one aisle colour over the page (taste P2: 13% read as an empty pale frame); the still
@@ -69,7 +70,8 @@ export function CategoryTiles({
   aisles?: readonly string[];
 }) {
   const { store } = useStore();
-  if (!categories || categories.length === 0) return null;
+  if (!categories || categories.length === 0)
+    return <StarterSlot section="categories" pack={pack} />;
   const overlay = captionPosition === 'overlay';
   return (
     <section
@@ -80,6 +82,7 @@ export function CategoryTiles({
     >
       <div className="mx-auto max-w-7xl">
         <SectionHeading
+          sectionType="category-grid"
           title={title}
           titleAr={titleAr}
           kicker={kicker}
@@ -142,12 +145,12 @@ export function CategoryTiles({
                       )}
                       {overlay && c.image && (
                         <span className="absolute inset-x-0 bottom-0 bg-background px-3 py-2 text-sm font-medium leading-snug text-foreground">
-                          {name}
+                          <span className="line-clamp-2 text-balance pb-[0.15em]">{name}</span>
                         </span>
                       )}
                     </span>
                     {!overlay && c.image && (
-                      <span className="line-clamp-2 text-sm font-medium leading-snug text-foreground">
+                      <span className="line-clamp-2 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] text-sm font-medium leading-snug text-foreground">
                         {name}
                       </span>
                     )}

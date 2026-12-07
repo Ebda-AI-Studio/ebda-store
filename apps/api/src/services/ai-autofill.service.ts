@@ -1,6 +1,6 @@
 import { isArabicText, isLatinText, isNamePlaceholder } from '../lib/product-name-pair';
 import { AI_AUTOFILL_FIELD_NAMES, fieldsNeedingRefresh, type AiFieldSources } from '@ebda/shared';
-import { storeDb, storeRepo, storeWriter } from '../lib/repo-factory';
+import { storeDb, storeCompareAndSet, storeRepo, storeWriter } from '../lib/repo-factory';
 import { prisma, hasTenantContext, runInTenantContext } from '@ebda/database';
 import { AIService } from './ai.service';
 import { isAiQuotaCapError } from '../lib/ai-quota';
@@ -151,6 +151,14 @@ export async function readFillPlan(
   let fillSet = new Set(
     computeFillSet(sources, opts.op, opts.changedFields ?? [], opts.refreshStale ?? false)
   );
+  // Blank search words are a gap whatever the provenance says, unless the merchant owns the field (a clear is an edit). A stamp
+  // 'ai' with no value (words later cleared by an import, a bulk edit or a restore) is neither "never generated" nor "a source
+  // changed", so before this no run ever refilled it and the product stayed invisible to Franco and dialect queries.
+  if (
+    !(product as { searchTerms?: string | null }).searchTerms?.trim() &&
+    sources.searchTerms !== 'human'
+  )
+    fillSet.add('searchTerms');
   if (opts.onlyFields) {
     fillSet = new Set([...fillSet].filter(f => opts.onlyFields!.includes(f)));
   }
@@ -236,6 +244,34 @@ export async function generateFill(plan: FillPlan): Promise<FillGeneration> {
       (sources[field] === 'ai' && !!plan.mayOverwrite) ||
       (field === 'name' && sources.name !== 'human' && isNamePlaceholder(product)));
 
+  // The values the search words read: what this run wrote (translations, picked categories) or, when a step before them
+  // failed, what the product already has. Hoisted so the words step can run in its OWN try (audit 2026-12-07: one failing
+  // translate ended the whole run and the product kept no search words).
+  let effName: string | null | undefined = product.name;
+  let effNameAr: string | null | undefined = product.nameAr;
+  let effDescription: string | null | undefined = product.description;
+  let effDescriptionAr: string | null | undefined = product.descriptionAr;
+  let pickedCategoryNames: string[] = [];
+  // One error policy for every step: a provider 429 backs the sweep off, a cap defers, anything else is logged and skipped.
+  const settle = (err: unknown): void => {
+    const code = (err as { code?: unknown } | null)?.code;
+    if (code === 'AI_QUOTA_EXCEEDED') {
+      // A provider 429 (rethrowAsAppError). Not swallowed: warn with a running count, and
+      // tell the caller to back off (the sweep sleeps a full minute window, review I4).
+      out.rateLimited = true;
+      rateLimitedTotal++;
+      logger.warn(
+        { storeId, productId, rateLimitedTotal },
+        '[ai-autofill] provider rate limit (429), backing off'
+      );
+    } else if (isAiQuotaCapError(err)) {
+      out.capped = true;
+      logger.info({ storeId, productId }, '[ai-autofill] quota cap reached, deferring');
+    } else {
+      logger.warn({ err, storeId, productId }, '[ai-autofill] fill failed');
+    }
+  };
+
   try {
     // EN/AR content pairs — translate in WHICHEVER direction is needed. The
     // `&& <source>?.trim()` guard means we only translate when the source
@@ -267,10 +303,10 @@ export async function generateFill(plan: FillPlan): Promise<FillGeneration> {
 
     // Prefer values written this run (freshly translated) over the stored ones,
     // so SEO reflects the just-filled language.
-    const effName = writes.name ?? product.name;
-    const effNameAr = writes.nameAr ?? product.nameAr;
-    const effDescription = writes.description ?? product.description;
-    const effDescriptionAr = writes.descriptionAr ?? product.descriptionAr;
+    effName = writes.name ?? product.name;
+    effNameAr = writes.nameAr ?? product.nameAr;
+    effDescription = writes.description ?? product.description;
+    effDescriptionAr = writes.descriptionAr ?? product.descriptionAr;
 
     const seoWanted = ['metaTitle', 'metaTitleAr', 'metaDescription', 'metaDescriptionAr'].some(f =>
       fillSet.has(f)
@@ -304,7 +340,6 @@ export async function generateFill(plan: FillPlan): Promise<FillGeneration> {
 
     // Categories picked in THIS run (M8): the search words below use their names, so a new
     // product's first words already carry its category vocabulary at no extra call.
-    let pickedCategoryNames: string[] = [];
     // Categorize ONLY when the product has zero categories. Use whichever
     // language has content (Arabic-first stores may have only the Arabic).
     if (
@@ -323,50 +358,42 @@ export async function generateFill(plan: FillPlan): Promise<FillGeneration> {
       out.pickedCategoryIds = picked;
       pickedCategoryNames = plan.storeCategories.filter(c => picked.includes(c.id)).flatMap(nameOf);
     }
-
-    // Search words (dialect / Franco / EN) for products.search_terms — search program P1.
-    // Runs AFTER categorize (M8).
-    // canWrite keeps merchant words (human, or legacy words with no provenance) untouched.
-    // No Gemini key → skip quietly, exactly like the bulk sweeps.
-    if (
-      canWrite('searchTerms', product.searchTerms) &&
-      config.googleAiKey &&
-      (effName?.trim() || effNameAr?.trim())
-    ) {
-      const terms = await generateProductSearchTerms(
-        {
-          storeId,
-          storeName: plan.storeNameAr || plan.storeName || '',
-          product: {
-            name: effName ?? '',
-            nameAr: effNameAr,
-            description: effDescription,
-            descriptionAr: effDescriptionAr,
-          },
-          categoryNames: plan.hasCategories ? plan.categoryNames : pickedCategoryNames,
-        },
-        config.googleAiKey,
-        process.env.GEMINI_MODEL || 'gemini-flash-lite-latest'
-      );
-      spent(false); // the generator never caches: every return is a paid call
-      if (terms) writes.searchTerms = terms;
-    }
   } catch (err) {
-    const code = (err as { code?: unknown } | null)?.code;
-    if (code === 'AI_QUOTA_EXCEEDED') {
-      // A provider 429 (rethrowAsAppError). Not swallowed: warn with a running count, and
-      // tell the caller to back off (the sweep sleeps a full minute window, review I4).
-      out.rateLimited = true;
-      rateLimitedTotal++;
-      logger.warn(
-        { storeId, productId, rateLimitedTotal },
-        '[ai-autofill] provider rate limit (429), backing off'
-      );
-    } else if (isAiQuotaCapError(err)) {
-      out.capped = true;
-      logger.info({ storeId, productId }, '[ai-autofill] quota cap reached, deferring');
-    } else {
-      logger.warn({ err, storeId, productId }, '[ai-autofill] fill failed');
+    settle(err);
+  }
+
+  // Search words: their own step, run even when a step before them failed (a 429 or a cap stops the run instead).
+  if (!out.rateLimited && !out.capped) {
+    try {
+      // Search words (dialect / Franco / EN) for products.search_terms — search program P1.
+      // Runs AFTER categorize (M8).
+      // canWrite keeps merchant words (human, or legacy words with no provenance) untouched.
+      // No Gemini key → skip quietly, exactly like the bulk sweeps.
+      if (
+        canWrite('searchTerms', product.searchTerms) &&
+        config.googleAiKey &&
+        (effName?.trim() || effNameAr?.trim())
+      ) {
+        const terms = await generateProductSearchTerms(
+          {
+            storeId,
+            storeName: plan.storeNameAr || plan.storeName || '',
+            product: {
+              name: effName ?? '',
+              nameAr: effNameAr,
+              description: effDescription,
+              descriptionAr: effDescriptionAr,
+            },
+            categoryNames: plan.hasCategories ? plan.categoryNames : pickedCategoryNames,
+          },
+          config.googleAiKey,
+          process.env.GEMINI_MODEL || 'gemini-flash-lite-latest'
+        );
+        spent(false); // the generator never caches: every return is a paid call
+        if (terms) writes.searchTerms = terms;
+      }
+    } catch (err) {
+      settle(err);
     }
   }
   return out;
@@ -519,6 +546,108 @@ export async function writeAiFieldsGuarded(
   // Storefront-visible copy (name, description, SEO) changed: drop the API cache + the edge HTML copy (STORE-EDGE-4).
   if (result.written.length > 0) await invalidateStoreProductCaches(storeId);
   return result;
+}
+
+/**
+ * The ONE write path for the bulk-ai-* jobs (issue #620, Ruling NEVER-OVERWRITE-1). A job reads the row, waits on the AI
+ * (seconds, throttled), then calls this with that read as `baseline`: a field is written only when it is still the value
+ * the job read, is not 'human'-stamped, and (unless `overwrite`, the merchant's own "force") is empty. A merchant edit made
+ * during the AI call therefore wins. Stamps the written fields 'ai'. Returns the fields actually written.
+ */
+export async function writeBulkProductFields(
+  storeId: string,
+  productId: string,
+  row: Record<string, unknown>,
+  candidates: Record<string, string | null | undefined>,
+  opts: { overwrite?: boolean; reindexReason?: string } = {}
+): Promise<string[]> {
+  // only the offered columns matter as the baseline (the caller passes the whole row it read)
+  const baseline: Record<string, string | null> = {};
+  for (const k of Object.keys(candidates))
+    baseline[k] = typeof row[k] === 'string' ? (row[k] as string) : null;
+  const writes: Record<string, string> = {};
+  for (const [field, value] of Object.entries(candidates)) {
+    if (typeof value !== 'string' || !value.trim()) continue;
+    if (!opts.overwrite && (baseline[field] ?? '').trim()) continue;
+    writes[field] = value;
+  }
+  if (Object.keys(writes).length === 0) return [];
+  const { written } = await writeAiFieldsGuarded(storeId, productId, baseline, writes, {
+    overwrite: opts.overwrite,
+    reindexReason: opts.reindexReason ?? 'bulk-ai',
+  });
+  return written;
+}
+
+const isBlankVal = (v: unknown): boolean =>
+  v === null ||
+  v === undefined ||
+  (typeof v === 'string' && v.trim() === '') ||
+  (typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length === 0);
+type EntityOpts = { overwrite?: boolean; /** the calling job, for logs */ job?: string };
+
+/** Candidates the AI may offer: non-blank, and (without overwrite) only for a field that was blank when read. */
+function entityCandidates(
+  baseline: Record<string, unknown>,
+  candidates: Record<string, unknown>,
+  opts: EntityOpts
+): Array<[string, unknown]> {
+  return Object.entries(candidates).filter(
+    ([f, v]) => !isBlankVal(v) && (opts.overwrite || isBlankVal(baseline[f]))
+  );
+}
+
+/**
+ * Guarded fill-only write of AI text onto one row of a store-scoped table that has no provenance map (category,
+ * product image). One ATOMIC conditional `updateMany` per field: it matches only while the column still holds what the job
+ * read (blank, or the read value under the merchant's `force`), so a merchant edit made during the AI wait wins and the
+ * write counts 0 rows (issue #620, Ruling NEVER-OVERWRITE-1). Returns the fields written.
+ */
+export async function writeBulkRowFields(
+  storeId: string,
+  entity: 'category' | 'productImage',
+  id: string,
+  baseline: Record<string, unknown>,
+  candidates: Record<string, unknown>,
+  opts: EntityOpts = {}
+): Promise<string[]> {
+  const w = (await storeWriter(storeId)) as unknown as Record<
+    string,
+    { updateMany: (a: Record<string, unknown>) => Promise<{ count: number }> }
+  >;
+  const scope = entity === 'category' ? { id, storeId } : { id };
+  const written: string[] = [];
+  for (const [field, value] of entityCandidates(baseline, candidates, opts)) {
+    const was = baseline[field];
+    const cond = isBlankVal(was) ? { OR: [{ [field]: null }, { [field]: '' }] } : { [field]: was };
+    const { count } = await w[entity].updateMany({
+      where: { ...scope, ...cond },
+      data: { [field]: value },
+    });
+    if (count > 0) written.push(field);
+  }
+  return written;
+}
+
+/**
+ * Guarded fill-only write of AI output onto the Store row (issue #620, Ruling NEVER-OVERWRITE-1): `storeCompareAndSet` writes a
+ * field only while it still holds what the job read (blank, or the read value under the merchant's `force`), atomically: one
+ * StoreDO transaction for a DO store, one conditional `updateMany` per field on Postgres. Returns the fields written.
+ */
+export async function writeBulkStoreFields(
+  storeId: string,
+  baseline: Record<string, unknown>,
+  candidates: Record<string, unknown>,
+  opts: EntityOpts = {}
+): Promise<string[]> {
+  const picked = entityCandidates(baseline, candidates, opts);
+  if (picked.length === 0) return [];
+  return storeCompareAndSet(
+    storeId,
+    Object.fromEntries(picked.map(([f]) => [f, baseline[f] ?? null])),
+    Object.fromEntries(picked),
+    opts.job
+  );
 }
 
 /** Phase 3 — WRITE (short transaction, guarded per field). Idempotent: a retry re-checks. */
@@ -930,6 +1059,8 @@ export interface SweepStoreResult {
   capped: boolean;
   /** stopped after MAX_CONSECUTIVE_RATE_LIMITS 429s in a row (review N2) */
   rateLimitStopped: boolean;
+  /** active products WITHOUT search words when the run started: the gap this run tries to close (visible in the sweep log) */
+  searchTermGaps: number;
 }
 
 interface SweepDeps {
@@ -967,6 +1098,7 @@ export async function sweepStore(storeId: string, deps: SweepDeps = {}): Promise
     rateLimited: 0,
     capped: false,
     rateLimitStopped: false,
+    searchTermGaps: 0,
   };
   if (!(await isAutopilotEnabled(storeId))) return out;
 
@@ -974,9 +1106,10 @@ export async function sweepStore(storeId: string, deps: SweepDeps = {}): Promise
     await storeDb(storeId)
   ).product.findMany({
     where: { storeId, status: 'active', deletedAt: null },
-    select: { id: true, updatedAt: true },
+    select: { id: true, updatedAt: true, searchTerms: true },
   });
   out.products = products.length;
+  out.searchTermGaps = products.filter(p => !p.searchTerms?.trim()).length;
 
   let consecutive429 = 0;
   /** Returns true when the store must stop for this run. */

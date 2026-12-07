@@ -10,11 +10,12 @@ import {
 import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { whatsappJsonLd } from '../lib/seo';
-import { STORE_HOME, pagePath, type Locale } from '../lib/site';
+import { HOME, pagePath, type Locale } from '../lib/site';
 import { WHATSAPP_APP_URL, WHATSAPP_PAGE, WHATSAPP_YEARLY_SAVING_PCT } from '../lib/whatsapp-page';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { Reveal } from './Motion';
+import { StickyCta } from './StickyCta';
 import { JsonLd } from './JsonLd';
 import { SiteLink } from './SiteLink';
 
@@ -99,7 +100,7 @@ function Pricing({ locale }: { locale: Locale }) {
                 </ul>
                 {included ? (
                   <PageLink
-                    href={`${STORE_HOME[locale]}#pricing`}
+                    href={`${HOME[locale]}#pricing`}
                     className="btn btn-ghost"
                     data-plan-cta={p.id}
                   >
@@ -274,6 +275,7 @@ export function WhatsAppPage({ locale }: { locale: Locale }) {
           </p>
         </section>
       </main>
+      <StickyCta label={WHATSAPP_PAGE[locale].ctaStart} locale={locale} href={WHATSAPP_APP_URL} />
       <Footer locale={locale} page="whatsapp" />
     </>
   );

@@ -9,6 +9,7 @@ vi.mock('@api/lib/store-operational', () => ({
   STORE_NOT_OPERATIONAL: 'STORE_NOT_OPERATIONAL',
   isStoreOperational: (s: unknown) => s === 'active',
   storeOperational: async () => true,
+  isPaidForReceipt: (s: unknown) => s === 'completed',
   storeMayMessageCustomers: async () => true,
   assertStoreOperational: async () => undefined,
   activeStoreIds: async () => ({ has: () => true }) as unknown as Set<string>,
@@ -44,6 +45,20 @@ const h = vi.hoisted(() => ({
     trialBalance: vi.fn(async () => ({ debit: 100, credit: 100 })),
     periodGlCredits: vi.fn(async () => ({ total: 50 })),
     journalSale: vi.fn(async () => ({ posted: true, entries: 2 })),
+    journalRepairSales: vi.fn(
+      async (): Promise<{
+        repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
+        failed: Array<{ orderId: string; orderNumber: string; error: string }>;
+      }> => ({ repaired: [], failed: [] })
+    ),
+    journalStaleCount: vi.fn(async () => ({ missing: 0, countedAt: Date.now() })),
+    codReceiptStaleCount: vi.fn(async () => ({ missing: 0, countedAt: Date.now() })),
+    codReceiptRepair: vi.fn(
+      async (): Promise<{
+        repaired: Array<{ orderId: string; orderNumber: string; status: string }>;
+        failed: Array<{ orderId: string; orderNumber: string; status: string; error?: string }>;
+      }> => ({ repaired: [], failed: [] })
+    ),
     journalRefund: vi.fn(async () => ({ reversed: 2 })),
     orderNotifyClaim: vi.fn(async () => ({ claimed: true })),
     statusFanoutClaim: vi.fn(async () => ({ claimed: true })),
@@ -69,6 +84,23 @@ const h = vi.hoisted(() => ({
       nextKey: null,
     })),
     reconcileWarehouseSku: vi.fn(async () => ({ reconciled: true, diff: 0 })),
+    repostCodRemittances: vi.fn(async () => ({
+      entries: 0,
+      lines: 0,
+      stillPending: 0,
+      skipped: [] as string[],
+      courierPayable: [] as Array<{ carrier: string; amount: number }>,
+      courierPayableChanged: [] as Array<{ carrier: string; amount: number }>,
+      beforeCutover: [] as Array<{ carrier: string; lines: number; gross: number; fee: number }>,
+      beforeCutoverChanged: false,
+    })),
+    sweepCodUnappliedReceipts: vi.fn(async () => ({
+      applied: 0,
+      orders: 0,
+      failed: [] as Array<{ orderId: string; code: string }>,
+      parked: 0,
+      parkedChanged: false,
+    })),
   },
   reconcileSku: vi.fn(async () => ({ reconciled: false, diff: 0 })),
   sendConfirmation: vi.fn(async () => undefined),
@@ -138,10 +170,20 @@ vi.mock('@api/lib/wa/events', () => ({
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: async () => true },
 }));
-vi.mock('@api/services/sentry.service', () => ({ SentryService: { captureException: vi.fn() } }));
+vi.mock('@api/services/sentry.service', () => ({
+  SentryService: { captureException: vi.fn(), captureMessage: vi.fn() },
+}));
 vi.mock('@api/lib/wa/plan-state', () => ({
   PLAN_CHANGED_EVENT: 'store/plan-changed',
   planChangedInput: async () => ({ input: { type: 'plan.changed' }, seed: 'plan:x' }),
+}));
+vi.mock('@api/lib/wa/standing-state', () => ({
+  STANDING_CHANGED_EVENT: 'store/standing-changed',
+  standingInput: async () => ({
+    input: { type: 'store.reactivated' },
+    seed: 'standing:x',
+    deleted: false,
+  }),
 }));
 vi.mock('@api/services/shipping-carrier.service', () => ({
   shippingCarrierService: { createShipmentForOrder: h.createShipment },
@@ -186,6 +228,7 @@ vi.mock('@api/services/redis.service', () => ({ redis: { exists: vi.fn(), set: v
 import { MONEY_JOBS, PORTED_JOBS, PORTED_MONEY_JOBS } from '@api/lib/jobs/job-data';
 import { decideRunForStore, doStoreIds } from '@api/lib/jobs/do-guard';
 import { sweepStoresDb } from '@api/lib/jobs/store-db';
+import { SentryService } from '@api/services/sentry.service';
 import { handleOrderCreatedStuckSweep } from '@api/lib/inngest/functions/order-created-stuck-sweep';
 import { handlePaymentReconcileSweep } from '@api/lib/inngest/functions/payment-reconcile-sweep';
 import { paymentWebhookProcess } from '@api/lib/inngest/functions/payment-webhook-process';
@@ -259,6 +302,127 @@ describe('order-created-stuck-sweep on a DO store', () => {
         data: expect.objectContaining({ storeId: DO_STORE }),
       })
     );
+  });
+});
+
+describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE-1)', () => {
+  it('a DO store tick posts the missing sale entries over paid 10 min .. 72 h ago and reports the repair (info)', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.journalRepairSales.mockResolvedValueOnce({
+      repaired: [{ orderId: 'o1', orderNumber: 'ORD-1', entries: 2 }],
+      failed: [],
+    });
+    const before = Date.now();
+    const r = await handleOrderCreatedStuckSweep(step, alarm);
+    expect(r.journalsRepaired).toBe(1);
+    const arg = h.money.journalRepairSales.mock.calls[0]![0] as unknown as {
+      paidAfterMs: number;
+      paidBeforeMs: number;
+    };
+    expect(arg.paidBeforeMs).toBeLessThanOrEqual(before - 10 * 60_000 + 5_000);
+    expect(arg.paidBeforeMs - arg.paidAfterMs).toBe(72 * 3_600_000 - 10 * 60_000);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'info',
+        source: 'journal.reconcile.repaired',
+        store: expect.objectContaining({ id: DO_STORE }),
+      })
+    );
+  });
+  it('an order that cannot be posted pages P1', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.journalRepairSales.mockResolvedValueOnce({
+      repaired: [],
+      failed: [{ orderId: 'o2', orderNumber: 'ORD-2', error: 'ACCOUNT_NOT_FOUND' }],
+    });
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'journal.reconcile.failed' })
+    );
+  });
+  it('paid orders past the window with no entry page P1 journal.reconcile.stale once a day (keyed per UTC day)', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.journalStaleCount.mockResolvedValueOnce({ missing: 3, countedAt: Date.now() });
+    await handleOrderCreatedStuckSweep(step, alarm);
+    const day = new Date().toISOString().slice(0, 10);
+    expect(h.money.journalStaleCount).toHaveBeenCalledWith(
+      { day, maxAgeHours: 72 },
+      `journal-stale:${day}`
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'journal.reconcile.stale',
+        context: expect.objectContaining({ count: 3 }),
+      })
+    );
+    // a later tick the same day gets the keyed replay (old countedAt): no second page
+    h.sendAlert.mockClear();
+    h.money.journalStaleCount.mockResolvedValueOnce({
+      missing: 3,
+      countedAt: Date.now() - 60 * 60_000,
+    });
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).not.toHaveBeenCalled();
+  });
+  it('COD-RECEIPT-ATOMIC-1: a collected COD order with no receipt is completed on the DO tick (info), one that still fails pages P1', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.codReceiptRepair.mockResolvedValueOnce({
+      repaired: [{ orderId: 'o1', orderNumber: 'ORD-1', status: 'issued' }],
+      failed: [{ orderId: 'o2', orderNumber: 'ORD-2', status: 'pending', error: 'boom' }],
+    });
+    const r = await handleOrderCreatedStuckSweep(step, alarm);
+    expect(r.codReceiptsRepaired).toBe(1);
+    const arg = h.money.codReceiptRepair.mock.calls[0]![0] as unknown as { paidAfterMs: number };
+    expect(Date.now() - arg.paidAfterMs).toBeGreaterThanOrEqual(30 * 86_400_000 - 5_000);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'info', source: 'cod.receipt.repaired' })
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cod.receipt.pending' })
+    );
+  });
+  it('COD-RECEIPT-ATOMIC-1: pending receipts older than the repair window keep paging P1 once a day (never silent)', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.codReceiptStaleCount.mockResolvedValueOnce({ missing: 2, countedAt: Date.now() });
+    await handleOrderCreatedStuckSweep(step, alarm);
+    const day = new Date().toISOString().slice(0, 10);
+    expect(h.money.codReceiptStaleCount).toHaveBeenCalledWith(
+      expect.objectContaining({ day }),
+      `cod-receipt-stale:${day}`
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'cod.receipt.stale',
+        context: expect.objectContaining({ count: 2 }),
+      })
+    );
+    h.sendAlert.mockClear();
+    h.money.codReceiptStaleCount.mockResolvedValueOnce({
+      missing: 2,
+      countedAt: Date.now() - 60 * 60_000,
+    });
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).not.toHaveBeenCalled();
+    // The key is per UTC day, so the arguments must be too (prod alert 2026-12-02: arguments built from `now` made the second
+    // tick of the day a refused key reuse, "key used for another operation"). Both ticks send the SAME, day-aligned window.
+    const [first, second] = h.money.codReceiptStaleCount.mock.calls.slice(-2) as unknown as [
+      [{ paidBeforeMs: number; sinceMs: number }, string],
+      [{ paidBeforeMs: number; sinceMs: number }, string],
+    ];
+    expect(second).toEqual(first);
+    expect(first[0].paidBeforeMs % 86_400_000).toBe(0);
+    expect(first[0].sinceMs % 86_400_000).toBe(0);
+  });
+  it('nothing missing: no alert; the platform cron tick (no store) never calls the DO', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.money.journalRepairSales).toHaveBeenCalledTimes(1);
+    expect(h.sendAlert).not.toHaveBeenCalled();
+    h.money.journalRepairSales.mockClear();
+    await handleOrderCreatedStuckSweep(step, { data: {} }).catch(() => undefined);
+    expect(h.money.journalRepairSales).not.toHaveBeenCalled();
   });
 });
 
@@ -363,7 +527,27 @@ describe('accounting jobs on a DO store', () => {
       event: { name: 'order/created', data: { orderId: 'o1', storeId: DO_STORE } },
       step,
     });
-    expect(h.money.journalSale).toHaveBeenCalledWith({ orderId: 'o1' });
+    // the sale posts with the courier-receipt apply deferred, then a second call applies it after the pre-sale refund replay
+    expect(h.money.journalSale).toHaveBeenNthCalledWith(1, { orderId: 'o1', deferCodApply: true });
+    expect(h.money.journalSale).toHaveBeenNthCalledWith(2, { orderId: 'o1' });
+  });
+  it('a failed courier-receipt apply is logged and sent to Sentry, the sale stays posted', async () => {
+    h.money.journalSale.mockResolvedValueOnce({ posted: true, entries: 2 }).mockResolvedValueOnce({
+      posted: true,
+      entries: 0,
+      codReceiptApplyError: 'ACCOUNT_NOT_FOUND',
+    });
+    await expect(
+      (accountingPostOrderJournal as unknown as Handler).handler({
+        event: { name: 'order/created', data: { orderId: 'o1', storeId: DO_STORE } },
+        step,
+      })
+    ).resolves.toMatchObject({ posted: true });
+    expect(SentryService.captureMessage).toHaveBeenCalledWith(
+      'courier receipt apply failed',
+      'error',
+      expect.objectContaining({ tags: expect.objectContaining({ code: 'ACCOUNT_NOT_FOUND' }) })
+    );
   });
   it('order/refunded reverses through the DO journalRefund', async () => {
     await (accountingPostRefundJournal as unknown as Handler).handler({
@@ -393,6 +577,48 @@ describe('accounting jobs on a DO store', () => {
     h.money.trialBalance.mockResolvedValueOnce({ debit: 120, credit: 100 });
     expect(await run()).toEqual({ stores: 1, drifts: 1 });
     expect(h.sendAlert).toHaveBeenCalledWith(expect.objectContaining({ level: 'p0' }));
+  });
+  it('the daily close re-posts courier remittance lines per DO store and alerts P1 for lines still not in the ledger', async () => {
+    const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
+    h.sendAlert.mockClear();
+    await run();
+    expect(h.stock.repostCodRemittances).toHaveBeenCalled();
+    expect(h.sendAlert).not.toHaveBeenCalled();
+    h.stock.repostCodRemittances.mockResolvedValueOnce({
+      entries: 0,
+      lines: 0,
+      stillPending: 2,
+      skipped: ['post_failed'],
+      courierPayable: [],
+      courierPayableChanged: [],
+      beforeCutover: [],
+      beforeCutoverChanged: false,
+    });
+    await run();
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cron.cod-remittance-repost' })
+    );
+  });
+  it('the daily close sweeps courier receipts parked on 2170 per DO store, alerting only on a failure or a change', async () => {
+    const run = () => (accountingDailyClose as unknown as Handler).handler({ event: alarm, step });
+    h.sendAlert.mockClear();
+    await run();
+    expect(h.stock.sweepCodUnappliedReceipts).toHaveBeenCalled();
+    expect(h.sendAlert).not.toHaveBeenCalled();
+    h.stock.sweepCodUnappliedReceipts.mockResolvedValueOnce({
+      applied: 0,
+      orders: 0,
+      failed: [{ orderId: 'o1', code: 'JOURNAL_NOT_FOUND' }],
+      parked: 2000,
+      parkedChanged: true,
+    });
+    await run();
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', source: 'cron.cod-parked-receipts' })
+    );
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'info', source: 'cron.cod-parked-receipts' })
+    );
   });
 });
 
@@ -465,7 +691,8 @@ describe('order-status-changed-fanout on a DO store', () => {
     locale: 'ar',
     total: 1000,
     currency: 'EGP',
-    shippingAddress: { firstName: 'A', lastName: 'B', phone: '0100' },
+    // a guest order: the address typed at checkout is the only copy of the email (no customer row)
+    shippingAddress: { firstName: 'A', lastName: 'B', phone: '0100', email: 'guest@example.com' },
     items: [],
   };
   it('claims and completes the transition in the DO, sends the shipped mail once; a second delivery does nothing', async () => {
@@ -550,14 +777,14 @@ describe('warehouse reconcile on a DO store', () => {
 });
 
 describe('wa-plan-sync on a DO store', () => {
-  it('its alarm finds the linked DO store and sends the plan state, with no Postgres', async () => {
+  it('its alarm finds the linked DO store and sends the plan state and the standing (STORE-STANDING-1), with no Postgres', async () => {
     h.doDb.storeWhatsAppLink.findUnique.mockResolvedValue({ storeId: DO_STORE });
     h.doDb.storeWhatsAppConsent.findMany.mockResolvedValue([]);
     const r = (await (waPlanSync as unknown as Handler).handler({ event: alarm, step })) as {
       sent: number;
     };
-    expect(r.sent).toBe(1);
-    expect(h.sendStoreEvents).toHaveBeenCalledTimes(1);
+    expect(r.sent).toBe(2);
+    expect(h.sendStoreEvents).toHaveBeenCalledTimes(2);
   });
   it('a store with no link row is idle', async () => {
     h.doDb.storeWhatsAppLink.findUnique.mockResolvedValue(null);

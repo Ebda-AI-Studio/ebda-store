@@ -102,7 +102,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 /** One chip look for every filter value (facet value, category): a pill, 44 px tall, the active
  *  one filled with the store primary. Replaces full-width grey bars + 24 px checkboxes. */
 const CHIP_BASE =
-  'inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-1 focus-within:ring-offset-background cursor-pointer';
+  'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full border px-4 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-1 focus-within:ring-offset-background cursor-pointer';
 const CHIP_ON = 'filter-active border-primary bg-primary text-primary-foreground font-semibold';
 const CHIP_OFF =
   'border-[hsl(var(--filter-fg)/0.2)] bg-transparent text-[hsl(var(--filter-fg)/0.9)] hover:border-[hsl(var(--filter-fg)/0.45)] hover:text-[hsl(var(--filter-fg))]';

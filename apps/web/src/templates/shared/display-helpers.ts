@@ -334,3 +334,17 @@ export function resolveFooterBranches(
     })
     .filter((l): l is ResolvedFooterLocation => l !== null);
 }
+
+/**
+ * The slugs whose footer legal link is off: the CMS pages the merchant turned
+ * off, plus `returns` when the store's returns feature is switched off (its
+ * request form needs the feature). Unknown features (`undefined`) keep it.
+ */
+export function footerDisabledSlugs(
+  disabledCmsSlugs: string[] | undefined,
+  enabledFeatures: string[] | undefined
+): string[] | undefined {
+  if (!Array.isArray(enabledFeatures) || enabledFeatures.includes('returns'))
+    return disabledCmsSlugs;
+  return [...(disabledCmsSlugs ?? []), 'returns'];
+}

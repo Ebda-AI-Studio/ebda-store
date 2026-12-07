@@ -102,7 +102,7 @@ export default function SuppliersPage() {
         </Button>
       }
     >
-      <div className="max-w-5xl space-y-4">
+      <div className="page-full space-y-4">
         <PageState
           loading={!suppliers && !error}
           error={error}

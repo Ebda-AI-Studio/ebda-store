@@ -24,21 +24,46 @@ export interface TemplateFamily {
   labelAr: string;
   verticalEn: string;
   verticalAr: string;
+  /**
+   * The short business-type label the template picker's tabs show (brief B6, single source: the admin
+   * gallery and the onboarding picker both read it). `verticalEn/Ar` is the longer description.
+   */
+  tabEn: string;
+  tabAr: string;
   /** Registry section types the family composes, in page order. */
   sectionTypes: readonly string[];
   /** Section types it needs that are not in the registry yet (empty since Phase 2). */
   pendingSectionTypes: readonly string[];
   /** The component skin (`stores.template`) built for this family, when it has its own. */
   skin?: TemplateId;
+  /**
+   * Product-detail rows (ProductFact keys) this family's vertical asks for, in the order the product form offers
+   * them as quick-add chips (B7.3, Ruling DESIGN-LEAD-5: the family is the vertical signal, no new store field).
+   */
+  factPresets: readonly FactPreset[];
+}
+
+/** One quick-add product detail: the row's name in both languages. */
+export interface FactPreset {
+  key: string;
+  keyAr: string;
 }
 
 export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
   {
     id: 'souq',
+    factPresets: [
+      { key: 'Brand', keyAr: 'الماركة' },
+      { key: 'Model', keyAr: 'الموديل' },
+      { key: 'Warranty', keyAr: 'الضمان' },
+      { key: 'In the box', keyAr: 'اللي في العلبة' },
+    ],
     labelEn: 'Souq',
     labelAr: 'سوق',
     verticalEn: 'General retail and electronics',
     verticalAr: 'متجر عام وإلكترونيات',
+    tabEn: 'Retail and electronics',
+    tabAr: 'تجزئة وإلكترونيات',
     sectionTypes: [
       'announcement',
       'header',
@@ -57,10 +82,18 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
   },
   {
     id: 'dahab',
+    factPresets: [
+      { key: 'Karat', keyAr: 'العيار' },
+      { key: 'Weight in grams', keyAr: 'الوزن بالجرام' },
+      { key: 'Stone', keyAr: 'نوع الحجر' },
+      { key: 'Size', keyAr: 'المقاس' },
+    ],
     labelEn: 'Dahab',
     labelAr: 'دهب',
     verticalEn: 'Jewellery and handmade',
     verticalAr: 'مجوهرات ومشغولات يدوية',
+    tabEn: 'Jewellery',
+    tabAr: 'مجوهرات',
     // Phase 3 pilot (2026-10-07): the first family built to completion, with
     // its own component skin (`TemplateId` 'dahab') and theme defaults
     // (`TEMPLATE_THEMES.dahab`). docs/ebda/templates/dahab.md.
@@ -89,10 +122,18 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
   },
   {
     id: 'qamar',
+    factPresets: [
+      { key: 'Fabric', keyAr: 'الخامة' },
+      { key: 'Size the model wears', keyAr: 'المقاس اللي لابساه الموديل' },
+      { key: 'Care', keyAr: 'طريقة الغسيل' },
+      { key: 'Made in', keyAr: 'بلد الصنع' },
+    ],
     labelEn: 'Qamar',
     labelAr: 'قمر',
     verticalEn: 'Fashion and boutiques',
     verticalAr: 'أزياء وبوتيكات',
+    tabEn: 'Fashion',
+    tabAr: 'أزياء',
     sectionTypes: [
       'header',
       'hero',
@@ -108,10 +149,18 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
   },
   {
     id: 'lamma',
+    factPresets: [
+      { key: 'Ingredients', keyAr: 'المكوّنات' },
+      { key: 'Weight or pieces', keyAr: 'الوزن أو عدد القطع' },
+      { key: 'Allergens', keyAr: 'مسببات الحساسية' },
+      { key: 'How to store', keyAr: 'بيتحفظ إزاي' },
+    ],
     labelEn: 'Lamma',
     labelAr: 'لمّة',
     verticalEn: 'Food and home kitchens',
     verticalAr: 'أكل ومطبخ بيتي',
+    tabEn: 'Food',
+    tabAr: 'أكل',
     sectionTypes: [
       'announcement',
       'header',
@@ -131,10 +180,18 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
   },
   {
     id: 'jasmine',
+    factPresets: [
+      { key: 'Ingredients', keyAr: 'المكوّنات' },
+      { key: 'Volume', keyAr: 'الحجم' },
+      { key: 'Skin type', keyAr: 'نوع البشرة' },
+      { key: 'Use within (after opening)', keyAr: 'مدة الصلاحية بعد الفتح' },
+    ],
     labelEn: 'Jasmine',
     labelAr: 'ياسمين',
     verticalEn: 'Beauty and skincare',
     verticalAr: 'جمال وعناية بالبشرة',
+    tabEn: 'Beauty',
+    tabAr: 'جمال وعناية',
     sectionTypes: [
       'hero',
       'category-grid',
@@ -154,6 +211,41 @@ export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = [
     skin: 'jasmine',
   },
 ];
+
+/** Today's six quick-add details, for a store whose template matches no family. Saved rows are never renamed. */
+// pq-allow(unused-export): test seam, imported by tests/unit/template-fact-presets.test.ts
+export const DEFAULT_FACT_PRESETS: readonly FactPreset[] = [
+  { key: 'Fabric', keyAr: 'الخامة' },
+  { key: 'Care', keyAr: 'العناية' },
+  { key: 'Model wears', keyAr: 'المقاس على الموديل' },
+  { key: 'Origin', keyAr: 'المنشأ' },
+  { key: 'Karat', keyAr: 'العيار' },
+  { key: 'Ingredients', keyAr: 'المكونات' },
+];
+
+/**
+ * The product form's quick-add details for the active template: the family's own presets first (`primary`), then
+ * every other preset a different family offers (`rest`, de-duplicated by name). A store with no matching family
+ * gets today's six presets and nothing in `rest`.
+ */
+export function factPresetsForTemplate(templateId: string | null | undefined): {
+  primary: readonly FactPreset[];
+  rest: readonly FactPreset[];
+} {
+  const family = TEMPLATE_FAMILIES.find(f => f.id === templateId);
+  if (!family) return { primary: DEFAULT_FACT_PRESETS, rest: [] };
+  const seen = new Set(family.factPresets.map(p => p.key.toLowerCase()));
+  const rest: FactPreset[] = [];
+  for (const f of TEMPLATE_FAMILIES) {
+    if (f.id === family.id) continue;
+    for (const p of f.factPresets) {
+      if (seen.has(p.key.toLowerCase())) continue;
+      seen.add(p.key.toLowerCase());
+      rest.push(p);
+    }
+  }
+  return { primary: family.factPresets, rest };
+}
 
 /** A skin + look pair whose layout baseline gives a layout-backed section its default settings. */
 export interface SkinBaseline {

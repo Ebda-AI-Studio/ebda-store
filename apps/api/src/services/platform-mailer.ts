@@ -27,6 +27,10 @@ import {
   type FactorAddedNoticeData,
 } from './email-templates/factor-added-notice';
 import {
+  credentialChangeNoticeTemplate,
+  type CredentialChangeNoticeData,
+} from './email-templates/credential-change-notice';
+import {
   recoveryCodesChangedNoticeTemplate,
   type RecoveryCodesChangedNoticeData,
 } from './email-templates/recovery-codes-changed-notice';
@@ -38,6 +42,7 @@ import {
   factorEnrolCodeTemplate,
   type FactorEnrolCodeData,
 } from './email-templates/factor-enrol-code';
+import { loginCodeTemplate, type LoginCodeData } from './email-templates/login-code';
 import { legalNoticeTemplate, type LegalNoticeEmailData } from './email-templates/legal-notice';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { escapeHtml } from './email-templates/_util';
@@ -143,7 +148,13 @@ async function deliver(
 type Lang = 'en' | 'ar';
 
 export async function sendMerchantVerificationEmail(
-  data: { email: string; name: string; verificationUrl: string; expiresInHours: number },
+  data: {
+    email: string;
+    name: string;
+    verificationUrl: string;
+    expiresInHours: number;
+    expiresInMinutes?: number;
+  },
   language?: Lang,
   /** Sent on behalf of the shared identity service: master brand (Ebda AI Studio), never the product name. */
   studio = false
@@ -318,6 +329,32 @@ export async function sendFactorAddedNoticeEmail(
   });
 }
 
+/** A recovery-relevant credential changed (MFA off, passkey removed, phone changed; ID-06). Master brand: sent for the identity service. */
+export async function sendCredentialChangeNoticeEmail(
+  data: CredentialChangeNoticeData,
+  language?: Lang
+): Promise<void> {
+  const lang: Lang = language ?? resolveDefaultLanguage(undefined);
+  const html = renderBrandedShell(credentialChangeNoticeTemplate[lang](data), {
+    name: BRAND.name,
+    nameAr: BRAND.nameAr,
+    logo: BRAND_EMAIL_LOGO_URL,
+    theme: null,
+    email: null,
+    phone: null,
+    address: null,
+    defaultLanguage: lang,
+    hidePoweredBy: true,
+  });
+  await deliver({
+    to: data.email,
+    subject: credentialChangeNoticeTemplate.subject[lang](data),
+    html,
+    fromName: BRAND.name,
+    replyTo: BRAND.supportEmail,
+  });
+}
+
 /** Security notice: the account's MFA recovery codes were regenerated (A23). Sent for the shared identity service: master brand. */
 export async function sendRecoveryCodesChangedNoticeEmail(
   data: RecoveryCodesChangedNoticeData,
@@ -369,6 +406,32 @@ export async function sendChatMemberAddedEmail(
     fromName: BRAND.name,
     replyTo: BRAND.supportEmail,
   });
+}
+
+/** Merchant sign-in code (canon decision 46); sent for the shared identity service, so the master brand. */
+export async function sendLoginCodeEmail(data: LoginCodeData, language?: Lang): Promise<void> {
+  const lang: Lang = language ?? resolveDefaultLanguage(undefined);
+  const html = renderBrandedShell(loginCodeTemplate[lang](data), {
+    name: BRAND.name,
+    nameAr: BRAND.nameAr,
+    logo: BRAND_EMAIL_LOGO_URL,
+    theme: null,
+    email: null,
+    phone: null,
+    address: null,
+    defaultLanguage: lang,
+    hidePoweredBy: true,
+  });
+  await deliver(
+    {
+      to: data.email,
+      subject: loginCodeTemplate.subject[lang](data),
+      html,
+      fromName: BRAND.name,
+      replyTo: BRAND.supportEmail,
+    },
+    { redactLinkInLog: true }
+  );
 }
 
 /** Platform-administrator first-factor enrolment code (Ruling ID-15). */

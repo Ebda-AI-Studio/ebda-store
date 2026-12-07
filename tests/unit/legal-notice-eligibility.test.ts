@@ -37,6 +37,33 @@ describe('legal notice eligibility (material AND sent)', () => {
   });
 });
 
+describe('a minor correction after a sent material version (LEGAL-NOTICE-MATERIAL-1)', () => {
+  const entry = (version: string, material: boolean) => ({
+    version,
+    publishedAt: '2026-12-07',
+    effectiveAt: '2026-12-07',
+    material,
+    feeChange: false,
+    summary: { ar: version, en: version },
+  });
+  const pol = (...h: ReturnType<typeof entry>[]): LegalPolicies => ({
+    ...LEGAL_POLICIES,
+    terms: { history: h },
+  });
+  const ref = (...vs: string[]) => vs.map(version => ({ docKey: 'terms', version }));
+  it('material 1.1 then minor 1.2: still owed until 1.1 (or later) is accepted', () => {
+    const p = pol(entry('1.0', false), entry('1.1', true), entry('1.2', false));
+    expect(noticeableVersions(p, ref('1.1'))).toEqual([{ docKey: 'terms', version: '1.1' }]);
+    expect(computePendingNotices(p, ref('1.1'), ref('1.0')).map(n => n.version)).toEqual(['1.1']);
+    expect(computePendingNotices(p, ref('1.1'), ref('1.1'))).toEqual([]);
+    expect(computePendingNotices(p, ref('1.1'), ref('1.2'))).toEqual([]); // signed up on the minor one
+  });
+  it('minor 1.1 then material 1.2: owed to someone who accepted only 1.1', () => {
+    const p = pol(entry('1.0', false), entry('1.1', false), entry('1.2', true));
+    expect(computePendingNotices(p, ref('1.2'), ref('1.1')).map(n => n.version)).toEqual(['1.2']);
+  });
+});
+
 describe('maskIp (super-admin acceptance evidence, I6)', () => {
   it('keeps the network, never the host', async () => {
     const { maskIp } = await import('@api/lib/pii-mask');

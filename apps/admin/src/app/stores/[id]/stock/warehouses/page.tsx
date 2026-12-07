@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable } from '@/components/mobile/DataTable';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost, apiPut, apiDelete } from '@/lib/api';
 import { textFieldValue, numericFieldValue } from '@/lib/form-text';
@@ -11,6 +12,7 @@ import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { RowActions } from '@/components/RowActions';
 import { useConfirm } from '@/hooks/useConfirm';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { EmptyState } from '@/components/EmptyState';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -71,6 +73,7 @@ export default function WarehousesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Warehouse | null>(null);
   const [form, setForm] = useState<WarehouseFormState>(EMPTY_FORM);
+  useInlineFormGuard(modalOpen, form, editTarget?.id ?? null);
   const [saving, setSaving] = useState(false);
 
   async function load() {
@@ -330,7 +333,7 @@ export default function WarehousesPage() {
             if (e.target === e.currentTarget) setModalOpen(false);
           }}
         >
-          <div className="w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-xl">
+          <div className="w-full max-w-lg rounded-md border border-border bg-card p-6 shadow-xl">
             <h2 className="mb-4 text-base font-semibold">
               {editTarget ? t('editTitle') : t('newTitle')}
             </h2>
@@ -346,7 +349,7 @@ export default function WarehousesPage() {
                     type="text"
                     value={form.name}
                     onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                     placeholder={t('warehouseNameEnSample')}
                   />
                 </label>
@@ -359,7 +362,7 @@ export default function WarehousesPage() {
                     dir="rtl"
                     value={form.nameAr}
                     onChange={e => setForm(f => ({ ...f, nameAr: e.target.value }))}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                     placeholder={t('warehouseNameArSample')}
                   />
                 </label>
@@ -375,7 +378,7 @@ export default function WarehousesPage() {
                     type="text"
                     value={form.code}
                     onChange={e => setForm(f => ({ ...f, code: e.target.value.toUpperCase() }))}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={`${FIELD_CLASSES} font-mono`}
                     placeholder="MAIN"
                     maxLength={20}
                   />
@@ -392,7 +395,7 @@ export default function WarehousesPage() {
                     onChange={e =>
                       setForm(f => ({ ...f, priority: parseInt(e.target.value) || 0 }))
                     }
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                   />
                 </label>
               </div>
@@ -408,7 +411,7 @@ export default function WarehousesPage() {
                     step="any"
                     value={form.lat}
                     onChange={e => setForm(f => ({ ...f, lat: e.target.value }))}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                     placeholder="30.0444"
                   />
                 </label>
@@ -421,7 +424,7 @@ export default function WarehousesPage() {
                     step="any"
                     value={form.lng}
                     onChange={e => setForm(f => ({ ...f, lng: e.target.value }))}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    className={FIELD_CLASSES}
                     placeholder="31.2357"
                   />
                 </label>
@@ -436,7 +439,7 @@ export default function WarehousesPage() {
                   type="text"
                   value={form.address}
                   onChange={e => setForm(f => ({ ...f, address: e.target.value }))}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  className={FIELD_CLASSES}
                   placeholder={t('addressSample')}
                 />
               </label>
@@ -447,7 +450,7 @@ export default function WarehousesPage() {
                   type="checkbox"
                   checked={form.isDefault}
                   onChange={e => setForm(f => ({ ...f, isDefault: e.target.checked }))}
-                  className="h-4 w-4 rounded border-input text-primary"
+                  className="h-5 w-5 rounded-md border-input text-primary"
                 />
                 <span className="text-sm">{t('form.isDefault')}</span>
               </label>

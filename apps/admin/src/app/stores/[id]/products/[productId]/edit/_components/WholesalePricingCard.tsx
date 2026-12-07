@@ -21,6 +21,7 @@ import { useFeatures } from '../../../../../../../hooks/useFeatures';
 import { checkTierDraft, type DraftProblem } from './tier-draft';
 
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 interface TierRow extends TierInput {
   id: string;
   stale: boolean;
@@ -46,6 +47,8 @@ interface Props {
   audience: 'public' | 'wholesale_only';
   /** The store's tax basis, for the price label ('inclusive' = prices already contain VAT). */
   vatBasis: 'inclusive' | 'exclusive' | null;
+  /** Inside a section card that already carries the frame and the title (the product form's disclosure). */
+  bare?: boolean;
 }
 
 export function WholesalePricingCard(props: Props) {
@@ -177,10 +180,17 @@ export function WholesalePricingCard(props: Props) {
   };
 
   return (
-    <div className="rounded-xl border bg-card p-6 shadow-sm" data-testid="wholesale-pricing-card">
+    <div
+      className={props.bare ? undefined : 'rounded-md border bg-card p-6 shadow-sm'}
+      data-testid="wholesale-pricing-card"
+    >
       <div className="mb-4">
-        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
-        <p className="text-xs text-muted-foreground">
+        {props.bare ? null : (
+          <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
+        )}
+        <p
+          className={props.bare ? 'text-sm text-muted-foreground' : 'text-xs text-muted-foreground'}
+        >
           {t('hint')}{' '}
           {props.vatBasis
             ? t(props.vatBasis === 'inclusive' ? 'vatInclusive' : 'vatExclusive')
@@ -225,7 +235,7 @@ export function WholesalePricingCard(props: Props) {
                 <td className="py-2">
                   <bdi>{scopeLabel(r)}</bdi>
                   {r.stale ? (
-                    <span className="ms-2 rounded bg-warning/10 px-1.5 py-0.5 text-xs text-warning-ink">
+                    <span className="ms-2 rounded-md bg-warning/10 px-1.5 py-0.5 text-xs text-warning-ink">
                       {t('stale')}
                     </span>
                   ) : null}
@@ -257,7 +267,7 @@ export function WholesalePricingCard(props: Props) {
           <label className="block text-sm">
             {t('audience')}
             <select
-              className="mt-1 min-h-11 w-full rounded-md border px-3"
+              className={`${FIELD_CLASSES} mt-1`}
               value={draft.groupId}
               onChange={e => setDraft({ ...draft, groupId: e.target.value })}
             >
@@ -272,7 +282,7 @@ export function WholesalePricingCard(props: Props) {
           <label className="block text-sm">
             {t('variantLabel')}
             <select
-              className="mt-1 min-h-11 w-full rounded-md border px-3"
+              className={`${FIELD_CLASSES} mt-1`}
               value={draft.variantId}
               onChange={e => setDraft({ ...draft, variantId: e.target.value })}
             >
@@ -290,7 +300,7 @@ export function WholesalePricingCard(props: Props) {
               type="number"
               inputMode="numeric"
               min={2}
-              className="mt-1 min-h-11 w-full rounded-md border px-3"
+              className={`${FIELD_CLASSES} mt-1`}
               value={draft.minQty}
               onChange={e => setDraft({ ...draft, minQty: e.target.value })}
             />
@@ -301,7 +311,7 @@ export function WholesalePricingCard(props: Props) {
               type="text"
               inputMode="decimal"
               dir="ltr"
-              className="mt-1 min-h-11 w-full rounded-md border px-3"
+              className={`${FIELD_CLASSES} mt-1`}
               value={draft.price}
               onChange={e => setDraft({ ...draft, price: e.target.value })}
             />
@@ -346,7 +356,7 @@ export function WholesalePricingCard(props: Props) {
             inputMode="numeric"
             min={2}
             placeholder={t('moqPlaceholder')}
-            className="mt-1 min-h-11 w-full rounded-md border px-3"
+            className={`${FIELD_CLASSES} mt-1`}
             value={moq}
             onChange={e => setMoq(e.target.value)}
           />
@@ -355,7 +365,7 @@ export function WholesalePricingCard(props: Props) {
         <label className="block text-sm">
           {t('audienceField')}
           <select
-            className="mt-1 min-h-11 w-full rounded-md border px-3"
+            className={`${FIELD_CLASSES} mt-1`}
             value={audience}
             onChange={e => setAudience(e.target.value as 'public' | 'wholesale_only')}
             disabled={!entitled && audience === 'public'}
