@@ -102,6 +102,7 @@ export const itemFixture = (over: Partial<Item> = {}): Item => {
   };
 };
 
+// pq-allow(unused-export): imported by [jobId]/page.test.tsx (a multi-line import the guard does not read)
 export const publishFixture = (over: Partial<PublishResult> = {}): PublishResult => ({
   published: 3,
   remaining: 0,
