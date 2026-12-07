@@ -418,8 +418,10 @@ const inflight = new BoundedMap<string, { promise: Promise<number[] | null>; abo
   200
 );
 /** The ceiling of one provider call: even a call nobody waits for any more is aborted here. */
+// pq-allow(unused-export): test seam, imported by tests/unit/vector-leg-retry.test.ts
 export const QUERY_EMBED_HARD_MS = 4000;
 /** Test seam: forget every in-flight embed (aborting it). */
+// pq-allow(unused-export): test seam, imported by tests/unit/vector-leg-retry.test.ts
 export function clearQueryInflightForTests(): void {
   for (const f of inflight.values()) f.abort();
   inflight.clear();
@@ -667,6 +669,7 @@ export const vectorLegForTests = (
 ) => vectorLeg(storeId, raw, opts);
 
 /** Most the whole vector leg may take, first try and one retry together (the first try alone is at most ~2.0 s). */
+// pq-allow(unused-export): test seam, imported by tests/unit/vector-leg-retry.test.ts
 export const VECTOR_LEG_DEADLINE_MS = 3000;
 /** No retry when less than this is left of the deadline: it could not finish. */
 const VECTOR_RETRY_MIN_MS = 300;
