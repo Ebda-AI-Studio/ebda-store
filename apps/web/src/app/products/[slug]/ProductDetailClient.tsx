@@ -55,6 +55,7 @@ import {
 
 import { fromMinor, getLook, model3dSwatchColor } from '@ebda/shared';
 import { Model3dToggle, ProductModel3dPanel } from '../../../components/ProductModel3d';
+import { Model3dViewport } from '../../../components/Model3dViewport';
 import { captureEvent } from '../../../components/PostHogProvider';
 import { DahabProductDetail } from '../../../templates/dahab/ProductDetail';
 import { REGION, catalogueItemId } from '@ebda/shared';
@@ -68,6 +69,7 @@ import {
 } from '../../../components/commerce/GoldRateLine';
 import { RatingSummary } from '../../../components/commerce/RatingSummary';
 import { BundleSaving } from '../../../components/commerce/BundleSaving';
+import { AutoPromotionLine } from '../../../components/commerce/AutoPromotionLine';
 import { TrustLine } from '../../../components/commerce/TrustLine';
 import { LOOK_CHIP_STYLE, relatedHeadingSize } from '../../../templates/shared/look-card';
 import type { CodOffer } from '../../../lib/cod-offer';
@@ -886,7 +888,12 @@ export default function ProductDetailClient({
                   />
                 ) : undefined
               }
-              bundleLine={<BundleSaving productId={product.id} />}
+              bundleLine={
+                <>
+                  <BundleSaving productId={product.id} />
+                  <AutoPromotionLine productId={product.id} quantity={quantity} />
+                </>
+              }
               priceNote={
                 <GoldRateLine
                   gold={goldForSelection}
@@ -1012,17 +1019,20 @@ export default function ProductDetailClient({
                       }}
                     />
                     {show3d ? (
-                      <ProductModel3dPanel
-                        model={model3d}
-                        storeId={store?.id ?? ''}
-                        productId={product.id}
-                        productName={displayName}
-                        fallbackPoster={productImages[0]?.url}
-                        selected={pickedOptions}
-                        optionOrder={productOptions.map(o => o.name)}
-                        isRtl={language === 'ar'}
-                        t={t}
-                      />
+                      // this slot has no height of its own: without the viewport box the viewer renders at 0 px
+                      <Model3dViewport>
+                        <ProductModel3dPanel
+                          model={model3d}
+                          storeId={store?.id ?? ''}
+                          productId={product.id}
+                          productName={displayName}
+                          fallbackPoster={productImages[0]?.url}
+                          selected={pickedOptions}
+                          optionOrder={productOptions.map(o => o.name)}
+                          isRtl={language === 'ar'}
+                          t={t}
+                        />
+                      </Model3dViewport>
                     ) : (
                       <div aria-hidden="true" className="h-14" />
                     )}
@@ -1421,6 +1431,7 @@ export default function ProductDetailClient({
                 />
                 {/* Phase B3 (Ruling B3-6): one live bundle-saving line; renders nothing without a saving. */}
                 <BundleSaving productId={product.id} />
+                <AutoPromotionLine productId={product.id} quantity={quantity} />
                 <B2bPdpPanel
                   productId={product.id}
                   variantId={selectedVariant?.id ?? null}

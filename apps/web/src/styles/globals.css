@@ -1940,10 +1940,11 @@ h1:where([data-zone='productName']) {
 [data-zone='footer'] a:not([data-part='logo']) {
   display: inline-flex;
   align-items: center;
-  min-block-size: 28px;
+  /* 44 px at EVERY pointer (rule 28, tap-target leftovers 2026-12-01): the old 28 px floor applied to a mouse desktop, and
+     this selector out-ranks the `min-h-11` utility on the links, so the desktop footer measured 28 px live. */
+  min-block-size: 44px;
 }
 @media (pointer: coarse) {
-  [data-zone='footer'] a:not([data-part='logo']),
   nav[aria-label] ol a {
     min-block-size: 44px;
   }

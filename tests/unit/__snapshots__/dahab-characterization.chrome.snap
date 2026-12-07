@@ -105,7 +105,15 @@
 </li>
 <li>
 <span aria-hidden="true">·</span>
+<a href="/shipping">الشحن</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
 <a href="/returns">الإرجاع</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
+<a href="/cookies">الكوكيز</a>
 </li>
 </ul>
 </nav>
@@ -328,7 +336,15 @@
 </li>
 <li>
 <span aria-hidden="true">·</span>
+<a href="/shipping">Shipping</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
 <a href="/returns">Returns</a>
+</li>
+<li>
+<span aria-hidden="true">·</span>
+<a href="/cookies">Cookies</a>
 </li>
 </ul>
 </nav>

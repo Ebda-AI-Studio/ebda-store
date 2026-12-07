@@ -91,6 +91,8 @@ node scripts/ops/restore-store-do.mjs --dir ./restore --store <store uuid> \
   --api-url https://api.ebda.app --wipe --i-understand-this-writes-production
 ```
 
+**Closed stores.** `do_flags` is replayed LAST so a store closed in the backup (`closed=1`) can be restored at all (the StoreDO refuses every `__import` once that row lands, 423). Consequences: a replay that dies BEFORE `do_flags` leaves the target OPEN (not closed) until the restore is finished; after `do_flags` lands, any re-run or `--wipe` on that DO gets 423 and the final verify cannot be repeated, so use a FRESH StoreDO id for a re-run. The compare accepts `do_flags` = backup rows, or backup rows + exactly `gold_reprice=0` (the import's residue), by digest; anything else fails.
+
 The replay goes **parents first** (order from the target's own schema, `GET __fks`) because a StoreDO enforces foreign keys while importing (measured 2026-11-05: `PRAGMA foreign_keys = OFF` has no effect there, drill 3 failed `FOREIGN KEY constraint failed`); a self-referencing table (`categories`, `accounts`, `journal_entries`) is sent parent-row-first in one page. A table in the backup that the target schema lacks is named, all at once, before any write. The backup leaves out `onesignal_subscriptions` (moved to D1, Ruling NZ-C-11; older StoreDOs still hold a stale copy) and records its row count under `skippedTables` in the manifest.
 
 Rehearse C against local workerd first (`--api-url http://127.0.0.1:8798`, no extra flag). After C: `GET /cutover/stores/<id>/__status` and a storefront read; re-seal if the store was sealed.

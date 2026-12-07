@@ -23,6 +23,7 @@ import { apiGet, apiPost } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { ActivationStatus } from '../../lib/provider-activation';
+import { TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 const TABS: ActivationStatus[] = ['requested', 'activated', 'rejected'];
 const STATUS_VARIANT = {
@@ -129,13 +130,15 @@ function ActivationRequestsInner() {
     if (trimmed.length < 3) return setNoteError(true);
     setNoteError(false);
     setBusy(rowId(rejecting));
-    const { error } = await apiPost(`${base(rejecting)}/reject`, { note: trimmed });
+    // Super-admin override: an ACTIVATED row is turned off (deactivate); a pending one is rejected.
+    const action = rejecting.status === 'activated' ? 'deactivate' : 'reject';
+    const { error } = await apiPost(`${base(rejecting)}/${action}`, { note: trimmed });
     setBusy(null);
     if (error) {
       toastError(t('actions.failed', { message: error.message }));
       return;
     }
-    toastSuccess(t('actions.rejected'));
+    toastSuccess(t(rejecting.status === 'activated' ? 'actions.deactivated' : 'actions.rejected'));
     setRejecting(null);
     setNote('');
     setRefreshKey(k => k + 1);
@@ -230,7 +233,7 @@ function ActivationRequestsInner() {
                   setNoteError(false);
                 }}
               >
-                {t('actions.reject')}
+                {t(r.status === 'activated' ? 'actions.deactivate' : 'actions.reject')}
               </Button>
             )}
           </div>
@@ -305,7 +308,7 @@ function ActivationRequestsInner() {
             <span className="mb-1 block font-medium">{t('rejectDialog.noteLabel')}</span>
             <textarea
               aria-label={t('rejectDialog.noteLabel')}
-              className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+              className={TEXTAREA_CLASSES}
               rows={3}
               maxLength={1000}
               value={note}

@@ -1,4 +1,5 @@
 import { dispatchEvents } from '../jobs/dispatch';
+import { cfWaitUntil } from '../../cf/bindings';
 import { registerJob } from '../jobs/registry';
 import type { JobDef, JobEvent, JobHandler, JobOptions } from '../jobs/types';
 
@@ -60,6 +61,8 @@ type BulkAiTranslateEvent = EventPayload & {
     jobId: string;
     storeId: string;
     direction: 'to_ar' | 'to_en';
+    /** Ignored: translate is fill-only for every caller (NEVER-OVERWRITE-1, Ruling RF-833-2). */
+    force?: boolean;
   };
 };
 
@@ -386,6 +389,12 @@ type LegalNoticeSendRequestedEvent = EventPayload & {
   data: { sendId: string; docKey: string; version: string; sentBy: string };
 };
 
+// #663: the durable, per-store debounced trailing purge of storefront product caches after an order.
+type StorefrontOrderPurgeRequestedEvent = EventPayload & {
+  name: 'storefront/order-purge-requested';
+  data: { storeId: string };
+};
+
 // Search program Task 11: ask the product embedding indexer to look at one store (debounced per
 // store). Sent by every product-text writer outside ProductService.create/update, the backstop cron
 // and the indexer's own continuation.
@@ -459,6 +468,7 @@ export type AppEvent =
   | EtaReceiptScheduledEvent
   | LegalNoticeSendRequestedEvent
   | SearchStoreReindexRequestedEvent
+  | StorefrontOrderPurgeRequestedEvent
   | WebhookDeliveryRequestedEvent
   | WebhookInventoryLowEvent
   | StoreSelfServeProvisionedEvent;
@@ -485,5 +495,13 @@ export interface JobClient {
 
 export const inngest: JobClient = {
   createFunction: (options, handler) => registerJob(options, handler as unknown as JobHandler),
-  send: payload => dispatchEvents(payload),
+  send: payload => {
+    const started = dispatchEvents(payload);
+    // On a Worker a promise nobody awaits is cancelled with the response. ~20 call sites send
+    // `inngest.send(..).catch(log)` without awaiting (COD "Mark paid" -> the accounting journal, status fan-outs,
+    // order/delivered): production lost the mark-paid event, so the sale never reached the GL (Amelia, 2026-11-23).
+    // Keep the start alive past the response; the caller still gets the same promise to await or `.catch`.
+    cfWaitUntil(started);
+    return started;
+  },
 };

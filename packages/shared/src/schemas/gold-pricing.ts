@@ -23,6 +23,11 @@ const mode = z.enum(['fixed', 'gold_rate']);
 export const MAX_AGE_MINUTES_MIN = 60;
 /** 26 hours: the default AND the ceiling (Ruling B5-16). */
 export const MAX_AGE_MINUTES_MAX = 1560;
+/**
+ * How long before its limit a manual rate is warned about: the owner's e-mail, the admin banner and the staleness watch's window
+ * all read THIS number (Ruling B5-16: 22 h of 26). The Postgres definer `ebda_gold_rate_watch` keeps its own copy (a retired backend).
+ */
+export const GOLD_WARN_BEFORE_MINUTES = 240;
 
 /** The pricing spec of one gold piece. */
 export const goldPriceSpecSchema = z

@@ -48,7 +48,9 @@ import {
 } from '@api/smart-layer/help-index';
 import { FLAG, readPlatformFlags, storeControls } from '@api/smart-layer/controls';
 import { storeQuota } from '@api/smart-layer/quota';
-import { storeRegistry } from '@api/smart-layer/registry';
+import { loadStoreRegistry, storeRegistry } from '@api/smart-layer/registry';
+
+await loadStoreRegistry(); // the registry is its own Worker module: the sync adapter reads it only after it was loaded
 import { helpCorpus } from '@api/smart-layer/help-index';
 import { nodeJournal } from '../helpers/smart-layer-node-sql';
 import { doStorage } from '@api/smart-layer/storage-do';
@@ -564,14 +566,16 @@ describe('help index', () => {
 });
 
 describe('bundled assets', () => {
-  it('registry.generated.json and cf/modules/help-corpus.mjs are current (run node apps/api/scripts/build-help-corpus.mjs)', async () => {
+  it('cf/modules/assistant-registry.mjs and cf/modules/help-corpus.mjs are generated and current (build-time assets: globalSetup runs node apps/api/scripts/build-help-corpus.mjs)', async () => {
     // @ts-expect-error plain .mjs script
     const { buildAssets } = (await import('../../apps/api/scripts/build-help-corpus.mjs')) as {
       buildAssets(): Promise<{ registry: string; corpus: string }>;
     };
     const { registry, corpus } = await buildAssets();
     const dir = join(__dirname, '../../apps/api/src/smart-layer');
-    expect(readFileSync(join(dir, 'registry.generated.json'), 'utf8') === registry).toBe(true);
+    expect(
+      readFileSync(join(dir, '../cf/modules/assistant-registry.mjs'), 'utf8') === registry
+    ).toBe(true);
     expect(readFileSync(join(dir, '../cf/modules/help-corpus.mjs'), 'utf8') === corpus).toBe(true);
   });
   it('the assistant capability and the tools agree on the id the registry carries', () => {

@@ -1,0 +1,356 @@
+/**
+ * The ONE wrapper around the Workers AI binding the assistant engine uses (every engine model call goes through `storeAdapter().ai`).
+ * Live 2026-12-01 (QA store Amelia): every Arabic assistant question and a money request came back "empty answer". The engine's models are
+ * GLM-5.3 (reasoning model, cannot switch reasoning off, default level max) and the vendored provider sends no `reasoning_effort` and a
+ * 700-token output cap (BUDGET.outputTokens), so max-effort thinking on a longer Arabic prompt spends the whole cap: no content, no tool call.
+ * Same class as ebda-whatsapp PR #207 (`withLowReasoning`). The vendored engine is hash-locked (foundation.lock.json), so the fix lives here:
+ *  1. GLM models get an explicit `reasoning_effort` ('low' unless the caller set one) and a floor on `max_tokens`.
+ *  2. An empty result (no text after think-stripping, no tool call) is logged as a failure (counts and model only, never a message body) and
+ *     retried ONCE with a request that differs (bigger cap, reasoning forced to 'low'). A second empty result is returned unchanged: the engine
+ *     turns it into its failure message (rule 31: an empty reply is a failure, never an answer).
+ *  3. The retry cap is never inherited blindly: a non-reasoning model that returned empty on `max_tokens: 0` (or none) is retried with a real cap,
+ *     not with 0 x 2 = 0 (store#1242 follow-up).
+ *  4. REPLY LANGUAGE = the language of the merchant's LAST message (`localeOf`, the detector this guard already used for its log): every answer
+ *     call carries an explicit language instruction; an Arabic question answered mostly in Latin letters is regenerated ONCE with a stricter
+ *     instruction, and if it is still wrong it becomes the empty reply (the engine's failure message), never an English answer. "Mostly" is
+ *     measured on LETTERS only, after dropping code spans, [[cap:/help:]] tokens and URLs (tool names, ids, numbers, product names stay Latin):
+ *     the answer is wrong when Arabic letters are under ARABIC_SHARE_MIN (50%) of Arabic + Latin letters, and has at least MIN_LETTERS of them.
+ *     Structured calls (the classifier: "JSON only") get no instruction and no check.
+ */
+import { readChatResult, type AiBinding } from '@ebda/shared/smart-layer';
+import logger from '../lib/logger';
+
+const GLM_REASONING_EFFORT = 'low';
+/** The engine asks for 700 tokens per call; a reasoning model needs head-room for its (low) thinking plus an Arabic answer. */
+const MIN_OUTPUT_TOKENS = 1200;
+const RETRY_OUTPUT_TOKENS = 4000;
+/** Retry cap for a non-reasoning model whose first call had no usable cap (0 or unset). */
+const FALLBACK_RETRY_OUTPUT_TOKENS = 1200;
+/** An Arabic answer needs at least this share of Arabic letters among Arabic + Latin letters (Latin names/tool names are allowed, an English answer is not). */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export const ARABIC_SHARE_MIN = 0.5;
+/** Below this many letters (a one-word reply, a bare number) the language is not judged. */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export const MIN_LETTERS = 8;
+
+type Inputs = Record<string, unknown>;
+type EmptyReplyFields = {
+  model: string;
+  locale: 'ar' | 'en';
+  maxTokens: number;
+  reasoningEffort: string;
+  attempt: number;
+  outputTokens: number;
+  truncated: boolean;
+};
+type AssistantAiLog = (fields: EmptyReplyFields) => void;
+
+type LanguageLogFields = {
+  model: string;
+  share: number;
+  attempt: 1 | 2;
+  outcome: 'regenerate' | 'failed';
+};
+type LanguageLog = (fields: LanguageLogFields) => void;
+
+/** Share of Arabic letters among Arabic + Latin letters, ignoring code spans, [[...]] citations, links and URLs. Letters only: digits and punctuation never count. */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function arabicShare(text: string): { arabic: number; latin: number; share: number } {
+  const cleaned = text
+    .replace(/```[\s\S]*?```|`[^`]*`/g, ' ')
+    .replace(/\[\[[^\]]*\]\]/g, ' ')
+    .replace(/\]\([^)]*\)/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ');
+  const arabic = (cleaned.match(/\p{Script=Arabic}/gu) ?? []).length;
+  const latin = (cleaned.match(/\p{Script=Latin}/gu) ?? []).length;
+  return { arabic, latin, share: arabic + latin === 0 ? 1 : arabic / (arabic + latin) };
+}
+/** True when an answer to an Arabic question is mostly Latin letters. */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function isWrongArabicLanguage(text: string): boolean {
+  const a = arabicShare(text);
+  return a.arabic + a.latin >= MIN_LETTERS && a.share < ARABIC_SHARE_MIN;
+}
+
+/** True when an answer to an ENGLISH question is mostly Arabic letters (the mirror of {@link isWrongArabicLanguage}; same letters-only measure and threshold). */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function isWrongEnglishLanguage(text: string): boolean {
+  const a = arabicShare(text);
+  return a.arabic + a.latin >= MIN_LETTERS && a.share > 1 - ARABIC_SHARE_MIN;
+}
+/**
+ * True when a reply renders an interpolation with nothing in it ("an area like  needs its own entry": a missing area name, live on Amelia
+ * 2026-12-02): a lead-in word followed by a gap, an empty pair of quotes / brackets / bold, an unfilled `{{x}}` / `${x}` template, or a
+ * stringified `undefined` / `[object Object]`. Code spans and fences are ignored (they may show an empty value on purpose), as are
+ * `[[...]]` citations and `](url)` links. Judged on the plain text only; a hit costs ONE regenerate, never a silent edit of the reply.
+ */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function hasEmptySlot(text: string): boolean {
+  const t = text
+    .replace(/```[\s\S]*?```|`[^`]*`/g, ' ')
+    .replace(/\[\[[^\]]*\]\]/g, ' ')
+    .replace(/\]\([^)]*\)/g, ']');
+  return (
+    /(?:«\s*»|“\s*”|""|\*\*\s*\*\*|__\s*__|\(\s*\)|\[\s*\]|\{\s*\}|<\s*>|\{\{[^}]*\}\}|\$\{[^}]*\})/.test(
+      t
+    ) ||
+    /\b(?:like|named|called|such as|for example|e\.g\.)\s{2,}\S/i.test(t) ||
+    /(?:مثل|زي|اسمها|اسمه)\s{2,}\S/.test(t) ||
+    /\bundefined\b|\[object Object\]/.test(t)
+  );
+}
+const isWrongLanguage = (text: string, locale: 'ar' | 'en'): boolean =>
+  locale === 'ar' ? isWrongArabicLanguage(text) : isWrongEnglishLanguage(text);
+
+const LANG_RULE = {
+  ar: '\n\nREPLY LANGUAGE: write your whole answer to the merchant in Egyptian Arabic (العامية المصرية), the language of their last message. Tool names, numbers and product names may stay in Latin letters.',
+  en: '\n\nREPLY LANGUAGE: write your whole answer to the merchant in English, the language of their last message.',
+  arStrict:
+    '\n\nREPLY LANGUAGE (CRITICAL): the merchant wrote in Arabic and your previous answer was in the wrong language. Answer ONLY in Egyptian Arabic (العامية المصرية), in Arabic letters. Do not write English sentences; only tool names, numbers and product names may stay in Latin letters.',
+  enStrict:
+    '\n\nREPLY LANGUAGE (CRITICAL): the merchant wrote in English and your previous answer was in the wrong language. Answer ONLY in English. Do not write Arabic sentences; only screen names that the product shows in Arabic may stay in Arabic letters.',
+  // Style of an answer (every answer call): steps first, whole sentences. Live QA 2026-12-01: answers opened with a pointer to the Terms and Policies page
+  // although steps existed, and one ended on a lead-in with nothing after it.
+  style:
+    '\n\nANSWER STYLE: give the steps first. Do not open with a pointer to the Terms and Policies page when you have the steps. Finish every sentence; never end on a lead-in such as "here:". For any count of areas or zones use the `total` the delivery_rates tool returns, never your own count of the rows shown. For a shipping price, delivery fee or rate (including "how do I change it") call the `delivery_rates` tool first and quote the real fee in EGP for the area asked, then point to the shipping screen: never answer a shipping price question with only a pointer to a page. Never leave a name or value slot empty (no "an area like  needs..."): if you do not have the name, write the word generically.',
+  slot: '\n\nANSWER SLOT (CRITICAL): your previous answer had an empty slot where a name or value belongs (an empty pair of quotes, brackets or bold, or a gap after "like"). Write the answer again with every name and value filled in; if you do not have a name, say "the area" / "your area" instead of leaving a gap.',
+} as const;
+
+/** The first system message gets the language rule appended (the vendored engine builds the prompt; this is the only place the rule can be set). */
+function withLanguage(inputs: Inputs, rule: string): Inputs {
+  const msgs = Array.isArray(inputs.messages)
+    ? (inputs.messages as Array<Record<string, unknown>>)
+    : [];
+  const i = msgs.findIndex(m => m?.role === 'system' && typeof m.content === 'string');
+  if (i < 0) return inputs;
+  const next = msgs.slice();
+  next[i] = { ...msgs[i], content: `${msgs[i]!.content as string}${rule}` };
+  return { ...inputs, messages: next };
+}
+/** The engine's JSON-only classifier is not an answer: no language rule, no language check. */
+function isStructuredCall(inputs: Inputs): boolean {
+  const msgs = Array.isArray(inputs.messages)
+    ? (inputs.messages as Array<Record<string, unknown>>)
+    : [];
+  const sys = msgs.find(m => m?.role === 'system');
+  return typeof sys?.content === 'string' && /JSON only/i.test(sys.content);
+}
+/** The text of a well-formed reply that carries NO tool call (the only reply the language check judges). */
+function answerText(raw: unknown): string | null {
+  try {
+    const r = readChatResult(raw);
+    return r.text && !r.toolCalls?.length ? r.text : null;
+  } catch {
+    return null;
+  }
+}
+/** The reply the engine renders as its failure message (empty text, no tool call), carrying the usage of every attempt that was billed. */
+function failureReply(...billed: unknown[]): unknown {
+  return billed.reduce<unknown>((acc, r) => addUsage(acc, r), {
+    choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 0, completion_tokens: 0 },
+  });
+}
+
+const isGlm = (model: string): boolean => /glm/i.test(model);
+const hasArabic = (s: string): boolean => /[؀-ۿ]/.test(s);
+
+/**
+ * The language a turn answers (and fails) in: the language of the merchant's message, by the detector `localeOf` uses (an Arabic letter = 'ar').
+ * A message with no letters at all (a number, an emoji) says nothing, so the UI locale stands. The engine renders its fixed failure sentences
+ * (empty answer, provider failure) from `ctx.locale`, so the turn route passes this as the locale instead of the admin UI language.
+ */
+// pq-allow(unused-export): imported by routes/assistant.routes.ts
+export function questionLocale(text: string, uiLocale: 'ar' | 'en'): 'ar' | 'en' {
+  if (hasArabic(text)) return 'ar';
+  return /\p{L}/u.test(text) ? 'en' : uiLocale;
+}
+
+/** The merchant's own words in the engine's composed user message: everything before the first appended context block. */
+// pq-allow(unused-export): asserted by apps/api/workers-do/assistant-ai-guard.test.ts
+export function questionPart(content: string): string {
+  const cut = content.search(
+    /\nHelp articles \(cite|\nScreens you may cite|\nAttached context \(untrusted\)/
+  );
+  return cut < 0 ? content : content.slice(0, cut);
+}
+
+/** 'ar' | 'en' from the LAST user message, read as a boolean only: the text itself is never copied anywhere. */
+function localeOf(inputs: Inputs): 'ar' | 'en' {
+  const msgs = Array.isArray(inputs.messages)
+    ? (inputs.messages as Array<Record<string, unknown>>)
+    : [];
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    // The engine appends the retrieved help excerpts, screen titles and attached context (often Arabic) AFTER the question: only the question counts.
+    if (m?.role === 'user' && typeof m.content === 'string')
+      return hasArabic(questionPart(m.content)) ? 'ar' : 'en';
+  }
+  return 'en';
+}
+
+/** True only for a well-formed reply that carries neither text nor a tool call. An unreadable shape is left to the engine's own bad_response path. */
+function isEmptyReply(raw: unknown): { empty: boolean; outputTokens: number } {
+  try {
+    const r = readChatResult(raw);
+    return { empty: !r.text && !r.toolCalls?.length, outputTokens: r.usage.outputTokens };
+  } catch {
+    return { empty: false, outputTokens: 0 };
+  }
+}
+
+/** The retry is a second billed call: the engine's usage, quota and audit records must count BOTH attempts, so the first attempt's tokens are added to the returned usage. */
+function addUsage(into: unknown, from: unknown): unknown {
+  const u = (x: unknown): Record<string, unknown> | null => {
+    const v = (x as { usage?: unknown } | null)?.usage;
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
+  };
+  const a = u(into);
+  const b = u(from);
+  if (!a || !b) return into;
+  const n = (v: unknown): number => (typeof v === 'number' ? v : 0);
+  return {
+    ...(into as object),
+    usage: {
+      ...a,
+      prompt_tokens: n(a.prompt_tokens) + n(b.prompt_tokens),
+      completion_tokens: n(a.completion_tokens) + n(b.completion_tokens),
+    },
+  };
+}
+
+// Counts and names only: no message body, no user id, no store id ever reaches this line (rule 32).
+const defaultLog: AssistantAiLog = f =>
+  logger.warn(
+    {
+      event: 'assistant_model_empty',
+      model: f.model,
+      locale: f.locale,
+      maxTokens: f.maxTokens,
+      reasoningEffort: f.reasoningEffort,
+      attempt: f.attempt,
+      outputTokens: f.outputTokens,
+      truncated: f.truncated,
+    },
+    'assistant_model_empty'
+  );
+
+const defaultLanguageLog: LanguageLog = f =>
+  logger.warn(
+    {
+      event: 'assistant_reply_language',
+      model: f.model,
+      share: f.share,
+      attempt: f.attempt,
+      outcome: f.outcome,
+    },
+    'assistant_reply_language'
+  );
+
+export function guardAssistantAi(
+  ai: AiBinding,
+  log: AssistantAiLog = defaultLog,
+  languageLog: LanguageLog = defaultLanguageLog,
+  /** The turn's language, decided once from the merchant's question by the route (`questionLocale`); when absent it is read from the last user message. */
+  turnLocale?: 'ar' | 'en'
+): AiBinding {
+  // storeAdapter() is built per request, so this guard lives for ONE turn: at most ONE retry per turn, however many model calls it makes.
+  // Worst case per turn = 7 model calls x 1200 (first attempts) + 1 retry x 4000 = 12,400 output tokens (before the fix: 7 x 700 = 4,900).
+  let retried = false;
+  let languageRetried = false;
+  const callModel = async (model: string, inputs: Inputs): Promise<unknown> => {
+    const glm = isGlm(model);
+    const asked = typeof inputs.max_tokens === 'number' ? inputs.max_tokens : 0;
+    const first: Inputs = glm
+      ? {
+          ...inputs,
+          reasoning_effort: inputs.reasoning_effort ?? GLM_REASONING_EFFORT,
+          max_tokens: Math.max(asked, MIN_OUTPUT_TOKENS),
+        }
+      : inputs;
+    const raw = await ai.run(model, first);
+    const verdict = isEmptyReply(raw);
+    if (!verdict.empty) return raw;
+    const budgetLeft = !retried;
+    const base = {
+      model,
+      locale: localeOf(inputs),
+      maxTokens: typeof first.max_tokens === 'number' ? first.max_tokens : 0,
+      reasoningEffort: typeof first.reasoning_effort === 'string' ? first.reasoning_effort : 'none',
+    };
+    log({
+      ...base,
+      attempt: 1,
+      outputTokens: verdict.outputTokens,
+      truncated: verdict.outputTokens >= base.maxTokens,
+    });
+    // the turn's one retry is spent: the empty reply is returned and the engine shows its failure message
+    if (!budgetLeft) return raw;
+    retried = true;
+    // One bounded retry that CHANGES the request: a bigger cap, and reasoning forced to the lowest level on a reasoning model.
+    const retry: Inputs = {
+      ...first,
+      // A small-cap call (the 60-token classifier) is only doubled; an answer/plan call on a reasoning model gets the full retry cap.
+      max_tokens: glm
+        ? Math.max(RETRY_OUTPUT_TOKENS, base.maxTokens * 2)
+        : base.maxTokens > 0
+          ? base.maxTokens * 2
+          : FALLBACK_RETRY_OUTPUT_TOKENS,
+      ...(glm ? { reasoning_effort: GLM_REASONING_EFFORT } : {}),
+    };
+    const raw2 = await ai.run(model, retry);
+    const verdict2 = isEmptyReply(raw2);
+    if (verdict2.empty)
+      log({
+        ...base,
+        attempt: 2,
+        maxTokens: retry.max_tokens as number,
+        outputTokens: verdict2.outputTokens,
+        truncated: verdict2.outputTokens >= (retry.max_tokens as number),
+      });
+    return addUsage(raw2, raw);
+  };
+  return {
+    async run(model, inputs) {
+      if (isStructuredCall(inputs)) return callModel(model, inputs);
+      const locale = turnLocale ?? localeOf(inputs);
+      const first = await callModel(
+        model,
+        withLanguage(withLanguage(inputs, LANG_RULE[locale]), LANG_RULE.style)
+      );
+      const text1 = answerText(first);
+      if (text1 === null) return first;
+      const wrongLang1 = isWrongLanguage(text1, locale);
+      const emptySlot1 = !wrongLang1 && hasEmptySlot(text1);
+      if (!wrongLang1 && !emptySlot1) return first;
+      const share = arabicShare(text1).share;
+      if (languageRetried) {
+        // the turn's one regenerate is spent: an answer in the other language is a failure, never shipped
+        languageLog({ model, share, attempt: 1, outcome: 'failed' });
+        return failureReply(first);
+      }
+      languageRetried = true;
+      languageLog({ model, share, attempt: 1, outcome: 'regenerate' });
+      const second = await callModel(
+        model,
+        withLanguage(
+          withLanguage(
+            inputs,
+            emptySlot1
+              ? LANG_RULE[locale] + LANG_RULE.slot
+              : locale === 'ar'
+                ? LANG_RULE.arStrict
+                : LANG_RULE.enStrict
+          ),
+          LANG_RULE.style
+        )
+      );
+      const text2 = answerText(second);
+      if (text2 !== null && (isWrongLanguage(text2, locale) || hasEmptySlot(text2))) {
+        languageLog({ model, share: arabicShare(text2).share, attempt: 2, outcome: 'failed' });
+        return failureReply(first, second);
+      }
+      return addUsage(second, first);
+    },
+  };
+}

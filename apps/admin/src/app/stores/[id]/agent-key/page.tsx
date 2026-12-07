@@ -146,7 +146,7 @@ export default function AgentKeyPage() {
 
   return (
     <AdminLayout title={t('page.title')} subtitle={t('page.subtitle')}>
-      <div className="max-w-2xl">
+      <div className="page-reading">
         <AgentKeyPanel
           status={status}
           busy={busy}
@@ -235,7 +235,7 @@ export default function AgentKeyPage() {
           >
             {t('revoke.body')}
           </p>
-          <label className="flex items-start gap-2 text-xs text-foreground" dir="auto">
+          <label className="flex items-start gap-2 text-sm text-foreground" dir="auto">
             <input
               type="checkbox"
               className="mt-0.5"

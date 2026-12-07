@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { StoreForbiddenNotice } from '../../../../components/StoreForbiddenNotice';
 import { AdminSkeletonDetail } from '../../../../components/AdminSkeleton';
 import { MarketingPixelsInfoBanner } from './_components/MarketingPixelsInfoBanner';
 import { PixelsList } from './_components/PixelsList';
@@ -20,7 +21,7 @@ export default function MarketingPixelsPage() {
   const t = useT('marketingPixels');
   const tPage = useT('marketingPixels.page');
 
-  const { store, pixels, isLoading, isSaving, save, updatePixel, togglePlatform } =
+  const { store, pixels, isLoading, forbidden, isSaving, save, updatePixel, togglePlatform } =
     useMarketingPixels(storeId);
 
   if (gate) return gate;
@@ -34,6 +35,8 @@ export default function MarketingPixelsPage() {
       <AdminLayout title={tPage('title')} subtitle={tPage('subtitle')}>
         {isLoading ? (
           <AdminSkeletonDetail showHeader={false} />
+        ) : forbidden ? (
+          <StoreForbiddenNotice />
         ) : (
           <div className="text-center py-12">
             <p className="text-muted-foreground">{t('notFound.title')}</p>

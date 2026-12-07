@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDate } from '@/lib/format';
 import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
@@ -16,7 +17,6 @@ import { GscNotConnected } from './_components/GscNotConnected';
 import { GscTotalsCards } from './_components/GscTotalsCards';
 import { GscTrendChart } from './_components/GscTrendChart';
 import { GscTopQueriesList } from './_components/GscTopQueriesList';
-import { withNumerals } from '@ebda/shared';
 
 /**
  * Merchant-facing answer-engine (AEO/GEO citation) dashboard (Task 7).
@@ -51,6 +51,10 @@ export default function AnswerEnginePage() {
 
   if (gate) return gate;
 
+  // One empty state for the whole citations area (engines, trend and prompts all empty).
+  const noCitationData =
+    summary.engines.length === 0 && summary.trend.length === 0 && summary.prompts.length === 0;
+
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
       {isLoading ? (
@@ -62,16 +66,24 @@ export default function AnswerEnginePage() {
           {summary.lastRunAt && (
             <p className="text-xs text-muted-foreground">
               {t('lastRunAt', {
-                date: new Date(summary.lastRunAt).toLocaleDateString(undefined, withNumerals()),
+                date: formatDate(summary.lastRunAt),
               })}
             </p>
           )}
 
-          <EngineSummaryCards engines={summary.engines} />
+          {noCitationData ? (
+            <p className="text-sm text-muted-foreground" data-testid="citations-empty">
+              {t('noData')}
+            </p>
+          ) : (
+            <>
+              <EngineSummaryCards engines={summary.engines} />
 
-          <TrendChart trend={summary.trend} />
+              <TrendChart trend={summary.trend} />
 
-          <PromptResultsList storeId={storeId} prompts={summary.prompts} />
+              <PromptResultsList storeId={storeId} prompts={summary.prompts} />
+            </>
+          )}
 
           <div className="pt-2">
             <h2 className="text-base font-semibold text-foreground mb-4" dir="auto">

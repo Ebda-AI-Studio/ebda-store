@@ -58,6 +58,8 @@ export interface SetupGuideState {
   requiredDone: number;
   requiredTotal: number;
   dismissed: boolean;
+  /** Orders whose payment is `paid` (the launch chip's "first 5 paid orders" goal). Absent on an older API. */
+  paidOrders?: number;
 }
 
 export function isSetupGuideKey(v: unknown): v is SetupGuideKey {

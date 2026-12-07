@@ -134,6 +134,7 @@ const completeRefund = change<{ returnId: string; refundMethod: string }>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   messagesCustomers: true,
   // return.routes.ts POST /admin/:id/complete is returns:write + returns, and a gateway / store_credit method also needs orders:refund (staff lack it).
   // The registry limits this capability to the owner, so the whole tool needs orders:refund (never looser than the route for any method).

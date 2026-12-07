@@ -111,6 +111,14 @@ export interface LookDefinition {
   name: { ar: string; en: string };
   forWhom: { ar: string; en: string };
   idea: { ar: string; en: string };
+  /**
+   * Template picker details pane (brief B6): set only when `/looks/<id>-product.webp` and
+   * `/looks/<id>-mobile.webp` (the product page and the mobile home, the two views the card does not
+   * show) are committed. Absent = the pane shows the idea text only.
+   */
+  paneCrops?: boolean;
+  /** A public demo store wearing this look (https only; opens in a new tab from the details pane). Absent = no link. */
+  demoUrl?: `https://${string}`;
   tokens: LookTokens;
   /** Component skin used to render until the template's own skin ships (Ruling LOOKS-5). */
   skin: TemplateId;

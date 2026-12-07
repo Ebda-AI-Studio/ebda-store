@@ -174,7 +174,7 @@ describe.skipIf(!hasDb)('merchant-admin MCP surface', () => {
   it('completes the handshake with a valid key', async () => {
     const res = await rpc(A.slug, initialize, A.readKey);
     expect(res.status).toBe(200);
-    expect(res.text).toContain('force-merchant-');
+    expect(res.text).toContain(`ebda-merchant-${A.slug}`);
   });
 
   it('refuses the handshake with NO key — the tool list is never advertised', async () => {
@@ -348,6 +348,7 @@ describe.skipIf(!hasDb)('merchant-admin MCP surface', () => {
           email: `suspendable-${uid()}@example.com`,
           passwordHash: 'not-a-real-hash',
           role: 'staff',
+          mfaEnabled: true, // AUTH-PASSKEY-1: staff must have a second factor to be a member
           firstName: 'Sus',
           lastName: 'Pended',
         },
@@ -377,6 +378,46 @@ describe.skipIf(!hasDb)('merchant-admin MCP surface', () => {
     await withRlsBypass(tx => tx.user.delete({ where: { id: victim.id } }));
   });
 
+  it('AUTH-PASSKEY-1: a staff key whose owner has no second factor is refused (404) until they enrol', async () => {
+    const fresh = generateMerchantKey();
+    const staff = await withRlsBypass(async tx => {
+      const u = await tx.user.create({
+        data: {
+          email: `unenrolled-${uid()}@example.com`,
+          passwordHash: 'not-a-real-hash',
+          role: 'staff',
+          mfaEnabled: false, // not enrolled: the gate must refuse this key
+          firstName: 'Un',
+          lastName: 'Enrolled',
+        },
+      });
+      await tx.storeStaff.create({ data: { storeId: A.storeId, userId: u.id } });
+      await tx.merchantApiKey.create({
+        data: {
+          storeId: A.storeId,
+          userId: u.id,
+          name: 'unenrolled staff key',
+          keyHash: fresh.hash,
+          prefix: fresh.prefix,
+          scopes: [MERCHANT_SCOPES.read],
+        },
+      });
+      return u;
+    });
+
+    // Refused with the SAME byte-identical 404 as every other refusal (MFA-CUTOVER-1: silent by design).
+    const refused = await rpc(A.slug, initialize, fresh.plaintext);
+    expect(refused.status).toBe(404);
+
+    // Enrolling (the same `mfaEnabled` column the #1191 fixtures set) lifts the refusal: the 404 above was the gate, not a bad key.
+    await withRlsBypass(tx =>
+      tx.user.update({ where: { id: staff.id }, data: { mfaEnabled: true } })
+    );
+    expect((await rpc(A.slug, initialize, fresh.plaintext)).status).toBe(200);
+
+    await withRlsBypass(tx => tx.user.delete({ where: { id: staff.id } }));
+  });
+
   it('revokeAllSessions also kills the merchant key — "all devices" means all', async () => {
     const fresh = generateMerchantKey();
     const owner = await withRlsBypass(async tx => {
@@ -385,6 +426,7 @@ describe.skipIf(!hasDb)('merchant-admin MCP surface', () => {
           email: `revokable-${uid()}@example.com`,
           passwordHash: 'not-a-real-hash',
           role: 'staff',
+          mfaEnabled: true, // AUTH-PASSKEY-1: staff must have a second factor to be a member
           firstName: 'Rev',
           lastName: 'Oked',
         },

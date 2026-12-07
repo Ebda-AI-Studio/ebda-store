@@ -26,18 +26,28 @@ import {
   type TurnCtx,
 } from '@ebda/shared/smart-layer';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
-import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { readAuditByResource } from '../lib/audit-read';
 import { requireStoreAccess } from '../middleware/store-access';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { assistantActionLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { storeSmartLayer } from '../lib/repo-factory';
 import { MerchantForbidden } from '../mcp/run-as-merchant';
-import { gateOf } from '../smart-layer/tools/kit';
+import { gateOf, needsStepUp } from '../smart-layer/tools/kit';
+import { hasRecentLogin, stepUpAppError, type SessionTurnCtx } from '../smart-layer/step-up';
 import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
+import { questionLocale } from '../smart-layer/ai-guard';
+import { tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
-import { FLAG, readPlatformFlags, setPlatformFlag, storeControls } from '../smart-layer/controls';
+import { loadStoreRegistry } from '../smart-layer/registry';
+import {
+  FLAG,
+  assistantState,
+  readPlatformFlags,
+  setPlatformFlag,
+  storeControls,
+} from '../smart-layer/controls';
 
 const turnBody = z
   .object({
@@ -91,12 +101,14 @@ async function engineFor(
   req: Request,
   locale: 'ar' | 'en',
   conversationId: string
-): Promise<{ adapter: SmartLayerAdapter; ctx: TurnCtx }> {
+): Promise<{ adapter: SmartLayerAdapter; ctx: SessionTurnCtx }> {
   const storeId = req.params.storeId!;
   const user = getAuthUser(req);
   // The journal lives on the store's own Durable Object: a store not on its DO has no assistant (503, never a fallback).
   await storeSmartLayer(storeId);
-  const adapter = storeAdapter({ storeId, ...override });
+  // The registry is its own Worker module (not in worker.js): load it before the sync adapter reads it; a failed load is a 500, never an empty tool list.
+  await loadStoreRegistry();
+  const adapter = storeAdapter({ storeId, locale, ...override });
   if (!contractChecked) {
     const problems = checkAdapterContract(adapter);
     if (problems.length) throw new Error(`assistant adapter contract: ${problems.join('; ')}`);
@@ -119,6 +131,7 @@ async function engineFor(
       now: Date.now(),
       conversationId,
       releaseId: await release,
+      authTime: (req as Request & { accountsAuthTime?: number }).accountsAuthTime,
     },
   };
 }
@@ -176,9 +189,12 @@ assistantRoutes.use(
 // AI switch included). A fail-closed read is simply false.
 assistantRoutes.get('/status', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const c = await storeControls(req.params.storeId!, override.controls);
+    const st = await assistantState(req.params.storeId!, override.controls);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ success: true, data: { enabled: c.mode !== 'off', mode: c.mode } });
+    res.json({
+      success: true,
+      data: { enabled: st.enabled, mode: st.controls.mode, reason: st.reason },
+    });
   } catch (err) {
     next(err);
   }
@@ -192,7 +208,8 @@ assistantRoutes.post(
       const body = turnBody.parse(req.body);
       const { adapter, ctx } = await engineFor(
         req,
-        body.locale,
+        // The failure sentence follows the question, not the admin UI language (ASSISTANT-LANG-1).
+        questionLocale(body.text, body.locale),
         ownConversation(getAuthUser(req).userId, body.conversationId)
       );
       const approvals: ApprovalToken[] = [];
@@ -202,12 +219,13 @@ assistantRoutes.post(
         { text: body.text },
         { onApprovalToken: t => approvals.push(t) }
       );
+      if (ctx.stepUpRefused) throw stepUpAppError(); // a step-up tool refused a stale sign-in: same 403 the HTTP twins give, the admin re-logs in
       res.setHeader('Cache-Control', 'private, no-store');
       res.json({
         success: true,
         data: {
           status: r.status,
-          segments: r.segments,
+          segments: tidyDanglingLeadIn(r.segments),
           previews: r.previews,
           turnId: r.turnId,
           approvals: approvalsOut(approvals),
@@ -307,6 +325,7 @@ assistantRoutes.post(
 assistantRoutes.post(
   '/previews/:previewId/apply',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const previewId = z.string().uuid().parse(req.params.previewId);
@@ -318,6 +337,9 @@ assistantRoutes.post(
         locale,
         ownConversation(getAuthUser(req).userId, 'action')
       );
+      const pv = await adapter.storage.getPreview(storeId, previewId);
+      const pvTool = pv ? adapter.tools().find(t => t.name === pv.tool) : undefined;
+      if (pvTool && needsStepUp(pvTool) && !hasRecentLogin(ctx)) throw stepUpAppError();
       const out = await applyPreview(adapter, ctx, previewId);
       res.setHeader('Cache-Control', 'private, no-store');
       if (out.status === 'applied')
@@ -344,6 +366,7 @@ assistantRoutes.post(
 assistantRoutes.post(
   '/applied/:appliedId/undo',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const appliedId = z.string().uuid().parse(req.params.appliedId);
@@ -355,6 +378,11 @@ assistantRoutes.post(
         locale,
         ownConversation(getAuthUser(req).userId, 'action')
       );
+      const rec = await adapter.storage.getApplied(storeId, appliedId);
+      const undoTool = rec
+        ? adapter.tools().find(t => t.name === (rec.inverse?.tool ?? rec.tool))
+        : undefined;
+      if (undoTool && needsStepUp(undoTool) && !hasRecentLogin(ctx)) throw stepUpAppError();
       const tokens: ApprovalToken[] = [];
       const out = await undoApplied(adapter, ctx, appliedId, {
         onApprovalToken: t => tokens.push(t),
@@ -390,6 +418,7 @@ const rejectBody = z
 assistantRoutes.post(
   '/approvals/:approvalId/confirm',
   writeLimiter,
+  assistantActionLimiter, // per-user limiter CodeQL recognises (these handlers authorize)
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const approvalId = z.string().uuid().parse(req.params.approvalId);
@@ -423,6 +452,7 @@ assistantRoutes.post(
           throw actionError('forbidden');
         }
       }
+      if (tool && needsStepUp(tool) && !hasRecentLogin(ctx)) throw stepUpAppError(); // before the approval is touched: sign in again, then press again
       const tokens: ApprovalToken[] = [];
       const out = await confirmApproval(adapter, ctx, approvalId, body.token, {
         onApprovalToken: t => tokens.push(t),
@@ -493,9 +523,13 @@ assistantAdminRoutes.get('/flags', async (_req: Request, res: Response, next: Ne
   }
 });
 
+// Step-up: the global kill, the rollout mode and the killed tools change what EVERY merchant's assistant may do. A stale session (older than the
+// step-up window) is refused 403 STEP_UP_REQUIRED; the admin panel asks for a fresh confirmation in place and retries (lib/step-up.ts).
 assistantAdminRoutes.put(
   '/flags',
+  authorize('super_admin'), // already on the router; repeated so the step-up never runs before a role check (tests/unit/step-up-guarded-routes.test.ts)
   writeLimiter,
+  requireRecentLogin,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const b = flagsBody.parse(req.body);
@@ -535,10 +569,13 @@ assistantAdminRoutes.get(
         ? [last.user.firstName, last.user.lastName].filter(Boolean).join(' ')
         : '';
       res.setHeader('Cache-Control', 'private, no-store');
+      // QA-112: `mode` is the flag the super admin set; `effective` is what the merchant actually gets (same source as /status).
+      const st = await assistantState(storeId, override.controls);
       res.json({
         success: true,
         data: {
           mode,
+          effective: { mode: st.controls.mode, reason: st.reason },
           lastChange: last ? { by: by || null, at: last.createdAt } : null,
         },
       });

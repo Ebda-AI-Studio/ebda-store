@@ -1,3 +1,4 @@
+import { AppError } from '../../middleware/error-handler';
 import { KashierBillingProvider, KASHIER_SANDBOX_URL } from './kashier.provider';
 import { StubBillingProvider, STUB_WEBHOOK_SECRET } from './stub.provider';
 import type { BillingProvider, BillingProviderName } from './types';
@@ -6,6 +7,22 @@ export * from './types';
 export { KashierBillingProvider, StubBillingProvider, STUB_WEBHOOK_SECRET };
 
 type Env = Record<string, string | undefined>;
+
+/**
+ * `BILLING_PROVIDER=none` is a deliberate deployment choice, so a merchant asking for a card charge (change plan, checkout,
+ * card setup) made a CLIENT-visible request the deployment cannot honour: a typed 409 with both languages, not a plain
+ * Error (that answered 500 and paged Sentry, "Card billing is disabled (BILLING_PROVIDER=none)"). Code mirrored in the
+ * admin ERROR_AR / ERROR_EN maps.
+ */
+const CARD_BILLING_DISABLED_CODE = 'CARD_BILLING_DISABLED';
+const CARD_BILLING_DISABLED_EN =
+  'Card payments are not available on Ebda Store right now. Pay by InstaPay instead.';
+function cardBillingDisabledError(): AppError {
+  return new AppError(409, CARD_BILLING_DISABLED_CODE, CARD_BILLING_DISABLED_EN, {
+    messageEn: CARD_BILLING_DISABLED_EN,
+    messageAr: 'الدفع بالكارت مش متاح على «ابدأ ستور» دلوقتي. ادفع بإنستاباي بدل كده.',
+  });
+}
 
 /**
  * Which provider `BILLING_PROVIDER` selects. Unset = `stub` outside production
@@ -24,7 +41,7 @@ export function resolveBillingProviderName(env: Env = process.env): BillingProvi
   if (raw === 'kashier') return 'kashier';
   if (raw === 'none') {
     // The explicit "InstaPay only" choice (Ruling EBDA-FUNNEL-17 / P10-1): no card gateway on purpose.
-    throw new Error('Card billing is disabled (BILLING_PROVIDER=none): InstaPay only');
+    throw cardBillingDisabledError();
   }
   if (raw === '') {
     if (production) {

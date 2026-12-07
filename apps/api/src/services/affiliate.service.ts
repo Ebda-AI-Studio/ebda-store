@@ -5,6 +5,7 @@ import { AppError } from '../middleware/error-handler';
 import { storeDb, storeMoney, storeWriter, storeWritesToDo } from '../lib/repo-factory';
 import { opKey } from '../lib/money-idempotency';
 import logger from '../lib/logger';
+import { affiliateCommissionMinor } from '@ebda/shared';
 import { recordAffiliateEvent, affiliateEventCreate } from './affiliate-event.service';
 
 // ==========================================
@@ -499,12 +500,27 @@ class AffiliateService {
   // ---- Link Order to Referral ----
 
   async linkOrderToReferral(storeId: string, orderId: string, referralCode: string) {
+    // The code must belong to THIS store's affiliate and that affiliate must still be approved: the click was checked, but a
+    // suspension since then (or a code the client made up) must not link. Silent: a bad ref never fails a checkout.
+    const affiliate = await (
+      await storeDb(storeId)
+    ).affiliate.findUnique({
+      where: { storeId_referralCode: { storeId, referralCode } },
+    });
+    if (!affiliate || affiliate.status !== 'approved') {
+      logger.info(
+        { storeId, orderId, referralCode },
+        '[AffiliateService] Referral code unknown or affiliate not active: order not linked'
+      );
+      return null;
+    }
     // Find the most recent active clicked referral for this code
     const referral = await (
       await storeDb(storeId)
     ).affiliateReferral.findFirst({
       where: {
         storeId,
+        affiliateId: affiliate.id,
         referralCode,
         status: 'clicked',
         orderId: null,
@@ -596,7 +612,10 @@ class AffiliateService {
       ? Number(referral.affiliate.commissionRate)
       : defaultRate;
 
-    const commissionAmount = Math.round((order.total * rate) / 100);
+    // Ruling AFFILIATE-BASE-1: the base is the goods after discounts (subtotal - discount), never the order total (shipping,
+    // COD fee and tax on top are not goods). The SAME shared helper the StoreDO's affiliateCommission op calls; on the DO
+    // path the DO computes it from its own order row and its answer replaces this value.
+    let commissionAmount = affiliateCommissionMinor(order, rate);
 
     // Claim-then-credit (#618). The findFirst above is only a fast path: two
     // duplicate `order/status-changed` deliveries can both pass it. The
@@ -606,8 +625,11 @@ class AffiliateService {
     // the balance increment. Both writes share one transaction, so a failed
     // credit also un-claims the referral.
     const claimed = money
-      ? (await money.affiliateCommission({ referralId: referral.id, commissionAmount, rate }))
-          .claimed
+      ? await (async () => {
+          const r = await money.affiliateCommission({ referralId: referral.id, rate });
+          if (r.claimed) commissionAmount = r.commissionAmount;
+          return r.claimed;
+        })()
       : await inAffiliateMoneyTx(async db => {
           const claim = await db.affiliateReferral.updateMany({
             where: { id: referral.id, storeId, status: 'converted', commissionAmount: null },

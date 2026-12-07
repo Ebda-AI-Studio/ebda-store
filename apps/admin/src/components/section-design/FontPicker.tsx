@@ -123,7 +123,7 @@ export function FontPicker({
                 data-ui="row"
                 type="button"
                 onClick={() => pick('')}
-                className="flex min-h-10 w-full items-center rounded-md px-3 text-start text-sm text-muted-ink hover:bg-accent"
+                className="flex min-h-11 w-full items-center rounded-md px-3 text-start text-sm text-muted-ink hover:bg-accent"
               >
                 {t('same')}
               </button>
@@ -136,7 +136,7 @@ export function FontPicker({
                   onClick={() => pick(o.family)}
                   style={{ fontFamily: o.face }}
                   className={cn(
-                    'flex min-h-10 w-full items-center justify-between gap-2 rounded-md px-3 text-start text-base hover:bg-accent',
+                    'flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-3 text-start text-base hover:bg-accent',
                     cur?.family === o.family && 'bg-primary/15 text-primary-ink'
                   )}
                 >

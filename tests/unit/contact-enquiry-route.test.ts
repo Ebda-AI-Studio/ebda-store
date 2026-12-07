@@ -97,7 +97,7 @@ describe('validation at the edge', () => {
     ['marketing', 'Marketing'],
     ['design', 'Design'],
     ['events', 'Events'],
-  ])('accepts the service-line topic %s (SERVICES-IA-1) with its label', async (topic, label) => {
+  ])('accepts the company-site service-line topic %s with its label', async (topic, label) => {
     const res = await post({ ...good(), topic });
     expect(res.status).toBe(200);
     expect(m.send.mock.calls[0][0].topicLabel).toBe(label);
@@ -197,6 +197,15 @@ describe('form post without JavaScript', () => {
     expect(res.status).toBe(303);
     expect(res.headers.location).toBe('https://ebda.app/en/contact/#sent');
     expect(m.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('site=company lands on the company site; any other value stays on ebda.app (fixed origins, never client URLs)', async () => {
+    const ok = await form({ ...fields, site: 'company' });
+    expect(ok.headers.location).toBe('https://ebdaaistudio.com/en/contact/#sent');
+    const bad = await form({ ...fields, site: 'https://evil.example' });
+    expect(bad.headers.location).toBe('https://ebda.app/en/contact/#sent');
+    const failed = await form({ ...fields, site: 'company', email: 'nope', lang: 'ar' });
+    expect(failed.headers.location).toBe('https://ebdaaistudio.com/contact/#send-failed');
   });
 
   it('303s to the failure anchor when the send fails or the data is invalid', async () => {

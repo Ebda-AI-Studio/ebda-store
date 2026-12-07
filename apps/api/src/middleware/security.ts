@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction, RequestHandler } from 'express';
-import { publicTenantKey } from './public-limiter-keys';
+import { ssrWithinLocalBudget, publicTenantKey } from './public-limiter-keys';
+import { resolvedStoreId } from '../utils/resolved-store';
 import { isVerifiedCatalogueMiss } from './catalogue-miss';
 import rateLimit, {
   ipKeyGenerator,
@@ -283,6 +284,8 @@ const STOREFRONT_ALLOWED_STORE_PATHS: RegExp[] = [
   /^\/api\/v1\/stores\/[^/]+\/orders\/[^/]+\/timeline\/?$/,
   // Customer returns — app/returns/ReturnsClient.tsx.
   /^\/api\/v1\/stores\/[^/]+\/returns\/?$/,
+  // Shopper cancels their own pending COD order (Ruling T01-CANCEL-1) — app/account/orders/[id]/OrderDetailClient.tsx cancelOrder.
+  /^\/api\/v1\/stores\/[^/]+\/my-orders\/[^/]+\/cancel\/?$/,
   // Product reviews: submit, list, eligibility — components/ReviewSection.tsx.
   /^\/api\/v1\/stores\/[^/]+\/reviews\/?$/,
   /^\/api\/v1\/stores\/[^/]+\/reviews\/product\/[^/]+\/?$/,
@@ -905,7 +908,10 @@ type PlannedRateLimitOptions = Omit<
 export function plannedRateLimit(name: string, opts: PlannedRateLimitOptions): RequestHandler {
   const { keyReadsBody, ...options } = opts;
   const limiter = rateLimit({ ...options, store: makeRateLimitStore(rateLimitRedisClient, name) });
-  return withLimitPlan(limiter, {
+  // The plan is attached as a side effect and the express-rate-limit instance itself is returned: CodeQL's
+  // js/missing-rate-limiting model follows a limiter through imports and `return <the rateLimit() value>` only, so
+  // `return withLimitPlan(limiter, ...)` (a call that wraps its argument) made every planned limiter invisible to it.
+  withLimitPlan(limiter, {
     name,
     windowMs: opts.windowMs,
     key: req =>
@@ -913,6 +919,7 @@ export function plannedRateLimit(name: string, opts: PlannedRateLimitOptions): R
     skip: req => opts.skip?.(req) ?? false,
     body: keyReadsBody,
   });
+  return limiter;
 }
 
 // Strict limiter for auth endpoints.
@@ -1707,6 +1714,97 @@ export const adminSearchLimiter = withoutLimitPlan(
   'keyed on req.user (set by authenticate, after the request-level prefetch)'
 );
 
+// Private expense-receipt download (GET /stores/:storeId/expenses/:expenseId/receipt). GETs skip the global limiter and
+// each request streams a file out of the private bucket, so it has its own cap: per USER, generous for a merchant paging
+// through a ledger, a hard stop for a script pulling every receipt.
+const RECEIPT_READ_LIMIT_PER_MINUTE = 60;
+export const receiptReadLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'receipt-read'),
+    windowMs: 60 * 1000,
+    max: RECEIPT_READ_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many receipt downloads, please slow down.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: req => `receipt-read-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}`,
+  }),
+  'keyed on req.user (set by authenticate, after the request-level prefetch)'
+);
+
+// Owner/admin GETs that read one small record (the CodeQL js/missing-rate-limiting class: GETs skip the global limiter).
+// Per USER (a store's staff share one office IP), generous for normal page loads and polling, a hard stop for a script.
+const ADMIN_READ_LIMIT_PER_MINUTE = 120;
+export const adminReadLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'admin-read'),
+    windowMs: 60 * 1000,
+    max: ADMIN_READ_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: req => `admin-read-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}`,
+  }),
+  'keyed on req.user (set by authenticate, after the request-level prefetch)'
+);
+
+// Assistant action routes (confirm / apply / undo): per USER, same 30/min ceiling as writeLimiter. writeLimiter is a planned wrapper CodeQL does not
+// recognise, and these handlers authorize (step-up), so they carry a limiter of the shape CodeQL sees (js/missing-rate-limiting).
+const ASSISTANT_ACTION_LIMIT_PER_MINUTE = 30;
+export const assistantActionLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'assistant-action'),
+    windowMs: 60 * 1000,
+    max: ASSISTANT_ACTION_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: req => `assistant-action-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}`,
+  }),
+  'keyed on req.user (set by authenticate); the global write limit still applies through writeLimiter on the same route'
+);
+
+// Bulk exports, personal-data dumps, cross-store listings and document downloads (a GET skips the global limiter). Its OWN counter
+// (`export`): adminReadLimiter is one shared 120/min bucket for page-load reads, and an export must neither spend it nor hide
+// behind it. The number is uploadLimiter's (20/min), the existing "heavy file" class: a person downloading a few files never meets
+// it, a looping script or a held key does. Per USER and per STORE (route `storeId` / `id`; platform-admin routes have none), so a
+// store's staff do not share a bucket across stores and one user cannot drain another's.
+const EXPORT_LIMIT_PER_MINUTE = 20;
+const exportLimiterKey = (req: Request): string =>
+  `export-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}-${req.params?.storeId ?? req.params?.id ?? 'platform'}`;
+export const exportLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'export'),
+    windowMs: 60 * 1000,
+    max: EXPORT_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many export requests, please slow down.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: exportLimiterKey,
+    validate: { keyGeneratorIpFallback: false },
+  }),
+  'keyed on req.user and the route store (set by authenticate / the router, after the request-level prefetch)'
+);
+
 // Stricter limiter for payment operations
 export const paymentLimiter = plannedRateLimit('payment', {
   windowMs: 60 * 1000, // 1 minute
@@ -1725,6 +1823,29 @@ export const paymentLimiter = plannedRateLimit('payment', {
   passOnStoreError: true,
   skip: skipForLoadTest,
 });
+
+/**
+ * INSTAPAY-READ-1: the shopper's InstaPay READS (the transfer page and the receipt-reading poll) have their own budget. They
+ * shared `paymentLimiter` (10 / min per IP) with creating, uploading and submitting, so a shopper who opened or refreshed the
+ * page a few times, or whose receipt reading was polled every 2 s, was answered 429 and lost the transfer details. A read
+ * changes nothing and the order id is an unguessable UUID, so this is generous for a person (page loads + a 2 s poll for up
+ * to a minute) and a hard stop for a script. The writes keep `paymentLimiter`.
+ */
+function createInstapayReadLimiter(opts?: { skip?: (req: Request) => boolean; max?: number }) {
+  return plannedRateLimit('instapay-read', {
+    windowMs: 60 * 1000,
+    max: opts?.max ?? 120,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests, please wait a moment.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: opts?.skip ?? skipForLoadTest,
+  });
+}
+export const instapayReadLimiter = createInstapayReadLimiter();
 
 // File upload limiter - more restrictive
 export const uploadLimiter = withoutLimitPlan(
@@ -1847,7 +1968,8 @@ export const storeResolveLimiter = plannedRateLimit('store-resolve', {
   passOnStoreError: true,
   // Ruling RL-SSR-IP-6: an explicit per-address key, and no address = not counted (the `noClientIp` convention) rather than
   // every such request pooling in one bucket that would throttle all shoppers at once.
-  skip: req => noClientIp(req) || skipForLoadTest(req),
+  // Ruling DO-BUDGET-2: a verified storefront render (HMAC) is not a shopper probing; the web Worker caches resolves per host.
+  skip: req => noClientIp(req) || skipForLoadTest(req) || ssrWithinLocalBudget(req),
   keyGenerator: req => ipKeyGenerator(req.ip ?? ''),
 });
 
@@ -2028,6 +2150,57 @@ export const couponAttemptLimiter = couponDistinctGate('couponCode');
 /** POST /coupons/validate: `code` in the body. Runs after couponValidateLimiter. */
 export const couponValidateDistinctLimiter = couponDistinctGate('code');
 
+// Guest return request limiters (Foundation criterion 19, Ruling GUEST-RET-1). The route takes an order number
+// plus a second factor from an anonymous caller, so both axes are bounded: per IP (a scanner walking order
+// numbers) and per (store, order number) (one order's phone/email being guessed from many IPs). Every attempt
+// counts, success or not: a legitimate shopper files one return. Keyed on a hash, never the raw number.
+// `skipForLoadTest` (not `...OrTests`) on purpose: the tests drive the real 429. Fail-OPEN on a store error,
+// the posture of the other limiters here.
+const GUEST_RETURN_WINDOW_MS = 15 * 60 * 1000;
+const GUEST_RETURN_BODY = {
+  success: false,
+  error: { code: 'RATE_LIMITED', message: 'Too many requests, please try again later.' },
+};
+// pq-allow(unused-export): test seam, imported by apps/api/src/middleware/__tests__/guest-return-limiter.test.ts
+export const GUEST_RETURN_IP_MAX = 10;
+// pq-allow(unused-export): test seam, imported by apps/api/src/middleware/__tests__/guest-return-limiter.test.ts
+export const GUEST_RETURN_ORDER_MAX = 5;
+export const guestReturnIpLimiter = plannedRateLimit('guest-return-ip', {
+  windowMs: GUEST_RETURN_WINDOW_MS,
+  max: GUEST_RETURN_IP_MAX,
+  message: GUEST_RETURN_BODY,
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  skip: skipForLoadTest,
+  keyGenerator: req => ipKeyGenerator(req.ip ?? '') || 'noip',
+});
+function guestReturnOrderKey(req: Request): string {
+  const raw = (req.body as Record<string, unknown> | undefined)?.orderNumber;
+  const num = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  // The RESOLVED store id (set by publicStoreContext from the host before the limiters run): POST /public/returns/guest has no
+  // :storeId param, so keying on the param alone put the same order number of every store in one bucket (cross-store lockout).
+  // The param / header fallbacks are only for an unresolved request, which is refused right after.
+  const hdr = (k: string) => (typeof req.headers[k] === 'string' ? (req.headers[k] as string) : '');
+  const store =
+    (resolvedStoreId(req) ??
+      String((req.params as Record<string, string> | undefined)?.storeId ?? '')) ||
+    hdr('x-store-id') ||
+    hdr('x-store-domain').toLowerCase();
+  return createHash('sha256').update(`${store}:${num}`).digest('hex');
+}
+export const guestReturnOrderLimiter = plannedRateLimit('guest-return-order', {
+  keyReadsBody: true, // the key is the order number from the body (plus the resolved store)
+  windowMs: GUEST_RETURN_WINDOW_MS,
+  max: GUEST_RETURN_ORDER_MAX,
+  message: GUEST_RETURN_BODY,
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  skip: skipForLoadTest,
+  keyGenerator: guestReturnOrderKey,
+});
+
 // Promotion preview limiter — public storefront targeting-preview endpoint.
 // Same posture as couponValidateLimiter (20/min per IP): generous for a
 // legitimate checkout flow (recomputed on every cart mutation) while
@@ -2057,6 +2230,24 @@ export const promotionPreviewLimiter = plannedRateLimit('promotion-preview', {
   // over, and the failure surfaces as `Cannot read properties of undefined
   // (reading 'promotion')` rather than as a 429 — the misleading-artefact
   // failure mode the retry-safety rule exists to prevent.
+  skip: skipForLoadTestOrTests,
+  keyGenerator: req => ipKeyGenerator(req.ip ?? '') || 'noip',
+});
+
+// Browse preview limiter: the SAME targeting preview, asked by the PDP and the cart while a shopper browses
+// (every quantity / cart change). Its own bucket ('promo-preview-browse') so browsing on a carrier-shared
+// Egyptian IP can never spend checkout's 20/min `promotion-preview` budget (checkout's promo line would vanish
+// on a 429). Still bounded per IP, and the per-tenant aggregate still applies on the route.
+export const promotionBrowsePreviewLimiter = plannedRateLimit('promo-preview-browse', {
+  windowMs: 60 * 1000,
+  max: 120,
+  message: {
+    success: false,
+    error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
   skip: skipForLoadTestOrTests,
   keyGenerator: req => ipKeyGenerator(req.ip ?? '') || 'noip',
 });

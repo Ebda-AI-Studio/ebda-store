@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { nodeJournal } from '../helpers/smart-layer-node-sql';
+import { MSG } from '@ebda/shared/smart-layer';
+import { questionLocale } from '@api/smart-layer/ai-guard';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -56,6 +58,7 @@ vi.mock('@api/middleware/auth', () => ({
 // Membership exactly as the real guard decides it for these roles: a store_admin or staff belongs to ONE store (their token's); super_admin to all.
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: unknown, _r: unknown, n: () => void) => n(),
+  requireRecentLogin: (_req: any, _res: any, next: any) => next(),
 }));
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (
@@ -70,6 +73,7 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/security', () => ({
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  assistantActionLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/lib/repo-factory', async () => {
   const { AppError } = await import('@api/middleware/error-handler');
@@ -340,12 +344,14 @@ describe('assistant route: status (does the panel appear)', () => {
     expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data).toEqual({
       enabled: false,
       mode: 'off',
+      reason: 'store_mode_off',
     });
     configureAssistant({ controls: mode('answer-only') } as never);
     h.user = { userId: 'u-staff', role: 'staff', storeId: A };
     expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data).toEqual({
       enabled: true,
       mode: 'answer-only',
+      reason: null,
     });
     configureAssistant({
       controls: {
@@ -356,6 +362,7 @@ describe('assistant route: status (does the panel appear)', () => {
     expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data).toEqual({
       enabled: false,
       mode: 'off',
+      reason: 'global_kill',
     });
     expect((await request(app).get(`/stores/${B}/assistant/status`)).status).toBe(403);
   });
@@ -486,7 +493,7 @@ describe('assistant rollout switches (super admin only)', () => {
     const url = `/admin/assistant/stores/${A}/mode`;
     h.audit = [];
     let r = await request(app).get(url);
-    expect(r.body.data).toEqual({ mode: 'off', lastChange: null });
+    expect(r.body.data).toMatchObject({ mode: 'off', lastChange: null });
     h.settings = { assistantMode: 'suggest' };
     h.audit = [
       { action: 'assistant.login', createdAt: '2026-11-15T00:00:00.000Z', user: null },
@@ -497,7 +504,7 @@ describe('assistant rollout switches (super admin only)', () => {
       },
     ];
     r = await request(app).get(url);
-    expect(r.body.data).toEqual({
+    expect(r.body.data).toMatchObject({
       mode: 'suggest',
       lastChange: { by: 'Ada Root', at: '2026-11-14T10:00:00.000Z' },
     });
@@ -505,6 +512,39 @@ describe('assistant rollout switches (super admin only)', () => {
     expect((await request(app).get(url)).body.data.mode).toBe('off');
     h.settings = {};
     h.audit = [];
+  });
+
+  it('QA-112: the super-admin read and the merchant /status come from ONE decision and both carry the reason', async () => {
+    h.user = { userId: 'u-root', role: 'super_admin', storeId: '' };
+    h.settings = { assistantMode: 'answer-only' };
+    h.audit = [];
+    const capOff = {
+      flags: async () => ({ global: {}, product: {}, killedTools: [] }),
+      mode: async () => 'answer-only' as const,
+      aiOn: async () => true,
+    };
+    configureAssistant({ controls: capOff } as never);
+    const url = `/admin/assistant/stores/${A}/mode`;
+    let r = await request(app).get(url);
+    expect(r.body.data.mode).toBe('answer-only');
+    expect(r.body.data.effective).toEqual({ mode: 'off', reason: 'platform_cap_off' });
+    h.user = { userId: 'u-owner', role: 'store_admin', storeId: A };
+    expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data).toEqual({
+      enabled: false,
+      mode: 'off',
+      reason: 'platform_cap_off',
+    });
+    // the merchant's own AI switch is its own reason
+    configureAssistant({ controls: { ...mode('answer-only'), aiOn: async () => false } } as never);
+    expect((await request(app).get(`/stores/${A}/assistant/status`)).body.data.reason).toBe(
+      'store_ai_off'
+    );
+    // when everything allows it, effective equals the saved mode
+    configureAssistant({ controls: mode('answer-only') } as never);
+    h.user = { userId: 'u-root', role: 'super_admin', storeId: '' };
+    r = await request(app).get(url);
+    expect(r.body.data.effective).toEqual({ mode: 'answer-only', reason: null });
+    h.settings = {};
   });
 
   it('a super admin sets the platform switches and a store mode; unknown modes and fields are refused', async () => {
@@ -528,5 +568,33 @@ describe('assistant rollout switches (super admin only)', () => {
     expect(
       (await request(app).put('/admin/assistant/flags').send({ rootAccess: true })).status
     ).toBe(400);
+  });
+});
+
+describe('the failure sentence follows the question, not the admin UI language (ASSISTANT-LANG-1)', () => {
+  const failing = () => {
+    configureAssistant({ ...scriptedAi([{}]), help, controls: mode() } as never); // every model reply is empty
+  };
+  const said = (res: { body: { data: { segments: Array<{ text?: string }> } } }) =>
+    res.body.data.segments.map(x => x.text ?? '').join('');
+
+  it('an Arabic question with the admin UI in English gets the ARABIC failure sentence', async () => {
+    failing();
+    const res = await turn(A, { text: 'ازاي أضيف منتج جديد؟', locale: 'en' });
+    expect(res.status).toBe(200);
+    expect(said(res)).toBe(MSG.emptyModel.ar);
+  });
+
+  it('an English question with the admin UI in Arabic gets the ENGLISH failure sentence', async () => {
+    failing();
+    const res = await turn(A, { text: 'how do I add a product?', locale: 'ar' });
+    expect(said(res)).toBe(MSG.emptyModel.en);
+  });
+
+  it('a message with no letters says nothing about the language: the UI language stands', () => {
+    expect(questionLocale('123', 'en')).toBe('en');
+    expect(questionLocale('١٢٣ 👍', 'ar')).toBe('ar');
+    expect(questionLocale('هل ينفع؟', 'en')).toBe('ar');
+    expect(questionLocale('does it work?', 'ar')).toBe('en');
   });
 });
