@@ -1,9 +1,6 @@
 import { PROTECTED_PAGE_SLUGS } from '@ebda/shared';
 import { API_URL } from './api';
 
-/** Standard pages have their own storefront routes: never served by the generic /pages/<slug> route (one list, @ebda/shared). */
-export const STANDARD_PAGE_SLUGS: readonly string[] = PROTECTED_PAGE_SLUGS;
-
 export interface PublicCustomPage {
   slug: string;
   title?: string | null;
@@ -25,7 +22,8 @@ export async function fetchCustomPage(
 ): Promise<PublicCustomPage | null> {
   if (!storeId || storeId === 'demo') return null;
   const s = slug.trim().toLowerCase();
-  if (!s || STANDARD_PAGE_SLUGS.includes(s)) return null;
+  // Standard pages have their own storefront routes: never served by /pages/<slug> (one list, @ebda/shared).
+  if (!s || PROTECTED_PAGE_SLUGS.includes(s)) return null;
   const res = await fetch(`${API_URL}/public/${storeId}/pages/${encodeURIComponent(s)}`, {
     headers: { 'X-Store-ID': storeId },
     next: { revalidate: 60, tags: [`pages:${storeId}`] },
