@@ -21,7 +21,8 @@ export const show = (v: unknown, lang: 'ar' | 'en' = 'en'): string => {
   if (typeof v === 'object') {
     const o = v as { ar?: unknown; en?: unknown };
     const keys = Object.keys(o).sort().join();
-    if (keys === 'ar,en' && typeof o.ar === 'string' && typeof o.en === 'string') return o[lang];
+    if (keys === 'ar,en' && typeof o.ar === 'string' && typeof o.en === 'string')
+      return lang === 'ar' ? o.ar : o.en;
   }
   return JSON.stringify(v);
 };

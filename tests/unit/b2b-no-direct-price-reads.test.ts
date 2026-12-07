@@ -351,6 +351,12 @@ const ALLOW: Record<string, AllowEntry> = {
       "merchant-facing assistant read: find_product lists each match's variants with their own price (words) so a variant can be named",
     reads: { read: 2 },
   },
+  'smart-layer/product-lookup.ts': {
+    category: 'admin-display',
+    reason:
+      "merchant-facing assistant read: the variants of a found product with each one's own price (null = the product price), so a variant can be named",
+    reads: { variantsOfProduct: 2 },
+  },
   'smart-layer/product-subject.ts': {
     category: 'admin-display',
     reason:
@@ -367,7 +373,7 @@ const ALLOW: Record<string, AllowEntry> = {
     category: 'admin-display',
     reason:
       'merchant-facing assistant confirm card: the list price a delete or bulk price change acts on, and the before-price the undo restores',
-    reads: { state: 1, describe: 2, afterPrice: 1, plan: 4, resolveItems: 1, run: 3 },
+    reads: { state: 1, describe: 3, afterPrice: 1, plan: 4, resolveItems: 1, run: 3 },
   },
   'smart-layer/tools/marketing.tools.ts': {
     category: 'admin-display',
