@@ -6,6 +6,7 @@
 import {
   BUDGET,
   resolveModels,
+  francoToArabic,
   type AiBinding,
   type BindingSource,
   type RefCheck,
@@ -18,10 +19,11 @@ import { storeHost } from '@ebda/shared';
 import { cfBindings } from '../cf/bindings';
 import { storeDb, storeSmartLayer } from '../lib/repo-factory';
 import { planService } from '../services/plan.service';
-import { guardAssistantAi } from './ai-guard';
+import { guardAssistantAi, isFranco } from './ai-guard';
 import { storeControls } from './controls';
 import { storeHandoff } from './handoff';
 import {
+  helpCorpus,
   helpDeps,
   helpFigureSources,
   helpSearch,
@@ -66,6 +68,8 @@ export type StoreAdapterDeps = {
   quota?: Parameters<typeof storeQuota>[1];
   controls?: Parameters<typeof storeControls>[1];
   checkRef?: (storeId: string, r: RefCheck) => Promise<boolean>;
+  /** The guard gave the plain "could not answer" sentence this turn (the route records the turn as failed). */
+  onFallback?: () => void;
 };
 
 const egp = (minor: number | null): string => String(Math.round(minor ?? 0) / 100);
@@ -88,8 +92,15 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
   const help = d.help ?? helpDeps();
   const registry = d.registry ?? storeRegistry();
   const storage = doStorage(async (op, args) => (await storeSmartLayer(d.storeId))(op, args));
+  // A Franco question ("ezay aghayar sorat el montag") is embedded with its Arabic-letter reading beside it: the guides are Arabic and English, and
+  // a question in Latin letters found none (live 2026-12-07: "no confirmed answer in the help guide" for a guide that exists).
   const searchHelp = (q: string, locale: TurnCtx['locale'], k: number) =>
-    helpSearch(help, q, locale, k);
+    helpSearch(
+      help,
+      isFranco(q) ? `${q}\n${q.split(/\s+/).map(francoToArabic).join(' ')}` : q,
+      locale,
+      k
+    );
   const tools = [
     ...readTools({
       helpSearch: searchHelp,
@@ -163,7 +174,19 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
         },
       undefined,
       undefined,
-      d.locale
+      d.locale,
+      {
+        // The screens a cited guide belongs to (the guide's own capability ids) and the screen of a tool this turn called.
+        capsOfHelp: async ids => {
+          const docs = (d.corpus ?? (await helpCorpus())).docs;
+          // only screens the registry can open (a guide may list capabilities that have no screen of their own)
+          return [
+            ...new Set(ids.flatMap(id => docs.find(x => x.articleId === id)?.capabilityIds ?? [])),
+          ].filter(c => registry.caps.get(c)?.appPaths.length);
+        },
+        capOfTool: name => tools.find(t => t.name === name)?.capabilityId,
+        onFallback: d.onFallback,
+      }
     ),
     models: resolveModels(),
     storage,

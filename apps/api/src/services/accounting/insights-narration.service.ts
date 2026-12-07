@@ -19,6 +19,7 @@ import { currentStoreId, prisma, runInStoreScope, withStore } from '@ebda/databa
 import { storeDb } from '../../lib/repo-factory';
 import { callGemini } from './gemini-ai.service';
 import logger from '../../lib/logger';
+import { promptData } from '../../smart-layer/money';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -59,12 +60,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 async function narrate(storeId: string, scope: NarrationScope): Promise<Narration | null> {
   // Check store-level opt-in
-  let store: { aiNarrationEnabled: boolean; name: string } | null = null;
+  let store: { aiNarrationEnabled: boolean; name: string; currency: string } | null = null;
   try {
     store = await withStore(storeId, tx =>
       tx.store.findUnique({
         where: { id: storeId },
-        select: { aiNarrationEnabled: true, name: true },
+        select: { aiNarrationEnabled: true, name: true, currency: true },
       })
     );
   } catch (err) {
@@ -77,7 +78,7 @@ async function narrate(storeId: string, scope: NarrationScope): Promise<Narratio
   try {
     if (scope === 'cohort') return await narrateCohort(storeId, store.name);
     if (scope === 'funnel') return await narrateFunnel(storeId, store.name);
-    return await narrateSegment(storeId, store.name);
+    return await narrateSegment(storeId, store.name, store.currency);
   } catch (err) {
     // Graceful fallback — UI shows raw numbers without narration
     logger.warn({ err, storeId, scope }, 'insights-narration: gemini call failed, returning null');
@@ -101,11 +102,11 @@ async function narrateCohort(storeId: string, storeName: string): Promise<Narrat
 
   if (cohorts.length < 2) return null;
 
-  const prompt = `Summarize in 1-2 sentences (English + Arabic) any notable retention trend across these monthly cohorts for the store "${storeName}". Each row shows the cohort month, period offset 3 (3 months after first order), active customer count, and cohort total.\n\nData: ${JSON.stringify(
+  const prompt = `Summarize in 1-2 sentences (English + Arabic) any notable retention trend across these monthly cohorts for the store "${storeName}". Each row shows the cohort month, period offset 3 (3 months after first order), active customer count, and cohort size (customers).\n\nData: ${promptData(
     cohorts.map(c => ({
       month: c.cohortMonth,
       active: c.customersActive,
-      total: c.customersTotal,
+      cohortSize: c.customersTotal,
     }))
   )}\n\nReturn STRICT JSON: { "en": "...", "ar": "..." }`;
 
@@ -123,7 +124,7 @@ async function narrateFunnel(storeId: string, storeName: string): Promise<Narrat
 
   if (funnels.length < 3) return null;
 
-  const prompt = `Summarize in 1-2 sentences (English + Arabic) any notable change in the checkout funnel for "${storeName}". Compare yesterday's data vs the 7-day trailing average. Drop-off rates between steps are the most important signal.\n\nData (newest first): ${JSON.stringify(
+  const prompt = `Summarize in 1-2 sentences (English + Arabic) any notable change in the checkout funnel for "${storeName}". Compare yesterday's data vs the 7-day trailing average. Drop-off rates between steps are the most important signal.\n\nData (newest first): ${promptData(
     funnels.map(f => ({
       date: f.periodDate,
       carts: f.cartsCreated,
@@ -136,7 +137,11 @@ async function narrateFunnel(storeId: string, storeName: string): Promise<Narrat
   return callGemini<Narration>({ prompt, feature: 'insights-narration-funnel', storeId });
 }
 
-async function narrateSegment(storeId: string, storeName: string): Promise<Narration | null> {
+async function narrateSegment(
+  storeId: string,
+  storeName: string,
+  currency: string
+): Promise<Narration | null> {
   const segments = await (
     await storeDb(currentStoreId())
   ).customerRfmSnapshot.groupBy({
@@ -158,13 +163,14 @@ async function narrateSegment(storeId: string, storeName: string): Promise<Narra
   });
   const moves = movers.filter(m => m.previousSegment && m.previousSegment !== m.segment);
 
-  const prompt = `Summarize in 1-2 sentences (English + Arabic) the customer segment health for "${storeName}". Segments: ${JSON.stringify(
+  const prompt = `Summarize in 1-2 sentences (English + Arabic) the customer segment health for "${storeName}". Segments: ${promptData(
     segments.map(s => ({
       segment: s.segment,
       count: s._count.id,
       revenue: Number(s._sum.monetaryFils ?? 0),
-    }))
-  )}. Notable segment movements (up to 5): ${JSON.stringify(moves.slice(0, 5))}\n\nReturn STRICT JSON: { "en": "...", "ar": "..." }`;
+    })),
+    currency
+  )}. Quote a revenue exactly as written, with its currency. Notable segment movements (up to 5): ${promptData(moves.slice(0, 5))}\n\nReturn STRICT JSON: { "en": "...", "ar": "..." }`;
 
   return callGemini<Narration>({ prompt, feature: 'insights-narration-segment', storeId });
 }
