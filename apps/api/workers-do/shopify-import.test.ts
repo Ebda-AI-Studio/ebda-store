@@ -1822,7 +1822,11 @@ async function variantsWrittenNotClosed(S: string, p: unknown) {
   await armFlip(S);
   await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
   const pid = (await sql<{ id: string }>(S, 'SELECT id FROM products LIMIT 1'))[0].id;
-  expect(await one(S, 'SELECT COUNT(*) n FROM product_variants')).toBeGreaterThan(0);
+  // the variants write is done and marked; only the closing of the claim was lost
+  expect((await claimRows(S))[0]).toMatchObject({
+    status: 'pending',
+    reason_code: 'VARIANTS_WRITTEN',
+  });
   await disarm(S);
   return { jobId, pid };
 }
@@ -1936,7 +1940,8 @@ describe('review round 3 F1: one rule, the relations come from the schema', () =
 
   it('a tag swapped for another (same count) on a complete draft is not lost', async () => {
     const S = V(4);
-    const { jobId, pid } = await variantsWrittenNotClosed(S, product(1));
+    // a single-variant product: no variant row carries a timestamp that could give the edit away
+    const { jobId, pid } = await variantsWrittenNotClosed(S, flat(1));
     await sql(S, `INSERT INTO tags (id, store_id, name) VALUES ('t-mine', '${S}', 'mine')`);
     await sql(S, `DELETE FROM product_tags WHERE product_id = '${pid}'`);
     await sql(S, `INSERT INTO product_tags (product_id, tag_id) VALUES ('${pid}', 't-mine')`);
