@@ -46,7 +46,12 @@ const startBody = urlBody.extend({
     .optional(),
 });
 const publishBody = z
-  .object({ acknowledgeCurrency: z.boolean().optional(), acknowledgeStock: z.boolean().optional() })
+  .object({
+    acknowledgeCurrency: z.boolean().optional(),
+    acknowledgeStock: z.boolean().optional(),
+    // the merchant's own pick: ids of this import's items (the service ignores any that are not this job's created products)
+    itemIds: z.array(z.string().uuid()).min(1).max(600).optional(),
+  })
   .strict();
 
 router.post(

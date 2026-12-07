@@ -590,11 +590,12 @@ async function createdEntities(
     await storeDb(storeId)
   ).shopifyImportItem.findMany({
     where: { storeId, jobId, kind, status: 'created' },
-    select: { entityId: true, r2Keys: true, flags: true },
+    select: { id: true, entityId: true, r2Keys: true, flags: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: 5000,
   });
   return rows.filter(r => r.entityId) as Array<{
+    id: string;
     entityId: string;
     r2Keys: unknown;
     flags: unknown;
@@ -630,7 +631,7 @@ const isIncomplete = (flags: unknown) =>
 export async function publishImport(
   storeId: string,
   jobId: string,
-  opts: { acknowledgeCurrency?: boolean; acknowledgeStock?: boolean }
+  opts: { acknowledgeCurrency?: boolean; acknowledgeStock?: boolean; itemIds?: string[] }
 ): Promise<PublishResult> {
   // A stopped or cancelled import still made drafts: they can be reviewed and published (or confirmed) like any other.
   const job = await requireReadyJob(storeId, jobId, ['review', 'done', 'failed', 'cancelled']);
@@ -651,7 +652,12 @@ export async function publishImport(
   }
 
   const db = await storeDb(storeId);
-  const allProducts = await createdEntities(storeId, jobId, 'product');
+  // `itemIds` (the merchant's own pick): only this job's created products can be named, anything else is ignored. Every gate
+  // above and below still applies to the picked ones; a pick never publishes collections or pages and never closes the job.
+  const picked = opts.itemIds ? new Set(opts.itemIds) : null;
+  const allProducts = (await createdEntities(storeId, jobId, 'product')).filter(
+    p => !picked || picked.has(p.id)
+  );
   const products = allProducts.filter(p => !isIncomplete(p.flags));
   const incomplete = allProducts.length - products.length;
   const drafts: Array<{ id: string; noStock: boolean }> = [];
@@ -693,20 +699,24 @@ export async function publishImport(
 
   // Collections and pages created by this import go live with it (idempotent).
   const w = await storeWriter(storeId);
-  for (const group of chunks(
-    (await createdEntities(storeId, jobId, 'collection')).map(c => c.entityId)
-  ))
-    await w.category.updateMany({
-      where: { id: { in: group }, storeId },
-      data: { isActive: true },
-    });
-  for (const group of chunks((await createdEntities(storeId, jobId, 'page')).map(c => c.entityId)))
-    await w.storePage.updateMany({
-      where: { id: { in: group }, storeId },
-      data: { isPublished: true },
-    });
+  if (!picked) {
+    for (const group of chunks(
+      (await createdEntities(storeId, jobId, 'collection')).map(c => c.entityId)
+    ))
+      await w.category.updateMany({
+        where: { id: { in: group }, storeId },
+        data: { isActive: true },
+      });
+    for (const group of chunks(
+      (await createdEntities(storeId, jobId, 'page')).map(c => c.entityId)
+    ))
+      await w.storePage.updateMany({
+        where: { id: { in: group }, storeId },
+        data: { isPublished: true },
+      });
+  }
 
-  if (remaining === 0)
+  if (remaining === 0 && !picked)
     await w.shopifyImportJob.updateMany({
       where: { id: jobId, storeId, status: { in: ['review', 'done'] } },
       data: { status: 'done' },
