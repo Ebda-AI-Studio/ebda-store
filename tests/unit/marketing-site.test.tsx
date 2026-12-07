@@ -149,7 +149,7 @@ describe('marketing hero and structure', () => {
       [ar, 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.', 'بيكتبلك عنوان كل منتج في جوجل'],
       [en, 'Open your store. The AI works alongside you.', 'writes each product’s Google title'],
     ] as const) {
-      const hero = html.match(/<section class="hero hero-night band-dark".*?<\/section>/s)![0];
+      const hero = html.match(/<section class="hero ebda-hero-night band-dark".*?<\/section>/s)![0];
       expect(hero).toContain(h1);
       expect(hero).toContain(job);
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
@@ -169,7 +169,7 @@ describe('marketing hero and structure', () => {
       expect(hero).toMatch(/<img [^>]*fetchPriority="high"/);
       // the price fact comes from the plan catalogue; the payment and shipping line sits right under the hero
       expect(hero).toContain('1,490');
-      expect(hero).toContain('class="wrap hero-strip"');
+      expect(hero).toContain('class="wrap ebda-strip"');
       // Ruling STORE-IPHONE-1: /store keeps its iPhone (the hero phone shows the finished store); no raster crop of a demo store, no pill chips
       expect(hero).toContain('hero-phone');
       expect(hero).toContain('/devices/dahab-story-4-900.webp');
@@ -317,8 +317,8 @@ describe('marketing honesty', () => {
     for (const html of [en, ar]) {
       expect(html).not.toContain('id="payments"');
       expect(html).not.toContain('/logos/');
-      const strip = html.match(/<div class="wrap hero-strip".*?<\/ul><\/div><\/div>/s)![0];
-      expect(strip.match(/class="strip-row"/g)).toHaveLength(2);
+      const strip = html.match(/<div class="wrap ebda-strip".*?<\/ul><\/div><\/div>/s)![0];
+      expect(strip.match(/class="ebda-strip-row"/g)).toHaveLength(2);
       const ids = [...strip.matchAll(/src="\/providers\/([a-z]+)\.webp"/g)].map(m => m[1]);
       // InstaPay is built in; Paymob, Kashier and FawryPay need the merchant's own account (the chip says so); the four carriers have adapters
       expect(ids).toEqual([
@@ -423,10 +423,10 @@ describe('marketing honesty', () => {
   it('AI section (claims trimmed to proven live): one rebuilt product screen labelled as an example, showing only the Google title, no unproven claims', () => {
     for (const html of [ar, en]) {
       const ai = html.match(/<section id="ainative".*?<\/section>/s)![0];
-      expect(ai.match(/class="adm"/g)).toHaveLength(1);
+      expect(ai.match(/class="ebda-screen"/g)).toHaveLength(1);
       expect(ai).not.toMatch(/ai-console|ai-pill|class="ai-ex"|<details/);
       // only the Google title is shown (both languages), and it is labelled an example, not a real result
-      expect(ai.match(/class="adm-chip"/g)).toHaveLength(2);
+      expect(ai.match(/class="ebda-screen-chip"/g)).toHaveLength(2);
       expect(ai.match(/class="adm-note"/g)).toHaveLength(1);
       expect(ai).toMatch(html === ar ? /مثال توضيحي/ : /illustrative example/i);
       expect(ai).toMatch(html === ar ? /عنوان جوجل/ : /Google title/);

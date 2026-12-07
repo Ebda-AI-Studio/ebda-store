@@ -12,8 +12,16 @@ import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 
 const dir = path.resolve(__dirname, '../../apps/marketing/src/app');
 // the stylesheets the home (the Store page) and /features load: global, the site chrome (header/footer nav), the 3D viewer, the home's own night hero and AI consoles
-const css = ['globals.css', 'chrome.css', 'm3d.css', 'home-tech.css']
-  .map(f => readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
+const foundation = path.resolve(__dirname, '../../packages/shared/src/foundation');
+// plus the foundation tech language the home loads (tech.css, vendored)
+const css = [
+  path.join(dir, 'globals.css'),
+  path.join(dir, 'chrome.css'),
+  path.join(dir, 'm3d.css'),
+  path.join(dir, 'home-tech.css'),
+  path.join(foundation, 'tech.css'),
+]
+  .map(f => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
   .join('\n');
 const hasRule = (cls: string) => new RegExp(`\\.${cls}(?![\\w-])`).test(css);
 
@@ -21,7 +29,7 @@ describe('marketing: rendered classes keep their CSS', () => {
   for (const locale of ['ar', 'en'] as const) {
     it(`/store ${locale}: 3D viewer section exists and is styled; no provider rail`, () => {
       const html = renderToStaticMarkup(<Home locale={locale} />);
-      expect(html).not.toContain('class="rails"'); // the old `.rails` provider rail stays gone; the payment and shipping strap is `.hero-strip` (MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07)
+      expect(html).not.toContain('class="rails"'); // the old `.rails` provider rail stays gone; the payment and shipping strap is `.ebda-strip` (MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07)
       // the home shows 3D as one compact item that links to the live viewer on /features (the tidy pass); the viewer itself is styled there
       expect(html).toContain('id="model3d"');
       expect(html).toContain('model3d-compact');
