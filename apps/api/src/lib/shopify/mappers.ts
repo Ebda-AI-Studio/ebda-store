@@ -115,7 +115,7 @@ export function normalizeTags(tags: ShopifyProduct['tags']): string[] {
 }
 
 /** The Ebda slug for a Shopify handle: same slugifier as products everywhere (keeps Arabic letters). Collisions are the writer's. */
-export function slugForHandle(handle: string, title: string, sourceId: string): string {
+function slugForHandle(handle: string, title: string, sourceId: string): string {
   const h = slugify(decodeSafe(handle), { max: SLUG_MAX });
   if (h) return h;
   const t = slugify(title, { max: SLUG_MAX });
@@ -130,15 +130,7 @@ function decodeSafe(s: string): string {
   }
 }
 
-/**
- * Currency source is `meta.json`'s `currency`, upper-cased, and it must be 3 letters. Anything else is `null` = UNKNOWN, and
- * unknown is treated like a mismatch downstream (publishing blocked). Never default to EGP.
- */
-export function normalizeCurrency(raw: string | null | undefined): string | null {
-  const c = (raw ?? '').trim().toUpperCase();
-  return /^[A-Z]{3}$/.test(c) ? c : null;
-}
-
+// pq-allow(unused-export): called by the product writer in the next PR; unit-tested here
 export function mapProduct(
   raw: ShopifyProduct,
   ctx: { currency: string | null }
@@ -270,7 +262,7 @@ function gramsToKg(g: number | null | undefined): number | null {
   return g && g > 0 ? g / 1000 : null;
 }
 
-export interface MappedCollection {
+interface MappedCollection {
   sourceId: string;
   sourceHandle: string;
   name: string;
