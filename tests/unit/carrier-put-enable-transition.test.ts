@@ -43,6 +43,8 @@ vi.mock('@api/middleware/security', async () => {
 vi.mock('@api/services/shipping-carrier.service', () => ({
   shippingCarrierService: {
     getPublicCarrierConfigs: async () => h.configs,
+    isCarrierOnNow: async (_s: string, c: string) =>
+      h.configs.some(x => x.carrier === c && x.enabled),
     upsertCarrierConfig: h.upsert,
     testConnection: vi.fn(),
   },
