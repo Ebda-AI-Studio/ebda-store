@@ -41,6 +41,9 @@ vi.mock('@api/lib/search/embedding-provider', () => ({ getEmbeddingProvider: () 
 vi.mock('@api/cf/bindings', () => ({ cfBindings: () => undefined }));
 
 import { storeAdapter } from '@api/smart-layer/adapter';
+import { loadStoreRegistry } from '@api/smart-layer/registry';
+
+await loadStoreRegistry(); // the registry is its own Worker module: the sync adapter reads it only after it was loaded
 import { storeQuota } from '@api/smart-layer/quota';
 
 const ROOT = join(__dirname, '../..');

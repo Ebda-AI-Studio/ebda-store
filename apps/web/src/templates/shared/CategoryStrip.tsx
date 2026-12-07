@@ -179,7 +179,7 @@ export function CategoryStrip({
                       {isOverlay && showLabel !== false && (
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent px-3 pb-3 pt-10 text-center">
                           <h3
-                            className="text-white drop-shadow-sm line-clamp-1 text-sm sm:text-base font-semibold"
+                            className="text-white drop-shadow-sm line-clamp-2 text-balance pb-[0.15em] leading-snug text-sm sm:text-base font-semibold"
                             data-zone="categoryLabel"
                             style={{
                               fontFamily: categoryLabelZone?.fontFamily,
@@ -199,7 +199,7 @@ export function CategoryStrip({
                     </div>
                     {!isOverlay && showLabel && (
                       <p
-                        className={`mt-5 text-center line-clamp-2 ${styles.categoryCaption}`}
+                        className={`mt-5 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] text-center line-clamp-2 ${styles.categoryCaption}`}
                         data-zone="categoryLabel"
                         style={{
                           fontFamily: categoryLabelZone?.fontFamily,
