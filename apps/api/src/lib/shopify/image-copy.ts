@@ -34,12 +34,29 @@ interface CopiedImage {
   sha256: string;
 }
 
-export async function copyImageToStore(storeId: string, src: string): Promise<CopiedImage> {
+export async function copyImageToStore(
+  storeId: string,
+  src: string,
+  opts: { maxBytes?: number } = {}
+): Promise<CopiedImage> {
+  // Room in the store's storage BEFORE the download (one byte probe, released at once): a full store downloads nothing more.
+  // The real size is reserved again after the bytes are in.
+  try {
+    (await assertStorageRoom(storeId, 1)).release();
+  } catch {
+    throw new ImageCopyError('IMAGE_QUOTA');
+  }
   let buf: Buffer;
   try {
     const r = await safeFetchBounded(
       src,
-      { maxBytes: IMAGE_UPLOAD_MAX_BYTES, timeoutMs: 15_000 },
+      {
+        maxBytes: Math.min(
+          IMAGE_UPLOAD_MAX_BYTES,
+          Math.max(1, opts.maxBytes ?? IMAGE_UPLOAD_MAX_BYTES)
+        ),
+        timeoutMs: 15_000,
+      },
       { headers: { 'user-agent': IMPORTER_USER_AGENT, accept: 'image/*' } }
     );
     if (r.status < 200 || r.status >= 300) throw new ImageCopyError('IMAGE_FETCH_FAILED');

@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { runInStoreScope } from '@ebda/database';
 import { storeDb, storeMoney, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
+import { storeActiveForJob } from '../lib/jobs/store-db';
 import logger from '../lib/logger';
 import { inngest } from '../lib/inngest/client';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
@@ -27,6 +28,8 @@ import {
 import { mapProduct, type MappedProduct } from '../lib/shopify/mappers';
 import { copyImageToStore, ImageCopyError } from '../lib/shopify/image-copy';
 import { StorageService } from './storage.service';
+import { deleteR2ObjectIfOrphan } from './r2-cleanup.service';
+import { assertBarcodeAvailable, parseBarcodeOrThrow } from './barcode.service';
 import { ProductService } from './product.service';
 import type { VariantImportRow } from './bulk.service';
 import { assertWithinLimit, countUsage } from './plan-limit.service';
@@ -39,13 +42,29 @@ const STALE_IMPORTING_MS = 30 * 60_000;
 const MAX_JOBS_PER_DAY = 3;
 /** Products handled per durable step: bounds the subrequests (one product = at most 30 image fetches) and the step time. */
 const CHUNK_PRODUCTS = 5;
-const MAX_PRODUCTS_PER_RUN = 5000;
+/** v1 ceiling for ONE import: a clear message (job error PRODUCT_CAP) when the source has more. */
+const MAX_PRODUCTS_PER_IMPORT = 500;
+/** Total bytes of images one job may copy (the plan's own storage quota is checked before every download as well). */
+const JOB_BYTE_BUDGET = 1024 * 1024 * 1024;
+/** Outbound + store calls one Workflow instance may make before the run continues in a fresh one (platform: 10,000). */
+export const REQUESTS_PER_INSTANCE = 6000;
+/** Invalid source rows written as skipped items per page: a hostile feed cannot fill the table. */
+const MAX_INVALID_ROWS_WRITTEN = 50;
 const MAX_CONSECUTIVE_SOURCE_FAILURES = 3;
 const MAX_RATE_LIMIT_PAUSES = 5;
 const IMAGE_CONCURRENCY = 3;
 
-type Cursor = { page: number; offset: number; fails: number; pauses: number };
-const START_CURSOR: Cursor = { page: 1, offset: 0, fails: 0, pauses: 0 };
+type Cursor = {
+  page: number;
+  offset: number;
+  fails: number;
+  pauses: number;
+  /** products handled by this job (the 500 ceiling), image bytes copied, calls made (approximate) */
+  n?: number;
+  bytes?: number;
+  reqs?: number;
+};
+const START_CURSOR: Cursor = { page: 1, offset: 0, fails: 0, pauses: 0, n: 0, bytes: 0, reqs: 0 };
 
 const FAILURE_STATUS: Record<ShopifyFailureCode, number> = {
   INVALID_URL: 400,
@@ -158,32 +177,46 @@ export async function startImport(
 
   const jobId = randomUUID();
   const now = new Date();
-  await (
-    await storeWriter(storeId)
-  ).shopifyImportJob.create({
-    data: {
-      id: jobId,
-      storeId,
-      createdBy: userId ?? null,
-      status: 'queued',
-      sourceUrl: origin.data.origin,
-      sourceHost: origin.data.host,
-      sourceShopId: meta.data.shopId,
-      sourceShopName: meta.data.name,
-      sourceCurrency: meta.data.currency,
-      ownershipConfirmedAt: now,
-      ownershipConfirmedBy: userId ?? null,
-      options: {},
-      cursor: START_CURSOR,
-      counts: {
-        discovered: meta.data.productCount ?? 0,
-        created: 0,
-        skipped: 0,
-        failed: 0,
-        images: 0,
+  try {
+    await (
+      await storeWriter(storeId)
+    ).shopifyImportJob.create({
+      data: {
+        id: jobId,
+        storeId,
+        createdBy: userId ?? null,
+        status: 'queued',
+        sourceUrl: origin.data.origin,
+        sourceHost: origin.data.host,
+        sourceShopId: meta.data.shopId,
+        sourceShopName: meta.data.name,
+        sourceCurrency: meta.data.currency,
+        ownershipConfirmedAt: now,
+        ownershipConfirmedBy: userId ?? null,
+        options: {},
+        cursor: START_CURSOR,
+        counts: {
+          discovered: meta.data.productCount ?? 0,
+          created: 0,
+          skipped: 0,
+          failed: 0,
+          images: 0,
+        },
       },
-    },
-  });
+    });
+  } catch (err) {
+    // The two start limits live in the store's database (migration 0011), so parallel starts cannot both pass.
+    const msg = String((err as Error)?.message);
+    if (/SHOPIFY_IMPORT_DAILY_LIMIT/.test(msg))
+      throw new AppError(
+        429,
+        'SHOPIFY_IMPORT_DAILY_LIMIT',
+        `At most ${MAX_JOBS_PER_DAY} imports per day.`
+      );
+    if (isUnique(err))
+      throw new AppError(429, 'SHOPIFY_IMPORT_BUSY', 'Finish the import in progress first.');
+    throw err;
+  }
   await enqueue(storeId, jobId);
   return { jobId };
 }
@@ -209,6 +242,8 @@ export async function failJob(storeId: string, jobId: string, errorCode: string)
         where: { id: jobId, storeId, status: { in: ACTIVE } },
         data: { status: 'failed', errorCode, completedAt: new Date() },
       });
+      // No step runs for a failed job any more: nothing it half made stays behind.
+      await settleJobClaims(storeId, jobId);
     });
   } catch (err) {
     logger.error({ err, jobId }, '[shopify-import] could not mark job failed');
@@ -344,7 +379,8 @@ export async function cancelJob(storeId: string, jobId: string) {
 // The run: one durable step = one chunk (called by lib/inngest/functions/shopify-import-run.ts)
 // ---------------------------------------------------------------------------------------------
 
-type ChunkResult = { done: true } | { done: false; pauseSec?: number };
+/** `requests` = approximate outbound + store calls this step made (the run continues in a new Workflow instance past a budget). */
+type ChunkResult = { done: true } | { done: false; pauseSec?: number; requests?: number };
 
 async function setCursor(storeId: string, jobId: string, cursor: Cursor, counts?: object) {
   await (
@@ -405,9 +441,10 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
   }
   if (page.data.rawCount === 0) return finish(storeId, jobId, discovered, 'review');
 
-  // Invalid entries of this page that carry an id become one skipped row each (first visit of the page only).
+  // Invalid entries of this page that carry an id become one skipped row each (first visit of the page only), at most
+  // MAX_INVALID_ROWS_WRITTEN per page: a hostile feed cannot fill the table.
   if (cursor.offset === 0) {
-    for (const bad of page.data.invalid) {
+    for (const bad of page.data.invalid.slice(0, MAX_INVALID_ROWS_WRITTEN)) {
       if (!bad.id) continue;
       await writeItem(storeId, job, {
         sourceId: bad.id,
@@ -420,30 +457,50 @@ export async function runImportChunk(storeId: string, jobId: string): Promise<Ch
   }
 
   const slice = page.data.items.slice(cursor.offset, cursor.offset + CHUNK_PRODUCTS);
-  let next: Cursor = { ...cursor, fails: 0, pauses: 0 };
+  let next: Cursor = { ...cursor, fails: 0, pauses: 0, n: cursor.n ?? 0 };
+  next.reqs = (next.reqs ?? 0) + 1; // the page fetch
   for (const raw of slice) {
+    // The store must still be open and the job still running between products (a closed store stops the run).
+    if (!(await storeActiveForJob(storeId, 'shopify-import-run'))) {
+      await failJob(storeId, jobId, 'STORE_NOT_ACTIVE');
+      return { done: true };
+    }
     const current = await (
       await storeDb(storeId)
     ).shopifyImportJob.findFirst({ where: { id: jobId, storeId }, select: { status: true } });
-    if (current?.status !== 'importing') return { done: true }; // cancelled between products
-    const outcome = await importOneProduct(storeId, job, raw);
-    if (outcome === 'stop') return finish(storeId, jobId, discovered, 'review', 'PLAN_LIMIT');
-    next = { ...next, offset: next.offset + 1 };
+    if (current?.status !== 'importing') {
+      // cancelled between products: this step is the only thing that could still own a pending claim
+      await settleJobClaims(storeId, jobId);
+      return { done: true };
+    }
+    if ((next.n ?? 0) >= MAX_PRODUCTS_PER_IMPORT)
+      return finish(storeId, jobId, discovered, 'review', 'PRODUCT_CAP');
+    const r = await importOneProduct(storeId, job, raw, {
+      bytesLeft: JOB_BYTE_BUDGET - (next.bytes ?? 0),
+    });
+    next = {
+      ...next,
+      offset: next.offset + 1,
+      n: (next.n ?? 0) + 1,
+      bytes: (next.bytes ?? 0) + r.bytes,
+      reqs: (next.reqs ?? 0) + r.reqs,
+    };
+    if (r.stop) {
+      await setCursor(storeId, jobId, next);
+      return finish(storeId, jobId, discovered, 'review', r.stop);
+    }
     await setCursor(storeId, jobId, next);
   }
   const consumed = cursor.offset + slice.length;
   if (consumed >= page.data.items.length) {
     // Page finished. A page shorter than the page size is the last one (saves a request); otherwise ask for the next.
-    next = { page: cursor.page + 1, offset: 0, fails: 0, pauses: 0 };
+    next = { ...next, page: cursor.page + 1, offset: 0, fails: 0, pauses: 0 };
     const total = await recount(storeId, jobId, discovered);
-    if (total.created + total.skipped + total.failed >= MAX_PRODUCTS_PER_RUN) {
-      return finish(storeId, jobId, discovered, 'review', 'RUN_CAP');
-    }
     await setCursor(storeId, jobId, next, total);
   } else {
     await setCursor(storeId, jobId, next, await recount(storeId, jobId, discovered));
   }
-  return { done: false };
+  return { done: false, requests: (next.reqs ?? 0) - (cursor.reqs ?? 0) };
 }
 
 async function finish(
@@ -471,7 +528,9 @@ const isUnique = (err: unknown) =>
   (err as { code?: string }).code === 'P2002' || /UNIQUE/i.test(String((err as Error)?.message));
 
 /** Most images one product may bring: bounds the copies per step and every `in` list below the 100-parameter limit. */
-const MAX_IMAGES_PER_PRODUCT = 60;
+const MAX_IMAGES_PER_PRODUCT = 40;
+/** A product the importer wrote is "untouched" while its updatedAt is within this window of the claim (no stamp yet). */
+const UNSTAMPED_GRACE_MS = 5 * 60_000;
 
 /** A finished row for an item that made no product (skipped / failed), or one image report. */
 async function writeItem(
@@ -532,23 +591,26 @@ function itemData(
   };
 }
 
-/** The rows of earlier runs (any job of this store from the same source shop) that already made a product that still exists. */
-async function alreadyImported(storeId: string, shopId: string, sourceId: string) {
-  const db = await storeDb(storeId);
-  const prior = await db.shopifyImportItem.findMany({
-    where: { storeId, sourceShopId: shopId, kind: 'product', sourceId, status: 'created' },
-    select: { entityId: true },
-  });
-  for (const p of prior) {
-    if (!p.entityId) continue;
-    const still = await db.product.findFirst({
-      where: { id: p.entityId, storeId, deletedAt: null },
-      select: { id: true },
-    });
-    if (still) return true;
-  }
-  return false;
-}
+type ClaimRow = {
+  id: string;
+  jobId: string;
+  sourceId: string;
+  status: string;
+  entityId: string | null;
+  r2Keys: unknown;
+  reasonCode: string | null;
+  createdAt: Date;
+};
+const CLAIM_SELECT = {
+  id: true,
+  jobId: true,
+  sourceId: true,
+  status: true,
+  entityId: true,
+  r2Keys: true,
+  reasonCode: true,
+  createdAt: true,
+} as const;
 
 /** Update the claim row of one product (the row is the fact "this source product has this entity"). */
 async function updateClaim(
@@ -566,51 +628,183 @@ async function updateClaim(
 }
 
 /**
- * A step that died after it claimed a product: remove whatever it half made (the draft by its pre-allocated id, the images it
- * copied) so the retry starts clean. Only a DRAFT is ever removed.
+ * Remember the product's updatedAt as the importer last wrote it (on a pending claim the `reasonCode` is free). Whatever the
+ * merchant (or anything else) changes afterwards makes updatedAt differ, which is what cleanup compares.
  */
-async function discardHalfMade(
-  storeId: string,
-  claim: { entityId: string | null; r2Keys: unknown },
-  jobId: string,
-  sourceId: string
-) {
-  if (claim.entityId) {
-    await (
-      await storeWriter(storeId)
-    ).product.deleteMany({
-      where: { id: claim.entityId, storeId, status: 'draft' },
+async function stampClaim(storeId: string, jobId: string, sourceId: string, productId: string) {
+  const p = await (
+    await storeDb(storeId)
+  ).product.findFirst({ where: { id: productId, storeId }, select: { updatedAt: true } });
+  if (p?.updatedAt)
+    await updateClaim(storeId, jobId, sourceId, {
+      reasonCode: `stamp:${new Date(p.updatedAt).getTime()}`,
     });
-  }
-  const keys = Array.isArray(claim.r2Keys) ? (claim.r2Keys as string[]) : [];
-  await Promise.all(keys.map(k => StorageService.delete(k).catch(() => undefined)));
-  await (
-    await storeWriter(storeId)
-  ).shopifyImportItem.deleteMany({
-    where: { storeId, jobId, kind: 'image', sourceHandle: `${sourceId}` },
-  });
 }
 
-/** `stop` = the plan has no room for more products: the run ends here and says so. */
+const keysOf = (c: { r2Keys: unknown }) => (Array.isArray(c.r2Keys) ? (c.r2Keys as string[]) : []);
+
+/** Copied files of a claim, removed only when nothing in the store still uses them. */
+async function removeKeys(storeId: string, keys: string[]) {
+  for (const k of keys)
+    await deleteR2ObjectIfOrphan(StorageService.getPublicUrl(k), { ownerStoreId: storeId });
+}
+
+/**
+ * Settle a claim whose step never finished (a crash, a dead job, a cancel): remove what the importer half made, but NEVER
+ * anything that changed since the importer wrote it. A draft whose updatedAt still equals the stamp (or, with no stamp yet,
+ * sits within a few minutes of the claim) and that is still a draft is removed with its images; anything else is KEPT, counted
+ * as imported and flagged so the merchant sees it.
+ */
+async function settleClaim(storeId: string, c: ClaimRow): Promise<'removed' | 'kept'> {
+  const db = await storeDb(storeId);
+  const w = await storeWriter(storeId);
+  const p = c.entityId
+    ? await db.product.findFirst({
+        where: { id: c.entityId, storeId },
+        select: { id: true, status: true, updatedAt: true, deletedAt: true },
+      })
+    : null;
+  if (p) {
+    const stamp = /^stamp:(\d+)$/.exec(c.reasonCode ?? '')?.[1];
+    const at = new Date(p.updatedAt).getTime();
+    const untouched =
+      p.status === 'draft' &&
+      !p.deletedAt &&
+      (stamp ? at === Number(stamp) : at <= new Date(c.createdAt).getTime() + UNSTAMPED_GRACE_MS);
+    if (!untouched) {
+      await w.shopifyImportItem.updateMany({
+        where: { id: c.id, storeId },
+        data: { status: 'created', reasonCode: null, flags: ['KEPT_CHANGED', 'STOCK_UNKNOWN'] },
+      });
+      return 'kept';
+    }
+    await w.product.deleteMany({ where: { id: p.id, storeId, status: 'draft' } });
+  }
+  await removeKeys(storeId, keysOf(c));
+  await w.shopifyImportItem.deleteMany({
+    where: { storeId, jobId: c.jobId, kind: 'image', sourceHandle: c.sourceId },
+  });
+  await w.shopifyImportItem.updateMany({
+    where: { id: c.id, storeId },
+    data: { status: 'failed', reasonCode: 'ABANDONED', entityId: null, r2Keys: [] },
+  });
+  return 'removed';
+}
+
+/** A finished, failed or cancelled job leaves no pending claim behind. */
+async function settleJobClaims(storeId: string, jobId: string) {
+  try {
+    const rows = (await (
+      await storeDb(storeId)
+    ).shopifyImportItem.findMany({
+      where: { storeId, jobId, kind: 'product', status: 'pending' },
+      select: CLAIM_SELECT,
+      take: 100,
+    })) as ClaimRow[];
+    for (const c of rows) await settleClaim(storeId, c);
+  } catch (err) {
+    logger.error({ err, jobId }, '[shopify-import] could not settle claims');
+  }
+}
+
+/** Earlier jobs of the same source: a created product that still exists, or a dead claim to settle (then it counts if kept). */
+async function alreadyImported(storeId: string, shopId: string, sourceId: string, jobId: string) {
+  const db = await storeDb(storeId);
+  const prior = (await db.shopifyImportItem.findMany({
+    where: { storeId, sourceShopId: shopId, kind: 'product', sourceId },
+    select: CLAIM_SELECT,
+  })) as ClaimRow[];
+  for (const p of prior) {
+    if (p.jobId === jobId) continue;
+    if (p.status === 'pending') {
+      if ((await settleClaim(storeId, p)) === 'kept') return true;
+      continue;
+    }
+    if (p.status !== 'created' || !p.entityId) continue;
+    const still = await db.product.findFirst({
+      where: { id: p.entityId, storeId, deletedAt: null },
+      select: { id: true },
+    });
+    if (still) return true;
+  }
+  return false;
+}
+
+interface ProductOutcome {
+  /** set when the whole run must end here: PLAN_LIMIT, STORAGE_FULL or BYTE_BUDGET */
+  stop?: string;
+  bytes: number;
+  reqs: number;
+}
+
+/** One normalised barcode, or null (invalid, already used in the store, or repeated inside this product). */
+async function usableBarcode(
+  storeId: string,
+  raw: string | null,
+  seen: Set<string>
+): Promise<string | null> {
+  if (!raw) return null;
+  try {
+    const code = parseBarcodeOrThrow(raw);
+    if (seen.has(code)) return null;
+    await assertBarcodeAvailable(storeId, code);
+    seen.add(code);
+    return code;
+  } catch {
+    return null;
+  }
+}
+
+/** Tag ids for the product's tags: found by name or created (the importer is the writer of those rows). */
+async function tagIdsFor(storeId: string, names: string[]): Promise<string[]> {
+  const w = await storeWriter(storeId);
+  const ids: string[] = [];
+  for (const name of names) {
+    const hit = await (
+      await storeDb(storeId)
+    ).tag.findFirst({ where: { storeId, name }, select: { id: true } });
+    if (hit) {
+      ids.push(hit.id);
+      continue;
+    }
+    const id = randomUUID();
+    try {
+      await w.tag.create({ data: { id, storeId, name } });
+      ids.push(id);
+    } catch (err) {
+      if (!isUnique(err)) throw err;
+      const again = await (
+        await storeDb(storeId)
+      ).tag.findFirst({ where: { storeId, name }, select: { id: true } });
+      if (again) ids.push(again.id);
+    }
+  }
+  return ids;
+}
+
 async function importOneProduct(
   storeId: string,
   job: JobRow,
-  raw: Parameters<typeof mapProduct>[0]
-): Promise<'ok' | 'stop'> {
+  raw: Parameters<typeof mapProduct>[0],
+  budget: { bytesLeft: number }
+): Promise<ProductOutcome> {
+  const out: ProductOutcome = { bytes: 0, reqs: 0 };
   const base: ItemBase = { sourceId: raw.id, title: raw.title, handle: raw.handle };
   const db = await storeDb(storeId);
 
-  const own = await db.shopifyImportItem.findFirst({
+  const own = (await db.shopifyImportItem.findFirst({
     where: { storeId, jobId: job.id, kind: 'product', sourceId: raw.id },
-    select: { id: true, status: true, entityId: true, r2Keys: true },
-  });
+    select: CLAIM_SELECT,
+  })) as ClaimRow | null;
   // Replay safety: a finished row means the step ran before. A `pending` row is a step that died between its claim and its
-  // end (the job runs one step at a time per store): clean what it half made and redo the product under the same claim.
-  if (own && own.status !== 'pending') return 'ok';
-  if (own) await discardHalfMade(storeId, own, job.id, raw.id);
-  else if (await alreadyImported(storeId, job.sourceShopId, raw.id)) {
+  // end (the job runs one step at a time per store): settle it (remove what is untouched, keep what changed) and go on.
+  if (own && own.status !== 'pending') return out;
+  if (own) {
+    if ((await settleClaim(storeId, own)) === 'kept') return out; // changed since: the merchant's, kept and reported
+    await updateClaim(storeId, job.id, raw.id, { status: 'pending', reasonCode: null, flags: [] });
+  } else if (await alreadyImported(storeId, job.sourceShopId, raw.id, job.id)) {
     await writeItem(storeId, job, { ...base, status: 'skipped', reasonCode: 'ALREADY_IMPORTED' });
-    return 'ok';
+    return out;
   }
 
   const src = await db.shopifyImportJob.findFirst({
@@ -626,12 +820,14 @@ async function importOneProduct(
         entityId: null,
       });
     else await writeItem(storeId, job, { ...base, status: 'skipped', reasonCode: mapped.reason });
-    return 'ok';
+    return out;
   }
   const p = mapped.product;
   const flags = new Set<string>(p.flags);
 
-  // The plan is checked BEFORE any image is copied: a store at its limit copies nothing and the run stops at the first product.
+  // The plan, and the job's byte budget, are checked BEFORE any image is copied: the run stops at the first product that does
+  // not fit, and nothing is downloaded for it.
+  if (budget.bytesLeft <= 0) return { ...out, stop: 'BYTE_BUDGET' };
   try {
     await assertWithinLimit(storeId, 'maxProducts');
   } catch (err) {
@@ -644,13 +840,12 @@ async function importOneProduct(
           entityId: null,
         });
       else await writeItem(storeId, job, { ...base, status: 'failed', reasonCode: 'PLAN_LIMIT' });
-      return 'stop';
+      return { ...out, stop: 'PLAN_LIMIT' };
     }
     throw err;
   }
 
-  // The claim: ONE row, written before anything else exists, naming the id the product will have. A crash at any later point
-  // leaves this row; the retry finds it, removes the half-made draft by this id and redoes the product. No second product.
+  // The claim: ONE row, written before anything else exists, naming the id the product will have.
   const productId = own?.entityId ?? randomUUID();
   if (!own) {
     try {
@@ -667,15 +862,16 @@ async function importOneProduct(
         }),
       });
     } catch (err) {
-      if (isUnique(err)) return 'ok'; // another delivery of this step claimed it first
+      if (isUnique(err)) return out; // another delivery of this step claimed it first
       throw err;
     }
   } else {
-    await updateClaim(storeId, job.id, raw.id, { r2Keys: [], flags: [], entityId: productId });
+    await updateClaim(storeId, job.id, raw.id, { r2Keys: [], entityId: productId });
   }
 
-  // Images are copied BEFORE the product exists; the keys are written to the claim at once, so a crash cannot orphan them.
+  // Images are copied BEFORE the product exists; each key is written to the claim AS IT IS COPIED, so a crash cannot orphan it.
   const copied = new Map<string, { url: string; key: string }>();
+  const keys: string[] = [];
   const queue = [
     ...p.images.map(i => i.src),
     ...p.variants.map(v => v.imageSrc).filter((s): s is string => !!s),
@@ -684,33 +880,43 @@ async function importOneProduct(
   if (unique.length > MAX_IMAGES_PER_PRODUCT) flags.add('IMAGES_TRUNCATED');
   const toCopy = unique.slice(0, MAX_IMAGES_PER_PRODUCT);
   const failedImages: Array<{ n: number; code: string }> = [];
+  let quotaFull = false;
+  let bytesLeft = budget.bytesLeft;
   for (let i = 0; i < toCopy.length; i += IMAGE_CONCURRENCY) {
+    const group = toCopy.slice(i, i + IMAGE_CONCURRENCY);
+    if (quotaFull || bytesLeft <= 0) {
+      group.forEach((_s, j) =>
+        failedImages.push({ n: i + j + 1, code: quotaFull ? 'IMAGE_QUOTA' : 'IMAGE_BUDGET' })
+      );
+      continue;
+    }
     await Promise.all(
-      toCopy.slice(i, i + IMAGE_CONCURRENCY).map(async (imgSrc, j) => {
+      group.map(async (imgSrc, j) => {
+        out.reqs += 2;
         try {
-          const c = await copyImageToStore(storeId, imgSrc);
+          const c = await copyImageToStore(storeId, imgSrc, { maxBytes: bytesLeft });
           copied.set(imgSrc, { url: c.url, key: c.key });
+          keys.push(c.key);
+          out.bytes += c.bytes;
+          bytesLeft -= c.bytes;
+          await updateClaim(storeId, job.id, raw.id, { r2Keys: [...keys] });
         } catch (err) {
+          const code = err instanceof ImageCopyError ? err.code : 'IMAGE_FETCH_FAILED';
+          if (code === 'IMAGE_QUOTA') quotaFull = true;
           if (!(err instanceof ImageCopyError)) logger.warn({ err }, '[shopify-import] image copy');
-          failedImages.push({
-            n: i + j + 1,
-            code: err instanceof ImageCopyError ? err.code : 'IMAGE_FETCH_FAILED',
-          });
+          failedImages.push({ n: i + j + 1, code });
         }
       })
     );
   }
-  const keys = [...copied.values()].map(c => c.key);
-  await updateClaim(storeId, job.id, raw.id, { r2Keys: keys });
   const images = p.images.flatMap(i => {
     const c = copied.get(i.src);
     return c ? [{ url: c.url, alt: i.alt ?? undefined }] : [];
   });
   if (failedImages.length > 0) flags.add('IMAGE_FAILED');
   if (images.length === 0) flags.add('NO_IMAGES');
+  const stop = quotaFull ? 'STORAGE_FULL' : bytesLeft <= 0 ? 'BYTE_BUDGET' : undefined;
 
-  const cleanupImages = () =>
-    Promise.all(keys.map(k => StorageService.delete(k).catch(() => undefined)));
   const failClaim = async (reason: string) => {
     await updateClaim(storeId, job.id, raw.id, {
       status: 'failed',
@@ -719,13 +925,36 @@ async function importOneProduct(
       r2Keys: [],
     });
   };
+  /** Remove OUR draft by its id (this very step just wrote it), and the files; never anything else. */
+  const removeOurDraft = async () => {
+    try {
+      await (
+        await storeWriter(storeId)
+      ).product.deleteMany({
+        where: { id: productId, storeId, status: 'draft' },
+      });
+    } catch (err) {
+      logger.error({ err, sourceId: raw.id }, '[shopify-import] could not remove the draft');
+    }
+    await Promise.all(keys.map(k => StorageService.delete(k).catch(() => undefined)));
+  };
 
   // A product's own SKU is unique per store (live products): a clash drops the SKU (the product is kept) and says so.
   const sku = p.sku && !(await skuTaken(storeId, p.sku)) ? p.sku : null;
   if (p.sku && !sku) flags.add('SKU_CONFLICT_DROPPED');
+  // Barcodes: valid and unused in the store, or dropped with a flag (never a failed product).
+  const seenBarcodes = new Set<string>();
+  const productBarcode = await usableBarcode(storeId, p.barcode, seenBarcodes);
+  if (p.barcode && !productBarcode) flags.add('BARCODE_DROPPED');
+  const variantBarcodes = new Map<string, string | null>();
+  for (const v of p.variants) {
+    const code = await usableBarcode(storeId, v.barcode, seenBarcodes);
+    variantBarcodes.set(v.sourceId, code);
+    if (v.barcode && !code) flags.add('BARCODE_DROPPED');
+  }
 
   try {
-    await ProductService.create(storeId, {
+    (await ProductService.create(storeId, {
       id: productId,
       name: p.name,
       nameAr: p.nameAr,
@@ -741,9 +970,10 @@ async function importOneProduct(
       // The feed carries no quantity: every draft starts at 0 and the merchant enters real stock.
       inventory: 0,
       images,
-    } as never);
+    } as never)) as { slug?: string; updatedAt?: Date };
   } catch (err) {
-    await cleanupImages();
+    // The insert may have committed with the reply lost: remove OUR draft by its id too, not only the files.
+    await removeOurDraft();
     const e = err as { code?: string };
     const reason =
       e.code === 'PLAN_LIMIT_REACHED' || e.code === 'PLAN_LIMIT'
@@ -754,47 +984,46 @@ async function importOneProduct(
     if (reason === 'CREATE_FAILED')
       logger.error({ err, sourceId: raw.id }, '[shopify-import] create failed');
     await failClaim(reason);
-    return reason === 'PLAN_LIMIT' ? 'stop' : 'ok';
+    return { ...out, ...(reason === 'PLAN_LIMIT' ? { stop: 'PLAN_LIMIT' } : stop ? { stop } : {}) };
   }
+  await stampClaim(storeId, job.id, raw.id, productId);
 
-  if (p.variants.length > 0) {
-    const rows = variantRows(p, sku, copied);
-    try {
-      // Production stores run on their Durable Object (there is no Postgres on the Worker): the variants are one atomic
-      // section (replace semantics on the product just created), the writer the catalogue import uses.
-      const money = await storeMoney(storeId);
-      if (!money) throw new Error('NO_DO_BACKEND');
-      await money.importBatch({
-        rows: [
-          {
-            rowIndex: 0,
-            existingId: productId,
-            existingSlug: null,
-            slug: '',
-            fields: { status: 'draft' },
-            imported: {},
-            categoryIds: null,
-            tagIds: null,
-            imageUrls: null,
-            variants: rows,
+  // Variants, weight, barcode and tags: one atomic section on the product's own Durable Object (replace semantics on the
+  // product just created; the writer the catalogue import uses). A failure removes the draft: half a product is worse than none.
+  const tagIds = p.tags.length ? await tagIdsFor(storeId, p.tags) : null;
+  const rows = p.variants.length ? variantRows(p, sku, copied, variantBarcodes) : null;
+  try {
+    const money = await storeMoney(storeId);
+    if (!money) throw new Error('NO_DO_BACKEND');
+    await money.importBatch({
+      rows: [
+        {
+          rowIndex: 0,
+          existingId: productId,
+          existingSlug: null,
+          slug: '',
+          fields: {
+            status: 'draft',
+            ...(p.weightKg !== null ? { weight: p.weightKg } : {}),
+            ...(productBarcode ? { barcode: productBarcode } : {}),
           },
-        ],
-        aiFields: [],
-      });
-    } catch (err) {
-      // A draft with half its variants is worse than no draft: remove it and the images it owned.
-      logger.error(
-        { err, sourceId: raw.id },
-        '[shopify-import] variants failed; removing the draft'
-      );
-      await (await storeWriter(storeId)).product
-        .deleteMany({ where: { id: productId, storeId, status: 'draft' } })
-        .catch(() => undefined);
-      await cleanupImages();
-      await failClaim('VARIANTS_FAILED');
-      return 'ok';
-    }
+          imported: {},
+          categoryIds: null,
+          tagIds,
+          imageUrls: null,
+          variants: rows,
+        },
+      ],
+      aiFields: [],
+    });
+  } catch (err) {
+    logger.error({ err, sourceId: raw.id }, '[shopify-import] variants failed; removing the draft');
+    await removeOurDraft();
+    await failClaim('VARIANTS_FAILED');
+    return { ...out, ...(stop ? { stop } : {}) };
   }
+  out.reqs += 8;
+  await stampClaim(storeId, job.id, raw.id, productId);
 
   // Per-image report: one row per image that could not be copied (never the source URL). The product stays a draft.
   for (const f of failedImages)
@@ -809,17 +1038,19 @@ async function importOneProduct(
 
   await updateClaim(storeId, job.id, raw.id, {
     status: 'created',
+    reasonCode: null,
     entityId: productId,
     r2Keys: keys,
     flags: [...flags],
   });
-  return 'ok';
+  return { ...out, ...(stop ? { stop } : {}) };
 }
 
 function variantRows(
   p: MappedProduct,
   productSku: string | null,
-  copied: Map<string, { url: string; key: string }>
+  copied: Map<string, { url: string; key: string }>,
+  barcodes: Map<string, string | null>
 ): VariantImportRow[] {
   return p.variants.map(v => {
     const o = v.optionValues;
@@ -827,6 +1058,7 @@ function variantRows(
     return {
       parentSku: productSku ?? '',
       sku: v.sku ?? undefined,
+      barcode: barcodes.get(v.sourceId) ?? undefined,
       price: v.price,
       compareAtPrice: v.compareAtPrice ?? undefined,
       inventory: 0,

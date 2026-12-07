@@ -77,6 +77,14 @@ vi.mock('@api/services/plan-limit.service', () => ({
   assertWithinLimit: h.assertWithinLimit,
   countUsage: async () => 10,
 }));
+vi.mock('@api/lib/jobs/store-db', () => ({ storeActiveForJob: async () => true }));
+vi.mock('@api/services/r2-cleanup.service', () => ({
+  deleteR2ObjectIfOrphan: vi.fn(async () => undefined),
+}));
+vi.mock('@api/services/barcode.service', () => ({
+  parseBarcodeOrThrow: (b: string) => b,
+  assertBarcodeAvailable: async () => undefined,
+}));
 vi.mock('@api/services/plan-entitlements', () => ({
   getEntitlements: async () => ({ limits: { maxProducts: 50 } }),
 }));
@@ -330,9 +338,9 @@ describe('the run', () => {
       )
     ).toBe(true);
 
-    // 5 products with sizes -> 5 batches of 3 variants; the 2 flat ones have no variant rows
-    expect(h.money.importBatch).toHaveBeenCalledTimes(5);
-    const batch = (h.money.importBatch.mock.calls[0] as unknown[])[0] as {
+    // every product goes through the batch (weight, barcode, tags); the 5 sized ones carry 3 variants, the 2 flat ones none
+    expect(h.money.importBatch).toHaveBeenCalledTimes(7);
+    const batch = (h.money.importBatch.mock.calls[2] as unknown[])[0] as {
       rows: Array<{ existingId: string; variants: Array<Record<string, unknown>> }>;
     };
     expect(batch.rows[0].variants).toHaveLength(3);
@@ -464,6 +472,26 @@ describe('the run', () => {
     const imageRow = rows.find(i => i.kind === 'image');
     expect(imageRow).toMatchObject({ status: 'failed', reasonCode: 'IMAGE_NOT_AN_IMAGE' });
     expect(JSON.stringify(imageRow)).not.toContain('cdn.example.com');
+  });
+
+  it('a full storage quota stops the run with STORAGE_FULL after the product (no more downloads)', async () => {
+    const { ImageCopyError } = await import('@api/lib/shopify/image-copy');
+    h.copyImage.mockImplementation(async () => {
+      throw new ImageCopyError('IMAGE_QUOTA');
+    });
+    installSource({ meta: META, products: [product(3), product(4)] });
+    const jobId = await start();
+    await runAll(STORE_A, jobId);
+    expect(h.productCreate).toHaveBeenCalledTimes(1); // the first product is kept as a draft, the run ends
+    expect(
+      doDb()
+        .rows('shopifyImportJob')
+        .find(j => j.id === jobId)
+    ).toMatchObject({
+      status: 'review',
+      errorCode: 'STORAGE_FULL',
+    });
+    expect(h.copyImage).toHaveBeenCalledTimes(2); // the first product's two images; the second product is never reached
   });
 
   it('a plan limit hit while creating fails that product with PLAN_LIMIT and removes its copied images', async () => {

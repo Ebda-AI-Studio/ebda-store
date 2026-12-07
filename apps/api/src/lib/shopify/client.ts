@@ -194,7 +194,8 @@ function parseList<T>(
   if (!Array.isArray(list)) return fail('NOT_SHOPIFY', `response has no "${key}" array`);
   const items: T[] = [];
   const invalid: ParsedPage<T>['invalid'] = [];
-  list.forEach((raw, index) => {
+  // At most one page's worth of entries is read, whatever the feed sends (a hostile feed cannot make one step unbounded).
+  list.slice(0, PAGE_SIZE).forEach((raw, index) => {
     const p = schema.safeParse(raw);
     if (p.success) items.push(p.data);
     else {

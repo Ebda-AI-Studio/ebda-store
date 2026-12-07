@@ -28,6 +28,7 @@ describe('generated schema is current', () => {
       'cf-0007_journal_sources',
       'cf-0009_ai_replace_backups',
       'cf-0010_shopify_import',
+      'cf-0011_shopify_import_limits',
     ]);
     expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
     expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));
@@ -36,6 +37,7 @@ describe('generated schema is current', () => {
       read('migrations/store/0005_reorder_rules_one_per_item.sql')
     );
     expect(STORE_MIGRATIONS[6].sql).toBe(read('migrations/store/0007_journal_sources.sql'));
+    expect(STORE_MIGRATIONS[9].sql).toBe(read('migrations/store/0011_shopify_import_limits.sql'));
     expect(typeof emitStoreMigrationsTs).toBe('function');
   });
   it('platform migration', () => {

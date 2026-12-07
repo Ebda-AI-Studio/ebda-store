@@ -94,13 +94,19 @@ describe('copyImageToStore', () => {
   it('a store out of storage room keeps the product and skips the image (IMAGE_QUOTA); a failed upload gives the reservation back', async () => {
     serve(fakePng(10, 10), { headers: { 'content-type': 'image/png' } });
     h.reserve.mockRejectedValueOnce(new Error('limit'));
+    const spy = vi.fn(globalThis.fetch);
+    vi.stubGlobal('fetch', spy);
     expect(await code(copyImageToStore(STORE, 'https://cdn.example.com/a.png'))).toBe(
       'IMAGE_QUOTA'
     );
+    // a full store is refused BEFORE the download (the one-byte probe), so nothing was fetched
+    expect(spy).not.toHaveBeenCalled();
+    serve(fakePng(10, 10), { headers: { 'content-type': 'image/png' } });
     h.upload.mockRejectedValueOnce(new Error('r2 down'));
     expect(await code(copyImageToStore(STORE, 'https://cdn.example.com/a.png'))).toBe(
       'IMAGE_STORE_FAILED'
     );
-    expect(h.release).toHaveBeenCalledTimes(1);
+    // the probe's release + the failed upload's release
+    expect(h.release).toHaveBeenCalledTimes(2);
   });
 });

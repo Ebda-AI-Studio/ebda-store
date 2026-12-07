@@ -229,4 +229,46 @@ describe.skipIf(e.E2E_DB === '1')('shopify import routes by role', () => {
     );
     expect(items.status).toBe(200);
   });
+
+  it('the REAL Workflow runs a whole import through a source failure and its resume: the product lands as a draft with a copied image', async () => {
+    const made = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+      method: 'POST',
+      body: JSON.stringify({
+        ownerId: 'owner-shp-w',
+        name: 'Shp W',
+        slug: 'shp-shop-w',
+        operator: true,
+      }),
+    });
+    const wid = ((await made.json()) as { id: string }).id;
+    await authState('user:tv:owner-shp-w', [['set', 'user:tv:owner-shp-w', '0', {}]]);
+    const tok = await accessToken({ userId: 'owner-shp-w', jti: 'j-shp-w', storeId: wid });
+    const start = await call('POST', `/stores/${wid}/shopify-import`, tok, {
+      url: 'flow-shop.test',
+      ownershipConfirmed: true,
+    });
+    expect(start.status).toBe(202);
+    const jobId = ((await start.json()) as { data: { jobId: string } }).data.jobId;
+    // the first products.json answers 500: the job pauses (5 s), the Workflow wakes it and the import completes
+    let status = '';
+    for (let i = 0; i < 60 && !['review', 'done', 'failed'].includes(status); i++) {
+      await new Promise(r => setTimeout(r, 1000));
+      const j = await call('GET', `/stores/${wid}/shopify-import/${jobId}`, tok);
+      status = ((await j.json()) as { data: { status: string } }).data.status;
+    }
+    expect(status).toBe('review');
+    const items = await call(
+      'GET',
+      `/stores/${wid}/shopify-import/${jobId}/items?status=created`,
+      tok
+    );
+    const rows = (
+      (await items.json()) as { data: { items: Array<{ kind: string; entityId: string }> } }
+    ).data.items;
+    expect(rows.filter(r => r.kind === 'product')).toHaveLength(1);
+    const job = await call('GET', `/stores/${wid}/shopify-import/${jobId}`, tok);
+    expect(
+      ((await job.json()) as { data: { itemCounts: Record<string, number> } }).data.itemCounts
+    ).toMatchObject({ created: 1 });
+  }, 90_000);
 });

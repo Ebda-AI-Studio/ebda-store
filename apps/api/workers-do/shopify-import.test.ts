@@ -509,3 +509,203 @@ describe('a whole import on workerd (real StoreDO + D1 + R2 behind the S3 client
     );
   });
 });
+
+// ---- review fixes: dead claims, edited drafts, limits, parallel starts, mapped fields -------------------------------------------
+const U = (n: number) => `5a000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`;
+const armFlip = async (S: string) => {
+  await sql(S, 'CREATE TABLE IF NOT EXISTS crash_flag (armed INTEGER)');
+  await sql(S, 'DELETE FROM crash_flag');
+  await sql(S, 'INSERT INTO crash_flag VALUES (1)');
+  await sql(
+    S,
+    `CREATE TRIGGER IF NOT EXISTS crash_flip BEFORE UPDATE ON shopify_import_items
+     WHEN NEW.status = 'created' AND (SELECT armed FROM crash_flag) = 1
+     BEGIN SELECT RAISE(ABORT, 'injected crash'); END`
+  );
+};
+const disarm = (S: string) => sql(S, 'UPDATE crash_flag SET armed = 0');
+
+describe('review fixes on workerd', () => {
+  it('a job that dies twice and is cancelled leaves nothing the next import duplicates', async () => {
+    const S = U(1);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1), flat(2), product(3)] } });
+    const jobId = await start(S);
+    await armFlip(S);
+    for (let i = 0; i < 2; i++)
+      await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
+    await inStore(S, () => cancelJob(S, jobId));
+    await disarm(S);
+    const second = await start(S);
+    await runAll(S, second);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(3); // NOT 4
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'pending'")
+    ).toBe(0);
+    expect(
+      await one(
+        S,
+        'SELECT COUNT(*) n FROM products WHERE id NOT IN (SELECT entity_id FROM shopify_import_items WHERE entity_id IS NOT NULL)'
+      )
+    ).toBe(0);
+    // the files of the dead attempts left with their drafts: only the copies of the live products remain
+    const files = (await e.MEDIA_BUCKET.list({ prefix: `stores/${S}/products/` })).objects.length;
+    expect(files).toBe(await one(S, 'SELECT COUNT(*) n FROM product_images'));
+  });
+
+  it('a draft the merchant changed after the importer wrote it is never deleted: kept, counted, reported', async () => {
+    const S = U(2);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S);
+    await armFlip(S);
+    await expect(inStore(S, () => runImportChunk(S, jobId))).rejects.toThrow(/injected crash/);
+    // the merchant opens the half-finished draft and renames it
+    await sql(S, "UPDATE products SET name = 'My own title', updated_at = updated_at + 5000");
+    await disarm(S);
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(1);
+    expect((await sql<{ name: string }>(S, 'SELECT name FROM products'))[0].name).toBe(
+      'My own title'
+    );
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE status = 'created' AND flags LIKE '%KEPT_CHANGED%'"
+      )
+    ).toBe(1);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_images')).toBeGreaterThan(0); // its images stay with it
+  });
+
+  it('a create that fails after its insert committed leaves no draft that no item owns', async () => {
+    const S = U(3);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const jobId = await start(S);
+    // anything that touches the product row after the insert fails once, like a lost reply
+    await sql(S, 'CREATE TABLE crash_flag (armed INTEGER)');
+    await sql(S, 'INSERT INTO crash_flag VALUES (1)');
+    await sql(
+      S,
+      `CREATE TRIGGER lost_reply BEFORE UPDATE ON products WHEN (SELECT armed FROM crash_flag) = 1
+       BEGIN SELECT RAISE(ABORT, 'lost reply'); END`
+    );
+    await runAll(S, jobId);
+    expect(
+      await one(
+        S,
+        'SELECT COUNT(*) n FROM products WHERE id NOT IN (SELECT entity_id FROM shopify_import_items WHERE entity_id IS NOT NULL)'
+      )
+    ).toBe(0);
+    expect(await one(S, "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'product'")).toBe(
+      1
+    );
+  });
+
+  it('at most 500 products per import, with a clear job message', async () => {
+    const S = U(4);
+    await liveStore(S);
+    const many = Array.from({ length: 520 }, (_, i) => flat(1000 + i, { images: [] }));
+    shop = newShop({
+      pages: { 1: many.slice(0, 250), 2: many.slice(250, 500), 3: many.slice(500) },
+    });
+    const jobId = await start(S);
+    await runAll(S, jobId, 400);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(500);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({
+      status: 'review',
+      errorCode: 'PRODUCT_CAP',
+    });
+  }, 120_000);
+
+  it('parallel starts: exactly one import starts (the one-active rule lives in the store database)', async () => {
+    const S = U(5);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1)] } });
+    const results = await Promise.allSettled(Array.from({ length: 6 }, () => start(S)));
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      results
+        .filter(r => r.status === 'rejected')
+        .every(r => (r as PromiseRejectedResult).reason.code === 'SHOPIFY_IMPORT_BUSY')
+    ).toBe(true);
+    expect(await one(S, 'SELECT COUNT(*) n FROM shopify_import_jobs')).toBe(1);
+  });
+
+  it('the daily limit is a trigger: a fourth job inside 24 hours cannot be inserted by any path', async () => {
+    const S = U(6);
+    await liveStore(S);
+    const ins = (id: string) =>
+      sql(
+        S,
+        `INSERT INTO shopify_import_jobs (id, store_id, status, source_url, source_host, source_shop_id, ownership_confirmed_at) VALUES ('${id}', '${S}', 'done', 'https://x.test', 'x.test', '1', 1)`
+      );
+    await ins('j1');
+    await ins('j2');
+    await ins('j3');
+    await expect(ins('j4')).rejects.toThrow(/SHOPIFY_IMPORT_DAILY_LIMIT/);
+    expect(await one(S, 'SELECT COUNT(*) n FROM shopify_import_jobs')).toBe(3);
+  });
+
+  it('a store that is no longer active stops the run', async () => {
+    const S = U(7);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1), flat(2)] } });
+    const jobId = await start(S);
+    await e.PLATFORM_DB.prepare("UPDATE stores SET status = 'suspended' WHERE id = ?1")
+      .bind(S)
+      .run();
+    await runAll(S, jobId);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products')).toBe(0);
+    expect(await inStore(S, () => getJob(S, jobId))).toMatchObject({
+      status: 'failed',
+      errorCode: 'STORE_NOT_ACTIVE',
+    });
+  });
+
+  it('barcode, tags and weight are written (a clashing or invalid barcode is dropped and flagged); image keys are on the claim', async () => {
+    const S = U(8);
+    await liveStore(S);
+    const withBits = (id: number, barcode: string) =>
+      flat(id, {
+        tags: ['sale', 'new'],
+        variants: [
+          {
+            id: id * 10,
+            option1: 'Default Title',
+            sku: `S-${id}`,
+            price: '10.00',
+            barcode,
+            grams: 500,
+            available: true,
+          },
+        ],
+      });
+    shop = newShop({
+      pages: {
+        1: [
+          withBits(1, '5901234123457'),
+          withBits(2, '5901234123457'),
+          withBits(3, '5901234123457'),
+        ],
+      },
+    });
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    expect(await one(S, "SELECT COUNT(*) n FROM products WHERE barcode = '5901234123457'")).toBe(1);
+    expect(await one(S, 'SELECT COUNT(*) n FROM products WHERE weight = 0.5')).toBe(3);
+    expect(await one(S, 'SELECT COUNT(*) n FROM product_tags')).toBe(6);
+    expect(await one(S, 'SELECT COUNT(*) n FROM tags')).toBe(2);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE kind = 'product' AND flags LIKE '%BARCODE_DROPPED%'"
+      )
+    ).toBe(2);
+    const keysOnClaims = await sql<{ r2_keys: string }>(
+      S,
+      "SELECT r2_keys FROM shopify_import_items WHERE kind = 'product' AND status = 'created'"
+    );
+    expect(keysOnClaims.every(r => (JSON.parse(r.r2_keys) as string[]).length === 2)).toBe(true);
+  });
+});
