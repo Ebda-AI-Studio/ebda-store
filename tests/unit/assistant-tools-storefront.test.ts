@@ -102,7 +102,7 @@ vi.mock('@api/services/pages.service', () => ({ PagesService: { list: m.pages } 
 
 import { ToolForbidden, effectivePolicy } from '@ebda/shared/smart-layer';
 import { checkAdapterContract, type SmartLayerAdapter } from '@ebda/shared/smart-layer';
-import { storeRegistry } from '@api/smart-layer/registry';
+import { loadStoreRegistry, storeRegistry } from '@api/smart-layer/registry';
 import { storefrontTools } from '@api/smart-layer/tools/storefront.tools';
 import { applyOf, ctxOf, previewOf, toolNamed } from './helpers/assistant-tool-harness';
 import { applyThenUndo } from './helpers/undo-roundtrip';
@@ -123,7 +123,8 @@ beforeEach(() => {
 });
 
 describe('registry shape', () => {
-  it('agrees with the capability registry (policy and undo never looser, capabilities live)', () => {
+  it('agrees with the capability registry (policy and undo never looser, capabilities live)', async () => {
+    await loadStoreRegistry();
     const problems = checkAdapterContract({
       registry: () => storeRegistry(),
       tools: () => tools,

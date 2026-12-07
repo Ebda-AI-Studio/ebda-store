@@ -1824,6 +1824,29 @@ export const paymentLimiter = plannedRateLimit('payment', {
   skip: skipForLoadTest,
 });
 
+/**
+ * INSTAPAY-READ-1: the shopper's InstaPay READS (the transfer page and the receipt-reading poll) have their own budget. They
+ * shared `paymentLimiter` (10 / min per IP) with creating, uploading and submitting, so a shopper who opened or refreshed the
+ * page a few times, or whose receipt reading was polled every 2 s, was answered 429 and lost the transfer details. A read
+ * changes nothing and the order id is an unguessable UUID, so this is generous for a person (page loads + a 2 s poll for up
+ * to a minute) and a hard stop for a script. The writes keep `paymentLimiter`.
+ */
+function createInstapayReadLimiter(opts?: { skip?: (req: Request) => boolean; max?: number }) {
+  return plannedRateLimit('instapay-read', {
+    windowMs: 60 * 1000,
+    max: opts?.max ?? 120,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests, please wait a moment.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: opts?.skip ?? skipForLoadTest,
+  });
+}
+export const instapayReadLimiter = createInstapayReadLimiter();
+
 // File upload limiter - more restrictive
 export const uploadLimiter = withoutLimitPlan(
   rateLimit({

@@ -41,7 +41,8 @@ const matrix = (pid: string[]): Array<{ name: string; opts: Opts }> => [
   { name: 'no search', opts: {} },
   { name: 'search shoes', opts: { search: 'shoes' } },
   { name: 'search arabic', opts: { search: 'احذيه' } },
-  { name: 'search no keyword match', opts: { search: 'كوتشي' } },
+  // a word with no keyword hit and no Egyptian synonym (Ruling SEARCH-SYN-1 maps كوتشي to «حذاء رياضي», which this fixture carries)
+  { name: 'search no keyword match', opts: { search: 'بيانو' } },
   { name: 'search + category (merchant order)', opts: { search: 'shoes', category: catSlug } },
   { name: 'category (merchant order)', opts: { category: catSlug } },
   { name: 'search + price', opts: { search: 'shoes', minPrice: 1000, maxPrice: 2500 } },
