@@ -1,6 +1,7 @@
 /** The inputs of assistant-card-shows-every-value.test.ts: which record an id points at, values with a format, either/or fields, and the short list of fields a card may leave out. */
 import { T0, idOf, wordOf, type Fixed } from './assistant-world';
 
+// pq-allow(unused-export): imported by assistant-card-shows-every-value.test.ts
 export const idTarget = { owner: idOf('users', 1) };
 
 /** id field -> [table, name columns that count as "named" (all must be on the card)]. */
@@ -42,6 +43,7 @@ const IDS: Record<string, [string, string[]]> = {
  * The records that do not live in the store or the platform database of this lane (accounts, the platform's own store row, plans, staff), as a Prisma-shaped reader.
  * An account answers for any id, under the same words as the CRM customer with the same row number.
  */
+// pq-allow(unused-export): imported by assistant-card-shows-every-value.test.ts
 export function outsideRecords(storeId: string): unknown {
   const base = { createdAt: new Date(T0), updatedAt: new Date(T0), deletedAt: null };
   const user = (id: string) => {
@@ -176,6 +178,7 @@ const SCENARIOS: Record<string, Scenario[]> = {
   whatsapp_buttons_set: [{ over: { whatsappPhone: '+201012345678' } }],
   wholesale_decide: [{ skip: ['note'] }, { skip: ['groupId'], over: { decision: 'reject' } }],
 };
+// pq-allow(unused-export): imported by assistant-card-shows-every-value.test.ts
 export const scenariosOf = (tool: string): Scenario[] => SCENARIOS[tool] ?? [{}];
 
 type Js = {

@@ -109,14 +109,14 @@ async function fill(run: Run, storeId: string, fixed: Fixed, skip: RegExp): Prom
   return problems;
 }
 
-export const doOf = (storeId: string) => e.STORE_DO.get(e.STORE_DO.idFromName(storeId));
-export const doSql =
+const doOf = (storeId: string) => e.STORE_DO.get(e.STORE_DO.idFromName(storeId));
+const doSql =
   (storeId: string): Run =>
   (sql, ...b) =>
     runInDurableObject(doOf(storeId), (_i, s) =>
       JSON.parse(JSON.stringify(s.storage.sql.exec(sql, ...b).toArray()))
     );
-export const d1Sql: Run = async (sql, ...b) =>
+const d1Sql: Run = async (sql, ...b) =>
   (
     await e.PLATFORM_DB.prepare(sql)
       .bind(...b)
@@ -124,6 +124,7 @@ export const d1Sql: Run = async (sql, ...b) =>
   ).results as Array<Record<string, unknown>>;
 
 /** Seeds both databases; returns the tables that could not be seeded (a tool that needs one fails its own check, so nothing is skipped in silence). */
+// pq-allow(unused-export): imported by assistant-card-shows-every-value.test.ts
 export async function seedWorld(storeId: string, fixed: Fixed): Promise<string[]> {
   setCfBindings(e as unknown as CfBindings);
   await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);

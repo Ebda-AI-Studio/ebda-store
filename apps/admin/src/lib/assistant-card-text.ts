@@ -3,7 +3,7 @@
  * and the test that proves every value a tool writes can be read on its card (apps/api/workers-do/assistant-card-shows-every-value.test.ts).
  * Nothing is cut. A value that carries both languages (`{ ar, en }`) is shown in the screen's language; a list is one item per line.
  */
-export type CardLang = 'ar' | 'en';
+type CardLang = 'ar' | 'en';
 
 export function cardValueText(v: unknown, lang: CardLang = 'en'): string {
   if (v === null || v === undefined || v === '') return '—';

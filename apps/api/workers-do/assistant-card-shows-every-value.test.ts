@@ -18,7 +18,7 @@ vi.mock('../src/services/feature.service', async orig => {
 import { runWithRequestDb } from '@ebda/database';
 import type { PreviewDraft, ToolSpec, TurnCtx } from '@ebda/shared/smart-layer';
 import { changeTools } from '../src/smart-layer/tools/change-tools';
-import { cardValueText, type CardLang } from '../../admin/src/lib/assistant-card-text';
+import { cardValueText } from '../../admin/src/lib/assistant-card-text';
 import { seedWorld } from './assistant-world';
 import {
   ALLOWED,
@@ -29,6 +29,7 @@ import {
   valueFor,
 } from './assistant-card-cases';
 
+type CardLang = 'ar' | 'en';
 const STORE = '11111111-1111-4111-8111-111111111111';
 const ctx = (): TurnCtx =>
   ({
