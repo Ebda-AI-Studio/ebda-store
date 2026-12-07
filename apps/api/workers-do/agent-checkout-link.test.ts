@@ -19,6 +19,17 @@ vi.mock('../src/services/feature.service', async orig => {
   const stub = { isFeatureEnabled: async () => true, getStoreFeatures: async () => ({}) };
   return { ...real, FeatureService: stub, featureService: stub };
 });
+const fault = { reads: false };
+vi.mock('../src/lib/repo-factory', async orig => {
+  const real = await orig<typeof import('../src/lib/repo-factory')>();
+  return {
+    ...real,
+    storeRepo: async (id: string) => {
+      if (fault.reads) throw new Error('database busy');
+      return real.storeRepo(id);
+    },
+  };
+});
 const counters = new Map<string, number>();
 const limiter = { up: true, fail: false };
 vi.mock('../src/services/redis.service', () => ({
@@ -164,6 +175,40 @@ describe('agent checkout link on a real StoreDO', () => {
     await run(() => redeemAgentCheckout(B, r.token, 'sess-price'));
     const cart = await run(() => CartService.view(B, 'sess-price'));
     expect(cart.subtotal).toBe(30000);
+  });
+
+  it('the same product twice is one line; the sum obeys the quantity limit', async () => {
+    const r = await run(() =>
+      mintAgentCheckoutLink(B, [
+        { productId: 'shop-b-p1', quantity: 2 },
+        { productId: 'shop-b-p1', quantity: 3 },
+      ])
+    );
+    if (!r.ok) throw new Error('mint failed');
+    const payload = JSON.parse(Buffer.from(r.token.split('.')[0]!, 'base64url').toString());
+    expect(payload.i).toEqual([{ p: 'shop-b-p1', q: 5 }]);
+    expect(r.preview).toHaveLength(1);
+    const over = await run(() =>
+      mintAgentCheckoutLink(B, [
+        { productId: 'shop-b-p1', quantity: 60 },
+        { productId: 'shop-b-p1', quantity: 60 },
+      ])
+    );
+    expect(over).toEqual({ ok: false, bad: ['quantity'] });
+  });
+
+  it('a database error on open answers an error (retry), never "unavailable" items', async () => {
+    const r = await run(() => mintAgentCheckoutLink(B, [{ productId: 'shop-b-p1', quantity: 1 }]));
+    if (!r.ok) throw new Error('mint failed');
+    fault.reads = true;
+    try {
+      await expect(run(() => redeemAgentCheckout(B, r.token, 'sess-err'))).rejects.toMatchObject({
+        statusCode: 503,
+      });
+    } finally {
+      fault.reads = false;
+    }
+    expect(await qtyIn(B, 'sess-err')).toBe(0);
   });
 
   it('is rate limited per caller', async () => {

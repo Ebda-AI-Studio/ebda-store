@@ -41,7 +41,7 @@ interface LinkPreviewLine {
   inStock: boolean;
 }
 
-/** Calls per caller per hour and per store per hour. Redis down = the account-wide `publicLimiter` is the only backstop. */
+/** Calls per caller per hour and per store per hour. Counter store down or erroring = the call is refused (fail closed, see `takeAgentLinkQuota`). */
 // pq-allow(unused-export): test seam, the workerd test reads the cap
 export const LINK_CALLER_HOURLY_CAP = 20;
 const LINK_STORE_HOURLY_CAP = 300;
@@ -165,7 +165,16 @@ export async function mintAgentCheckoutLink(
     )
   )
     return { ok: false, bad: ['quantity'] };
-  const r = await resolveLines(storeId, items);
+  // The same product (and variant) named twice is ONE line: quantities add up, and the sum obeys the same limit.
+  const merged = new Map<string, LinkRequestLine>();
+  for (const it of items) {
+    const key = `${it.productId}:${it.variantId ?? ''}`;
+    const have = merged.get(key);
+    merged.set(key, have ? { ...have, quantity: have.quantity + it.quantity } : { ...it });
+  }
+  const lines = [...merged.values()];
+  if (lines.some(i => i.quantity > AGENT_LINK_MAX_QTY)) return { ok: false, bad: ['quantity'] };
+  const r = await resolveLines(storeId, lines);
   if (!r.ok) return r;
   return { ok: true, token: signAgentLink({ s: storeId, i: r.lines }), preview: r.preview };
 }
@@ -186,20 +195,29 @@ export async function redeemAgentCheckout(
 ): Promise<AgentRedeemResult> {
   const p = verifyAgentLink(token);
   if (!p || p.s !== storeId) return { redeemed: false, reason: 'invalid' };
-  const r = await resolveLines(
-    storeId,
-    p.i.map(l => ({ productId: l.p, variantId: l.v, quantity: l.q }))
-  ).catch(() => null);
+  // Only "not found" may mean "unavailable". A real error (database busy) answers an error so the shopper can try again.
+  const resolve = async (items: LinkRequestLine[]): Promise<Resolved> => {
+    try {
+      return await resolveLines(storeId, items);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      logger.warn({ err: (err as Error).message }, '[agent-link] open failed, asking to retry');
+      throw new AppError(
+        503,
+        'TEMPORARY_ERROR',
+        'Something went wrong. Please open the link again.'
+      );
+    }
+  };
+  const r = await resolve(p.i.map(l => ({ productId: l.p, variantId: l.v, quantity: l.q })));
   // Lines that fail to resolve now (deleted since): buy what still exists.
   let lines = p.i;
   let unavailable = 0;
-  if (!r || !r.ok) {
+  if (!r.ok) {
     lines = [];
     for (const l of p.i) {
-      const one = await resolveLines(storeId, [
-        { productId: l.p, variantId: l.v, quantity: l.q },
-      ]).catch(() => null);
-      if (one?.ok) lines.push(l);
+      const one = await resolve([{ productId: l.p, variantId: l.v, quantity: l.q }]);
+      if (one.ok) lines.push(l);
       else unavailable += 1;
     }
   }
