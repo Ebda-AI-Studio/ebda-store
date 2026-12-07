@@ -14,7 +14,6 @@ import {
   CONTACT_LIMITS,
   type ContactTopicId,
 } from '@ebda/shared/contact-enquiry';
-import { readFileSync } from 'node:fs';
 import { COPY } from './copy';
 import { chatVisual } from './chat-visual';
 import { HERO_MEDIA, filmHtml, type HeroMedia } from './hero-media';
@@ -36,8 +35,6 @@ import {
   type PageId,
 } from './site';
 
-/** The checked-in work record (scripts/build-record.mjs). */
-const RECORD: unknown = JSON.parse(readFileSync(new URL('./record.json', import.meta.url), 'utf8'));
 const esc = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -231,124 +228,6 @@ const ph = (name: string, alt: string, l: Locale, hero = false, sizes?: string) 
   return `<figure class="ph${hero ? ' ph-hero' : ''}"><img src="/services/${name}-640.webp" srcset="/services/${name}-640.webp 640w, /services/${name}-${w}.webp ${w}w" sizes="${sizes ?? (hero ? '(min-width: 900px) 40vw, 92vw' : '(min-width: 900px) 50vw, 92vw')}" width="${w}" height="${h}" alt="${esc(alt)}"${hero ? ' fetchpriority="high"' : ' loading="lazy" decoding="async"'}><figcaption>${LINE_UI[l].illustrative}</figcaption></figure>`;
 };
 
-/** The /how-we-build page is a real work record: one merged pull request of the public repo, its true timeline drawn to scale. The data is apps/company/src/record.json (built by
- *  scripts/build-record.mjs from GitHub, dated); the page calls no API. Segment widths and tick positions are classes in record.css (generated at build, the CSP forbids inline styles). */
-type RecEvent = {
-  kind: keyof (typeof COPY)['ar']['how']['record']['ev'];
-  at: string;
-  seconds?: number;
-  ref?: string;
-  url: string;
-  warnings?: number;
-  info?: number;
-  critical?: number;
-};
-const REC = RECORD as unknown as {
-  generatedAt: string;
-  pr: {
-    number: number;
-    url: string;
-    additions: number;
-    deletions: number;
-    files: number;
-    commits: number;
-  };
-  events: RecEvent[];
-  phases: { id: string; from: number; to: number }[];
-  totalSeconds: number;
-  numbers: { merged30: { value: number }; testFiles: { value: number } };
-};
-const unit = (l: Locale, n: number, f: readonly [string, string, string, string]) =>
-  l === 'en'
-    ? f[n === 1 ? 0 : 3]
-    : n === 1
-      ? f[0]
-      : n === 2
-        ? f[1]
-        : n >= 3 && n <= 10
-          ? f[2]
-          : f[3];
-const HOUR = ['ساعة', 'ساعتين', 'ساعات', 'ساعة'] as const;
-const MIN = ['دقيقة', 'دقيقتين', 'دقايق', 'دقيقة'] as const;
-const SEC = ['ثانية', 'ثانيتين', 'ثواني', 'ثانية'] as const;
-// pq-allow(unused-export): read by tests/unit/company-site.test.ts
-export function fmtDuration(l: Locale, total: number): string {
-  const s = Math.round(total);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  if (l === 'en') return h ? `${h} h ${m} min` : m >= 10 ? `${m} min` : `${m} min ${r} s`;
-  if (h) return `${h} ${unit(l, h, HOUR)}${m ? ` و${m} ${unit(l, m, MIN)}` : ''}`;
-  return m >= 10 || !r
-    ? `${m} ${unit(l, m, MIN)}`
-    : `${m} ${unit(l, m, MIN)} و${r} ${unit(l, r, SEC)}`;
-}
-const clock = (iso: string) =>
-  new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Africa/Cairo',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(new Date(iso));
-const dayOf = (l: Locale, iso: string) =>
-  new Intl.DateTimeFormat(l === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
-    timeZone: 'Africa/Cairo',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date(iso));
-const elapsed = (iso: string) => {
-  const s = Math.round((new Date(iso).getTime() - new Date(REC.events[0].at).getTime()) / 1000);
-  return `+${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
-};
-const fill = (s: string, v: Record<string, string | number>) =>
-  s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
-
-function record(l: Locale): string {
-  const r = COPY[l].how.record;
-  const L = (s: string) => `<bdi dir="ltr">${esc(s)}</bdi>`;
-  const first = REC.events[0].at;
-  const last = REC.events[REC.events.length - 1].at;
-  const meta = fill(r.meta, {
-    add: REC.pr.additions,
-    del: REC.pr.deletions,
-    files: REC.pr.files,
-    commits: REC.pr.commits,
-  });
-  const segs = REC.phases.map(p => `<span class="seg seg-${p.id}"></span>`).join('');
-  const ticks = REC.events
-    .map((_, i) => `<span class="tk tk-${i + 1} lv${i % 3}">${i + 1}</span>`)
-    .join('');
-  const rows = REC.events
-    .map((e, i) => {
-      const text = fill(r.ev[e.kind], {
-        dur: e.seconds === undefined ? '' : fmtDuration(l, e.seconds),
-        warn: e.warnings ?? 0,
-        info: e.info ?? 0,
-        crit: e.critical ?? 0,
-      });
-      const ref = e.ref ? esc(e.ref) : '↗';
-      return `<tr${e.kind === 'live' ? ' class="is-live"' : ''}><td class="c-n">${i + 1}</td><td class="c-t">${L(clock(e.at))}</td><td class="c-p">${L(elapsed(e.at))}</td><td class="c-w">${esc(text)}</td><td class="c-r"><a href="${esc(e.url)}" rel="noopener">${e.ref ? L(ref) : `<span class="vh">${esc(r.cols.ref)}</span><span aria-hidden="true">↗</span>`}</a></td></tr>`;
-    })
-    .join('');
-  const num = (n: number) => `<b>${L(n.toLocaleString('en-US'))}</b>`;
-  const readout = [
-    fill(esc(r.readout.live), { dur: `<b>${esc(fmtDuration(l, REC.totalSeconds))}</b>` }),
-    fill(esc(r.readout.merged), { n: num(REC.numbers.merged30.value) }),
-    fill(esc(r.readout.tests), { n: num(REC.numbers.testFiles.value) }),
-  ]
-    .map(x => `<span>${x}</span>`)
-    .join(' ');
-  return `<section class="rec" aria-labelledby="rec-h"><p class="rec-label">${esc(r.label)} · ${esc(dayOf(l, first))}</p>
-<h2 id="rec-h">${esc(r.title)}</h2>
-<p class="rec-meta"><a href="${esc(REC.pr.url)}" rel="noopener">${L('PR #' + REC.pr.number)}</a> · ${esc(meta)}</p>
-<div class="axis" role="img" aria-label="${esc(r.axis)}"><div class="axis-bar">${segs}</div><div class="axis-ticks" aria-hidden="true">${ticks}</div><div class="axis-ends" aria-hidden="true"><span>${L(clock(first))}</span><span>${L(clock(last))}</span></div><div class="rec-curtain" aria-hidden="true"></div></div>
-<table class="log"><caption class="vh">${esc(r.title)}</caption><thead><tr><th class="c-n"><span class="vh">#</span></th><th class="c-t">${esc(r.cols.at)}</th><th class="c-p">${esc(r.cols.plus)}</th><th class="c-w">${esc(r.cols.what)}</th><th class="c-r">${esc(r.cols.ref)}</th></tr></thead><tbody>
-<tr class="is-decision"><td class="c-n"></td><td class="c-t" colspan="2">${esc(r.decisionTag)}</td><td class="c-w">${esc(r.decision)}</td><td class="c-r">${esc(r.decisionRef)}</td></tr>${rows}</tbody></table>
-<p class="readout">${readout}</p>
-<p class="rec-foot">${esc(fill(r.source, { date: dayOf(l, REC.generatedAt) }))} ${esc(r.human)}</p></section>`;
-}
-
 /** Home, for a business owner: what we do for you, what it looks like, how to start. No builders' words (home-copy.ts). */
 export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
   const h = HOME[l];
@@ -389,7 +268,7 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
 <p class="chat-go"><a class="btn btn-line" href="${pagePath(l, 'contact')}?topic=chat-support#form">${esc(h.chatCta)}</a><a class="link-arrow" href="${chatPageUrl(l)}">${esc(h.chatLink)}</a></p></div></article></section>
 <section class="steps-home"><div class="wrap"><h2>${esc(h.stepsH)}</h2>
 <ol>${h.steps.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
-<p class="steps-ai">${esc(h.ai)}</p><p class="steps-how"><a href="${pagePath(l, 'how')}">${esc(h.how)}</a></p></div></section>
+<p class="steps-ai">${esc(h.ai)}</p></div></section>
 <section class="contact-home" id="contact"><div class="wrap"><h2>${esc(h.contactH)}</h2><p class="contact-p">${esc(h.contactP)}</p>
 <div class="ways"><div class="way-main"><h3>${esc(h.whatsapp)}</h3><p><a href="${esc(whatsappUrl())}" target="_blank" rel="noopener" dir="ltr">${esc(whatsappDisplay())}</a></p></div>
 <div><h3>${esc(h.write)}</h3><p><a href="${pagePath(l, 'contact')}">${esc(h.writeLink)}</a></p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></div>
@@ -411,31 +290,6 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
     html: shell(l, 'home', h.title, h.desc, ld, main, {
       scripts: ['/hero-tone.js', ...(film ? ['/hero-film.js'] : [])],
       css: ['/home.css'],
-    }),
-  };
-}
-
-/** /how-we-build: the work record, for technical visitors. One small line on the home links here; it is not in the menu. */
-function how(l: Locale): Page {
-  const h = COPY[l].how;
-  const main = `<section class="hero hero-night"><div class="wrap"><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p></div><div class="wrap bleed">${record(l)}</div></section>`;
-  const ld = [
-    orgNode(l),
-    {
-      '@type': 'WebPage',
-      url: absoluteUrl(pagePath(l, 'how')),
-      name: h.h1,
-      inLanguage: l,
-      isPartOf: { '@id': `${SITE_URL}/#website` },
-      publisher: { '@id': ORG },
-    },
-  ];
-  return {
-    path: pagePath(l, 'how'),
-    sitemap: true,
-    html: shell(l, 'how', h.title, h.desc, ld, main, {
-      scripts: ['/hero-tone.js'],
-      css: ['/record.css'],
     }),
   };
 }
@@ -666,13 +520,6 @@ export function notFound(l: Locale): string {
 export function allPages(): Page[] {
   const out: Page[] = [];
   for (const l of ['ar', 'en'] as Locale[])
-    out.push(
-      home(l),
-      servicesIndex(l),
-      ...LINE_IDS.map(i => linePage(l, i)),
-      about(l),
-      contact(l),
-      how(l)
-    );
+    out.push(home(l), servicesIndex(l), ...LINE_IDS.map(i => linePage(l, i)), about(l), contact(l));
   return out;
 }

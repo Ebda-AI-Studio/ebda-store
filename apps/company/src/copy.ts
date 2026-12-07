@@ -17,44 +17,6 @@ export const COPY = {
     },
     langLabel: 'English',
     menu: 'القائمة',
-    how: {
-      title: `إزاي بنبني | ${S}`,
-      desc: `سجل ميزة حقيقية من الريبو العام بتاع ${S}، من أول سطر لحد ما اشتغلت، بتوقيتها.`,
-      h1: 'إزاي بنبني',
-      lead: 'الصفحة دي للي بيحب التفاصيل التقنية: سجل ميزة حقيقية من الريبو العام بتاعنا، بتوقيتها.',
-      record: {
-        label: 'سجل شغل حقيقي',
-        title: 'دخول التاجر بكود على الإيميل',
-        meta: '{add} سطر اتضاف، {del} اتشال، في {files} ملف و{commits} commit',
-        axis: 'الوقت من أول commit لحد ما بقى شغّال، مرسوم بالمقياس',
-        cols: { at: 'الوقت', plus: 'من البداية', what: 'اللي حصل', ref: 'المرجع' },
-        decisionTag: 'قرار بشري',
-        decision:
-          'قرار صاحب الشركة قبل أول سطر: كود على الإيميل مش على واتساب، لأن واتساب بيتحاسب على كل رسالة.',
-        decisionRef: 'قرار 46',
-        ev: {
-          start: 'أول commit على الفرع.',
-          pr: 'اتفتح الـPR وبدأت الاختبارات.',
-          'ci-fail': 'الاختبارات وقعت بعد {dur}.',
-          review:
-            'وكيل مراجعة غير اللي كتب: {warn} تحذيرات و{info} ملاحظات و{crit} حرج. طلب: جلسات تانية ممكن تتأثر، ومسار ممكن يقفل المستخدم، واختبارات مبتفشلش لو الكود اتكسر.',
-          fix: 'رد على المراجعة: اختبارات بتكسر الكود عمدًا عشان تتأكد إنها بتفشل.',
-          'ci-pass': 'الاختبارات عدّت كلها بعد {dur}.',
-          approve: 'موافقة مكتوبة من جلسة تانية غير اللي كتبت، وختم حسب قاعدة صاحب الشركة.',
-          queue: 'اختبار الدمج في الطابور: {dur} وعدّى.',
-          merge: 'اتدمج في main.',
-          live: 'شغّال في الإنتاج بعد {dur} من الدمج.',
-        },
-        readout: {
-          live: 'من أول commit لحد ما بقى شغّال: {dur}.',
-          merged: 'آخر 30 يوم: {n} تغيير اتدمج.',
-          tests: '{n} ملف اختبار آلي في الريبو.',
-        },
-        source:
-          'الأرقام محسوبة بسكريبت من GitHub يوم {date}، والسكريبت والسجل في الريبو العام. الأوقات بتوقيت القاهرة.',
-        human: 'الدفع والحسابات والحذف: إنسان بيقرر.',
-      },
-    },
     about: {
       title: `عن ${S}`,
       desc: `${S}: ستوديو مصري للذكاء الاصطناعي والبرمجيات في القاهرة. مين إحنا، بنعمل إيه، وإزاي تتواصل معانا.`,
@@ -101,45 +63,6 @@ export const COPY = {
     nav: { products: 'Products', services: 'Services', about: 'About', contact: 'Contact us' },
     langLabel: 'العربية',
     menu: 'Menu',
-    how: {
-      title: `How we build | ${SE}`,
-      desc: `The record of one real feature from the public repository of ${SE}, from the first line to live, with its own timestamps.`,
-      h1: 'How we build',
-      lead: 'This page is for people who like technical detail: the record of one real feature from our public repository, with its own timestamps.',
-      record: {
-        label: 'A real work record',
-        title: 'Merchant sign-in with an e-mailed code',
-        meta: '{add} lines added, {del} removed, in {files} files and {commits} commits',
-        axis: 'Time from the first commit to live, drawn to scale',
-        cols: { at: 'Time', plus: 'Elapsed', what: 'What happened', ref: 'Reference' },
-        decisionTag: 'Human decision',
-        decision:
-          "The owner's decision before the first line: an e-mailed code, not a WhatsApp code, because WhatsApp charges for every message.",
-        decisionRef: 'Decision 46',
-        ev: {
-          start: 'First commit on the branch.',
-          pr: 'Pull request opened, tests started.',
-          'ci-fail': 'The tests failed after {dur}.',
-          review:
-            'A review agent, not the one that wrote it: {warn} warnings, {info} notes, {crit} critical. It asked about: side effects on other sessions, a path that could lock a user out, and tests that cannot fail when the code breaks.',
-          fix: 'Reply to the review: tests that break the code on purpose to prove they fail.',
-          'ci-pass': 'Every test passed after {dur}.',
-          approve:
-            "Written approval from a different session than the author, stamped under the owner's standing rule.",
-          queue: 'Merge-queue test run: {dur}, passed.',
-          merge: 'Merged into main.',
-          live: 'Live in production {dur} after the merge.',
-        },
-        readout: {
-          live: 'First commit to live: {dur}.',
-          merged: 'Last 30 days: {n} changes merged.',
-          tests: '{n} automated test files in the repository.',
-        },
-        source:
-          'Numbers computed by a script from GitHub on {date}; the script and the record are in the public repository. Times are Cairo time.',
-        human: 'Payments, accounts and deletion: a person decides.',
-      },
-    },
     about: {
       title: `About ${SE}`,
       desc: `${SE}: an Egyptian AI and software studio in Cairo. Who we are, what we do, and how to reach us.`,

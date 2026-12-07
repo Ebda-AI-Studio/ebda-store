@@ -13,7 +13,7 @@ export const API_URL = brandUrl(BRAND.domains.api);
 export const CONTACT_ENDPOINT = `${API_URL}/api/v1/public/contact/enquiry`;
 
 /** Page ids and their path (Arabic at the root, English under /en). */
-export const PAGES = ['home', 'services', 'marketing', 'about', 'contact', 'how'] as const;
+export const PAGES = ['home', 'services', 'marketing', 'about', 'contact'] as const;
 export type PageId = (typeof PAGES)[number];
 const PATHS: Record<PageId, string> = {
   home: '',
@@ -21,7 +21,6 @@ const PATHS: Record<PageId, string> = {
   marketing: 'services/marketing/',
   about: 'about/',
   contact: 'contact/',
-  how: 'how-we-build/',
 };
 export const pagePath = (locale: Locale, id: PageId) =>
   (locale === 'ar' ? '/' : '/en/') + PATHS[id];
