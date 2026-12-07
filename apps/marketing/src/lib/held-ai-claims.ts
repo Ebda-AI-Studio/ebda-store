@@ -5,6 +5,7 @@
  * To put one back: add its card id to CardId + REGISTRY + THEMES (capability-registry.ts), paste its copy into CAPABILITIES
  * (capabilities.ts), run `npm run llms-full -w @ebda/marketing`, and delete the row here. `proof` says what must be seen first.
  */
+// pq-allow(unused-export): the record is read only by tests/unit/marketing-ai-claims-safe.test.tsx, by design (no page imports it)
 export interface HeldClaim {
   id: string;
   where: string;
@@ -13,6 +14,7 @@ export interface HeldClaim {
   en: { t: string; d: string; plan?: string; note?: string };
 }
 
+// pq-allow(unused-export): the record is read only by tests/unit/marketing-ai-claims-safe.test.tsx, by design (no page imports it)
 export const HELD_AI_CLAIMS: readonly HeldClaim[] = [
   {
     id: 'assistant',
