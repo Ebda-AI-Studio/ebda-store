@@ -87,7 +87,7 @@ describe('agent checkout link on a real StoreDO', () => {
 
   it('mints a link with server prices, ids only in the token, and writes nothing', async () => {
     const r = await run(() => mintAgentCheckoutLink(A, [{ productId: 'shop-a-p1', quantity: 2 }]));
-    expect(r).toMatchObject({ ok: true, subtotal: 20000 });
+    expect(r).toMatchObject({ ok: true, preview: [{ quantity: 2, inStock: true }] });
     if (!r.ok) throw new Error('unreachable');
     const payload = JSON.parse(Buffer.from(r.token.split('.')[0]!, 'base64url').toString());
     expect(Object.keys(payload).sort()).toEqual(['exp', 'i', 's']);

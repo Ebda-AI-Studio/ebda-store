@@ -84,7 +84,7 @@ export const STORE_MCP_TOOL_SKILLS: readonly StoreMcpToolSkill[] = [
     steps: [
       'Give the returned `checkoutUrl` to the shopper. They open it, see the total with delivery, choose cash or InstaPay and confirm.',
       'Never put names, phones or addresses in the arguments. Nothing is reserved and the link works for 6 hours.',
-      'The `subtotal` is indicative: the store sets the real prices and delivery when the shopper opens the link.',
+      'The link shows no price: quote prices from `get_product`; the store sets the real prices and delivery when the shopper opens the link.',
     ],
   },
   {

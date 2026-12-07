@@ -37,8 +37,7 @@ beforeEach(() => {
   mint.mockResolvedValue({
     ok: true,
     token: 'T.S',
-    preview: [{ productId: 'p1', title: 'W', quantity: 2, unitPrice: 5000, inStock: true }],
-    subtotal: 10000,
+    preview: [{ productId: 'p1', title: 'W', quantity: 2, inStock: true }],
   });
 });
 
@@ -46,8 +45,7 @@ describe('create_checkout_link', () => {
   it('works with no key and links to the slug host', async () => {
     const out = JSON.parse((await tool(slugStore)({ items }, anonymous)).content[0]!.text);
     expect(out.checkoutUrl).toMatch(/^https:\/\/shop-a\.[^/]+\/cart\/from-wa\?t=T\.S$/);
-    expect(out.subtotal).toBe(10000);
-    expect(out.currency).toBe('EGP');
+    expect(out).not.toHaveProperty('subtotal');
     expect(mint).toHaveBeenCalledWith('s1', items);
     expect(quota).toHaveBeenCalledWith('s1', '9.9.9.9');
   });

@@ -13,7 +13,6 @@
  */
 import { storeRepo, storeDb } from '../repo-factory';
 import { CartService } from '../../services/cart.service';
-import { retailUnitPrice } from '../cart-pricing';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { redis } from '../../services/redis.service';
 import { AppError } from '../../middleware/error-handler';
@@ -38,8 +37,6 @@ interface LinkPreviewLine {
   title: string;
   title_ar?: string;
   quantity: number;
-  /** integer piasters, the retail shelf price: indicative, the real total is computed at checkout */
-  unitPrice: number;
   /** false when the shelf shows less stock than asked: nothing is reserved either way */
   inStock: boolean;
 }
@@ -102,7 +99,6 @@ async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<
       id: true,
       name: true,
       nameAr: true,
-      price: true,
       inventory: true,
       trackInventory: true,
       allowBackorder: true,
@@ -117,7 +113,6 @@ async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<
           id: true,
           productId: true,
           title: true,
-          price: true,
           inventory: true,
           allowBackorder: true,
         },
@@ -147,7 +142,6 @@ async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<
       title: v?.title ? `${p.name} - ${v.title}` : p.name,
       ...(p.nameAr ? { title_ar: p.nameAr } : {}),
       quantity: it.quantity,
-      unitPrice: retailUnitPrice({ variant: v ?? null, product: p }),
       inStock: !p.trackInventory || backorder || stock >= it.quantity,
     });
   }
@@ -155,7 +149,7 @@ async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<
 }
 
 type MintResult =
-  | { ok: true; token: string; preview: LinkPreviewLine[]; subtotal: number }
+  | { ok: true; token: string; preview: LinkPreviewLine[] }
   | { ok: false; bad: string[] };
 
 /** Validate the lines for this store and sign the link token. Writes nothing. */
@@ -173,13 +167,7 @@ export async function mintAgentCheckoutLink(
     return { ok: false, bad: ['quantity'] };
   const r = await resolveLines(storeId, items);
   if (!r.ok) return r;
-  const subtotal = r.preview.reduce((n, l) => n + l.unitPrice * l.quantity, 0);
-  return {
-    ok: true,
-    token: signAgentLink({ s: storeId, i: r.lines }),
-    preview: r.preview,
-    subtotal,
-  };
+  return { ok: true, token: signAgentLink({ s: storeId, i: r.lines }), preview: r.preview };
 }
 
 type AgentRedeemResult =

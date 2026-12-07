@@ -14,7 +14,7 @@ Four lines: **must work** a shopper's AI assistant, with no store key, names pro
 ## Defaults taken (Ahmad can change)
 
 - Link life 6 hours. Personalisation notes are NOT carried (they are personal text); the shopper adds them in the cart.
-- The tool's `subtotal` is the retail shelf price, labelled indicative; delivery and the real total appear at checkout.
+- The tool returns NO price or subtotal (the price-read guard keeps price reads to the resolver; the agent quotes from `get_product`); delivery and the real total appear at checkout.
 - The link is not single-use (opening twice is harmless and idempotent).
 - The tool is in `MCP_READ_TOOLS` (it writes nothing).
 

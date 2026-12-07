@@ -221,9 +221,7 @@ export function registerCartTools(server: McpServer, store: McpStore): void {
         checkoutUrl: `${base}/cart/from-wa?t=${encodeURIComponent(r.token)}`,
         expiresInMinutes: 360,
         items: r.preview,
-        subtotal: r.subtotal,
-        currency: store.currency,
-        note: 'Give this link to the shopper. The subtotal is indicative: the store adds delivery and checks stock and price when the shopper opens it. The shopper must confirm the order.',
+        note: 'Give this link to the shopper. The store sets prices and adds delivery, and checks stock, when the shopper opens it. The shopper must confirm the order.',
       });
     }
   );
