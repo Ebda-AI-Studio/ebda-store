@@ -83,9 +83,17 @@ export async function takeAgentLinkQuota(storeId: string, ip: string | undefined
   }
 }
 
+/** Why a line was refused, with what the assistant needs to repair it: the product's own variants when one must be chosen. */
+interface RefusedLine {
+  productId: string;
+  reason: 'not_sold_here' | 'needs_variant' | 'unknown_variant';
+  title?: string;
+  variants?: Array<{ id: string; title: string }>;
+}
+
 type Resolved =
   | { ok: true; lines: AgentLinkLine[]; preview: LinkPreviewLine[] }
-  | { ok: false; bad: string[] };
+  | { ok: false; bad: RefusedLine[] };
 
 /** Resolve requested lines against THIS store only. A line that is not sold here (unknown, deleted, inactive, wholesale-only, a
  *  variant of another product) is reported, never skipped silently. */
@@ -122,7 +130,7 @@ async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<
     products.filter(p => p.audience !== 'wholesale_only').map(p => [p.id, p] as const)
   );
   const vById = new Map(variants.map(v => [v.id, v] as const));
-  const bad: string[] = [];
+  const bad: RefusedLine[] = [];
   const lines: AgentLinkLine[] = [];
   const preview: LinkPreviewLine[] = [];
   for (const it of items) {
@@ -130,7 +138,15 @@ async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<
     const v = it.variantId ? vById.get(it.variantId) : undefined;
     const needsVariant = p && p._count.variants > 0;
     if (!p || (it.variantId && (!v || v.productId !== p.id)) || (needsVariant && !it.variantId)) {
-      bad.push(it.productId);
+      bad.push(
+        p
+          ? {
+              productId: p.id,
+              reason: it.variantId ? 'unknown_variant' : 'needs_variant',
+              title: p.name,
+            }
+          : { productId: it.productId, reason: 'not_sold_here' }
+      );
       continue;
     }
     const stock = v ? v.inventory : p.inventory;
@@ -150,7 +166,23 @@ async function resolveLines(storeId: string, items: LinkRequestLine[]): Promise<
 
 type MintResult =
   | { ok: true; token: string; preview: LinkPreviewLine[] }
-  | { ok: false; bad: string[] };
+  | { ok: false; bad: RefusedLine[]; invalid?: 'items' | 'quantity' };
+
+/** The refusal in words: only the message of a tool error reaches the assistant, so it names each item and its variants. */
+export function refusalText(r: { bad: RefusedLine[]; invalid?: 'items' | 'quantity' }): string {
+  if (r.invalid === 'items') return `Send 1 to ${AGENT_LINK_MAX_LINES} items.`;
+  if (r.invalid === 'quantity')
+    return `Each item needs a whole quantity from 1 to ${AGENT_LINK_MAX_QTY} (the same item named twice is added up).`;
+  return r.bad
+    .map(b => {
+      if (b.reason === 'not_sold_here')
+        return `Product ${b.productId} is not sold by this store. Use search_products for the ids.`;
+      const list = (b.variants ?? []).map(v => `${v.title} = ${v.id}`).join('; ');
+      const why = b.reason === 'needs_variant' ? 'needs a variantId' : 'does not have that variant';
+      return `Product ${b.productId} (${b.title}) ${why}. ${list ? `Choose one: ${list}.` : 'It has no variant on sale now.'}`;
+    })
+    .join(' ');
+}
 
 /** Validate the lines for this store and sign the link token. Writes nothing. */
 export async function mintAgentCheckoutLink(
@@ -158,13 +190,13 @@ export async function mintAgentCheckoutLink(
   items: LinkRequestLine[]
 ): Promise<MintResult> {
   if (items.length === 0 || items.length > AGENT_LINK_MAX_LINES)
-    return { ok: false, bad: ['items'] };
+    return { ok: false, bad: [], invalid: 'items' };
   if (
     items.some(
       i => !Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > AGENT_LINK_MAX_QTY
     )
   )
-    return { ok: false, bad: ['quantity'] };
+    return { ok: false, bad: [], invalid: 'quantity' };
   // The same product (and variant) named twice is ONE line: quantities add up, and the sum obeys the same limit.
   const merged = new Map<string, LinkRequestLine>();
   for (const it of items) {
@@ -173,9 +205,30 @@ export async function mintAgentCheckoutLink(
     merged.set(key, have ? { ...have, quantity: have.quantity + it.quantity } : { ...it });
   }
   const lines = [...merged.values()];
-  if (lines.some(i => i.quantity > AGENT_LINK_MAX_QTY)) return { ok: false, bad: ['quantity'] };
+  if (lines.some(i => i.quantity > AGENT_LINK_MAX_QTY))
+    return { ok: false, bad: [], invalid: 'quantity' };
   const r = await resolveLines(storeId, lines);
-  if (!r.ok) return r;
+  if (!r.ok) {
+    const choose = r.bad.filter(b => b.reason !== 'not_sold_here').map(b => b.productId);
+    const options = choose.length
+      ? await (
+          await storeDb(storeId)
+        ).productVariant.findMany({
+          where: { productId: { in: choose }, isActive: true },
+          select: { id: true, productId: true, title: true },
+          take: 100,
+        })
+      : [];
+    return {
+      ok: false,
+      bad: r.bad.map(b => {
+        const variants = options.filter(v => v.productId === b.productId);
+        return variants.length
+          ? { ...b, variants: variants.map(v => ({ id: v.id, title: v.title })) }
+          : b;
+      }),
+    };
+  }
   return { ok: true, token: signAgentLink({ s: storeId, i: r.lines }), preview: r.preview };
 }
 

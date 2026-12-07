@@ -46,6 +46,11 @@ describe('store MCP skills == real tool registry', () => {
     }
   });
 
+  it('the place-order skill asks for the city, which prices delivery', () => {
+    const place = renderStoreMcpSkills(ctx).find(s => s.name === 'place-order')!;
+    expect(place.body).toMatch(/city/);
+  });
+
   it('rendered skills = one per tool + the workflow skill, names unique', () => {
     const skills = renderStoreMcpSkills(ctx);
     const names = skills.map(s => s.name);
