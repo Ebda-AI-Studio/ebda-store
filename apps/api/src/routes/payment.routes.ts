@@ -449,12 +449,12 @@ router.post(
       }
 
       // A cancelled or refunded order is closed: no invoice, link or COD row may be minted for it (a later capture on one
-      // is still recorded and alerted in payments.ts, so no money fact is lost). Answered like a missing order, a code the
-      // checkout already maps.
+      // is still recorded and alerted in payments.ts, so no money fact is lost). The code InstaPay already answers for the
+      // same state; the checkout tells the shopper to place a new order.
       if (order.status === 'cancelled' || order.status === 'refunded') {
-        res.status(404).json({
+        res.status(409).json({
           success: false,
-          error: { code: 'NOT_FOUND', message: 'Order not found' },
+          error: { code: 'ORDER_NOT_PAYABLE', message: 'This order can no longer be paid' },
         });
         return;
       }

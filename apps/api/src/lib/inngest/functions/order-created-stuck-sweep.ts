@@ -373,8 +373,8 @@ async function repairMissingJournals(
         body:
           `${applyFailed.length} order(s) had their sale posted by the repair, but the cash the courier collected ` +
           `(first error: ${applyFailed[0]?.error ?? 'unknown'}) is still parked on the courier clearing account (2170) ` +
-          `and not on COD cash (1020). The sale is correct; the parked-courier-receipts job tries again, and this ` +
-          `alert stays until it succeeds.`,
+          `and not on COD cash (1020). The sale is correct; the nightly parked-courier-receipts job tries again. ` +
+          `This alert is sent once per order.`,
         context: { storeId, orders: applyFailed.slice(0, 20).map(o => o.orderNumber) },
       }).catch(() => undefined);
     }
