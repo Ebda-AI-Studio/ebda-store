@@ -4,7 +4,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { PagesService, canDeletePage } from '../services/pages.service';
-import { auditLog } from '../middleware/security';
+import { auditLog, publicLimiter } from '../middleware/security';
 import { revalidateStorefront } from '../lib/revalidate-storefront';
 import logger from '../lib/logger';
 import { tenantContext } from '../middleware/tenant-context';
@@ -200,14 +200,18 @@ router.delete(
 // ==========================================
 
 // GET /public/:storeId/pages - the store's published custom pages (slug + titles + updatedAt), for the sitemap.
-router.get('/public/:storeId/pages', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const pages = await PagesService.listPublicCustom(req.params.storeId);
-    res.json({ success: true, data: { pages } });
-  } catch (error) {
-    next(error);
+router.get(
+  '/public/:storeId/pages',
+  publicLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const pages = await PagesService.listPublicCustom(req.params.storeId);
+      res.json({ success: true, data: { pages } });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 // GET /public/:storeId/pages/:slug - storefront public read.
 //

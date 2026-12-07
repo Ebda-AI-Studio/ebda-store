@@ -28,7 +28,10 @@ vi.mock('../../middleware/store-access', () => ({
 vi.mock('../../middleware/tenant-context', () => ({
   tenantContext: (_q: express.Request, _r: express.Response, n: express.NextFunction) => n(),
 }));
-vi.mock('../../middleware/security', () => ({ auditLog: (...a: unknown[]) => audit(...a) }));
+vi.mock('../../middleware/security', () => ({
+  auditLog: (...a: unknown[]) => audit(...a),
+  publicLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+}));
 vi.mock('../../lib/revalidate-storefront', () => ({
   revalidateStorefront: (...a: unknown[]) => purge(...a),
 }));
