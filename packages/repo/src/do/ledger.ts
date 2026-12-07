@@ -622,6 +622,9 @@ export function repairMissingSaleJournals(
     try {
       const r = postOrderSaleJournal(db, { storeId: a.storeId, orderId, now: a.now });
       if (r.posted && r.entries > 0) repaired.push({ orderId, orderNumber, entries: r.entries });
+      // the sale posted but the parked courier receipt could not be applied: reported, not swallowed
+      if (r.codReceiptApplyError)
+        failed.push({ orderId, orderNumber, error: `COD_RECEIPT_APPLY:${r.codReceiptApplyError}` });
     } catch (err) {
       failed.push({
         orderId,
