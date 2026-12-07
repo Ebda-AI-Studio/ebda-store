@@ -27,6 +27,8 @@ const SKIP_FILE = [
   /\.test\./,
   /\.spec\./,
   /\.generated\./,
+  // the generated assistant registry module (it was registry.generated.json, skipped above): its text is the capability titles, which this test scans at their source
+  /^assistant-registry\.mjs$/,
   /\.snap$/,
   /package(-lock)?\.json$/,
   /tsconfig/,

@@ -28,7 +28,7 @@ vi.mock('@api/lib/search/embedding-provider', () => ({ getEmbeddingProvider: () 
 
 import { changeTools } from '@api/smart-layer/tools/change-tools';
 import { readTools } from '@api/smart-layer/tools/read.tools';
-import { storeRegistry } from '@api/smart-layer/registry';
+import { loadStoreRegistry, storeRegistry } from '@api/smart-layer/registry';
 import { DEEP_LINK_ONLY, OWNED_ELSEWHERE } from '@api/smart-layer/deep-link-only';
 import { expectNoStale } from '../helpers/ratchet';
 
@@ -58,6 +58,7 @@ const asViolations = (ids: string[]): Violation[] =>
 const readBaseline = (): string[] =>
   (JSON.parse(readFileSync(join(ROOT, BASELINE_PATH), 'utf8')) as { ids: string[] }).ids;
 
+await loadStoreRegistry();
 const registry = storeRegistry();
 const tools = [
   ...readTools({

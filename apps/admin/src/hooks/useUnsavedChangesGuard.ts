@@ -165,6 +165,9 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
       if (sentinelActive) {
         pendingPop = setTimeout(() => {
           pendingPop = null;
+          // No window any more (a test environment torn down inside the 300 ms): nothing left to pop. The timer itself must
+          // survive the unmount, so it is guarded here rather than cleared in the cleanup.
+          if (typeof window === 'undefined') return;
           if (window.location.href === armedHref && isSentinel(window.history.state)) {
             window.history.back();
           } else if (window.location.href !== armedHref && window.history.length > lengthAfterArm) {
