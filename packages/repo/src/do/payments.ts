@@ -31,7 +31,7 @@ import {
   selectOpenExecutedClaims,
 } from '../../../shared/src/refunds/refund-settlement';
 import { cancelOrder, refundOrder } from './refund';
-import { issueCodReceiptTolerant, deferredReceiptMethod } from './fiscal';
+import { issueCodReceiptTolerant, issueRefundDocument, deferredReceiptMethod } from './fiscal';
 import { assertRefundable, queueMoneyAlert, refundableBalance } from './refundable';
 import { approveSubmittedReceipts, ensureReceiptSchema } from './instapay-receipts';
 import { MoneyError, type SyncSql } from './sync-sql';
@@ -862,6 +862,8 @@ export interface ApplyResult {
   alerts: Alert[];
   /** for the Worker, after the commit: 'order_paid' (fan-out), 'payment_failed' */
   postCommit: Array<'order_paid' | 'payment_failed' | 'order_reversed'>;
+  /** a partial refund made outside this system was booked on the order: the Worker sends its refund event (the books entry) */
+  partialRefund?: { refundId: string; amount: number };
 }
 
 const foldStatus = (s: ConfirmedTransaction['status']): WebhookPaymentStatus =>
@@ -1502,6 +1504,7 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     });
   }
   const orderAlreadyReversed = o.status === 'refunded';
+  let partialRefund: ApplyResult['partialRefund'];
   if (completed && !orderAlreadyReversed && s.isFullRefund) {
     // The gateway SAYS the money went back: that is an external fact, recorded and never rejected (CF-PAY-1). An order
     // state the machine would not leave for `refunded` does not stop the payment bookkeeping; it raises an alert.
@@ -1522,15 +1525,40 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     s.settledTotal - p.refunded_amount > 0
   ) {
     // a partial out-of-band refund: booked once for exactly the accounted amount, keyed on the provider's refund id
+    const amount = s.settledTotal - p.refunded_amount;
     try {
       refundOrder(db, {
         storeId: input.storeId,
         orderId: o.id,
-        amount: s.settledTotal - p.refunded_amount,
+        amount,
         refundKey: r.refundId,
         external: true,
         now,
       });
+      partialRefund = { refundId: r.refundId, amount };
+      // Its refund document commits here (a replayed webhook never reaches the fan-out again), under the key the refund event
+      // uses. In its own savepoint: a document problem is alerted and never undoes the recorded refund.
+      const noDocument = (error: string) =>
+        alerts.push({
+          kind: 'refund_document_not_issued',
+          paymentId: p.id,
+          orderId: p.order_id,
+          body: `Order ${o.order_number}: refund ${r.refundId} (${amount} piastres) is recorded, but its refund document could not be issued (${error}). Issue it by hand.`,
+        });
+      try {
+        db.transactionSync(() =>
+          issueRefundDocument(db, {
+            storeId: input.storeId,
+            orderId: o.id,
+            refundRef: `refund:${r.refundId}`,
+            amount,
+            now,
+            onRefundWithoutDocument: x => noDocument(x.error),
+          })
+        );
+      } catch (e) {
+        noDocument(e instanceof Error ? e.message : String(e));
+      }
     } catch (e) {
       if (!(e instanceof MoneyError)) throw e;
       alerts.push({
@@ -1601,7 +1629,8 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       orderId: p.order_id,
       body: `Order ${o.order_number}: refund ${r.refundId} (${r.amount ?? '?'} piastres) was NOT added: this payment predates the per-refund ledger. Check the provider dashboard.`,
     });
-  return finish('applied', `refund:${r.status}`);
+  const result = finish('applied', `refund:${r.status}`);
+  return partialRefund ? { ...result, partialRefund } : result;
 }
 
 // ---- InstaPay (manual transfer) -------------------------------------------------------------------------------------

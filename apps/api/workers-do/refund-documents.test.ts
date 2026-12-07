@@ -527,3 +527,77 @@ describe('a card refund in flight while every line is returned', () => {
     }
   });
 });
+
+describe('a refund that comes from the provider', () => {
+  it('a partial refund made in the provider dashboard: receipt in the webhook section, its books event is handed to the API, replay adds nothing', async () => {
+    const f = await seed({ provider: 'paymob' });
+    const webhook = () =>
+      f.op('paymentWebhook', {
+        input: {
+          provider: 'paymob',
+          eventId: 'ev-1',
+          providerRef: 'tx1',
+          kind: 'refund',
+          status: 'completed',
+          amount: 4000,
+          refund: { refundId: 'dash_1', status: 'completed', amount: 4000 },
+          rawPayload: {},
+        },
+        confirmed: { kind: 'refund', status: 'SUCCESS' },
+      });
+    const first = await webhook();
+    expect(first.partialRefund).toEqual({ refundId: 'dash_1', amount: 4000 });
+    expect((await f.docs()).map(d => [d.ref, d.total])).toEqual([['refund:dash_1', 4000]]);
+    expect((await webhook()).partialRefund).toBeUndefined();
+    await f.amountEvent('dash_1', 4000); // what recordRefundOutsideReturn sends
+    const r = await f.finishReturn(['a', 'b'], 'cash');
+    await f.returnEvent(r);
+    expect((await f.docs()).map(d => d.total)).toEqual([4000, 12000]);
+    expect(await f.refunded()).toBe(16000);
+    expect(await f.cash()).toBe(2000);
+    await f.balanced();
+  });
+
+  for (const booked of [0, 2000])
+    it(`every line returned to the card (${booked} already booked by hand): the return and its receipt state what the card got`, async () => {
+      const f = await seed({ provider: 'paymob' });
+      if (booked) {
+        await f.op('refundBook', { orderId: f.oid, amount: booked, refundKey: 'hand_1' });
+        await f.amountEvent('hand_1', booked);
+      }
+      const { returnId } = await f.op('returnCreate', {
+        orderId: f.oid,
+        customerId: 'cust',
+        type: 'return',
+        reason: 'x',
+        items: (await f.q('SELECT id, product_id AS p FROM order_items')).map(i => ({
+          orderItemId: i.id,
+          productId: i.p,
+          productName: i.p,
+          quantity: 1,
+        })),
+      });
+      for (const status of ['approved', 'received'])
+        await f.op('returnStatus', { returnId, status, userId: 'u1' });
+      const args = { returnId, refundMethod: 'original_payment' };
+      await f.op('returnClaim', args);
+      const claim = await f.op('refundBegin', {
+        paymentId: 'pay1',
+        refundKey: `return:${returnId}`,
+        itemLevel: false,
+      });
+      expect([claim.amount, claim.flipsOrder]).toEqual([SALE - booked, booked === 0]);
+      await f.op('refundComplete', { claimId: claim.claimId, refundId: 're_full' });
+      const done = await f.op('returnFinish', {
+        ...args,
+        userId: 'u1',
+        gatewayRanFullEffects: claim.flipsOrder,
+      });
+      expect(done.refundAmount).toBe(SALE - booked);
+      await f.wholeEvent();
+      await f.wholeEvent();
+      expect((await f.docs()).map(d => d.total)).toEqual(booked ? [booked, SALE - booked] : [SALE]);
+      expect(await f.cash()).toBe(0);
+      await f.balanced();
+    });
+});

@@ -470,7 +470,7 @@ export function planCodReceiptApplication(
   const a2170 = acc('2170');
   if (!a1020 || !a2170) return null;
   const pay = db.all(
-    "SELECT provider FROM payments WHERE order_id = ? AND status IN ('completed', 'partially_refunded', 'refunded') ORDER BY created_at LIMIT 1",
+    "SELECT provider FROM payments WHERE order_id = ? AND status = 'completed' ORDER BY created_at LIMIT 1",
     [orderId]
   )[0];
   if (PROVIDER_TO_CASH_CODE[(pay?.provider as string | undefined) ?? 'cod'] !== '1020') return null;
