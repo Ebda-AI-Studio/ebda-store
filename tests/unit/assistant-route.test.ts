@@ -582,8 +582,9 @@ describe('the failure sentence follows the question, not the admin UI language (
     failing();
     const res = await turn(A, { text: 'ازاي أضيف منتج جديد؟', locale: 'en' });
     expect(res.status).toBe(200);
-    // an empty model reply is a plain Arabic sentence (with the guide link when one was found), never the old empty-answer text and never English
-    expect(said(res)).toContain('مقدرتش');
+    // an empty model reply to a how-to is the guide's own steps in Arabic, never the old empty-answer text and never English
+    expect(said(res)).toContain('دي الخطوات');
+    expect(said(res)).toMatch(/^1\. /m);
     expect(said(res)).not.toMatch(/[A-Za-z]{4,}/);
   });
 

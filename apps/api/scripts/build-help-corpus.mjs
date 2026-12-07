@@ -57,12 +57,23 @@ export async function buildAssets() {
     ({ uiLabels: _derived, ...cap }) => cap
   );
 
+  // chunkHelp cuts a paragraph over 800 characters at the character, in the middle of a word, and a list of steps is one paragraph: the coupon guide
+  // reached the model with half a step. A long paragraph is handed over line by line, so a cut falls between two steps.
+  const wholeLines = d => ({
+    ...d,
+    body: d.body
+      .split(/\n{2,}/)
+      .map(p => (p.length > 800 ? p.replace(/\n/g, '\n\n') : p))
+      .join('\n\n'),
+  });
   const docs = [];
   for (const lang of ['ar', 'en']) {
     const base = join(ROOT, 'apps/help/content', lang);
     if (!existsSync(base)) continue;
-    for (const f of walk(base))
-      docs.push(helpDoc(relative(base, f).replace(/\.mdx$/, ''), lang, readFileSync(f, 'utf8')));
+    for (const f of walk(base)) {
+      const slug = relative(base, f).replace(/\.mdx$/, '');
+      docs.push(wholeLines(helpDoc(slug, lang, readFileSync(f, 'utf8'))));
+    }
   }
   const corpus = {
     hash: await corpusHash(docs),
