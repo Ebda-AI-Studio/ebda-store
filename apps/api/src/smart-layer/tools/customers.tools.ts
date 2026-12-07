@@ -238,7 +238,11 @@ const groupTool = (creating: boolean) =>
           : moves.size || 1,
         ...(moves.size > 0 ? { items: { shown: moveRows.length, written: moves.size } } : {}),
         ...(changesPrice ? { changesPrice: true, touchesCheckout: true } : {}),
-        restore: { group: pick(s.group, keys), customers: s.customers },
+        // ids only: the undo needs no name, so none is kept for it
+        restore: {
+          group: pick(s.group, keys),
+          customers: s.customers.map(c => ({ id: c.id, groupId: c.groupId })),
+        },
       };
     },
     run: async (ctx, a) => {

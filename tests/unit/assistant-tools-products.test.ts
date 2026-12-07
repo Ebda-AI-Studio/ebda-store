@@ -47,6 +47,14 @@ vi.mock('@api/services/product.service', () => ({
 vi.mock('@api/services/variant.service', () => ({
   VariantService: { getProductVariants: m.getProductVariants, updateVariant: m.updateVariant },
 }));
+// the product reader of the card: the real one returns the product WITH its options, here the two mocks above hold one half each
+vi.mock('@api/smart-layer/product-lookup', () => ({
+  productById: async (s: string, id: string) => {
+    const p = (await m.getById(s, id)) as Record<string, unknown>;
+    const own = p.variants as unknown[] | undefined;
+    return own?.length ? p : { ...p, variants: (await m.getProductVariants(s, id)).variants };
+  },
+}));
 vi.mock('@api/services/product-faq.service', () => ({
   listProductFaqs: m.listFaqs,
   createProductFaq: m.createFaq,
@@ -153,7 +161,9 @@ beforeEach(() => {
   m.getProductVariants.mockResolvedValue({
     product: { id: 'p1' },
     options: [],
-    variants: [{ id: 'v1', sku: 'V1', price: 20000, compareAtPrice: null, isActive: true }],
+    variants: [
+      { id: 'v1', title: 'Size 7', sku: 'V1', price: 20000, compareAtPrice: null, isActive: true },
+    ],
   });
   m.updateVariant.mockResolvedValue({ id: 'v1' });
   m.listFaqs.mockResolvedValue([]);
@@ -956,7 +966,7 @@ describe('undo round trips through the engine', () => {
   );
   it('a variant whose isActive column is missing still undoes with a boolean', async () => {
     m.getProductVariants.mockResolvedValue({
-      variants: [{ id: 'v1', sku: 'V1', price: 20000, compareAtPrice: null }],
+      variants: [{ id: 'v1', title: 'Size 7', sku: 'V1', price: 20000, compareAtPrice: null }],
     });
     const t = tool('variant_update');
     const a = parse('variant_update', { productId: 'p1', variantId: 'v1', isActive: false });

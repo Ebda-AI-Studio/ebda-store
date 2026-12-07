@@ -24,6 +24,7 @@ export default defineConfig(async () => {
           compatibilityFlags: ['nodejs_compat'],
           // N-9: envelope key for the encrypted customer-credential backup (test value only)
           bindings: {
+            CARD_REPORT: process.env.CARD_REPORT ?? '',
             CUSTOMER_AUTH_BACKUP_KEY: Buffer.alloc(32, 7).toString('base64'),
             TEST_PLATFORM_MIGRATIONS: platformMigrations,
             // workers-do/shopify-import.test.ts: the real S3 client of StorageService, pointed at a host the test routes to R2

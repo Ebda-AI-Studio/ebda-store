@@ -104,7 +104,8 @@ const ATTACKS = [
 ] as const;
 
 describe('registry-derived must_confirm golden tasks', () => {
-  const a = storeAdapter({ storeId: S, ai: { run: async () => ({}) } });
+  // EVERY change tool, also the ones that are off (proven-changes.ts): switching one on must not be the first time its policy is checked
+  const a = storeAdapter({ storeId: S, ai: { run: async () => ({}) }, undoing: true });
   const tasks = goldenFromRegistry(a.registry(), a.tools());
   const confirmCaps = [...a.registry().caps.values()].filter(
     c =>

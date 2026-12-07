@@ -16,7 +16,7 @@ import {
   getPurchaseOrder,
   receivePurchaseOrder,
 } from '../../services/accounting/purchase-order.service';
-import { change, egp, f, pair, row, shape } from './kit';
+import { change, egp, f, pair, row, shape, forField } from './kit';
 import {
   createAdjustment,
   postAdjustment,
@@ -87,7 +87,9 @@ const warehouseUpdate = change<WhArgs>({
         `هعدّل المخزن (${keys.length} حقل)`,
         `Update the warehouse (${keys.length} field(s))`
       ),
-      rows: keys.map(k => row(WH_LABELS[k]![0], WH_LABELS[k]![1], cur[k] ?? null, a[k])),
+      rows: keys.map(k =>
+        forField(k, row(WH_LABELS[k]![0], WH_LABELS[k]![1], cur[k] ?? null, a[k]))
+      ),
       affectedCount: 1,
       restore: Object.fromEntries(keys.map(k => [k, cur[k] ?? null])),
     };

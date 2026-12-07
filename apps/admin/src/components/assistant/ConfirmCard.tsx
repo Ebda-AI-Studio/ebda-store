@@ -82,7 +82,7 @@ export function ConfirmCard({
             ? 'expired'
             : code === 'APPROVAL_USED' || code === 'APPROVAL_MISMATCH' || code === 'NOT_PENDING'
               ? 'used'
-              : code === 'ASSISTANT_OFF' || code === 'ASSISTANT_MODE'
+              : ['ASSISTANT_OFF', 'ASSISTANT_MODE', 'ASSISTANT_CHANGE_OFF'].includes(code ?? '')
                 ? 'killed'
                 : 'error',
     });

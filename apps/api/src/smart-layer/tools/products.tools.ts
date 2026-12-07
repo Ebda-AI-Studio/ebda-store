@@ -20,7 +20,7 @@ import {
 import { createProductSchemaChecked, updateProductSchema } from '../../routes/product.routes';
 import { applyDiscount } from '@ebda/shared';
 import { moneyText } from '../money';
-import { change, egp, f, pair, row, shape, type Described } from './kit';
+import { change, egp, f, pair, row, shape, type Described, forProduct, forField } from './kit';
 import { poundsToPiasters } from '../money';
 
 type Obj = Record<string, unknown>;
@@ -336,11 +336,14 @@ const updateFields = change<UpdateArgs>({
       restore.nameAr = before.nameAr ?? null;
     }
     const rows: PreviewRow[] = normKeys.map(k =>
-      row(
-        EDIT[k]!.label[0],
-        EDIT[k]!.label[1],
-        showMoney(k, before[EDIT[k]!.col]),
-        showMoney(k, norm[k])
+      forField(
+        k,
+        row(
+          EDIT[k]!.label[0],
+          EDIT[k]!.label[1],
+          showMoney(k, before[EDIT[k]!.col]),
+          showMoney(k, norm[k])
+        )
       )
     );
     const nm = String(before.name ?? '');
@@ -542,15 +545,18 @@ const setCategories = change<CatArgs>({
     const names = new Map<string, string>(named.map(c => [c.id, c.name]));
     const byId = new Map((state as CatState).products.map(p => [p.id, p]));
     for (const p of byId.values()) for (const c of p.cats) names.set(c.id, c.name);
-    const label = (ids: string[]) => ids.map(id => names.get(id) ?? id).join('، ');
+    const label = (ids: string[]) => ids.map(id => names.get(id) ?? id);
     const rows = items.map(i => {
       const p = byId.get(i.productId)!;
       const before = p.cats.map(c => c.id);
-      return row(
-        `تصنيفات «${p.name}»`,
-        `Categories of "${p.name}"`,
-        label(before),
-        label(afterCats(a.mode, before, i.values))
+      return forProduct(
+        row(
+          `تصنيفات «${p.name}»`,
+          `Categories of "${p.name}"`,
+          label(before),
+          label(afterCats(a.mode, before, i.values))
+        ),
+        i.productId
       );
     });
     return {
@@ -659,11 +665,9 @@ const setTags = change<TagArgs>({
     const byId = new Map((state as TagState).products.map(p => [p.id, p]));
     const rows = items.map(i => {
       const p = byId.get(i.productId)!;
-      return row(
-        `تاجات «${p.name}»`,
-        `Tags of "${p.name}"`,
-        p.tags.join('، '),
-        afterTags(a.mode, p.tags, i.tags).join('، ')
+      return forProduct(
+        row(`تاجات «${p.name}»`, `Tags of "${p.name}"`, p.tags, afterTags(a.mode, p.tags, i.tags)),
+        i.productId
       );
     });
     return {
@@ -894,11 +898,14 @@ const updateVariant = change<VarArgs>({
     const restore: Obj = {};
     for (const k of keys) restore[k] = VAR_FIELDS[k]!.money ? fromPiasters(v[k]) : (v[k] ?? null);
     const rows = keys.map(k =>
-      row(
-        VAR_FIELDS[k]!.label[0],
-        VAR_FIELDS[k]!.label[1],
-        VAR_FIELDS[k]!.money ? egp(v[k] as number | null) : (v[k] ?? null),
-        (a as Obj)[k]
+      forField(
+        k,
+        row(
+          VAR_FIELDS[k]!.label[0],
+          VAR_FIELDS[k]!.label[1],
+          VAR_FIELDS[k]!.money ? egp(v[k] as number | null) : (v[k] ?? null),
+          (a as Obj)[k]
+        )
       )
     );
     // old price, new price and the size of the change for THIS variant
@@ -997,7 +1004,14 @@ const createProduct = change<CreateArgs>({
         row('السعر (جنيه)', 'Price (EGP)', null, a.price),
         row('الحالة', 'Status', null, status),
         ...(cats.length
-          ? [row('التصنيفات', 'Categories', null, cats.map(c => c.name).join('، '))]
+          ? [
+              row(
+                'التصنيفات',
+                'Categories',
+                null,
+                cats.map(c => c.name)
+              ),
+            ]
           : []),
       ],
       affectedCount: 1,

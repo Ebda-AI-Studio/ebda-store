@@ -28,6 +28,10 @@ vi.mock('@api/lib/store-scoped-read', () => ({
   runInStoreTenantContext: async (_s: string, fn: () => unknown) => fn(),
   readInStoreContext: async (_s: string, fn: () => unknown) => fn(),
 }));
+// the product reader of the card (it names every product of a change)
+vi.mock('@api/smart-layer/product-lookup', () => ({
+  productById: async (_s: string, id: string) => ({ id, name: `Product ${id}`, variants: [] }),
+}));
 vi.mock('@api/services/coupon.service', () => ({ CouponService: m.coupon }));
 vi.mock('@api/lib/repo-factory', () => ({ storeDb: m.storeDb }));
 vi.mock('@api/routes/bundle.routes', () => ({

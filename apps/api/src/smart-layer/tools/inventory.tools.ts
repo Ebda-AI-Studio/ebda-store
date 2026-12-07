@@ -13,7 +13,7 @@ import {
   listReorderRules,
   updateReorderRule,
 } from '../../services/accounting/reorder-rule.service';
-import { change, f, pair, row, shape } from './kit';
+import { change, f, pair, row, shape, forProduct, forField } from './kit';
 
 type Obj = Record<string, unknown>;
 const productRef = (id: string) => ({ kind: 'product', id });
@@ -83,7 +83,10 @@ const adjust = change<AdjustArgs>({
         `هغيّر المخزون من ${s.inventory} إلى ${after} (${delta >= 0 ? '+' : ''}${delta}).`,
         `Change stock from ${s.inventory} to ${after} (${delta >= 0 ? '+' : ''}${delta}).`
       ),
-      rows: [row('المخزون', 'Stock', s.inventory, after)],
+      rows: [
+        row('المخزون', 'Stock', s.inventory, after),
+        row('الفرق', 'Difference', null, `${delta >= 0 ? '+' : ''}${delta}`),
+      ],
       affectedCount: 1,
       restore: { productId: a.productId, delta: -delta },
     };
@@ -181,11 +184,14 @@ const setThreshold = change<ThrArgs>({
     const items = thrItems(a);
     const byId = new Map((state as ThrState).products.map(p => [p.id, p]));
     const rows = items.map(i =>
-      row(
-        `حد التنبيه «${byId.get(i.productId)!.name}»`,
-        `Low-stock threshold of "${byId.get(i.productId)!.name}"`,
-        byId.get(i.productId)!.threshold,
-        i.threshold
+      forProduct(
+        row(
+          `حد التنبيه «${byId.get(i.productId)!.name}»`,
+          `Low-stock threshold of "${byId.get(i.productId)!.name}"`,
+          byId.get(i.productId)!.threshold,
+          i.threshold
+        ),
+        i.productId
       )
     );
     return {
@@ -315,7 +321,10 @@ const setRule = change<RuleArgs>({
           : `Create a reorder rule for "${productName}".`
       ),
       rows: keys.map(k =>
-        row(RULE_LABELS[k][0], RULE_LABELS[k][1], rule ? (rule[k] ?? null) : null, a[k])
+        forField(
+          k,
+          row(RULE_LABELS[k][0], RULE_LABELS[k][1], rule ? (rule[k] ?? null) : null, a[k])
+        )
       ),
       affectedCount: 1,
       // an existing rule is restored field by field; a new one is deleted by the inverse (which needs the run result: the rule exists only after apply)
@@ -386,7 +395,9 @@ const deleteRule = change<RuleDelArgs>({
         `هحذف قاعدة إعادة الطلب لـ«${productName}».`,
         `Delete the reorder rule of "${productName}".`
       ),
-      rows: RULE_KEYS.map(k => row(RULE_LABELS[k][0], RULE_LABELS[k][1], rule[k] ?? null, null)),
+      rows: RULE_KEYS.map(k =>
+        forField(k, row(RULE_LABELS[k][0], RULE_LABELS[k][1], rule[k] ?? null, null))
+      ),
       affectedCount: 1,
     };
   },

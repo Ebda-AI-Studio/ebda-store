@@ -15,8 +15,9 @@ import { MoneyError, type SyncSql } from './sync-sql';
  * (`claimApproval`, `closeApproval`, `transitionPreview`, `markUndone`) has exactly one winner; `workers-do/smart-layer-storage.test.ts`
  * runs the engine's executable storage contract against the real DO to prove it.
  *
- * Text in these rows is already masked by the engine (secrets, phones, e-mails, cards). Retention is 90 days (`purgeBefore`, called by
- * the DO alarm); the rows leave with the store (store-owned in the erasure registry).
+ * Turns and audit rows are masked by the engine (secrets, phones, e-mails, cards; a name is not). `sl_previews` is NOT masked: a change card keeps its
+ * arguments, rows and restore values. A shopper erasure blanks their data there by id (redact-cards.ts); a name in a card without such an id stays until the
+ * 90-day clean-up (`purgeBefore`, called by the DO alarm). The rows leave with the store (store-owned in the erasure registry).
  */
 export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 

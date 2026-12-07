@@ -10,7 +10,7 @@ import { storeDb } from '../../lib/repo-factory';
 import { CouponService } from '../../services/coupon.service';
 import { recommendationService } from '../../services/recommendation.service';
 import { abandonedCartService } from '../../services/abandoned-cart.service';
-import { change, diffRows, f, pair, pick, row, shape, type Described } from './kit';
+import { change, diffRows, f, pair, pick, row, shape, type Described, forField } from './kit';
 import { poundsToPiasters } from '../money';
 
 const toMinor = poundsToPiasters;
@@ -176,7 +176,9 @@ const couponCreate = change<CouponCreateArgs>({
         `هعمل كوبون ${after.code} بخصم ${a.value}${a.type === 'percentage' ? '%' : ' جنيه'} وهيبقى شغّال علطول.`,
         `I will create coupon ${after.code}: ${a.value}${a.type === 'percentage' ? '%' : ' EGP'} off, active right away.`
       ),
-      rows: shown.map(k => row(COUPON_LABELS[k]![0], COUPON_LABELS[k]![1], null, after[k])),
+      rows: shown.map(k =>
+        forField(k, row(COUPON_LABELS[k]![0], COUPON_LABELS[k]![1], null, after[k]))
+      ),
       affectedCount: 1,
       changesPrice: true,
       restore: null,
@@ -231,7 +233,10 @@ const couponToggle = change<CouponToggleArgs>({
           ? `I will switch coupon ${s.code} ${a.active ? 'on' : 'off'}.`
           : `Coupon ${s.code} is already ${a.active ? 'on' : 'off'}; nothing changes.`
       ),
-      rows: [row('شغّال', 'Active', s.isActive, a.active)],
+      rows: [
+        row('شغّال', 'Active', s.isActive, a.active),
+        row('الكوبون', 'Coupon', s.code, s.code),
+      ],
       affectedCount: changes ? 1 : 0,
       restore: { active: s.isActive },
       // Activation decides whether shoppers can use the code (or free shipping) at checkout: always a checkout change; the discount changes unless it is free shipping.

@@ -1,5 +1,5 @@
 /**
- * A store with ONE recognisable record of every kind, on the real StoreDO and the real platform D1: every table gets two rows whose names, titles and codes are unique
+ * A store with ONE recognisable record of every kind, on the real StoreDO and the real platform D1: every table gets two rows (products: eight, 3-8 without options) whose names, titles and codes are unique
  * words. The assistant's card tests then run the real tools over the real services and can ask "is the NAME of what this id points at on the card?".
  * The rows come from the live schema (PRAGMA), so a new table or column needs no edit here unless it has a rule of its own (see `FIXED`).
  */
@@ -51,7 +51,7 @@ async function fill(run: Run, storeId: string, fixed: Fixed, skip: RegExp): Prom
     const fks = new Map(
       (await run(`PRAGMA foreign_key_list("${table}")`)).map(f => [String(f.from), String(f.table)])
     );
-    for (const i of [1, 2]) {
+    for (const i of table === 'products' ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2]) {
       const values: Record<string, unknown> = {};
       for (const c of cols) {
         const own = fixed[table]?.[c.name];

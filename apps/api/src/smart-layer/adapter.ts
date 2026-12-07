@@ -33,6 +33,7 @@ import {
 import { storeQuota } from './quota';
 import { storeRegistry } from './registry';
 import { doStorage } from './storage-do';
+import { isProven } from './proven-changes';
 import { changeTools } from './tools/change-tools';
 import { readTools, type ToolDeps } from './tools/read.tools';
 
@@ -65,6 +66,8 @@ export type StoreAdapterDeps = {
   tools?: Partial<
     Pick<ToolDeps, 'read' | 'plans' | 'setupGuide' | 'deliveryRates' | 'findProducts'>
   >;
+  /** Undo only: every change tool, so a change made by a tool that is off now can still be put back. A turn or a new card never sets it. */
+  undoing?: boolean;
   /** Test seam: replaces the write tools (production never sets it). */
   changeTools?: ToolSpec[];
   quota?: Parameters<typeof storeQuota>[1];
@@ -110,7 +113,9 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
       assistantCapability: ASSISTANT_CAPABILITY,
       ...(d.tools ?? {}),
     }),
-    ...(d.changeTools ?? changeTools()),
+    // Off by default: only the changes on the proven list exist for a turn, a card and a confirm (proven-changes.ts).
+    ...(d.changeTools ??
+      changeTools().filter(t => t.policy === 'free' || d.undoing || isProven(t.name))),
   ];
   return {
     product: 'store',

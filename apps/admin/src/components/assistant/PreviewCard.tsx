@@ -62,7 +62,7 @@ export function PreviewCard({
           ? 'forbidden'
           : code === 'EXPIRED'
             ? 'expired'
-            : code === 'ASSISTANT_OFF'
+            : code === 'ASSISTANT_OFF' || code === 'ASSISTANT_CHANGE_OFF'
               ? 'killed'
               : 'error',
     });

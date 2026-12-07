@@ -124,7 +124,7 @@ vi.mock('@api/lib/store-scoped-read', () => ({
 
 import { assistantRoutes, configureAssistant } from '@api/routes/assistant.routes';
 import { errorHandler } from '@api/middleware/error-handler';
-import { change, f, shape, row, pair } from '@api/smart-layer/tools/kit';
+import { change, f, forField, shape, row, pair } from '@api/smart-layer/tools/kit';
 
 const makeAnnounce = (over: Record<string, unknown> = {}) =>
   change<{ text: string }>({
@@ -138,7 +138,7 @@ const makeAnnounce = (over: Record<string, unknown> = {}) =>
     state: async () => ({ ...h.store }),
     describe: (_c, a, st) => ({
       summary: pair('هغيّر شريط الإعلان.', 'I will change the announcement bar.'),
-      rows: [row('نص الشريط', 'Bar text', (st as typeof h.store).text, a.text)],
+      rows: [forField('text', row('نص الشريط', 'Bar text', (st as typeof h.store).text, a.text))],
       affectedCount: 1,
       restore: { text: (st as typeof h.store).text },
     }),
@@ -456,4 +456,76 @@ describe('assistant route: apply and undo (B7)', () => {
     expect(h.store.text).toBe('old');
     expect(rowsOf('sl_applied')).toEqual([]);
   });
+});
+
+// announcement_set is not on the proven list: with the seam it is on, without it the adapter reads the list, as production does.
+const all = vi.hoisted(() => ({ tools: [] as unknown[] }));
+vi.mock('@api/smart-layer/tools/change-tools', () => ({ changeTools: () => all.tools }));
+describe('a change tool that is off (smart-layer/proven-changes.ts)', () => {
+  const switchOff = () => {
+    all.tools = [announce];
+    configureAssistant({ ai: scripted('new'), controls: controls() } as never);
+  };
+  const undo = (id: string) =>
+    request(app).post(`/stores/${A}/assistant/applied/${id}/undo`).send({});
+
+  it('makes no card even when the model calls it, and the answer links the screen', async () => {
+    switchOff();
+    const res = await request(app)
+      .post(`/stores/${A}/assistant/turn`)
+      .send({ conversationId: CONV, text: 'change the announcement bar text', locale: 'en' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.previews).toEqual([]);
+    expect(rowsOf('sl_previews')).toEqual([]);
+    expect(res.body.data.segments).toContainEqual(
+      expect.objectContaining({ kind: 'cap', capabilityId: 'store.announcement' })
+    );
+  });
+
+  it('a card made before it was switched off is refused and nothing changes', async () => {
+    const card = await propose();
+    switchOff();
+    const res = await apply(card!.previewId);
+    expect([res.status, res.body.error.code]).toEqual([409, 'ASSISTANT_CHANGE_OFF']);
+    expect(h.store.text).toBe('old');
+  });
+
+  it('a change it already made can still be undone, also after an edit by hand', async () => {
+    const first = (await apply((await propose())!.previewId)).body.data.appliedId;
+    switchOff();
+    const list = await request(app).get(`/stores/${A}/assistant/applied`);
+    expect(list.body.data.items).toHaveLength(1);
+    expect((await undo(first)).body.data).toMatchObject({ status: 'undone' });
+    expect(h.store.text).toBe('old');
+
+    const second = (await apply((await propose())!.previewId)).body.data.appliedId;
+    h.store = { text: 'by hand', v: 99 };
+    switchOff();
+    const stale = await undo(second);
+    expect(stale.body.data.status).toBe('stale');
+    expect(h.store.text).toBe('by hand');
+    expect((await apply(stale.body.data.card.previewId)).body.data.status).toBe('applied');
+    expect(h.store.text).toBe('old');
+  });
+});
+
+it('a read that fails after the write still reports the change as made: a second press writes nothing', async () => {
+  let writes = 0;
+  const tool = makeAnnounce({
+    state: async () => {
+      if (writes) throw new Error('read failed');
+      return { ...h.store };
+    },
+    run: async () => {
+      writes++;
+    },
+  });
+  configureAssistant({ ai: scripted('new'), controls: controls(), changeTools: [tool] } as never);
+  const turn = await request(app)
+    .post(`/stores/${A}/assistant/turn`)
+    .send({ conversationId: CONV, text: 'set announcement bar text', locale: 'ar' });
+  const id = turn.body.data.previews[0].previewId;
+  expect((await apply(id)).body.data.status).toBe('applied');
+  expect((await apply(id)).status).toBe(404);
+  expect(writes).toBe(1);
 });

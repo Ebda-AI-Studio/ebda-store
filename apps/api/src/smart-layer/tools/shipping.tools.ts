@@ -18,7 +18,7 @@ import { StoreService } from '../../services/store.service';
 import { shippingCarrierService } from '../../services/shipping-carrier.service';
 import { assertMayConfigureCarrier } from '../../services/carriers/carrier-connection.service';
 import { CARRIER_CODES, type CarrierCode } from '../../services/carriers/types';
-import { change, egp, f, pair, row, shape } from './kit';
+import { change, egp, f, pair, row, shape, forField } from './kit';
 import { fld, readStoreRow } from './store-settings.tools';
 import { poundsToPiasters } from '../money';
 
@@ -141,8 +141,8 @@ const shippingRateSet = change<RateArgs>({
         undo.deliveryFeeEgp = cur.deliveryFee / 100;
         rows.push(
           row(
-            `${RATE_FIELD_LABELS.deliveryFeeEgp[0]}: ${cur.areaAr}`,
-            `${RATE_FIELD_LABELS.deliveryFeeEgp[1]}: ${cur.area}`,
+            `${RATE_FIELD_LABELS.deliveryFeeEgp[0]}: ${cur.governorateAr} · ${cur.areaAr}`,
+            `${RATE_FIELD_LABELS.deliveryFeeEgp[1]}: ${cur.governorate} · ${cur.area}`,
             egp(cur.deliveryFee),
             e.deliveryFeeEgp
           )
@@ -154,8 +154,8 @@ const shippingRateSet = change<RateArgs>({
           cur.freeShippingThreshold === null ? null : cur.freeShippingThreshold / 100;
         rows.push(
           row(
-            `${RATE_FIELD_LABELS.freeShippingOverEgp[0]}: ${cur.areaAr}`,
-            `${RATE_FIELD_LABELS.freeShippingOverEgp[1]}: ${cur.area}`,
+            `${RATE_FIELD_LABELS.freeShippingOverEgp[0]}: ${cur.governorateAr} · ${cur.areaAr}`,
+            `${RATE_FIELD_LABELS.freeShippingOverEgp[1]}: ${cur.governorate} · ${cur.area}`,
             egp(cur.freeShippingThreshold),
             e.freeShippingOverEgp
           )
@@ -165,8 +165,8 @@ const shippingRateSet = change<RateArgs>({
         undo.isActive = cur.isActive;
         rows.push(
           row(
-            `${RATE_FIELD_LABELS.isActive[0]}: ${cur.areaAr}`,
-            `${RATE_FIELD_LABELS.isActive[1]}: ${cur.area}`,
+            `${RATE_FIELD_LABELS.isActive[0]}: ${cur.governorateAr} · ${cur.areaAr}`,
+            `${RATE_FIELD_LABELS.isActive[1]}: ${cur.governorate} · ${cur.area}`,
             cur.isActive,
             e.isActive
           )
@@ -308,7 +308,9 @@ const checkoutDeliverySet = change<DeliveryArgs>({
         `هغيّر إعدادات التوصيل في الدفع (${keys.length})`,
         `Change checkout delivery settings (${keys.length})`
       ),
-      rows: keys.map(k => row(DELIVERY_LABELS[k]![0], DELIVERY_LABELS[k]![1], before[k], a[k])),
+      rows: keys.map(k =>
+        forField(k, row(DELIVERY_LABELS[k]![0], DELIVERY_LABELS[k]![1], before[k], a[k]))
+      ),
       affectedCount: 1,
       restore: Object.fromEntries(keys.map(k => [k, before[k]])),
       touchesCheckout: true,

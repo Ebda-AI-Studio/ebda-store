@@ -46,6 +46,7 @@ import { StoreService } from '../services/store.service';
 import { questionLocale } from '../smart-layer/ai-guard';
 import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
+import { withOffChangeNote } from '../smart-layer/off-change-note';
 import { loadStoreRegistry } from '../smart-layer/registry';
 import {
   FLAG,
@@ -102,22 +103,27 @@ async function assertOn(storeId: string): Promise<void> {
 let contractChecked = false;
 let release: Promise<string> | undefined;
 
+/** `adapter` knows only the changes that are on; `forUndo` knows every change tool and is used for undo alone (smart-layer/proven-changes.ts). */
+type Engine = { adapter: SmartLayerAdapter; forUndo: SmartLayerAdapter; ctx: SessionTurnCtx };
+
 /** Builds the adapter + the turn context for ONE request: the membership-checked store, the caller's own id and store role, the release id. */
 async function engineFor(
   req: Request,
   locale: 'ar' | 'en',
   conversationId: string,
   onFallback?: () => void
-): Promise<{ adapter: SmartLayerAdapter; ctx: SessionTurnCtx }> {
+): Promise<Engine> {
   const storeId = req.params.storeId!;
   const user = getAuthUser(req);
   // The journal lives on the store's own Durable Object: a store not on its DO has no assistant (503, never a fallback).
   await storeSmartLayer(storeId);
   // The registry is its own Worker module (not in worker.js): load it before the sync adapter reads it; a failed load is a 500, never an empty tool list.
   await loadStoreRegistry();
-  const adapter = storeAdapter({ storeId, locale, onFallback, ...override });
+  const deps = { storeId, locale, onFallback, ...override };
+  const adapter = storeAdapter(deps);
+  const forUndo = storeAdapter({ ...deps, undoing: true });
   if (!contractChecked) {
-    const problems = checkAdapterContract(adapter);
+    const problems = checkAdapterContract(forUndo);
     if (problems.length) throw new Error(`assistant adapter contract: ${problems.join('; ')}`);
     contractChecked = true;
   }
@@ -129,6 +135,7 @@ async function engineFor(
   });
   return {
     adapter,
+    forUndo,
     ctx: {
       product: 'store',
       storeId,
@@ -162,6 +169,7 @@ async function approvalForCard(
 const ACTION_HTTP: Record<string, [number, string]> = {
   mode: [409, 'ASSISTANT_MODE'],
   killed: [409, 'ASSISTANT_OFF'],
+  switched_off: [409, 'ASSISTANT_CHANGE_OFF'],
   forbidden: [403, 'FORBIDDEN'],
   failed: [502, 'APPLY_FAILED'],
   not_found: [404, 'NOT_FOUND'],
@@ -177,6 +185,20 @@ const actionError = (status: string): AppError => {
   const [code, name] = ACTION_HTTP[status] ?? [500, 'ACTION_FAILED'];
   return new AppError(code, name, `The assistant action ended: ${status}`);
 };
+/**
+ * The adapter a stored card is applied with. Only a card the UNDO route made (the engine stamps its turn id 'undo'; a turn's own id is a random uuid and no request
+ * field reaches it) may use a change tool that is off. Any other card of such a tool, also one made before it was switched off, is refused.
+ */
+async function adapterForCard(
+  { adapter, forUndo, ctx }: Engine,
+  previewId: string | undefined
+): Promise<SmartLayerAdapter> {
+  const pv = previewId ? await adapter.storage.getPreview(ctx.storeId, previewId) : null;
+  if (!pv || pv.userId !== ctx.userId) return adapter;
+  if (pv.turnId === 'undo') return forUndo;
+  if (!adapter.tools().some(t => t.name === pv.tool)) throw actionError('switched_off');
+  return adapter;
+}
 const actionBody = z.object({ locale: z.enum(['ar', 'en']).default('ar') }).strict();
 
 export const assistantRoutes = Router({ mergeParams: true });
@@ -214,7 +236,7 @@ assistantRoutes.post(
     try {
       const body = turnBody.parse(req.body);
       let failed = false;
-      const { adapter, ctx } = await engineFor(
+      const { adapter, forUndo, ctx } = await engineFor(
         req,
         // The failure sentence follows the question, not the admin UI language (ASSISTANT-LANG-1).
         questionLocale(body.text, body.locale),
@@ -228,7 +250,7 @@ assistantRoutes.post(
       const stages: Array<[string, number]> = [];
       let mark = Date.now();
       let current = 'start';
-      const r = await runTurn(
+      const turn = await runTurn(
         adapter,
         ctx,
         { text: body.text },
@@ -243,6 +265,15 @@ assistantRoutes.post(
         }
       );
       stages.push([current, Date.now() - mark]);
+      const on = new Set(adapter.tools().map(t => t.name));
+      const r = withOffChangeNote(
+        turn,
+        body.text,
+        ctx.locale,
+        forUndo.tools(),
+        n => on.has(n),
+        adapter.registry()
+      );
       logger.info(
         {
           event: 'assistant_turn_timing',
@@ -379,11 +410,13 @@ assistantRoutes.post(
       const { locale } = actionBody.parse(req.body ?? {});
       const storeId = req.params.storeId!;
       await assertOn(storeId);
-      const { adapter, ctx } = await engineFor(
+      const engine = await engineFor(
         req,
         locale,
         ownConversation(getAuthUser(req).userId, 'action')
       );
+      const { ctx } = engine;
+      const adapter = await adapterForCard(engine, previewId);
       const pv = await adapter.storage.getPreview(storeId, previewId);
       const pvTool = pv ? adapter.tools().find(t => t.name === pv.tool) : undefined;
       if (pvTool && needsStepUp(pvTool) && !hasRecentLogin(ctx)) throw stepUpAppError();
@@ -425,7 +458,7 @@ assistantRoutes.get(
       const storeId = req.params.storeId!;
       await assertOn(storeId);
       const me = getAuthUser(req).userId;
-      const { adapter, ctx } = await engineFor(req, 'ar', ownConversation(me, 'action'));
+      const { forUndo: adapter, ctx } = await engineFor(req, 'ar', ownConversation(me, 'action'));
       const call = await storeSmartLayer(storeId);
       const rows = (await call('listApplied', [
         storeId,
@@ -504,7 +537,7 @@ assistantRoutes.post(
       const { locale } = actionBody.parse(req.body ?? {});
       const storeId = req.params.storeId!;
       await assertOn(storeId);
-      const { adapter, ctx } = await engineFor(
+      const { forUndo: adapter, ctx } = await engineFor(
         req,
         locale,
         ownConversation(getAuthUser(req).userId, 'action')
@@ -556,13 +589,15 @@ assistantRoutes.post(
       const body = confirmBody.parse(req.body);
       const storeId = req.params.storeId!;
       await assertOn(storeId);
-      const { adapter, ctx } = await engineFor(
+      const engine = await engineFor(
         req,
         body.locale,
         ownConversation(getAuthUser(req).userId, 'action')
       );
+      const { ctx } = engine;
       // Re-check the merchant's own permission NOW (a role can change between the card and the press): a refusal burns the approval and is logged.
-      const appr = await adapter.storage.getApproval(storeId, approvalId);
+      const appr = await engine.adapter.storage.getApproval(storeId, approvalId);
+      const adapter = await adapterForCard(engine, appr?.previewId);
       const pv = appr ? await adapter.storage.getPreview(storeId, appr.previewId) : null;
       const tool = pv ? adapter.tools().find(t => t.name === pv.tool) : undefined;
       const gate = tool ? gateOf(tool) : undefined;

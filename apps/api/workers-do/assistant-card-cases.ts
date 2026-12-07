@@ -16,7 +16,7 @@ const IDS: Record<string, [string, string[]]> = {
   postId: ['blog_posts', ['title']],
   orderId: ['orders', ['order_number']],
   returnId: ['return_requests', ['return_number']],
-  rateId: ['shipping_rates', ['area']],
+  rateId: ['shipping_area_rates', ['area']],
   customerId: ['customers', ['first_name']],
   groupId: ['customer_groups', ['name']],
   reviewId: ['reviews', ['title']],
@@ -24,7 +24,7 @@ const IDS: Record<string, [string, string[]]> = {
   paidFromAccountId: ['accounts', ['name_en']],
   parentId: ['accounts', ['name_en']],
   supplierId: ['suppliers', ['name']],
-  locationId: ['locations', ['name']],
+  locationId: ['store_locations', ['name']],
   receiptId: ['instapay_receipts', []],
   backorderId: ['backorders', []],
   warehouseId: ['warehouses', ['name']],
@@ -128,8 +128,19 @@ export function outsideRecords(storeId: string): unknown {
   return client;
 }
 
+/** Products 3-6: one name inside another, and two products with the same name. */
+export const TRICKY = { inside: [3, 4], equal: [5, 6] };
+const SPECIAL: Record<number, string> = { 3: 'Ring', 4: 'Gold Ring', 5: 'Twin', 6: 'Twin' };
 /** Columns of the seeded world that need a real status, amount or shape. */
-export const FIXED: Fixed = {};
+export const FIXED: Fixed = {
+  products: {
+    name: i => SPECIAL[i as number] ?? wordOf('products', 'name', i as number),
+    name_ar: i => SPECIAL[i as number] ?? wordOf('products', 'name_ar', i as number),
+    inventory: 500,
+    status: 'active',
+  },
+  categories: { is_active: 1 },
+};
 
 /** `tool.field` -> why the card may leave it out. An entry the card does show fails the test. */
 export const ALLOWED: Record<string, string> = {
@@ -137,7 +148,8 @@ export const ALLOWED: Record<string, string> = {
     "a shopper's number the merchant typed: the card shows it masked on purpose",
 };
 
-type Scenario = { skip?: string[]; over?: Record<string, unknown> };
+/** `rows`: which seeded record (row number) an id field points at, when the first one is not in the right state. */
+type Scenario = { skip?: string[]; over?: Record<string, unknown>; rows?: Record<string, number> };
 /** Tools whose fields exclude each other: each scenario leaves some out, together they fill every field. */
 const SOON = new Date(Date.now() + 5 * 86_400_000).toISOString();
 const BULK = ['productIds', 'categoryName', 'pricePercent', 'status', 'isFeatured'];
@@ -156,7 +168,10 @@ const SCENARIOS: Record<string, Scenario[]> = {
       over: { remove: true },
     },
   ],
-  inventory_adjust: [{ skip: ['setTo'] }, { skip: ['delta'] }],
+  inventory_adjust: [
+    { skip: ['setTo'], rows: { productId: 7 } },
+    { skip: ['delta'], rows: { productId: 7 } },
+  ],
   inventory_set_threshold: [{ skip: ['changes'] }, { skip: ['productIds', 'threshold'] }],
   notification_settings: [
     {
@@ -168,12 +183,13 @@ const SCENARIOS: Record<string, Scenario[]> = {
       },
     },
   ],
+  product_update_fields: [{ skip: ['savedDiscount'] }, { skip: ['compareAtPrice'] }],
   product_set_categories: [{ skip: ['changes'] }, { skip: ['productIds', 'categoryIds'] }],
   product_set_tags: [{ skip: ['changes'] }, { skip: ['productIds', 'tags'] }],
   products_bulk_update: [
-    { skip: ['exact', 'categoryName'] },
+    { skip: ['exact', 'categoryName'], rows: { 'productIds[]': 7 } },
     { skip: ['exact', 'productIds'], over: { categoryName: wordOf('categories', 'name', 1) } },
-    { skip: [...BULK, 'isNew', 'isBestSeller'] },
+    { skip: [...BULK, 'isNew', 'isBestSeller'], rows: { 'exact[].productId': 7 } },
   ],
   whatsapp_buttons_set: [{ over: { whatsappPhone: '+201012345678' } }],
   wholesale_decide: [{ skip: ['note'] }, { skip: ['groupId'], over: { decision: 'reject' } }],
@@ -196,7 +212,7 @@ export function valueFor(
   s: Js,
   n: number,
   row: number
-): { value: unknown; names?: string[] } {
+): { value: unknown; names?: string[][] } {
   const key = path
     .replace(/(\[\])+$/, '')
     .split('.')
@@ -215,7 +231,16 @@ export function valueFor(
     .replace(/Ids$/, 'Id')
     .replace(/^(crossSell|upsell|scope)ProductId$/, 'productId');
   const hit = IDS[single];
-  if (hit) return { value: idOf(hit[0], row), names: hit[1].map(c => wordOf(hit[0], c, row)) };
+  if (hit)
+    return {
+      value: idOf(hit[0], row),
+      // the Arabic card may say the Arabic name of the same record
+      names: hit[1].map(c => {
+        const ar = c === 'name_en' ? 'name_ar' : `${c}_ar`;
+        const special = hit[0] === 'products' ? SPECIAL[row] : undefined;
+        return special ? [special] : [wordOf(hit[0], c, row), wordOf(hit[0], ar, row)];
+      }),
+    };
   if (s.description?.includes('Copy EXACTLY'))
     // an amount in pounds (f.pounds)
     return { value: String(key === 'compareAtPrice' ? 9000 + n : 500 + n * 7 + row) };

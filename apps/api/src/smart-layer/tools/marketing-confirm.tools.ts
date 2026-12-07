@@ -114,8 +114,8 @@ const promotionCreate = change<PromoCreateArgs>({
         row('أقل طلب (جنيه)', 'Minimum order (EGP)', null, a.minOrderEgp ?? null),
         row('أقصى خصم (جنيه)', 'Maximum discount (EGP)', null, a.maxDiscountEgp ?? null),
         row('أول طلب بس', 'First order only', null, a.firstOrderOnly ?? false),
-        row('يبدأ في', 'Starts at', null, a.startsAt ?? 'now'),
-        row('ينتهي في', 'Ends at', null, a.expiresAt ?? 'never'),
+        row('يبدأ في', 'Starts at', null, a.startsAt ?? pair('دلوقتي', 'now')),
+        row('ينتهي في', 'Ends at', null, a.expiresAt ?? pair('مفيش نهاية', 'never')),
       ],
       affectedCount: 1,
       changesPrice: true,
@@ -200,6 +200,7 @@ const promotionToggle = change<PromoToggleArgs>({
           : `The promotion "${s.name}" is already ${a.active ? 'on' : 'off'}.`
       ),
       rows: [
+        row('العرض', 'Promotion', s.name, s.name),
         row('شغّال', 'Active', s.isActive, a.active),
         row('الخصم', 'Discount', amount, amount),
         row(
@@ -285,7 +286,7 @@ const couponDelete = change<CouponDeleteArgs>({
         `I will permanently delete coupon ${s.code}. It cannot be restored and shoppers holding the code can no longer use it.`
       ),
       rows: [
-        row('الكوبون', 'Coupon', `${s.code} (${s.name}) ${amount}`, null),
+        row('الكوبون', 'Coupon', `${s.code} · ${s.name} · ${amount}`, null),
         row('شغّال', 'Active', s.isActive, null),
         row('اتستخدم كام مرة', 'Times used', s.usageCount, null),
       ],

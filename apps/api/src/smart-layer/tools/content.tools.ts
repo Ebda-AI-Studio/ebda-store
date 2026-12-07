@@ -9,7 +9,7 @@ import { StoreFaqService } from '../../services/store-faq.service';
 import { SizeChartService } from '../../services/size-chart.service';
 import { PagesService } from '../../services/pages.service';
 import { BlogService } from '../../services/blog.service';
-import { change, diffRows, f, pair, pick, row, shape, type Described } from './kit';
+import { change, diffRows, f, pair, pick, row, shape, type Described, forField } from './kit';
 
 const iso = (d: Date | string | null | undefined): string | null =>
   d === null || d === undefined ? null : new Date(d).toISOString();
@@ -63,7 +63,10 @@ const faqCreate = change<FaqCreateArgs>({
       `I will add a new FAQ: "${a.question}".`
     ),
     rows: defined(a).map(k =>
-      row(FAQ_LABELS[k]![0], FAQ_LABELS[k]![1], null, (a as Record<string, unknown>)[k])
+      forField(
+        k,
+        row(FAQ_LABELS[k]![0], FAQ_LABELS[k]![1], null, (a as Record<string, unknown>)[k])
+      )
     ),
     affectedCount: 1,
     restore: null,
@@ -217,7 +220,10 @@ const sizeChartCreate = change<ChartCreateArgs>({
         `I will create the size chart "${chart.name || chart.nameAr}".`
       ),
       rows: CHART_KEYS.map(k =>
-        row(CHART_LABELS[k]![0], CHART_LABELS[k]![1], null, (chart as Record<string, unknown>)[k])
+        forField(
+          k,
+          row(CHART_LABELS[k]![0], CHART_LABELS[k]![1], null, (chart as Record<string, unknown>)[k])
+        )
       ),
       affectedCount: 1,
       restore: null,

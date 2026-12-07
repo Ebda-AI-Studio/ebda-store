@@ -5,7 +5,7 @@
 import { z } from 'zod/v3';
 import type { PreviewRow, ToolSpec } from '@ebda/shared/smart-layer';
 import { ProductService } from '../../services/product.service';
-import { change, egp, f, pair, row, shape } from './kit';
+import { change, egp, f, pair, row, shape, forProduct } from './kit';
 import { poundsToPiasters } from '../money';
 
 type Obj = Record<string, unknown>;
@@ -270,6 +270,12 @@ const bulkUpdate = change<BulkArgs>({
   describe: (_ctx, a, state) => {
     const st = state as BulkState;
     const planned = plan(a, st.items);
+    // An exact price on a product priced by its options or the gold rate would be dropped in silence: no card.
+    const fixed = new Set((a.exact ?? []).filter(e => 'price' in e).map(e => e.productId));
+    if (st.items.some(i => fixed.has(i.id) && !i.priceable))
+      throw new Error(
+        'PRICE_NOT_SET_HERE: one of these products is priced by its options or by the gold rate. Change the option price or the gold rate instead.'
+      );
     const touched = planned.filter(x => Object.keys(x.changed).length > 0);
     if (a.pricePercent !== undefined && (a.pricePercent < -90 || a.pricePercent > 200))
       throw new Error('pricePercent must be between -90 and 200');
@@ -317,11 +323,14 @@ const bulkUpdate = change<BulkArgs>({
         const [ar, en] = LABELS[k] ?? [k, k];
         const cur = (x.p as unknown as Obj)[k];
         rows.push(
-          row(
-            `${ar} · ${x.p.name}`,
-            `${en} · ${x.p.name}`,
-            k === 'price' ? egp(cur as number) : cur,
-            k === 'price' ? egp(v as number) : v
+          forProduct(
+            row(
+              `${ar} · ${x.p.name}`,
+              `${en} · ${x.p.name}`,
+              k === 'price' ? egp(cur as number) : cur,
+              k === 'price' ? egp(v as number) : v
+            ),
+            x.p.id
           )
         );
       }

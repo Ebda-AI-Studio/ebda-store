@@ -1,5 +1,6 @@
 import { applyWalletEntry } from './refund';
 import { scrubReceiptsForOrders } from './instapay-receipts';
+import { redactCards } from './redact-cards';
 import { ensureSmartLayerSchema, runSmartLayerOp } from './smart-layer';
 import { MoneyError, type SyncSql } from './sync-sql';
 
@@ -228,6 +229,40 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
     out.provenBuyerKey = scope.provenBuyerKey;
     const orderIds = scope.orderIds;
     const provenKey = scope.provenBuyerKey;
+
+    // 1. the assistant's change cards, FIRST: the steps below cut the links they are found by (ids; e-mail and phone only where a tool takes them; never a name)
+    ensureSmartLayerSchema(db);
+    const linked = (sql: string, ...p: unknown[]): string[] =>
+      db.all(sql, [storeId, ...p]).map(r => String(r.id));
+    const crm = db.all(
+      'SELECT id, email, phone FROM customers WHERE store_id = ? AND (user_id = ? OR lower(email) = lower(?))',
+      [storeId, userId, a.email ?? '']
+    );
+    const inOrders = JSON.stringify(orderIds);
+    redactCards(db, {
+      ids: [
+        userId,
+        ...crm.map(c => String(c.id)),
+        ...orderIds,
+        ...linked('SELECT id FROM reviews WHERE store_id = ? AND customer_id = ?', userId),
+        ...linked('SELECT id FROM returns WHERE store_id = ? AND customer_id = ?', userId),
+        ...linked(
+          'SELECT id FROM instapay_order_receipts WHERE store_id = ? AND order_id IN (SELECT value FROM json_each(?))',
+          inOrders
+        ),
+        ...linked(
+          `SELECT id FROM backorder_lines WHERE store_id = ? AND order_item_id IN
+             (SELECT i.id FROM order_items i WHERE i.order_id IN (SELECT value FROM json_each(?)))`,
+          inOrders
+        ),
+        ...linked(
+          'SELECT id FROM wholesale_applications WHERE store_id = ? AND user_id = ?',
+          userId
+        ),
+      ],
+      emails: [a.email ?? ''],
+      phones: [a.phone ?? ''],
+    });
 
     // 2. webhook delivery log (Ruling WH-7): the shopper's contact data leaves the stored payloads
     const email = a.email?.trim().toLowerCase() || null;
