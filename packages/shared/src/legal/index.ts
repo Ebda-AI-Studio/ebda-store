@@ -308,32 +308,55 @@ export interface PendingLegalNotice {
 }
 
 /**
- * The ONE eligibility rule for a notice (banner AND "Got it"): a document's CURRENT version is
- * noticeable when it is material and has been sent (a `legal_notice_sends` row). Superseded,
- * non-material and unsent versions never are.
+ * The ONE eligibility rule for a notice (banner AND "Got it"): a version is noticeable when it is
+ * material and has been sent (a `legal_notice_sends` row). Non-material and unsent versions never
+ * are. A newer non-material version does NOT end the notice of an older sent material one: a small
+ * correction must never hide a material change.
  */
 export function isNoticeable(
-  cur: LegalVersion,
+  entry: LegalVersion,
   docKey: string,
   sent: readonly LegalDocRef[]
 ): boolean {
-  return cur.material && sent.some(s => s.docKey === docKey && s.version === cur.version);
+  return entry.material && sent.some(s => s.docKey === docKey && s.version === entry.version);
 }
 
-/** Every document's noticeable current version (see isNoticeable). */
+/** The newest MATERIAL version of a document, sent or not (what "Send notice" announces), or null. */
+export function latestMaterialVersion(
+  policies: LegalPolicies,
+  key: LegalDocKey
+): LegalVersion | null {
+  const h = policies[key].history;
+  for (let i = h.length - 1; i >= 0; i--) if (h[i].material) return h[i];
+  return null;
+}
+
+/** Every sent material version of a document, oldest first. */
+export function sentMaterialVersions(
+  policies: LegalPolicies,
+  key: LegalDocKey,
+  sent: readonly LegalDocRef[]
+): LegalVersion[] {
+  return policies[key].history.filter(e => isNoticeable(e, key, sent));
+}
+
+/** Every document's newest sent material version (what a merchant can acknowledge). */
 export function noticeableVersions(
   policies: LegalPolicies,
   sent: readonly LegalDocRef[]
 ): Array<{ docKey: LegalDocKey; version: string }> {
   return LEGAL_DOC_KEYS.flatMap(docKey => {
-    const cur = currentLegalVersion(policies, docKey);
-    return isNoticeable(cur, docKey, sent) ? [{ docKey, version: cur.version }] : [];
+    const all = sentMaterialVersions(policies, docKey, sent);
+    const last = all[all.length - 1];
+    return last ? [{ docKey, version: last.version }] : [];
   });
 }
 
 /**
- * The notices a merchant still has to see: each noticeable current version (isNoticeable) this
- * user has not accepted yet (a `legal_acceptances` row).
+ * The notices a merchant still has to see. A merchant owes a confirmation for a document when ANY
+ * sent material version is newer than the newest version they accepted (sign-up or "Got it").
+ * One notice per document: it carries the newest owed version, every owed summary (a later minor
+ * fix hides nothing), and the latest effective date.
  */
 export function computePendingNotices(
   policies: LegalPolicies,
@@ -341,14 +364,24 @@ export function computePendingNotices(
   accepted: readonly LegalDocRef[]
 ): PendingLegalNotice[] {
   const out: PendingLegalNotice[] = [];
-  for (const { docKey: key, version } of noticeableVersions(policies, sent)) {
-    if (accepted.some(r => r.docKey === key && r.version === version)) continue;
-    const cur = currentLegalVersion(policies, key);
+  for (const key of LEGAL_DOC_KEYS) {
+    const mine = accepted.filter(r => r.docKey === key).map(r => r.version);
+    const owed = sentMaterialVersions(policies, key, sent).filter(
+      e => !mine.some(v => compareLegalVersions(v, e.version) >= 0)
+    );
+    if (owed.length === 0) continue;
+    const newest = owed[owed.length - 1];
     out.push({
       docKey: key,
-      version: cur.version,
-      effectiveAt: cur.effectiveAt,
-      summary: cur.summary,
+      version: newest.version,
+      effectiveAt: owed.reduce(
+        (m, e) => (e.effectiveAt > m ? e.effectiveAt : m),
+        newest.effectiveAt
+      ),
+      summary: {
+        ar: owed.map(e => e.summary.ar).join(' '),
+        en: owed.map(e => e.summary.en).join(' '),
+      },
       title: LEGAL_DOC_TITLE[key],
       url: { ar: legalPolicyUrl(key, 'ar'), en: legalPolicyUrl(key, 'en') },
     });
