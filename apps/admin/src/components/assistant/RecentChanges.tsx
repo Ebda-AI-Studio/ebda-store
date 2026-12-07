@@ -25,7 +25,7 @@ const MIN = 60_000;
 /** "2 hours ago" / "قبل ساعتين", from the server's clock so a wrong device clock cannot lie about the window. */
 function ago(locale: 'ar' | 'en', at: number, now: number): string {
   const diff = Math.max(0, now - at);
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  const rtf = new Intl.RelativeTimeFormat(`${locale}-u-nu-latn`, { numeric: 'auto' });
   return diff < HOUR
     ? rtf.format(-Math.max(1, Math.round(diff / MIN)), 'minute')
     : rtf.format(-Math.round(diff / HOUR), 'hour');
@@ -86,19 +86,21 @@ export function RecentChanges({
       className="border-b border-border bg-card"
     >
       <h3 id="recent-changes-title" className="m-0 text-sm font-semibold">
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="md"
           aria-expanded={open}
           aria-controls="recent-changes-list"
           onClick={() => setOpen(o => !o)}
-          className="flex min-h-11 w-full items-center gap-2 px-4 text-start"
+          className="w-full justify-start gap-2 text-start"
         >
           <span className="me-auto">{t('recent.title', { count: items.length })}</span>
           <ChevronDown
             className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
             aria-hidden="true"
           />
-        </button>
+        </Button>
       </h3>
       {open && (
         <ul
@@ -145,7 +147,7 @@ export function RecentChanges({
                       {c.summary?.[lang] ?? t('recent.noSummary')}
                     </p>
                     <CardRows rows={c.rows} />
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                       {ago(lang, c.appliedAt, now)}
                       {c.undoUntil > now && ` · ${t('recent.left', { hours: left })}`}
                     </p>
@@ -174,7 +176,7 @@ export function RecentChanges({
                       </div>
                     )}
                     {c.undoUntil === 0 && (
-                      <p className="text-xs text-muted-foreground">{t('recent.noUndo')}</p>
+                      <p className="text-sm text-muted-foreground">{t('recent.noUndo')}</p>
                     )}
                   </>
                 )}

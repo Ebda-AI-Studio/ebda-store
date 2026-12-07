@@ -114,13 +114,14 @@ export function findRawMoney(value: unknown, path = '$', key: string | null = nu
 
 // ---- what the merchant TYPES: pounds ----------------------------------------------------------------------------------------------------------
 /**
- * Merchants type pounds ("650", "650.50", "٦٥٠", "650 جنيه"). ONE place reads that text and ONE place turns pounds into integer piasters:
+ * Merchants type pounds ("650", "650.50", Arabic-Indic digits, "650 جنيه"). ONE place reads that text and ONE place turns pounds into integer piasters:
  *  - `parsePounds(x)` -> a number of pounds with at most two decimals, or null when it is not an amount. IDEMPOTENT (pounds in, the same pounds out),
  *    so a schema may use it: an undo re-parses the stored arguments through the same schema and must never convert twice.
  *  - `poundsToPiasters(p)` -> integer piasters. Called once, where a tool builds a preview row or calls a service, never inside a schema.
  */
-const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
-const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+// Arabic-Indic (U+0660..) and Persian (U+06F0..) digits, written as code points: the repo bans the literal digits outside this kind of normaliser
+const ARABIC_ZERO = 0x0660;
+const PERSIAN_ZERO = 0x06f0;
 const CURRENCY_WORDS =
   /(جنيها|جنيهات|جنيه|جنية|ج\.?\s?م\.?|egp|l\.?\s?e\.?|pounds?|ج)\s*$|^\s*(egp|l\.?\s?e\.?|£)/gi;
 
@@ -131,10 +132,10 @@ export function parsePounds(v: unknown): number | null {
   }
   if (typeof v !== 'string') return null;
   let s = v
-    .replace(/[٠-٩]/g, d => String(ARABIC_DIGITS.indexOf(d)))
-    .replace(/[۰-۹]/g, d => String(PERSIAN_DIGITS.indexOf(d)))
-    .replace(/٫/g, '.')
-    .replace(/[٬ \s]/g, m => (m === '٬' ? ',' : ' '))
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - ARABIC_ZERO))
+    .replace(/[\u06f0-\u06f9]/g, d => String(d.charCodeAt(0) - PERSIAN_ZERO))
+    .replace(/\u066b/g, '.')
+    .replace(/[\u066c\u00a0\s]/g, m => (m === '\u066c' ? ',' : ' '))
     .trim();
   s = s.replace(CURRENCY_WORDS, '').replace(/£/g, '').trim();
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');

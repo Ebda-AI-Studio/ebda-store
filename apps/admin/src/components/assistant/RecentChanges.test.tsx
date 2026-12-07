@@ -136,7 +136,7 @@ describe('RecentChanges (the assistant panel, survives a reload)', () => {
     cleanup();
     mount([change()]);
     expect(screen.getByRole('button', { name: 'recent.undo' }).className).toContain('h-11');
-    expect(screen.getByRole('button', { name: /recent\.title/ }).className).toContain('min-h-11');
+    expect(screen.getByRole('button', { name: /recent\.title/ }).className).toContain('h-11');
   });
   it('has no accessibility violations (open and closed)', async () => {
     const { container } = mount([change()]);

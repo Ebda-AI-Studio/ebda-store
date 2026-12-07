@@ -75,6 +75,7 @@ vi.mock('@api/middleware/security', () => ({
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
   assistantActionLimiter: h.actionLimiter,
+  adminReadLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/lib/repo-factory', async () => {
   const { AppError } = await import('@api/middleware/error-handler');

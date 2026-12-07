@@ -29,7 +29,12 @@ import { authenticate, authorize, rejectImpersonated } from '../middleware/auth'
 import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { readAuditByResource } from '../lib/audit-read';
 import { requireStoreAccess } from '../middleware/store-access';
-import { assistantActionLimiter, auditLog, writeLimiter } from '../middleware/security';
+import {
+  adminReadLimiter,
+  assistantActionLimiter,
+  auditLog,
+  writeLimiter,
+} from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { storeSmartLayer } from '../lib/repo-factory';
 import { MerchantForbidden } from '../mcp/run-as-merchant';
@@ -381,58 +386,67 @@ assistantRoutes.post(
 // that made the change). Only this store and only this user's own journal rows (the same owner check `undoApplied` makes), only changes whose undo tool
 // this person may still run, and `undoUntil` is 0 for a change that has no undo. It carries what the card showed (summary + rows), never the stored
 // arguments or the inverse. Undo itself is the route below: same permissions, same "changed by hand since" card.
-assistantRoutes.get('/applied', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = req.params.storeId!;
-    await assertOn(storeId);
-    const me = getAuthUser(req).userId;
-    const { adapter, ctx } = await engineFor(req, 'ar', ownConversation(me, 'action'));
-    const call = await storeSmartLayer(storeId);
-    const rows = (await call('listApplied', [storeId, me, ctx.now - UNDO_WINDOW_MS, 30])) as Array<{
-      appliedId: string;
-      appliedAt: number;
-      undoneAt: number | null;
-      undo: string;
-      hasInverse: boolean;
-      inverseTool: string | null;
-      summary: unknown;
-      rows: unknown;
-    }>;
-    const tools = adapter.tools();
-    const items: Array<{
-      appliedId: string;
-      appliedAt: number;
-      undoUntil: number;
-      summary: unknown;
-      rows: unknown;
-    }> = [];
-    for (const r of rows) {
-      if (r.undoneAt !== null) continue; // already put back: nothing left to show or press
-      const undoable = r.hasInverse && r.undo !== 'none' && r.undo !== 'irreversible';
-      if (undoable) {
-        const undoTool = tools.find(t => t.name === r.inverseTool);
-        if (!undoTool) continue; // its undo tool is gone: no button to offer
-        try {
-          await gateOf(undoTool)?.(ctx); // the permission this person has NOW (a role can change inside the 24 h)
-        } catch (err) {
-          if (err instanceof MerchantForbidden) continue;
-          throw err;
+assistantRoutes.get(
+  '/applied',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = req.params.storeId!;
+      await assertOn(storeId);
+      const me = getAuthUser(req).userId;
+      const { adapter, ctx } = await engineFor(req, 'ar', ownConversation(me, 'action'));
+      const call = await storeSmartLayer(storeId);
+      const rows = (await call('listApplied', [
+        storeId,
+        me,
+        ctx.now - UNDO_WINDOW_MS,
+        30,
+      ])) as Array<{
+        appliedId: string;
+        appliedAt: number;
+        undoneAt: number | null;
+        undo: string;
+        hasInverse: boolean;
+        inverseTool: string | null;
+        summary: unknown;
+        rows: unknown;
+      }>;
+      const tools = adapter.tools();
+      const items: Array<{
+        appliedId: string;
+        appliedAt: number;
+        undoUntil: number;
+        summary: unknown;
+        rows: unknown;
+      }> = [];
+      for (const r of rows) {
+        if (r.undoneAt !== null) continue; // already put back: nothing left to show or press
+        const undoable = r.hasInverse && r.undo !== 'none' && r.undo !== 'irreversible';
+        if (undoable) {
+          const undoTool = tools.find(t => t.name === r.inverseTool);
+          if (!undoTool) continue; // its undo tool is gone: no button to offer
+          try {
+            await gateOf(undoTool)?.(ctx); // the permission this person has NOW (a role can change inside the 24 h)
+          } catch (err) {
+            if (err instanceof MerchantForbidden) continue;
+            throw err;
+          }
         }
+        items.push({
+          appliedId: r.appliedId,
+          appliedAt: r.appliedAt,
+          undoUntil: undoable ? r.appliedAt + UNDO_WINDOW_MS : 0,
+          summary: r.summary,
+          rows: r.rows,
+        });
       }
-      items.push({
-        appliedId: r.appliedId,
-        appliedAt: r.appliedAt,
-        undoUntil: undoable ? r.appliedAt + UNDO_WINDOW_MS : 0,
-        summary: r.summary,
-        rows: r.rows,
-      });
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ success: true, data: { items, now: ctx.now } });
+    } catch (err) {
+      next(err);
     }
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ success: true, data: { items, now: ctx.now } });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
 // Undo what the assistant applied (24 h). Changed since (the merchant edited it by hand) -> the card of what undo WOULD do, nothing written.
 assistantRoutes.post(
