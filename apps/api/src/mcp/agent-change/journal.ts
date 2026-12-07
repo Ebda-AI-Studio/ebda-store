@@ -1,0 +1,134 @@
+import { canonicalJson, sha256Hex, UNDO_WINDOW_MS } from '@ebda/shared/smart-layer';
+import type { AppliedRecord, PreviewRecord } from '@ebda/shared/smart-layer';
+import { storeSmartLayer } from '../../lib/repo-factory';
+import type { FieldChange, InverseSpec } from './adapters';
+import type { Reason } from './risk';
+
+/**
+ * The assistant-change journal. It is the store's EXISTING journal (the Durable Object tables `sl_applied` / `sl_previews` the in-product
+ * assistant already writes to, with their 24-hour undo window, 90-day retention and store-erasure), not a second one. An MCP row is told
+ * apart by its tool name `mcp:<tool>`; the engine's own approve / undo / confirm functions are NOT used (they gate on the in-product
+ * assistant's mode and a same-user token), so these rows are only ever read and moved by this module and its routes.
+ *
+ * A request waiting for approval is a `PreviewRecord` (`status: 'open'`); a change that was made is an `AppliedRecord`.
+ * Everything specific to an assistant change rides in `agent`.
+ */
+export const MCP_TOOL_PREFIX = 'mcp:';
+/** A pending request is dropped (never applied) after this long. */
+// pq-allow(unused-export): a test seam, the workerd test moves the clock past it
+export const PENDING_TTL_MS = 24 * 3600 * 1000;
+export { UNDO_WINDOW_MS };
+
+export type RequestStatus = 'open' | 'applying' | 'applied' | 'rejected' | 'expired' | 'void';
+
+export interface AgentMeta {
+  keyId: string;
+  keyName?: string;
+  tool: string;
+  label: string;
+  productId?: string;
+  fields: Record<string, FieldChange>;
+  reasons: Reason[];
+  /** 'applying' until the change returned; 'failed' when it threw (a failed row is inert and hidden). */
+  state?: 'applying' | 'done' | 'failed';
+  /** The live values of the restored fields right after the change; an undo is refused if they differ. */
+  guard?: Record<string, unknown>;
+  undoNote?: string;
+  /** Pending request that this change came from, and who approved it. */
+  requestId?: string;
+  approvedBy?: string;
+  /** Outcome fields on a decided request. */
+  decidedBy?: string;
+  decidedAt?: number;
+  appliedId?: string;
+}
+
+export type AgentApplied = AppliedRecord & { agent: AgentMeta; inverseSpec?: InverseSpec | null };
+export type AgentRequest = Omit<PreviewRecord, 'status'> & {
+  status: RequestStatus;
+  agent: AgentMeta;
+};
+
+type Call = (op: string, args: unknown[]) => Promise<unknown>;
+const call = async (storeId: string): Promise<Call> => (await storeSmartLayer(storeId)) as Call;
+
+export const sha = async (v: unknown): Promise<string> => sha256Hex(canonicalJson(v ?? null));
+
+/** What the merchant saw: the call and the REAL values before it. Approve must send this back unchanged, or the merchant is shown the new values instead. */
+export const viewHashOf = (tool: string, args: unknown, fields: Record<string, FieldChange>) =>
+  sha({
+    tool,
+    args,
+    before: Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.before])),
+  });
+
+export async function putApplied(storeId: string, r: AgentApplied): Promise<void> {
+  await (
+    await call(storeId)
+  )('putApplied', [r]);
+}
+export async function getApplied(storeId: string, id: string): Promise<AgentApplied | null> {
+  const r = (await (await call(storeId))('getApplied', [storeId, id])) as AgentApplied | null;
+  return r && r.tool.startsWith(MCP_TOOL_PREFIX) ? r : null;
+}
+export async function markUndone(storeId: string, id: string, now: number): Promise<boolean> {
+  return (await (
+    await call(storeId)
+  )('markUndone', [storeId, id, now])) as boolean;
+}
+export async function unmarkUndone(storeId: string, id: string): Promise<boolean> {
+  return (await (
+    await call(storeId)
+  )('unmarkUndone', [storeId, id])) as boolean;
+}
+export async function listApplied(
+  storeId: string,
+  since: number,
+  limit = 200
+): Promise<AgentApplied[]> {
+  return (await (
+    await call(storeId)
+  )('listAgentApplied', [storeId, since, limit])) as AgentApplied[];
+}
+
+export async function putRequest(storeId: string, r: AgentRequest): Promise<void> {
+  await (
+    await call(storeId)
+  )('putPreview', [r]);
+}
+export async function getRequest(storeId: string, id: string): Promise<AgentRequest | null> {
+  const r = (await (await call(storeId))('getPreview', [storeId, id])) as AgentRequest | null;
+  return r && r.tool.startsWith(MCP_TOOL_PREFIX) ? r : null;
+}
+export async function listRequests(
+  storeId: string,
+  since: number,
+  status: RequestStatus | null,
+  limit = 100
+): Promise<AgentRequest[]> {
+  return (await (
+    await call(storeId)
+  )('listAgentPreviews', [storeId, since, status, limit])) as AgentRequest[];
+}
+/** Compare-and-set on the request status; exactly one caller wins. */
+export async function moveRequest(
+  storeId: string,
+  id: string,
+  from: RequestStatus,
+  to: RequestStatus
+): Promise<boolean> {
+  return (await (
+    await call(storeId)
+  )('transitionPreview', [storeId, id, from, to])) as boolean;
+}
+/** Sliding-window hit counter (one row per hit). Returns the count including this hit. */
+export async function bumpCounter(
+  storeId: string,
+  key: string,
+  windowMs: number,
+  now: number
+): Promise<number> {
+  return (await (
+    await call(storeId)
+  )('bump', [key, windowMs, now])) as number;
+}

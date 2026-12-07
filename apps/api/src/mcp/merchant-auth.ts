@@ -215,6 +215,33 @@ async function isStoreMemberRow(storeId: string, userId: string, role: string): 
   return false;
 }
 
+/**
+ * Is this key still a live principal? The same checks `verifyMerchantKey` runs on every call (not revoked, not expired, owning user active,
+ * still a member of THIS store), for a key that is not presenting itself: a change request an assistant left waiting dies with its key.
+ * Returns the owner's id and current role, or null.
+ */
+export async function liveKeyPrincipal(
+  storeId: string,
+  keyId: string
+): Promise<{ userId: string; role: string; name: string } | null> {
+  const key = await withStore(storeId, tx =>
+    tx.merchantApiKey.findFirst({
+      where: { id: keyId, storeId },
+      select: { userId: true, name: true, revokedAt: true, expiresAt: true },
+    })
+  );
+  if (!key || key.revokedAt !== null || (key.expiresAt !== null && key.expiresAt <= new Date()))
+    return null;
+  const user = (await onAccessD1())
+    ? await getAccountState(key.userId).then(a =>
+        a ? { role: a.role as string, status: a.status as string, deletedAt: null } : null
+      )
+    : await getUserState(key.userId);
+  if (!user || user.deletedAt !== null || user.status !== 'active') return null;
+  if (!(await isStoreMember(storeId, key.userId, user.role))) return null;
+  return { userId: key.userId, role: user.role, name: key.name };
+}
+
 export async function verifyMerchantKey(req: Request, store: McpStore): Promise<MerchantAuth> {
   const presented = req.get(MERCHANT_KEY_HEADER);
   if (!presented || presented.length < MERCHANT_KEY_PREFIX.length + 8) {

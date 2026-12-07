@@ -91,6 +91,7 @@ import pagesRoutes from './pages.routes';
 import typographyRoutes from './typography.routes';
 import agentCredentialRoutes from './agent-credential.routes';
 import merchantKeyRoutes from './merchant-key.routes';
+import agentActivityRoutes from './agent-activity.routes';
 import financeRoutes from './finance.routes';
 import smartLayerRoutes from './smart-layer.routes';
 import insightsRoutes from './insights.routes';
@@ -518,6 +519,7 @@ router.use('/public/sms-consent', smsConsentPublicRoutes);
 // scoping comes from `requireStoreAccess` inside the router.
 router.use('/stores', tenantContext, agentCredentialRoutes);
 router.use('/stores', tenantContext, merchantKeyRoutes);
+router.use('/stores', tenantContext, agentActivityRoutes);
 
 // Finance routes (COA tree + general ledger journal).
 // CONTEXT-LESS (Phase 2 candidate, reverted 2026-07-02 PR #499): the

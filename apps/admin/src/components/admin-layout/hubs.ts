@@ -281,6 +281,7 @@ export const HUBS: HubDefinition[] = [
       '/integrations',
       '/agent-key',
       '/merchant-keys',
+      '/agent-activity',
       '/webhooks',
       '/branding',
       '/seo',

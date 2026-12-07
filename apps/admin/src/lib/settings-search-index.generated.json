@@ -974,6 +974,17 @@
     "feature": "merchant_mcp"
   },
   {
+    "id": "page:/agent-activity",
+    "kind": "page",
+    "route": "/agent-activity",
+    "access": "owner",
+    "en": "Assistant activity",
+    "ar": "نشاط المساعد",
+    "synEn": "assistant ai approve approval undo changes waiting pending limits mcp",
+    "synAr": "مساعد ذكاء اصطناعي موافقة تراجع تغييرات مستني حدود",
+    "feature": "merchant_mcp"
+  },
+  {
     "id": "page:/billing",
     "kind": "page",
     "route": "/billing",

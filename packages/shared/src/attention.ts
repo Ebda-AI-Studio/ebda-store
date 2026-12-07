@@ -26,6 +26,7 @@ const ATTENTION_IDS = [
   'staff_invites_pending',
   'instapay_orders_unconfirmed',
   'payments_failed',
+  'agent_requests_waiting',
 ] as const;
 type AttentionId = (typeof ATTENTION_IDS)[number];
 
