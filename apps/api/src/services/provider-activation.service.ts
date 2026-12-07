@@ -648,7 +648,7 @@ export async function enableWithBlockCheck<T>(
  * The one way a provider is forced off after a refused or failed enable (and by the admin turn-off): the off write is tried twice,
  * and when both fail ops is paged (P1) because the provider may still be ON. Returns whether it is off now.
  */
-export async function switchOffOrPage(
+async function switchOffOrPage(
   storeId: string,
   provider: string,
   switchOff: () => Promise<unknown>,
