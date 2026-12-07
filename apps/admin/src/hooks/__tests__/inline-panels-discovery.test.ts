@@ -97,20 +97,7 @@ const EXEMPT: Record<string, string> = {
   'components/assistant/AssistantPanel.tsx': 'chat input, not an edit form',
 };
 
-const FOUND: Record<string, string> = {
-  'app/stores/[id]/payment-settings/_components/InstalmentsCard.tsx':
-    'inline settings card with typed fields: needs a loaded flag, then useInlineFormGuard (backlog)',
-  'app/onboarding/_components/PaymentStep.tsx':
-    'onboarding wizard step with typed fields: decide whether the wizard or the step owns the guard (backlog)',
-  'app/onboarding/_components/StoreStep.tsx':
-    'onboarding wizard step with typed fields: decide whether the wizard or the step owns the guard (backlog)',
-  'app/stores/[id]/products/[productId]/_components/Product3dModelCard.tsx':
-    'inline card with alt-text fields saved with the 3D model: needs a guard (backlog)',
-  'app/onboarding/_components/ProductStep.tsx':
-    'onboarding wizard step with typed fields: decide whether the wizard or the step owns the guard (backlog)',
-  'components/support/RequestForm.tsx':
-    'support request form: a typed message is lost on leave; needs useInlineFormGuard (backlog)',
-};
+const FOUND: Record<string, string> = {};
 
 /**
  * Second pattern (blind spot found on AffiliateCommissionForm): a CONTROLLED form component. It has fields and

@@ -7,6 +7,7 @@ import { ImageUpload } from '../../../components/ImageUpload';
 import { adminUiLocale, apiPost } from '../../../lib/api';
 import { egpToPiastres } from '../../../lib/onboarding-validation';
 import { useT } from '@/i18n/useT';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { StepFrame } from './StepFrame';
 
 export function ProductStep({
@@ -29,6 +30,8 @@ export function ProductStep({
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('10');
   const [photo, setPhoto] = useState('');
+  // A half-typed product is protected on Back, a link click and closing the tab; an empty or saved form is clean.
+  useInlineFormGuard(true, { name, price, stock, photo });
   const [errors, setErrors] = useState<{ name?: string; price?: string; stock?: string }>({});
   const [formError, setFormError] = useState('');
   const [adding, setAdding] = useState(false);

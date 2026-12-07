@@ -9,6 +9,7 @@ import { Input, Select, Textarea } from '@ebda/ui';
 import { SUPPORT_TOPICS } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { apiPost } from '@/lib/api';
 
 type RequestMode = 'support' | 'appeal' | 'slug' | 'cap';
@@ -45,6 +46,8 @@ export function RequestForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  // A typed message is protected on Back, a link click and closing the tab until it is sent.
+  useInlineFormGuard(!sent, { topic, slug, message, evidenceUrl });
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
