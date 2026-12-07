@@ -309,7 +309,7 @@ export interface BoundedFetchOptions {
   maxBytes: number;
   /** Accepted media types (compared on the part before `;`, lower-cased), e.g. ['application/json']. */
   contentTypes?: string[];
-  /** Per-request deadline; default 8 s. */
+  /** ONE deadline for the whole call: headers, redirects AND reading the body (a slow-drip server is cut off). Default 8 s. */
   timeoutMs?: number;
 }
 
@@ -324,7 +324,7 @@ export type BoundedFetchResult = {
 
 export class FetchLimitError extends Error {
   constructor(
-    readonly code: 'BODY_TOO_LARGE' | 'BAD_CONTENT_TYPE',
+    readonly code: 'BODY_TOO_LARGE' | 'BAD_CONTENT_TYPE' | 'TIMEOUT',
     message: string,
     /** The last hop's URL, so a caller can tell a login/password page from a plain wrong answer. */
     readonly finalUrl: string = ''
@@ -346,38 +346,69 @@ export async function safeFetchBounded(
 ): Promise<BoundedFetchResult> {
   const headers = new Headers(init.headers ?? {});
   for (const name of CREDENTIAL_HEADERS) headers.delete(name);
-  const res = await safeFetch(
-    rawUrl,
-    { ...init, headers, credentials: 'omit', timeoutMs: opts.timeoutMs ?? 8000 },
-    { httpsOnly: opts.httpsOnly ?? true }
-  );
-  if (res.ok && opts.contentTypes && opts.contentTypes.length > 0) {
-    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-    if (!opts.contentTypes.includes(type)) {
-      await res.body?.cancel().catch(() => {});
-      throw new FetchLimitError('BAD_CONTENT_TYPE', `got "${type || 'none'}"`, res.url || rawUrl);
-    }
-  }
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  const reader = res.body?.getReader();
-  if (reader) {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > opts.maxBytes) {
-        await reader.cancel().catch(() => {});
-        throw new FetchLimitError('BODY_TOO_LARGE', `over ${opts.maxBytes} bytes`);
+  const budgetMs = opts.timeoutMs ?? 8000;
+  // The deadline is enforced HERE as well as through the fetch signal: a runtime may stop honouring the signal once the headers
+  // are in, and a server sending one byte a second would otherwise hold the Worker for as long as it likes.
+  const ac = new AbortController();
+  let timedOut: (() => void) | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timedOut = () =>
+      reject(new FetchLimitError('TIMEOUT', `no complete answer within ${budgetMs} ms`));
+  });
+  expired.catch(() => {}); // never an unhandled rejection when the call finishes first
+  const timer = setTimeout(() => {
+    ac.abort();
+    timedOut?.();
+  }, budgetMs);
+  try {
+    const res = await Promise.race([
+      safeFetch(
+        rawUrl,
+        { ...init, headers, credentials: 'omit', signal: ac.signal, timeoutMs: budgetMs },
+        { httpsOnly: opts.httpsOnly ?? true }
+      ),
+      expired,
+    ]);
+    if (res.ok && opts.contentTypes && opts.contentTypes.length > 0) {
+      const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+      if (!opts.contentTypes.includes(type)) {
+        await res.body?.cancel().catch(() => {});
+        throw new FetchLimitError('BAD_CONTENT_TYPE', `got "${type || 'none'}"`, res.url || rawUrl);
       }
-      chunks.push(value);
     }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    const reader = res.body?.getReader();
+    if (reader) {
+      try {
+        for (;;) {
+          const { done, value } = await Promise.race([reader.read(), expired]);
+          if (done) break;
+          total += value.byteLength;
+          if (total > opts.maxBytes) {
+            throw new FetchLimitError('BODY_TOO_LARGE', `over ${opts.maxBytes} bytes`);
+          }
+          chunks.push(value);
+        }
+      } catch (err) {
+        await reader.cancel().catch(() => {});
+        throw err;
+      }
+    }
+    const body = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) {
+      body.set(c, at);
+      at += c.byteLength;
+    }
+    return { status: res.status, headers: res.headers, body, finalUrl: res.url || rawUrl };
+  } catch (err) {
+    // The abort fired inside fetch before our race saw it: report it as the same typed timeout.
+    if (ac.signal.aborted && !(err instanceof FetchLimitError)) {
+      throw new FetchLimitError('TIMEOUT', `no complete answer within ${budgetMs} ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  const body = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    body.set(c, at);
-    at += c.byteLength;
-  }
-  return { status: res.status, headers: res.headers, body, finalUrl: res.url || rawUrl };
 }

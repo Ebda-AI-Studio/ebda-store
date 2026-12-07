@@ -105,6 +105,7 @@ async function getJson(url: string): Promise<ShopifyResult<unknown>> {
   } catch (err) {
     if (err instanceof FetchLimitError) {
       if (err.code === 'BODY_TOO_LARGE') return fail('BODY_TOO_LARGE', err.message);
+      if (err.code === 'TIMEOUT') return fail('SOURCE_ERROR', err.message);
       if (err.finalUrl.includes('/password'))
         return fail('PASSWORD_PROTECTED', 'storefront is password protected');
       // HTML where JSON was expected: a password page, a headless storefront or a non-Shopify site.

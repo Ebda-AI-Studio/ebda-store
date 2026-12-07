@@ -60,6 +60,50 @@ describe('safeFetchBounded', () => {
     expect(pulled).toBeLessThan(10); // the stream was cancelled, not drained
   });
 
+  it('one deadline covers the BODY: a server dripping one byte at a time is cut off (even if fetch ignores the signal)', async () => {
+    let drips = 0;
+    let cancelled = false;
+    responder = () =>
+      new Response(
+        new ReadableStream({
+          async pull(c) {
+            await new Promise(r => setTimeout(r, 40));
+            drips++;
+            c.enqueue(new Uint8Array(1));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { headers: { 'content-type': 'application/json' } }
+      );
+    const t0 = Date.now();
+    await expect(
+      safeFetchBounded('https://shop.example/slow', { maxBytes: 1000, timeoutMs: 200 })
+    ).rejects.toMatchObject({
+      code: 'TIMEOUT',
+    });
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(drips).toBeLessThan(12);
+    expect(cancelled).toBe(true);
+  });
+
+  it('a hung header phase times out with the same typed error', async () => {
+    responder = () => new Response(null);
+    vi.stubGlobal(
+      'fetch',
+      (_u: string, init?: RequestInit) =>
+        new Promise((_res, rej) =>
+          init?.signal?.addEventListener('abort', () =>
+            rej(new DOMException('aborted', 'AbortError'))
+          )
+        )
+    );
+    await expect(
+      safeFetchBounded('https://shop.example/hang', { maxBytes: 1000, timeoutMs: 100 })
+    ).rejects.toMatchObject({ code: 'TIMEOUT' });
+  });
+
   it('rejects a wrong content type and accepts the right one', async () => {
     responder = () => new Response('<html>', { headers: { 'content-type': 'text/html' } });
     await expect(
