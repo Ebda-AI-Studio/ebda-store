@@ -67,6 +67,7 @@ export const previewFixture = (over: Partial<Preview> = {}): Preview => ({
   ...over,
 });
 
+// pq-allow(unused-export): imported by both screen tests (multi-line imports the guard does not read)
 export const jobFixture = (over: Partial<Job> = {}): Job => ({
   id: 'j1',
   status: 'review',
@@ -85,6 +86,7 @@ export const jobFixture = (over: Partial<Job> = {}): Job => ({
 });
 
 let n = 0;
+// pq-allow(unused-export): imported by [jobId]/page.test.tsx (a multi-line import the guard does not read)
 export const itemFixture = (over: Partial<Item> = {}): Item => {
   n += 1;
   return {
