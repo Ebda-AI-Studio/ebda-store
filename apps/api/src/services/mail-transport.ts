@@ -133,7 +133,7 @@ function isSuppressedRecipientError(err: unknown): boolean {
  */
 export async function sendUnlessSuppressed(
   send: () => Promise<unknown>,
-  ctx: Record<string, unknown>
+  ctx: { job: string; storeId?: string; orderId?: string; kind?: string }
 ): Promise<boolean> {
   try {
     await send();
@@ -141,7 +141,13 @@ export async function sendUnlessSuppressed(
   } catch (err) {
     if (!isSuppressedRecipientError(err)) throw err;
     logger.warn(
-      { ...ctx, code: 'E_RECIPIENT_SUPPRESSED' },
+      {
+        job: ctx.job,
+        storeId: ctx.storeId,
+        orderId: ctx.orderId,
+        kind: ctx.kind,
+        code: 'E_RECIPIENT_SUPPRESSED',
+      },
       '[mail] recipient suppressed, send skipped'
     );
     return false;

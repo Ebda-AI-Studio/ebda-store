@@ -129,7 +129,7 @@ describe('sendUnlessSuppressed', () => {
     await expect(
       sendUnlessSuppressed(
         () => sendMail({ from: 'a@ebda.app', to: 'b@example.test', subject: 's' }),
-        {}
+        { job: 'x' }
       )
     ).resolves.toBe(false);
   });
