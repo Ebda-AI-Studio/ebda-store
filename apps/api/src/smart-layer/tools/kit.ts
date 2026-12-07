@@ -329,6 +329,9 @@ export function forProduct(
   return r;
 }
 
+/** Marks a row as being about ONE customer. The id is stored with the card, so an erasure finds the row without its name (packages/repo/src/do/redact-cards.ts). */
+export const forCustomer = (customerId: string, r: PreviewRow): PreviewRow =>
+  ({ ...r, customerId }) as PreviewRow;
 /** row -> the argument it shows. DECLARED by the tool with `forField` (`diffRows` does it for every row). */
 const rowField = new WeakMap<PreviewRow, string>();
 export function forField(key: string, r: PreviewRow): PreviewRow {

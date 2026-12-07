@@ -48,7 +48,7 @@ import { affiliateService } from '../../services/affiliate.service';
 import { LoyaltyService, storeCustomerIdentities } from '../../services/loyalty.service';
 import { WalletService, WALLET_MAX_ENTRY_FILS } from '../../services/wallet.service';
 import { listLifecycleLog } from '../../services/lifecycle-emails.service';
-import { change, egp, f, pair, row, shape, type Described } from './kit';
+import { change, egp, f, pair, row, shape, type Described, forCustomer } from './kit';
 import { poundsToPiasters } from '../money';
 
 const OWNER = { roles: ['store_admin'] } as const;
@@ -759,9 +759,12 @@ const loyaltyAward = change<AwardArgs>({
     // EVERY customer is on the card (at most 50): who gets points is the point of the card, and points have checkout value
     const personRows = all.map(r => ({
       skipped: r.already,
-      row: r.already
-        ? row(`${r.label}`, `${r.label}`, r.points, 'already credited, skipped')
-        : row(`رصيد ${r.label}`, `Balance of ${r.label}`, r.points, r.points + a.points),
+      row: forCustomer(
+        r.customerId,
+        r.already
+          ? row(`${r.label}`, `${r.label}`, r.points, 'already credited, skipped')
+          : row(`رصيد ${r.label}`, `Balance of ${r.label}`, r.points, r.points + a.points)
+      ),
     }));
     return {
       summary: pair(
@@ -924,7 +927,7 @@ const walletAdjust = change<WalletArgs>({
         `I will ${amount > 0 ? 'credit' : 'debit'} the wallet of ${customer} by EGP ${egp(Math.abs(amount))} (from ${egp(balance)} to ${egp(balance + amount)}). It cannot be undone from here.`
       ),
       rows: [
-        row('العميل', 'Customer', null, customer),
+        forCustomer(a.customerId, row('العميل', 'Customer', null, customer)),
         row('التعديل (جنيه)', 'Adjustment (EGP)', null, egp(amount)),
         row('الرصيد (جنيه)', 'Balance (EGP)', egp(balance), egp(balance + amount)),
         row('السبب', 'Note', null, a.note),

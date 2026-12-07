@@ -5,8 +5,7 @@ import type { SyncSql } from './sync-sql';
  * shopper's name, phone or address. The shopper's data is blanked IN PLACE; who changed what, with which tool and when, stays, and so do approvals and decisions.
  *
  * Found by STRUCTURE only: a value of the arguments or the restore data that IS one of the shopper's ids, or, in the tools below that take a customer's contact
- * details, their e-mail or phone. Never by a name and never in free text, labels or the summary: a shopper picks their own name (and can type any phone in their
- * profile), so a text match would let an erasure reach records of other changes.
+ * details, their PROVEN e-mail or phone. Never by a name and never in free text, labels or the summary: a shopper picks their own name, so a text match would let an erasure reach records of other changes.
  * A card that names the person without any of these keeps that name until the 90-day clean-up (`purgeBefore`).
  */
 const CONTACT_TOOLS: ReadonlySet<string> = new Set([
@@ -23,15 +22,25 @@ const SUMMARY = {
 };
 
 type Obj = Record<string, unknown>;
+/** `customerId`: the person a row is about, stored by the tool (`forCustomer` in the assistant kit). */
+type CardRow = { label: Obj; before?: unknown; after?: unknown; customerId?: string };
 interface CardSubject {
   /** Account id, CRM ids, order ids and the ids of what hangs on them. */
   ids: string[];
+  /** Only contact details proven to be the shopper's. */
   emails: string[];
   phones: string[];
 }
 
 const last10 = (v: string): string => {
-  const d = v.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x0660)).replace(/\D/g, '');
+  // a number typed with Arabic digits is the same number
+  const d = [...v]
+    .map(c => {
+      const n = c.charCodeAt(0) - 0x0660;
+      return n >= 0 && n <= 9 ? String(n) : c;
+    })
+    .join('')
+    .replace(/\D/g, '');
   return d.length >= 10 ? d.slice(-10) : '';
 };
 
@@ -83,15 +92,16 @@ export function redactCards(db: SyncSql, s: CardSubject): number {
     const erased = new Set<string>();
     const found = [clean(args, contact, erased), clean(draft.payload, contact, erased)];
     if (!found.some(Boolean)) return;
-    for (const r of (draft.rows ?? []) as Array<{
-      label: Obj;
-      before?: unknown;
-      after?: unknown;
-    }>) {
-      // a row of one person in a list carries their name as its label, the same in both languages
-      if (r.label.ar === r.label.en && erased.has(String(r.label.en))) r.label = { ...GONE };
+    const rows = (draft.rows ?? []) as CardRow[];
+    const marked = rows.some(r => r.customerId);
+    for (const r of rows) {
+      const person = r.label.ar === r.label.en || String(r.label.en).startsWith('Balance of ');
+      // the row's own stored link decides; a card from before the links loses all its rows about people
+      const theirs = r.customerId ? ids.has(r.customerId) : !marked && person;
+      if (theirs) r.label = { ...GONE };
       for (const side of ['before', 'after'] as const)
-        if (r[side] != null && (about || erased.has(String(r[side])))) r[side] = { ...GONE };
+        if (r[side] != null && (theirs || about || erased.has(String(r[side]))))
+          r[side] = { ...GONE };
     }
     draft.summary = { ...SUMMARY };
     touched.add(id);

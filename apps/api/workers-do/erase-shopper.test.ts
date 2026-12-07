@@ -57,6 +57,7 @@ const args = {
   userId: 'u1',
   role: 'customer',
   email: 'Shop@Example.test',
+  emailVerified: true,
   phone: '+201011111111',
   smsPhoneKey: '201011111111',
   provenBuyerKey: null,

@@ -2300,6 +2300,7 @@ export class AuthService {
       // phone/email rather than by a FK to `users` — see the scrub
       // inside `anonymize` below.
       email: true,
+      emailVerified: true,
       phone: true,
     } as const;
     // Merchant route: the ambient store transaction already shows the shopper
@@ -2359,6 +2360,7 @@ export class AuthService {
         role: user.role,
         email: user.email,
         phone: user.phone,
+        emailVerified: user.emailVerified,
         smsPhoneKey: smsConsentPhoneKey(user.phone),
         provenBuyerKey: doProvenBuyerKey ?? null,
         actorId,
@@ -3000,6 +3002,7 @@ export class AuthService {
             role: user.role,
             email: user.email,
             phone: user.phone,
+            emailVerified: user.emailVerified,
             smsPhoneKey: smsConsentPhoneKey(user.phone),
             provenBuyerKey: provenKey ?? null,
             actorId,

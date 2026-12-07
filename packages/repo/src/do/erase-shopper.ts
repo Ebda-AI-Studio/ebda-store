@@ -89,6 +89,8 @@ export interface EraseShopperInput {
   role: string;
   email: string | null;
   phone: string | null;
+  /** The account proved this e-mail. Unset = not proven: it then selects no other record. */
+  emailVerified?: boolean;
   /** SMS consent phone key of the profile phone (`smsConsentPhoneKey`), computed by the Worker. */
   smsPhoneKey: string | null;
   /** The buyer key of the profile phone, ONLY when that phone is proven to be this account's (WA-CONSENT-PROOF-1). */
@@ -234,15 +236,27 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
     ensureSmartLayerSchema(db);
     const linked = (sql: string, ...p: unknown[]): string[] =>
       db.all(sql, [storeId, ...p]).map(r => String(r.id));
-    const crm = db.all(
-      'SELECT id, email, phone FROM customers WHERE store_id = ? AND (user_id = ? OR lower(email) = lower(?))',
-      [storeId, userId, a.email ?? '']
+    // Who is this in the merchant's CRM? Resolved ONCE, for the cards here and the scrub in step 8: the linked row, and a single-row match on an e-mail or phone
+    // PROVEN to be theirs. A typed, unproven one can be another customer's. The phone proof is the CURRENT one, never the key saved by an earlier attempt.
+    const email1 = a.emailVerified ? a.email : null;
+    const phone1 = a.provenBuyerKey ? a.phone : null;
+    const crmIds = new Set(
+      linked('SELECT id FROM customers WHERE store_id = ? AND user_id = ?', userId)
     );
+    for (const same of [
+      email1
+        ? linked('SELECT id FROM customers WHERE store_id = ? AND lower(email) = lower(?)', email1)
+        : [],
+      phone1 ? linked('SELECT id FROM customers WHERE store_id = ? AND phone = ?', phone1) : [],
+    ]) {
+      if (same.length === 1) crmIds.add(same[0]!);
+      else if (same.length > 1) out.crmAmbiguous = true;
+    }
     const inOrders = JSON.stringify(orderIds);
     redactCards(db, {
       ids: [
         userId,
-        ...crm.map(c => String(c.id)),
+        ...crmIds,
         ...orderIds,
         ...linked('SELECT id FROM reviews WHERE store_id = ? AND customer_id = ?', userId),
         ...linked('SELECT id FROM returns WHERE store_id = ? AND customer_id = ?', userId),
@@ -260,8 +274,8 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
           userId
         ),
       ],
-      emails: [a.email ?? ''],
-      phones: [a.phone ?? ''],
+      emails: [email1 ?? ''],
+      phones: [phone1 ?? ''],
     });
 
     // 2. webhook delivery log (Ruling WH-7): the shopper's contact data leaves the stored payloads
@@ -385,35 +399,18 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
       if (!r.replayed) out.walletForfeited += w.balance as number;
     }
 
-    // 8. merchant CRM copy: a single-row match on each identifier, or nothing
-    if (a.email || a.phone) {
-      out.crmChecked = true;
-      const ids = new Set<string>();
-      if (a.email) {
-        const rows = db.all(
-          'SELECT id FROM customers WHERE store_id = ? AND lower(email) = lower(?)',
-          [storeId, a.email]
-        );
-        if (rows.length === 1) ids.add(rows[0].id as string);
-        else if (rows.length > 1) out.crmAmbiguous = true;
-      }
-      if (a.phone) {
-        const rows = db.all('SELECT id FROM customers WHERE store_id = ? AND phone = ?', [
-          storeId,
-          a.phone,
-        ]);
-        if (rows.length === 1) ids.add(rows[0].id as string);
-        else if (rows.length > 1) out.crmAmbiguous = true;
-      }
+    // 8. merchant CRM copy: the rows resolved in step 1
+    out.crmChecked = !!(a.email || a.phone);
+    if (crmIds.size > 0 || email1 || phone1) {
+      const ids = crmIds;
       // The assistant's masked journal may name this person (a customer list it read for the merchant): those rows go with them, BEFORE the names are overwritten.
-      ensureSmartLayerSchema(db);
       // Identifying terms only: the id, e-mail, phone and the FULL name (both parts present). A first name alone also belongs to other shoppers.
       const fullName = (c: Record<string, unknown>): string[] => {
         const f = String(c.first_name ?? '').trim();
         const l = String(c.last_name ?? '').trim();
         return f && l ? [`${f} ${l}`, `${l} ${f}`] : [];
       };
-      const terms: string[] = [a.email ?? '', a.phone ?? ''];
+      const terms: string[] = [email1 ?? '', phone1 ?? ''];
       for (const id of ids) {
         const c = db.all(
           'SELECT first_name, last_name, email, phone FROM customers WHERE id = ? AND store_id = ?',

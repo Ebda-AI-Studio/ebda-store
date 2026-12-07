@@ -12,7 +12,7 @@ import { assertWholesaleEntitled, enablesWholesale } from '../../lib/b2b-invalid
 import { CustomerGroupService } from '../../services/customer-group.service';
 import { moderateReview, type ReviewStatus } from '../../services/review-moderation.service';
 import { AppError } from '../../middleware/error-handler';
-import { change, diffRows, f, pair, pick, row, shape } from './kit';
+import { change, diffRows, f, pair, pick, row, shape, forCustomer } from './kit';
 
 type Rec = Record<string, unknown>;
 const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_admin', 'super_admin')`; a super admin never acts through the assistant
@@ -215,11 +215,14 @@ const groupTool = (creating: boolean) =>
         const c = byCustomer.get(customerId);
         const to = target === THIS ? (a.groupId ?? null) : target;
         moveRows.push(
-          row(
-            c?.name || customerId,
-            c?.name || customerId,
-            await groupLabel(c?.groupId ?? null),
-            target === THIS ? name || '—' : await groupLabel(to)
+          forCustomer(
+            customerId,
+            row(
+              c?.name || customerId,
+              c?.name || customerId,
+              await groupLabel(c?.groupId ?? null),
+              target === THIS ? name || '—' : await groupLabel(to)
+            )
           )
         );
       }

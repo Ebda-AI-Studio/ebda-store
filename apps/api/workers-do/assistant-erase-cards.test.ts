@@ -22,8 +22,9 @@ const erase = (store: string, over: object = {}) =>
     role: 'customer',
     email: 'shop@example.test',
     phone: '+201011111111',
+    emailVerified: true,
     smsPhoneKey: null,
-    provenBuyerKey: null,
+    provenBuyerKey: 'b'.repeat(64),
     actorId: 'system',
     capWindowMs: 86_400_000,
     ...over,
@@ -210,4 +211,40 @@ it('an account without e-mail and phone is found by its ids', async () => {
   const after = await dump(store);
   for (const id of ['status', 'ship', 'group']) expect(after[id]).not.toContain('منى السيد');
   expect(after['phone-order']).toContain('منى السيد'); // no id, no contact to match: the 90-day clean-up removes it
+});
+
+it('a number or e-mail the account never proved selects nobody: the other customer keeps their cards and CRM row', async () => {
+  const store = 'erase-cards-unproven';
+  await world(store, 'منى', 'السيد');
+  await sql(
+    store,
+    "INSERT INTO customers (id, store_id, first_name, last_name, email, phone, created_at, updated_at) VALUES (?, ?, 'Victim', 'Person', 'victim@example.test', '+201099999999', 1, 1)",
+    OTHER,
+    store
+  );
+  await card(
+    store,
+    'v-phone',
+    'order_create_phone',
+    { customerName: 'Victim Person', phone: '+201099999999', address: 'V', city: 'V' },
+    [r('Customer', 'Victim Person')]
+  );
+  await card(store, 'v-mail', 'order_invoice_email', { to: 'victim@example.test' }, [
+    r('E-mail', 'victim@example.test'),
+  ]);
+  const before = await dump(store);
+  const typed = { email: 'victim@example.test', phone: '+201099999999' };
+  expect((await erase(store, { ...typed, emailVerified: false, provenBuyerKey: null })).ok).toBe(
+    true
+  );
+  const after = await dump(store);
+  for (const id of ['v-phone', 'v-mail', 'do-v-phone', 'do-v-mail', 'n-same-first'])
+    expect(after[id], id).toBe(before[id]);
+  expect(await sql(store, 'SELECT first_name FROM customers WHERE id = ?', OTHER)).toEqual([
+    { first_name: 'Victim' },
+  ]);
+  // their own, linked row is scrubbed without any contact match
+  expect(await sql(store, 'SELECT first_name FROM customers WHERE id = ?', CRM)).toEqual([
+    { first_name: 'Erased' },
+  ]);
 });

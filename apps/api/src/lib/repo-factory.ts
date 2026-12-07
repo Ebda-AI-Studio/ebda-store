@@ -936,6 +936,7 @@ export interface MoneyClient {
     role: string;
     email: string | null;
     phone: string | null;
+    emailVerified?: boolean;
     smsPhoneKey: string | null;
     provenBuyerKey: string | null;
     actorId: string;
