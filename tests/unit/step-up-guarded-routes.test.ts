@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 import merchantKeyRoutes from '@api/routes/merchant-key.routes';
 import agentCredentialRoutes from '@api/routes/agent-credential.routes';
+import agentActivityRoutes from '@api/routes/agent-activity.routes';
 import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
 import staffRoutes from '@api/routes/staff.routes';
 import affiliateRoutes from '@api/routes/affiliate.routes';
@@ -52,6 +53,18 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     router: merchantKeyRoutes,
     method: 'delete',
     path: '/:id/integrations/merchant-keys/:keyId',
+  },
+  {
+    family: 'assistant activity',
+    router: agentActivityRoutes,
+    method: 'put',
+    path: '/:id/integrations/agent-activity/settings',
+  },
+  {
+    family: 'assistant activity',
+    router: agentActivityRoutes,
+    method: 'post',
+    path: '/:id/integrations/agent-activity/requests/:requestId/approve',
   },
   {
     family: 'agent key',

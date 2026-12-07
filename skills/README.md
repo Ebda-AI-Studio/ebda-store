@@ -15,7 +15,7 @@ rather than breaking a merchant's Monday.
 
 1. In the admin dashboard: **Settings → Merchant MCP keys → Issue key.**
    Read-only is enough for the reporting skills here. `make-store-changes` also
-   needs a write key; large changes still wait for the merchant in Ebda.
+   needs a write key; large changes still wait for the merchant in the dashboard.
 2. Add the server to your MCP client:
 
 ```json
@@ -45,9 +45,9 @@ Read tools: `admin_get_store`, `admin_list_products`, `admin_get_product`,
 contact details come back masked (see `docs/architecture/merchant-mcp.md`).
 
 Write tools (15, see `skills/make-store-changes`): everyday changes run at once
-with a 24-hour undo in Ebda; large price drops, large or open-ended coupons,
+with a 24-hour undo in the dashboard; large price drops, large or open-ended coupons,
 deletes, cancels, return decisions and paying a customer back wait for the
-merchant's approval in Ebda (Settings, Assistant activity). The server enforces
+merchant's approval in the dashboard (Settings, Assistant activity). The server enforces
 this; a skill only makes it smooth.
 
 Text written by customers (reviews, order notes, names) comes back marked in

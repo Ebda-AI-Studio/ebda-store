@@ -2,7 +2,7 @@ import type { AgentApprovalSettings } from './settings';
 
 /**
  * Pure risk rules for an assistant's change. Facts in, reasons out; no I/O, so every rule is tested on and off.
- * A reason makes the change wait for the merchant's approval inside Ebda. The reasons (never the numbers) are what the assistant is told.
+ * A reason makes the change wait for the merchant's approval inside the dashboard. The reasons (never the numbers) are what the assistant is told.
  */
 export type Reason =
   | 'price_drop'

@@ -44,7 +44,7 @@ import { loadAgentApprovalSettings } from './settings';
  *   everyday reversible change  -> runs at once, is journaled, undo for 24 hours from the admin
  *   change that cannot be undone, but is everyday -> runs at once, journaled, the undo gap is stated
  *   large price drop, large coupon, zero price, open-ended coupon, many products in an hour,
- *   delete, cancel, refund, return decision -> NOTHING runs: a request waits for the merchant, signed in, inside Ebda
+ *   delete, cancel, refund, return decision -> NOTHING runs: a request waits for the merchant, signed in, inside your dashboard
  *
  * The decision uses only what the store holds now and the call's own arguments. A token handed back to the calling assistant is never an
  * approval: no path from an MCP key reaches `approve`. Thresholds come from the store's settings and are judged on the resulting state,
@@ -238,7 +238,7 @@ async function runAndJournal(
       ...(undoable
         ? {
             undoUntil: new Date(now + UNDO_WINDOW_MS).toISOString(),
-            undoWhere: 'Ebda admin > Agent activity',
+            undoWhere: 'Dashboard > Settings > Assistant activity',
           }
         : { note: final.agent.undoNote }),
     },
@@ -251,7 +251,7 @@ const pendingAnswer = (r: AgentRequest) => ({
   reasons: r.agent.reasons.map(x => REASON_TEXT[x]),
   expiresAt: new Date(r.createdAt + PENDING_TTL_MS).toISOString(),
   message:
-    'Waiting for your approval in Ebda (Settings > Agent activity). NOTHING WAS CHANGED. Tell the merchant it is waiting; ' +
+    'Waiting for your approval in your dashboard (Settings > Assistant activity). NOTHING WAS CHANGED. Tell the merchant it is waiting; ' +
     'do not repeat the request. Read the outcome later with admin_get_change_request.',
 });
 
@@ -723,7 +723,7 @@ export async function requestOutcome(
       fresh.status === 'applied'
         ? 'The merchant approved it and it was applied.'
         : fresh.status === 'open' || fresh.status === 'applying'
-          ? 'Still waiting for the merchant in Ebda. Nothing was changed.'
+          ? 'Still waiting for the merchant in your dashboard. Nothing was changed.'
           : 'Nothing was changed.',
   };
 }

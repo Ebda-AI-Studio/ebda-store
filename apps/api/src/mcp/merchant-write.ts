@@ -42,7 +42,7 @@ import { ok } from './tools/tool-result';
  *     Ruling AGENT-MERCHANT-RULE-1): an everyday reversible change runs at
  *     once, is journaled and can be undone for 24 hours; a large price drop,
  *     large or open-ended coupon, delete, cancel, refund or return decision
- *     waits for the merchant's approval, signed in, inside Ebda. No token or
+ *     waits for the merchant's approval, signed in, inside your dashboard. No token or
  *     argument from the caller can turn a waiting request into a change.
  *  5. Audit, fail closed. An `intent` row (actor=mcp) is written BEFORE the
  *     mutation through the append-only definer, and its failure REFUSES the
@@ -54,7 +54,7 @@ import { ok } from './tools/tool-result';
 
 /** Appended to every write tool's description: the assistant is told the rule the server enforces. */
 const WRITE_NOTE =
-  'A large or irreversible change waits for the merchant’s approval in Ebda and returns status pending_approval with a requestId; ' +
+  'A large or irreversible change waits for the merchant’s approval in your dashboard and returns status pending_approval with a requestId; ' +
   'nothing is changed until then. Everyday changes run at once and the merchant can undo them for 24 hours.';
 
 /** The FeatureKey gating writes, layered UNDER `merchant_mcp`. */
@@ -108,7 +108,7 @@ export interface WriteToolSpec<S extends ZodRawShape> {
   description: string;
   /** Tool input (a zod RAW SHAPE). */
   input: S;
-  /** Delete / cancel / pay-back: needs the destructive scope, and the change always waits for the merchant's approval in Ebda. */
+  /** Delete / cancel / pay-back: needs the destructive scope, and the change always waits for the merchant's approval in your dashboard. */
   destructive?: boolean;
   /** RBAC permission the owning user must hold — the SAME one the admin route uses. */
   permission?: Permission;
@@ -178,7 +178,7 @@ export function registerMerchantWriteTool<S extends ZodRawShape>(
 
       // 3. What the call does is decided on the server (agent-change/engine.ts): an everyday reversible change runs at once and is
       //    journaled with a 24-hour undo; a large, deleting, cancelling or refunding one waits for the merchant's approval inside
-      //    Ebda. Nothing the caller sends (no token, no argument) can turn a waiting request into a change.
+      //    the dashboard. Nothing the caller sends (no token, no argument) can turn a waiting request into a change.
       return ok(await submitAgentWrite(spec as WriteToolSpec<ZodRawShape>, args, ctx));
     }
   );
