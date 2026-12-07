@@ -258,7 +258,7 @@ describe('shipping tools', () => {
       expect(m.upsertCarrierConfig).toHaveBeenCalledWith('S1', 'bosta', { enabled: false });
       expect(m.insertAuditLog.mock.calls[0][0].details).toMatchObject({ actor: 'assistant' });
       const inv = t.inverse!(ctx(), a, d, { ok: true, etagAfter: 'x' });
-      expect(inv).toEqual({ tool: 'carrier_settings', args: { carrier: 'bosta', enabled: true } });
+      expect(inv).toBeNull(); // turning a connected carrier back on is the activation screen's job: no undo for the "off"
       expect(JSON.stringify(d)).not.toMatch(/credential/i);
     });
     describe('turning a connected carrier ON is never the assistant (the confirm step is the activation screen)', () => {
@@ -275,7 +275,7 @@ describe('shipping tools', () => {
         const t = tool('carrier_settings');
         const a = parse('carrier_settings', { carrier: 'bosta', enabled: true });
         const err = await t.preview!(ctx(), a).catch((e: any) => e);
-        expect(err).toMatchObject({ name: 'ToolRefusal', code: 'CONFIRMATION_REQUIRED' });
+        expect(err).toMatchObject({ statusCode: 409, code: 'CONFIRMATION_REQUIRED' });
         expect(err.message).toMatch(/شاشة شركات الشحن/);
         expect(err.message).toMatch(/shipping-companies screen/);
         // a forged / stored card that skips the preview still cannot write
@@ -285,29 +285,20 @@ describe('shipping tools', () => {
         });
         expect(m.upsertCarrierConfig).not.toHaveBeenCalled();
       });
-      it('undo of "off" fails clearly (never silently) and leaves the carrier off', async () => {
+      it('the "off" of a connected carrier has no undo and says where to turn it on; the carrier stays off', async () => {
         m.carriers = [{ carrier: 'bosta', enabled: true, isDefault: false }];
         off('bosta');
         m.carriers[0].enabled = true;
-        const r = await applyThenUndo(shippingTools(), tool('carrier_settings'), {
-          carrier: 'bosta',
-          enabled: false,
-        }).then(
-          v => ({ threw: null as unknown, v }),
-          threw => ({ threw, v: null })
-        );
-        // a refusal the route turns into a 502, never a quiet success
-        expect(r.threw).toBeNull();
-        expect(r.v?.undo).toBe('failed'); // loud, and the undo stays unclaimed
-        // the merchant sees the bilingual sentence that points to the activation screen (the route answers 409 with it)
-        expect(r.v?.refusal).toMatchObject({ code: 'CONFIRMATION_REQUIRED' });
-        expect(r.v?.refusal?.message).toMatch(/شاشة شركات الشحن/);
-        expect(r.v?.refusal?.message).toMatch(/shipping-companies screen/);
+        const t = tool('carrier_settings');
+        const a = parse('carrier_settings', { carrier: 'bosta', enabled: false });
+        const draft = await t.preview!(ctx(), a);
+        expect(draft.summary.ar).toMatch(/شاشة شركات الشحن/);
+        expect(draft.summary.en).toMatch(/shipping-companies screen/);
+        expect(t.inverse!(ctx(), a, draft, {} as never)).toBeNull();
+        const r = await applyThenUndo(shippingTools(), t, { carrier: 'bosta', enabled: false });
+        expect(r.undo).toBe('irreversible');
         expect(m.carriers[0].enabled).toBe(false);
         expect(m.upsertCarrierConfig).toHaveBeenCalledTimes(1); // only the "off"
-        expect(m.upsertCarrierConfig).toHaveBeenCalledWith(expect.anything(), 'bosta', {
-          enabled: false,
-        });
       });
       it('manual delivery on, a carrier already on (settings save) and turning off still work', async () => {
         const t = tool('carrier_settings');

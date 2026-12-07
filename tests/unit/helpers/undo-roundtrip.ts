@@ -54,12 +54,7 @@ export async function applyThenUndo(
   tool: ToolSpec,
   args: unknown,
   ctx: TurnCtx = roundTripCtx()
-): Promise<{
-  applied: string;
-  undo: string;
-  card?: unknown;
-  refusal?: { code: string; message: string };
-}> {
+): Promise<{ applied: string; undo: string; card?: unknown }> {
   const a = journalAdapter(tools);
   const { record } = await createPreviewRecord(a, ctx, tool, args, 'turn');
   let appliedId: string | undefined;
@@ -76,10 +71,5 @@ export async function applyThenUndo(
     appliedId = r.appliedId;
   }
   const u = await undoApplied(a, ctx, appliedId);
-  return {
-    applied: 'applied',
-    undo: u.status,
-    ...('card' in u ? { card: u.card } : {}),
-    ...('refusal' in u ? { refusal: u.refusal } : {}),
-  };
+  return { applied: 'applied', undo: u.status, ...('card' in u ? { card: u.card } : {}) };
 }

@@ -9,7 +9,7 @@
  *    (secrets rule); the merchant enters those on the secure screen.
  * Everything a shopper sees or pays at checkout escalates to a confirmation card (touchesCheckout / changesPrice), whatever the registry's policy.
  */
-import { ToolRefusal, type ToolSpec, type TurnCtx } from '@ebda/shared/smart-layer';
+import type { ToolSpec, TurnCtx } from '@ebda/shared/smart-layer';
 import { deliveryDaysSchema, deliveryOffDaysSchema } from '@ebda/shared';
 import { AppError } from '../../middleware/error-handler';
 import { refuseUnconfirmedEnable } from '../../lib/provider-confirm-gate';
@@ -354,7 +354,8 @@ function refuseAssistantEnable(a: CarrierArgs, cur: CarrierState): void {
     refuseUnconfirmedEnable(undefined, a.carrier);
   } catch (err) {
     if (!(err instanceof AppError) || err.code !== 'CONFIRMATION_REQUIRED') throw err;
-    throw new ToolRefusal(
+    throw new AppError(
+      409,
       'CONFIRMATION_REQUIRED',
       `تشغيل شركة الشحن ${a.carrier} بيتم من شاشة شركات الشحن بزرار "اختبر وشغّل"، مش من المساعد. / Turning on ${a.carrier} is done on the shipping-companies screen with "Test and turn on", not by the assistant.`
     );
@@ -394,6 +395,7 @@ const carrierSettings = change<CarrierArgs>({
     const cur = st as CarrierState;
     refuseAssistantEnable(a, cur);
     const rows = [];
+    const turnsOff = a.enabled === false && cur.enabled && a.carrier !== 'manual';
     const restore: Rec = { carrier: a.carrier };
     if (a.enabled !== undefined) {
       rows.push(
@@ -414,8 +416,8 @@ const carrierSettings = change<CarrierArgs>({
     }
     return {
       summary: pair(
-        `هغيّر إعدادات شركة الشحن ${a.carrier}`,
-        `Change carrier settings for ${a.carrier}`
+        `هغيّر إعدادات شركة الشحن ${a.carrier}${turnsOff ? '. ولو عايز ترجّعها تشتغل، من شاشة شركات الشحن' : ''}`,
+        `Change carrier settings for ${a.carrier}${turnsOff ? '. To turn it back on, use the shipping-companies screen' : ''}`
       ),
       rows,
       affectedCount: 1,
@@ -430,7 +432,13 @@ const carrierSettings = change<CarrierArgs>({
       ...(a.isDefault !== undefined ? { isDefault: a.isDefault } : {}),
     });
   },
-  inverse: (_a, restore) => (restore ? { tool: 'carrier_settings', args: restore as Rec } : null),
+  // Turning a connected carrier back on is the activation screen's job, so the "off" of one has no undo (the card says where).
+  inverse: (_a, restore) => {
+    if (!restore) return null;
+    const r = { ...(restore as Rec) };
+    if (r.enabled === true && r.carrier !== 'manual') delete r.enabled;
+    return Object.keys(r).length > 1 ? { tool: 'carrier_settings', args: r } : null;
+  },
 });
 
 /** Wave 2 (plan 4 C2): shipping tools. */

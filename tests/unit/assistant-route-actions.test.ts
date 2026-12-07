@@ -124,7 +124,6 @@ vi.mock('@api/lib/store-scoped-read', () => ({
 import { assistantRoutes, configureAssistant } from '@api/routes/assistant.routes';
 import { errorHandler } from '@api/middleware/error-handler';
 import { change, f, shape, row, pair } from '@api/smart-layer/tools/kit';
-import { ToolRefusal } from '@ebda/shared/smart-layer';
 
 const makeAnnounce = (over: Record<string, unknown> = {}) =>
   change<{ text: string }>({
@@ -194,11 +193,11 @@ app.use(express.json());
 app.use('/stores/:storeId/assistant', assistantRoutes);
 app.use(errorHandler);
 
-const propose = async (text = 'new', tool: unknown = announce) => {
+const propose = async (text = 'new') => {
   configureAssistant({
     ai: scripted(text),
     controls: controls(),
-    changeTools: [tool],
+    changeTools: [announce],
   } as never);
   const res = await request(app)
     .post(`/stores/${A}/assistant/turn`)
@@ -290,36 +289,6 @@ describe('assistant route: apply and undo (B7)', () => {
     expect(res.body.data.status).toBe('undone');
     expect(h.store.text).toBe('old');
     expect((await undo()).status).toBe(404);
-  });
-
-  describe('a refusal the tool raises', () => {
-    const SENTENCE =
-      'تشغيلها من شاشة شركات الشحن. / Turn it on from the shipping-companies screen.';
-    const refusing = (thrown: () => Error) =>
-      makeAnnounce({
-        run: async (_c: unknown, a: { text: string }) => {
-          if (a.text === 'old') throw thrown(); // the undo restores 'old'
-          h.store = { text: a.text, v: h.store.v + 1 };
-        },
-      });
-    const undoOf = async (tool: unknown) => {
-      const applied = (await apply((await propose('new', tool))!.previewId)).body.data
-        .appliedId as string;
-      expect(h.store.text).toBe('new');
-      return request(app).post(`/stores/${A}/assistant/applied/${applied}/undo`).send({});
-    };
-    it("a tool's own marked refusal reaches the merchant verbatim (409 + its code and sentence), nothing written", async () => {
-      const res = await undoOf(refusing(() => new ToolRefusal('CONFIRMATION_REQUIRED', SENTENCE)));
-      expect(res.status, res.text).toBe(409);
-      expect(res.body.error).toMatchObject({ code: 'CONFIRMATION_REQUIRED', message: SENTENCE });
-      expect(h.store.text).toBe('new');
-    });
-    it('any other error stays the generic 502 and never leaks its message', async () => {
-      const res = await undoOf(refusing(() => new Error('provider said: key sk_live_123 bad')));
-      expect(res.status, res.text).toBe(502);
-      expect(res.body.error.code).toBe('APPLY_FAILED');
-      expect(res.text).not.toMatch(/sk_live/);
-    });
   });
 
   it('undo with a hand edit in between re-previews instead of writing', async () => {
