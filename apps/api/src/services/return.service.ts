@@ -1964,6 +1964,24 @@ export class ReturnService {
           )
         : null;
 
+    // The amounts come from the plan the completion itself runs, in the store's own database. They also decide below whether
+    // the card is open: the older calculation above does not know which line carried the coupon.
+    const money = await storeMoney(storeId);
+    const figures = money
+      ? await money.analyticsReturnFigures({
+          returnId,
+          refundOverrides,
+          walletFeature: storeCreditToWallet !== null,
+        })
+      : null;
+    if (partial && figures?.original)
+      partial = {
+        ...partial,
+        cashCredit: figures.original.outside + figures.original.wallet,
+        gatewayShare: figures.original.outside,
+        walletShare: figures.original.wallet,
+      };
+
     let gateway: {
       available: boolean;
       amount: number | null;
@@ -2036,16 +2054,6 @@ export class ReturnService {
       }
     }
 
-    // The amounts come from the plan the completion itself runs, in the store's own database; the figures above only say
-    // which ways are open (and stand in for a way the plan refuses).
-    const money = await storeMoney(storeId);
-    const figures = money
-      ? await money.analyticsReturnFigures({
-          returnId,
-          refundOverrides,
-          walletFeature: storeCreditToWallet !== null,
-        })
-      : null;
     if (gateway.available && figures?.original)
       gateway = {
         ...gateway,

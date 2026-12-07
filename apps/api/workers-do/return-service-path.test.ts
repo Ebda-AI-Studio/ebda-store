@@ -122,6 +122,10 @@ import { sendAlert } from '../src/services/alerts.service';
 import { ReturnService } from '../src/services/return.service';
 import { partialRefundBody, type PartialRefundResult } from '../src/lib/partial-refund-response';
 import { PaymentService } from '../src/services/payment-providers/payment.factory';
+import {
+  REFUND_CLAIM_EVENT,
+  REFUND_RELEASED_EVENT,
+} from '../src/services/payment-providers/refund-outcome';
 import { emailMoney } from '../src/services/email-templates/_util';
 import { handleOrderRefunded } from '../src/lib/inngest/functions/order-refunded';
 import { accountingPostRefundJournal } from '../src/lib/inngest/functions/accounting-post-refund-journal';
@@ -375,6 +379,11 @@ async function shop(o: {
       ? { outside: p.gateway.amount, wallet: p.gateway.walletShare }
       : { outside: p.recordedAmount, wallet: p.walletBack };
   };
+  /** can the dialog send to the card, how much, why not, and does it offer "Already refunded, record only" */
+  const card = async (id: string) => {
+    const g = (await call('GET', `/admin/${id}/refund-preview`)).body.data.preview.gateway;
+    return [g.available, g.amount, g.unavailableReason, g.alreadyPaidToCustomer];
+  };
   const complete = (id: string, refundMethod: string) =>
     call('POST', `/admin/${id}/complete`, { refundMethod });
   const listed = async (id: string) =>
@@ -437,6 +446,7 @@ async function shop(o: {
     lineOf,
     open,
     preview,
+    card,
     complete,
     finish,
     giveBack,
@@ -540,7 +550,107 @@ describe('a return through the admin routes: one amount everywhere', () => {
       status: 'completed',
       n: 0,
     });
+    expect(await s.card(id)).toEqual([true, 16000, null, false]);
     await s.finish(id, 'cash', { outside: 10000, wallet: 0 });
+    // there was no open card refund for the merchant to settle
+    const settled = `SELECT id FROM payment_events WHERE event_type = 'refund_reconciled'`;
+    expect(await s.q(settled)).toEqual([]);
+  });
+
+  for (const [lines, amount] of [
+    [[0], 3000],
+    [[0, 1], 16000],
+  ] as const)
+    it(`the provider refuses ${lines.length} of 2 lines twice, then accepts: paid once, recorded once`, async () => {
+      const s = await shop({ provider: 'paymob', coupon: true, shipping: 6000 });
+      const id = await s.open([...lines]);
+      out.answer = 'refuse';
+      for (let i = 0; i < 2; i++) {
+        const r = await s.complete(id, 'original');
+        expect([r.status, r.body.error.code]).toEqual([502, 'PROVIDER_REFUND_FAILED']);
+        expect(await s.card(id)).toEqual([true, amount, null, false]);
+      }
+      out.answer = 'ok';
+      await s.finish(id, 'original', { outside: amount, wallet: 0 });
+      expect(await s.q('SELECT refund_amount AS n FROM returns')).toEqual([{ n: amount }]);
+      expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: amount }]);
+      expect((await s.complete(id, 'original')).status).toBeGreaterThanOrEqual(400);
+      expect(out.asked).toHaveLength(1);
+    });
+
+  it('refused, then a try without an answer: the second one stays open and nothing more is sent', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true, shipping: 6000 });
+    const id = await s.open([0]);
+    out.answer = 'refuse';
+    expect((await s.complete(id, 'original')).body.error.code).toBe('PROVIDER_REFUND_FAILED');
+    out.answer = 'timeout';
+    const r = await s.complete(id, 'original');
+    expect([r.status, r.body.error.code]).toEqual([502, 'PROVIDER_REFUND_INDETERMINATE']);
+    expect(await s.card(id)).toEqual([false, null, 'REFUND_ALREADY_ISSUED', true]);
+    out.answer = 'ok';
+    expect((await s.complete(id, 'original')).status).toBe(409);
+    expect(out.asked.map(a => a.amount)).toEqual([3000, 3000]); // the refused one and the open one
+    expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 3000 }]);
+  });
+
+  it('released before anything was sent: the card is offered again and pays once', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true, shipping: 6000 });
+    const id = await s.open([0]);
+    const real = await repo.storeMoney(s.store);
+    const begin = real!.refundBegin.bind(real);
+    const spy = vi.spyOn(repo, 'storeMoney').mockResolvedValue({
+      ...real!,
+      refundBegin: async (a: Parameters<typeof begin>[0]) => ({ ...(await begin(a)), amount: 0 }),
+    } as never);
+    const r = await s.complete(id, 'original');
+    spy.mockRestore();
+    expect([r.status, r.body.error.code]).toEqual([502, 'PROVIDER_REFUND_FAILED']);
+    expect(out.asked).toEqual([]);
+    expect(await s.card(id)).toEqual([true, 3000, null, false]);
+    await s.finish(id, 'original', { outside: 3000, wallet: 0 });
+  });
+
+  it('events already stored: a release that names only its claim closes that claim and no other', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true, shipping: 6000 });
+    const id = await s.open([0]);
+    const refundKey = `return:${id}`;
+    const event = (type: string, details: object) =>
+      s.q(
+        `INSERT INTO payment_events (id, payment_id, store_id, order_id, event_type, provider, details, occurred_at, created_at) VALUES (?, 'pay', ?, ?, ?, 'paymob', ?, 1, 1)`,
+        crypto.randomUUID(),
+        s.store,
+        s.orderId,
+        type,
+        JSON.stringify(details)
+      );
+    await event(REFUND_CLAIM_EVENT, { claimId: 'old-1', refundKey, amount: 3000 });
+    await event(REFUND_RELEASED_EVENT, { claimId: 'old-1', reason: 'provider_rejected' });
+    expect(await s.card(id)).toEqual([true, 3000, null, false]);
+    await event(REFUND_CLAIM_EVENT, { claimId: 'old-2', refundKey, amount: 3000 });
+    expect(await s.card(id)).toEqual([false, null, 'REFUND_ALREADY_ISSUED', true]);
+    expect((await s.complete(id, 'original')).status).toBe(409);
+    expect(out.asked).toEqual([]);
+    await event(REFUND_RELEASED_EVENT, { claimId: 'old-2', refundKey }); // one that has the key
+    await s.finish(id, 'original', { outside: 3000, wallet: 0 });
+  });
+
+  it('a coupon order without shipping, line by line to the card: the coupon line can come last', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true });
+    await s.giveBack([1], 'original', { outside: 7000, wallet: 0 });
+    const id = await s.open([0]);
+    expect(await s.card(id)).toEqual([true, 3000, null, false]);
+    out.asked.length = 0;
+    const done = await s.complete(id, 'original');
+    expect(done.body.data.return.refund).toEqual({ outside: 3000, wallet: 0 });
+    expect(out.asked.map(a => a.amount)).toEqual([3000]);
+    await s.deliver();
+    expect(await s.facts()).toEqual({
+      receipts: 10000,
+      booksOutside: 10000,
+      booksWallet: 0,
+      wallet: 0,
+    });
+    // NOT covered: this refund empties the card, so the message names the whole order (100), not this line (open)
   });
 
   it('a part-wallet card order returned line by line to the card: each step is split between the card and the wallet', async () => {
@@ -600,6 +710,7 @@ describe('a return through the admin routes: one amount everywhere', () => {
       expect(gateway).toMatchObject({
         available: false,
         unavailableReason: 'REFUND_ALREADY_ISSUED',
+        alreadyPaidToCustomer: true,
       });
       out.answer = 'ok';
       for (let i = 0; i < 2; i++)

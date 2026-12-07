@@ -836,6 +836,7 @@ export function setReturnTracking(
 
 // ---------------------------------------------------------------- refund claims of a return (payment.factory twins)
 
+/** The events of `refundKey`. A release names only its claim, so the order's releases all come along: match them by claimId. */
 function refundEvents(
   db: SyncSql,
   storeId: string,
@@ -847,7 +848,7 @@ function refundEvents(
     .all(
       `SELECT payment_id, event_type, provider, details FROM payment_events
         WHERE store_id = ?1 AND order_id = ?2 AND event_type IN (${types.map(() => '?').join(', ')})
-          AND json_extract(details, '$.refundKey') = ?${types.length + 3}`,
+          AND (event_type = '${REFUND_RELEASED_EVENT}' OR json_extract(details, '$.refundKey') = ?${types.length + 3})`,
       [storeId, orderId, ...types, refundKey]
     )
     .map(r => {
