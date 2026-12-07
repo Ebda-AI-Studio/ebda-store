@@ -7,6 +7,11 @@ const m = vi.hoisted(() => ({
   promo: { getById: vi.fn(), create: vi.fn(), toggleActive: vi.fn() },
   coupon: { getById: vi.fn(), delete: vi.fn() },
 }));
+vi.mock('../../apps/api/src/smart-layer/identity-reads', async () => {
+  const fake = await import('../helpers/assistant-identity-reads');
+  fake.known.promotion = ['pr1', 'pr-new'];
+  return fake;
+});
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
@@ -179,7 +184,7 @@ describe('coupon_delete', () => {
     expect(t.undo).toBe('irreversible');
     expect(t.inverse).toBeUndefined();
     const d = await previewOf(t, args);
-    expect(d.rows[0]!.before).toBe('EID10 · Eid · 50 EGP');
+    expect(d.rows[1]!.before).toBe('EID10 · Eid · 50 EGP');
     expect(d.affectedCount).toBe(1);
     expect(effectivePolicy(t, d, { cap }).reasons).toContain('delete');
   });

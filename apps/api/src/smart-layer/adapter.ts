@@ -35,6 +35,7 @@ import { storeRegistry } from './registry';
 import { doStorage } from './storage-do';
 import { isProven } from './proven-changes';
 import { changeTools } from './tools/change-tools';
+import { forUndoing } from './tools/kit';
 import { readTools, type ToolDeps } from './tools/read.tools';
 
 // pq-allow(unused-export): imported by tests/unit/assistant-adapter.test.ts
@@ -115,7 +116,9 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
     }),
     // Off by default: only the changes on the proven list exist for a turn, a card and a confirm (proven-changes.ts).
     ...(d.changeTools ??
-      changeTools().filter(t => t.policy === 'free' || d.undoing || isProven(t.name))),
+      (d.undoing
+        ? changeTools().map(forUndoing)
+        : changeTools().filter(t => t.policy === 'free' || isProven(t.name)))),
   ];
   return {
     product: 'store',

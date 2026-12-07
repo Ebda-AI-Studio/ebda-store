@@ -17,6 +17,10 @@ const m = vi.hoisted(() => ({
   db: new Map<string, Record<string, unknown>>(),
   update: vi.fn(),
 }));
+vi.mock(
+  '../../apps/api/src/smart-layer/identity-reads',
+  () => import('../helpers/assistant-identity-reads')
+);
 vi.mock('@api/lib/definer', async importOriginal => ({
   ...(await importOriginal<typeof import('@api/lib/definer')>()),
   insertAuditLog: vi.fn(async () => undefined),

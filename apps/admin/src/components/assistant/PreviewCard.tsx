@@ -7,12 +7,13 @@
  * they need their own confirmation step. Everything is plain text; row text that came from a customer or an outside page carries a label.
  */
 import { CircleCheck, Undo2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
 import type { ApplyData, PreviewCardData, UndoData } from '@/lib/assistant';
 import { CARD_FOOT, CardRows } from './CardRows';
+import { ConfirmCard } from './ConfirmCard';
 
 type Phase =
   | { k: 'idle' }
@@ -29,8 +30,10 @@ export function PreviewCard({
   mode,
   onApply,
   onUndo,
+  onConfirm,
+  onReject,
   now = () => Date.now(),
-}: {
+}: Pick<ComponentProps<typeof ConfirmCard>, 'onConfirm' | 'onReject'> & {
   card: PreviewCardData;
   mode: 'answer-only' | 'suggest' | 'act';
   onApply: (
@@ -45,6 +48,8 @@ export function PreviewCard({
   const lang = useLocale() === 'en' ? 'en' : 'ar';
   const [card, setCard] = useState(first);
   const [phase, setPhase] = useState<Phase>({ k: 'idle' });
+  /** The undo of this change needs its own confirmation (it deletes what was added): that card takes this one's place, with its buttons. */
+  const [ask, setAsk] = useState<{ card: PreviewCardData; token?: string } | null>(null);
   const [stale, setStale] = useState(false);
   const [tick, setTick] = useState(now());
 
@@ -91,7 +96,13 @@ export function PreviewCard({
     if (r.error || !r.data) return setPhase({ ...was, undoFailed: true });
     if (r.data.status === 'undone') return setPhase({ k: 'undone' });
     // changed by hand since (or needs its own confirmation): show what undo would do as a fresh card, nothing was written
-    setCard(r.data.card);
+    const { card: next, approvals } = r.data;
+    if (next.policy === 'confirm')
+      return setAsk({
+        card: next,
+        token: approvals?.find(a => a.approvalId === next.approvalId)?.token,
+      });
+    setCard(next);
     setStale(true);
     setPhase({ k: 'idle' });
   };
@@ -104,6 +115,16 @@ export function PreviewCard({
     card.undo !== 'irreversible' &&
     card.undo !== 'none';
 
+  if (ask)
+    return (
+      <ConfirmCard
+        card={ask.card}
+        token={ask.token}
+        onConfirm={onConfirm}
+        onReject={onReject}
+        onUndo={onUndo}
+      />
+    );
   return (
     <article
       data-testid="preview-card"

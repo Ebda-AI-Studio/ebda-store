@@ -24,6 +24,11 @@ const m = vi.hoisted(() => ({
   getTags: vi.fn(),
   applyTags: vi.fn(),
 }));
+vi.mock('../../apps/api/src/smart-layer/identity-reads', async () => {
+  const fake = await import('../helpers/assistant-identity-reads');
+  fake.known.category = ['c1', 'c2', 'c3'];
+  return fake;
+});
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));

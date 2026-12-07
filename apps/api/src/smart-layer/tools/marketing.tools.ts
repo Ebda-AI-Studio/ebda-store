@@ -143,8 +143,8 @@ const couponFields = {
   maxDiscountEgp: f.nullable(f.pounds('Maximum discount in EGP; null removes the cap')),
   usageLimit: f.nullable(f.int('Total uses allowed; null = unlimited', { min: 1 })),
   usageLimitPerUser: f.nullable(f.int('Uses allowed per customer; null = unlimited', { min: 1 })),
-  startsAt: f.nullable(f.str('Start date-time, ISO 8601; null = starts now', { max: 40 })),
-  expiresAt: f.nullable(f.str('Expiry date-time, ISO 8601; null = never expires', { max: 40 })),
+  startsAt: f.nullable(f.when('Start; null = starts now')),
+  expiresAt: f.nullable(f.when('End; null = never expires')),
 };
 
 type CouponCreateArgs = CouponInput & {
@@ -233,10 +233,7 @@ const couponToggle = change<CouponToggleArgs>({
           ? `I will switch coupon ${s.code} ${a.active ? 'on' : 'off'}.`
           : `Coupon ${s.code} is already ${a.active ? 'on' : 'off'}; nothing changes.`
       ),
-      rows: [
-        row('شغّال', 'Active', s.isActive, a.active),
-        row('الكوبون', 'Coupon', s.code, s.code),
-      ],
+      rows: [row('شغّال', 'Active', s.isActive, a.active)], // which coupon it is: a row of kit.ts completeCard
       affectedCount: changes ? 1 : 0,
       restore: { active: s.isActive },
       // Activation decides whether shoppers can use the code (or free shipping) at checkout: always a checkout change; the discount changes unless it is free shipping.
@@ -350,8 +347,8 @@ const bundleCreate = change<BundleCreateArgs>({
       pricingValue: f.num('EGP for fixed_price and fixed; a percent (0-100) for percentage'),
       items: f.list(f.obj(bundleItemShape, ['productId', 'quantity']), { min: 1, max: 50 }),
       isActive: f.bool('Default true'),
-      startsAt: f.nullable(f.str('ISO 8601 start; null = now', { max: 40 })),
-      expiresAt: f.nullable(f.str('ISO 8601 end; null = never', { max: 40 })),
+      startsAt: f.nullable(f.when('Start; null = now')),
+      expiresAt: f.nullable(f.when('End; null = never ends')),
     },
     ['name', 'slug', 'pricingType', 'pricingValue', 'items']
   ),

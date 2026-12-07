@@ -1,5 +1,5 @@
 /**
- * A store with ONE recognisable record of every kind, on the real StoreDO and the real platform D1: every table gets two rows (products: eight, 3-8 without options) whose names, titles and codes are unique
+ * A store with ONE recognisable record of every kind, on the real StoreDO and the real platform D1: every table gets two rows (more for the tables in ROWS) whose names, titles and codes are unique
  * words. The assistant's card tests then run the real tools over the real services and can ask "is the NAME of what this id points at on the card?".
  * The rows come from the live schema (PRAGMA), so a new table or column needs no edit here unless it has a rule of its own (see `FIXED`).
  */
@@ -20,10 +20,20 @@ const hex = (s: string): string => {
 };
 /** The id of row `i` of a table: a real uuid, so every validator on the way accepts it. */
 export const idOf = (table: string, i = 1): string =>
-  `${hex(table)}-0000-4000-8000-${hex(`${table}${i}`)}000${i}`;
+  `${hex(table)}-0000-4000-8000-${hex(`${table}${i}`)}${String(i).padStart(4, '0')}`;
 /** The unique word stored in a name-like column of row `i`. */
 export const wordOf = (table: string, column: string, i = 1): string =>
   `W${hex(`${table}.${column}.${i}`)}`;
+
+/** Tables with more than two rows: the pairs of different records that share one name (assistant-card-cases.ts PAIRS). */
+const ROWS: Record<string, number> = {
+  products: 17,
+  product_variants: 8,
+  categories: 6,
+  store_locations: 6,
+  promotions: 6,
+  shipping_area_rates: 6,
+};
 
 type Col = { name: string; type: string; notnull: number; dflt_value: unknown; pk: number };
 type Run = (sql: string, ...b: unknown[]) => Promise<Array<Record<string, unknown>>>;
@@ -51,7 +61,7 @@ async function fill(run: Run, storeId: string, fixed: Fixed, skip: RegExp): Prom
     const fks = new Map(
       (await run(`PRAGMA foreign_key_list("${table}")`)).map(f => [String(f.from), String(f.table)])
     );
-    for (const i of table === 'products' ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2]) {
+    for (let i = 1; i <= (ROWS[table] ?? 2); i++) {
       const values: Record<string, unknown> = {};
       for (const c of cols) {
         const own = fixed[table]?.[c.name];
@@ -75,7 +85,7 @@ async function fill(run: Run, storeId: string, fixed: Fixed, skip: RegExp): Prom
         else if (fks.has(c.name))
           values[c.name] =
             c.notnull || /product|order|customer|user/.test(c.name)
-              ? idOf(fks.get(c.name)!, i)
+              ? idOf(fks.get(c.name)!, ((i - 1) % (ROWS[fks.get(c.name)!] ?? 2)) + 1)
               : null;
         else if (
           c.name.endsWith('_id') &&
@@ -97,6 +107,9 @@ async function fill(run: Run, storeId: string, fixed: Fixed, skip: RegExp): Prom
       }
       const keys = Object.keys(values);
       try {
+        // a second pass only adds what is missing: replacing a parent would delete its children
+        if (values.id && (await run(`SELECT 1 FROM "${table}" WHERE id = ?`, values.id)).length)
+          continue;
         await run(
           `INSERT OR REPLACE INTO "${table}" (${keys.map(k => `"${k}"`).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`,
           ...keys.map(k => values[k] ?? null)
@@ -116,6 +129,10 @@ const doSql =
     runInDurableObject(doOf(storeId), (_i, s) =>
       JSON.parse(JSON.stringify(s.storage.sql.exec(sql, ...b).toArray()))
     );
+/** Reads the seeded store directly (the test checks that a pair really is two records with one name). */
+// pq-allow(unused-export): imported by assistant-card-shows-every-value.test.ts
+export const readStore = (storeId: string, sql: string, ...b: unknown[]) =>
+  doSql(storeId)(sql, ...b);
 const d1Sql: Run = async (sql, ...b) =>
   (
     await e.PLATFORM_DB.prepare(sql)

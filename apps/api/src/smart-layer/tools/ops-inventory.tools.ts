@@ -397,7 +397,7 @@ const poCreate = change<PoCreateArgs>({
         ),
         { min: 1, max: 25 }
       ),
-      expectedDate: f.str('Expected delivery date, YYYY-MM-DD.', { max: 30 }),
+      expectedDate: f.day('Expected delivery date'),
       notes: f.str('Notes on the order.', { max: 1000 }),
     },
     ['supplierId', 'items']

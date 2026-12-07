@@ -12,6 +12,7 @@ import { PromotionService } from '../../services/promotion.service';
 import { CouponService } from '../../services/coupon.service';
 import { change, f, pair, row, shape, type Described } from './kit';
 import { poundsToPiasters } from '../money';
+import { nameProducts } from '../target-identity';
 
 const GATE = { roles: ['store_admin'] } as const;
 const toMinor = poundsToPiasters;
@@ -73,8 +74,8 @@ const promotionCreate = change<PromoCreateArgs>({
         max: 500,
         description: 'Products it applies to; empty = all products',
       }),
-      startsAt: f.nullable(f.str('ISO 8601 start; null = now', { max: 40 })),
-      expiresAt: f.nullable(f.str('ISO 8601 end; null = never ends', { max: 40 })),
+      startsAt: f.nullable(f.when('Start; null = now')),
+      expiresAt: f.nullable(f.when('End; null = never ends')),
     },
     ['name', 'type', 'value']
   ),
@@ -180,7 +181,7 @@ const promotionToggle = change<PromoToggleArgs>({
       updatedAt: iso(p.updatedAt),
     };
   },
-  describe: (_ctx, a, st): Described => {
+  describe: async (ctx, a, st): Promise<Described> => {
     const s = st as {
       name: string;
       type: string;
@@ -188,6 +189,9 @@ const promotionToggle = change<PromoToggleArgs>({
       isActive: boolean;
       scopeProductIds: string[];
     };
+    const scope = s.scopeProductIds.length
+      ? [...(await nameProducts(ctx.storeId, s.scopeProductIds, 'show')).values()].map(p => p.text)
+      : pair('كل المنتجات', 'all products');
     const changes = s.isActive !== a.active;
     const amount = s.type === 'percentage' ? `${s.value}%` : `${s.value / 100} EGP`;
     return {
@@ -200,15 +204,10 @@ const promotionToggle = change<PromoToggleArgs>({
           : `The promotion "${s.name}" is already ${a.active ? 'on' : 'off'}.`
       ),
       rows: [
-        row('العرض', 'Promotion', s.name, s.name),
+        // which offer it is: a row of kit.ts completeCard
         row('شغّال', 'Active', s.isActive, a.active),
         row('الخصم', 'Discount', amount, amount),
-        row(
-          'بينطبق على',
-          'Applies to',
-          s.scopeProductIds.length ? s.scopeProductIds : 'all products',
-          null
-        ),
+        row('بينطبق على', 'Applies to', scope, scope),
       ],
       affectedCount: changes ? 1 : 0,
       changesPrice: true,

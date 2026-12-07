@@ -377,6 +377,8 @@ export function AssistantPanel({
                     mode={mode}
                     onApply={applyAndRefresh}
                     onUndo={undoAndRefresh}
+                    onConfirm={confirmAndRefresh}
+                    onReject={reject}
                   />
                 )
               )}

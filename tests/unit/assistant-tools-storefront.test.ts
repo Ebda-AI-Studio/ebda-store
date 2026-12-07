@@ -432,7 +432,7 @@ describe('branches', () => {
     m.loc.update.mockResolvedValue({ id: 'l1' });
     const args = { locationId: 'l1', hours: '10-6' };
     const { draft } = await applyOf(t, args);
-    expect(draft.rows[0]).toMatchObject({ before: '9-5', after: '10-6' });
+    expect(draft.rows[1]).toMatchObject({ before: '9-5', after: '10-6' });
     expect(m.loc.update).toHaveBeenCalledWith('s1', 'l1', { hours: '10-6' });
     expect(t.inverse!(ctxOf(), args as never, draft, { ok: true, etagAfter: 'x' })).toEqual({
       tool: 'location_update',
@@ -447,7 +447,7 @@ describe('branches', () => {
     expect(t.deletes).toBe(true);
     expect(t.inverse).toBeUndefined();
     const d = await previewOf(t, { locationId: 'l1' });
-    expect(d.rows[0]!.before).toContain('Maadi');
+    expect(d.rows[1]!.before).toContain('Maadi');
     expect(effectivePolicy(t, d, { cap: cap('preview', 'reversible') }).reasons).toEqual(
       expect.arrayContaining(['delete', 'irreversible'])
     );

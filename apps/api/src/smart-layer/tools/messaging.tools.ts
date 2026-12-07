@@ -138,7 +138,7 @@ const campaignSend = change<CampaignSendArgs>({
     bodyText: f.str('Email body, plain text', { max: 5000 }),
     subjectAr: f.str('Arabic subject, if sending Arabic copy too', { max: 200 }),
     bodyTextAr: f.str('Arabic body, plain text', { max: 5000 }),
-    scheduledAt: f.nullable(f.str('ISO 8601 send time; omit or null = send now', { max: 40 })),
+    scheduledAt: f.nullable(f.when('Send time; omit or null = send now')),
   }),
   policy: 'confirm',
   undo: 'irreversible', // mail that left cannot be recalled; campaign_cancel only stops one that has not started
@@ -216,7 +216,7 @@ const campaignSendDraft = change<CampaignIdArgs>({
   schema: shape<CampaignIdArgs>(
     {
       campaignId: f.id('The draft campaign id'),
-      scheduledAt: f.nullable(f.str('ISO 8601 send time; omit or null = now', { max: 40 })),
+      scheduledAt: f.nullable(f.when('Send time; omit or null = now')),
     },
     ['campaignId']
   ),

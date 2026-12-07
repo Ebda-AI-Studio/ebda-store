@@ -143,6 +143,8 @@ export function RecentChanges({
                         return r;
                       }}
                       onUndo={onUndo}
+                      onConfirm={onConfirm}
+                      onReject={onReject}
                     />
                   )
                 ) : (

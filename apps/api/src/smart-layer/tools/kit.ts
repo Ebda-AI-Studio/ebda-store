@@ -32,6 +32,8 @@ import { assertRecentLogin } from '../step-up';
 import { parsePounds } from '../money';
 import { subjectOf, subjectRow } from '../product-subject';
 import { productById } from '../product-lookup';
+import { nameOption, nameProducts, recordTexts, type Unclear } from '../target-identity';
+import { WHEN_FORM, isDay, parseWhen, whenText } from '../when';
 
 // ---- one declaration -> the zod schema and the JSON schema the model sees --------------------------------------------------------------------
 type Field = { z: ZodTypeAny; js: Record<string, unknown> };
@@ -116,6 +118,25 @@ export const f = {
         `${description ?? 'An amount in EGP'}. Copy EXACTLY what the merchant typed (digits, separators and currency word as written); never convert, round or translate it. If it is unclear (1.250, 1,25, 650 الف, another currency sign), ask the merchant instead of calling the tool.`
       ),
     },
+  }),
+  /** A moment, in the one accepted form (../when.ts). The tool gets it in UTC; any other form is refused with the reason. */
+  when: (description: string): Field => ({
+    z: z
+      .string()
+      .trim()
+      .max(40)
+      .transform((v, ctx) => {
+        const r = parseWhen(v);
+        if ('iso' in r) return r.iso;
+        ctx.addIssue({ code: 'custom', message: r.why });
+        return z.NEVER;
+      }),
+    js: { type: 'string', maxLength: 40, description: `${description}. ${WHEN_FORM}` },
+  }),
+  /** A calendar day. */
+  day: (description: string): Field => ({
+    z: z.string().trim().refine(isDay, 'not a real day: write it as YYYY-MM-DD'),
+    js: { type: 'string', maxLength: 10, description: `${description}, YYYY-MM-DD.` },
   }),
   bool: (description?: string): Field => ({
     z: z.boolean(),
@@ -285,36 +306,9 @@ type JsonSchema = {
   items?: JsonSchema;
 };
 const PRODUCT_KEYS = /^(product|scopeProduct|crossSellProduct|upsellProduct)Ids?$/;
-const DATE_KEYS = /(At|Date)$/;
-const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?$/;
-const ISO_DAY = /^\d{4}-\d\d-\d\d$/;
-
-/** A moment as the merchant reads it: the day AND the time, on the Cairo clock (an end at 00:00 and one at 23:59 are different offers). */
-// pq-allow(unused-export): imported by workers-do/assistant-card-shows-every-value.test.ts
-export function whenText(v: string): { ar: string; en: string } {
-  const d = new Date(v);
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Africa/Cairo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    })
-      .formatToParts(d)
-      .map(x => [x.type, x.value])
-  );
-  const ms = d.getUTCMilliseconds();
-  const sec =
-    p.second !== '00' || ms ? `:${p.second}${ms ? `.${String(ms).padStart(3, '0')}` : ''}` : '';
-  const t = `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}${sec}`;
-  return pair(`${t} بتوقيت القاهرة`, `${t} Cairo time`);
-}
-const readable = (v: unknown): unknown =>
-  typeof v === 'string' && ISO_TIME.test(v) && !Number.isNaN(Date.parse(v)) ? whenText(v) : v;
+/** A stored moment (what `f.when` and toISOString give). */
+const UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+const readable = (v: unknown): unknown => (typeof v === 'string' && UTC.test(v) ? whenText(v) : v);
 
 type Owner = { productId: string; variantId?: string | null };
 const ownerKey = (o: Owner): string => `${o.productId}/${o.variantId ?? ''}`;
@@ -342,8 +336,8 @@ export function forField(key: string, r: PreviewRow): PreviewRow {
 /**
  * ONE place that keeps "the card shows every value that is written", from the ARGUMENTS and the rows. A text counts as shown only by a row of its OWN: the field's
  * label (or the product it belongs to) and the complete value, each row used once. The summary, a value inside a longer text, or the same words under another label
- * never count. A field that is a date, and is wholly a date, is shown with its time. Every product and option named by an id gets its own row, per id; two that read
- * the same get their code and id end; one that cannot be named refuses the card.
+ * never count. A moment (`f.when`) is shown as its Cairo time. Every record an id points at is on the card by its readable identity (target-identity.ts), also when
+ * one small field changes; one that cannot be named, or cannot be told from another one, refuses the card.
  * Numbers, yes/no and choices are the tool's own rows: workers-do/assistant-card-shows-every-value.test.ts proves those, and only proven tools are on.
  */
 async function completeCard(
@@ -385,22 +379,15 @@ async function completeCard(
       );
     return products.get(id)!;
   };
-  const named = async (o: Owner) => {
-    const p = await product(o.productId);
-    const s = subjectOf(p, o.variantId);
+  /** The name alone; what tells it apart is added to the finished rows below. */
+  const bare = async (o: Owner) => {
+    const s = subjectOf(await product(o.productId), o.variantId);
     if (!s.name || (o.variantId && !s.variant?.title))
       throw new Error('CARD_HIDES_VALUES: a product or option of this change cannot be named.');
-    const v = o.variantId
-      ? (p.variants as Array<Record<string, unknown>>).find(x => x.id === o.variantId)
-      : undefined;
     const tail = s.variant ? ` · ${s.variant.title}` : '';
-    const sku = v?.sku ?? p.sku;
-    return {
-      subject: s,
-      text: pair(`${s.nameAr ?? s.name}${tail}`, `${s.name}${tail}`),
-      mark: [sku, `#${(o.variantId ?? o.productId).slice(-6)}`].filter(Boolean).join(' · '),
-    };
+    return { subject: s, text: pair(`${s.nameAr ?? s.name}${tail}`, `${s.name}${tail}`) };
   };
+  const refs = new Map<string, Set<string>>();
   const owners = new Map<string, Owner>();
   const own = (o: Owner): Owner => {
     if (!owners.has(ownerKey(o))) owners.set(ownerKey(o), o);
@@ -438,16 +425,18 @@ async function completeCard(
       own({ productId: v });
       return;
     }
-    if (/Ids?$/.test(key)) return; // the record a change is about: its tool reads and names it
+    if (/Ids?$/.test(key)) {
+      const field = key.replace(/Ids$/, 'Id');
+      refs.set(field, (refs.get(field) ?? new Set()).add(v));
+      return;
+    }
     if (js?.description?.includes('Copy EXACTLY')) return; // an amount (f.pounds): a number
-    const isTime =
-      DATE_KEYS.test(key) && (ISO_TIME.test(v) || (ISO_DAY.test(v) && /At$/.test(key)));
-    const shown = isTime && !Number.isNaN(Date.parse(v)) ? whenText(v) : v;
+    const shown = /At$/.test(key) && UTC.test(v) ? whenText(v) : v;
     if (claim(key, shown, owner)) return;
     const [ar, en] = FIELD_LABELS[key] ?? [key, key];
     const r = row(ar, en, null, shown);
     if (owner) {
-      const n = await named(owner);
+      const n = await bare(owner);
       r.label = pair(`${n.text.ar}: ${ar}`, `${n.text.en}: ${en}`);
       forProduct(r, owner.productId, owner.variantId);
     }
@@ -455,46 +444,105 @@ async function completeCard(
   };
   await walk(schema, args, '', null);
 
+  // Every other record an id points at (a coupon, a branch, a category, an area) has its readable identity on the card, FIRST: also when one small field changes.
+  const records: PreviewRow[] = [];
+  for (const [field, ids] of refs) {
+    const list = [...ids];
+    const named1 = await readInStoreContext(ctx.storeId, () =>
+      recordTexts(ctx.storeId, field, list, unclearFor(ctx))
+    );
+    for (const text of named1?.texts ?? []) {
+      const want = canonicalJson(text);
+      const has = rows.some(
+        r =>
+          r.label.en.endsWith(`: ${text.en}`) ||
+          (Array.isArray(r.after) ? r.after : [r.after]).some(
+            x => canonicalJson(x ?? null) === want
+          )
+      );
+      if (!has) records.push(row(named1!.label[0], named1!.label[1], null, text));
+    }
+  }
   // Every product / option id of the arguments, one by one.
   for (const [k, o] of owners)
     if (![...rows, ...extra].some(r => rowOwner.has(r) && ownerKey(rowOwner.get(r)!) === k)) {
-      const n = await named(o);
+      const n = await bare(o);
       extra.push(
         forProduct(row('المنتج', 'Product', null, n.text), o.productId, o.variantId ?? null)
       );
     }
-  // Two different ids that read the same on the card are told apart.
-  const all = [...rows, ...extra];
+  // A product (or option) whose name is not its own in this store carries what tells it apart, in every row about it (target-identity.ts).
+  const all = [...records, ...rows, ...extra];
   const linked = all.filter(r => rowOwner.has(r));
-  const face = (r: PreviewRow, lang: 'ar' | 'en'): string =>
-    `${r.label[lang]}|${r.label.en === 'Product' ? (r.after as { ar: string; en: string })?.[lang] : ''}`
-      .trim()
-      .toLowerCase();
-  const clash = new Set<PreviewRow>();
-  for (const lang of ['ar', 'en'] as const) {
-    const by = new Map<string, PreviewRow[]>();
-    for (const r of linked) by.set(face(r, lang), [...(by.get(face(r, lang)) ?? []), r]);
-    for (const same of by.values())
-      if (new Set(same.map(r => ownerKey(rowOwner.get(r)!))).size > 1)
-        same.forEach(r => clash.add(r));
-  }
-  for (const r of clash) {
-    const { mark } = await named(rowOwner.get(r)!);
-    if (r.label.en === 'Product') {
-      const t = r.after as { ar: string; en: string };
-      r.after = pair(`${t.ar} · ${mark}`, `${t.en} · ${mark}`);
-    } else r.label = pair(`${r.label.ar} · ${mark}`, `${r.label.en} · ${mark}`);
+  const top = args as Record<string, unknown> | null;
+  const subject: Owner | null =
+    top && typeof top.productId === 'string'
+      ? {
+          productId: top.productId,
+          variantId: typeof top.variantId === 'string' ? top.variantId : null,
+        }
+      : null;
+  const about = [...linked.map(r => rowOwner.get(r)!), ...(subject ? [subject] : [])];
+  const marks = await readInStoreContext(ctx.storeId, () =>
+    nameProducts(
+      ctx.storeId,
+      about.map(o => o.productId),
+      unclearFor(ctx)
+    )
+  );
+  const marksOf = async (o: Owner) => {
+    const p = marks.get(o.productId);
+    if (!p) throw new Error('CARD_HIDES_VALUES: a product of this change cannot be named.');
+    const v = o.variantId
+      ? nameOption(
+          ((await product(o.productId)).variants ?? []) as Array<Record<string, unknown>>,
+          o.variantId,
+          unclearFor(ctx)
+        )
+      : null;
+    return { product: p.mark, option: v?.mark ?? null };
+  };
+  for (const r of linked) {
+    const m = await marksOf(rowOwner.get(r)!);
+    for (const mark of [m.product, m.option])
+      if (mark && r.label.en === 'Product') {
+        const t = r.after as { ar: string; en: string };
+        r.after = pair(`${t.ar} · ${mark.ar}`, `${t.en} · ${mark.en}`);
+      } else if (mark) r.label = pair(`${r.label.ar} · ${mark.ar}`, `${r.label.en} · ${mark.en}`);
   }
   // A change of ONE product says which one (name, photo, price now, option) in a row the card shows at the top. LAST here, so a tool's own rows keep their place.
-  const top = args as Record<string, unknown> | null;
-  if (top && typeof top.productId === 'string') {
-    const n = await named({
-      productId: top.productId,
-      variantId: typeof top.variantId === 'string' ? top.variantId : null,
-    });
-    all.push(subjectRow(n.subject));
+  if (subject) {
+    const { subject: s } = await bare(subject);
+    const m = await marksOf(subject);
+    all.push(
+      subjectRow({
+        ...s,
+        ...(m.product ? { mark: m.product } : {}),
+        variant: s.variant && m.option ? { ...s.variant, mark: m.option } : s.variant,
+      })
+    );
   }
   return all;
+}
+
+/** The contexts of an undo: its target is the record that was changed, so it is never refused for reading like another one (target-identity.ts). */
+const undoContexts = new WeakSet<object>();
+export const unclearFor = (ctx: TurnCtx): Unclear => (undoContexts.has(ctx) ? 'undo' : 'refuse');
+/** The same tool for the undo adapter (adapter.ts `undoing`), with every check of the original. */
+export function forUndoing(t: ToolSpec): ToolSpec {
+  if (!t.preview) return t;
+  const copy: ToolSpec = {
+    ...t,
+    preview: (ctx, a) => {
+      const c = { ...ctx };
+      undoContexts.add(c);
+      return t.preview!(c, a);
+    },
+  };
+  if (gates.has(t)) gates.set(copy, gates.get(t)!);
+  if (requirements.has(t)) requirements.set(copy, requirements.get(t)!);
+  if (stepUps.has(t)) stepUps.add(copy);
+  return copy;
 }
 
 export function change<A>(d: ChangeDef<A>): ToolSpec {

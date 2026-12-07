@@ -9,7 +9,12 @@ import { useState } from 'react';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import type { PreviewRowData } from '@/lib/assistant';
-import { cardValueText } from '@/lib/assistant-card-text';
+import {
+  cardValueText,
+  optionText,
+  productText,
+  type CardProduct,
+} from '@/lib/assistant-card-text';
 
 /** One value of a row, IN FULL (lib/assistant-card-text: the same function the API's class test reads the card with). */
 export const show = cardValueText;
@@ -24,34 +29,24 @@ const STRIKE_UNTIL = 80;
 export const CARD_FOOT =
   'sticky -bottom-4 z-10 -mx-3 -mb-3 grid gap-2 rounded-b-md border-t border-border bg-background p-3';
 
-interface ProductSubjectData {
-  kind: 'product';
-  id: string;
-  name: string;
-  nameAr?: string | null;
-  photo?: string | null;
-  price?: string | null;
-  variant?: { title: string; price?: string | null } | null;
-  variantCount?: number;
-}
-const asSubject = (v: unknown): ProductSubjectData | null =>
+const asSubject = (v: unknown): CardProduct | null =>
   v &&
   typeof v === 'object' &&
   (v as { kind?: unknown }).kind === 'product' &&
   typeof (v as { name?: unknown }).name === 'string'
-    ? (v as ProductSubjectData)
+    ? (v as CardProduct)
     : null;
 const safeSrc = (u: unknown): string | null =>
   typeof u === 'string' && (u.startsWith('https://') || (u.startsWith('/') && !u.startsWith('//')))
     ? u
     : null;
 
-function Subject({ s, showPrice }: { s: ProductSubjectData; showPrice: boolean }) {
+function Subject({ s, showPrice }: { s: CardProduct; showPrice: boolean }) {
   const t = useT('assistant');
   const lang = useLocale() === 'en' ? 'en' : 'ar';
   const [broken, setBroken] = useState(false);
   const photo = safeSrc(s.photo);
-  const name = lang === 'ar' ? s.nameAr || s.name : s.name || s.nameAr || '';
+  const name = productText(s, lang); // with what tells it apart from another product of the same name
   return (
     <li
       data-testid="card-product"
@@ -80,7 +75,7 @@ function Subject({ s, showPrice }: { s: ProductSubjectData; showPrice: boolean }
         )}
         {s.variant ? (
           <span dir="auto" className="text-xs text-muted-foreground">
-            {t('card.variant', { title: s.variant.title })}
+            {t('card.variant', { title: optionText(s, lang) })}
             {showPrice && s.variant.price ? ` · ${s.variant.price}` : ''}
           </span>
         ) : s.variantCount ? (

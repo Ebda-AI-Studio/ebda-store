@@ -59,6 +59,7 @@ import {
 import { TaxProfileService } from '../../services/tax-profile.service';
 import { change, egp, f, pair, row, shape, type Described } from './kit';
 import { poundsToPiasters } from '../money';
+import { isDay } from '../when';
 
 type Rec = Record<string, unknown>;
 const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_admin', 'super_admin')`; a super admin never acts through the assistant
@@ -76,7 +77,7 @@ const ymd = {
     .string()
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD')
-    .refine(v => !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime()), 'not a real date'),
+    .refine(isDay, 'not a real date'),
   js: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'A date, YYYY-MM-DD.' },
 };
 

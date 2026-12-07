@@ -50,6 +50,10 @@ const m = vi.hoisted(() => ({
   invoice: { recipient: vi.fn(), queue: vi.fn() },
   product: { inventory: 10, costPrice: 500, variants: [] as unknown[] },
 }));
+vi.mock(
+  '../../apps/api/src/smart-layer/identity-reads',
+  () => import('../helpers/assistant-identity-reads')
+);
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));

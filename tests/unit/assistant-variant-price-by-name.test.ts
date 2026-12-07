@@ -14,6 +14,10 @@ const m = vi.hoisted(() => ({
   getProductVariants: vi.fn(),
   featureEnabled: vi.fn(),
 }));
+vi.mock(
+  '../../apps/api/src/smart-layer/identity-reads',
+  () => import('../helpers/assistant-identity-reads')
+);
 vi.mock('@api/lib/repo-factory', () => ({
   storeDb: vi.fn(),
   storeSmartLayer: vi.fn(),

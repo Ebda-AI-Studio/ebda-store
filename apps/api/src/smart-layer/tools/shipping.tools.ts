@@ -18,7 +18,8 @@ import { StoreService } from '../../services/store.service';
 import { shippingCarrierService } from '../../services/shipping-carrier.service';
 import { assertMayConfigureCarrier } from '../../services/carriers/carrier-connection.service';
 import { CARRIER_CODES, type CarrierCode } from '../../services/carriers/types';
-import { change, egp, f, pair, row, shape, forField } from './kit';
+import { change, egp, f, pair, row, shape, forField, unclearFor } from './kit';
+import { nameRecords } from '../target-identity';
 import { fld, readStoreRow } from './store-settings.tools';
 import { poundsToPiasters } from '../money';
 
@@ -128,8 +129,16 @@ const shippingRateSet = change<RateArgs>({
       }))
       .sort((x, y) => (x.id < y.id ? -1 : 1));
   },
-  describe: (_ctx, a, st) => {
+  describe: async (ctx, a, st) => {
     const byId = new Map((st as RateRow[]).map(r => [r.id, r]));
+    const ids = a.rates.map(r => r.rateId);
+    const names = await nameRecords(ctx.storeId, 'rateId', ids, unclearFor(ctx));
+    const label = (k: keyof typeof RATE_FIELD_LABELS, id: string) => {
+      const n = names.get(id);
+      if (!n) throw new AppError(404, 'NOT_FOUND', 'Shipping area rate not found');
+      const [ar, en] = RATE_FIELD_LABELS[k];
+      return [`${ar}: ${n.text.ar}`, `${en}: ${n.text.en}`] as const;
+    };
     const rows = [];
     const restore: RateEdit[] = [];
     let priceTouched = false;
@@ -139,14 +148,7 @@ const shippingRateSet = change<RateArgs>({
       if (e.deliveryFeeEgp !== undefined) {
         priceTouched = true;
         undo.deliveryFeeEgp = cur.deliveryFee / 100;
-        rows.push(
-          row(
-            `${RATE_FIELD_LABELS.deliveryFeeEgp[0]}: ${cur.governorateAr} · ${cur.areaAr}`,
-            `${RATE_FIELD_LABELS.deliveryFeeEgp[1]}: ${cur.governorate} · ${cur.area}`,
-            egp(cur.deliveryFee),
-            e.deliveryFeeEgp
-          )
-        );
+        rows.push(row(...label('deliveryFeeEgp', cur.id), egp(cur.deliveryFee), e.deliveryFeeEgp));
       }
       if (e.freeShippingOverEgp !== undefined) {
         priceTouched = true;
@@ -154,8 +156,7 @@ const shippingRateSet = change<RateArgs>({
           cur.freeShippingThreshold === null ? null : cur.freeShippingThreshold / 100;
         rows.push(
           row(
-            `${RATE_FIELD_LABELS.freeShippingOverEgp[0]}: ${cur.governorateAr} · ${cur.areaAr}`,
-            `${RATE_FIELD_LABELS.freeShippingOverEgp[1]}: ${cur.governorate} · ${cur.area}`,
+            ...label('freeShippingOverEgp', cur.id),
             egp(cur.freeShippingThreshold),
             e.freeShippingOverEgp
           )
@@ -163,14 +164,7 @@ const shippingRateSet = change<RateArgs>({
       }
       if (e.isActive !== undefined) {
         undo.isActive = cur.isActive;
-        rows.push(
-          row(
-            `${RATE_FIELD_LABELS.isActive[0]}: ${cur.governorateAr} · ${cur.areaAr}`,
-            `${RATE_FIELD_LABELS.isActive[1]}: ${cur.governorate} · ${cur.area}`,
-            cur.isActive,
-            e.isActive
-          )
-        );
+        rows.push(row(...label('isActive', cur.id), cur.isActive, e.isActive));
       }
       restore.push(undo);
     }

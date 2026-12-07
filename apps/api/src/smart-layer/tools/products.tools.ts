@@ -20,7 +20,19 @@ import {
 import { createProductSchemaChecked, updateProductSchema } from '../../routes/product.routes';
 import { applyDiscount } from '@ebda/shared';
 import { moneyText } from '../money';
-import { change, egp, f, pair, row, shape, type Described, forProduct, forField } from './kit';
+import {
+  change,
+  egp,
+  f,
+  pair,
+  row,
+  shape,
+  type Described,
+  forProduct,
+  forField,
+  unclearFor,
+} from './kit';
+import { nameRecords } from '../target-identity';
 import { poundsToPiasters } from '../money';
 
 type Obj = Record<string, unknown>;
@@ -538,14 +550,16 @@ const setCategories = change<CatArgs>({
   },
   describe: async (ctx, a, state) => {
     const items = catItems(a);
-    const named = await ProductService.getCategoriesByIds(
-      ctx.storeId,
-      uniq(items.flatMap(i => i.values))
-    ); // 404 on a foreign category
-    const names = new Map<string, string>(named.map(c => [c.id, c.name]));
+    const wanted = uniq(items.flatMap(i => i.values));
+    await ProductService.getCategoriesByIds(ctx.storeId, wanted); // 404 on a foreign category
     const byId = new Map((state as CatState).products.map(p => [p.id, p]));
-    for (const p of byId.values()) for (const c of p.cats) names.set(c.id, c.name);
-    const label = (ids: string[]) => ids.map(id => names.get(id) ?? id);
+    const has = uniq([...byId.values()].flatMap(p => p.cats.map(c => c.id)));
+    // the categories asked for must be clear; the ones a product already has are only shown
+    const names = new Map([
+      ...(await nameRecords(ctx.storeId, 'categoryId', has, 'show')),
+      ...(await nameRecords(ctx.storeId, 'categoryId', wanted, unclearFor(ctx))),
+    ]);
+    const label = (ids: string[]) => ids.map(id => names.get(id)?.text ?? id);
     const rows = items.map(i => {
       const p = byId.get(i.productId)!;
       const before = p.cats.map(c => c.id);
@@ -988,9 +1002,9 @@ const createProduct = change<CreateArgs>({
   state: async () => null, // a create has no target yet
   describe: async (ctx, a) => {
     createProductSchemaChecked.parse(createInput(a)); // the route's own validation
-    const cats = a.categoryIds?.length
-      ? await ProductService.getCategoriesByIds(ctx.storeId, a.categoryIds)
-      : []; // 404 on a foreign category
+    const ids = uniq(a.categoryIds ?? []);
+    await ProductService.getCategoriesByIds(ctx.storeId, ids); // 404 on a foreign category
+    const cats = [...(await nameRecords(ctx.storeId, 'categoryId', ids, unclearFor(ctx))).values()];
     const status = a.status ?? 'draft';
     const nm = a.nameAr ?? a.name ?? '';
     return {
@@ -1009,7 +1023,7 @@ const createProduct = change<CreateArgs>({
                 'التصنيفات',
                 'Categories',
                 null,
-                cats.map(c => c.name)
+                cats.map(c => c.text)
               ),
             ]
           : []),

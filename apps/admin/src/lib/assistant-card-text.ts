@@ -4,6 +4,26 @@
  * Nothing is cut. A value that carries both languages (`{ ar, en }`) is shown in the screen's language; a list is one item per line.
  */
 type CardLang = 'ar' | 'en';
+type Both = { ar: string; en: string };
+
+/** The "which product" row. `mark` = what tells it apart when another product (or option) has the same name; the server fills it (smart-layer/target-identity.ts). */
+export interface CardProduct {
+  kind: 'product';
+  id: string;
+  name: string;
+  nameAr?: string | null;
+  mark?: Both | null;
+  photo?: string | null;
+  price?: string | null;
+  variant?: { title: string; mark?: Both | null; price?: string | null } | null;
+  variantCount?: number;
+}
+export const productText = (s: CardProduct, lang: CardLang): string =>
+  [lang === 'ar' ? s.nameAr || s.name : s.name || s.nameAr || '', s.mark?.[lang]]
+    .filter(Boolean)
+    .join(' · ');
+export const optionText = (s: CardProduct, lang: CardLang): string =>
+  s.variant ? [s.variant.title, s.variant.mark?.[lang]].filter(Boolean).join(' · ') : '';
 
 export function cardValueText(v: unknown, lang: CardLang = 'en'): string {
   if (v === null || v === undefined || v === '') return '—';
