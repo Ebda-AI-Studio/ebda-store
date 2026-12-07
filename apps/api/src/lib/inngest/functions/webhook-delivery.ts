@@ -233,7 +233,7 @@ export const webhookDeliveryPurge: JobDef = inngest.createFunction(
           const r = await repo.writer.webhookDelivery.deleteMany({
             where: { storeId: only, createdAt: { lt: cutoff } },
           });
-          return { count: r.count, failed: 0, skippedClosed: 0 };
+          return { count: r.count, failed: 0 };
         }
       }
       const allIds = only
