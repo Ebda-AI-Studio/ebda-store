@@ -4,27 +4,7 @@
 .offer {
   padding-block: clamp(24px, 4vw, 56px) clamp(72px, 9vw, 136px);
 }
-.offer ul,
-.chat-does {
-  margin: clamp(32px, 4vw, 56px) 0 0;
-  padding: 0;
-  border-top: 1px solid currentColor;
-  list-style: none;
-}
-.offer li,
-.chat-does li {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 4px clamp(32px, 6vw, 96px);
-  align-items: baseline;
-  padding-block: clamp(20px, 2.4vw, 32px);
-  border-bottom: 1px solid var(--hair);
-}
-.offer h3,
-.chat-does h3 {
-  font-size: clamp(1.5rem, 2.6vw, 2.25rem);
-  line-height: 1.4;
-}
+/* the ruled list (rule above, one hairline per row, name and result side by side, example in muted) is the foundation .ebda-rules; the day and night colours come from it */
 .offer h3 a {
   display: inline-flex;
   align-items: center;
@@ -32,17 +12,8 @@
   text-decoration-color: var(--gold);
   text-decoration-thickness: 2px;
 }
-.offer li p {
-  max-width: 56ch;
-  font-size: clamp(1.0625rem, 1.4vw, 1.25rem);
-  text-wrap: pretty;
-}
 .offer + .steps-home {
   padding-top: 0;
-}
-.offer li .offer-ex {
-  margin-top: 4px;
-  color: var(--muted);
 }
 
 /* products: the one night band after the hero */
@@ -251,18 +222,6 @@
   background: #1b1a17;
   color: #fff;
 }
-.chat-does {
-  border-top-color: var(--t-line-strong);
-}
-.chat-does li {
-  border-bottom-color: var(--t-line);
-}
-.chat-does li p {
-  max-width: 56ch;
-  color: #d5dad8;
-  font-size: clamp(1.0625rem, 1.4vw, 1.25rem);
-  text-wrap: pretty;
-}
 .chat-go {
   display: flex;
   flex-wrap: wrap;
@@ -349,8 +308,6 @@
   align-items: flex-start;
 }
 @media (max-width: 800px) {
-  .offer li,
-  .chat-does li,
   .pdp,
   .cv {
     grid-template-columns: minmax(0, 1fr);

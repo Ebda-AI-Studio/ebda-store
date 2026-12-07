@@ -248,20 +248,20 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
 <article class="case case-repeat"><div class="case-before"><h3>${esc(h.repeat.before)}</h3><div class="again"><p>${esc(h.repeat.line)}</p>${`<p aria-hidden="true">${esc(h.repeat.line)}</p>`.repeat(4)}</div></div>${result(h.repeat)}</article>
 </div></section>
 <section class="offer" id="services"><div class="wrap"><h2>${esc(h.offerH)}</h2>
-<ul>${(Object.keys(offerUrl) as (keyof typeof offerUrl)[])
+<ul class="ebda-rules">${(Object.keys(offerUrl) as (keyof typeof offerUrl)[])
     .map(k => {
       const o = h.offer[k];
-      return `<li><h3><a href="${offerUrl[k]}">${esc(o.t)}</a></h3><div><p>${esc(o.d)}</p><p class="offer-ex">${esc(h.example)} ${esc(o.ex)}</p></div></li>`;
+      return `<li><h3><a href="${offerUrl[k]}">${esc(o.t)}</a></h3><div><p>${esc(o.d)}</p><p class="ebda-rules-ex">${esc(h.example)} ${esc(o.ex)}</p></div></li>`;
     })
     .join('')}</ul></div></section>
 <section class="products night ebda-sec-large ebda-tech" id="products">
 <article class="product"><div class="wrap product-say"><h2>${esc(h.storeH)}</h2><p>${esc(h.storeP)}</p><p><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p></div>${demoShow}${ringShow}</article>
 <article class="product" id="chat"><div class="wrap product-say"><h2>${esc(h.chatH)}</h2><p>${esc(h.chatP)}</p></div>
 <figure class="show"><figcaption><span>${esc(h.chatCap)}</span></figcaption>${chatVisual(l)}</figure>
-<div class="wrap"><ul class="chat-does">${h.chat.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ul>
+<div class="wrap"><ul class="ebda-rules">${h.chat.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ul>
 <p class="chat-go"><a class="btn btn-line" href="${pagePath(l, 'contact')}?topic=chat-support#form">${esc(h.chatCta)}</a><a class="link-arrow" href="${chatPageUrl(l)}">${esc(h.chatLink)}</a></p></div></article></section>
 <section class="steps-home ebda-sec-large"><div class="wrap"><h2>${esc(h.stepsH)}</h2>
-<ol>${h.steps.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
+<ol class="ebda-rules">${h.steps.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
 <p class="steps-ai">${esc(h.ai)}</p></div></section>
 <section class="contact-home ebda-sec-large ebda-band-tint" id="contact"><div class="wrap"><h2>${esc(h.contactH)}</h2><p class="contact-p">${esc(h.contactP)}</p>
 <div class="ways"><div class="way-main"><h3>${esc(h.whatsapp)}</h3><p><a href="${esc(whatsappUrl())}" target="_blank" rel="noopener" dir="ltr">${esc(whatsappDisplay())}</a></p></div>
@@ -347,9 +347,9 @@ function linePage(l: Locale, id: LineId): Page {
   const main = `<section class="hero-home hero-night ebda-hero-type"><div class="wrap"><h1>${esc(c.hero.h1)}</h1>
 <div class="hero-say"><p>${esc(c.hero.lead)}</p></div></div></section>
 <section class="offer"><div class="wrap"><h2>${u.whatH}</h2>
-<ul>${c.items.map(i => `<li><h3>${esc(i.t)}</h3><div><p>${esc(i.d)}</p><p class="offer-ex">${esc(c.example)} ${esc(i.ex)}</p></div></li>`).join('')}</ul></div></section>
+<ul class="ebda-rules">${c.items.map(i => `<li><h3>${esc(i.t)}</h3><div><p>${esc(i.d)}</p><p class="ebda-rules-ex">${esc(c.example)} ${esc(i.ex)}</p></div></li>`).join('')}</ul></div></section>
 <section class="steps-home ebda-sec-large"><div class="wrap"><h2>${esc(c.how.h)}</h2>
-<ol>${c.how.steps.map(s => `<li><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div></section>
+<ol class="ebda-rules">${c.how.steps.map(s => `<li><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div></section>
 <section class="sec"><div class="wrap faq"><div><h2>${u.faqH}</h2></div><div>${c.faq.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</div></div></section>
 <section class="contact-home ebda-sec-large ebda-band-tint"><div class="wrap"><h2>${esc(c.closer.h)}</h2><p class="contact-p">${esc(c.closer.p)}</p>
 <p class="actions"><a class="btn btn-gold" href="${contactHref}">${esc(c.closer.cta)}</a></p></div></section>`;

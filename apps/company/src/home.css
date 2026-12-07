@@ -299,29 +299,10 @@ html[lang='en'] :is(.hero-home h1, .cases h2, .offer h2) {
   opacity: 0.07;
 }
 /* four steps */
-.steps-home ol {
-  margin: clamp(32px, 4vw, 56px) 0 0;
-  padding: 0;
-  border-top: 1px solid var(--ink);
-  list-style: none;
-}
-.steps-home li {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 4px clamp(32px, 6vw, 96px);
-  align-items: baseline;
-  padding-block: clamp(20px, 2.4vw, 32px);
-  border-bottom: 1px solid var(--hair);
-}
-.steps-home h3 {
-  font-size: clamp(1.5rem, 2.6vw, 2.25rem);
-  line-height: 1.4;
-}
-.steps-home li p {
+/* the four steps are the foundation .ebda-rules; local: this list's text is muted and a little narrower */
+.steps-home .ebda-rules > li p {
   max-width: 52ch;
   color: var(--muted);
-  font-size: clamp(1.0625rem, 1.4vw, 1.25rem);
-  text-wrap: pretty;
 }
 .steps-ai {
   max-width: 40ch;
@@ -412,11 +393,8 @@ html[lang='en'] :is(.hero-home h1, .cases h2, .offer h2) {
     gap: 24px 12px;
   }
   .case,
-  .offer li,
-  .chat-does li,
   .pdp,
   .cv,
-  .steps-home li,
   .ways {
     grid-template-columns: minmax(0, 1fr);
   }
