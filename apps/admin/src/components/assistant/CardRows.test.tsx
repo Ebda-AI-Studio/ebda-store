@@ -11,7 +11,7 @@ vi.mock('next-intl', () => {
   return { useTranslations: () => t, useLocale: () => locale.value };
 });
 
-import { CardRows, SCROLL_FROM, show } from './CardRows';
+import { CardRows, show } from './CardRows';
 
 afterEach(() => {
   cleanup();
@@ -40,7 +40,7 @@ describe('CardRows shows every row and every character that will be written', ()
   });
 
   it('a short card is a plain list without the scroll box', () => {
-    render(<CardRows rows={Array.from({ length: SCROLL_FROM - 1 }, (_, i) => row(i + 1))} />);
+    render(<CardRows rows={Array.from({ length: 11 }, (_, i) => row(i + 1))} />);
     expect(screen.queryByTestId('card-rows-count')).toBeNull();
   });
 

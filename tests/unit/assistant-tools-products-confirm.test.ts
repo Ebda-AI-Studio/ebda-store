@@ -384,17 +384,6 @@ describe('a confirm writes exactly what the card showed (no list is cut)', () =>
 });
 
 describe('the one place that refuses a card that hides a write (kit)', () => {
-  it('assertCardShowsEveryWrite throws when the shown count differs from the written count, and passes when equal', async () => {
-    const { assertCardShowsEveryWrite } = await import('@api/smart-layer/tools/kit');
-    expect(() => assertCardShowsEveryWrite('x', { items: { shown: 10, written: 12 } })).toThrow(
-      /CARD_HIDES_VALUES/
-    );
-    expect(() =>
-      assertCardShowsEveryWrite('x', { items: { shown: 12, written: 12 } })
-    ).not.toThrow();
-    expect(() => assertCardShowsEveryWrite('x', {})).not.toThrow();
-  });
-
   it('a tool that cuts its list is refused at PREVIEW, so no card (and no approval) exists for it', async () => {
     const { change, shape, f, row, pair } = await import('@api/smart-layer/tools/kit');
     const cutting = change<{ ids?: string[] }>({

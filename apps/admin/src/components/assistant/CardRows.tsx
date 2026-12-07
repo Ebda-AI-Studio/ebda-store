@@ -27,7 +27,7 @@ export const show = (v: unknown, lang: 'ar' | 'en' = 'en'): string => {
   return JSON.stringify(v);
 };
 /** From this many rows the card scrolls inside itself and says how many rows it has. */
-export const SCROLL_FROM = 12;
+const SCROLL_FROM = 12;
 
 interface ProductSubjectData {
   kind: 'product';

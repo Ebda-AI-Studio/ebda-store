@@ -246,7 +246,7 @@ async function withProductSubject<A>(
 }
 
 /** ONE place that enforces "the card shows every value that is written": a tool that declares per-item rows must show as many items as it writes. */
-export function assertCardShowsEveryWrite(tool: string, x: Pick<Described, 'items'>): void {
+function assertCardShowsEveryWrite(tool: string, x: Pick<Described, 'items'>): void {
   if (x.items && x.items.shown !== x.items.written)
     throw new Error(
       `CARD_HIDES_VALUES: ${tool} would write ${x.items.written} item(s) but its card shows ${x.items.shown}. Prepare smaller groups so every item is on the card.`
