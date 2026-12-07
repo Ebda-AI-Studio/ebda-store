@@ -193,6 +193,9 @@ export function StudioHomePage({ locale }: { locale: Locale }) {
                 ))}
               </ul>
               <p className="actions">
+                <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
+                  {c.store.cta}
+                </SiteLink>
                 <PageLink href={pagePath(locale, 'contact')} className="btn btn-ghost btn-lg">
                   {c.trust.contactCta}
                 </PageLink>

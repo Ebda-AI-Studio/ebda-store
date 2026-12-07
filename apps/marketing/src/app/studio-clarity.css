@@ -346,7 +346,8 @@
     gap: var(--space-5);
   }
   .jr-plain > li {
-    display: block;
+    display: flex;
+    flex-direction: column;
     padding: 28px 0 0;
   }
   .jr-plain > li::before {
@@ -362,7 +363,34 @@
     block-size: 2px;
   }
   .jr-plain [data-state] {
-    display: block;
     margin-bottom: 4px;
   }
+}
+
+/* example frames: a visible tag on the frame itself, and mock buttons that look inert (solid gold is for the real actions only) */
+.ex-tag {
+  flex: none;
+  padding: 1px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.rc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.rc-action span,
+.sv-btn span {
+  background: color-mix(in srgb, var(--gold) 16%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--gold) 55%, var(--panel));
+  color: var(--accent-text);
+}
+.rc-action-quiet span {
+  background: none;
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
 }

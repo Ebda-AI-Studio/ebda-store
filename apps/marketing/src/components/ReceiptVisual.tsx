@@ -31,7 +31,10 @@ export function PayVisual({ locale }: { locale: Locale }) {
     <figure className="rc-visual">
       <figcaption className="rc-who">{c.who}</figcaption>
       <div className="rc" role="group" aria-label={c.label}>
-        <p className="rc-head">{c.title}</p>
+        <p className="rc-head">
+          {c.title}
+          <span className="ex-tag">{h.tag}</span>
+        </p>
         <dl className="rc-rows">
           <div>
             <dt>{c.amount}</dt>
@@ -63,7 +66,10 @@ export function ReceiptVisual({ locale }: { locale: Locale }) {
     <figure className="rc-visual">
       <figcaption className="rc-who">{h.receiptWho}</figcaption>
       <div className="rc" role="group" aria-label={c.label}>
-        <p className="rc-head">{c.title}</p>
+        <p className="rc-head">
+          {c.title}
+          <span className="ex-tag">{h.tag}</span>
+        </p>
         <dl className="rc-rows">
           {rows.map(([k, v]) => (
             <div key={k}>

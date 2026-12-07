@@ -29,6 +29,8 @@ export interface StudioHome {
     steps: [string, string][];
     /** Under the two product visuals: they use example names and numbers. */
     example: string;
+    /** The small visible tag on every example frame. */
+    tag: string;
     /** The hero storefront: an example store on a phone (drawn in HTML, never a screenshot). */
     storefront: {
       label: string;
@@ -105,7 +107,7 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       title: `${STUDIO_AR}: ${STORE_AR} و${CHAT_AR}`,
       desc: `${STORE_AR}: متجرك أونلاين بالعربي في دقايق، بصفر عمولة، ودفع عند الاستلام وإنستاباي. و${CHAT_AR} لرسايل عملائك على واتساب. من ${STUDIO_AR}.`,
     },
-    h1: 'افتح متجرك أونلاين في دقايق، بصفر عمولة.',
+    h1: 'افتح متجرك أونلاين في\u00A0دقايق، بصفر عمولة.',
     lead: `${STORE_AR} بيعملك متجر بالعربي بشكل يشبهك. عميلك يطلب ويدفع عند الاستلام أو بإنستاباي، وإنت تشحن.`,
     facts: [
       { k: '0%', v: 'عمولة على طلباتك' },
@@ -113,7 +115,7 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       { k: `من ${fromPrice}`, v: 'جنيه في الشهر' },
     ],
     heroHow: 'شوف إزاي بيشتغل',
-    heroHelp: 'ومساعدتنا في تجهيز متجرك ونقل منتجاتك ببلاش.',
+    heroHelp: 'وبنجهّز معاك المتجر وننقل منتجاتك ببلاش.',
     store: { cta: 'افتح متجرك' },
     how: {
       h: 'شوف إزاي بيشتغل.',
@@ -126,6 +128,7 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
         ['شحنت الطلب', 'الشحن'],
       ],
       example: 'نفس الطلب في الشاشتين تحت. مثال توضيحي من جوه المنتج، بأسماء وأرقام تجريبية.',
+      tag: 'مثال',
       storefront: {
         label: 'مثال: متجر على الموبايل',
         product: 'دبل دهب',
@@ -213,7 +216,7 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       { k: `From ${fromPrice}`, v: 'EGP a month' },
     ],
     heroHow: 'See how it works',
-    heroHelp: 'And our help setting up your store and moving your products over is free.',
+    heroHelp: 'We also set up your store and move your products over, free.',
     store: { cta: 'Open your store' },
     how: {
       h: 'See how it works.',
@@ -227,6 +230,7 @@ export const STUDIO_HOME: Record<Locale, StudioHome> = {
       ],
       example:
         'The same order on both screens below. An example from inside the product, with sample names and numbers.',
+      tag: 'Example',
       storefront: {
         label: 'Example: a store on a phone',
         product: 'Gold bands',

@@ -19,6 +19,7 @@ export function StoreVisual({ locale }: { locale: Locale }) {
       >
         <div className="sv-bar" aria-hidden="true">
           <span className="sv-shop">{EXAMPLE_ORDER.storeName(locale)}</span>
+          <span className="ex-tag">{STUDIO_HOME[locale].how.tag}</span>
           <svg viewBox="0 0 24 24" width="22" height="22" focusable="false">
             <path
               d="M6 8h12l-1 11H7zM9 8a3 3 0 0 1 6 0"
