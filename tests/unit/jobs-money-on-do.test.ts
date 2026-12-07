@@ -240,6 +240,8 @@ import { accountingPostStockAdjustmentJournal } from '@api/lib/inngest/functions
 import { handleOrderStatusChanged } from '@api/lib/inngest/functions/order-status-changed';
 import { handleOrderRefunded } from '@api/lib/inngest/functions/order-refunded';
 import { orderCreated } from '@api/lib/inngest/functions/order-created';
+import { notificationDispatcher } from '@api/services/notification-dispatcher.service';
+import { renderSmsTemplate, SMS_TEMPLATES } from '../../packages/shared/src/notifications';
 import { bookShipment } from '@api/lib/inngest/functions/shipment-create';
 import { accountingDailyClose } from '@api/lib/inngest/functions/accounting-daily-close';
 import { sweepAllWarehouseStores } from '@api/lib/inngest/functions/warehouse-reconcile-sweep';
@@ -680,6 +682,21 @@ describe('order-created-fanout on a DO store', () => {
     h.money.orderNotifyClaim.mockResolvedValueOnce({ claimed: false });
     await fire();
     expect(h.sendConfirmation).toHaveBeenCalledTimes(1);
+  });
+  it('the SMS / push total of an 18000 piastre order reads 180 pounds', async () => {
+    const dispatch = vi.mocked(notificationDispatcher.dispatch);
+    dispatch.mockClear();
+    h.doDb.order.findUnique.mockResolvedValue({ ...orderRow, total: 18_000 });
+    h.money.orderNotifyClaim.mockResolvedValueOnce({ claimed: true });
+    await fire();
+    const [, event, data] = dispatch.mock.calls[0]!;
+    expect(event).toBe('order_confirmed');
+    expect(renderSmsTemplate(SMS_TEMPLATES.order_confirmed.ar, data, 'ar')).toContain(
+      'الإجمالي: 180 ج.م.'
+    );
+    expect(renderSmsTemplate(SMS_TEMPLATES.order_confirmed.en, data, 'en')).toContain(
+      'Total: 180 EGP.'
+    );
   });
 });
 
