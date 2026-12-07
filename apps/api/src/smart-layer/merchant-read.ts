@@ -70,7 +70,7 @@ export async function callMerchantRead(
     role: ctx.role,
     storeId: ctx.storeId,
   };
-  const server = buildMerchantMcpServer(store);
+  const server = buildMerchantMcpServer(store, { amountsAsText: true });
   // A one-request transport: the SDK's Client (ajv + schema validators, ~200 KB of bundle) is not needed to ask a server for one tool call.
   let reply!: (m: JSONRPCMessage) => void;
   const answered = new Promise<JSONRPCMessage>(r => (reply = r));

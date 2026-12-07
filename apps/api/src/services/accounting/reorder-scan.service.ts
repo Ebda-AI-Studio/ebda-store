@@ -37,6 +37,7 @@ import { prisma, withStore } from '@ebda/database';
 import { storeDb, storeMoney } from '../../lib/repo-factory';
 import logger from '../../lib/logger';
 import { callGemini } from './gemini-ai.service';
+import { promptData } from '../../smart-layer/money';
 import { EGYPTIAN_ARABIC_REGISTER } from '../../lib/ai/arabic-register';
 import { cleanArabicReasoning } from '../../lib/ai/arabic-sentence-check';
 import { effectiveInventory } from '../../lib/effective-inventory';
@@ -262,7 +263,7 @@ word such as "وحدة"); use digits for numbers and make the noun agree with th
 Return STRICT JSON:
 { "items": [{ "key": "<the product's key, copied exactly>", "reasoningEn": "...", "reasoningAr": "..." }] }
 
-Products: ${JSON.stringify(products)}`;
+Products: ${promptData(products)}`;
 }
 
 // ---------------------------------------------------------------------------

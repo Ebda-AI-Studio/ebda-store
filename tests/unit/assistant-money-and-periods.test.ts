@@ -174,6 +174,8 @@ describe('MCP-backed reads never give the model a raw amount', () => {
     expect(out.comparedWith.salesChangePercent).toBe(12.5); // a percent stays a percent
     expect(out.topProducts[0]!.revenue).toBe('1,920 EGP');
     expect(findRawMoney(out)).toEqual([]);
+    // These amounts are already text: the "minor units" statement for outside assistants must not reach this model.
+    expect(JSON.stringify(out)).not.toMatch(/amount_units|_text"/);
   });
 
   it('list_orders, get_order, list_products, get_product', async () => {
