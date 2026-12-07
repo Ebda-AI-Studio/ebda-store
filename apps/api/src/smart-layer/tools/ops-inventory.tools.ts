@@ -418,6 +418,9 @@ const poCreate = change<PoCreateArgs>({
       })
     );
     const totalMinor = a.items.reduce((n, i) => n + i.qty * toPiasters(i.unitCostEgp), 0);
+    const itemRows = a.items.map((i, n) =>
+      row(`صنف ${n + 1}`, `Item ${n + 1}`, null, `${names[n]}: ${i.qty} × ${i.unitCostEgp} EGP`)
+    );
     return {
       summary: pair(
         `هعمل أمر شراء مسودة للمورد «${s.supplier}»: ${a.items.length} صنف بإجمالي ${egp(totalMinor)} ج.م. لسه مفيش دفع ولا استلام.`,
@@ -425,12 +428,11 @@ const poCreate = change<PoCreateArgs>({
       ),
       rows: [
         row('المورد', 'Supplier', null, s.supplier),
-        ...a.items.map((i, n) =>
-          row(`صنف ${n + 1}`, `Item ${n + 1}`, null, `${names[n]}: ${i.qty} × ${i.unitCostEgp} EGP`)
-        ),
+        ...itemRows,
         row('الإجمالي (ج.م)', 'Total (EGP)', null, egp(totalMinor)),
       ],
       affectedCount: a.items.length,
+      items: { shown: itemRows.length, written: a.items.length },
     };
   },
   run: async (ctx, a) => {
@@ -551,6 +553,7 @@ const poReceive = change<{
       ),
       rows: [...rows, row('قيمة المستلم (ج.م)', 'Value received (EGP)', null, egp(totalMinor))],
       affectedCount: a.receipts.length,
+      items: { shown: rows.length, written: a.receipts.length },
     };
   },
   run: async (ctx, a) => {
@@ -671,6 +674,7 @@ const stockAdjustmentCreate = change<StockAdjArgs>({
       ),
       rows: [...rows, row('الأثر على التكلفة (ج.م)', 'Cost impact (EGP)', null, egp(impact))],
       affectedCount: changed,
+      items: { shown: rows.length, written: a.items.length },
     };
   },
   run: async (ctx, a) => {
@@ -756,6 +760,7 @@ const barcodeCountSet = change<CountArgs>({
       ),
       rows: [...rows, row('الأثر على التكلفة (ج.م)', 'Cost impact (EGP)', null, egp(impact))],
       affectedCount: changed,
+      items: { shown: rows.length, written: a.lines.length },
       restore: { lines: lines.map(l => ({ productId: l.productId, countedQty: l.inventory })) },
     };
   },

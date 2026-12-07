@@ -11,7 +11,8 @@
       "product": "Product",
       "priceNow": "Price now: {price}",
       "variant": "Variant: {title}",
-      "hasVariants": "{count, plural, one {{count} variant} other {{count} variants}}"
+      "hasVariants": "{count, plural, one {{count} variant} other {{count} variants}}",
+      "rowsCount": "{count, plural, one {{count} row} other {{count} rows}}: scroll to see all of them"
     }
   }
 }

@@ -220,11 +220,18 @@ describe('AssistantPanel (Store admin)', () => {
   });
 
   it('shows no raw markdown markers: not in a new answer and not in the same answer read back from the history', async () => {
-    api.apiGet.mockResolvedValue({
-      data: {
-        items: [{ id: 'h1', role: 'assistant', text: 'افتح **الكوبونات** واضغط `حفظ`.', at: 1 }],
-      },
-    });
+    // routed by address like the real server: the history gets its turns, the recent-changes list gets ITS own shape (a history row there has no appliedAt)
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/applied')
+        ? { data: { items: [], now: Date.now() } }
+        : {
+            data: {
+              items: [
+                { id: 'h1', role: 'assistant', text: 'افتح **الكوبونات** واضغط `حفظ`.', at: 1 },
+              ],
+            },
+          }
+    );
     api.apiPost.mockResolvedValue(
       reply({ segments: [{ kind: 'text', text: '1. Open **Coupons** then `Save`.\n## Done' }] })
     );
@@ -235,6 +242,21 @@ describe('AssistantPanel (Store admin)', () => {
     expect(container.textContent).not.toContain('**');
     expect(container.textContent).not.toContain('`');
     expect(container.textContent).not.toContain('##');
+  });
+
+  it('shows a price without the asterisks the model put around it (live 2026-12-07: "**60 EGP**")', async () => {
+    api.apiGet.mockResolvedValue({ data: { items: [] } });
+    api.apiPost.mockResolvedValue(
+      reply({
+        segments: [
+          { kind: 'text', text: 'Shipping to Cairo is **60 EGP**; free from **5,000 EGP**.' },
+        ],
+      })
+    );
+    const { container } = mount();
+    ask();
+    await screen.findByText(/Shipping to Cairo is 60 EGP; free from 5,000 EGP\./);
+    expect(container.textContent).not.toContain('*');
   });
 
   it('an off answer tells the owner and withdraws the panel', async () => {

@@ -5061,11 +5061,11 @@
       "title": "SMS",
       "subtitle": "SMS to your customers",
       "fields": {
-        "appSid": "App key from your SMS provider",
+        "appSid": "App key from Unifonic",
         "senderId": "Sender name the customer sees"
       },
       "placeholders": {
-        "appSid": "The key in your SMS provider account",
+        "appSid": "The key in your Unifonic account",
         "senderId": "e.g. MyStore"
       }
     },
@@ -12989,7 +12989,8 @@
       "product": "Product",
       "priceNow": "Price now: {price}",
       "variant": "Variant: {title}",
-      "hasVariants": "{count, plural, one {{count} variant} other {{count} variants}}"
+      "hasVariants": "{count, plural, one {{count} variant} other {{count} variants}}",
+      "rowsCount": "{count, plural, one {{count} row} other {{count} rows}}: scroll to see all of them"
     },
     "recent": {
       "title": "My recent changes with the assistant ({count})",

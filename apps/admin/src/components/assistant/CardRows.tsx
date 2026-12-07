@@ -10,13 +10,23 @@ import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import type { PreviewRowData } from '@/lib/assistant';
 
-export const show = (v: unknown): string => {
+/**
+ * One value of a row, IN FULL: the card must show every character that will be written, so nothing is cut here (a long value scrolls inside its own box).
+ * A value that carries both languages (`{ ar, en }`) is shown in the screen's language, so the same card reads the same in either one.
+ */
+export const show = (v: unknown, lang: 'ar' | 'en' = 'en'): string => {
   if (v === null || v === undefined || v === '') return '—';
-  if (typeof v === 'string') return v.length > 300 ? `${v.slice(0, 300)}…` : v;
+  if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  const j = JSON.stringify(v);
-  return j.length > 300 ? `${j.slice(0, 300)}…` : j;
+  if (typeof v === 'object') {
+    const o = v as { ar?: unknown; en?: unknown };
+    const keys = Object.keys(o).sort().join();
+    if (keys === 'ar,en' && typeof o.ar === 'string' && typeof o.en === 'string') return o[lang];
+  }
+  return JSON.stringify(v);
 };
+/** From this many rows the card scrolls inside itself and says how many rows it has. */
+export const SCROLL_FROM = 12;
 
 interface ProductSubjectData {
   kind: 'product';
@@ -64,7 +74,10 @@ function Subject({ s, showPrice }: { s: ProductSubjectData; showPrice: boolean }
       )}
       <span className="grid min-w-0 gap-0.5">
         <span className="text-xs text-muted-foreground">{t('card.product')}</span>
-        <span dir="auto" className="break-words font-medium">
+        <span
+          dir="auto"
+          className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-medium"
+        >
           {name}
         </span>
         {showPrice && s.price && (
@@ -99,20 +112,42 @@ export function CardRows({
   const lang = useLocale() === 'en' ? 'en' : 'ar';
   const subject = rows.map(r => asSubject(r.after)).find(Boolean) ?? null;
   const rest = rows.filter(r => !asSubject(r.after));
+  const long = rest.length >= SCROLL_FROM;
   return (
-    <ul className="m-0 grid list-none gap-1.5 p-0">
+    <ul
+      className={
+        long
+          ? 'm-0 grid max-h-[28rem] list-none gap-1.5 overflow-y-auto overscroll-contain p-0 pe-1'
+          : 'm-0 grid list-none gap-1.5 p-0'
+      }
+      {...(long ? { tabIndex: 0, 'aria-label': t('card.rowsCount', { count: rest.length }) } : {})}
+    >
+      {long && (
+        <li
+          data-testid="card-rows-count"
+          className="sticky top-0 z-10 rounded-lg bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground"
+        >
+          {t('card.rowsCount', { count: rest.length })}
+        </li>
+      )}
       {subject && <Subject s={subject} showPrice={showPrice} />}
       {rest.map((r, i) => (
         <li key={i} className="grid gap-0.5 rounded-lg bg-muted/60 px-2.5 py-1.5">
           <span className="text-xs text-muted-foreground">{r.label[lang]}</span>
           <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
             <span className="text-xs text-muted-foreground">{t('card.before')}</span>
-            <span dir="auto" className="break-words line-through decoration-muted-foreground/60">
-              {show(r.before)}
+            <span
+              dir="auto"
+              className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words line-through decoration-muted-foreground/60"
+            >
+              {show(r.before, lang)}
             </span>
             <span className="text-xs text-muted-foreground">{t('card.after')}</span>
-            <span dir="auto" className="break-words font-medium">
-              {show(r.after)}
+            <span
+              dir="auto"
+              className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-medium"
+            >
+              {show(r.after, lang)}
             </span>
           </span>
           {r.source === 'untrusted' && (

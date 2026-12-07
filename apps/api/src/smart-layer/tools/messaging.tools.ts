@@ -755,6 +755,13 @@ const loyaltyAward = change<AwardArgs>({
         'Every customer in this request was already credited; nothing is left to award.'
       );
     const total = a.points * rows.length;
+    // EVERY customer is on the card (at most 50): who gets points is the point of the card, and points have checkout value
+    const personRows = all.map(r => ({
+      skipped: r.already,
+      row: r.already
+        ? row(`${r.label}`, `${r.label}`, r.points, 'already credited, skipped')
+        : row(`رصيد ${r.label}`, `Balance of ${r.label}`, r.points, r.points + a.points),
+    }));
     return {
       summary: pair(
         `هديّ ${a.points} نقطة لكل واحد من ${rows.length} عميل (الإجمالي ${total} نقطة)${all.length > rows.length ? `، وتخطيت ${all.length - rows.length} اتحسبلهم قبل كده` : ''}. النقاط ليها قيمة في الدفع، ومينفعش أرجّعها من هنا.`,
@@ -765,15 +772,10 @@ const loyaltyAward = change<AwardArgs>({
         row('النقاط لكل عميل', 'Points each', null, a.points),
         row('إجمالي النقاط', 'Total points', null, total),
         row('السبب', 'Reason', null, a.description ?? null),
-        ...all
-          .slice(0, 20)
-          .map(r =>
-            r.already
-              ? row(`${r.label}`, `${r.label}`, r.points, 'already credited, skipped')
-              : row(`رصيد ${r.label}`, `Balance of ${r.label}`, r.points, r.points + a.points)
-          ),
+        ...personRows.map(x => x.row),
       ],
       affectedCount: rows.length,
+      items: { shown: personRows.filter(r => !r.skipped).length, written: rows.length },
       restore: null,
     };
   },

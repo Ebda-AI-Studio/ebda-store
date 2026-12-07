@@ -17,7 +17,7 @@ import { planService } from '../../services/plan.service';
 import { ShippingService } from '../../services/shipping.service';
 import { SetupGuideService } from '../../services/setup-guide.service';
 import { readInStoreContext } from '../../lib/store-scoped-read';
-import { searchProducts } from '../product-lookup';
+import { searchProducts, variantsOfProduct } from '../product-lookup';
 import { guideTools } from './guide.tools';
 import { subjectOf, type ProductSubject } from '../product-subject';
 import { moneyText } from '../money';
@@ -261,7 +261,7 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       description:
         'Find a product BY NAME (no id needed) with the store\'s own product search. ALWAYS call this first when the merchant names a product ("the plain ring", "الخاتم السادة", "el khatem el sada") and a change tool needs its productId. ' +
         'Pass `query` as the merchant wrote it; if it is Franco (Arabic in Latin letters), ALSO pass `alternatives` with the same name spelled in Arabic and in English (up to 3). ' +
-        'Returns `matches` (id, name, photo, price now, variantCount and `variants` with each variant id and price; a null variant price means it sells at the product price) and `count`. If `needsChoice` is true (more than one fits, or none is exact), list the matches (name and price) and ask the merchant which one: NEVER pick one yourself and never use a product id the merchant did not pick or that this tool did not return. If `count` is 0 say nothing matched and ask for another spelling. Only after the merchant picks (or exactly one matches) call the change tool with that id; its preview shows the product, its photo and its price so the merchant can check it. ' +
+        'Returns `matches` (id, name, photo, price now, variantCount and, for a product with variants, `variants` with each variant id, title (for example "Size 7") and price; a null variant price means it sells at the product price) and `count`. If `needsChoice` is true (more than one fits, or none is exact), list the matches (name and price) and ask the merchant which one: NEVER pick one yourself and never use a product id the merchant did not pick or that this tool did not return. If `count` is 0 say nothing matched and ask for another spelling. Only after the merchant picks (or exactly one matches) call the change tool with that id; its preview shows the product, its photo and its price so the merchant can check it. ' +
         'ALSO call it when the merchant answers your "which one?" with a pick ("the first one", "the second", "the gold one", "الأول", "التاني", "الأخير", "الدهب", "el awel", "el tany"): search again with the name of the product they picked, then prepare the change.',
       args: z
         .object({
@@ -287,30 +287,14 @@ export function readTools(d: ToolDeps): ToolSpec[] {
           d.findProducts ??
           ((storeId: string, q: string) => searchProducts(storeId, q, MAX_FIND_SCAN));
         const queries = [String(a.query), ...((a.alternatives as string[] | undefined) ?? [])];
-        // the variants' ids and prices (words) travel with each match, so "set size 7 to 650" can name the variant (titles: get_product)
-        const seen = new Map<string, ProductSubject & { variants?: unknown[] }>();
+        const seen = new Map<string, ProductSubject>();
         // every query is read to the end: `looked` is false when the store has more matches than we fetched
         let looked = true;
         for (const q of queries) {
           const r = await run(ctx.storeId, q);
           if (r.total > r.products.length) looked = false;
           for (const p of r.products)
-            if (!seen.has(String(p.id))) {
-              const vs = Array.isArray(p.variants)
-                ? (p.variants as Array<Record<string, unknown>>)
-                : [];
-              seen.set(String(p.id), {
-                ...subjectOf(p),
-                ...(vs.length
-                  ? {
-                      variants: vs.map(v => ({
-                        id: String(v.id),
-                        price: moneyText(typeof v.price === 'number' ? v.price : null),
-                      })),
-                    }
-                  : {}),
-              });
-            }
+            if (!seen.has(String(p.id))) seen.set(String(p.id), subjectOf(p));
         }
         const all = [...seen.values()];
         const folded = (x: string) => foldArabic(x).toLowerCase().trim();
@@ -322,7 +306,35 @@ export function readTools(d: ToolDeps): ToolSpec[] {
         // No question only for ONE exact name among everything that matched (and we saw every match); then that product alone is returned.
         // Anything else (several fit, none is exact, a description-only hit) is the merchant's choice, never ours.
         const needsChoice = !(exact.length === 1 && looked);
-        const matches = needsChoice ? all.slice(0, MAX_FIND) : exact;
+        const shownMatches = needsChoice ? all.slice(0, MAX_FIND) : exact;
+        // The product list carries only the NUMBER of variants. A product with variants gets each variant's id, title ("Size 7") and own price (words; null =
+        // sells at the product price) here, for the few matches that are returned, so "set size 7 to 650" can name the variant.
+        const matches = await Promise.all(
+          shownMatches.map(async m => {
+            if (!m.variantCount) return m;
+            try {
+              const vs = await variantsOfProduct(ctx.storeId, m.id);
+              return {
+                ...m,
+                // the reason a product-level price change is refused for this product, given up front (a refused preview reaches the model only as "tool_failed")
+                ...(vs.some(v => v.price !== null)
+                  ? {
+                      priceHint:
+                        'The variants of this product have their own prices: change one variant with variant_update (this productId + the variant id); a price on the product itself does not move them.',
+                    }
+                  : {}),
+                variants: vs.map(v => ({
+                  id: v.id,
+                  title: v.title,
+                  price: moneyText(v.price),
+                  active: v.isActive,
+                })),
+              };
+            } catch {
+              return { ...m, variantsUnavailable: true };
+            }
+          })
+        );
         return {
           count: needsChoice ? all.length : 1,
           shown: matches.length,

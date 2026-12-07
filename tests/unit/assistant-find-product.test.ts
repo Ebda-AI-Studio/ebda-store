@@ -119,25 +119,7 @@ describe('find_product', () => {
       expect(r.matches.map(m => m.id)).toEqual(['r1']);
       expect(r.count).toBe(1);
     });
-    it('a product with variants returns their ids and prices in words (null = the product price)', async () => {
-      const r = await findIn(
-        [
-          P('r1', 'Ring', 'خاتم', 1000, {
-            variants: [
-              { id: 'v1', price: 60000 },
-              { id: 'v2', price: null },
-            ],
-          }),
-        ],
-        { query: 'Ring' }
-      );
-      expect(r.matches[0]).toMatchObject({
-        variants: [
-          { id: 'v1', price: '600 EGP' },
-          { id: 'v2', price: null },
-        ],
-      });
-    });
+    // variants (id, title, price) are covered through the REAL search in assistant-variant-price-by-name.test.ts: a stub that hands back `variants` hid that the real list has none
     it('a hit by description alone always asks', async () => {
       const r = await findIn([P('g', 'Gold bracelet', 'سوار دهب', 5000)], { query: 'plain ring' });
       expect(r.needsChoice).toBe(true);

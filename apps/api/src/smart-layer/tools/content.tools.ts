@@ -466,12 +466,7 @@ const blogPostDraft = change<BlogArgs>({
     rows: [
       row('العنوان', 'Title', null, a.title),
       row('الرابط', 'Slug', null, a.slug),
-      row(
-        'المحتوى',
-        'Body',
-        null,
-        a.content.length > 300 ? `${a.content.slice(0, 300)}...` : a.content
-      ),
+      row('المحتوى', 'Body', null, a.content), // the whole body: the card shows every character that is written
       row('منشور', 'Published', null, false),
     ],
     affectedCount: 1,

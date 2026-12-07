@@ -293,21 +293,29 @@ const updateFields = change<UpdateArgs>({
     const p = (await ProductService.getById(ctx.storeId, a.productId)) as Obj;
     return {
       ...Object.fromEntries(
-        ['id', 'discountType', 'discountValue', ...Object.values(EDIT).map(d => d.col)].map(k => [
-          k,
-          p[k] ?? null,
-        ])
+        [
+          'id',
+          'pricingMode',
+          'discountType',
+          'discountValue',
+          ...Object.values(EDIT).map(d => d.col),
+        ].map(k => [k, p[k] ?? null])
       ),
       // read for a price change: variants with their own price, and the saved discount (neither is a field of this tool)
       variants: variantLines(p.variants),
     };
   },
-  describe: (ctx, a, state) => {
+  describe: (_ctx, a, state) => {
     const before = state as Obj;
     const keys = touchedKeys(a);
     if (keys.length === 0)
       throw new Error('product_update_fields: nothing to change; send at least one field.');
     // the route's own validation AND normalisation (a name typed in Arabic moves to the Arabic field ...): the card shows what the service will receive
+    // "remove the discount" clears the old price itself: a compare-at price in the same call would contradict the card ("no old price is shown")
+    if (removesSale(a) && a.compareAtPrice !== undefined)
+      throw new Error(
+        'savedDiscount "remove" and compareAtPrice cannot be sent together: removing the discount clears the old price.'
+      );
     const norm = updateProductSchema.parse(toChanges(a)) as Obj;
     const normKeys = Object.keys(norm).filter(k => k in EDIT);
     const restore: Obj = {};
@@ -336,6 +344,11 @@ const updateFields = change<UpdateArgs>({
       )
     );
     const nm = String(before.name ?? '');
+    // A gold-rate product is priced by the gold rate: the store database refuses a price written on it, so no card is made for one.
+    if (normKeys.includes('price') && before.pricingMode === 'gold_rate')
+      throw new Error(
+        `GOLD_RATE_PRODUCT: «${String(before.name ?? '')}» is priced by the gold rate, so its price cannot be set here. Change the gold price per gram instead.`
+      );
     // A product-level price never moves a variant that has its own price: refuse, name them, offer the variant tool.
     const vars = (before.variants as VariantLine[] | undefined) ?? [];
     if (normKeys.includes('price') && vars.some(v => v.price !== null))
@@ -350,23 +363,16 @@ const updateFields = change<UpdateArgs>({
       normKeys.includes('price') && typeof norm.price === 'number'
         ? savedSaleNote(before, norm.price, removesSale(a))
         : null;
-    if (sale)
-      rows.push(
-        row('الخصم المحفوظ', 'Saved discount', null, ctx.locale === 'en' ? sale.en : sale.ar)
-      );
+    if (sale) rows.push(row('الخصم المحفوظ', 'Saved discount', null, { ar: sale.ar, en: sale.en }));
     // Removing the saved sale clears the old price, the discount type and the discount value together; the tool's own undo cannot put the discount type and value back,
     // so no undo is offered for it and the card says so before the merchant confirms (an undo that restored only part of it would be a lie).
     const noUndo = removesSale(a);
     if (noUndo)
       rows.push(
-        row(
-          'التراجع',
-          'Undo',
-          null,
-          ctx.locale === 'en'
-            ? 'Not available: the old price and the saved discount cannot be brought back with Undo.'
-            : 'مش متاح: السعر قبل الخصم والخصم المحفوظ مش هيرجعوا بزرار التراجع.'
-        )
+        row('التراجع', 'Undo', null, {
+          ar: 'مش متاح: السعر قبل الخصم والخصم المحفوظ مش هيرجعوا بزرار التراجع.',
+          en: 'Not available: the old price and the saved discount cannot be brought back with Undo.',
+        })
       );
     return {
       summary: pair(
@@ -554,6 +560,7 @@ const setCategories = change<CatArgs>({
       ),
       rows,
       affectedCount: items.length,
+      items: { shown: rows.length, written: items.length },
       restore: {
         changes: items.map(i => ({
           productId: i.productId,
@@ -650,21 +657,23 @@ const setTags = change<TagArgs>({
   describe: (_ctx, a, state) => {
     const items = tagItems(a);
     const byId = new Map((state as TagState).products.map(p => [p.id, p]));
+    const rows = items.map(i => {
+      const p = byId.get(i.productId)!;
+      return row(
+        `تاجات «${p.name}»`,
+        `Tags of "${p.name}"`,
+        p.tags.join('، '),
+        afterTags(a.mode, p.tags, i.tags).join('، ')
+      );
+    });
     return {
       summary: pair(
         `هعدّل التاجات على ${items.length} منتج.`,
         `${a.mode === 'add' ? 'Add tags to' : a.mode === 'remove' ? 'Remove tags from' : 'Set tags on'} ${items.length} product(s).`
       ),
-      rows: items.map(i => {
-        const p = byId.get(i.productId)!;
-        return row(
-          `تاجات «${p.name}»`,
-          `Tags of "${p.name}"`,
-          p.tags.join('، '),
-          afterTags(a.mode, p.tags, i.tags).join('، ')
-        );
-      }),
+      rows,
       affectedCount: items.length,
+      items: { shown: rows.length, written: items.length },
       restore: {
         changes: items.map(i => ({ productId: i.productId, tags: byId.get(i.productId)!.tags })),
       },

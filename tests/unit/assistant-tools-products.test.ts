@@ -1,7 +1,12 @@
 /** Store assistant product write tools (plan 4 B6): preview, apply through runAsMerchant, undo, escalation flags, foreign ids. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v3';
-import { ToolForbidden, type PreviewDraft, type TurnCtx } from '@ebda/shared/smart-layer';
+import {
+  ToolForbidden,
+  canonicalJson,
+  type PreviewDraft,
+  type TurnCtx,
+} from '@ebda/shared/smart-layer';
 
 const m = vi.hoisted(() => ({
   featureEnabled: vi.fn(),
@@ -640,8 +645,10 @@ describe('a saved discount when the price changes', () => {
       discountValue: 2000,
       ...over,
     });
-  const note = (d: PreviewDraft) =>
-    d.rows.find(r => r.label.en === 'Saved discount')?.after as string;
+  // the row carries BOTH languages: the card is hashed once, whatever language the question or the admin screen is in
+  const both = (d: PreviewDraft) =>
+    d.rows.find(r => r.label.en === 'Saved discount')?.after as { ar: string; en: string };
+  const note = (d: PreviewDraft, lang: 'ar' | 'en' = 'en') => both(d)[lang];
   const en = (name: string, a: unknown) =>
     tool(name).preview!({ ...ctx(), locale: 'en' }, parse(name, a));
   it('says the shopper pays the confirmed price and what a later save on the product page would do', async () => {
@@ -658,7 +665,20 @@ describe('a saved discount when the price changes', () => {
       { ...ctx(), locale: 'ar' },
       parse('product_update_fields', { productId: 'p1', price: '90' })
     );
-    expect(note(d)).toContain('الخصم المحفوظ');
+    expect(note(d, 'ar')).toContain('الخصم المحفوظ');
+  });
+  it('the card is the same whichever language asked: values are compared, not translated text', async () => {
+    DB.p1 = sale();
+    const a = parse('product_update_fields', {
+      productId: 'p1',
+      price: '90',
+      savedDiscount: 'remove',
+    });
+    const inAr = await tool('product_update_fields').preview!({ ...ctx(), locale: 'ar' }, a);
+    const inEn = await tool('product_update_fields').preview!({ ...ctx(), locale: 'en' }, a);
+    expect(inAr.rows).toEqual(inEn.rows);
+    expect(inAr.etag).toBe(inEn.etag);
+    expect(canonicalJson(inAr.rows)).toBe(canonicalJson(inEn.rows));
   });
   it('saying "remove the discount" clears the old price and the saved discount with the new price, offers NO undo (the discount type and value cannot be restored exactly) and says so on the card', async () => {
     DB.p1 = sale();
@@ -676,7 +696,9 @@ describe('a saved discount when the price changes', () => {
       discountType: null,
       discountValue: null,
     });
-    expect(d.rows.find(r => r.label.en === 'Undo')?.after).toContain('Not available');
+    expect((d.rows.find(r => r.label.en === 'Undo')?.after as { en: string }).en).toContain(
+      'Not available'
+    );
     expect(d.summary.en).toContain('cannot be undone');
     // no inverse: the journal records the change as not undoable, so no Undo button is ever shown for it
     const draft = d as PreviewDraft;
@@ -699,8 +721,25 @@ describe('a saved discount when the price changes', () => {
   it('a product without a sale gets no discount row', async () => {
     DB.p1 = p('p1', { compareAtPrice: null });
     expect(
-      note(await preview('product_update_fields', { productId: 'p1', price: '90' }))
+      both(await preview('product_update_fields', { productId: 'p1', price: '90' }))
     ).toBeUndefined();
+  });
+  it('"remove the discount" together with a compare-at price is refused (the card would say no old price is shown beside an old price)', async () => {
+    DB.p1 = sale();
+    await expect(
+      preview('product_update_fields', {
+        productId: 'p1',
+        price: '90',
+        savedDiscount: 'remove',
+        compareAtPrice: '900',
+      })
+    ).rejects.toThrow(/cannot be sent together/);
+  });
+  it('a gold-rate product gets no price card at all (the store database would refuse the write)', async () => {
+    DB.p1 = sale({ pricingMode: 'gold_rate' });
+    await expect(
+      preview('product_update_fields', { productId: 'p1', price: '90' })
+    ).rejects.toThrow(/GOLD_RATE_PRODUCT/);
   });
 });
 

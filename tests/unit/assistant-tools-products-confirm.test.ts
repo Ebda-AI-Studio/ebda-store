@@ -301,6 +301,164 @@ describe.each(CASES)('%s gates', (name, args, denied, feature) => {
       expect(m.featureEnabled).toHaveBeenCalledWith(S, feature);
     });
 });
+describe('a confirm writes exactly what the card showed (no list is cut)', () => {
+  const t = () => tool('products_bulk_update');
+  const PRICE = 'Price (EGP) · ';
+  const productRows = (rows: Array<{ label: { en: string }; after: unknown }>) =>
+    rows.filter(r => r.label.en.startsWith(PRICE));
+
+  it('a different price per product: EVERY product and EVERY price is on the card, the 1 EGP one included', async () => {
+    const exact = Array.from({ length: 12 }, (_, i) => ({
+      productId: `p${i + 1}`,
+      price: i === 11 ? '1' : String(200 + i),
+    }));
+    const args = parse('products_bulk_update', { exact });
+    const d = await t().preview!(ctx(), args);
+    const shown = new Map(productRows(d.rows).map(r => [r.label.en.slice(PRICE.length), r.after]));
+    expect(shown.size).toBe(12);
+    for (const e of exact) expect(shown.get(`Abaya ${e.productId}`), e.productId).toBe(e.price);
+    expect(d.affectedCount).toBe(12);
+    expect(d.rows.some(r => r.label.en === 'More products change the same way')).toBe(false);
+    // and what apply writes is exactly that set
+    await t().apply!(ctx(), args, d);
+    const written = m.bulkUpdate.mock.calls.flatMap(c => c[1] as string[]).sort();
+    expect(written).toEqual(exact.map(e => e.productId).sort());
+  });
+
+  it('50 different prices (the most a call can carry) are all on the card', async () => {
+    for (let i = 31; i <= 50; i++) DB[`p${i}`] = prod(`p${i}`);
+    const exact = Array.from({ length: 50 }, (_, i) => ({
+      productId: `p${i + 1}`,
+      price: String(120 + i),
+    }));
+    const d = await t().preview!(ctx(), parse('products_bulk_update', { exact }));
+    expect(productRows(d.rows)).toHaveLength(50);
+    expect(
+      productRows(d.rows)
+        .map(r => r.after)
+        .sort()
+    ).toEqual(exact.map(e => e.price).sort());
+  });
+
+  it('more than 50 per-product values never reach the tool: the engine refuses the call before a card is made', async () => {
+    const { validateCall } = await import('@ebda/shared/smart-layer');
+    const exact = Array.from({ length: 51 }, (_, i) => ({ productId: `p${i + 1}`, price: '150' }));
+    const v = await validateCall({ checkRefs: async () => ({ missing: [] }) }, ctx(), t(), {
+      exact,
+    });
+    expect(v).toMatchObject({ ok: false, error: 'invalid_args' });
+    expect((v as { detail: string }).detail).toMatch(/too many references/);
+  });
+
+  it('one rule over many products: the card shows the rule, the exact count, the lowest and highest new price and every row', async () => {
+    DB.p2 = prod('p2', { price: 25000 });
+    DB.p3 = prod('p3', { price: 5000 });
+    const args = parse('products_bulk_update', { categoryName: 'عبايات', pricePercent: -10 });
+    const d = await t().preview!(ctx(), args);
+    const by = (en: string) => d.rows.find(r => r.label.en === en)!;
+    expect(by('Products that change')).toMatchObject({ before: 30, after: 30 });
+    expect(by('Price change').after).toBe('-10%');
+    expect(by('Lowest price after the change (EGP)').after).toBe('45');
+    expect(by('Highest price after the change (EGP)').after).toBe('225');
+    expect(productRows(d.rows)).toHaveLength(30);
+    expect(d.rows.some(r => r.label.en === 'More products change the same way')).toBe(false);
+  });
+
+  it('the set is frozen into the card: a product that joins the category later makes the approval stale', async () => {
+    const args = parse('products_bulk_update', { categoryName: 'عبايات', pricePercent: -10 });
+    const before = await t().preview!(ctx(), args);
+    DB.p31 = prod('p31');
+    const after = await t().preview!(ctx(), args);
+    expect(after.etag).not.toBe(before.etag);
+    expect(after.affectedCount).toBe(31);
+  });
+
+  it('flags only: one row per product that changes, and the count equals the rows', async () => {
+    const productIds = Array.from({ length: 25 }, (_, i) => `p${i + 1}`);
+    const d = await t().preview!(
+      ctx(),
+      parse('products_bulk_update', { productIds, status: 'draft' })
+    );
+    expect(d.rows.filter(r => r.label.en.startsWith('Status · '))).toHaveLength(25);
+  });
+});
+
+describe('the one place that refuses a card that hides a write (kit)', () => {
+  it('assertCardShowsEveryWrite throws when the shown count differs from the written count, and passes when equal', async () => {
+    const { assertCardShowsEveryWrite } = await import('@api/smart-layer/tools/kit');
+    expect(() => assertCardShowsEveryWrite('x', { items: { shown: 10, written: 12 } })).toThrow(
+      /CARD_HIDES_VALUES/
+    );
+    expect(() =>
+      assertCardShowsEveryWrite('x', { items: { shown: 12, written: 12 } })
+    ).not.toThrow();
+    expect(() => assertCardShowsEveryWrite('x', {})).not.toThrow();
+  });
+
+  it('a tool that cuts its list is refused at PREVIEW, so no card (and no approval) exists for it', async () => {
+    const { change, shape, f, row, pair } = await import('@api/smart-layer/tools/kit');
+    const cutting = change<{ ids?: string[] }>({
+      name: 'products_bulk_update', // a name whose gate this file already satisfies
+      capabilityId: 'product.bulk-update',
+      description: 'cuts its list',
+      schema: shape<{ ids?: string[] }>({ ids: f.list(f.id(), { max: 50 }) }, []),
+      policy: 'confirm',
+      undo: 'irreversible',
+      gate: { roles: ['store_admin'], feature: 'bulk_operations' },
+      audit: { action: 'x', resourceType: 'store' },
+      state: async () => null,
+      describe: (_c, a) => {
+        const ids = a.ids ?? [];
+        const shownRows = ids.slice(0, 10).map(id => row(id, id, null, 1));
+        return {
+          summary: pair('x', 'x'),
+          rows: shownRows,
+          affectedCount: ids.length,
+          items: { shown: shownRows.length, written: ids.length },
+        };
+      },
+      run: async () => ({}),
+    });
+    const ids = Array.from({ length: 12 }, (_, i) => `q${i}`);
+    await expect(cutting.preview!(ctx(), { ids } as never)).rejects.toThrow(/CARD_HIDES_VALUES/);
+    await expect(cutting.preview!(ctx(), { ids: ids.slice(0, 10) } as never)).resolves.toBeTruthy();
+  });
+
+  it('every tool whose card covers many items declares shown and written, or is listed here with the reason it is a count-and-rule card', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const dir = join(__dirname, '../../apps/api/src/smart-layer/tools');
+    // the many-item cards that show a rule and a count by design, or list every item on their own
+    const RULE_CARDS: Record<string, string> = {
+      'customers.tools.ts': 'a customer group: the rule and the member count',
+      'marketing.tools.ts': 'recommendations: the id lists are the two rows; others are 0/1',
+      'marketing-confirm.tools.ts': '0 or 1',
+      'finance-suggest.tools.ts': '0 or 1',
+      'messaging.tools.ts': 'a broadcast: the audience is a count; points award declares items',
+      'notifications.tools.ts': 'one block of rows per event, all listed',
+      'ops-people.tools.ts': 'gold rates: one row per karat, all listed',
+      'shipping.tools.ts': 'one block of rows per area, all listed',
+      'storefront.tools.ts': 'redirects all listed; AI jobs are a count',
+    };
+    const offenders: string[] = [];
+    for (const file of readdirSync(dir).filter(x => x.endsWith('.tools.ts'))) {
+      const src = readFileSync(join(dir, file), 'utf8');
+      const many = [...src.matchAll(/affectedCount:\s*([^,\n]+)/g)]
+        .map(x => x[1]!.trim())
+        .filter(x => !/^(\d+|[a-z.]+ \? \d : \d)$/.test(x));
+      if (many.length && !/\bitems:\s*\{\s*shown/.test(src) && !RULE_CARDS[file])
+        offenders.push(`${file}: ${many.join(' | ')}`);
+      // a card list cut to a sample is never allowed
+      expect(/^\s*rows\s*:[^\n]*\.slice\(0,/m.test(src), `${file} cuts a card list`).toBe(false);
+      expect(
+        /touched\.slice\(0,|\ball\s*\.slice\(0,\s*\d+\)\s*\.map/.test(src),
+        `${file} samples items`
+      ).toBe(false);
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('engine-level journal', () => {
   it('product_delete: confirm then apply, and undo says irreversible (no inverse)', async () => {
     const r = await applyThenUndo(

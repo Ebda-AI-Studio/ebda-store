@@ -180,20 +180,22 @@ const setThreshold = change<ThrArgs>({
   describe: (_ctx, a, state) => {
     const items = thrItems(a);
     const byId = new Map((state as ThrState).products.map(p => [p.id, p]));
+    const rows = items.map(i =>
+      row(
+        `حد التنبيه «${byId.get(i.productId)!.name}»`,
+        `Low-stock threshold of "${byId.get(i.productId)!.name}"`,
+        byId.get(i.productId)!.threshold,
+        i.threshold
+      )
+    );
     return {
       summary: pair(
         `هظبط حد التنبيه للمخزون على ${items.length} منتج.`,
         `Set the low-stock threshold on ${items.length} product(s).`
       ),
-      rows: items.map(i =>
-        row(
-          `حد التنبيه «${byId.get(i.productId)!.name}»`,
-          `Low-stock threshold of "${byId.get(i.productId)!.name}"`,
-          byId.get(i.productId)!.threshold,
-          i.threshold
-        )
-      ),
+      rows,
       affectedCount: items.length,
+      items: { shown: rows.length, written: items.length },
       restore: {
         changes: items.map(i => ({
           productId: i.productId,

@@ -164,6 +164,11 @@ export type Described = {
   rows: PreviewRow[];
   /** How many real items the change touches (computed from rows, never from model text). */
   affectedCount: number;
+  /**
+   * A change that writes values PER ITEM (a different price per product, one row per product) states how many items its card shows and how many it writes.
+   * The preview is refused unless the two are equal: a confirm writes exactly what the card showed, so no tool may cut its list ("and 12 more").
+   */
+  items?: { shown: number; written: number };
   /** The BEFORE values the inverse restores. Anything the inverse needs lives here (it is hashed into the approval). */
   restore?: unknown;
   changesPrice?: boolean;
@@ -240,6 +245,14 @@ async function withProductSubject<A>(
   }
 }
 
+/** ONE place that enforces "the card shows every value that is written": a tool that declares per-item rows must show as many items as it writes. */
+export function assertCardShowsEveryWrite(tool: string, x: Pick<Described, 'items'>): void {
+  if (x.items && x.items.shown !== x.items.written)
+    throw new Error(
+      `CARD_HIDES_VALUES: ${tool} would write ${x.items.written} item(s) but its card shows ${x.items.shown}. Prepare smaller groups so every item is on the card.`
+    );
+}
+
 export function change<A>(d: ChangeDef<A>): ToolSpec {
   const gate = (ctx: TurnCtx) => ({
     ...d.gate,
@@ -267,6 +280,7 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
       if (d.stepUp) assertRecentLogin(ctx);
       const st = await readState(ctx, a);
       const x = await d.describe(ctx, a, st);
+      assertCardShowsEveryWrite(d.name, x);
       // An undo that cannot pass its own tool's validation is a card that lies ("you can undo this"): refuse it now. (A create tool's inverse needs the new id, so
       // it can only be checked after the apply; the engine-level round-trip tests cover those.)
       let inv: InverseOp | null = null;

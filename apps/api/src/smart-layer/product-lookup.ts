@@ -16,3 +16,30 @@ export async function productById(storeId: string, id: string): Promise<Record<s
   const { ProductService } = await import('../services/product.service.js');
   return (await ProductService.getById(storeId, id)) as unknown as Record<string, unknown>;
 }
+
+export type VariantLine = {
+  id: string;
+  title: string | null;
+  price: number | null;
+  isActive: boolean;
+};
+/**
+ * The variants of ONE product (id, title such as "Size 7", own price in piasters or null = sells at the product price). The product list does not carry them
+ * (it loads only the count), so a search that must name a variant reads them here, for the few products it returns.
+ */
+export async function variantsOfProduct(
+  storeId: string,
+  productId: string
+): Promise<VariantLine[]> {
+  const { VariantService } = await import('../services/variant.service.js');
+  const { readInStoreContext } = await import('../lib/store-scoped-read.js');
+  const r = (await readInStoreContext(storeId, () =>
+    VariantService.getProductVariants(storeId, productId)
+  )) as { variants: Array<Record<string, unknown>> };
+  return r.variants.map(v => ({
+    id: String(v.id),
+    title: typeof v.title === 'string' && v.title ? v.title : null,
+    price: typeof v.price === 'number' ? v.price : null,
+    isActive: v.isActive !== false,
+  }));
+}

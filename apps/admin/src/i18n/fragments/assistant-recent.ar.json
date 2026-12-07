@@ -11,7 +11,8 @@
       "product": "المنتج",
       "priceNow": "سعره دلوقتي {price}",
       "variant": "النوع: {title}",
-      "hasVariants": "{count, plural, one {له نوع واحد} two {له نوعين} few {له {count} أنواع} other {له {count} نوع}}"
+      "hasVariants": "{count, plural, one {له نوع واحد} two {له نوعين} few {له {count} أنواع} other {له {count} نوع}}",
+      "rowsCount": "{count} صف: اسحب لتحت عشان تشوفهم كلهم"
     }
   }
 }
