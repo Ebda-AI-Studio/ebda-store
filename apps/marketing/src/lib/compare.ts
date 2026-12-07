@@ -74,10 +74,10 @@ const ROWS: readonly RowDef[] = [
   {
     id: 'search',
     group: 'strength',
-    label: { ar: 'بحث بالمصري والفرانكو', en: 'Egyptian and Franco search' },
+    label: { ar: 'بحث بالمصري', en: 'Egyptian Arabic search' },
     ebda: {
-      ar: 'بحث بيفهم المصري والفرانكو والإنجليزي وأشكال الحروف، وكل منتج بياخد كلمات بحث بالذكاء الاصطناعي تقدر تعدّلها، وتشوف عملاءك بحثوا عن إيه ومالقوش إيه.',
-      en: 'Search understands Egyptian Arabic, Franco, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find.',
+      ar: 'بحث بيفهم المصري والإنجليزي وأشكال الحروف، وكل منتج بياخد كلمات بحث بالذكاء الاصطناعي تقدر تعدّلها، وتشوف عملاءك بحثوا عن إيه ومالقوش إيه.',
+      en: 'Search understands Egyptian Arabic, English and letter variants, and every product gets AI search words you can edit. You also see what shoppers searched for and did not find.',
     },
   },
   {
@@ -347,13 +347,13 @@ export type CompareDef = Record<Locale, CompareCopy> & {
 const ebdaChoiceAr = [
   'بتبيع في مصر وعايز تدفع الاشتراك بالجنيه.',
   'عايز إنستاباي والدفع عند الاستلام وشركات الشحن المصرية جاهزين.',
-  'عايز بحث بيفهم المصري والفرانكو، وذكاء اصطناعي مشمول في السعر.',
+  'عايز بحث بيفهم المصري، وذكاء اصطناعي مشمول في السعر.',
   'عايز صفر عمولة على الطلبات.',
 ];
 const ebdaChoiceEn = [
   'You sell in Egypt and want to pay the subscription in pounds.',
   'You want InstaPay, cash on delivery and Egyptian carriers ready to go.',
-  'You want search that understands Egyptian Arabic and Franco, and AI included in the price.',
+  'You want search that understands Egyptian Arabic, and AI included in the price.',
   'You want 0% commission on orders.',
 ];
 

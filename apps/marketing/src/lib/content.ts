@@ -153,9 +153,16 @@ export interface Copy {
     cta: string;
     /** Three facts in a hairline strip under the hero button: zero commission first (designer M1, design v2). */
     facts: { n: string; l: string }[];
-    /** The hero storefront crop: alt text. */
-    /** The label of the payment + shipping logo strip under the hero. */
+    /** The label of the payment + shipping line under the hero. */
     stripLabel: string;
+    /** The fact about the price: "from 1,490" + unit; the number comes from the plan catalogue, never typed here. */
+    priceFact: { from: string; l: string };
+    /** The small product events around the hero phone, in the order they appear (Ruling HOME-MORE-TECH-1): two AI jobs finishing, an order, a parcel. */
+    events: { kind: 'ai' | 'order' | 'parcel'; t: string; d: string }[];
+    /** The one quiet link to the AI section (agent access, Growth and Business). */
+    agentLine: string;
+    /** aria-label of the decorative product events. */
+    eventsLabel: string;
   };
   /** The /credits page (Ruling MKT-12): attribution for the third-party 3D models and the illustrative photos. */
   creditsPage: {
@@ -289,9 +296,9 @@ export interface Copy {
 export const COPY: Record<Locale, Copy> = {
   ar: {
     meta: {
-      title: `${PN.nameAr} — اعمل متجرك أونلاين في دقايق`,
+      title: `${PN.nameAr} — افتح متجرك والذكاء الاصطناعي يشتغل معاك`,
       description:
-        'ابدأ ستور من ابدأ ستوديو للذكاء الاصطناعي: متجرك أونلاين في دقايق بلينك باسمك، كاش وإنستاباي من أول يوم والكارت ببوابتك، وشحن مع بوسطة وShipBlu ومايلرز وأرامكس.',
+        'ابدأ ستور: متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتب الوصف ويترجمه ويقرا إيصالات إنستاباي. كاش وإنستاباي من أول يوم، وصفر عمولة.',
     },
     skip: 'روح للمحتوى',
     nav: {
@@ -314,16 +321,24 @@ export const COPY: Record<Locale, Copy> = {
       about: 'عن الستوديو',
     },
     hero: {
-      h1: 'افتح متجرك أونلاين في دقايق، بصفر عمولة.',
-      sub: `${PN.nameAr} بيديك لينك باسمك، ومنتجاتك، وطلباتك. كله من موبايلك.`,
+      h1: 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.',
+      sub: 'متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتب وصف منتجاتك ويترجمه، وبيقرا إيصالات إنستاباي عشان تراجعها إنت.',
       saving: heroSavingAr(PN.nameAr),
       cta: 'افتح متجرك',
       facts: [
         { n: '0%', l: 'عمولة على طلباتك' },
         { n: '14', l: 'يوم ببلاش' },
-        { n: 'مصري', l: 'دفع وشحن' },
       ],
-      stripLabel: 'بتبيع وبتقبض وبتشحن بشركات مصرية',
+      priceFact: { from: 'من', l: 'جنيه في الشهر' },
+      stripLabel: 'كاش وإنستاباي، وشحن مع بوسطة وShipBlu ومايلرز وأرامكس',
+      events: [
+        { kind: 'ai', t: 'كتب وصف المنتج وترجمه', d: 'ذكاء اصطناعي' },
+        { kind: 'order', t: 'طلب جديد · 9,800 ج.م', d: 'إنسيال دهب رفيع' },
+        { kind: 'ai', t: 'قرا إيصال إنستاباي', d: 'جاهز لتأكيدك' },
+        { kind: 'parcel', t: 'بوسطة استلمت الشحنة', d: 'الطلب 1043 في الطريق' },
+      ],
+      agentLine: 'ومساعدك الذكي يقدر يدير متجرك، شوف إزاي',
+      eventsLabel: 'أمثلة لما بيحصل في متجرك',
     },
     model3d: {
       title: 'خلّي عميلك يقلّب المنتج بإيده.',
@@ -402,7 +417,7 @@ export const COPY: Record<Locale, Copy> = {
       toasts: [
         { t: 'طلب جديد · 9,800 ج.م', d: 'إنسيال دهب رفيع · الدفع عند الاستلام' },
         { t: 'بوسطة استلمت الشحنة', d: 'الطلب رقم 1043 في الطريق للعميل' },
-        { t: 'وصلك دفع إنستاباي', d: '18,500 ج.م من سارة م.' },
+        { t: 'وصلك إيصال إنستاباي', d: '18,500 ج.م · جاهز لتأكيدك' },
         { t: 'عميل جديد اشترك في النشرة', d: 'نهى اشتركت في عروض الأسبوع' },
       ],
       phoneLabel:
@@ -693,9 +708,9 @@ export const COPY: Record<Locale, Copy> = {
   },
   en: {
     meta: {
-      title: `${PN.nameEn} — Open your store online in minutes`,
+      title: `${PN.nameEn} — Open your store, the AI works alongside you`,
       description:
-        'Ebda Store by Ebda AI Studio: your store online in minutes, cash and InstaPay from day one, cards via your own gateway, and Bosta, ShipBlu, Mylerz or Aramex.',
+        'Ebda Store: your online store in minutes, with AI that writes and translates descriptions and reads InstaPay receipts. Cash and InstaPay, 0% commission.',
     },
     skip: 'Skip to content',
     nav: {
@@ -718,16 +733,24 @@ export const COPY: Record<Locale, Copy> = {
       about: 'About the studio',
     },
     hero: {
-      h1: 'Open your store in minutes, at zero commission.',
-      sub: `${PN.nameEn} gives you your own link, products and orders. All from your phone.`,
+      h1: 'Open your store. The AI works alongside you.',
+      sub: 'Your online store in minutes. The AI writes and translates your product descriptions, and reads InstaPay receipts for you to check.',
       saving: heroSavingEn(),
       cta: 'Open your store',
       facts: [
         { n: '0%', l: 'commission on your orders' },
         { n: '14', l: 'days free' },
-        { n: 'Egyptian', l: 'payments and shipping' },
       ],
-      stripLabel: 'Sell, get paid and ship with Egyptian companies',
+      priceFact: { from: 'From', l: 'EGP a month' },
+      stripLabel: 'Cash and InstaPay, and shipping with Bosta, ShipBlu, Mylerz and Aramex',
+      events: [
+        { kind: 'ai', t: 'Wrote and translated the description', d: 'AI' },
+        { kind: 'order', t: 'New order · EGP 9,800', d: 'Slim gold chain' },
+        { kind: 'ai', t: 'Read an InstaPay receipt', d: 'Ready for you to confirm' },
+        { kind: 'parcel', t: 'Bosta picked up the parcel', d: 'Order 1043 is on its way' },
+      ],
+      agentLine: 'And your AI assistant can run your store. See how',
+      eventsLabel: 'Examples of what happens in your store',
     },
     model3d: {
       title: 'Let shoppers turn it in their hands.',
@@ -810,7 +833,7 @@ export const COPY: Record<Locale, Copy> = {
       toasts: [
         { t: 'New order · EGP 9,800', d: 'Slim gold bangle · cash on delivery' },
         { t: 'Bosta picked up the parcel', d: 'Order 1043 is on its way' },
-        { t: 'InstaPay payment received', d: 'EGP 18,500 from Sara M.' },
+        { t: 'InstaPay receipt received', d: 'EGP 18,500 · ready for you to confirm' },
         { t: 'New newsletter subscriber', d: 'Noha joined this week’s offers' },
       ],
       phoneLabel:

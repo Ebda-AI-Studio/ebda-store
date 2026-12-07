@@ -11,8 +11,8 @@ import { Home } from '../../apps/marketing/src/components/Home';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 
 const dir = path.resolve(__dirname, '../../apps/marketing/src/app');
-// the stylesheets /store and /features load: global, the site chrome (header/footer nav), the 3D viewer
-const css = ['globals.css', 'chrome.css', 'm3d.css']
+// the stylesheets the home (the Store page) and /features load: global, the site chrome (header/footer nav), the 3D viewer, the home's own night hero and AI consoles
+const css = ['globals.css', 'chrome.css', 'm3d.css', 'home-tech.css']
   .map(f => readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
   .join('\n');
 const hasRule = (cls: string) => new RegExp(`\\.${cls}(?![\\w-])`).test(css);

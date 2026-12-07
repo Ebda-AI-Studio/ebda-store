@@ -1,4 +1,6 @@
 import { Fragment } from 'react';
+import '@/app/home-tech.css';
+import { hostUrl } from '@ebda/shared/facts';
 import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
@@ -28,6 +30,11 @@ import { WhatsApp } from './WhatsApp';
 import { FeatureVisuals } from './FeatureVisuals';
 import { HomeCapabilities } from './Capabilities';
 import { AiNative } from './AiNative';
+
+/** The lowest monthly price in the plan catalogue ("1,490"), for the third hero fact. */
+const FROM_PRICE = Math.min(
+  ...PLANS.flatMap(p => (p.price ? [p.price.amountMinor / 100] : []))
+).toLocaleString('en-US');
 
 /** The hero phone shows the last story frame: the finished store. */
 const HERO_FRAME = STORY_FRAMES[STORY_FRAMES.length - 1];
@@ -95,7 +102,12 @@ export function Home({ locale }: { locale: Locale }) {
         <HomeCapabilities locale={locale} />
       </Section>
     ),
-    ainative: () => <AiNative locale={locale} />,
+    ainative: () => (
+      <AiNative
+        locale={locale}
+        helpUrl={`${hostUrl('help')}${rtl ? '' : '/en'}/merchant-mcp-write-tools/`}
+      />
+    ),
     model3d: () => (
       <Section id="model3d" title={c.model3d.title} className="model3d">
         <p className="lead">{c.model3d.lead}</p>
@@ -261,7 +273,7 @@ export function Home({ locale }: { locale: Locale }) {
       <JsonLd data={homeJsonLd(locale)} />
       <Header locale={locale} page="" />
       <main id="main">
-        <section className="hero" aria-labelledby="hero-h">
+        <section className="hero hero-night band-dark" aria-labelledby="hero-h">
           <div className="wrap hero-inner">
             <div className="hero-copy">
               <h1 id="hero-h">{c.hero.h1}</h1>
@@ -278,12 +290,26 @@ export function Home({ locale }: { locale: Locale }) {
                     <dd>{f.l}</dd>
                   </div>
                 ))}
+                <div>
+                  <dt>
+                    {c.hero.priceFact.from} {FROM_PRICE}
+                  </dt>
+                  <dd>{c.hero.priceFact.l}</dd>
+                </div>
               </dl>
+              <p className="hero-agent">
+                <a href="#ainative">{c.hero.agentLine}</a>
+              </p>
             </div>
-            {/* Desktop only (CSS): the finished store in the same phone the story below builds, so the first screen shows the product (Ruling STORE-IPHONE-1). */}
+            {/* The finished store in the same phone the story below builds (Ruling STORE-IPHONE-1), lit by one brass light, with the product running around it:
+                an AI job, an order, another AI job, a parcel (Ruling HOME-MORE-TECH-1). CSS only, run once, then they rest. */}
             <div className="hero-visual" aria-hidden="true">
               <Phone className="hero-phone">
-                <div className="story-screen">
+                {/* The ONE replaceable media slot of the hero: the phone screen, a fixed box (width 0.932 x the phone width, height 2.076 x the phone width, so
+                    298 x 665 CSS px at the 320px desktop phone; ratio 0.449), so swapping the content never shifts layout. A future silent loop would replace the
+                    <picture> here with this still as its poster: loaded only after idle + visible, never under reduced motion, data-saver or a slow
+                    connection, with a pause control. Today's still stays the largest paint and the complete experience. Safe areas: docs in the builder handoff. */}
+                <div className="story-screen" data-media-slot="hero-phone">
                   <picture className="hero-frame">
                     <source type="image/avif" srcSet={`/devices/${HERO_FRAME.name}.avif`} />
                     <img
@@ -291,14 +317,29 @@ export function Home({ locale }: { locale: Locale }) {
                       width={HERO_FRAME.w}
                       height={HERO_FRAME.h}
                       alt=""
-                      loading="lazy"
+                      loading="eager"
+                      fetchPriority="high"
                       decoding="async"
                     />
                   </picture>
                 </div>
               </Phone>
+              <ol className="hero-events" aria-label={c.hero.eventsLabel}>
+                {c.hero.events.map((e, i) => (
+                  <li
+                    key={e.t}
+                    data-ev={e.kind}
+                    data-side={i % 2 === 0 ? 'l' : 'r'}
+                    style={{ '--i': i } as React.CSSProperties}
+                  >
+                    <b>{e.t}</b>
+                    <span>{e.d}</span>
+                  </li>
+                ))}
+              </ol>
             </div>
           </div>
+          <p className="wrap hero-pay">{c.hero.stripLabel}</p>
         </section>
         <ScrollFx />
         {SECTION_ORDER.map(id => (

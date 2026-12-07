@@ -1,96 +1,82 @@
 import { CAPABILITIES, THEMES } from '../lib/capabilities';
 import type { Locale } from '../lib/site';
+import { SiteLink } from './SiteLink';
 
 /**
- * The AI section (approved audit S4): three visual tiles, each a real before and after drawn in HTML (not a screenshot of a demo store), then the
- * other five AI capabilities in a collapsed list, so every capability tagged `ai` still appears once
- * (tests/unit/marketing-capability-registry.test.tsx). The examples are illustrative; each says only what the capability's own copy says.
- * Arabic uses Western digits (digits-1-western-only).
+ * The AI section (Rulings AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1, AGENTS-SELLING-POINT-1): one night band showing the product WORKING as two small
+ * consoles drawn in HTML, never a screenshot of a demo store. Left: the merchant types a product line and the AI writes and translates the
+ * description (capability `ai`; the merchant reviews and publishes). Right: a merchant's own AI assistant, connected with a key (Merchant MCP, Growth
+ * and Business only), answers a harmless READ question about today's orders (tool `admin_list_orders`). Examples only: the numbers are made up and say so.
+ * Nothing here claims the assistant creates or designs a store, works on every plan, confirms payments, connects in one click or works with a named
+ * assistant; nothing shows a confirmation step as a safety promise (AI audit 2026-12-07: the confirmation returns to the same assistant, so it
+ * prevents accidents, not misuse), and nothing says shoppers' assistants can order. The other AI capabilities stay once each in the collapsed list
+ * (tests/unit/marketing-capability-registry.test.tsx). Arabic uses Western digits.
  */
-type Tile = {
-  id: 'ai' | 'search' | 'assistant';
-  title: string;
-  before: { label: string; lines: readonly string[] };
-  after: { label: string; lines: readonly string[] };
-};
-
 const COPY = {
   ar: {
-    title: 'إنت بتبيع، وابدأ ستور بيخلّص الباقي.',
-    lead: 'الذكاء الاصطناعي بيجهّز الشغل، وإنت اللي بتراجع وتنشر.',
+    title: 'إنت بتبيع، والذكاء الاصطناعي بيكمّل الشغل.',
+    lead: 'بيكتب لك الوصف ويترجمه، وتقدر توصّل مساعدك الذكي بمتجرك يقرا طلباتك ومنتجاتك ومبيعاتك ويعمل معاك التعديلات اليومية.',
+    note: 'مثال',
+    write: {
+      label: 'مثال: الذكاء الاصطناعي بيكتب وصف المنتج ويترجمه',
+      bar: 'ابدأ ستور · ذكاء اصطناعي',
+      typed: 'إنت كتبت',
+      input: 'خاتم دهب عيار 21، سوليتير',
+      out: [
+        ['الوصف', 'خاتم سوليتير من الدهب عيار 21، بتصميم هادي يلبس كل يوم ويتهادى في المناسبات.'],
+        ['English', 'A solitaire ring in 21k gold, a quiet design for every day and for gifts.'],
+      ],
+      status: 'مسودة، وإنت اللي بتراجع وتنشر',
+    },
+    agent: {
+      label: 'مثال: مساعد ذكي متوصّل بالمتجر بيجاوب على سؤال عن طلبات النهارده',
+      bar: 'مساعدك الذكي · MCP',
+      typed: 'إنت سألت',
+      ask: 'كام طلب جالنا النهارده؟',
+      tool: 'admin_list_orders',
+      result: '3 طلبات جديدة، إجماليها 12,300 ج.م.',
+    },
+    foot: 'متاح في باقتي النمو والأعمال، ومحتاج مساعد بيدعم MCP ومفتاح من متجرك.',
+    link: 'اعرف أكتر',
     more: 'باقي إمكانيات الذكاء الاصطناعي',
-    note: 'أمثلة توضيحية.',
-    tiles: [
-      {
-        id: 'ai',
-        title: 'بيكتب',
-        before: { label: 'قبل', lines: ['خاتم دهب عيار 21، سوليتير'] },
-        after: {
-          label: 'بعد',
-          lines: [
-            'خاتم سوليتير من الدهب عيار 21، بتصميم هادي يلبس كل يوم ويتهادى في المناسبات.',
-            'A solitaire ring in 21k gold, a quiet design for every day and for gifts.',
-          ],
-        },
-      },
-      {
-        id: 'search',
-        title: 'بيدوّر',
-        before: { label: 'عميلك كتب', lines: ['gazma'] },
-        after: { label: 'البحث لقى', lines: ['جزمة جلد رجالي', 'حذاء كاجوال', 'جزمة رياضية'] },
-      },
-      {
-        id: 'assistant',
-        title: 'بيرد',
-        before: { label: 'إنت سألت', lines: ['فيه كام طلب جديد النهارده؟'] },
-        after: { label: 'المساعد رد', lines: ['3 طلبات جديدة، وواحد منهم محتاج تأكيد دفع.'] },
-      },
-    ],
   },
   en: {
-    title: 'You sell. Ebda Store does the rest.',
-    lead: 'The AI prepares the work. You review and publish.',
+    title: 'You sell. The AI keeps the work moving.',
+    lead: 'It writes and translates your descriptions, and you can connect your own AI assistant to read your orders, products and sales and make everyday changes.',
+    note: 'Example',
+    write: {
+      label: 'Example: the AI writes a product description and translates it',
+      bar: 'Ebda Store · AI',
+      typed: 'You typed',
+      input: '21k gold ring, solitaire',
+      out: [
+        [
+          'Description',
+          'A solitaire ring in 21k gold, a quiet design for every day and for gifts.',
+        ],
+        ['العربية', 'خاتم سوليتير من الدهب عيار 21، بتصميم هادي يلبس كل يوم ويتهادى في المناسبات.'],
+      ],
+      status: 'A draft: you review and publish',
+    },
+    agent: {
+      label: "Example: a connected AI assistant answers a question about today's orders",
+      bar: 'Your AI assistant · MCP',
+      typed: 'You asked',
+      ask: 'How many orders came in today?',
+      tool: 'admin_list_orders',
+      result: '3 new orders, EGP 12,300 in total.',
+    },
+    foot: 'On the Growth and Business plans, with an assistant that supports MCP and a key from your store.',
+    link: 'Learn more',
     more: 'More AI features',
-    note: 'Illustrative examples.',
-    tiles: [
-      {
-        id: 'ai',
-        title: 'Writes',
-        before: { label: 'Before', lines: ['21k gold ring, solitaire'] },
-        after: {
-          label: 'After',
-          lines: [
-            'A solitaire ring in 21k gold, a quiet design for every day and for gifts.',
-            'خاتم سوليتير من الدهب عيار 21، بتصميم هادي يلبس كل يوم ويتهادى في المناسبات.',
-          ],
-        },
-      },
-      {
-        id: 'search',
-        title: 'Searches',
-        before: { label: 'Your shopper typed', lines: ['gazma'] },
-        after: {
-          label: 'Search found',
-          lines: ['Men’s leather shoes', 'Casual shoes', 'Sports shoes'],
-        },
-      },
-      {
-        id: 'assistant',
-        title: 'Answers',
-        before: { label: 'You asked', lines: ['How many new orders today?'] },
-        after: {
-          label: 'The assistant replied',
-          lines: ['3 new orders, and one needs a payment check.'],
-        },
-      },
-    ],
   },
 } as const;
 
-export function AiNative({ locale }: { locale: Locale }) {
+export function AiNative({ locale, helpUrl }: { locale: Locale; helpUrl: string }) {
   const theme = THEMES.find(t => t.id === 'ai')!;
   const c = COPY[locale];
-  const tiled = new Set<string>(c.tiles.map(t => t.id));
+  // the capability shown as a console (`ai`: writing and translating); the rest stay once each in the collapsed list
+  const shown = new Set<string>(['ai']);
   return (
     <section id="ainative" className="section band-dark ainative" aria-labelledby="ainative-h">
       <div className="wrap">
@@ -98,33 +84,70 @@ export function AiNative({ locale }: { locale: Locale }) {
           {c.title}
         </h2>
         <p className="lead">{c.lead}</p>
-        <ul className="ai-tiles">
-          {(c.tiles as readonly Tile[]).map((t, i) => (
-            <li key={t.id} data-ai-area={t.id} data-rv style={{ '--i': i } as React.CSSProperties}>
-              <h3>{t.title}</h3>
-              <div className="ai-ba">
-                <div className="ai-before">
-                  <span className="ai-tag">{t.before.label}</span>
-                  {t.before.lines.map(l => (
-                    <p key={l}>{l}</p>
-                  ))}
-                </div>
-                <div className="ai-after">
-                  <span className="ai-tag">{t.after.label}</span>
-                  {t.after.lines.map(l => (
-                    <p key={l}>{l}</p>
-                  ))}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <p className="muted small ai-note">{c.note}</p>
+        <div className="ai-consoles">
+          <figure className="ai-console" data-ai-area="ai" role="img" aria-label={c.write.label}>
+            <figcaption className="ai-bar">
+              <span>{c.write.bar}</span>
+              <span className="ai-ex">{c.note}</span>
+            </figcaption>
+            <div className="ai-row" aria-hidden="true">
+              <img
+                src="/looks/img/da__ring.webp"
+                width={96}
+                height={96}
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <p>
+                <small>{c.write.typed}</small>
+                {c.write.input}
+              </p>
+            </div>
+            <ol className="ai-out" aria-hidden="true">
+              {c.write.out.map(([k, v], i) => (
+                <li key={k} style={{ '--i': i } as React.CSSProperties}>
+                  <small>{k}</small>
+                  <p dir={/^[A-Za-z]/.test(v) ? 'ltr' : 'rtl'}>{v}</p>
+                </li>
+              ))}
+            </ol>
+            <p className="ai-status" aria-hidden="true">
+              {c.write.status}
+            </p>
+          </figure>
+          <figure className="ai-console" data-ai-area="agent" role="img" aria-label={c.agent.label}>
+            <figcaption className="ai-bar">
+              <span>{c.agent.bar}</span>
+              <span className="ai-ex">{c.note}</span>
+            </figcaption>
+            <p className="ai-ask" aria-hidden="true">
+              <small>{c.agent.typed}</small>
+              {c.agent.ask}
+            </p>
+            <ol className="ai-out" aria-hidden="true">
+              <li style={{ '--i': 0 } as React.CSSProperties}>
+                <bdi dir="ltr">
+                  <code>{c.agent.tool}</code>
+                </bdi>
+              </li>
+              <li style={{ '--i': 1 } as React.CSSProperties}>
+                <p>{c.agent.result}</p>
+              </li>
+            </ol>
+          </figure>
+        </div>
+        <p className="ai-foot">
+          {c.foot}{' '}
+          <SiteLink href={helpUrl} locale={locale}>
+            {c.link}
+          </SiteLink>
+        </p>
         <details className="ai-more">
           <summary>{c.more}</summary>
           <ul className="ai-flow" role="list">
             {theme.ids
-              .filter(id => !tiled.has(id))
+              .filter(id => !shown.has(id))
               .map(id => (
                 <li key={id} data-ai-area={id}>
                   <h3>{CAPABILITIES[locale][id].t}</h3>

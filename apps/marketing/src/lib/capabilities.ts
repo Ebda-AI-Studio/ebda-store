@@ -101,8 +101,8 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
       note: 'مشمول في كل الباقات المدفوعة، في حدود الاستخدام العادل.',
     },
     search: {
-      t: 'بحث بيفهم المصري والفرانكو',
-      d: 'عميلك بيكتب زي ما بيتكلم: بالعامية المصرية، أو بالفرانكو زي "gazma" و"kotshy"، أو بالإنجليزي، والبحث بيفهم أشكال الحروف زي أ وا وه وة، وبيلاقي المنتج حتى لو الكتابة مش مظبوطة. كل منتج بياخد لوحده كلمات بحث بالمصري والفرانكو والإنجليزي وأشهر أخطاء الكتابة، وتقدر تعدّلها. وتشوف عملاءك بحثوا عن إيه، وإيه اللي مالقوش له نتيجة، عشان تضيف المنتج الناقص.',
+      t: 'بحث بيفهم المصري',
+      d: 'عميلك بيكتب زي ما بيتكلم: بالعامية المصرية أو بالإنجليزي، والبحث بيفهم أشكال الحروف زي أ وا وه وة، وبيلاقي المنتج حتى لو الكتابة مش مظبوطة. كل منتج بياخد لوحده كلمات بحث بالمصري والإنجليزي وأشهر أخطاء الكتابة، وتقدر تعدّلها. وتشوف عملاءك بحثوا عن إيه، وإيه اللي مالقوش له نتيجة، عشان تضيف المنتج الناقص.',
     },
     assistant: {
       t: 'شغّل متجرك من مساعد ذكاء اصطناعي',
@@ -197,8 +197,8 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
       note: 'Included in every paid plan, within fair-use limits.',
     },
     search: {
-      t: 'Search that understands Egyptian Arabic and Franco',
-      d: 'Your shoppers type the way they talk: in Egyptian Arabic, in Franco like "gazma" or "kotshy", or in English. Search understands letter variants such as أ/ا and ه/ة, and still finds the product when the spelling is not exact. Every product gets its own search words in Egyptian Arabic, Franco and English plus the common misspellings, and you can edit them. You also see what shoppers searched for and found nothing, so you can add the missing product.',
+      t: 'Search that understands Egyptian Arabic',
+      d: 'Your shoppers type the way they talk: in Egyptian Arabic or in English. Search understands letter variants such as أ/ا and ه/ة, and still finds the product when the spelling is not exact. Every product gets its own search words in Egyptian Arabic and English plus the common misspellings, and you can edit them. You also see what shoppers searched for and found nothing, so you can add the missing product.',
     },
     assistant: {
       t: 'Run your store from an AI assistant',
@@ -337,8 +337,8 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
       a: 'أيوه، في كل الباقات. ولو مش عايز دلوقتي، متجرك بيشتغل على لينك مجاني yourname.ebda.app.',
     },
     {
-      q: 'البحث بيفهم العامية المصرية والفرانكو؟',
-      a: 'أيوه. العميل يكتب "gazma" أو "كوتشي" أو بالإنجليزي، والبحث بيفهم أشكال الحروف، وكل منتج بياخد كلمات بحث بالذكاء الاصطناعي تقدر تعدّلها.',
+      q: 'البحث بيفهم العامية المصرية؟',
+      a: 'أيوه. العميل يكتب "كوتشي" أو "جزمة" أو بالإنجليزي، والبحث بيفهم أشكال الحروف، وكل منتج بياخد كلمات بحث بالذكاء الاصطناعي تقدر تعدّلها.',
     },
     {
       q: 'فيه استرجاع للسلات المتروكة؟',
@@ -402,8 +402,8 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
       a: 'Yes, on every plan. If you would rather wait, your store runs on a free yourname.ebda.app address.',
     },
     {
-      q: 'Does search understand Egyptian Arabic and Franco?',
-      a: 'Yes. A shopper can type "gazma", "كوتشي" or English, search understands letter variants, and every product gets AI search words that you can edit.',
+      q: 'Does search understand Egyptian Arabic?',
+      a: 'Yes. A shopper can type "كوتشي", "جزمة" or English, search understands letter variants, and every product gets AI search words that you can edit.',
     },
     {
       q: 'Does it recover abandoned carts?',
@@ -485,7 +485,7 @@ export const FEATURES_PAGE: Record<
 > = {
   ar: {
     title: 'مميزات ابدأ ستور',
-    desc: 'قوالب ومحرر صفحات، دومين خاص، ذكاء اصطناعي، بحث بالعامية والفرانكو، SEO، استرجاع سلات، نقاط ولاء، تقييمات، تحليلات، ودفع وشحن للسوق المصري. صفر عمولة.',
+    desc: 'قوالب ومحرر صفحات، دومين خاص، ذكاء اصطناعي، بحث بالعامية المصرية، SEO، استرجاع سلات، نقاط ولاء، تقييمات، تحليلات، ودفع وشحن للسوق المصري. صفر عمولة.',
     h1: 'كل اللي ابدأ ستور بيعمله.',
     lead: 'ده اللي موجود فعلًا النهاردة في ابدأ ستور من ابدأ ستوديو للذكاء الاصطناعي. وكل حاجة لسه مش موجودة مكتوبة بصراحة في صفحات المقارنة.',
     planLabel: 'متاح في',

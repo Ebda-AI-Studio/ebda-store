@@ -135,21 +135,43 @@ describe('marketing nav', () => {
 
 describe('marketing hero and structure', () => {
   it('shows the hero in each locale (Egyptian Arabic at /, English at /en)', () => {
-    expect(ar).toContain('افتح متجرك أونلاين في دقايق، بصفر عمولة.');
-    expect(en).toContain('Open your store in minutes, at zero commission.');
+    expect(ar).toContain('افتح متجرك، والذكاء الاصطناعي يشتغل معاك.');
+    expect(en).toContain('Open your store. The AI works alongside you.');
+    // the plain promise stays in the first screen: a store online in minutes, zero commission
+    expect(ar).toContain('متجرك أونلاين في دقايق');
+    expect(ar).toContain('عمولة على طلباتك');
+    expect(en).toContain('Your online store in minutes');
     // No English sentence on the Arabic hero any more (R-EBDA-COPY-1).
     expect(ar).not.toContain('Your business, your store');
   });
-  it('hero = one promise + sub naming the product + ONE button, no second link, one real storefront crop, a fact strip, no phone and no chips (MKT-1, MKT-DESIGN-V2)', () => {
-    for (const [html, name] of [
-      [ar, 'ابدأ ستور بيديك'],
-      [en, 'Ebda Store gives you'],
+  it('hero = the AI-native promise, one sentence of concrete jobs, ONE main button and one quiet link, the phone, three facts, the product running around it (AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1)', () => {
+    for (const [html, h1, job] of [
+      [ar, 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.', 'بيكتب وصف منتجاتك ويترجمه'],
+      [
+        en,
+        'Open your store. The AI works alongside you.',
+        'writes and translates your product descriptions',
+      ],
     ] as const) {
-      const hero = html.match(/<section class="hero".*?<\/section>/s)![0];
-      expect(hero).toContain(name);
+      const hero = html.match(/<section class="hero hero-night band-dark".*?<\/section>/s)![0];
+      expect(hero).toContain(h1);
+      expect(hero).toContain(job);
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
       expect(hero).toContain(`href="${SIGNUP_URL}"`);
-      expect(hero.match(/<a /g)).toHaveLength(1); // one promise, one button
+      // the main button plus ONE quiet link down to the agent access in the AI section, nothing else
+      expect(hero.match(/<a /g)).toHaveLength(2);
+      expect(hero).toContain('href="#ainative"');
+      // the product runs around the phone: four small events, two of them AI jobs finishing, then they rest (CSS only)
+      expect(hero.match(/<li [^>]*data-ev="/g)).toHaveLength(4);
+      expect(hero.match(/data-ev="ai"/g)).toHaveLength(2);
+      expect(hero).toContain('data-ev="order"');
+      expect(hero).toContain('data-ev="parcel"');
+      // the phone image is the largest paint: eager and high priority, with its size (no layout shift)
+      expect(hero).toMatch(/<img [^>]*loading="eager"/);
+      expect(hero).toMatch(/<img [^>]*fetchPriority="high"/);
+      // the price fact comes from the plan catalogue; the payment and shipping line sits right under the hero
+      expect(hero).toContain('1,490');
+      expect(hero).toContain('class="wrap hero-pay"');
       // Ruling STORE-IPHONE-1: /store keeps its iPhone (the hero phone shows the finished store); no raster crop of a demo store, no pill chips
       expect(hero).toContain('hero-phone');
       expect(hero).toContain('/devices/dahab-story-4-900.webp');
@@ -369,14 +391,30 @@ describe('marketing honesty', () => {
       expect(html).not.toMatch(/class="wa-teaser"/);
     }
   });
-  it('AI section (approved audit S4): three html before/after tiles, the other five capabilities collapsed, no raster, Western digits', () => {
+  it('AI section (AI-NATIVE-POSITIONING-1, AGENTS-SELLING-POINT-1): two html consoles, the confirm step shown, the plan gate and the help article stated, the other capabilities collapsed', () => {
     for (const html of [ar, en]) {
       const ai = html.match(/<section id="ainative".*?<\/section>/s)![0];
-      expect(ai.match(/class="ai-before"/g)).toHaveLength(3);
-      expect(ai.match(/class="ai-after"/g)).toHaveLength(3);
+      expect(ai.match(/class="ai-console"/g)).toHaveLength(2);
+      // the agent console shows a harmless READ question (today's orders), never a write and never a confirmation step as a safety promise
+      expect(ai).toContain('admin_list_orders');
+      const shown = ai.slice(0, ai.indexOf('<details'));
+      expect(shown).not.toMatch(/admin_(cancel|delete|adjust|complete|update)|data-confirm/);
+      expect(shown).not.toMatch(/\u062a\u0623\u0643\u064a\u062f|confirm/i);
+      // honest limits: Growth and Business only, an example label on both consoles
+      expect(ai).toMatch(
+        html === ar
+          ? /\u0628\u0627\u0642\u062a\u064a \u0627\u0644\u0646\u0645\u0648 \u0648\u0627\u0644\u0623\u0639\u0645\u0627\u0644/
+          : /Growth and Business/
+      );
+      expect(ai.match(/class="ai-ex"/g)).toHaveLength(2);
+      expect(ai).toContain('merchant-mcp-write-tools/');
+      // no claim that the assistant builds the store, works on every plan, works with a named assistant or that shoppers' assistants can order
+      expect(shown).not.toMatch(
+        /\u0643\u0644 \u0627\u0644\u0628\u0627\u0642\u0627\u062a|every plan|designs your store|Claude|ChatGPT|place an order/i
+      );
       const more = ai.match(/<details class="ai-more">.*?<\/details>/s)![0];
-      expect(more.match(/data-ai-area=/g)).toHaveLength(5);
-      expect(ai).not.toMatch(/<img|<picture|[\u0660-\u0669]/);
+      expect(more.match(/data-ai-area=/g)).toHaveLength(7);
+      expect(ai).not.toMatch(/<picture|[\u0660-\u0669]/);
     }
   });
   it('pricing: three stacked cards (no tab switcher that hides two prices) and the comparison collapsed in a details', () => {
