@@ -328,7 +328,22 @@ const ALLOW: Record<string, AllowEntry> = {
     category: 'admin-display',
     reason:
       'merchant-facing assistant card: the list price the merchant is changing, shown before and after',
-    reads: { state: 1, createInput: 1, describe: 3 }, // + the size of a price change (before / after, in percent)
+    // + the size of a price change (before / after, in percent), the variants' own prices (refusal + variant card), the saved sale a price change leaves behind
+    reads: {
+      state: 3,
+      createInput: 1,
+      describe: 11,
+      removesSale: 1,
+      variantLines: 2,
+      list: 2,
+      savedSaleNote: 6,
+    },
+  },
+  'smart-layer/tools/read.tools.ts': {
+    category: 'admin-display',
+    reason:
+      "merchant-facing assistant read: find_product lists each match's variants with their own price (words) so a variant can be named",
+    reads: { read: 2 },
   },
   'smart-layer/product-subject.ts': {
     category: 'admin-display',
