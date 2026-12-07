@@ -591,11 +591,15 @@ async function createdEntities(
     await storeDb(storeId)
   ).shopifyImportItem.findMany({
     where: { storeId, jobId, kind, status: 'created' },
-    select: { entityId: true, r2Keys: true },
+    select: { entityId: true, r2Keys: true, flags: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: 5000,
   });
-  return rows.filter(r => r.entityId) as Array<{ entityId: string; r2Keys: unknown }>;
+  return rows.filter(r => r.entityId) as Array<{
+    entityId: string;
+    r2Keys: unknown;
+    flags: unknown;
+  }>;
 }
 
 export interface PublishResult {
@@ -605,7 +609,17 @@ export interface PublishResult {
   refused: string[];
   /** Drafts that have no stock entered: they show as sold out until the merchant enters stock. */
   noStock: number;
+  /**
+   * Drafts the importer kept after a step died: they may be incomplete (sizes missing) or carry the merchant's edits. They are
+   * NEVER published by this call; the merchant reviews each one and publishes it by hand.
+   */
+  incomplete: number;
 }
+
+/** Flags the importer puts on a draft it kept instead of finishing or removing. Any of them keeps the draft out of a publish. */
+const INCOMPLETE_FLAGS = ['KEPT_CHANGED', 'KEPT_INCOMPLETE'];
+const isIncomplete = (flags: unknown) =>
+  Array.isArray(flags) && flags.some(f => INCOMPLETE_FLAGS.includes(String(f)));
 
 /**
  * Publish the drafts of one import, a bounded batch per call (call again while `remaining > 0`).
@@ -638,7 +652,9 @@ export async function publishImport(
   }
 
   const db = await storeDb(storeId);
-  const products = await createdEntities(storeId, jobId, 'product');
+  const allProducts = await createdEntities(storeId, jobId, 'product');
+  const products = allProducts.filter(p => !isIncomplete(p.flags));
+  const incomplete = allProducts.length - products.length;
   const drafts: Array<{ id: string; noStock: boolean }> = [];
   for (const group of chunks(products.map(p => p.entityId))) {
     const rows = await db.product.findMany({
@@ -691,5 +707,5 @@ export async function publishImport(
       data: { status: 'done' },
     });
   await invalidateStoreProductCaches(storeId);
-  return { published, remaining, refused, noStock };
+  return { published, remaining, refused, noStock, incomplete };
 }

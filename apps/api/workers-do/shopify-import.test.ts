@@ -825,13 +825,28 @@ describe('collections, pages, publish and the currency gate on workerd', () => {
       jobId,
       S_C6
     );
+    // a draft the importer KEPT after a dead step may be incomplete: it is never published by the import's publish
+    await sql(
+      S_C6,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('d2', ?, 'Kept', 'kept', 1000, 5, 'draft')`,
+      S_C6
+    );
+    await sql(
+      S_C6,
+      `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, entity_id, r2_keys, flags) VALUES ('i2', ?, ?, '424242', 'product', '2', 'created', 'd2', '[]', '["KEPT_CHANGED"]')`,
+      jobId,
+      S_C6
+    );
     await expect(
       inStore(S_C6, () => publishImport(S_C6, jobId, { acknowledgeStock: true }))
     ).rejects.toMatchObject({ code: 'CURRENCY_NOT_ACKNOWLEDGED' });
     const r = await inStore(S_C6, () =>
       publishImport(S_C6, jobId, { acknowledgeCurrency: true, acknowledgeStock: true })
     );
-    expect(r.published).toBe(1);
+    expect(r).toMatchObject({ published: 1, incomplete: 1 });
+    expect(
+      await one(S_C6, "SELECT COUNT(*) n FROM products WHERE id = 'd2' AND status = 'draft'")
+    ).toBe(1);
   });
 
   it('a retry adopts a category the merchant already edited: never deleted, never rewritten; a cancelled job keeps it too', async () => {
@@ -951,10 +966,20 @@ describe('collections, pages, publish and the currency gate on workerd', () => {
     const S = U(71);
     await liveStore(S);
     await e.PLATFORM_DB.prepare(
-      `INSERT INTO "SlugRedirect" (id, "storeId", "entityType", "fromSlug", "toSlug") VALUES ('sr-mine', ?1, 'PRODUCT', 'item-1', 'renamed-by-merchant')`
+      `INSERT INTO "SlugRedirect" (id, "storeId", "entityType", "fromSlug", "toSlug") VALUES ('sr-mine', ?1, 'PRODUCT', 'old-1', 'renamed-by-merchant')`
     )
       .bind(S)
       .run();
+    // the merchant already has products on the handles of imported items 1, 3 and 5: each import gets another slug
+    for (const h of ['old-1', 'item-3', 'item-5'])
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES (?, ?, ?, ?, 1000, 1, 'draft')`,
+        `m-${h}`,
+        S,
+        `Mine ${h}`,
+        h
+      );
     // Item 3 loses its variants step (a database fault at exactly that write): its draft is removed again
     await sql(
       S,
@@ -962,14 +987,20 @@ describe('collections, pages, publish and the currency gate on workerd', () => {
        WHEN (SELECT name FROM products WHERE id = NEW.product_id) = 'Item 3'
        BEGIN SELECT RAISE(ABORT, 'injected variants fault'); END`
     );
-    shop = newShop({ pages: { 1: [flat(1, { handle: 'item-1' }), product(3)] } });
+    shop = newShop({
+      pages: { 1: [flat(1, { handle: 'old-1' }), product(3), flat(5, { handle: 'item-5' })] },
+    });
     const jobId = await start(S, undefined, { collections: false, pages: false });
     await runAll(S, jobId);
     expect(await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 3'")).toBe(0);
     expect(await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 1'")).toBe(1);
     const rows = await redirects(S, 'PRODUCT');
-    expect(rows.find(r => r.f === 'item-1')).toEqual({ f: 'item-1', t: 'renamed-by-merchant' });
+    // the merchant's own redirect is untouched
+    expect(rows.find(r => r.f === 'old-1')).toEqual({ f: 'old-1', t: 'renamed-by-merchant' });
+    // a removed draft has no redirect
     expect(rows.find(r => r.f === 'item-3')).toBeUndefined();
+    // and the importer does write one when nothing is in the way
+    expect(rows.find(r => r.f === 'item-5')?.t).toMatch(/^item-5-/);
   });
 
   it('publish and the job of ANOTHER store that lives in the same object: not found, nothing touched', async () => {
