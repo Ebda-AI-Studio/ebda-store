@@ -51,27 +51,11 @@ const SERVICE_META = {
       'التسويق والإعلان وإنتاج المحتوى',
       'خدمة تسويق وإعلان وإنتاج محتوى من ابدأ ستوديو للذكاء الاصطناعي: خطة بهدف واضح، محتوى وإعلانات، ورد على كل عميل على واتساب، وتقرير بالأرقام.',
     ],
-    design: [
-      'التصميم والتنفيذ للبيوت',
-      'تصميم داخلي وخارجي وديكور وتنفيذ كامل من ابدأ ستوديو للذكاء الاصطناعي: تشوف بيتك صورة واقعية وتكلفته بالجنيه قبل ما يتنفذ، وتتابع على واتساب.',
-    ],
-    events: [
-      'تنظيم الفعاليات',
-      'تنظيم فعاليات الشركات والمؤتمرات والمعارض وإطلاق المنتجات من ابدأ ستوديو للذكاء الاصطناعي: دعوات على واتساب وتسجيل بالـ QR وخطة وميزانية ومتابعة بعد الفعالية.',
-    ],
   },
   en: {
     marketing: [
       'Marketing, advertising and content',
       'Marketing, advertising and content production from Ebda AI Studio: a plan with a clear goal, content, ads, every customer answered on WhatsApp, clear numbers.',
-    ],
-    design: [
-      'Home design and build',
-      'Interior and exterior design, decor and full execution from Ebda AI Studio: see your home as a realistic image with an early cost in EGP before it is built.',
-    ],
-    events: [
-      'Event organising',
-      'Corporate events, conferences, exhibitions and launches organised by Ebda AI Studio: WhatsApp invitations, QR check-in, a clear plan and budget, and follow-up.',
     ],
   },
 } as const;
@@ -148,13 +132,17 @@ function orgNode(l: Locale) {
     foundingDate: BRAND.company.foundedOn,
     sameAs: SOCIAL_SAME_AS,
     email: BRAND.supportEmail,
-    makesOffer: SERVICE_LINES.map(s => ({
+    // STUDIO-SERVICES-1: the studio offers software (online stores included), AI (training and advice included) and marketing, nothing else.
+    makesOffer: [
+      ['Software, including online stores', `${pagePath('en', 'services')}#software`],
+      [
+        'Artificial intelligence, including training and advice',
+        `${pagePath('en', 'services')}#ai`,
+      ],
+      [lineName('en', 'marketing'), pagePath('en', 'marketing')],
+    ].map(([name, path]) => ({
       '@type': 'Offer',
-      itemOffered: {
-        '@type': 'Service',
-        name: s.nameEn,
-        url: absoluteUrl(pagePath('en', s.id as PageId)),
-      },
+      itemOffered: { '@type': 'Service', name, url: absoluteUrl(path) },
     })),
   };
 }
@@ -186,7 +174,7 @@ function header(l: Locale, id: PageId) {
   const other: Locale = l === 'ar' ? 'en' : 'ar';
   const cur = (ids: PageId[]) => (ids.includes(id) ? ' aria-current="page"' : '');
   const links = `<li><a href="${pagePath(l, 'home')}#products">${c.nav.products}</a></li>
-<li><a href="${pagePath(l, 'services')}"${cur(['services', 'design', 'events', 'marketing'])}>${c.nav.services}</a></li>
+<li><a href="${pagePath(l, 'services')}"${cur(['services', 'marketing'])}>${c.nav.services}</a></li>
 <li><a href="${pagePath(l, 'about')}"${cur(['about'])}>${c.nav.about}</a></li>`;
   const lang = `<a class="lang" href="${pagePath(other, id)}" hreflang="${other}" lang="${other}">${c.langLabel}</a>`;
   return `<header class="bar"><div class="wrap bar-in">
@@ -364,8 +352,8 @@ function record(l: Locale): string {
 export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
   const h = HOME[l];
   const office = officeInfo(l);
-  const film = media.kind === 'film';
-  const demoShow = `<figure class="show"><figcaption><span>${esc(h.demo)}. ${esc(h.demoPhotos)}</span><a href="${DEMO_STORE_URL[l]}" target="_blank" rel="noopener">${esc(h.demoOpen)}</a></figcaption>${storefront(l, !film)}</figure>`;
+  const film = media.kind === 'film'; // film: the headline takes its dark half; otherwise the hero is type only. The demo store is in the Ebda Store section either way
+  const demoShow = `<figure class="show"><figcaption><span>${esc(h.demo)}. ${esc(h.demoPhotos)}</span><a href="${DEMO_STORE_URL[l]}" target="_blank" rel="noopener">${esc(h.demoOpen)}</a></figcaption>${storefront(l, false)}</figure>`;
   const ringShow = `<figure class="show"><figcaption><span>${esc(h.storeCap)} ${esc(h.demoPhotos)}</span><a href="${RING_URL[l]}" target="_blank" rel="noopener">${esc(h.demoOpen)}</a></figcaption>${productPage(l)}</figure>`;
   const offerUrl: Record<keyof typeof h.offer, string> = {
     store: storePageUrl(l),
@@ -377,9 +365,9 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
   const result = (x: { after: string; body: string }) =>
     `<div class="case-after"><p class="case-result">${esc(x.after)}</p><p>${esc(x.body)}</p></div>`;
   const main = `
-<section class="hero-home hero-night${film ? ' hero-film' : ''}">${media.kind === 'film' ? filmHtml(media, h.film) : ''}<div class="wrap"><h1>${esc(h.h1)}</h1>
+<section class="hero-home hero-night ${film ? 'hero-film' : 'hero-type'}">${media.kind === 'film' ? filmHtml(media, h.film) : ''}<div class="wrap"><h1>${esc(h.h1)}</h1>
 <div class="hero-say"><p>${esc(h.lead)}</p><a class="btn btn-gold" href="#contact">${esc(h.cta)}</a></div></div>
-${film ? '' : demoShow}</section>
+</section>
 <section class="cases" id="work"><div class="wrap"><h2>${esc(h.casesH)}</h2>
 <article class="case case-orders"><div class="case-before"><h3>${esc(h.orders.before)}</h3><ul class="msgs">${h.orders.messages.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>${result(h.orders)}</article>
 <article class="case case-paper"><div class="case-before"><h3>${esc(h.paper.before)}</h3><ul class="struck">${h.paper.items.map(m => `<li><s>${esc(m)}</s></li>`).join('')}</ul></div>${result(h.paper)}</article>
@@ -393,7 +381,7 @@ ${film ? '' : demoShow}</section>
     })
     .join('')}</ul></div></section>
 <section class="products night" id="products">
-<article class="product"><div class="wrap product-say"><h2>${esc(h.storeH)}</h2><p>${esc(h.storeP)}</p><p><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p></div>${film ? demoShow : ringShow}</article>
+<article class="product"><div class="wrap product-say"><h2>${esc(h.storeH)}</h2><p>${esc(h.storeP)}</p><p><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p></div>${demoShow}${ringShow}</article>
 <article class="product" id="chat"><div class="wrap product-say"><h2>${esc(h.chatH)}</h2><p>${esc(h.chatP)}</p></div>
 <figure class="show"><figcaption><span>${esc(h.chatCap)}</span></figcaption>${chatVisual(l)}</figure>
 <div class="wrap"><ul class="chat-does">${h.chat.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ul>
@@ -454,18 +442,20 @@ function how(l: Locale): Page {
 /** Services index */
 function servicesIndex(l: Locale): Page {
   const p = SERVICES_PAGE[l];
+  const row = (id: string, t: string, d: string) =>
+    `<li id="${id}"><span class="row-t">${esc(t)}</span><span class="row-d">${esc(d)}</span></li>`;
   const core = BRAND.services
-    .map(
-      s =>
-        `<li id="${s.id}"><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`
-    )
+    .map(s => {
+      const d = l === 'ar' ? s.benefitAr : s.benefitEn;
+      return row(s.id, l === 'ar' ? s.ar : s.en, s.id === 'software' ? `${d} ${p.storeNote}` : d);
+    })
     .join('');
   const lines = LINE_IDS.map(id => {
     const x = SERVICE_LINE_CONTENT[id][l];
     return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}<span class="row-go" aria-hidden="true">→</span></span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span></a></li>`;
   }).join('');
   const main = `<section class="page-hero"><div class="wrap"><h1>${esc(p.h1)}</h1><p class="lead">${esc(p.lead)}</p></div></section>
-<section class="sec"><div class="wrap"><h2>${p.coreH}</h2><p class="sub">${p.coreLead}</p><ul class="rows rows-static">${core}</ul></div></section>
+<section class="sec"><div class="wrap"><h2>${p.coreH}</h2><p class="sub">${p.coreLead}</p><ul class="rows rows-static">${core}</ul><p class="sub"><a class="link-arrow" href="${storePageUrl(l)}">${esc(p.storeLink)}</a></p></div></section>
 <section class="sec sec-tint"><div class="wrap"><h2>${p.linesH}</h2><p class="sub">${p.linesLead}</p><ul class="rows">${lines}</ul></div></section>`;
   const ld = [
     orgNode(l),
@@ -600,12 +590,14 @@ function contact(l: Locale): Page {
     f = CONTACT_FORM_COPY[l],
     o = officeInfo(l);
   const lineIds = LINE_IDS as string[];
+  const dropped = ['design', 'events']; // STUDIO-SERVICES-1: still valid in the shared enquiry contract, not offered here
   const support = CONTACT_TOPIC_IDS.filter(t => t === 'store-support' || t === 'chat-support');
   const core = CONTACT_TOPIC_IDS.filter(
     t =>
       !(support as readonly string[]).includes(t) &&
       t !== 'other' &&
       t !== 'products' &&
+      !dropped.includes(t) &&
       !lineIds.includes(t)
   );
   const label = (t: ContactTopicId) => CONTACT_TOPIC_LABELS[t][l];

@@ -67,6 +67,20 @@ write(
       .join('\n') +
     `\n</urlset>\n`
 );
+// STUDIO-SERVICES-1: the studio offers software, AI and marketing only. The old design and events pages go to the services page, in one hop, in every slash form and both locales.
+write(
+  '_redirects',
+  `# Workers Static Assets redirects. First match wins.\n` +
+    ['', '/en']
+      .flatMap(pre =>
+        ['design', 'events'].flatMap(id => [
+          `${pre}/services/${id} ${pre}/services/ 301`,
+          `${pre}/services/${id}/ ${pre}/services/ 301`,
+        ])
+      )
+      .join('\n') +
+    '\n'
+);
 write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
 write(
   '.well-known/security.txt',
@@ -77,7 +91,7 @@ const lines = SERVICE_LINES.map(
 ).join('\n');
 write(
   'llms.txt',
-  `# ${BRAND.company.shortNameEn}\n\n> ${BRAND.company.shortNameEn} (${BRAND.company.shortNameAr}) is an Egyptian AI and software studio in Cairo. It makes software products, delivers AI, software and consulting services, and runs marketing, design and events services.\n\n## Products\n- [${BRAND.product.nameEn}](${brandUrl(BRAND.domains.marketing)}/en/store/): online store builder for sellers in Egypt\n- [${BRAND.productWhatsapp.nameEn}](${CHAT_URL}): WhatsApp inbox for sales and support\n\n## Services\n${lines}\n\n## Company\n- [About](${absoluteUrl('/en/about/')})\n- [Contact](${absoluteUrl('/en/contact/')}): ${BRAND.supportEmail}\n`
+  `# ${BRAND.company.shortNameEn}\n\n> ${BRAND.company.shortNameEn} (${BRAND.company.shortNameAr}) is an Egyptian AI and software studio in Cairo. It makes software products, delivers AI, software and consulting services, and runs a marketing service.\n\n## Products\n- [${BRAND.product.nameEn}](${brandUrl(BRAND.domains.marketing)}/en/store/): online store builder for sellers in Egypt\n- [${BRAND.productWhatsapp.nameEn}](${CHAT_URL}): WhatsApp inbox for sales and support\n\n## Services\n${lines}\n\n## Company\n- [About](${absoluteUrl('/en/about/')})\n- [Contact](${absoluteUrl('/en/contact/')}): ${BRAND.supportEmail}\n`
 );
 write(
   'humans.txt',
@@ -92,7 +106,7 @@ write(
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
-  Content-Security-Policy: default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ${API_URL}; form-action 'self' ${API_URL}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; script-src-attr 'none'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ${API_URL} https://cloudflareinsights.com; form-action 'self' ${API_URL}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 /*.html
   Cache-Control: public, max-age=300

@@ -71,7 +71,7 @@ export const COPY = {
     },
     contact: {
       title: 'تواصل معنا',
-      desc: `ابعت رسالتك لـ${S}: خدمات الذكاء الاصطناعي والبرمجيات، التسويق، التصميم والفعاليات، أو دعم ${STORE.nameAr} و${CHAT.nameAr}.`,
+      desc: `ابعت رسالتك لـ${S}: خدمات الذكاء الاصطناعي والبرمجيات، والتسويق، أو دعم ${STORE.nameAr} و${CHAT.nameAr}.`,
       h1: 'ابعتلنا رسالتك',
       lead: 'قولنا محتاج إيه، وهنرد عليك خلال يوم عمل.',
       emailLead: 'أو راسلنا على',
@@ -156,7 +156,7 @@ export const COPY = {
     },
     contact: {
       title: 'Contact us',
-      desc: `Send a message to ${SE}: AI and software services, marketing, design and events, or ${STORE.nameEn} and ${CHAT.nameEn} support.`,
+      desc: `Send a message to ${SE}: AI and software services, marketing, or ${STORE.nameEn} and ${CHAT.nameEn} support.`,
       h1: 'Send us a message',
       lead: 'Tell us what you need and we will reply within one working day.',
       emailLead: 'Or write to',

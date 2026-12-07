@@ -3,7 +3,9 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STORE_PHOTOS, pageIssues } from '../../apps/company/src/build-guards';
-import { PIECES } from '../../apps/company/src/storefront';
+import { PIECES, RING } from '../../apps/company/src/storefront';
+import { HERO_MEDIA, filmHtml } from '../../apps/company/src/hero-media';
+import { home } from '../../apps/company/src/render';
 import { BRAND, SOCIAL_SAME_AS } from '../../packages/shared/src/brand';
 import { cssIssues, demoRasterIssues } from '../../packages/shared/src/foundation/design-guards';
 import { DAHAB_PRODUCTS } from '../../scripts/dahab-demo/catalogue.mjs';
@@ -36,16 +38,7 @@ beforeAll(() => {
   execFileSync('npx', ['tsx', 'scripts/build.ts'], { cwd: 'apps/company', stdio: 'pipe' });
 }, 120_000);
 
-const PATHS = [
-  '',
-  'services/',
-  'services/design/',
-  'services/events/',
-  'services/marketing/',
-  'about/',
-  'contact/',
-  'how-we-build/',
-];
+const PATHS = ['', 'services/', 'services/marketing/', 'about/', 'contact/', 'how-we-build/'];
 
 describe('company site pages', () => {
   it.each(PATHS)('Arabic /%s and English /en/%s exist, with the right lang + dir', p => {
@@ -57,9 +50,36 @@ describe('company site pages', () => {
     expect(en).toContain(`hreflang="ar" href="https://${BRAND.hosts.company}/${p}"`);
   });
 
-  it('serves the exact service paths ebda.app will 301 to', () => {
-    for (const id of ['design', 'events', 'marketing'])
-      expect(existsSync(join(OUT, `services/${id}/index.html`))).toBe(true);
+  it('serves the marketing page ebda.app 301s to, and design and events are gone (STUDIO-SERVICES-1): redirects, not pages, not in the sitemap', () => {
+    expect(existsSync(join(OUT, 'services/marketing/index.html'))).toBe(true);
+    const redirects = read('_redirects');
+    const sitemap = read('sitemap.xml');
+    for (const id of ['design', 'events']) {
+      expect(existsSync(join(OUT, `services/${id}`)), id).toBe(false);
+      expect(existsSync(join(OUT, `en/services/${id}`)), id).toBe(false);
+      for (const pre of ['', '/en'])
+        for (const slash of ['', '/'])
+          expect(redirects).toContain(`${pre}/services/${id}${slash} ${pre}/services/ 301`);
+      expect(sitemap).not.toContain(`/services/${id}`);
+    }
+    for (const f of walk(OUT).filter(x => /\.(html|txt)$/.test(x))) {
+      const t = readFileSync(f, 'utf8');
+      expect(t, f).not.toMatch(
+        /services\/(design|events)|ابدأ (ديزاين|إيفنتس)|Ebda (Design|Events)/
+      );
+    }
+    // the contact form no longer offers the two topics, and the structured data offers exactly software, AI and marketing
+    for (const f of ['contact/index.html', 'en/contact/index.html'])
+      expect(read(f)).not.toMatch(/value="(design|events)"/);
+    const g = JSON.parse(
+      /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(read('en/index.html'))![1]
+    ) as { '@graph': { '@type': string; makesOffer?: { itemOffered: { name: string } }[] }[] };
+    const offers = g['@graph'].find(n => n['@type'] === 'Organization')!.makesOffer!;
+    expect(offers.map(o => o.itemOffered.name)).toEqual([
+      'Software, including online stores',
+      'Artificial intelligence, including training and advice',
+      'Marketing',
+    ]);
   });
 
   it('every page parses its JSON-LD; service pages carry Service + FAQPage; the org is the studio', () => {
@@ -71,7 +91,7 @@ describe('company site pages', () => {
       expect(
         g['@graph'].some(n => n['@type'] === 'Organization' && n.name === BRAND.company.shortNameEn)
       ).toBe(true);
-      if (/services\/(design|events|marketing)\//.test(f)) {
+      if (/services\/marketing\//.test(f)) {
         const types = g['@graph'].map(n => n['@type']);
         expect(types).toContain('Service');
         expect(types).toContain('FAQPage');
@@ -181,6 +201,25 @@ describe('company site pages', () => {
     expect(existsSync(join(OUT, 'store'))).toBe(false); // the v2 demo-store screenshots are gone
   });
 
+  it('the ring page shows the catalogue’s own options, metals, size list, price and description', () => {
+    const src = DAHAB_PRODUCTS.find(x => x.slug === RING.piece.slug)!;
+    const opt = (n: string) => src.options!.find(o => o.name === n)!;
+    expect(opt('Size').values.map(v => v.value)).toEqual(RING.sizes);
+    expect(opt('Metal').values.map(v => v.value.toLowerCase().split(' ')[0])).toEqual(RING.metals);
+    expect([src.description, src.descriptionAr]).toEqual([RING.en.desc, RING.ar.desc]);
+    expect(src.price).toBe(RING.piece.egp * 100);
+    expect(src.images).toContain(`${RING.piece.photo}.webp`);
+    for (const [f, l] of [
+      ['index.html', 'ar'],
+      ['en/index.html', 'en'],
+    ] as const) {
+      const html = read(f);
+      expect(html).toContain(RING[l].desc);
+      for (const s of RING.sizes) expect(html).toContain(`<span>${s}</span>`);
+      for (const m of RING.metals) expect(html).toContain(`metal-${m}`);
+    }
+  });
+
   it('the home’s only images are the demo store’s own photos, by exact file name (a screenshot in the same folder fails)', () => {
     const photos = STORE_PHOTOS;
     const strangers = (html: string) =>
@@ -247,6 +286,19 @@ describe('company site pages', () => {
     expect(css.match(/animation\s*:/g)).toHaveLength(1);
   });
 
+  it('the CSP lets the Cloudflare analytics beacon load and report, by exact host, and nothing wider', () => {
+    const csp = /Content-Security-Policy: (.*)/.exec(read('_headers'))![1];
+    const dir = (n: string) =>
+      csp
+        .split(';')
+        .map(x => x.trim())
+        .find(x => x.startsWith(`${n} `))!;
+    expect(dir('script-src')).toBe("script-src 'self' https://static.cloudflareinsights.com");
+    expect(dir('connect-src')).toContain('https://cloudflareinsights.com');
+    expect(csp).not.toMatch(/\*|unsafe-inline|unsafe-eval/);
+    expect(dir('default-src')).toBe("default-src 'self'");
+  });
+
   it('the CSP has no style-src unsafe-inline, so no page ships an inline style attribute', () => {
     const csp = /Content-Security-Policy: ([^\n]+)/.exec(read('_headers'))?.[1] ?? '';
     expect(csp).toContain("style-src 'self'");
@@ -282,5 +334,53 @@ describe('company site pages', () => {
     );
     expect(read('site.css')).not.toMatch(/\.ebda-social-chip\s*\{/);
     expect(read('site.css')).toContain('--ebda-chip-size: 44px');
+  });
+});
+
+describe('home hero media (COMPANY-HERO-NO-DRAWING-1)', () => {
+  const demoStore = (html: string) => (html.match(/class="sf-hero"/g) ?? []).length;
+  const film = {
+    kind: 'film',
+    poster: '/hero/p.webp',
+    src: '/hero/f.mp4',
+    width: 1920,
+    height: 1080,
+  } as const;
+  const label = { pause: 'Pause', play: 'Play' };
+  const band = (html: string) => html.indexOf('id="products"');
+
+  it('the film is switched off: the hero is type only', () => {
+    expect(HERO_MEDIA.kind).toBe('none');
+  });
+
+  it('type only: no picture, drawing, svg scene or video in the hero; the demo store once, in the store section', () => {
+    for (const l of ['ar', 'en'] as const) {
+      const html = home(l, { kind: 'none' }).html;
+      const hero = html.slice(html.indexOf('<section class="hero-home'), band(html));
+      expect(hero).toContain('hero-type');
+      expect(hero).not.toMatch(/<(img|svg|video|picture|canvas)\b/);
+      expect(html).not.toContain('hero-film.js');
+      expect(demoStore(html)).toBe(1);
+      expect(html.indexOf('sf-hero')).toBeGreaterThan(band(html));
+      expect(html).not.toMatch(/ style="/);
+    }
+    // no leftover of the rejected drawing anywhere in the build
+    for (const f of walk(OUT).filter(x => /\.(html|css|js)$/.test(x)))
+      expect(readFileSync(f, 'utf8'), f).not.toMatch(/film-scene|sc-shutter|sc-sun|sc-dawn/);
+  });
+
+  it('film (switched off): poster + silent video that autoplays only without reduced motion, quiet dark area, store stays in its section', () => {
+    const html = home('en', film).html;
+    expect(html).toContain('<video muted playsinline autoplay');
+    expect(html).toContain('media="(prefers-reduced-motion: no-preference)"');
+    expect(html).toContain('<img src="/hero/p.webp"');
+    expect(html).toContain('hero-film');
+    expect(html).toContain('/hero-film.js');
+    expect(demoStore(html)).toBe(1);
+    expect(html.indexOf('sf-hero')).toBeGreaterThan(band(html));
+    expect(filmHtml(film, label)).toContain('data-play="Play"');
+    expect(filmHtml(film, label)).toContain('class="film-btn" hidden');
+    const css = read('home.css');
+    expect(css).toMatch(/\.hero-film::before/); // the quiet dark area behind the text
   });
 });

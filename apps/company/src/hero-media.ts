@@ -1,14 +1,14 @@
 /**
- * What the home hero shows. Today: the demo store, built in HTML. When the film is ready, put its files in public/hero/ and set
+ * What the home hero shows. Today: type only (COMPANY-HERO-NO-DRAWING-1: no drawing, no generated picture; the demo store shows once, in the Ebda Store section). When the film is ready, put its files in public/hero/ and set
  *   HERO_MEDIA = { kind: 'film', poster: '/hero/shutter.webp', src: '/hero/shutter.mp4', width: 1920, height: 1080 }
- * and nothing else changes: the headline moves onto the film's dark right half, and the demo store moves into the Ebda Store section by itself.
+ * and nothing else changes: the headline moves onto the film's dark right half, with a quiet dark area behind the text.
  * The film is silent and plays once. Reduced motion shows the poster only; a pause button is there because it runs longer than 5 seconds (WCAG 2.2.2).
  */
 export type HeroMedia =
-  | { kind: 'store' }
+  | { kind: 'none' }
   | { kind: 'film'; poster: string; src: string; width: number; height: number };
 
-export const HERO_MEDIA: HeroMedia = { kind: 'store' };
+export const HERO_MEDIA: HeroMedia = { kind: 'none' };
 
 export function filmHtml(
   m: Extract<HeroMedia, { kind: 'film' }>,
