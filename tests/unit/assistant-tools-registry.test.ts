@@ -20,8 +20,9 @@ vi.mock('@api/lib/search/embedding-provider', () => ({ getEmbeddingProvider: () 
 
 import { changeTools } from '@api/smart-layer/tools/change-tools';
 import { readTools } from '@api/smart-layer/tools/read.tools';
-import { storeRegistry } from '@api/smart-layer/registry';
+import { loadStoreRegistry, storeRegistry } from '@api/smart-layer/registry';
 
+await loadStoreRegistry();
 const registry = storeRegistry();
 const tools = [
   ...readTools({
