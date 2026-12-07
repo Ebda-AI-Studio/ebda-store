@@ -58,7 +58,7 @@ export interface FieldChange {
   after: unknown;
 }
 
-export interface PlanEnv {
+interface PlanEnv {
   settings: AgentApprovalSettings;
   /** The value `key` of product `productId` had at the START of the rolling window (the oldest journaled `before`), if the assistant changed it in the window. */
   baseline: (productId: string, key: string) => number | undefined;
@@ -237,6 +237,7 @@ export async function applyInverse(inv: InverseSpec, ctx: WriteToolContext): Pro
 
 type Adapter = (
   ctx: WriteToolContext,
+  // pq-allow(no-any): each adapter reads the zod-parsed arguments of ITS tool (same convention as the tool declarations in admin-write.tools.ts)
   args: any,
   env: PlanEnv
 ) => Promise<Omit<Plan, 'reasons'> & { reasons?: Reason[] }>;
@@ -490,6 +491,7 @@ const ADAPTERS: Record<string, Adapter> = {
   admin_reject_return: async (ctx, a) => returnDecision(ctx, a, 'rejected'),
 };
 
+// pq-allow(no-any): zod-parsed arguments of the return tools, as in the adapters above
 async function returnDecision(ctx: WriteToolContext, a: any, to: string) {
   const r = (await ctx.inStore(() => ReturnService.getById(ctx.store.id, a.returnId))) as Row;
   return {

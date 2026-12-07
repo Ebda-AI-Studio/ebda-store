@@ -384,7 +384,7 @@ async function closeIfDead(storeId: string, r: AgentRequest): Promise<'ok' | 'vo
   return 'ok';
 }
 
-export interface RequestView {
+interface RequestView {
   id: string;
   tool: string;
   label: string;
@@ -400,7 +400,7 @@ export interface RequestView {
   undoNote?: string;
 }
 
-export interface ChangeView {
+interface ChangeView {
   id: string;
   tool: string;
   label: string;
@@ -529,7 +529,7 @@ export async function agentActivityView(
   };
 }
 
-export type ApproveResult =
+type ApproveResult =
   | { status: 'applied'; changeId: string; result: Record<string, unknown> }
   | { status: 'changed'; view: RequestView }
   | { status: 'gone'; reason: 'void' | 'expired' | 'not_open' | 'not_found' };
