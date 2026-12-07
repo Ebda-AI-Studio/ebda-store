@@ -271,6 +271,7 @@ const unit = (l: Locale, n: number, f: readonly [string, string, string, string]
 const HOUR = ['ساعة', 'ساعتين', 'ساعات', 'ساعة'] as const;
 const MIN = ['دقيقة', 'دقيقتين', 'دقايق', 'دقيقة'] as const;
 const SEC = ['ثانية', 'ثانيتين', 'ثواني', 'ثانية'] as const;
+// pq-allow(unused-export): read by tests/unit/company-site.test.ts
 export function fmtDuration(l: Locale, total: number): string {
   const s = Math.round(total);
   const h = Math.floor(s / 3600);

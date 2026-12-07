@@ -93,6 +93,7 @@ export function storefront(l: Locale, first = true): string {
 }
 
 /** The plain ring's own page in the same store (templates/dahab/ProductDetail). Every value is the catalogue's: options, metal colours, description, price. */
+// pq-allow(unused-export): read by tests/unit/company-site.test.ts, which compares it with the catalogue
 export const RING = {
   piece: PIECES[2],
   sizes: ['14', '16', '18'],

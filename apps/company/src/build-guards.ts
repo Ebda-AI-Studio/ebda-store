@@ -1,5 +1,6 @@
 import { PIECES } from './storefront';
 
+// pq-allow(unused-export): read by tests/unit/company-site.test.ts, which pins the list
 export const STORE_PHOTOS = new Set(
   ['window-1024', 'window-2048', 'ring-silver-1024', ...PIECES.map(p => p.photo)].map(
     n => `/storefront/${n}.webp`
@@ -11,6 +12,7 @@ export const STORE_PHOTOS = new Set(
  * The last one carries the foundation rule "company pages never use demo-store screenshots" (DESIGN.md "Product visuals", Ruling STORE-IPHONE-1). It is keyed on the
  * section id, and a home page without that section is an error, so a renamed class can no longer switch the guard off.
  */
+// pq-allow(unused-export): the only consumer is scripts/build.ts (a build entry, not scanned as source)
 export function pageIssues(path: string, html: string): string[] {
   const out: string[] = [];
   const n = (html.match(/<nav class="ebda-social"/g) ?? []).length;

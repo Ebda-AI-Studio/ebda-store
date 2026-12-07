@@ -7,7 +7,7 @@ export const LOCALES: readonly Locale[] = ['ar', 'en'] as const;
 export const SITE_URL = brandUrl(BRAND.hosts.company);
 /** Product + legal origins on ebda.app (the products zone). */
 const PRODUCTS_URL = brandUrl(BRAND.domains.marketing);
-/** chat.ebda.app is the canonical Chat host (wa.ebda.app answers 301 to it; checked 2026-12-07). TODO: BRAND.domains.whatsappApp still says wa.ebda.app, fix it in packages/shared. */
+/** chat.ebda.app is the canonical Chat host (wa.ebda.app answers 301 to it; checked 2026-12-07). Known gap: BRAND.domains.whatsappApp still says wa.ebda.app (to fix in packages/shared). */
 export const CHAT_URL = brandUrl('chat.ebda.app');
 export const API_URL = brandUrl(BRAND.domains.api);
 export const CONTACT_ENDPOINT = `${API_URL}/api/v1/public/contact/enquiry`;
