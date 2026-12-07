@@ -23,7 +23,7 @@ export type PaymentMethodCode =
   | 'instapay'
   | 'cod';
 
-export interface PaymentMethodMark {
+interface PaymentMethodMark {
   name: string;
   nameAr: string;
   /** Short word for the lettered tile when there is no official logo. */
