@@ -538,6 +538,56 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(after?.status).toBe('partially_refunded');
       expect(reachReport(await pgReaches())).toBe('');
     }, 120_000);
+
+    it('J4 InstaPay payee: clearable while InstaPay is off, never while it is on with no other way to be paid; messages are human', async () => {
+      const put = (body: unknown) =>
+        api(`/payment-settings/store/${storeId}/instapay`, {
+          method: 'PUT',
+          headers: merchant,
+          body: JSON.stringify(body),
+        });
+      const settings = async () =>
+        (
+          await doRead<Array<{ settings: Record<string, unknown>; isEnabled: boolean }>>(
+            storeId,
+            'PaymentConfig',
+            { where: { storeId, provider: 'instapay' } }
+          )
+        )[0];
+      const err = async (r: Response) =>
+        ((await r.json()) as { error?: { code?: string; message?: string } }).error ?? {};
+
+      // ON with only a handle: clearing it would leave no way to pay, so it is refused and NOTHING changes
+      const refused = await put({ settings: { handle: null } });
+      expect(refused.status).toBe(422);
+      const e1 = await err(refused);
+      expect(e1.code).toBe('INSTAPAY_PAYEE_REQUIRED');
+      expect(e1.message).not.toMatch(/handle:/);
+      expect((await settings()).settings.handle).toBe('journeys@instapay');
+
+      // a wrong address is named plainly, not as "handle: Invalid"
+      const bad = await put({ settings: { handle: 'not-an-address' } });
+      expect(bad.status).toBe(422);
+      const e2 = await err(bad);
+      expect(e2.code).toBe('INSTAPAY_HANDLE_INVALID');
+      expect(e2.message).not.toMatch(/handle:|Invalid$/);
+
+      // OFF: the payee can be emptied (null or blank), and it STAYS empty
+      expect((await put({ isEnabled: false })).status).toBe(200);
+      expect((await put({ settings: { handle: null, accountName: '   ' } })).status).toBe(200);
+      const cleared = await settings();
+      expect(cleared.settings.handle).toBeUndefined();
+      expect(cleared.settings.accountName).toBeUndefined();
+      // turning it back ON with no payee is refused with the plain sentence
+      const on = await put({ isEnabled: true });
+      expect(on.status).toBe(422);
+      expect((await err(on)).code).toBe('INSTAPAY_PAYEE_REQUIRED');
+
+      // restore the fixture for any later test
+      expect((await put({ settings: { handle: 'journeys@instapay' } })).status).toBe(200);
+      expect((await put({ isEnabled: true })).status).toBe(200);
+      expect((await settings()).settings.handle).toBe('journeys@instapay');
+    }, 120_000);
   }
 );
 

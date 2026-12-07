@@ -28,6 +28,11 @@ export const ERROR_AR: Record<string, string> = {
   SERVER_ERROR: 'حصلت مشكلة عندنا. جرّب تاني بعد شوية.',
   INTERNAL_ERROR: 'حصلت مشكلة عندنا. جرّب تاني بعد شوية.',
   REQUEST_FAILED: 'الطلب ما اتمّش. جرّب تاني، ولو المشكلة فضلت كلّمنا.',
+  INSTAPAY_PAYEE_REQUIRED:
+    'إنستاباي محتاج عنوان أو رقم موبايل يتحوّل عليه. لو عايز تمسح الاتنين، اقفل إنستاباي الأول.',
+  INSTAPAY_HANDLE_INVALID:
+    'عنوان إنستاباي شكله غلط. اكتبه زي ما بيظهر في تطبيق إنستاباي، مثلاً name@bank.',
+  INSTAPAY_PHONE_INVALID: 'رقم الموبايل لازم يكون رقم مصري، مثلاً 01012345678.',
   UNAUTHORIZED: 'الجلسة خلصت. سجّل دخول تاني وكمّل.',
   CONFLICT: 'فيه حاجة تانية بنفس البيانات دي. غيّر اللي كتبته وجرّب تاني.',
   CARD_BILLING_DISABLED: 'الدفع بالكارت مش متاح على «ابدأ ستور» دلوقتي. ادفع بإنستاباي بدل كده.',
@@ -51,6 +56,12 @@ export const ERROR_EN: Record<string, string> = {
   SERVER_ERROR: 'Something went wrong on our side. Try again in a moment.',
   INTERNAL_ERROR: 'Something went wrong on our side. Try again in a moment.',
   REQUEST_FAILED: 'That did not go through. Try again, and contact us if it keeps happening.',
+  INSTAPAY_PAYEE_REQUIRED:
+    'InstaPay needs an address or a mobile number to be paid to. Turn InstaPay off first if you want to clear them both.',
+  INSTAPAY_HANDLE_INVALID:
+    'The InstaPay address looks wrong. Write it exactly as the InstaPay app shows it, like name@bank.',
+  INSTAPAY_PHONE_INVALID:
+    'The mobile number should be an Egyptian mobile number, like 01012345678.',
   UNAUTHORIZED: 'Your session ended. Sign in again to continue.',
   CONFLICT: 'Something with these details already exists. Change them and try again.',
   CARD_BILLING_DISABLED:
