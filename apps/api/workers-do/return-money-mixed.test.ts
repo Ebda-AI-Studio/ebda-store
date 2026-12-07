@@ -88,6 +88,82 @@ async function shop() {
   return { store, op, q, deliver, giveBack, lineItems };
 }
 
+// VAT 14% on top; one p1, one p2, two p3 at 2503. The figures are worked out by hand from what the customer paid for each line after
+// its own discount: price less discount, plus that line's part of the VAT on the goods.
+describe('VAT on top of the price and a discount that does not cover every line', () => {
+  const cases = [
+    {
+      name: 'coupon 1999 on p1', // 1334 + 187, 7001 + 980, 5006 + 701 (VAT 1868 on 13341)
+      p: [3333, 7001],
+      coupon: 1999,
+      scope: '["p1"]',
+      back: [1521, 7981, 5707],
+    },
+    {
+      name: 'p1 free by its coupon', // 0, 7001 + 980, 5006 + 701 (VAT 1681 on 12007)
+      p: [3333, 7001],
+      coupon: 3333,
+      scope: '["p1"]',
+      back: [0, 7981, 5707],
+    },
+    {
+      name: 'p3 at a tier price, which never gets the coupon', // 2800 + 392, 5600 + 784, 5006 + 701 (VAT 1877 on 13406)
+      p: [3500, 7000],
+      coupon: 2100,
+      scope: '[]',
+      tier: true,
+      back: [3192, 6384, 5707],
+    },
+  ];
+  for (const c of cases)
+    for (const sequence of [[0, 1, 2], [2, 1, 0], null])
+      it(`${c.name}, ${sequence ? `line by line ${sequence.join()}` : 'all at once'}`, async () => {
+        const s = await shop();
+        await s.q(
+          `UPDATE store_config SET accounting_enabled = 1, tax_enabled = 1, tax_included_in_price = 0`
+        );
+        await s.q(
+          `INSERT INTO tax_rates (id, store_id, name, rate) VALUES ('t', ?, 'VAT', 1400)`,
+          s.store
+        );
+        await s.q(
+          `INSERT INTO store_tax_profiles (id, store_id, status, tax_registration_number, legal_name) VALUES ('tp', ?, 'verified', '123456789', 'Shop')`,
+          s.store
+        );
+        for (const [i, price] of [...c.p, c.tier ? 3000 : 2503].entries())
+          await s.q(`UPDATE products SET price = ? WHERE id = ?`, price, `p${i + 1}`);
+        await s.q(`UPDATE coupons SET value = ?, scope_product_ids = ?`, c.coupon, c.scope);
+        if (c.tier)
+          await s.q(
+            `INSERT INTO product_price_tiers (id, store_id, product_id, min_qty, price_minor) VALUES ('t', ?, 'p3', 2, 2503)`,
+            s.store
+          );
+        const { orderId } = await s.op('createOrder', {
+          lines: ['p1', 'p2', 'p3'].map((productId, i) => ({ productId, quantity: i < 2 ? 1 : 2 })),
+          wholesaleEntitled: c.tier,
+          customerId: 'cust',
+          couponCode: 'C',
+          paymentMethod: 'cod',
+          shippingAddress: address,
+        });
+        await s.deliver(orderId);
+        const lines = await s.lineItems(orderId);
+        const ask = (p: string) => lines.find(l => l.row.product_id === p)!.ask;
+        const all = c.back.reduce((a, b) => a + b, 0);
+        const order = (await s.q('SELECT total FROM orders WHERE id = ?', orderId))[0];
+        expect(order.total).toBe(all); // no shipping: the goods with their VAT are the whole order
+        if (!sequence) {
+          const items = ['p1', 'p2', 'p3'].map(ask);
+          expect((await s.giveBack(orderId, { items })).amount).toBe(all);
+          return;
+        }
+        const back: number[] = [];
+        for (const i of sequence)
+          back[i] = (await s.giveBack(orderId, { items: [ask(`p${i + 1}`)] })).amount;
+        expect(back).toEqual(c.back);
+      });
+});
+
 describe('returns outside the matrix', () => {
   it('points and a coupon on one product: that line carries the coupon, the points are shared, the sum is what was paid', async () => {
     const s = await shop();

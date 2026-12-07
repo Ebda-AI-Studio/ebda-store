@@ -164,19 +164,13 @@ export function allocatePartialReturn<L extends AllocationLine>(input: {
   const split = lines.length > 0 && lines.every(l => typeof l.discountShare === 'number');
   const shareOf = (l: L, units: number): number =>
     l.quantity > 0 ? Math.floor(((l.discountShare ?? 0) * units) / l.quantity) : 0;
-  const discountThis = Math.min(
-    split
-      ? lines.reduce(
-          (s, l) =>
-            s +
-            shareOf(l, claimed.get(l.id) ?? 0) -
-            shareOf(l, Math.min(prevQty.get(l.id) ?? 0, l.quantity)),
-          0
-        )
-      : entitledOver(discount, prevEligible + curEligible, discountBasis) -
-          entitledOver(discount, prevEligible, discountBasis),
-    curCredited
-  );
+  const prevDiscount = split
+    ? lines.reduce((s, l) => s + shareOf(l, Math.min(prevQty.get(l.id) ?? 0, l.quantity)), 0)
+    : entitledOver(discount, prevEligible, discountBasis);
+  const cumDiscount = split
+    ? lines.reduce((s, l) => s + shareOf(l, claimed.get(l.id) ?? 0), 0)
+    : entitledOver(discount, prevEligible + curEligible, discountBasis);
+  const discountThis = Math.min(cumDiscount - prevDiscount, curCredited);
   // The line value the customer is being credited for, less their discount
   // share. Which SIDE of it the tax sits on is the only thing the two tax
   // conventions disagree about, and both keep the adjustment balanced
@@ -188,12 +182,24 @@ export function allocatePartialReturn<L extends AllocationLine>(input: {
   //     a second time), and the revenue the sale booked was the price LESS
   //     its tax share.
   const netOfDiscount = curCredited - discountThis;
+  // A tax on top was charged on the price AFTER the discount. When the discount did not fall on every line alike, its share
+  // follows what was paid for the lines, cumulative and to the nearest piastre: a line its coupon made free carries none, and
+  // every line together carries exactly `tax`. An even discount leaves the shares as they are by price.
+  const paidForGoods = subtotal - discount;
+  const uneven = discount > 0 && paidForGoods > 0 && (split || ineligibleSubtotal > 0);
+  const taxOnTop = (credited: number, discounted: number): number =>
+    uneven
+      ? Math.round(
+          (Math.max(0, tax) * Math.min(Math.max(0, credited - discounted), paidForGoods)) /
+            paidForGoods
+        )
+      : entitled(tax, credited);
   // An inclusive share comes OUT of the line value, so it cannot exceed it —
   // clamped so a rounding edge can never produce a negative revenue debit
   // (which partial-return-posting would drop, unbalancing the entry).
   const taxThis = taxIncludedInPrice
     ? Math.min(entitled(tax, cumGross) - entitled(tax, prevCredited), netOfDiscount)
-    : entitled(tax, cumGross) - entitled(tax, prevCredited);
+    : Math.max(0, taxOnTop(cumGross, cumDiscount) - taxOnTop(prevCredited, prevDiscount));
   const revenueDebit = taxIncludedInPrice ? netOfDiscount - taxThis : netOfDiscount;
   const cashCredit = revenueDebit + taxThis;
 

@@ -76,6 +76,19 @@ const STEPS: Record<string, number[][]> = {
   ],
 };
 const SHIPPINGS = ['kept', 'refunded', 'none'] as const;
+/**
+ * VAT on top: what each step gives back, worked out by hand (goods after their own discount + their part of the VAT on the goods;
+ * the parts of a whole piastre go to the later steps). The goods' VAT: 2148 / 1933 / 1868 / 1826 / 1868, with or without shipping.
+ */
+const ON_TOP: Record<keyof typeof DISCOUNTS, Record<string, number[]>> = {
+  none: { 'line by line': [5706, 7981, 3805], 'two steps': [10834, 6658] },
+  percentage: { 'line by line': [5136, 7183, 3424], 'two steps': [9751, 5992] },
+  fixed: { 'line by line': [4963, 6940, 3309], 'two steps': [9423, 5789] },
+  'free shipping': { 'line by line': [5706, 7981, 3805], 'two steps': [10834, 6658] },
+  promotion: { 'line by line': [4850, 6784, 3234], 'two steps': [9210, 5658] },
+  // 3006 + 421, 7001 + 980, 3337 + 467; 1503 + 7001 + 1190, 1503 + 3337 + 678
+  'some products': { 'line by line': [3427, 7981, 3804], 'two steps': [9694, 5518] },
+};
 
 async function run(
   discount: keyof typeof DISCOUNTS,
@@ -355,6 +368,7 @@ async function run(
   });
   if (stepName === 'line by line' && inclusive && discount === 'some products')
     expect(perStep).toEqual([5006 - 2000, 7001, 3337]);
+  if (!atOnce && !inclusive) expect(perStep).toEqual(ON_TOP[discount][stepName]);
 
   // ---- receipts and ledger after the goods
   const check = async (refunded: number) => {
