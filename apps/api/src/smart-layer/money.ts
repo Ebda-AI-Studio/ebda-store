@@ -1,0 +1,113 @@
+/**
+ * ONE place that turns an amount into words for the assistant's model. Amounts are stored as integer piastres (minor units); a model that is
+ * handed `3964000` says "3,964,000 EGP" (live 2026-12-07: 4,192,000 EGP where the admin showed 39,640). So no tool hands the model a raw
+ * amount: it gets "39,640 EGP", already converted, with the store's currency, and never converts anything itself.
+ *  - `moneyText(minor, currency)`: the one formatter (`1234567` -> "12,345.67 EGP", `3964000` -> "39,640 EGP").
+ *  - `formatMoneyFields(value, currency)`: walks a tool result and replaces the number under a KNOWN money key with `moneyText`.
+ *  - `findRawMoney(value)`: the guard's eye: the paths of numbers that sit under a money-looking key (tests fail on any hit).
+ */
+import { REGION, minorToDecimalString } from '@ebda/shared';
+
+/** `1234567` -> "12,345.67 EGP"; a whole amount drops ".00". `null` stays null. Money is integer minor units. */
+export function moneyText(
+  minor: number | null | undefined,
+  currency?: string | null
+): string | null {
+  if (minor === null || minor === undefined || !Number.isFinite(minor)) return null;
+  const cur = currency || REGION.currency;
+  const dec = minorToDecimalString(minor, cur);
+  const [whole = '0', frac] = dec.split('.');
+  const sign = whole.startsWith('-') ? '-' : '';
+  const grouped = whole.replace('-', '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const tail = frac && /[1-9]/.test(frac) ? `.${frac}` : '';
+  return `${sign}${grouped}${tail} ${cur}`;
+}
+
+/**
+ * Keys that hold an amount in MINOR units in the merchant read model (Merchant MCP reads, billing charges). A number under one of these is
+ * converted; anything else is left alone, so a count is never turned into money.
+ */
+const MONEY_KEYS: ReadonlySet<string> = new Set([
+  'price',
+  'compareAtPrice',
+  'costPrice',
+  'subtotal',
+  'tax',
+  'shipping',
+  'shippingFee',
+  'discount',
+  'couponDiscount',
+  'promotionDiscount',
+  'bundleDiscount',
+  'loyaltyDiscount',
+  'walletAmount',
+  'extraAmount',
+  'amount',
+  'total',
+  'totalRevenue',
+  'previousRevenue',
+  'averageOrderValue',
+  'avgOrderValue',
+  'totalProfit',
+  'previousProfit',
+  'profitRevenueMissingCost',
+  'revenue',
+  'revenueFils',
+  'totalSpent',
+  'totalRefunded',
+  'amountMinor',
+  'vatMinor',
+  'refundedAmount',
+]);
+
+/** Subtrees whose numbers are never money (paging counts: `pagination.total` is a number of rows). */
+const SKIP = new Set(['pagination']);
+
+export function formatMoneyFields<T>(value: T, currency?: string | null): T {
+  const walk = (v: unknown, key: string | null): unknown => {
+    if (Array.isArray(v)) return v.map(x => walk(x, key));
+    if (v && typeof v === 'object') {
+      if (v instanceof Date) return v;
+      return Object.fromEntries(
+        Object.entries(v as Record<string, unknown>).map(([k, x]) => [
+          k,
+          SKIP.has(k) ? x : walk(x, k),
+        ])
+      );
+    }
+    if (typeof v === 'number' && key !== null && MONEY_KEYS.has(key)) return moneyText(v, currency);
+    return v;
+  };
+  return walk(value, null) as T;
+}
+
+/** A key that looks like it holds an amount. Used by the guard only (never to convert). */
+const MONEY_LIKE =
+  /(price|total|amount|revenue|spent|cost|fee|shipping|discount|tax|vat|profit|refund|balance|subtotal|minor|fils|aov|ordervalue)/i;
+/** Number-valued keys that look like money but are counts, shares or day counts. Each one is a decision: a new one needs a reason here. */
+const NOT_MONEY: ReadonlySet<string> = new Set([
+  'totalOrders', // a count
+  'totalCustomers',
+  'allTimeCustomers',
+  'totalProducts',
+  'totalPages',
+  'profitItemsMissingCost', // a count of lines
+  'revenueChange', // a percent
+  'profitChange', // a percent
+  'taxIncludedInPrice', // a boolean
+]);
+
+/** Paths of numbers that sit under a money-looking key. `[]` means the result carries no raw amount. */
+// pq-allow(unused-export): the guard's eye, imported by tests/unit/assistant-money-and-periods.test.ts
+export function findRawMoney(value: unknown, path = '$', key: string | null = null): string[] {
+  if (Array.isArray(value)) return value.flatMap((x, i) => findRawMoney(x, `${path}[${i}]`, key));
+  if (value && typeof value === 'object') {
+    if (value instanceof Date) return [];
+    return Object.entries(value as Record<string, unknown>).flatMap(([k, x]) =>
+      SKIP.has(k) ? [] : findRawMoney(x, `${path}.${k}`, k)
+    );
+  }
+  return typeof value === 'number' && key !== null && MONEY_LIKE.test(key) && !NOT_MONEY.has(key)
+    ? [path]
+    : [];
+}

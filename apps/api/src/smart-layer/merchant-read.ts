@@ -12,6 +12,7 @@ import { hasPermission, type Permission, type Role } from '../middleware/rbac';
 import { buildMerchantMcpServer } from '../mcp/merchant-mcp-server';
 import { MERCHANT_SCOPES } from '../mcp/merchant-auth';
 import type { McpStore } from '../mcp/resolve-store';
+import { formatMoneyFields } from './money';
 
 /** Tool -> the permission the admin screen's route demands. A name that is not here cannot be called. */
 // pq-allow(unused-export): imported by tests/unit/assistant-adapter.test.ts
@@ -90,7 +91,8 @@ export async function callMerchantRead(
     };
     if (m.error || !m.result || m.result.isError) throw new Error('tool refused');
     const text = m.result.content?.find(c => c.type === 'text')?.text ?? '';
-    return JSON.parse(text) as unknown;
+    // Amounts are stored in piastres: the model gets them written out in the store's currency and never converts (see money.ts).
+    return formatMoneyFields(JSON.parse(text) as unknown, store.currency);
   } finally {
     await server.close().catch(() => undefined);
   }
