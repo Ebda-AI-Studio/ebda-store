@@ -9014,7 +9014,7 @@
       "qrCodeAlt": "2FA QR code",
       "passkeys": {
         "title": "Passkeys",
-        "description": "Sign in with Face ID, Touch ID, Windows Hello or a security key instead of a password. A passkey also counts as your second step, so you are not asked for a code. Check the list below: if you see a passkey you did not add, remove it and reset your password.",
+        "description": "Sign in with Face ID, Touch ID, Windows Hello or a security key instead of a password. A passkey also counts as your second step, so signing in with it does not ask for a code. Check the list below: if you see a passkey you did not add, remove it and reset your password.",
         "empty": "No passkeys yet.",
         "loading": "Loading…",
         "unsupported": "This browser does not support passkeys.",

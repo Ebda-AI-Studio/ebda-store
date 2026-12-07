@@ -119,4 +119,99 @@ describe.each([
     await screen.findByText(/could not check your password/);
     expect(screen.queryByText(/did not match/)).toBeNull();
   });
+
+  const field = () => document.querySelector<HTMLInputElement>('input[type=tel]')!;
+  const cancel = () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  it.each([
+    ['at once', null],
+    ['after a wrong password', 'STEP_UP_FAILED'],
+    ['after a lockout', 'ACCOUNT_LOCKED'],
+  ])('cancel %s shows the stored number again and keeps a typed name', async (_when, code) => {
+    await saveNewNumber(Page);
+    fireEvent.change(screen.getByDisplayValue('A'), { target: { value: 'Nour' } });
+    if (code) {
+      h.post.mockResolvedValue({ success: false, error: { code } });
+      confirmWith('x');
+      await screen.findByRole('alert');
+    }
+    expect(field().value).toBe('+201112223334');
+    cancel();
+    expect(step()).toBeNull();
+    expect(field().value).toBe(h.user.phone);
+    expect(screen.getByDisplayValue('Nour')).toBeTruthy();
+    expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['is refused', () => Promise.resolve({ success: false, error: { code: 'X', message: 'no' } })],
+    ['breaks', () => Promise.reject(new Error('offline'))],
+  ])(
+    'a save that %s after the right password shows the stored number again',
+    async (_how, answer) => {
+      h.post.mockResolvedValue({ success: true });
+      await saveNewNumber(Page);
+      h.save.mockImplementationOnce(answer);
+      confirmWith('right');
+      await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(field().value).toBe(h.user.phone));
+    }
+  );
+
+  it('no success message is on screen while the password is asked, not even an older one', async () => {
+    const ok = /Profile (updated|saved)/;
+    h.save.mockReset();
+    h.save.mockResolvedValueOnce({ success: true, data: { user: h.user } });
+    h.save.mockResolvedValueOnce({ success: false, error: { code: 'STEP_UP_REQUIRED' } });
+    render(
+      <ToastProvider>
+        <Page />
+      </ToastProvider>
+    );
+    await screen.findByDisplayValue(h.user.phone);
+    fireEvent.submit(field().form!);
+    await waitFor(() => expect(screen.queryAllByText(ok).length).toBeGreaterThan(0));
+    fireEvent.change(field(), { target: { value: '' } });
+    fireEvent.submit(field().form!);
+    await waitFor(() => expect(step()).toBeTruthy());
+    expect(screen.queryAllByText(ok)).toEqual([]);
+  });
+
+  it.each([
+    ['en', /To change or remove your phone number/],
+    ['ar', /عشان تغيّر رقم موبايلك أو تشيله/],
+  ] as const)('%s: says that the phone number is the reason', async (lang, why) => {
+    h.lang = lang;
+    await saveNewNumber(Page);
+    expect(step()!.textContent).toMatch(why);
+  });
+});
+
+it('settings: after a confirmed change the field shows the number as it was stored', async () => {
+  h.post.mockResolvedValue({ success: true });
+  await saveNewNumber(SettingsClient);
+  h.save.mockResolvedValueOnce({
+    success: true,
+    data: { user: { ...h.user, phone: '01112223334' } },
+  });
+  confirmWith('right');
+  await screen.findByDisplayValue('01112223334');
+});
+
+it('the passkeys card keeps its own sentence: no phone number in it', async () => {
+  const { default: PasskeysCard } = await vi.importActual<
+    typeof import('../../components/PasskeysCard')
+  >('../../components/PasskeysCard');
+  vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
+  h.post.mockResolvedValue({ success: false, error: { code: 'STEP_UP_REQUIRED' } });
+  render(
+    <ToastProvider>
+      <PasskeysCard />
+    </ToastProvider>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /add/i }));
+  await waitFor(() => expect(step()).toBeTruthy());
+  expect(step()!.textContent).toContain('Type your password once to confirm it is you.');
+  expect(step()!.textContent).not.toMatch(/phone number/);
+  vi.unstubAllGlobals();
 });

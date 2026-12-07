@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   getProfile: vi.fn(),
   addrFind: vi.fn(),
   addrUpdate: vi.fn(),
+  /** The step-up store's answer: the user id = confirmed in the last five minutes, null = not (SHOPPER-PHONE-PROOF-1). */
+  proof: vi.fn(),
 }));
 
 vi.mock('@ebda/database', () => ({
@@ -28,6 +30,7 @@ vi.mock('@api/middleware/auth', async importOriginal => {
     ...actual,
     authenticate: (req: any, _res: any, next: any) => {
       req.user = { userId: 'cust-1', role: 'customer', storeId: STORE };
+      req.tokenJti = 'session-1';
       next();
     },
     rejectAdminOnMerchantOrigin: (_q: any, _s: any, n: any) => n(),
@@ -75,7 +78,7 @@ vi.mock('@api/middleware/security', async importOriginal => {
 });
 vi.mock('@api/lib/cors-cache', () => ({ isPlatformOrigin: vi.fn(() => true) }));
 vi.mock('@api/services/redis.service', () => ({
-  redis: { get: vi.fn(), set: vi.fn(), delete: vi.fn(), getClient: vi.fn(() => null) },
+  redis: { get: vi.fn(), set: vi.fn(), delete: vi.fn(), getClient: () => ({ get: h.proof }) },
 }));
 
 let app: Express;
@@ -93,6 +96,7 @@ beforeAll(async () => {
 const LEGACY = 'call after 5pm';
 beforeEach(() => {
   vi.clearAllMocks();
+  h.proof.mockResolvedValue(null);
   h.updateProfile.mockResolvedValue({ id: 'cust-1' });
   h.getProfile.mockResolvedValue({ id: 'cust-1', phone: LEGACY });
   h.addrFind.mockResolvedValue({ id: 'a1', userId: 'cust-1', phone: LEGACY });
@@ -116,12 +120,33 @@ describe('PUT /auth/me with a legacy stored phone', () => {
     expect(JSON.stringify(res.body)).toMatch(/phone/i);
     expect(h.updateProfile).not.toHaveBeenCalled();
   });
-  it('a messy valid phone is stored normalised; a blank CLEARS it (the service gets an empty string, so the consent tied to the number is revoked)', async () => {
+  it.each([
+    ['changed', '٠١٠٠ ١٢٣-٤٥٦٧ ext 2'],
+    ['cleared', '   '],
+  ])(
+    'a stored phone %s without a recent proof is refused, nothing is written',
+    async (_, phone) => {
+      const res = await request(app).put('/api/v1/auth/me').send({ firstName: 'Nour', phone });
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('STEP_UP_REQUIRED');
+      expect(h.updateProfile).not.toHaveBeenCalled();
+    }
+  );
+  it('with a recent proof a messy valid phone is stored normalised', async () => {
+    h.proof.mockResolvedValue('cust-1');
     await request(app).put('/api/v1/auth/me').send({ phone: '٠١٠٠ ١٢٣-٤٥٦٧ ext 2' }).expect(200);
     expect(h.updateProfile.mock.calls[0]![1]).toEqual({ phone: '01001234567' });
-    h.updateProfile.mockClear();
+  });
+  it('with a recent proof a blank CLEARS it (the service gets an empty string, so the consent tied to the number is revoked)', async () => {
+    h.proof.mockResolvedValue('cust-1');
     await request(app).put('/api/v1/auth/me').send({ phone: '   ' }).expect(200);
     expect(h.updateProfile.mock.calls[0]![1]).toEqual({ phone: '' });
+  });
+  it('the same number in another spelling is not a change: no proof is asked, it is stored normalised', async () => {
+    h.getProfile.mockResolvedValue({ id: 'cust-1', phone: '+201001234567' });
+    await request(app).put('/api/v1/auth/me').send({ phone: '0100 123 4567' }).expect(200);
+    expect(h.proof).not.toHaveBeenCalled();
+    expect(h.updateProfile.mock.calls[0]![1]).toEqual({ phone: '01001234567' });
   });
 });
 

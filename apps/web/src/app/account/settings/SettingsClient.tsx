@@ -31,7 +31,7 @@ export default function SettingsClient() {
   const [previewLoaded, setPreviewLoaded] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [forfeitAck, setForfeitAck] = useState(false);
-  const [, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   // The API wants the password before a stored phone number changes.
@@ -40,7 +40,7 @@ export default function SettingsClient() {
   const [isExporting, setIsExporting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { success: toastSuccess, error: toastError, toasts, removeToast } = useToast();
   // SMS offers (issue 206). Null until loaded; the card renders only when the
   // store can send promotional SMS, or while consent is still active (so it
   // can always be withdrawn). A store without SMS marketing shows nothing.
@@ -115,11 +115,17 @@ export default function SettingsClient() {
     }
   }
 
+  /** The phone field as it is stored: after a save, and when the password question ended without one. */
+  const showPhone = (u: User | null) => setProfileData(p => ({ ...p, phone: u?.phone || '' }));
+
+  /** Without an event: the repeat after the password was confirmed. */
   async function handleProfileSubmit(e?: React.FormEvent) {
     e?.preventDefault();
     setConfirming(false);
     setIsSaving(true);
     setMessage(null);
+    // An older "saved" message must not read as the answer to this save.
+    toasts.forEach(x => x.type === 'success' && removeToast(x.id));
 
     try {
       const result = await api.updateProfile({
@@ -130,6 +136,7 @@ export default function SettingsClient() {
 
       if (result.success && result.data) {
         setUser(result.data.user);
+        showPhone(result.data.user);
         // The SMS-offers card shows the profile phone; re-read it.
         fetchSmsConsent();
         setMessage({ type: 'success', text: 'Profile updated successfully!' });
@@ -140,12 +147,14 @@ export default function SettingsClient() {
       } else if (result.error?.code === 'STEP_UP_REQUIRED') {
         setConfirming(true);
       } else {
+        if (!e) showPhone(user);
         const msg =
           result.error?.message || t('Failed to update profile', 'معرفناش نحدّث الملف الشخصي');
         setMessage({ type: 'error', text: msg });
         toastError(t('Update failed', 'معرفناش نحدّث'), msg);
       }
     } catch {
+      if (!e) showPhone(user);
       setMessage({
         type: 'error',
         text: t(
@@ -443,7 +452,11 @@ export default function SettingsClient() {
         {confirming && (
           <ConfirmPassword
             onConfirmed={() => void handleProfileSubmit()}
-            onCancel={() => setConfirming(false)}
+            onCancel={() => {
+              setConfirming(false);
+              showPhone(user);
+            }}
+            forPhone
           />
         )}
       </div>

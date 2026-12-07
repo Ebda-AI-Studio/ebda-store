@@ -14,9 +14,12 @@ import Link from './StoreLink';
 export default function ConfirmPassword({
   onConfirmed,
   onCancel,
+  forPhone = false,
 }: {
   onConfirmed: () => void;
   onCancel: () => void;
+  /** The phone forms say why the password is asked. */
+  forPhone?: boolean;
 }) {
   const { t } = useLanguage();
   const storeUrl = useStoreUrl();
@@ -45,10 +48,15 @@ export default function ConfirmPassword({
   return (
     <form onSubmit={submit} className="space-y-3 border-y bg-muted/40 p-4" data-confirm-password>
       <p className="text-sm text-foreground">
-        {t(
-          'Type your password once to confirm it is you.',
-          'اكتب كلمة المرور مرة واحدة عشان نتأكد إنه إنت.'
-        )}
+        {forPhone
+          ? t(
+              'To change or remove your phone number, type your password once.',
+              'عشان تغيّر رقم موبايلك أو تشيله، اكتب كلمة المرور مرة واحدة.'
+            )
+          : t(
+              'Type your password once to confirm it is you.',
+              'اكتب كلمة المرور مرة واحدة عشان نتأكد إنه إنت.'
+            )}
       </p>
       {error && (
         <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink">

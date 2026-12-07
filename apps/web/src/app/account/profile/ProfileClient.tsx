@@ -14,7 +14,7 @@ export default function ProfileClient() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading, refreshUser } = useAuth();
   const { t } = useLanguage();
-  const { success, error: toastError } = useToast();
+  const { success, error: toastError, toasts, removeToast } = useToast();
   const storeUrl = useStoreUrl();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -53,10 +53,16 @@ export default function ProfileClient() {
     }
   }, [user, isAuthenticated, authLoading, router]);
 
+  /** The password question ended without a save: the field shows the stored number again. */
+  const restorePhone = () => setProfile(p => ({ ...p, phone: user?.phone || '' }));
+
+  /** Without an event: the repeat after the password was confirmed. */
   async function handleSaveProfile(e?: React.FormEvent) {
     e?.preventDefault();
     setConfirming(false);
     setIsSaving(true);
+    // An older "saved" message must not read as the answer to this save.
+    toasts.forEach(x => x.type === 'success' && removeToast(x.id));
 
     try {
       const result = await api.put('/auth/me', {
@@ -74,12 +80,14 @@ export default function ProfileClient() {
       } else if (result.error?.code === 'STEP_UP_REQUIRED') {
         setConfirming(true);
       } else {
+        if (!e) restorePhone();
         toastError(
           t('Update failed', 'معرفناش نحدّث'),
           result.error?.message || t('Failed to update profile', 'معرفناش نحدّث الملف الشخصي')
         );
       }
     } catch {
+      if (!e) restorePhone();
       toastError(
         t('Update failed', 'معرفناش نحدّث'),
         t('An unexpected error occurred.', 'حصل خطأ مش متوقع.')
@@ -198,7 +206,11 @@ export default function ProfileClient() {
             <div className="mt-4">
               <ConfirmPassword
                 onConfirmed={() => void handleSaveProfile()}
-                onCancel={() => setConfirming(false)}
+                onCancel={() => {
+                  setConfirming(false);
+                  restorePhone();
+                }}
+                forPhone
               />
             </div>
           )}
