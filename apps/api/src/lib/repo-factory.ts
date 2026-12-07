@@ -886,6 +886,8 @@ export interface MoneyClient {
   journalRepairSales(a: { paidAfterMs: number; paidBeforeMs: number; take?: number }): Promise<{
     repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
     failed: Array<{ orderId: string; orderNumber: string; error: string }>;
+    /** the sale posted but the parked courier receipt could not be applied (stays on 2170) */
+    applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
   }>;
   /** Paid orders with no sale entry, older than the repair window (JOURNAL-RECONCILE-1); keyed per UTC day. */
   journalStaleCount(
@@ -899,6 +901,8 @@ export interface MoneyClient {
     refundMissing?: { returns: number; sample: string[] };
     /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
     refundLoyaltyMissing?: { orders: number; sample: string[] };
+    /** counters that threw (the others still answered); a failed counter is not "0 found" */
+    counterErrors?: string[];
     countedAt: number;
   }>;
   journalRefund(

@@ -588,9 +588,12 @@ export function repairMissingSaleJournals(
 ): {
   repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
   failed: Array<{ orderId: string; orderNumber: string; error: string }>;
+  /** the sale posted but the parked courier receipt could not be applied (the receipt stays on 2170) */
+  applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
 } {
   const repaired: Array<{ orderId: string; orderNumber: string; entries: number }> = [];
   const failed: Array<{ orderId: string; orderNumber: string; error: string }> = [];
+  const applyFailed: Array<{ orderId: string; orderNumber: string; error: string }> = [];
   const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
     a.storeId,
   ])[0];
@@ -624,7 +627,7 @@ export function repairMissingSaleJournals(
       if (r.posted && r.entries > 0) repaired.push({ orderId, orderNumber, entries: r.entries });
       // the sale posted but the parked courier receipt could not be applied: reported, not swallowed
       if (r.codReceiptApplyError)
-        failed.push({ orderId, orderNumber, error: `COD_RECEIPT_APPLY:${r.codReceiptApplyError}` });
+        applyFailed.push({ orderId, orderNumber, error: r.codReceiptApplyError });
     } catch (err) {
       failed.push({
         orderId,
@@ -633,7 +636,7 @@ export function repairMissingSaleJournals(
       });
     }
   }
-  return { repaired, failed };
+  return applyFailed.length > 0 ? { repaired, failed, applyFailed } : { repaired, failed };
 }
 
 /**
