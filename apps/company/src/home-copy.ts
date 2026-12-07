@@ -89,11 +89,11 @@ export const HOME = {
       ],
       [
         'الطلب جنب الكلام',
-        `لو متجرك على ${STORE.nameAr}، طلبات العميل تظهر وانت بترد عليه. وطلب الدفع عند الاستلام يوصله على واتساب يأكّده بزرار.`,
+        `لو متجرك على ${STORE.nameAr}، طلبات العميل تظهر وانت بترد عليه. وأول ما العميل يعمل طلب دفع عند الاستلام، بيوصله على واتساب زرّين: تأكيد الطلب أو رفضه، والنتيجة بترجع لمتجرك.`,
       ],
       [
         'مساعد ذكي، لو شغّلته',
-        'يجاوب على السعر والمتاح من بيانات متجرك، ويسلّم لفريقك لما العميل يطلب حد. وتستلم منه في أي وقت.',
+        'بيرد على عملائك من المعلومات اللي إنت كاتبها عن متجرك، ويدوّر في الكتالوج، ويسلّم لفريقك لما العميل يطلب حد. وتستلم منه في أي وقت.',
       ],
       [
         'عروض للي وافق بس',
@@ -196,11 +196,11 @@ export const HOME = {
       ],
       [
         'The order beside the chat',
-        `If your shop is on ${STORE.nameEn}, you see the customer’s orders while you reply. Cash-on-delivery orders are sent to them on WhatsApp to confirm with one button.`,
+        `If your shop is on ${STORE.nameEn}, you see the customer’s orders while you reply. When a customer places a cash-on-delivery order, they get a WhatsApp message with two buttons: confirm the order or refuse it. The result goes back to your store.`,
       ],
       [
         'An AI assistant, if you turn it on',
-        'It answers on price and availability from your store’s own data, and hands over when a customer asks for a person. You can take over at any time.',
+        'It answers from the information you write about your store, searches the catalog, and hands over when a customer asks for a person. You can take over at any time.',
       ],
       [
         'Offers only to people who agreed',

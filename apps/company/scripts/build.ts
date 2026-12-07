@@ -5,7 +5,7 @@ import { BRAND, brandUrl } from '@ebda/shared/brand';
 import { pageIssues } from '../src/build-guards';
 import { allPages, notFound } from '../src/render';
 import { SERVICE_LINES } from '../src/service-lines-content';
-import { CHAT_URL, SITE_URL, API_URL, absoluteUrl } from '../src/site';
+import { CHAT_URL, SITE_URL, API_URL, absoluteUrl, storePageUrl } from '../src/site';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'out');
@@ -69,7 +69,7 @@ const lines = SERVICE_LINES.map(
 ).join('\n');
 write(
   'llms.txt',
-  `# ${BRAND.company.shortNameEn}\n\n> ${BRAND.company.shortNameEn} (${BRAND.company.shortNameAr}) is an Egyptian AI and software studio in Cairo. It makes software products, delivers AI, software and consulting services, and runs a marketing service.\n\n## Products\n- [${BRAND.product.nameEn}](${brandUrl(BRAND.domains.marketing)}/en/store/): online store builder for sellers in Egypt\n- [${BRAND.productWhatsapp.nameEn}](${CHAT_URL}): WhatsApp inbox for sales and support\n\n## Services\n${lines}\n\n## Company\n- [About](${absoluteUrl('/en/about/')})\n- [Contact](${absoluteUrl('/en/contact/')}): ${BRAND.supportEmail}\n`
+  `# ${BRAND.company.shortNameEn}\n\n> ${BRAND.company.shortNameEn} (${BRAND.company.shortNameAr}) is an Egyptian AI and software studio in Cairo. It makes software products, delivers AI, software and consulting services, and runs a marketing service.\n\n## Products\n- [${BRAND.product.nameEn}](${storePageUrl('en')}): online store builder for sellers in Egypt\n- [${BRAND.productWhatsapp.nameEn}](${CHAT_URL}): WhatsApp inbox for sales and support\n\n## Services\n${lines}\n\n## Company\n- [About](${absoluteUrl('/en/about/')})\n- [Contact](${absoluteUrl('/en/contact/')}): ${BRAND.supportEmail}\n`
 );
 write(
   'humans.txt',
@@ -77,6 +77,7 @@ write(
 );
 
 // Static-assets headers. CSP: no inline script; form posts only to the API origin; fonts from Google Fonts like ebda.app.
+// The two cloudflareinsights hosts below are for the analytics script Cloudflare adds at the edge, not our build; the live site logs it as blocked today (audits/2026-12-07-public-pages-live.md).
 write(
   '_headers',
   `/*
