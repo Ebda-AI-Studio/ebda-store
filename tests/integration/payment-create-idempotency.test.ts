@@ -230,6 +230,20 @@ describe.skipIf(!hasDb)('POST /payments/create idempotency', () => {
     expect(res.body.error.code).toBe('ORDER_ALREADY_PAID');
   });
 
+  it('create on a cancelled order mints nothing: 404, no payment row', async () => {
+    const cancelled = await withRlsBypass(async tx => {
+      await tx.order.update({ where: { id: unquotedOrderId }, data: { status: 'cancelled' } });
+      return unquotedOrderId;
+    });
+    const res = await request(app)
+      .post('/api/v1/payments/create')
+      .send({ orderId: cancelled, provider: 'paymob' });
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+    const rows = await withRlsBypass(tx => tx.payment.count({ where: { orderId: cancelled } }));
+    expect(rows).toBe(0);
+  });
+
   it('alertIfDuplicateCapture fires a P0 alert when a second captured payment lands on one order', async () => {
     // Second completed payment on the already-paid order (the webhook race).
     const dup = await withRlsBypass(tx =>

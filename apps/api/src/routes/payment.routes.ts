@@ -448,6 +448,17 @@ router.post(
         return;
       }
 
+      // A cancelled or refunded order is closed: no invoice, link or COD row may be minted for it (a later capture on one
+      // is still recorded and alerted in payments.ts, so no money fact is lost). Answered like a missing order, a code the
+      // checkout already maps.
+      if (order.status === 'cancelled' || order.status === 'refunded') {
+        res.status(404).json({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Order not found' },
+        });
+        return;
+      }
+
       // Idempotent create (adversarial audit P2): this route used to have NO
       // existing-payment guard — every COD replay re-added the COD fee to
       // `order.total` and minted another `cod_pending` row (a plain
