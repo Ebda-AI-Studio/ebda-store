@@ -147,6 +147,24 @@ const TWINS: Record<number, string> = {
 const shared =
   (table: string, column: string, values: Record<number, string | number>) => (i: unknown) =>
     values[i as number] ?? wordOf(table, column, i as number);
+/**
+ * Product names are LONG (over 48 bytes in both languages), because a store's Durable Object refuses a LIKE pattern over 50 bytes and every earlier seed name was short.
+ * Row 2 has a name of 200 letters, row 7 has % _ and a quote in it. The twins above stay as they are (they are the point of their own pairs).
+ */
+const LONG = {
+  ar: 'خاتم ذهب عيار 18 بفص زمرد أخضر',
+  en: 'Gold ring size 18 with a green emerald stone',
+};
+export const longProductName = (lang: 'ar' | 'en', i: number): string => {
+  const w = wordOf('products', lang === 'ar' ? 'name_ar' : 'name', i);
+  if (i === 2) return `${(lang === 'ar' ? 'خاتم ' : 'Ring ').repeat(40)}${w}`;
+  if (i === 7) return `${LONG[lang]} 50% off_ring O'Neil ${w}`;
+  return `${LONG[lang]} ${w}`;
+};
+const longNames =
+  (lang: 'ar' | 'en', twins: Record<number, string>) =>
+  (i: unknown): string =>
+    twins[i as number] ?? longProductName(lang, i as number);
 const SHIRTS = { 3: 'Shirts', 4: 'Shirts', 5: 'Socks', 6: 'Socks' };
 const BRANCHES = { 3: 'Main', 4: 'Main', 5: 'Kiosk', 6: 'Kiosk' };
 const OFFERS = { 3: 'Sale', 4: 'Sale', 5: 'Eid', 6: 'Eid' };
@@ -154,8 +172,8 @@ const PRICES: Record<number, number> = { 5: 9000, 6: 9000, 9: 9100, 10: 9200, 11
 /** Columns of the seeded world that need a real status, amount or shape. */
 export const FIXED: Fixed = {
   products: {
-    name: shared('products', 'name', TWINS),
-    name_ar: shared('products', 'name_ar', { ...TWINS, 14: 'خاتم توأم', 15: 'خاتم توأم' }),
+    name: longNames('en', TWINS),
+    name_ar: longNames('ar', { ...TWINS, 14: 'خاتم توأم', 15: 'خاتم توأم' }),
     price: i => PRICES[i as number] ?? 7000 + (i as number),
     sku: i => (i >= 9 && i <= 12 ? null : wordOf('products', 'sku', i as number)),
     inventory: 500,

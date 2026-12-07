@@ -85,7 +85,11 @@ const priceFact = (t: string | null | undefined): Both | null =>
 const chunks = <T>(xs: T[], n: number): T[][] =>
   Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
-/** The products among `ids`, named. Few queries for a long list: the names, every product whose name contains one of them, then the facts of the ones that clash. */
+/**
+ * The products among `ids`, named. No LIKE (a store's Durable Object refuses a pattern over 50 bytes, so a long name broke the card and its undo):
+ * the live products' names are read whole and compared in code with the same `look` as every other twin check, grouped by that key
+ * (one pass, not every product against every product). Then the facts of the targets and of their twins.
+ */
 export async function nameProducts(
   storeId: string,
   ids: string[],
@@ -97,22 +101,34 @@ export async function nameProducts(
   for (const part of chunks([...new Set(ids)], 50))
     own.push(...(await read({ id: { in: part } }, true)).map(p => named(p, [])));
   const all = new Map(own.map(t => [t.id, t]));
-  const names = [...new Set(own.flatMap(t => [t.name.ar, t.name.en]))].filter(Boolean);
-  for (const part of chunks(names, 20)) {
-    const like = part.flatMap(n => [
-      { name: { contains: n, mode: 'insensitive' } },
-      { nameAr: { contains: n, mode: 'insensitive' } },
-    ]);
-    for (const p of await read({ deletedAt: null, OR: like }, true))
-      if (!all.has(String(p.id))) all.set(String(p.id), named(p, []));
+  const byLook = new Map<string, string[]>();
+  const keys = (t: Target) => LANGS.map(l => `${l}:${look(t.name[l])}`);
+  const add = (t: Target) => {
+    for (const k of new Set(keys(t))) byLook.set(k, [...(byLook.get(k) ?? []), t.id]);
+  };
+  for (const p of await read({ deletedAt: null }, true)) {
+    const id = String(p.id);
+    if (!all.has(id)) all.set(id, named(p, []));
   }
-  const rest = [...all.values()];
-  const clash = rest.filter(t => rest.some(o => o.id !== t.id && alike(o.name, t.name)));
-  for (const part of chunks(clash, 50))
-    for (const p of await read({ id: { in: part.map(t => t.id) } }, false))
+  for (const t of all.values()) add(t);
+  const twins = (t: Target): Target[] => {
+    const found = new Set(keys(t).flatMap(k => byLook.get(k) ?? []));
+    found.delete(t.id);
+    return [...found].map(id => all.get(id)!);
+  };
+  const clash = new Map<string, Target[]>(own.map(t => [t.id, twins(t)]));
+  const withFacts = new Set(
+    [...clash].flatMap(([id, rs]) => (rs.length ? [id, ...rs.map(r => r.id)] : []))
+  );
+  for (const part of chunks([...withFacts], 50))
+    for (const p of await read({ id: { in: part } }, false))
       all.set(String(p.id), named(p, [code(p.sku), priceFact(priceWords(subjectOf(p)))]));
   return new Map(
-    own.map(t => [t.id, nameOne(all.get(t.id)!, [...all.values()], 'Products', unclear)])
+    own.map(t => {
+      const me = all.get(t.id)!;
+      const group = [me, ...twins(me).map(r => all.get(r.id)!)];
+      return [t.id, nameOne(me, group, 'Products', unclear)];
+    })
   );
 }
 

@@ -431,6 +431,24 @@ describe('AuthService.eraseAccount — the CRM scrub refuses an ambiguous identi
     });
   });
 
+  it('scrubs a row matched by a PROVEN phone (the shopper own delivered order) and asks for no review', async () => {
+    process.env.SUITE_BUYER_KEY_SECRET = 'ebda-suite-buyer-key-test-v1-padded-to-32-chars';
+    withIdentity({ phone: '01001234567', email: null });
+    mockPrisma.customer.findMany.mockImplementation(contacts([{ id: 'crm-phone' }]));
+    // the proof: a delivered order of THIS account to this number (read before the orders are scrubbed)
+    mockPrisma.order.findMany.mockImplementation(async (args: any) =>
+      args?.where?.status === 'delivered' ? [{ shippingAddress: { phone: '+201001234567' } }] : []
+    );
+
+    const o = await AuthService.eraseAccount(CUSTOMER.id);
+
+    expect(mockPrisma.customer.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'crm-phone', storeId: CUSTOMER.storeId } })
+    );
+    expect(o).toEqual({ crmChecked: true, crmRowsScrubbed: 1, crmAmbiguous: false });
+    expect(eraseNeedsCrmReview(o)).toBe(false);
+  });
+
   it('still scrubs the email-matched row even when the phone is ambiguous', async () => {
     withIdentity({ phone: '96550001111', email: 'shopper@example.com', emailVerified: true });
     // findMany is called three times: the linked record, by email, then by phone.
