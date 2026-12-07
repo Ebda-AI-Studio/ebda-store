@@ -1,4 +1,6 @@
 import { Fragment } from 'react';
+import '../../../../packages/shared/src/foundation/tokens.css';
+import '../../../../packages/shared/src/foundation/tech.css';
 import '@/app/home-tech.css';
 import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
