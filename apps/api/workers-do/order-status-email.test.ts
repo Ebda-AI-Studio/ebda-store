@@ -77,7 +77,8 @@ async function guestOrder(
   locale: 'en' | 'ar',
   paymentMethod = 'cod',
   email: string | undefined = 'guest@example.com',
-  customerId?: string
+  customerId?: string,
+  walletAmount?: number
 ) {
   const stub = e.STORE_DO.get(e.STORE_DO.idFromName(store));
   await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never).catch(
@@ -121,6 +122,7 @@ async function guestOrder(
     encodeRpc({
       lines: [{ productId: 'p1', quantity: 1 }],
       ...(customerId ? { customerId } : {}),
+      ...(walletAmount ? { walletAmount } : {}),
       locale,
       paymentMethod,
       shippingAddress: {
@@ -282,5 +284,87 @@ describe('registered customer on a DO store (PAID-MAIL-1)', () => {
     const r = await handleOrderStatusChanged(orderId, S, 'confirmed', true, passThrough);
     expect(r.ran).toContain('email-payment-success');
     expect(sent.mails.map(m => m.to)).toEqual(['real@example.com']);
+  });
+
+  // Every way to pay, a guest and a registered customer side by side: the same order state gives both the same answer.
+  const who = [
+    { name: 'guest', customerId: undefined, to: 'guest@example.com' },
+    { name: 'registered', customerId: 'u-real', to: 'real@example.com' },
+  ] as const;
+  const confirmedMails = async (orderId: string) => {
+    sent.mails.length = 0;
+    await handleOrderStatusChanged(orderId, S, 'confirmed', false, passThrough);
+    return sent.mails.map(m => m.to);
+  };
+  const setPaymentStatus = (
+    stub: Awaited<ReturnType<typeof guestOrder>>['stub'],
+    id: string,
+    v: string
+  ) =>
+    runInDurableObject(
+      stub,
+      (_i, st) =>
+        void st.storage.sql.exec('UPDATE orders SET payment_status = ? WHERE id = ?', v, id)
+    );
+
+  for (const w of who) {
+    for (const method of ['cod', 'card'] as const) {
+      it(`${w.name}, ${method} not paid, confirmed by hand by the merchant: no payment notice`, async () => {
+        const { orderId } = await guestOrder(S, 'ar', method, undefined, w.customerId);
+        await OrderService.updateStatus(S, orderId, 'confirmed');
+        expect(await confirmedMails(orderId)).toEqual([]);
+      });
+    }
+
+    it(`${w.name}, card paid: one notice, and a repeated event sends no second one`, async () => {
+      const { stub, orderId } = await guestOrder(S, 'ar', 'card', undefined, w.customerId);
+      await setPaymentStatus(stub, orderId, 'paid');
+      await move(stub, S, orderId, 'confirmed');
+      expect(await confirmedMails(orderId)).toEqual([w.to]);
+      expect(await confirmedMails(orderId)).toEqual([]);
+    });
+
+    it(`${w.name}, card failed: no payment notice`, async () => {
+      const { stub, orderId } = await guestOrder(S, 'ar', 'card', undefined, w.customerId);
+      await setPaymentStatus(stub, orderId, 'failed');
+      await move(stub, S, orderId, 'confirmed');
+      expect(await confirmedMails(orderId)).toEqual([]);
+    });
+
+    it(`${w.name}, InstaPay waiting for the merchant: not confirmable by hand, a stray event says nothing`, async () => {
+      const { stub, orderId } = await guestOrder(S, 'ar', 'instapay', undefined, w.customerId);
+      const a = (await stub.moneyOp(
+        S,
+        'instapayInitiate',
+        encodeRpc({ orderId, expiresAt: Date.now() + 3_600_000, providerRef: `ref-${orderId}` })
+      )) as Answer;
+      expect(a.ok).toBe(true);
+      await expect(move(stub, S, orderId, 'confirmed')).rejects.toThrow(
+        'INSTAPAY_CONFIRM_REQUIRED'
+      );
+      expect(await confirmedMails(orderId)).toEqual([]);
+    });
+  }
+
+  it('wallet: paid in full gets the notice, a part payment with the rest in cash does not', async () => {
+    const stub = e.STORE_DO.get(e.STORE_DO.idFromName(S));
+    await runInDurableObject(stub, (_i, st) => {
+      // the orders of the tests above count towards this shopper's open-order limit
+      st.storage.sql.exec("UPDATE orders SET status = 'delivered'");
+      st.storage.sql.exec(
+        "INSERT OR IGNORE INTO customers (id, store_id, first_name, last_name, user_id) VALUES ('crm-real', ?, 'Real', 'Customer', 'u-real')",
+        S
+      );
+      st.storage.sql.exec(
+        "INSERT INTO customer_wallets (id, store_id, customer_id, balance) VALUES ('w-real', ?, 'u-real', 1000000)",
+        S
+      );
+    });
+    const part = await guestOrder(S, 'ar', 'cod', undefined, 'u-real', 400);
+    await move(part.stub, S, part.orderId, 'confirmed');
+    expect(await confirmedMails(part.orderId)).toEqual([]);
+    const full = await guestOrder(S, 'ar', 'wallet', undefined, 'u-real', 900_000);
+    await move(full.stub, S, full.orderId, 'confirmed');
+    expect(await confirmedMails(full.orderId)).toEqual(['real@example.com']);
   });
 });

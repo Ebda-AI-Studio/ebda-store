@@ -11,3 +11,8 @@ disputed), on an active or a suspended store. What an unpaid customer gets at Co
 (the order confirmation was sent when the order was placed; shipped has its own mail). Proposal, not built: if a "your order
 is confirmed" notice at Confirmed is wanted for cash-on-delivery, it needs its own text. Cost if wrong: one informative email
 fewer at Confirmed.
+
+**The same sentence in the other channels (checked 2026-12-07).** SMS and push: the `payment_success` event has templates but no
+sender, so nothing goes out. WhatsApp (Ebda Chat events): no "paid" event. Invoice and receipt: "paid" is read from
+`Order.paymentStatus`. Thank-you page after checkout: it said "Your payment is confirmed" also while the payment was still being
+checked, and when opened without an order. It now says so only after the provider answered "paid".

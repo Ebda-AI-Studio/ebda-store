@@ -152,10 +152,9 @@ export async function handleOrderStatusChanged(
   const jobs: Array<Promise<unknown>> = [];
   const ran: string[] = [];
   // Ruling SUSPEND-OUT-1: the shipped email is not sent for a store that is not `active` (the SMS / push dispatchers check
-  // it themselves). The payment-success mail is a receipt (SUSPEND-OUT-1b): sent when the money was taken OR the store is
-  // operational. Read in a step of its own, only for the statuses that mail a customer.
+  // it themselves). Read in a step of its own, only for the status that needs it.
   const storeMailOk =
-    status === 'shipped' || status === 'confirmed'
+    status === 'shipped'
       ? await step.run('check-store-operational', () => storeOperational(storeId))
       : false;
   // Ruling PAID-MAIL-1: the payment-success mail says "payment received", so it goes out only when the money was taken,
