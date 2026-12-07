@@ -22,7 +22,7 @@ function spread(amount: number, weights: number[]): number[] {
   });
 }
 
-export interface DiscountLine {
+interface DiscountLine {
   orderItemId: string;
   productId: string;
   total: number;

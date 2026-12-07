@@ -15,6 +15,20 @@ import type { StoreDO } from '../src/cf/store-do/store-do';
 const e = env as unknown as { STORE_DO: DurableObjectNamespace<StoreDO> };
 type Answer = { ok: true; json: string } | { ok: false; code: string };
 type Row = Record<string, any>;
+type Figures = Record<'original' | 'outside' | 'storeCredit', { outside: number; wallet: number }>;
+/** the answer fields this test reads, over every operation it calls */
+interface OpAnswer extends Figures {
+  orderId: string;
+  returnId: string;
+  figures: Figures;
+  isGatewayRefund: boolean;
+  isFullReturn: boolean;
+  skipProvider: boolean;
+  partial: { gatewayShare: number; allLinesNowReturned: boolean } | null;
+  claimId: string;
+  amount: number;
+  refundAmount: number;
+}
 
 const PRODUCTS = [
   { id: 'p1', price: 2503, qty: 2 },
@@ -73,10 +87,10 @@ async function run(
   const d = DISCOUNTS[discount];
   const store = `rm-${crypto.randomUUID()}`;
   const stub = e.STORE_DO.get(e.STORE_DO.idFromName(store));
-  const op = async (name: string, args: object): Promise<any> => {
+  const op = async (name: string, args: object): Promise<OpAnswer> => {
     const a = (await stub.moneyOp(store, name, encodeRpc(args))) as Answer;
     if (!a.ok) throw new Error(`${name} refused ${a.code}`);
-    return decodeRpc<any>(a.json);
+    return decodeRpc<OpAnswer>(a.json);
   };
   const q = (sql: string, ...p: unknown[]) =>
     runInDurableObject(stub, (_i, s) => s.storage.sql.exec(sql, ...p).toArray() as Row[]);
@@ -383,6 +397,7 @@ async function run(
 }
 
 /** One discount per test file: every case has its own store, and one worker cannot hold the whole matrix. */
+// pq-allow(unused-export): test module, imported by the six return-money-*.test.ts files
 export const returnMoneyMatrix = (discount: keyof typeof DISCOUNTS) =>
   describe(`discount: ${discount}`, () => {
     for (const payment of Object.keys(PAYMENTS) as Array<keyof typeof PAYMENTS>)

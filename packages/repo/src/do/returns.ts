@@ -1212,7 +1212,7 @@ function planReturn(
 }
 
 /** Where the money of one refund goes: `outside` = card, cash, bank or credit the merchant keeps; `wallet` = the customer wallet. */
-export interface RefundFigure {
+interface RefundFigure {
   outside: number;
   wallet: number;
 }
