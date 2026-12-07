@@ -25,7 +25,7 @@ export class ToolForbidden extends Error {
 
 /**
  * A refusal a tool marks as SAFE to show the merchant verbatim: its own stable code and a fixed plain sentence (never provider text, never a
- * stack). The engine otherwise hides every tool error behind a bare `failed`; an UNDO that a tool refuses on purpose passes only this through.
+ * stack). The engine otherwise hides every tool error behind a bare `failed`; a refusal a tool raises on purpose passes only this through.
  */
 export class ToolRefusal extends Error {
   constructor(

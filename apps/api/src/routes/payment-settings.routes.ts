@@ -715,15 +715,14 @@ router.post(
           forcePaymentOff(storeId, provider)
         );
       } else if (enabled === true) {
-        // Read as already ON: this can never SET the switch. The write only proceeds while the row is still on at write time;
-        // an admin deactivation in between is answered plainly instead of being turned back on.
+        // Read as already ON: this never sets the switch. The write only proceeds while the row is still on; otherwise 409.
         const touched = await (
           await storeWriter(storeId)
         ).paymentConfig.updateMany({
           where: { id: existing.id, storeId, isEnabled: true },
           data: { updatedBy: userId },
         });
-        if (touched.count !== 1) throw providerTurnedOff(provider);
+        if (touched.count < 1) throw providerTurnedOff(provider);
         config = existing;
       } else {
         config = await writeEnabled();

@@ -292,7 +292,7 @@ describe('assistant route: apply and undo (B7)', () => {
     expect((await undo()).status).toBe(404);
   });
 
-  describe('an undo the tool refuses', () => {
+  describe('a refusal the tool raises', () => {
     const SENTENCE =
       'تشغيلها من شاشة شركات الشحن. / Turn it on from the shipping-companies screen.';
     const refusing = (thrown: () => Error) =>

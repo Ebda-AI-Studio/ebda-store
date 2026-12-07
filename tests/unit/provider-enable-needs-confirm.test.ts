@@ -229,7 +229,7 @@ describe('legacy enable routes need the confirm step', () => {
       expect(ledger).not.toHaveBeenCalled();
     });
   });
-  describe('an admin deactivation between the read and the write is never overwritten by an ordinary save', () => {
+  describe('an ordinary save never sets the switch of a provider that was read as on', () => {
     // the route read the row as ON; by write time the admin has turned it off (the row the write meets is OFF)
     beforeEach(() => {
       currentUser.role = 'store_admin';
