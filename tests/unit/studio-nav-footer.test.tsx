@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { formatLegalDate } from '../../packages/shared/src/legal';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -40,7 +40,7 @@ import {
   studioJsonLd,
   whatsappJsonLd,
 } from '../../apps/marketing/src/lib/seo';
-import { StudioHomePage } from '../../apps/marketing/src/components/StudioHome';
+import { Home } from '../../apps/marketing/src/components/Home';
 import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 import {
   COMPARE_SLUGS,
@@ -330,7 +330,6 @@ describe('Log in is product-specific on a product page (MKT-WA-CHROME-1)', () =>
 describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
   it('studio | store | chat, the Store family is an explicit list and the default is studio', () => {
     for (const p of [
-      '',
       'about',
       'contact',
       'credits',
@@ -345,8 +344,9 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
       'some-new-page',
     ])
       expect(productOfPage(p), p).toBe('studio');
+    // the home IS the Ebda Store page (Ruling HOME-IS-STORE-1), so the empty slug is a Store page
     for (const p of [
-      'store',
+      '',
       'features',
       'compare/zid',
       'compare/shopify',
@@ -372,7 +372,7 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
         ['about', false],
         ['contact', false],
         ['privacy', false],
-        ['store', true],
+        ['', true],
         ['features', true],
         ['compare/zid', true],
         ['whatsapp', true],
@@ -465,23 +465,23 @@ describe('redirects (audit section 4)', () => {
     ['/studio', '/', '301'],
     ['/en/studio', '/en/', '301'],
     ['/security.txt', '/.well-known/security.txt', '301'],
-    ['/pricing', '/store/#pricing', '301'],
-    ['/en/compare', '/en/store/#pricing', '301'],
+    ['/pricing', '/#pricing', '301'],
+    ['/en/compare', '/en/#pricing', '301'],
+    ['/store', '/', '301'],
+    ['/en/store/', '/en/', '301'],
   ])('%s -> %s (%s), in one hop', (src, dest, code) => {
     expect(rule(src)).toEqual([src, dest, code]);
     expect(from.has(dest.split('#')[0]), 'the destination is never itself a redirect source').toBe(
       false
     );
   });
-  it('the studio home is never redirected to /store, and /signup stays', () => {
+  it('the home (the Store page) is never redirected, and /signup stays', () => {
     expect(rule('/')).toBeUndefined();
     expect(rule('/en/')).toBeUndefined();
     expect(rule('/signup')).toEqual(['/signup', 'https://store.ebda.app/signup', '302']);
   });
-  it('hash-forward lands on the canonical /store/ in one hop', () => {
-    expect(read('apps/marketing/public/hash-forward.js')).toContain(
-      "'/store/' + location.search + h"
-    );
+  it('hash-forward is gone: /#pricing, /#looks and the others are sections of the home itself', () => {
+    expect(existsSync(path.join(ROOT, 'apps/marketing/public/hash-forward.js'))).toBe(false);
   });
 });
 
@@ -561,7 +561,7 @@ describe('services (BRAND.services): studio home and About render all three, sep
   });
   for (const lang of ['ar', 'en'] as const) {
     it(`${lang}: About shows every service from BRAND; the home shows none and links once to the company site (DOMAIN-SPLIT-CLEAN-1)`, () => {
-      const home = renderToStaticMarkup(<StudioHomePage locale={lang} />);
+      const home = renderToStaticMarkup(<Home locale={lang} />);
       const about = renderToStaticMarkup(<AboutPage locale={lang} />);
       expect((about.match(/data-service="/g) ?? []).length).toBe(3);
       for (const s of serviceInfo(lang)) {
@@ -574,13 +574,9 @@ describe('services (BRAND.services): studio home and About render all three, sep
       const main = home.slice(home.indexOf('<main'), home.indexOf('</main>'));
       expect(main).not.toContain('data-service="');
       for (const s of serviceInfo(lang)) expect(main, `home ${s.id}`).not.toContain(s.benefit);
-      const company =
-        lang === 'ar' ? 'href="https://ebdaaistudio.com/"' : 'href="https://ebdaaistudio.com/en/"';
-      expect((main.match(/href="https:\/\/ebdaaistudio\.com/g) ?? []).length).toBe(1);
-      expect(main).toContain(company);
-      // Store first: the Store's own section ids come before Ebda Chat's
-      expect(home.indexOf('id="how"')).toBeLessThan(home.indexOf('id="chat"'));
-      expect(home.indexOf('id="plans"')).toBeLessThan(home.indexOf('id="chat"'));
+      // the company site is reached from the footer and the menu only (HOME-IS-STORE-1)
+      expect((main.match(/href="https:\/\/ebdaaistudio\.com/g) ?? []).length).toBe(0);
+      expect(home).toMatch(/href="https:\/\/ebdaaistudio\.com/);
       // the CTA to /contact on About
       expect(about).toContain(lang === 'ar' ? 'كلّمنا عن مشروعك' : 'Tell us about your project');
       expect(about).toMatch(lang === 'ar' ? /href="\/contact"/ : /href="\/en\/contact"/);

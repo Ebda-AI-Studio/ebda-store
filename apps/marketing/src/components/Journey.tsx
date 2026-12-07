@@ -34,19 +34,10 @@ type JourneyIcon = keyof typeof JOURNEY_ICONS;
 export type JourneyStep = { icon: JourneyIcon; text: string; state: string };
 
 // pq-allow(unused-export): consumed by the home and vertical heroes in the stacked MKT-1130 PRs (#1159, #1160)
-export function Journey({
-  steps,
-  label,
-  plain = false,
-}: {
-  steps: readonly JourneyStep[];
-  label: string;
-  /** The boxless timeline of DESIGN-V22-1 (text + status dot on a gold line, no card borders): compact on a phone. Styles: studio-clarity.css. */
-  plain?: boolean;
-}) {
+export function Journey({ steps, label }: { steps: readonly JourneyStep[]; label: string }) {
   if (steps.length < 4 || steps.length > 5) throw new Error('journey takes 4-5 steps');
   return (
-    <ol className={plain ? 'jr jr-plain' : 'jr'} aria-label={label}>
+    <ol className="jr" aria-label={label}>
       {steps.map((s, i) => (
         <li key={s.text} style={{ '--i': i } as CSSProperties}>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

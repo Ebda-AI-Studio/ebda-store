@@ -64,22 +64,22 @@ describe('marketing nav', () => {
       'Pricing',
       'FAQ',
     ]);
-    // anchors are written /store/#id (the canonical trailing slash, so a click costs no redirect hop; audit P1-10). next/link
+    // anchors are written /en/#id: the home IS the Store page (Ruling HOME-IS-STORE-1), so a click costs no redirect hop. next/link
     // drops the slash outside a Next build (trailingSlash is a build flag), so compare without it and pin the data separately.
     const bare = (h: string) => h.replace(/\/(#|$)/, '$1');
     expect(links.map(m => bare(m[1]))).toEqual([
-      '/en/store#story',
-      '/en/store#looks',
+      '/en#story',
+      '/en#looks',
       '/en/features',
-      '/en/store#pricing',
-      '/en/store#faq',
+      '/en#pricing',
+      '/en#faq',
     ]);
     expect(productBar('store', 'en').links.map(l => l.path)).toEqual([
-      '/en/store/#story',
-      '/en/store/#looks',
+      '/en/#story',
+      '/en/#looks',
       '/en/features/',
-      '/en/store/#pricing',
-      '/en/store/#faq',
+      '/en/#pricing',
+      '/en/#faq',
     ]);
     // every anchor target exists on the page, in the same order as the sections
     const at = (id: string) => en.indexOf(`<section id="${id}"`);
@@ -128,10 +128,8 @@ describe('marketing nav', () => {
     expect(ar).toContain('>افتح متجرك<');
   });
   it('has a language toggle between / and /en', () => {
-    expect(ar).toMatch(
-      /href="\/en\/store\/?"[^>]*hrefLang="en"|hrefLang="en"[^>]*href="\/en\/store\/?"/i
-    );
-    expect(en).toMatch(/href="\/store"[^>]*hrefLang="ar"|hrefLang="ar"[^>]*href="\/store"/i);
+    expect(ar).toMatch(/href="\/en\/?"[^>]*hrefLang="en"|hrefLang="en"[^>]*href="\/en\/?"/i);
+    expect(en).toMatch(/href="\/"[^>]*hrefLang="ar"|hrefLang="ar"[^>]*href="\/"/i);
   });
 });
 
@@ -480,7 +478,7 @@ describe('marketing honesty', () => {
           : 'شركة مصرية للذكاء الاصطناعي والبرمجيات'
       );
       expect(html).toMatch(l === 'en' ? /One account opens both/ : /حساب واحد يفتح الاتنين/);
-      expect(html).toContain(l === 'en' ? 'href="/en/store' : 'href="/store');
+      expect(html).not.toMatch(/href="(\/en)?\/store/);
       expect(html).toContain(l === 'en' ? 'href="/en/whatsapp' : 'href="/whatsapp');
       // the legal entity is one small line linking to the legal notice, not in the hero
       expect(html).toContain(l === 'en' ? BRAND.company.legalNameEn : BRAND.company.legalNameAr);
@@ -505,9 +503,10 @@ describe('marketing honesty', () => {
 
 describe('marketing SEO and trust surface', () => {
   it('emits hreflang alternates + canonical per locale', () => {
-    const a = pageMetadata('ar', 'store').alternates!;
-    expect(a.languages).toEqual({ ar: '/store', en: '/en/store', 'x-default': '/store' });
-    expect(a.canonical).toBe('/store');
+    const a = pageMetadata('ar', '').alternates!;
+    expect(a.languages).toEqual({ ar: '/', en: '/en', 'x-default': '/' });
+    expect(a.canonical).toBe('/');
+    expect(pageMetadata('en', '').alternates!.canonical).toBe('/en');
     const h = pageMetadata('ar', '', 'x', 'y', 'studio').alternates!;
     expect(h.languages).toEqual({ ar: '/', en: '/en', 'x-default': '/' });
     expect(h.canonical).toBe('/');

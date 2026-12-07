@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
-import { jsonLd } from '../lib/seo';
+import { homeJsonLd } from '../lib/seo';
 import {
   FIRST_MERCHANT,
   LOGIN_URL,
@@ -258,8 +258,8 @@ export function Home({ locale }: { locale: Locale }) {
       <a href="#main" className="skip">
         {c.skip}
       </a>
-      <JsonLd data={jsonLd(locale)} />
-      <Header locale={locale} page="store" />
+      <JsonLd data={homeJsonLd(locale)} />
+      <Header locale={locale} page="" />
       <main id="main">
         <section className="hero" aria-labelledby="hero-h">
           <div className="wrap hero-inner">
@@ -306,7 +306,7 @@ export function Home({ locale }: { locale: Locale }) {
         ))}
       </main>
       <StickyCta label={c.hero.cta} locale={locale} />
-      <Footer locale={locale} page="store" />
+      <Footer locale={locale} page="" />
     </>
   );
 }
