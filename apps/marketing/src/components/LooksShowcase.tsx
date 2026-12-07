@@ -211,10 +211,7 @@ export function LooksShowcase({
                     </span>
                     {it.name}
                   </h3>
-                  <p className="look-who">{it.who}</p>
-                  <p className="look-idea">
-                    <b>{copy.ideaLabel}:</b> {it.idea}
-                  </p>
+                  <p className="look-idea">{it.idea}</p>
                   {liveTpl && (
                     <p className="look-live">
                       <SiteLink
@@ -244,7 +241,6 @@ export function LooksShowcase({
           </div>
         )}
       </div>
-      {copy.bilingualNote && <p className="muted looks-note">{copy.bilingualNote}</p>}
     </div>
   );
 }

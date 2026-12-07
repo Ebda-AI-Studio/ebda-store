@@ -1,22 +1,6 @@
-/* Coming-soon rows on the studio home: loaded on every page. The Services dropdown's rows (.np-soon, .np-badge) live in
+/* Loaded on every page. The Services dropdown's rows (.np-soon, .np-badge) live in
    the generated nav-products block in globals.css (a copy here was dead weight, Ruling MKT-LEGAL-HTML-BUDGET-2). The line
    pages' styles live in services.css and load only on those routes. */
-/* coming-soon product rows on the studio home (published only) */
-.sh-badge {
-  display: inline-block;
-  margin-inline-start: 8px;
-  padding: 2px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  vertical-align: middle;
-  color: var(--accent-text);
-}
-.sh-soon {
-  opacity: 0.96;
-}
-
 /* the office block (BRAND.office): address, map link, how we meet. Used on About, Contact and the legal notice. */
 .office address {
   font-style: normal;

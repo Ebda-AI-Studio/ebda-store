@@ -31,7 +31,9 @@ describe('Ebda Chat page', () => {
       expect(html).toContain('href="https://wa.ebda.app"');
       expect(html).not.toContain('store.ebda.app');
       expect(html).not.toContain('accounts.ebda.app');
-      expect(html).not.toMatch(/href="(\/en)?\/#(story|looks|faq)"/);
+      // the Chat page's own product bar never carries the Store's section links (the shared footer may)
+      const bar = html.match(/<div class="product-bar">.*?<\/div><\/div>/s)?.[0] ?? '';
+      expect(bar).not.toMatch(/href="(\/en)?\/?#(story|looks|faq)"/);
       expect(html).not.toMatch(
         /ابدأ ستور — منتج|Ebda Store — a product|ابدأ ستور منتج من|Ebda Store is a product/
       );

@@ -758,12 +758,7 @@ export function studioHomeLink(lang: NavLang): NavLink {
 export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
   return [
     {
-      ...mlink(
-        lang,
-        'store',
-        lang === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn,
-        '/store/'
-      ),
+      ...mlink(lang, 'store', lang === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn, '/'),
       id: 'store',
       blurb: L(lang, 'متجرك أونلاين في دقايق', 'Your online store in minutes'),
     },
@@ -825,7 +820,7 @@ export function siteNavBar(lang: NavLang): NavLink[] {
   return [
     store,
     chat,
-    mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/store/#pricing'),
+    mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/#pricing'),
     { ...help, label: L(lang, 'المساعدة', 'Help') },
   ];
 }
@@ -896,7 +891,7 @@ export const siteNavLabels = (lang: NavLang) => ({
 
 /**
  * The product bar under the studio bar, only on a product page: the product chip (links to the product's page), its own
- * sections and its own CTA. Store anchors are written `/store/#id` (one hop, audit P1-10).
+ * sections and its own CTA. Store anchors are written `/#id` (the home is the Store page).
  */
 export function productBar(
   kind: Exclude<NavKind, 'studio'>,
@@ -904,18 +899,13 @@ export function productBar(
 ): { chip: NavLink; links: NavLink[]; cta: NavLink } {
   if (kind === 'store') {
     return {
-      chip: mlink(
-        lang,
-        'store',
-        lang === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn,
-        '/store/'
-      ),
+      chip: mlink(lang, 'store', lang === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn, '/'),
       links: [
-        mlink(lang, 'story', L(lang, 'إزاي بيشتغل', 'How it works'), '/store/#story'),
-        mlink(lang, 'looks', L(lang, 'القوالب', 'Templates'), '/store/#looks'),
+        mlink(lang, 'story', L(lang, 'إزاي بيشتغل', 'How it works'), '/#story'),
+        mlink(lang, 'looks', L(lang, 'القوالب', 'Templates'), '/#looks'),
         mlink(lang, 'features', L(lang, 'المميزات', 'Features'), '/features/'),
-        mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/store/#pricing'),
-        mlink(lang, 'faq', L(lang, 'أسئلة', 'FAQ'), '/store/#faq'),
+        mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/#pricing'),
+        mlink(lang, 'faq', L(lang, 'أسئلة', 'FAQ'), '/#faq'),
       ],
       cta: {
         id: 'cta',
@@ -1021,8 +1011,8 @@ export function siteFooter(lang: NavLang): {
         links: [
           storeProduct,
           m('store-features', L(lang, 'مميزات ابدأ ستور', 'Ebda Store features'), '/features/'),
-          m('store-pricing', L(lang, 'أسعار ابدأ ستور', 'Ebda Store pricing'), '/store/#pricing'),
-          m('store-templates', L(lang, 'قوالب ابدأ ستور', 'Ebda Store templates'), '/store/#looks'),
+          m('store-pricing', L(lang, 'أسعار ابدأ ستور', 'Ebda Store pricing'), '/#pricing'),
+          m('store-templates', L(lang, 'قوالب ابدأ ستور', 'Ebda Store templates'), '/#looks'),
           chatProduct,
           m('chat-pricing', L(lang, 'أسعار ابدأ شات', 'Ebda Chat pricing'), '/whatsapp/#pricing'),
         ],

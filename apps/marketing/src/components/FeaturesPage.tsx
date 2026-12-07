@@ -2,9 +2,9 @@ import { SiteLink } from './SiteLink';
 import { PageLink } from './PageLink';
 import { featuresFaq, FEATURES_PAGE, MORE, THEMES, THEME_COPY } from '../lib/capabilities';
 import { COPY } from '../lib/content';
-import { COMPARE } from '../lib/compare';
+import { COMPARE_HUB } from '../lib/compare';
 import { jsonLd } from '../lib/seo';
-import { COMPARE_PAGES, SIGNUP_URL, pagePath, type Locale } from '../lib/site';
+import { SIGNUP_URL, pagePath, type Locale } from '../lib/site';
 import { CapabilityGrid, withHost } from './Capabilities';
 import { Footer } from './Footer';
 import { Header } from './Header';
@@ -73,21 +73,9 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
         <section className="page-sec" aria-label={WHATSAPP_PAGE[locale].teaser.h}>
           <WhatsAppTeaser locale={locale} />
         </section>
-        <section className="page-sec" aria-labelledby="cmp-h">
-          <h2 id="cmp-h">{p.compareTitle}</h2>
-          <ul className="cmp-links">
-            {COMPARE_PAGES.map(page => {
-              const slug = page.split('/')[1] as keyof typeof COMPARE;
-              return (
-                <li key={page}>
-                  <PageLink href={pagePath(locale, page)}>
-                    {COMPARE[slug][locale].linkText}
-                  </PageLink>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        <p className="muted small page-quiet">
+          <PageLink href={pagePath(locale, 'compare')}>{COMPARE_HUB[locale].linkText}</PageLink>
+        </p>
       </main>
       <Footer locale={locale} />
     </>

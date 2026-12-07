@@ -9,13 +9,12 @@ import path from 'node:path';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { ContactPage } from '../../apps/marketing/src/components/ContactPage';
 import { WhatsAppPage } from '../../apps/marketing/src/components/WhatsAppPage';
-import { StudioHomePage } from '../../apps/marketing/src/components/StudioHome';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import { ComparePage } from '../../apps/marketing/src/components/ComparePage';
 import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 import { CreditsPage } from '../../apps/marketing/src/components/CreditsPage';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
-import { COMPARE_SLUGS, LOCALES, STORE_HOME, pagePath } from '../../apps/marketing/src/lib/site';
+import { COMPARE_SLUGS, LOCALES, pagePath } from '../../apps/marketing/src/lib/site';
 
 const APP = path.resolve(__dirname, '../../apps/marketing/src/app');
 const LEGAL = ['legal', 'privacy', 'terms', 'merchant-agreement', 'acceptable-use'] as const;
@@ -33,8 +32,7 @@ const LEGAL_ALL = [
 
 function pagesFor(l: 'ar' | 'en'): Record<string, string> {
   const out: Record<string, string> = {
-    '': renderToStaticMarkup(<StudioHomePage locale={l} />),
-    store: renderToStaticMarkup(<Home locale={l} />),
+    '': renderToStaticMarkup(<Home locale={l} />),
     features: renderToStaticMarkup(<FeaturesPage locale={l} />),
     whatsapp: renderToStaticMarkup(<WhatsAppPage locale={l} />),
     about: renderToStaticMarkup(<AboutPage locale={l} />),
@@ -60,11 +58,10 @@ describe('header nav and footer links', () => {
     // the pages that own the anchors a header or footer link may point at
     const anchorIds: Record<string, Set<string>> = {
       [pagePath(l, '').replace(/\/$/, '')]: ids(pages['']),
-      [STORE_HOME[l]]: ids(pages.store),
       [pagePath(l, 'whatsapp')]: ids(pages.whatsapp),
     };
     for (const [name, html] of Object.entries(pages)) {
-      it(`${l} ${name || 'studio home'}: the studio bar, product bar and footer links all resolve`, () => {
+      it(`${l} ${name || 'home (the Store page)'}: the studio bar, product bar and footer links all resolve`, () => {
         const nav = hrefs(html, /<ul class="nav-links">.*?<\/ul>(?=<details class="nav-menu">)/s);
         const menu = hrefs(html, /<details class="nav-menu">.*?<\/details>/s);
         const product = hrefs(html, /<div class="product-bar">.*?<\/div><\/div>/s);
@@ -103,24 +100,26 @@ describe('header nav and footer links', () => {
   }
 });
 
-describe('studio home (Ruling MKT-HOME-1)', () => {
+describe('the home is the Ebda Store page (Ruling HOME-IS-STORE-1)', () => {
   for (const l of LOCALES) {
-    const html = renderToStaticMarkup(<StudioHomePage locale={l} />);
-    it(`${l}: Ebda Store first with its own sign-up, then Ebda Chat with its app; no CRM/ERP; no Store sections in the nav`, () => {
-      const main = html.slice(html.indexOf('<main'));
-      const store = main.indexOf('href="https://store.ebda.app/signup"');
-      const chat = main.indexOf(`href="${pagePath(l, 'whatsapp')}"`);
-      expect(store).toBeGreaterThan(-1);
-      expect(chat).toBeGreaterThan(store);
-      expect(html).toContain('href="https://store.ebda.app/signup"');
-      expect(html).toContain(`href="${STORE_HOME[l]}"`);
-      expect(html).toContain(`href="${pagePath(l, 'whatsapp')}"`);
-      // CRM and ERP are the only products ever shown as coming soon, always by their full names (Ruling COMING-SOON-CRM-ERP-ONLY-1)
+    const html = renderToStaticMarkup(<Home locale={l} />);
+    it(`${l}: the Store sign-up in the hero, Ebda Chat only through the menu and footer, CRM/ERP only as coming soon`, () => {
+      const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+      expect(main).toContain('href="https://store.ebda.app/signup"');
+      // Chat has its own page: no link, section or teaser for it inside the page body
+      expect(main).not.toContain(`href="${pagePath(l, 'whatsapp')}"`);
+      expect(main).not.toMatch(/id="chat"|wa-teaser|chat-line/);
+      // but it stays one click away in the header menu and the footer
+      const header = html.slice(0, html.indexOf('<main'));
+      const footer = html.slice(html.indexOf('</main>'));
+      expect(header).toContain(`href="${pagePath(l, 'whatsapp')}"`);
+      expect(footer).toContain(`href="${pagePath(l, 'whatsapp')}"`);
       expect(html).toContain('data-coming-soon="crm"');
       expect(html).toContain('data-coming-soon="erp"');
+      expect(main).not.toContain('data-coming-soon');
       expect(html).not.toMatch(/(?<!(?:Ebda |ابدأ ))(?:CRM|ERP)/);
-      expect(html).not.toMatch(/href="(\/en)?\/?#(story|looks|pricing|faq)"/);
-      expect(html).toContain('/hash-forward.js');
+      // /#pricing and friends are real sections of this page now, so nothing forwards them
+      expect(html).not.toContain('/hash-forward.js');
     });
   }
 });
