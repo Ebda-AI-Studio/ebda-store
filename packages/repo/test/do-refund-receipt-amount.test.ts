@@ -194,6 +194,39 @@ describe('refund receipt = the refunded amount, never the whole order', () => {
   });
 });
 
+describe('cost reversal at the final settle leaves a line the merchant did not restock expensed', () => {
+  it('first line returned with do-not-restock, second line later: only the second line cost goes back to inventory', () => {
+    const f = fx();
+    const net = (code: string) =>
+      f.q(
+        `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS n FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE a.code = ?`,
+        code
+      )[0].n as number;
+    const r1 = f.op('returnCreate', {
+      orderId: 'o1',
+      customerId: 'cust',
+      type: 'return',
+      reason: 'damaged',
+      byMerchant: true,
+      items: [
+        { orderItemId: 'i1', productId: 'p1', quantity: 1, productName: 'i1', restock: false },
+      ],
+    }).returnId as string;
+    for (const s of ['approved', 'received'])
+      f.op('returnStatus', { returnId: r1, status: s, userId: 'u1' });
+    f.op('returnClaim', { returnId: r1, refundMethod: 'cash' });
+    f.op('returnFinish', { returnId: r1, refundMethod: 'cash', userId: 'u1' });
+    f.doReturn(['i2'], 'cash');
+    f.op('journalRefund', { orderId: 'o1' });
+    f.op('journalRefund', { orderId: 'o1' });
+    // cost 1000 + 1000 booked; the second line (1000) is back on the shelf, the first (1000) stays written off
+    expect(net('5000')).toBe(1000);
+    expect(net('1200')).toBe(-1000);
+    const t = f.q('SELECT SUM(debit) d, SUM(credit) c FROM journal_lines')[0];
+    expect(t.d).toBe(t.c);
+  });
+});
+
 describe('store credit paid in the "keeps shipping" path is a liability, not cash', () => {
   for (const [mode, extra, code] of [
     ['wallet', { walletFeature: true }, '2150'],

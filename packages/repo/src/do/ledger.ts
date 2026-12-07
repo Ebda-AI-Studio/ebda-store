@@ -898,6 +898,35 @@ function postExactRefundJournal(
         l.account_id as string,
         (net.get(l.account_id as string) ?? 0) + Number(l.debit) - Number(l.credit)
       );
+    // Units the merchant chose NOT to restock never came back into inventory: their COGS stays expensed (the partial path
+    // posts no reversal for them), so the settle must not put their cost back into inventory value either.
+    const writtenOff = Number(
+      db.all(
+        `SELECT COALESCE(SUM(COALESCE(oi.cost_price, 0) * ri.quantity), 0) AS s
+           FROM return_items ri JOIN returns r ON r.id = ri.return_id JOIN order_items oi ON oi.id = ri.order_item_id
+          WHERE r.store_id = ?1 AND r.order_id = ?2 AND r.status = 'completed' AND r.type IN ('return', 'refund')
+            AND ri.condition = 'no_restock'`,
+        [storeId, orderId]
+      )[0]?.s ?? 0
+    );
+    if (writtenOff > 0) {
+      const code = (c: string) =>
+        db.all(`SELECT id FROM accounts WHERE store_id = ?1 AND code = ?2`, [storeId, c])[0]?.id as
+          | string
+          | undefined;
+      const cogsId = code('5000');
+      const invId = code('1200');
+      if (cogsId && invId) {
+        // clamp: never take more off than is still booked (record-and-clamp, never abort)
+        const w = Math.min(
+          writtenOff,
+          Math.max(0, net.get(cogsId) ?? 0),
+          Math.max(0, -(net.get(invId) ?? 0))
+        );
+        net.set(cogsId, (net.get(cogsId) ?? 0) - w);
+        net.set(invId, (net.get(invId) ?? 0) + w);
+      }
+    }
     const lines: JournalLine[] = [];
     for (const [accountId, n] of net)
       if (n !== 0)
