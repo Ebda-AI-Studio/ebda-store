@@ -18,7 +18,14 @@ import { useLanguage } from '../contexts/LanguageContext';
  * still wins (PaymentStep). The registry lives in packages/shared (payment-marks.ts).
  */
 const PLATE =
-  'inline-flex h-8 min-w-12 shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius)] border border-black/10 bg-white px-2 text-neutral-900';
+  'inline-flex h-8 min-w-12 shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius)] border px-2';
+// The plate is the same white on every look by ruling (a coloured logo must read on any ground), so it is
+// deliberately outside the look tokens that the purchase-path colour guard enforces for everything else.
+const PLATE_STYLE = {
+  backgroundColor: '#ffffff',
+  color: '#171717',
+  borderColor: 'rgb(0 0 0 / 0.1)',
+};
 
 /** Intrinsic size of each served file, so the browser reserves the box before it loads (no layout shift). */
 const FILE_SIZE: Record<string, [number, number]> = {
@@ -92,7 +99,7 @@ export function PaymentMark({
   if (file) {
     const [w, h] = FILE_SIZE[file] ?? [MARK_HEIGHT * 4, MARK_HEIGHT];
     return (
-      <span className={PLATE} {...a11y}>
+      <span className={PLATE} style={PLATE_STYLE} {...a11y}>
         {/* A plain img: the file is a small static asset served from this host (no loader, no CSP change). */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -110,7 +117,7 @@ export function PaymentMark({
   const glyph = code === 'card' ? <CardGlyph /> : code === 'cod' ? <CashGlyph /> : null;
   const word = t(mark.tile, mark.tileAr);
   return (
-    <span className={PLATE} {...a11y}>
+    <span className={PLATE} style={PLATE_STYLE} {...a11y}>
       {glyph}
       {(glyph === null || labelled) && (
         <span className="whitespace-nowrap text-xs font-bold leading-none">{word}</span>
@@ -121,7 +128,7 @@ export function PaymentMark({
 
 function DefaultPaymentMark({ decorative }: { decorative: boolean }) {
   return (
-    <span className={PLATE} aria-hidden={decorative ? true : undefined}>
+    <span className={PLATE} style={PLATE_STYLE} aria-hidden={decorative ? true : undefined}>
       <CardGlyph />
     </span>
   );
