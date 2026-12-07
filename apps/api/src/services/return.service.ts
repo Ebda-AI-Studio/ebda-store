@@ -264,6 +264,29 @@ export async function withCustomer<T extends { customerId: string }>(
 }
 
 /**
+ * Each return with the money it gave or will give back: `outside` (card, cash, bank, credit the shop keeps) and `wallet` (the
+ * customer wallet). Every screen, message and assistant answer shows this, not `refundAmount`, which is the bookkeeping column.
+ * `null` = not known (a failed read never hides the list, nor fails a refund that is already recorded).
+ */
+async function withRefundMoney<T extends { id: string }>(
+  storeId: string,
+  rows: T[]
+): Promise<Array<T & { refund: { outside: number; wallet: number } | null }>> {
+  let byId: Record<string, { outside: number; wallet: number }> = {};
+  try {
+    const money = await storeMoney(storeId);
+    if (money && rows.length > 0)
+      byId = (await money.analyticsReturnMoney({ returnIds: rows.map(r => r.id) })).returns;
+  } catch (err) {
+    logger.error({ err, storeId }, '[ReturnService] the money of the returns could not be read');
+  }
+  return rows.map(r => {
+    const m = byId[r.id];
+    return { ...r, refund: m ? { outside: m.outside, wallet: m.wallet } : null };
+  });
+}
+
+/**
  * Constant-time compare of a guest's second factor: both sides are hashed first so the buffers are equal length
  * and the time does not depend on where they differ. An empty factor never matches (nothing on the order to prove).
  */
@@ -563,7 +586,7 @@ export class ReturnService {
       : listed;
 
     return {
-      returns: returns as typeof listed,
+      returns: await withRefundMoney(storeId, returns as typeof listed),
       meta: {
         page,
         limit,
@@ -629,9 +652,9 @@ export class ReturnService {
         lastName: true,
         phone: true,
       });
-      return withUser as typeof found;
+      return (await withRefundMoney(storeId, [withUser as typeof found]))[0];
     }
-    const returnRequest = found;
+    const returnRequest = { ...found, refund: null };
 
     return returnRequest;
   }
@@ -1829,7 +1852,8 @@ export class ReturnService {
       ).return.findFirst({
         where: { id: returnId, storeId },
       });
-      return { ...row!, tierCarryWaived: done.tierCarryWaived };
+      const [shown] = await withRefundMoney(storeId, [row!]);
+      return { ...shown, tierCarryWaived: done.tierCarryWaived };
     } catch (err) {
       if (providerRefundExecuted) {
         logger.error(
@@ -2654,7 +2678,7 @@ export class ReturnService {
     ]);
 
     return {
-      returns,
+      returns: await withRefundMoney(storeId, returns),
       meta: {
         page,
         limit,

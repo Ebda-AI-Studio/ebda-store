@@ -1848,6 +1848,7 @@
         "estimateSplit": "{wallet} {currency} هيرجعوا لمحفظة العميل، و{outside} {currency} هيرجعوا بالطريقة اللي اخترتها.",
         "toastSuccessTitle": "الاسترداد تم",
         "toastSuccessBody": "اترد مبلغ {amount} {currency}.",
+        "toastSuccessSplit": "اترد مبلغ {amount} {currency}: منهم {wallet} {currency} لمحفظة العميل، و{outside} {currency} بالطريقة اللي اخترتها.",
         "refunding": "بنسترد…",
         "confirm": "استرد دلوقتي",
         "errors": {
@@ -4785,7 +4786,10 @@
         "completeRefund": "الإكمال ومعالجة الاسترداد",
         "close": "إغلاق"
       },
-      "creditedToWallet": "أُضيف إلى رصيد محفظة العميل"
+      "creditedToWallet": "أُضيف إلى رصيد محفظة العميل",
+      "refundExpected": "مبلغ الاسترداد المتوقع",
+      "refundExpectedNote": "ده المبلغ لو رجّعت الفلوس من غير الكارت. في خطوة الاسترداد هتلاقي المبلغ لكل طريقة.",
+      "refundSplit": "{wallet} لمحفظة العميل، و{outside} برّه المحفظة"
     },
     "messages": {
       "approveSuccessTitle": "تم اعتماد الإرجاع",

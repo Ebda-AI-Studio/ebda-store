@@ -2121,6 +2121,7 @@ router.post(
           returnNumber: ret.returnNumber,
           refundMethod: data.refundMethod,
           refundAmount: ret.refundAmount,
+          refund: ret.refund ?? null,
           items: data.items,
           reason: data.reason,
         },

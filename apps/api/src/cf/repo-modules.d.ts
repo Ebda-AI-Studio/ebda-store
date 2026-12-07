@@ -58,6 +58,11 @@ declare module '@ebda-src/repo' {
     outside: RefundFigure | null;
     storeCredit: RefundFigure | null;
   }
+  export interface ReturnMoney extends RefundFigure {
+    completed: boolean;
+    method: string | null;
+    everyLine: boolean;
+  }
   export interface OrderRefundQuote {
     orderId: string;
     orderNumber: string;

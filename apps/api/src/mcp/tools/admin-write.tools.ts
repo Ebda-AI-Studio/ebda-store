@@ -6,7 +6,8 @@ import { ProductService } from '../../services/product.service';
 import { InventoryService } from '../../services/inventory.service';
 import { CouponService } from '../../services/coupon.service';
 import { ReturnService, REFUND_METHODS } from '../../services/return.service';
-import { isGatewayRefundMethod } from '../../lib/refund-methods';
+import { isGatewayRefundMethod, refundOfMethod } from '../../lib/refund-methods';
+import { minorToDecimalString } from '@ebda/shared';
 import { createProductSchemaChecked, updateProductSchema } from '../../routes/product.routes';
 import { createCouponSchema, updateCouponSchema } from '../../routes/coupon.routes';
 import { adjustInventorySchema, setInventorySchema } from '../../routes/inventory.routes';
@@ -413,10 +414,17 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
       const preview: any = await ctx.inStore(() =>
         ReturnService.refundPreview(ctx.store.id, a.returnId)
       );
+      const back = refundOfMethod(preview, a.refundMethod);
+      const egp = (minor: number) => `${minorToDecimalString(minor)} EGP`;
       return (
         `Complete return ${a.returnId} and refund via "${a.refundMethod}". ` +
-        `Gateway refund available: ${preview?.gateway?.available ?? 'unknown'}, ` +
-        `gateway amount: ${preview?.gateway?.amount ?? 'n/a'}. This may move real money and cannot be undone.`
+        (back
+          ? `The customer gets ${egp(back.outside + back.wallet)} back` +
+            (back.wallet > 0
+              ? `: ${egp(back.wallet)} to the customer's wallet and ${egp(back.outside)} outside it. `
+              : '. ')
+          : 'The original payment method cannot be refunded for this return. ') +
+        'This may move real money and cannot be undone.'
       );
     },
     run: async (a, ctx) => {

@@ -112,7 +112,7 @@ export function PartialRefundButton({
     setBusy(true);
     setFailure(null);
     try {
-      const { data, error } = await apiRequest<{ refundAmount: number }>(
+      const { data, error } = await apiRequest<{ refundAmount: number; walletAmount?: number }>(
         `/api/v1/stores/${storeId}/orders/${orderId}/partial-refund`,
         {
           method: 'POST',
@@ -124,9 +124,15 @@ export function PartialRefundButton({
         setFailure(error && KNOWN_ERRORS.has(error.code) ? error.code : 'UNKNOWN');
         return;
       }
+      const wallet = data.walletAmount ?? 0;
       toast.success(
         t('toastSuccessTitle'),
-        t('toastSuccessBody', { amount: minorToDecimalString(data.refundAmount), currency })
+        t(wallet > 0 && wallet < data.refundAmount ? 'toastSuccessSplit' : 'toastSuccessBody', {
+          amount: minorToDecimalString(data.refundAmount),
+          wallet: minorToDecimalString(wallet),
+          outside: minorToDecimalString(data.refundAmount - wallet),
+          currency,
+        })
       );
       onRefunded?.();
       setOpen(false);

@@ -1223,65 +1223,170 @@ export interface RefundFigures {
   storeCredit: RefundFigure | null;
 }
 
-/** The figures every screen shows before a refund: read from the plan the completion itself runs, so they cannot differ. */
-function refundFigures(
+type FigureOptions = { overrides: Overrides; walletFeature: boolean; asked?: Row[] };
+
+/** What completing a return with `method` pays back: read from the plan the completion itself runs, so it cannot differ. */
+function refundFigure(
   db: SyncSql,
   storeId: string,
   ret: Row,
-  o: { overrides: Overrides; walletFeature: boolean; asked?: Row[] }
-): RefundFigures {
-  const figure = (method: string): RefundFigure | null => {
-    let plan: ReturnPlan;
-    try {
-      plan = planReturn(db, storeId, ret, method, o.overrides, o.walletFeature, o.asked);
-    } catch (e) {
-      if (e instanceof MoneyError) return null;
-      throw e;
-    }
-    if (plan.partial && plan.isGatewayRefund)
-      return { outside: plan.partial.gatewayShare, wallet: plan.partial.walletShare };
-    // every line through the provider, or as credit in the wallet: the whole order goes back, so the wallet also gets what it paid
-    const giveBack = (afterPaying: number): number =>
-      plan.isFullReturn && plan.isInventoryRestoring && plan.orderId
-        ? Math.max(
-            0,
-            Math.min(
-              walletSpendLeft(db, storeId, plan.orderId),
-              refundableBalance(db, storeId, plan.orderId).refundable - afterPaying
-            )
+  o: FigureOptions,
+  method: string
+): RefundFigure | null {
+  let plan: ReturnPlan;
+  try {
+    plan = planReturn(db, storeId, ret, method, o.overrides, o.walletFeature, o.asked);
+  } catch (e) {
+    if (e instanceof MoneyError) return null;
+    throw e;
+  }
+  if (plan.partial && plan.isGatewayRefund)
+    return { outside: plan.partial.gatewayShare, wallet: plan.partial.walletShare };
+  // every line through the provider, or as credit in the wallet: the whole order goes back, so the wallet also gets what it paid
+  const giveBack = (afterPaying: number): number =>
+    plan.isFullReturn && plan.isInventoryRestoring && plan.orderId
+      ? Math.max(
+          0,
+          Math.min(
+            walletSpendLeft(db, storeId, plan.orderId),
+            refundableBalance(db, storeId, plan.orderId).refundable - afterPaying
           )
-        : 0;
-    if (plan.isGatewayRefund) {
-      if (!plan.orderId) return null;
-      const onCard = num(
-        db.all(
-          `SELECT p.amount - COALESCE(p.refunded_amount, 0) AS n FROM payments p JOIN orders o ON o.id = p.order_id
-            WHERE o.store_id = ?1 AND p.order_id = ?2 AND p.status IN ('completed', 'partially_refunded') AND p.transaction_id IS NOT NULL
-            ORDER BY p.created_at DESC LIMIT 1`,
-          [storeId, plan.orderId]
-        )[0]?.n
-      );
-      const outside = Math.max(
-        0,
-        Math.min(onCard, refundableBalance(db, storeId, plan.orderId).refundable)
-      );
-      return { outside, wallet: giveBack(outside) };
-    }
-    if (plan.walletCreditAmount !== null)
-      return {
-        outside: 0,
-        wallet: plan.walletCreditAmount + giveBack(plan.walletCreditAmount),
-      };
+        )
+      : 0;
+  if (plan.isGatewayRefund) {
+    if (!plan.orderId) return null;
+    const onCard = num(
+      db.all(
+        `SELECT p.amount - COALESCE(p.refunded_amount, 0) AS n FROM payments p JOIN orders o ON o.id = p.order_id
+          WHERE o.store_id = ?1 AND p.order_id = ?2 AND p.status IN ('completed', 'partially_refunded') AND p.transaction_id IS NOT NULL
+          ORDER BY p.created_at DESC LIMIT 1`,
+        [storeId, plan.orderId]
+      )[0]?.n
+    );
+    const outside = Math.max(
+      0,
+      Math.min(onCard, refundableBalance(db, storeId, plan.orderId).refundable)
+    );
+    return { outside, wallet: giveBack(outside) };
+  }
+  if (plan.walletCreditAmount !== null)
     return {
-      outside: plan.allocatedAmount ?? num(ret.refund_amount),
-      wallet: plan.walletBack ?? 0,
+      outside: 0,
+      wallet: plan.walletCreditAmount + giveBack(plan.walletCreditAmount),
     };
-  };
   return {
-    original: figure('original'),
-    outside: figure('manual'),
-    storeCredit: figure('store_credit'),
+    outside: plan.allocatedAmount ?? num(ret.refund_amount),
+    wallet: plan.walletBack ?? 0,
   };
+}
+
+/** The figures the refund dialogs show, one per way of paying back. */
+function refundFigures(db: SyncSql, storeId: string, ret: Row, o: FigureOptions): RefundFigures {
+  return {
+    original: refundFigure(db, storeId, ret, o, 'original'),
+    outside: refundFigure(db, storeId, ret, o, 'manual'),
+    storeCredit: refundFigure(db, storeId, ret, o, 'store_credit'),
+  };
+}
+
+/** One return as every screen and message shows it: `outside` + `wallet` is what the customer gets back in all. */
+export interface ReturnMoney extends RefundFigure {
+  completed: boolean;
+  method: string | null;
+  /** this one return took back every unit of the order */
+  everyLine: boolean;
+}
+
+/**
+ * Read-only: the money of these returns, or of all the completed returns of one order. Completed: what was recorded, never
+ * calculated again. Still open: what it pays back outside the card (no method is chosen yet), from the plan the completion runs.
+ * Rejected or cancelled: nothing. `refund_amount` alone is not this figure: it holds the wallet part of a partial card refund, but
+ * not the checkout wallet spend that a return of every line gives back.
+ */
+export function returnMoney(
+  db: SyncSql,
+  a: { storeId: string; returnIds?: string[]; orderId?: string }
+): { returns: Record<string, ReturnMoney>; orderWalletBack: number } {
+  const ids =
+    a.returnIds ??
+    db
+      .all(
+        `SELECT id FROM returns WHERE store_id = ?1 AND order_id = ?2 AND status = 'completed'`,
+        [a.storeId, sid(a.orderId, 'orderId')]
+      )
+      .map(r => r.id as string);
+  const returns: Record<string, ReturnMoney> = {};
+  for (const returnId of ids) {
+    const ret = db.all('SELECT * FROM returns WHERE id = ?1 AND store_id = ?2', [
+      sid(returnId, 'returnId'),
+      a.storeId,
+    ])[0];
+    if (ret) returns[returnId] = moneyOfReturn(db, a.storeId, ret); // another store's id is simply absent
+  }
+  return {
+    returns,
+    orderWalletBack: a.orderId
+      ? walletGiven(db, a.storeId, a.orderId).reduce((t, r) => t + num(r.amount), 0)
+      : 0,
+  };
+}
+
+function walletGiven(db: SyncSql, storeId: string, orderId: string | null): Row[] {
+  return db.all(
+    `SELECT type, amount, return_id, idempotency_key AS k FROM wallet_transactions
+      WHERE store_id = ?1 AND order_id = ?2 AND amount > 0 AND type IN ('refund_credit', 'order_payment_reversal')`,
+    [storeId, orderId]
+  );
+}
+
+function moneyOfReturn(db: SyncSql, storeId: string, ret: Row): ReturnMoney {
+  const returnId = ret.id as string;
+  const orderId = (ret.order_id as string | null) ?? null;
+  const taken = new Map<string, number>();
+  for (const i of returnItems(db, returnId)) {
+    const line = i.order_item_id as string;
+    taken.set(line, (taken.get(line) ?? 0) + num(i.quantity));
+  }
+  const lines = orderId ? orderLines(db, storeId, orderId) : [];
+  const head = {
+    completed: ret.status === 'completed',
+    method: (ret.refund_method as string | null) ?? null,
+    everyLine:
+      ret.type !== 'exchange' &&
+      lines.length > 0 &&
+      lines.every(l => (taken.get(l.id) ?? 0) >= l.quantity),
+  };
+  const recorded = num(ret.refund_amount);
+  if (ret.status === 'rejected' || ret.status === 'cancelled')
+    return { ...head, outside: 0, wallet: 0 };
+  if (!head.completed) {
+    const o = { overrides: {}, walletFeature: false };
+    const open = refundFigure(db, storeId, ret, o, 'manual');
+    return { ...head, ...(open ?? { outside: recorded, wallet: 0 }) };
+  }
+  const rows = walletGiven(db, storeId, orderId);
+  const sum = (of: Row[]) => of.reduce((t, r) => t + num(r.amount), 0);
+  // inside `refund_amount`: store credit in the wallet, the wallet share of a partial card refund
+  const keys = [`return-credit:${returnId}`, `${RETURN_WALLET_SHARE_KEY_PREFIX}${returnId}`];
+  const credit = sum(
+    rows.filter(
+      r => r.type === 'refund_credit' && (r.return_id === returnId || keys.includes(String(r.k)))
+    )
+  );
+  // on top of it: the checkout spend given back by this return. When the provider refund ran the whole-order effects, and on older
+  // returns, the give-back names no return: it is the order's first one
+  const own = rows.filter(r => r.type === 'order_payment_reversal' && r.return_id === returnId);
+  const first = rows.filter(
+    r => r.return_id === null && r.k === `order-payment-reversal:${orderId}`
+  );
+  // the partial card return that empties the card: the provider refund gave its wallet share back as that same first give-back
+  if (!head.everyLine && credit === 0 && isGatewayRefundMethod(head.method)) {
+    const sent = sentToGateway(db, storeId, orderId, returnId);
+    if (sent !== null && sent < recorded)
+      return { ...head, outside: sent, wallet: Math.min(recorded - sent, sum(first)) };
+  }
+  const giveBack = own.length > 0 ? sum(own) : head.everyLine ? sum(first) : 0;
+  return { ...head, outside: Math.max(0, recorded - credit), wallet: credit + giveBack };
 }
 
 /** Read-only: the figures of an existing return (the Returns screen's refund step). */

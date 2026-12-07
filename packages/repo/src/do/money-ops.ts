@@ -83,6 +83,7 @@ import {
   postPartialReturnJournal,
   quoteOrderRefund,
   returnFigures,
+  returnMoney,
   releaseReturn,
   setReturnStatus,
   setReturnTracking,
@@ -337,6 +338,7 @@ export type MoneyOpName =
   | 'analyticsNetRevenue'
   | 'analyticsRefundQuote'
   | 'analyticsReturnFigures'
+  | 'analyticsReturnMoney'
   | 'analyticsNetRevenueDays'
   | 'analyticsSales'
   | 'analyticsItems'
@@ -491,6 +493,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsNetRevenue',
   'analyticsRefundQuote',
   'analyticsReturnFigures',
+  'analyticsReturnMoney',
   'analyticsNetRevenueDays',
   'analyticsSales',
   'analyticsItems',
@@ -1126,6 +1129,13 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       returnId: id(a.returnId, 'returnId'),
       refundOverrides: a.refundOverrides,
       walletFeature: a.walletFeature === true,
+    }),
+  /** What returns gave or will give back, outside the customer wallet and to it (list, drawer, messages). A read. */
+  analyticsReturnMoney: (db, storeId, a) =>
+    returnMoney(db, {
+      storeId,
+      returnIds: a.returnIds as string[] | undefined,
+      orderId: a.orderId === undefined ? undefined : id(a.orderId, 'orderId'),
     }),
   analyticsNetRevenueDays: (db, storeId, a) => analyticsNetRevenueDaysOp(db, storeId, a),
   analyticsSales: (db, storeId, a) => analyticsSalesOp(db, storeId, a),

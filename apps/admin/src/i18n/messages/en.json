@@ -1848,6 +1848,7 @@
         "estimateSplit": "{wallet} {currency} goes to the customer's wallet and {outside} {currency} goes back the way you chose.",
         "toastSuccessTitle": "Refund done",
         "toastSuccessBody": "{amount} {currency} was refunded.",
+        "toastSuccessSplit": "{amount} {currency} was refunded: {wallet} {currency} to the customer's wallet and {outside} {currency} the way you chose.",
         "refunding": "Refunding…",
         "confirm": "Refund now",
         "errors": {
@@ -4785,7 +4786,10 @@
         "completeRefund": "Complete & Process Refund",
         "close": "Close"
       },
-      "creditedToWallet": "Credited to the customer's wallet"
+      "creditedToWallet": "Credited to the customer's wallet",
+      "refundExpected": "Expected refund",
+      "refundExpectedNote": "This is the amount if you pay it back outside the card. The refund step shows the amount for each way of paying back.",
+      "refundSplit": "{wallet} to the customer's wallet, {outside} outside the wallet"
     },
     "messages": {
       "approveSuccessTitle": "Return Approved",

@@ -5,6 +5,8 @@
  * apps/api/workers-do/jobs-money.test.ts; the DO ops themselves in packages/repo/test/do-job-ops.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { orderRefundedTemplate } from '../../apps/api/src/services/email-templates/order-refunded';
+import type { OrderRefundEmailData } from '../../apps/api/src/services/email.service';
 vi.mock('@api/lib/store-operational', () => ({
   STORE_NOT_OPERATIONAL: 'STORE_NOT_OPERATIONAL',
   isStoreOperational: (s: unknown) => s === 'active',
@@ -69,6 +71,7 @@ const h = vi.hoisted(() => ({
     markerClaim: vi.fn(async () => ({ claimed: true })),
     markerRelease: vi.fn(async () => ({ released: 1 })),
     refundNotifyClaim: vi.fn(async () => ({ channels: ['email', 'dispatch', 'push'] })),
+    analyticsReturnMoney: vi.fn(async () => ({ returns: {}, orderWalletBack: 0 })),
     refundNotifyRelease: vi.fn(async () => ({ released: ['email'] })),
     reversalClaim: vi.fn(async () => ({ claimed: true })),
     affiliateReverse: vi.fn(async () => ({ amount: null })),
@@ -781,6 +784,41 @@ describe('order-refunded-fanout on a DO store', () => {
     h.money.refundNotifyClaim.mockResolvedValueOnce({ channels: [] });
     await handleOrderRefunded('o1', DO_STORE, true, true, step);
     expect(h.sendRefunded).not.toHaveBeenCalled();
+  });
+  it('every line returned in cash with the shipping kept: the shopper is told the goods, not the order total, and the wallet part', async () => {
+    h.doDb.order.findUnique.mockResolvedValue({
+      ...row,
+      status: 'delivered',
+      paymentStatus: 'paid',
+      total: 18000,
+      payments: [{ provider: 'cod', status: 'completed', refundedAmount: 0, metadata: {} }],
+    });
+    h.money.analyticsReturnMoney.mockResolvedValueOnce({
+      returns: {
+        r1: { completed: true, method: 'cash', everyLine: true, outside: 9000, wallet: 3000 },
+      },
+      orderWalletBack: 3000,
+    } as never);
+    await handleOrderRefunded('o1', DO_STORE, true, true, step);
+    const sent = (h.sendRefunded.mock.calls as unknown[][])[0][1] as OrderRefundEmailData;
+    expect(sent).toMatchObject({ refundAmount: 12000, walletAmount: 3000, paidByShop: true });
+    for (const lang of ['en', 'ar'] as const) {
+      const text = orderRefundedTemplate[lang](sent);
+      for (const amount of ['120', '90', '30']) expect(text).toContain(amount);
+      expect(text).not.toMatch(/payment provider|طريقة الدفع/);
+    }
+  });
+  it('a whole card refund of a part-wallet order names the card and the wallet part together', async () => {
+    h.doDb.order.findUnique.mockResolvedValue({
+      ...row,
+      total: 18000,
+      payments: [{ provider: 'paymob', status: 'refunded', refundedAmount: 15000, metadata: {} }],
+    });
+    h.money.analyticsReturnMoney.mockResolvedValueOnce({ returns: {}, orderWalletBack: 3000 });
+    await handleOrderRefunded('o1', DO_STORE, true, true, step);
+    const sent = (h.sendRefunded.mock.calls as unknown[][])[0][1] as OrderRefundEmailData;
+    expect(sent).toMatchObject({ refundAmount: 18000, walletAmount: 3000, paidByShop: false });
+    expect(orderRefundedTemplate.en(sent)).toContain('payment provider');
   });
   it('a cancelled order whose reversal never finished is finished by the idempotent DO cancel', async () => {
     h.doDb.order.findUnique.mockResolvedValue({

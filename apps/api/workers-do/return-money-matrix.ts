@@ -20,6 +20,7 @@ type Figures = Record<'original' | 'outside' | 'storeCredit', { outside: number;
 interface OpAnswer extends Figures {
   orderId: string;
   returnId: string;
+  returns: Record<string, { outside: number; wallet: number; completed: boolean }>;
   figures: Figures;
   isGatewayRefund: boolean;
   isFullReturn: boolean;
@@ -294,6 +295,10 @@ async function run(
     // the Returns screen
     const figures = await op('analyticsReturnFigures', { returnId, walletFeature: pay.on });
     expect(figures).toEqual(quote.figures);
+    // the Returns list and drawer: while it is open, what it pays back outside the card
+    const shown = async () =>
+      (await op('analyticsReturnMoney', { returnIds: [returnId] })).returns[returnId];
+    expect(await shown()).toMatchObject({ ...figures.outside, completed: false });
 
     // what ReturnService.completeOnDo does
     const walletBefore = await walletIn();
@@ -322,6 +327,8 @@ async function run(
     const paidOutside = plan.isGatewayRefund ? sent : pay.on ? 0 : done.refundAmount;
     // the screen said exactly this
     expect({ outside: paidOutside, wallet: walletGot }).toEqual(figures[figureKey]);
+    // and the list says it afterwards, both places
+    expect(await shown()).toMatchObject({ outside: paidOutside, wallet: walletGot });
     outside += paidOutside;
     perStep.push(paidOutside + walletGot);
     // the queued events, twice

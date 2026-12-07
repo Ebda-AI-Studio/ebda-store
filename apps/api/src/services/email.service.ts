@@ -364,8 +364,12 @@ export interface OrderRefundEmailData {
   customerEmail: string;
   /** Total of the original order in piastres. */
   orderTotal: number;
-  /** Refunded amount in piastres — equals orderTotal for full refunds. */
+  /** All that went back to the customer in piastres, the wallet part included. */
   refundAmount: number;
+  /** The part of it that went to the customer wallet (default 0). */
+  walletAmount?: number;
+  /** true: the part outside the wallet was paid by the shop itself (cash, bank transfer, credit), not through the provider. */
+  paidByShop?: boolean;
   /** Optional admin-supplied reason shown to the customer. */
   reason?: string;
   /** The order's currency; money renders in it (issue 1705). Default EGP. */

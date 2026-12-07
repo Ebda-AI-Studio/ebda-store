@@ -48,6 +48,7 @@ export function ReturnsTable({
   onPageChange,
 }: ReturnsTableProps) {
   const t = useT('returns.list');
+  const tDetails = useT('returns.details');
   const tType = useT('returns.type');
 
   return (
@@ -93,9 +94,17 @@ export function ReturnsTable({
                     <span>{formatDate(ret.createdAt)}</span>
                     <span>{t('itemCount', { count: ret.items.length })}</span>
                     <span className="font-medium text-foreground">
-                      {formatCurrency(ret.refundAmount)}
+                      {ret.refund ? formatCurrency(ret.refund.outside + ret.refund.wallet) : '-'}
                     </span>
                   </div>
+                  {ret.refund && ret.refund.wallet > 0 && ret.refund.outside > 0 && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {tDetails('refundSplit', {
+                        wallet: formatCurrency(ret.refund.wallet),
+                        outside: formatCurrency(ret.refund.outside),
+                      })}
+                    </p>
+                  )}
                 </div>
                 <div className="flex gap-2">
                   {ret.status === 'pending' && (
