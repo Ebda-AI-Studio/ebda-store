@@ -14,7 +14,7 @@ import { IMPORTER_USER_AGENT } from './client';
  * that is not jpeg/png/webp/gif is refused), storage quota reserved first, stored under the sniffed type, variants generated.
  * A failure is an `ImageCopyError` with a code; the caller skips that image, never the product.
  */
-export type ImageCopyFailure =
+type ImageCopyFailure =
   | 'IMAGE_FETCH_FAILED'
   | 'IMAGE_TOO_LARGE'
   | 'IMAGE_NOT_AN_IMAGE'
@@ -27,7 +27,7 @@ export class ImageCopyError extends Error {
   }
 }
 
-export interface CopiedImage {
+interface CopiedImage {
   url: string;
   key: string;
   bytes: number;

@@ -36,10 +36,10 @@ const ACTIVE = ['queued', 'importing'];
 const STALE_QUEUED_MS = 10 * 60_000;
 const STALE_IMPORTING_MS = 30 * 60_000;
 /** Jobs a store may start per rolling 24 hours (plan section 4). */
-export const MAX_JOBS_PER_DAY = 3;
+const MAX_JOBS_PER_DAY = 3;
 /** Products handled per durable step: bounds the subrequests (one product = at most 30 image fetches) and the step time. */
-export const CHUNK_PRODUCTS = 5;
-export const MAX_PRODUCTS_PER_RUN = 5000;
+const CHUNK_PRODUCTS = 5;
+const MAX_PRODUCTS_PER_RUN = 5000;
 const MAX_CONSECUTIVE_SOURCE_FAILURES = 3;
 const MAX_RATE_LIMIT_PAUSES = 5;
 const IMAGE_CONCURRENCY = 3;
@@ -345,7 +345,7 @@ export async function cancelJob(storeId: string, jobId: string) {
 // The run: one durable step = one chunk (called by lib/inngest/functions/shopify-import-run.ts)
 // ---------------------------------------------------------------------------------------------
 
-export type ChunkResult = { done: true } | { done: false; pauseSec?: number };
+type ChunkResult = { done: true } | { done: false; pauseSec?: number };
 
 async function setCursor(storeId: string, jobId: string, cursor: Cursor, counts?: object) {
   await (
@@ -530,7 +530,7 @@ async function alreadyImported(storeId: string, shopId: string, sourceId: string
   return false;
 }
 
-export async function importOneProduct(
+async function importOneProduct(
   storeId: string,
   job: JobRow,
   raw: Parameters<typeof mapProduct>[0]
