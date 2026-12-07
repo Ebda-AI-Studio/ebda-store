@@ -850,8 +850,9 @@ export async function confirmSelfActivation(
       let enabled = false;
       let requestId: string | null = null;
       try {
-        await setProviderEnabled(storeId, provider, entry.kind, true, actor);
+        // marked BEFORE the call: whatever the enable did before it threw, the catch below forces the provider off
         enabled = true;
+        await setProviderEnabled(storeId, provider, entry.kind, true, actor);
         requestId = await withStore(storeId, async () => {
           const open = await findOpenRequest(storeId, provider);
           const data = {
@@ -881,6 +882,9 @@ export async function confirmSelfActivation(
           mode: last.mode,
           ref: requestId,
         });
+        // One more look after the row is written: if the Ebda team blocked it meanwhile the provider ends off, so say so
+        // (409) instead of answering "activated". The catch below keeps it off and closes the request.
+        await assertNotBlocked(storeId, provider);
       } catch (err) {
         // The request must not stay `activated` without its ledger row: mark it failed (status `rejected` + note,
         // the table's check constraint has no `failed`), whatever step threw.
@@ -897,14 +901,30 @@ export async function confirmSelfActivation(
           );
         }
         if (enabled) {
-          try {
-            await setProviderEnabled(storeId, provider, entry.kind, false, actor);
-          } catch (undoErr) {
+          // the off write is unconditional and never reads the ledger: try it twice, and page ops when it still fails
+          let off = false;
+          for (let attempt = 0; attempt < 2 && !off; attempt++) {
+            try {
+              await setProviderEnabled(storeId, provider, entry.kind, false, actor);
+              off = true;
+            } catch (undoErr) {
+              logger.error(
+                { undoErr, storeId, provider, attempt },
+                '[ACTIVATION] could not switch off after a failed activation'
+              );
+            }
+          }
+          if (!off) {
             compensationFailed = true;
-            logger.error(
-              { undoErr, storeId, provider },
-              '[ACTIVATION] could not switch off after a failed ledger write'
-            );
+            await sendAlert({
+              level: 'p1',
+              scope: 'store',
+              store,
+              source: 'provider.activation.compensation_failed',
+              title: `Could not switch off ${provider} after a failed activation`,
+              body: `${store.name}: ${provider} may be ON without its activation record. Switch it off for this store.`,
+              context: { provider, storeId },
+            }).catch(() => undefined);
           }
         }
         throw err;

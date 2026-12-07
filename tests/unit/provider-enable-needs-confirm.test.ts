@@ -218,11 +218,60 @@ describe('legacy enable routes need the confirm step', () => {
     it('turning OFF, saving an already-on gateway and a manual provider never read the ledger', async () => {
       ledger.mockRejectedValue(new Error('db down'));
       mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', true));
+      mockPrisma.paymentConfig.update.mockImplementation(async ({ data }: any) => ({
+        ...row('kashier', true),
+        ...data,
+      }));
       expect((await toggle('kashier', false)).status).toBe(200);
       expect((await put()).status).toBe(200);
       mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('cod', false));
       expect((await toggle('cod', true)).status).toBe(200);
       expect(ledger).not.toHaveBeenCalled();
+    });
+  });
+  describe('an admin deactivation between the read and the write is never overwritten by an ordinary save', () => {
+    // the route read the row as ON; by write time the admin has turned it off (the row the write meets is OFF)
+    beforeEach(() => {
+      currentUser.role = 'store_admin';
+      mockPrisma.paymentConfig.findFirst.mockResolvedValue(row('kashier', true));
+      mockPrisma.paymentConfig.update.mockImplementation(async ({ data }: any) => ({
+        ...row('kashier', false),
+        ...data, // a write that carries isEnabled:true would set it back on
+      }));
+    });
+    it('the settings PUT never writes the switch on the already-on path, saves the rest and answers 409', async () => {
+      const res = await request(app)
+        .put(`${BASE}/store/${STORE_ID}/kashier`)
+        .send({ provider: 'kashier', isEnabled: true, displayName: 'Kashier shop' });
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('PROVIDER_TURNED_OFF');
+      const data = mockPrisma.paymentConfig.update.mock.calls[0][0].data;
+      expect('isEnabled' in data).toBe(false);
+      expect(data.displayName).toBe('Kashier shop'); // the merchant's other settings are not lost
+    });
+    it('the toggle never SETS the switch on the already-on path: it only proceeds while the row is still on', async () => {
+      currentUser.role = 'super_admin';
+      mockPrisma.paymentConfig.updateMany.mockResolvedValue({ count: 0 }); // the conditional write met an OFF row
+      const res = await toggle('kashier', true);
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('PROVIDER_TURNED_OFF');
+      expect(mockPrisma.paymentConfig.update).not.toHaveBeenCalled();
+      expect(mockPrisma.paymentConfig.updateMany.mock.calls[0][0].where).toMatchObject({
+        isEnabled: true,
+      });
+    });
+    it('an ordinary save on a provider that stays on works, and the toggle on an already-on provider is fine', async () => {
+      mockPrisma.paymentConfig.update.mockImplementation(async ({ data }: any) => ({
+        ...row('kashier', true),
+        ...data,
+      }));
+      mockPrisma.paymentConfig.updateMany.mockResolvedValue({ count: 1 });
+      const put = await request(app)
+        .put(`${BASE}/store/${STORE_ID}/kashier`)
+        .send({ provider: 'kashier', isEnabled: true, displayName: 'Kashier shop' });
+      expect(put.status).toBe(200);
+      currentUser.role = 'super_admin'; // a merchant's toggle-on of a gateway always needs the activation screen
+      expect((await toggle('kashier', true)).status).toBe(200);
     });
   });
   it('the carrier PUT is wired to the same gate', () => {
@@ -232,7 +281,7 @@ describe('legacy enable routes need the confirm step', () => {
     );
     // gated on the off -> on transition only: behaviour is proven in carrier-put-enable-transition.test.ts
     expect(src).toMatch(
-      /if \(!existing\?\.enabled\) refuseUnconfirmedEnable\(req\.user\?\.role, carrier\)/
+      /isCarrierOnNow\(storeId, carrier\)\)\)\s+refuseUnconfirmedEnable\(req\.user\?\.role, carrier\)/
     );
   });
 });

@@ -11,7 +11,7 @@ import { auditLog } from '../middleware/security';
 import { PaymentService } from '../services/payment.service';
 import { getAuthUser } from '../utils/store-helpers';
 import { paymentSettingsRouteContext } from '../middleware/tenant-context';
-import { refuseUnconfirmedEnable } from '../lib/provider-confirm-gate';
+import { providerTurnedOff, refuseUnconfirmedEnable } from '../lib/provider-confirm-gate';
 
 import { REGION, PAYMENT_PROVIDER_CODES, getProviderEntry } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
@@ -709,12 +709,25 @@ router.post(
           },
         });
       // The block rule lives at the OFF -> ON write (an admin-blocked provider stays off until an admin unblocks it).
-      const config =
-        enabled === true && !existing.isEnabled
-          ? await enableWithBlockCheck(storeId, provider, writeEnabled, () =>
-              forcePaymentOff(storeId, provider)
-            )
-          : await writeEnabled();
+      let config: Awaited<ReturnType<typeof writeEnabled>>;
+      if (enabled === true && !existing.isEnabled) {
+        config = await enableWithBlockCheck(storeId, provider, writeEnabled, () =>
+          forcePaymentOff(storeId, provider)
+        );
+      } else if (enabled === true) {
+        // Read as already ON: this can never SET the switch. The write only proceeds while the row is still on at write time;
+        // an admin deactivation in between is answered plainly instead of being turned back on.
+        const touched = await (
+          await storeWriter(storeId)
+        ).paymentConfig.updateMany({
+          where: { id: existing.id, storeId, isEnabled: true },
+          data: { updatedBy: userId },
+        });
+        if (touched.count !== 1) throw providerTurnedOff(provider);
+        config = existing;
+      } else {
+        config = await writeEnabled();
+      }
 
       await auditLog({
         action: enabled ? 'store_payment_config.enabled' : 'store_payment_config.disabled',

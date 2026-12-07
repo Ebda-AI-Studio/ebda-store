@@ -7,6 +7,7 @@ import {
 } from '@ebda/shared';
 import { storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
+import { providerTurnedOff } from '../lib/provider-confirm-gate';
 import { assertEnableAllowed } from './payment-providers/provider-connection.service';
 import { PaymentService } from './payment.service';
 
@@ -127,7 +128,19 @@ export async function applyStorePaymentConfigUpdate(
       () => forcePaymentOff(storeId, provider)
     );
   }
-  return writePaymentConfigUpdate(storeId, provider, existing, data, updateData);
+  if (data.isEnabled !== true) {
+    return writePaymentConfigUpdate(storeId, provider, existing, data, updateData);
+  }
+  // The row was read as already ON, so this is a settings save, never an enable: the switch is left OUT of the write (a save can
+  // only ever set it through the guarded path above). If an admin turned the provider off since the read, the other settings are
+  // still saved, the provider stays off, and the caller is told plainly instead of the save quietly turning it back on.
+  const rest = { ...data };
+  delete rest.isEnabled;
+  const rowData = { ...updateData };
+  delete rowData.isEnabled;
+  const config = await writePaymentConfigUpdate(storeId, provider, existing, rest, rowData);
+  if (!(config as { isEnabled?: boolean }).isEnabled) throw providerTurnedOff(provider);
+  return config;
 }
 
 type PaymentConfigData = {

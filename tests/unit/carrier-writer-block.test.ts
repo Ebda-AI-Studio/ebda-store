@@ -10,17 +10,21 @@ const h = vi.hoisted(() => ({
   current: null as null | { enabled: boolean },
   ledger: vi.fn(),
   updateMany: vi.fn(),
+  reads: [] as Array<unknown>,
+  upsert: vi.fn(),
 }));
 
 vi.mock('@ebda/database', () => {
   const client: Record<string, unknown> = {
     shippingCarrierConfig: {
-      findUnique: async () => h.current,
+      findUnique: async () => (h.reads.length ? h.reads.shift() : h.current),
+      upsert: (...a: unknown[]) => h.upsert(...a),
       updateMany: (...a: unknown[]) => h.updateMany(...a),
     },
     providerVerificationEvent: { findMany: (...a: unknown[]) => h.ledger(...a) },
   };
   client.$transaction = (fn: (c: unknown) => unknown) => Promise.resolve(fn(client));
+  client.$queryRaw = async () => [];
   return {
     prisma: client,
     Prisma: {},
@@ -48,7 +52,7 @@ import { shippingCarrierService } from '@api/services/shipping-carrier.service';
 
 const STORE = '00000000-0000-4000-8000-000000000001';
 const BLOCKED = [{ op: 'activation.deactivated' }];
-const saved = { config: { id: 'c1' }, changed: [], disabledUntilRetested: false };
+const saved = { config: { id: 'c1', enabled: true }, changed: [], disabledUntilRetested: false };
 let save: ReturnType<typeof vi.fn>;
 const offWrites = () => h.updateMany.mock.calls.filter(([a]: any[]) => a?.data?.enabled === false);
 
@@ -56,6 +60,10 @@ beforeEach(() => {
   h.current = { enabled: false };
   h.ledger.mockReset().mockResolvedValue([]);
   h.updateMany.mockReset().mockResolvedValue({ count: 1 });
+  h.reads = [];
+  h.upsert
+    .mockReset()
+    .mockImplementation(async (a: any) => ({ id: 'c1', ...(a.update ?? a.create) }));
   save = vi.fn().mockResolvedValue(saved);
   vi.spyOn(shippingCarrierService as any, 'saveCarrierConfig').mockImplementation(save as never);
 });
@@ -105,5 +113,50 @@ describe('carrier writer: the block rule at the OFF -> ON write', () => {
     await shippingCarrierService.upsertCarrierConfig(STORE, 'manual', { enabled: true });
     expect(save).toHaveBeenCalledTimes(3);
     expect(h.ledger).not.toHaveBeenCalled();
+  });
+});
+
+describe('carrier writer: a save of a carrier that was read as ON never sets the switch', () => {
+  const offRow = {
+    id: 'c1',
+    credentials: '',
+    credentialHints: {},
+    testMode: true,
+    enabled: false,
+    isDefault: false,
+    settings: {},
+    connectionTest: null,
+  };
+
+  it('the already-on path leaves the switch out of the save', async () => {
+    h.current = { enabled: true };
+    await shippingCarrierService.upsertCarrierConfig(STORE, 'bosta', {
+      enabled: true,
+      settings: { note: 'x' },
+    });
+    expect(save).toHaveBeenCalledWith(STORE, 'bosta', { settings: { note: 'x' } });
+  });
+
+  it('the row is OFF by write time: the other settings are saved, the carrier stays off, the caller gets 409', async () => {
+    vi.mocked(shippingCarrierService as any).saveCarrierConfig.mockRestore();
+    h.reads = [{ enabled: true }, offRow]; // the read said ON; the write meets OFF
+    await expect(
+      shippingCarrierService.upsertCarrierConfig(STORE, 'bosta', {
+        enabled: true,
+        settings: { note: 'x' },
+      })
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PROVIDER_TURNED_OFF' });
+    const written = h.upsert.mock.calls[0][0].update;
+    expect(written.enabled).toBe(false);
+    expect(written.settings).toEqual({ note: 'x' });
+  });
+
+  it('a default flag cannot ride along onto a carrier that is off at write time', async () => {
+    vi.mocked(shippingCarrierService as any).saveCarrierConfig.mockRestore();
+    h.reads = [{ enabled: true }, offRow];
+    await expect(
+      shippingCarrierService.upsertCarrierConfig(STORE, 'bosta', { enabled: true, isDefault: true })
+    ).rejects.toMatchObject({ statusCode: 409, code: 'NOT_ENABLED' });
+    expect(h.upsert).not.toHaveBeenCalled();
   });
 });

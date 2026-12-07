@@ -42,6 +42,8 @@ vi.mock('@api/services/shipping-carrier.service', () => ({
   shippingCarrierService: {
     upsertCarrierConfig: m.upsertCarrierConfig,
     getPublicCarrierConfigs: m.getPublicCarrierConfigs,
+    isCarrierOnNow: async (_s: string, c: string) =>
+      m.carriers.some(x => x.carrier === c && x.enabled),
   },
 }));
 vi.mock('@api/services/carriers/carrier-connection.service', () => ({
@@ -273,7 +275,7 @@ describe('shipping tools', () => {
         const t = tool('carrier_settings');
         const a = parse('carrier_settings', { carrier: 'bosta', enabled: true });
         const err = await t.preview!(ctx(), a).catch((e: any) => e);
-        expect(err).toMatchObject({ statusCode: 409, code: 'CONFIRMATION_REQUIRED' });
+        expect(err).toMatchObject({ name: 'ToolRefusal', code: 'CONFIRMATION_REQUIRED' });
         expect(err.message).toMatch(/شاشة شركات الشحن/);
         expect(err.message).toMatch(/shipping-companies screen/);
         // a forged / stored card that skips the preview still cannot write
@@ -296,7 +298,11 @@ describe('shipping tools', () => {
         );
         // a refusal the route turns into a 502, never a quiet success
         expect(r.threw).toBeNull();
-        expect(r.v?.undo).toBe('failed'); // the route answers 502 APPLY_FAILED: loud, and the undo stays unclaimed
+        expect(r.v?.undo).toBe('failed'); // loud, and the undo stays unclaimed
+        // the merchant sees the bilingual sentence that points to the activation screen (the route answers 409 with it)
+        expect(r.v?.refusal).toMatchObject({ code: 'CONFIRMATION_REQUIRED' });
+        expect(r.v?.refusal?.message).toMatch(/شاشة شركات الشحن/);
+        expect(r.v?.refusal?.message).toMatch(/shipping-companies screen/);
         expect(m.carriers[0].enabled).toBe(false);
         expect(m.upsertCarrierConfig).toHaveBeenCalledTimes(1); // only the "off"
         expect(m.upsertCarrierConfig).toHaveBeenCalledWith(expect.anything(), 'bosta', {

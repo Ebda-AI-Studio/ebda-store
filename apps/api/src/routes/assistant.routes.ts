@@ -396,6 +396,9 @@ assistantRoutes.post(
             approvals: approvalsOut(tokens),
           },
         });
+      // A tool's own marked refusal (fixed code + bilingual sentence, e.g. undoing an "off" of a connected carrier) is shown as is; any other failure stays generic.
+      if (out.status === 'failed' && out.refusal)
+        throw new AppError(409, out.refusal.code, out.refusal.message);
       throw actionError(out.status);
     } catch (err) {
       next(err);

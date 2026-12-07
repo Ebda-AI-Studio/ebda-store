@@ -9,7 +9,7 @@
  *    (secrets rule); the merchant enters those on the secure screen.
  * Everything a shopper sees or pays at checkout escalates to a confirmation card (touchesCheckout / changesPrice), whatever the registry's policy.
  */
-import type { ToolSpec, TurnCtx } from '@ebda/shared/smart-layer';
+import { ToolRefusal, type ToolSpec, type TurnCtx } from '@ebda/shared/smart-layer';
 import { deliveryDaysSchema, deliveryOffDaysSchema } from '@ebda/shared';
 import { AppError } from '../../middleware/error-handler';
 import { refuseUnconfirmedEnable } from '../../lib/provider-confirm-gate';
@@ -354,8 +354,7 @@ function refuseAssistantEnable(a: CarrierArgs, cur: CarrierState): void {
     refuseUnconfirmedEnable(undefined, a.carrier);
   } catch (err) {
     if (!(err instanceof AppError) || err.code !== 'CONFIRMATION_REQUIRED') throw err;
-    throw new AppError(
-      409,
+    throw new ToolRefusal(
       'CONFIRMATION_REQUIRED',
       `تشغيل شركة الشحن ${a.carrier} بيتم من شاشة شركات الشحن بزرار "اختبر وشغّل"، مش من المساعد. / Turning on ${a.carrier} is done on the shipping-companies screen with "Test and turn on", not by the assistant.`
     );
@@ -386,7 +385,8 @@ const carrierSettings = change<CarrierArgs>({
     return {
       carrier: a.carrier,
       exists: Boolean(r),
-      enabled: Boolean(r?.enabled),
+      // the switch is read from the row itself, never the cached list: it decides whether a turn-on is refused
+      enabled: await shippingCarrierService.isCarrierOnNow(ctx.storeId, a.carrier),
       isDefault: Boolean(r?.isDefault),
     };
   },

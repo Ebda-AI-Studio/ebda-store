@@ -20,7 +20,7 @@ export { allowLinks, isAllowedUrl, EBDA_HOSTS } from './rails/links';
 export { registerScore } from './rails/register';
 export { validateCall } from './exec/validate';
 export { effectivePolicy, effectiveUndo, strongerPolicy, strongerUndo, BULK_THRESHOLD } from './exec/policy';
-export { applyPreview, undoApplied, createPreviewRecord, payloadHash, ToolForbidden, UNDO_WINDOW_MS, PREVIEW_TTL_MS } from './exec/journal';
+export { applyPreview, undoApplied, createPreviewRecord, payloadHash, ToolForbidden, ToolRefusal, UNDO_WINDOW_MS, PREVIEW_TTL_MS } from './exec/journal';
 export { issueApproval, confirmApproval, rejectApproval, APPROVAL_TTL_MS, type ApprovalToken } from './exec/approval';
 export { buildAudit, maskText } from './audit';
 export { computeReleaseId, buildSystemPrompt, canonicalJson, sha256Hex, PROMPT_VERSION } from './release';

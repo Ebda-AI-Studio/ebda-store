@@ -27,6 +27,8 @@ const m = vi.hoisted(() => {
     now: 1,
     ledgerFails: false,
     ledgerReadFails: false,
+    offFails: false,
+    offCalls: 0,
     kv: new Map<string, string>(),
     // Interleave seam: every awaited store call ticks; the hook runs ONCE, just before the `at`-th call (an admin action landing there).
     calls: 0,
@@ -154,6 +156,10 @@ vi.mock('@api/lib/repo-factory', () => ({
       // the forced OFF write (no merge, no gate)
       updateMany: async ({ data }: any) => {
         await m.tick();
+        if (m.state.offFails && data.isEnabled === false) {
+          m.state.offCalls++;
+          throw new Error('off write failed');
+        }
         m.state.row = { ...m.state.row!, ...data };
         return { count: 1 };
       },
@@ -281,6 +287,8 @@ beforeEach(() => {
   s.now = 1;
   s.ledgerFails = false;
   s.ledgerReadFails = false;
+  s.offFails = false;
+  s.offCalls = 0;
   s.calls = 0;
   s.hook = null;
   s.kv.clear();
@@ -458,6 +466,22 @@ describe('step 2: confirm', () => {
     expect(m.state.row!.isEnabled).toBe(false);
   });
 
+  it('a failing off write is retried once, then pages ops (the provider may be on without its record)', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    m.state.ledgerFails = true;
+    m.state.offFails = true;
+    const res = await confirm(token, 'attempt-offfail');
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(m.state.offCalls).toBe(2);
+    expect(m.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'provider.activation.compensation_failed', level: 'p1' })
+    );
+    // the key stays claimed (nobody may retry on top of a provider that is still on)
+    expect(m.state.kv.has([...m.state.kv.keys()].find(k => k.startsWith('idem:')) ?? '')).toBe(
+      true
+    );
+  });
+
   it('a failed ledger write switches the provider off again and frees the key for a retry', async () => {
     const token = (await preview()).body.data.confirmToken;
     m.state.ledgerFails = true;
@@ -601,6 +625,8 @@ describe('the block is not lifted by the merchant, fails closed, and survives an
     s.hook = null;
     s.calls = 0;
     s.ledgerReadFails = false;
+    s.offFails = false;
+    s.offCalls = 0;
   };
 
   it('activated_self never clears a block; only activated_admin and unblocked do', async () => {

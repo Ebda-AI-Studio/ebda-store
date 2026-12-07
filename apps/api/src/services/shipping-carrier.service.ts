@@ -8,6 +8,7 @@ import { sendEventAfterCommit } from '../lib/inngest/send-after-commit';
 import { CI_SHIPMENT_BOOKED_EVENT, CI_SHIPMENT_TRACKED_EVENT } from '../lib/ci/events';
 import { shipmentStamps } from '../lib/ci/shipment-stamps';
 import { areaKeyFor } from '../lib/ci/area-key';
+import { providerTurnedOff } from '../lib/provider-confirm-gate';
 import crypto from 'node:crypto';
 import {
   currentStoreId,
@@ -216,8 +217,30 @@ class ShippingCarrierService {
           () => this.forceCarrierOff(storeId, carrier)
         );
       }
+      // Read as already ON: a settings save, never an enable. The switch is left OUT, so the save keeps whatever the row says at
+      // WRITE time (inside the row lock / compare-and-swap) and can never set it; the default flag is checked against that same
+      // row (NOT_ENABLED). If an admin turned the carrier off since the read, the other settings are saved, the carrier stays off
+      // and the caller gets a plain conflict.
+      const rest = { ...input };
+      delete rest.enabled;
+      const out = await this.saveCarrierConfig(storeId, carrier, rest);
+      if (!out.config.enabled && !out.disabledUntilRetested) {
+        throw providerTurnedOff(carrier);
+      }
+      return out;
     }
     return this.saveCarrierConfig(storeId, carrier, input);
+  }
+
+  /** Whether the carrier is ON in the store's own row right now (never the cached rows: a decision to allow or refuse a turn-on reads this). */
+  async isCarrierOnNow(storeId: string, carrier: CarrierCode): Promise<boolean> {
+    const row = await (
+      await storeDb(storeId)
+    ).shippingCarrierConfig.findUnique({
+      where: { storeId_carrier: { storeId, carrier } },
+      select: { enabled: true },
+    });
+    return Boolean(row?.enabled);
   }
 
   /**

@@ -23,6 +23,20 @@ export class ToolForbidden extends Error {
   }
 }
 
+/**
+ * A refusal a tool marks as SAFE to show the merchant verbatim: its own stable code and a fixed plain sentence (never provider text, never a
+ * stack). The engine otherwise hides every tool error behind a bare `failed`; an UNDO that a tool refuses on purpose passes only this through.
+ */
+export class ToolRefusal extends Error {
+  constructor(
+    public readonly code: string,
+    message: string
+  ) {
+    super(message);
+    this.name = 'ToolRefusal';
+  }
+}
+
 export async function payloadHash(tool: string, args: unknown, draft: PreviewDraft): Promise<string> {
   return sha256Hex(canonicalJson({ tool, args, etag: draft.etag, payload: draft.payload, rows: draft.rows, affectedCount: draft.affectedCount, summary: draft.summary, costCredits: draft.costCredits ?? null }));
 }
@@ -126,7 +140,8 @@ export async function applyPreview(a: SmartLayerAdapter, ctx: TurnCtx, previewId
 export type UndoResult =
   | { status: 'undone' }
   | { status: 'stale' | 'needs_confirm'; card: PreviewCard }
-  | { status: 'expired' | 'irreversible' | 'not_found' | 'killed' | 'forbidden' | 'failed' };
+  | { status: 'expired' | 'irreversible' | 'not_found' | 'killed' | 'forbidden' }
+  | { status: 'failed'; refusal?: { code: string; message: string } };
 
 /**
  * Undo is claimed (compare-and-set) BEFORE the inverse runs, so two presses apply it once; the claim is rolled back if the inverse
@@ -150,8 +165,8 @@ export async function undoApplied(a: SmartLayerAdapter, ctx: TurnCtx, appliedId:
   let draft: PreviewDraft;
   try {
     draft = await inv.preview(ctx, parsed.data);
-  } catch {
-    return { status: 'failed' };
+  } catch (err) {
+    return failedUndo(err);
   }
   if (draft.etag !== rec.etagAfter) {
     // The item changed after the assistant's change (the merchant edited it by hand): show what undo WOULD do, write nothing.
@@ -167,9 +182,13 @@ export async function undoApplied(a: SmartLayerAdapter, ctx: TurnCtx, appliedId:
   if (!(await a.storage.markUndone(ctx.storeId, appliedId, ctx.now))) return { status: 'not_found' }; // another press already claimed this undo
   try {
     await inv.apply(ctx, parsed.data, draft);
-  } catch {
+  } catch (err) {
     await a.storage.unmarkUndone(ctx.storeId, appliedId);
-    return { status: 'failed' };
+    return failedUndo(err);
   }
   return { status: 'undone' };
 }
+
+/** A failed undo; only a tool's own marked refusal (code + fixed sentence) reaches the merchant, every other error stays a bare `failed`. */
+const failedUndo = (err: unknown): UndoResult =>
+  err instanceof ToolRefusal ? { status: 'failed', refusal: { code: err.code, message: err.message } } : { status: 'failed' };

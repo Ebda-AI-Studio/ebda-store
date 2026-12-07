@@ -15,3 +15,12 @@ export function refuseUnconfirmedEnable(role: string | undefined, provider: stri
     'Turning a provider on needs a confirmation: POST /provider-activation/store/:storeId/:provider/activate/preview, then .../activate/confirm with the token and an Idempotency-Key'
   );
 }
+
+/** A save or toggle that found the provider turned off since it was read: nothing turned it back on. */
+export function providerTurnedOff(provider: string): AppError {
+  return new AppError(
+    409,
+    'PROVIDER_TURNED_OFF',
+    `${provider} was turned off a moment ago, so it was not turned back on. Your other settings were saved. Turn it on again from the activation screen.`
+  );
+}
