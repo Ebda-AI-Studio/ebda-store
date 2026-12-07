@@ -176,6 +176,40 @@ const OPS = {
       [storeId, id]
     );
   },
+  /** MCP agent changes (tool names `mcp:*`) applied since `since`, newest first. Journal rows of the in-product assistant are not returned. */
+  listAgentApplied(
+    db: SyncSql,
+    [storeId, since, limit]: [string, number, number]
+  ): AppliedRecord[] {
+    return db
+      .all(
+        `SELECT undone_at, json FROM sl_applied WHERE store_id = ? AND applied_at >= ? AND json_extract(json, '$.tool') LIKE 'mcp:%'
+         ORDER BY applied_at DESC LIMIT ?`,
+        [storeId, since, Math.min(Math.max(1, limit), 500)]
+      )
+      .map(
+        r =>
+          ({
+            ...(JSON.parse(r.json as string) as object),
+            ...(r.undone_at !== null ? { undoneAt: r.undone_at } : {}),
+          }) as AppliedRecord
+      );
+  },
+  /** MCP agent change requests (tool names `mcp:*`) created since `since`, optionally one status, newest first. */
+  listAgentPreviews(
+    db: SyncSql,
+    [storeId, since, status, limit]: [string, number, string | null, number]
+  ): PreviewRecord[] {
+    return db
+      .all(
+        `SELECT status, json FROM sl_previews WHERE store_id = ? AND created_at >= ? AND json_extract(json, '$.tool') LIKE 'mcp:%'
+         AND (? IS NULL OR status = ?) ORDER BY created_at DESC LIMIT ?`,
+        [storeId, since, status, status, Math.min(Math.max(1, limit), 500)]
+      )
+      .map(
+        r => ({ ...(JSON.parse(r.json as string) as object), status: r.status }) as PreviewRecord
+      );
+  },
   putApproval(db: SyncSql, [r]: [ApprovalRecord]) {
     db.run(
       'INSERT OR REPLACE INTO sl_approvals (id, store_id, user_id, preview_id, token_hash, payload_hash, expires_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',

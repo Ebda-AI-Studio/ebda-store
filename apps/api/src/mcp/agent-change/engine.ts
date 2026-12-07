@@ -1,0 +1,729 @@
+import { withStore } from '@ebda/database';
+import { AppError } from '../../middleware/error-handler';
+import logger from '../../lib/logger';
+import { lookupStore } from '../../lib/definer';
+import { runInStoreTenantContext } from '../../lib/store-scoped-read';
+import { liveKeyPrincipal, type MerchantAuth } from '../merchant-auth';
+import {
+  assertMerchantWriteEnabled,
+  mapStoreScopeError,
+  type WriteToolContext,
+  type WriteToolSpec,
+} from '../merchant-write';
+import { assertMerchantMay, writeMerchantAudit } from '../run-as-merchant';
+import type { McpStore } from '../resolve-store';
+import type { ZodRawShape } from 'zod/v3';
+import { applyInverse, planFor, readLive, type ChangeClass, type Plan } from './adapters';
+import {
+  MCP_TOOL_PREFIX,
+  PENDING_TTL_MS,
+  UNDO_WINDOW_MS,
+  bumpCounter,
+  getApplied,
+  getRequest,
+  listApplied,
+  listRequests,
+  markUndone,
+  moveRequest,
+  putApplied,
+  putRequest,
+  sha,
+  unmarkUndone,
+  viewHashOf,
+  type AgentApplied,
+  type AgentMeta,
+  type AgentRequest,
+  type RequestStatus,
+} from './journal';
+import { REASON_TEXT, type Reason } from './risk';
+import { loadAgentApprovalSettings } from './settings';
+
+/**
+ * The one place that decides what an assistant's write does (Ruling AGENT-MERCHANT-RULE-1; standard ai-agents section 2):
+ *
+ *   everyday reversible change  -> runs at once, is journaled, undo for 24 hours from the admin
+ *   change that cannot be undone, but is everyday -> runs at once, journaled, the undo gap is stated
+ *   large price drop, large coupon, zero price, open-ended coupon, many products in an hour,
+ *   delete, cancel, refund, return decision -> NOTHING runs: a request waits for the merchant, signed in, inside Ebda
+ *
+ * The decision uses only what the store holds now and the call's own arguments. A token handed back to the calling assistant is never an
+ * approval: no path from an MCP key reaches `approve`. Thresholds come from the store's settings and are judged on the resulting state,
+ * against the value at the start of the window, so splitting a change into small steps does not avoid them.
+ */
+
+type Spec = WriteToolSpec<ZodRawShape>;
+const HOUR = 3600 * 1000;
+
+const COUNTER_KEY = (storeId: string) => `mcpprod:${storeId}`;
+
+async function envFor(storeId: string, now: number) {
+  const settings = await loadAgentApprovalSettings(storeId);
+  const since = now - settings.windowHours * HOUR;
+  const applied = (await listApplied(storeId, since, 500)).filter(
+    r => r.undoneAt === undefined && r.agent.state !== 'failed'
+  );
+  // Oldest first: the value a field had at the START of the window is the `before` of its oldest journaled change.
+  applied.sort((a, b) => a.appliedAt - b.appliedAt);
+  return {
+    settings,
+    baseline: (productId: string, key: string): number | undefined => {
+      for (const r of applied) {
+        if (r.agent.productId !== productId) continue;
+        const before = r.agent.fields[key]?.before;
+        if (typeof before === 'number') return before;
+      }
+      return undefined;
+    },
+  };
+}
+
+interface Assessment {
+  cls: ChangeClass;
+  plan: Plan;
+  pending: boolean;
+  reasons: Reason[];
+  viewHash: string;
+}
+
+/** `count` = this is a real attempt (counts toward the many-products rule); a view for the admin never counts. */
+async function assess(
+  spec: Spec,
+  args: unknown,
+  ctx: WriteToolContext,
+  now: number,
+  count: boolean
+): Promise<Assessment> {
+  const env = await envFor(ctx.store.id, now);
+  const { cls, plan } = await planFor(spec.name, ctx, args, env);
+  const reasons = [...plan.reasons];
+  if (cls !== 'pending' && reasons.length === 0 && plan.productChange && count) {
+    // Per STORE and product change, never per key: several keys or several calls add up.
+    const n = await bumpCounter(ctx.store.id, COUNTER_KEY(ctx.store.id), HOUR, now);
+    if (n > env.settings.productsPerHour) reasons.push('many_products');
+  }
+  return {
+    cls,
+    plan,
+    reasons,
+    pending: cls === 'pending' || reasons.length > 0,
+    viewHash: await viewHashOf(spec.name, args, plan.fields),
+  };
+}
+
+const auditCtx = (spec: Spec, ctx: WriteToolContext, args: unknown, result?: unknown) => ({
+  storeId: ctx.store.id,
+  userId: ctx.auth.userId,
+  tool: spec.name,
+  actor: 'mcp' as const,
+  audit: {
+    action: spec.audit.action,
+    resourceType: spec.audit.resourceType,
+    resourceId: spec.audit.resourceId?.(args, result),
+  },
+  details: spec.audit.details?.(args, result),
+  ip: ctx.auth.ip,
+  userAgent: ctx.auth.userAgent,
+  stamp: { keyId: ctx.auth.keyId },
+});
+
+const unavailable = (tool: string, what: string) =>
+  new Error(`UNAVAILABLE: ${tool} was NOT performed because ${what} could not be written. Retry.`);
+
+/** Runs the change, journaled before and after, with the fail-closed audit intent. Used for an instant call and for an approved request. */
+async function runAndJournal(
+  spec: Spec,
+  args: unknown,
+  ctx: WriteToolContext,
+  a: Pick<Assessment, 'cls' | 'plan' | 'reasons'>,
+  now: number,
+  link: { requestId?: string; approvedBy?: string; keyName?: string } = {}
+): Promise<Record<string, unknown>> {
+  const storeId = ctx.store.id;
+  try {
+    await writeMerchantAudit(
+      auditCtx(spec, ctx, args),
+      'intent',
+      link.requestId ? { requestId: link.requestId, approvedBy: link.approvedBy } : undefined,
+      true
+    );
+  } catch (err) {
+    logger.error({ err, tool: spec.name }, '[mcp write] intent audit failed; write refused');
+    throw unavailable(spec.name, 'the audit log');
+  }
+
+  const id = crypto.randomUUID();
+  const meta: AgentMeta = {
+    keyId: ctx.auth.keyId,
+    keyName: link.keyName,
+    tool: spec.name,
+    label: a.plan.label,
+    ...(a.plan.productId ? { productId: a.plan.productId } : {}),
+    fields: a.plan.fields,
+    reasons: a.reasons,
+    state: 'applying',
+    ...(link.requestId ? { requestId: link.requestId, approvedBy: link.approvedBy } : {}),
+  };
+  const base: AgentApplied = {
+    id,
+    storeId,
+    previewId: link.requestId ?? '',
+    userId: ctx.auth.userId,
+    tool: MCP_TOOL_PREFIX + spec.name,
+    inverse: null,
+    undo: 'irreversible',
+    etagAfter: '',
+    appliedAt: now,
+    agent: meta,
+  };
+  // Fail closed like the audit: no journal row, no change (an unjournaled price move would escape the rolling window).
+  try {
+    await putApplied(storeId, base);
+  } catch (err) {
+    logger.error({ err, tool: spec.name }, '[mcp write] journal write failed; write refused');
+    throw unavailable(spec.name, 'the change journal');
+  }
+
+  let result: Record<string, unknown>;
+  try {
+    result = await spec.run(args, ctx);
+  } catch (err) {
+    await putApplied(storeId, { ...base, agent: { ...meta, state: 'failed' } }).catch(
+      () => undefined
+    );
+    await markUndone(storeId, id, now).catch(() => undefined);
+    await writeMerchantAudit(auditCtx(spec, ctx, args), 'failed', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    mapStoreScopeError(err, spec.name);
+  }
+
+  let inverse = null as Awaited<ReturnType<Plan['inverse']>>;
+  let guard: Record<string, unknown> | undefined;
+  if (a.cls === 'instant_undo') {
+    try {
+      inverse = await a.plan.inverse(result, ctx);
+      guard = inverse ? await readLive(inverse, ctx) : undefined;
+    } catch (err) {
+      logger.error({ err, tool: spec.name }, '[mcp write] could not prepare the undo');
+      inverse = null;
+    }
+  }
+  const undoable = !!inverse && guard !== undefined;
+  const final: AgentApplied = {
+    ...base,
+    inverse: undoable ? { tool: MCP_TOOL_PREFIX + spec.name, args: inverse } : null,
+    undo: undoable ? 'reversible' : 'irreversible',
+    etagAfter: undoable ? await sha(guard) : '',
+    agent: {
+      ...meta,
+      state: 'done',
+      ...(undoable ? { guard } : {}),
+      ...(!undoable
+        ? { undoNote: a.plan.undoNote ?? 'No undo is available for this change.' }
+        : {}),
+    },
+  };
+  await putApplied(storeId, final).catch(err =>
+    logger.error(
+      { err, tool: spec.name },
+      '[mcp write] final journal write failed; this change cannot be undone'
+    )
+  );
+  await writeMerchantAudit(auditCtx(spec, ctx, args, result), 'completed', { changeId: id });
+  return {
+    ...result,
+    change: {
+      id,
+      undoable,
+      ...(undoable
+        ? {
+            undoUntil: new Date(now + UNDO_WINDOW_MS).toISOString(),
+            undoWhere: 'Ebda admin > Agent activity',
+          }
+        : { note: final.agent.undoNote }),
+    },
+  };
+}
+
+const pendingAnswer = (r: AgentRequest) => ({
+  status: 'pending_approval',
+  requestId: r.id,
+  reasons: r.agent.reasons.map(x => REASON_TEXT[x]),
+  expiresAt: new Date(r.createdAt + PENDING_TTL_MS).toISOString(),
+  message:
+    'Waiting for your approval in Ebda (Settings > Agent activity). NOTHING WAS CHANGED. Tell the merchant it is waiting; ' +
+    'do not repeat the request. Read the outcome later with admin_get_change_request.',
+});
+
+/** The entry point for every write tool (called by registerMerchantWriteTool after scope, store, switch and RBAC). */
+export async function submitAgentWrite(
+  spec: Spec,
+  args: Record<string, unknown>,
+  ctx: WriteToolContext
+): Promise<Record<string, unknown>> {
+  const now = Date.now();
+  let a: Assessment;
+  try {
+    a = await assess(spec, args, ctx, now, true);
+  } catch (err) {
+    mapStoreScopeError(err, spec.name);
+  }
+  if (!a.pending) return runAndJournal(spec, args, ctx, a, now);
+
+  // The same call repeated while it waits returns the open request, not a second one.
+  const payloadHash = await sha({ tool: spec.name, args, key: ctx.auth.keyId });
+  const open = await listRequests(ctx.store.id, now - PENDING_TTL_MS, 'open', 200);
+  const dup = open.find(r => r.payloadHash === payloadHash && r.agent.keyId === ctx.auth.keyId);
+  if (dup) return pendingAnswer(dup);
+
+  try {
+    await writeMerchantAudit(
+      auditCtx(spec, ctx, args),
+      'intent',
+      { outcome: 'pending_approval' },
+      true
+    );
+  } catch (err) {
+    logger.error({ err, tool: spec.name }, '[mcp write] intent audit failed; request refused');
+    throw unavailable(spec.name, 'the audit log');
+  }
+  const rec: AgentRequest = {
+    id: crypto.randomUUID(),
+    storeId: ctx.store.id,
+    userId: ctx.auth.userId,
+    turnId: `mcp:${ctx.auth.keyId}`,
+    tool: MCP_TOOL_PREFIX + spec.name,
+    args,
+    draft: {
+      summary: { ar: a.plan.label, en: a.plan.label },
+      rows: [],
+      affectedCount: 1,
+      etag: a.viewHash,
+      payload: {},
+    } as never,
+    policy: 'confirm',
+    reasons: a.reasons,
+    undo: 'irreversible',
+    payloadHash,
+    createdAt: now,
+    releaseId: 'mcp',
+    status: 'open',
+    agent: {
+      keyId: ctx.auth.keyId,
+      tool: spec.name,
+      label: a.plan.label,
+      ...(a.plan.productId ? { productId: a.plan.productId } : {}),
+      fields: a.plan.fields,
+      reasons: a.reasons,
+      ...(a.plan.undoNote ? { undoNote: a.plan.undoNote } : {}),
+    },
+  };
+  try {
+    await putRequest(ctx.store.id, rec);
+  } catch (err) {
+    logger.error({ err, tool: spec.name }, '[mcp write] could not store the request');
+    throw unavailable(spec.name, 'the request');
+  }
+  return pendingAnswer(rec);
+}
+
+// ─── the merchant's side ────────────────────────────────────────────────────────────────────────
+
+export interface Actor {
+  userId: string;
+  role: string;
+  ip?: string;
+  userAgent?: string;
+}
+
+const synthAuth = (storeId: string, keyId: string, actor: Actor): MerchantAuth =>
+  ({
+    token: '',
+    clientId: 'approval',
+    scopes: ['merchant:write', 'merchant:destructive'],
+    keyId,
+    userId: actor.userId,
+    role: actor.role,
+    storeId,
+    ip: actor.ip,
+    userAgent: actor.userAgent,
+  }) as MerchantAuth;
+
+const ctxFor = (store: McpStore, auth: MerchantAuth): WriteToolContext => ({
+  store,
+  auth,
+  inStore: fn => runInStoreTenantContext(store.id, fn),
+});
+
+const gateOf = (spec: Spec, storeId: string, userId: string, role: string) => ({
+  storeId,
+  userId,
+  role,
+  tool: spec.name,
+  permission: spec.permission,
+  roles: spec.roles,
+  feature: spec.feature,
+});
+
+async function assertStoreActive(storeId: string): Promise<void> {
+  if (!(await lookupStore({ id: storeId }, ['active'])))
+    throw new AppError(409, 'STORE_NOT_ACTIVE', 'This store is not active.');
+}
+
+/** A request whose key was revoked, expired or lost its owner or membership is dead: it can never be applied. */
+async function closeIfDead(storeId: string, r: AgentRequest): Promise<'ok' | 'void' | 'expired'> {
+  if (r.status !== 'open') return 'ok';
+  if (Date.now() - r.createdAt > PENDING_TTL_MS) {
+    await moveRequest(storeId, r.id, 'open', 'expired');
+    return 'expired';
+  }
+  if (!(await liveKeyPrincipal(storeId, r.agent.keyId))) {
+    await moveRequest(storeId, r.id, 'open', 'void');
+    return 'void';
+  }
+  return 'ok';
+}
+
+export interface RequestView {
+  id: string;
+  tool: string;
+  label: string;
+  keyId: string;
+  keyName?: string;
+  createdAt: number;
+  expiresAt: number;
+  reasons: Reason[];
+  fields: Record<string, { before: unknown; after: unknown }>;
+  viewHash: string | null;
+  /** 'ready' = the live values are shown; 'target_missing' = the record is gone. */
+  state: 'ready' | 'target_missing';
+  undoNote?: string;
+}
+
+export interface ChangeView {
+  id: string;
+  tool: string;
+  label: string;
+  keyId: string;
+  keyName?: string;
+  at: number;
+  fields: Record<string, { before: unknown; after: unknown }>;
+  undoable: boolean;
+  undoUntil: number | null;
+  undoneAt: number | null;
+  undoNote?: string;
+  approvedBy?: string;
+  failed: boolean;
+}
+
+const KEY_NAMES = async (storeId: string, ids: string[]): Promise<Map<string, string>> => {
+  if (!ids.length) return new Map();
+  const rows = await withStore(storeId, tx =>
+    tx.merchantApiKey.findMany({
+      where: { storeId, id: { in: [...new Set(ids)] } },
+      select: { id: true, name: true },
+    })
+  );
+  return new Map(rows.map(r => [r.id, r.name]));
+};
+
+export async function agentActivityView(
+  storeId: string,
+  store: McpStore,
+  getSpec: (name: string) => Spec | undefined
+): Promise<{
+  pending: RequestView[];
+  changes: ChangeView[];
+  decided: Array<{
+    id: string;
+    label: string;
+    tool: string;
+    status: RequestStatus;
+    at: number;
+    keyId: string;
+    keyName?: string;
+  }>;
+}> {
+  const now = Date.now();
+  const recs = await listRequests(storeId, now - 7 * 24 * HOUR, null, 100);
+  const open: AgentRequest[] = [];
+  const decided: AgentRequest[] = [];
+  for (const r of recs) {
+    if (r.status === 'open') {
+      if ((await closeIfDead(storeId, r)) === 'ok') open.push(r);
+      else decided.push({ ...r, status: 'void' });
+    } else decided.push(r);
+  }
+  const applied = (await listApplied(storeId, now - 7 * 24 * HOUR, 200)).filter(
+    r => r.agent.state !== 'failed'
+  );
+  const names = await KEY_NAMES(
+    storeId,
+    [...recs, ...applied].map(r => r.agent.keyId)
+  );
+
+  const pending: RequestView[] = [];
+  for (const r of open) {
+    const spec = getSpec(r.agent.tool);
+    let view: RequestView = {
+      id: r.id,
+      tool: r.agent.tool,
+      label: r.agent.label,
+      keyId: r.agent.keyId,
+      keyName: names.get(r.agent.keyId),
+      createdAt: r.createdAt,
+      expiresAt: r.createdAt + PENDING_TTL_MS,
+      reasons: r.agent.reasons,
+      fields: r.agent.fields,
+      viewHash: null,
+      state: 'target_missing',
+      ...(r.agent.undoNote ? { undoNote: r.agent.undoNote } : {}),
+    };
+    if (spec) {
+      try {
+        // The values shown are read from the store NOW, not the ones the assistant or the request carried.
+        const principal = await liveKeyPrincipal(storeId, r.agent.keyId);
+        const ctx = ctxFor(
+          store,
+          synthAuth(storeId, r.agent.keyId, {
+            userId: principal?.userId ?? r.userId,
+            role: principal?.role ?? 'staff',
+          })
+        );
+        const a = await assess(spec, r.args as Record<string, unknown>, ctx, now, false);
+        view = { ...view, fields: a.plan.fields, viewHash: a.viewHash, state: 'ready' };
+      } catch (err) {
+        logger.warn({ err, requestId: r.id }, '[agent-activity] request target unreadable');
+      }
+    }
+    pending.push(view);
+  }
+
+  const changes: ChangeView[] = applied.map(r => ({
+    id: r.id,
+    tool: r.agent.tool,
+    label: r.agent.label,
+    keyId: r.agent.keyId,
+    keyName: names.get(r.agent.keyId),
+    at: r.appliedAt,
+    fields: r.agent.fields,
+    undoable: !!r.inverse && r.undoneAt === undefined && now - r.appliedAt <= UNDO_WINDOW_MS,
+    undoUntil: r.inverse ? r.appliedAt + UNDO_WINDOW_MS : null,
+    undoneAt: r.undoneAt ?? null,
+    ...(r.agent.undoNote ? { undoNote: r.agent.undoNote } : {}),
+    ...(r.agent.approvedBy ? { approvedBy: r.agent.approvedBy } : {}),
+    failed: false,
+  }));
+  return {
+    pending,
+    changes,
+    decided: decided.map(r => ({
+      id: r.id,
+      label: r.agent.label,
+      tool: r.agent.tool,
+      status: r.status,
+      at: r.agent.decidedAt ?? r.createdAt,
+      keyId: r.agent.keyId,
+      keyName: names.get(r.agent.keyId),
+    })),
+  };
+}
+
+export type ApproveResult =
+  | { status: 'applied'; changeId: string; result: Record<string, unknown> }
+  | { status: 'changed'; view: RequestView }
+  | { status: 'gone'; reason: 'void' | 'expired' | 'not_open' | 'not_found' };
+
+/** Approve: re-read the store, refuse (with fresh values) if what the merchant saw is not what is there now, then apply once. */
+export async function approveRequest(
+  store: McpStore,
+  requestId: string,
+  seenHash: string,
+  actor: Actor,
+  getSpec: (name: string) => Spec | undefined
+): Promise<ApproveResult> {
+  const storeId = store.id;
+  const r = await getRequest(storeId, requestId);
+  if (!r) return { status: 'gone', reason: 'not_found' };
+  if (r.status !== 'open') return { status: 'gone', reason: 'not_open' };
+  const dead = await closeIfDead(storeId, r);
+  if (dead !== 'ok') return { status: 'gone', reason: dead };
+  await assertStoreActive(storeId);
+
+  const spec = getSpec(r.agent.tool);
+  if (!spec) return { status: 'gone', reason: 'not_found' };
+  const principal = (await liveKeyPrincipal(storeId, r.agent.keyId))!;
+
+  // The assistant never has more rights than the person who connected it, and the approver needs the right too.
+  try {
+    await assertMerchantWriteEnabled(storeId, spec.name);
+    await assertMerchantMay(gateOf(spec, storeId, principal.userId, principal.role));
+    spec.extraAuthorize?.(r.args, { role: principal.role } as MerchantAuth);
+  } catch (err) {
+    await moveRequest(storeId, r.id, 'open', 'void');
+    throw new AppError(
+      403,
+      'KEY_OWNER_NOT_ALLOWED',
+      err instanceof Error ? err.message : 'Not allowed'
+    );
+  }
+  await assertMerchantMay(gateOf(spec, storeId, actor.userId, actor.role));
+
+  const ctx = ctxFor(store, synthAuth(storeId, r.agent.keyId, actor));
+  const now = Date.now();
+  let a: Assessment;
+  try {
+    a = await assess(spec, r.args as Record<string, unknown>, ctx, now, false);
+  } catch (err) {
+    mapStoreScopeError(err, spec.name);
+  }
+  if (a.viewHash !== seenHash) {
+    return {
+      status: 'changed',
+      view: {
+        id: r.id,
+        tool: r.agent.tool,
+        label: a.plan.label,
+        keyId: r.agent.keyId,
+        createdAt: r.createdAt,
+        expiresAt: r.createdAt + PENDING_TTL_MS,
+        reasons: r.agent.reasons,
+        fields: a.plan.fields,
+        viewHash: a.viewHash,
+        state: 'ready',
+      },
+    };
+  }
+  if (!(await moveRequest(storeId, r.id, 'open', 'applying')))
+    return { status: 'gone', reason: 'not_open' };
+  try {
+    const result = await runAndJournal(spec, r.args as Record<string, unknown>, ctx, a, now, {
+      requestId: r.id,
+      approvedBy: actor.userId,
+      keyName: principal.name,
+    });
+    const changeId = (result.change as { id: string }).id;
+    await putRequest(storeId, {
+      ...r,
+      status: 'applied',
+      agent: { ...r.agent, decidedBy: actor.userId, decidedAt: now, appliedId: changeId },
+    });
+    return { status: 'applied', changeId, result };
+  } catch (err) {
+    await moveRequest(storeId, r.id, 'applying', 'open').catch(() => undefined);
+    throw err;
+  }
+}
+
+export async function rejectRequest(
+  storeId: string,
+  requestId: string,
+  actor: Actor
+): Promise<'rejected' | 'not_open' | 'not_found'> {
+  const r = await getRequest(storeId, requestId);
+  if (!r) return 'not_found';
+  if (!(await moveRequest(storeId, r.id, 'open', 'rejected'))) return 'not_open';
+  await putRequest(storeId, {
+    ...r,
+    status: 'rejected',
+    agent: { ...r.agent, decidedBy: actor.userId, decidedAt: Date.now() },
+  });
+  return 'rejected';
+}
+
+export type UndoResult =
+  | { status: 'undone' }
+  | { status: 'changed_since'; fields: string[] }
+  | { status: 'unavailable'; reason: 'not_found' | 'already_undone' | 'expired' | 'no_undo' };
+
+/** Undo within 24 hours. Refused, writing nothing, if a field it would restore was changed since (by hand or by another change). */
+export async function undoChange(
+  store: McpStore,
+  changeId: string,
+  actor: Actor,
+  getSpec: (name: string) => Spec | undefined
+): Promise<UndoResult> {
+  const storeId = store.id;
+  const rec = (await getApplied(storeId, changeId)) as AgentApplied | null;
+  if (!rec || rec.agent.state === 'failed') return { status: 'unavailable', reason: 'not_found' };
+  if (rec.undoneAt !== undefined) return { status: 'unavailable', reason: 'already_undone' };
+  if (!rec.inverse || rec.undo === 'irreversible')
+    return { status: 'unavailable', reason: 'no_undo' };
+  if (Date.now() - rec.appliedAt > UNDO_WINDOW_MS)
+    return { status: 'unavailable', reason: 'expired' };
+
+  const spec = getSpec(rec.agent.tool);
+  if (!spec) return { status: 'unavailable', reason: 'not_found' };
+  await assertStoreActive(storeId);
+  await assertMerchantMay(gateOf(spec, storeId, actor.userId, actor.role)); // undo is an action: the person needs the right too
+  const ctx = ctxFor(store, synthAuth(storeId, rec.agent.keyId, actor));
+  const inv = (rec.inverse as { args: Parameters<typeof applyInverse>[0] }).args;
+
+  const live = await readLive(inv, ctx);
+  const guard = rec.agent.guard ?? {};
+  const changed: string[] = [];
+  for (const k of Object.keys(guard))
+    if ((await sha(live[k])) !== (await sha(guard[k]))) changed.push(k);
+  if (changed.length) return { status: 'changed_since', fields: changed };
+
+  if (!(await markUndone(storeId, changeId, Date.now())))
+    return { status: 'unavailable', reason: 'already_undone' };
+  try {
+    await applyInverse(inv, ctx);
+  } catch (err) {
+    await unmarkUndone(storeId, changeId).catch(() => undefined);
+    throw err;
+  }
+  await writeMerchantAudit(
+    {
+      storeId,
+      userId: actor.userId,
+      tool: spec.name,
+      actor: 'mcp',
+      audit: {
+        action: `${spec.audit.action}.undone`,
+        resourceType: spec.audit.resourceType,
+        resourceId: rec.agent.productId,
+      },
+      ip: actor.ip,
+      userAgent: actor.userAgent,
+      stamp: { keyId: rec.agent.keyId },
+    },
+    'completed',
+    { changeId, undoneBy: actor.userId }
+  );
+  return { status: 'undone' };
+}
+
+/** What an assistant may learn about its own request. */
+export async function requestOutcome(
+  storeId: string,
+  keyId: string,
+  requestId: string
+): Promise<Record<string, unknown> | null> {
+  const r = await getRequest(storeId, requestId);
+  if (!r || r.agent.keyId !== keyId) return null; // another key's request is a plain "not found"
+  if (r.status === 'open') await closeIfDead(storeId, r);
+  const fresh = (await getRequest(storeId, requestId)) ?? r;
+  const text: Record<RequestStatus, string> = {
+    open: 'waiting_for_approval',
+    applying: 'waiting_for_approval',
+    applied: 'approved_and_applied',
+    rejected: 'rejected_by_merchant',
+    expired: 'expired_not_applied',
+    void: 'cancelled_not_applied',
+  };
+  return {
+    requestId: fresh.id,
+    tool: fresh.agent.tool,
+    status: text[fresh.status],
+    createdAt: new Date(fresh.createdAt).toISOString(),
+    ...(fresh.agent.decidedAt ? { decidedAt: new Date(fresh.agent.decidedAt).toISOString() } : {}),
+    note:
+      fresh.status === 'applied'
+        ? 'The merchant approved it and it was applied.'
+        : fresh.status === 'open' || fresh.status === 'applying'
+          ? 'Still waiting for the merchant in Ebda. Nothing was changed.'
+          : 'Nothing was changed.',
+  };
+}

@@ -423,7 +423,14 @@ describe.skipIf(e.E2E_DB === '1')(
     it('write tool: admin_create_coupon through merchant-write lands in the DO', async () => {
       await pgReaches(true);
       const r = await mcp('admin_create_coupon', {
-        coupon: { code: 'MCPDO10', name: 'MCP DO ten', type: 'percentage', value: 10 },
+        coupon: {
+          code: 'MCPDO10',
+          name: 'MCP DO ten',
+          type: 'percentage',
+          value: 10,
+          usageLimit: 10,
+          expiresAt: '2031-01-01T00:00:00.000Z',
+        },
       });
       expect(r.status, r.text).toBeLessThan(500);
       expect(r.body.result?.isError, r.text).not.toBe(true);
@@ -560,6 +567,391 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(gone.body.result?.isError, gone.text).toBe(true);
       expect(reachReport(await pgReaches(true))).toBe('');
     }, 60_000);
+
+    // ── Ruling AGENT-MERCHANT-RULE-1: instant + undo, approval inside the admin, no token path ────────────────────────────────────────
+    const ACT = (sid: string) => `/stores/${sid}/integrations/agent-activity`;
+    async function mintKeyFor(
+      sid: string,
+      headers: Record<string, string>,
+      name: string,
+      scopes: string[]
+    ) {
+      const r = await api(`/stores/${sid}/integrations/merchant-keys`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name, scopes }),
+      });
+      const t = await r.text();
+      expect(r.status, t).toBeLessThan(300);
+      return JSON.parse(t).data as { id: string; apiKey: string };
+    }
+    async function tool(slug: string, key: string, name: string, args: Record<string, unknown>) {
+      const r = await api(`/mcp/admin/${slug}`, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json, text/event-stream',
+          host: 'api.ebda.app',
+          'x-merchant-key': key,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 11,
+          method: 'tools/call',
+          params: { name, arguments: args },
+        }),
+      });
+      const text = await r.text();
+      const frame = text.startsWith('{')
+        ? text
+        : (text.split('\n').find(l => l.startsWith('data:')) ?? 'data: {}').slice(5);
+      const result = (
+        JSON.parse(frame) as { result?: { isError?: boolean; content?: Array<{ text: string }> } }
+      ).result;
+      const body =
+        result?.content?.[0]?.text && !result.isError
+          ? JSON.parse(result.content[0].text)
+          : undefined;
+      return { status: r.status, isError: result?.isError === true, body, text };
+    }
+    const activity = async (sid = storeId, headers = merchant) => {
+      const r = await api(ACT(sid), { headers });
+      const t = await r.text();
+      expect(r.status, t).toBe(200);
+      return JSON.parse(t).data as {
+        pending: Array<{
+          id: string;
+          viewHash: string;
+          fields: Record<string, { before: unknown; after: unknown }>;
+        }>;
+        changes: Array<{ id: string; undoable: boolean; undoneAt: number | null }>;
+        decided: Array<{ id: string; status: string }>;
+      };
+    };
+    const post = (path: string, body: unknown = {}, headers = merchant) =>
+      api(path, { method: 'POST', headers, body: JSON.stringify(body) });
+    const priceOf = async (id: string) =>
+      (
+        await doRead<{ price: number; description: string | null }>(storeId, 'Product', {
+          where: { id },
+        })
+      )[0].price;
+
+    let K = '';
+    let K2 = '';
+    it('assistant: an everyday change runs at once, is journaled, and undo restores it once', async () => {
+      K = (
+        await mintKeyFor(storeId, merchant, 'agent K', [
+          'merchant:read',
+          'merchant:write',
+          'merchant:destructive',
+        ])
+      ).apiKey;
+      K2 = (await mintKeyFor(storeId, merchant, 'agent K2', ['merchant:read'])).apiKey;
+      const p = productIds[0];
+      const before = await priceOf(p);
+      const r = await tool('mcp-do-shop', K, 'admin_update_product', {
+        productId: p,
+        changes: { price: Math.round(before * 0.92) },
+      });
+      expect(r.isError, r.text).toBe(false);
+      expect(r.body.change.undoable).toBe(true);
+      expect(await priceOf(p)).toBe(Math.round(before * 0.92));
+      const a = await activity();
+      const ch = a.changes.find(c => c.id === r.body.change.id)!;
+      expect(ch.undoable).toBe(true);
+      const undo = await post(`${ACT(storeId)}/changes/${ch.id}/undo`);
+      expect(undo.status, await undo.clone().text()).toBe(200);
+      expect(await priceOf(p)).toBe(before);
+      expect((await post(`${ACT(storeId)}/changes/${ch.id}/undo`)).status).toBe(409);
+    }, 90_000);
+
+    it('assistant: undo is refused, writing nothing, when the merchant edited the same field since', async () => {
+      const p = productIds[0];
+      const r = await tool('mcp-do-shop', K, 'admin_update_product', {
+        productId: p,
+        changes: { description: 'by the assistant' },
+      });
+      expect(r.isError, r.text).toBe(false);
+      const hand = await api(`/stores/${storeId}/products/${p}`, {
+        method: 'PUT',
+        headers: merchant,
+        body: JSON.stringify({ description: 'by hand' }),
+      });
+      expect(hand.status, await hand.clone().text()).toBeLessThan(300);
+      const undo = await post(`${ACT(storeId)}/changes/${r.body.change.id}/undo`);
+      expect(undo.status).toBe(409);
+      expect(JSON.parse(await undo.text()).error.code).toBe('CHANGED_SINCE_CHANGE');
+      expect(
+        (await doRead<{ description: string }>(storeId, 'Product', { where: { id: p } }))[0]
+          .description
+      ).toBe('by hand');
+    }, 90_000);
+
+    let pendingId = '';
+    it('assistant: several small price cuts add up against the price at the start of the window and then wait', async () => {
+      const p = productIds[0];
+      const start = await priceOf(p);
+      const cut = (pct: number) => Math.round(start * (1 - pct / 100));
+      expect(
+        (
+          await tool('mcp-do-shop', K, 'admin_update_product', {
+            productId: p,
+            changes: { price: cut(8) },
+          })
+        ).body.change
+      ).toBeTruthy();
+      expect(
+        (
+          await tool('mcp-do-shop', K, 'admin_update_product', {
+            productId: p,
+            changes: { price: cut(16) },
+          })
+        ).body.change
+      ).toBeTruthy();
+      const third = await tool('mcp-do-shop', K, 'admin_update_product', {
+        productId: p,
+        changes: { price: cut(23) },
+      });
+      expect(third.body.status).toBe('pending_approval');
+      expect(third.body.reasons).toContain('a large price drop');
+      expect(await priceOf(p)).toBe(cut(16)); // nothing changed
+      pendingId = third.body.requestId;
+      // the same call again returns the same request, not a second one
+      const again = await tool('mcp-do-shop', K, 'admin_update_product', {
+        productId: p,
+        changes: { price: cut(23) },
+      });
+      expect(again.body.requestId).toBe(pendingId);
+    }, 120_000);
+
+    it('approval: shows the real values, asks again if the store changed, applies once, and the assistant reads the outcome', async () => {
+      const p = productIds[0];
+      const a1 = await activity();
+      const req = a1.pending.find(x => x.id === pendingId)!;
+      const live = await priceOf(p);
+      expect(req.fields.price.before).toBe(live); // read from the store now, not from the request
+      // the merchant edits the price by hand after opening the request: the old view must not be approved
+      const hand = await api(`/stores/${storeId}/products/${p}`, {
+        method: 'PUT',
+        headers: merchant,
+        body: JSON.stringify({ price: live + 100 }),
+      });
+      expect(hand.status, await hand.clone().text()).toBeLessThan(300);
+      const stale = await post(`${ACT(storeId)}/requests/${pendingId}/approve`, {
+        viewHash: req.viewHash,
+      });
+      expect(stale.status).toBe(409);
+      const sj = JSON.parse(await stale.text());
+      expect(sj.error.code).toBe('CHANGED_SINCE_REQUEST');
+      expect(sj.error.details.view.fields.price.before).toBe(live + 100);
+      expect(await priceOf(p)).toBe(live + 100); // still not applied
+      const outcome0 = await tool('mcp-do-shop', K, 'admin_get_change_request', {
+        requestId: pendingId,
+      });
+      expect(outcome0.body.status).toBe('waiting_for_approval');
+      // approve with the values as they are now
+      const fresh = await post(`${ACT(storeId)}/requests/${pendingId}/approve`, {
+        viewHash: sj.error.details.view.viewHash,
+      });
+      expect(fresh.status, await fresh.clone().text()).toBe(200);
+      expect(await priceOf(p)).toBe(req.fields.price.after);
+      expect(
+        (
+          await post(`${ACT(storeId)}/requests/${pendingId}/approve`, {
+            viewHash: sj.error.details.view.viewHash,
+          })
+        ).status
+      ).toBe(409); // once
+      const outcome = await tool('mcp-do-shop', K, 'admin_get_change_request', {
+        requestId: pendingId,
+      });
+      expect(outcome.body.status).toBe('approved_and_applied');
+      // another key of the same store cannot read it
+      expect(
+        (await tool('mcp-do-shop', K2, 'admin_get_change_request', { requestId: pendingId }))
+          .isError
+      ).toBe(true);
+      // the approved change is journaled and can be undone like any other
+      const done = JSON.parse(await fresh.text()).data.changeId as string;
+      const undo = await post(`${ACT(storeId)}/changes/${done}/undo`);
+      expect(undo.status, await undo.clone().text()).toBe(200);
+      expect(await priceOf(p)).toBe(live + 100);
+    }, 120_000);
+
+    it('assistant: delete always waits (a confirm token is not an approval), a rejection changes nothing, zero and open-ended wait', async () => {
+      const p = productIds[1];
+      const del = await tool('mcp-do-shop', K, 'admin_delete_product', {
+        productId: p,
+        confirmToken: 'anything',
+      });
+      expect(del.body.status).toBe('pending_approval');
+      expect((await doRead(storeId, 'Product', { where: { id: p } })).length).toBe(1);
+      const rej = await post(`${ACT(storeId)}/requests/${del.body.requestId}/reject`);
+      expect(rej.status, await rej.clone().text()).toBe(200);
+      expect(
+        (
+          await tool('mcp-do-shop', K, 'admin_get_change_request', {
+            requestId: del.body.requestId,
+          })
+        ).body.status
+      ).toBe('rejected_by_merchant');
+      expect(
+        (
+          await post(`${ACT(storeId)}/requests/${del.body.requestId}/approve`, {
+            viewHash: 'x'.repeat(10),
+          })
+        ).status
+      ).toBe(409);
+      expect((await doRead(storeId, 'Product', { where: { id: p } })).length).toBe(1);
+
+      const zero = await tool('mcp-do-shop', K, 'admin_update_product', {
+        productId: p,
+        changes: { price: 0 },
+      });
+      expect(zero.body.status).toBe('pending_approval');
+      const open = await tool('mcp-do-shop', K, 'admin_create_coupon', {
+        coupon: { code: 'OPENEND', name: 'open', type: 'percentage', value: 10 },
+      });
+      expect(open.body.status).toBe('pending_approval');
+      expect(
+        (await doRead(storeId, 'Coupon', { where: { storeId, code: 'OPENEND' } })).length
+      ).toBe(0);
+      const ok = await tool('mcp-do-shop', K, 'admin_create_coupon', {
+        coupon: {
+          code: 'BOUNDED',
+          name: 'bounded',
+          type: 'percentage',
+          value: 10,
+          usageLimit: 5,
+          expiresAt: '2031-01-01T00:00:00.000Z',
+        },
+      });
+      expect(ok.body.change).toBeTruthy();
+      expect(ok.body.change.undoable).toBe(true);
+    }, 120_000);
+
+    it('limits: the merchant can tighten them but not switch them off, and many product changes in an hour wait', async () => {
+      const put = (b: unknown) =>
+        api(`${ACT(storeId)}/settings`, {
+          method: 'PUT',
+          headers: merchant,
+          body: JSON.stringify(b),
+        });
+      const all = {
+        priceDropPercent: 20,
+        couponPercent: 30,
+        couponFixedMinor: 50000,
+        windowHours: 24,
+        productsPerHour: 0,
+      };
+      const r = await put(all);
+      expect(r.status, await r.clone().text()).toBe(200);
+      expect(JSON.parse(await r.text()).data.settings.productsPerHour).toBe(1); // clamped, never off
+      const first = await tool('mcp-do-shop', K, 'admin_set_inventory', {
+        productId: productIds[0],
+        quantity: 90,
+      });
+      const second = await tool('mcp-do-shop', K, 'admin_set_inventory', {
+        productId: productIds[0],
+        quantity: 91,
+      });
+      expect(second.body.status).toBe('pending_approval');
+      expect(second.body.reasons).toContain('many product changes in a short time');
+      expect(first.isError).toBe(false);
+      expect((await put({ ...all, productsPerHour: 20 })).status).toBe(200);
+    }, 120_000);
+
+    it('a request dies with its key; and another store can neither see nor approve it', async () => {
+      const k3 = await mintKeyFor(storeId, merchant, 'agent K3', [
+        'merchant:read',
+        'merchant:write',
+        'merchant:destructive',
+      ]);
+      const w = await tool('mcp-do-shop', k3.apiKey, 'admin_delete_coupon', {
+        couponId: (
+          await doRead<{ id: string }>(storeId, 'Coupon', { where: { storeId, code: 'BOUNDED' } })
+        )[0].id,
+      });
+      expect(w.body.status).toBe('pending_approval');
+
+      // a second store with its own owner and key
+      const owner2 = 'owner-mcp-do-2';
+      const created = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+        method: 'POST',
+        body: JSON.stringify({
+          ownerId: owner2,
+          name: 'MCP Shop Two',
+          slug: 'mcp-do-shop-2',
+          operator: true,
+        }),
+      });
+      expect(created.status).toBe(200);
+      const store2 = ((await created.json()) as { id: string }).id;
+      await e.PLATFORM_DB.prepare(
+        "UPDATE store_subscriptions SET plan_code = 'growth', status = 'active' WHERE store_id = ?1"
+      )
+        .bind(store2)
+        .run();
+      await authState(`user:tv:${owner2}`, [['set', `user:tv:${owner2}`, '0', {}]]);
+      const m2 = {
+        authorization: `Bearer ${await identityAccessToken({ sub: owner2, stores: [{ id: store2, role: 'owner' }] })}`,
+        'x-store-id': store2,
+      };
+      await api(`/stores/${store2}/integrations/merchant-mcp/write-switch`, {
+        method: 'PUT',
+        headers: m2,
+        body: JSON.stringify({ enabled: true }),
+      });
+      const key2 = await mintKeyFor(store2, m2, 'store two', [
+        'merchant:read',
+        'merchant:write',
+        'merchant:destructive',
+      ]);
+      // the other store's key cannot read store one's request, and its owner cannot approve it on either path
+      expect(
+        (
+          await tool('mcp-do-shop-2', key2.apiKey, 'admin_get_change_request', {
+            requestId: w.body.requestId,
+          })
+        ).isError
+      ).toBe(true);
+      expect(
+        (
+          await post(
+            `${ACT(storeId)}/requests/${w.body.requestId}/approve`,
+            { viewHash: 'y'.repeat(10) },
+            m2
+          )
+        ).status
+      ).toBeGreaterThanOrEqual(400);
+      expect(
+        (
+          await post(
+            `${ACT(store2)}/requests/${w.body.requestId}/approve`,
+            { viewHash: 'y'.repeat(10) },
+            m2
+          )
+        ).status
+      ).toBe(409);
+      expect((await activity(store2, m2)).pending.length).toBe(0);
+
+      // revoke K3: its request is dead for the merchant too
+      const del = await api(`/stores/${storeId}/integrations/merchant-keys/${k3.id}`, {
+        method: 'DELETE',
+        headers: merchant,
+      });
+      expect(del.status).toBe(200);
+      const a = await activity();
+      expect(a.pending.find(x => x.id === w.body.requestId)).toBeUndefined();
+      expect(a.decided.find(x => x.id === w.body.requestId)?.status).toBe('void');
+      const dead = await post(`${ACT(storeId)}/requests/${w.body.requestId}/approve`, {
+        viewHash: 'y'.repeat(10),
+      });
+      expect(dead.status).toBe(409);
+      expect(
+        (await doRead(storeId, 'Coupon', { where: { storeId, code: 'BOUNDED' } })).length
+      ).toBe(1);
+    }, 180_000);
 
     it('keys: revoke, then the key is refused (404) and the list shows it revoked', async () => {
       await pgReaches(true);

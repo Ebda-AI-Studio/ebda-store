@@ -64,6 +64,7 @@ export const TOOL_POLICY: Readonly<Record<string, ToolPolicy>> = {
   admin_list_customers: read(true, ['customers[].name', 'customers[].area', 'customers[].city']),
   admin_get_customer: read(true, ['name', 'area', 'city']),
   admin_get_funnel: read(true),
+  admin_get_change_request: read(false),
   admin_list_reviews: read(false, ['reviews[].title', 'reviews[].body', 'reviews[].reviewer.name']),
 
   // Merchant surface, writes (kind follows the scope the tool needs).

@@ -17,6 +17,7 @@ import { AppError } from '../middleware/error-handler';
 import { featureService } from './feature.service';
 import { countPendingInvites } from './staff-invite.service';
 import { computeAttention, type GatewayFact } from './attention.rules';
+import { PENDING_TTL_MS, listRequests } from '../mcp/agent-change/journal';
 
 function testOk(connectionTest: unknown): boolean | null {
   const ok = (connectionTest as { ok?: unknown } | null)?.ok;
@@ -26,6 +27,15 @@ function testOk(connectionTest: unknown): boolean | null {
 function currentMonthStartUtc(): Date {
   const n = new Date();
   return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1));
+}
+
+/** Open requests from the merchant's assistant (best effort: an unavailable journal is no signal, never an error on the dashboard). */
+async function countPendingAgentRequests(storeId: string): Promise<number> {
+  try {
+    return (await listRequests(storeId, Date.now() - PENDING_TTL_MS, 'open', 100)).length;
+  } catch {
+    return 0;
+  }
 }
 
 export class AttentionService {
@@ -125,6 +135,7 @@ export class AttentionService {
       pendingStaffInvites: invites,
       awaitingInstapayOrders,
       failedPaymentOrders,
+      pendingAgentRequests: await countPendingAgentRequests(storeId),
     });
 
     return { items, actionCount: countActionItems(items) };

@@ -2014,6 +2014,12 @@ export class StoreService {
     return enabled;
   }
 
+  /** The merchant's own limits for what an assistant may change without asking (`settings.agentApproval`); see mcp/agent-change/settings.ts. */
+  static async setAgentApprovalSettings(storeId: string, value: Record<string, number>) {
+    await this.setSettingsKey(storeId, 'agentApproval', value);
+    return value;
+  }
+
   /**
    * Merchant's switch for AUTOMATIC product recommendations (`settings.autoRecommendationsEnabled`, absent = on).
    * Surgical splice into the `settings` JSON like `setMcpWriteEnabled`; no migration.

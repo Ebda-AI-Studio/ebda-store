@@ -2454,6 +2454,10 @@
         "title": "Merchant MCP keys",
         "description": "Keys to run the store from Claude Code or any MCP tool"
       },
+      "agentActivity": {
+        "title": "Assistant activity",
+        "description": "What your assistant changed, what waits for your approval, and undo"
+      },
       "billing": {
         "title": "Plan and billing",
         "description": "Your current plan and usage"
@@ -6469,6 +6473,7 @@
         "announcement": "Announcement bar",
         "agentKey": "AI agent key",
         "merchantKeys": "Merchant MCP keys",
+        "agentActivity": "Assistant activity",
         "billing": "Billing",
         "webhooks": "Webhooks",
         "qr": "QR codes & barcodes"
@@ -9391,10 +9396,137 @@
       "revokeFailedTitle": "Could not revoke the key"
     }
   },
+  "agentActivity": {
+    "page": {
+      "title": "Assistant activity",
+      "subtitle": "What your connected assistant changed, and what it is waiting for you to approve"
+    },
+    "pending": {
+      "title": "Waiting for your approval",
+      "empty": "Nothing is waiting. When your assistant asks for a large or irreversible change, it appears here and nothing changes until you approve it.",
+      "from": "Asked by {key}",
+      "until": "waits until {time}",
+      "why": "Needs your approval because of: {reasons}",
+      "refreshed": "The values changed after you opened this request. They are shown as they are now. Review them and approve again.",
+      "missing": "The item this request is about no longer exists. Reject it.",
+      "valuesNote": "These values are read from your store right now, not from the assistant.",
+      "approve": "Approve",
+      "reject": "Reject"
+    },
+    "changes": {
+      "title": "Recent changes by your assistant",
+      "undoLimit": "Everyday changes run at once. You can undo most of them for 24 hours. Undo puts the old values back; it does not change orders that were already placed at the changed price.",
+      "empty": "No changes yet.",
+      "by": "by {key}",
+      "approvedByYou": "approved by you",
+      "undo": "Undo",
+      "undoUntil": "can be undone until {time}",
+      "undoneAt": "Undone {time}",
+      "noUndo": "This change cannot be undone from here."
+    },
+    "decided": {
+      "title": "Earlier requests",
+      "status": {
+        "applied": "Approved and applied",
+        "rejected": "Rejected",
+        "expired": "Expired, not applied",
+        "void": "Cancelled, not applied (the key or its owner is gone)",
+        "open": "Waiting",
+        "applying": "Applying"
+      }
+    },
+    "limits": {
+      "title": "When your assistant must ask first",
+      "body": "Above these limits a change waits for your approval instead of running. They can be tightened or loosened only inside safe bounds, and they cannot be switched off. Price cuts add up over the window.",
+      "priceDropPercent": "Price drop that needs approval (percent)",
+      "couponPercent": "Percentage coupon that needs approval (percent)",
+      "couponFixedMinor": "Fixed coupon that needs approval (piastres, 100 = 1 EGP)",
+      "windowHours": "Window the price drop is measured over (hours)",
+      "productsPerHour": "Product changes in one hour that need approval",
+      "range": "Between {min} and {max}. Default {def}.",
+      "save": "Save limits"
+    },
+    "undoDialog": {
+      "title": "Undo this change to {what}?",
+      "body": "The old values are put back, as long as nobody edited the same fields since.",
+      "cannot": "Undo does not change orders that were already placed at the changed price, and it does not take back messages already sent.",
+      "cancel": "Keep the change",
+      "confirm": "Undo"
+    },
+    "value": { "none": "empty", "yes": "yes", "no": "no" },
+    "fields": {
+      "price": "Price",
+      "compareAtPrice": "Compare-at price",
+      "costPrice": "Cost price",
+      "status": "Status",
+      "description": "Description",
+      "descriptionAr": "Description (Arabic)",
+      "name": "Name",
+      "nameAr": "Name (Arabic)",
+      "sku": "SKU",
+      "inventory": "Stock",
+      "isFeatured": "Featured",
+      "code": "Code",
+      "type": "Type",
+      "value": "Value",
+      "isActive": "Active",
+      "expiresAt": "Ends",
+      "usageLimit": "Use limit",
+      "total": "Total",
+      "restoreInventory": "Put stock back",
+      "refundMethod": "Pay-back method",
+      "reason": "Reason given"
+    },
+    "reasons": {
+      "price_drop": "a large price drop",
+      "price_zero": "a price set to zero",
+      "derived_price": "a discount that sets the price",
+      "stock_via_update": "a stock count sent through a product update",
+      "coupon_large": "a large coupon",
+      "coupon_open_ended": "a coupon with no end date or no use limit",
+      "many_products": "many product changes in a short time",
+      "delete": "a delete",
+      "cancel": "an order cancellation",
+      "refund": "money going back to a customer",
+      "return_decision": "a decision on a customer return"
+    },
+    "tools": {
+      "admin_update_product": "Change product",
+      "admin_create_product": "Create product",
+      "admin_delete_product": "Delete product",
+      "admin_set_inventory": "Set stock",
+      "admin_adjust_inventory": "Adjust stock",
+      "admin_create_coupon": "Create coupon",
+      "admin_update_coupon": "Change coupon",
+      "admin_toggle_coupon": "Switch coupon",
+      "admin_delete_coupon": "Delete coupon",
+      "admin_update_order_status": "Change order status",
+      "admin_cancel_order": "Cancel order",
+      "admin_approve_return": "Approve return",
+      "admin_reject_return": "Reject return",
+      "admin_mark_return_received": "Mark return received",
+      "admin_complete_return": "Complete return"
+    },
+    "toast": {
+      "loadFailed": "Could not load assistant activity",
+      "approved": "Approved and applied",
+      "approveFailed": "Could not approve",
+      "changedTitle": "The values changed",
+      "changedBody": "The store changed after you opened this request. Nothing was applied. Review the new values and approve again.",
+      "rejected": "Rejected. Nothing changed.",
+      "rejectFailed": "Could not reject",
+      "undone": "Undone",
+      "undoFailed": "Could not undo",
+      "undoRefusedTitle": "Undo was refused",
+      "undoRefusedBody": "These fields were edited after the assistant changed them, so undoing would overwrite your newer edit: {fields}. Nothing was changed.",
+      "saved": "Limits saved",
+      "saveFailed": "Could not save the limits"
+    }
+  },
   "merchantKeys": {
     "writeSwitch": {
       "title": "Let AI assistants make changes (write tools)",
-      "body": "When on, keys with the write or destructive scope can update orders, products, stock, coupons and returns. Deleting, cancelling and refunding always need a second confirmation call. Included with {plans}. Turn off to keep every key read-only.",
+      "body": "When on, keys with the write or destructive scope can change orders, products, stock, coupons and returns. Everyday changes run at once and you can undo them for 24 hours. Large price drops, large or open-ended coupons, deleting, cancelling, money going back to a customer and return decisions wait for your approval in Ebda. Included with {plans}. Turn off to keep every key read-only.",
       "on": "On",
       "off": "Off",
       "saveFailed": "Could not change the setting"
@@ -9439,7 +9571,7 @@
       "scope": {
         "read": "See store settings, products, orders and analytics.",
         "write": "Create and edit products, and update order status.",
-        "destructive": "Delete products and run bulk changes."
+        "destructive": "Ask to delete, cancel, pay back or decide returns. Each one waits for your approval in Ebda."
       },
       "expiryLabel": "Expires after (days)",
       "expiryPlaceholder": "Leave blank for no expiry"

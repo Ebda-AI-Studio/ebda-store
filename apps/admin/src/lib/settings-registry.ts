@@ -483,6 +483,13 @@ export const PAGES: PageEntry[] = [
       ar: 'مفتاح api رمز ادارة المتجر بالذكاء الاصطناعي',
     },
   }),
+  page('/agent-activity', 'agentActivity.page.title', 'owner', {
+    feature: 'merchant_mcp',
+    syn: {
+      en: 'assistant ai approve approval undo changes waiting pending limits mcp',
+      ar: 'مساعد ذكاء اصطناعي موافقة تراجع تغييرات مستني حدود',
+    },
+  }),
   page('/billing', 'billing.title', 'owner', {
     syn: {
       en: 'plan subscription upgrade invoice usage limits',

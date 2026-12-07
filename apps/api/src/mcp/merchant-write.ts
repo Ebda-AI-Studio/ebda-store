@@ -1,4 +1,4 @@
-import { z, type ZodRawShape } from 'zod/v3';
+import type { ZodRawShape } from 'zod/v3';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { withStore } from '@ebda/database';
 import { runInStoreTenantContext } from '../lib/store-scoped-read';
@@ -13,15 +13,9 @@ import {
   type MerchantAuth,
   type MerchantScope,
 } from './merchant-auth';
-import {
-  signConfirmToken,
-  verifyConfirmToken,
-  consumeConfirmToken,
-  hashConfirmArgs,
-  CONFIRM_TOKEN_TTL_MS,
-} from './merchant-confirm-token';
 import type { McpStore } from './resolve-store';
-import { assertMerchantMay, writeMerchantAudit } from './run-as-merchant';
+import { assertMerchantMay } from './run-as-merchant';
+import { submitAgentWrite } from './agent-change/engine';
 import { ok } from './tools/tool-result';
 
 /**
@@ -44,10 +38,12 @@ import { ok } from './tools/tool-result';
  *     admin route demands of that user is demanded here (staff cannot delete
  *     products over MCP any more than in the dashboard), plus the same
  *     `requireFeature` key the route carries (coupons, inventory, returns).
- *  4. Destructive confirm round-trip: first call returns a token + a human
- *     summary of exactly what would happen; the second call with the token
- *     executes. Token = HMAC over tool + store + key + actor + canonical args
- *     + expiry + nonce, and is SINGLE-USE (merchant-confirm-token.ts).
+ *  4. What the call does is decided on the server (agent-change/engine.ts,
+ *     Ruling AGENT-MERCHANT-RULE-1): an everyday reversible change runs at
+ *     once, is journaled and can be undone for 24 hours; a large price drop,
+ *     large or open-ended coupon, delete, cancel, refund or return decision
+ *     waits for the merchant's approval, signed in, inside Ebda. No token or
+ *     argument from the caller can turn a waiting request into a change.
  *  5. Audit, fail closed. An `intent` row (actor=mcp) is written BEFORE the
  *     mutation through the append-only definer, and its failure REFUSES the
  *     write. A `completed`/`failed` row follows (best-effort: the mutation
@@ -56,11 +52,13 @@ import { ok } from './tools/tool-result';
  *     write limiter in routes/mcp-admin.routes.ts.
  */
 
+/** Appended to every write tool's description: the assistant is told the rule the server enforces. */
+const WRITE_NOTE =
+  'A large or irreversible change waits for the merchant’s approval in Ebda and returns status pending_approval with a requestId; ' +
+  'nothing is changed until then. Everyday changes run at once and the merchant can undo them for 24 hours.';
+
 /** The FeatureKey gating writes, layered UNDER `merchant_mcp`. */
 export const MERCHANT_MCP_WRITE_FEATURE = 'merchant_mcp_write' as const;
-
-/** Seconds until a freshly minted confirm token expires. */
-export const CONFIRM_TOKEN_TTL_SECONDS = CONFIRM_TOKEN_TTL_MS / 1000;
 
 /**
  * Plan/feature half + merchant-switch half of the write gate. Throws the same
@@ -108,9 +106,9 @@ export interface WriteToolContext {
 export interface WriteToolSpec<S extends ZodRawShape> {
   name: string;
   description: string;
-  /** Tool input (a zod RAW SHAPE). For destructive tools `confirmToken` is added. */
+  /** Tool input (a zod RAW SHAPE). */
   input: S;
-  /** Delete / refund / cancel / bulk: requires the confirm round-trip. */
+  /** Delete / cancel / pay-back: needs the destructive scope, and the change always waits for the merchant's approval in Ebda. */
   destructive?: boolean;
   /** RBAC permission the owning user must hold — the SAME one the admin route uses. */
   permission?: Permission;
@@ -126,61 +124,8 @@ export interface WriteToolSpec<S extends ZodRawShape> {
     resourceId?: (args: any, result?: any) => string | undefined;
     details?: (args: any, result?: any) => Record<string, unknown>;
   };
-  /**
-   * Destructive only. Resolves the target INSIDE the store scope (so a foreign
-   * id throws before any token is minted) and returns the human summary shown
-   * with the confirm token.
-   */
-  summarize?: (args: any, ctx: WriteToolContext) => Promise<string>;
   /** The mutation. MUST call the same service method the admin route calls. */
   run: (args: any, ctx: WriteToolContext) => Promise<Record<string, unknown>>;
-}
-
-/** Mints the token a destructive tool returns on its first call. */
-function mintConfirmToken(
-  store: McpStore,
-  auth: MerchantAuth,
-  tool: string,
-  argsHash: string
-): string {
-  return signConfirmToken({
-    tool,
-    storeId: store.id,
-    keyId: auth.keyId,
-    userId: auth.userId,
-    argsHash,
-  });
-}
-
-async function auditPhase(
-  spec: WriteToolSpec<ZodRawShape>,
-  ctx: WriteToolContext,
-  args: any,
-  phase: 'intent' | 'completed' | 'failed',
-  result?: any,
-  extra?: Record<string, unknown>,
-  strict = false
-): Promise<void> {
-  await writeMerchantAudit(
-    {
-      storeId: ctx.store.id,
-      userId: ctx.auth.userId,
-      tool: spec.name,
-      actor: 'mcp',
-      audit: {
-        action: spec.audit.action,
-        resourceType: spec.audit.resourceType,
-        resourceId: spec.audit.resourceId?.(args, result),
-      },
-      details: spec.audit.details?.(args, result),
-      ip: ctx.auth.ip,
-      userAgent: ctx.auth.userAgent,
-      stamp: { keyId: ctx.auth.keyId },
-    },
-    phase,
-    extra,
-    strict
-  );
 }
 
 /**
@@ -191,29 +136,15 @@ export function registerMerchantWriteTool<S extends ZodRawShape>(
   store: McpStore,
   spec: WriteToolSpec<S>
 ): void {
-  const inputSchema: ZodRawShape = spec.destructive
-    ? {
-        ...spec.input,
-        confirmToken: z
-          .string()
-          .optional()
-          .describe(
-            'Token returned by the first call to this tool with the SAME arguments. Omit on the first call.'
-          ),
-      }
-    : spec.input;
+  const inputSchema: ZodRawShape = spec.input;
   const scope: MerchantScope = spec.destructive
     ? MERCHANT_SCOPES.destructive
     : MERCHANT_SCOPES.write;
 
   server.registerTool(
     spec.name,
-    { description: spec.description, inputSchema },
-    async (rawArgs: any, extra: any) => {
-      const { confirmToken, ...args } = rawArgs as Record<string, unknown> & {
-        confirmToken?: string;
-      };
-
+    { description: `${spec.description} ${WRITE_NOTE}`, inputSchema },
+    async (args: any, extra: any) => {
       // 1. Scope, then store match (the 403 case), then plan + switch.
       const auth = assertScope(extra?.authInfo, scope, spec.name);
       if (auth.storeId !== store.id) {
@@ -244,72 +175,10 @@ export function registerMerchantWriteTool<S extends ZodRawShape>(
         inStore: fn => runInStoreTenantContext(store.id, fn),
       };
 
-      // 3. Destructive: confirm round-trip.
-      if (spec.destructive) {
-        let summary: string;
-        try {
-          summary = spec.summarize ? await spec.summarize(args, ctx) : spec.description;
-        } catch (err) {
-          mapStoreScopeError(err, spec.name);
-        }
-        const argsHash = hashConfirmArgs(args);
-        const confirmed =
-          !!confirmToken &&
-          verifyConfirmToken(confirmToken, {
-            tool: spec.name,
-            storeId: store.id,
-            keyId: auth.keyId,
-            userId: auth.userId,
-            argsHash,
-          });
-        if (!confirmed) {
-          return ok({
-            confirmationRequired: true,
-            confirmToken: mintConfirmToken(store, auth, spec.name, argsHash),
-            expiresInSeconds: CONFIRM_TOKEN_TTL_SECONDS,
-            summary,
-            message:
-              `NOTHING WAS CHANGED. Show the summary to the merchant; if they agree, call ${spec.name} ` +
-              'again with the SAME arguments plus this confirmToken (single use).',
-          });
-        }
-      }
-
-      // 4. Fail-closed audit: no audit row, no write.
-      try {
-        await auditPhase(spec, ctx, args, 'intent', undefined, undefined, true);
-      } catch (err) {
-        logger.error({ err, tool: spec.name }, '[mcp write] intent audit failed; write refused');
-        throw new Error(
-          `UNAVAILABLE: ${spec.name} was NOT performed because the audit log could not be written. Retry.`
-        );
-      }
-
-      // 5. Destructive: burn the token (single-use) before acting.
-      if (spec.destructive) {
-        const first = await consumeConfirmToken(confirmToken!);
-        if (!first) {
-          await auditPhase(spec, ctx, args, 'failed', undefined, {
-            reason: 'confirm_token_replayed',
-          });
-          throw new Error(
-            `FORBIDDEN: ${spec.name}: this confirmToken was already used. Call the tool again without a token to get a new one.`
-          );
-        }
-      }
-
-      // 6. The mutation — the SAME service call the admin route makes.
-      let result: Record<string, unknown>;
-      try {
-        result = await spec.run(args, ctx);
-      } catch (err) {
-        await auditPhase(spec, ctx, args, 'failed', undefined, {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        mapStoreScopeError(err, spec.name);
-      }
-      await auditPhase(spec, ctx, args, 'completed', result);
-      return ok(result);
+      // 3. What the call does is decided on the server (agent-change/engine.ts): an everyday reversible change runs at once and is
+      //    journaled with a 24-hour undo; a large, deleting, cancelling or refunding one waits for the merchant's approval inside
+      //    Ebda. Nothing the caller sends (no token, no argument) can turn a waiting request into a change.
+      return ok(await submitAgentWrite(spec as WriteToolSpec<ZodRawShape>, args, ctx));
     }
   );
 }
