@@ -389,7 +389,7 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     },
     {
       q: 'إيه اللي لسه مش موجود؟',
-      a: 'مفيش متجر تطبيقات، ولا محرر أكواد مخصص، ولا نقطة بيع POS، ولا متجر بعملات متعددة. وفي صفحات المقارنة مع سلة وزد وشوبيفاي هتلاقي التفاصيل.',
+      a: 'مفيش متجر تطبيقات، ولا محرر أكواد مخصص، ولا نقطة بيع POS، ولا متجر بعملات متعددة.',
     },
   ],
   en: [
@@ -454,7 +454,7 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     },
     {
       q: 'What is not there yet?',
-      a: 'There is no app marketplace, no custom code editor, no point-of-sale and no multi-currency store. The comparison pages for Zid and Shopify go through the details.',
+      a: 'There is no app marketplace, no custom code editor, no point-of-sale and no multi-currency store.',
     },
   ],
 };
@@ -476,7 +476,6 @@ export const FEATURES_PAGE: Record<
     lead: string;
     planLabel: string;
     faqTitle: string;
-    compareTitle: string;
     cta: string;
     homeTitle: string;
     homeLead: string;
@@ -487,10 +486,9 @@ export const FEATURES_PAGE: Record<
     title: 'مميزات ابدأ ستور',
     desc: 'قوالب ومحرر صفحات، دومين خاص، ذكاء اصطناعي، بحث بالعامية المصرية، SEO، استرجاع سلات، نقاط ولاء، تقييمات، تحليلات، ودفع وشحن للسوق المصري. صفر عمولة.',
     h1: 'كل اللي ابدأ ستور بيعمله.',
-    lead: 'ده اللي موجود فعلًا النهاردة في ابدأ ستور من ابدأ ستوديو للذكاء الاصطناعي. وكل حاجة لسه مش موجودة مكتوبة بصراحة في صفحات المقارنة.',
+    lead: 'ده اللي موجود فعلًا النهاردة في ابدأ ستور من ابدأ ستوديو للذكاء الاصطناعي. وكل حاجة لسه مش موجودة مكتوبة بصراحة تحت.',
     planLabel: 'متاح في',
     faqTitle: 'أسئلة عن المميزات',
-    compareTitle: 'قارن ابدأ ستور بغيره',
     cta: 'افتح متجرك',
     homeTitle: 'مش متجر بسيط وبس.',
     homeLead:
@@ -501,10 +499,9 @@ export const FEATURES_PAGE: Record<
     title: 'Ebda Store features',
     desc: 'Templates, page builder, custom domain, AI tools, Egyptian Arabic search, SEO, cart recovery, loyalty, reviews, analytics, payments and shipping. 0% commission.',
     h1: 'Everything Ebda Store does.',
-    lead: 'This is what exists in Ebda Store today, from Ebda AI Studio. What is not there yet is listed honestly on the comparison pages.',
+    lead: 'This is what exists in Ebda Store today, from Ebda AI Studio. What is not there yet is listed honestly below.',
     planLabel: 'Available on',
     faqTitle: 'Questions about features',
-    compareTitle: 'Compare Ebda Store',
     cta: 'Open your store',
     homeTitle: 'More than a simple store.',
     homeLead:

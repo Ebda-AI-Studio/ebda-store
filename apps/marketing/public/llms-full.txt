@@ -147,7 +147,7 @@ Q: Is there a commission on orders?
 A: No. It is 0% on every plan. You pay the subscription, and the payment gateway charges its own fee when a customer pays online.
 
 Q: What is not there yet?
-A: There is no app marketplace, no custom code editor, no point-of-sale and no multi-currency store. The comparison pages for Zid and Shopify go through the details.
+A: There is no app marketplace, no custom code editor, no point-of-sale and no multi-currency store.
 
 ## Comparisons (as of November 2026)
 Competitor facts come from their public pages (Wuilt, YouCan, EasyOrders and ExpandCart were read on 22 October 2026; the others are general and say to check their sites). Check their sites before deciding.

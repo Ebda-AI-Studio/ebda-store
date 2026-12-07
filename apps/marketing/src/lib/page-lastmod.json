@@ -1,74 +1,78 @@
 {
   "home": {
-    "hash": "427027d89f79b683",
+    "hash": "6bea6c2ee77875c2",
     "date": "2026-12-07"
   },
   "features": {
-    "hash": "d10bf8c79e025a08",
+    "hash": "3e521ca4f94042e4",
     "date": "2026-12-07"
   },
   "whatsapp": {
-    "hash": "934834f09224ddd4",
+    "hash": "62d40149a2d4158e",
+    "date": "2026-12-07"
+  },
+  "compare": {
+    "hash": "ed0d94f8ade37c44",
     "date": "2026-12-07"
   },
   "compare/zid": {
-    "hash": "c5dddb94facda43f",
+    "hash": "a6ff78fb5f0aa9ea",
     "date": "2026-12-07"
   },
   "compare/shopify": {
-    "hash": "a266e1bd235b7489",
+    "hash": "9f1c0752abdc3570",
     "date": "2026-12-07"
   },
   "compare/wuilt": {
-    "hash": "b59a83764ec98d1f",
+    "hash": "071412b49c0e4994",
     "date": "2026-12-07"
   },
   "compare/youcan": {
-    "hash": "db04dc59eb3633dd",
+    "hash": "d0b9db77ee2929a2",
     "date": "2026-12-07"
   },
   "compare/easyorders": {
-    "hash": "54d460b7ebc58869",
+    "hash": "687bdd2c1b83fba6",
     "date": "2026-12-07"
   },
   "compare/expandcart": {
-    "hash": "f17b30b392abb899",
+    "hash": "df3a9c63a417925c",
     "date": "2026-12-07"
   },
   "for/fashion": {
-    "hash": "91ade32f85e5eb6d",
+    "hash": "c9214e7e2afb51d2",
     "date": "2026-12-07"
   },
   "for/electronics": {
-    "hash": "a9181b5bd424e124",
+    "hash": "119f1c3351c3e088",
     "date": "2026-12-07"
   },
   "for/beauty": {
-    "hash": "af61822e635073ad",
+    "hash": "8f4925420309d9a1",
     "date": "2026-12-07"
   },
   "for/food": {
-    "hash": "61f2aafd6c50f2c8",
+    "hash": "ac0e293d73978084",
     "date": "2026-12-07"
   },
   "for/jewellery": {
-    "hash": "9bc6765e05326e2f",
+    "hash": "15e5b35ca12eb761",
     "date": "2026-12-07"
   },
   "about": {
-    "hash": "88db2dd80dbb9ba3",
+    "hash": "7ac14548b59bacf8",
     "date": "2026-12-07"
   },
   "contact": {
-    "hash": "a900ee66b9e2df3e",
+    "hash": "b4c7dddb4fdb5b28",
     "date": "2026-12-07"
   },
   "credits": {
-    "hash": "9b435c73ef172526",
+    "hash": "d0cb359383d815cc",
     "date": "2026-12-07"
   },
   "support": {
-    "hash": "1744e9f4e95b0ccc",
+    "hash": "db5ddb90c098aeac",
     "date": "2026-12-07"
   }
 }

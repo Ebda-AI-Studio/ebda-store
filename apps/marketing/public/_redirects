@@ -53,6 +53,8 @@
 /en/features /en/features/ 308
 /whatsapp /whatsapp/ 308
 /en/whatsapp /en/whatsapp/ 308
+/compare /compare/ 308
+/en/compare /en/compare/ 308
 /compare/zid /compare/zid/ 308
 /en/compare/zid /en/compare/zid/ 308
 /compare/shopify /compare/shopify/ 308
@@ -106,16 +108,12 @@
 /cookies /cookies/ 308
 /en/cookies /en/cookies/ 308
 
-# Audit M-164: /pricing and /compare are linked from outside but are Store landing sections. The compare-plans table lives in #pricing.
+# Audit M-164: /pricing is linked from outside but is a Store landing section. The compare-plans table lives in #pricing. (/compare is the comparison hub now, COMPARE-OFF-MAIN-1.)
 # Targets carry the trailing slash (/#pricing), so each is ONE hop (public sites audit 2026-11-03, P1-9).
 /pricing /#pricing 301
 /pricing/ /#pricing 301
 /en/pricing /en/#pricing 301
 /en/pricing/ /en/#pricing 301
-/compare /#pricing 301
-/compare/ /#pricing 301
-/en/compare /en/#pricing 301
-/en/compare/ /en/#pricing 301
 
 # Ruling NAV-CHAT-SLUG-1: /whatsapp stays the Ebda Chat page; /chat is a one-hop alias.
 /chat /whatsapp/ 301
@@ -183,8 +181,8 @@
 /ar/terms/ /terms/ 308
 /ar/whatsapp /whatsapp/ 308
 /ar/whatsapp/ /whatsapp/ 308
-/ar/compare /#pricing 301
-/ar/compare/ /#pricing 301
+/ar/compare /compare/ 308
+/ar/compare/ /compare/ 308
 /ar/for /#looks 301
 /ar/for/ /#looks 301
 /ar / 301

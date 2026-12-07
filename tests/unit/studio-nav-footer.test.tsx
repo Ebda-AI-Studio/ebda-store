@@ -42,17 +42,15 @@ import {
 } from '../../apps/marketing/src/lib/seo';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
-import {
-  COMPARE_SLUGS,
-  FOR_SLUGS,
-  productOfPage,
-  SITE_PAGES,
-} from '../../apps/marketing/src/lib/site';
+import { FOR_SLUGS, productOfPage, SITE_PAGES } from '../../apps/marketing/src/lib/site';
 import type { Snapshot } from '../../apps/status/src/types';
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (...p: string[]) => readFileSync(path.join(ROOT, ...p), 'utf8');
 const ORIGIN = 'https://ebda.app';
+/** Competitor names (COMPARE-OFF-MAIN-1); Arabic cart (سلة) is a common word, so only the platform phrasing is matched. */
+const COMPETITOR_NAMES =
+  /shopify|salla|zid\b|wuilt|youcan|easyorders|expandcart|woocommerce|شوبيفاي|ويلت|يوكان|إيزي أوردرز|إكسباند كارت|(?<![ء-ي])زد(?![ء-ي])/i;
 const snap = {
   overall: 'operational',
   components: [],
@@ -231,16 +229,18 @@ describe('marketing React header and footer equal the brand data and the support
           ...c,
           links: c.links.filter(l => !l.startsWith(lang === 'ar' ? 'إعدادات' : 'Cookie')),
         }));
-      // the marketing footer adds two columns (Compare, A store for: Ruling DESIGN-LEAD-2, scoped to this site); every other column is the shared one
+      // the marketing footer adds one column (A store for: Ruling DESIGN-LEAD-2, scoped to this site; no Compare column, COMPARE-OFF-MAIN-1); every other column is the shared one
       const own = (cols: ReturnType<typeof colsOf>) =>
         cols.filter(c => !footerExploreColumns(lang).some(x => x.title === c.title));
       expect(noCookie(own(colsOf(react)))).toEqual(noCookie(colsOf(strings)));
       const extra = colsOf(react).filter(c =>
         footerExploreColumns(lang).some(x => x.title === c.title)
       );
-      expect(extra).toHaveLength(2);
-      expect(extra[0]!.links).toHaveLength(COMPARE_SLUGS.length);
-      expect(extra[1]!.links).toHaveLength(FOR_SLUGS.length);
+      expect(extra).toHaveLength(1);
+      expect(extra[0]!.links).toHaveLength(FOR_SLUGS.length);
+      // COMPARE-OFF-MAIN-1: the footer names no competitor and links no comparison page
+      expect(react).not.toMatch(/\/compare/);
+      expect(react).not.toMatch(COMPETITOR_NAMES);
       expect(own(colsOf(react)).map(c => c.title)).toEqual(
         siteFooter(lang).columns.map(c => c.title)
       );
@@ -348,6 +348,7 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
     for (const p of [
       '',
       'features',
+      'compare',
       'compare/zid',
       'compare/shopify',
       'for/fashion',
@@ -374,6 +375,7 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
         ['privacy', false],
         ['', true],
         ['features', true],
+        ['compare', true],
         ['compare/zid', true],
         ['whatsapp', true],
         ['legal/whatsapp-dpa', true],
@@ -466,7 +468,9 @@ describe('redirects (audit section 4)', () => {
     ['/en/studio', '/en/', '301'],
     ['/security.txt', '/.well-known/security.txt', '301'],
     ['/pricing', '/#pricing', '301'],
-    ['/en/compare', '/en/#pricing', '301'],
+    ['/compare', '/compare/', '308'],
+    ['/en/compare', '/en/compare/', '308'],
+    ['/ar/compare', '/compare/', '308'],
     ['/store', '/', '301'],
     ['/en/store/', '/en/', '301'],
   ])('%s -> %s (%s), in one hop', (src, dest, code) => {

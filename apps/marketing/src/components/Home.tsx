@@ -24,7 +24,6 @@ import { BillingToggle } from './BillingToggle';
 import { Phone } from './Devices';
 import { STORY_FRAMES } from '../lib/story-frames';
 import { initialLooksFragment } from '../lib/looks-initial';
-import { ExploreLinks } from './ExploreLinks';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
 import { FeatureVisuals } from './FeatureVisuals';
@@ -132,7 +131,6 @@ export function Home({ locale }: { locale: Locale }) {
     pricing: () => (
       <Section id="pricing" title={c.pricing.title}>
         <p className="lead">{c.pricing.lead}</p>
-        <p className="pricing-saving">{c.hero.saving}</p>
         {PRICING_PUBLISHED && <BillingToggle locale={locale} saving={yearlySaving} />}
         <Reveal className="plans-wrap">
           <ul className="plans">
@@ -261,7 +259,6 @@ export function Home({ locale }: { locale: Locale }) {
           {c.whatsapp.close}{' '}
           <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
         </p>
-        <ExploreLinks locale={locale} />
         <p className="close-login">
           <SiteLink href={LOGIN_URL} locale={locale}>
             {c.start.login}

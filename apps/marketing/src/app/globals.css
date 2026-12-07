@@ -2357,6 +2357,9 @@ html[data-nf='en'] .nf-body[data-l='en'] {
 .cmp-links a {
   font-weight: 600;
 }
+.page-quiet {
+  margin-block: 48px 0;
+}
 .choose {
   display: grid;
   gap: 28px;
@@ -2804,7 +2807,7 @@ html[lang='ar'] :is(p, li, dd, figcaption, summary) {
 html[lang='ar'] :is(h1, h2, h3, .lead) {
   text-wrap: balance;
 }
-html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .faq p) {
+html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .page-sec p, .faq p) {
   max-width: min(100%, 62ch);
 }
 
@@ -2841,41 +2844,6 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .
   .wa-art {
     grid-template-columns: 1fr 1fr;
   }
-}
-
-/* Crawlable links to the business-type and comparison pages (ExploreLinks). */
-.explore {
-  margin-block: 2rem 0;
-  text-align: start;
-}
-.explore h3 {
-  margin: 1rem 0 0.5rem;
-  font-size: 1.125rem;
-}
-.explore ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: var(--space-3);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* approved audit S10: «متجر لكل نوع نشاط» and «قارن» are two visible rows of cards, not 12px text links */
-.explore a {
-  display: flex;
-  align-items: center;
-  min-height: 56px;
-  padding: var(--space-3) var(--space-4);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  color: var(--fg);
-  font-weight: 500;
-  line-height: 1.5;
-  text-decoration: none;
-}
-.explore a:hover {
-  border-color: var(--line-strong);
 }
 
 /* ---------- /store payment/shipping strip (designer M1) ---------- */
@@ -2951,12 +2919,6 @@ html[lang='ar'] :is(.lead, .wa-prose, .hero-sub, .pricing-saving, .page-sec p, .
 }
 .ainative .lead {
   margin-bottom: 0;
-}
-.pricing-saving {
-  max-width: 62ch;
-  margin: 0 0 32px;
-  color: var(--fg);
-  line-height: 1.7;
 }
 .ai-more {
   margin-top: 8px;

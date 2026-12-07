@@ -55,7 +55,7 @@ const routeFile = (locale: 'ar' | 'en', page: string) =>
 
 describe('every /features and /compare page exists in ar + en', () => {
   for (const locale of LOCALES) {
-    for (const page of ['features', ...COMPARE_SLUGS.map(s => `compare/${s}`)]) {
+    for (const page of ['features', 'compare', ...COMPARE_SLUGS.map(s => `compare/${s}`)]) {
       it(`${locale} ${page}: route file, sitemap entry, hreflang`, () => {
         expect(existsSync(routeFile(locale, page))).toBe(true);
         const url = `https://ebda.app${pagePath(locale, page as never)}/`.replace('//', '//');
@@ -77,8 +77,8 @@ describe('/features', () => {
       for (const id of CAPABILITY_IDS) expect(html).toContain(`data-capability="${id}"`);
       expect(html.match(/<h1/g)).toHaveLength(1);
       for (const f of featuresFaq(locale)) expect(html).toContain(f.q);
-      for (const s of COMPARE_SLUGS)
-        expect(html).toContain(`href="${pagePath(locale, `compare/${s}` as never)}"`);
+      // COMPARE-OFF-MAIN-1: one quiet link to the hub, not six links to the comparisons
+      expect(html).toContain(`href="${pagePath(locale, 'compare' as never)}"`);
       expect(html).not.toMatch(BAD);
     });
     it(`${locale}: JSON-LD has a FAQPage with the features FAQ`, () => {
@@ -194,11 +194,11 @@ describe('sourced compare pages (Wuilt, YouCan, EasyOrders, ExpandCart)', () => 
 describe('llms.txt and llms-full.txt', () => {
   const llms = pub('llms.txt');
   const full = pub('llms-full.txt');
-  it('llms.txt links every features and compare page in both locales and llms-full.txt', () => {
+  it('llms.txt links features and the compare hub in both locales, and llms-full.txt', () => {
     for (const locale of LOCALES) {
       expect(llms).toContain(`https://ebda.app${pagePath(locale, 'features')}/`);
-      for (const s of COMPARE_SLUGS)
-        expect(llms).toContain(`https://ebda.app${pagePath(locale, `compare/${s}` as never)}/`);
+      // the hub, not each comparison (COMPARE-OFF-MAIN-1); llms-full.txt carries the comparisons
+      expect(llms).toContain(`https://ebda.app${pagePath(locale, 'compare' as never)}/`);
     }
     expect(llms).toContain('https://ebda.app/llms-full.txt');
     expect(llms).toMatch(/^# Ebda AI Studio/);

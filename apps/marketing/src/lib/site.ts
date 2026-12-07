@@ -72,6 +72,7 @@ export type PageSlug =
   | 'support'
   | 'features'
   | 'whatsapp'
+  | 'compare'
   | ComparePage
   | ForPage
   | LegalSlug
@@ -87,6 +88,7 @@ export const SITE_PAGES = [
   '',
   'features',
   'whatsapp',
+  'compare',
   ...COMPARE_PAGES,
   ...FOR_PAGES,
   'about',
@@ -132,7 +134,11 @@ export type PageKind = 'studio' | 'store' | 'chat';
 export const productOfPage = (page: string): PageKind =>
   page === 'whatsapp' || page.startsWith('legal/whatsapp-')
     ? 'chat'
-    : page === '' || page === 'features' || page.startsWith('compare/') || page.startsWith('for/')
+    : page === '' ||
+        page === 'features' ||
+        page === 'compare' ||
+        page.startsWith('compare/') ||
+        page.startsWith('for/')
       ? 'store'
       : 'studio';
 

@@ -1,6 +1,6 @@
 /**
  * Audit group P15 (discovery): help, docs and status carry a social card and structured data; the marketing site
- * redirects /pricing and /compare in one hop.
+ * redirects /pricing in one hop (/compare is the hub since COMPARE-OFF-MAIN-1).
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -112,14 +112,15 @@ describe('marketing redirects (audit M-164; one hop with the trailing slash, aud
     ['/pricing/', '/#pricing'],
     ['/en/pricing', '/en/#pricing'],
     ['/en/pricing/', '/en/#pricing'],
-    ['/compare', '/#pricing'],
-    ['/compare/', '/#pricing'],
-    ['/en/compare', '/en/#pricing'],
-    ['/en/compare/', '/en/#pricing'],
   ])('%s -> %s in one permanent hop', (src, dest) => {
     expect(rules.find(r => r[0] === src)).toEqual([src, dest, '301']);
     // one hop: the destination (without its fragment) is never itself a redirect source
     expect(from.has(dest.split('#')[0])).toBe(false);
+  });
+  it('the comparison hub is a real page, not a redirect (COMPARE-OFF-MAIN-1)', () => {
+    for (const src of ['/compare/', '/en/compare/']) expect(from.has(src)).toBe(false);
+    expect(rules.find(r => r[0] === '/compare')).toEqual(['/compare', '/compare/', '308']);
+    expect(rules.find(r => r[0] === '/en/compare')).toEqual(['/en/compare', '/en/compare/', '308']);
   });
   it('the real compare pages are not shadowed', () => {
     for (const slug of ['zid', 'shopify', 'wuilt', 'youcan', 'easyorders', 'expandcart'])

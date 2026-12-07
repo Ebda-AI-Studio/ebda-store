@@ -8,7 +8,6 @@ import {
 import { LEGAL_AR } from './legal-ar';
 import { LEGAL_EN } from './legal-en';
 import type { LegalPages } from './legal-types';
-import { heroSavingAr, heroSavingEn } from './positioning';
 import type { Locale } from './site';
 import { CONTACT_FORM_COPY, type ContactFormCopy } from './contact-form-copy';
 
@@ -149,7 +148,6 @@ export interface Copy {
     /** Names the product (BRAND.product), then what it gives you. */
     sub: string;
     /** Ruling POSITION-1: the eliminated monthly cost, from lib/positioning.ts. */
-    saving: string;
     cta: string;
     /** Three facts in a hairline strip under the hero button: zero commission first (designer M1, design v2). */
     facts: { n: string; l: string }[];
@@ -323,7 +321,6 @@ export const COPY: Record<Locale, Copy> = {
     hero: {
       h1: 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.',
       sub: 'متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتب وصف منتجاتك ويترجمه، وبيقرا إيصالات إنستاباي عشان تراجعها إنت.',
-      saving: heroSavingAr(PN.nameAr),
       cta: 'افتح متجرك',
       facts: [
         { n: '0%', l: 'عمولة على طلباتك' },
@@ -741,7 +738,6 @@ export const COPY: Record<Locale, Copy> = {
     hero: {
       h1: 'Open your store. The AI works alongside you.',
       sub: 'Your online store in minutes. The AI writes and translates your product descriptions, and reads InstaPay receipts for you to check.',
-      saving: heroSavingEn(),
       cta: 'Open your store',
       facts: [
         { n: '0%', l: 'commission on your orders' },

@@ -869,3 +869,40 @@ export const COMPARE_PAGE: Record<
     },
   },
 };
+
+/**
+ * The comparison hub (/compare, /en/compare; Ruling COMPARE-OFF-MAIN-1, Ahmad 2026-12-07): the one page that lists the six comparisons.
+ * The home, the header, the footer, the search suggestions and the closing block name no other platform; the only link here is a quiet
+ * one at the bottom of the features page.
+ */
+export const COMPARE_HUB: Record<
+  Locale,
+  {
+    title: string;
+    desc: string;
+    h1: string;
+    lead: string;
+    cta: string;
+    allFeatures: string;
+    linkText: string;
+  }
+> = {
+  ar: {
+    title: 'مقارنات ابدأ ستور',
+    desc: 'مقارنة صريحة بين ابدأ ستور ومنصات متاجر تانية، كل واحدة بتاريخها ومصادرها، وفيها كمان اللي لسه مش موجود عندنا في ابدأ ستور.',
+    h1: 'قارن ابدأ ستور بمنصات تانية.',
+    lead: 'لو بتفاضل بين أكتر من خيار، كل صفحة هنا مقارنة صريحة بتاريخها ومصادرها، وفيها اللي لسه مش موجود عندنا.',
+    cta: 'افتح متجرك',
+    allFeatures: 'شوف كل مميزات ابدأ ستور',
+    linkText: 'مقارنات مع منصات تانية',
+  },
+  en: {
+    title: 'Ebda Store comparisons',
+    desc: 'An honest comparison of Ebda Store with other store platforms, dated and sourced, including what we do not have yet.',
+    h1: 'Compare Ebda Store with other platforms.',
+    lead: 'If you are weighing more than one option, each page here is an honest comparison, dated and sourced, including what we do not have yet.',
+    cta: 'Open your store',
+    allFeatures: 'See all Ebda Store features',
+    linkText: 'Comparisons with other platforms',
+  },
+};

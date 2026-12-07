@@ -102,10 +102,10 @@ describe('marketing nav', () => {
       expect(html.match(/data-coming-soon="(crm|erp)"/g)).toHaveLength(2);
     }
   });
-  it('footer: the Compare and A-store-for columns link every compare and vertical page (MKT-1130-NAV-1, supersedes the 2026-10-23 no-compare note)', () => {
+  it('footer: the A-store-for column links every vertical page and no comparison (COMPARE-OFF-MAIN-1 supersedes the Compare column of MKT-1130-NAV-1)', () => {
     for (const html of [ar, en]) {
       const footer = html.match(/<footer class="site-footer.*?<\/footer>/s)![0];
-      expect(footer.match(/href="[^"]*\/compare\/[a-z]+\/?"/g)).toHaveLength(6);
+      expect(footer).not.toMatch(/\/compare/);
       expect(footer.match(/href="[^"]*\/for\/[a-z]+\/?"/g)).toHaveLength(5);
     }
   });
