@@ -28,8 +28,13 @@ import {
 } from '../services/payment-providers/provider-connection.service';
 import {
   applyStorePaymentConfigUpdate,
+  forcePaymentOff,
   normalizeProviderSettings,
 } from '../services/store-payment-config.service';
+import {
+  assertProviderMayTurnOn,
+  enableWithBlockCheck,
+} from '../services/provider-activation.service';
 
 // Re-exported: the settings normaliser moved to the service the assistant tools share (tests and callers keep this import path).
 export { normalizeProviderSettings };
@@ -330,6 +335,7 @@ router.post(
       refuseLegacyGatewayCredentials(data.provider, req.body ?? {});
       // A gateway created enabled has no tested credentials yet: the gate refuses it.
       if (data.isEnabled) {
+        await assertProviderMayTurnOn(storeId, data.provider);
         assertEnableAllowed({
           provider: data.provider,
           testMode: data.testMode,
@@ -694,15 +700,21 @@ router.post(
         throw new AppError(400, 'VALIDATION_ERROR', '`enabled` must be true or false');
       }
 
-      const config = await (
-        await storeWriter(storeId)
-      ).paymentConfig.update({
-        where: { id: existing.id, storeId },
-        data: {
-          isEnabled: enabled,
-          updatedBy: userId,
-        },
-      });
+      const writeEnabled = async () =>
+        (await storeWriter(storeId)).paymentConfig.update({
+          where: { id: existing.id, storeId },
+          data: {
+            isEnabled: enabled,
+            updatedBy: userId,
+          },
+        });
+      // The block rule lives at the OFF -> ON write (an admin-blocked provider stays off until an admin unblocks it).
+      const config =
+        enabled === true && !existing.isEnabled
+          ? await enableWithBlockCheck(storeId, provider, writeEnabled, () =>
+              forcePaymentOff(storeId, provider)
+            )
+          : await writeEnabled();
 
       await auditLog({
         action: enabled ? 'store_payment_config.enabled' : 'store_payment_config.disabled',

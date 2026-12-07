@@ -124,6 +124,14 @@ function shipmentErrorCode(err: unknown): string {
   return err instanceof Error ? err.name.slice(0, 60) : 'UNKNOWN';
 }
 
+type CarrierConfigInput = {
+  credentials?: CarrierCredentialUpdate;
+  activate?: boolean;
+  enabled?: boolean;
+  isDefault?: boolean;
+  settings?: Record<string, unknown>;
+};
+
 class ShippingCarrierService {
   private trackingCronTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -188,16 +196,48 @@ class ShippingCarrierService {
    *    mode) of an ENABLED carrier disables it: the new keys have not been tested.
    *  - enabling (or making default) passes the enable gate: PROVIDERS-2 + a current Test connection.
    */
-  async upsertCarrierConfig(
+  async upsertCarrierConfig(storeId: string, carrier: CarrierCode, input: CarrierConfigInput) {
+    // The block rule lives at the OFF -> ON write, so every caller gets it (routes, the assistant, the confirm step): a
+    // carrier an admin turned off cannot come back on here until an admin unblocks it. A save that leaves an already-on
+    // carrier on, turning off, and manual delivery never read the ledger.
+    if (input.enabled === true) {
+      const current = await (
+        await storeDb(storeId)
+      ).shippingCarrierConfig.findUnique({
+        where: { storeId_carrier: { storeId, carrier } },
+        select: { enabled: true },
+      });
+      if (!current?.enabled) {
+        const { enableWithBlockCheck } = await import('./provider-activation.service.js');
+        return enableWithBlockCheck(
+          storeId,
+          carrier,
+          () => this.saveCarrierConfig(storeId, carrier, input),
+          () => this.forceCarrierOff(storeId, carrier)
+        );
+      }
+    }
+    return this.saveCarrierConfig(storeId, carrier, input);
+  }
+
+  /**
+   * Switch a carrier off (and out of the default slot) with one unconditional write: no merge, no gate, no compare-and-swap, so
+   * it cannot answer 409 or be reverted by a concurrent save. The compensation of a refused enable and the admin deactivate use it.
+   */
+  async forceCarrierOff(storeId: string, carrier: CarrierCode) {
+    await (
+      await storeWriter(storeId)
+    ).shippingCarrierConfig.updateMany({
+      where: { storeId, carrier },
+      data: { enabled: false, isDefault: false },
+    });
+    await this.invalidateCarrierConfigCache(storeId);
+  }
+
+  private async saveCarrierConfig(
     storeId: string,
     carrier: CarrierCode,
-    input: {
-      credentials?: CarrierCredentialUpdate;
-      activate?: boolean;
-      enabled?: boolean;
-      isDefault?: boolean;
-      settings?: Record<string, unknown>;
-    }
+    input: CarrierConfigInput
   ) {
     const entry = carrierEntry(carrier);
     type Existing = Awaited<ReturnType<typeof prisma.shippingCarrierConfig.findUnique>>;

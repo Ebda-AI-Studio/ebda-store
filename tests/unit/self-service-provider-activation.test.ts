@@ -26,10 +26,31 @@ const m = vi.hoisted(() => {
     },
     now: 1,
     ledgerFails: false,
+    ledgerReadFails: false,
     kv: new Map<string, string>(),
+    // Interleave seam: every awaited store call ticks; the hook runs ONCE, just before the `at`-th call (an admin action landing there).
+    calls: 0,
+    hook: null as null | {
+      at: number;
+      fn: () => Promise<unknown>;
+      ran: boolean;
+      label?: string; // count only calls with this label (e.g. the block row append)
+      seen: number;
+    },
+  };
+  const tick = async (label = '') => {
+    state.calls++;
+    const h = state.hook;
+    if (!h || h.ran) return;
+    const hit = h.label ? label === h.label && ++h.seen === h.at : state.calls === h.at;
+    if (hit) {
+      h.ran = true;
+      await h.fn();
+    }
   };
   return {
     state,
+    tick,
     sendAlert: vi.fn(async () => undefined),
     auditLog: vi.fn(async () => undefined),
     triage: vi.fn(),
@@ -115,14 +136,26 @@ vi.mock('@api/services/redis.service', () => {
 });
 vi.mock('@api/lib/repo-factory', () => ({
   storeDb: async () => ({
-    paymentConfig: { findFirst: async () => (m.state.row ? { ...m.state.row } : null) },
+    paymentConfig: {
+      findFirst: async () => {
+        await m.tick();
+        return m.state.row ? { ...m.state.row } : null;
+      },
+    },
     shippingCarrierConfig: { findUnique: async () => null },
   }),
   storeWriter: async () => ({
     paymentConfig: {
       update: async ({ data }: any) => {
+        await m.tick();
         m.state.row = { ...m.state.row!, ...data };
         return m.state.row;
+      },
+      // the forced OFF write (no merge, no gate)
+      updateMany: async ({ data }: any) => {
+        await m.tick();
+        m.state.row = { ...m.state.row!, ...data };
+        return { count: 1 };
       },
     },
   }),
@@ -172,14 +205,18 @@ vi.mock('@ebda/database', async () => {
       }),
     },
     providerActivationRequest: {
-      findFirst: async () =>
-        state.requests.find(r => ['requested', 'activated'].includes(r.status)) ?? null,
+      findFirst: async () => {
+        await m.tick();
+        return state.requests.find(r => ['requested', 'activated'].includes(r.status)) ?? null;
+      },
       create: async ({ data }: any) => {
+        await m.tick();
         const r = { id: `req-${state.requests.length + 1}`, requestedAt: new Date(), ...data };
         state.requests.push(r);
         return r;
       },
       update: async ({ where, data }: any) => {
+        await m.tick();
         const r = state.requests.find(x => x.id === where.id)!;
         Object.assign(r, data);
         return r;
@@ -192,12 +229,15 @@ vi.mock('@ebda/database', async () => {
     },
     providerVerificationEvent: {
       create: async ({ data }: any) => {
+        await m.tick(`ledger.create:${data.op}`);
         if (state.ledgerFails) throw new Error('db down');
         state.ledger.push(data);
         return data;
       },
-      findMany: async ({ where, take }: any) =>
-        [...state.ledger]
+      findMany: async ({ where, take }: any) => {
+        await m.tick();
+        if (state.ledgerReadFails) throw new Error('db down');
+        return [...state.ledger]
           .reverse()
           .filter(
             l =>
@@ -206,7 +246,8 @@ vi.mock('@ebda/database', async () => {
               where.op.in.includes(l.op)
           )
           .slice(0, take)
-          .map(l => ({ op: l.op })),
+          .map(l => ({ op: l.op }));
+      },
     },
   };
   return { ...real, prisma, withStore: async (_id: string, fn: any) => fn(prisma) };
@@ -239,6 +280,9 @@ beforeEach(() => {
   s.result = { ok: true, code: 'ok', message: 'ok' };
   s.now = 1;
   s.ledgerFails = false;
+  s.ledgerReadFails = false;
+  s.calls = 0;
+  s.hook = null;
   s.kv.clear();
   m.sendAlert.mockClear();
   m.auditLog.mockClear();
@@ -534,5 +578,137 @@ describe('guards around the feature', () => {
       'utf8'
     );
     expect(ver).toMatch(/NOT: \{ op: \{ startsWith: 'activation\.' \} \}/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The block holds against a merchant's own ledger row, an unreadable ledger, and an admin deactivation landing between the awaits of confirm.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('the block is not lifted by the merchant, fails closed, and survives an interleaved deactivation', () => {
+  const STORE = '00000000-0000-4000-8000-000000000001';
+  const row = (op: string) => ({ provider: 'kashier', sourceStoreId: STORE, op });
+  const deactivate = () =>
+    request(app)
+      .post(`/admin/provider-activation/${STORE}/kashier/deactivate`)
+      .set('x-role', 'super_admin')
+      .send({ note: 'chargeback abuse' });
+  const fresh = () => {
+    const s = m.state;
+    s.row = { ...s.row!, isEnabled: false, connectionTest: null };
+    s.requests = [];
+    s.ledger = [];
+    s.kv.clear();
+    s.hook = null;
+    s.calls = 0;
+    s.ledgerReadFails = false;
+  };
+
+  it('activated_self never clears a block; only activated_admin and unblocked do', async () => {
+    m.state.ledger = [row('activation.deactivated'), row('activation.activated_self')];
+    const stuck = await preview();
+    expect(stuck.status).toBe(409);
+    expect(stuck.body.error.code).toBe('PROVIDER_BLOCKED');
+    for (const lifter of ['activation.unblocked', 'activation.activated_admin']) {
+      m.state.ledger = [
+        row('activation.deactivated'),
+        row(lifter),
+        row('activation.activated_self'),
+      ];
+      expect((await preview()).body.data.outcome, lifter).toBe('ready');
+    }
+    // a store with no block rows at all, or only its own activations, is not blocked
+    m.state.ledger = [row('activation.activated_self')];
+    expect((await preview()).body.data.outcome).toBe('ready');
+  });
+
+  it('an unreadable ledger refuses to turn on (503, nothing enabled) but never stops turning off', async () => {
+    const token = (await preview()).body.data.confirmToken;
+    m.state.ledgerReadFails = true;
+    const refused = await confirm(token);
+    expect(refused.status).toBe(503);
+    expect(refused.body.error.code).toBe('PROVIDER_STATE_UNAVAILABLE');
+    expect(m.state.row!.isEnabled).toBe(false);
+    m.state.ledgerReadFails = false;
+    expect(
+      (await confirm((await preview()).body.data.confirmToken, 'attempt-aaaaaaaa')).status
+    ).toBe(200);
+    expect(m.state.row!.isEnabled).toBe(true);
+    m.state.ledgerReadFails = true; // the deactivate's own off write must not read the ledger
+    expect((await deactivate()).status).toBe(200);
+    expect(m.state.row!.isEnabled).toBe(false);
+  });
+
+  it('an admin deactivation landing at EVERY awaited store call of confirm never leaves the provider on while blocked', async () => {
+    // dry run: how many awaited store calls does a confirm make?
+    fresh();
+    const dryToken = (await preview()).body.data.confirmToken;
+    m.state.calls = 0;
+    expect((await confirm(dryToken)).status).toBe(200);
+    const total = m.state.calls;
+    expect(total).toBeGreaterThan(6);
+    const seen: string[] = [];
+    for (let at = 1; at <= total; at++) {
+      fresh();
+      const token = (await preview()).body.data.confirmToken;
+      m.state.calls = 0;
+      let adminStatus = 0;
+      m.state.hook = {
+        at,
+        seen: 0,
+        ran: false,
+        fn: async () => {
+          adminStatus = (await deactivate()).status;
+        },
+      };
+      const res = await confirm(token, `attempt-point${at}`);
+      const blocked = m.state.ledger.some(l => l.op === 'activation.deactivated');
+      // the invariant: never ON while blocked
+      expect(blocked && m.state.row!.isEnabled, `point ${at}: on while blocked`).toBe(false);
+      if (blocked) {
+        // the deactivation took effect: the request is not left activated, and a merchant's own row never sits as the newest block decision
+        expect(adminStatus, `point ${at}`).toBe(200);
+        expect(m.state.row!.isEnabled).toBe(false);
+        expect([200, 409], `point ${at}: ${JSON.stringify(res.body)}`).toContain(res.status);
+        if (res.status === 409) expect(res.body.error.code).toBe('PROVIDER_BLOCKED');
+        seen.push(`${at}:${res.status}`);
+      } else {
+        // the deactivation had nothing to turn off yet (409 NOT_ACTIVE, no block written): the activation stands
+        expect(adminStatus, `point ${at}`).toBe(409);
+        expect(res.status, `point ${at}`).toBe(200);
+        expect(m.state.row!.isEnabled).toBe(true);
+      }
+    }
+    // some points were refused by the post-enable re-checks (the interesting ones), not all passed by luck
+    expect(seen.some(x => x.endsWith(':409'))).toBe(true);
+  });
+
+  it('a deactivation whose first read saw the provider off still switches it off when a confirm enabled it before the block row landed', async () => {
+    fresh();
+    // an activated request is still open (so the deactivate has something to close) while the provider is off
+    m.state.requests = [
+      {
+        id: 'req-open',
+        status: 'activated',
+        provider: 'kashier',
+        storeId: STORE,
+        requestedAt: new Date(),
+      },
+    ];
+    const token = (await preview()).body.data.confirmToken;
+    m.state.hook = {
+      at: 1,
+      seen: 0,
+      ran: false,
+      label: 'ledger.create:activation.deactivated', // the block row is about to be appended: a whole confirm runs first
+      fn: async () => {
+        const r = await confirm(token, 'attempt-between');
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+        expect(m.state.row!.isEnabled).toBe(true);
+      },
+    };
+    const res = await deactivate();
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(m.state.ledger.some(l => l.op === 'activation.deactivated')).toBe(true);
+    expect(m.state.row!.isEnabled).toBe(false);
   });
 });
