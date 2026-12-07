@@ -34,8 +34,8 @@ interface EventConfigTableProps {
 }
 
 /**
- * A 20 px checkbox with a 44 x 44 touch area: the label is the hit box and its negative margin gives the extra room back,
- * so the table rows keep their height and the look stays the same.
+ * A 20 px checkbox with a 44 x 44 touch area: the span around it is the hit box (a tap on it toggles the box) and its side margin gives the extra width back,
+ * so the 44 px height makes each row 44 px, which keeps neighbouring touch areas from overlapping.
  */
 function TapBox({
   checked,
@@ -47,7 +47,13 @@ function TapBox({
   label: string;
 }) {
   return (
-    <label className="-m-3 inline-flex h-11 w-11 cursor-pointer items-center justify-center">
+    <span
+      data-tap-box
+      onClick={e => {
+        if (e.target === e.currentTarget) onToggle();
+      }}
+      className="-mx-3 inline-flex h-11 w-11 cursor-pointer items-center justify-center"
+    >
       <input
         type="checkbox"
         checked={checked}
@@ -55,7 +61,7 @@ function TapBox({
         className="h-5 w-5 rounded-md border-input text-primary focus:ring-primary"
         aria-label={label}
       />
-    </label>
+    </span>
   );
 }
 
