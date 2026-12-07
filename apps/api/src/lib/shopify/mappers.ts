@@ -1,6 +1,7 @@
 import { slugify } from '@ebda/shared';
 import { parsePriceCell } from '../../services/price-cell';
 import { htmlToText } from './html-text';
+import { importerUrlProblem } from './url-rules';
 import type { ShopifyCollection, ShopifyPage, ShopifyProduct } from './schemas';
 
 /**
@@ -98,8 +99,8 @@ export function safeImageUrl(raw: string | null | undefined): string | null {
   if (!t) return null;
   try {
     const u = new URL(t.startsWith('//') ? `https:${t}` : t);
-    if (u.protocol !== 'https:') return null;
-    if (u.username || u.password) return null;
+    // https, no credentials, default port, never one of our own hosts (the importer's rules, also applied to every redirect hop)
+    if (importerUrlProblem(u)) return null;
     return u.toString();
   } catch {
     return null;

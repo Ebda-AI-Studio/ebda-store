@@ -1,4 +1,5 @@
 import { BRAND_MARKETING_URL, isBrandHost } from '@ebda/shared';
+import { assertImporterUrl } from './url-rules';
 import { safeFetchBounded, FetchLimitError } from '../safe-fetch';
 import {
   shopifyCollectionSchema,
@@ -99,7 +100,12 @@ async function getJson(url: string): Promise<ShopifyResult<unknown>> {
   try {
     res = await safeFetchBounded(
       url,
-      { maxBytes: MAX_JSON_BYTES, contentTypes: ['application/json'], httpsOnly: true },
+      {
+        maxBytes: MAX_JSON_BYTES,
+        contentTypes: ['application/json'],
+        httpsOnly: true,
+        assertUrl: assertImporterUrl, // the same port / own-host rule on every redirect hop of the catalogue reads
+      },
       { headers: { 'user-agent': IMPORTER_USER_AGENT, accept: 'application/json' } }
     );
   } catch (err) {
