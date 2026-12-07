@@ -27,8 +27,9 @@ import { MoneyError, type SyncSql } from './sync-sql';
  *  instapay receipts personal fields scrubbed and marked so the screenshots are deleted (the ids come back for the R2 delete)
  *  wallet            the ledger is a FINANCIAL record: kept, free-text notes nulled, a remaining balance written off with an
  *                    `expire` entry (never deleted); loyalty points / transactions are deleted
- *  CRM row           scrubbed, not deleted (analytics survive), ONLY when exactly one row matches the e-mail and exactly one
- *                    the phone: an ambiguous match scrubs nothing and says so (another data subject's record is never destroyed)
+ *  CRM row           scrubbed, not deleted (analytics survive): the linked row, and a row that alone matches a PROVEN e-mail or
+ *                    phone. Several matches, or a match on an unproven contact, scrub nothing and the result asks for a review
+ *                    (another data subject's record is never destroyed)
  *  campaign mail     a recipient row SENT inside the send-cap window is anonymised (tombstone address, every link cleared), so
  *                    the store's 24h cap keeps counting it; every other row of the address is deleted. Erasure must never
  *                    hand a store its send cap back.
@@ -252,6 +253,16 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
       if (same.length === 1) crmIds.add(same[0]!);
       else if (same.length > 1) out.crmAmbiguous = true;
     }
+    // A record found only by an UNPROVEN contact is never changed (it can be another customer's). The result says that a record with the same contact needs review.
+    for (const same of [
+      a.email && !email1
+        ? linked('SELECT id FROM customers WHERE store_id = ? AND lower(email) = lower(?)', a.email)
+        : [],
+      a.phone && !phone1
+        ? linked('SELECT id FROM customers WHERE store_id = ? AND phone = ?', a.phone)
+        : [],
+    ])
+      if (same.some(id => !crmIds.has(id))) out.crmAmbiguous = true;
     const inOrders = JSON.stringify(orderIds);
     redactCards(db, {
       ids: [

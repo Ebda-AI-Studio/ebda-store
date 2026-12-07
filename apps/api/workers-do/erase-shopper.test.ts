@@ -203,6 +203,27 @@ describe('shopper erasure on the store DO', () => {
 
 // Smart Layer review (Opus, Low): erasing a shopper also removes the assistant's masked journal rows that name them
 // (masking removes phones, e-mails and cards, not names).
+describe('eraseShopper and a customer record with the same contact', () => {
+  it.each([
+    ['proven e-mail: scrubbed, no review', { emailVerified: true }, 'Erased', false],
+    ['unproven contact: left as it is, review asked', { emailVerified: false }, 'Mona', true],
+  ])('%s', async (_name, extra, firstName, review) => {
+    const store = `crm-contact-${review}`;
+    const stub = await seeded(store);
+    await rows(
+      stub,
+      "INSERT INTO customers (id, store_id, first_name, last_name, email, phone, created_at, updated_at) VALUES ('crm9', ?, 'Mona', 'S', 'shop@example.test', '+201011111111', 1, 1)",
+      store
+    );
+    const r = (await op(stub, store, 'eraseShopper', { ...args, ...extra })) as { json: string };
+    expect(JSON.parse(r.json)).toMatchObject({ crmChecked: true, crmAmbiguous: review });
+    expect(r.json).not.toContain('shop@example.test');
+    expect(await rows(stub, "SELECT first_name FROM customers WHERE id = 'crm9'")).toEqual([
+      { first_name: firstName },
+    ]);
+  });
+});
+
 describe('eraseShopper and the assistant journal', () => {
   it('deletes sl_turns and sl_audit rows naming the shopper and keeps the others', async () => {
     const store = 'sl-erase-1';

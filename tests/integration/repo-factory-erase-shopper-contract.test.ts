@@ -63,7 +63,7 @@ const DAY = 86_400_000;
 let seq = 0;
 
 /** One shopper's store-owned rows. Postgres rows go in with Prisma, DO rows with the same objects into SQLite. */
-async function world(side: Side, opts: { ambiguousCrm?: boolean } = {}) {
+async function world(side: Side, opts: { ambiguousCrm?: boolean; unverified?: boolean } = {}) {
   const S = ids.store;
   const n = ++seq;
   const email = `${tag}${side}${n}@x.test`;
@@ -76,8 +76,8 @@ async function world(side: Side, opts: { ambiguousCrm?: boolean } = {}) {
       firstName: 'Shop',
       lastName: 'Per',
       phone,
-      // a proven e-mail: the DO finds an unlinked CRM row only by proven contact details (erase-shopper.ts step 1)
-      emailVerified: true,
+      // an unlinked CRM row is found only by a PROVEN contact (erase-shopper.ts step 1); the unverified case has its own test
+      emailVerified: !opts.unverified,
       storeId: S,
     },
   });
@@ -441,6 +441,25 @@ describe.skipIf(!hasDb)('shopper erasure: Postgres vs the store DO', () => {
       granted: 0,
       revoked_source: 'whatsapp',
     });
+  });
+
+  it('an unverified contact changes no CRM record on either backend, and both ask for a review', async () => {
+    const p = await world('p', { unverified: true });
+    const d = await world('d', { unverified: true });
+    const outP = await AuthService.eraseAccount(p.U);
+    const outD = await withRepo(doRepo, () => AuthService.eraseAccount(d.U));
+    expect(outP).toEqual({ crmChecked: true, crmRowsScrubbed: 0, crmAmbiguous: true });
+    expect(outD).toEqual(outP);
+    const sp = norm(await stateOf('p', p), p) as any;
+    expect(norm(await stateOf('d', d), d)).toEqual(sp);
+    // the record with the same contact is still readable, the account itself is erased
+    expect(sp.customers.some((c: any) => c.first_name !== 'Erased')).toBe(true);
+    expect(sp.user.firstName).not.toBe('Shop');
+    // the kept record still holds the phone every world uses (unique per store): free it for the next tests
+    await withRlsBypass(tx =>
+      tx.customer.updateMany({ where: { storeId: ids.store }, data: { phone: null } })
+    );
+    sqlite.prepare('UPDATE customers SET phone = NULL WHERE store_id = ?').run(ids.store);
   });
 
   it('an ambiguous CRM match scrubs nothing on either backend', async () => {

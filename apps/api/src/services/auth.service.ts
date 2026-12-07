@@ -296,7 +296,7 @@ export interface EraseOutcome {
   crmChecked: boolean;
   /** `customers` rows scrubbed. */
   crmRowsScrubbed: number;
-  /** An identifier matched more than one row, so that identifier scrubbed nothing. */
+  /** A record with the same contact needs review: an identifier matched more than one row, or an unproven one matched a row. That row was left as it is. */
   crmAmbiguous: boolean;
 }
 
@@ -2611,14 +2611,24 @@ export class AuthService {
         // ambiguous match scrubs NOTHING and says so: a compliance gap someone
         // can act on beats destroying the wrong person's record.
         outcome.crmChecked = true;
-        const crmIdSet = new Set<string>();
+        const crmIdSet = new Set<string>(
+          (
+            await tx.customer.findMany({
+              where: { storeId: user.storeId, userId },
+              select: { id: true },
+            })
+          ).map(c => c.id)
+        );
+        const unproven: string[] = [];
 
         if (user.email) {
           const byEmail = await tx.customer.findMany({
             where: { storeId: user.storeId, email: { equals: user.email, mode: 'insensitive' } },
             select: { id: true },
           });
-          if (byEmail.length === 1) {
+          if (!user.emailVerified) {
+            unproven.push(...byEmail.map(c => c.id));
+          } else if (byEmail.length === 1) {
             crmIdSet.add(byEmail[0].id);
           } else if (byEmail.length > 1) {
             outcome.crmAmbiguous = true;
@@ -2634,7 +2644,9 @@ export class AuthService {
             where: { storeId: user.storeId, phone: user.phone },
             select: { id: true },
           });
-          if (byPhone.length === 1) {
+          if (!eraseProvenBuyerKey) {
+            unproven.push(...byPhone.map(c => c.id));
+          } else if (byPhone.length === 1) {
             crmIdSet.add(byPhone[0].id);
           } else if (byPhone.length > 1) {
             outcome.crmAmbiguous = true;
@@ -2644,6 +2656,9 @@ export class AuthService {
             );
           }
         }
+
+        // Found only by an unproven contact: left as it is, and the result asks for a review (same rule as the store DO, erase-shopper.ts step 1).
+        if (unproven.some(id => !crmIdSet.has(id))) outcome.crmAmbiguous = true;
 
         const crmRows = [...crmIdSet].map(id => ({ id }));
         if (crmRows.length === 0) {

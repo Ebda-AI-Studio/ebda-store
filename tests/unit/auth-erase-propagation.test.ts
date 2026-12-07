@@ -171,6 +171,9 @@ vi.mock('@api/lib/definer', () => ({
 import { AuthService, eraseNeedsCrmReview } from '@api/services/auth.service';
 import { deleteR2ObjectIfOrphan } from '@api/services/r2-cleanup.service';
 
+/** Records found by e-mail or phone; none is linked to the account. */
+const contacts = (rows: Array<{ id: string }>) => async (q: { where: { userId?: string } }) =>
+  q.where.userId ? [] : rows;
 const CUSTOMER = {
   id: 'user-erase-1',
   storeId: 'store-1',
@@ -386,7 +389,7 @@ describe('AuthService.eraseAccount — the CRM scrub refuses an ambiguous identi
 
   it('scrubs NOTHING when a shared phone matches more than one CRM row', async () => {
     withIdentity({ phone: '96550001111', email: null });
-    mockPrisma.customer.findMany.mockResolvedValue([{ id: 'crm-a' }, { id: 'crm-b' }]);
+    mockPrisma.customer.findMany.mockImplementation(contacts([{ id: 'crm-a' }, { id: 'crm-b' }]));
 
     await AuthService.eraseAccount(CUSTOMER.id);
 
@@ -404,7 +407,9 @@ describe('AuthService.eraseAccount — the CRM scrub refuses an ambiguous identi
    */
   it('scrubs NOTHING when two case-variant email rows match', async () => {
     withIdentity({ email: 'Ahmad@example.com', phone: null });
-    mockPrisma.customer.findMany.mockResolvedValue([{ id: 'crm-upper' }, { id: 'crm-lower' }]);
+    mockPrisma.customer.findMany.mockImplementation(
+      contacts([{ id: 'crm-upper' }, { id: 'crm-lower' }])
+    );
 
     await AuthService.eraseAccount(CUSTOMER.id);
 
@@ -412,9 +417,9 @@ describe('AuthService.eraseAccount — the CRM scrub refuses an ambiguous identi
     expect(mockPrisma.customer.update).not.toHaveBeenCalled();
   });
 
-  it('scrubs a phone-matched row when the phone is unambiguous', async () => {
-    withIdentity({ phone: '96550001111', email: null });
-    mockPrisma.customer.findMany.mockResolvedValue([{ id: 'crm-only' }]);
+  it('scrubs a row matched by a proven contact when it is the only one', async () => {
+    withIdentity({ phone: null, email: 'shopper@example.com', emailVerified: true });
+    mockPrisma.customer.findMany.mockImplementation(contacts([{ id: 'crm-only' }]));
 
     await AuthService.eraseAccount(CUSTOMER.id);
 
@@ -427,9 +432,10 @@ describe('AuthService.eraseAccount — the CRM scrub refuses an ambiguous identi
   });
 
   it('still scrubs the email-matched row even when the phone is ambiguous', async () => {
-    withIdentity({ phone: '96550001111', email: 'shopper@example.com' });
-    // findMany is called twice: by email first, then by phone.
+    withIdentity({ phone: '96550001111', email: 'shopper@example.com', emailVerified: true });
+    // findMany is called three times: the linked record, by email, then by phone.
     mockPrisma.customer.findMany
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: 'crm-email' }])
       .mockResolvedValueOnce([{ id: 'crm-email' }, { id: 'crm-other' }]);
 
@@ -500,13 +506,24 @@ describe('AuthService.eraseAccount — reports what the CRM scrub did (#1880)', 
     mockPrisma.user.findUnique.mockResolvedValue({ ...CUSTOMER, ...extra });
 
   it('reports a scrubbed row', async () => {
-    withIdentity({ phone: '96550001111', email: null });
-    mockPrisma.customer.findMany.mockResolvedValue([{ id: 'crm-only' }]);
+    withIdentity({ phone: null, email: 'shopper@example.com', emailVerified: true });
+    mockPrisma.customer.findMany.mockImplementation(contacts([{ id: 'crm-only' }]));
 
     const o = await AuthService.eraseAccount(CUSTOMER.id);
 
     expect(o).toEqual({ crmChecked: true, crmRowsScrubbed: 1, crmAmbiguous: false });
     expect(eraseNeedsCrmReview(o)).toBe(false);
+  });
+
+  it('a record matched only by an unproven contact stays as it is and is reported for review', async () => {
+    withIdentity({ phone: '96550001111', email: 'shopper@example.com', emailVerified: false });
+    mockPrisma.customer.findMany.mockImplementation(contacts([{ id: 'crm-only' }]));
+
+    const o = await AuthService.eraseAccount(CUSTOMER.id);
+
+    expect(o).toEqual({ crmChecked: true, crmRowsScrubbed: 0, crmAmbiguous: true });
+    expect(eraseNeedsCrmReview(o)).toBe(true);
+    expect(mockPrisma.customer.update).not.toHaveBeenCalled();
   });
 
   it('reports a miss (recorded, but most shoppers have no CRM row, so not a review flag)', async () => {
@@ -520,8 +537,9 @@ describe('AuthService.eraseAccount — reports what the CRM scrub did (#1880)', 
   });
 
   it('reports an ambiguous match as needing review, even when another identifier scrubbed', async () => {
-    withIdentity({ phone: '96550001111', email: 'shopper@example.com' });
+    withIdentity({ phone: '96550001111', email: 'shopper@example.com', emailVerified: true });
     mockPrisma.customer.findMany
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: 'crm-email' }])
       .mockResolvedValueOnce([{ id: 'crm-email' }, { id: 'crm-other' }]);
 
