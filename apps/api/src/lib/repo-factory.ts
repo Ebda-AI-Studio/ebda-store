@@ -964,6 +964,7 @@ export interface MoneyClient {
       includeDeleted?: boolean;
       withSku?: boolean;
       order?: 'similarity' | 'featured';
+      franco?: boolean;
     };
   }): Promise<{ ids: string[]; truncated: boolean }>;
   /** Registered customers and guest orders matching a typed term, from the DO's index (Ruling CF-R6A-1). A read. */

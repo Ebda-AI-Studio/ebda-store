@@ -64,6 +64,11 @@ export function workspaceAliases(root: string): Record<string, string> {
     '@ebda/shared/brand': path.resolve(root, './packages/shared/src/brand'),
     // The vendored Smart Layer engine (API Worker + its tests); never through the shared barrel.
     '@ebda/shared/smart-layer': path.resolve(root, './packages/shared/src/smart-layer-kit.ts'),
+    // Franco query forms + Egyptian synonyms (API + StoreDO only): kept out of the shared barrel so the storefront bundle does not carry them.
+    '@ebda/shared/search-franco': path.resolve(
+      root,
+      './packages/shared/src/search/franco-query.ts'
+    ),
     // Pure contact-enquiry contract (marketing form + API share it; zero deps).
     '@ebda/shared/contact-enquiry': path.resolve(root, './packages/shared/src/contact-enquiry'),
     // Pure legal-policy registry (marketing imports it without the shared barrel).
