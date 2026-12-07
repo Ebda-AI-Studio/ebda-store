@@ -13,9 +13,9 @@ import {
   CONTACT_LIMITS,
   type ContactTopicId,
 } from '@ebda/shared/contact-enquiry';
+import { readFileSync } from 'node:fs';
 import { COPY } from './copy';
 import { SOCIAL_ICONS } from './social-icons';
-import { chatExchangeHtml, orderTicketHtml, productPanelsHtml } from './product-panel';
 import { CONTACT_FORM_COPY } from './contact-form-copy';
 import { SERVICE_LINES, SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
 import { LINE_UI, SERVICES_PAGE } from './services-page';
@@ -32,6 +32,8 @@ import {
   type PageId,
 } from './site';
 
+/** The checked-in work record (scripts/build-record.mjs). */
+const RECORD: unknown = JSON.parse(readFileSync(new URL('./record.json', import.meta.url), 'utf8'));
 const esc = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -117,23 +119,6 @@ function socialLinks(l: Locale): string {
     return `<a class="ebda-social-link" href="${esc(url)}" aria-label="${esc(label)}" rel="me noopener" target="_blank"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="${ic.hex}" d="${ic.path}"/></svg></a>`;
   };
   return `<nav class="ebda-social" aria-label="${l === 'ar' ? 'حساباتنا' : 'Our profiles'}">${items.map(link).join('')}</nav>`;
-}
-
-/** The hero: the studio's agents visibly building a feature, then the product running (company-site idea, SITES-TECH-ROLLOUT-1). Real text in an <ol>; the sequence is CSS only
- *  (step order from :nth-child, the CSP forbids inline styles); under reduced motion every row is already done and the result is complete. The task is an example and says so. */
-function buildConsole(l: Locale): string {
-  const h = COPY[l].home;
-  const b = h.build;
-  const rows = b.rows
-    .map(
-      r =>
-        `<li><span class="b-n">${esc(r.n)}</span><span class="b-d">${esc(r.d)}</span><span class="b-st"><span class="b-w" aria-hidden="true">${esc(b.working)}</span><span class="b-ok">${esc(b.done)}</span></span></li>`
-    )
-    .join('');
-  return `<figure class="build" aria-label="${esc(b.label)}"><div class="build-bar"><span>${esc(b.label)}</span><span class="build-tag">${esc(b.tag)}</span></div>
-<ol class="build-rows">${rows}</ol>
-<div class="build-out"><p class="build-cap">${esc(b.out)}</p>${orderTicketHtml(h.store.live)}</div>
-<p class="build-foot">${esc(b.foot)}</p></figure>`;
 }
 
 export interface Page {
@@ -241,9 +226,10 @@ function shell(
   desc: string,
   ld: unknown[],
   main: string,
-  opts: { script?: boolean; scripts?: string[]; noindex?: boolean } = {}
+  opts: { script?: boolean; scripts?: string[]; css?: string[]; noindex?: boolean } = {}
 ) {
-  return `<!doctype html><html lang="${l}" dir="${l === 'ar' ? 'rtl' : 'ltr'}">${head(l, id, title, desc, ld, opts.noindex)}<body>
+  const links = (opts.css ?? []).map(href => `<link rel="stylesheet" href="${href}">`).join('');
+  return `<!doctype html><html lang="${l}" dir="${l === 'ar' ? 'rtl' : 'ltr'}">${head(l, id, title, desc, ld, opts.noindex).replace('</head>', `${links}</head>`)}<body>
 <a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}${(opts.scripts ?? []).map(src => `<script src="${src}" defer></script>`).join('')}</body></html>`;
 }
 
@@ -253,33 +239,137 @@ const ph = (name: string, alt: string, l: Locale, hero = false, sizes?: string) 
   return `<figure class="ph${hero ? ' ph-hero' : ''}"><img src="/services/${name}-640.webp" srcset="/services/${name}-640.webp 640w, /services/${name}-${w}.webp ${w}w" sizes="${sizes ?? (hero ? '(min-width: 900px) 40vw, 92vw' : '(min-width: 900px) 50vw, 92vw')}" width="${w}" height="${h}" alt="${esc(alt)}"${hero ? ' fetchpriority="high"' : ' loading="lazy" decoding="async"'}><figcaption>${LINE_UI[l].illustrative}</figcaption></figure>`;
 };
 
-/** Products band: two HTML/CSS product panels (no screenshots), design language v2.1 "Product panel". */
-function productPanels(l: Locale): string {
+/** The hero is a real work record: one merged pull request of the public repo, its true timeline drawn to scale. The data is apps/company/src/record.json (built by
+ *  scripts/build-record.mjs from GitHub, dated); the page calls no API. Segment widths and tick positions are classes in record.css (generated at build, the CSP forbids inline styles). */
+type RecEvent = {
+  kind: keyof (typeof COPY)['ar']['home']['record']['ev'];
+  at: string;
+  seconds?: number;
+  ref?: string;
+  url: string;
+  warnings?: number;
+  info?: number;
+  critical?: number;
+};
+const REC = RECORD as unknown as {
+  generatedAt: string;
+  pr: {
+    number: number;
+    url: string;
+    additions: number;
+    deletions: number;
+    files: number;
+    commits: number;
+  };
+  events: RecEvent[];
+  phases: { id: string; from: number; to: number }[];
+  totalSeconds: number;
+  numbers: { merged30: { value: number }; testFiles: { value: number } };
+};
+const unit = (l: Locale, n: number, f: readonly [string, string, string, string]) =>
+  l === 'en'
+    ? f[n === 1 ? 0 : 3]
+    : n === 1
+      ? f[0]
+      : n === 2
+        ? f[1]
+        : n >= 3 && n <= 10
+          ? f[2]
+          : f[3];
+const HOUR = ['ساعة', 'ساعتين', 'ساعات', 'ساعة'] as const;
+const MIN = ['دقيقة', 'دقيقتين', 'دقايق', 'دقيقة'] as const;
+const SEC = ['ثانية', 'ثانيتين', 'ثواني', 'ثانية'] as const;
+export function fmtDuration(l: Locale, total: number): string {
+  const s = Math.round(total);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (l === 'en') return h ? `${h} h ${m} min` : m >= 10 ? `${m} min` : `${m} min ${r} s`;
+  if (h) return `${h} ${unit(l, h, HOUR)}${m ? ` و${m} ${unit(l, m, MIN)}` : ''}`;
+  return m >= 10 || !r
+    ? `${m} ${unit(l, m, MIN)}`
+    : `${m} ${unit(l, m, MIN)} و${r} ${unit(l, r, SEC)}`;
+}
+const clock = (iso: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Cairo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(iso));
+const dayOf = (l: Locale, iso: string) =>
+  new Intl.DateTimeFormat(l === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
+    timeZone: 'Africa/Cairo',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(iso));
+const elapsed = (iso: string) => {
+  const s = Math.round((new Date(iso).getTime() - new Date(REC.events[0].at).getTime()) / 1000);
+  return `+${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
+};
+const fill = (s: string, v: Record<string, string | number>) =>
+  s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
+
+function record(l: Locale): string {
+  const r = COPY[l].home.record;
+  const L = (s: string) => `<bdi dir="ltr">${esc(s)}</bdi>`;
+  const first = REC.events[0].at;
+  const last = REC.events[REC.events.length - 1].at;
+  const meta = fill(r.meta, {
+    add: REC.pr.additions,
+    del: REC.pr.deletions,
+    files: REC.pr.files,
+    commits: REC.pr.commits,
+  });
+  const segs = REC.phases.map(p => `<span class="seg seg-${p.id}"></span>`).join('');
+  const ticks = REC.events
+    .map((_, i) => `<span class="tk tk-${i + 1} lv${i % 3}">${i + 1}</span>`)
+    .join('');
+  const rows = REC.events
+    .map((e, i) => {
+      const text = fill(r.ev[e.kind], {
+        dur: e.seconds === undefined ? '' : fmtDuration(l, e.seconds),
+        warn: e.warnings ?? 0,
+        info: e.info ?? 0,
+        crit: e.critical ?? 0,
+      });
+      const ref = e.ref ? esc(e.ref) : '↗';
+      return `<tr${e.kind === 'live' ? ' class="is-live"' : ''}><td class="c-n">${i + 1}</td><td class="c-t">${L(clock(e.at))}</td><td class="c-p">${L(elapsed(e.at))}</td><td class="c-w">${esc(text)}</td><td class="c-r"><a href="${esc(e.url)}" rel="noopener">${e.ref ? L(ref) : `<span class="vh">${esc(r.cols.ref)}</span><span aria-hidden="true">↗</span>`}</a></td></tr>`;
+    })
+    .join('');
+  const num = (n: number) => `<b>${L(n.toLocaleString('en-US'))}</b>`;
+  const readout = [
+    fill(esc(r.readout.live), { dur: `<b>${esc(fmtDuration(l, REC.totalSeconds))}</b>` }),
+    fill(esc(r.readout.merged), { n: num(REC.numbers.merged30.value) }),
+    fill(esc(r.readout.tests), { n: num(REC.numbers.testFiles.value) }),
+  ]
+    .map(x => `<span>${x}</span>`)
+    .join(' ');
+  return `<section class="rec" aria-labelledby="rec-h"><p class="rec-label">${esc(r.label)} · ${esc(dayOf(l, first))}</p>
+<h2 id="rec-h">${esc(r.title)}</h2>
+<p class="rec-meta"><a href="${esc(REC.pr.url)}" rel="noopener">${L('PR #' + REC.pr.number)}</a> · ${esc(meta)}</p>
+<div class="axis" role="img" aria-label="${esc(r.axis)}"><div class="axis-bar">${segs}</div><div class="axis-ticks" aria-hidden="true">${ticks}</div><div class="axis-ends" aria-hidden="true"><span>${L(clock(first))}</span><span>${L(clock(last))}</span></div><div class="rec-curtain" aria-hidden="true"></div></div>
+<table class="log"><caption class="vh">${esc(r.title)}</caption><thead><tr><th class="c-n"><span class="vh">#</span></th><th class="c-t">${esc(r.cols.at)}</th><th class="c-p">${esc(r.cols.plus)}</th><th class="c-w">${esc(r.cols.what)}</th><th class="c-r">${esc(r.cols.ref)}</th></tr></thead><tbody>
+<tr class="is-decision"><td class="c-n"></td><td class="c-t" colspan="2">${esc(r.decisionTag)}</td><td class="c-w">${esc(r.decision)}</td><td class="c-r">${esc(r.decisionRef)}</td></tr>${rows}</tbody></table>
+<p class="readout">${readout}</p>
+<p class="rec-foot">${esc(fill(r.source, { date: dayOf(l, REC.generatedAt) }))} ${esc(r.human)}</p></section>`;
+}
+
+/** Product section: the real product shown large, one after the other (no twin cards, no icons). */
+function products(l: Locale): string {
   const h = COPY[l].home;
-  return productPanelsHtml([
-    {
-      name: h.store.name,
-      promise: h.store.blurb,
-      capabilities: h.store.facts.map((text, i) => ({
-        text,
-        icon: (['template', 'payment', 'sparkle'] as const)[i],
-      })),
-      live: `<p class="ebda-live-cap">${esc(h.store.live.label)}</p>${orderTicketHtml(h.store.live)}`,
-      cta: { label: h.store.more, href: storePageUrl(l) },
-      bar: { status: h.status, host: new URL(storePageUrl(l)).hostname },
-    },
-    {
-      name: h.chat.name,
-      promise: h.chat.blurb,
-      capabilities: h.chat.facts.map((text, i) => ({
-        text,
-        icon: (['inbox', 'megaphone', 'link'] as const)[i],
-      })),
-      live: `<p class="ebda-live-cap">${esc(h.chat.live.label)}</p>${chatExchangeHtml(h.chat.live)}`,
-      cta: { label: h.chat.more, href: chatPageUrl(l) },
-      bar: { status: h.status, host: new URL(CHAT_URL).hostname },
-    },
-  ]);
+  const shots = [3, 2, 4]
+    .map(
+      (n, i) =>
+        `<img src="/store/dahab-${n}.webp" width="900" height="1948" alt="${esc(h.storeAlts[i])}" loading="lazy" decoding="async">`
+    )
+    .join('');
+  const chatHost = new URL(CHAT_URL).hostname;
+  return `<section class="sec sec-products" id="products"><div class="wrap"><h2>${h.productsH}</h2>
+<div class="prod"><h3>${esc(BRAND.product[l === 'ar' ? 'nameAr' : 'nameEn'])}</h3><p>${esc(h.storeLead)} <a class="link-arrow" href="${storePageUrl(l)}">${esc(l === 'ar' ? 'افتح الصفحة' : 'Open the page')}</a></p></div></div>
+<div class="shots"><div class="wrap"><div class="shots-row" role="group" tabindex="0" aria-label="${esc(h.storeCap)}">${shots}</div><p class="shots-cap">${esc(h.storeCap)}</p></div></div>
+<div class="wrap"><div class="prod prod-chat"><h3>${esc(BRAND.productWhatsapp[l === 'ar' ? 'nameAr' : 'nameEn'])}</h3><p>${esc(h.chatLead)} <a class="link-arrow" href="${CHAT_URL}" dir="ltr">${esc(chatHost)}</a></p></div></div></section>`;
 }
 
 /** Home */
@@ -287,15 +377,10 @@ function home(l: Locale): Page {
   const c = COPY[l],
     h = c.home;
   const main = `
-<section class="hero hero-night"><div class="wrap hero-inner">
-<div class="hero-copy"><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p>
-<p class="actions"><a class="btn btn-gold" href="#products">${h.ctaProducts}</a><a class="link-arrow" href="${pagePath(l, 'contact')}">${h.ctaContact}</a></p>
-<dl class="facts">${h.facts.map(f => `<div><dt dir="ltr">${esc(f.k)}</dt><dd>${esc(f.v)}</dd></div>`).join('')}</dl></div>
-<div class="hero-visual">${buildConsole(l)}</div></div></section>
-<section class="sec sec-products" id="products"><div class="wrap">
-<h2>${h.productsH}</h2><p class="sub">${h.productsLead}</p>
-${productPanels(l)}
-</div></section>
+<section class="hero hero-night"><div class="wrap"><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p>
+<p class="actions"><a class="btn btn-gold" href="#products">${h.ctaProducts}</a><a class="link-arrow" href="${pagePath(l, 'contact')}">${h.ctaContact}</a></p></div>
+<div class="wrap bleed">${record(l)}</div></section>
+${products(l)}
 <section class="sec" id="services"><div class="wrap"><h2>${h.servicesH}</h2><p class="sub">${h.servicesLead}</p>
 <ul class="rows">${LINE_IDS.map(id => {
     const x = SERVICE_LINE_CONTENT[id][l];
@@ -317,7 +402,10 @@ ${productPanels(l)}
   return {
     path: pagePath(l, 'home'),
     sitemap: true,
-    html: shell(l, 'home', h.title, h.desc, ld, main, { scripts: ['/hero-tone.js'] }),
+    html: shell(l, 'home', h.title, h.desc, ld, main, {
+      scripts: ['/hero-tone.js'],
+      css: ['/record.css'],
+    }),
   };
 }
 

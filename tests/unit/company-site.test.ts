@@ -144,45 +144,78 @@ describe('company site pages', () => {
     }
   });
 
-  it('home hero is the studio agents building a feature: a night hero with an <ol> of 5 real-text stages, an example pill, the product result, no image, no screenshot', () => {
-    for (const [file, first, last, pill] of [
-      ['index.html', 'التخطيط', 'النشر', 'مثال'],
-      ['en/index.html', 'Plan', 'Ship', 'Example'],
+  it('home hero is a real work record: every number on the page comes from record.json, and the record is internally true', () => {
+    const rec = JSON.parse(readFileSync('apps/company/src/record.json', 'utf8'));
+    expect(rec.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(rec.pr.url).toContain('https://github.com/Ebda-AI-Studio/ebda-store/pull/');
+    const times = rec.events.map((e: { at: string }) => Date.parse(e.at));
+    expect([...times].sort((a, b) => a - b)).toEqual(times); // events are in time order
+    expect(rec.events.at(-1).kind).toBe('live'); // the record ends where production starts running it
+    // the phases tile the axis exactly: from 0 to 1, contiguous
+    expect(rec.phases[0].from).toBe(0);
+    expect(rec.phases.at(-1).to).toBe(1);
+    rec.phases
+      .slice(1)
+      .forEach((p: { from: number }, i: number) => expect(p.from).toBe(rec.phases[i].to));
+    // the total is the first commit to live, to the second
+    expect(Math.round((times.at(-1) - times[0]) / 1000)).toBe(Math.round(rec.totalSeconds));
+    for (const [file, ev] of [
+      ['index.html', 'اتدمج في main'],
+      ['en/index.html', 'Merged into main'],
     ]) {
       const html = read(file);
       const hero = /<section class="hero hero-night">(.*?)<\/section>/s.exec(html)![1];
-      const ol = /<ol class="build-rows">(.*?)<\/ol>/s.exec(hero)![1];
-      expect(ol.match(/<li[ >]/g)).toHaveLength(5);
-      expect(ol).toContain(first);
-      expect(ol).toContain(last);
-      // the working label is decoration: a screen reader reads the finished state only
-      expect(ol.match(/class="b-w" aria-hidden="true"/g)).toHaveLength(5);
-      expect(hero).toContain(`<span class="build-tag">${pill}</span>`);
-      expect(hero).toContain('class="ebda-ticket"');
-      expect(hero).not.toMatch(/<img|<picture|<video/);
+      expect(hero.match(/<tr[ >]/g)).toHaveLength(rec.events.length + 2); // head + decision + events
+      expect(hero).toContain(ev);
+      expect(hero).toContain(`PR #${rec.pr.number}`);
+      expect(hero).toContain(rec.numbers.merged30.value.toLocaleString('en-US'));
+      expect(hero).toContain(rec.numbers.testFiles.value.toLocaleString('en-US'));
+      expect(hero).toContain('class="is-live"');
+      expect(hero).not.toMatch(/<img|<picture|<video|<canvas/);
+      expect(html).toContain('<link rel="stylesheet" href="/record.css">');
       expect(html).toContain('<script src="/hero-tone.js" defer></script>');
     }
+    // the generated stylesheet carries one width per phase and one position per event
+    const css = read('record.css');
+    expect(css.match(/\.seg-/g)).toHaveLength(rec.phases.length);
+    expect(css.match(/\.tk-/g)).toHaveLength(rec.events.length);
   });
 
-  it('hero motion is CSS only, once, and complete under reduced motion', () => {
+  it('the only hero motion is the record drawing once, CSS only, and everything is readable without it', () => {
     const css = read('site.css');
     const outside = css.replace(
       /@media \(prefers-reduced-motion: no-preference\) \{(?:[^{}]|\{[^{}]*\})*\}/g,
       ''
     );
-    // every build-console animation sits under no-preference, so reduced motion shows the finished rows
-    expect(outside).not.toMatch(/\.(?:build|b-w|b-ok)[^{]*\{[^}]*animation/);
-    expect(css).toMatch(/\.b-w\s*\{\s*display:\s*none;/);
-    expect(css).not.toMatch(/animation-iteration-count:\s*infinite|\binfinite\b/);
+    expect(outside).not.toMatch(/animation\s*:/); // no animation outside the no-preference block
+    expect(css).toMatch(/\.rec-curtain\s*\{\s*display:\s*none;/); // reduced motion: no curtain, the record is simply there
+    expect(css.match(/animation\s*:/g)).toHaveLength(1);
+    expect(css).not.toMatch(/\binfinite\b/);
   });
 
-  it('the CSP has no style-src unsafe-inline, so no page ships an inline style attribute (the build order is :nth-child)', () => {
+  it('the products band shows the real product screens and no other raster; Chat is a plain line on chat.ebda.app', () => {
+    const html = read('index.html');
+    const band = /<section class="sec sec-products" id="products">.*?<\/section>/s.exec(html)![0];
+    expect(band.match(/<img\b/g)).toHaveLength(3);
+    expect(band).toContain('href="https://chat.ebda.app"');
+    expect(html).not.toContain('wa.ebda.app');
+    // none of the removed slop patterns comes back in the hero or the products band
+    for (const bad of [
+      'build-tag',
+      'ebda-product-panel',
+      'ebda-ticket',
+      'class="facts"',
+      'class="pill"',
+    ])
+      expect(html).not.toContain(bad);
+  });
+
+  it('the CSP has no style-src unsafe-inline, so no page ships an inline style attribute', () => {
     const csp = /Content-Security-Policy: ([^\n]+)/.exec(read('_headers'))?.[1] ?? '';
     expect(csp).toContain("style-src 'self'");
     expect(csp).not.toMatch(/style-src[^;]*unsafe-inline/);
     for (const f of walk(OUT).filter(x => x.endsWith('.html')))
       expect(stripScripts(readFileSync(f, 'utf8')), f).not.toMatch(/\sstyle=/);
-    expect(read('site.css')).toMatch(/\.build-rows li:nth-child\(3\)\s*\{\s*--i:\s*2;/);
   });
 
   it('social links: bare official marks, once per page, only real profiles, accessible name, new tab with noopener, no X', () => {
