@@ -323,7 +323,7 @@ export default function SecurityPage() {
                     onClick={() => {
                       setStep('idle');
                       setBackupCodes([]);
-                      if (signInAgain) void logout();
+                      if (signInAgain) void logout({ force: true });
                     }}
                   >
                     {signInAgain ? t('savedSignInAgainButton') : t('savedButton')}
@@ -675,7 +675,7 @@ export default function SecurityPage() {
             mfaEnabled={status.mfaEnabled}
             isAdmin={user?.role === 'super_admin'}
             onCount={setPasskeyCount}
-            onSignInAgain={() => void logout()}
+            onSignInAgain={() => void logout({ force: true })}
           />
         )}
         {status?.mfaEnabled && step === 'idle' && <RecoveryCodesPanel />}
@@ -683,7 +683,7 @@ export default function SecurityPage() {
         <LegalAcceptancesPanel />
         {/* platform administrators are removed by the operator only (docs/privacy/erasure-export.md) */}
         {user && user.role !== 'super_admin' && (
-          <CloseAccountPanel onClosed={() => void logout()} />
+          <CloseAccountPanel onClosed={() => void logout({ force: true })} />
         )}
       </div>
     </AdminLayout>
