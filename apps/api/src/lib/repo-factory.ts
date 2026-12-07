@@ -704,7 +704,7 @@ export interface MoneyClient {
     error?: string | null;
   }): Promise<{ updated: boolean }>;
   receiptGet(a: { receiptId: string; orderId?: string }): Promise<DoReceipt>;
-  receiptList(a: { orderId: string }): Promise<DoReceipt[]>;
+  receiptList(a: { orderId: string; draftsOnly?: boolean }): Promise<DoReceipt[]>;
   receiptProof(a: {
     orderId: string;
     sha256?: string;

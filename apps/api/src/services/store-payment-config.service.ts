@@ -22,8 +22,37 @@ export function normalizeProviderSettings(
 ): Record<string, unknown> {
   const raw = settings ?? {};
   if (provider === 'instapay') {
-    const parsed = (isEnabled ? instapaySettingsSchema : instapaySettingsBaseSchema).safeParse(raw);
+    // A cleared field (null, or only spaces) is an ABSENT field, never the text "" that the address pattern would call invalid.
+    const present = Object.fromEntries(
+      Object.entries(raw).filter(([, v]) => v !== null && !(typeof v === 'string' && !v.trim()))
+    );
+    const parsed = (isEnabled ? instapaySettingsSchema : instapaySettingsBaseSchema).safeParse(
+      present
+    );
     if (!parsed.success) {
+      const paths = parsed.error.issues.map(i => String(i.path[0] ?? ''));
+      // Plain sentences with their own codes: the admin shows the Arabic one; no field keys ("handle: Invalid").
+      if (parsed.error.issues.some(i => i.code === 'custom')) {
+        throw new AppError(
+          422,
+          'INSTAPAY_PAYEE_REQUIRED',
+          'InstaPay needs an address or a mobile number to be paid to. Turn InstaPay off first if you want to clear them both.'
+        );
+      }
+      if (paths.includes('handle')) {
+        throw new AppError(
+          422,
+          'INSTAPAY_HANDLE_INVALID',
+          'The InstaPay address looks wrong. Write it exactly as the InstaPay app shows it, like name@bank.'
+        );
+      }
+      if (paths.includes('phone')) {
+        throw new AppError(
+          422,
+          'INSTAPAY_PHONE_INVALID',
+          'The mobile number should be an Egyptian mobile number, like 01012345678.'
+        );
+      }
       throw new AppError(
         422,
         'INVALID_PAYMENT_SETTINGS',
@@ -106,6 +135,9 @@ export async function applyStorePaymentConfigUpdate(
   }
 
   if (data.settings !== undefined || data.isEnabled !== undefined) {
+    // The incoming settings overlay the stored ones. A key sent as null or blank is a REQUEST TO CLEAR it (InstaPay payee, notes):
+    // overlaying it onto the stored value used to make the save a silent no-op ("Saved" and the old value came back).
+    // normalizeProviderSettings drops cleared keys and refuses an enabled InstaPay left with no way to be paid.
     updateData.settings = normalizeProviderSettings(
       provider,
       {
