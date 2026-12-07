@@ -79,7 +79,6 @@ export const shopifyProductSchema = z.object({
   images: z.array(imageSchema).default([]),
 });
 export type ShopifyProduct = z.infer<typeof shopifyProductSchema>;
-export type ShopifyVariant = z.infer<typeof variantSchema>;
 
 export const shopifyCollectionSchema = z.object({
   id: idSchema,

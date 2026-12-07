@@ -285,6 +285,7 @@ export interface MappedCollection {
 
 const SYSTEM_COLLECTION_HANDLES = new Set(['frontpage', 'all']);
 
+// pq-allow(unused-export): called by the import job in the next PR (collections); unit-tested here
 export function mapCollection(raw: ShopifyCollection): MappedCollection {
   const name = raw.title.trim();
   return {
@@ -303,6 +304,7 @@ export function mapCollection(raw: ShopifyCollection): MappedCollection {
   };
 }
 
+// pq-allow(unused-export): page writer lands in the pages PR; unit-tested here
 export interface MappedPage {
   sourceId: string;
   sourceHandle: string;
@@ -312,6 +314,7 @@ export interface MappedPage {
   text: string;
 }
 
+// pq-allow(unused-export): called by the import job in the pages PR; unit-tested here
 export function mapPage(raw: ShopifyPage): MappedPage {
   const title = raw.title.trim();
   return {
