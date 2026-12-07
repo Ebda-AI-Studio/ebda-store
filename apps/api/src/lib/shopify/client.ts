@@ -1,3 +1,4 @@
+import { BRAND_MARKETING_URL, isBrandHost } from '@ebda/shared';
 import { safeFetchBounded, FetchLimitError } from '../safe-fetch';
 import {
   shopifyCollectionSchema,
@@ -22,7 +23,7 @@ import {
  */
 
 // pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
-export const IMPORTER_USER_AGENT = 'EbdaStoreImporter/1 (+https://ebda.app/importer)';
+export const IMPORTER_USER_AGENT = `EbdaStoreImporter/1 (+${BRAND_MARKETING_URL}/importer)`;
 export const PAGE_SIZE = 250;
 /** 1.7 MB measured for 250 products; a 250 x 100-variant page can be several times that. */
 // pq-allow(unused-export): consumed by the import job in the next PR; unit-tested here
@@ -48,8 +49,6 @@ export type ShopifyResult<T> =
   | { ok: true; data: T }
   | { ok: false; code: ShopifyFailureCode; detail: string; retryAfterSec?: number };
 
-const OWN_HOST_SUFFIXES = ['ebda.app', 'myebda.com', 'ebdaaistudio.com'];
-
 /**
  * Reduce what the merchant pasted to a bare https origin. Accepts `shop.com`, `https://shop.com/products/x?y=1`; refuses other
  * schemes, credentials, ports other than 443, IP literals and Ebda's own hosts. DNS / private-range checks happen at fetch time.
@@ -72,8 +71,7 @@ export function normalizeShopifyOrigin(
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   if (!host.includes('.') || /^[\d.]+$/.test(host) || host.includes(':'))
     return fail('INVALID_URL', 'not a domain name');
-  if (OWN_HOST_SUFFIXES.some(s => host === s || host.endsWith(`.${s}`)))
-    return fail('SELF_HOST', host);
+  if (isBrandHost(host)) return fail('SELF_HOST', host);
   return { ok: true, data: { origin: `https://${host}`, host } };
 }
 

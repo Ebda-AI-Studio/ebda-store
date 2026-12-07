@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Strict-where-it-matters schemas for the PUBLIC Shopify storefront JSON (shapes measured 2026-12-07, see
