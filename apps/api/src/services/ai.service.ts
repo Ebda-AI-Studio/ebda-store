@@ -643,6 +643,12 @@ export class AIService {
       false
     );
 
+    // An empty reply (a blocked or truncated answer) is a failure, never a translation: it is not cached and the
+    // caller sees an error instead of an empty string that looks like success.
+    if (!translation) {
+      throw new AppError(502, 'AI_EMPTY_RESPONSE', 'AI returned an empty translation.');
+    }
+
     await redis.set(key, translation, CACHE_TTL_SECONDS);
     return { translation, cached: false };
   }
