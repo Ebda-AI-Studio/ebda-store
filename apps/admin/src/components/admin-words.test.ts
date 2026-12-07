@@ -24,3 +24,20 @@ describe('platform assistant ceiling, unset option label', () => {
     expect(label).toContain('مقفول');
   });
 });
+
+describe('super-admin user form words', () => {
+  it('the role hint never shows the raw token super_admin, in either language', () => {
+    for (const lang of ['en', 'ar']) {
+      const m = read(lang);
+      const hint = Object.values(m).flatMap(function find(v: unknown): string[] {
+        return typeof v === 'object' && v
+          ? Object.entries(v).flatMap(([k, x]) =>
+              k === 'roleHint' && typeof x === 'string' ? [x] : find(x)
+            )
+          : [];
+      });
+      expect(hint.length, lang).toBeGreaterThan(0);
+      for (const h of hint) expect(h, lang).not.toContain('super_admin');
+    }
+  });
+});

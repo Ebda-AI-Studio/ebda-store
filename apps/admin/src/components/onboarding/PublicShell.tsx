@@ -54,9 +54,14 @@ export function PublicShell({
   const isAr = useLocale() === 'ar';
   usePinnedLightTheme();
   return (
-    <main id="admin-main-content" className="min-h-dvh bg-background px-4 py-5 sm:px-6">
+    // The docked cookie bar (`#ebda-consent`) publishes its height as --ebda-consent-h (0 once answered): the page keeps that much
+    // room at the bottom, so the bar never sits on a form action or the footer links (same contract as AuthShell).
+    <main
+      id="admin-main-content"
+      className="min-h-dvh bg-background px-4 pt-5 pb-[calc(1.25rem+var(--ebda-consent-h,0px))] sm:px-6"
+    >
       <DocumentTitle title={title} />
-      <div className="mx-auto flex min-h-[calc(100dvh-2.5rem)] max-w-6xl flex-col">
+      <div className="mx-auto flex min-h-[calc(100dvh-2.5rem-var(--ebda-consent-h,0px))] max-w-6xl flex-col">
         <header className="flex items-center justify-between gap-4 border-b border-border pb-4">
           <a href={BRAND_MARKETING_URL} aria-label={t('back')} className="flex items-center gap-3">
             <Image

@@ -271,7 +271,11 @@ export function PartialRefundButton({
               </p>
             )}
 
-            <div className="mt-2 flex justify-end gap-3">
+            {/* Pinned to the bottom of the dialog's scroll area: on a short screen "Refund now" stays in reach. */}
+            <div
+              data-testid="partial-refund-actions"
+              className="sticky bottom-0 -mx-6 -mb-4 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-3"
+            >
               <Button variant="outline" onClick={close} disabled={busy}>
                 {tCommon('cancel')}
               </Button>
