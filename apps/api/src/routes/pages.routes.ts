@@ -5,6 +5,8 @@ import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { PagesService, canDeletePage } from '../services/pages.service';
 import { auditLog } from '../middleware/security';
+import { revalidateStorefront } from '../lib/revalidate-storefront';
+import logger from '../lib/logger';
 import { tenantContext } from '../middleware/tenant-context';
 
 const router = Router();
@@ -142,6 +144,8 @@ router.put(
       const { storeId, slug } = req.params;
       const payload = upsertSchema.parse(req.body);
       const page = await PagesService.upsert(storeId, slug, payload);
+      // Showing or editing a page (e.g. an imported hidden one) is visible at once, not after the TTL.
+      revalidateStorefront({ tags: [`pages:${storeId}`] });
       res.json({ success: true, data: { page } });
     } catch (error) {
       next(error);
@@ -168,15 +172,22 @@ router.delete(
         return;
       }
       await PagesService.remove(storeId, slug);
-      await auditLog({
-        action: 'page.deleted',
-        userId: req.user!.userId,
-        resourceType: 'page',
-        resourceId: slug,
-        details: { storeId, slug },
-        ip: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
+      // The delete is committed: a failing audit write must not turn it into an error answer.
+      try {
+        await auditLog({
+          action: 'page.deleted',
+          userId: req.user!.userId,
+          resourceType: 'page',
+          resourceId: slug,
+          details: { storeId, slug },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      } catch (err) {
+        logger.error({ err, storeId, slug }, '[pages.delete] audit log failed after the delete');
+      }
+      // The storefront page and sitemap are tagged pages:<storeId>: drop them now, not at the next TTL.
+      revalidateStorefront({ tags: [`pages:${storeId}`] });
       res.json({ success: true });
     } catch (error) {
       next(error);

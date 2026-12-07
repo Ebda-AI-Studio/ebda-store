@@ -5,7 +5,7 @@ import {
   isProtectedPageSlug,
   slugFromTitle,
 } from './page-slug';
-import { PROTECTED_PAGE_SLUGS as API } from '../../../../../../api/src/services/pages.service';
+import { PROTECTED_PAGE_SLUGS as SHARED } from '@ebda/shared';
 
 describe('page slug from a title', () => {
   it('keeps Arabic letters like the product slug', () => {
@@ -22,8 +22,8 @@ describe('page slug from a title', () => {
 });
 
 describe('protected pages', () => {
-  it('UI and API lists agree', () => {
-    expect([...UI].sort()).toEqual([...API].sort());
+  it('the admin uses the one shared list (API and storefront import the same)', () => {
+    expect(UI).toBe(SHARED);
     expect(isProtectedPageSlug('Privacy')).toBe(true);
     expect(isProtectedPageSlug('qa-test-page')).toBe(false);
   });

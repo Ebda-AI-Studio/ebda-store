@@ -30,6 +30,10 @@ describe('fetchCustomPage (the /pages/<slug> route 404s on null)', () => {
     vi.stubGlobal('fetch', reply(410, {}));
     expect(await fetchCustomPage('store-a', 'qa-test-page')).toBeNull();
   });
+  it('a garbage address the API refuses (400) is null, so the route answers 404, not 500', async () => {
+    vi.stubGlobal('fetch', reply(400, { error: { code: 'INVALID_SLUG' } }));
+    expect(await fetchCustomPage('store-a', 'a b%')).toBeNull();
+  });
   it("another store's slug (no row for THIS store) is null", async () => {
     vi.stubGlobal('fetch', reply(200, { data: { page: null } }));
     expect(await fetchCustomPage('store-b', 'qa-test-page')).toBeNull();

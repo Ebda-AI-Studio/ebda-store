@@ -1,3 +1,4 @@
+import { PAGE_SLUG_REGEX, PROTECTED_PAGE_SLUGS } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
 import logger from '../lib/logger';
 import { deleteR2ObjectIfOrphan } from './r2-cleanup.service';
@@ -22,26 +23,9 @@ import { storeDb, storeWriter } from '../lib/repo-factory';
  * add custom slugs alongside the built-ins.
  */
 
-// Arabic letters allowed, like product slugs (a page titled «صفحة اختبار» gets an Arabic address).
-const SLUG_REGEX = /^[a-z0-9؀-ۿ](?:[a-z0-9؀-ۿ-]{0,62}[a-z0-9؀-ۿ])?$/;
-
-/**
- * Standard pages: a store admin may edit them but never delete them (the storefront and legal links expect them).
- * Mirrored in the admin UI (content/page-slug.ts). A super_admin may still remove a shell.
- */
-export const PROTECTED_PAGE_SLUGS: readonly string[] = [
-  'home',
-  'about',
-  'privacy',
-  'terms',
-  'shipping',
-  'faq',
-  'legal',
-  'returns',
-  'refund',
-  'cookies',
-  'contact',
-];
+// Standard-page list and slug rule live in @ebda/shared (page-slugs.ts): one list for API, admin and storefront.
+export { PROTECTED_PAGE_SLUGS };
+const SLUG_REGEX = PAGE_SLUG_REGEX;
 
 /** True when this role may delete this page: custom pages for a store admin, any page for a super admin. */
 export function canDeletePage(role: string | undefined, slugRaw: string): boolean {

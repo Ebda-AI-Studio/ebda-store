@@ -1,19 +1,8 @@
+import { PROTECTED_PAGE_SLUGS } from '@ebda/shared';
 import { API_URL } from './api';
 
-/** Standard pages with their own storefront routes: never served by the generic /pages/<slug> route. Mirrors the API. */
-export const STANDARD_PAGE_SLUGS: readonly string[] = [
-  'home',
-  'about',
-  'privacy',
-  'terms',
-  'shipping',
-  'faq',
-  'legal',
-  'returns',
-  'refund',
-  'cookies',
-  'contact',
-];
+/** Standard pages have their own storefront routes: never served by the generic /pages/<slug> route (one list, @ebda/shared). */
+export const STANDARD_PAGE_SLUGS: readonly string[] = PROTECTED_PAGE_SLUGS;
 
 export interface PublicCustomPage {
   slug: string;
@@ -41,7 +30,8 @@ export async function fetchCustomPage(
     headers: { 'X-Store-ID': storeId },
     next: { revalidate: 60, tags: [`pages:${storeId}`] },
   });
-  if (res.status === 404 || res.status === 410) return null;
+  // 404/410: gone or switched off. 400: not a valid page address (a crawler's garbage): also "no such page", never a 500.
+  if (res.status === 404 || res.status === 410 || res.status === 400) return null;
   if (!res.ok) throw new Error(`custom page fetch failed: ${res.status}`);
   const page = (await res.json())?.data?.page as PublicCustomPage | null | undefined;
   if (!page) return null;

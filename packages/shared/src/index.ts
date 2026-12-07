@@ -40,6 +40,7 @@ export * from './schemas/gold-pricing';
 export * from './data/egypt-areas';
 export * from './bundle-pricing';
 export * from './region';
+export * from './page-slugs';
 export * from './order-lines';
 export * from './order-tax';
 export * from './order-action-visibility';
