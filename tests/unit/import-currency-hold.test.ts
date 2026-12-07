@@ -1,48 +1,44 @@
 /**
- * `heldByImportCurrency` finds nothing on a store still on Postgres (no import tables there: Prisma P2021 naming a
- * `shopify_import_*` table), and still throws every other database error, so a failing Durable Object database is never
- * read as "nothing is held".
+ * `heldByImportCurrency` asks the import tables only for a store served by its Durable Object (the only place they exist).
+ * A Postgres store gets "nothing held" WITHOUT any query being sent (a failed query would poison the open transaction), and
+ * every Durable Object failure is thrown, never read as "nothing held".
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const findJobs = vi.fn();
 const findItems = vi.fn();
+let backend: 'do' | 'pg' = 'do';
 vi.mock('../../apps/api/src/lib/repo-factory', () => ({
-  storeDb: async () => ({
-    shopifyImportJob: { findMany: findJobs },
-    shopifyImportItem: { findMany: findItems },
+  storeRepo: async () => ({
+    backend,
+    db: {
+      shopifyImportJob: { findMany: findJobs },
+      shopifyImportItem: { findMany: findItems },
+    },
   }),
 }));
 
 import { heldByImportCurrency } from '../../apps/api/src/lib/import-currency-hold';
 
-const postgresMissingTable = {
-  code: 'P2021',
-  meta: {
-    modelName: 'ShopifyImportJob',
-    driverAdapterError: {
-      cause: { kind: 'TableDoesNotExist', table: 'public.shopify_import_jobs' },
-    },
-  },
-};
+beforeEach(() => {
+  backend = 'do';
+  findJobs.mockReset();
+  findItems.mockReset();
+});
 
 describe('heldByImportCurrency', () => {
-  it('a Postgres store (no import tables) holds nothing, instead of failing the whole request', async () => {
-    findJobs.mockRejectedValueOnce(postgresMissingTable);
+  it('a Postgres store holds nothing and no query is sent to it', async () => {
+    backend = 'pg';
     expect([...(await heldByImportCurrency('s1', ['p1', 'p2']))]).toEqual([]);
+    expect(findJobs).not.toHaveBeenCalled();
+    expect(findItems).not.toHaveBeenCalled();
   });
 
-  it('any other database error is thrown, not read as "nothing held"', async () => {
-    for (const err of [
-      new Error('D1_ERROR: no such table: shopify_import_jobs'),
-      { code: 'P2021', meta: { modelName: 'Product' } },
-      { code: 'P2010', meta: { modelName: 'ShopifyImportJob' } },
-    ]) {
-      findJobs.mockRejectedValueOnce(err);
-      await expect(heldByImportCurrency('s1', ['p1'])).rejects.toBe(err);
-    }
+  it('a Durable Object failure is thrown, not read as "nothing held"', async () => {
+    const boom = new Error('D1_ERROR: storage unavailable');
+    findJobs.mockRejectedValueOnce(boom);
+    await expect(heldByImportCurrency('s1', ['p1'])).rejects.toBe(boom);
     findJobs.mockResolvedValueOnce([{ id: 'j1' }]);
-    const boom = new Error('storage unavailable');
     findItems.mockRejectedValueOnce(boom);
     await expect(heldByImportCurrency('s1', ['p1'])).rejects.toBe(boom);
   });
@@ -54,7 +50,6 @@ describe('heldByImportCurrency', () => {
   });
 
   it('asks nothing for no ids', async () => {
-    findJobs.mockClear();
     expect((await heldByImportCurrency('s1', [])).size).toBe(0);
     expect(findJobs).not.toHaveBeenCalled();
   });
