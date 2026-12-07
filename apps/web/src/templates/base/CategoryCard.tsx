@@ -54,7 +54,7 @@ export default function MinimalCategoryCard({
         {isOverlay && (
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent px-3 pb-3 pt-10 text-center">
             <h3
-              className="text-white drop-shadow-sm line-clamp-1 text-sm sm:text-base font-semibold"
+              className="text-white drop-shadow-sm line-clamp-2 text-balance pb-[0.15em] leading-snug text-sm sm:text-base font-semibold"
               data-zone="categoryLabel"
               style={{
                 fontFamily: categoryLabelZone?.fontFamily,
@@ -76,7 +76,7 @@ export default function MinimalCategoryCard({
       {/* Title - Simple */}
       {!isOverlay && (
         <h3
-          className="text-xs tracking-[0.22em] uppercase font-light text-muted-foreground group-hover:text-foreground transition-colors duration-500 ease-out"
+          className="line-clamp-2 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] leading-snug text-xs tracking-[0.22em] uppercase font-light text-muted-foreground group-hover:text-foreground transition-colors duration-500 ease-out"
           data-zone="categoryLabel"
           style={{
             fontFamily: categoryLabelZone?.fontFamily,

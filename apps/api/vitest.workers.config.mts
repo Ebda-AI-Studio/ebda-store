@@ -379,6 +379,10 @@ export default defineConfig(async () => {
           find: '@ebda/shared/request-guard',
           replacement: here('../../packages/shared/src/foundation/request-guard.ts'),
         },
+        {
+          find: '@ebda/shared/search-franco',
+          replacement: here('../../packages/shared/src/search/franco-query.ts'),
+        },
         { find: '@ebda/shared', replacement: here('../../packages/shared/src/index.ts') },
         // the same swap as wrangler.jsonc's alias block: the SDK's DOM-free XML parser (a Worker has no DOMParser).
         // Exact match only: the stub itself imports @aws-sdk/xml-builder/dist-es/* subpaths.

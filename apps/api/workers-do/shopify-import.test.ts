@@ -32,6 +32,7 @@ import {
 import { ProductService } from '../src/services/product.service';
 import { BulkService } from '../src/services/bulk.service';
 import { PagesService } from '../src/services/pages.service';
+import { resolveSlugRedirect } from '../src/services/slug-redirect.service';
 
 // Shopify cloner on REAL workerd: the real StoreDO (SQLite, migrations 0001 + 0010), D1 platform directory, the real
 // StorageService / S3 client, and an R2 bucket behind the S3 endpoint. The only fakes are the two outside parties: the
@@ -3261,6 +3262,9 @@ describe('review of PR 3: what shoppers see and what the merchant owns', () => {
     await runAll(S, jobId);
     expect(await redirects(S, 'PRODUCT')).toContainEqual({ f: 'my-old-name', t: 'item-5' });
     expect(await redirects(S, 'CATEGORY')).toContainEqual({ f: 'old-tops', t: 'tops' });
+    // and WHERE the old links lead (the reader follows chains): still the merchant's own product and category
+    expect(await resolveSlugRedirect(S, 'PRODUCT' as never, 'my-old-name')).toBe('item-5');
+    expect(await resolveSlugRedirect(S, 'CATEGORY' as never, 'old-tops')).toBe('tops');
   });
 
   it('H3: a second publish never makes visible again what the merchant hid after the first', async () => {
@@ -3486,4 +3490,94 @@ describe('review of PR 3: guards that had no test', () => {
     );
     expect(c.description).toBe('Warm layers');
   });
+});
+
+describe('review of PR 3, round 2', () => {
+  it('H3: a product the merchant made live by hand is marked at the next publish, so hiding it later sticks', async () => {
+    const S = R(20);
+    await liveStore(S);
+    shop = newShop({ pages: { 1: [flat(1), flat(2)] } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    await sql(S, "UPDATE products SET status = 'active' WHERE name = 'Item 1'"); // by hand
+    await publishAll(S, jobId);
+    await sql(S, "UPDATE products SET status = 'draft' WHERE name = 'Item 1'"); // hidden again
+    await publishAll(S, jobId);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE name = 'Item 1' AND status = 'draft'")
+    ).toBe(1);
+  });
+
+  it("M3: the products mass edit refuses only the held product, by name; the merchant's own goes live", async () => {
+    const S = R(21);
+    await liveStore(S);
+    shop = fullShop({ meta: { ...META, currency: 'USD' } });
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('mine', ?, 'Mine', 'mine', 1000, 1, 'draft')`,
+      S
+    );
+    const [held] = await sql<{ id: string }>(S, "SELECT id FROM products WHERE name = 'Item 1'");
+    const r = await inStore(S, () =>
+      ProductService.bulkUpdate(S, [held.id, 'mine'], { status: 'active' })
+    );
+    expect(r.updated).toBe(1);
+    expect(r.refused?.join(' ')).toMatch(/Item 1/);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id = 'mine' AND status = 'active'")
+    ).toBe(1);
+    expect(
+      await one(S, "SELECT COUNT(*) n FROM products WHERE id = ? AND status = 'draft'", held.id)
+    ).toBe(1);
+  });
+
+  it('L1: a second import whose membership list is rate limited says the links are incomplete', async () => {
+    const S = R(22);
+    await liveStore(S);
+    shop = fullShop();
+    await runAll(S, await start(S));
+    shop = fullShop({
+      pages: { 1: [flat(1), flat(2), product(3), product(4), flat(5)] },
+      membership429: 1,
+    });
+    await runAll(S, await start(S));
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items WHERE reason_code = 'ALREADY_IMPORTED_LINKS_INCOMPLETE'"
+      )
+    ).toBe(2);
+  }, 120_000);
+
+  it('L2: once one collection has used its five waits, the next one is not waited for', async () => {
+    const S = R(23);
+    await liveStore(S);
+    shop = fullShop({ membership429: 1 });
+    await runAll(S, await start(S));
+    // first collection: 5 waits + the read that gives up = 6; second: one read, no wait
+    expect(calls.shop.filter(c => /^\/collections\/[^/]+\/products\.json/.test(c))).toHaveLength(7);
+  }, 120_000);
+
+  it('L3: a collection the merchant deleted comes back marked incomplete (it only holds the new products)', async () => {
+    const S = R(24);
+    await liveStore(S);
+    shop = fullShop();
+    await runAll(S, await start(S));
+    await sql(S, 'DELETE FROM product_categories');
+    await sql(S, "DELETE FROM categories WHERE slug = 'tops'");
+    shop = fullShop({
+      pages: { 1: [flat(1), flat(2), product(3), product(4), flat(5)] },
+      collectionProducts: { tops: [flat(5)], [ARABIC_COLLECTION]: [product(3), product(4)] },
+    });
+    await runAll(S, await start(S));
+    expect(await one(S, "SELECT COUNT(*) n FROM categories WHERE slug LIKE 'tops%'")).toBe(1);
+    expect(
+      await one(
+        S,
+        "SELECT COUNT(*) n FROM shopify_import_items i JOIN categories c ON c.id = i.entity_id WHERE c.slug LIKE 'tops%' AND i.flags LIKE '%INCOMPLETE_IMPORT%'"
+      )
+    ).toBe(1);
+  }, 120_000);
 });

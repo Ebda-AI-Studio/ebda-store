@@ -2,6 +2,7 @@ import { isFreeActiveProduct, PRICE_REQUIRED_MESSAGE } from '../lib/sellable-pri
 import { PARENT_SLUG_PREFIX, parentKeyFor } from './bulk-parent-key';
 import { prisma, Prisma, ProductStatus, SlugEntityType, withMoneyTx } from '@ebda/database';
 import { storeDb, storeMoney, storeWriter } from '../lib/repo-factory';
+import { heldByImportCurrency } from '../lib/import-currency-hold';
 import logger from '../lib/logger';
 import {
   AI_AUTOFILL_FIELD_NAMES,
@@ -1904,7 +1905,7 @@ export class BulkService {
       allowedIds = productIds.filter(id => !freeIds.has(id));
       // A draft of an import whose prices are not confirmed yet cannot go live (the store database refuses it). Only THAT product
       // is refused here; the rest of the selection goes through.
-      const heldIds = await BulkService.heldByImportCurrency(storeId, allowedIds);
+      const heldIds = await heldByImportCurrency(storeId, allowedIds);
       if (heldIds.size > 0) {
         for (const r of rows.filter(r => heldIds.has(r.id)))
           refused.push(`${r.name}: its prices came from an import and are not confirmed yet`);
@@ -1930,35 +1931,6 @@ export class BulkService {
       failed: productIds.length - result.count,
       errors: refused,
     };
-  }
-
-  /** The same rule as the store database's currency gate (trigger 0012), asked first so one held product never aborts a selection. */
-  private static async heldByImportCurrency(storeId: string, ids: string[]): Promise<Set<string>> {
-    if (ids.length === 0) return new Set();
-    const db = await storeDb(storeId);
-    const jobs = await db.shopifyImportJob.findMany({
-      where: {
-        storeId,
-        currencyAcknowledged: false,
-        OR: [{ sourceCurrency: null }, { sourceCurrency: { not: 'EGP' } }],
-      },
-      select: { id: true },
-    });
-    if (jobs.length === 0) return new Set();
-    const held = new Set<string>();
-    for (let i = 0; i < ids.length; i += 80) {
-      const items = await db.shopifyImportItem.findMany({
-        where: {
-          storeId,
-          kind: 'product',
-          jobId: { in: jobs.map(j => j.id) },
-          entityId: { in: ids.slice(i, i + 80) },
-        },
-        select: { entityId: true },
-      });
-      for (const it of items) if (it.entityId) held.add(it.entityId);
-    }
-    return held;
   }
 
   // Helper methods

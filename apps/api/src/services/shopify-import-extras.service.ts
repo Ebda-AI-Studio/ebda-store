@@ -315,8 +315,8 @@ export async function runCollectionsStep(
     kind: 'continue',
     cursor:
       nextOffset >= list.data.items.length
-        ? { page: cursor.page + 1, offset: 0, fails: 0, pauses: 0 }
-        : { offset: nextOffset, fails: 0, pauses: 0 },
+        ? { page: cursor.page + 1, offset: 0, fails: 0 }
+        : { offset: nextOffset, fails: 0 },
     ...spent,
   };
 }
@@ -351,6 +351,7 @@ async function importCollection(
   // Membership is read BEFORE anything is written: a rate limit here leaves nothing half made.
   const sourceIds: string[] = [];
   let partial = false;
+  let returned = false; // the merchant deleted the earlier category: this one only holds this import's products
   for (let page = 1; page <= MEMBERSHIP_PAGES; page++) {
     spent.reqs += REQS_PER_MEMBERSHIP_PAGE;
     const r = await fetchCollectionProductsPage(job.sourceUrl, decodedHandle(c.handle), page);
@@ -374,7 +375,9 @@ async function importCollection(
   // A collection an EARLIER import of this shop already made (and that still exists) is not made again: this import's products
   // are added to it, nothing else about it changes, and this job records it as skipped (so a publish never touches it).
   if (!own) {
-    const earlier = await earlierEntity(storeId, job, 'collection', c.id);
+    const prior = await earlierEntity(storeId, job, 'collection', c.id);
+    const earlier = prior.id;
+    returned = prior.hadEarlier && !earlier;
     if (earlier) {
       spent.reqs += REQS_PER_MEMBERSHIP_GROUP;
       const have = await db.productCategory.count({ where: { categoryId: earlier } });
@@ -382,7 +385,8 @@ async function importCollection(
       await writeFinal(storeId, job, {
         ...base,
         status: 'skipped',
-        reasonCode: 'ALREADY_IMPORTED',
+        // links lost to a rate limit are said so (the products are not in the category)
+        reasonCode: partial ? 'ALREADY_IMPORTED_LINKS_INCOMPLETE' : 'ALREADY_IMPORTED',
       });
       return { outcome: 'ok', ...spent };
     }
@@ -504,7 +508,7 @@ async function importCollection(
     status: 'created',
     entityId: categoryId,
     r2Keys: keys,
-    ...(found || partial ? { flags: [INCOMPLETE] } : {}),
+    ...(found || partial || returned ? { flags: [INCOMPLETE] } : {}),
   });
   return { outcome: 'ok', ...spent };
 }
@@ -548,7 +552,7 @@ async function earlierEntity(
   job: PhaseJob,
   kind: 'collection' | 'page',
   sourceId: string
-): Promise<string | null> {
+): Promise<{ id: string | null; hadEarlier: boolean }> {
   const db = await storeDb(storeId);
   const rows = await db.shopifyImportItem.findMany({
     where: {
@@ -574,9 +578,9 @@ async function earlierEntity(
             where: { id: r.entityId, storeId },
             select: { id: true },
           });
-    if (there) return r.entityId;
+    if (there) return { id: r.entityId, hadEarlier: true };
   }
-  return null;
+  return { id: null, hadEarlier: rows.some(r => r.entityId) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -645,7 +649,7 @@ async function importPage(
   if (own && own.status !== 'pending') return reqs;
   const w = await storeWriter(storeId);
   // A page an EARLIER import of this shop already made (and that still exists) is not made again.
-  if (!own && (await earlierEntity(storeId, job, 'page', p.id))) {
+  if (!own && (await earlierEntity(storeId, job, 'page', p.id)).id) {
     await writeFinal(storeId, job, { ...base, status: 'skipped', reasonCode: 'ALREADY_IMPORTED' });
     return reqs + REQS_PER_ENTITY;
   }
@@ -900,14 +904,22 @@ export async function publishImport(
   const itemOf = new Map(products.map(p => [p.entityId, p]));
   const drafts: Array<{ id: string; noStock: boolean }> = [];
   for (const group of chunks(products.map(p => p.entityId))) {
-    const rows = await db.product.findMany({
-      where: { id: { in: group }, storeId, deletedAt: null, status: 'draft' },
+    const all = await db.product.findMany({
+      where: { id: { in: group }, storeId, deletedAt: null },
       select: {
         id: true,
+        status: true,
         inventory: true,
         variants: { select: { inventory: true, isActive: true } },
       },
     });
+    // Already live (made live by hand, or by an earlier call that died before it could mark): marked now, so a product the
+    // merchant hides later is never brought back by a repeat.
+    await markPublished(
+      storeId,
+      all.filter(r => r.status === 'active').flatMap(r => itemOf.get(r.id) ?? [])
+    );
+    const rows = all.filter(r => r.status === 'draft');
     for (const r of rows) {
       const stock =
         (r.inventory ?? 0) +
@@ -950,10 +962,31 @@ export async function publishImport(
   const allCollections = await createdEntities(storeId, jobId, 'collection');
   const allPages = await createdEntities(storeId, jobId, 'page');
   if (!picked) {
-    const collections = allCollections.filter(
+    let collections = allCollections.filter(
       c => !isIncomplete(c.flags) && !isPublishedBefore(c.flags)
     );
-    const pages = allPages.filter(c => !isIncomplete(c.flags) && !isPublishedBefore(c.flags));
+    let pages = allPages.filter(c => !isIncomplete(c.flags) && !isPublishedBefore(c.flags));
+    // Already visible: marked first (the same catch-up as the products), only the rest is switched on.
+    const liveCats = new Set<string>();
+    for (const group of chunks(collections.map(c => c.entityId)))
+      for (const r of await db.category.findMany({
+        where: { id: { in: group }, storeId, isActive: true },
+        select: { id: true },
+      }))
+        liveCats.add(r.id);
+    const livePages = new Set<string>();
+    for (const group of chunks(pages.map(c => c.entityId)))
+      for (const r of await db.storePage.findMany({
+        where: { id: { in: group }, storeId, isPublished: true },
+        select: { id: true },
+      }))
+        livePages.add(r.id);
+    await markPublished(storeId, [
+      ...collections.filter(c => liveCats.has(c.entityId)),
+      ...pages.filter(c => livePages.has(c.entityId)),
+    ]);
+    collections = collections.filter(c => !liveCats.has(c.entityId));
+    pages = pages.filter(c => !livePages.has(c.entityId));
     for (const group of chunks(collections.map(c => c.entityId)))
       await w.category.updateMany({
         where: { id: { in: group }, storeId },

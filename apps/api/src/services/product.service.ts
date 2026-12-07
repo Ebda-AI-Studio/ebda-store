@@ -71,6 +71,7 @@ import {
 } from './size-chart.service';
 import { stampHumanEdits, enqueueRecommendationsSweepForNewProduct } from './ai-autofill.service';
 import { recordSlugRedirect } from './slug-redirect.service';
+import { heldByImportCurrency } from '../lib/import-currency-hold';
 import { assertWithinLimit } from './plan-limit.service';
 import {
   buildProductSearchWhere,
@@ -1641,19 +1642,20 @@ export class ProductService {
       price?: { mode: 'set' | 'adjustPct'; value: number };
       inventory?: { mode: 'set' | 'adjust'; value: number };
     }
-  ): Promise<{ updated: number; skippedVariantProducts: number }> {
+  ): Promise<{ updated: number; skippedVariantProducts: number; refused?: string[] }> {
     const w = await storeWriter(storeId); // pg today; the store's Durable Object once its flag says 'do' (CF-WRITES-2)
     const safeIds = productIds.filter(id => typeof id === 'string' && id.length > 0);
     if (safeIds.length === 0) return { updated: 0, skippedVariantProducts: 0 };
 
     // Resolve ids that actually belong to this store and are not deleted.
-    const existing = await w.product.findMany({
+    const found = await w.product.findMany({
       where: { storeId, id: { in: safeIds }, deletedAt: null },
       // The real variant ROWS, never the `hasVariants` column (it can drift): a
       // bulk price/stock write on a variant product would break the inventory
       // invariant (the parent column stays 0, variant row XOR product row).
       select: {
         id: true,
+        name: true,
         price: true,
         status: true,
         inventory: true,
@@ -1662,7 +1664,23 @@ export class ProductService {
       },
     });
 
-    if (existing.length === 0) return { updated: 0, skippedVariantProducts: 0 };
+    // A draft of an import whose prices are not confirmed yet cannot go live (the store database refuses it): only THAT product
+    // is refused, and named; the rest of the selection goes through.
+    const heldIds =
+      fields.status === 'active'
+        ? await heldByImportCurrency(
+            storeId,
+            found.filter(p => p.status !== 'active').map(p => p.id)
+          )
+        : new Set<string>();
+    const existing = found.filter(p => !heldIds.has(p.id));
+    const refusedHeld = found
+      .filter(p => heldIds.has(p.id))
+      .map(p => `${p.name}: its prices came from an import and are not confirmed yet`);
+    const withRefused = <T extends object>(r: T) =>
+      refusedHeld.length ? { ...r, refused: refusedHeld } : r;
+
+    if (existing.length === 0) return withRefused({ updated: 0, skippedVariantProducts: 0 });
 
     // QA-PRICE-ZERO-1: refuse the WHOLE batch when any simple product would end up ACTIVE at price 0 (an activation of a
     // 0-priced draft, or a price write that lands on 0). Gold-rate and variant products are exempt inside the helper.
@@ -1852,7 +1870,7 @@ export class ProductService {
           ...(fields.inventory ? simpleIds : []),
         ]).size;
 
-    return { updated: actuallyUpdated, skippedVariantProducts };
+    return withRefused({ updated: actuallyUpdated, skippedVariantProducts });
   }
 
   // Public methods (no store scope required)
