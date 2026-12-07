@@ -122,7 +122,7 @@ export default function ShopifyImportJobPage() {
     return (
       <AdminLayout title={title} actions={back}>
         {loadError ? (
-          <div role="alert" className="max-w-2xl space-y-3 text-sm text-destructive-ink">
+          <div role="alert" className="page-reading space-y-3 text-sm text-destructive-ink">
             <p>{t(loadError)}</p>
             <Button variant="outline" size="lg" onClick={() => void refresh()}>
               {t('retry')}
@@ -145,7 +145,7 @@ export default function ShopifyImportJobPage() {
 
   return (
     <AdminLayout title={title} subtitle={job.sourceHost} actions={back}>
-      <div className="max-w-2xl space-y-8">
+      <div className="page-reading space-y-8">
         {interrupted && (
           <div role="alert" className="space-y-2 text-sm text-foreground">
             <p>{t('interrupted')}</p>

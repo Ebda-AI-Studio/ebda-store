@@ -89,7 +89,7 @@ export function ShopifyImportPanel({ storeId }: { storeId: string }) {
         : t('found.currencyUnknown');
 
   return (
-    <div className="max-w-2xl space-y-8">
+    <div className="page-reading space-y-8">
       {running && (
         <div role="status" className="rounded-md border border-primary/40 bg-card p-5">
           <p className="font-semibold text-foreground">{t('running.title')}</p>
