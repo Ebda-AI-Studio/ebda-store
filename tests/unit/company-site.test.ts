@@ -2,7 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { pageIssues } from '../../apps/company/src/build-guards';
+import { PIECES } from '../../apps/company/src/storefront';
 import { BRAND, SOCIAL_SAME_AS } from '../../packages/shared/src/brand';
+import { cssIssues, demoRasterIssues } from '../../packages/shared/src/foundation/design-guards';
+import { DAHAB_PRODUCTS } from '../../scripts/dahab-demo/catalogue.mjs';
 
 /** ebdaaistudio.com (apps/company, Ruling DOMAINS-1): the built static site. */
 const OUT = 'apps/company/out';
@@ -40,6 +44,7 @@ const PATHS = [
   'services/marketing/',
   'about/',
   'contact/',
+  'how-we-build/',
 ];
 
 describe('company site pages', () => {
@@ -144,70 +149,87 @@ describe('company site pages', () => {
     }
   });
 
-  it('home hero is a real work record: every number on the page comes from record.json, and the record is internally true', () => {
+  it('the home speaks to a business owner: no builders’ words, no provider or competitor names, one gold button in the first screen', () => {
+    const text = (f: string) => {
+      const main = /<main id="main">(.*?)<\/main>/s.exec(read(f))![1];
+      return main.replace(/<[^>]*>/g, ' ');
+    };
+    const banned =
+      /\b(?:commits?|PR|CI|repo(?:sitory)?|deploy\w*|agents?|MCP|stack|API|GitHub|Google|Shopify)\b|ريبو|وكيل|وكلاء/i;
+    expect('اتفتح الـ PR').toMatch(banned); // negative control
+    for (const f of ['index.html', 'en/index.html']) {
+      expect(text(f), f).not.toMatch(banned);
+      const html = read(f);
+      expect(html.match(/class="btn btn-gold/g), f).toHaveLength(1);
+      expect(html, f).toContain('href="#contact"');
+      expect(html, f).toContain('id="contact"');
+      // the work record is one small link away, never in the menu
+      expect(/<header.*?<\/header>/s.exec(html)![0], f).not.toContain('how-we-build');
+      expect(html.match(/how-we-build\//g), f).toHaveLength(1);
+    }
+  });
+
+  it('the product visual is HTML, and its names and prices are the demo catalogue’s fixed prices', () => {
+    for (const p of PIECES) {
+      const src = DAHAB_PRODUCTS.find(x => x.slug === p.slug)!;
+      expect(src.gold, p.slug).toBeUndefined(); // gold-rate pieces only carry placeholder prices
+      expect([src.nameAr, src.name, src.price], p.slug).toEqual([p.ar, p.en, p.egp * 100]);
+      expect(src.images).toContain(`${p.photo}.webp`);
+    }
+    for (const f of walk(OUT).filter(x => x.endsWith('.html') || x.endsWith('.css')))
+      expect(demoRasterIssues(readFileSync(f, 'utf8')), f).toEqual([]);
+    expect(existsSync(join(OUT, 'store'))).toBe(false); // the v2 demo-store screenshots are gone
+  });
+
+  it('build guard: a raster in the products band fails, and so does a home without the band', () => {
+    const html = read('index.html');
+    expect(pageIssues('/', html)).toEqual([]);
+    expect(
+      pageIssues('/', html.replace('<div class="p-store">', '<img src="/store/x.webp"><div>'))
+    ).toEqual(['/: the products band must not contain <img>']);
+    expect(pageIssues('/', html.replace('id="products"', 'id="renamed"'))).toHaveLength(1);
+    expect(html).toContain('href="https://chat.ebda.app"');
+    expect(html).not.toContain('wa.ebda.app');
+  });
+
+  it('home motion: one scroll-driven move, only under no-preference, nothing looping', () => {
+    const css = read('home.css');
+    expect(css.match(/animation\s*:/g)).toHaveLength(1);
+    expect(css.indexOf('animation:')).toBeGreaterThan(
+      css.indexOf('@media (prefers-reduced-motion: no-preference)')
+    );
+    expect(read('site.css')).not.toMatch(/animation\s*:/);
+    expect(css).not.toMatch(/\binfinite\b/);
+    expect(cssIssues(css)).toEqual([]);
+  });
+
+  it('/how-we-build is a real work record: every number comes from record.json, and the record is internally true', () => {
     const rec = JSON.parse(readFileSync('apps/company/src/record.json', 'utf8'));
     expect(rec.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(rec.pr.url).toContain('https://github.com/Ebda-AI-Studio/ebda-store/pull/');
     const times = rec.events.map((e: { at: string }) => Date.parse(e.at));
-    expect([...times].sort((a, b) => a - b)).toEqual(times); // events are in time order
-    expect(rec.events.at(-1).kind).toBe('live'); // the record ends where production starts running it
-    // the phases tile the axis exactly: from 0 to 1, contiguous
+    expect([...times].sort((a, b) => a - b)).toEqual(times);
+    expect(rec.events.at(-1).kind).toBe('live');
     expect(rec.phases[0].from).toBe(0);
     expect(rec.phases.at(-1).to).toBe(1);
     rec.phases
       .slice(1)
       .forEach((p: { from: number }, i: number) => expect(p.from).toBe(rec.phases[i].to));
-    // the total is the first commit to live, to the second
     expect(Math.round((times.at(-1) - times[0]) / 1000)).toBe(Math.round(rec.totalSeconds));
-    for (const [file, ev] of [
-      ['index.html', 'اتدمج في main'],
-      ['en/index.html', 'Merged into main'],
-    ]) {
-      const html = read(file);
-      const hero = /<section class="hero hero-night">(.*?)<\/section>/s.exec(html)![1];
-      expect(hero.match(/<tr[ >]/g)).toHaveLength(rec.events.length + 2); // head + decision + events
-      expect(hero).toContain(ev);
-      expect(hero).toContain(`PR #${rec.pr.number}`);
-      expect(hero).toContain(rec.numbers.merged30.value.toLocaleString('en-US'));
-      expect(hero).toContain(rec.numbers.testFiles.value.toLocaleString('en-US'));
-      expect(hero).toContain('class="is-live"');
-      expect(hero).not.toMatch(/<img|<picture|<video|<canvas/);
+    for (const f of ['how-we-build/index.html', 'en/how-we-build/index.html']) {
+      const html = read(f);
+      expect(html.match(/<tr[ >]/g), f).toHaveLength(rec.events.length + 2); // head + decision + events
+      expect(html).toContain(`PR #${rec.pr.number}`);
+      expect(html).toContain(rec.numbers.merged30.value.toLocaleString('en-US'));
+      expect(html).toContain(rec.numbers.testFiles.value.toLocaleString('en-US'));
       expect(html).toContain('<link rel="stylesheet" href="/record.css">');
-      expect(html).toContain('<script src="/hero-tone.js" defer></script>');
     }
-    // the generated stylesheet carries one width per phase and one position per event
     const css = read('record.css');
-    expect(css.match(/\.seg-/g)).toHaveLength(rec.phases.length);
-    expect(css.match(/\.tk-/g)).toHaveLength(rec.events.length);
-  });
-
-  it('the only hero motion is the record drawing once, CSS only, and everything is readable without it', () => {
-    const css = read('site.css');
-    const outside = css.replace(
-      /@media \(prefers-reduced-motion: no-preference\) \{(?:[^{}]|\{[^{}]*\})*\}/g,
-      ''
-    );
-    expect(outside).not.toMatch(/animation\s*:/); // no animation outside the no-preference block
-    expect(css).toMatch(/\.rec-curtain\s*\{\s*display:\s*none;/); // reduced motion: no curtain, the record is simply there
+    const generated = css.slice(css.indexOf('/* generated by'));
+    expect(generated.match(/\.seg-/g)).toHaveLength(rec.phases.length);
+    expect(generated.match(/\.tk-/g)).toHaveLength(rec.events.length);
+    expect(css).toMatch(/\.rec-curtain\s*\{\s*display:\s*none;/); // reduced motion: the record is simply there
     expect(css.match(/animation\s*:/g)).toHaveLength(1);
-    expect(css).not.toMatch(/\binfinite\b/);
-  });
-
-  it('the products band shows the real product screens and no other raster; Chat is a plain line on chat.ebda.app', () => {
-    const html = read('index.html');
-    const band = /<section class="sec sec-products" id="products">.*?<\/section>/s.exec(html)![0];
-    expect(band.match(/<img\b/g)).toHaveLength(3);
-    expect(band).toContain('href="https://chat.ebda.app"');
-    expect(html).not.toContain('wa.ebda.app');
-    // none of the removed slop patterns comes back in the hero or the products band
-    for (const bad of [
-      'build-tag',
-      'ebda-product-panel',
-      'ebda-ticket',
-      'class="facts"',
-      'class="pill"',
-    ])
-      expect(html).not.toContain(bad);
   });
 
   it('the CSP has no style-src unsafe-inline, so no page ships an inline style attribute', () => {

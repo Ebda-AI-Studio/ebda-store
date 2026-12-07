@@ -4,6 +4,7 @@ import {
   officeInfo,
   SOCIAL_SAME_AS,
   officePostalAddress,
+  whatsappDisplay,
   whatsappUrl,
 } from '@ebda/shared/brand';
 import {
@@ -15,6 +16,8 @@ import {
 } from '@ebda/shared/contact-enquiry';
 import { readFileSync } from 'node:fs';
 import { COPY } from './copy';
+import { HOME, PRODUCT_NAMES } from './home-copy';
+import { DEMO_STORE_URL, cart, storefront } from './storefront';
 import { SOCIAL_ICONS } from './social-icons';
 import { CONTACT_FORM_COPY } from './contact-form-copy';
 import { SERVICE_LINES, SERVICE_LINE_CONTENT, type LineId } from './service-lines-content';
@@ -188,7 +191,7 @@ function header(l: Locale, id: PageId) {
   return `<header class="bar"><div class="wrap bar-in">
 <a class="brand" href="${pagePath(l, 'home')}"${id === 'home' ? ' aria-current="page"' : ''}>${brandMarkSvg({ size: 30 })}<span>${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</span></a>
 <nav class="nav" aria-label="${l === 'ar' ? 'صفحات الموقع' : 'Site pages'}"><ul>${links}</ul></nav>
-<div class="bar-end">${lang}<a class="btn btn-gold btn-sm" href="${pagePath(l, 'contact')}"${cur(['contact'])}>${c.nav.contact}</a>
+<div class="bar-end">${lang}<a class="btn ${id === 'home' ? 'btn-quiet' : 'btn-gold'} btn-sm" href="${pagePath(l, 'contact')}"${cur(['contact'])}>${c.nav.contact}</a>
 <details class="menu"><summary><span class="vh">${c.menu}</span><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
 <nav aria-label="${c.menu}"><ul>${links}<li><a href="${pagePath(l, 'contact')}">${c.nav.contact}</a></li><li>${lang}</li></ul></nav></details></div>
 </div></header>`;
@@ -239,10 +242,10 @@ const ph = (name: string, alt: string, l: Locale, hero = false, sizes?: string) 
   return `<figure class="ph${hero ? ' ph-hero' : ''}"><img src="/services/${name}-640.webp" srcset="/services/${name}-640.webp 640w, /services/${name}-${w}.webp ${w}w" sizes="${sizes ?? (hero ? '(min-width: 900px) 40vw, 92vw' : '(min-width: 900px) 50vw, 92vw')}" width="${w}" height="${h}" alt="${esc(alt)}"${hero ? ' fetchpriority="high"' : ' loading="lazy" decoding="async"'}><figcaption>${LINE_UI[l].illustrative}</figcaption></figure>`;
 };
 
-/** The hero is a real work record: one merged pull request of the public repo, its true timeline drawn to scale. The data is apps/company/src/record.json (built by
+/** The /how-we-build page is a real work record: one merged pull request of the public repo, its true timeline drawn to scale. The data is apps/company/src/record.json (built by
  *  scripts/build-record.mjs from GitHub, dated); the page calls no API. Segment widths and tick positions are classes in record.css (generated at build, the CSP forbids inline styles). */
 type RecEvent = {
-  kind: keyof (typeof COPY)['ar']['home']['record']['ev'];
+  kind: keyof (typeof COPY)['ar']['how']['record']['ev'];
   at: string;
   seconds?: number;
   ref?: string;
@@ -312,7 +315,7 @@ const fill = (s: string, v: Record<string, string | number>) =>
   s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
 
 function record(l: Locale): string {
-  const r = COPY[l].home.record;
+  const r = COPY[l].how.record;
   const L = (s: string) => `<bdi dir="ltr">${esc(s)}</bdi>`;
   const first = REC.events[0].at;
   const last = REC.events[REC.events.length - 1].at;
@@ -356,38 +359,32 @@ function record(l: Locale): string {
 <p class="rec-foot">${esc(fill(r.source, { date: dayOf(l, REC.generatedAt) }))} ${esc(r.human)}</p></section>`;
 }
 
-/** Product section: the real product shown large, one after the other (no twin cards, no icons). */
-function products(l: Locale): string {
-  const h = COPY[l].home;
-  const shots = [3, 2, 4]
-    .map(
-      (n, i) =>
-        `<img src="/store/dahab-${n}.webp" width="900" height="1948" alt="${esc(h.storeAlts[i])}" loading="lazy" decoding="async">`
-    )
-    .join('');
-  const chatHost = new URL(CHAT_URL).hostname;
-  return `<section class="sec sec-products" id="products"><div class="wrap"><h2>${h.productsH}</h2>
-<div class="prod"><h3>${esc(BRAND.product[l === 'ar' ? 'nameAr' : 'nameEn'])}</h3><p>${esc(h.storeLead)} <a class="link-arrow" href="${storePageUrl(l)}">${esc(l === 'ar' ? 'افتح الصفحة' : 'Open the page')}</a></p></div></div>
-<div class="shots"><div class="wrap"><div class="shots-row" role="group" tabindex="0" aria-label="${esc(h.storeCap)}">${shots}</div><p class="shots-cap">${esc(h.storeCap)}</p></div></div>
-<div class="wrap"><div class="prod prod-chat"><h3>${esc(BRAND.productWhatsapp[l === 'ar' ? 'nameAr' : 'nameEn'])}</h3><p>${esc(h.chatLead)} <a class="link-arrow" href="${CHAT_URL}" dir="ltr">${esc(chatHost)}</a></p></div></div></section>`;
-}
-
-/** Home */
+/** Home, for a business owner: what we do for you, what it looks like, how to start. No builders' words (home-copy.ts). */
 function home(l: Locale): Page {
-  const c = COPY[l],
-    h = c.home;
+  const h = HOME[l];
+  const names = PRODUCT_NAMES[l];
+  const office = officeInfo(l);
+  const result = (x: { after: string; body: string }) =>
+    `<div class="case-after"><p class="case-result">${esc(x.after)}</p><p>${esc(x.body)}</p></div>`;
   const main = `
-<section class="hero hero-night"><div class="wrap"><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p>
-<p class="actions"><a class="btn btn-gold" href="#products">${h.ctaProducts}</a><a class="link-arrow" href="${pagePath(l, 'contact')}">${h.ctaContact}</a></p></div>
-<div class="wrap bleed">${record(l)}</div></section>
-${products(l)}
-<section class="sec" id="services"><div class="wrap"><h2>${h.servicesH}</h2><p class="sub">${h.servicesLead}</p>
-<ul class="rows">${LINE_IDS.map(id => {
-    const x = SERVICE_LINE_CONTENT[id][l];
-    return `<li><a href="${pagePath(l, id as PageId)}"><span class="row-t">${esc(lineName(l, id))}<span class="row-go" aria-hidden="true">→</span></span><span class="row-d">${esc(x.tagline)}. ${esc(x.what.statement)}</span></a></li>`;
-  }).join('')}</ul>
-<p class="actions"><a class="link-arrow" href="${pagePath(l, 'services')}">${h.servicesAll}</a></p></div></section>
-<section class="band-night close"><div class="wrap close-grid"><div><h2>${h.closeH}</h2><p class="sub">${h.closeP}</p></div><p class="actions"><a class="btn btn-gold" href="${pagePath(l, 'contact')}">${h.closeCta}</a></p></div></section>`;
+<section class="hero-home hero-night"><div class="wrap"><h1>${esc(h.h1)}</h1>
+<div class="hero-say"><p>${esc(h.lead)}</p><a class="btn btn-gold" href="#contact">${esc(h.cta)}</a></div></div>
+<figure class="show"><figcaption><span>${esc(h.demo)}. <span class="show-ai">${esc(h.demoPhotos)}</span></span><a href="${DEMO_STORE_URL[l]}" target="_blank" rel="noopener">${esc(h.demoOpen)}</a></figcaption>${storefront(l)}</figure></section>
+<section class="cases" id="work"><div class="wrap"><h2>${esc(h.casesH)}</h2>
+<article class="case case-orders"><div class="case-before"><h3>${esc(h.orders.before)}</h3><ul class="msgs">${h.orders.messages.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>${result(h.orders)}</article>
+<article class="case case-paper"><div class="case-before"><h3>${esc(h.paper.before)}</h3><ul class="struck">${h.paper.items.map(m => `<li><s>${esc(m)}</s></li>`).join('')}</ul></div>${result(h.paper)}</article>
+<article class="case case-repeat"><div class="case-before"><h3>${esc(h.repeat.before)}</h3><div class="again"><p>${esc(h.repeat.line)}</p>${`<p aria-hidden="true">${esc(h.repeat.line)}</p>`.repeat(4)}</div></div>${result(h.repeat)}</article>
+<p class="also">${esc(h.also)} <a href="${pagePath(l, 'services')}">${esc(h.alsoLink)}</a></p></div></section>
+<section class="products" id="products"><div class="wrap"><h2>${esc(h.productsH)}</h2>
+<div class="p-store"><div class="p-say"><h3>${esc(names.store)}</h3><p>${esc(h.storeP)}</p><p><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p></div>${cart(l)}</div>
+<div class="p-chat"><h3>${esc(names.chat)}</h3><p>${esc(h.chatP)}</p><p><a class="link-plain" href="${CHAT_URL}" dir="ltr">${new URL(CHAT_URL).hostname}</a></p></div></div></section>
+<section class="steps-home"><div class="wrap"><h2>${esc(h.stepsH)}</h2>
+<ol>${h.steps.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
+<p class="steps-ai">${esc(h.ai)}</p><p class="steps-how"><a href="${pagePath(l, 'how')}">${esc(h.how)}</a></p></div></section>
+<section class="contact-home" id="contact"><div class="wrap"><h2>${esc(h.contactH)}</h2><p class="contact-p">${esc(h.contactP)}</p>
+<div class="ways"><div class="way-main"><h3>${esc(h.whatsapp)}</h3><p><a href="${esc(whatsappUrl())}" target="_blank" rel="noopener" dir="ltr">${esc(whatsappDisplay())}</a></p></div>
+<div><h3>${esc(h.write)}</h3><p><a href="${pagePath(l, 'contact')}">${esc(h.writeLink)}</a></p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></div>
+<div><h3>${esc(h.officeH)}</h3><p>${esc(h.officeP)}</p><p><a href="${esc(office.mapUrl)}" target="_blank" rel="noopener">${esc(office.address)}</a></p></div></div></div></section>`;
   const ld = [
     orgNode(l),
     {
@@ -403,6 +400,31 @@ ${products(l)}
     path: pagePath(l, 'home'),
     sitemap: true,
     html: shell(l, 'home', h.title, h.desc, ld, main, {
+      scripts: ['/hero-tone.js'],
+      css: ['/home.css'],
+    }),
+  };
+}
+
+/** /how-we-build: the work record, for technical visitors. One small line on the home links here; it is not in the menu. */
+function how(l: Locale): Page {
+  const h = COPY[l].how;
+  const main = `<section class="hero hero-night"><div class="wrap"><h1>${esc(h.h1)}</h1><p class="lead">${esc(h.lead)}</p></div><div class="wrap bleed">${record(l)}</div></section>`;
+  const ld = [
+    orgNode(l),
+    {
+      '@type': 'WebPage',
+      url: absoluteUrl(pagePath(l, 'how')),
+      name: h.h1,
+      inLanguage: l,
+      isPartOf: { '@id': `${SITE_URL}/#website` },
+      publisher: { '@id': ORG },
+    },
+  ];
+  return {
+    path: pagePath(l, 'how'),
+    sitemap: true,
+    html: shell(l, 'how', h.title, h.desc, ld, main, {
       scripts: ['/hero-tone.js'],
       css: ['/record.css'],
     }),
@@ -631,6 +653,13 @@ export function notFound(l: Locale): string {
 export function allPages(): Page[] {
   const out: Page[] = [];
   for (const l of ['ar', 'en'] as Locale[])
-    out.push(home(l), servicesIndex(l), ...LINE_IDS.map(i => linePage(l, i)), about(l), contact(l));
+    out.push(
+      home(l),
+      servicesIndex(l),
+      ...LINE_IDS.map(i => linePage(l, i)),
+      about(l),
+      contact(l),
+      how(l)
+    );
   return out;
 }

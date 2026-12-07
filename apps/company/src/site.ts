@@ -21,6 +21,7 @@ export const PAGES = [
   'marketing',
   'about',
   'contact',
+  'how',
 ] as const;
 export type PageId = (typeof PAGES)[number];
 const PATHS: Record<PageId, string> = {
@@ -31,6 +32,7 @@ const PATHS: Record<PageId, string> = {
   marketing: 'services/marketing/',
   about: 'about/',
   contact: 'contact/',
+  how: 'how-we-build/',
 };
 export const pagePath = (locale: Locale, id: PageId) =>
   (locale === 'ar' ? '/' : '/en/') + PATHS[id];
