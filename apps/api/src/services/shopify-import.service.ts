@@ -31,6 +31,12 @@ import { IMAGE_UPLOAD_MAX_BYTES } from '@ebda/shared';
 import { StorageService } from './storage.service';
 import { deleteR2ObjectIfOrphan } from './r2-cleanup.service';
 import { assertBarcodeAvailable, parseBarcodeOrThrow } from './barcode.service';
+import {
+  recordHandleRedirect,
+  settleExtraClaims,
+  runCollectionsStep,
+  runPagesStep,
+} from './shopify-import-extras.service';
 import { ProductService } from './product.service';
 import type { VariantImportRow } from './bulk.service';
 import { assertWithinLimit, countUsage } from './plan-limit.service';
@@ -90,7 +96,10 @@ const MAX_CONSECUTIVE_SOURCE_FAILURES = 3;
 const MAX_RATE_LIMIT_PAUSES = 5;
 const IMAGE_CONCURRENCY = 3;
 
+type Phase = 'products' | 'collections' | 'pages';
 type Cursor = {
+  /** which part of the run this is: the products first, then collections, then pages (absent = products) */
+  phase?: Phase;
   page: number;
   offset: number;
   fails: number;
@@ -201,7 +210,11 @@ export async function previewImport(storeId: string, rawUrl: string): Promise<Im
 export async function startImport(
   storeId: string,
   userId: string | undefined,
-  input: { url: string; ownershipConfirmed: true }
+  input: {
+    url: string;
+    ownershipConfirmed: true;
+    include?: { collections?: boolean; pages?: boolean };
+  }
 ) {
   const origin = normalizeShopifyOrigin(input.url);
   if (!origin.ok) throw sourceError(origin.code, origin.detail);
@@ -246,8 +259,11 @@ export async function startImport(
         sourceCurrency: meta.data.currency,
         ownershipConfirmedAt: now,
         ownershipConfirmedBy: userId ?? null,
-        options: {},
-        cursor: START_CURSOR,
+        options: {
+          collections: input.include?.collections !== false,
+          pages: input.include?.pages !== false,
+        },
+        cursor: { ...START_CURSOR, phase: 'products' },
         counts: {
           discovered: meta.data.productCount ?? 0,
           created: 0,
@@ -411,14 +427,19 @@ async function requireJob(storeId: string, jobId: string) {
 export async function listItems(
   storeId: string,
   jobId: string,
-  opts: { status?: string; limit?: number; cursor?: string }
+  opts: { status?: string; kind?: string; limit?: number; cursor?: string }
 ) {
   await requireJob(storeId, jobId);
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
   const rows = await (
     await storeDb(storeId)
   ).shopifyImportItem.findMany({
-    where: { jobId, storeId, ...(opts.status ? { status: opts.status } : {}) },
+    where: {
+      jobId,
+      storeId,
+      ...(opts.status ? { status: opts.status } : {}),
+      ...(opts.kind ? { kind: opts.kind } : {}),
+    },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: limit + 1,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
@@ -507,7 +528,9 @@ export async function runImportChunk(
     return { done: true };
   }
 
-  if (cursor.page > MAX_PAGES) return finish(storeId, jobId, discovered, 'review');
+  if (cursor.phase === 'collections' || cursor.phase === 'pages')
+    return runExtraPhase(storeId, job, cursor, discovered);
+  if (cursor.page > MAX_PAGES) return endOfProducts(storeId, job, cursor, discovered);
 
   const page = await fetchProductsPage(job.sourceUrl, cursor.page);
   if (!page.ok) {
@@ -528,7 +551,7 @@ export async function runImportChunk(
     await setCursor(storeId, jobId, { ...cursor, fails });
     return { done: false, pauseSec: 5 };
   }
-  if (page.data.rawCount === 0) return finish(storeId, jobId, discovered, 'review');
+  if (page.data.rawCount === 0) return endOfProducts(storeId, job, cursor, discovered);
 
   // Invalid entries of this page that carry an id become one skipped row each (first visit of the page only), at most
   // MAX_INVALID_ROWS_WRITTEN per page: a hostile feed cannot fill the table.
@@ -598,6 +621,87 @@ export async function runImportChunk(
     await setCursor(storeId, jobId, next, await recount(storeId, jobId, discovered));
   }
   return { done: false, requests: (next.reqs ?? 0) - (cursor.reqs ?? 0) };
+}
+
+/** The phases after the products, in order, that this job asked for (options default to on). */
+function phasesAfterProducts(options: unknown): Phase[] {
+  const o = (options ?? {}) as { collections?: boolean; pages?: boolean };
+  return [
+    ...(o.collections === false ? [] : ['collections' as const]),
+    ...(o.pages === false ? [] : ['pages' as const]),
+  ];
+}
+
+async function goToPhase(
+  storeId: string,
+  job: { id: string; options?: unknown },
+  from: Phase,
+  cursor: Cursor,
+  discovered: number
+): Promise<ChunkResult> {
+  const order: Phase[] = ['products', ...phasesAfterProducts(job.options)];
+  const next = order[order.indexOf(from) + 1];
+  if (!next) return finish(storeId, job.id, discovered, 'review');
+  // Only the position restarts. The run-wide budgets (steps, bytes, calls, failed images) go on across phases: a new phase must not
+  // hand the job a fresh allowance.
+  await setCursor(
+    storeId,
+    job.id,
+    { ...cursor, phase: next, page: 1, offset: 0, fails: 0, pauses: 0 },
+    await recount(storeId, job.id, discovered)
+  );
+  return { done: false };
+}
+
+const endOfProducts = (
+  storeId: string,
+  job: { id: string; options?: unknown },
+  cursor: Cursor,
+  discovered: number
+) => goToPhase(storeId, job, 'products', cursor, discovered);
+
+/** One bounded step of the collections / pages phase (a single collection or page), then the next phase when it is done. */
+async function runExtraPhase(
+  storeId: string,
+  job: { id: string; sourceShopId: string; sourceUrl: string; options?: unknown },
+  cursor: Cursor,
+  discovered: number
+): Promise<ChunkResult> {
+  const phase = cursor.phase as 'collections' | 'pages';
+  // the same guards as between products: a closed store or a cancelled job stops the run before anything is written
+  if (!(await storeActiveForJob(storeId, 'shopify-import-run'))) {
+    await failJob(storeId, job.id, 'STORE_NOT_ACTIVE');
+    return { done: true };
+  }
+  const current = await (
+    await storeDb(storeId)
+  ).shopifyImportJob.findFirst({ where: { id: job.id, storeId }, select: { status: true } });
+  if (current?.status !== 'importing') {
+    await settleJobClaims(storeId, job.id);
+    return { done: true };
+  }
+  const step = await (phase === 'collections' ? runCollectionsStep : runPagesStep)(
+    storeId,
+    job,
+    cursor,
+    {
+      bytesLeft: JOB_BYTE_BUDGET - (cursor.bytes ?? 0),
+      imageFailsLeft: MAX_IMAGE_FAILURES_PER_JOB - (cursor.imgFails ?? 0),
+    }
+  );
+  const spent: Cursor = {
+    ...cursor,
+    bytes: (cursor.bytes ?? 0) + step.bytes,
+    imgFails: (cursor.imgFails ?? 0) + step.imageFails,
+    reqs: (cursor.reqs ?? 0) + REQS_PER_CHUNK + step.reqs,
+  };
+  const requests = REQS_PER_CHUNK + step.reqs;
+  if (step.kind === 'next') {
+    const r = await goToPhase(storeId, job, phase, spent, discovered);
+    return r.done ? r : { ...r, requests };
+  }
+  await setCursor(storeId, job.id, { ...spent, ...step.cursor, phase });
+  return { done: false, requests, ...(step.pauseSec ? { pauseSec: step.pauseSec } : {}) };
 }
 
 async function finish(
@@ -1015,6 +1119,8 @@ async function settleJobClaims(storeId: string, jobId: string) {
       take: 100,
     })) as ClaimRow[];
     for (const c of rows) await settleClaim(storeId, c);
+    // collections and pages: a half-made one is kept when it exists (it may carry the merchant's edits), forgotten when it does not
+    await settleExtraClaims(storeId, jobId);
   } catch (err) {
     logger.error({ err, jobId }, '[shopify-import] could not settle claims');
   }
@@ -1306,8 +1412,9 @@ async function importOneProduct(
   // Tags are looked up (or created) BEFORE the draft exists: the gap between the create and the variants write stays as short as it can.
   const tagIds = p.tags.length ? await tagIdsFor(storeId, p.tags) : null;
 
+  let made: { slug?: string; updatedAt?: Date } = {};
   try {
-    (await ProductService.create(storeId, {
+    made = (await ProductService.create(storeId, {
       id: productId,
       name: p.name,
       nameAr: p.nameAr,
@@ -1388,6 +1495,9 @@ async function importOneProduct(
       reasonCode: f.code,
     });
 
+  // The product is final now (a draft removed above never gets a redirect): the old Shopify URL /products/<handle> reaches it
+  // even when its slug had to change (one hop).
+  if (made.slug) await recordHandleRedirect(storeId, 'PRODUCT', raw.handle, made.slug);
   await updateClaim(storeId, job.id, raw.id, {
     status: 'created',
     reasonCode: null,

@@ -1,12 +1,12 @@
 {
   "id": "product.import-from-shopify",
   "status": "in-pr",
-  "pr": "ebda-store#1330",
+  "pr": "ebda-store#1330, ebda-store#1346",
   "area": "products",
   "version": 1,
   "versionDate": "2026-12-07",
-  "titleAr": "انسخ منتجاتك من شوبيفاي",
-  "titleEn": "Copy products from a Shopify store as drafts",
+  "titleAr": "انسخ منتجاتك وتصنيفاتك وصفحاتك من شوبيفاي",
+  "titleEn": "Copy products, collections and pages from a Shopify store, then publish them yourself",
   "screens": [],
   "api": [
     "POST /stores/:storeId/shopify-import/preview",
@@ -14,7 +14,8 @@
     "GET /stores/:storeId/shopify-import",
     "GET /stores/:storeId/shopify-import/:jobId",
     "GET /stores/:storeId/shopify-import/:jobId/items",
-    "POST /stores/:storeId/shopify-import/:jobId/cancel"
+    "POST /stores/:storeId/shopify-import/:jobId/cancel",
+    "POST /stores/:storeId/shopify-import/:jobId/publish"
   ],
   "mcpTool": null,
   "planGate": "feature bulk_operations",
@@ -22,20 +23,28 @@
   "policy": "confirm",
   "undo": {
     "class": "reversible",
-    "note": "every product is created as a draft; cancel stops the run"
+    "note": "products, collections and pages are created hidden (drafts); cancel stops the run; publishing is a separate step you start, and a published product is unpublished by hand"
   },
   "helpArticle": null,
   "questions": {
     "ar": ["عايز انقل منتجاتي من شوبيفاي"],
     "en": ["Copy my products from Shopify"]
   },
-  "steps": ["Paste the shop address > preview > start > review the drafts."],
+  "steps": ["Paste the shop address > preview > start > review the drafts > publish."],
   "edgeCases": [
     "Only drafts are created; stock starts at zero and the merchant enters it",
+    "Collections become hidden categories and pages become hidden pages until the merchant publishes",
+    "A draft, collection or page the importer kept after a failed step is marked INCOMPLETE_IMPORT: publish never publishes it and reports how many were left for review",
+    "Prices not read in EGP need the merchant's confirmation before anything goes live (the store database refuses to publish such a product on every path)",
+    "Products with no stock entered need an extra confirmation: they show as sold out until stock is entered",
+    "An import runs at most 24 hours; it stops and keeps what it made",
     "Three imports per rolling day and one running at a time per store",
     "Suspended store is read-only (billing suspension): writes fail, assistant must explain and link Billing",
     "Team member lacking the permission gets 403: assistant states who can do it (store owner) instead of retrying",
     "Provider/outage or rate limit (writeLimiter) returns an error: assistant reports the exact failure and does not claim success"
   ],
-  "gaps": ["Admin screen and help article come with the UI PR"]
+  "gaps": [
+    "Admin screen and help article come with the UI PR",
+    "No undo of a whole import: cancel stops a run, published products are unpublished by hand"
+  ]
 }

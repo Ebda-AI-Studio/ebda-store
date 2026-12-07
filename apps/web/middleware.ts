@@ -17,6 +17,7 @@ import { buildStorefrontCsp } from './src/lib/csp';
 // Zero behavior change — Next.js resolves both forms identically.
 import { devSuffixesAllowed } from './src/lib/platform-host';
 import { loginAliasRedirect } from './src/lib/login-alias';
+import { oldShopifyRedirect } from './src/lib/shopify-old-urls';
 import { studioHostResponse } from './studio-host';
 import { DEMO_LOOK_HEADER, parseDemoLook } from './src/lib/demo-look-param';
 import {
@@ -425,6 +426,22 @@ function handleStoreHost(
   // iframe. A demo-look preview (`?look=`) DOES take the prefix rules (skipping them left `/ar?look=x` unrewritten = 404),
   // but never the shared tenant-tree and always `private, no-store`. See `src/lib/locale-paths.ts` for the rules.
   const localePaths = !isPreviewIframe && localePathsOn(storeKey);
+
+  // Old Shopify links (`/collections/...`, `/policies/...`): ONE permanent redirect to the storefront's own page, query kept,
+  // the request's language prefix kept (only when this store serves prefixes). No lookup here: the target page's existing
+  // slug redirect leads a renamed handle on. Not a page route on purpose (each page entry costs the Worker ~17 KB).
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const old = oldShopifyRedirect(request.nextUrl.pathname, request.nextUrl.search);
+    if (old && (old.locale === null || localePaths)) {
+      const target = request.nextUrl.clone();
+      const q = old.location.indexOf('?');
+      const path = q === -1 ? old.location : old.location.slice(0, q);
+      target.pathname = old.locale ? `/${old.locale}${path}` : path;
+      target.search = q === -1 ? '' : old.location.slice(q);
+      if (target.origin === request.nextUrl.origin) return NextResponse.redirect(target, 308);
+    }
+  }
+
   if (localePaths) {
     const decision = decideLocalePath({
       pathname: request.nextUrl.pathname,
