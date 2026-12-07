@@ -382,11 +382,11 @@ export function InstapayReceiptUploader({
           {resumed
             ? t(
                 'You uploaded a receipt but it is not sent to the store yet. Check the details and press Send receipt.',
-                'رفعت إيصال قبل كده بس لسه ما اتبعتش للمتجر. راجع البيانات واضغط «أرسل الإيصال».'
+                'رفعت إيصال قبل كده بس لسه مااتبعتش للمتجر. راجع البيانات واضغط «أرسل الإيصال».'
               )
             : t(
                 'We received your receipt. It is not sent to the store yet.',
-                'وصلنا الإيصال بتاعك. لسه ما اتبعتش للمتجر.'
+                'وصلنا الإيصال بتاعك. لسه مااتبعتش للمتجر.'
               )}
         </p>
       )}

@@ -149,7 +149,7 @@ test.describe('instapay shopper path @local-stack', () => {
     );
     const page = await ctx.newPage();
     const url = `${WEB}/checkout/success?orderId=${orderId}&instapay=1`;
-    await page.goto(url);
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
 
     // transfer details: told to wait for the transfer, never "confirmed"; the hold ends at an exact hour
     const card = page.getByTestId('instapay-card');
@@ -166,7 +166,7 @@ test.describe('instapay shopper path @local-stack', () => {
       buffer: PNG,
     });
     await expect(page.getByTestId('instapay-received')).toContainText('وصلنا الإيصال');
-    await expect(page.getByTestId('instapay-received')).toContainText('لسه ما اتبعتش للمتجر');
+    await expect(page.getByTestId('instapay-received')).toContainText('لسه مااتبعتش للمتجر');
 
     // the reading settles (read or "could not read it": manual entry), then the form with what happens next
     const form = page.getByTestId('instapay-receipt-form');
