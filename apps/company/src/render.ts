@@ -283,7 +283,7 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
     sitemap: true,
     html: shell(l, 'home', h.title, h.desc, ld, main, {
       scripts: ['/hero-tone.js', ...(film ? ['/hero-film.js'] : [])],
-      css: ['/home.css'],
+      css: ['/home.css', '/tech.css'],
     }),
   };
 }
@@ -391,7 +391,7 @@ function linePage(l: Locale, id: LineId): Page {
       metaDesc,
       ld,
       main,
-      { scripts: ['/hero-tone.js'], css: ['/home.css'] }
+      { scripts: ['/hero-tone.js'], css: ['/home.css', '/tech.css'] }
     ),
   };
 }

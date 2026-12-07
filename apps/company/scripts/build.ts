@@ -13,6 +13,8 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(join(root, 'public'), out, { recursive: true });
 cpSync(join(root, 'src/site.css'), join(out, 'site.css'));
+// the foundation tech language (vendored by the foundation bump); only the home and the service pages load it, after home.css
+cpSync(join(root, '../../packages/shared/src/foundation/tech.css'), join(out, 'tech.css'));
 writeFileSync(
   join(out, 'home.css'),
   ['home.css', 'home-products.css'].map(f => readFileSync(join(root, 'src', f), 'utf8')).join('\n')
