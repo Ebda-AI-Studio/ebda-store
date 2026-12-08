@@ -164,7 +164,7 @@ describe('first visit after a quiet hour: API calls the product page waits for',
   it('budget 0: a Worker that just started shows the page without waiting for the API', async () => {
     await visitProductPage();
     await settle();
-    clock += 5 * HOUR - MIN; // the lookup is used until it is 5 h old
+    clock += 5 * HOUR;
     newIsolate();
     const release = holdLookup();
     const visit = await visitProductPage(); // would hang here if the page waited for the lookup
@@ -264,11 +264,11 @@ describe('a closed, moved or changed shop is never served from the old answer', 
     expect((await getStoreOrNotFound()).status).toBe('suspended');
   });
 
-  it('5 h old, or purges unreadable: the page waits for the API', async () => {
+  it('6 h old, or purges unreadable: the page waits for the API', async () => {
     await getStoreOrNotFound();
     await settle();
     status = 'suspended';
-    clock += 5 * HOUR;
+    clock += 6 * HOUR;
     expect((await getStoreOrNotFound()).status).toBe('suspended');
     await settle();
     status = 'active';
@@ -292,13 +292,13 @@ describe('a closed, moved or changed shop is never served from the old answer', 
 describe('a purge that is lost: a stored page ends 6 h after its store lookup was read', () => {
   let pages: Map<string, Response>;
   beforeEach(() => void (pages = new Map()));
-  /** One visit to a stored page: how it was served, and the shop status it shows. */
-  const open = async (path = '/ar/about') => {
+  /** One visit to a stored page, wired like sentry-worker-entry.ts: how it was served, and what it shows of the shop. */
+  const open = async (path = '/ar/about', show: 'status' | 'id' = 'status') => {
     const res = await serveStoreEdge(
       new Request(`https://${HOST}${path}`, { headers: { accept: 'text/html' } }),
       { waitUntil: p => void h.state.waits.push(p) },
       async () =>
-        new Response(`<html>${(await getStoreOrNotFound()).status}</html>`, {
+        new Response(`<html>${(await getStoreOrNotFound())[show]}</html>`, {
           headers: { 'content-type': 'text/html; charset=utf-8' },
         }),
       {
@@ -309,11 +309,11 @@ describe('a purge that is lost: a stored page ends 6 h after its store lookup wa
           put: async (k: string, r: Response) => void pages.set(k, r),
         },
         build: 'aaaaaaaa-1111-4111-8111-111111111111',
-        verdict: async () => ({ ok: true, id: ID }),
+        verdict: host => storeVerdict(host, 'https://api.example/api/v1', rememberedResolve(h.r2)),
         now: () => clock,
       }
     );
-    const seen = `${res.headers.get('x-store-edge')} ${/<html>(\w+)/.exec(await res.text())?.[1]}`;
+    const seen = `${res.headers.get('x-store-edge')} ${/<html>([\w-]+)/.exec(await res.text())?.[1]}`;
     while (h.state.waits.length) await settle();
     return seen;
   };
@@ -328,8 +328,8 @@ describe('a purge that is lost: a stored page ends 6 h after its store lookup wa
   it.each([
     ['just read', 0, 6 * HOUR],
     ['4 h old', 4 * HOUR, 2 * HOUR],
-    ['almost 5 h old', 5 * HOUR - MIN, HOUR + MIN],
-    ['5 h old, so read again', 5 * HOUR, 6 * HOUR],
+    ['already 5 h old: its page lives 1 h more', 5 * HOUR, HOUR],
+    ['6 h old, so read again', 6 * HOUR, 6 * HOUR],
   ])('lookup %s', async (_what, age, life) => {
     await lookupOf(age);
     expect(await open()).toBe('MISS active');
@@ -383,13 +383,35 @@ describe('a purge that is lost: a stored page ends 6 h after its store lookup wa
     expect((await open()).split(' ')[0]).toBe('MISS');
   });
 
-  it('an unreadable lookup counts as the oldest one a page may use', async () => {
+  it('an unreadable lookup counts as the oldest one a page may use: that page is not served again', async () => {
     await lookupOf(4 * HOUR);
     h.objects.set(`resolve-lkg/${HOST}`, '{broken');
     expect(await open()).toBe('MISS active');
+    clock += 1000;
+    expect(await open()).toBe('MISS active');
+    clock += 1000;
+    expect(await open()).toBe('HIT active'); // the lookup was stored again
+  });
+
+  it.each([
+    ['the purge the move sends', [`store-domain:${HOST}`, 'store-slug:shop-b', `layout:${OTHER}`]],
+    ['the address purge alone', [`store-domain:${HOST}`]],
+  ])('a domain that moved never shows a stored page of the old shop: %s', async (_what, tags) => {
+    expect(await open('/ar/about', 'id')).toBe(`MISS ${ID}`);
+    const pagesOfOldShop = new Map([...pages].map(([k, v]) => [k, v.clone()]));
     clock += HOUR;
+    expect(await open('/ar/about', 'id')).toBe(`STALE ${ID}`); // it is stored, and would be served
+    clock += MIN;
+    owner = OTHER;
+    await purge(tags);
+    clock += 3_000;
+    expect(await open('/ar/about', 'id')).toBe(`MISS ${OTHER}`);
+    pages = pagesOfOldShop; // another data centre, which still holds the old shop's page
     newIsolate();
-    expect((await open()).split(' ')[0]).toBe('MISS');
+    expect(await open('/ar/about', 'id')).toBe(`MISS ${OTHER}`);
+    clock += 2 * HOUR;
+    newIsolate();
+    expect(await open('/ar/about', 'id')).toBe(`STALE ${OTHER}`);
   });
 });
 

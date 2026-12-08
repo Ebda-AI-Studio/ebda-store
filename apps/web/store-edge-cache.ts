@@ -331,13 +331,6 @@ async function purgeState(
 export const PURGE_SETTLE_MS = 300_000;
 
 /**
- * The oldest lookup a page may be built from without asking the API. A page stored from it expires
- * {@link STORE_EDGE_STALE_S} after the LOOKUP was read, so a lost purge is never stretched past the 6 h a stored page always
- * had, and even the oldest lookup leaves its page 1 h.
- */
-export const LOOKUP_STALE_MS = 5 * 60 * 60_000;
-
-/**
  * State of a remembered store LOOKUP (Ruling RESOLVE-SWR-2): purged by `all`, the host and `store/<id>`. It holds no
  * product, price or stock, so catalogue purges and bundle boundaries do not apply; stored PAGES use {@link isEntryCurrent}.
  */
@@ -350,12 +343,13 @@ export async function lookupEpochState(
 }
 
 /**
- * May a lookup past its normal 60 s still be used at once, while it is refreshed? Until {@link LOOKUP_STALE_MS}. Any
- * doubt = no.
+ * May a lookup past its normal 60 s still be used at once, while it is refreshed? For {@link STORE_EDGE_STALE_S}, ONE window
+ * shared with the page stored from it: that page ends 6 h after the LOOKUP was read, so a lost purge never costs 6 h + 6 h.
+ * Any doubt = no.
  */
 export async function mayServeStaleLookup(r2: R2Like, meta: Meta, now: number): Promise<boolean> {
   const age = now - meta.at;
-  if (age < 0 || age >= LOOKUP_STALE_MS) return false;
+  if (age < 0 || age >= STORE_EDGE_STALE_S * 1000) return false;
   return (
     (await lookupEpochState(r2, { ...meta, at: meta.at - PURGE_SETTLE_MS }, now)) === 'current'
   );
@@ -375,7 +369,7 @@ function lookupKeyOf(host: string | null): string | null {
  * The read time of the lookup a render that starts NOW may be built from. Read BEFORE the render: the render uses this copy
  * or a newer one (store-resolve-cache.ts never stretches a copy that is not the stored one), while a read during the render
  * could already see its refresh. No copy, or one the render may not use (too old, purged) = it asks the API: `now`.
- * Unreadable = the oldest lookup a render may use. A stamp from a clock that runs ahead never counts as later than `now`.
+ * Unreadable = the oldest lookup a render may use, so that page is not served again. A stamp from a clock that runs ahead never counts as later than `now`.
  * Only the copy is waited for; the purge check (`at`) runs beside the render.
  */
 async function lookupReadAt(
@@ -394,13 +388,13 @@ async function lookupReadAt(
       value?: { data?: { store?: { id?: unknown } } } | null;
     };
     const { at, value } = copy;
-    if (typeof at !== 'number' || !value || now - at >= LOOKUP_STALE_MS) return is(now);
+    if (typeof at !== 'number' || !value || now - at >= STORE_EDGE_STALE_S * 1000) return is(now);
     if (now - at < STORE_EDGE_FRESH_S * 1000) return is(Math.min(at, now));
     const id = String(value.data?.store?.id ?? '-');
     const state = lookupEpochState(r2, { at: at - PURGE_SETTLE_MS, host: key, id }, now);
     return { at: state.then(s => (s === 'purged' ? now : at)) };
   } catch {
-    return is(now - LOOKUP_STALE_MS);
+    return is(now - STORE_EDGE_STALE_S * 1000);
   }
 }
 

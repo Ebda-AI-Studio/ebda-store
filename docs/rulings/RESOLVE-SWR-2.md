@@ -16,11 +16,11 @@ than a purge of that shop is never shown.
 
 ## Decision
 
-1. `store-resolve-cache.ts`: a remembered shop older than 60 s and younger than `LOOKUP_STALE_MS` (5 h) is used at once; one
-   refresh runs in `waitUntil`. "No such shop" answers keep their 30 s. A stored page ends 6 h after the LOOKUP it may be built
-   from was read, not 6 h after its own render: from a new lookup it lives 6 h (STORE-EDGE-4), from a 4 h old one 2 h, from
-   the oldest one 1 h. Without this the two windows add up (6 h + 5 h) when a purge is lost. Cost: one R2 read before a page
-   is rendered for storing. A shorter window (2 h) was rejected: small shops are often quiet for longer.
+1. `store-resolve-cache.ts`: a remembered shop older than 60 s and younger than 6 h (`STORE_EDGE_STALE_S`) is used at
+   once; one refresh runs in `waitUntil`. "No such shop" answers keep their 30 s. A stored page ends 6 h after the LOOKUP it
+   may be built from was read, not 6 h after its own render: from a new lookup it lives 6 h (STORE-EDGE-4), from a 5 h old one
+   1 h. One window for both, so they do not add up to 12 h when a purge is lost. Cost: one R2 read before a page is rendered
+   for storing. A separate, shorter limit for the lookup (2 h, worst case 8 h) was rejected.
 2. Product, category, bundle and blog purges no longer drop the remembered lookup. `layout:<id>` and `pwa:<id>` write a second
    epoch, `store/<id>`; the lookup checks `all`, `host/<host>` and `store/<id>`. Stored pages still check `id/<id>`: prices,
    stock and "sold out" are purged exactly as before.
@@ -48,9 +48,10 @@ than a purge of that shop is never shown.
 | shop FAQ, how-to, page switched off, opt-in boxes (no purge on main) | no purge yet                         | 6 h after the last read of the old state \*\*          | 6 h \*\*                       |
 
 \* A page that is rendered and stored inside those 3 minutes can keep the old state for up to 6 h, as before (STORE-EDGE-1,
-residual 4). \*\* Plus the API's own 3 minutes. Two older limits stay: while the API is down a copy up to 24 h old may be shown
-(RESOLVE-BULLETPROOF-1), and pages of our demo shops are stored for 24 h (DEMO-EDGE-1), from a lookup that can now be up to
-5 h old.
+residual 4). \*\* Plus the API's own 3 minutes. Two older limits stay: while the API is down an unpurged copy up to 24 h old may
+be shown (RESOLVE-BULLETPROOF-1), and a page rendered from it in the first 10 minutes of the outage can be stored
+(`VERDICT_STALE_MAX_MS`) and counts 6 h from its render; and pages of our demo shops are stored for 24 h (DEMO-EDGE-1), from a
+lookup that can now be up to 6 h old.
 
 A purge that does not arrive is retried and then raises the P1 alert (STORE-EDGE-4). Cart, checkout, order and payment never
 read these answers: they ask the API, which refuses a closed shop.
