@@ -624,10 +624,20 @@ export function issueCodReceiptTolerant(
   storeId: string,
   orderId: string,
   orderNumber: string,
-  now: number
+  now: number,
+  /**
+   * A LATE receipt (the repair, a re-run of mark-paid): returns completed while it was missing got no document of their own
+   * (there was no receipt to credit), so theirs are issued with it, in the same savepoint: both or neither. An order whose
+   * return documents fail stays pending and is tried again, never left with a receipt for money that went back.
+   */
+  late = false
 ): CodReceiptResult {
   try {
-    const doc = db.transactionSync(() => issueSaleDocument(db, { storeId, orderId, now }));
+    const doc = db.transactionSync(() => {
+      const sale = issueSaleDocument(db, { storeId, orderId, now });
+      if (sale && late) issueReturnDocuments(db, { storeId, orderId, now });
+      return sale;
+    });
     if (!doc) return { orderId, orderNumber, status: 'pending', error: 'receipt not yet due' };
     return { orderId, orderNumber, status: 'issued', number: doc.number };
   } catch (err) {
@@ -779,7 +789,7 @@ export function issueRefundDocument(
  */
 function issueReturnDocuments(
   db: SyncSql,
-  a: Parameters<typeof issueRefundDocument>[1]
+  a: Omit<Parameters<typeof issueRefundDocument>[1], 'refundRef' | 'amount'>
 ): { number: string; docType: RefundDocType } | null {
   const { storeId, orderId } = a;
   const walletBack = num(

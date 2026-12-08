@@ -19,6 +19,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { AppHeader } from '@/components/AppHeader';
 import { OrderCard } from '@/components/OrderCard';
 import { InstallPrompt } from '@/components/InstallPrompt';
+import { MissingReceipts } from '@/components/MissingReceipts';
 import { EnableNotifications } from '@/components/EnableNotifications';
 import { NewOrderWatcher } from '@/components/NewOrderWatcher';
 import { reportRangeParams, searchQueryHeaders } from '@ebda/shared';
@@ -146,6 +147,8 @@ export default function OrdersListPage() {
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
   const canManage = can(user, 'orders:manage');
+  // Bumped after an order changes: the list of paid orders without a receipt may have changed too.
+  const [receiptsKey, setReceiptsKey] = useState(0);
 
   // ── Fetch ─────────────────────────────────────────────────────────────────
   const fetchOrders = useCallback(
@@ -335,6 +338,7 @@ export default function OrdersListPage() {
         );
         setSelectedOrders(new Set());
         fetchOrders();
+        setReceiptsKey(k => k + 1);
       } else {
         notify(apiError?.message || t.bulk.markPaidError, 'error');
       }
@@ -371,6 +375,15 @@ export default function OrdersListPage() {
       <main className="mx-auto max-w-2xl px-4 pt-4">
         <InstallPrompt />
         <EnableNotifications />
+        {selectedStoreId && !blocked && (
+          <MissingReceipts
+            key={selectedStoreId}
+            storeId={selectedStoreId}
+            canRetry={canManage && user?.role !== 'super_admin'}
+            pageReady={!isLoading}
+            refreshKey={receiptsKey}
+          />
+        )}
 
         {/* ── Date-range presets ── */}
         <div className="mb-3 -mx-1 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -729,7 +742,10 @@ export default function OrdersListPage() {
                       order={order}
                       storeId={selectedStoreId!}
                       canManage={canManage}
-                      onChanged={() => void fetchOrders({ silent: true })}
+                      onChanged={() => {
+                        void fetchOrders({ silent: true });
+                        setReceiptsKey(k => k + 1);
+                      }}
                     />
                   </div>
                 );
