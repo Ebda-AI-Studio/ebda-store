@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { LangToggle } from '@/components/LangToggle';
 import { BRAND } from '@ebda/shared';
+import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { signInErrorText } from '@/lib/sign-in-error';
 
 const loginSchema = z.object({
@@ -138,7 +139,7 @@ export default function LoginPage() {
           </div>
 
           {mfaChallengeToken ? (
-            <form onSubmit={handleMfaSubmit} className="space-y-4">
+            <ReadyForm onSubmit={handleMfaSubmit} className="space-y-4">
               <div>
                 <label
                   htmlFor="mfa-code"
@@ -168,13 +169,12 @@ export default function LoginPage() {
                 </p>
               )}
 
-              <button
-                type="submit"
+              <ReadySubmit
                 disabled={submitting}
                 className="h-12 w-full rounded-xl bg-primary text-base font-semibold text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background active:opacity-90 disabled:opacity-60"
               >
                 {submitting ? t.login.submitting : t.login.mfaVerify}
-              </button>
+              </ReadySubmit>
               <button
                 type="button"
                 onClick={() => {
@@ -186,9 +186,9 @@ export default function LoginPage() {
               >
                 {t.login.back}
               </button>
-            </form>
+            </ReadyForm>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <ReadyForm onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label htmlFor="email" className="mb-1 block text-sm font-medium text-foreground">
                   {t.login.email}
@@ -245,14 +245,13 @@ export default function LoginPage() {
                 </p>
               )}
 
-              <button
-                type="submit"
+              <ReadySubmit
                 disabled={submitting}
                 className="h-12 w-full rounded-xl bg-primary text-base font-semibold text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background active:opacity-90 disabled:opacity-60"
               >
                 {submitting ? t.login.submitting : t.login.submit}
-              </button>
-            </form>
+              </ReadySubmit>
+            </ReadyForm>
           )}
         </div>
       </div>

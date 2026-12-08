@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { newCspNonce } from '@ebda/shared';
+import { formFieldRedirect, newCspNonce } from '@ebda/shared';
 import { accountsOrigin, buildOrdersCsp } from './lib/csp';
 
 /**
@@ -10,6 +10,9 @@ import { accountsOrigin, buildOrdersCsp } from './lib/csp';
  * gate auth: the API validates the session on every call.
  */
 export function middleware(request: NextRequest) {
+  const cleaned = formFieldRedirect(request);
+  if (cleaned) return cleaned;
+
   const nonce = newCspNonce();
   const csp = buildOrdersCsp(nonce, accountsOrigin(process.env.NEXT_PUBLIC_ACCOUNTS_URL));
 
