@@ -347,6 +347,22 @@ describe('a refund without an answer is matched with its late confirmation', () 
   });
 });
 
+describe('refunds the provider names next to ours', () => {
+  it('a dashboard refund is added to two refunds of ours without an answer, not held against them', async () => {
+    const s = await shop([20200]);
+    gw.answer = 'lost';
+    await s.refund(500).catch(() => undefined);
+    await s.refund(500).catch(() => undefined);
+    const dash = { tx: s.tx(0), id: 'dash-1', amount: 1700 };
+    gw.sent.push(dash);
+    await s.confirm(dash);
+    expect(await s.counted()).toBe(2700);
+    await s.confirm(gw.sent[0]);
+    await s.confirm(gw.sent[1]);
+    expect(await s.counted()).toBe(really());
+  });
+});
+
 /** orders in the random run; raise it by hand for a longer one */
 const ORDERS = 60;
 describe('random refunds against the provider list', () => {

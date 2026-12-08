@@ -88,6 +88,22 @@ function unansweredClaims(
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/** Every piastre counted on the payment is a claim of ours that is neither released nor answered (an answer files its refund id). */
+function countedByOpenClaims(
+  events: readonly { eventType: string; details: Record<string, unknown> }[],
+  refundedAmount: number
+): boolean {
+  const closed = new Set(
+    events
+      .filter(e => e.eventType === REFUND_RELEASED_EVENT || e.eventType === REFUND_EXECUTED_EVENT)
+      .map(e => e.details.claimId)
+  );
+  const open = events
+    .filter(e => e.eventType === REFUND_CLAIM_EVENT && !closed.has(e.details.claimId))
+    .reduce((sum, e) => sum + (e.details.amount as number), 0);
+  return open === refundedAmount;
+}
+
 /** Another payment of the order still holds the customer's money: refunding this one does not refund the order. */
 const otherPaymentHolds = (db: SyncSql, storeId: string, p: PaymentRow): boolean =>
   db.all(
@@ -1581,6 +1597,7 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     inFlightClaims: answered ? [{ ...answered, amount: reported }] : inFlightClaims,
     correlatedClaimId: answered?.claimId ?? correlatedClaimId,
     openExecutedClaimWithUnverifiedId: openExecuted,
+    accountedByOwnClaims: countedByOpenClaims(events, p.refunded_amount),
   });
   // only a COMPLETED refund is accounted: a pending / failed notice must not file its id (that would make the real, later
   // completed refund look already counted and it would never be added)
