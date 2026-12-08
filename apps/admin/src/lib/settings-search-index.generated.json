@@ -1236,6 +1236,18 @@
     "pageAr": "التوصيل عند الدفع"
   },
   {
+    "id": "delivery.new-order-email",
+    "kind": "setting",
+    "route": "/delivery",
+    "access": "owner",
+    "en": "Email me every new order",
+    "ar": "ابعتلي إيميل مع كل طلب جديد",
+    "synEn": "email me every new order new order email alert owner notification",
+    "synAr": "ابعتلي ايميل مع كل طلب جديد تنبيه طلب جديد",
+    "pageEn": "Checkout Delivery",
+    "pageAr": "التوصيل عند الدفع"
+  },
+  {
     "id": "shipping.area-rates",
     "kind": "setting",
     "route": "/shipping",

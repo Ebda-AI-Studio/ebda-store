@@ -9,6 +9,11 @@ const { apiPut, apiGet, apiPost } = vi.hoisted(() => ({
 }));
 vi.mock('../../../lib/api', () => ({ apiPut, apiGet, apiPost }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+// The trial-end text lives in packages/shared: read its source so this test never depends on a built dist/.
+vi.mock('@ebda/shared', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  ...(await import('../../../../../../packages/shared/src/trial-end')),
+}));
 vi.mock('@/i18n/useT', () => {
   const useT = (ns?: string) => (key: string, vars?: Record<string, unknown>) =>
     `${ns ? `${ns}.` : ''}${key}${vars ? `:${JSON.stringify(vars)}` : ''}`;
@@ -66,6 +71,7 @@ describe('PlanStep', () => {
     expect(STATIC_PLANS.map(p => p.code)).toEqual(['basic', 'growth', 'business']);
     setup();
     expect(screen.getByText(/onboarding.flow.plan.trialNote/)).toBeTruthy();
+    expect(screen.getByTestId('trial-end').textContent).toContain('Your trial ends on');
     expect(card('basic').textContent).toContain('EGP 1,490.00');
     expect(card('growth').textContent).toContain('EGP 3,490.00');
     expect(card('business').textContent).toContain('EGP 9,990.00');

@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { COMPONENTS, HISTORY_DAYS, SLOW_STREAK_FAILS } from './config';
 import { HEADLINE_DAYS, uptimeOver } from './uptime';
 import { probeErrorAr, probesAr, probesEn } from './probe';
+import type { WatchEvent, WatchId } from './backup-watch';
 import type {
   ComponentSnapshot,
   ComponentStatus,
@@ -63,6 +64,8 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
         CREATE TABLE IF NOT EXISTS incident_updates (
           id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id INTEGER NOT NULL, at INTEGER NOT NULL,
           status TEXT NOT NULL, body TEXT NOT NULL, body_ar TEXT);
+        CREATE TABLE IF NOT EXISTS backup_watch (
+          id TEXT PRIMARY KEY, at INTEGER, told_at INTEGER);
       `);
       // slow-state columns (added after launch): idempotent for an existing database
       for (const col of ['last_slow', 'consec_slow']) {
@@ -73,6 +76,48 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
         }
       }
     });
+  }
+
+  /** Backup watch (backup-watch.ts): true when a round is due; claiming it here means two overlapping ticks never both run it. */
+  claimWatchRound(now: number, everyMs: number): boolean {
+    const last = this.watchRow('round').at;
+    if (last !== null && now - last < everyMs) return false;
+    this.sql.exec(`UPDATE backup_watch SET at = ? WHERE id = 'round'`, now);
+    return true;
+  }
+
+  /**
+   * The message this verdict calls for, if any. `at` = when the present problem was first seen; `told_at` = when the last alarm was
+   * delivered. Only a DELIVERED all-clear empties `told_at` (watchTold), so nothing that happens in between can lose it.
+   */
+  watchEvent(id: WatchId, ok: boolean, graceMs: number, repeatMs: number, now: number): WatchEvent {
+    const { at, told_at: toldAt } = this.watchRow(id);
+    if (ok) {
+      this.sql.exec(`UPDATE backup_watch SET at = NULL WHERE id = ?`, id);
+      return toldAt === null ? null : 'resolved';
+    }
+    const since = at ?? now;
+    if (at === null) this.sql.exec(`UPDATE backup_watch SET at = ? WHERE id = ?`, now, id);
+    if (now - since < graceMs) return null;
+    // never told, told about an EARLIER problem, or told long enough ago to say it again
+    return toldAt === null || toldAt < since || now - toldAt >= repeatMs ? 'open' : null;
+  }
+
+  /** Telegram accepted the message: only now does the state move on. */
+  watchTold(id: WatchId, event: 'open' | 'resolved', now: number): void {
+    if (event === 'open')
+      this.sql.exec(`UPDATE backup_watch SET told_at = ? WHERE id = ?`, now, id);
+    else this.sql.exec(`UPDATE backup_watch SET told_at = NULL, at = NULL WHERE id = ?`, id);
+  }
+
+  private watchRow(id: string): { at: number | null; told_at: number | null } {
+    this.sql.exec(`INSERT OR IGNORE INTO backup_watch (id) VALUES (?)`, id);
+    return this.sql
+      .exec<{
+        at: number | null;
+        told_at: number | null;
+      }>(`SELECT at, told_at FROM backup_watch WHERE id = ?`, id)
+      .one();
   }
 
   /** Apply one round of probe results. `now` is injected so tests control time. */

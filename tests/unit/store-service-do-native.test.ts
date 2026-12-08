@@ -236,6 +236,7 @@ describe('StoreService.create on D1 + DO', () => {
     >;
     expect(store).toMatchObject({ name: 'Nour Shop', status: 'inactive', plan: 'professional' });
     expect(store.owner).toEqual({ id: 'owner-1' });
+    expect(store.settings.emailMeNewOrders).toBe(true);
     const row = sqlite.prepare('SELECT slug, storage_backend FROM stores WHERE id=?').get(store.id);
     expect(row).toEqual({ slug: 'nour-shop', storage_backend: 'do' });
     expect(

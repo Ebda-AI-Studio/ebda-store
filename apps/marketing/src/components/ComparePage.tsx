@@ -156,7 +156,7 @@ export function ComparePage({ locale, slug }: { locale: Locale; slug: CompareSlu
           {k.cta}
         </SiteLink>
       </div>
-      <Footer locale={locale} />
+      <Footer locale={locale} page={`compare/${slug}`} />
     </>
   );
 }

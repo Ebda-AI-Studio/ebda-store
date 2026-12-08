@@ -119,14 +119,33 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
 });
 
 describe('storefront (web) Worker budget, Ruling WEB-COLD-3', () => {
-  // The local reading after the shared-chunk dedupe (turbopackServerSideNestedAsyncChunking): the slimmed bundle must fit the lowered ceilings set from it.
-  const after = { startupCpuMs: 38.6, bundleBytes: 15_689_402, bundleGzipBytes: 3_225_399 };
+  // The CI reading on main after the Worker was minified (#1360; d88b1fc17, job 147444120533): the ceilings are set from it.
+  const after = { startupCpuMs: 42.8, bundleBytes: 10_737_258, bundleGzipBytes: 2_801_333 };
+  it('the bundle from before the minify switch fails both size gates, so losing the switch is noticed', () => {
+    expect(
+      budgetProblems(
+        { startupCpuMs: 38.6, bundleBytes: 15_689_402, bundleGzipBytes: 3_225_399 },
+        webBudget
+      )
+    ).toHaveLength(2);
+  });
   it('the slimmed bundle passes', () => {
     expect(budgetProblems(after, webBudget)).toEqual([]);
   });
-  it('the ceilings stay close to the measured reading (no loose headroom): raw <= +25 KB, gzip <= +15 KB', () => {
-    expect(webBudget.bundleBytes - after.bundleBytes).toBeLessThanOrEqual(25_000);
-    expect(webBudget.bundleGzipBytes - after.bundleGzipBytes).toBeLessThanOrEqual(15_000);
+  it('the ceilings are at most 10 percent above the recorded reading (Ruling WEB-BUDGET-HEADROOM-1)', () => {
+    expect(webBudget.bundleBytes).toBeLessThanOrEqual(after.bundleBytes * 1.1);
+    expect(webBudget.bundleGzipBytes).toBeLessThanOrEqual(after.bundleGzipBytes * 1.1);
+  });
+  it('nobody changes a ceiling without a ruling: the ruling the budget names first states the same limits and reading', () => {
+    const id = /^Ruling ([A-Z0-9-]+)/.exec(webBudget._ruling)?.[1];
+    const ruling = readFileSync(path.join(__dirname, `../../docs/rulings/${id}.md`), 'utf8');
+    const n = (v: number) => v.toLocaleString('en-US');
+    expect(ruling).toContain(
+      `Limits: ${n(webBudget.bundleBytes)} B raw, ${n(webBudget.bundleGzipBytes)} B gzip, ${webBudget.startupCpuMs} ms startup CPU.`
+    );
+    expect(ruling).toContain(
+      `Reading: ${n(after.bundleBytes)} B raw, ${n(after.bundleGzipBytes)} B gzip`
+    );
   });
   it('the old bundle (22.8 MB raw, 4.7 MB gzip, @sentry/nextjs in the server graph) fails both size gates', () => {
     expect(

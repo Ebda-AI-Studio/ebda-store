@@ -79,7 +79,7 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
           <PageLink href={pagePath(locale, 'compare')}>{COMPARE_HUB[locale].linkText}</PageLink>
         </p>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="features" />
     </>
   );
 }

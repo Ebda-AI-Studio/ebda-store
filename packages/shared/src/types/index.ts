@@ -113,6 +113,13 @@ export interface StoreSettings {
    */
   orderInvoiceEmail?: string | null;
   /**
+   * "Email me every new order": written `true` only when a shop is created; absent or false = off. One email per
+   * order to the OWNER's confirmed sign-up address (never the shopper); never public.
+   */
+  emailMeNewOrders?: boolean;
+  /** When it was switched on (ISO, server-owned): orders placed before are never mailed. Absent = on since the shop was made. */
+  emailMeNewOrdersSince?: string;
+  /**
    * Optional, opt-in per-store checkout "delivery" block: a merchant-written
    * bilingual note plus a set of merchant-configured delivery time windows
    * the customer picks from. Both parts toggle independently. Platform-level
