@@ -51,6 +51,7 @@ import { priceChangedLines } from '@/lib/gold-display';
 import { StickyCartTotal } from '../../components/commerce/StickyCartTotal';
 import { MinOrderProgress } from '../../components/commerce/MinOrderProgress';
 import { cartRemovalToast } from './cart-removal';
+import { cartUpdateErrorKind } from './cart-update-error';
 import { countText, ITEMS } from '../../lib/plural';
 import { CART_CHECKOUT_CTA } from '../../lib/checkout-cta';
 import { couponErrorCopy } from '../../lib/coupon-errors';
@@ -218,8 +219,34 @@ export default function CartClient() {
     } else {
       try {
         await updateCartQuantity(itemId, newQuantity);
-      } catch {
-        cartErrorToast();
+      } catch (err) {
+        // STORE-QA-45: say WHY. A stock cap and a throttle are different from "check your connection".
+        const kind = cartUpdateErrorKind((err as { code?: string } | null)?.code);
+        if (kind === 'throttled') {
+          errorToast(
+            t('Slow down a little', 'براحة شوية'),
+            t(
+              'Too many changes at once. Try again in a moment.',
+              'تغييرات كتير ورا بعض. جرّب تاني بعد لحظة.'
+            )
+          );
+        } else if (kind === 'stock') {
+          info(
+            t('Limit reached', 'وصلت للحد'),
+            t(
+              'No more of this item is available right now.',
+              'مفيش أكتر من الكمية دي متاحة دلوقتي.'
+            )
+          );
+        } else if (kind === 'gone') {
+          // the line is gone (removed in another tab or by the shop): the cart was re-read, so say what happened
+          info(
+            t('This item is no longer in your cart', 'المنتج ده مبقاش في سلتك'),
+            t('We refreshed your cart.', 'حدّثنا السلة.')
+          );
+        } else {
+          cartErrorToast();
+        }
       }
     }
   };
@@ -254,6 +281,11 @@ export default function CartClient() {
         ...document.querySelectorAll<HTMLInputElement>('#cart-promo-code, #cart-promo-code-t'),
       ].find(el => el.offsetParent !== null);
       field?.focus();
+      // STORE-QA-52: an empty code is "enter a code", not "invalid".
+      info(
+        t('Enter a code', 'ادخل الكود'),
+        t('Type your discount code first.', 'اكتب كود الخصم الأول.')
+      );
       return;
     }
     setIsValidating(true);

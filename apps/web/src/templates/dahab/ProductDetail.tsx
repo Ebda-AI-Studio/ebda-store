@@ -522,7 +522,10 @@ export function DahabProductDetail(p: DahabProductDetailProps) {
                     'Delivery times and fees for your area are shown at checkout.',
                     'مواعيد ومصاريف التوصيل لمنطقتك بتظهر في خطوة إتمام الطلب.'
                   )}{' '}
-                  <Link href={p.shippingHref} className="text-primary underline underline-offset-4">
+                  <Link
+                    href={p.shippingHref}
+                    className="relative text-primary underline underline-offset-4 before:absolute before:-inset-x-1 before:-inset-y-3.5 before:content-['']"
+                  >
                     {t('Delivery policy', 'سياسة التوصيل')}
                   </Link>
                 </p>
@@ -533,7 +536,10 @@ export function DahabProductDetail(p: DahabProductDetailProps) {
                     'Read how returns and exchanges work for this store.',
                     'اعرف إزاي الاسترجاع والاستبدال في المتجر ده.'
                   )}{' '}
-                  <Link href={p.returnsHref} className="text-primary underline underline-offset-4">
+                  <Link
+                    href={p.returnsHref}
+                    className="relative text-primary underline underline-offset-4 before:absolute before:-inset-x-1 before:-inset-y-3.5 before:content-['']"
+                  >
                     {t('Returns policy', 'سياسة الاسترجاع')}
                   </Link>
                 </p>

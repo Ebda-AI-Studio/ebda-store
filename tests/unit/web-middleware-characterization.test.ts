@@ -261,7 +261,8 @@ describe('middleware — /manifest.webmanifest gets the same store context as a 
   });
 
   it('still skips the static files it exists to skip (control)', () => {
-    expect(matcher.test('/sw.js')).toBe(false);
+    // /sw.js is per store now (PW1): it needs the same store context the manifest does
+    expect(matcher.test('/sw.js')).toBe(true);
     expect(matcher.test('/_next/static/chunks/a.js')).toBe(false);
     expect(matcher.test('/.well-known/security.txt')).toBe(false);
     expect(matcher.test('/api/store-favicon')).toBe(false);
@@ -284,6 +285,17 @@ describe('middleware — /manifest.webmanifest gets the same store context as a 
     expect(rewriteOf(res)).toBeNull();
     expect(res.headers.get('x-middleware-request-x-store-slug')).toBeNull();
     expect(res.headers.get('x-middleware-request-x-store-domain')).toBeNull();
+  });
+
+  it('/sw.js reaches the per-store route on BOTH storefront host types, with a CSP that allows the worker', () => {
+    for (const host of ['demo-store.example', 'demo-boutique.ebda.app']) {
+      const res = middleware(req(`https://${host}/sw.js`, host));
+      expect(res.headers.get('x-middleware-request-x-store-domain'), host).toBe(host);
+      expect(rewriteOf(res), host).toBeNull();
+      const csp = res.headers.get('Content-Security-Policy') ?? '';
+      // the worker script is same-origin: worker-src 'self' admits it on every host
+      expect(csp, host).toMatch(/worker-src[^;]*'self'/);
+    }
   });
 
   it('<slug>.ebda.app: the manifest request carries the host as the store', () => {

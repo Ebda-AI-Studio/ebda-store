@@ -1,7 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import sharp from 'sharp';
-import { ADMIN, ar, mailTo, person, sql } from './helpers';
-import { redUntilFixed } from './known-red';
+import { ADMIN, ar, mailTo, person, refusedCalls, sql } from './helpers';
 import receipt from './receipt.json';
 
 /** One new shop, walked in order by one merchant and one shopper. A step needs the one before it, so the file is serial. */
@@ -19,7 +18,6 @@ const shop = {
   slug: `first-shop-${run}`,
   origin: `https://first-shop-${run}.myebda.com`,
   admin: '',
-  deliveryAsked: false,
 };
 let merchant: Page;
 let shopper: Page;
@@ -136,7 +134,7 @@ test('the first sign-in leads to opening the shop', async () => {
   await expect(merchant.locator('#store-name')).toBeVisible();
 });
 
-test('the shop gets a name, an address, a look, a first product and two ways to be paid, and opens', async () => {
+test('the shop gets a name, an address, a look, a first product, two ways to be paid and a delivery price, and opens', async () => {
   const next = button(merchant, 'onboarding.flow.next');
   await merchant.locator('#store-name').fill(shop.name);
   await merchant.locator('#store-slug').fill(shop.slug);
@@ -161,14 +159,11 @@ test('the shop gets a name, an address, a look, a first product and two ways to 
     .getByLabel(ar('onboarding.flow.payment.handleLabel'))
     .fill('first-shop-owner@instapay');
   await merchant.getByLabel(ar('onboarding.flow.payment.accountNameLabel')).fill(owner.name);
-  // TEMPORARY, until the PR "setup asks for a delivery price" has merged: then replace the next two lines by
-  // `await expect(delivery).toBeVisible();` and drop the `if`, so that a setup without the question is red.
   const delivery = merchant.getByTestId('delivery-question');
-  shop.deliveryAsked = (await delivery.count()) > 0;
-  if (shop.deliveryAsked) {
-    await delivery.getByText('سعر واحد لكل المحافظات', { exact: true }).click();
-    await delivery.getByLabel('سعر التوصيل بالجنيه').fill('45');
-  }
+  await delivery
+    .getByText(ar('onboarding.flow.payment.delivery.onePrice'), { exact: true })
+    .click();
+  await delivery.getByLabel(ar('onboarding.flow.payment.delivery.amountLabel')).fill('45');
   await next.click();
 
   await expect(merchant.getByText(ar('onboarding.flow.plan.title')).first()).toBeVisible();
@@ -179,20 +174,43 @@ test('the shop gets a name, an address, a look, a first product and two ways to 
   await button(merchant, 'onboarding.flow.live.publish').click();
   await expect(merchant.getByText(ar('onboarding.flow.live.doneTitle'))).toBeVisible();
   await expect(merchant.getByText(new URL(shop.origin).host)).toBeVisible();
-});
-
-test('the owner sets one delivery price for all of Egypt', async () => {
   await merchant.getByRole('link', { name: ar('onboarding.flow.live.dashboard') }).click();
   await expect(merchant).toHaveURL(/\/stores\/[^/]+$/);
   shop.admin = merchant.url();
-  await merchant.goto(`${shop.admin}/shipping`);
-  // TEMPORARY, same PR as above: a price given in the setup is already here, then this block goes
-  if (!shop.deliveryAsked) {
-    await merchant.getByPlaceholder(ar('shipping.areaRates.firstRunFeePlaceholder')).fill('45');
-    await button(merchant, 'shipping.areaRates.firstRunSave').click();
-    await expect(button(merchant, 'shipping.areaRates.firstRunSave')).toBeHidden();
-  }
-  await merchant.reload(); // what the server kept, not what the page remembers
+
+  // a new page load: what the server kept of the InstaPay answer, cash is proved by the order
+  await merchant.goto(`${shop.admin}/payment-settings`);
+  const instapay = /^(إنستا ?باي|InstaPay)$/i;
+  await expect(
+    merchant.getByTestId('payment-active-strip').getByRole('switch', { name: instapay }),
+    'InstaPay is on in the settings'
+  ).toBeChecked();
+  const configure = button(merchant, 'paymentSettings.configure');
+  await merchant
+    .locator('div')
+    .filter({ has: merchant.getByRole('heading', { level: 3, name: instapay }) })
+    .filter({ has: configure })
+    .last()
+    .getByRole('button', { name: ar('paymentSettings.configure'), exact: true })
+    .click();
+  await expect(
+    merchant.getByPlaceholder(ar('paymentSettings.instapay.handlePlaceholder'), { exact: true })
+  ).toHaveValue('first-shop-owner@instapay');
+});
+
+/** Presses a button that saves, and waits for the server's yes: the button changes its text at once, before anything is kept. */
+async function saves(press: () => Promise<void>, path: RegExp) {
+  const [answer] = await Promise.all([
+    merchant.waitForResponse(
+      r => r.request().method() === 'PUT' && path.test(new URL(r.url()).pathname)
+    ),
+    press(),
+  ]);
+  expect(answer.ok(), `the server kept it (${answer.status()})`).toBe(true);
+}
+
+test('the delivery price answered in the setup is in the settings', async () => {
+  await merchant.goto(`${shop.admin}/shipping`); // a new page load: what the server kept
   await merchant.getByRole('button', { name: /^القاهرة/ }).click();
   await expect(
     merchant.getByLabel(`${ar('shipping.areaRates.feeLabel')} – المعادي`, { exact: true })
@@ -264,6 +282,10 @@ async function anotherShopper(browser: Browser): Promise<Page> {
 
 test('the shopper orders with cash on delivery and is asked for 300 + 45', async () => {
   await toPayment(shopper, 'Salma', '01212345678');
+  await expect(
+    shopper.locator('input[name=paymentMethod][value=instapay]'),
+    'the checkout offers InstaPay too'
+  ).toBeVisible();
   await shopper.locator('input[name=paymentMethod][value=cod]').check();
   await shopper.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
   await expect(shopper).toHaveURL(/\/checkout\/success/);
@@ -272,6 +294,15 @@ test('the shopper orders with cash on delivery and is asked for 300 + 45', async
   await expect(slip).toContainText(egp(45, 'الشحن'));
   await expect(slip).toContainText(egp(345, 'الإجمالي'));
 });
+
+/** The badge of the open order. The button for the next status carries the same words, so plain text proves nothing. */
+const orderIs = (status: string) =>
+  expect(
+    merchant
+      .locator('[data-status-tone]')
+      .filter({ hasText: new RegExp(`^\\s*${ar(`orders.status.${status}`)}\\s*$`) }),
+    `the order is ${status}`
+  ).toBeVisible();
 
 const orderActions = () =>
   merchant.getByRole('toolbar', { name: ar('orders.detail.actions.toolbarLabel') });
@@ -304,11 +335,11 @@ async function ownerTakesItToDelivered() {
       name: ar(`orders.status.${status}`),
       exact: true,
     });
-    await step.click();
-    await expect(step, `the order is ${status}`).toBeHidden();
+    await saves(() => step.click(), /\/orders\/[^/]+\/status$/);
+    await orderIs(status);
   }
   await merchant.reload();
-  await expect(merchant.getByText(ar('orders.status.delivered')).first()).toBeVisible();
+  await orderIs('delivered');
   // exact: the Arabic word for "unpaid" contains the one for "paid"
   await expect(merchant.getByText(ar('orders.detail.paid'), { exact: true })).toBeVisible();
 }
@@ -342,9 +373,9 @@ test('an order is cancelled from a phone: its piece is for sale again and no pay
     .getByRole('dialog')
     .getByRole('button', { name: ar('orders.detail.cancelDialog.confirmLabel'), exact: true })
     .click();
-  await expect(merchant.getByText(ar('orders.status.cancelled')).first()).toBeVisible();
+  await orderIs('cancelled');
   await merchant.reload();
-  await expect(merchant.getByText(ar('orders.status.cancelled')).first()).toBeVisible();
+  await orderIs('cancelled');
   await expect(
     button(merchant, 'orders.detail.actions.markPaid'),
     'a cancelled order offers no "Mark Paid"'
@@ -396,7 +427,7 @@ test('an InstaPay order: the shopper sends the receipt, the owner confirms the t
   await expect(merchant.getByTestId('confirm-instapay')).toBeHidden();
   await merchant.reload();
   await expect(merchant.getByText(ar('orders.detail.paid'), { exact: true })).toBeVisible();
-  await expect(merchant.getByText(ar('orders.status.confirmed')).first()).toBeVisible();
+  await orderIs('confirmed');
 
   await page.reload();
   await expect(card.getByRole('heading', { name: 'التحويل اتأكد' })).toBeVisible();
@@ -470,36 +501,41 @@ test('a shopper opens an account in the new shop, confirms it, signs in and orde
   await page.locator('#terms').check();
   await page.getByRole('button', { name: 'إنشاء حساب', exact: true }).click();
 
-  await redUntilFixed('shopper-account', async () => {
-    await expect(page, 'a new shop accepts the sign-up of a shopper').toHaveURL(
-      /\/auth\/check-email/
-    );
-    const mail = await mailTo(email);
-    const link = /href="(https:\/\/[^"]+\/auth\/verify-email\?[^"]+)"/.exec(mail.html ?? '')?.[1];
-    expect(link, 'the mail carries the confirmation link').toBeTruthy();
-    expect(new URL(link!).origin, 'the link leads to this shop').toBe(shop.origin);
-    // the mail app opens a browser of its own; the language of that page is not part of this step
-    const mailApp = await person(browser, 'shopper', { width: 390, height: 844 });
-    await mailApp.page.goto(link!.replace(/&amp;/g, '&'));
-    await mailApp.page.getByRole('link', { name: /^(الذهاب لتسجيل الدخول|Go to Login)$/ }).click();
-    await expect(mailApp.page).toHaveURL(/\/auth\/login/);
-    await mailApp.context.close();
+  await expect(page, 'a new shop accepts the sign-up of a shopper').toHaveURL(
+    /\/auth\/check-email/
+  );
+  const mail = await mailTo(email);
+  const link = /href="(https:\/\/[^"]+\/auth\/verify-email\?[^"]+)"/.exec(mail.html ?? '')?.[1];
+  expect(link, 'the mail carries the confirmation link').toBeTruthy();
+  expect(new URL(link!).origin, 'the link leads to this shop').toBe(shop.origin);
+  // the mail app opens a browser of its own; the language of that page is not part of this step
+  const mailApp = await person(browser, 'shopper', { width: 390, height: 844 });
+  await mailApp.page.goto(link!.replace(/&amp;/g, '&'));
+  await mailApp.page.getByRole('link', { name: /^(الذهاب لتسجيل الدخول|Go to Login)$/ }).click();
+  await expect(mailApp.page).toHaveURL(/\/auth\/login/);
+  await mailApp.context.close();
 
-    await page.goto(`${shop.origin}/auth/login`);
-    await page.locator('input[name=email]').fill(email);
-    await page.locator('input[name=password]').fill(password);
-    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
-    await expect(page).not.toHaveURL(/\/auth\//);
+  await page.goto(`${shop.origin}/auth/login`);
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill(password);
+  await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/auth\//);
 
-    await openProduct(page);
-    await toPayment(page, 'Mona', '01287654321');
-    await page.locator('input[name=paymentMethod][value=cod]').check();
-    await page.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
-    await expect(page).toHaveURL(/\/checkout\/success/);
-    const number = await orderNumberOn(page);
-    await page.goto(`${shop.origin}/account/orders`);
-    await expect(page.getByText(`#${number}`), 'the order is in the account').toBeVisible();
-    await ownerOpensOrder(number);
-  });
+  await openProduct(page);
+  await toPayment(page, 'Mona', '01287654321');
+  await page.locator('input[name=paymentMethod][value=cod]').check();
+  await page.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const number = await orderNumberOn(page);
+  await page.goto(`${shop.origin}/account/orders`);
+  await expect(page.getByText(`#${number}`), 'the order is in the account').toBeVisible();
+  await ownerOpensOrder(number);
   await context.close();
+});
+
+test('nothing on the way called a host outside the local stack', async () => {
+  const hosts = new Set(
+    (await refusedCalls()).map(call => `${call.method} ${new URL(call.url).host}`)
+  );
+  expect([...hosts].sort(), 'refused outside calls').toEqual([]);
 });
