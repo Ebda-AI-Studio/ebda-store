@@ -1212,6 +1212,7 @@ export interface MoneyClient {
       sku: string | null;
       inventory: number;
       imageUrl: string | null;
+      totalMatches: number;
     }>
   >;
   analyticsImportStatus(a: Record<string, never>): Promise<{

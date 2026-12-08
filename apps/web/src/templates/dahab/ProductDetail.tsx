@@ -29,6 +29,7 @@ import { FactsTable } from '../../components/commerce/FactsTable';
 import { useAnchorOffscreen } from '../../components/commerce/useAnchorOffscreen';
 import { useStickyBarHeight } from '../../components/commerce/useStickyBarHeight';
 import { DeliveryChip } from '../../components/commerce/DeliveryChip';
+import { DeliveryPriceLine } from '../../components/commerce/DeliveryPriceLine';
 import { TrustLine } from '../../components/commerce/TrustLine';
 import type { CodOffer } from '../../lib/cod-offer';
 import { PersonalisationField } from '../../components/commerce/PersonalisationField';
@@ -494,6 +495,7 @@ export function DahabProductDetail(p: DahabProductDetailProps) {
               </button>
             </div>
             {/* X-03: a delivery date only for something that can be bought now. */}
+            {!p.addDisabled && <DeliveryPriceLine />}
             {!p.addDisabled && <DeliveryChip leadTimeDays={p.leadTimeDays} />}
             {/* S-02: COD · return window, from the store's own settings. */}
             <TrustLine cod={p.codOffer ?? null} />

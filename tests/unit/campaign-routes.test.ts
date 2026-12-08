@@ -291,6 +291,67 @@ describe('feature ON', () => {
     expect(c.status).toBe('draft');
   });
 
+  it('a stopped campaign: the page is told who is really left, and the limit is checked against them', async () => {
+    const c = draft({ lastError: 'SEND_STALLED' });
+    const YESTERDAY = new Date(Date.now() - 25 * 3600_000);
+    db.subscribers = Array.from({ length: 12 }, (_, i) => subscriberRow(STORE_A, `u${i}@x.test`));
+    const add = (email: string, status: string, more: Record<string, unknown> = {}) =>
+      db.recipients.push({
+        id: uuid(),
+        campaignId: c.id,
+        storeId: STORE_A,
+        email,
+        status,
+        error: null,
+        sentAt: null,
+        ...more,
+      });
+    for (let i = 0; i < 8; i++) add(`U${i}@x.test`, 'sent', { sentAt: new Date() });
+    add('u8@x.test', 'failed', { error: 'rejected' }); // never mailed again
+    add('u9@x.test', 'queued', { error: 'SEND_STARTED' }); // may have the mail: closed, not mailed
+    add('u10@x.test', 'queued');
+    add('gone@x.test', 'sent', { sentAt: YESTERDAY }); // left the list since: takes nobody's place
+    holder.prisma = createFakePrisma(db); // u11 joined the list after the first send
+
+    process.env.CAMPAIGN_DAILY_SEND_CAP = '9';
+    const audience = await request(app).get(`${BASE}/audience?campaignId=${c.id}`);
+    expect(audience.body.data).toMatchObject({ count: 12, left: 2, remainingToday: 1 });
+    const refused = await request(app).post(`${BASE}/${c.id}/send`).send({});
+    expect(refused.body.error.code).toBe('DAILY_CAP_EXCEEDED');
+
+    process.env.CAMPAIGN_DAILY_SEND_CAP = '10';
+    expect((await request(app).post(`${BASE}/${c.id}/send`).send({})).body.success).toBe(true);
+    expect(c.status).toBe('scheduled');
+  });
+
+  it('refuses a stopped campaign that is done with everyone on the list, now and scheduled', async () => {
+    const c = draft({ lastError: 'SEND_STALLED' });
+    db.subscribers = ['a@x.test', 'b@x.test'].map(e => subscriberRow(STORE_A, e));
+    for (const [email, status] of [
+      ['a@x.test', 'sent'],
+      ['b@x.test', 'failed'],
+    ] as const)
+      db.recipients.push({
+        id: uuid(),
+        campaignId: c.id,
+        storeId: STORE_A,
+        email,
+        status,
+        error: null,
+        sentAt: null,
+      });
+    holder.prisma = createFakePrisma(db);
+    const scheduledAt = new Date(Date.now() + 3600_000).toISOString();
+    for (const body of [{}, { scheduledAt }]) {
+      const res = await request(app).post(`${BASE}/${c.id}/send`).send(body);
+      expect(res.status).toBe(422);
+      expect(res.body.error.code).toBe('CAMPAIGN_NOBODY_LEFT');
+      expect(res.body.error.message).toMatch(/nobody left/);
+    }
+    expect(c.status).toBe('draft');
+    expect(mocks.inngestSend).not.toHaveBeenCalled();
+  });
+
   it('refuses a schedule in the past', async () => {
     const c = draft();
     const res = await request(app)

@@ -15,6 +15,9 @@ import { countOpenOrders, OPEN_ORDERS_NOTICE_FROM } from '../_lib/checkoutErrors
 
 const LINK = 'inline-flex min-h-11 items-center font-medium underline underline-offset-4';
 
+/** Requests the early notice may make, 50 orders each. */
+const MAX_PAGES = 4;
+
 /** Ways to reach the shop, plus the shopper's own order list when they are signed in. */
 export function OpenOrdersNextSteps({ signedIn }: { signedIn: boolean }) {
   const { t } = useLanguage();
@@ -56,14 +59,14 @@ export function OpenOrdersNotice({ signedIn }: { signedIn: boolean }) {
     setOpen(0);
     if (!signedIn) return;
     let alive = true;
-    // every page: an old order can still be open behind many newer ones
+    // an old order can still be open behind many newer ones; the newest 200 are enough for a hint
     const count = async () => {
       let found = 0;
       for (let page = 1, pages = 1; alive && page <= pages; page++) {
         const r = await api.getOrders({ page, limit: 50 });
         if (!r.success) return;
         found += countOpenOrders(r.data?.orders);
-        pages = r.data?.meta?.totalPages ?? 1;
+        pages = Math.min(r.data?.meta?.totalPages ?? 1, MAX_PAGES);
       }
       if (alive) setOpen(found);
     };

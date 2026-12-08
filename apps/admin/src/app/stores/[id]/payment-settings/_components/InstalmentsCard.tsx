@@ -93,7 +93,9 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
     setBusy(false);
   };
 
-  const input = 'rounded-lg border border-border bg-background px-3 py-2 text-sm';
+  // w-full min-w-0: a number input has a width of its own and would push the card past a 360 px phone. min-h-11: 44 px to tap.
+  const input =
+    'block min-h-11 w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm';
   return (
     <section
       className="space-y-3 rounded-md border border-border bg-card p-4 shadow-sm"
@@ -109,8 +111,8 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
         <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />
         {t('enable')}
       </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('months')}</span>
           <input
             type="number"
@@ -123,7 +125,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
             className={input}
           />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('markup')}</span>
           <input
             type="number"
@@ -136,7 +138,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
             className={input}
           />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('providerAr')}</span>
           <input
             type="text"
@@ -147,7 +149,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
             dir="rtl"
           />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('providerEn')}</span>
           <input
             type="text"
@@ -158,7 +160,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
             dir="ltr"
           />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('minPrice')}</span>
           <input
             type="number"
