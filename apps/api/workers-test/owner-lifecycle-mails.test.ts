@@ -158,7 +158,12 @@ describe('the owner mails of a shop on its Durable Object', () => {
     expect(opened.status, opened.text).toBe(200);
     await wentLive(m);
     // only the cash method that every shop starts with: nobody decided how shoppers pay, so that mail is sent
-    expect(await log(m)).toEqual({ ...SETUP, payment_shipping: 'sent' });
+    const setup = { ...SETUP, payment_shipping: 'sent' };
+    expect(await log(m)).toEqual(setup);
+    // and its first customer order is announced, like in a shop that signed up itself
+    const shop = { ...m, token } as Merchant;
+    await created(shop, await order(shop, await product(shop), 'buyer-by-admin@example.com'));
+    expect(await log(m)).toEqual({ ...setup, first_order: 'sent' });
   }, 120_000);
 
   it('the daily run sends the trial mail 4 days before the end, also to a shop that never opened, and once', async () => {

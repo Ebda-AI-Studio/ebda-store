@@ -12,7 +12,7 @@
  *      -> "inclusive does not change the total" goes red.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BRAND, DEFAULT_PLATFORM_VAT, type PlatformVat } from '@ebda/shared';
+import { BRAND, DEFAULT_PLATFORM_VAT, trialEndText, type PlatformVat } from '@ebda/shared';
 
 const h = vi.hoisted(() => ({ getPlatformVat: vi.fn() }));
 vi.mock('@api/services/platform-vat.service', () => ({ getPlatformVat: h.getPlatformVat }));
@@ -165,19 +165,41 @@ describe('billing notice email', () => {
     }
     it(`payment_due (${lang}): in the trial it says when the trial ends, and what is due; a renewal keeps its words`, () => {
       const d = { ...base, kind: 'payment_due' as const, dueOn: '2026-12-20', daysLeft: 3 };
-      const [subject, body, days] =
+      const [subject, days] =
         lang === 'ar'
-          ? ['Amelia: التجربة بتخلص بعد 3 أيام', 'التجربة بتخلص يوم 2026-12-20.', 'بكرة']
-          : ['Amelia: your trial ends in 3 days', 'Your trial ends on 2026-12-20.', 'tomorrow'];
-      const trial = { ...d, trial: true };
+          ? ['Amelia: التجربة بتخلص بعد 3 أيام', 'بكرة']
+          : ['Amelia: your trial ends in 3 days', 'tomorrow'];
+      const trialEndsAt = new Date('2026-12-20T10:00:00.000Z');
+      const trial = { ...d, trial: { method: 'instapay' as const, trialEndsAt } };
       expect(subscriptionBillingTemplate.subject[lang](trial)).toBe(subject);
       expect(subscriptionBillingTemplate.subject[lang]({ ...trial, daysLeft: 1 })).toContain(days);
-      const renewal = subscriptionBillingTemplate[lang](d);
-      expect(renewal).not.toMatch(/trial|التجربة/);
+      expect(subscriptionBillingTemplate[lang](d)).not.toMatch(/trial|التجربة/);
       expect(subscriptionBillingTemplate.subject[lang](d)).not.toMatch(/trial|التجربة/);
-      // the same mail with one sentence more: the amount and the way to pay stay
-      expect(subscriptionBillingTemplate[lang](trial).replace(`${body} `, '')).toBe(renewal);
-      expect(subscriptionBillingTemplate[lang](trial)).toContain(body);
+      const html = subscriptionBillingTemplate[lang](trial);
+      expect(html).toContain(trialEndText(trial.trial, lang));
+      for (const kept of ['3,490', base.instapayHandle, base.paymentReference])
+        expect(html).toContain(kept);
+      expect(html.match(/class="button"/g)).toHaveLength(1);
+    });
+    it(`payment_due (${lang}): a trial without a chosen way to pay: choose one, and never a word about a card or an amount`, () => {
+      const html = subscriptionBillingTemplate[lang]({
+        ...base,
+        kind: 'payment_due',
+        method: 'card', // what the reminder falls back to
+        trial: { method: 'none', trialEndsAt: new Date('2026-12-20T10:00:00.000Z') },
+        vat: { netMinor: 306140, vatMinor: 42860, rateBps: 1400, trn: null, legalName: null },
+      });
+      for (const part of lang === 'ar'
+        ? ['20 ديسمبر 2026', 'لازم تختار طريقة دفع', 'هيقف', 'محفوظة', 'اختار طريقة الدفع</a>']
+        : [
+            '20 December 2026',
+            'Choose how to pay for',
+            'pauses',
+            'are kept',
+            'Choose how to pay</a>',
+          ])
+        expect(html).toContain(part);
+      expect(html).not.toMatch(/card|charge|كارت|بطاقت|خصم|3,490|VAT|ضريبة/);
     });
     it(`payment_due (${lang}): VAT OFF -> no VAT wording; ON -> VAT line with TRN`, () => {
       const off = subscriptionBillingTemplate[lang]({ ...base, kind: 'payment_due', vat: null });

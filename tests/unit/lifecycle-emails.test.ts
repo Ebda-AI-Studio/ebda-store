@@ -109,7 +109,12 @@ vi.mock('@api/lib/repo-factory', () => ({
       },
       findMany: async () => db.earlier,
     },
-    abandonedCart: { count: async () => db.recovered },
+    abandonedCart: {
+      count: async () => {
+        if (db.recovered < 0) throw new Error('store read failed');
+        return db.recovered;
+      },
+    },
   }),
 }));
 vi.mock('@api/services/setup-guide.service', () => ({
@@ -269,6 +274,14 @@ describe('processLifecycleEmail', () => {
     expect(await processLifecycleEmail(STORE, 'share_link')).toEqual({ status: 'sent' });
   });
 
+  it('a failed read of the recovered carts records nothing, so the next try sends the trial mail', async () => {
+    db.recovered = -1;
+    await expect(processLifecycleEmail(STORE, 'trial_recap')).rejects.toThrow('store read failed');
+    expect(db.rows).toEqual([]);
+    db.recovered = 0;
+    expect(await processLifecycleEmail(STORE, 'trial_recap')).toEqual({ status: 'sent' });
+  });
+
   it('a mail whose day has passed is not sent, one that is hours late is', async () => {
     const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
     expect(await processLifecycleEmail(STORE, 'add_products', { dueAt: hoursAgo(25) })).toEqual({
@@ -295,21 +308,31 @@ describe('processLifecycleEmail', () => {
     });
   });
 
-  it('a store without a signup trial (made by a super admin) gets the setup mails, not the trial or first-order mail', async () => {
+  it('a store without a signup trial (made by a super admin) gets the setup mails and the first-order mail, once, and no trial mail', async () => {
+    const order = { orderId: 'o1' };
     for (const sub of [null, { status: 'active', trialEndsAt: null }]) {
       db.sub = sub;
       db.rows = [];
       sendMock.mockClear();
-      for (const kind of ['trial_recap', 'first_order'] as const)
-        expect(await processLifecycleEmail(STORE, kind, { orderId: 'o1' })).toEqual({
-          status: 'ignored',
-          reason: 'not_self_serve',
-        });
+      expect(await processLifecycleEmail(STORE, 'trial_recap')).toEqual({
+        status: 'ignored',
+        reason: 'no_trial',
+      });
       expect(db.rows).toEqual([]);
       for (const kind of ['add_products', 'payment_shipping', 'test_order', 'share_link'] as const)
         expect(await processLifecycleEmail(STORE, kind), kind).toEqual({ status: 'sent' });
-      expect(sendMock).toHaveBeenCalledTimes(4);
+      expect(await processLifecycleEmail(STORE, 'first_order', order)).toEqual({ status: 'sent' });
+      expect(await processLifecycleEmail(STORE, 'first_order', order)).toEqual({
+        status: 'duplicate',
+      });
+      expect(sendMock).toHaveBeenCalledTimes(5);
     }
+    db.rows = [];
+    db.account = { email: 'owner@example.com', status: 'active', emailVerified: false };
+    expect(await processLifecycleEmail(STORE, 'first_order', order)).toMatchObject({
+      reason: 'no_recipient',
+    });
+    expect(sendMock).toHaveBeenCalledTimes(5);
   });
 
   it('a store that was never opened gets the trial mail, with words of its own, and no setup mail', async () => {
@@ -325,6 +348,8 @@ describe('processLifecycleEmail', () => {
       expect(lifecycleContent(sent, 'ar')).toContain('متجرك لسه مقفول');
       expect(lifecycleContent(sent, 'en')).toContain('Your store is still closed');
       expect(lifecycleContent({ ...sent, closed: false }, 'en')).not.toContain('closed');
+      // it asks to finish the setup, so its button opens the page with the setup steps
+      expect(lifecycleContent(sent, 'en')).toContain(`/stores/${STORE}" class="button"`);
       db.rows = [];
       await optOut(STORE);
       expect(await processLifecycleEmail(STORE, 'trial_recap')).toMatchObject({

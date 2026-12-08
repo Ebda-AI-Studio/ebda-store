@@ -17,6 +17,8 @@ export interface LifecycleEmailData {
     payment: string;
     storefront: string;
     billing: string;
+    /** The store's home page in the admin, with the setup steps. */
+    dashboard: string;
   };
   unsubscribeUrl: string;
   /** trial_recap: carts the abandoned-cart recovery brought back during the trial. */
@@ -159,8 +161,8 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
                   : 'لسه مفيش سلات مسترجعة، وده طبيعي لو الطلبات لسه قليلة.',
               ...end,
             ],
-            cta: 'افتح صفحة الاشتراك',
-            href: d.links.billing,
+            cta: d.closed ? 'كمّل تجهيز المتجر' : 'افتح صفحة الاشتراك',
+            href: d.closed ? d.links.dashboard : d.links.billing,
           }
         : {
             subject: `${days} days left in your trial`,
@@ -177,8 +179,8 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
                   : 'No carts have been recovered yet, which is normal while orders are few.',
               ...end,
             ],
-            cta: 'Open billing',
-            href: d.links.billing,
+            cta: d.closed ? 'Finish the setup' : 'Open billing',
+            href: d.closed ? d.links.dashboard : d.links.billing,
           };
     }
     case 'first_order': {
@@ -237,8 +239,8 @@ export function lifecycleContent(d: LifecycleEmailData, lang: Lang): string {
   const c = copyFor(d, lang);
   const ar = lang === 'ar';
   const unsub = ar
-    ? `بتوصلك الرسالة دي لأنك فتحت متجر على ابدأ ستور. <a href="${escapeHtml(d.unsubscribeUrl)}">إلغاء الاشتراك في رسائل البداية</a>`
-    : `You get this because you opened a store on Ebda Store. <a href="${escapeHtml(d.unsubscribeUrl)}">Unsubscribe from setup emails</a>`;
+    ? `بتوصلك الرسالة دي لأن عندك متجر على ابدأ ستور. <a href="${escapeHtml(d.unsubscribeUrl)}">إلغاء الاشتراك في رسائل البداية</a>`
+    : `You get this because you have a store on Ebda Store. <a href="${escapeHtml(d.unsubscribeUrl)}">Unsubscribe from setup emails</a>`;
   return `
     <h2>${escapeHtml(c.heading)}</h2>
     ${c.body.map(p => `<p>${p.startsWith('<a ') ? p : escapeHtml(p)}</p>`).join('\n    ')}

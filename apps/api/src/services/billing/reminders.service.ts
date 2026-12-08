@@ -14,6 +14,8 @@ import {
   BILLING_PAYMENT_REMINDER_KINDS,
   BILLING_REMINDER_KINDS,
   TRIAL_RECAP_DAYS_BEFORE_END,
+  cairoDaysUntil,
+  trialEndText,
 } from '@ebda/shared';
 import { acrossBilling, d1All, d1Run, onD1 } from '../platform/billing-d1';
 import { config } from '../../config';
@@ -21,7 +23,7 @@ import { getEntityStoreId } from '../../lib/definer';
 import logger from '../../lib/logger';
 import { isStoreGoneError } from '../../lib/jobs/store-gone';
 import { EmailService } from '../email.service';
-import { processLifecycleEmail } from '../lifecycle-emails.service';
+import { processLifecycleEmail, trialEndOf } from '../lifecycle-emails.service';
 import { socketService } from '../socket.service';
 import {
   FREE_PLAN_CODE,
@@ -176,6 +178,8 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
     const dueAt = reminderDueAt(sub);
     const kind = dueAt ? reminderKindAt(dueAt, now) : null;
     if (!dueAt || !kind) return null;
+    // A trial that has ended is not announced any more: the renewal in this same daily run charges it or says what stopped.
+    if (sub.status === 'trialing' && dueAt.getTime() <= now.getTime()) return null;
     assertBillingReminderKind(kind);
     const { count } = await tx.billingReminder.createMany({
       data: [{ storeId, subscriptionId, dueAt, kind }],
@@ -199,18 +203,21 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
     (store?.settings as { defaultLanguage?: string } | null)?.defaultLanguage === 'en'
       ? 'en'
       : 'ar';
-  const daysLeft = Math.max(0, Math.ceil((dueAt.getTime() - now.getTime()) / DAY));
+  // In a trial the shared text says what happens at its end, for the way to pay that was really chosen (or none).
+  const trial = sub.status === 'trialing' ? trialEndOf({ ...sub, trialEndsAt: dueAt }) : undefined;
+  const daysLeft = trial
+    ? cairoDaysUntil(dueAt, now)
+    : Math.max(0, Math.ceil((dueAt.getTime() - now.getTime()) / DAY));
   const dueOn = dueAt.toISOString().slice(0, 10);
   const method: 'card' | 'instapay' = sub.billingMethod === 'instapay' ? 'instapay' : 'card';
-  const trial = sub.status === 'trialing';
   const url = `/stores/${storeId}/billing`;
   const dueMessage = lang === 'ar' ? `موعد الدفع ${dueOn}.` : `Your payment is due on ${dueOn}.`;
-  const trialMessage =
-    lang === 'ar' ? `التجربة بتخلص يوم ${dueOn}.` : `Your trial ends on ${dueOn}.`;
+  const dueTitle = lang === 'ar' ? 'تذكير بموعد الدفع' : 'Payment reminder';
+  const trialTitle = lang === 'ar' ? 'التجربة قربت تخلص' : 'Your trial is ending';
   socketService.notifyStore(storeId, {
     type: 'billing_payment_due',
-    title: lang === 'ar' ? 'تذكير بموعد الدفع' : 'Payment reminder',
-    message: trial ? `${trialMessage} ${dueMessage}` : dueMessage,
+    title: trial ? trialTitle : dueTitle,
+    message: trial ? trialEndText(trial, lang) : dueMessage,
     data: { storeId, url, dueOn, kind },
     createdAt: new Date(),
   });

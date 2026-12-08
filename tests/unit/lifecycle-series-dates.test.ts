@@ -122,10 +122,11 @@ describe('dates of the setup mails to the owner', () => {
     for (let at = Date.parse('2026-12-01T04:00:00.000Z'); at < end.getTime() + 2 * DAY; at += DAY) {
       const left = end.getTime() - at;
       if (left > 3 * DAY && left <= 4 * DAY) daily.push({ kind: 'trial_recap', at });
-      const kind = reminderKindAt(end, new Date(at));
+      // after the end no reminder, but the mail about the overdue payment or the stopped orders, from the same run
+      const kind = left <= 0 ? 'ended' : reminderKindAt(end, new Date(at));
       if (kind && !daily.some(d => d.kind === kind)) daily.push({ kind, at });
     }
-    expect(daily.map(d => d.kind)).toEqual(['d7', 'trial_recap', 'd3', 'd1', 'd0']);
+    expect(daily.map(d => d.kind)).toEqual(['d7', 'trial_recap', 'd3', 'd1', 'ended']);
     const recapAt = daily.find(d => d.kind === 'trial_recap')!.at;
     expect(recapAt - RECAP).toBeGreaterThanOrEqual(0);
     const day = (at: number) => new Date(at).toISOString().slice(0, 10);

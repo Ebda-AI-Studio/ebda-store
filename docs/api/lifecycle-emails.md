@@ -2,18 +2,19 @@
 
 Source: growth strategy 2026-10-22, section 3.4. Rulings: LIFE-1..5 in `docs/RULINGS.md`.
 
-| Kind               | When                  | Skipped when                            | CTA                            |
-| ------------------ | --------------------- | --------------------------------------- | ------------------------------ |
-| `add_products`     | store opened + 1 day  | a product exists                        | products                       |
-| `payment_shipping` | + 3 days              | payment AND shipping both set           | payment settings               |
-| `test_order`       | + 5 days              | any order exists                        | storefront                     |
-| `share_link`       | + 7 days              | never                                   | storefront link                |
-| `trial_recap`      | trial end - 4 days    | not trialing                            | billing                        |
-| `first_order`      | `order/created`, once | no order, or the owner's own test order | WhatsApp share (referral link) |
+| Kind               | When                  | Skipped when                            | CTA                          |
+| ------------------ | --------------------- | --------------------------------------- | ---------------------------- |
+| `add_products`     | store opened + 1 day  | a product exists                        | products                     |
+| `payment_shipping` | + 3 days              | payment AND shipping both set           | payment settings             |
+| `test_order`       | + 5 days              | any order exists                        | storefront                   |
+| `share_link`       | + 7 days              | never                                   | storefront link              |
+| `trial_recap`      | trial end - 4 days    | not trialing                            | billing (closed store: home) |
+| `first_order`      | `order/created`, once | no order, or the owner's own test order | that order                   |
 
 - Setup emails: every way to open a closed store (go-live and the three super admin writes) emits `store/went-live` through `announceOpening` (`store-opening.ts`; `tests/unit/store-opening-writers.test.ts` lists the writers). One run (`lifecycle-emails`) sleeps with `step.sleepUntil` to each due time and re-reads the real state (`SetupGuideService`) before sending. A store without a signup trial gets them too. The end of a suspension starts nothing.
 - `trial_recap`: the last step of `billing-renewal-daily` sends it to every store whose trial ends in 3 to 4 days, also one that was never opened (it then says that the store is still closed). Not to a suspended store or a child store. A failure is logged and never stops a renewal.
-- `first_order`: only a store with a signup trial.
+- `first_order`: every store, also one made by a super admin, once, to a confirmed owner address. The owner's own order does not count, and an order after another customer's order is never called the first.
+- Payment reminders of a trial (`billing_reminders` d7, d3, d1) are account mail, not part of this series. They print `trialEndText` for the way to pay that was chosen; without one they ask to choose and name no card and no amount. A trial that has ended gets no reminder: the same run sends the mail about the overdue payment or the stopped orders.
 - Dates: a setup email due less than two days from `trial_recap` moves to two days after it, and the later ones move along.
 - Idempotency + log: `store_lifecycle_emails` (UNIQUE store + kind, strict RLS). `sent | skipped (reason) | failed`. Viewer: admin `/stores/[id]/lifecycle-emails` (Marketing hub). Owner-only (Ahmad 2026-11-15): `GET /stores/:storeId/lifecycle-emails` is `authorize('store_admin','super_admin')` (staff get 403), the hub tab is `ownerOnly`, the search registry entry is `owner`, and the assistant tool `lifecycle_emails_overview` is `store_admin` only.
 - Consent: signed one-click unsubscribe, `GET|POST /api/v1/public/lifecycle-emails/unsubscribe?token=` (GET only confirms). Stored as a `kind = optout` row. Every lifecycle email also carries RFC 8058 `List-Unsubscribe` / `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers (Ruling LIFE-6). Order, billing and security emails are unaffected.

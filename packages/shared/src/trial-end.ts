@@ -28,6 +28,13 @@ function cairoDate(at: Date, lang: 'ar' | 'en'): string {
   }).format(at);
 }
 
+/** Calendar days in Cairo from `now` to `end`: 0 = today, 1 = tomorrow. Hours would call an end later today "tomorrow". */
+export function cairoDaysUntil(end: Date, now: Date): number {
+  const day = (at: Date) =>
+    Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(at));
+  return Math.max(0, Math.round((day(end) - day(now)) / DAY_MS));
+}
+
 /** The store stays open through the CONFIRMED payment, and a confirmation needs the receipt: so upload it early. */
 const RECEIPT_EARLY = {
   ar: 'ارفع إيصال انستاباي بدري من صفحة الاشتراك، عشان الدفع يتأكد في ميعاده.',
@@ -62,8 +69,8 @@ export function trialEndText(
       : `Your trial ends on ${date}, and we charge your card then. If the charge keeps failing, your store stops taking new orders. Your products and orders are kept.`;
   }
   return lang === 'ar'
-    ? `التجربة بتخلص يوم ${date}. لو ما اخترتش طريقة دفع لاشتراكك قبلها، المتجر مش هيستقبل طلبات جديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`
-    : `Your trial ends on ${date}. If you have not chosen how to pay for your plan by then, your store takes no new orders. Your products and orders are kept.`;
+    ? `التجربة بتخلص يوم ${date}، ولازم تختار طريقة دفع لاشتراكك قبلها. لو ما اخترتش، المتجر هيقف عن استقبال الطلبات الجديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`
+    : `Your trial ends on ${date}. Choose how to pay for your plan before then. If you do not, your store pauses: it takes no new orders. Your products and orders are kept.`;
 }
 
 /** The same rule for a renewal (no trial): an InstaPay payment due at `dueAt`. */

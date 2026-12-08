@@ -24,6 +24,7 @@ import {
   LIFECYCLE_EMAIL_KINDS,
   LIFECYCLE_OPTOUT_KIND,
   REFERRAL_UTM,
+  cairoDaysUntil,
   referralUrl,
   storeOrigin,
   type LifecycleEmailKind,
@@ -56,7 +57,7 @@ const TRIAL_END_SELECT = {
 } as const;
 
 /** The end-of-trial case of this subscription, in the order `renewSubscription` decides it. */
-function trialEndOf(
+export function trialEndOf(
   sub: {
     trialEndsAt: Date | null;
     cancelAtPeriodEnd: boolean;
@@ -179,10 +180,8 @@ export async function processLifecycleEmail(
   });
   if (!ctx) return { status: 'ignored', reason: 'store_missing' };
   const { store, sub } = ctx;
-  // The setup mails are for every shop that opens, also one a super admin made. The trial mail needs a trial, and the
-  // first-order mail stays with shops that signed up themselves.
-  if ((kind === 'trial_recap' || kind === 'first_order') && !sub?.trialEndsAt)
-    return { status: 'ignored', reason: 'not_self_serve' };
+  // Setup and first-order mails are for every shop, also one a super admin made. Only the trial mail needs a trial.
+  if (kind === 'trial_recap' && !sub?.trialEndsAt) return { status: 'ignored', reason: 'no_trial' };
   // A showroom has no merchant to nudge (its owner address is the operator's own).
   if (await isDemoStore(storeId)) return { status: 'ignored', reason: 'demo_store' };
 
@@ -256,6 +255,14 @@ export async function processLifecycleEmail(
   const why = skipReason(kind, facts);
   if (why) return skip(why);
 
+  // Every read comes before the row: one that fails after it would leave a mail recorded as sent that never went out.
+  let recoveredCarts: number | undefined;
+  if (kind === 'trial_recap') {
+    recoveredCarts = await (
+      await storeDb(storeId)
+    ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
+  }
+
   // Win the row first; only the winner sends.
   if (!(await record_('sent', null))) return { status: 'duplicate' };
 
@@ -263,12 +270,6 @@ export async function processLifecycleEmail(
     (store.settings as { defaultLanguage?: string } | null)?.defaultLanguage === 'en' ? 'en' : 'ar';
   const admin = `${(config.adminUrl ?? '').replace(/\/$/, '')}/stores/${storeId}`;
   const storefront = store.domain ? `https://${store.domain}` : storeOrigin(store.slug);
-  let recoveredCarts: number | undefined;
-  if (kind === 'trial_recap') {
-    recoveredCarts = await (
-      await storeDb(storeId)
-    ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
-  }
   try {
     await EmailService.sendLifecycleEmail(
       {
@@ -280,13 +281,12 @@ export async function processLifecycleEmail(
           payment: `${admin}/payment-settings`,
           storefront,
           billing: `${admin}/billing`,
+          dashboard: admin,
         },
         unsubscribeUrl: lifecycleUnsubscribeUrl(storeId),
         recoveredCarts,
         closed,
-        daysLeft: sub?.trialEndsAt
-          ? Math.max(0, Math.ceil((sub.trialEndsAt.getTime() - now.getTime()) / 86_400_000))
-          : undefined,
+        daysLeft: sub?.trialEndsAt ? cairoDaysUntil(sub.trialEndsAt, now) : undefined,
         trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
         referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
         orderUrl:
@@ -368,11 +368,12 @@ export async function sendLifecycleTestEmail(
           payment: `${admin}/payment-settings`,
           storefront: store.domain ? `https://${store.domain}` : storeOrigin(store.slug),
           billing: `${admin}/billing`,
+          dashboard: admin,
         },
         unsubscribeUrl: lifecycleUnsubscribeUrl(storeId),
         recoveredCarts: kind === 'trial_recap' ? 0 : undefined,
         daysLeft: trialEndsAt
-          ? Math.max(0, Math.ceil((trialEndsAt.getTime() - now.getTime()) / 86_400_000))
+          ? cairoDaysUntil(trialEndsAt, now)
           : kind === 'trial_recap'
             ? 4
             : undefined,

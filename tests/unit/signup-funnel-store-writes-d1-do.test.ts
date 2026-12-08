@@ -19,7 +19,7 @@
  * The "ebda_app strict RLS" case of the original has no production equivalent (the Worker has no Postgres role or RLS) and is
  * deleted: the same flows are exercised end to end without a bypass everywhere in this file.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 
@@ -42,7 +42,8 @@ vi.mock('@ebda/database', async importOriginal => {
     withStore: (id: string, fn: (tx: unknown) => unknown) =>
       h.withStoreRepo(id, () => fn(real.prisma)),
     withUser: (_u: string, fn: (tx: unknown) => unknown) => fn(real.prisma),
-    runInTenantContext: (_i: unknown, fn: () => unknown) => fn(),
+    runInTenantContext: (id: string | undefined, fn: () => unknown) =>
+      id ? h.withStoreRepo(id, fn) : fn(),
     runInStoreScope: (id: string, fn: () => unknown) => h.withStoreRepo(id, fn),
     currentStoreId: () => h.currentStoreId(),
   };
@@ -121,6 +122,11 @@ import { assertStoreMayGoLive } from '../../apps/api/src/services/billing/go-liv
 import { addDays } from '../../apps/api/src/services/billing/period';
 import { OnboardingService } from '../../apps/api/src/services/onboarding.service';
 import { inngest } from '../../apps/api/src/lib/inngest/client';
+import { billingRenewalDaily } from '../../apps/api/src/lib/inngest/functions/billing-renewal';
+import { lifecycleEmails } from '../../apps/api/src/lib/inngest/functions/lifecycle-emails';
+import { lifecycleTemplate } from '../../apps/api/src/services/email-templates/lifecycle';
+import { subscriptionBillingTemplate } from '../../apps/api/src/services/email-templates/subscription-billing';
+import { optOut } from '../../apps/api/src/services/lifecycle-emails.service';
 import { planService } from '../../apps/api/src/services/plan.service';
 import { ProvisioningService } from '../../apps/api/src/services/provisioning.service';
 import { ShippingService } from '../../apps/api/src/services/shipping.service';
@@ -318,7 +324,7 @@ describe('signup funnel: store writes (platform D1 + one StoreDO per store)', ()
         storeId,
         expect.objectContaining({
           kind: 'payment_due',
-          trial: true,
+          trial: { method: 'instapay', trialEndsAt: due },
           method: 'instapay',
           instapayHandle: 'ebda@instapay',
           paymentReference: chosen.paymentReference,
@@ -923,4 +929,157 @@ describe('InstaPay-only default (BILLING_TRIAL_CARD_MODE unset)', () => {
       process.env.BILLING_TRIAL_CARD_MODE = prev;
     }
   });
+});
+
+/**
+ * Every timed mail to an owner, day by day, from the two real job bodies (setup series, daily billing run at 04:00 UTC) with a clock
+ * that moves by the hour. The series runs as a Workflow does: again from the start on each wake, finished steps remembered.
+ */
+describe('the mails to the owner, day by day', () => {
+  const START = Date.parse('2027-03-01T10:00:00.000Z');
+  type Job = { handler: (ctx: unknown) => Promise<unknown> };
+  const ASLEEP = new Error('asleep');
+  const sent: Array<{ storeId: string; day: number; kind: string; subject: string }> = [];
+  const note = (storeId: string, kind: string, subject: string) =>
+    sent.push({
+      storeId,
+      day: Math.round((dayOf(Date.now()) - dayOf(START)) / DAY),
+      kind,
+      subject,
+    });
+  const dayOf = (at: number) => Math.floor(at / DAY) * DAY;
+  const byDay = (storeId: string) =>
+    sent.filter(m => m.storeId === storeId).map(m => `${m.day} ${m.kind}`);
+
+  beforeEach(() => {
+    sent.length = 0;
+    vi.useFakeTimers({ toFake: ['Date'], now: START });
+    vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] });
+    vi.spyOn(EmailService, 'sendLifecycleEmail').mockImplementation(async (d, lang) => {
+      const storeId = d.links.dashboard.split('/').pop()!;
+      note(storeId, d.kind, lifecycleTemplate.subject(d, lang ?? 'ar'));
+    });
+    emailSpy.mockImplementation((async (
+      storeId: string,
+      d: Parameters<typeof EmailService.sendSubscriptionBillingNotice>[1]
+    ) => {
+      const way = d.trial ? ` (trial, ${d.trial.method})` : '';
+      note(storeId, `${d.kind}${way}`, subscriptionBillingTemplate.subject.en(d));
+    }) as never);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  // the rig finds a store's own database only inside that store's scope
+  const plainStep = {
+    run: async (id: string, fn: () => Promise<unknown>) => {
+      const row = raw
+        .prepare('SELECT store_id FROM store_subscriptions WHERE id = ?')
+        .get(id.replace('trial-mail-', '')) as { store_id: string } | undefined;
+      return row ? inStore(row.store_id, fn) : fn();
+    },
+  };
+  const dailyRun = () =>
+    (billingRenewalDaily as unknown as Job).handler({ event: {}, step: plainStep });
+  function series(storeId: string) {
+    const done = new Map<string, unknown>();
+    const event = { data: { storeId, liveAt: new Date().toISOString() } };
+    const step = {
+      run: async (id: string, fn: () => unknown) => {
+        if (!done.has(id)) done.set(id, await fn());
+        return done.get(id);
+      },
+      sleepUntil: async (_id: string, at: Date) => {
+        if (at.getTime() > Date.now()) throw ASLEEP;
+      },
+    };
+    return () =>
+      (lifecycleEmails as unknown as Job).handler({ event, step }).catch((err: unknown) => {
+        if (err !== ASLEEP) throw err;
+      });
+  }
+  async function live(days: number, wakes: Array<() => Promise<unknown>>) {
+    for (let at = START; at <= START + days * DAY; at += DAY / 24) {
+      vi.setSystemTime(at);
+      if (new Date(at).getUTCHours() === 4) await dailyRun();
+      for (const wake of wakes) await wake();
+    }
+  }
+  const SETUP = ['1 add_products', '3 payment_shipping', '5 test_order', '7 share_link'];
+  const REMINDERS = (way: string) => [8, 12, 14].map(d => `${d} payment_due (trial, ${way})`);
+
+  it('a normal shop, a shop we made, one without a way to pay and one that unsubscribed', async () => {
+    const normal = await trialStore('daynormal');
+    await chooseInstapay(normal.storeId);
+    await goLive(normal.storeId);
+    const unsubscribed = await trialStore('dayoptout');
+    await chooseInstapay(unsubscribed.storeId);
+    await goLive(unsubscribed.storeId);
+    await optOut(unsubscribed.storeId);
+    const noWay = await trialStore('daynoway'); // never opened, nothing chosen
+    const made = await childStore('daymade', mkOwner('daymade'));
+    await inStore(made, async () => {
+      await ShippingService.setOneDeliveryPrice(made, 0);
+      await StoreService.setStatus(made, 'active');
+    });
+    await live(15, [normal.storeId, unsubscribed.storeId, made].map(series));
+
+    const [d7, d3, d1] = REMINDERS('instapay');
+    expect(byDay(normal.storeId)).toEqual([
+      ...SETUP,
+      d7,
+      '11 trial_recap',
+      d3,
+      d1,
+      '15 grace_started',
+    ]);
+    expect(byDay(made)).toEqual(SETUP);
+    expect(byDay(unsubscribed.storeId)).toEqual([d7, d3, d1, '15 grace_started']);
+    const [n7, n3, n1] = REMINDERS('none');
+    expect(byDay(noWay.storeId)).toEqual([n7, '11 trial_recap', n3, n1, '15 downgraded']);
+    // the trial ends on day 14: the words count in days of the calendar
+    const subjects = sent.filter(m => m.storeId === normal.storeId).map(m => m.subject);
+    expect(subjects.slice(4, 8)).toEqual([
+      expect.stringContaining('your trial ends in 6 days'),
+      'فاضل 3 أيام على نهاية التجربة',
+      expect.stringContaining('your trial ends in 2 days'),
+      expect.stringContaining('your trial ends today'),
+    ]);
+  }, 120_000);
+
+  it('the first day after the deploy: shops that exist already get only what is still ahead', async () => {
+    const shop = async (tag: string, endsInDays: number, remindersSent: string[] = []) => {
+      const { storeId } = await trialStore(tag);
+      await chooseInstapay(storeId);
+      await goLive(storeId);
+      const trialEndsAt = new Date(START + endsInDays * DAY);
+      const s = await prisma.storeSubscription.update({
+        where: { storeId },
+        data: { trialEndsAt, currentPeriodEnd: trialEndsAt },
+      });
+      for (const kind of remindersSent)
+        await prisma.billingReminder.create({
+          data: { storeId, subscriptionId: s.id, dueAt: trialEndsAt, kind },
+        });
+      // what the old job left behind
+      await prisma.storeLifecycleEmail.create({
+        data: { storeId, kind: 'add_products', status: 'skipped', reason: 'store_not_active' },
+      });
+      return storeId;
+    };
+    const early = await shop('depearly', 10);
+    const fourLeft = await shop('depfour', 4.25, ['d7']);
+    const twoLeft = await shop('deptwo', 2.5, ['d7', 'd3']);
+    const made = mkStore(mkOwner('depmade').ownerId, 'depmade', 'active');
+    await prisma.storeSubscription.create({
+      data: { storeId: made, planCode: 'free', status: 'active' },
+    });
+    await live(1, []); // they opened before: no opening is announced, so no series starts
+    expect(byDay(early)).toEqual([]);
+    expect(byDay(fourLeft)).toEqual(['1 trial_recap']);
+    expect(byDay(twoLeft)).toEqual([]);
+    expect(byDay(made)).toEqual([]);
+  }, 60_000);
 });
