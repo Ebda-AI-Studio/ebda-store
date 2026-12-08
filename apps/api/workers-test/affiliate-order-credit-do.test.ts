@@ -195,9 +195,15 @@ describe.skipIf(e.E2E_DB === '1')(
     }
 
     /** The shopper pressed Accept and arrived through the link: the storefront's click report (GET .../affiliates/track). */
-    async function click(shop: Shop, ref = shop.code) {
+    async function click(
+      shop: Shop,
+      ref = shop.code,
+      // by default the visitor of the next `place`
+      session = `sess-aff-${nSession + 1}`
+    ) {
       const r = await api(
-        `/public/${shop.storeId}/affiliates/track?ref=${encodeURIComponent(ref)}`
+        `/public/${shop.storeId}/affiliates/track?ref=${encodeURIComponent(ref)}`,
+        { headers: { 'x-session-id': session } }
       );
       return r.status;
     }
@@ -416,8 +422,8 @@ describe.skipIf(e.E2E_DB === '1')(
 
     it('a duplicate submit (same Idempotency-Key) and a concurrent pair link one referral to one order', async () => {
       await clearClicked(A);
-      expect(await click(A)).toBe(200);
       const sess = `sess-aff-dup-${++nSession}`;
+      expect(await click(A, A.code, sess)).toBe(200);
       const key = crypto.randomUUID();
       const first = await place(A, { affiliateRef: A.code, idempotencyKey: key, session: sess });
       expect(first.status, first.text).toBeLessThan(300);
@@ -428,7 +434,7 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(linked).toHaveLength(1);
       expect(linked[0]!.status).toBe('converted');
 
-      // two different shoppers racing on one clicked referral: exactly one order gets it
+      // two different shoppers at once, one of them clicked: exactly one order gets the referral
       await clearClicked(A);
       expect(await click(A)).toBe(200);
       const pair = await Promise.all([

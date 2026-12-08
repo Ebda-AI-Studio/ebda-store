@@ -27,6 +27,7 @@ const h = vi.hoisted(() => {
     findManyArgs: [] as unknown[],
   };
   const tx = {
+    manualPaymentClaim: { findMany: async () => [] }, // no receipt sent (RECEIPT-KEEPS-SHOP-OPEN-1 has its own test)
     storeSubscription: {
       findUnique: async () => (st.row ? { ...st.row } : null),
       updateMany: async ({

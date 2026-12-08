@@ -540,6 +540,7 @@ export const storeSubscriptions = sqliteTable('store_subscriptions', {
   currentPeriodEnd: integer('current_period_end', { mode: 'timestamp_ms' }),
   trialEndsAt: integer('trial_ends_at', { mode: 'timestamp_ms' }),
   cancelAtPeriodEnd: integer('cancel_at_period_end', { mode: 'boolean' }).notNull().default(false),
+  cancelRequestedAt: integer('cancel_requested_at', { mode: 'timestamp_ms' }),
   provider: text('provider'),
   providerCustomerId: text('provider_customer_id'),
   providerSubscriptionId: text('provider_subscription_id'),
