@@ -2285,6 +2285,20 @@ router.get('/stores', async (req: Request, res: Response, next: NextFunction) =>
 });
 
 /**
+ * The features a shopper may be told about. The plan can include loyalty while the merchant's own switch is off (the default): an
+ * order then earns nothing, so the shop must not promise points. An unreadable switch counts as off.
+ */
+async function shopperFeatureKeys(storeId: string): Promise<string[]> {
+  const keys = await featureService.getEnabledFeatureKeys(storeId);
+  if (!keys.includes('loyalty')) return keys;
+  const on = await LoyaltyService.getSettings(storeId).then(
+    s => s.loyaltyEnabled,
+    () => false
+  );
+  return on ? keys : keys.filter(k => k !== 'loyalty');
+}
+
+/**
  * The store's active FAQs + how-tos for the public store payloads below.
  *
  * `store_faqs` / `store_howtos` carry STRICT RLS policies — `store_id =
@@ -2306,20 +2320,6 @@ router.get('/stores', async (req: Request, res: Response, next: NextFunction) =>
  * (pinned byte-for-byte by tests/integration/store-resolve-parity.test.ts). Runs inside the store
  * scope (`readInStoreContext`), so RLS still filters every table.
  */
-/**
- * The features a shopper may be told about. The plan can include loyalty while the merchant's own switch is off (the default): an
- * order then earns nothing, so the shop must not promise points. An unreadable switch counts as off.
- */
-async function shopperFeatureKeys(storeId: string): Promise<string[]> {
-  const keys = await featureService.getEnabledFeatureKeys(storeId);
-  if (!keys.includes('loyalty')) return keys;
-  const on = await LoyaltyService.getSettings(storeId).then(
-    s => s.loyaltyEnabled,
-    () => false
-  );
-  return on ? keys : keys.filter(k => k !== 'loyalty');
-}
-
 async function fetchStoreExtras(storeId: string) {
   // A store on its Durable Object reads the same three sets from its own tables, in one DO round trip batch (NEON-ZERO-1 N-5).
   const repo = await storeRepo(storeId);

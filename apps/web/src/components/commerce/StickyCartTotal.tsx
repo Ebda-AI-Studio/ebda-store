@@ -97,7 +97,8 @@ export function StickyCartTotal(p: {
         ) : (
           <Link
             href={p.href}
-            className={`inline-flex h-11 items-center justify-center rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground ${showTotal ? '' : 'flex-1'}`}
+            // nowrap + no transition: the button changes width with the price beside it, and a slow change broke its text in two lines
+            className={`inline-flex h-11 items-center justify-center whitespace-nowrap rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground !transition-none ${showTotal ? '' : 'flex-1'}`}
           >
             {p.label}
           </Link>
