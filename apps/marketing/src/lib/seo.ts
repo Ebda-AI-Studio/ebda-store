@@ -451,7 +451,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
         operatingSystem: 'Web',
         description: p.meta.desc,
         brand: { '@id': brand },
-        featureList: p.features.map(f => f.t),
+        featureList: p.ask.map(f => f.a),
         url: WHATSAPP_APP_URL,
         installUrl: WHATSAPP_APP_URL,
         publisher: { '@id': org },

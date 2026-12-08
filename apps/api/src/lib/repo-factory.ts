@@ -886,6 +886,8 @@ export interface MoneyClient {
   journalRepairSales(a: { paidAfterMs: number; paidBeforeMs: number; take?: number }): Promise<{
     repaired: Array<{ orderId: string; orderNumber: string; entries: number }>;
     failed: Array<{ orderId: string; orderNumber: string; error: string }>;
+    /** the sale posted but the parked courier receipt could not be applied (stays on 2170) */
+    applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
   }>;
   /** Paid orders with no sale entry, older than the repair window (JOURNAL-RECONCILE-1); keyed per UTC day. */
   journalStaleCount(
@@ -899,6 +901,8 @@ export interface MoneyClient {
     refundMissing?: { returns: number; sample: string[] };
     /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
     refundLoyaltyMissing?: { orders: number; sample: string[] };
+    /** counters that threw (the others still answered); a failed counter is not "0 found" */
+    counterErrors?: string[];
     countedAt: number;
   }>;
   journalRefund(
@@ -911,7 +915,12 @@ export interface MoneyClient {
   goldRepriceProduct(a: { productId: string }, key?: string): Promise<{ repriced: number }>;
   /** The credit note / refund receipt of a refund event, keyed per refund (Ruling CF-R2-1); `document` is null when nothing is left to credit. */
   fiscalRefund(
-    a: { orderId: string; refundRef: string; amount: number | 'remaining'; reason?: string | null },
+    a: {
+      orderId: string;
+      refundRef: string;
+      amount: number | 'remaining' | 'refunded';
+      reason?: string | null;
+    },
     key?: string
   ): Promise<{
     document: { number: string; docType: string } | null;
@@ -936,6 +945,7 @@ export interface MoneyClient {
     role: string;
     email: string | null;
     phone: string | null;
+    emailVerified?: boolean;
     smsPhoneKey: string | null;
     provenBuyerKey: string | null;
     actorId: string;
@@ -1248,6 +1258,22 @@ export interface MoneyClient {
   orderAnonymize(a: { cutoffMs: number; limit: number }): Promise<{ anonymized: number }>;
   /** Posted debit / credit totals of the store (accounting daily close). */
   trialBalance(): Promise<{ debit: number; credit: number }>;
+  /** Nightly over-charge reconcile: new or changed overshoots come back in `changed` (the job pages P1 for those only). */
+  refundOverchargeSweep(): Promise<{
+    scanned: number;
+    found: number;
+    unchanged: number;
+    changed: Array<{
+      orderId: string;
+      orderNumber: string;
+      level: 'payment' | 'order';
+      overMinor: number;
+      chargedMinor: number;
+      refundedMinor: number;
+    }>;
+    errors: string[];
+    capped: boolean;
+  }>;
   /** Revenue-side GL credits posted since `sinceMs` (accounting period reconciliation). */
   periodGlCredits(a: { sinceMs: number }): Promise<{ total: number }>;
   /** Per-account totals of the counted journal entries in an optional posted-at window (reports, profit-anomaly scan). */
@@ -1847,6 +1873,7 @@ export function makeMoneyClient(
     codReceiptPending: a => call('codReceiptPending', a),
     codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
+    refundOverchargeSweep: () => call('refundOverchargeSweep', {}),
     orderStamp: a => call('orderStamp', a),
     orderAnonymize: a => call('orderAnonymize', a),
     lastPaidSales: a => call('lastPaidSales', a),

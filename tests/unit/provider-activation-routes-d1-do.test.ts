@@ -327,8 +327,17 @@ describe('provider activation on request (platform D1 requests + per-store DO co
   it('requests are refused for a verified provider, a manual one and an unknown one', async () => {
     const s = mkStore('refuse');
     await saveKashier(s);
-    // production catalog: kashier is verified -> nothing to activate
-    const verified = await call('post', s, requestUrl(s, 'kashier'));
+    // the catalog entry is flipped to verified for this call only (kashier is unverified in the
+    // real catalog): a verified provider has nothing to activate
+    const entry = getProviderEntry('kashier')! as { verified: boolean };
+    const was = entry.verified;
+    entry.verified = true;
+    let verified;
+    try {
+      verified = await call('post', s, requestUrl(s, 'kashier'));
+    } finally {
+      entry.verified = was;
+    }
     expect(verified.status).toBe(409);
     expect(verified.body.error.code).toBe('ALREADY_AVAILABLE');
     expect((await call('post', s, requestUrl(s, 'cod'))).status).toBe(422);

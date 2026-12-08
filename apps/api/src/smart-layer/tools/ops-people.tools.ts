@@ -317,7 +317,7 @@ const goldRates = change<GoldArgs>({
         f.obj(
           {
             karat: f.int('24, 21 or 18.', { min: 18, max: 24 }),
-            ratePerGramEgp: f.num('Price of one gram in EGP.', { max: 10_000_000 }),
+            ratePerGramEgp: f.pounds('Price of one gram in EGP.', { max: 10_000_000 }),
           },
           ['karat', 'ratePerGramEgp']
         ),
@@ -341,6 +341,8 @@ const goldRates = change<GoldArgs>({
   },
   describe: (_ctx, a, st) => {
     const s = st as GoldState;
+    if (new Set(a.rates.map(r => r.karat)).size !== a.rates.length)
+      throw new Error('Each karat may appear only once.');
     const rows = a.rates.map(r => {
       const before = s.rates.find(x => x.karat === r.karat)?.ratePerGram ?? null;
       const afterMinor = toPiasters(r.ratePerGramEgp);
@@ -372,6 +374,7 @@ const goldRates = change<GoldArgs>({
         ),
       ],
       affectedCount: rows.length,
+      items: { shown: rows.length, written: a.rates.length },
       changesPrice: true,
       restore: {
         rates: rows

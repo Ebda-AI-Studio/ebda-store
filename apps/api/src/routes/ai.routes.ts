@@ -23,6 +23,8 @@ import {
 import { proposeBuilderPatch } from '../services/builder-ai-patch.service';
 import { BUILDER_PAGE_KEYS } from '../services/page-builder.service';
 import { AppError } from '../middleware/error-handler';
+import logger from '../lib/logger';
+import { safeProviderCause } from '../lib/ai/gemini-errors';
 import { inngest } from '../lib/inngest/client';
 import { generateProductFaqs } from '../lib/ai/product-faq-generator';
 import { generateProductMetaAeo } from '../lib/ai/product-meta-aeo-generator';
@@ -466,7 +468,12 @@ router.post(
         // through unchanged. Only a genuine JSON-parse/shape failure (thrown
         // as a plain Error) becomes AI_PARSE_ERROR.
         if (err instanceof AppError) throw err;
-        throw new AppError(502, 'AI_PARSE_ERROR', 'AI returned unexpected format');
+        // EBDA-API-28: keep the reason (the error's class name only, never the model's text) for the logs and Sentry
+        const cause = safeProviderCause(err);
+        logger.warn({ errName: cause.name }, '[ai] product-meta-aeo: result could not be used');
+        throw new AppError(502, 'AI_PARSE_ERROR', 'AI returned unexpected format', undefined, {
+          cause,
+        });
       }
 
       // AI usage is recorded inside generateProductMetaAeo() itself (feature

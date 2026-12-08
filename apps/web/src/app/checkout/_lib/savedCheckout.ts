@@ -69,3 +69,16 @@ export function clearCheckoutInfo(storeId: string): void {
     // Non-fatal.
   }
 }
+
+/**
+ * The shopper signed out or deleted the account: drop the saved copy AND this tab's unfinished checkout form (CheckoutClient),
+ * so the next person on this device does not see them. An expired session is not a sign-out, and a guest never gets here.
+ */
+export function forgetCheckoutOnSignOut(storeId: string): void {
+  clearCheckoutInfo(storeId);
+  try {
+    window.sessionStorage.removeItem(`force-checkout-form-${storeId}`);
+  } catch {
+    // Non-fatal.
+  }
+}

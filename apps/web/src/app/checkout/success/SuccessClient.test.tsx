@@ -44,10 +44,11 @@ vi.mock('../../../components/commerce/ReceiptPrinter', () => ({
   ),
 }));
 const getOrder = vi.fn();
+const verifyOrderPayment = vi.fn();
 vi.mock('@/lib/api', () => ({
   api: {
     getOrder: (...a: unknown[]) => getOrder(...a),
-    verifyOrderPayment: vi.fn(),
+    verifyOrderPayment: (...a: unknown[]) => verifyOrderPayment(...a),
   },
 }));
 
@@ -67,8 +68,34 @@ const order = {
 beforeEach(() => {
   params = new URLSearchParams('orderId=o1&cod=1');
   getOrder.mockReset();
+  verifyOrderPayment.mockReset();
 });
 afterEach(cleanup);
+
+describe('the page says "payment confirmed" only after the provider said paid (PAID-MAIL-1)', () => {
+  const CONFIRMED = 'دفعتك اتأكدت وطلبك هيتشحن قريب.';
+
+  it('while the payment is being checked it says so, and confirms only once it is paid', async () => {
+    params = new URLSearchParams('orderId=o1');
+    getOrder.mockResolvedValue({ success: true, data: { order } });
+    let answer: (v: unknown) => void = () => {};
+    verifyOrderPayment.mockReturnValue(new Promise(r => (answer = r)));
+    render(<SuccessClient />);
+    expect(screen.queryByText(CONFIRMED)).toBeNull();
+    expect(screen.getByText('بنراجع دفعتك دلوقتي.')).toBeTruthy();
+    answer({ success: true, data: { paymentStatus: 'paid' } });
+    await waitFor(() => expect(screen.getByText(CONFIRMED)).toBeTruthy());
+  });
+
+  it('opened without an order it claims nothing about the money', async () => {
+    params = new URLSearchParams('');
+    render(<SuccessClient />);
+    await waitFor(() =>
+      expect(screen.getByText('تقدر تتابع حالة طلبك ودفعتك من حسابك.')).toBeTruthy()
+    );
+    expect(screen.queryByText(CONFIRMED)).toBeNull();
+  });
+});
 
 describe('SuccessClient hero vs receipt', () => {
   it('receipt renders: no hero icon, no duplicated COD banner; title and sub-copy stay', async () => {

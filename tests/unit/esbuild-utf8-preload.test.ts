@@ -184,9 +184,21 @@ describe('assert-utf8-bundle (the post-build guard)', () => {
     const budget = readFileSync(path.join(ROOT, 'scripts/ci/worker-startup-budget.mjs'), 'utf8');
     expect(budget).toContain('utf8EscapeProblems');
     expect(budget).toContain('esbuild-utf8.cjs');
-    for (const wf of ['cf-web-deploy.yml', 'cf-admin-deploy.yml', 'ci.yml'])
+    for (const wf of ['cf-web-deploy.yml', 'cf-admin-deploy.yml', 'cf-api-deploy.yml', 'ci.yml'])
       expect(readFileSync(path.join(ROOT, '.github/workflows', wf), 'utf8'), wf).toContain(
         'scripts/ci/esbuild-utf8.cjs'
       );
+  });
+  it('the API Worker is built with the preload everywhere it is built: CI dry-run, budget, boot smoke, deploy', () => {
+    const read = (p: string) => readFileSync(path.join(ROOT, p), 'utf8');
+    // one build setting: what CI measures and boots is what the deploy ships
+    expect(read('.github/workflows/ci.yml')).toMatch(
+      /matrix\.app }}" = api \]; then export NODE_OPTIONS=.*esbuild-utf8\.cjs/
+    );
+    expect(read('.github/workflows/cf-api-deploy.yml')).toMatch(
+      /NODE_OPTIONS=.*esbuild-utf8\.cjs"[^\n]*\n\s+npx wrangler deploy/
+    );
+    expect(read('scripts/ci/workerd-smoke.mjs')).toContain('scripts/ci/esbuild-utf8.cjs');
+    expect(read('scripts/ci/worker-startup-budget.mjs')).toContain("APP_NAME !== 'api'");
   });
 });

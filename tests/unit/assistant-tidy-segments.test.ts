@@ -38,3 +38,22 @@ describe('a removed figure is named, never silently deleted', () => {
       );
     });
 });
+
+describe('the fixed strict sentence is never changed or dropped by our own clean-up steps', () => {
+  it.each(['ar', 'en'] as const)(
+    '%s: after any text, alone, and next to the plans pointer',
+    async lang => {
+      const { MSG } = await import('@ebda/shared/smart-layer');
+      const { tidyDanglingLeadIn } = await import('@api/smart-layer/tidy-segments');
+      const note = MSG.strictNote[lang];
+      for (const text of [note, `تمام. شوف التفاصيل:\n\n${note}`, `Done: here.\n\n${note}`]) {
+        for (const q of ['change the price of the ring to 650', 'ghayar se3r el khatem']) {
+          const kept = tidyDanglingLeadIn(dropStrayPointer(seg(text), q)) as Array<{
+            text: string;
+          }>;
+          expect(kept.map(s => s.text).join('')).toContain(note);
+        }
+      }
+    }
+  );
+});

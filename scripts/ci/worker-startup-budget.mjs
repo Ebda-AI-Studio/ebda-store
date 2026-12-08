@@ -266,11 +266,11 @@ async function profileOnce(outdir, compat) {
 }
 
 /**
- * The env wrangler runs under: the storefront/admin deploys load scripts/ci/esbuild-utf8.cjs so the bundle carries UTF-8 text
- * instead of \uXXXX escapes (see that file); the measurement must build the bundle the way the deploy does.
+ * The env wrangler runs under: the storefront, admin and API deploys load scripts/ci/esbuild-utf8.cjs so the bundle carries
+ * UTF-8 text instead of \uXXXX escapes (see that file); the measurement must build the bundle the way the deploy does.
  */
 function wranglerEnv() {
-  if (APP_NAME !== 'web' && APP_NAME !== 'admin') return process.env;
+  if (APP_NAME !== 'web' && APP_NAME !== 'admin' && APP_NAME !== 'api') return process.env;
   const preload = `--require ${path.join(ROOT, 'scripts/ci/esbuild-utf8.cjs')}`;
   return {
     ...process.env,
@@ -379,8 +379,8 @@ async function main() {
       JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8')),
       BUNDLE_NAME
     );
-    // web + admin must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~550 KB bigger escaped bundle.
-    if (APP_NAME === 'web' || APP_NAME === 'admin') {
+    // web, admin and api must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~300-550 KB bigger escaped bundle.
+    {
       const esc = utf8EscapeProblems(readFileSync(bundle, 'utf8'), BUNDLE_NAME);
       if (esc.length > 0) throw new Error(esc.join('\n'));
     }

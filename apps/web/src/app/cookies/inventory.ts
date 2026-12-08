@@ -97,11 +97,11 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     kind: 'local',
     consent: 'optin',
     en: {
-      what: 'Only if you tick "save my info" at checkout (it is off by default): a copy of the details you typed (name, phone, email, address, notes) so the next order is quicker. It is written when you place the order with the box ticked; placing an order with the box unticked removes the copy. It stays on this device and is not sent anywhere by itself.',
+      what: 'Only if you tick "save my info" at checkout (it is off by default): a copy of the details you typed (name, phone, email, address, notes) so the next order is quicker. It is written when you place the order with the box ticked; placing an order with the box unticked, signing out or deleting your account removes the copy. It stays on this device and is not sent anywhere by itself.',
       life: CLEARED.en,
     },
     ar: {
-      what: 'فقط إذا فعّلت «احفظ بياناتي» عند الدفع (وهو غير مفعّل افتراضيًا): نسخة من البيانات التي كتبتها (الاسم والهاتف والبريد والعنوان والملاحظات) ليكون طلبك القادم أسرع. وتُكتب عند إتمام الطلب والخانة مفعّلة، وإتمام طلب والخانة غير مفعّلة يزيل النسخة. تبقى على هذا الجهاز ولا تُرسل إلى أي جهة من تلقاء نفسها.',
+      what: 'فقط إذا فعّلت «احفظ بياناتي» عند الدفع (وهو غير مفعّل افتراضيًا): نسخة من البيانات التي كتبتها (الاسم والهاتف والبريد والعنوان والملاحظات) ليكون طلبك القادم أسرع. وتُكتب عند إتمام الطلب والخانة مفعّلة، وتُزال النسخة عند إتمام طلب والخانة غير مفعّلة، أو عند تسجيل الخروج، أو عند حذف حسابك. تبقى على هذا الجهاز ولا تُرسل إلى أي جهة من تلقاء نفسها.',
       life: CLEARED.ar,
     },
   },

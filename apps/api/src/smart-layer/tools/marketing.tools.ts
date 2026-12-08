@@ -10,9 +10,10 @@ import { storeDb } from '../../lib/repo-factory';
 import { CouponService } from '../../services/coupon.service';
 import { recommendationService } from '../../services/recommendation.service';
 import { abandonedCartService } from '../../services/abandoned-cart.service';
-import { change, diffRows, f, pair, pick, row, shape, type Described } from './kit';
+import { change, diffRows, f, pair, pick, row, shape, type Described, forField } from './kit';
+import { poundsToPiasters } from '../money';
 
-const toMinor = (x: number): number => Math.round(x * 100);
+const toMinor = poundsToPiasters;
 const fromMinor = (x: number | null | undefined): number | null =>
   x === null || x === undefined ? null : x / 100;
 const iso = (d: Date | string | null | undefined): string | null =>
@@ -138,12 +139,12 @@ const couponFields = {
   value: f.num(
     'Discount value: a whole percent (1-100) for percentage, or an amount in EGP for fixed'
   ),
-  minOrderEgp: f.nullable(f.num('Minimum order total in EGP; null removes the minimum')),
-  maxDiscountEgp: f.nullable(f.num('Maximum discount in EGP; null removes the cap')),
+  minOrderEgp: f.nullable(f.pounds('Minimum order total in EGP; null removes the minimum')),
+  maxDiscountEgp: f.nullable(f.pounds('Maximum discount in EGP; null removes the cap')),
   usageLimit: f.nullable(f.int('Total uses allowed; null = unlimited', { min: 1 })),
   usageLimitPerUser: f.nullable(f.int('Uses allowed per customer; null = unlimited', { min: 1 })),
-  startsAt: f.nullable(f.str('Start date-time, ISO 8601; null = starts now', { max: 40 })),
-  expiresAt: f.nullable(f.str('Expiry date-time, ISO 8601; null = never expires', { max: 40 })),
+  startsAt: f.nullable(f.when('Start; null = starts now')),
+  expiresAt: f.nullable(f.when('End; null = never expires')),
 };
 
 type CouponCreateArgs = CouponInput & {
@@ -175,7 +176,9 @@ const couponCreate = change<CouponCreateArgs>({
         `هعمل كوبون ${after.code} بخصم ${a.value}${a.type === 'percentage' ? '%' : ' جنيه'} وهيبقى شغّال علطول.`,
         `I will create coupon ${after.code}: ${a.value}${a.type === 'percentage' ? '%' : ' EGP'} off, active right away.`
       ),
-      rows: shown.map(k => row(COUPON_LABELS[k]![0], COUPON_LABELS[k]![1], null, after[k])),
+      rows: shown.map(k =>
+        forField(k, row(COUPON_LABELS[k]![0], COUPON_LABELS[k]![1], null, after[k]))
+      ),
       affectedCount: 1,
       changesPrice: true,
       restore: null,
@@ -230,7 +233,7 @@ const couponToggle = change<CouponToggleArgs>({
           ? `I will switch coupon ${s.code} ${a.active ? 'on' : 'off'}.`
           : `Coupon ${s.code} is already ${a.active ? 'on' : 'off'}; nothing changes.`
       ),
-      rows: [row('شغّال', 'Active', s.isActive, a.active)],
+      rows: [row('شغّال', 'Active', s.isActive, a.active)], // which coupon it is: a row of kit.ts completeCard
       affectedCount: changes ? 1 : 0,
       restore: { active: s.isActive },
       // Activation decides whether shoppers can use the code (or free shipping) at checkout: always a checkout change; the discount changes unless it is free shipping.
@@ -344,8 +347,8 @@ const bundleCreate = change<BundleCreateArgs>({
       pricingValue: f.num('EGP for fixed_price and fixed; a percent (0-100) for percentage'),
       items: f.list(f.obj(bundleItemShape, ['productId', 'quantity']), { min: 1, max: 50 }),
       isActive: f.bool('Default true'),
-      startsAt: f.nullable(f.str('ISO 8601 start; null = now', { max: 40 })),
-      expiresAt: f.nullable(f.str('ISO 8601 end; null = never', { max: 40 })),
+      startsAt: f.nullable(f.when('Start; null = now')),
+      expiresAt: f.nullable(f.when('End; null = never ends')),
     },
     ['name', 'slug', 'pricingType', 'pricingValue', 'items']
   ),
@@ -625,7 +628,7 @@ const abandonedCartSettings = change<CartCouponArgs>({
   schema: shape<CartCouponArgs>({
     autoCouponEnabled: f.bool('Automatic recovery coupon (a discount)'),
     couponDiscountPercent: f.num('0-100', { max: 100 }),
-    couponMaxDiscountEgp: f.nullable(f.num('EGP cap; null = no cap')),
+    couponMaxDiscountEgp: f.nullable(f.pounds('EGP cap; null = no cap')),
     couponExpiryHours: f.int('hours', { min: 1 }),
   }),
   undo: 'reversible',

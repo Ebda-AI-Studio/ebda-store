@@ -87,7 +87,11 @@ export async function quoteAddon(
   const item = itemOf(sku);
   await assertPayableStore(storeId);
   if (opts.card && resolveTrialCardMode() !== 'card_on_file') {
-    throw new AppError(409, 'CARD_PAYMENTS_DISABLED', 'Card payments are not available yet');
+    throw new AppError(
+      409,
+      'CARD_BILLING_DISABLED',
+      'Card payments are not available on Ebda Store right now. Pay by InstaPay instead.'
+    );
   }
   // An InstaPay payment for this add-on is already waiting for a super admin: never sell it a second way meanwhile.
   const waiting = await withStore(storeId, tx =>

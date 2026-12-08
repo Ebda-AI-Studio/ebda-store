@@ -455,7 +455,10 @@ describe('Franco questions are answered in Egyptian Arabic (live 2026-12-07: bot
     })) as { choices: Array<{ message: { content: string } }> };
     const sys = (i: Sent) => (i.messages as Array<{ content: string }>)[0]!.content;
     expect(sys(sent[0]!)).toContain('Egyptian Arabic');
-    expect(sys(sent[1]!)).toContain('CRITICAL');
+    // The always-present store-scope rule also says "(CRITICAL)", so a bare 'CRITICAL' proves nothing: assert the retry-only language rule.
+    expect(sys(sent[0]!)).not.toContain('previous answer was in the wrong language');
+    expect(sys(sent[1]!)).toContain('REPLY LANGUAGE (CRITICAL)');
+    expect(sys(sent[1]!)).toContain('your previous answer was in the wrong language');
     expect(sent).toHaveLength(2);
     // the English text is never returned: a plain Arabic sentence (no guide id in this prompt) takes its place, never an empty reply
     expect(raw.choices[0]!.message.content).toContain('مقدرتش');
