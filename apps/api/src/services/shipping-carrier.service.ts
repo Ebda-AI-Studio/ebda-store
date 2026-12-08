@@ -1099,7 +1099,7 @@ class ShippingCarrierService {
     let foundParcel = false;
     if (shipment.status === CREATION_FAILED && carrierCode !== 'manual') {
       const history = Array.isArray(shipment.statusHistory)
-        ? (shipment.statusHistory as any[])
+        ? (shipment.statusHistory as Array<{ status?: string }>)
         : [];
       const n = history.filter(h => h?.status === 'cancelled').length;
       const reference = n > 0 ? `${shipment.orderId}-r${n}` : shipment.orderId;

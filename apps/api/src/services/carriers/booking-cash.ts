@@ -12,7 +12,7 @@ import { AWAITING_PAYMENT_CONFIRMATION } from '@ebda/shared';
  *   anything else (the row differs, no cash row on an unpaid order such as a phone order,
  *   InstaPay still waiting, a state we do not know)     -> refuse
  */
-export type CashOrder = {
+type CashOrder = {
   status: string;
   total: number;
   walletAmount?: number | null;
@@ -20,7 +20,7 @@ export type CashOrder = {
   payments?: Array<{ provider: string; status: string; amount: number; createdAt?: Date }>;
 };
 
-export type CashRefusal =
+type CashRefusal =
   | 'invalid'
   | 'awaiting_transfer'
   | 'transfer_waiting'

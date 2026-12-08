@@ -61,7 +61,7 @@ export interface CarrierPlaceChoice {
   areaId: string;
 }
 
-export interface CarrierPlace {
+interface CarrierPlace {
   id: string;
   name: string;
   nameAr?: string;
