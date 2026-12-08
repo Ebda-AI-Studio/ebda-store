@@ -6,7 +6,8 @@ import logger from '../../logger';
 import type { JobDef } from '../../jobs/types';
 import { inngest } from '../client';
 import { featureService } from '../../../services/feature.service';
-import { resolveOrderMailLanguage } from '../../order-mail-language';
+import { resolveShopperLocale } from '../../../services/notification-dispatcher.service';
+import { orderMailLanguage } from '../../order-contact';
 import { storefrontBase } from '../../storefront-auth-link';
 import { storeDb, storeMoney } from '../../repo-factory';
 import { customersById, runInStoreCtx, storeActiveForJob, withStoreDb } from '../../jobs/store-db';
@@ -151,7 +152,7 @@ export const reviewRequest: JobDef = inngest.createFunction(
 
     // ── Resolve language ───────────────────────────────────────────────────
     const language = await step.run('mail-language', () =>
-      resolveOrderMailLanguage(storeId, order)
+      resolveShopperLocale(storeId, orderMailLanguage(order, order.customer))
     );
 
     // ── Resolve store base URL ─────────────────────────────────────────────

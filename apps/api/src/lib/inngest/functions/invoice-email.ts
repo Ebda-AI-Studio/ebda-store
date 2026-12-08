@@ -61,7 +61,7 @@ export const invoiceEmail: JobDef = inngest.createFunction(
 
     // One language for the subject, the body and the frame around it.
     const language = await step.run('mail-language', () =>
-      resolveOrderMailLanguage(storeId, order)
+      runInStoreCtx(storeId, () => resolveOrderMailLanguage(storeId, order))
     );
 
     // InvoiceService.generateInvoiceEmail reads the order through the store's backend (its Durable Object, or Postgres).
