@@ -34,6 +34,38 @@ interface EventConfigTableProps {
 }
 
 /**
+ * A 20 px checkbox with a 44 x 44 touch area: the span around it is the hit box (a tap on it toggles the box) and its side margin gives the extra width back,
+ * so the 44 px height makes each row 44 px, which keeps neighbouring touch areas from overlapping.
+ */
+function TapBox({
+  checked,
+  onToggle,
+  label,
+}: {
+  checked: boolean;
+  onToggle: () => void;
+  label: string;
+}) {
+  return (
+    <span
+      data-tap-box
+      onClick={e => {
+        if (e.target === e.currentTarget) onToggle();
+      }}
+      className="-mx-3 inline-flex h-11 w-11 cursor-pointer items-center justify-center"
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={onToggle}
+        className="h-5 w-5 rounded-md border-input text-primary focus:ring-primary"
+        aria-label={label}
+      />
+    </span>
+  );
+}
+
+/**
  * Matrix of events x channels. A checkbox for each enabled channel controls
  * whether that event fires a notification on that channel. Event labels are
  * translated via notifications.events.<eventKey> when available, falling
@@ -68,12 +100,10 @@ export function EventConfigTable({
           {
             header: tShared('channelNames.sms'),
             cell: (ev: EventConfig, idx: number) => (
-              <input
-                type="checkbox"
+              <TapBox
                 checked={ev.sms}
-                onChange={() => onToggleEventChannel(idx, 'sms')}
-                className="h-5 w-5 rounded-md border-input text-primary focus:ring-primary"
-                aria-label={tShared('channelNames.sms')}
+                onToggle={() => onToggleEventChannel(idx, 'sms')}
+                label={tShared('channelNames.sms')}
               />
             ),
           },
@@ -84,12 +114,10 @@ export function EventConfigTable({
           {
             header: tShared('channelNames.pushShort'),
             cell: (ev: EventConfig, idx: number) => (
-              <input
-                type="checkbox"
+              <TapBox
                 checked={ev.push_notifications}
-                onChange={() => onToggleEventChannel(idx, 'push_notifications')}
-                className="h-5 w-5 rounded-md border-input text-primary focus:ring-primary"
-                aria-label={tShared('channelNames.pushShort')}
+                onToggle={() => onToggleEventChannel(idx, 'push_notifications')}
+                label={tShared('channelNames.pushShort')}
               />
             ),
           },

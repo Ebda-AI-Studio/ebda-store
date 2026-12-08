@@ -11,6 +11,7 @@ import { suggestStoreLinks } from './store-link';
 import { StepFrame } from './StepFrame';
 import { Check } from 'lucide-react';
 import { useT } from '@/i18n/useT';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import type { PlanSelection } from '../../../components/billing/types';
 import {
   clearStoredSignupSlug,
@@ -52,6 +53,8 @@ export function StoreStep({
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
+  // The shop name is what the merchant types and the link follows it, so the name says whether anything would be lost.
+  useInlineFormGuard(true, { name });
   const [slugUi, setSlugUi] = useState<SlugUi>({ kind: 'idle' });
   // A16: ask Ebda Store staff to release a protected address, or to raise the store limit.
   const [ask, setAsk] = useState<'slug' | 'cap' | null>(null);
