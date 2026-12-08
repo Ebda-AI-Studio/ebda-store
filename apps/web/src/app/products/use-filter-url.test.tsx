@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, renderHook } from '@testing-library/react';
-import { useFilterUrl } from './products-url-sync';
+import { useFilterUrl } from './use-filter-url';
 
 afterEach(cleanup);
 

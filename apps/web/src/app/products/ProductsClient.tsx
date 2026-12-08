@@ -42,7 +42,7 @@ import {
 } from '../../templates/shared/section-typography';
 import { ProductListItem } from './ProductListItem';
 import { getSortOptions } from './products-sort';
-import { useFilterUrl } from './products-url-sync';
+import { useFilterUrl } from './use-filter-url';
 import { ProductsFilterSidebar } from './ProductsFilterSidebar';
 import { ProductsPagination } from './ProductsPagination';
 import { recordLastListing, consumeFocusProduct } from '@/lib/last-listing';

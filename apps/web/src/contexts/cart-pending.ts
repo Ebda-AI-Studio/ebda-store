@@ -186,7 +186,7 @@ interface Answer<C> {
   data?: { cart?: C };
   error?: { code?: string; message?: string };
 }
-export type AddOutcome<C> =
+type AddOutcome<C> =
   | { is: 'landed'; cart: C }
   /** The server said no, or the cart shows that the add is not there. `error` is the raw answer. */
   | { is: 'refused'; error: Answer<C>['error'] }
