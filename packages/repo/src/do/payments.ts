@@ -18,6 +18,7 @@
 import { AWAITING_PAYMENT_CONFIRMATION } from '../../../shared/src/payments';
 import { ORDER_STATUS_TRANSITIONS } from '../../../shared/src/order-status-transitions';
 import {
+  IN_FLIGHT_CLAIM_WINDOW_MS,
   REFUND_EVENT_IDS_KEY,
   REFUND_STATUS_BY_ID_KEY,
   appendRefundEventId,
@@ -52,6 +53,49 @@ const CLOSING_EVENTS = [
   REFUND_ABSORBED_EVENT,
 ];
 const AMOUNT_TOLERANCE_FILS = 5;
+
+interface UnansweredClaim {
+  claimId: string;
+  amount: number;
+  createdAt: number;
+  reconciled: boolean;
+}
+/**
+ * Claims whose amount is already counted and whose outcome the provider still owes us, oldest first: timed out, or no outcome
+ * recorded once the call must be over. The provider's confirmation settles one of them at ANY age, so it is never added on top.
+ * `reconciled`: the merchant settled the return by hand; only a confirmation of exactly that amount belongs to it.
+ */
+function unansweredClaims(
+  events: readonly { eventType: string; createdAt: number; details: Record<string, unknown> }[],
+  now: number
+): UnansweredClaim[] {
+  const ids = (...types: string[]) =>
+    new Set(events.filter(e => types.includes(e.eventType)).map(e => e.details.claimId));
+  const settled = ids(REFUND_EXECUTED_EVENT, REFUND_RELEASED_EVENT, REFUND_ABSORBED_EVENT);
+  const reconciled = ids(REFUND_RECONCILED_EVENT);
+  const timedOut = ids(REFUND_INDETERMINATE_EVENT);
+  return events
+    .filter(e => e.eventType === REFUND_CLAIM_EVENT && !settled.has(e.details.claimId))
+    .map(e => ({
+      claimId: e.details.claimId as string,
+      amount: e.details.amount as number,
+      createdAt: e.createdAt,
+      reconciled: reconciled.has(e.details.claimId),
+    }))
+    .filter(
+      c => c.reconciled || timedOut.has(c.claimId) || now - c.createdAt > IN_FLIGHT_CLAIM_WINDOW_MS
+    )
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** Another payment of the order still holds the customer's money: refunding this one does not refund the order. */
+const otherPaymentHolds = (db: SyncSql, storeId: string, p: PaymentRow): boolean =>
+  db.all(
+    `SELECT 1 AS x FROM payments p JOIN orders o ON o.id = p.order_id
+      WHERE o.store_id = ? AND p.order_id = ? AND p.id <> ?
+        AND p.status IN ('completed', 'partially_refunded') AND p.amount > p.refunded_amount LIMIT 1`,
+    [storeId, p.order_id, p.id]
+  ).length > 0;
 /** Providers whose delivery leaves a money-deciding field unsigned: confirmed server-to-server before anything is applied. */
 export const CONFIRM_BEFORE_APPLY: ReadonlySet<string> = new Set(['kashier']);
 
@@ -416,7 +460,7 @@ export interface RefundClaim {
   orderId: string;
   amount: number;
   isFullRefund: boolean;
-  /** a full refund that is not item-level reverses the ORDER */
+  /** a full refund that is not item-level reverses the ORDER, unless another payment still holds money when it completes */
   flipsOrder: boolean;
   priorStatus: string;
   claimedStatus: 'refunded' | 'partially_refunded';
@@ -477,7 +521,7 @@ export function beginRefund(
     const isFull = amount >= remaining;
     const flipsOrder = isFull && !a.itemLevel;
     const o = loadOrder(db, a.storeId, p.order_id);
-    if (flipsOrder) assertTransition(o.status, 'refunded');
+    if (flipsOrder && !otherPaymentHolds(db, a.storeId, p)) assertTransition(o.status, 'refunded');
     const claimId = a.claimId ?? crypto.randomUUID();
     // A retry must not pay twice: an OPEN claim (sent or indeterminate; a provider refusal releases it) under the same
     // business key or the same client attempt refuses a second one. The attempt key is checked across the ORDER's payments.
@@ -575,7 +619,7 @@ export function completeRefund(
     reason?: string;
     now?: number;
   }
-): { orderStatus: string; booked: boolean; review: boolean } {
+): { orderStatus: string; booked: boolean; review: boolean; flipped: boolean } {
   need(a.refundId, 'refundId');
   const now = a.now ?? Date.now();
   return db.transactionSync(() => {
@@ -585,11 +629,13 @@ export function completeRefund(
       "SELECT 1 AS x FROM payment_events WHERE payment_id = ? AND event_type = ? AND json_extract(details, '$.claimId') = ?",
       [p.id, REFUND_EXECUTED_EVENT, a.claimId]
     )[0];
+    const flipped = claim.flipsOrder && !otherPaymentHolds(db, a.storeId, p);
     if (done)
       return {
         orderStatus: loadOrder(db, a.storeId, p.order_id).status,
         booked: false,
         review: false,
+        flipped,
       }; // replay
     // a settle webhook already ABSORBED this claim under a different refund id than the provider just answered with: two
     // refunds may have been reconciled as one. Nothing is overwritten; a human reviews it.
@@ -642,7 +688,7 @@ export function completeRefund(
       now,
       p.id,
     ]);
-    if (claim.flipsOrder) {
+    if (flipped) {
       const o = loadOrder(db, a.storeId, p.order_id);
       assertTransition(o.status, 'refunded');
       db.run(
@@ -675,7 +721,7 @@ export function completeRefund(
     });
     indexEntity(db, a.storeId, 'refund', `${p.provider}:${a.refundId}`, now);
     let booked = false;
-    if (!claim.flipsOrder && !claim.refundKey) {
+    if (!flipped && !claim.refundKey) {
       refundOrder(db, {
         storeId: a.storeId,
         orderId: p.order_id,
@@ -686,7 +732,7 @@ export function completeRefund(
       });
       booked = true;
     }
-    return { orderStatus: loadOrder(db, a.storeId, p.order_id).status, booked, review };
+    return { orderStatus: loadOrder(db, a.storeId, p.order_id).status, booked, review, flipped };
   });
 }
 
@@ -783,15 +829,85 @@ const claimPrior = (db: SyncSql, paymentId: string, claimId: string): string | n
     [paymentId, REFUND_CLAIM_EVENT, claimId]
   )[0]?.s as string | undefined) ?? null;
 
-/** Step 3c (sync): the provider gave no clear answer (timeout / 5xx): the claim STANDS (it may have gone out) and is flagged. */
+/** A refund the provider confirmed without answering our call, booked on the order: the Worker sends its document and entry. */
+interface LateRefund {
+  claimId: string;
+  refundId: string;
+  amount: number;
+}
+
+/**
+ * The provider's confirmation stands in for the answer that never came: the same `refund_completed` event and, for a refund that
+ * no return owns and that did not reverse the order, the same booking as `completeRefund`, under the same key (the refund id).
+ * Null when there is nothing for the Worker to send.
+ */
+function completeFromConfirmation(
+  db: SyncSql,
+  storeId: string,
+  p: PaymentRow,
+  late: LateRefund,
+  now: number
+): LateRefund | null {
+  const claim = findClaim(db, storeId, late.claimId);
+  addPaymentEvent(db, {
+    storeId,
+    paymentId: p.id,
+    orderId: p.order_id,
+    eventType: REFUND_EXECUTED_EVENT,
+    to: claim.claimedStatus,
+    provider: p.provider,
+    details: { ...late, providerStatus: 'completed', via: 'provider_confirmation' },
+    now,
+  });
+  if (claim.refundKey || loadOrder(db, storeId, p.order_id).status === 'refunded') return null;
+  try {
+    refundOrder(db, {
+      storeId,
+      orderId: p.order_id,
+      amount: late.amount,
+      refundKey: late.refundId,
+      external: true,
+      now,
+    });
+  } catch (e) {
+    if (!(e instanceof MoneyError)) throw e;
+    // the provider's fact stays recorded on the payment; only its booking on the order is left to a person
+    queueMoneyAlert({
+      kind: 'partial_not_booked',
+      orderId: p.order_id,
+      body: `Refund ${late.refundId} of ${late.amount} piastres was confirmed by the provider but could not be booked on the order (${e.code}). Book it by hand.`,
+    });
+    return null;
+  }
+  return late;
+}
+
+/**
+ * Step 3c (sync): the provider gave no clear answer (timeout / 5xx): the claim STANDS (it may have gone out) and is flagged. When
+ * its confirmation already arrived, the outcome is known and the refund is completed here instead.
+ */
 export function markRefundIndeterminate(
   db: SyncSql,
   a: { storeId: string; claimId: string; error: string; now?: number }
-): void {
+): LateRefund | null {
   const now = a.now ?? Date.now();
-  db.transactionSync(() => {
+  return db.transactionSync(() => {
     const claim = findClaim(db, a.storeId, a.claimId);
     const p = loadPayment(db, a.storeId, claim.paymentId);
+    const known = db.all(
+      `SELECT event_type, json_extract(details, '$.refundId') AS rid FROM payment_events
+        WHERE payment_id = ? AND event_type IN (?, ?) AND json_extract(details, '$.claimId') = ?`,
+      [p.id, REFUND_EXECUTED_EVENT, REFUND_ABSORBED_EVENT, a.claimId]
+    );
+    if (known.some(e => e.event_type === REFUND_EXECUTED_EVENT)) return null; // replay
+    if (known[0])
+      return completeFromConfirmation(
+        db,
+        a.storeId,
+        p,
+        { claimId: a.claimId, refundId: known[0].rid as string, amount: claim.amount },
+        now
+      );
     addPaymentEvent(db, {
       storeId: a.storeId,
       paymentId: p.id,
@@ -801,6 +917,7 @@ export function markRefundIndeterminate(
       details: { claimId: a.claimId, error: a.error },
       now,
     });
+    return null;
   });
 }
 
@@ -862,6 +979,8 @@ export interface ApplyResult {
   alerts: Alert[];
   /** for the Worker, after the commit: 'order_paid' (fan-out), 'payment_failed' */
   postCommit: Array<'order_paid' | 'payment_failed' | 'order_reversed'>;
+  /** a refund of ours without an answer that this event confirmed and booked */
+  lateRefund?: LateRefund;
 }
 
 const foldStatus = (s: ConfirmedTransaction['status']): WebhookPaymentStatus =>
@@ -1418,31 +1537,50 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
           ],
         })
       : null;
+  // Kashier: the refund API's id is not proven equal to the webhook's transactionId. With an own executed claim still
+  // open, an unknown id is HELD (never auto-booked); an operator matches it (matchRefundToClaim).
+  const openExecuted =
+    completed &&
+    input.provider === 'kashier' &&
+    selectOpenExecutedClaims({
+      events,
+      now,
+      claimEvent: REFUND_CLAIM_EVENT,
+      executedEvent: REFUND_EXECUTED_EVENT,
+      closingEvents: [
+        REFUND_RELEASED_EVENT,
+        REFUND_INDETERMINATE_EVENT,
+        REFUND_RECONCILED_EVENT,
+        REFUND_ABSORBED_EVENT,
+      ],
+    }).length > 0;
+  // A refund of ours without an answer is already in `refunded_amount`, so its confirmation is matched, never added: the oldest one
+  // of exactly this amount, else the only one waiting (the provider's figure then replaces ours, and a person is told).
+  const reported = !amountless && r.amount! <= p.amount ? r.amount! : 0;
+  const unanswered =
+    completed &&
+    reported > 0 &&
+    !openExecuted &&
+    !readAccountedRefundEventIds(meta).includes(r.refundId) &&
+    !inFlightClaims.some(c => c.amount === reported)
+      ? unansweredClaims(events, now)
+      : [];
+  const waiting = unanswered.filter(c => !c.reconciled);
+  const answered =
+    unanswered.find(c => c.amount === reported) ??
+    (waiting.length === 1 && inFlightClaims.length === 0 && !meta.refundExcessMinor
+      ? waiting[0]
+      : undefined);
+  const correction = answered ? reported - answered.amount : 0;
   const s0 = resolveRefundSettlement({
     paymentAmount: p.amount,
-    alreadyRefunded: p.refunded_amount,
+    alreadyRefunded: p.refunded_amount + correction,
     reported: [r.amount],
     reportedEventId: r.refundId,
     accountedEventIds: readAccountedRefundEventIds(meta),
-    inFlightClaims,
-    correlatedClaimId,
-    // Kashier: the refund API's id is not proven equal to the webhook's transactionId. With an own executed claim still
-    // open, an unknown id is HELD (never auto-booked); an operator matches it (matchRefundToClaim).
-    openExecutedClaimWithUnverifiedId:
-      completed &&
-      input.provider === 'kashier' &&
-      selectOpenExecutedClaims({
-        events,
-        now,
-        claimEvent: REFUND_CLAIM_EVENT,
-        executedEvent: REFUND_EXECUTED_EVENT,
-        closingEvents: [
-          REFUND_RELEASED_EVENT,
-          REFUND_INDETERMINATE_EVENT,
-          REFUND_RECONCILED_EVENT,
-          REFUND_ABSORBED_EVENT,
-        ],
-      }).length > 0,
+    inFlightClaims: answered ? [{ ...answered, amount: reported }] : inFlightClaims,
+    correlatedClaimId: answered?.claimId ?? correlatedClaimId,
+    openExecutedClaimWithUnverifiedId: openExecuted,
   });
   // only a COMPLETED refund is accounted: a pending / failed notice must not file its id (that would make the real, later
   // completed refund look already counted and it would never be added)
@@ -1460,7 +1598,7 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     refundReference: r.refundReference ?? (meta.refundReference as string | undefined) ?? null,
     refundStatusUpdatedAt: new Date(now).toISOString(),
   };
-  const raise = completed && p.status !== 'refunded';
+  const raise = completed && (p.status !== 'refunded' || correction !== 0);
   const newStatus = raise ? (s.isFullRefund ? 'refunded' : 'partially_refunded') : p.status;
   // M13 / MONEY-FACT-1: a provider refund or chargeback that exceeds the charge is an external money fact. It is recorded IN FULL (the
   // payment event and `metadata.refundExcessMinor` carry the provider's amount and the overshoot), the `refunded_amount` bookkeeping column is
@@ -1501,8 +1639,19 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       },
     });
   }
+  if (answered && correction !== 0)
+    alerts.push({
+      kind: 'refund_confirmed_with_another_amount',
+      paymentId: p.id,
+      orderId: p.order_id,
+      body: `Order ${o.order_number}: a refund of ${answered.amount} piastres got no answer from ${input.provider}, which now reports refund ${r.refundId} of ${reported} piastres. ${reported} is counted. Check in the provider dashboard that it is the same refund.`,
+      context: { claimId: answered.claimId, refundId: r.refundId, claimed: answered.amount },
+    });
   const orderAlreadyReversed = o.status === 'refunded';
-  if (completed && !orderAlreadyReversed && s.isFullRefund) {
+  // the whole payment is back; the order only when no other payment of it still holds money
+  const reversesOrder = s.isFullRefund && !otherPaymentHolds(db, input.storeId, p);
+  let lateRefund: LateRefund | null = null;
+  if (completed && !orderAlreadyReversed && reversesOrder) {
     // The gateway SAYS the money went back: that is an external fact, recorded and never rejected (CF-PAY-1). An order
     // state the machine would not leave for `refunded` does not stop the payment bookkeeping; it raises an alert.
     if (ORDER_STATUS_TRANSITIONS[o.status]?.includes('refunded') || o.status === 'refunded') {
@@ -1518,7 +1667,8 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
   } else if (
     completed &&
     !orderAlreadyReversed &&
-    s.accountedThisEvent &&
+    !answered &&
+    (s.accountedThisEvent || s.isFullRefund) &&
     s.settledTotal - p.refunded_amount > 0
   ) {
     // a partial out-of-band refund: booked once for exactly the accounted amount, keyed on the provider's refund id
@@ -1553,6 +1703,14 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       details: { claimId: s.absorbedClaimId, refundId: r.refundId, amount: r.amount ?? null },
       now,
     });
+    if (answered)
+      lateRefund = completeFromConfirmation(
+        db,
+        input.storeId,
+        p,
+        { claimId: answered.claimId, refundId: r.refundId, amount: reported },
+        now
+      );
   }
   addPaymentEvent(db, {
     storeId: input.storeId,
@@ -1601,7 +1759,8 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       orderId: p.order_id,
       body: `Order ${o.order_number}: refund ${r.refundId} (${r.amount ?? '?'} piastres) was NOT added: this payment predates the per-refund ledger. Check the provider dashboard.`,
     });
-  return finish('applied', `refund:${r.status}`);
+  const result = finish('applied', `refund:${r.status}`);
+  return lateRefund ? { ...result, lateRefund } : result;
 }
 
 // ---- InstaPay (manual transfer) -------------------------------------------------------------------------------------
@@ -1902,7 +2061,7 @@ export function recordInstapayRefund(
     if (refunds.some(r => r.referenceKey === a.referenceKey))
       return {
         duplicate: true,
-        full: p.status === 'refunded',
+        full: p.status === 'refunded' && !otherPaymentHolds(db, a.storeId, p),
         paymentId: p.id,
         fromStatus: p.status,
         status: p.status,
@@ -1915,8 +2074,8 @@ export function recordInstapayRefund(
       throw err('INVALID_REFUND_AMOUNT', `Refund must be between 1 and ${remaining} piastres`, 400);
     // #624: one refundable balance across every channel (a store credit already given counts)
     assertRefundable(db, a.storeId, a.orderId, a.amountMinor);
-    const full = a.amountMinor === remaining;
-    const status = full ? 'refunded' : 'partially_refunded';
+    const status = a.amountMinor === remaining ? 'refunded' : 'partially_refunded';
+    const full = status === 'refunded' && !otherPaymentHolds(db, a.storeId, p);
     db.run(
       'UPDATE payments SET status = ?, refunded_amount = refunded_amount + ?, metadata = ?, updated_at = ? WHERE id = ?',
       [
