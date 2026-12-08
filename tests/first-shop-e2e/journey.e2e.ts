@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { ADMIN, ar, mailTo, person, sql } from './helpers';
+import { redUntilFixed } from './known-red';
 import receipt from './receipt.json';
 
 /** One new shop, walked in order by one merchant and one shopper. A step needs the one before it, so the file is serial. */
@@ -246,14 +247,18 @@ async function toPayment(page: Page, name: string, phone: string) {
   await page.getByRole('button', { name: 'المتابعة للدفع' }).click();
 }
 
-/** Another shopper with a phone of their own, on the page of the product. */
-async function anotherShopper(browser: Browser): Promise<Page> {
-  const { page } = await person(browser, 'shopper', { width: 390, height: 844 });
+async function openProduct(page: Page) {
   await page.goto(`${shop.origin}/products`);
   await page
     .getByRole('link', { name: /شنطة قماش/ })
     .first()
     .click();
+}
+
+/** Another shopper with a phone of their own, on the page of the product. */
+async function anotherShopper(browser: Browser): Promise<Page> {
+  const { page } = await person(browser, 'shopper', { width: 390, height: 844 });
+  await openProduct(page);
   return page;
 }
 
@@ -442,4 +447,54 @@ test('a cash order with a coupon: 300 - 30 + 45 = 315 on shop, mail, order, invo
   await expect(entry, 'one sale, booked once').toHaveCount(1);
   // debit and credit
   await expect(entry.getByRole('cell', { name: '315.00', exact: true })).toHaveCount(2);
+});
+
+test('a shopper opens an account in the new shop, confirms it, signs in and orders', async ({
+  browser,
+}) => {
+  const byHand = await sql(
+    'platform',
+    `SELECT key FROM system_settings WHERE key = 'customer_auth_cutover.__all'`
+  );
+  expect(byHand, 'no platform setting written by hand makes the accounts work').toEqual([]);
+
+  const email = `mona-${run}@first-shop.example`;
+  const password = 'Sh0pper!Passw0rd-first-shop';
+  const { page, context } = await person(browser, 'shopper', { width: 390, height: 844 });
+  await page.goto(`${shop.origin}/auth/register`);
+  await page.locator('input[name=firstName]').fill('Mona');
+  await page.locator('input[name=lastName]').fill('Test');
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill(password);
+  await page.locator('input[name=confirmPassword]').fill(password);
+  await page.locator('#terms').check();
+  await page.getByRole('button', { name: 'إنشاء حساب', exact: true }).click();
+
+  await redUntilFixed('shopper-account', async () => {
+    await expect(page, 'a new shop accepts the sign-up of a shopper').toHaveURL(
+      /\/auth\/check-email/
+    );
+    const mail = await mailTo(email);
+    const link = /href="(https:\/\/[^"]+\/auth\/verify-email\?[^"]+)"/.exec(mail.html ?? '')?.[1];
+    expect(link, 'the mail carries the confirmation link').toBeTruthy();
+    expect(new URL(link!).origin, 'the link leads to this shop').toBe(shop.origin);
+    await page.goto(link!.replace(/&amp;/g, '&'));
+    await page.getByRole('link', { name: 'الذهاب لتسجيل الدخول' }).click();
+    await expect(page).toHaveURL(/\/auth\/login/);
+    await page.locator('input[name=email]').fill(email);
+    await page.locator('input[name=password]').fill(password);
+    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/auth\//);
+
+    await openProduct(page);
+    await toPayment(page, 'Mona', '01287654321');
+    await page.locator('input[name=paymentMethod][value=cod]').check();
+    await page.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
+    await expect(page).toHaveURL(/\/checkout\/success/);
+    const number = await orderNumberOn(page);
+    await page.goto(`${shop.origin}/account/orders`);
+    await expect(page.getByText(`#${number}`), 'the order is in the account').toBeVisible();
+    await ownerOpensOrder(number);
+  });
+  await context.close();
 });

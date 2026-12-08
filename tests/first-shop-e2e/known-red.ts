@@ -5,7 +5,14 @@ import { test } from '@playwright/test';
  * or fails in any other way, the run goes red, so a mark cannot outlive its fault or hide a second one.
  */
 type Fault = { step: string; fault: string; fixedBy: string; failure: RegExp };
-export const KNOWN_RED = {} as const satisfies Record<string, Fault>;
+export const KNOWN_RED = {
+  'shopper-account': {
+    step: 'a shopper opens an account in the new shop, confirms it, signs in and orders',
+    fault: 'the sign-up of a shopper fails in a newly created shop',
+    fixedBy: 'PR #1383',
+    failure: /a new shop accepts the sign-up of a shopper/,
+  },
+} as const satisfies Record<string, Fault>;
 
 /** Wrap ONLY the check that shows the fault, never the steps that lead to it. */
 export async function redUntilFixed(
