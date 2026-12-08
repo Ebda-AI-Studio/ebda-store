@@ -30,4 +30,4 @@ export function promisedTime(minutes: number): { unit: 'minutes' | 'hours'; n: n
 }
 
 /** How long the "confirm your email" link works, as every page says it (`OTP_TTL_MINUTES.email`, apps/accounts/src/otp.ts), pinned by the same test. */
-export const EMAIL_CONFIRM_LINK_TIME = promisedTime(10);
+export const EMAIL_CONFIRM_LINK_TIME = promisedTime(24 * 60);

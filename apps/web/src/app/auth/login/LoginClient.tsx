@@ -5,6 +5,7 @@ import { useAuthFormSubmit } from '../../../hooks/useAuthFormSubmit';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from '../../../components/StoreLink';
 import { Button, Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { MinimalChrome } from '../../../components';
 import { safeInternalPath } from '@ebda/shared';
 import { useCart } from '../../../contexts/CartContext';
@@ -173,7 +174,7 @@ export default function LoginClient() {
               </div>
             )}
 
-            <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
+            <ReadyForm ref={formRef} onSubmit={handleSubmit} className="space-y-6">
               <Input
                 label={t('Email address', 'البريد الإلكتروني')}
                 type="email"
@@ -214,7 +215,7 @@ export default function LoginClient() {
               <Button type="submit" className="w-full" size="lg" isLoading={isLoading}>
                 {t('Sign in', 'تسجيل الدخول')}
               </Button>
-            </form>
+            </ReadyForm>
 
             {canUsePasskey && (
               <div className="mt-6 space-y-3">

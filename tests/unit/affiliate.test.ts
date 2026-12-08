@@ -180,6 +180,34 @@ describe('AffiliateService', () => {
     });
   });
 
+  it('the Postgres link itself refuses an order that already has a referral', async () => {
+    vi.mocked(prisma.affiliate.findUnique).mockResolvedValue({
+      ...mockAffiliate,
+      status: 'approved',
+    } as any);
+    vi.mocked(prisma.affiliateReferral.findFirst)
+      .mockResolvedValueOnce(null) // the order has no referral yet when it is read
+      .mockResolvedValueOnce({ id: 'click-2' } as any);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue({
+      id: 'order-1',
+      customerId: null,
+      shippingAddress: {},
+      billingAddress: {},
+      createdAt: new Date(),
+    } as any);
+    vi.mocked(prisma.affiliateReferral.updateMany).mockResolvedValue({ count: 0 } as any);
+    expect(
+      await affiliateService.linkOrderToReferral(STORE_ID, 'order-1', 'jane1234', 'visitor')
+    ).toBeNull();
+    expect(vi.mocked(prisma.affiliateReferral.updateMany).mock.calls[0]![0]!.where).toEqual({
+      id: 'click-2',
+      storeId: STORE_ID,
+      status: 'clicked',
+      orderId: null,
+      affiliate: { referrals: { none: { storeId: STORE_ID, orderId: 'order-1' } } },
+    });
+  });
+
   // ---- 2. Commission: 10% of 1000 piastres = 100 piastres ----
 
   describe('commission calculation', () => {

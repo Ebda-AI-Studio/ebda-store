@@ -22,7 +22,10 @@ vi.mock('../../apps/web/src/contexts/StoreContext', () => ({
 vi.mock('../../apps/web/src/contexts/ConsentContext', () => ({
   useConsent: () => ({ consent: st.consent }),
 }));
-vi.mock('../../apps/web/src/lib/api', () => ({ API_URL: 'https://api.test/api/v1' }));
+vi.mock('../../apps/web/src/lib/api', () => ({
+  API_URL: 'https://api.test/api/v1',
+  api: { getSessionId: () => 'visitor-1' },
+}));
 
 import { AffiliateTracker } from '../../apps/web/src/components/AffiliateTracker';
 import { __resetPendingAffiliateRef } from '../../apps/web/src/lib/affiliate-referral';
@@ -102,6 +105,10 @@ describe('affiliate_ref follows the marketing consent', () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe(
       'https://api.test/api/v1/public/store-1/affiliates/track?ref=ABC123'
     );
+    // the visitor id the order is sent with, so that the server can tell whose click this was
+    expect((fetchMock.mock.calls as unknown[][])[0][1]).toMatchObject({
+      headers: { 'X-Session-ID': 'visitor-1' },
+    });
     setter.mockRestore();
   });
 

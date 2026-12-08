@@ -5,6 +5,7 @@ import {
   findDueSubscriptionIds,
   renewSubscription,
 } from '../../../services/billing/subscription-billing.service';
+import { remindTeamOfWaitingReceipts } from '../../../services/billing/receipt-hold';
 import {
   findGraceEndingCandidates,
   findReminderCandidates,
@@ -67,6 +68,10 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
       );
       if (r.sent) reminders++;
     }
+    // RECEIPT-KEEPS-SHOP-OPEN-1: a waiting receipt keeps the store open, so our team is told every day until it is answered.
+    const receiptsWaiting = await step.run('remind-team-receipts', () =>
+      remindTeamOfWaitingReceipts(new Date(nowIso))
+    );
     const ids = await step.run('find-due', () => findDueSubscriptionIds(new Date(nowIso)));
     const results: Array<{ id: string; action: string }> = [];
     for (const id of ids) {
@@ -76,6 +81,6 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
       });
       results.push(r);
     }
-    return { examined: ids.length, expiredCheckouts: expired, reminders, results };
+    return { examined: ids.length, expiredCheckouts: expired, reminders, receiptsWaiting, results };
   }
 );

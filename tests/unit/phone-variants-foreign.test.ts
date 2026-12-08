@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { phoneVariants } from '@api/lib/coupon-per-customer-limit';
+import { phoneVariants } from '@ebda/shared';
 
 describe('phoneVariants (coupon per-customer limit lookup)', () => {
   it('a foreign number is also matched under its legacy 00 spelling (checkout stores the + form since PR 849)', () => {

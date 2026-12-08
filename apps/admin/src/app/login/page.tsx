@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
 import { useAuth, postLoginDestination, goAfterSignIn, type MfaChallenge } from '../../lib/auth';
 import { isPasskeyCancel, passkeyAutofillSupported, passkeysSupported } from '../../lib/passkeys';
@@ -242,7 +243,7 @@ export default function LoginPage() {
         title={t('mfaRequired')}
         subtitle={useBackupCode ? t('mfaBackupSubtitle') : t('mfaSubtitle')}
       >
-        <form className="space-y-4" onSubmit={handleMfaSubmit}>
+        <ReadyForm className="space-y-4" onSubmit={handleMfaSubmit}>
           {error && (
             <div
               role="alert"
@@ -312,7 +313,7 @@ export default function LoginPage() {
               {useBackupCode ? t('mfaTotpLink') : t('mfaBackupLink')}
             </button>
           </div>
-        </form>
+        </ReadyForm>
       </AuthShell>
     );
   }
@@ -329,7 +330,7 @@ export default function LoginPage() {
           ...promisedTime(SIGN_IN_CODE_TTL_MINUTES),
         })}
       >
-        <form className="space-y-4" onSubmit={handleCodeSubmit}>
+        <ReadyForm className="space-y-4" onSubmit={handleCodeSubmit}>
           {codeResent && !error && (
             <div
               role="status"
@@ -396,7 +397,7 @@ export default function LoginPage() {
               {t('codeBack')}
             </button>
           </div>
-        </form>
+        </ReadyForm>
       </AuthShell>
     );
   }
@@ -422,7 +423,7 @@ export default function LoginPage() {
         ) : undefined
       }
     >
-      <form className="space-y-4" onSubmit={handleSubmit}>
+      <ReadyForm className="space-y-4" onSubmit={handleSubmit}>
         {sessionEnded && !error && (
           <div
             role="status"
@@ -563,7 +564,7 @@ export default function LoginPage() {
             {t('codeLink')}
           </button>
         </div>
-      </form>
+      </ReadyForm>
     </AuthShell>
   );
 }

@@ -1,4 +1,4 @@
-import { normalizePhoneForStorage } from '../../../shared/src/region';
+import { normalizePhoneForStorage, phoneVariants } from '../../../shared/src/region';
 import {
   GOLD_PREPAID_ERROR_CODE,
   GOLD_PREPAID_MESSAGE,
@@ -178,6 +178,13 @@ function identity(input: CheckoutInput): { phone: string | null; email: string |
   const email = rawEmail.trim().toLowerCase();
   return { phone: phone || null, email: email || null };
 }
+/** An order of the same shopper, by contact: the phone in any spelling it may be stored under (`phoneVariants`), or the email. */
+export const SAME_CONTACT = `(json_extract(shipping_address, '$.phone') IN (SELECT value FROM json_each(?)) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`;
+export const sameContactParams = (phone: string | null, email: string | null) => [
+  JSON.stringify(phoneVariants(phone)),
+  email,
+  email,
+];
 // An open hold is an order that took stock and has no captured payment: `unpaid`, or `failed` (a declined payment still holds
 // its units: the order stays payable for a retry and nothing else closes it; Ruling INV-AUDIT-2).
 const OPEN =
@@ -762,12 +769,10 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     let couponCode: string | null = null;
     if (appliedCoupon && promo.couponApplied) {
       const c = appliedCoupon;
-      const identityWhere = input.customerId
-        ? 'customer_id = ?'
-        : `((? IS NOT NULL AND json_extract(shipping_address, '$.phone') = ?) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`;
+      const identityWhere = input.customerId ? 'customer_id = ?' : SAME_CONTACT;
       const identityParams = input.customerId
         ? [input.customerId]
-        : [who.phone, who.phone, who.email, who.email];
+        : sameContactParams(who.phone, who.email);
       const hasIdentity = !!(input.customerId || who.phone || who.email);
       const perUser = (c.usage_limit_per_user as number | null) || 0;
       if (perUser > 0) {
@@ -894,8 +899,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       const ipWindowMs = (input.holdCaps?.ipWindowHours ?? 24) * 3_600_000;
       if (who.phone || who.email) {
         const n = db.all(
-          `SELECT count(*) AS n FROM orders WHERE store_id = ? AND ${OPEN} AND ((? IS NOT NULL AND json_extract(shipping_address, '$.phone') = ?) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`,
-          [input.storeId, who.phone, who.phone, who.email, who.email]
+          `SELECT count(*) AS n FROM orders WHERE store_id = ? AND ${OPEN} AND ${SAME_CONTACT}`,
+          [input.storeId, ...sameContactParams(who.phone, who.email)]
         )[0].n as number;
         if (n >= cap)
           throw new MoneyError('TOO_MANY_OPEN_ORDERS', 'too many unpaid open orders', 429);
