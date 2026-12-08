@@ -105,6 +105,16 @@ describe('the delivery price before the checkout', () => {
     expect(await summary(unset.storeId)).toMatchObject({ state: 'unset', freeOver: null });
   });
 
+  it('one price for all of Egypt: the product page, the cart, the checkout and the order say the same', async () => {
+    await setPrices(() => ({ fee: 5500 }));
+    const page = await summary(shop.storeId); // product page: no cart, no address
+    const cart = await summary(shop.storeId, { orderTotal: String(PRICE) });
+    for (const s of [page, cart])
+      expect(s).toMatchObject({ state: 'one', everywhere: true, minFee: 5500, maxFee: 5500 });
+    expect((await quote('Aswan', 'Edfu', PRICE)).shippingCost).toBe(5500);
+    expect(await orderFee('Aswan', 'Edfu', 1)).toBe(5500);
+  });
+
   it('different prices: a range, and the shopper’s own place is what the checkout and the order charge', async () => {
     await setPrices(g => (g === 'Cairo' ? { fee: 5000, freeOver: 60_000 } : { fee: 9000 }));
     expect(await summary(shop.storeId)).toMatchObject({

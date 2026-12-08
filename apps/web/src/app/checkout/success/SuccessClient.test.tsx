@@ -141,6 +141,8 @@ describe('SuccessClient hero vs receipt', () => {
     expect(screen.getByTestId('receipt').getAttribute('data-loading')).toBe('true');
     expect(screen.queryByTestId('success-hero-icon')).toBeNull();
     expect(screen.queryByTestId('success-cod-banner')).toBeNull();
+    // the next steps wait for the receipt's height and the order link: they never jump
+    expect(screen.queryByTestId('what-happens-next')).toBeNull();
   });
 
   it('order fails to load: no receipt, so the hero icon and COD banner come back', async () => {

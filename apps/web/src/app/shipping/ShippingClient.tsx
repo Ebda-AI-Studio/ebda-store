@@ -56,7 +56,7 @@ export default function ShippingClient() {
 
   return (
     <ShopChrome>
-      <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
+      <div className="mx-auto min-h-[80svh] w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
         <h1 className="text-3xl font-bold text-foreground">
           {t('Delivery prices and times', 'أسعار ومواعيد التوصيل')}
         </h1>
@@ -87,7 +87,8 @@ export default function ShippingClient() {
               {listGovernorates && (
                 <ul data-testid="delivery-governorates" className="mt-6 border-t border-border">
                   {governorates.map(g => {
-                    const free = freeOverText(g, lang, formatPrice);
+                    // one free-delivery amount for every place is already in the sentence above
+                    const free = summary.freeOver ? null : freeOverText(g, lang, formatPrice);
                     return (
                       <li
                         key={g.en}
@@ -165,7 +166,8 @@ export default function ShippingClient() {
           )}
         </section>
 
-        <section className="mt-10">
+        {/* In place but not shown until the prices above have their height: nothing the shopper reads moves. */}
+        <section className={`mt-10 ${loading ? 'invisible' : ''}`}>
           <h2 className="text-xl font-semibold text-foreground">
             {t('Follow your order', 'تابع طلبك')}
           </h2>
@@ -177,7 +179,7 @@ export default function ShippingClient() {
           </p>
         </section>
 
-        <p className="mt-8 text-muted-foreground">
+        <p className={`mt-8 text-muted-foreground ${loading ? 'invisible' : ''}`}>
           {t('Have a question about delivery?', 'عندك سؤال عن التوصيل؟')}{' '}
           <Link
             href={storeUrl('/contact')}

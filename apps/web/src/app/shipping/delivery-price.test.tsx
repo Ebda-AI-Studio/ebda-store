@@ -126,6 +126,16 @@ describe('the shipping page', () => {
     expect(document.body.textContent).toContain('If your governorate is not listed');
   });
 
+  it('keeps the text below the prices hidden until the prices have their height (no jump)', async () => {
+    let reply: (v: unknown) => void = () => {};
+    h.get.mockReturnValue(new Promise(r => (reply = r)));
+    render(<ShippingClient />);
+    const below = () => screen.getByText('Follow your order').closest('section')?.className;
+    expect(below()).toContain('invisible');
+    reply({ success: true, data: base });
+    await waitFor(() => expect(below()).not.toContain('invisible'));
+  });
+
   it('promises no tracking email to a shopper who gave no address', async () => {
     answer(base);
     render(<ShippingClient />);

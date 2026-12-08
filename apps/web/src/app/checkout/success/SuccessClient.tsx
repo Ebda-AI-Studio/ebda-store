@@ -358,7 +358,8 @@ function SuccessContent() {
             </Link>
           </div>
 
-          <WhatHappensNext paymentState={paymentState} statusToken={statusToken} />
+          {/* after the order answered: it brings the order link, and the receipt above has its height */}
+          {!isLoading && <WhatHappensNext paymentState={paymentState} statusToken={statusToken} />}
 
           <p className="mt-8 text-sm text-muted-foreground">
             {t('Questions about your order?', 'عندك سؤال عن طلبك؟')}{' '}
