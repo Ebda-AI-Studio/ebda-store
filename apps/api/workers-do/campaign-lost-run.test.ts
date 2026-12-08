@@ -1,0 +1,217 @@
+/**
+ * A campaign whose send run was lost, on real workerd and the store's own Durable Object. The real send handler dies at its Nth
+ * call to the store or the mailer, for every N until a run survives; once with that call not made, once with the call made and only
+ * its answer lost. Then the sweep stops the campaign, the merchant presses Send again, and the dead run wakes up late.
+ * Nobody may have the mail twice; at worst one person has none, and the campaign says so.
+ */
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
+import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
+import { createDoClient } from '@ebda-src/repo';
+import type { StoreDO } from '../src/cf/store-do/store-do';
+import { setCfBindings, type CfBindings } from '../src/cf/bindings';
+
+const h = vi.hoisted(() => ({
+  handlers: {} as Record<string, (a: unknown) => Promise<unknown>>,
+  mail: (async () => ({ id: 'm' })) as (store: unknown, m: { to: string }) => Promise<unknown>,
+}));
+vi.mock('../src/lib/derived-secret', () => ({ derivedSecret: () => Buffer.alloc(32, 7) }));
+vi.mock('../src/lib/campaign-send-pacer', () => ({ awaitCampaignSendSlot: async () => true }));
+vi.mock('../src/services/store-mailer.service', () => ({
+  StoreMailer: { sendMarketingEmail: (s: unknown, m: { to: string }) => h.mail(s, m) },
+}));
+vi.mock('../src/services/alerts.service', () => ({ sendAlert: async () => 'sent' }));
+vi.mock('../src/lib/inngest/client', () => ({
+  inngest: {
+    send: async () => undefined,
+    createFunction: (cfg: { id: string }, handler: never) => {
+      h.handlers[cfg.id] = handler;
+      return { id: cfg.id };
+    },
+  },
+}));
+
+import '../src/lib/store-scope-resolver'; // as the worker does at start
+import '../src/lib/inngest/functions/campaign-send';
+import { handleStuckCampaignSweep } from '../src/lib/inngest/functions/campaign-stuck-sweep';
+import { requestCampaignSend } from '../src/services/campaign.service';
+import { storeDb } from '../src/lib/repo-factory';
+
+const e = env as unknown as {
+  PLATFORM_DB: D1Database;
+  TEST_PLATFORM_MIGRATIONS: never;
+  STORE_DO: DurableObjectNamespace<StoreDO>;
+};
+const PEOPLE = ['a@example.test', 'b@example.test', 'c@example.test'];
+const HOUR = 3_600_000;
+
+class Died extends Error {}
+let callsLeft = Infinity;
+let effectKept = false;
+/** One call to the outside. The last one is either not made, or made with its answer lost; after it the process is gone. */
+async function mortal<T>(call: () => Promise<T>): Promise<T> {
+  if (callsLeft < 0) throw new Died('gone');
+  callsLeft -= 1;
+  if (callsLeft >= 0) return call();
+  if (effectKept) await call();
+  throw new Died('gone');
+}
+
+const realStub = (id: string) => e.STORE_DO.get(e.STORE_DO.idFromName(id));
+const mortalNamespace = new Proxy(e.STORE_DO, {
+  get(ns, key) {
+    if (key !== 'get') {
+      const v = Reflect.get(ns, key);
+      return typeof v === 'function' ? v.bind(ns) : v;
+    }
+    return (id: DurableObjectId) => {
+      const stub = ns.get(id) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      return new Proxy(stub, {
+        get: (s, op: string) =>
+          op === 'query' || op === 'mutate'
+            ? (...a: unknown[]) => mortal(() => s[op]!(...a))
+            : Reflect.get(s, op),
+      });
+    };
+  },
+});
+
+const run = <T>(f: () => Promise<T>) =>
+  runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+const stepWith = (memo: Map<string, unknown>) => ({
+  run: async (id: string, fn: () => Promise<unknown>) => {
+    if (!memo.has(id)) memo.set(id, JSON.parse(JSON.stringify((await fn()) ?? null)));
+    return memo.get(id);
+  },
+  sleepUntil: async () => undefined,
+});
+
+async function shop(n: number) {
+  const id = `0c0a0000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const T = Date.now();
+  await e.PLATFORM_DB.prepare(
+    "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, 'Shop', ?2, 'owner', 'do', 'active', ?3, ?3)"
+  )
+    .bind(id, `camp-${n}`, T)
+    .run();
+  await realStub(id).seed({
+    store: { id, slug: `camp-${n}`, name: 'Shop', currency: 'EGP', createdAt: T, updatedAt: T },
+    products: [],
+  });
+  const at = new Date(T - 3 * HOUR);
+  const db = createDoClient(
+    q => realStub(id).query(id, q as never),
+    m => realStub(id).mutate(id, m as never)
+  ) as any;
+  for (const email of PEOPLE)
+    await db.newsletterSubscriber.create({
+      data: { storeId: id, email, isActive: true, language: 'en' },
+    });
+  const campaign = await db.campaign.create({
+    data: {
+      storeId: id,
+      name: 'Sale',
+      subject: 'Sale',
+      bodyHtml: '<p>x</p>',
+      localeStrategy: 'en',
+      status: 'scheduled',
+      scheduledAt: at,
+    },
+  });
+  return { id, campaignId: campaign.id as string, at };
+}
+
+describe('a lost campaign run on the store DO', () => {
+  beforeAll(async () => {
+    await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS);
+    setCfBindings({ ...e, STORE_DO: mortalNamespace } as unknown as CfBindings);
+    process.env.CAMPAIGN_UNSUBSCRIBE_SECRET = 'test-only';
+    process.env.API_URL = 'https://api.test';
+    process.env.CAMPAIGN_SEND_THROTTLE_MS = '0';
+  });
+
+  it.each([
+    ['the call was never made', false, 0],
+    ['the call was made and its answer lost', true, 1000],
+  ])(
+    'dies at every step, %s: nobody is mailed twice, at most one is missed and the merchant is told',
+    async (_name, kept, base) => {
+      let deaths = 0;
+      let missed = 0;
+      for (let n = 0; ; n++) {
+        const s = await shop(base + n);
+        const got: string[] = [];
+        h.mail = (_s, m) =>
+          mortal(async () => {
+            got.push(m.to);
+            return { id: `m-${got.length}` };
+          });
+        const memo = new Map<string, unknown>();
+        const send = (at: Date, m: Map<string, unknown>) =>
+          run(() =>
+            h.handlers['campaign-send']!({
+              event: {
+                data: { campaignId: s.campaignId, storeId: s.id, scheduledAt: at.toISOString() },
+              },
+              step: stepWith(m),
+            })
+          );
+        const campaign = () =>
+          run(async () =>
+            ((await storeDb(s.id)) as any).campaign.findFirst({ where: { id: s.campaignId } })
+          );
+
+        effectKept = kept;
+        callsLeft = n;
+        await send(s.at, memo).catch(() => undefined);
+        const survived = callsLeft >= 0;
+        callsLeft = Infinity;
+        if (survived) {
+          expect(got.sort()).toEqual(PEOPLE);
+          break;
+        }
+        deaths++;
+        const where = `died at call ${n}`;
+
+        // No sign of life for three hours.
+        await runInDurableObject(realStub(s.id), (_i, st) => {
+          st.storage.sql.exec('UPDATE campaigns SET updated_at = ?', Date.now() - 3 * HOUR);
+        });
+        const before = await campaign();
+        const swept = await run(() =>
+          handleStuckCampaignSweep(stepWith(new Map()) as never, {
+            data: { alarm: true, storeId: s.id },
+          })
+        );
+        if (before.status !== 'sent') {
+          expect(swept, where).toEqual({ stopped: 1 });
+          expect(await campaign(), where).toMatchObject({
+            status: 'draft',
+            lastError: 'SEND_STALLED',
+          });
+          const again = await run(() => requestCampaignSend(s.id, s.campaignId));
+          await send(again.scheduledAt, new Map());
+        }
+        await send(s.at, memo).catch(() => undefined); // the lost run wakes up
+
+        expect(new Set(got).size, `${where}: ${got.join()}`).toBe(got.length);
+        expect(got.length, where).toBeGreaterThanOrEqual(PEOPLE.length - 1);
+        const end = await campaign();
+        if (got.length < PEOPLE.length) {
+          missed++;
+          expect(end.failedCount, where).toBe(1);
+        }
+        const open = await run(async () =>
+          ((await storeDb(s.id)) as any).campaignRecipient.count({
+            where: { campaignId: s.campaignId, status: 'queued' },
+          })
+        );
+        expect(open, where).toBe(0);
+      }
+      expect(deaths).toBeGreaterThan(20);
+      // The case the marker exists for did happen: the run died between "started" and the mail.
+      expect(missed).toBeGreaterThan(0);
+    },
+    240_000
+  );
+});

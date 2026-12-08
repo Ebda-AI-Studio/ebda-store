@@ -14,5 +14,37 @@
       "sendStalled": "Sending stopped before it finished. Everyone who already got this email will not get it again. Press Send to continue with the rest.",
       "storePaused": "Sending stopped because your store was not open. Press Send to continue with the rest once the store is open."
     }
+  },
+  "coupons": {
+    "empty": {
+      "noMatchTitle": "No coupon matches",
+      "noMatchDescription": "Try another code or name, or show all your coupons.",
+      "showAll": "Show all coupons"
+    }
+  },
+  "insights": {
+    "dashboard": {
+      "mrr30dBasis": "Paid orders, minus refunds"
+    }
+  },
+  "orders": {
+    "detail": {
+      "actions": {
+        "refreshPaidLate": "Use this if the customer paid online after the order was cancelled."
+      }
+    }
+  },
+  "stores": {
+    "dashboard": {
+      "needsAction": {
+        "lowStockUpTo": "Products running low ({limit, number, latn} or fewer left)"
+      },
+      "pulse": {
+        "salesBasis": "Orders placed in this period, including cash on delivery not collected yet, minus refunds."
+      },
+      "accountingSummary": {
+        "revenueBasis": "From your books: orders count once they are paid, without tax."
+      }
+    }
   }
 }

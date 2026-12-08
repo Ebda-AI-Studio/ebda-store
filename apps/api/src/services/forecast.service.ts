@@ -58,6 +58,7 @@ export interface StockoutRow {
   name: string;
   nameAr: string | null;
   variantName: string | null;
+  variantNameAr: string | null;
   stock: number;
   /** Cairo date (YYYY-MM-DD) the shelf is expected to be empty */
   stockoutDate: string;
@@ -162,7 +163,7 @@ export async function stockoutForecast(
           }),
           db.productVariant.findMany({
             where: { productId: { in: productIds } },
-            select: { id: true, productId: true, title: true, inventory: true },
+            select: { id: true, productId: true, title: true, titleAr: true, inventory: true },
           }),
         ])
       )
@@ -202,6 +203,7 @@ export async function stockoutForecast(
       name: p.name,
       nameAr: p.nameAr ?? null,
       variantName: v?.title ?? null,
+      variantNameAr: v?.titleAr ?? null,
       stock,
       stockoutDate: zonedIsoDay(regionDayStartOffset(now, idx, REGION.timezone), REGION.timezone),
       daysOfCover: idx,

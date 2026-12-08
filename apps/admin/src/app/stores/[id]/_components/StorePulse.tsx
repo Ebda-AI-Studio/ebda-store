@@ -196,6 +196,7 @@ export function SalesHero({
           <p className="mt-1 text-4xl font-bold text-foreground" dir="ltr">
             {formatPrice(stats.totalRevenue)}
           </p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('salesBasis')}</p>
           {empty ? (
             <div className="mt-3" data-testid="hero-empty">
               <p className="text-sm text-muted-foreground">{t('emptyBody')}</p>

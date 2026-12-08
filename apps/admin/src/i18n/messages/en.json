@@ -216,7 +216,8 @@
         "topRfmSegment": "Top Customer Segment",
         "error": "Unable to load financial summary",
         "unknown": "Unknown",
-        "netPartial": "Partly calculated: {missing} of {total} sold items have no cost, so the real profit is lower."
+        "netPartial": "Partly calculated: {missing} of {total} sold items have no cost, so the real profit is lower.",
+        "revenueBasis": "From your books: orders count once they are paid, without tax."
       },
       "details": {
         "title": "Store Details",
@@ -361,7 +362,8 @@
         "allClear": "Nothing is waiting for you right now.",
         "loadFailed": "We could not load what needs your attention right now.",
         "retry": "Try again",
-        "seoMissing": "Store title and description for search engines are still empty"
+        "seoMissing": "Store title and description for search engines are still empty",
+        "lowStockUpTo": "Products running low ({limit, number, latn} or fewer left)"
       },
       "pulse": {
         "title": "Store pulse",
@@ -411,7 +413,8 @@
         "topProductsFailed": "We could not load your best sellers.",
         "topProductsEmpty": "Your best sellers show up here after the first sale.",
         "topProductsEmptyCta": "Add a product",
-        "sold": "{count} sold"
+        "sold": "{count} sold",
+        "salesBasis": "Orders placed in this period, including cash on delivery not collected yet, minus refunds."
       },
       "assistantMode": {
         "title": "Store assistant",
@@ -1681,7 +1684,8 @@
         "addNote": "Add Note",
         "refund": "Refund",
         "toolbarLabel": "Order actions",
-        "confirmInstapay": "Payment received"
+        "confirmInstapay": "Payment received",
+        "refreshPaidLate": "Use this if the customer paid online after the order was cancelled."
       },
       "loading": "Loading order…",
       "loadErrorTitle": "Couldn’t open this order",
@@ -2943,7 +2947,10 @@
     "empty": {
       "title": "No coupons yet",
       "description": "Coupons let you offer percentage or fixed-amount discounts at checkout. Create one to run a promotion or reward repeat customers.",
-      "createFirst": "Create your first coupon"
+      "createFirst": "Create your first coupon",
+      "noMatchTitle": "No coupon matches",
+      "noMatchDescription": "Try another code or name, or show all your coupons.",
+      "showAll": "Show all coupons"
     },
     "modal": {
       "createTitle": "Create Coupon",
@@ -8329,7 +8336,8 @@
         "inDays": "in {days, plural, one {1 day} other {{days, number, latn} days}}",
         "thinProducts": "{count, plural, one {1 product has too few sales to forecast.} other {{count, number, latn} products have too few sales to forecast.}}",
         "cappedProducts": "Your store sold more than {count, number, latn} different items (each size or colour counts as its own item), so the forecast covers the {count, number, latn} best sellers."
-      }
+      },
+      "mrr30dBasis": "Paid orders, minus refunds"
     },
     "cohorts": {
       "title": "Customer Cohorts",

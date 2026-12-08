@@ -13,7 +13,8 @@ import { apiGet } from '@/lib/api';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { isUntrackedForGuests } from '@/lib/guest-checkout';
 
-import { minorToDecimalString, withNumerals } from '@ebda/shared';
+import { useNarration } from '@/hooks/useNarration';
+import { withNumerals } from '@ebda/shared';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface TopSku {
@@ -56,15 +57,9 @@ interface InsightsDashboard {
   // ISO date of the snapshot powering the velocity panel. Mirrors the
   // computedAt/snapshot date shown on the segments / cohorts / funnel panels.
   velocityAsOf?: string | null;
-  narration?: { en: string; ar: string } | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function major(piastres: number | null | undefined): string {
-  if (typeof piastres !== 'number' || !Number.isFinite(piastres)) return '0.00';
-  return minorToDecimalString(piastres);
-}
 
 // Unknown (null) renders as "—", never as a false 0.0%.
 function pct(val: number | null | undefined): string {
@@ -85,13 +80,14 @@ function num(v: number | null | undefined, digits = 2): string {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function InsightsDashboardPage() {
-  const tc = useT('common');
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('insights.dashboard');
   const tFunnel = useT('insights.funnel');
   const tGuest = useT('components.guestCheckout');
   const locale = useLocale();
+  const tSegment = useT('insights.segments.segment');
+  const aiText = useNarration(storeId, 'segment');
 
   const [data, setData] = useState<InsightsDashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -129,7 +125,7 @@ export default function InsightsDashboardPage() {
   const aovChange = aovLast > 0 ? ((aovThis - aovLast) / aovLast) * 100 : 0;
 
   // Locale-aware AI narration body (#1933) — see segments/page.tsx.
-  const narration = pickNarration(data.narration, locale);
+  const narration = pickNarration(aiText, locale);
 
   const topSkusColumns: DataTableColumn<TopSku>[] = [
     {
@@ -183,12 +179,14 @@ export default function InsightsDashboardPage() {
           {/* AOV */}
           <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">{t('aov')}</p>
-            <p className="text-2xl font-semibold tabular-nums">{major(aovThis)}</p>
+            <p className="text-2xl font-semibold tabular-nums">
+              {formatPrice(Math.round(aovThis))}
+            </p>
             <p className="text-xs text-muted-foreground">
-              {tc('egp')}
               {aovChange !== 0 && (
                 <span
-                  className={`ms-2 font-medium ${
+                  dir="ltr"
+                  className={`font-medium ${
                     aovChange >= 0 ? 'text-success-ink' : 'text-destructive-ink'
                   }`}
                 >
@@ -203,9 +201,9 @@ export default function InsightsDashboardPage() {
           <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">{t('mrr30d')}</p>
             <p className="text-2xl font-semibold tabular-nums text-success-ink">
-              {major(data.mrr30d)}
+              {formatPrice(data.mrr30d ?? 0)}
             </p>
-            <p className="text-xs text-muted-foreground">{tc('egp')}</p>
+            <p className="text-xs text-muted-foreground">{t('mrr30dBasis')}</p>
           </div>
 
           {/* Repeat purchase rate */}
@@ -228,9 +226,7 @@ export default function InsightsDashboardPage() {
             </p>
             {data.topSegment ? (
               <>
-                <p className="text-xl font-semibold capitalize">
-                  {data.topSegment.segment.replace(/_/g, ' ')}
-                </p>
+                <p className="text-xl font-semibold">{tSegment(data.topSegment.segment)}</p>
                 <p className="text-xs text-muted-foreground">
                   {t('topSegmentCustomers', { count: data.topSegment.count })} ·{' '}
                   {formatPrice(data.topSegment.revenueContributionFils)}

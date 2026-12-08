@@ -26,6 +26,7 @@ interface StockoutRow {
   name: string;
   nameAr: string | null;
   variantName: string | null;
+  variantNameAr?: string | null;
   stock: number;
   stockoutDate: string;
   daysOfCover: number;
@@ -143,6 +144,8 @@ export function SalesForecast({ storeId }: { storeId: string }) {
               <ul className="divide-y divide-border">
                 {data.stockout.rows.map(r => {
                   const name = (locale === 'ar' && r.nameAr ? r.nameAr : r.name) as string;
+                  const variant =
+                    locale === 'ar' && r.variantNameAr ? r.variantNameAr : r.variantName;
                   return (
                     <li
                       key={`${r.productId}:${r.variantId ?? ''}`}
@@ -151,7 +154,7 @@ export function SalesForecast({ storeId }: { storeId: string }) {
                       <span className="min-w-0">
                         <span className="line-clamp-2 text-sm font-medium">
                           {name}
-                          {r.variantName ? ` - ${r.variantName}` : ''}
+                          {variant ? ` - ${variant}` : ''}
                         </span>
                         <span className="block text-sm text-muted-foreground">
                           {t('inStock', { stock: r.stock })} · {t(`confidence_${r.confidence}`)}

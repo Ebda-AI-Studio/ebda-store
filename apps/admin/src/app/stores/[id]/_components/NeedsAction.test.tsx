@@ -4,7 +4,9 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 
 const apiGet = vi.fn();
 vi.mock('../../../../lib/api', () => ({ apiGet: (...a: unknown[]) => apiGet(...a) }));
-vi.mock('@/i18n/useT', () => ({ useT: () => (k: string) => k }));
+vi.mock('@/i18n/useT', () => ({
+  useT: () => (k: string, v?: object) => (v ? `${k}|${JSON.stringify(v)}` : k),
+}));
 vi.mock('@ebda/ui', () => ({
   Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => (
     <button onClick={onClick}>{children}</button>
@@ -46,11 +48,20 @@ describe('dashboard "needs action" row', () => {
     await waitFor(() => expect(screen.getByText('orders')).toBeTruthy());
     expect(screen.getByText('3')).toBeTruthy();
     expect(screen.getByText('returns')).toBeTruthy();
-    expect(screen.queryByText('lowStock')).toBeNull();
+    expect(screen.queryByText(/^lowStock/)).toBeNull();
     expect(screen.queryByText('reviews')).toBeNull();
     expect(screen.getByText('orders').closest('a')?.getAttribute('href')).toBe(
       '/stores/s1/orders?status=pending'
     );
+  });
+
+  it('"running low" names its limit, and it is the limit that was asked for', async () => {
+    apiGet.mockImplementation((url: string) =>
+      url.includes('low-stock') ? ok({ products: [{}, {}] }) : ok({ meta: { total: 0 } })
+    );
+    render(<NeedsAction storeId="s1" />);
+    expect(await screen.findByText('lowStockUpTo|{"limit":10}')).toBeTruthy();
+    expect(apiGet).toHaveBeenCalledWith('/api/v1/stores/s1/analytics/low-stock?threshold=10');
   });
 
   it('STORE-QA-29: an active store with empty SEO fields gets an SEO tile linking to /seo', async () => {
