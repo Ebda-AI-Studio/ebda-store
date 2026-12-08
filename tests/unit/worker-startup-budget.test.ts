@@ -119,8 +119,16 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
 });
 
 describe('storefront (web) Worker budget, Ruling WEB-COLD-3', () => {
-  // The local reading after the shared-chunk dedupe (turbopackServerSideNestedAsyncChunking): the slimmed bundle must fit the lowered ceilings set from it.
-  const after = { startupCpuMs: 38.6, bundleBytes: 15_689_402, bundleGzipBytes: 3_225_399 };
+  // The CI reading on main after the Worker was minified (#1360; d88b1fc17, job 147444120533): the ceilings are set from it.
+  const after = { startupCpuMs: 42.8, bundleBytes: 10_737_258, bundleGzipBytes: 2_801_333 };
+  it('the bundle from before the minify switch fails both size gates, so losing the switch is noticed', () => {
+    expect(
+      budgetProblems(
+        { startupCpuMs: 38.6, bundleBytes: 15_689_402, bundleGzipBytes: 3_225_399 },
+        webBudget
+      )
+    ).toHaveLength(2);
+  });
   it('the slimmed bundle passes', () => {
     expect(budgetProblems(after, webBudget)).toEqual([]);
   });

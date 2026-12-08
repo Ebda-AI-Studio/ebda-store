@@ -38,6 +38,6 @@ Checked on local workerd with the deploy entry (`cache-worker-entry.ts`) and mad
 
 Trade-off: a Worker stack trace now points at minified lines. No source map was uploaded for this Worker before either, so the lines were bundle lines, not source lines. `upload_source_maps` is a possible follow-up.
 
-Open: the ceilings (15,710,000 raw / 3,238,000 gzip) are not touched here. They are now far above the reading, so they should be lowered in a follow-up once CI has a reading on main.
+Ceilings lowered the same day: CI reads 10,737,258 B raw / 2,801,333 B gzip on main (d88b1fc17, Worker dry-run (web), job 147444120533), so the limits go from 15,710,000 to 10,761,000 raw and from 3,238,000 to 2,815,000 gzip (reading + 24 KB / + 14 KB, inside the margins the test allows). The drop is the minify switch alone: the measuring script did not change, and the measurement and the deploy use the same generated config. Cost if wrong: a storefront PR that adds more than 24 KB fails and must trim or bring its own Ruling.
 
 Guard: `tests/unit/web-worker-minify.test.ts` reads the generated config and fails when the switch is gone. Cost if wrong: code that depends on its own printed text breaks only when minified; the CI boot smoke runs the minified Worker and the deploy probe rolls back.
