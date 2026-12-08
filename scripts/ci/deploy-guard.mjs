@@ -13,18 +13,20 @@
  *       --probe 'https://api.ebda.app/api/v1/public/stores/x|404' \
  *       --rollback-probe 'https://api.ebda.app/health|200' [--window 90] [--interval 5]
  *       [--resolve-ip 1.2.3.4] [--cwd apps/api] [--config c.jsonc]
+ *       [--unknown-shop <LEGACY_STORE_HOST_REDIRECT>]   adds the unknownShopProbes of that mode (storefront only)
  *       exit 0 = every probe passed inside the window.
  *       exit 1 = probes failed, rolled back, and the rollback probes pass (the deploy FAILED).
  *       exit 2 = probes failed and service is NOT confirmed restored (page a human).
  *
- * A probe is `url|expected-status[|commit=<sha>]`. A 5xx or an unreachable host never matches any
- * expected status; with `commit=` the body must be JSON `{status:"ok", commit:<sha>}`.
+ * A probe is `url|expected-status[|commit=<sha>]` or `url|3xx|location=<https url>`. A 5xx or an unreachable host never matches
+ * any expected status; with `commit=` the body must be JSON `{status:"ok", commit:<sha>}`; a redirect is never followed and must
+ * point exactly at `location=`.
  *
  * Rolling code back does NOT undo database migrations: they must stay expand-then-contract
  * (Ruling CF-MIGRATE-1); the rollback path prints that warning.
  */
 import { execFile } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const MIGRATION_WARNING =
@@ -49,12 +51,50 @@ export function parseProbe(text) {
   if (!/^https?:\/\//.test(url ?? '') || !Number.isInteger(status) || status < 100 || status > 599)
     throw new Error(`bad probe "${text}" (want url|status[|commit=sha])`);
   const probe = { url, status };
-  if (extra !== undefined) {
+  if (extra?.startsWith('location=https://')) probe.location = extra.slice(9);
+  else if (extra !== undefined) {
     if (!extra.startsWith('commit=') || extra.length === 7)
-      throw new Error(`bad probe "${text}": third field must be commit=<sha>`);
+      throw new Error(
+        `bad probe "${text}": third field must be commit=<sha> or location=<https url>`
+      );
     probe.commit = extra.slice(7);
   }
+  if (status >= 300 && status < 400 && probe.location === undefined)
+    throw new Error(`bad probe "${text}": a redirect must name its location=<https url>`);
   return probe;
+}
+
+/**
+ * An unknown shop must end in 404, on the store zone and on the old `<slug>.ebda.app` address (Ruling OLD-SHOP-REDIRECT-1).
+ * mode = LEGACY_STORE_HOST_REDIRECT, read exactly like the Worker reads it (legacyStoreRedirectStatus): `temporary` = 302, `true` = 301,
+ * anything else = off. Off: the old address itself is a 404. On: it redirects with exactly that status to the same name, path and query on
+ * the store zone, and that address is a 404.
+ */
+export function unknownShopProbes(mode) {
+  const oldHost = 'https://ebda-deploy-probe.ebda.app';
+  const newHost = `https://ebda-deploy-probe.${storeZone()}`;
+  const inner = '/products?probe=1';
+  const status = mode === 'true' ? 301 : mode === 'temporary' ? 302 : null;
+  return [
+    ...['/', inner].map(p =>
+      status ? `${oldHost}${p}|${status}|location=${newHost}${p}` : `${oldHost}${p}|404`
+    ),
+    ...['/', inner].map(p => `${newHost}${p}|404`),
+  ];
+}
+
+/** After a rollback: the previous version carries its own mode, so only the address that is a 404 in every mode is asked. */
+export const unknownShopRollbackProbes = () => [`https://ebda-deploy-probe.${storeZone()}/|404`];
+
+/** The store zone is ONE setting (STORE_ZONE in packages/shared/src/brand); read from there, the script runs without a build. */
+function storeZone() {
+  const src = readFileSync(
+    new URL('../../packages/shared/src/brand/index.ts', import.meta.url),
+    'utf8'
+  );
+  const zone = /^const STORE_ZONE = '([a-z0-9.-]+)';$/m.exec(src)?.[1];
+  if (!zone) throw new Error('STORE_ZONE not found in packages/shared/src/brand/index.ts');
+  return zone;
 }
 
 /** One probe, one verdict. Never throws: an unreachable host is a failed probe. */
@@ -67,6 +107,11 @@ export async function runProbe(probe, deps) {
   }
   if (res.status >= 500 || res.status !== probe.status)
     return { ok: false, detail: `${probe.url} status=${res.status} want=${probe.status}` };
+  if (probe.location !== undefined && res.location !== probe.location)
+    return {
+      ok: false,
+      detail: `${probe.url} location=${res.location || 'none'} want=${probe.location}`,
+    };
   if (probe.commit !== undefined) {
     let body;
     try {
@@ -195,14 +240,17 @@ function realDeps(a) {
     error: m => console.log(`::error::${m}`),
     run: args => sh('npx', ['wrangler', ...args, ...wranglerBase], a.cwd),
     async fetchProbe(url) {
-      const args = ['--silent', '--max-time', '10', '--write-out', '\n__STATUS__%{http_code}'];
+      // never follows: redirect_url is the absolute form of the Location header, empty without one
+      const out = '\n__STATUS__%{http_code} %{redirect_url}';
+      const args = ['--silent', '--max-time', '10', '--write-out', out];
       if (a['resolve-ip'])
         args.push('--resolve', `${new URL(url).hostname}:443:${a['resolve-ip']}`);
       const r = await sh('curl', [...args, url]);
       const i = r.stdout.lastIndexOf('\n__STATUS__');
-      const status = i < 0 ? 0 : Number(r.stdout.slice(i + 11));
+      const [code, location = ''] = i < 0 ? ['0'] : r.stdout.slice(i + 11).split(' ');
+      const status = Number(code);
       if (!status) throw new Error(`curl exit ${r.code}`);
-      return { status, body: r.stdout.slice(0, i) };
+      return { status, location, body: r.stdout.slice(0, i) };
     },
   };
 }
@@ -249,8 +297,14 @@ async function main() {
         name: a.name,
         previous: a.previous,
         sha: a.sha ?? process.env.GITHUB_SHA,
-        probes: a.probe,
-        rollbackProbes: a['rollback-probe'],
+        probes: [
+          ...a.probe,
+          ...(a['unknown-shop'] === undefined ? [] : unknownShopProbes(a['unknown-shop'])),
+        ],
+        rollbackProbes: [
+          ...a['rollback-probe'],
+          ...(a['unknown-shop'] === undefined ? [] : unknownShopRollbackProbes()),
+        ],
         windowMs: Number(a.window ?? 90) * 1000,
         rollbackWindowMs: Number(a['rollback-window'] ?? 90) * 1000,
         intervalMs: Number(a.interval ?? 5) * 1000,

@@ -134,17 +134,21 @@ jobs:
         # exists only in this build's assets; the page probe must not 5xx. On failure within 120s:
         # `wrangler rollback <recorded version>`, confirm the old version serves, fail the job.
         # --resolve-ip pins the zone's edge IP so a probe never depends on the runner's DNS cache.
+        # --unknown-shop: an unknown shop ends in 404 on the store zone and on the old address; with the old-address redirect on, the
+        # redirect itself is checked too (status, same name, path kept). Same variable and default as the Worker var above.
+        # The rollback probes do not depend on that mode: the previous version carries its own value of the variable.
         env:
           PREVIOUS_VERSION: ${{ steps.previous.outputs.previous }}
+          LEGACY_REDIRECT: ${{ vars.LEGACY_STORE_HOST_REDIRECT || 'false' }}
         run: |
           ip=$(dig +short api.ebda.app | head -1)
           test -n "$ip" || { echo "::error::could not resolve the ebda.app edge IP"; exit 1; }
           node scripts/ci/deploy-guard.mjs verify --name ebda-web --cwd apps/web \
             --previous "$PREVIOUS_VERSION" --sha "$GITHUB_SHA" --window 120 --resolve-ip "$ip" \
             --probe "https://ebda-deploy-probe.ebda.app/_next/static/$BUILD_ID/_buildManifest.js|200" \
-            --probe "https://ebda-deploy-probe.ebda.app/|404" \
+            --unknown-shop "$LEGACY_REDIRECT" \
             --probe "https://ebda-deploy-probe.ebda.app/health|200|commit=$GITHUB_SHA" \
-            --rollback-probe "https://ebda-deploy-probe.ebda.app/|404"
+            --rollback-probe "https://ebda-deploy-probe.ebda.app/health|200"
       - name: Warm the storefront (home, listing and one product page per demo store and language, never fails the deploy)
         # Ruling WEB-COLD-1. After a deploy the first storefront render pays the cold costs together (new isolate, empty
         # per-build caches, cold API reads): measured 10-13 s against 0.7-3.8 s warm. Since WEB-COLD-2 the API data cache
