@@ -22,7 +22,7 @@ import {
   requestPickup,
 } from '../services/shipment-pickup.service';
 import { assertMayConfigureCarrier } from '../services/carriers/carrier-connection.service';
-import { auditLog } from '../middleware/security';
+import { adminReadLimiter, auditLog } from '../middleware/security';
 import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { AppError } from '../middleware/error-handler';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
@@ -542,6 +542,7 @@ const placesQuerySchema = z.object({
 
 router.get(
   '/:storeId/orders/:orderId/shipment/places',
+  adminReadLimiter,
   ...adminMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
