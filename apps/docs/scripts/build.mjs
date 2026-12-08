@@ -18,9 +18,17 @@ import {
 } from '@ebda/site-kit/build/shell';
 import { assertNoBrokenLinks } from '@ebda/site-kit/build/links';
 import { writeSearchAssets } from '@ebda/site-kit/build/search';
-import { loadContent, resetOut, writePage } from '@ebda/site-kit/build/site';
+import { loadContent as loadContentRaw, resetOut, writePage } from '@ebda/site-kit/build/site';
 import { renderDocsHome } from './home.mjs';
 import { renderOpenApi } from './openapi-render.mjs';
+
+// `{{STORE_ZONE}}` in content stands for the store zone host: the ONE setting is BRAND.hosts.storeZone.
+const withStoreZone = page => {
+  const fill = s => (typeof s === 'string' ? s.replaceAll('{{STORE_ZONE}}', BRAND.hosts.storeZone) : s);
+  return { ...page, body: fill(page.body), data: Object.fromEntries(Object.entries(page.data).map(([k, v]) => [k, fill(v)])) };
+};
+const loadContent = dir => loadContentRaw(dir).map(withStoreZone);
+
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'out');

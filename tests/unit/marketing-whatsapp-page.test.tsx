@@ -28,7 +28,7 @@ describe('Ebda Chat page', () => {
     const name = l === 'ar' ? 'ابدأ شات' : 'Ebda Chat';
     it(`${l}: names the product, links the Chat app (no Store CTA, no infra host), states the facts, invents no price`, () => {
       expect(html).toContain(name);
-      expect(html).toContain('href="https://wa.ebda.app"');
+      expect(html).toContain('href="https://chat.ebda.app"');
       expect(html).not.toContain('store.ebda.app');
       expect(html).not.toContain('accounts.ebda.app');
       // the Chat page's own product bar never carries the Store's section links (the shared footer may)

@@ -51,11 +51,3 @@ div.chat-a,
   padding-block-start: 14px;
   border-block-start: 1px solid var(--ebda-screen-line);
 }
-/* 44px touch areas in the header on this page; a phone hides the bar's button, so this starts above it */
-@media (min-width: 641px) {
-  .site-header :is(.nav-links, .product-bar) a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-}
