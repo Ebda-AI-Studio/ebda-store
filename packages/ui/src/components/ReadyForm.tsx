@@ -27,7 +27,7 @@ const noop = () => () => {};
 const WaitingContext = createContext(false);
 
 /** False in the server's HTML and while hydrating, true from then on (and at once for a form that opens later). */
-export function usePageReady(): boolean {
+function usePageReady(): boolean {
   return useSyncExternalStore(
     noop,
     () => true,
@@ -111,7 +111,7 @@ function replayTyped({ texts, ticks }: ReturnType<typeof readTyped>): void {
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-export type ReadyFormProps = Omit<FormHTMLAttributes<HTMLFormElement>, 'method' | 'action'>;
+type ReadyFormProps = Omit<FormHTMLAttributes<HTMLFormElement>, 'method' | 'action'>;
 
 export const ReadyForm = forwardRef<HTMLFormElement, ReadyFormProps>(
   ({ children, ...props }, ref) => {

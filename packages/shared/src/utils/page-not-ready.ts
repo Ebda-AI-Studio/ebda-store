@@ -73,7 +73,7 @@ export function isFormFieldParam(key: string): boolean {
 }
 
 /** The query string without form fields, or null when there was nothing to remove. Values are never read. */
-export function searchWithoutFormFields(search: string): string | null {
+function searchWithoutFormFields(search: string): string | null {
   const params = new URLSearchParams(search);
   const drop = Array.from(new Set(params.keys())).filter(isFormFieldParam);
   if (drop.length === 0) return null;
