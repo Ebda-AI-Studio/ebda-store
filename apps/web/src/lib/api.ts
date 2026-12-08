@@ -407,6 +407,11 @@ interface PaginationMeta {
   totalPages: number;
   /** The list is in hybrid relevance order (search with semantic search on, Task 12). */
   ranked?: boolean;
+  /**
+   * The meaning (vector) half of a search was wanted but did not answer in time: the list is the keyword half only. Never cached
+   * server-side; an EMPTY degraded list is not a verdict ("no results"), so the search page asks once more.
+   */
+  degraded?: boolean;
   /** The store's highest price in minor units, variant-aware (PL1): sizes the price filter's slider. */
   priceMax?: number;
 }

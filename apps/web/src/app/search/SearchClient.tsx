@@ -24,6 +24,9 @@ import {
   resolveSearchTerm,
 } from '../../lib/search-term-state';
 
+/** Wait before the one retry of an empty degraded answer: long enough for the cold embed to finish. */
+const DEGRADED_RETRY_MS = 1200;
+
 // Layout effect so a legacy `?q=` address is rewritten before any ad pixel can read it.
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -121,7 +124,17 @@ function SearchContent() {
     try {
       const params: Record<string, string> = { search: term };
       if (category) params.category = category;
-      const response = await api.getProducts(params);
+      let response = await api.getProducts(params);
+      // The meaning half of the search did not answer (a cold start) and the keyword half found nothing: that is not "no
+      // results". The server never caches such a list; one more ask a moment later is warm (audit 2026-12-07, Ruling SEARCH-DEGRADED-1).
+      if (
+        response.success &&
+        response.data?.meta?.degraded === true &&
+        (response.data.products?.length ?? 0) === 0
+      ) {
+        await new Promise(r => setTimeout(r, DEGRADED_RETRY_MS));
+        response = await api.getProducts(params);
+      }
       if (response.success && response.data) {
         setAllProducts(response.data.products || []);
         setRanked(response.data.meta?.ranked === true);

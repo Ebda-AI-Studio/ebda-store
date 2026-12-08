@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+/**
+ * Ruling SEARCH-DEGRADED-1: the meaning half of a search can miss its time on a cold start; the server answers the keyword half
+ * and flags `meta.degraded`. An EMPTY degraded list is not "no results": the page asks once more. A genuine empty answer is
+ * not asked twice. Fetch is stubbed; nothing leaves the process.
+ */
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render } from '@testing-library/react';
+
+let search = '';
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(search),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => '/search',
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: React.ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+vi.mock('next/image', () => ({ default: () => null }));
+vi.mock('../../components', () => ({
+  ShopChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock('../../contexts/StoreContext', () => ({
+  useStore: () => ({ store: { currency: 'EGP', theme: {}, look: undefined } }),
+  useStoreUrl: () => (p: string) => p,
+}));
+vi.mock('../../contexts/LanguageContext', () => ({
+  useLanguage: () => ({ language: 'ar', t: (en: string) => en }),
+  translations: { Search: 'بحث' },
+}));
+vi.mock('../../contexts/CartContext', () => ({ useCart: () => ({ addItem: vi.fn(), items: [] }) }));
+vi.mock('../../hooks/useTemplateComponents', () => ({
+  useTemplateComponents: () => ({ components: null, isLoading: true }),
+}));
+vi.mock('../../hooks/useLocalePrice', () => ({ useLocalePrice: () => (n: number) => String(n) }));
+vi.mock('../../templates/shared/section-bg', () => ({ darkLookListingBand: () => undefined }));
+
+import { api } from '../../lib/api';
+import SearchClient from './SearchClient';
+
+const TERM = 'ring for anniversary';
+let listCalls = 0;
+let answers: Array<{ products: unknown[]; meta: Record<string, unknown> }> = [];
+
+beforeEach(() => {
+  vi.stubGlobal('localStorage', {
+    getItem: () => null,
+    setItem: () => undefined,
+    removeItem: () => undefined,
+    clear: () => undefined,
+    key: () => null,
+    length: 0,
+  });
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  listCalls = 0;
+  search = '';
+  window.history.replaceState({ ebdaSearchTerm: TERM }, '', '/search');
+  sessionStorage.clear();
+  api.setStoreId('11111111-1111-4111-8111-111111111111');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const isList = String(url).includes('/public/products');
+      const a = isList
+        ? answers[Math.min(listCalls++, answers.length - 1)]!
+        : { products: [], meta: {} };
+      const body = {
+        success: true,
+        data: { products: a.products, facets: [], suggestions: [], categories: [], meta: a.meta },
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => body,
+        clone() {
+          return this;
+        },
+      };
+    })
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const flush = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+describe('an empty degraded search answer is asked again once', () => {
+  it('degraded and empty: one more request, then the answer is used', async () => {
+    answers = [
+      { products: [], meta: { total: 0, degraded: true } },
+      { products: [], meta: { total: 0, ranked: true } },
+    ];
+    render(<SearchClient />);
+    await flush(500);
+    expect(listCalls).toBe(1);
+    await flush(2000);
+    expect(listCalls).toBe(2);
+    await flush(5000);
+    expect(listCalls).toBe(2); // never a third
+  });
+
+  it('a genuine empty answer (not degraded) is not asked twice', async () => {
+    answers = [{ products: [], meta: { total: 0, ranked: true } }];
+    render(<SearchClient />);
+    await flush(4000);
+    expect(listCalls).toBe(1);
+  });
+
+  it('still degraded on the second answer: shown as is, no endless loop', async () => {
+    answers = [{ products: [], meta: { total: 0, degraded: true } }];
+    render(<SearchClient />);
+    await flush(8000);
+    expect(listCalls).toBe(2);
+  });
+});
