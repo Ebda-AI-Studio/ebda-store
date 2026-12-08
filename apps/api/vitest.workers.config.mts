@@ -368,6 +368,9 @@ export default defineConfig(async () => {
                 STORAGE_SECRET_KEY: 's',
                 STORAGE_BUCKET: 'uploads',
                 STORAGE_PRIVATE_BUCKET: 'private',
+                // the hourly check looks at orders older than this (10 min in production): 0.6 s, so a test need not wait
+                // (owner-new-order-mail.test.ts, the only test that runs that check; the 10 min are in jobs-money-on-do.test.ts)
+                STUCK_ORDER_NOTIFY_MINUTES: '0.01',
               },
               kvNamespaces: { KV_CACHE: 'kv-cache' },
               // The private bucket of the nightly backup sweep (cf/ops/backup-sweep.ts, G8).

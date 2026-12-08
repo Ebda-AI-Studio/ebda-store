@@ -29,7 +29,7 @@ const e = env as unknown as {
     idFromName(n: string): unknown;
     get(id: unknown): {
       query(storeId: string, q: unknown[]): Promise<DoAnswer>;
-      mutate(storeId: string, m: unknown): Promise<DoAnswer>;
+      moneyOp(storeId: string, op: string, argsJson: string): Promise<DoAnswer>;
     };
   };
   JOBS_WORKFLOW: { create(i: { id: string; params: unknown }): Promise<unknown> };
@@ -402,30 +402,16 @@ describe('the owner gets one mail for every new order', () => {
   );
 });
 
-/** An order whose mail job was never started, with its payment 20 minutes old: what the hourly check looks for. */
+/** An InstaPay order written as the API writes it, but the event that starts its mail was never sent: for the hourly check. */
 async function buyWithoutStart(shop: Shop): Promise<Order> {
   const o = await buy(shop, 'instapay', { noStart: true });
-  const at = Date.now() - 20 * 60_000;
-  const wrote = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.id)).mutate(shop.id, {
-    ops: [
-      {
-        model: 'Payment',
-        op: 'create',
-        args: {
-          data: {
-            id: crypto.randomUUID(),
-            orderId: o.id,
-            provider: 'instapay',
-            amount: o.total,
-            currency: 'EGP',
-            createdAt: at,
-            updatedAt: at,
-          },
-        },
-      },
-    ],
-  });
+  const wrote = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.id)).moneyOp(
+    shop.id,
+    'instapayInitiate',
+    JSON.stringify({ orderId: o.id, expiresAt: Date.now() + 86_400_000, metadata: {} })
+  );
   expect(wrote.ok, JSON.stringify(wrote)).toBe(true);
+  await sleep(1500); // older than STUCK_ORDER_NOTIFY_MINUTES of vitest.workers.config.mts
   return o;
 }
 
