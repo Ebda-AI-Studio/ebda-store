@@ -13,6 +13,9 @@
     "bindings": [{ "name": "STATUS_STORE", "class_name": "StatusStore" }],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StatusStore"] }],
+  // Backup watch (Ruling BACKUP-WATCH-1, src/backup-watch.ts): reads the encrypted nightly sets once an hour to see how old the newest
+  // complete one is. A binding, not a key; the code and its type allow list + get only.
+  "r2_buckets": [{ "binding": "DB_BACKUPS", "bucket_name": "ebda-db-backups" }],
   "vars": {
     // Probes run every 5 min (was 1 min; frugal-monitoring 2026-11-14): 2 failed rounds open an incident (detected in 5-10 min, was 3-4) and 1 good round resolves.
     // Consecutive failed probes before an incident opens / consecutive successes before it resolves.

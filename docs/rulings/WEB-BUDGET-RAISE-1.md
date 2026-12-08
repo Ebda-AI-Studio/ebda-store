@@ -28,7 +28,7 @@ Measured locally (same method as CI; local main read within 300 B raw of CI main
 
 Cost if wrong: a ceiling that is too tight fails a PR (raise it with a Ruling); the preload cannot change behaviour, only the size of string literals in the bundle.
 
-## Follow-up 2026-12-08: the storefront Worker is minified, ceilings unchanged
+## Follow-up 2026-12-08: the storefront Worker is minified, ceilings lowered
 
 OpenNext writes a compact `handler.mjs` (10.1 MB) and wrangler's own bundler printed it again with indentation, so 15.7 MB shipped. `scripts/cf-setup-local.sh` now writes `"minify": true` into the generated web config (cache on and off); the API Worker has had the same switch since BUNDLE-BUDGET-4. `keep_names` stays at its default, so function and class names are unchanged. The admin and orders configs are byte-identical to before.
 
@@ -38,6 +38,5 @@ Checked on local workerd with the deploy entry (`cache-worker-entry.ts`) and mad
 
 Trade-off: a Worker stack trace now points at minified lines. No source map was uploaded for this Worker before either, so the lines were bundle lines, not source lines. `upload_source_maps` is a possible follow-up.
 
-Open: the ceilings (15,710,000 raw / 3,238,000 gzip) are not touched here. They are now far above the reading, so they should be lowered in a follow-up once CI has a reading on main.
-
+Ceilings lowered the same day: CI reads 10,737,258 B raw / 2,801,333 B gzip on main (d88b1fc17, Worker dry-run (web), job 147444120533), so the limits go from 15,710,000 to 11,500,000 raw and from 3,238,000 to 3,000,000 gzip (Ruling [WEB-BUDGET-HEADROOM-1](WEB-BUDGET-HEADROOM-1.md), which holds the limits from now on). The drop is the minify switch alone: the measuring script did not change, and the measurement and the deploy use the same generated config.
 Guard: `tests/unit/web-worker-minify.test.ts` reads the generated config and fails when the switch is gone. Cost if wrong: code that depends on its own printed text breaks only when minified; the CI boot smoke runs the minified Worker and the deploy probe rolls back.
