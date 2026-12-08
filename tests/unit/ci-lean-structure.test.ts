@@ -41,6 +41,7 @@ const MAIN_LANE = [
   'orphan-tests',
   'test-e2e',
   'builder-e2e',
+  'first-shop',
   'security',
   'mutation',
 ];

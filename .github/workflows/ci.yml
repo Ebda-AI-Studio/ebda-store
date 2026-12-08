@@ -1987,6 +1987,13 @@ jobs:
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
 
+  # The path of a new shop, in the full lane and on EVERY merge group: no scope may skip it, so the gate below takes nothing but a
+  # success from it. On a pull request the same workflow runs by itself when the diff touches the path.
+  first-shop:
+    name: First shop
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/first-shop-journey.yml
+
   # MERGE-QUEUE-1: the ONE check a queue ruleset requires besides `Repo guards` and `API Worker boots on workerd` (the other full-lane and
   # pull-request-lane jobs cannot be required: GitHub matches required checks by name on the pull request AND the merge group, and
   # each lane only reports on its own event). On a pull request it is an instant success; on a merge group it is green only when every
@@ -2007,6 +2014,7 @@ jobs:
         test-integration,
         test-e2e,
         builder-e2e,
+        first-shop,
         security,
         tested-tree,
       ]
@@ -2062,6 +2070,7 @@ jobs:
         test-integration,
         test-e2e,
         builder-e2e,
+        first-shop,
         api-workerd-smoke,
         workerd-integration,
         worker-dry-run,

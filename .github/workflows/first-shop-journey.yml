@@ -1,8 +1,9 @@
 name: first-shop-journey
 # A new person signs up, opens a shop and sells, in a real browser against the four real Workers in local workerd
 # (playwright.first-shop.config.ts). Nothing is deployed and nothing outside the runner is reached; no secret is used.
-# Runs on a PR that touches the path. The merge-queue half belongs into ci.yml (`Merge queue gate`) and follows separately.
+# Runs on a PR that touches the path, and on every merge group (called by ci.yml, job `first-shop`, needed by the `Merge queue gate`).
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'apps/accounts/**'
