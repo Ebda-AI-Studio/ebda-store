@@ -36,7 +36,7 @@ export const ownerNewOrderTemplate = {
         ? `
     <p>${
       ar
-        ? 'الدفع بإنستاباي لسه ما اتأكدش. راجع التحويل في الطلب قبل ما تجهّزه.'
+        ? 'الدفع بإنستاباي لسه مستني التأكيد. راجع التحويل في الطلب قبل ما تجهّزه.'
         : 'The InstaPay payment is not confirmed yet. Check the transfer in the order before you prepare it.'
     }</p>`
         : ''

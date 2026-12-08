@@ -76,7 +76,7 @@ describe('an InstaPay order that is not paid yet', () => {
       ownerNewOrderTemplate.subject({ ...d, awaitingPayment: true }, lang) +
       ownerNewOrderTemplate.content({ ...d, awaitingPayment: true }, lang);
     expect(text).toMatch(lang === 'ar' ? /مستني الدفع/ : /waiting for payment/);
-    expect(text).toMatch(lang === 'ar' ? /لسه ما اتأكدش/ : /not confirmed yet/);
+    expect(text).toMatch(lang === 'ar' ? /لسه مستني التأكيد/ : /not confirmed yet/);
     expect(text).not.toMatch(lang === 'ar' ? /(?<!ما )اتدفع|مدفوع/ : /\bpaid\b/i);
   });
   it('the flag reaches the mail', async () => {
