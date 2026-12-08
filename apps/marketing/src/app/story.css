@@ -1,0 +1,294 @@
+/* The story on the home: the store comes together in a phone, one complete screen per step (Ruling STORY-PLAYS-1).
+   StoryPlay.tsx only says which step is now, past or next. The next screen slides up as a whole over the one that stands; a screen that is not
+   its turn is `visibility: hidden`, never a layer at 1%. No pin and no scroll maths: the section is as tall as its content. Transform and
+   opacity only. The server's markup is step 4, the finished store: no JS and reduced motion keep it. */
+.story {
+  padding-block: clamp(48px, 7vw, 96px);
+}
+.story-grid {
+  display: grid;
+  gap: 20px;
+  align-items: center;
+}
+.story h2 {
+  font-size: clamp(1.9rem, 5.2vw, 3.4rem);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  max-width: 14ch;
+  margin-bottom: 24px;
+  text-wrap: balance;
+}
+html[lang='ar'] .story h2 {
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+.story-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.story-steps button {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: baseline;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.story-step-n {
+  color: var(--accent-text);
+  font-size: 1.5em;
+  line-height: 1;
+}
+.story-step-t {
+  font-size: clamp(1.15rem, 2.2vw, 1.5rem);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.story-step-d {
+  grid-column: 2;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+/* the steps that are not now stay readable (AA): 62% of the full ink; their gold number takes the ink too */
+.story-steps li:not([data-at='now']) button > span {
+  color: var(--fg);
+  opacity: 0.62;
+}
+.story-steps li button:hover > span {
+  opacity: 1;
+}
+.story-stage {
+  display: grid;
+  place-items: center;
+}
+.story-phone {
+  --w: 300px;
+}
+.story-layer {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  visibility: hidden;
+}
+.story-layer[data-at='now'] {
+  visibility: visible;
+}
+.story-layer picture {
+  display: block;
+  height: 100%;
+}
+.story-layer img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+.story-notices {
+  position: absolute;
+  top: calc(var(--w) * 0.13);
+  inset-inline: 3%;
+  z-index: 8;
+  visibility: hidden;
+}
+.story-notices[data-at='now'] {
+  visibility: visible;
+}
+
+/* step 1: the setup's first screen under the new shop's header (the top 11.6% of the picture) */
+.story-setup {
+  position: absolute;
+  inset: 12.4% 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+  padding: 5% 6% 8%;
+  border-top: 1px solid #dcdede;
+  background: #fff;
+  color: #141414;
+  font-size: max(12px, calc(var(--w) * 0.046));
+  line-height: 1.5;
+}
+.story-setup p {
+  margin: 0;
+}
+.story-setup .story-setup-h {
+  font-size: 1.35em;
+  font-weight: 600;
+}
+.story-setup .story-setup-l {
+  margin-top: 0.6em;
+  font-weight: 500;
+}
+.story-setup-f {
+  overflow: hidden;
+  padding: 0.6em 0.8em;
+  border: 1px solid #8a9190;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.story-setup-type {
+  position: relative;
+  display: inline-block;
+}
+.story-setup-link {
+  display: flex;
+  justify-content: space-between;
+}
+.story-setup-link > span {
+  color: #575c5d;
+}
+.story-setup-ok {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #1d6b43;
+}
+.story-setup-logo {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1 / 0.36;
+  border: 1px dashed #8a9190;
+  border-radius: 8px;
+}
+/* 900 x 1948 picture, the logo's middle at (450, 165): 2.5 times the box, moved so that it stands in the middle */
+.story-layer .story-setup-logo img {
+  position: absolute;
+  top: -77%;
+  left: -75%;
+  width: 250%;
+  max-width: none;
+  height: auto;
+}
+.story-setup .story-setup-next {
+  margin-top: auto;
+  padding: 0.7em;
+  border-radius: 8px;
+  background: var(--gold);
+  color: #0a0b0c;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* step 3: the colour the owner picked */
+.story-colours {
+  position: absolute;
+  inset: auto 4% 3%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #fff;
+  color: #141414;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  font-size: max(12px, calc(var(--w) * 0.046));
+  font-weight: 600;
+}
+.story-colours span {
+  margin-inline-end: auto;
+}
+.story-colours i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.story-colours i[data-on] {
+  outline: 2px solid #141414;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .story-steps button > span {
+    transition: opacity 0.3s var(--ease);
+  }
+  /* a screen hides only when the slide over it has ended, so the phone is never without one */
+  .story-layer {
+    transition:
+      transform 0.6s var(--ease),
+      visibility 0s 0.6s;
+  }
+  .story-layer[data-at='now'] {
+    transition:
+      transform 0.6s var(--ease),
+      visibility 0s;
+  }
+  .story-layer[data-at='next'] {
+    transform: translateY(101%);
+  }
+  /* step 1 is written while the phone is in view: the logo drops in, the name comes from behind a cover, then the link and its check */
+  .story-layer[data-f='1'] picture {
+    animation: story-drop 0.5s var(--ease) 1.9s both paused;
+  }
+  .story-setup-type::after {
+    content: '';
+    position: absolute;
+    inset: 0 -2px;
+    background: #fff;
+    transform-origin: 100% 50%;
+    animation: story-type 0.7s linear 0.3s both paused;
+  }
+  [dir='rtl'] .story-setup-type::after {
+    transform-origin: 0 50%;
+  }
+  .story-setup-link {
+    animation: story-in 0.4s var(--ease) 1.1s both paused;
+  }
+  .story-setup-ok {
+    animation: story-in 0.4s var(--ease) 1.5s both paused;
+  }
+  .story-stage[data-plays] .story-layer[data-f='1'] picture,
+  .story-stage[data-plays] .story-setup-type::after,
+  .story-stage[data-plays] .story-setup-link,
+  .story-stage[data-plays] .story-setup-ok {
+    animation-play-state: running;
+  }
+}
+@keyframes story-drop {
+  from {
+    transform: translateY(-12%);
+  }
+}
+@keyframes story-type {
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes story-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (min-width: 760px) {
+  .story-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 48px;
+  }
+}
+/* a phone: only the step that is now says its second line, so the phone stands in the same view as its text */
+@media (max-width: 759px) {
+  .story h2 {
+    font-size: 1.6rem;
+    margin-bottom: 8px;
+  }
+  .story-steps li:not([data-at='now']) .story-step-d {
+    display: none;
+  }
+  .story-steps button {
+    padding: 6px 0;
+  }
+  .story-phone {
+    --w: clamp(204px, calc((100svh - var(--sticky-h) - 270px) / 2.15), 264px);
+  }
+}

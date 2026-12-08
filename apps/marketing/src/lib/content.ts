@@ -30,6 +30,31 @@ export interface StoryStep {
   d: string;
 }
 
+export interface StoryCopy {
+  title: string;
+  /** The four steps in order: what you do, and the one line that says how. */
+  steps: [StoryStep, StoryStep, StoryStep, StoryStep];
+  /** Step 1 in the phone: the labels of the setup's own first screen (apps/admin onboarding.flow.store), filled in. */
+  setup: {
+    title: string;
+    name: string;
+    nameValue: string;
+    link: string;
+    linkValue: string;
+    available: string;
+    logo: string;
+    next: string;
+  };
+  /** Step 3 in the phone: the colour row. */
+  colours: string;
+  /** The app name and "now" on every notification. */
+  app: string;
+  now: string;
+  /** The notifications at the end, one after the other; the last one stays. Only what the owner's phone really gets (onesignal.service.ts). */
+  toasts: { t: string; d: string }[];
+  phoneLabel: string;
+}
+
 /** One vertical of the 3D section: a look's product page around a real 3D model. */
 export interface Model3dVertical {
   name: string;
@@ -234,15 +259,8 @@ export interface Copy {
   /** «حكاية ابدأ»: why the name and the open-door mark (shown on /about). */
   /** `closeGloss`: on /en only, the meaning of the Arabic `close` word (it is a single Arabic word on an English page). */
   about: { title: string; paras: string[]; close: string; closeGloss?: string };
-  /** The pinned scroll story: the Dahab store assembling inside a phone, one frame per step. */
-  story: {
-    title: string;
-    /** The four steps in order: what you do, and the one line that says how. */
-    steps: [StoryStep, StoryStep, StoryStep, StoryStep];
-    /** The notification stream at the end of the story, oldest first. */
-    toasts: { t: string; d: string }[];
-    phoneLabel: string;
-  };
+  /** The Dahab store coming together inside a phone, one complete screen per step (StoryPlay.tsx). */
+  story: StoryCopy;
   /** The product page running a real 3D model (the same viewer merchants get), per vertical. */
   model3d: Model3dCopy;
   /** The interactive template + look picker (5 templates x 3 looks, phone previews). */
@@ -335,9 +353,9 @@ export const COPY: Record<Locale, Copy> = {
         ship: 'بتشحن مع',
       },
       events: [
-        { t: 'طلب جديد', d: '#1043 من نهى سمير — 9,800 ج.م' },
-        { t: 'طلب جديد', d: '#1044 من مريم عادل — 3,500 ج.م' },
-        { t: 'طلب جديد', d: '#1045 من أحمد فتحي — 14,500 ج.م' },
+        { t: 'طلب جديد', d: 'نهى سمير · 9,800 ج.م' },
+        { t: 'طلب جديد', d: 'مريم عادل · 3,500 ج.م' },
+        { t: 'طلب جديد', d: 'أحمد فتحي · 14,500 ج.م' },
       ],
       demoLine: 'ادخل متجر تجريبي ولفّ فيه زي عميلك',
       sampleNote: 'مثال توضيحي، مش طلبات حقيقية.',
@@ -418,11 +436,23 @@ export const COPY: Record<Locale, Copy> = {
         { t: 'ظبّط ألوانك وصورك.', d: 'اختار شكل متجرك، وكل حاجة فيه تتعدّل.' },
         { t: 'وأول طلب يوصلك.', d: 'وتابع الدفع والشحن من موبايلك.' },
       ],
+      setup: {
+        title: 'سمّي متجرك',
+        name: 'اسم المتجر',
+        nameValue: 'دهب',
+        link: 'لينك المتجر',
+        linkValue: 'dahab-shop',
+        available: 'اللينك متاح.',
+        logo: 'الشعار',
+        next: 'كمّل',
+      },
+      colours: 'الألوان',
+      app: 'ابدأ ستور',
+      now: 'دلوقتي',
       toasts: [
-        { t: 'طلب جديد · 9,800 ج.م', d: 'إنسيال دهب رفيع · الدفع عند الاستلام' },
-        { t: 'بوسطة استلمت الشحنة', d: 'الطلب رقم 1043 في الطريق للعميل' },
-        { t: 'وصلك إيصال إنستاباي', d: '18,500 ج.م · جاهز لتأكيدك' },
-        { t: 'عميل جديد اشترك في النشرة', d: 'نهى اشتركت في عروض الأسبوع' },
+        { t: 'وصلك إيصال إنستاباي', d: 'راجعه وأكّد الطلب' },
+        { t: 'طلب جديد', d: '3,500 ج.م · إنستاباي' },
+        { t: 'طلب جديد', d: '9,800 ج.م · كاش' },
       ],
       phoneLabel:
         'متجر مجوهرات (قالب دهب) بيتبني على الموبايل: اسم ولوجو، منتجات، ألوان وصور، وبعدين توصله الطلبات والإشعارات. صور توضيحية.',
@@ -737,9 +767,9 @@ export const COPY: Record<Locale, Copy> = {
         ship: 'Ship with',
       },
       events: [
-        { t: 'New order', d: '#1043 from Noha Samir — EGP 9,800' },
-        { t: 'New order', d: '#1044 from Mariam Adel — EGP 3,500' },
-        { t: 'New order', d: '#1045 from Ahmed Fathy — EGP 14,500' },
+        { t: 'New order', d: 'Noha Samir · EGP 9,800' },
+        { t: 'New order', d: 'Mariam Adel · EGP 3,500' },
+        { t: 'New order', d: 'Ahmed Fathy · EGP 14,500' },
       ],
       demoLine: 'Walk through a demo store the way your customer would',
       sampleNote: 'Example only, not real orders.',
@@ -824,11 +854,23 @@ export const COPY: Record<Locale, Copy> = {
         { t: 'Tune your colours and photos.', d: 'Pick your store’s look, everything editable.' },
         { t: 'And the first order arrives.', d: 'Follow payment and shipping from your phone.' },
       ],
+      setup: {
+        title: 'Name your store',
+        name: 'Store name',
+        nameValue: 'Dahab',
+        link: 'Store link',
+        linkValue: 'dahab-shop',
+        available: 'This link is free.',
+        logo: 'Logo',
+        next: 'Continue',
+      },
+      colours: 'Colours',
+      app: 'Ebda Store',
+      now: 'now',
       toasts: [
-        { t: 'New order · EGP 9,800', d: 'Slim gold bangle · cash on delivery' },
-        { t: 'Bosta picked up the parcel', d: 'Order 1043 is on its way' },
-        { t: 'InstaPay receipt received', d: 'EGP 18,500 · ready for you to confirm' },
-        { t: 'New newsletter subscriber', d: 'Noha joined this week’s offers' },
+        { t: 'InstaPay receipt', d: 'Check it and confirm' },
+        { t: 'New order', d: 'EGP 3,500 · InstaPay' },
+        { t: 'New order', d: 'EGP 9,800 · cash' },
       ],
       phoneLabel:
         'A jewellery store (the Dahab template) being built on a phone: name and logo, products, colours and photos, then orders and notifications. Illustrative.',
