@@ -100,6 +100,8 @@ export async function nameProducts(
   const own: Target[] = [];
   for (const part of chunks([...new Set(ids)], 50))
     own.push(...(await read({ id: { in: part } }, true)).map(p => named(p, [])));
+  // no product of this store among the ids: nothing to name, so the catalogue is not read at all
+  if (!own.length) return new Map();
   const all = new Map(own.map(t => [t.id, t]));
   const byLook = new Map<string, string[]>();
   const keys = (t: Target) => LANGS.map(l => `${l}:${look(t.name[l])}`);
