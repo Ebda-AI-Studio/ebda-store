@@ -9,7 +9,7 @@ const KNOWN_RED = {
   'delivery-price-before-checkout': {
     step: 'the product page, the cart, the checkout and the order show the same delivery price',
     fault: 'the product page and the cart do not show the delivery price',
-    fixedBy: 'branch feat/shop-for-customers',
+    fixedBy: 'PR #1389',
     failure: /the (product page|cart) shows the delivery price/,
   },
 } as const satisfies Record<string, Fault>;
