@@ -52,6 +52,9 @@ describe('session watch', () => {
     a.w.stop();
     b.w.stop();
     expect(a.at.filter(t => b.at.includes(t))).toEqual([]);
+    // Every pause is spread, not only the first: the pages drift apart instead of staying in step.
+    const pauses = (at: number[]) => at.slice(1, 5).map((t, i) => t - at[i]!);
+    pauses(b.at).forEach((pause, i) => expect(pause).toBeGreaterThan(pauses(a.at)[i]!));
   });
 
   it('asks a server that said "slow down" no sooner than after 30 seconds', async () => {
