@@ -13,6 +13,7 @@ import {
   formatEstimatedDays,
 } from '../../lib/delivery-estimate';
 import { feeText, freeOverText, productDeliveryText } from '../../lib/delivery-price';
+import { freeOverAmount } from '@ebda/shared';
 
 interface ShippingZone {
   id: string;
@@ -121,8 +122,8 @@ export default function ShippingClient() {
               {listZones && (
                 <ul data-testid="delivery-zones" className="border-t border-border">
                   {zones.map(zone => {
-                    const over = zone.freeShippingThreshold ?? null;
-                    const fee = over === 0 ? 0 : zone.deliveryFee; // free from 0 = always free, as the checkout charges it
+                    const over = freeOverAmount(zone.freeShippingThreshold); // a stored 0 or less is no amount
+                    const fee = zone.deliveryFee;
                     const areas = lang === 'ar' && zone.areasAr?.length ? zone.areasAr : zone.areas;
                     return (
                       <li
