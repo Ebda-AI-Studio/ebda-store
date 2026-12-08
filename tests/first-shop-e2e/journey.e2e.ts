@@ -191,7 +191,10 @@ test('the owner sets one delivery price for all of Egypt', async () => {
     await expect(button(merchant, 'shipping.areaRates.firstRunSave')).toBeHidden();
   }
   await merchant.reload(); // what the server kept, not what the page remembers
-  await expect(merchant.getByText(ar('shipping.areaRates.perGovernorateTitle'))).toBeVisible();
+  await merchant.getByRole('button', { name: /^القاهرة/ }).click();
+  await expect(
+    merchant.getByLabel(`${ar('shipping.areaRates.feeLabel')} – المعادي`, { exact: true })
+  ).toHaveValue(/^45(\.00)?$/);
 });
 
 test('a shopper on a phone finds the product in the new shop', async ({ browser }) => {
