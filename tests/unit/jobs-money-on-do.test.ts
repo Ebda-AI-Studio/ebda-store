@@ -352,6 +352,46 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
       expect.objectContaining({ level: 'p1', source: 'journal.reconcile.failed' })
     );
   });
+  it('a courier receipt that could not be applied pages P1 with the order, even when nothing else is wrong', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    h.money.journalRepairSales.mockResolvedValueOnce({
+      repaired: [],
+      failed: [],
+      applyFailed: [{ orderId: 'o3', orderNumber: 'ORD-3', error: 'ACCOUNT_NOT_FOUND' }],
+    } as never);
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).toHaveBeenCalledTimes(1);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'journal.reconcile.cod_apply_failed',
+        store: expect.objectContaining({ id: DO_STORE }),
+        body: expect.stringContaining('ACCOUNT_NOT_FOUND'),
+        context: expect.objectContaining({ orders: ['ORD-3'] }),
+      })
+    );
+  });
+  it('a daily counter that failed pages P1 by name once a day, never read as "0 found"', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    const counted = (countedAt: number) =>
+      ({ missing: 0, counterErrors: ['refundMissing'], countedAt }) as never;
+    h.money.journalStaleCount.mockResolvedValueOnce(counted(Date.now()));
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).toHaveBeenCalledTimes(1);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'journal.reconcile.counter_failed',
+        body: expect.stringContaining('refundMissing'),
+        context: expect.objectContaining({ counterErrors: ['refundMissing'] }),
+      })
+    );
+    // the keyed replay later the same day does not page again
+    h.sendAlert.mockClear();
+    h.money.journalStaleCount.mockResolvedValueOnce(counted(Date.now() - 60 * 60_000));
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).not.toHaveBeenCalled();
+  });
   it('paid orders past the window with no entry page P1 journal.reconcile.stale once a day (keyed per UTC day)', async () => {
     h.doDb.order.findMany.mockResolvedValue([]);
     h.money.journalStaleCount.mockResolvedValueOnce({ missing: 3, countedAt: Date.now() });
@@ -893,7 +933,7 @@ describe('order-refunded-fanout on a DO store', () => {
     h.doDb.order.findUnique.mockResolvedValue(row);
     await handleOrderRefunded('o1', DO_STORE, true, true, step);
     expect(h.money.fiscalRefund).toHaveBeenCalledWith(
-      expect.objectContaining({ orderId: 'o1', refundRef: 'order:o1:full', amount: 'remaining' })
+      expect.objectContaining({ orderId: 'o1', refundRef: 'order:o1:full', amount: 'refunded' })
     );
     expect(h.money.refundNotifyClaim).toHaveBeenCalledWith({ orderId: 'o1' });
     expect(h.sendRefunded).toHaveBeenCalledTimes(1);

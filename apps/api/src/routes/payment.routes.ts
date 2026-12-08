@@ -448,6 +448,17 @@ router.post(
         return;
       }
 
+      // A cancelled or refunded order is closed: no invoice, link or COD row may be minted for it (a later capture on one
+      // is still recorded and alerted in payments.ts, so no money fact is lost). The code InstaPay already answers for the
+      // same state; the checkout tells the shopper to place a new order.
+      if (order.status === 'cancelled' || order.status === 'refunded') {
+        res.status(409).json({
+          success: false,
+          error: { code: 'ORDER_NOT_PAYABLE', message: 'This order can no longer be paid' },
+        });
+        return;
+      }
+
       // Idempotent create (adversarial audit P2): this route used to have NO
       // existing-payment guard — every COD replay re-added the COD fee to
       // `order.total` and minted another `cod_pending` row (a plain
