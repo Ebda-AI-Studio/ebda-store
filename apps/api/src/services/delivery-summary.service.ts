@@ -5,7 +5,7 @@
  * offers. Nothing here prices on its own, so the cart cannot promise a price the order does not charge
  * (apps/api/workers-test/delivery-summary.test.ts compares the three through a real order). Fees are integer piasters.
  */
-import { computeOrderAmounts, EGYPT_GOVERNORATES } from '@ebda/shared';
+import { computeOrderAmounts, EGYPT_GOVERNORATES, freeOverAmount } from '@ebda/shared';
 import { resolveActiveTaxRate } from '../lib/order-tax';
 import { storeDb } from '../lib/repo-factory';
 import { resolveShippingFee } from './shipping.service';
@@ -85,7 +85,7 @@ function priceOf(rates: Rate[], zones: Zone[], place: Place, orderTotal: number)
   if (!hit.matched) return null;
   return {
     cost: hit.shippingCost,
-    freeOver: (exact ?? hit.matchedZone)?.freeShippingThreshold ?? null,
+    freeOver: freeOverAmount((exact ?? hit.matchedZone)?.freeShippingThreshold),
   };
 }
 
@@ -105,7 +105,8 @@ function figures(prices: PlacePrice[], orderTotal: number): Figures {
 }
 
 /** Pure. `rates` holds the switched-off rows too: a closed area must not take another area's price. */
-function summarizeDelivery(
+// pq-allow(unused-export): test seam, imported by delivery-summary-free-over.test.ts
+export function summarizeDelivery(
   rates: Rate[],
   zones: Zone[],
   opts: { orderTotal: number; governorate?: string; area?: string; detail?: boolean }

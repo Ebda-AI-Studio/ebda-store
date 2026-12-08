@@ -20,6 +20,7 @@ import { StorePulseBlock, TopProductsCard } from './_components/StorePulse';
 import { useStorePulse, usePulsePeriod } from './_hooks/useStorePulse';
 import { NeedsAction } from './_components/NeedsAction';
 import { NextStepSlot } from './_components/NextStepSlot';
+import { PwaInstallHint } from '../../../components/PwaInstallHint';
 import { OrderAlertsPromptCard } from '../../../components/OrderAlertsPromptCard';
 import { DashboardAccountingSummary } from './_components/DashboardAccountingSummary';
 import { StoreDetailsCard } from './_components/StoreDetailsCard';
@@ -130,10 +131,11 @@ export default function StoreDetailPage() {
       />
       <NeedsAction storeId={store.id} />
 
-      {/* UX:D-5: one next step at a time: the order-alerts prompt, else the stale gold rate. */}
+      {/* UX:D-5: one next step at a time: the order-alerts prompt, else the stale gold rate, else (iPhone) the install hint. */}
       <NextStepSlot>
         <OrderAlertsPromptCard storeId={store.id} />
         <GoldRateBanner storeId={store.id} />
+        <PwaInstallHint />
       </NextStepSlot>
 
       <StorePulseBlock

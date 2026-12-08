@@ -13,6 +13,20 @@ interface AreaRateLike {
   isActive: boolean;
 }
 
+/**
+ * The order total from which delivery is free, or null. 0 or less is NOT an amount: the settings form used to store a typed -500
+ * as 0, which made every delivery of that area free beside the price the owner had set. Free delivery is a delivery price of 0.
+ */
+export function freeOverAmount(threshold: number | null | undefined): number | null {
+  return threshold != null && threshold > 0 ? threshold : null;
+}
+
+/** This order total gets free delivery under that "free over" amount. Both in piasters. */
+export function reachesFreeOver(threshold: number | null | undefined, orderTotal: number): boolean {
+  const over = freeOverAmount(threshold);
+  return over !== null && orderTotal >= over;
+}
+
 /** How people write an area of our list besides its two names. Only names that mean no other place. */
 const ALSO_WRITTEN: Readonly<Record<string, readonly string[]>> = {
   '6th of October City': [
@@ -106,7 +120,7 @@ function sharedRate<R extends AreaRateLike>(places: ReadonlyArray<Place<R>>): R 
     p =>
       p.rate !== null &&
       p.rate.deliveryFee === first.deliveryFee &&
-      (p.rate.freeShippingThreshold ?? null) === (first.freeShippingThreshold ?? null)
+      freeOverAmount(p.rate.freeShippingThreshold) === freeOverAmount(first.freeShippingThreshold)
   );
   return same ? first : null;
 }

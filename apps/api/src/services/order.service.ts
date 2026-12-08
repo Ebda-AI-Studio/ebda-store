@@ -112,6 +112,7 @@ import {
   type CreateOrderArgs,
   type MoneyClient,
 } from '../lib/repo-factory';
+import { waitingForPaymentWhere } from '../lib/waiting-for-payment';
 
 /**
  * The store's `settings` + `timezone` from its own backend (NEON-ZERO-1 N-4): a Durable Object store's record is its DO, a
@@ -552,7 +553,9 @@ export class OrderService {
     // also pollute analytics aggregates that count off this query).
     const where: Prisma.OrderWhereInput = { storeId, deletedAt: null };
     if (status) where.status = status as OrderStatus;
-    if (paymentStatus)
+    // under AND: the search below owns `where.OR`
+    if (paymentStatus === 'waiting') where.AND = [waitingForPaymentWhere()];
+    else if (paymentStatus)
       where.paymentStatus = paymentStatus as Prisma.OrderWhereInput['paymentStatus'];
 
     // Orders-PWA confirmed-only filter: exclude unconfirmed online-payment
