@@ -26,7 +26,13 @@ import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { limitLevel, limitPct } from '@/lib/plan-limits';
 import { billingDisplayStatus, showPeriodEnd, trialDaysLeft } from '@/lib/billing-state';
 import { Button } from '@/components/ui/Button';
-import { formatMoney, type PlanLimits, withNumerals } from '@ebda/shared';
+import {
+  formatMoney,
+  type PlanLimits,
+  trialEndText,
+  unpaidRenewalText,
+  withNumerals,
+} from '@ebda/shared';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, apiPost, apiPut } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
@@ -41,6 +47,7 @@ import {
   cardLabel,
   fmtDate as fmtBillingDate,
   planLabel,
+  trialEndMethod,
 } from '../../../../components/billing/format';
 import { EbdaBillingReceipt } from '../../../../components/billing/EbdaBillingReceipt';
 import { pickReceiptCharge } from '../../../../components/billing/receipt-charge';
@@ -594,6 +601,22 @@ export default function StoreBillingPage() {
     !!instapay && (instapay.available || instapayChosen) && (instapayChosen || !cardPayments);
   // Beyond the owner's store allowance: paying on this store buys nothing.
   const payOnOtherStore = data?.payOnStore ?? null;
+  // What happens if nothing is paid. An extra store follows its main store, and an overdue one has its own notice.
+  const status = data?.subscription.status;
+  const trialEnd = info?.trialEndsAt ?? data?.subscription.trialEndsAt;
+  let endOfTermText: string | null = null;
+  if (info && !payOnOtherStore) {
+    if (status === 'trialing' && trialEnd)
+      endOfTermText = trialEndText(
+        {
+          method: data?.subscription.cancelAtPeriodEnd ? 'cancelled' : trialEndMethod(info),
+          trialEndsAt: trialEnd,
+        },
+        locale
+      );
+    else if (status === 'active' && instapayChosen && dueNow && info.nextCharge)
+      endOfTermText = unpaidRenewalText(info.nextCharge.at, locale);
+  }
   const showPaymentMethod =
     !!info &&
     !payOnOtherStore &&
@@ -963,9 +986,12 @@ export default function StoreBillingPage() {
                     })}
                   </p>
                 )}
-                {info.nextCharge && dueNow && (
-                  <p className="text-xs text-muted-foreground sm:col-span-2">
-                    {t('trial.returnsToFree')}
+                {endOfTermText && (
+                  <p
+                    className="text-sm text-muted-foreground sm:col-span-2"
+                    data-testid="end-of-term"
+                  >
+                    {endOfTermText}
                   </p>
                 )}
                 {info.termBasis && (

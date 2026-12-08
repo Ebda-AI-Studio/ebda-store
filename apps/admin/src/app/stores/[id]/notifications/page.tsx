@@ -28,6 +28,7 @@ import {
   type NotificationConfigs,
   type NotificationLog,
   type TestStatus,
+  type WhatsAppStatus,
 } from './_components/types';
 
 const CHANNEL_NAME_KEYS: Record<ChannelKey, string> = {
@@ -50,6 +51,7 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [configs, setConfigs] = useState<NotificationConfigs>(DEFAULT_CONFIGS);
   const [events, setEvents] = useState<EventConfig[]>(DEFAULT_EVENTS);
+  const [whatsapp, setWhatsapp] = useState<WhatsAppStatus>({ kind: 'loading' });
   const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [logsTotal, setLogsTotal] = useState(0);
   const [logsPage, setLogsPage] = useState(1);
@@ -109,6 +111,19 @@ export default function NotificationsPage() {
     if (data?.events) setEvents(mergeStoredEvents(data.events));
   }, [storeId]);
 
+  // Read-only link state (Ruling NT1-A-DEFAULT). A failed read is `error`, never "not connected".
+  const fetchWhatsApp = useCallback(async () => {
+    try {
+      const { data, error } = await apiGet<{ active: boolean }>(
+        `/api/v1/stores/${storeId}/whatsapp-link`
+      );
+      if (error || typeof data?.active !== 'boolean') setWhatsapp({ kind: 'error' });
+      else setWhatsapp({ kind: 'ready', active: data.active });
+    } catch {
+      setWhatsapp({ kind: 'error' });
+    }
+  }, [storeId]);
+
   const fetchLogs = useCallback(async () => {
     const qs = new URLSearchParams({
       limit: String(logsLimit),
@@ -126,9 +141,9 @@ export default function NotificationsPage() {
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
-    await Promise.all([fetchConfigs(), fetchEvents(), fetchLogs()]);
+    await Promise.all([fetchConfigs(), fetchEvents(), fetchLogs(), fetchWhatsApp()]);
     setLoading(false);
-  }, [fetchConfigs, fetchEvents, fetchLogs]);
+  }, [fetchConfigs, fetchEvents, fetchLogs, fetchWhatsApp]);
 
   useEffect(() => {
     fetchAll();
@@ -280,6 +295,15 @@ export default function NotificationsPage() {
     <AdminLayout title={tPage('title')} subtitle={tPage('subtitle')}>
       <div className="mb-6">
         <EnableOrderAlertsButton />
+        <p className="mt-3 text-sm text-muted-foreground">
+          {tPage('newOrderEmailHint')}{' '}
+          <Link
+            href={`/stores/${storeId}/delivery?setting=delivery.new-order-email`}
+            className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
+          >
+            {tPage('newOrderEmailLink')}
+          </Link>
+        </p>
       </div>
       {loading ? (
         <div className="flex items-center justify-center h-64">
@@ -294,6 +318,7 @@ export default function NotificationsPage() {
             events={events}
             smsEnabled={smsEnabled}
             pushEnabled={pushEnabled}
+            whatsapp={whatsapp}
             saving={savingEvents}
             onToggleEventChannel={toggleEventChannel}
             onSave={handleSaveEvents}

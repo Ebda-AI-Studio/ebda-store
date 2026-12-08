@@ -348,6 +348,7 @@ Anomaly: ${promptData({
     })}
 Context: ${promptData(context, store.currency)}
 Quote an amount exactly as written, with its currency.
+Write explanationEn in English only and explanationAr in Arabic only.
 
 Return STRICT JSON: { "explanationEn": "...", "explanationAr": "...", "likelyCause": "cost|refund|coupon|demand" }`;
 

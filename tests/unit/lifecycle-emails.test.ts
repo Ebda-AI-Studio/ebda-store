@@ -267,6 +267,10 @@ describe('processLifecycleEmail', () => {
     await processLifecycleEmail(STORE, 'trial_recap', { now: new Date('2026-11-01T00:00:00Z') });
     expect(sendMock.mock.calls[0][0]).toMatchObject({ recoveredCarts: 3, daysLeft: 4 });
     db.rows = [];
+    db.sub = { ...(db.sub as object), billingMethod: 'instapay', cancelAtPeriodEnd: true };
+    await processLifecycleEmail(STORE, 'trial_recap', { now: new Date('2026-11-01T00:00:00Z') });
+    expect(sendMock.mock.calls[1][0].trialEnd.method).toBe('cancelled');
+    db.rows = [];
     db.sub = { status: 'active', trialEndsAt: new Date('2026-11-05T00:00:00Z') };
     expect(await processLifecycleEmail(STORE, 'trial_recap')).toMatchObject({
       reason: 'not_trialing',
