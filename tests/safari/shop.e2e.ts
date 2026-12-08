@@ -1,216 +1,228 @@
 /**
- * iPhone path (playwright.safari.config.ts): add to cart, two quick adds, cart, checkout up to the last step, shopper sign-up and sign-in,
- * merchant sign-up. Every step is a tap or typed text, as on a phone. A script error on a page fails the test.
+ * A shopper with an iPhone in the shop of open-shop.e2e.ts: cart, cash order, InstaPay order, account. Every step is a tap or typed text.
+ * The tests do not need each other, so one red step does not hide the rest.
  */
-import pg from 'pg';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { mailTo } from '../first-shop-e2e/helpers';
+import { address, DELIVERY, fits, open, PASSWORD, PRODUCTS, SHOP, test } from './phone';
 
-const WEB = process.env.SAFARI_WEB_URL ?? 'http://storedemo.localhost:3400';
-const ADMIN = process.env.SAFARI_ADMIN_URL ?? 'http://localhost:3101';
-const DB = process.env.SAFARI_DB_URL ?? '';
-// the suite writes a shopper account and a cart: never a real address
-for (const u of [WEB, ADMIN, ...(DB ? [DB] : [])])
-  if (!/^(localhost|127\.0\.0\.1|[a-z0-9-]+\.localhost)$/.test(new URL(u).hostname))
-    throw new Error('tests/safari runs on a local stack only');
+const [BAG, WALLET, MEDAL] = PRODUCTS;
 
-const EMAIL = `safari-${Date.now()}@example.test`;
-const PASSWORD = 'Safari-Test-2026!';
-
-let scriptErrors: string[];
-test.beforeEach(async ({ page, context }) => {
-  scriptErrors = [];
-  // WebKit also reports a request that the next page cut off, as "... due to access control checks". To the page's OWN address that can never be a
-  // real refusal, so only those are left out.
-  const cutOff = (m: string) =>
-    m.endsWith('due to access control checks.') && m.includes(`/${new URL(WEB).host}/`);
-  page.on('pageerror', e => {
-    if (!cutOff(e.message)) scriptErrors.push(`${new URL(page.url()).pathname}: ${e.message}`);
-  });
-  // nothing may reach a live address: the admin asks the sign-in service for a session (the first run reached accounts.ebda.app)
-  await context.route(
-    u => !/^(localhost|127\.0\.0\.1|[a-z0-9-]+\.localhost)$/.test(u.hostname),
-    r =>
-      r.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        headers: {
-          'access-control-allow-origin': r.request().headers().origin ?? ADMIN,
-          'access-control-allow-credentials': 'true',
-        },
-        body: '{"success":false}',
-      })
-  );
-  await context.addCookies([
-    { name: 'force-language', value: 'ar', url: WEB },
-    { name: 'admin-lang', value: 'ar', url: ADMIN },
-    {
-      name: 'force-cookie-consent',
-      value: encodeURIComponent(
-        JSON.stringify({ marketing: false, v: 1, ts: '2026-11-10T00:00:00Z' })
-      ),
-      url: WEB,
-    },
-  ]);
+// Safari on an iPhone keeps no cookie of another site, Playwright's WebKit may: a shop that needs one works here and fails there.
+test.afterEach(async ({ context }) => {
+  const foreign = (await context.cookies())
+    .filter(c => !new URL(SHOP.origin).host.endsWith(c.domain.replace(/^\./, '')))
+    .map(c => `${c.name} of ${c.domain}`);
+  expect(foreign, 'cookies of another site than the shop').toEqual([]);
 });
-test.afterEach(() => expect(scriptErrors, 'script errors on the pages').toEqual([]));
 
-async function open(page: Page, url: string) {
-  const res = await page.goto(url, { waitUntil: 'load' });
-  expect(res?.status(), url).toBe(200);
-  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  const over = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+/** Exactly this amount in pounds, after `label` if given; between the parts only spaces and invisible direction marks. */
+function egp(amount: number, label = ''): RegExp {
+  const gap = '[\\s\\u200e\\u200f\\u061c\\u2066-\\u2069]*';
+  return new RegExp(`${label}${gap}(?<![\\d.,])${amount}(\\.00)?${gap}ج\\.م`);
+}
+const ADD = /^(أضف|إضافة) (إلى السلة|للسلة)/;
+/** The innermost box that holds this product's name and this control. */
+const boxOf = (page: Page, name: string, control: Locator) =>
+  page
+    .getByRole('main')
+    .locator('article, li, tr, div')
+    .filter({ hasText: name })
+    .filter({ has: control })
+    .last();
+
+const PLUS = /^زيادة (الكمية|كمية )/;
+const REMOVE = /^إزالة /;
+const plus = (page: Page, name: string) =>
+  boxOf(page, name, page.getByRole('button', { name: PLUS })).getByRole('button', { name: PLUS });
+/** The number next to the plus button of this product's line. */
+const amount = async (page: Page, name: string) =>
+  Number(
+    (await plus(page, name).locator('xpath=preceding-sibling::*[1]').innerText())
+      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .trim()
   );
-  expect(over, `${url} scrolls sideways`).toBeLessThanOrEqual(1);
+const lines = (page: Page) => page.getByRole('main').getByRole('button', { name: PLUS });
+
+async function openProduct(page: Page, name: string) {
+  await open(page, `${SHOP.origin}/products`);
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: new RegExp(name) })
+    .first()
+    .tap();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await fits(page);
+}
+async function addAndOpenCart(page: Page) {
+  await page.getByTestId('pdp-add').tap();
+  await page.getByRole('link', { name: 'شوف السلة', exact: true }).tap();
+  await expect(page).toHaveURL(/\/cart$/);
 }
 
-/** Opens the first product that can be bought, with every option chosen, and returns its add button. */
-async function openBuyable(page: Page) {
-  await open(page, `${WEB}/products`);
-  const hrefs = await page
-    .locator('main a[href*="/products/"]')
-    .evaluateAll(as => [...new Set(as.map(a => (a as HTMLAnchorElement).pathname))]);
-  expect(hrefs.length, 'products in the list').toBeGreaterThan(0);
-  for (const path of hrefs.slice(0, 6)) {
-    await open(page, `${WEB}${path}`);
-    const add = page.getByTestId('pdp-add').first();
-    if (!(await add.count())) continue;
-    for (const group of await page.locator('[data-option-group]').all()) {
-      const free = group.locator('button[aria-pressed="false"]:not([disabled])').first();
-      if (!(await group.locator('button[aria-pressed="true"]').count()) && (await free.count()))
-        await free.tap();
-    }
-    if (await add.isEnabled()) return add;
-  }
-  throw new Error('no product of the first six can be bought');
+async function pick(page: Page, placeholder: string, query: string) {
+  const input = page.getByPlaceholder(placeholder);
+  await input.tap();
+  await input.fill(query);
+  await page.getByRole('option').first().tap();
+  await expect(input).not.toHaveValue('');
 }
-const latinDigits = (s: string) =>
-  Number(s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim());
-/** "Increase the quantity", as the plain cart and the template carts call it ("زيادة كمية <product>"). */
-const plusButton = (page: Page) => page.getByRole('button', { name: /^زيادة (الكمية|كمية )/ });
-/** The number between the minus and the plus button of the only cart line. */
-const quantity = async (page: Page) => {
-  await expect(plusButton(page)).toHaveCount(1);
-  return latinDigits(await plusButton(page).locator('xpath=preceding-sibling::*[1]').innerText());
-};
-
-test('add to cart twice in a row, change the cart, reach the last step of checkout', async ({
-  page,
-}) => {
-  const add = await openBuyable(page);
-  await add.tap();
-  await expect(add).toBeEnabled();
-  await add.tap();
-  await expect(add).toBeEnabled();
-
-  await open(page, `${WEB}/cart`);
-  await expect.poll(() => quantity(page)).toBe(2);
-  await plusButton(page).tap();
-  await expect.poll(() => quantity(page)).toBe(3);
-  await page.reload({ waitUntil: 'load' });
-  await expect.poll(() => quantity(page), 'the cart after a reload').toBe(3);
-
-  await open(page, `${WEB}/checkout`);
+/** From the open cart to the choice of payment. */
+async function toPayment(page: Page, who: string, phone: string) {
+  await page
+    .getByRole('link', { name: /إتمام|الدفع/ })
+    .first()
+    .tap();
+  await expect(page).toHaveURL(/\/checkout/);
   await page.locator('input[autocomplete="given-name"]').fill('منى');
   await page.locator('input[autocomplete="family-name"]').fill('تجربة');
-  await page.locator('input[autocomplete="tel"]').fill('01012345678');
-  const email = page.locator('input[autocomplete="email"]');
-  if (await email.count()) await email.first().fill(EMAIL);
-  const combos = page.locator('input[role="combobox"]');
-  for (let i = 0; i < (await combos.count()); i++) {
-    await combos.nth(i).tap();
-    await page.locator('[role="option"]').first().tap();
-    await expect(combos.nth(i)).not.toHaveValue('');
-  }
-  await page.locator('input[autocomplete="address-line1"]').fill('12 شارع عباس العقاد');
-  const building = page.getByLabel(/رقم المبنى/);
-  if (await building.count()) await building.first().fill('12');
-  await page.getByRole('button', { name: 'المتابعة للدفع' }).first().tap();
+  await page.locator('input[autocomplete="tel"]').fill(phone);
+  await page.locator('input[autocomplete="email"]').fill(address(who));
+  await pick(page, 'المحافظة', 'القاهرة');
+  await pick(page, 'المنطقة', 'المعادي');
+  await page.locator('input[autocomplete="address-line1"]').fill('12 شارع التجربة');
+  await page.getByLabel(/رقم المبنى/).fill('12');
+  await fits(page);
+  await page.getByRole('button', { name: 'المتابعة للدفع' }).tap();
+}
 
-  const cod = page.locator('input[name="paymentMethod"][value="cod"]');
-  await cod.check();
-  await expect(cod).toBeChecked();
-  // the last step: the button is ready and is NOT pressed
-  await expect(page.getByRole('button', { name: /تأكيد الطلب/ }).last()).toBeEnabled();
-});
+test('cart: two quick adds of different products, another amount, one removed, kept after a reload', async ({
+  page,
+}) => {
+  await open(page, SHOP.origin);
+  await openProduct(page, BAG.name);
+  await page.getByTestId('pdp-add').tap();
+  await expect(page.getByRole('link', { name: 'شوف السلة', exact: true })).toBeVisible();
 
-test('two taps without a pause never lose the product or add it three times', async ({ page }) => {
-  const add = await openBuyable(page);
-  const box = (await add.boundingBox())!;
-  const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
-  await page.touchscreen.tap(...at);
-  await page.touchscreen.tap(...at);
-  await expect(add).toBeEnabled();
-  await open(page, `${WEB}/cart`);
-  await expect.poll(() => quantity(page)).toBeGreaterThanOrEqual(1);
-  expect(await quantity(page)).toBeLessThanOrEqual(2);
-});
+  await open(page, `${SHOP.origin}/products`);
+  const add = page.getByRole('button', { name: ADD });
+  const [a, b] = [WALLET, MEDAL].map(p =>
+    boxOf(page, p.name, add).getByRole('button', { name: ADD })
+  );
+  await b!.scrollIntoViewIfNeeded();
+  // both places are read first, so that nothing waits between the two taps
+  const at = await Promise.all([a!, b!].map(async l => (await l.boundingBox())!));
+  for (const r of at) await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
 
-test('a shopper signs up, then signs in and stays signed in', async ({ page }) => {
-  test.skip(!DB && !process.env.CI, 'needs SAFARI_DB_URL to confirm the address without a mail');
-  await open(page, `${WEB}/auth/register`);
-  await page.locator('input[name="firstName"]').fill('منى');
-  await page.locator('input[name="lastName"]').fill('تجربة');
-  await page.locator('input[name="email"]').fill(EMAIL);
-  await page.locator('input[name="password"]').fill(PASSWORD);
-  await page.locator('input[name="confirmPassword"]').fill(PASSWORD);
-  await page.locator('#terms').tap();
-  await page.getByRole('button', { name: 'إنشاء حساب' }).tap();
-  await page.waitForURL(/\/auth\/check-email/);
+  await page.waitForTimeout(1_500); // a shopper looks up before opening the cart
+  await open(page, `${SHOP.origin}/cart`);
+  await expect(lines(page), 'all three products are in the cart').toHaveCount(3);
+  for (const p of PRODUCTS) expect(await amount(page, p.name), p.name).toBe(1);
 
-  // the link in the mail does this; no mail is sent here
-  const db = new pg.Client({ connectionString: DB });
-  await db.connect();
-  const r = await db.query('update users set email_verified = true where email = $1', [EMAIL]);
-  await db.end();
-  expect(r.rowCount, 'the shopper was created').toBe(1);
-
-  await open(page, `${WEB}/auth/login`);
-  await page.locator('input[name="email"]').fill(EMAIL);
-  await page.locator('input[name="password"]').fill(PASSWORD);
-  await page.locator('form button[type="submit"]').tap();
-  await page.waitForURL(u => !u.pathname.includes('/auth/'));
-  await open(page, `${WEB}/account`);
+  await plus(page, WALLET.name).tap();
+  await expect.poll(() => amount(page, WALLET.name)).toBe(2);
+  await boxOf(page, MEDAL.name, page.getByRole('button', { name: REMOVE }))
+    .getByRole('button', { name: REMOVE })
+    .tap();
+  await expect(lines(page)).toHaveCount(2);
+  await page.waitForTimeout(1_500);
   await page.reload({ waitUntil: 'load' });
-  await expect(page).toHaveURL(/\/account/);
-  await expect(page.getByText(EMAIL).first()).toBeVisible();
+  await expect(lines(page), 'the cart after a reload').toHaveCount(2);
+  expect(await amount(page, BAG.name)).toBe(1);
+  expect(await amount(page, WALLET.name)).toBe(2);
+  await expect(page.getByRole('main')).toContainText(egp(BAG.price + 2 * WALLET.price));
 });
 
-test('the merchant sign-up form sends what was typed', async ({ page }) => {
-  // the form is under test, not the account service: both calls are answered here
-  const json = (data: unknown) => ({
-    contentType: 'application/json',
-    headers: {
-      'access-control-allow-origin': ADMIN,
-      'access-control-allow-credentials': 'true',
-      'access-control-allow-headers': 'content-type, x-csrf-token, x-requested-with',
-    },
-    body: JSON.stringify({ success: true, data }),
+test('two taps on the same button without a pause add the product once or twice', async ({
+  page,
+}) => {
+  await openProduct(page, BAG.name);
+  const box = (await page.getByTestId('pdp-add').boundingBox())!;
+  for (let i = 0; i < 2; i++)
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(1_500);
+  await open(page, `${SHOP.origin}/cart`);
+  await expect(lines(page)).toHaveCount(1);
+  expect([1, 2]).toContain(await amount(page, BAG.name));
+});
+
+test('a cash order is placed for the product and the delivery', async ({ page }) => {
+  const total = BAG.price + DELIVERY;
+  await openProduct(page, BAG.name);
+  await addAndOpenCart(page);
+  await toPayment(page, 'cash', '01212345678');
+  await page.locator('input[name=paymentMethod][value=cod]').check();
+  await page.getByRole('button', { name: new RegExp(`^تأكيد الطلب · ${total}(\\.00)? `) }).tap();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const slip = page.getByRole('region', { name: 'فاتورة الطلب' });
+  await expect(slip.getByRole('status')).toContainText('الدفع عند الاستلام');
+  await expect(slip).toContainText(egp(DELIVERY, 'الشحن'));
+  await expect(slip).toContainText(egp(total, 'الإجمالي'));
+  await fits(page);
+});
+
+test('an InstaPay order shows how to pay, also after a reload', async ({ page }) => {
+  const total = WALLET.price + DELIVERY;
+  await openProduct(page, WALLET.name);
+  await addAndOpenCart(page);
+  await toPayment(page, 'instapay', '01098765432');
+  await page.locator('input[name=paymentMethod][value=instapay]').check();
+  await page.getByRole('button', { name: new RegExp(`${total}(\\.00)? `) }).tap();
+  await expect(page).toHaveURL(/\/checkout\/success/);
+  const card = page.getByTestId('instapay-card');
+  for (const again of [false, true]) {
+    if (again) await page.reload({ waitUntil: 'load' });
+    await expect(card).toContainText(egp(total));
+    await expect(card).toContainText(SHOP.handle);
+  }
+  await fits(page);
+});
+
+test('a shopper opens an account, signs in, stays signed in, and sets a new password by mail', async ({
+  page,
+}) => {
+  const email = address('shopper');
+  const signIn = async (password: string) => {
+    await open(page, `${SHOP.origin}/auth/login`);
+    await page.locator('input[name=email]').fill(email);
+    await page.locator('input[name=password]').fill(password);
+    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).tap();
+    await expect(page).not.toHaveURL(/\/auth\//);
+    await open(page, `${SHOP.origin}/account`);
+    await page.reload({ waitUntil: 'load' });
+    await expect(page).toHaveURL(/\/account/);
+    await expect(page.getByText(email).first()).toBeVisible();
+  };
+  /** Opens the link of the newest mail since `since`, as the shopper taps it. */
+  const openMailed = async (path: string, since: number) => {
+    const { html = '' } = await mailTo(email, since);
+    const link = new RegExp(`href="(https://[^"]+/auth/${path}\\?[^"]+)"`).exec(html)?.[1];
+    expect(link, `the mail carries the link to ${path}`).toBeTruthy();
+    expect(new URL(link!).origin, 'the link leads to this shop').toBe(SHOP.origin);
+    await page.goto(link!.replace(/&amp;/g, '&'));
+  };
+
+  await test.step('sign-up', async () => {
+    const since = Date.now();
+    await open(page, `${SHOP.origin}/auth/register`);
+    await page.locator('input[name=firstName]').fill('منى');
+    await page.locator('input[name=lastName]').fill('تجربة');
+    await page.locator('input[name=email]').fill(email);
+    await page.locator('input[name=password]').fill(PASSWORD);
+    await page.locator('input[name=confirmPassword]').fill(PASSWORD);
+    await page.locator('#terms').tap();
+    await page.getByRole('button', { name: 'إنشاء حساب', exact: true }).tap();
+    await expect(page).toHaveURL(/\/auth\/check-email/);
+    await openMailed('verify-email', since);
+    await page.getByRole('link', { name: /^(الذهاب لتسجيل الدخول|Go to Login)$/ }).tap();
+    await expect(page).toHaveURL(/\/auth\/login/);
   });
-  await page.route(/\/auth\/merchant\/signup-token/, r => r.fulfill(json({ token: 'local' })));
-  let sent: Record<string, unknown> | undefined;
-  await page.route(/\/auth\/merchant\/signup$/, r => {
-    if (r.request().method() === 'POST') sent = r.request().postDataJSON();
-    return r.fulfill(json({}));
-  });
-  await open(page, `${ADMIN}/signup`);
-  const refuse = page.locator('#ebda-consent button').first();
-  if (await refuse.isVisible().catch(() => false)) await refuse.tap();
-  await page.locator('#signup-name').fill('منى تجربة');
-  await page.locator('#signup-email').fill(EMAIL);
-  await page.locator('#signup-phone').fill('01012345678');
-  await page.locator('#signup-password').fill(PASSWORD);
-  await page.locator('#signup-legal').tap();
-  await expect(page.locator('#signup-legal')).toBeChecked();
-  await page.locator('form button[type="submit"]').tap();
-  await expect(page.getByRole('status').filter({ hasText: EMAIL })).toBeVisible();
-  expect(sent).toMatchObject({
-    email: EMAIL,
-    name: 'منى تجربة',
-    phone: '01012345678',
-    language: 'ar',
-    acceptedLegal: true,
-    formToken: 'local',
-    company_site: '',
+  await test.step('sign-in', () => signIn(PASSWORD));
+
+  await test.step('forgotten password', async () => {
+    await page.context().clearCookies();
+    const since = Date.now();
+    await open(page, `${SHOP.origin}/auth/forgot-password`);
+    await page.locator('input[name=email]').fill(email);
+    await page.getByRole('button', { name: 'إرسال رابط إعادة التعيين', exact: true }).tap();
+    await expect(page.getByText('تحقق من بريدك الإلكتروني')).toBeVisible();
+    await openMailed('reset-password', since);
+    const fields = page.locator('input[autocomplete="new-password"]');
+    await fields.nth(0).fill(`${PASSWORD}-2`);
+    await fields.nth(1).fill(`${PASSWORD}-2`);
+    await page.locator('form button[type=submit]').tap();
+    await expect(page.getByText(/كلمة المرور اتغيّرت|Password reset successfully/)).toBeVisible();
+    await page.context().clearCookies();
+    await signIn(`${PASSWORD}-2`);
   });
 });
