@@ -932,6 +932,7 @@ describe('order-refunded-fanout on a DO store', () => {
     items: [{ productId: 'p1', variantId: null }],
     payments: [{ provider: 'paymob', status: 'refunded', refundedAmount: 1000, metadata: {} }],
   };
+  beforeEach(() => void h.doDb.paymentEvent.findMany.mockResolvedValue([]));
   it('does the fiscal credit, notifies once through the DO claim, reconciles the warehouse and stamps completion - and touches no stock itself', async () => {
     h.doDb.order.findUnique.mockResolvedValue(row);
     await handleOrderRefunded('o1', DO_STORE, true, true, step);

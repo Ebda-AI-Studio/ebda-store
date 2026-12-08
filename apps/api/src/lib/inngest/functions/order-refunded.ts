@@ -19,6 +19,10 @@ import { LoyaltyService } from '../../../services/loyalty.service';
 import { WalletService } from '../../../services/wallet.service';
 import { WarehouseService } from '../../../services/warehouse.service';
 import { hasCapturedPayment } from '../../../services/order-refund-gating';
+import {
+  REFUND_CLAIM_EVENT,
+  REFUND_RELEASED_EVENT,
+} from '../../../services/payment-providers/refund-outcome';
 import { FiscalDocumentService } from '../../../services/fiscal-document.service';
 import { invalidateStoreProductCaches } from '../../public-cache';
 import { BACKORDER_CANCEL_MARKER } from '../../../services/accounting/posting/prior-reversed-qty';
@@ -28,6 +32,49 @@ import { inngest } from '../client';
 import { auditLogExists } from '../../definer';
 import { STOCK_NOT_TAKEN_EVENT, addStockNotTaken } from '../../stock-not-taken';
 import { isGatewayRefundMethod } from '../../refund-methods';
+
+/**
+ * The newest card refund of a payment that was refunded in more than one go, with the key it was sent under (`return:<id>` for
+ * a return). Null with a single refund, and when our own refunds do not add up to what the payment says (one was made in the
+ * provider's dashboard): then nobody can say which part the last one was.
+ */
+async function lastOfSeveralCardRefunds(
+  storeId: string,
+  paymentId: string,
+  refundedOnPayment: number
+): Promise<{ amount: number; refundKey: string | null } | null> {
+  const rows = await (
+    await storeDb(storeId)
+  ).paymentEvent.findMany({
+    where: {
+      storeId,
+      paymentId,
+      eventType: { in: [REFUND_CLAIM_EVENT, REFUND_RELEASED_EVENT] },
+    },
+    orderBy: { createdAt: 'asc' },
+    select: { eventType: true, details: true },
+  });
+  const events = rows.map(r => ({
+    type: r.eventType,
+    d: (r.details ?? {}) as { claimId?: unknown; amount?: unknown; refundKey?: unknown },
+  }));
+  const released = new Set(
+    events.filter(e => e.type === REFUND_RELEASED_EVENT).map(e => e.d.claimId)
+  );
+  const sent = events.flatMap(e =>
+    e.type === REFUND_CLAIM_EVENT && !released.has(e.d.claimId)
+      ? [
+          {
+            amount: Number(e.d.amount) || 0,
+            refundKey: typeof e.d.refundKey === 'string' ? e.d.refundKey : null,
+          },
+        ]
+      : []
+  );
+  const last = sent.at(-1);
+  if (!last || sent.length < 2 || last.amount <= 0) return null;
+  return sent.reduce((sum, r) => sum + r.amount, 0) === refundedOnPayment ? last : null;
+}
 
 interface FanoutStep {
   run<T>(id: string, fn: () => Promise<T>): Promise<T>;
@@ -860,16 +907,35 @@ export async function handleOrderRefunded(
     ? recorded?.returns[partial?.refundKey ?? '']
     : Object.values(recorded?.returns ?? {}).find(r => r.everyLine && r.outside + r.wallet > 0);
   const onPayment = latestPayment?.refundedAmount ?? 0;
-  const walletAmount = ofReturn?.wallet ?? (isPartial ? 0 : (recorded?.orderWalletBack ?? 0));
+  // The card refund that emptied the payment after earlier ones (the last line of an order returned line by line): the earlier
+  // ones were announced with their own amounts, so this message names this one, not the whole order.
+  const last =
+    recorded && latestPayment && onPayment > 0 && !isPartial && !ofReturn
+      ? await step.run('load-last-card-refund', () =>
+          lastOfSeveralCardRefunds(storeId, latestPayment.id, onPayment)
+        )
+      : null;
+  // what earlier returns already gave to the wallet (this return may or may not be completed yet when the job runs)
+  const walletBefore = last
+    ? Object.entries(recorded?.returns ?? {}).reduce(
+        (sum, [id, r]) => (last.refundKey === `return:${id}` ? sum : sum + r.wallet),
+        0
+      )
+    : 0;
+  const walletAmount =
+    ofReturn?.wallet ??
+    (isPartial ? 0 : Math.max(0, (recorded?.orderWalletBack ?? 0) - walletBefore));
   const refundAmount = isPartial
     ? partialAmountKnown
       ? partialAmount
       : 0
     : ofReturn
       ? ofReturn.outside + ofReturn.wallet
-      : onPayment > 0
-        ? Math.min(order.total, onPayment + walletAmount)
-        : order.total;
+      : last
+        ? last.amount + walletAmount
+        : onPayment > 0
+          ? Math.min(order.total, onPayment + walletAmount)
+          : order.total;
 
   // Customer contact info: prefer User row, fall back to the shipping
   // address snapshot for guest orders.

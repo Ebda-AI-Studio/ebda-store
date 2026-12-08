@@ -663,7 +663,19 @@ describe('a return through the admin routes: one amount everywhere', () => {
       booksWallet: 0,
       wallet: 0,
     });
-    // NOT covered: this refund empties the card, so the message names the whole order (100), not this line (open)
+  });
+
+  it('the last card return empties the card: its message names this return, not the whole order', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true });
+    await s.giveBack([0], 'original', { outside: 3000, wallet: 0 });
+    await s.giveBack([1], 'original', { outside: 7000, wallet: 0 });
+  });
+
+  it('the same for an order paid in part from the wallet: the card part and the wallet part of this return', async () => {
+    const s = await shop({ provider: 'paymob', wallet: 3000 });
+    // 3000 of the 12000 paid came from the wallet, so a quarter of each line goes back there
+    await s.giveBack([0], 'original', { outside: 3750, wallet: 1250 });
+    await s.giveBack([1], 'original', { outside: 5250, wallet: 1750 });
   });
 
   it('a part-wallet card order returned line by line to the card: each step is split between the card and the wallet', async () => {
