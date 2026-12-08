@@ -8,6 +8,8 @@
  *  - A hold has no time limit: the merchant is never punished because our review is slow.
  *  - A receipt rejected AFTER the due date gives RECEIPT_RETRY_DAYS to send the right one. Only the first
  *    MAX_REJECTED_RECEIPTS per due date do; after that a new receipt neither holds nor gives time.
+ *  - Ruling RECEIPT-THEN-CANCEL-1: a cancellation waits for our answer while a receipt holds. Approved = the paid period runs, then
+ *    the plan ends; rejected = the plan ends at once, or at its due date if that is later. The 3 days above are not given.
  *
  * Nothing is stored: the answer is derived from the claims, so running the daily job twice gives the same answer.
  */
@@ -32,10 +34,10 @@ export const manualPaymentKey = (method: 'instapay' | 'bank' | 'cash', reference
 interface ReceiptReview {
   /** A plan receipt of this store waits for our answer. */
   waiting: boolean;
-  /** ...and it keeps the store open until we answer. */
+  /** ...and it can keep a store open until we answer; whether it keeps THIS one open also needs `receiptHolds`. */
   keepsOpen: boolean;
-  /** The waiting receipt the merchant is told about (the one that keeps the store open, if any). */
-  receipt: { amountMinor: number; sentAt: Date } | null;
+  /** The waiting receipt the merchant is told about (the one that keeps the store open, if any); `dueMinor` = what we asked for. */
+  receipt: { amountMinor: number; dueMinor: number; sentAt: Date } | null;
   /** Our last answer for this due date was a rejection; `last` = a further receipt no longer delays the pause. */
   rejected: { note: string | null; last: boolean } | null;
   /** When the store pauses, given the date it would pause without the rejected receipts. */
@@ -96,7 +98,11 @@ export async function receiptReview(storeId: string, dueAt: Date | null): Promis
               {
                 reference: c.payerReference,
                 tooOld: receipt.flags.includes('DATE_TOO_OLD'),
-                shown: { amountMinor: receipt.amountMinor ?? c.amountMinor, sentAt: c.createdAt },
+                shown: {
+                  amountMinor: receipt.amountMinor ?? c.amountMinor,
+                  dueMinor: c.amountMinor,
+                  sentAt: c.createdAt,
+                },
               },
             ]
           : [];
@@ -130,16 +136,34 @@ export async function receiptReview(storeId: string, dueAt: Date | null): Promis
   };
 }
 
+/** A receipt keeps only a LIVE InstaPay subscription's store open: a canceled one is closed already, a card one is charged. */
+export function receiptHolds(
+  sub: { billingMethod: string | null; status: string } | null | undefined,
+  review: Pick<ReceiptReview, 'keepsOpen'>
+): boolean {
+  return (
+    review.keepsOpen &&
+    sub?.billingMethod === 'instapay' &&
+    ['trialing', 'active', 'past_due'].includes(sub.status)
+  );
+}
+
 /**
- * Until when an unpaid InstaPay store stays open; null = no date (paused, or a waiting receipt keeps it open). Before the billing
- * job has marked the row overdue this is the date that job will write.
+ * Until when an unpaid InstaPay store stays open; null = no date (paused, a waiting receipt keeps it open, or the merchant
+ * cancelled: then the plan's own end counts). Before the billing job has marked the row overdue this is the date that job will write.
  */
 export function openUntilOf(
-  sub: { billingMethod: string | null; status: string; nextRetryAt: Date | null },
+  sub: {
+    billingMethod: string | null;
+    status: string;
+    nextRetryAt: Date | null;
+    cancelAtPeriodEnd: boolean;
+  },
   dueAt: Date | null,
   review: ReceiptReview
 ): Date | null {
-  if (sub.billingMethod !== 'instapay' || !dueAt || review.keepsOpen) return null;
+  if (sub.billingMethod !== 'instapay' || !dueAt || review.keepsOpen || sub.cancelAtPeriodEnd)
+    return null;
   if (sub.status === 'past_due') return sub.nextRetryAt && review.pauseAt(sub.nextRetryAt);
   return review.rejected && ['active', 'trialing'].includes(sub.status)
     ? review.pauseAt(addDays(dueAt, INSTAPAY_GRACE_DAYS))
@@ -179,7 +203,7 @@ export async function pauseDateAfterRejection(
     const sub = await withStore(storeId, tx =>
       tx.storeSubscription.findUnique({ where: { storeId } })
     );
-    if (!sub || sub.billingMethod !== 'instapay') return null;
+    if (!sub || sub.billingMethod !== 'instapay' || sub.cancelAtPeriodEnd) return null;
     if (!['active', 'trialing', 'past_due'].includes(sub.status)) return null;
     const dueAt =
       sub.status === 'trialing' ? (sub.trialEndsAt ?? sub.currentPeriodEnd) : sub.currentPeriodEnd;

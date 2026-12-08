@@ -77,7 +77,7 @@ export type BillingEffect =
     }
   /**
    * The super-admin rejected an InstaPay payment, with the reason; `openUntil` = the store stays open until then, `last` = a
-   * further receipt no longer delays the pause.
+   * further receipt no longer delays the pause; `planEnds` = the merchant had cancelled, and the plan ended now or ends then.
    */
   | {
       kind: 'payment_rejected';
@@ -85,6 +85,7 @@ export type BillingEffect =
       note: string;
       openUntil?: Date | null;
       last?: boolean;
+      planEnds?: 'now' | Date;
     }
   /** A billing suspension was lifted: the store is back. */
   | { kind: 'store_restored'; storeId: string; reason: 'unpaid' | 'over_store_limit' }
@@ -313,11 +314,23 @@ async function runOne(effect: BillingEffect): Promise<void> {
     const openDay =
       effect.kind === 'payment_rejected' ? effect.openUntil?.toISOString().slice(0, 10) : undefined;
     const lastTime = effect.kind === 'payment_rejected' && effect.last;
-    const openUntil = !openDay
-      ? ''
-      : lang === 'ar'
-        ? ` متجرك هيفضل مفتوح لحد يوم ${openDay}.${lastTime ? ' ده تاني إيصال منقدرش نقبله، فلو بعت إيصال تاني مش هيأجل وقف المتجر.' : ''}`
-        : ` Your store stays open until ${openDay}.${lastTime ? ' This was the second receipt we could not accept, so another one does not delay the pause.' : ''}`;
+    const planEnds = effect.kind === 'payment_rejected' ? effect.planEnds : undefined;
+    const endDay = planEnds instanceof Date ? planEnds.toISOString().slice(0, 10) : '';
+    const ending =
+      lang === 'ar'
+        ? endDay
+          ? ` إنت لغيت اشتراكك، فباقتك هتخلص يوم ${endDay}.`
+          : ' إنت كنت لغيت اشتراكك، فباقتك خلصت دلوقتي ومتجرك مش بيستقبل طلبات جديدة.'
+        : endDay
+          ? ` You cancelled your subscription, so your plan ends on ${endDay}.`
+          : ' You had cancelled your subscription, so your plan has ended now and your store is not taking new orders.';
+    const openUntil = planEnds
+      ? ending
+      : !openDay
+        ? ''
+        : lang === 'ar'
+          ? ` متجرك هيفضل مفتوح لحد يوم ${openDay}.${lastTime ? ' ده تاني إيصال منقدرش نقبله، فلو بعت إيصال تاني مش هيأجل وقف المتجر.' : ''}`
+          : ` Your store stays open until ${openDay}.${lastTime ? ' This was the second receipt we could not accept, so another one does not delay the pause.' : ''}`;
     const copy =
       effect.kind === 'payment_confirmed'
         ? {

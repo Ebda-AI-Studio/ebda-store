@@ -86,6 +86,24 @@ describe('merchant billing notices (S2-1/2, S2-11)', () => {
     }
   });
 
+  it('a rejection after the merchant cancelled says that the plan ended, or when it ends, and promises no open days', async () => {
+    for (const [planEnds, says] of [
+      ['now', 'فباقتك خلصت دلوقتي'],
+      [new Date('2026-12-14T09:00:00Z'), 'فباقتك هتخلص يوم 2026-12-14'],
+    ] as const) {
+      vi.clearAllMocks();
+      await runBillingEffects([
+        { kind: 'payment_rejected', storeId: 's1', note: 'السبب', planEnds },
+      ]);
+      const bell = (notifyStore.mock.calls[0]![1] as { message: string }).message;
+      const mail = (sendNotice.mock.calls[0]![1] as { reason: string }).reason;
+      for (const text of [bell, mail]) {
+        expect(text).toContain(says);
+        expect(text).not.toContain('هيفضل مفتوح');
+      }
+    }
+  });
+
   it('a canceled store is told orders are paused, never that Free limits apply', async () => {
     await runBillingEffects([{ kind: 'downgraded', storeId: 's1', reason: 'canceled' }]);
     const note = notifyStore.mock.calls[0]![1] as { message: string };

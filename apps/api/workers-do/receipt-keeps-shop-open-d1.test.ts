@@ -10,7 +10,12 @@ import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
 const out = vi.hoisted(() => ({
   outcome: 'sent',
   alerts: [] as Array<{ title: string; body?: string }>,
-  effects: [] as Array<{ kind: string; openUntil?: Date | null; last?: boolean }>,
+  effects: [] as Array<{
+    kind: string;
+    openUntil?: Date | null;
+    last?: boolean;
+    planEnds?: unknown;
+  }>,
 }));
 vi.mock('../src/services/alerts.service', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -49,9 +54,13 @@ import {
   sendDueReminder,
   sendGraceEndingNotice,
 } from '../src/services/billing/reminders.service';
+import { assertOrderAllowed } from '../src/services/plan-limit.service';
 import {
+  cancelSubscription,
+  findDueSubscriptionIds,
   getSubscriptionBillingState,
   renewSubscription,
+  resumeSubscription,
 } from '../src/services/billing/subscription-billing.service';
 
 const e = env as unknown as {
@@ -135,6 +144,19 @@ async function receipt(
 }
 const reject = (storeId: string, claimId: string) =>
   rejectClaim({ storeId, claimId, note: 'not received', actorId: 'admin-1' });
+const pay = (storeId: string, r: { claimId: string; ref: string }) =>
+  recordManualPayment({
+    storeId,
+    planCode: 'growth',
+    interval: 'monthly',
+    amountMinor: PLAN.priceMonthlyMinor!,
+    method: 'instapay',
+    reference: r.ref,
+    paidAt: NOW,
+    actorId: 'admin-1',
+    claimId: r.claimId,
+    now: NOW,
+  });
 const storeStatus = async (id: string) =>
   (await one<{ status: string }>('SELECT status FROM stores WHERE id = ?1', id))!.status;
 const subRow = (id: string) =>
@@ -463,6 +485,187 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
       await expect(
         approve(s, r, 'monthly', { periodStart: NOW, periodEnd: new Date(plus(NOW, 1)) })
       ).rejects.toMatchObject({ code: 'PERIOD_NOT_IN_CLAIM' });
+    });
+  });
+
+  const review = async (id: string) => (await getSubscriptionBillingState(id)).receiptReview;
+  const orders = (id: string) =>
+    assertOrderAllowed(id).then(
+      () => 'open',
+      (err: { code?: string }) => err.code
+    );
+
+  it('a plan that ended, then a receipt: the store is closed and the page is told so; our approval opens it', async () => {
+    const s = await shop(0.5, 'trialing');
+    await run(
+      'UPDATE store_subscriptions SET billing_method = NULL, trial_ends_at = current_period_end WHERE id = ?1',
+      s.subId
+    );
+    expect(await renewSubscription(s.subId, NOW)).toEqual({
+      action: 'no_payment_method_downgrade',
+    });
+    await run("UPDATE store_subscriptions SET billing_method = 'instapay' WHERE id = ?1", s.subId); // "pay by InstaPay"
+    const r = await receipt(s.id);
+    expect(await orders(s.id)).toBe('SUBSCRIPTION_REQUIRED');
+    expect(await review(s.id)).toMatchObject({ waiting: true, keepsOpen: false, opensAgain: true });
+    await pay(s.id, r);
+    expect(await orders(s.id)).toBe('open');
+    expect(await review(s.id)).toMatchObject({ waiting: false, opensAgain: false });
+  });
+
+  it.each([
+    ['trialing', 'instapay', true],
+    ['active', 'instapay', true],
+    ['past_due', 'instapay', true],
+    ['canceled', 'instapay', false],
+    ['active', 'card', false],
+    ['past_due', 'card', false],
+  ])('a waiting receipt on a %s %s subscription: keeps open = %s', async (status, method, open) => {
+    const s = await shop(0.5, status);
+    await run('UPDATE store_subscriptions SET billing_method = ?1 WHERE id = ?2', method, s.subId);
+    await receipt(s.id);
+    expect((await review(s.id)).keepsOpen).toBe(open);
+  });
+
+  it('the page is told what we asked for beside what the receipt shows', async () => {
+    const s = await shop(1);
+    const { claimId } = await receipt(s.id);
+    await run('UPDATE instapay_receipts SET amount_minor = 50000 WHERE claim_id = ?1', claimId);
+    expect((await review(s.id)).receipt).toMatchObject({
+      amountMinor: 50000,
+      dueMinor: PLAN.priceMonthlyMinor,
+    });
+  });
+
+  describe('cancelled while a receipt waits (RECEIPT-THEN-CANCEL-1)', () => {
+    const row = (id: string) =>
+      one<{ status: string; stops: number; start: number; end: number }>(
+        'SELECT status, cancel_at_period_end AS stops, current_period_start AS start, current_period_end AS "end" FROM store_subscriptions WHERE id = ?1',
+        id
+      );
+    const WAITS = { action: 'skipped', reason: 'receipt_waiting' };
+
+    it.each([
+      [5, 5, 'past_due'],
+      [12, 7, 'past_due'],
+      [0.5, 0.5, 'active'],
+    ])(
+      'approved %s days after the due date: open until then, %s of them paid, then the plan ends at the end of the paid month',
+      async (waited, paid, status) => {
+        const s = await shop(waited, status);
+        const r = await receipt(s.id, { sentAt: ago(waited) });
+        expect(await cancelSubscription({ storeId: s.id })).toEqual({
+          mode: 'after_receipt',
+          effectiveAt: null,
+        });
+        for (let i = 0; i < 2; i++) expect(await renewSubscription(s.subId, NOW)).toEqual(WAITS);
+        expect(await orders(s.id)).toBe('open');
+        expect(await review(s.id)).toMatchObject({ keepsOpen: true, cancelAt: ago(waited) });
+
+        const first = await pay(s.id, r);
+        const paidRow = (await row(s.subId))!;
+        expect(paidRow).toMatchObject({ status: 'active', stops: 1, start: ago(paid).getTime() });
+        expect(paidRow.end).toBe(first.periodEnd!.getTime());
+        expect((await pay(s.id, r)).duplicate).toBe(true);
+        expect(await row(s.subId)).toEqual(paidRow);
+
+        const before = new Date(paidRow.end - DAY);
+        expect((await renewSubscription(s.subId, before)).action).toBe('skipped');
+        expect(await orders(s.id)).toBe('open');
+        const after = new Date(paidRow.end + 1);
+        expect(await renewSubscription(s.subId, after)).toEqual({ action: 'canceled' });
+        expect((await renewSubscription(s.subId, after)).action).toBe('skipped');
+        expect(await orders(s.id)).toBe('SUBSCRIPTION_REQUIRED');
+      }
+    );
+
+    it('rejected after the due date: the plan ends at once, without the 3 days, and the merchant is told', async () => {
+      const s = await shop(5);
+      const { claimId } = await receipt(s.id);
+      await cancelSubscription({ storeId: s.id });
+      await reject(s.id, claimId);
+      expect((await row(s.subId))!.status).toBe('canceled');
+      expect(await orders(s.id)).toBe('SUBSCRIPTION_REQUIRED');
+      const told = out.effects.find(x => x.kind === 'payment_rejected')!;
+      expect(told).toMatchObject({ planEnds: 'now' });
+      expect(told.openUntil).toBeUndefined();
+      expect((await renewSubscription(s.subId, ahead(1))).action).toBe('skipped');
+      // another false receipt on the closed store opens nothing
+      await receipt(s.id);
+      expect(await orders(s.id)).toBe('SUBSCRIPTION_REQUIRED');
+      expect((await review(s.id)).keepsOpen).toBe(false);
+    });
+
+    it('rejected before the due date: the plan ends on the due date', async () => {
+      const s = await shop(-4, 'active');
+      const { claimId } = await receipt(s.id);
+      await cancelSubscription({ storeId: s.id });
+      await reject(s.id, claimId);
+      expect(out.effects.find(x => x.kind === 'payment_rejected')).toMatchObject({
+        planEnds: ahead(4),
+      });
+      const state = await getSubscriptionBillingState(s.id);
+      expect(state.suspendAt).toBeNull();
+      expect(state.receiptReview).toMatchObject({ keepsOpen: false, cancelAt: ahead(4) });
+      expect((await renewSubscription(s.subId, ahead(3))).action).toBe('skipped');
+      expect(await orders(s.id)).toBe('open');
+      expect(await renewSubscription(s.subId, ahead(4.1))).toEqual({ action: 'canceled' });
+    });
+
+    it('no answer from us for 12 days: open, and nothing is written, also when the job runs twice', async () => {
+      const s = await shop(0.5, 'active');
+      await receipt(s.id);
+      await cancelSubscription({ storeId: s.id });
+      const before = await row(s.subId);
+      for (const day of [0, 4, 12, 12])
+        expect(await renewSubscription(s.subId, ahead(day))).toEqual(WAITS);
+      expect(await row(s.subId)).toEqual(before);
+      expect(await orders(s.id)).toBe('open');
+      expect(out.effects).toEqual([]);
+    });
+
+    it('false receipts sent after the cancellation win no day beyond our answer, and the limit of two holds', async () => {
+      const s = await shop(-1, 'active');
+      expect((await cancelSubscription({ storeId: s.id })).mode).toBe('at_period_end');
+      const claims = [await receipt(s.id), await receipt(s.id), await receipt(s.id)];
+      const due = ago(2);
+      await run(
+        'UPDATE store_subscriptions SET current_period_end = ?1 WHERE id = ?2',
+        due.getTime(),
+        s.subId
+      );
+      expect(await renewSubscription(s.subId, NOW)).toEqual(WAITS);
+      await reject(s.id, claims[0].claimId);
+      expect((await row(s.subId))!.status).toBe('active'); // the second one still waits
+      await reject(s.id, claims[1].claimId);
+      expect((await row(s.subId))!.status).toBe('canceled'); // the third one does not hold
+      expect(await orders(s.id)).toBe('SUBSCRIPTION_REQUIRED');
+    });
+
+    it('the rejection could not end the plan: the daily job finds the overdue row and ends it', async () => {
+      const s = await shop(1);
+      const { claimId } = await receipt(s.id);
+      await cancelSubscription({ storeId: s.id });
+      await run("UPDATE manual_payment_claims SET status = 'rejected' WHERE id = ?1", claimId);
+      expect(await findDueSubscriptionIds(NOW, { subscriptionIds: [s.subId] })).toEqual([s.subId]);
+      expect(await renewSubscription(s.subId, NOW)).toEqual({ action: 'canceled' });
+    });
+
+    it('"Keep my plan" while the receipt waits: the cancellation is gone and the usual 3 days are back', async () => {
+      const s = await shop(5);
+      const { claimId } = await receipt(s.id);
+      await cancelSubscription({ storeId: s.id });
+      await resumeSubscription({ storeId: s.id });
+      expect((await review(s.id)).cancelAt).toBeNull();
+      await reject(s.id, claimId);
+      expect((await row(s.subId))!.status).toBe('past_due');
+      expect(out.effects.find(x => x.kind === 'payment_rejected')!.openUntil).toBeTruthy();
+    });
+
+    it('overdue with no receipt: cancelling still ends the plan at once', async () => {
+      const s = await shop(1);
+      expect((await cancelSubscription({ storeId: s.id })).mode).toBe('immediate');
+      expect((await row(s.subId))!.status).toBe('canceled');
     });
   });
 

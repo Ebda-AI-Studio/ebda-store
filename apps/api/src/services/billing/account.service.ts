@@ -47,7 +47,7 @@ import { StorageService } from '../storage.service';
 import { runBillingEffects } from './billing-notify';
 import { getEntityStoreId, lookupStore } from '../../lib/definer';
 import { withSavepoint } from '../../lib/savepoint';
-import { loadPayablePlan } from './subscription-billing.service';
+import { cancellationAfterRejection, loadPayablePlan } from './subscription-billing.service';
 import { instapayHandle, instapayMobile, instapayPayees, instapayQrUrl } from './manual-config';
 import { sendAlert } from '../alerts.service';
 import {
@@ -59,7 +59,12 @@ import {
 import { platformFamilyOnD1 } from '../platform/cutover';
 import { cfBindings } from '../../cf/bindings';
 import { updateOpenClaim } from './claim-cas';
-import { manualPaymentKey, pauseDateAfterRejection, receiptReview } from './receipt-hold';
+import {
+  manualPaymentKey,
+  pauseDateAfterRejection,
+  receiptHolds,
+  receiptReview,
+} from './receipt-hold';
 import { billingParentOf, childCoverage, isBillableStore, sortOwnerStores } from './billing-parent';
 import { goLiveVerdict } from './go-live-verdict';
 import {
@@ -1071,7 +1076,7 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
       if (!dueAt || dueAt > now || !claims.some(c => c.storeId === sub.storeId && stayedOpen(c)))
         continue;
       const review = await receiptReview(sub.storeId, dueAt);
-      if (review.keepsOpen) holds.set(sub.storeId, 'keeps_open');
+      if (receiptHolds(sub, review)) holds.set(sub.storeId, 'keeps_open');
       else if (review.rejected?.last) holds.set(sub.storeId, 'no_more_time');
     }
     return claims.map(c => {
@@ -1206,8 +1211,17 @@ async function rejectClaimInner(args: {
     }
     return !claim.planCode.startsWith('addon:');
   });
-  const time = isPlan ? await pauseDateAfterRejection(args.storeId) : null;
-  await runBillingEffects([{ kind: 'payment_rejected', storeId: args.storeId, note, ...time }]);
+  const planEnds = isPlan ? await cancellationAfterRejection(args.storeId) : null;
+  const time = isPlan && !planEnds ? await pauseDateAfterRejection(args.storeId) : null;
+  await runBillingEffects([
+    {
+      kind: 'payment_rejected',
+      storeId: args.storeId,
+      note,
+      ...time,
+      ...(planEnds ? { planEnds } : {}),
+    },
+  ]);
 }
 
 // ─────────────────────────── manual payment ───────────────────────────────
@@ -1525,7 +1539,9 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       trialEndsAt: null,
       pendingPlanCode: null,
       pendingBillingInterval: null, // the paid interval is now the current one (BILLING-INTERVAL-PENDING-1)
-      cancelAtPeriodEnd: false,
+      // RECEIPT-THEN-CANCEL-1: approving the merchant's own receipt does not undo their cancellation; the paid period runs,
+      // then the plan ends. A payment recorded by hand, with no receipt, starts the plan again as before.
+      cancelAtPeriodEnd: !!claim && !!sub?.cancelAtPeriodEnd,
       dunningAttempts: 0,
       nextRetryAt: null,
       billingMethod,
@@ -1556,6 +1572,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         raw: ledgerRaw,
         anchorDay: data.billingAnchorDay,
         billingMethod,
+        cancelAtPeriodEnd: data.cancelAtPeriodEnd,
         expectedSubUpdatedAt: sub?.updatedAt ?? null,
         now,
       });
