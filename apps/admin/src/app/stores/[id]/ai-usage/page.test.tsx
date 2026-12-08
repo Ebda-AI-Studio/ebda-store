@@ -8,10 +8,16 @@ vi.mock('../../../../lib/api', () => ({ apiGet }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'store-1' }) }));
 vi.mock('../../../../lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 vi.mock('../../../../i18n/useT', () => ({
-  useT: (ns?: string) => (key: string) => `${ns ? `${ns}.` : ''}${key}`,
+  useT: (ns?: string) =>
+    Object.assign((key: string) => `${ns ? `${ns}.` : ''}${key}`, {
+      has: (key: string) => key === 'featureNames.seo',
+    }),
 }));
 vi.mock('@/i18n/useT', () => ({
-  useT: (ns?: string) => (key: string) => `${ns ? `${ns}.` : ''}${key}`,
+  useT: (ns?: string) =>
+    Object.assign((key: string) => `${ns ? `${ns}.` : ''}${key}`, {
+      has: (key: string) => key === 'featureNames.seo',
+    }),
 }));
 vi.mock('../../../../components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -27,6 +33,32 @@ import AiUsagePage from './page';
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe('store ai-usage log wording', () => {
+  it('names the feature in words, and an unknown one still reads as text; no model column', async () => {
+    const row = {
+      id: 'r1',
+      feature: 'seo',
+      model: 'some-model-id',
+      inputTokens: 1,
+      outputTokens: 1,
+      createdAt: '2026-12-01T10:00:00.000Z',
+    };
+    apiGet.mockResolvedValueOnce({
+      data: {
+        rows: [row, { ...row, id: 'r2', feature: 'brand_new' }],
+        total: 2,
+        page: 1,
+        pageSize: 20,
+        pages: 1,
+      },
+    });
+    render(<AiUsagePage />);
+    expect((await screen.findAllByText('aiUsage.featureNames.seo')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Brand New').length).toBeGreaterThan(0);
+    expect(screen.queryByText('some-model-id')).toBeNull();
+  });
 });
 
 describe('store ai-usage log states', () => {
