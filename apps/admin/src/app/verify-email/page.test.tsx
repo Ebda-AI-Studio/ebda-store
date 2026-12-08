@@ -163,3 +163,59 @@ describe('verify-email page, throttled (UX:S-5)', () => {
     expect(screen.queryByText('onboarding.verify.resent')).toBeNull();
   });
 });
+
+describe('verify-email page, the ways out of an expired link', () => {
+  async function submitPassword() {
+    fireEvent.change(await screen.findByLabelText('onboarding.verify.password'), {
+      target: { value: 'Str0ng!Passw0rd' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.verify.verifyButton' }));
+  }
+
+  it('an expired code (answered like a wrong password) offers a new link to the address of the mail', async () => {
+    visit(LINK);
+    const { AccountsError } = await import('../../lib/accounts');
+    accountsFetch.mockRejectedValue(new AccountsError(400, 'INVALID_CODE', 'x'));
+    apiPost.mockResolvedValue({ data: {}, error: null });
+    renderPage();
+    await submitPassword();
+    fireEvent.click(await screen.findByRole('button', { name: 'onboarding.verify.resend' }));
+    expect(await screen.findByText('onboarding.verify.resent')).toBeTruthy();
+    expect(apiPost).toHaveBeenCalledWith('/api/v1/auth/merchant/resend-verification', {
+      email: EMAIL,
+    });
+  });
+
+  it('the error state has the address filled in, the new link as its button, the new password as a link', async () => {
+    visit(LINK);
+    const { AccountsError } = await import('../../lib/accounts');
+    accountsFetch.mockRejectedValue(new AccountsError(400, 'VALIDATION_ERROR', 'x'));
+    renderPage();
+    await submitPassword();
+    expect(await screen.findByText('onboarding.verify.invalid')).toBeTruthy();
+    expect(screen.getByLabelText('onboarding.verify.email')).toHaveProperty('value', EMAIL);
+    expect(screen.getByRole('button', { name: 'onboarding.verify.resend' })).toHaveProperty(
+      'disabled',
+      false
+    );
+    expect(
+      screen.getByRole('link', { name: 'onboarding.verify.otherWay' }).getAttribute('href')
+    ).toBe('/forgot-password');
+  });
+
+  it('half a link still fills in the address', async () => {
+    visit(`?email=${encodeURIComponent(EMAIL)}`);
+    renderPage();
+    await screen.findByText('onboarding.verify.missing');
+    expect(screen.getByLabelText('onboarding.verify.email')).toHaveProperty('value', EMAIL);
+  });
+
+  it('a lost connection never claims that the link expired', async () => {
+    visit(LINK);
+    accountsFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    renderPage();
+    await submitPassword();
+    expect(await screen.findByText('onboarding.verify.generic')).toBeTruthy();
+    expect(screen.queryByText('onboarding.verify.invalid')).toBeNull();
+  });
+});

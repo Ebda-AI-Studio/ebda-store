@@ -160,7 +160,7 @@ describe('signup page', () => {
     });
     submit();
     expect(
-      await screen.findByText('onboarding.signup.sent.body:{"email":"mona@x.com"}')
+      await screen.findByText('onboarding.signup.sent.body:{"email":"mona@x.com","minutes":10}')
     ).toBeTruthy();
     // Required phone is sent, name is trimmed.
     expect(apiPost).toHaveBeenCalledWith('/api/v1/auth/merchant/signup', {
@@ -257,6 +257,17 @@ it('reports a failed resend without a success message', async () => {
     'onboarding.signup.errors.generic'
   );
   expect(screen.queryByText('onboarding.signup.sent.resent')).toBeNull();
+});
+
+it('the "check your email" step names the password and the spam folder, and confirms a resend', async () => {
+  apiPost.mockResolvedValue({ data: { emailVerificationSent: true }, error: null });
+  render(<SignupPage />);
+  fill({ name: 'Mona', email: 'mona@x.com', phone: '01012345678', password: 'Str0ng!Passw0rd' });
+  submit();
+  expect(await screen.findByText('onboarding.signup.sent.password')).toBeTruthy();
+  expect(screen.getByText('onboarding.signup.sent.spam')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'onboarding.signup.sent.resend' }));
+  expect(await screen.findByText('onboarding.signup.sent.resent:{"minutes":10}')).toBeTruthy();
 });
 
 describe('signup plan hand-off from the marketing site', () => {

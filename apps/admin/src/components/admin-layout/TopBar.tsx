@@ -114,8 +114,10 @@ export function TopBar({
         </div>
         <div className="flex shrink-0 items-center gap-2 lg:gap-3">
           <LaunchReadinessChip />
-          <AdminLanguageSwitcher />
+          <AdminLanguageSwitcher compact />
           <NotificationBell />
+          {/* AssistantDock puts its button here (empty while the assistant is off). In the bar it can cover no control. */}
+          <div id="assistant-launcher-slot" className="contents" />
 
           {viewStoreUrl && (
             <Link

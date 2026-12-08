@@ -121,7 +121,7 @@ export function ActionFooter({
             disabled={isUpdating}
             data-testid="confirm-instapay"
             variant="ghost"
-            className="flex-1 min-w-0 justify-center gap-2 text-center font-semibold"
+            className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             {isUpdating ? '…' : t('confirmInstapay')}
           </Button>
@@ -132,7 +132,7 @@ export function ActionFooter({
             onClick={() => onStatusChange(nextStatus)}
             disabled={isUpdating}
             variant="ghost"
-            className="flex-1 min-w-0 justify-center gap-2 text-center font-semibold"
+            className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             {isUpdating ? (
               '…'
@@ -184,7 +184,7 @@ export function ActionFooter({
             onClick={onMarkPaid}
             disabled={isUpdating}
             variant="outline"
-            className="flex-1 min-w-0 justify-center gap-2 text-center font-semibold"
+            className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             <svg
               className="h-4 w-4 shrink-0"
@@ -203,7 +203,8 @@ export function ActionFooter({
             <span className="min-w-0">{t('markPaid')}</span>
           </Button>
         )}
-        <div className="relative ms-auto" ref={menuRef}>
+        {/* The menu opens over the bar's first row on a phone: it needs a solid ground (`popover` is no colour of this app). */}
+        <div className="relative ms-auto [&>[role=menu]]:bg-card" ref={menuRef}>
           <Button
             type="button"
             onClick={() => setMenuOpen(o => !o)}

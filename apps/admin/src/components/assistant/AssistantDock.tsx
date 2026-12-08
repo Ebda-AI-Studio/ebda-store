@@ -3,6 +3,7 @@
 /** The assistant's launcher and panel for one store. Renders nothing until the server says the assistant is on for this store; Ctrl/Cmd + J toggles it. */
 import { CircleHelp } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '@/lib/auth';
 import { useT } from '@/i18n/useT';
 import { getAssistantStatus, type AssistantMode } from '@/lib/assistant';
@@ -50,21 +51,28 @@ export function AssistantDock({ storeId }: { storeId: string }) {
   }, []);
 
   if (!enabled) return null;
+  // In the page's top bar, never floating over the page: a floating button lay on save bars, the order's "..." menu and
+  // whatever scrolled under it, and a tap there opened the assistant. Icon only where the bar is narrow.
+  const launcher = (
+    <Button
+      type="button"
+      variant="outline"
+      id="assistant-launcher"
+      aria-label={t('title')}
+      aria-expanded={open}
+      aria-controls="assistant-panel"
+      aria-keyshortcuts="Control+J Meta+J"
+      onClick={() => setOpen(o => !o)}
+      className="shrink-0"
+    >
+      <CircleHelp className="h-[18px] w-[18px]" aria-hidden="true" />
+      <span className="hidden xl:inline">{t('title')}</span>
+    </Button>
+  );
+  const slot = document.getElementById('assistant-launcher-slot');
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        id="assistant-launcher"
-        aria-expanded={open}
-        aria-controls="assistant-panel"
-        aria-keyshortcuts="Control+J Meta+J"
-        onClick={() => setOpen(o => !o)}
-        className="fixed bottom-20 end-4 z-40 shadow-md lg:bottom-6"
-      >
-        <CircleHelp className="h-[18px] w-[18px]" aria-hidden="true" />
-        <span>{t('title')}</span>
-      </Button>
+      {slot ? createPortal(launcher, slot) : launcher}
       {open && (
         <AssistantPanel
           storeId={storeId}

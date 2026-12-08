@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { EMAIL_CONFIRM_LINK_TTL_MINUTES } from '@ebda/shared';
 import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
 import { PublicShell } from '../../components/onboarding/PublicShell';
 import { apiPost } from '../../lib/api';
 import { AccountsError, accountsFetch } from '../../lib/accounts';
@@ -17,6 +19,8 @@ type Phase =
   | { kind: 'verifying' }
   | { kind: 'success' }
   | { kind: 'error'; reason: 'invalid' | 'expired' | 'missing' | 'generic' | 'rateLimited' };
+
+const minutes = EMAIL_CONFIRM_LINK_TTL_MINUTES;
 
 export default function VerifyEmailPage() {
   const t = useT('onboarding.verify');
@@ -40,8 +44,10 @@ export default function VerifyEmailPage() {
     // The emailed link is `/verify-email?email=…#code=…`: the code lives in the fragment, which no server, Referer header or
     // analytics pageview ever sees. Take both out of the address bar before anything records the URL.
     // Read once and kept for this visit (lib/emailed-link.ts): the page is re-created after the address bar is cleaned.
+    const address = new URLSearchParams(window.location.search).get('email') ?? '';
     const link = takeEmailedLink();
     if (!link) {
+      setEmail(address); // half a link still names the address a new one goes to
       setPhase({ kind: 'error', reason: 'missing' });
       return;
     }
@@ -67,8 +73,13 @@ export default function VerifyEmailPage() {
         setPhase({ kind: 'form' });
       } else {
         const rateLimited = err instanceof AccountsError && err.status === 429;
-        if (!rateLimited) forgetEmailedLink(); // a used or expired code: never reused this visit
-        setPhase({ kind: 'error', reason: rateLimited ? 'rateLimited' : 'invalid' });
+        // only a refusal says something about the link; a lost connection or a service fault does not
+        const refused = err instanceof AccountsError && err.status < 500 && !rateLimited;
+        if (refused) forgetEmailedLink(); // a used or expired code: never reused this visit
+        setPhase({
+          kind: 'error',
+          reason: rateLimited ? 'rateLimited' : refused ? 'invalid' : 'generic',
+        });
       }
     }
   }
@@ -102,11 +113,13 @@ export default function VerifyEmailPage() {
             autoComplete="current-password"
             value={password}
             onChange={e => setPassword(e.target.value)}
-            error={wrongPassword ? t('wrongPassword') : undefined}
+            error={wrongPassword ? t('wrongPassword', { minutes }) : undefined}
           />
           <Button type="submit" className="w-full" disabled={!password}>
             {t('verifyButton')}
           </Button>
+          {/* The service gives ONE answer for an expired code and a wrong password, so the way out of both stands here. */}
+          {wrongPassword && <ResendConfirmation email={email} />}
           <p className="text-center text-sm">
             <Link href="/forgot-password" className="text-primary-ink hover:underline">
               {t('forgotPassword')}
@@ -146,7 +159,7 @@ export default function VerifyEmailPage() {
   }
 
   return (
-    <PublicShell title={t('failedTitle')} subtitle={t(phase.reason)}>
+    <PublicShell title={t('failedTitle')} subtitle={t(phase.reason, { minutes })}>
       <form className="space-y-4" onSubmit={handleResend}>
         <h2 className="text-sm font-medium text-foreground">{t('resendTitle')}</h2>
         <Input
@@ -167,10 +180,19 @@ export default function VerifyEmailPage() {
           </p>
         )}
         {resent && (
-          <p role="status" className="text-center text-sm text-muted-foreground">
-            {t('resent')}
+          <p role="status" className="text-center text-sm text-foreground">
+            {t('resent', { minutes })}
           </p>
         )}
+        <p className="text-center text-sm text-foreground">
+          <Link
+            href="/forgot-password"
+            className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-4"
+          >
+            {t('otherWay')}
+          </Link>
+          <span className="block">{t('otherWayHint')}</span>
+        </p>
         <p className="text-center text-sm">
           <Link href="/login" className="text-primary-ink hover:underline">
             {t('backToLogin')}

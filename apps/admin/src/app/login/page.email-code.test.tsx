@@ -82,7 +82,7 @@ describe('admin login: e-mailed sign-in code', () => {
     const { container } = render(<LoginPage />);
     await toCodeStep(container, ' owner@example.test ');
     expect(h.requestLoginCode).toHaveBeenCalledWith('owner@example.test');
-    expect(screen.getByText('codeSubtitle:owner@example.test')).toBeTruthy();
+    expect(screen.getByText('codeSubtitle:owner@example.test,10')).toBeTruthy();
 
     const input = container.querySelector('#sign-in-code') as HTMLInputElement;
     const submit = screen.getByRole('button', { name: 'signIn' }) as HTMLButtonElement;

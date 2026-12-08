@@ -13,7 +13,7 @@ import { getEbdaTracker } from '../../lib/ebda-tracker';
 import { useAuth } from '../../lib/auth';
 import { validateSignup, type SignupFields } from '../../lib/onboarding-validation';
 import { useT } from '@/i18n/useT';
-import { legalPolicyUrl, type LegalDocKey } from '@ebda/shared';
+import { EMAIL_CONFIRM_LINK_TTL_MINUTES, legalPolicyUrl, type LegalDocKey } from '@ebda/shared';
 import { STATIC_PLANS } from '../../components/billing/plans';
 import { isTrialPlanCode, storePlan, type PlanSelection } from '../../components/billing/types';
 import { storeSignupSlug } from '../../components/onboarding/signup-slug';
@@ -185,9 +185,13 @@ export default function SignupPage() {
   if (sentTo) {
     return (
       <AuthShell title={tSent('title')} panel="steps">
-        <p role="status" className="text-sm text-muted-foreground">
-          {tSent('body', { email: sentTo })}
-        </p>
+        <div className="space-y-3 text-sm text-foreground">
+          <p role="status">
+            {tSent('body', { email: sentTo, minutes: EMAIL_CONFIRM_LINK_TTL_MINUTES })}
+          </p>
+          <p>{tSent('password')}</p>
+          <p>{tSent('spam')}</p>
+        </div>
         <div className="mt-6 space-y-3">
           {formError && (
             <p role="alert" className="text-sm text-destructive-ink">
@@ -205,8 +209,8 @@ export default function SignupPage() {
             {resending ? tSent('resending') : tSent('resend')}
           </Button>
           {resent && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {tSent('resent')}
+            <p role="status" className="text-sm text-foreground">
+              {tSent('resent', { minutes: EMAIL_CONFIRM_LINK_TTL_MINUTES })}
             </p>
           )}
           <p className="flex min-h-11 items-center text-sm">
