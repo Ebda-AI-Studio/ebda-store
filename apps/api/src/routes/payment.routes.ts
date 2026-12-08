@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { cfWaitUntil } from '../cf/bindings';
 import { storeDb, storeMoney } from '../lib/repo-factory';
+import { isClosedForPayment, ORDER_NOT_PAYABLE } from '../lib/order-payable';
 import {
   requestHoldsOrderStatusLink,
   requestHoldsOrderViewToken,
@@ -451,11 +452,8 @@ router.post(
       // A cancelled or refunded order is closed: no invoice, link or COD row may be minted for it (a later capture on one
       // is still recorded and alerted in payments.ts, so no money fact is lost). The code InstaPay already answers for the
       // same state; the checkout tells the shopper to place a new order.
-      if (order.status === 'cancelled' || order.status === 'refunded') {
-        res.status(409).json({
-          success: false,
-          error: { code: 'ORDER_NOT_PAYABLE', message: 'This order can no longer be paid' },
-        });
+      if (isClosedForPayment(order)) {
+        res.status(409).json({ success: false, error: ORDER_NOT_PAYABLE });
         return;
       }
 

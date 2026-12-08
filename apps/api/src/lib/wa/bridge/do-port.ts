@@ -18,6 +18,7 @@ import { PaymentService } from '../../../services/payment-providers/payment.fact
 import { InstapayService } from '../../../services/payment-providers/instapay.service';
 import { paymentWebhookUrl } from '../../../services/payment-providers/webhook-url';
 import { buildPaymentLineItems } from '../../payment-line-items';
+import { ORDER_NOT_PAYABLE } from '../../order-payable';
 import { auditLog } from '../../../middleware/security';
 import { inngest } from '../../inngest/client';
 import { ANONYMOUS_BUYER } from '../../buyer-identity';
@@ -713,7 +714,12 @@ export function createDoPort(): BridgePort {
         },
         providerName,
         storeId
-      );
+      ).catch((err: unknown) => {
+        // a closed order is a final refusal, not an outage the caller should retry
+        if ((err as { code?: unknown } | null)?.code === ORDER_NOT_PAYABLE.code)
+          throw new PortError('invalid', 'order not payable', undefined, ORDER_NOT_PAYABLE.code);
+        throw err;
+      });
       if (!result.paymentUrl) throw new PortError('unavailable', 'provider returned no url');
       return {
         url: result.paymentUrl,
