@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { isOrderId } from '@/lib/order-id';
+import { notFound, useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../../../components/AdminLayout';
@@ -42,6 +43,8 @@ export default function OrderDetailPage() {
   routerRef.current = router;
   const storeId = params?.id as string;
   const orderId = params?.orderId as string;
+  // STORE-QA-33: a guessed sub-path is not an order id.
+  if (!isOrderId(orderId)) notFound();
   const { isEnabled, isLoading: featuresLoading } = useFeatures();
   const t = useT('orders.detail');
   const tList = useT('orders.list');

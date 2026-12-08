@@ -1,3 +1,4 @@
+import { likeTerm } from '../../../shared/src/search/like-term';
 import type { SyncSql } from './sync-sql';
 import { ERASURE_LEDGER_DDL } from './erase-shopper';
 
@@ -596,12 +597,13 @@ export function search(db: SyncSql, a: { q: string; limit?: number }): Res<Custo
     .slice(0, 100);
   if (q.length < 3) return ok([]);
   const limit = Math.min(Math.max(1, (a.limit ?? 10) | 0), 25);
-  const like = `%${q.replace(/[\\%_]/g, m => `\\${m}`)}%`;
+  const byEmail = likeTerm('lower(email)', 'contains', q);
+  const byPhone = likeTerm("coalesce(phone, '')", 'contains', q);
   return ok(
     db
       .all(
-        `SELECT ${PUBLIC_COLS} FROM _cauth_users WHERE deleted_at IS NULL AND (email = ? OR lower(email) LIKE ? ESCAPE '\\' OR coalesce(phone, '') LIKE ? ESCAPE '\\') ORDER BY created_at DESC LIMIT ?`,
-        [q, like, like, limit]
+        `SELECT ${PUBLIC_COLS} FROM _cauth_users WHERE deleted_at IS NULL AND (email = ? OR ${byEmail.sql} OR ${byPhone.sql}) ORDER BY created_at DESC LIMIT ?`,
+        [q, ...byEmail.params, ...byPhone.params, limit]
       )
       .map(toPublic)
   );
@@ -1206,6 +1208,22 @@ export function markLive(db: SyncSql, now = Date.now()): void {
   db.run(`INSERT INTO _cauth_state (k, v) VALUES ('live', ?) ON CONFLICT (k) DO NOTHING`, [
     String(now),
   ]);
+}
+
+/**
+ * Was this store CREATED in this Durable Object, or moved into it? A created store has its `store_profile` row and not one trace of
+ * the data move (packages/cf-migrate store-admin.mjs writes a `cf_import_ledger` row per page and `cf_import_state` at the seal), so
+ * its customers were never anywhere else. No profile row (never bootstrapped, or wiped by `__unseal`) is NOT "created here".
+ */
+export function origin(db: SyncSql): Res<{ createdHere: boolean }> {
+  const movedIn = ['cf_import_ledger', 'cf_import_state'].some(
+    t =>
+      !!one(db, `SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = '${t}'`) &&
+      !!one(db, `SELECT 1 AS x FROM ${t} LIMIT 1`)
+  );
+  return ok({
+    createdHere: !movedIn && !!one(db, 'SELECT 1 AS x FROM store_profile LIMIT 1'),
+  });
 }
 
 /** Idempotent upsert of one page, one section. Refused once live. */

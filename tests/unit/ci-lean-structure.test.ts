@@ -54,6 +54,7 @@ const PR_LANE = [
   'worker-dry-run',
   // TAP-TARGETS-PR-1: PR only, and only when the diff is on TAP_TARGETS_PATHS
   'tap-targets',
+  'tap-targets-gate',
   'api-workerd-smoke',
   'workerd-integration',
   'app-build',
@@ -218,6 +219,7 @@ describe('ci.yml lanes', () => {
     'app-builds',
     // TAP-TARGETS-PR-1: a pull-request-only guard on the storefront paths
     'tap-targets',
+    'tap-targets-gate',
   ];
   const FULL_LANE = Object.keys(ci.jobs)
     // merge-queue-gate (MERGE-QUEUE-1) runs on pull_request and merge_group only, never on push / schedule / dispatch
@@ -386,6 +388,7 @@ describe('scripts/ci-affected.mjs', () => {
     expect(run('apps/marketing/src/app/chrome.css').workers).toEqual(['marketing']);
     expect(run('apps/marketing/src/components/LegalPage.tsx').workers).toEqual(['marketing']);
     expect(run('scripts/ci/marketing-perf-budget.json').workers).toEqual(['marketing']);
+    expect(run('scripts/ci/install-chromium.sh').workers).toEqual(['marketing']);
     // the API is a Worker app since SP4 Stage 1 (apps/api/wrangler.jsonc)
     expect(run('apps/api/wrangler.jsonc').workers).toEqual(['api']);
     // root manifest / cf-* scripts hit every Worker app
@@ -677,7 +680,7 @@ describe('the Mac runner shape (CI-MAC-RUNNER-1)', () => {
     expect(wf).toContain('> "$CLAUDE_OUTPUT"');
   });
   it('PR aggregator jobs skip on a cancelled run (else they hold a scarce runner after every superseded push)', () => {
-    for (const name of ['unit-gate', 'app-builds']) {
+    for (const name of ['unit-gate', 'app-builds', 'tap-targets-gate']) {
       expect((parsed.jobs[name] as unknown as { if: string }).if).toMatch(
         /^always\(\) && !cancelled\(\) && /
       );

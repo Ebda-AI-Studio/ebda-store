@@ -135,19 +135,23 @@ describe('marketing nav', () => {
 
 describe('marketing hero and structure', () => {
   it('shows the hero in each locale (Egyptian Arabic at /, English at /en)', () => {
-    expect(ar).toContain('افتح متجرك، والذكاء الاصطناعي يشتغل معاك.');
-    expect(en).toContain('Open your store. The AI works alongside you.');
-    // the plain promise stays in the first screen: a store online in minutes, zero commission
-    expect(ar).toContain('متجرك أونلاين في دقايق');
+    // Ruling HOME-HEADLINE-A-1
+    expect(ar).toContain('عميلك يطلب بنفسه، والذكاء الاصطناعي يشتغل معاك.');
+    expect(en).toContain('Customers order for themselves. The AI works alongside you.');
+    // the plain promise stays in the first screen: zero commission. "In minutes" has no timed proof, so no page says it (book audit, row 12)
     expect(ar).toContain('عمولة على طلباتك');
-    expect(en).toContain('Your online store in minutes');
+    expect(en).toContain('commission on your orders');
     // No English sentence on the Arabic hero any more (R-EBDA-COPY-1).
     expect(ar).not.toContain('Your business, your store');
   });
   it('hero = the AI-native promise, one sentence of concrete jobs, ONE main button and one quiet link, the phone, three facts, the product running around it (AI-NATIVE-POSITIONING-1, HOME-MORE-TECH-1)', () => {
     for (const [html, h1, job] of [
-      [ar, 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.', 'بيكتبلك عنوان كل منتج في جوجل'],
-      [en, 'Open your store. The AI works alongside you.', 'writes each product’s Google title'],
+      [ar, 'عميلك يطلب بنفسه، والذكاء الاصطناعي يشتغل معاك.', 'يكتب عنوان منتجك في جوجل'],
+      [
+        en,
+        'Customers order for themselves. The AI works alongside you.',
+        'writes your product’s Google title',
+      ],
     ] as const) {
       const hero = html.match(
         /<section class="hero ebda-hero-night ebda-tech band-dark".*?<\/section>/s
@@ -156,15 +160,19 @@ describe('marketing hero and structure', () => {
       expect(hero).toContain(job);
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
       expect(hero).toContain(`href="${SIGNUP_URL}"`);
-      // the main button plus ONE quiet link down to the agent access in the AI section, nothing else
-      expect(hero.match(/<a /g)).toHaveLength(2);
-      expect(hero).toContain('href="#ainative"');
+      // the main button, the free-setup line's WhatsApp link and ONE quiet link to a live demo store, nothing else (book audit, changes 1, 2 and 5)
+      expect(hero.match(/<a /g)).toHaveLength(3);
+      expect(hero).toMatch(/<p class="setup-help">[^<]+<a href="https:\/\/wa\.me\/\d+\?text=/);
+      expect(hero).toContain('href="https://storedemo.myebda.com/');
+      expect(hero).not.toContain('href="#ainative"');
+      // the notices around the phone are samples, and the hero says so outside the aria-hidden visual
+      expect(hero).toMatch(/data-sample-label="">(مثال توضيحي|Example only)/);
       // the product's own new-order push notifications around the phone: three at most, the admin's wording («طلب جديد» / "New order", then
       // "<number> من <customer> — <total> EGP"), no AI-job chips and no parcel chip (the "feels AI-made" pass)
       expect(hero.match(/<li [^>]*data-ev="order"/g)).toHaveLength(3);
       expect(hero).not.toContain('data-ev="ai"');
       expect(hero).toMatch(
-        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi dir="ltr">(EGP \d{1,3}(,\d{3})*|\d{1,3}(,\d{3})* ج\.م)<\/bdi>/
+        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi>(EGP \d{1,3}(,\d{3})*|\d{1,3}(,\d{3})* ج\.م)<\/bdi>/
       );
       // the phone image is the largest paint: eager and high priority, with its size (no layout shift)
       expect(hero).toMatch(/<img [^>]*loading="eager"/);
@@ -214,9 +222,9 @@ describe('marketing hero and structure', () => {
       }
   });
   it('shows the looks picker: 5 template tabs, Qamar rendered, every phone labelled illustrative', () => {
-    for (const [html, badge] of [
-      [ar, 'صور توضيحية'],
-      [en, 'Illustrative'],
+    for (const [html, badge, lang] of [
+      [ar, 'مثال توضيحي', 'ar'],
+      [en, 'Example only', 'en'],
     ] as const) {
       const s = html.match(/<section id="looks".*?<section id="features"/s)![0];
       expect(s.match(/role="tab"/g)).toHaveLength(5);
@@ -231,7 +239,7 @@ describe('marketing hero and structure', () => {
       expect(s).not.toContain('base64');
       // one "open the live store" link per look (Qamar is the rendered tab), and #demo kept as an anchor here
       for (const l of ['atelier', 'lookbook', 'vitrine'])
-        expect(s).toContain(`href="https://storedemo.ebda.app/?look=qamar.${l}"`);
+        expect(s).toContain(`href="https://storedemo.myebda.com/${lang}?look=qamar.${l}"`);
       expect(s).toContain('id="demo"');
     }
     // the looks fetch is extensionless: Workers Static Assets 307-redirect /looks/x.html to /looks/x
@@ -244,16 +252,7 @@ describe('marketing hero and structure', () => {
   });
   it('renders sections in the exact required order', () => {
     // approved audit S3: how it works (story), templates, everything to sell, AI, 3D, pricing, FAQ, close; payments are the strip under the hero
-    const expected = [
-      'story',
-      'looks',
-      'features',
-      'ainative',
-      'model3d',
-      'pricing',
-      'faq',
-      'start',
-    ];
+    const expected = ['story', 'looks', 'features', 'ainative', 'pricing', 'faq', 'start'];
     expect([...SECTION_ORDER]).toEqual(expected);
     for (const html of [ar, en]) {
       const ids = [...html.matchAll(/<section id="([a-z0-9]+)" class="(?:section|story)[" ]/g)].map(
@@ -415,9 +414,9 @@ describe('marketing honesty', () => {
         expect(h).not.toMatch(/Ahmad|أحمد|Sharaf|شرف/);
       }
   });
-  it('the 3D band and the story stay on /store (approved audit S3); the Chat band is not here', () => {
+  it('the story stays on the home; the 3D band lives on /features only (book audit, row 13); the Chat band is not here', () => {
     for (const html of [ar, en]) {
-      expect(html).toMatch(/id="model3d"/);
+      expect(html).not.toMatch(/id="model3d"/);
       expect(html).toContain('id="story"');
       expect(html).not.toMatch(/class="wa-teaser"/);
     }
@@ -488,12 +487,14 @@ describe('marketing honesty', () => {
       const faq = html.match(/<section id="faq".*?<\/section>/s)![0];
       const close = html.match(/<section id="start".*?<\/section>/s)![0];
       for (const part of [header, faq, close]) {
-        expect(part).toContain('href="https://wa.me/201514191411"');
-        expect(part).toMatch(/<a href="https:\/\/wa\.me\/201514191411"[^>]*aria-label="[^"]+"/);
+        // every link opens with a ready message that names the page (book audit, change 1)
+        expect(part).toMatch(
+          /<a href="https:\/\/wa\.me\/201514191411\?text=[^"]{20,}"[^>]*aria-label="[^"]+"/
+        );
         expect(part).toContain('class="wa-icon"');
         expect(part).toMatch(/class="wa-label">(واتساب|WhatsApp)</);
         // the number is never rendered as text or inside an accessible name; only the wa.me href carries it
-        const noHref = part.replace(/href="https:\/\/wa\.me\/201514191411"/g, '');
+        const noHref = part.replace(/href="https:\/\/wa\.me\/201514191411\?text=[^"]*"/g, '');
         expect(noHref).not.toMatch(/201514191411|151 419 1411|wa-num/);
       }
     }
@@ -524,7 +525,7 @@ describe('marketing honesty', () => {
     const org = jsonLd('en')['@graph'][0] as Record<string, unknown>;
     expect(org.name).toBe('Ebda AI Studio');
     expect(org.alternateName).toBe('ابدأ ستوديو للذكاء الاصطناعي');
-    expect(org.url).toBe('https://ebda.app');
+    expect(org.url).toBe('https://ebdaaistudio.com'); // the one Organization is the company site's
     expect(org).not.toHaveProperty('parentOrganization');
     expect(JSON.stringify(org)).not.toMatch(/whisky/i);
   });

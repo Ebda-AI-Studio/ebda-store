@@ -33,7 +33,9 @@ import {
   personalisationRequiredCopy,
   variantRequiredCopy,
   subscriptionRequiredCopy,
+  tooManyOpenOrdersCopy,
 } from './_lib/checkoutErrors';
+import { OpenOrdersNextSteps, OpenOrdersNotice } from './_components/OpenOrdersHelp';
 import { checkoutBundleErrorCopy } from '../../lib/checkout-bundle-errors';
 import { consentedAffiliateRef } from '../../lib/affiliate-referral';
 import {
@@ -712,6 +714,8 @@ export default function CheckoutClient() {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   // True when the current error needs a way back to the cart (personalisation missing).
   const [checkoutErrorCartLink, setCheckoutErrorCartLink] = useState(false);
+  // True when the shop refused because of open unpaid orders: the alert then shows how to reach it.
+  const [checkoutErrorOpenOrders, setCheckoutErrorOpenOrders] = useState(false);
 
   // Fetch initial data (shipping zones and payment config)
   useEffect(() => {
@@ -1525,6 +1529,7 @@ export default function CheckoutClient() {
     setIsProcessing(true);
     setCheckoutError(null);
     setCheckoutErrorCartLink(false);
+    setCheckoutErrorOpenOrders(false);
 
     // Persist or clear saved info based on the saveInfo checkbox.
     if (store?.id) {
@@ -1866,6 +1871,15 @@ export default function CheckoutClient() {
         return;
       }
 
+      // Too many open unpaid orders: what to do next and how to reach the shop, not only "no".
+      const openOrdersFriendly = tooManyOpenOrdersCopy(code, t);
+      if (openOrdersFriendly) {
+        setCheckoutError(openOrdersFriendly);
+        setCheckoutErrorOpenOrders(true);
+        setIsProcessing(false);
+        return;
+      }
+
       // The server refused the picked delivery slot (Ruling B4-7): drop the pick, say so next to
       // the chips, and let the shopper choose again from the refreshed dates.
       if (code === 'DELIVERY_SLOT_UNAVAILABLE') {
@@ -1884,12 +1898,6 @@ export default function CheckoutClient() {
           friendly = t(
             'To use cash on delivery or InstaPay, return to checkout and choose that method when placing a new order.',
             'عشان تدفع عند الاستلام أو بإنستاباي، ارجع لإتمام الطلب واختار طريقة الدفع وإنت بتعمل طلب جديد.'
-          );
-          break;
-        case 'TOO_MANY_OPEN_HOLDS':
-          friendly = t(
-            'You have too many orders awaiting payment. Complete or cancel an existing order before placing another.',
-            'عندك طلبات كتير مستنية الدفع. كمّل طلب منهم أو ألغيه قبل ما تعمل طلب جديد.'
           );
           break;
         case 'COD_NOT_AVAILABLE':
@@ -2395,18 +2403,22 @@ export default function CheckoutClient() {
                     </Link>
                   </div>
                 )}
+                {!checkoutError && <OpenOrdersNotice signedIn={isAuthenticated} />}
                 <CheckoutErrorAlert
                   message={checkoutError}
                   onClear={() => {
                     setCheckoutError(null);
                     setCheckoutErrorCartLink(false);
+                    setCheckoutErrorOpenOrders(false);
                   }}
                   action={
                     checkoutErrorCartLink
                       ? { href: storeUrl('/cart'), label: t('Go to cart', 'الذهاب إلى السلة') }
                       : undefined
                   }
-                />
+                >
+                  {checkoutErrorOpenOrders && <OpenOrdersNextSteps signedIn={isAuthenticated} />}
+                </CheckoutErrorAlert>
                 {step === 1 && (
                   <div className="rounded-[var(--radius)] border bg-card p-6 shadow-sm">
                     <h2

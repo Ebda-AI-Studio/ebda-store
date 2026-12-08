@@ -18,6 +18,7 @@ import { syncStoreDirectoryFromPg } from '../lib/store-directory-sync';
 import { syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial, type TrialChoice } from './billing/trial';
 import { netRevenue } from './revenue.service';
+import { guardStatusChange } from './store-opening';
 import { assertStoreSlug, deriveStoreSlug } from '../lib/store-slug';
 import { AppError } from '../middleware/error-handler';
 import { EmailService } from './email.service';
@@ -59,11 +60,10 @@ export interface ProvisionStoreInput {
   domainProvider?: 'cloudflare';
   plan?: 'free' | 'starter' | 'professional' | 'enterprise';
   /**
-   * Initial store status. Defaults to `active` (super-admin provisioning).
-   * Self-serve onboarding creates the store `inactive` (unreachable at
-   * `<slug>.ebda.app`) and flips it live at the final step.
+   * Every store starts closed (unreachable at `<slug>.ebda.app`), also one a super admin makes: a new store has no
+   * delivery price yet, and opening it goes through the check in store-opening.ts (DELIVERY-PRICE-BEFORE-OPEN-1).
    */
-  status?: 'active' | 'inactive';
+  status?: 'inactive';
   /** Self-serve only: starts Growth trial inside the provisioning transaction. */
   growthTrial?: boolean;
   /** Self-serve only: the plan + interval chosen at signup, billed at trial end. */
@@ -116,7 +116,7 @@ export class ProvisioningService {
       storeSlug,
       domain,
       plan = 'starter',
-      status = 'active',
+      status = 'inactive',
       template: requestedTemplate,
       storeNameAr,
       ownerEmail,
@@ -638,10 +638,11 @@ export class ProvisioningService {
    * Update store status
    */
   static async updateStoreStatus(storeId: string, status: 'active' | 'inactive' | 'suspended') {
+    const next = await guardStatusChange(storeId, status);
     const store = await withStore(storeId, tx =>
       storeUpdate(tx, {
         where: { id: storeId },
-        data: { status },
+        data: { status: next },
       })
     );
     // Account status is NEVER-stale (adversarial audit P1-7) — bust the

@@ -873,6 +873,20 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(screen.queryByRole('button', { name: 'goLive.cta' })).toBeNull();
   });
 
+  it('a publish refused for a missing delivery price says so and leads to the prices', async () => {
+    mockApi(billing({ storeStatus: 'inactive', billing: billingFixture() }));
+    apiPost.mockResolvedValue({
+      data: null,
+      error: { code: 'DELIVERY_PRICE_REQUIRED', message: 'Set a delivery price', status: 400 },
+    });
+    render(<StoreBillingPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'goLive.cta' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Set a delivery price');
+    expect(screen.getByRole('link', { name: 'goLive.openDelivery' }).getAttribute('href')).toBe(
+      '/stores/store-1/shipping'
+    );
+  });
+
   it('charges list labels card_setup ("nothing charged") and manual_payment', async () => {
     mockApi(billing(), [
       {
