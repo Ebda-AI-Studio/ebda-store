@@ -1258,6 +1258,22 @@ export interface MoneyClient {
   orderAnonymize(a: { cutoffMs: number; limit: number }): Promise<{ anonymized: number }>;
   /** Posted debit / credit totals of the store (accounting daily close). */
   trialBalance(): Promise<{ debit: number; credit: number }>;
+  /** Nightly over-charge reconcile: new or changed overshoots come back in `changed` (the job pages P1 for those only). */
+  refundOverchargeSweep(): Promise<{
+    scanned: number;
+    found: number;
+    unchanged: number;
+    changed: Array<{
+      orderId: string;
+      orderNumber: string;
+      level: 'payment' | 'order';
+      overMinor: number;
+      chargedMinor: number;
+      refundedMinor: number;
+    }>;
+    errors: string[];
+    capped: boolean;
+  }>;
   /** Revenue-side GL credits posted since `sinceMs` (accounting period reconciliation). */
   periodGlCredits(a: { sinceMs: number }): Promise<{ total: number }>;
   /** Per-account totals of the counted journal entries in an optional posted-at window (reports, profit-anomaly scan). */
@@ -1857,6 +1873,7 @@ export function makeMoneyClient(
     codReceiptPending: a => call('codReceiptPending', a),
     codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
+    refundOverchargeSweep: () => call('refundOverchargeSweep', {}),
     orderStamp: a => call('orderStamp', a),
     orderAnonymize: a => call('orderAnonymize', a),
     lastPaidSales: a => call('lastPaidSales', a),
