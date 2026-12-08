@@ -98,6 +98,8 @@ describe.each([
       const fmt = fp;
       // The summary prints this exact string as its Total value.
       expect(container.textContent).toContain(bar);
+      // The row is tagged: while it is in view the bar leaves the price out.
+      expect(container.querySelector('[data-cart-total]')?.textContent).toContain(bar);
       expect(bar).toBe(fmt(TOTAL));
       expect(container.textContent).toContain(l === 'ar' ? 'الإجمالي' : 'Total');
       // never the pre-discount subtotal, and never the total plus the pending 50 EGP fee

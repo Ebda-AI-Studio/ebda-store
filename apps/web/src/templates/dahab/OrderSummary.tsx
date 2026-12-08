@@ -110,7 +110,7 @@ export default function DahabOrderSummary({
             </dd>
           </div>
         )}
-        <div className={cx(row, 'border-t border-border pt-4')}>
+        <div data-cart-total="" className={cx(row, 'border-t border-border pt-4')}>
           <dt
             className="text-base text-foreground"
             style={{ ...typography?.heading, ...totalColorStyle }}

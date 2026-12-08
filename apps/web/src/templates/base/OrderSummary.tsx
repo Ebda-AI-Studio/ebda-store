@@ -96,7 +96,10 @@ export default function MinimalOrderSummary({
             </dd>
           </div>
         )}
-        <div className="flex items-baseline justify-between border-t border-border pt-5">
+        <div
+          data-cart-total=""
+          className="flex items-baseline justify-between border-t border-border pt-5"
+        >
           <dt
             className={`${summaryLabelBold ? 'font-bold' : 'font-normal'} text-foreground`}
             style={{ ...typography?.heading, ...totalColorStyle }}
