@@ -32,10 +32,11 @@ than a purge of that shop is never shown.
 5. The cash-on-delivery line is read through the data cache under `layout:<id>`, and `PaymentService.clearCache`, where every
    payment-settings write ends, purges that tag. Before, a stored product page could show the old line for up to 6 h.
 6. The repairs that wrote a status or plan without a purge now purge (taken from #909): the hourly store-directory
-   reconciler, the plan-tier repair and a retried downgrade. So do a child shop's plan that follows its parent and a plan paid
-   by manual transfer (also when a replay writes it): they purged products only, which no longer drops the lookup (2).
-   `tests/unit/store-writes-purge-lookup.test.ts` checks every single write of a store's status, plan, address or deletion:
-   a clear must follow it on its own path.
+   reconciler, the plan-tier repair, a retried downgrade and a renewal resumed after a crash. So do a child shop's plan that
+   follows its parent and a plan paid by manual transfer (also when a replay writes it): they purged products only, which no
+   longer drops the lookup (2). `tests/unit/store-writes-purge-lookup.test.ts` checks every single write of a store's status,
+   plan, address or deletion: a clear must follow it on its own path. A plan write of the billing service must be followed by
+   its clearing effect on every path.
 
 ## Longest delay until a change shows
 

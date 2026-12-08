@@ -39,7 +39,7 @@ const EXEMPT: Record<string, { writes: number; via?: string; why: string }> = {
   'services/billing/subscription-billing.service.ts#downgradeToFree': {
     writes: 1,
     via: 'services/billing/billing-notify.ts',
-    why: 'pushes the effect `downgraded`, which clears after the commit',
+    why: 'pushes `downgraded`, or `plan_changed` when the cancellation missed: checked on every path below',
   },
   'services/billing/subscription-billing.service.ts#applyPlan': {
     writes: 1,
