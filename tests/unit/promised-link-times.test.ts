@@ -10,7 +10,7 @@ import {
   EMAIL_CONFIRM_LINK_TTL_MINUTES,
   PASSWORD_RESET_TTL_MINUTES,
   SIGN_IN_CODE_TTL_MINUTES,
-} from '@ebda/shared';
+} from '../../packages/shared/src/auth-policy'; // the source the admin compiles, not an older build
 import { LOGIN_CODE_TTL_MINUTES } from '../../apps/accounts/src/login-code';
 import { OTP_TTL_MINUTES } from '../../apps/accounts/src/otp';
 
