@@ -178,7 +178,7 @@ function FeeInputs({
           aria-label={feeLabel}
           className={`${FIELD_CLASSES} w-24 text-end`}
         />
-        <span className="text-xs text-muted-foreground">
+        <span className="whitespace-nowrap text-xs text-muted-foreground">
           {isFreeFee(feeMajor) ? `${currencyLabel} · ${freeLabel}` : currencyLabel}
         </span>
       </div>

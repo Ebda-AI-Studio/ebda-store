@@ -160,7 +160,7 @@ export function InstapayReceiptReview({
         </p>
       )}
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,14rem)_1fr]">
+      <div className={`grid gap-4 ${imageDeleted ? '' : 'md:grid-cols-[minmax(0,14rem)_1fr]'}`}>
         <div>
           {image.loading && <p className="text-xs text-muted-foreground">{t('imageLoading')}</p>}
           {imageDeleted && (
