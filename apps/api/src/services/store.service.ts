@@ -575,11 +575,11 @@ export class StoreService {
    * path does.
    */
   static async setStatus(storeId: string, status: StoreStatus) {
-    await guardStatusChange(storeId, status);
+    const next = await guardStatusChange(storeId, status);
     const store = await updateStoreThrough(storeId, tx =>
       tx.store.update({
         where: { id: storeId },
-        data: { status },
+        data: { status: next },
       })
     );
     await bustStoreCaches(store.id, store.slug, store.domain);

@@ -111,6 +111,30 @@ export type DeliveryChoice =
   | { mode: 'none' | 'free' | 'custom' }
   | { mode: 'one_price'; feeMinor: number };
 
+const sameDeliveryChoice = (a: DeliveryChoice, b: DeliveryChoice) =>
+  a.mode === b.mode &&
+  (a.mode !== 'one_price' || b.mode !== 'one_price' || a.feeMinor === b.feeMinor);
+
+/** Setup's answer is refused because the store holds another one; `details.current` is what it holds. */
+const deliveryChanged = (current: DeliveryChoice) =>
+  current.mode === 'custom'
+    ? new AppError(
+        409,
+        'DELIVERY_SET_IN_SETTINGS',
+        'This store already has delivery prices. Change them in shipping settings.'
+      )
+    : new AppError(
+        409,
+        'DELIVERY_PRICE_CHANGED',
+        'The delivery price was changed after this page was opened. Nothing was saved.',
+        {
+          current,
+          messageEn:
+            'The delivery price was changed after this page was opened. Nothing was saved.',
+          messageAr: 'سعر التوصيل اتغيّر بعد ما فتحت الصفحة. ما حفظناش حاجة.',
+        }
+      );
+
 interface AreaRateInput {
   country: string;
   countryAr: string;
@@ -163,35 +187,63 @@ export class ShippingService {
    * "one price" card in shipping settings, one area rate per area, so checkout needs no new money code and a governorate
    * price set later changes only its own rows. NOT one country-wide zone: once a store has any area rate, an address
    * without its own rate is refused, so the first governorate price would have closed the rest of the country.
-   * One transaction of upserts on the unique key: a double submit leaves one row per area.
+   *
+   * `loaded` is what the setup page showed. When the store holds something else by now (changed in settings, another tab), the
+   * answer is refused with the current choice. The write repeats that condition (only rows still at the loaded price, or only
+   * rows that do not exist yet), so a settings save in between is not written over either. The same answer twice is fine.
    */
-  static async setOneDeliveryPrice(storeId: string, feeMinor: number): Promise<DeliveryChoice> {
+  static async setOneDeliveryPrice(
+    storeId: string,
+    feeMinor: number,
+    loaded: DeliveryChoice = { mode: 'none' }
+  ): Promise<DeliveryChoice> {
     if (!Number.isSafeInteger(feeMinor) || feeMinor < 0 || feeMinor > ONE_DELIVERY_PRICE_MAX) {
       throw new AppError(400, 'INVALID_DELIVERY_FEE', 'The delivery price is not valid');
     }
-    if ((await this.deliveryChoice(storeId)).mode === 'custom') {
-      throw new AppError(
-        409,
-        'DELIVERY_SET_IN_SETTINGS',
-        'This store already has delivery prices. Change them in shipping settings.'
-      );
-    }
-    await this.saveAreaRates(
-      storeId,
-      ALL_AREAS.map((a, position) => ({
+    const answer: DeliveryChoice =
+      feeMinor === 0 ? { mode: 'free' } : { mode: 'one_price', feeMinor };
+    const current = await this.deliveryChoice(storeId);
+    if (sameDeliveryChoice(current, answer)) return current;
+    if (current.mode === 'custom' || !sameDeliveryChoice(current, loaded))
+      throw deliveryChanged(current);
+
+    const w = await storeWriter(storeId);
+    if (current.mode !== 'none') {
+      await w.shippingAreaRate.updateMany({
+        where: {
+          storeId,
+          isActive: true,
+          deliveryFee: current.mode === 'one_price' ? current.feeMinor : 0,
+          freeShippingThreshold: null,
+        },
+        data: { deliveryFee: feeMinor },
+      });
+    } else {
+      const rows = ALL_AREAS.map((a, position) => ({
         country: REGION.countryName.en,
         countryAr: REGION.countryName.ar,
         ...a,
         deliveryFee: feeMinor,
         position,
-      }))
-    );
-    return this.deliveryChoice(storeId);
+      }));
+      // rates that are all switched off are switched on again with the new price
+      const switchedOff = await (
+        await storeDb(storeId)
+      ).shippingAreaRate.count({ where: { storeId } });
+      if (switchedOff > 0) await this.saveAreaRates(storeId, rows);
+      else
+        await w.shippingAreaRate.createMany({
+          data: rows.map(r => ({ storeId, ...r })),
+          skipDuplicates: true,
+        });
+    }
+    const saved = await this.deliveryChoice(storeId);
+    if (!sameDeliveryChoice(saved, answer)) throw deliveryChanged(saved);
+    return saved;
   }
 
   /**
-   * THE save of area rates: "Save" and the "one price" card in shipping settings (`PUT .../area-rates/bulk`) and the setup
-   * question. Upserts on the unique key in one transaction; a rate that is not sent stays as it is. Fees are integer piasters.
+   * The save of area rates in shipping settings: "Save" and the "one price" card (`PUT .../area-rates/bulk`). Upserts on the unique key in one transaction; a rate that is not sent stays as it is. Fees are integer piasters.
    */
   static async saveAreaRates(storeId: string, rates: AreaRateInput[]): Promise<void> {
     const w = await storeWriter(storeId);

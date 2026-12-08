@@ -71,11 +71,15 @@ export function OnboardingFlow() {
 
   const load = useCallback(async () => {
     setLoadFailed(false);
-    const { data, error } = await apiGet<OnboardingState>('/api/v1/onboarding/state');
-    if (error || !data) {
+    const { data: answer, error } = await apiGet<
+      Omit<OnboardingState, 'delivery'> & Partial<Pick<OnboardingState, 'delivery'>>
+    >('/api/v1/onboarding/state');
+    if (error || !answer) {
       setLoadFailed(true);
       return;
     }
+    // This page can be live before the API that answers `delivery` (or after that API was rolled back).
+    const data: OnboardingState = { ...answer, delivery: answer.delivery ?? { mode: 'none' } };
     setState(data);
     setStore(data.store);
     setProductCount(data.productCount);

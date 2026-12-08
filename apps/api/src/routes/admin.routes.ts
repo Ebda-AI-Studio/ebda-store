@@ -572,7 +572,7 @@ router.patch(
         userId: req.user!.userId,
         resourceType: 'store',
         resourceId: id,
-        details: { newStatus: status },
+        details: { newStatus: store.status },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });
@@ -1139,7 +1139,7 @@ router.put(
       if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
         throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
       }
-      if (status !== undefined) await guardStatusChange(id, status);
+      const nextStatus = status === undefined ? undefined : await guardStatusChange(id, status);
       // Only after the refusals: a refused grant must close no claim.
       await closeClaimsOnSlugGrant(req.user!.userId, slug);
 
@@ -1148,7 +1148,7 @@ router.put(
         data: {
           ...(name !== undefined && { name }),
           ...(slug !== undefined && { slug }),
-          ...(status !== undefined && { status }),
+          ...(nextStatus !== undefined && { status: nextStatus }),
         },
         ...(onHub
           ? {}
@@ -1185,7 +1185,7 @@ router.put(
         details: {
           ...(name !== undefined && { name }),
           ...(slug !== undefined && { slug }),
-          ...(status !== undefined && { status }),
+          ...(nextStatus !== undefined && { status: nextStatus }),
         },
         ip: req.ip,
         userAgent: req.headers['user-agent'],

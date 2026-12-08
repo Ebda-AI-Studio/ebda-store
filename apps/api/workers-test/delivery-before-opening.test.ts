@@ -92,8 +92,8 @@ async function buy(
       firstName: 'Test',
       lastName: 'Buyer',
       address1: '1 Test St',
-      city: gov.en,
-      governorate: gov.en,
+      city: gov.en || 'Test city',
+      ...(gov.en ? { governorate: gov.en } : {}),
       area,
       phone: `+2010${String(6_000_000 + session).padStart(8, '0')}`,
       country: 'EG',
@@ -431,7 +431,103 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
     expect((await delivery(m, { mode: 'free' })).json?.data).toEqual({ mode: 'free' });
   });
 
-  it('a store suspended while closed is published by lifting the suspension, so it needs the price too', async () => {
+  it('setup does not write over a price that was changed in settings after the page was opened', async () => {
+    const m = await readyButDelivery('dlv-stale');
+    const fees = async () => [...new Set((await rates(m)).map(r => r.deliveryFee))];
+    // the "one price" card in settings
+    const settings = async (deliveryFee: number) => {
+      const r = await call(`/stores/${m.storeId}/shipping/area-rates/bulk`, {
+        method: 'PUT',
+        token: m.token,
+        body: {
+          rates: EGYPT_GOVERNORATES.flatMap(g =>
+            g.areas.map(x => ({
+              governorate: g.en,
+              governorateAr: g.ar,
+              area: x.en,
+              areaAr: x.ar,
+              deliveryFee,
+            }))
+          ),
+        },
+      });
+      expect(r.status, r.text).toBe(200);
+    };
+    const price = (feeMinor: number) => ({ mode: 'one_price', feeMinor });
+    expect((await delivery(m, price(6000))).status).toBe(200);
+    await settings(7000);
+    // opened before any price, and opened at 60: both are told 70, and 70 stays
+    for (const loaded of [undefined, { mode: 'none' }, price(6000), { mode: 'free' }]) {
+      const r = await delivery(m, { ...price(6500), loaded });
+      expect([r.status, r.json?.error?.code], r.text).toEqual([409, 'DELIVERY_PRICE_CHANGED']);
+      expect(r.json.error.details.current).toEqual(price(7000));
+      expect(await fees()).toEqual([7000]);
+    }
+    // the page that shows 70 may change it, twice the same answer is fine, and free is a change like any other
+    expect((await delivery(m, { ...price(6500), loaded: price(7000) })).status).toBe(200);
+    expect((await delivery(m, { ...price(6500), loaded: price(7000) })).status).toBe(200);
+    expect(await fees()).toEqual([6500]);
+    expect((await delivery(m, { mode: 'free', loaded: price(6500) })).status).toBe(200);
+    expect(await fees()).toEqual([0]);
+    expect(await rates(m)).toHaveLength(AREAS);
+    // two different first answers at once: one price, and the other page is told
+    const two = await readyButDelivery('dlv-race');
+    const both = await Promise.all([delivery(two, price(5000)), delivery(two, price(9000))]);
+    expect(both.map(r => r.status).sort()).toEqual([200, 409]);
+    const won = both.find(r => r.status === 200)!.json.data;
+    expect(new Set((await rates(two)).map(r => r.deliveryFee))).toEqual(new Set([won.feeMinor]));
+  }, 60_000);
+
+  it('the website checkout: the same amounts for listed areas, and a typed name gets the price of its place', async () => {
+    const a = await readyButDelivery('dlv-typed-a');
+    const b = await readyButDelivery('dlv-typed-b');
+    for (const [m, fee] of [
+      [a, 5000],
+      [b, 3000],
+    ] as const) {
+      expect((await delivery(m, { mode: 'one_price', feeMinor: fee })).status).toBe(200);
+      expect((await goLive(m)).status).toBe(200);
+    }
+    const pa = await addProduct(a);
+    const pb = await addProduct(b);
+    const typed = (area: string) => ({ ...CAIRO, en: '', areas: [{ en: area, ar: area }] });
+    const fee = async (m: Merchant, p: string, gov: typeof CAIRO) => {
+      const o = await buy(m, p, gov);
+      expect([o.checkout.shipping, o.stored.shipping]).toEqual([
+        o.quote.shippingCost,
+        o.quote.shippingCost,
+      ]);
+      return o.stored.shipping;
+    };
+    expect(await fee(a, pa, typed('كفر غير معروف'))).toBe(5000);
+    expect(await fee(b, pb, typed('مدينة نصر'))).toBe(3000);
+    const alex = await call(`/stores/${a.storeId}/shipping/area-rates/bulk`, {
+      method: 'PUT',
+      token: a.token,
+      body: {
+        rates: ALEX.areas.map(x => ({
+          governorate: ALEX.en,
+          governorateAr: ALEX.ar,
+          area: x.en,
+          areaAr: x.ar,
+          deliveryFee: 8000,
+        })),
+      },
+    });
+    expect(alex.status, alex.text).toBe(200);
+    expect([await fee(a, pa, CAIRO), await fee(a, pa, ALEX)]).toEqual([5000, 8000]);
+    for (const name of ['مدينة نصر', 'Nasr City', 'القاهرة', 'Cairo', 'مدينه نصر'])
+      expect(await fee(a, pa, typed(name)), name).toBe(5000);
+    expect(await fee(a, pa, typed('الاسكندريه'))).toBe(8000);
+    // two prices and an unknown place: no price is made up
+    const unknown = await call(`/stores/public/${a.storeId}/shipping/calculate`, {
+      method: 'POST',
+      body: { area: 'كفر غير معروف', orderTotal: PRICE },
+    });
+    expect(unknown.json?.data).toMatchObject({ matched: false, storeHasAreaRates: true });
+  }, 120_000);
+
+  it('a store suspended while closed comes back closed; its owner then sets the price and publishes', async () => {
     for (const [label, path, verb] of [
       ['dlv-susp-a', 'stores/:id/status', 'PATCH'],
       ['dlv-susp-b', 'admin/stores/:id/status', 'PATCH'],
@@ -442,23 +538,25 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
         call(`/${path.replace(':id', m.storeId)}`, { method: verb, token: su, body: { status } });
       const down = await set('suspended');
       expect(down.status, down.text).toBe(200);
-      const refused = await set('active');
-      expect([refused.status, refused.json?.error?.code], path).toEqual([
-        400,
-        'DELIVERY_PRICE_REQUIRED',
-      ]);
-      const priced = await call(`/stores/${m.storeId}/shipping`, {
-        method: 'POST',
-        token: su,
-        body: { name: 'Cairo', areas: ['Cairo'], deliveryFee: 4500 },
-      });
-      expect(priced.status, priced.text).toBe(201);
-      const up = await set('active');
-      expect(up.status, up.text).toBe(200);
-      // now it WAS open: the next suspension gives it back whatever its prices are
-      await doDeleteMany(m.storeId, 'ShippingZone', { storeId: m.storeId });
+      expect((await delivery(m, { mode: 'free' })).status, 'read-only while suspended').toBe(403);
+      const lifted = await set('active');
+      expect(lifted.status, lifted.text).toBe(200);
+      expect(await statusOf(m), path).toBe('inactive');
+      // closed as before: the super admin cannot publish it without a price either, the owner can set one and publish
+      expect((await set('active')).json?.error?.code, path).toBe('DELIVERY_PRICE_REQUIRED');
+      expect((await goLive(m)).json?.error?.code, path).toBe('DELIVERY_PRICE_REQUIRED');
+      expect((await delivery(m, { mode: 'free' })).status).toBe(200);
+      // suspended while closed once more, now with a price: still not published by lifting it
+      expect((await set('suspended')).status).toBe(200);
+      expect((await set('active')).status).toBe(200);
+      expect(await statusOf(m), path).toBe('inactive');
+      const live = await goLive(m);
+      expect(live.status, live.text).toBe(200);
+      // now it WAS open: the next suspension gives it back open, whatever its prices are
+      await doDeleteMany(m.storeId, 'ShippingAreaRate', { storeId: m.storeId });
       expect((await set('suspended')).status).toBe(200);
       expect((await set('active')).status, path).toBe(200);
+      expect(await statusOf(m), path).toBe('active');
     }
   }, 120_000);
 

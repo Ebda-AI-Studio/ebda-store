@@ -244,18 +244,27 @@ router.put(
 );
 
 // The delivery question of setup (DELIVERY-PRICE-BEFORE-OPEN-1). A price of 0 is refused: free delivery is its own answer.
+// `loaded` is the choice the page was opened with; left out = nothing was decided yet.
+const loadedDelivery = z
+  .union([
+    z.object({ mode: z.enum(['none', 'free', 'custom']) }).strict(),
+    // settings takes any amount, so a loaded price has no upper limit here
+    z.object({ mode: z.literal('one_price'), feeMinor: z.number().int().min(1) }).strict(),
+  ])
+  .optional();
 const deliverySchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('free') }).strict(),
+  z.object({ mode: z.literal('free'), loaded: loadedDelivery }).strict(),
   z
     .object({
       mode: z.literal('one_price'),
       feeMinor: z.number().int().min(1).max(ONE_DELIVERY_PRICE_MAX),
+      loaded: loadedDelivery,
     })
     .strict(),
 ]);
 
 // PUT /onboarding/stores/:storeId/delivery - one price for all of Egypt (piasters), or free delivery. GET /onboarding/state
-// answers what is decided so far.
+// answers what is decided so far. 409 DELIVERY_PRICE_CHANGED (with `details.current`) when the store no longer holds `loaded`.
 router.put(
   '/stores/:storeId/delivery',
   ...merchantOnly,
@@ -266,7 +275,8 @@ router.put(
       const input = deliverySchema.parse(req.body);
       const data = await ShippingService.setOneDeliveryPrice(
         req.params.storeId,
-        input.mode === 'free' ? 0 : input.feeMinor
+        input.mode === 'free' ? 0 : input.feeMinor,
+        input.loaded
       );
       await auditLog({
         action: 'shipping.one_price_set',

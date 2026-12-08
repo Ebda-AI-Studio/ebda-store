@@ -26,8 +26,6 @@ vi.mock('next/link', () => ({
     <a href={href}>{children}</a>
   ),
 }));
-const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/lib/api', () => api);
 vi.mock('@/hooks/useFeatures', () => ({
   useFeatures: () => ({ isEnabled: () => true, isLoading: false, refresh: features.refresh }),
@@ -111,7 +109,7 @@ describe('FeatureMatrix → hidden-from-merchants features (WHATSAPP-OFF-1)', ()
 });
 
 describe('FeatureMatrix → lifting a suspension', () => {
-  const reactivate = async (error: { code: string; message: string }) => {
+  const reactivate = async (answer: unknown, says: string) => {
     api.apiGet.mockImplementation((url: string) =>
       Promise.resolve(
         url.endsWith('/features')
@@ -122,7 +120,7 @@ describe('FeatureMatrix → lifting a suspension', () => {
             }
       )
     );
-    api.apiPatch.mockResolvedValue({ data: null, error });
+    api.apiPatch.mockResolvedValue(answer);
     render(
       <ToastProvider>
         <FeatureMatrix storeId="s1" />
@@ -132,17 +130,21 @@ describe('FeatureMatrix → lifting a suspension', () => {
     const dialog = await screen.findByRole('dialog');
     const buttons = [...dialog.querySelectorAll('button')];
     fireEvent.click(buttons[buttons.length - 1]!);
-    await screen.findByText(error.message);
+    await screen.findByText(says);
   };
 
-  it('a missing delivery price shows the reason and the way to the prices', async () => {
-    await reactivate({ code: 'DELIVERY_PRICE_REQUIRED', message: 'Set a delivery price' });
-    fireEvent.click(screen.getByRole('button', { name: 'openDelivery' }));
-    expect(router.push).toHaveBeenCalledWith('/stores/s1/shipping');
+  it('a store that was open is reported as active again', async () => {
+    await reactivate({ data: { status: 'active' }, error: null }, 'toasts.storeReactivated');
+    expect(screen.queryByText('liftedClosed')).toBeNull();
   });
 
-  it('any other refusal shows its reason only', async () => {
-    await reactivate({ code: 'FORBIDDEN', message: 'Not allowed' });
-    expect(screen.queryByRole('button', { name: 'openDelivery' })).toBeNull();
+  it('a store suspended while closed is reported as closed, not as active', async () => {
+    await reactivate({ data: { status: 'inactive' }, error: null }, 'liftedClosed');
+    expect(screen.queryByText('toasts.storeReactivated')).toBeNull();
+  });
+
+  it('a refusal shows its reason', async () => {
+    const error = { code: 'FORBIDDEN', message: 'Not allowed' };
+    await reactivate({ data: null, error }, 'Not allowed');
   });
 });

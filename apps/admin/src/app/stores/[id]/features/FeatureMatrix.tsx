@@ -18,7 +18,6 @@ import {
 import { ToggleSwitch } from './_components/ToggleSwitch';
 import { useT } from '@/i18n/useT';
 import { useFeatures } from '@/hooks/useFeatures';
-import { useStatusRefusedToast } from '@/hooks/useStatusRefusedToast';
 import { SubscriptionPlanRow, useStorePlan } from '@/components/billing/SubscriptionPlanRow';
 import { featureTriState, type TriState } from '@/lib/feature-state';
 
@@ -218,11 +217,11 @@ interface FeatureMatrixProps {
 
 export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
   const { success: toastSuccess, error: toastError } = useToast();
-  const statusRefused = useStatusRefusedToast(storeId);
   // The store-wide feature context (sidebar, page gates, Settings cards) —
   // refreshed after every write below so a toggle shows up without a reload.
   const { refresh: refreshFeatureContext } = useFeatures();
   const t = useT('features.matrix');
+  const tLifted = useT('settings.superadmin');
   const tCommon = useT('common');
   const locale = useLocale();
   // ONE plan source: billing's effective plan (name + feature tier). `stores.plan` is a legacy column and disagreed with it.
@@ -312,11 +311,17 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
     if (!storeInfo) return;
     setStatusChanging(true);
     const newStatus = storeInfo.status === 'suspended' ? 'active' : 'suspended';
-    const { error: apiErr } = await apiPatch(`/api/v1/stores/${storeId}/status`, {
-      status: newStatus,
-    });
+    const { data, error: apiErr } = await apiPatch<{ status: string }>(
+      `/api/v1/stores/${storeId}/status`,
+      { status: newStatus }
+    );
     if (apiErr) {
-      statusRefused(t('toasts.statusChangeFailed'), apiErr);
+      toastError(t('toasts.statusChangeFailed'), apiErr.message);
+    } else if (data?.status === 'inactive') {
+      // suspended while closed: lifting it gives back a closed store, which its owner publishes
+      invalidateSuspension(storeId);
+      toastSuccess(tLifted('liftedClosed'), tLifted('liftedClosedBody', { name: storeInfo.name }));
+      await fetchStore();
     } else {
       invalidateSuspension(storeId);
       toastSuccess(
@@ -331,7 +336,7 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
     }
     setStatusChanging(false);
     setSuspendModalOpen(false);
-  }, [storeInfo, storeId, fetchStore, toastSuccess, statusRefused, t]);
+  }, [storeInfo, storeId, fetchStore, toastSuccess, toastError, t, tLifted]);
 
   // ── Reset overrides ────────────────────────────────────────────────────────
   const handleReset = useCallback(async () => {

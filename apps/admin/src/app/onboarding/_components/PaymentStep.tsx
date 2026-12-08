@@ -8,9 +8,11 @@ import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { StepFrame } from './StepFrame';
 import { DeliveryQuestion } from './DeliveryQuestion';
 import {
+  forgetDeliveryDraft,
   keepDeliveryDraft,
   loadDeliveryDraft,
   readDeliveryDraft,
+  savedAs,
   type DeliveryBody,
   type DeliveryDraft,
 } from './delivery-answer';
@@ -112,26 +114,35 @@ export function PaymentStep({
   function changeDraft(next: DeliveryDraft) {
     setDraft(next);
     setDeliveryError('');
-    keepDeliveryDraft(storeId, next);
+    keepDeliveryDraft(storeId, next, delivery);
   }
 
-  /** Returns false when the answer was not saved; what was typed stays. */
+  /** Returns false when the answer was not saved; what was typed stays, unless the store holds a newer price. */
   async function saveDelivery(body: DeliveryBody): Promise<boolean> {
     const { data, error: apiError } = await apiPut<DeliveryChoice>(
       `/api/v1/onboarding/stores/${storeId}/delivery`,
-      body
+      { ...body, loaded: delivery }
     );
     if (apiError?.code === 'DELIVERY_SET_IN_SETTINGS') {
       // prices were set in settings meanwhile (another tab): they stand, and the question shows that
-      keepDeliveryDraft(storeId, null);
+      forgetDeliveryDraft(storeId);
       onDeliverySaved({ mode: 'custom' });
+      return false;
+    }
+    const current = apiError?.details?.current as DeliveryChoice | undefined;
+    if (apiError?.code === 'DELIVERY_PRICE_CHANGED' && current) {
+      // another price was saved meanwhile: show that one; only a new Continue changes it
+      forgetDeliveryDraft(storeId);
+      onDeliverySaved(current);
+      setDraft(savedAs(current));
+      setDeliveryError(t('delivery.changed'));
       return false;
     }
     if (apiError || !data) {
       setDeliveryError(t('delivery.saveFailed'));
       return false;
     }
-    keepDeliveryDraft(storeId, null);
+    forgetDeliveryDraft(storeId);
     onDeliverySaved(data);
     return true;
   }

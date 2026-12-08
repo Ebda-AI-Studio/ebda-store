@@ -8,7 +8,6 @@ import { Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { useFeatures } from '../../../../hooks/useFeatures';
-import { useStatusRefusedToast } from '../../../../hooks/useStatusRefusedToast';
 import { useAuth } from '../../../../lib/auth';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPatch } from '../../../../lib/api';
@@ -125,8 +124,7 @@ export default function StoreSettingsPage() {
   const t = useT('settings');
   const tCards = useT('settings.cards');
   const tCommon = useT('common');
-  const { success: toastSuccess } = useToast();
-  const statusRefused = useStatusRefusedToast(storeId);
+  const { success: toastSuccess, error: toastError } = useToast();
 
   // Store info (plan + status) — needed for super_admin danger zone
   const [storeInfo, setStoreInfo] = useState<StoreBasicInfo | null>(null);
@@ -149,11 +147,20 @@ export default function StoreSettingsPage() {
     if (!storeInfo) return;
     setStatusChanging(true);
     const newStatus = storeInfo.status === 'suspended' ? 'active' : 'suspended';
-    const { error: apiErr } = await apiPatch(`/api/v1/stores/${storeId}/status`, {
-      status: newStatus,
-    });
+    const { data, error: apiErr } = await apiPatch<{ status: string }>(
+      `/api/v1/stores/${storeId}/status`,
+      { status: newStatus }
+    );
     if (apiErr) {
-      statusRefused(t('superadmin.statusChangeFailed'), apiErr);
+      toastError(t('superadmin.statusChangeFailed'), apiErr.message);
+    } else if (data?.status === 'inactive') {
+      // suspended while closed: lifting it gives back a closed store, which its owner publishes
+      invalidateSuspension(storeId);
+      toastSuccess(
+        t('superadmin.liftedClosed'),
+        t('superadmin.liftedClosedBody', { name: storeInfo.name })
+      );
+      await fetchStore();
     } else {
       invalidateSuspension(storeId);
       toastSuccess(
@@ -166,7 +173,7 @@ export default function StoreSettingsPage() {
     }
     setStatusChanging(false);
     setSuspendModalOpen(false);
-  }, [storeInfo, storeId, fetchStore, toastSuccess, statusRefused, t]);
+  }, [storeInfo, storeId, fetchStore, toastSuccess, toastError, t]);
 
   const cards: SettingsCard[] = [
     {

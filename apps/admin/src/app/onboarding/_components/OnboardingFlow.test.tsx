@@ -182,6 +182,12 @@ describe('onboarding stepper', () => {
         'payment',
       ],
       [
+        // this page live before the API that answers `delivery`, or that API rolled back
+        'an API that does not know the delivery question',
+        { store: done, productCount: 1, codEnabled: true, billing: paid, delivery: undefined },
+        'payment',
+      ],
+      [
         'all but billing',
         {
           store: done,

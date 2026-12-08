@@ -652,11 +652,11 @@ export class ProvisioningService {
    * Update store status
    */
   static async updateStoreStatus(storeId: string, status: 'active' | 'inactive' | 'suspended') {
-    await guardStatusChange(storeId, status);
+    const next = await guardStatusChange(storeId, status);
     const store = await withStore(storeId, tx =>
       storeUpdate(tx, {
         where: { id: storeId },
-        data: { status },
+        data: { status: next },
       })
     );
     // Account status is NEVER-stale (adversarial audit P1-7) — bust the

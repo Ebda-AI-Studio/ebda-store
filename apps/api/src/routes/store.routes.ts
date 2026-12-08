@@ -985,7 +985,8 @@ router.patch(
         resourceId: req.params.id,
         details: {
           previousStatus: store.status === status ? 'unknown' : 'flipped',
-          newStatus: status,
+          // a store suspended while closed comes back closed (store-opening.ts)
+          newStatus: store.status,
         },
         ip: req.ip ?? null,
         userAgent: req.headers['user-agent'] ?? null,

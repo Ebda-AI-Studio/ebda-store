@@ -2521,6 +2521,8 @@
       "suspendedBody": "{name} is now suspended.",
       "reactivated": "Store reactivated",
       "reactivatedBody": "{name} is now active.",
+      "liftedClosed": "Suspension lifted",
+      "liftedClosedBody": "{name} was closed before the suspension and is still closed. Its owner can publish it.",
       "planChangeFailed": "Could not change the plan",
       "planUpdated": "Plan updated",
       "planUpdatedBody": "Store plan changed to {plan}."
@@ -10517,6 +10519,7 @@
           "amountInvalid": "Enter the price as a number in EGP, like 60 or 60.50.",
           "amountZero": "If you do not charge for delivery, choose “Free delivery”.",
           "amountTooBig": "That price is too high. The highest price here is EGP 10000.",
+          "changed": "Delivery was changed in settings after you opened this page, so what you entered was not saved. This is what is saved now. Keep it or change it, then continue.",
           "saveFailed": "We could not save the delivery price. Please try again."
         }
       },

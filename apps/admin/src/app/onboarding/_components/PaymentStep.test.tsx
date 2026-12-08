@@ -10,12 +10,12 @@ vi.mock('@/i18n/useT', () => ({
 }));
 
 import { PaymentStep } from './PaymentStep';
-import { keepDeliveryDraft, loadDeliveryDraft, readDeliveryDraft } from './delivery-answer';
+import { forgetDeliveryDraft, loadDeliveryDraft, readDeliveryDraft } from './delivery-answer';
 import type { DeliveryChoice } from './types';
 
 afterEach(() => {
   cleanup();
-  keepDeliveryDraft('s1', null);
+  forgetDeliveryDraft('s1');
   vi.clearAllMocks();
 });
 
@@ -155,7 +155,9 @@ describe('the delivery question', () => {
     type('٦٠٫٥');
     fireEvent.click(next());
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(deliveryCalls()).toEqual([{ mode: 'one_price', feeMinor: 6050 }]);
+    expect(deliveryCalls()).toEqual([
+      { mode: 'one_price', feeMinor: 6050, loaded: { mode: 'none' } },
+    ]);
     expect(onDeliverySaved).toHaveBeenCalledWith({ mode: 'one_price', feeMinor: 6050 });
   });
 
@@ -165,7 +167,41 @@ describe('the delivery question', () => {
     fireEvent.click(choice('free'));
     fireEvent.click(next());
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(deliveryCalls()).toEqual([{ mode: 'free' }]);
+    expect(deliveryCalls()).toEqual([{ mode: 'free', loaded: { mode: 'none' } }]);
+  });
+
+  it('a price changed in settings meanwhile is shown with the reason, and is not written over', async () => {
+    const current = { mode: 'one_price', feeMinor: 7000 };
+    apiPut.mockImplementation(async (url: string) =>
+      url.endsWith('/delivery')
+        ? {
+            data: null,
+            error: {
+              status: 409,
+              code: 'DELIVERY_PRICE_CHANGED',
+              message: 'x',
+              details: { current },
+            },
+          }
+        : { data: {}, error: null }
+    );
+    const loaded: DeliveryChoice = { mode: 'one_price', feeMinor: 5000 };
+    const { onDone, onDeliverySaved } = setup(true, loaded);
+    type('60');
+    fireEvent.click(next());
+    expect((await screen.findByRole('alert')).textContent).toBe(`${D}.changed`);
+    expect(deliveryCalls()).toEqual([{ mode: 'one_price', feeMinor: 6000, loaded }]);
+    expect(amount().value).toBe('70.00');
+    expect(onDeliverySaved).toHaveBeenCalledWith(current);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('a draft typed over an older price is dropped once the store holds another one', () => {
+    const first = setup(true, { mode: 'one_price', feeMinor: 5000 });
+    type('60');
+    first.unmount();
+    setup(true, { mode: 'one_price', feeMinor: 7000 });
+    expect(amount().value).toBe('70.00');
   });
 
   it('a failed save keeps what was typed, says it was the delivery price and does not continue', async () => {
@@ -194,10 +230,11 @@ describe('the delivery question', () => {
     expect(JSON.parse(window.sessionStorage.getItem('ebda.setup.delivery.s1')!)).toEqual({
       mode: 'one_price',
       amount: '75',
+      over: 'none',
     });
     window.sessionStorage.setItem(
       'ebda.setup.delivery.reloaded',
-      JSON.stringify({ mode: 'one_price', amount: '80' })
+      JSON.stringify({ mode: 'one_price', amount: '80', over: 'none' })
     );
     expect(loadDeliveryDraft('reloaded', { mode: 'none' })).toEqual({
       mode: 'one_price',

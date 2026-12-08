@@ -8,8 +8,8 @@
  * made by a super admin starts closed, so it passes here too. tests/unit/store-opening-writers.test.ts fails when a new writer
  * opens a store without this check.
  *
- * NOT checked: a store that is open (it keeps working and gets the dashboard warning), and the end of a suspension of a store
- * that WAS open (it gives back what was there). A store suspended while closed was never published: lifting that is publishing.
+ * NOT checked: a store that is open (it keeps working and gets the dashboard warning), and the end of a suspension, which gives
+ * back what was there: an open store is open again, a store suspended while closed is closed again and its owner publishes it.
  *
  * Every order is delivered: there is no pickup checkout and no digital product. An owner who charges nothing for delivery
  * chooses free delivery, which is a stored 0 and not "no price".
@@ -51,11 +51,8 @@ async function readStatus(storeId: string) {
 /** Call before EVERY write of `status: 'active'`. Throws 400 DELIVERY_PRICE_REQUIRED for a closed store without a price. */
 export async function assertDeliveryBeforeOpening(storeId: string): Promise<void> {
   const store = await readStatus(storeId);
-  // An unknown store is the caller's 404; an open one is not being published.
-  if (!store) return;
-  const publishes =
-    store.status === 'inactive' || (store.status === 'suspended' && store.suspendedWhileClosed);
-  if (!publishes || (await hasDeliveryPrice(storeId))) return;
+  // An unknown store is the caller's 404; an open one is not being published, and a suspended one goes back to what it was.
+  if (store?.status !== 'inactive' || (await hasDeliveryPrice(storeId))) return;
   throw new AppError(400, 'DELIVERY_PRICE_REQUIRED', MESSAGE_EN, {
     messageEn: MESSAGE_EN,
     messageAr: 'حدد سعر التوصيل أو اختار التوصيل المجاني قبل ما تنشر متجرك',
@@ -63,23 +60,28 @@ export async function assertDeliveryBeforeOpening(storeId: string): Promise<void
 }
 
 /**
- * Call before every super admin write of a store's status. To `active`: the check above. To `suspended`: remember whether the
- * store was closed, because the status alone forgets it. The note is written BEFORE the status: it is read only while the store
- * is suspended, so a suspension that then fails leaves nothing wrong.
+ * Call before every super admin write of a store's status, and write the status it RETURNS. To `active`: the check above; a
+ * store suspended while closed gets `inactive`, because its owner never published it (and could not set a price while
+ * suspended). To `suspended`: remember whether the store was closed, because the status alone forgets it. The note is written
+ * BEFORE the status: it is read only while the store is suspended, so a suspension that then fails leaves nothing wrong.
  */
-export async function guardStatusChange(
+export async function guardStatusChange<S extends 'active' | 'inactive' | 'suspended'>(
   storeId: string,
-  next: 'active' | 'inactive' | 'suspended'
-): Promise<void> {
-  if (next === 'active') return assertDeliveryBeforeOpening(storeId);
-  if (next !== 'suspended') return;
+  next: S
+): Promise<S | 'inactive'> {
+  if (next === 'inactive') return next;
   const store = await readStatus(storeId);
-  if (!store || store.status === 'suspended') return; // suspended twice: the first note stands
+  if (next === 'active') {
+    if (store?.status === 'suspended' && store.suspendedWhileClosed) return 'inactive';
+    await assertDeliveryBeforeOpening(storeId);
+    return next;
+  }
+  if (!store || store.status === 'suspended') return next; // suspended twice: the first note stands
   const suspendedWhileClosed = store.status === 'inactive';
-  if ((store.settings.suspendedWhileClosed === true) === suspendedWhileClosed) return;
+  if ((store.settings.suspendedWhileClosed === true) === suspendedWhileClosed) return next;
   if (await storeWritesToDo(storeId)) {
     await storePatchOnDo(storeId, { json: { settings: { set: { suspendedWhileClosed } } } });
-    return;
+    return next;
   }
   await withStore(storeId, tx =>
     storeUpdate(tx, {
@@ -87,4 +89,5 @@ export async function guardStatusChange(
       data: { settings: { ...store.settings, suspendedWhileClosed } as never },
     })
   );
+  return next;
 }
