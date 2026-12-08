@@ -2,8 +2,8 @@ import { BRAND } from '@ebda/shared/brand';
 import { HOME, LOGIN_URL, SIGNUP_URL, demoLookUrl, pagePath, type Locale } from './site';
 
 /**
- * The 404's words and links, both languages (Egyptian Arabic in full sentences). One static 404.html serves
- * every path, so the page carries both and a tiny inline script shows the one matching the URL (/en/...).
+ * The 404's words and links, both languages (Egyptian Arabic in full sentences). Each language has its own page
+ * (out/404.html and out/en/404.html, see components/NotFoundPage.tsx).
  * The map is grouped by PRODUCT (Ebda Store and Ebda Chat, the live ones only: SITES-NO-CRM-ERP-1), then help and contact.
  */
 export interface NotFoundLink {

@@ -78,7 +78,7 @@ describe('Ebda Chat page', () => {
       const p = WHATSAPP_PAGE[l];
       expect(p.h1).toBe(
         l === 'ar'
-          ? 'ابدأ شات — بيع ورد على عملائك على واتساب'
+          ? 'ابدأ شات — بيع، ورُدّ على عملائك على واتساب'
           : 'Ebda Chat — sell and support your customers on WhatsApp'
       );
       expect(p.lead).toContain(

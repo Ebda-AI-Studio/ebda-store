@@ -124,14 +124,22 @@ function Pricing({ locale }: { locale: Locale }) {
                       {c.ctaIncluded}
                     </PageLink>
                   ) : (
-                    <SiteLink
-                      href={chatStart(locale, p.id as PaidPackageId).href}
-                      locale={locale}
-                      className={`btn ${p.id === 'growth' ? 'btn-primary' : 'btn-ghost'}`}
-                      data-plan-cta={p.id}
-                    >
-                      {chatStart(locale, p.id as PaidPackageId).label}
-                    </SiteLink>
+                    // one link per billing period: the switch is CSS only, and the message names the package as chosen
+                    ([p, whatsappYearlyOf(p.id as WhatsAppBasePackageId)] as const).map((pk, i) => {
+                      const go = chatStart(locale, pk.id as PaidPackageId);
+                      return (
+                        <span key={pk.id} className={i ? 'wa-y' : 'wa-m'}>
+                          <SiteLink
+                            href={go.href}
+                            locale={locale}
+                            className={`btn ${p.id === 'growth' ? 'btn-primary' : 'btn-ghost'}`}
+                            data-plan-cta={pk.id}
+                          >
+                            {go.label}
+                          </SiteLink>
+                        </span>
+                      );
+                    })
                   )}
                 </li>
               );

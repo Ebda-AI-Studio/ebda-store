@@ -8,6 +8,7 @@ import {
 import { LEGAL_AR } from './legal-ar';
 import { LEGAL_EN } from './legal-en';
 import type { LegalPages } from './legal-types';
+import { DAY_15 } from './setup-help';
 import type { Locale } from './site';
 import { CONTACT_FORM_COPY, type ContactFormCopy } from './contact-form-copy';
 
@@ -300,7 +301,7 @@ export const COPY: Record<Locale, Copy> = {
     meta: {
       title: `${PN.nameAr} — افتح متجرك والذكاء الاصطناعي يشتغل معاك`,
       description:
-        'ابدأ ستور: متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتبلك عنوان المنتج في جوجل. كاش وإنستاباي من أول يوم، وصفر عمولة.',
+        'ابدأ ستور: متجرك أونلاين من غير مبرمج، والذكاء الاصطناعي بيكتبلك عنوان المنتج في جوجل. كاش وإنستاباي من أول يوم، وصفر عمولة.',
     },
     skip: 'روح للمحتوى',
     nav: {
@@ -316,8 +317,8 @@ export const COPY: Record<Locale, Copy> = {
       switchTo: 'English',
       switchLabel: 'Switch to English',
       products: 'المنتجات',
-      storeBlurb: 'متجرك أونلاين في دقايق',
-      whatsappBlurb: 'بيع ورد على عملائك على واتساب من مكان واحد',
+      storeBlurb: 'متجرك أونلاين من غير مبرمج',
+      whatsappBlurb: 'بيع، ورُدّ على عملائك على واتساب من مكان واحد',
       contact: 'تواصل معنا',
       more: 'المزيد',
       about: 'عن الستوديو',
@@ -433,9 +434,9 @@ export const COPY: Record<Locale, Copy> = {
     },
     looks: {
       title: 'اختار قالب، وبعدين اختار شكله.',
-      lead: '5 قوالب، وكل قالب بـ3 أشكال. لفّ جوه أي موبايل واضغط زي ما عميلك هيعمل.',
+      lead: '5 قوالب، وكل قالب بـ3 أشكال. لفّ جوه أي موبايل واضغط زي ما عميلك هيعمل. الصور والأسماء والتقييمات اللي جواها أمثلة.',
       tablistLabel: 'القوالب',
-      badge: 'صور توضيحية',
+      badge: 'مثال توضيحي',
       switchLabel: 'الشكل',
       ideaLabel: 'الفكرة',
       loading: 'بنحمّل القالب...',
@@ -695,7 +696,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     start: {
       title: 'افتح متجرك النهاردة.',
-      lead: '',
+      lead: DAY_15.ar.short,
       firstMerchantLabel: 'أول تاجر على ابدأ ستور',
       cta: 'افتح متجرك',
       login: 'عندك متجر؟ ادخل',
@@ -710,7 +711,7 @@ export const COPY: Record<Locale, Copy> = {
     meta: {
       title: `${PN.nameEn} — Open your store, the AI works alongside you`,
       description:
-        'Ebda Store: your online store in minutes, with AI that writes your product’s Google title. Cash and InstaPay, 0% commission.',
+        'Ebda Store: your online store, no developer needed, with AI that writes your product’s Google title. Cash and InstaPay, 0% commission.',
     },
     skip: 'Skip to content',
     nav: {
@@ -726,7 +727,7 @@ export const COPY: Record<Locale, Copy> = {
       switchTo: 'العربية',
       switchLabel: 'التبديل إلى العربية',
       products: 'Products',
-      storeBlurb: 'Your online store in minutes',
+      storeBlurb: 'Your online store, no developer needed',
       whatsappBlurb: 'Sell and support your customers on WhatsApp from one place',
       contact: 'Contact',
       more: 'More',
@@ -847,9 +848,9 @@ export const COPY: Record<Locale, Copy> = {
     },
     looks: {
       title: 'Pick a template, then pick its look.',
-      lead: '5 templates, 3 looks each. Scroll and tap inside a phone the way your customers will.',
+      lead: '5 templates, 3 looks each. Scroll and tap inside a phone the way your customers will. The photos, names and reviews inside are samples.',
       tablistLabel: 'Templates',
-      badge: 'Illustrative',
+      badge: 'Example only',
       switchLabel: 'Look',
       ideaLabel: 'Bold idea',
       loading: 'Loading the template...',
@@ -1122,7 +1123,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     start: {
       title: 'Open your store today.',
-      lead: '',
+      lead: DAY_15.en.short,
       firstMerchantLabel: 'First merchant on Ebda Store',
       cta: 'Open your store',
       login: 'Have a store? Log in',

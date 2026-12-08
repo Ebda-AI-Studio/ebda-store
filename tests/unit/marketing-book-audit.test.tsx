@@ -1,0 +1,103 @@
+/**
+ * Book audit of the public sites, 2026-12-08 (Ruling AUDITS-BUILD-ALL-1): the promises the pages make about the trial, setup help and
+ * Ebda Chat stay true, and claims without proof stay out.
+ */
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { chatStart, WHATSAPP_PACKAGES } from '../../packages/shared/src/brand';
+import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
+import { CompareHub } from '../../apps/marketing/src/components/CompareHub';
+import { ComparePage } from '../../apps/marketing/src/components/ComparePage';
+import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
+import { Home } from '../../apps/marketing/src/components/Home';
+import { VerticalPage } from '../../apps/marketing/src/components/VerticalPage';
+import { WhatsAppPage } from '../../apps/marketing/src/components/WhatsAppPage';
+import { PAUSE_DAYS, TRIAL_DAYS } from '../../apps/marketing/src/lib/setup-help';
+import { COMPARE_SLUGS, FOR_SLUGS } from '../../apps/marketing/src/lib/site';
+import { allPages, notFound } from '../../apps/company/src/render';
+
+const ROOT = path.resolve(__dirname, '../..');
+const LOCALES = ['ar', 'en'] as const;
+const messages = (html: string) =>
+  [...html.matchAll(/href="https:\/\/wa\.me\/\d+\?text=([^"]+)"/g)].map(m =>
+    decodeURIComponent(m[1])
+  );
+
+describe('day 15 follows the billing code', () => {
+  it('the trial and pause lengths are the ones billing uses', () => {
+    const period = readFileSync(path.join(ROOT, 'apps/api/src/services/billing/period.ts'), 'utf8');
+    const num = (name: RegExp) => Number(period.match(name)?.[1]);
+    expect(num(/TRIAL\w*DAYS\w* = (\d+)/)).toBe(TRIAL_DAYS);
+    expect(num(/(?:PAUSE|GRACE)\w*DAYS\w* = (\d+)/)).toBe(PAUSE_DAYS);
+  });
+});
+
+describe.each(LOCALES)('free setup help (%s)', l => {
+  it('the line stands on every selling page, and its message names that page', () => {
+    const pages = [
+      <Home key="h" locale={l} />,
+      <FeaturesPage key="f" locale={l} />,
+      <CompareHub key="c" locale={l} />,
+      ...COMPARE_SLUGS.map(s => <ComparePage key={s} locale={l} slug={s} />),
+      ...FOR_SLUGS.map(s => <VerticalPage key={s} locale={l} slug={s} />),
+    ];
+    const names = pages.map(p => {
+      const line = renderToStaticMarkup(p).match(/<p class="setup-help">.*?<\/p>/s)?.[0] ?? '';
+      return messages(line)[0]?.match(/\((?:من|from) (.+)\)$/)?.[1];
+    });
+    expect(names).not.toContain(undefined);
+    expect(names).not.toContain(l === 'ar' ? 'الموقع' : 'the site');
+    expect(new Set(names).size).toBe(pages.length);
+  });
+});
+
+describe.each(LOCALES)('Ebda Chat buttons (%s)', l => {
+  const html = renderToStaticMarkup(<WhatsAppPage locale={l} />);
+  it('every paid package, monthly and yearly, has its own message', () => {
+    for (const p of WHATSAPP_PACKAGES.filter(x => x.priceMinor > 0)) {
+      const link = html.match(new RegExp(`<a [^>]*data-plan-cta="${p.id}"[^>]*>`))?.[0] ?? '';
+      const [message] = messages(link);
+      expect(message, p.id).toBeTruthy();
+      expect(/سنوي|yearly/.test(message), p.id).toBe(p.periodMonths === 12);
+    }
+  });
+  it('the one setting switches the buttons back to the Chat app', () => {
+    expect(chatStart(l, undefined, true).href).toBe('https://chat.ebda.app');
+    expect(chatStart(l, undefined, false).href).toMatch(/^https:\/\/wa\.me\//);
+  });
+});
+
+describe('claims without proof stay out', () => {
+  const pages = LOCALES.flatMap(l => [
+    renderToStaticMarkup(<Home locale={l} />),
+    renderToStaticMarkup(<FeaturesPage locale={l} />),
+    renderToStaticMarkup(<AboutPage locale={l} />),
+    ...FOR_SLUGS.map(s => renderToStaticMarkup(<VerticalPage locale={l} slug={s} />)),
+  ]);
+  const company = allPages().map(p => p.html);
+  it('no "in minutes", no SMS reminders, no free plan, no builders words', () => {
+    for (const h of [...pages, ...company]) {
+      expect(h).not.toMatch(/في دقايق|in minutes/i);
+      expect(h).not.toMatch(/\bSMS\b|llms\.txt|\bB2B\b|من جهة السيرفر|server-side/i);
+      expect(h).not.toMatch(/باقة مجانية|الباقة المجانية|free plan/i);
+      expect(h).not.toContain('بيع ورد على');
+    }
+  });
+  it('the company home does not promise the two-button order confirmation', () => {
+    for (const h of company) expect(h).not.toMatch(/زرّين|two buttons/);
+  });
+});
+
+describe('the founder and the company site', () => {
+  it('both about pages name the founder; the company 404 names the studio', () => {
+    const about = allPages().filter(p => p.path.endsWith('/about/'));
+    expect(about).toHaveLength(2);
+    expect(about[0].html).toContain('أحمد شرف');
+    expect(about[1].html).toContain('Ahmad Sharaf');
+    expect(renderToStaticMarkup(<AboutPage locale="ar" />)).toContain('أحمد شرف');
+    expect(notFound('ar')).toMatch(/<title>[^<]*ابدأ ستوديو للذكاء الاصطناعي<\/title>/);
+    expect(notFound('en')).toMatch(/<title>[^<]*Ebda AI Studio<\/title>/);
+  });
+});

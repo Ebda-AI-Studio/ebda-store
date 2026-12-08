@@ -102,6 +102,29 @@ html[dir='rtl'] .ab-h2::after {
 .ab-story p {
   line-height: 1.9;
 }
+/* the founder: his photo at a fixed 4:5 size beside his words, above them on a phone */
+.ab-founder {
+  display: grid;
+  gap: 28px 56px;
+  justify-items: start;
+}
+.ab-founder img {
+  display: block;
+  width: 240px;
+  height: 300px;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+@media (min-width: 760px) {
+  .ab-founder {
+    grid-template-columns: 280px minmax(0, 1fr);
+    align-items: center;
+  }
+  .ab-founder img {
+    width: 280px;
+    height: 350px;
+  }
+}
 .ab-close {
   font-size: 1.5rem;
   font-weight: 600;

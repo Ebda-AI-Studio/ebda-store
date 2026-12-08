@@ -376,6 +376,38 @@ export function whatsappUrl(text?: string): string {
   return text ? `${url}?text=${encodeURIComponent(text)}` : url;
 }
 
+/** The ONE Organization node every site's JSON-LD points at: the company site. Parity-tested against FACTS.company.organizationId. */
+export const ORGANIZATION_ID = `https://${BRAND.hosts.company}/#organization`;
+
+/**
+ * The studio's founder as structured data: identity only, under the Person @id his own site publishes, so the graphs join
+ * (Ahmad, 2026-11-11). Never on the legal pages (operator without a personal name).
+ */
+export const FOUNDER = {
+  '@type': 'Person',
+  '@id': 'https://mypovonai.com/#person',
+  name: 'Ahmad Sharaf',
+  sameAs: ['https://mypovonai.com'],
+} as const;
+
+/** The founder in his own words, for the two about pages (Ahmad, 2026-12-08). Only facts on record. */
+export const FOUNDER_TEXT = {
+  ar: {
+    name: 'أحمد شرف',
+    role: `مؤسس ${BRAND.company.shortNameAr}`,
+    text: `أسست الاستوديو وبديره من مصر، وببني ${BRAND.product.nameAr} و${BRAND.productWhatsapp.nameAr} بنفسي. لو عندك سؤال قبل ما تبدأ، ابعتلنا على واتساب.`,
+    link: 'ابعت سؤالك على واتساب',
+    alt: 'أحمد شرف مبتسم، لابس جاكيت كحلي وقميص أزرق فاتح',
+  },
+  en: {
+    name: 'Ahmad Sharaf',
+    role: `Founder of ${BRAND.company.shortNameEn}`,
+    text: `I founded the studio and run it from Egypt, and I build ${BRAND.product.nameEn} and ${BRAND.productWhatsapp.nameEn} myself. If you have a question before you start, message us on WhatsApp.`,
+    link: 'Ask your question on WhatsApp',
+    alt: 'Ahmad Sharaf smiling, in a navy jacket and a light blue shirt',
+  },
+} as const;
+
 /** The WhatsApp number for display, e.g. `+20 151 419 1411` (render left-to-right, selectable). */
 export function whatsappDisplay(): string {
   return BRAND.contact.whatsapp.replace(/^\+20(\d{3})(\d{3})(\d{4})$/, '+20 $1 $2 $3');
@@ -814,7 +846,7 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
       id: 'whatsapp',
       blurb: L(
         lang,
-        'بيع ورد على عملائك على واتساب من مكان واحد',
+        'بيع، ورُدّ على عملائك على واتساب من مكان واحد',
         'Sell and support your customers on WhatsApp from one place'
       ),
     },

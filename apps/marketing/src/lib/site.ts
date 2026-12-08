@@ -20,8 +20,11 @@ export const DEMO_STORES = {
 } as const;
 export type DemoTemplate = keyof typeof DEMO_STORES;
 export const isDemoTemplate = (id: string): id is DemoTemplate => id in DEMO_STORES;
+/** A demo store's address: shops live in the store zone (BRAND.hosts.storeZone, the ONE setting). */
+export const demoStoreUrl = (template: DemoTemplate) =>
+  `https://${DEMO_STORES[template].host}.${BRAND.hosts.storeZone}/`;
 export const demoLookUrl = (template: DemoTemplate, look: string) =>
-  `https://${DEMO_STORES[template].host}${BRAND.domains.storeSuffix}/?look=${template}.${look}`;
+  `${demoStoreUrl(template)}?look=${template}.${look}`;
 export const SECURITY_EMAIL = `security@${BRAND.domains.marketing}`;
 
 /** Home path per locale. Arabic is the default and lives at the root. */
@@ -111,13 +114,12 @@ export const absoluteUrl = (p: string) =>
 
 /** Section ids of the home (the Ebda Store page, Ruling HOME-IS-STORE-1), in page order (approved audit S3, 2026-11-30): hero + fact strip are rendered by
  *  Home itself, then how it works (the story: the Dahab store assembling in an iPhone, Ruling STORE-IPHONE-1), the templates, everything to sell
- *  (features + capabilities), the AI band, the 3D product page, pricing, FAQ, close. */
+ *  (features + capabilities), the AI band, pricing, FAQ, close. The 3D product page lives on /features only (book audit 2026-12-08, row 13). */
 export const SECTION_ORDER = [
   'story',
   'looks',
   'features',
   'ainative',
-  'model3d',
   'pricing',
   'faq',
   'start',

@@ -19,6 +19,7 @@ import { SIGNUP_URL, pagePath, type CompareSlug, type Locale } from '../lib/site
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
+import { SetupHelp } from './SetupHelp';
 
 function Table({
   locale,
@@ -150,6 +151,7 @@ export function ComparePage({ locale, slug }: { locale: Locale; slug: CompareSlu
             {COMPARE_HUB[locale].title}
           </PageLink>
         </p>
+        <SetupHelp locale={locale} place={`compare/${slug}`} />
       </main>
       <div className="cmp-sticky">
         <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">

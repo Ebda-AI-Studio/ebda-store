@@ -9,12 +9,11 @@ import { Journey } from './Journey';
 import { verticalJourney, SAMPLE_PRODUCT } from '../lib/vertical-journeys';
 import { getLook } from '@ebda/shared';
 import { jsonLd } from '../lib/seo';
-import { DEMO_STORES, SIGNUP_URL, type Locale } from '../lib/site';
+import { demoStoreUrl, SIGNUP_URL, type Locale } from '../lib/site';
 import { VERTICALS, verticalLooks, type VerticalSlug } from '../lib/verticals';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
-import { BRAND } from '@ebda/shared/brand';
 
 const RADIUS = { none: '0', sm: '4px', md: '8px', lg: '12px', xl: '18px' } as const;
 
@@ -73,7 +72,7 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
   const v = VERTICALS[slug][locale];
   const k = K[locale];
   const looks = verticalLooks(slug, locale);
-  const demo = `https://${DEMO_STORES[VERTICALS[slug].template].host}${BRAND.domains.storeSuffix}/`;
+  const demo = demoStoreUrl(VERTICALS[slug].template);
   const from = PRICING_PUBLISHED
     ? Math.min(...PLANS.flatMap(p => (p.price ? [p.price.amountMinor] : [])))
     : 0;

@@ -45,6 +45,11 @@ export const HOME = {
       body: 'يجهّز الردود ويكتب وصف المنتجات ويرتّب المعلومات، وفريقك يفضى للي محتاج بني آدم.',
     },
     offerH: 'نقدر نعملّك إيه',
+    which: {
+      store: (from: string) => `عايز متجر؟ ${STORE.nameAr} جاهز، من ${from} جنيه في الشهر.`,
+      software: 'عايز برنامج مخصوص لشغلك؟',
+      tell: 'احكيلنا',
+    },
     example: 'مثلًا:',
     // one entry per service the site really offers (OFFER_IDS in render.ts); examples are of work we could do, never of a past client
     offer: {
@@ -87,10 +92,7 @@ export const HOME = {
         'كل محادثة ليها صاحب',
         'تشوف مين من فريقك ماسك كل عميل، وتكتبوا لبعض ملاحظات العميل مش شايفها.',
       ],
-      [
-        'الطلب جنب الكلام',
-        `لو متجرك على ${STORE.nameAr}، طلبات العميل تظهر وانت بترد عليه. وأول ما العميل يعمل طلب دفع عند الاستلام، بيوصله على واتساب زرّين: تأكيد الطلب أو رفضه، والنتيجة بترجع لمتجرك.`,
-      ],
+      ['الطلب جنب الكلام', `لو متجرك على ${STORE.nameAr}، طلبات العميل تظهر وانت بترد عليه.`],
       [
         'مساعد ذكي، لو شغّلته',
         'بيرد على عملائك من المعلومات اللي إنت كاتبها عن متجرك، ويدوّر في الكتالوج، ويسلّم لفريقك لما العميل يطلب حد. وتستلم منه في أي وقت.',
@@ -154,6 +156,11 @@ export const HOME = {
       body: 'It prepares replies, writes product descriptions and sorts information, so your team has time for what needs a person.',
     },
     offerH: 'What we can do for you',
+    which: {
+      store: (from: string) => `Need a shop? ${STORE.nameEn} is ready, from EGP ${from} a month.`,
+      software: 'Need custom software?',
+      tell: 'Tell us',
+    },
     example: 'For example:',
     offer: {
       store: {
@@ -196,7 +203,7 @@ export const HOME = {
       ],
       [
         'The order beside the chat',
-        `If your shop is on ${STORE.nameEn}, you see the customer’s orders while you reply. When a customer places a cash-on-delivery order, they get a WhatsApp message with two buttons: confirm the order or refuse it. The result goes back to your store.`,
+        `If your shop is on ${STORE.nameEn}, you see the customer’s orders while you reply.`,
       ],
       [
         'An AI assistant, if you turn it on',

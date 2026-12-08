@@ -7,6 +7,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BRAND } from '../../packages/shared/src/brand/index';
+import { SITE_PAGES } from '../../apps/marketing/src/lib/site';
+import sitemap from '../../apps/marketing/src/app/sitemap';
+import { NOT_FOUND_ROUTE, publicPageFiles, routeFiles } from './helpers/marketing-public-pages';
 
 vi.mock('../../apps/marketing/src/app/globals.css', () => ({}));
 // RootShell loads its fonts through next/font, which only exists inside the Next compiler.
@@ -18,31 +21,65 @@ vi.mock('next/font/google', () => {
 const { default: NotFound, metadata } =
   await import('../../apps/marketing/src/app/global-not-found');
 
-describe('marketing 404', () => {
-  const html = renderToStaticMarkup(<NotFound />);
+const en = await import('../../apps/marketing/src/app/(en)/en/not-found-page/page');
 
+const PAGES = [
+  {
+    lang: 'ar',
+    html: renderToStaticMarkup(<NotFound />),
+    meta: metadata,
+    line: 'الصفحة اللي بتدوّر عليها مش موجودة.',
+    products: ['ابدأ ستور', 'ابدأ شات'],
+    cta: '>افتح متجرك<',
+    otherCta: '>Open your store<',
+  },
+  {
+    lang: 'en',
+    html: renderToStaticMarkup(<en.default />),
+    meta: en.metadata,
+    line: 'The page you&#x27;re looking for can&#x27;t be found.',
+    products: ['Ebda Store', 'Ebda Chat'],
+    cta: '>Open your store<',
+    otherCta: '>افتح متجرك<',
+  },
+] as const;
+
+describe('the English 404 is a route file, but not a public page', () => {
+  it('exists once, is left out of the public page list, and has no address in the sitemap', () => {
+    const left = routeFiles().filter(f => !publicPageFiles().includes(f));
+    expect(left.map(f => f.split('/src/app/')[1])).toEqual([NOT_FOUND_ROUTE]);
+    expect(SITE_PAGES.join(' ')).not.toContain('not-found');
+    expect(
+      sitemap()
+        .map(e => e.url)
+        .join(' ')
+    ).not.toContain('not-found');
+    expect(en.metadata.alternates).toBeUndefined();
+  });
+});
+
+describe.each(PAGES)('marketing 404 ($lang)', ({ lang, html, meta, line, products, ...w }) => {
   it('is noindex', () => {
-    expect(metadata.robots).toMatchObject({ index: false });
+    expect(meta.robots).toMatchObject({ index: false });
   });
 
-  it('carries both languages, each with one search form wired to the live sources', () => {
-    expect(html).toContain('الصفحة اللي بتدوّر عليها مش موجودة.');
-    expect(html).toContain('The page you&#x27;re looking for can&#x27;t be found.');
-    expect((html.match(/role="search"/g) ?? []).length).toBe(4); // header, the phone Menu + one per language
-    expect((html.match(/type="search"/g) ?? []).length).toBe(4);
+  it('speaks one language, with one search form wired to the live sources', () => {
+    expect(html).toContain(line);
+    expect(html).not.toContain(PAGES.find(p => p.lang !== lang)!.line);
+    expect(html).toContain(w.cta);
+    expect(html).not.toContain(w.otherCta);
+    expect((html.match(/role="search"/g) ?? []).length).toBe(3); // header, the phone Menu, the page
+    expect((html.match(/type="search"/g) ?? []).length).toBe(3);
     for (const src of [
-      '/search-index.ar.json',
-      '/search-index.en.json',
-      'https://help.ebda.app/search-index.ar.json',
+      `/search-index.${lang}.json`,
+      `https://help.ebda.app/search-index.${lang}.json`,
       'https://docs.ebda.app/search-index.en.json',
-    ]) {
-      expect(html).toContain(src.replace(/\//g, '/'));
-    }
+    ])
+      expect(html).toContain(src);
   });
 
   it('maps the site by product, the live ones only: Ebda Chat linked, no coming-soon product (SITES-NO-CRM-ERP-1)', () => {
-    for (const label of ['ابدأ ستور', 'Ebda Store', 'ابدأ شات', 'Ebda Chat'])
-      expect(html).toContain(label);
+    for (const label of products) expect(html).toContain(label);
     for (const p of BRAND.comingProducts) {
       expect(html).not.toContain(p.nameAr);
       expect(html).not.toContain(p.nameEn);
@@ -63,7 +100,7 @@ describe('marketing 404', () => {
 
   it('has a tappable demo phone that links to a live demo store, and no orange', () => {
     expect(html).toMatch(
-      /<a [^>]*href="https:\/\/storedemo-souq\.ebda\.app\/[^>]*class="nf-phone"|<a [^>]*class="nf-phone"[^>]*href="https:\/\/storedemo-souq\.ebda\.app\//
+      /<a [^>]*href="https:\/\/storedemo-souq\.myebda\.com\/[^>]*class="nf-phone"|<a [^>]*class="nf-phone"[^>]*href="https:\/\/storedemo-souq\.myebda\.com\//
     );
     expect(html.toLowerCase()).not.toMatch(/#ff6e01|orange/);
   });

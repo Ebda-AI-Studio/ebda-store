@@ -12,7 +12,6 @@ import {
   demoLookUrl,
   FIRST_MERCHANT,
   LOGIN_URL,
-  pagePath,
   SECTION_ORDER,
   SIGNUP_URL,
   type Locale,
@@ -24,7 +23,6 @@ import { JsonLd } from './JsonLd';
 import { Reveal, ScrollFx, StoryScroll } from './Motion';
 import { StickyCta } from './StickyCta';
 import { LooksShowcase } from './LooksShowcase';
-import { PageLink } from './PageLink';
 import { BillingToggle } from './BillingToggle';
 import { Phone } from './Devices';
 import { STORY_FRAMES } from '../lib/story-frames';
@@ -109,21 +107,11 @@ export function Home({ locale }: { locale: Locale }) {
     ),
     features: () => (
       <Section id="features" title={c.features.title}>
-        <FeatureVisuals copy={c.features.hero} locale={locale} />
+        <FeatureVisuals copy={c.features.hero} locale={locale} sampleNote={c.hero.sampleNote} />
         <HomeCapabilities locale={locale} />
       </Section>
     ),
     ainative: () => <AiNative locale={locale} />,
-    model3d: () => (
-      <Section id="model3d" title={c.model3d.title} className="model3d model3d-compact">
-        <p className="lead">{c.model3d.lead}</p>
-        <p className="cap-more">
-          <PageLink href={`${pagePath(locale, 'features')}/#model3d`} className="btn btn-ghost">
-            {c.model3d.more}
-          </PageLink>
-        </p>
-      </Section>
-    ),
     pricing: () => (
       <Section id="pricing" title={c.pricing.title}>
         <p className="lead">{c.pricing.lead}</p>

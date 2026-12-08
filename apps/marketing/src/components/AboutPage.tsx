@@ -3,9 +3,9 @@ import { PageLink } from './PageLink';
 import {
   BRAND,
   BRAND_SECURITY_EMAIL,
+  FOUNDER_TEXT,
   siteNavProducts,
   whatsappDisplay,
-  whatsappUrl,
 } from '@ebda/shared/brand';
 import { formatLegalDate } from '@ebda/shared/legal';
 import { COPY } from '../lib/content';
@@ -17,17 +17,19 @@ import { OfficeBlock } from './OfficeBlock';
 import { SiteLink } from './SiteLink';
 import { JsonLd } from './JsonLd';
 import { studioJsonLd } from '../lib/seo';
+import { questionUrl } from '../lib/setup-help';
 
 /**
  * The About page, a STUDIO page: what Ebda AI Studio is (an Egyptian studio for AI and software), what
  * it does, its two products, the doorway story, how it works, how to reach it, and one small legal-entity line. Only facts
- * the brand module and the product pages hold: no founding date, team, funding or address. Each section carries a gold hairline
+ * the brand module and the product pages hold, and the founder in his own words (FOUNDER_TEXT): no team, funding or numbers. Each section carries a gold hairline
  * under its heading; no ornament (Ruling BRAND-TECH-1).
  */
 export function AboutPage({ locale }: { locale: Locale }) {
   const c = COPY[locale];
   const p = c.aboutPage;
   const products = siteNavProducts(locale);
+  const founder = FOUNDER_TEXT[locale];
   return (
     <>
       <JsonLd data={studioJsonLd(locale)} />
@@ -47,6 +49,38 @@ export function AboutPage({ locale }: { locale: Locale }) {
             {p.brandLine}
           </p>
         </header>
+
+        <section className="ab-sec" aria-labelledby="ab-founder-h" data-founder="">
+          <div className="wrap ab-founder">
+            <picture>
+              <source type="image/avif" srcSet="/founder/founder-640.avif" />
+              <source type="image/webp" srcSet="/founder/founder-640.webp" />
+              <img
+                src="/founder/founder-640.jpg"
+                alt={founder.alt}
+                width={640}
+                height={800}
+                decoding="async"
+              />
+            </picture>
+            <div className="ab-story">
+              <h2 className="ab-h2" id="ab-founder-h">
+                {founder.name}
+              </h2>
+              <p className="muted">{founder.role}</p>
+              <p>{founder.text}</p>
+              <p>
+                <SiteLink
+                  href={questionUrl(locale, 'about')}
+                  locale={locale}
+                  className="btn btn-ghost"
+                >
+                  {founder.link}
+                </SiteLink>
+              </p>
+            </div>
+          </div>
+        </section>
 
         <section className="ab-sec" aria-labelledby="ab-do-h">
           <div className="wrap">
@@ -119,7 +153,7 @@ export function AboutPage({ locale }: { locale: Locale }) {
               {' · '}
               <a href={`mailto:${BRAND_SECURITY_EMAIL}`}>{BRAND_SECURITY_EMAIL}</a>
               {' · '}
-              <SiteLink href={whatsappUrl()} locale={locale} dir="ltr">
+              <SiteLink href={questionUrl(locale, 'about')} locale={locale} dir="ltr">
                 {whatsappDisplay()}
               </SiteLink>
             </p>

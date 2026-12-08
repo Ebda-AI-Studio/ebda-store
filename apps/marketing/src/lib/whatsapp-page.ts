@@ -93,10 +93,10 @@ export interface WhatsAppPricingCopy {
 export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
   ar: {
     meta: {
-      title: `${AR}: بيع ورد على عملائك على واتساب`,
-      desc: `${AR} من ${STUDIO_AR}: بيع ورد على عملائك على واتساب من مكان واحد، بنفس حساب ${STORE_AR}.`,
+      title: `${AR}: بيع، ورُدّ على عملائك على واتساب`,
+      desc: `${AR} من ${STUDIO_AR}: بيع، ورُدّ على عملائك على واتساب من مكان واحد، بنفس حساب ${STORE_AR}.`,
     },
-    h1: `${AR} — بيع ورد على عملائك على واتساب`,
+    h1: `${AR} — بيع، ورُدّ على عملائك على واتساب`,
     lead: `أكّد الطلبات وابعت الحملات لعملائك على واتساب من مكان واحد، ومربوط بمتجرك على ${STORE_AR}. بيشتغل على منصة واتساب للأعمال الرسمية من Meta.`,
     facts: {
       from: 'من',
@@ -223,7 +223,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     helpLink: 'شوف خطوات الإعداد في مركز المساعدة',
     teaser: {
       h: AR,
-      p: `عملاؤك بيكلّموك على واتساب؟ ${AR} بيجمّع المحادثات والطلبات وتأكيد الدفع عند الاستلام في مكان واحد، ومربوط بمتجرك.`,
+      p: `عملاؤك بيكلّموك على واتساب؟ ${AR} بيجمّع المحادثات في مكان واحد، وطلبات العميل من متجرك تظهر وإنت بترد عليه.`,
       cta: `تعرّف على ${AR}`,
     },
   },
@@ -364,7 +364,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     helpLink: 'See the setup guides in the help centre',
     teaser: {
       h: EN,
-      p: `Do your customers message you on WhatsApp? ${EN} gathers the conversations, the orders and the cash-on-delivery confirmations in one place, linked to your store.`,
+      p: `Do your customers message you on WhatsApp? ${EN} keeps the conversations in one place, and shows the customer’s orders from your store while you reply.`,
       cta: `Meet ${EN}`,
     },
   },
