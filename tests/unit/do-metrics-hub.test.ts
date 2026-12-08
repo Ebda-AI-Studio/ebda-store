@@ -116,6 +116,20 @@ describe('readMetric', () => {
     expect(r.total).toBe(2);
     expect(calls.every(c => c.name === 'push_subscriptions_active')).toBe(true);
   });
+  it('the derived push metric and its source ask each store once, not twice', async () => {
+    Object.assign(counts, { a: 7, b: 0 });
+    await readMetric('push_subscriptions_active');
+    await readMetric('stores_with_push_enabled');
+    expect(calls).toHaveLength(2); // two stores, one question each
+  });
+  it('past the deadline no further store is asked: it is FAILED, and the cut-short read is not cached', async () => {
+    Object.assign(counts, { a: 1, b: 1, c: 1 });
+    const t = () => calls.length * 10; // ten ms per store asked
+    const r = await readMetric('journal_unbalanced', t, 20);
+    expect(calls.map(c => c.id)).toEqual(['a', 'b']);
+    expect(r.failed).toEqual(['c']);
+    expect((await readMetric('journal_unbalanced', t)).total).toBe(3);
+  });
   it('refuses a name that is not on the list', async () => {
     await expect(readMetric('DROP TABLE orders')).rejects.toThrow('unknown metric');
     await expect(readMetric('__proto__')).rejects.toThrow('unknown metric');

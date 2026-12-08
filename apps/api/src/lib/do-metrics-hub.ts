@@ -50,7 +50,7 @@ export interface MetricResult {
   generatedAt: string;
 }
 
-const cache = new Map<string, { at: number; value: MetricResult }>();
+const cache = new Map<DoMetricName, StoreCounts>();
 // pq-allow(unused-export): test hook (cache isolation between tests)
 export const clearDoMetricsCache = () => cache.clear();
 
@@ -67,12 +67,28 @@ const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> =>
     );
   });
 
-async function storeMetric(name: DoMetricName, now: () => number) {
+interface StoreCounts {
+  stores: Array<{ storeId: string; n: number }>;
+  failed: string[];
+  truncated: boolean;
+  at: number;
+}
+
+/** One question to every store; cached by the STORE metric, so a derived metric never asks the stores a second time. */
+async function storeMetric(
+  name: DoMetricName,
+  now: () => number,
+  deadline: number
+): Promise<StoreCounts> {
+  const hit = cache.get(name);
+  if (hit && now() - hit.at < DO_METRICS_CACHE_MS) return hit;
   const { ids, truncated } = await hubFanoutStoreIds();
   const failed: string[] = [];
   const parts = await hubFanout(
     ids,
     async storeId => {
+      // past the request's deadline no further store is woken; it is reported as failed, never as zero
+      if (now() >= deadline) throw new Error('deadline');
       const money = await storeMoney(storeId);
       // null = the store is not served by a Durable Object (Postgres): no DO data to count, reported as failed, never as zero.
       if (!money) throw new Error('not on a durable object');
@@ -80,17 +96,21 @@ async function storeMetric(name: DoMetricName, now: () => number) {
     },
     storeId => void failed.push(storeId)
   );
-  return {
+  const counts: StoreCounts = {
     stores: parts.map(p => ({ storeId: p.storeId, n: p.value })),
     failed,
     truncated,
     at: now(),
   };
+  // a read cut short by the deadline is not kept: the next call asks again
+  if (counts.at < deadline) cache.set(name, counts);
+  return counts;
 }
 
 export async function readMetric(
   name: string,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  deadline = Infinity
 ): Promise<MetricResult> {
   const derived = Object.prototype.hasOwnProperty.call(DERIVED_METRICS, name)
     ? DERIVED_METRICS[name as DerivedMetricName]
@@ -98,13 +118,11 @@ export async function readMetric(
   const source = (derived ? derived.from : name) as DoMetricName;
   if (!derived && !Object.prototype.hasOwnProperty.call(STORE_METRIC_DOCS, name))
     throw new Error('unknown metric');
-  const hit = cache.get(name);
-  if (hit && now() - hit.at < DO_METRICS_CACHE_MS) return hit.value;
-  const r = await storeMetric(source, now);
+  const r = await storeMetric(source, now, deadline);
   const stores = derived
     ? r.stores.map(s => ({ storeId: s.storeId, n: s.n > 0 ? 1 : 0 }))
     : r.stores;
-  const value: MetricResult = {
+  return {
     name,
     doc: derived ? derived.doc : STORE_METRIC_DOCS[source],
     total: stores.reduce((a, s) => a + s.n, 0),
@@ -113,6 +131,4 @@ export async function readMetric(
     truncated: r.truncated,
     generatedAt: new Date(r.at).toISOString(),
   };
-  cache.set(name, { at: r.at, value });
-  return value;
 }

@@ -11,6 +11,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { AuthStateStore, WRITE_COMMANDS, type Op } from './auth-state-core';
+import { currentColo } from './colo';
 
 export type { Op, SetOptions } from './auth-state-core';
 
@@ -40,14 +41,7 @@ export class AuthState extends DurableObject {
    * `null` when it cannot be read. Called only by the flag-gated super-admin echo route (DO_COLO_ECHO); no state is touched.
    */
   async colo(): Promise<string | null> {
-    try {
-      const r = await fetch('https://www.cloudflare.com/cdn-cgi/trace', {
-        signal: AbortSignal.timeout(2_000),
-      });
-      return /^colo=([A-Z]{3})$/m.exec(await r.text())?.[1] ?? null;
-    } catch {
-      return null;
-    }
+    return currentColo();
   }
 
   async alarm(): Promise<void> {

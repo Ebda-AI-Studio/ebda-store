@@ -4,6 +4,7 @@ import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { plannedRateLimit } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { CACHEGEN_SHARD, authStateColos } from '../cf/auth-state-client';
+import { currentColo } from '../cf/colo';
 
 /**
  * Placement echo (Ruling PERF-AUTHSTATE-1, MEASUREMENT only, off by default): `GET /admin/do-colo` answers where this Worker and a
@@ -28,17 +29,6 @@ const doColoLimiter = plannedRateLimit('do-colo', {
   keyGenerator: req => `do-colo-${req.user?.userId ?? 'anon'}`,
 });
 
-async function workerColo(): Promise<string | null> {
-  try {
-    const r = await fetch('https://www.cloudflare.com/cdn-cgi/trace', {
-      signal: AbortSignal.timeout(2_000),
-    });
-    return /^colo=([A-Z]{3})$/m.exec(await r.text())?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export const adminDoColoRoutes = Router();
 
 adminDoColoRoutes.get(
@@ -57,7 +47,7 @@ adminDoColoRoutes.get(
         CACHEGEN_SHARD - 3,
         CACHEGEN_SHARD - 4,
       ];
-      const [worker, instances] = await Promise.all([workerColo(), authStateColos(shards)]);
+      const [worker, instances] = await Promise.all([currentColo(), authStateColos(shards)]);
       res.json({ success: true, data: { worker, instances } });
     } catch (error) {
       next(error);

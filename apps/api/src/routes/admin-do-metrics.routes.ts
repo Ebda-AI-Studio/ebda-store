@@ -67,7 +67,9 @@ adminDoMetricsRoutes.get(
         );
       const { names } = parseInput(query, req.query);
       const metrics = [];
-      for (const name of [...new Set(names)]) metrics.push(await readMetric(name));
+      // one deadline for the whole request: stores not reached by then are listed as failed
+      const deadline = Date.now() + 20_000;
+      for (const name of new Set(names)) metrics.push(await readMetric(name, Date.now, deadline));
       await auditLog({
         action: 'do_metrics.read',
         userId: req.user!.userId,

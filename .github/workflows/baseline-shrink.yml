@@ -109,9 +109,12 @@ jobs:
           BODY
           if gh pr view chore/baseline-shrink --json state --jq '.state' 2>/dev/null | grep -qx OPEN; then
             echo "PR already open, branch force-updated"
-          elif gh pr create --base main --head chore/baseline-shrink --title "chore(ratchet): nightly baseline shrink" --body-file "$RUNNER_TEMP/body.md"; then
+          elif gh pr create --base main --head chore/baseline-shrink --title "chore(ratchet): nightly baseline shrink" --body-file "$RUNNER_TEMP/body.md" 2> "$RUNNER_TEMP/pr-error.txt"; then
             echo "PR opened"
           else
+            cat "$RUNNER_TEMP/pr-error.txt"
+            # only the known refusal has this way out; every other error keeps the job red
+            grep -qi "not permitted to create or approve pull requests" "$RUNNER_TEMP/pr-error.txt" || exit 1
             title="Baseline shrink is ready"
             open="$(gh issue list --state open --limit 200 --json number,title | jq -r --arg t "$title" '[.[]|select(.title==$t)][0].number // empty')"
             if [ -n "$open" ]; then echo "issue #$open is already open, branch force-updated"; exit 0; fi
