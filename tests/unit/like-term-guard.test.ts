@@ -28,11 +28,10 @@ const ALLOWED: Record<string, string> = {
   'apps/accounts/src/mfa-keys.ts': 'a fixed key prefix',
   'apps/api/src/lib/entity-index-health.ts': 'two fixed key prefixes',
   'apps/api/src/services/inventory.service.ts': 'Postgres ILIKE (no 50-byte limit)',
-  'apps/api/src/services/product-search.service.ts':
-    'Postgres LIKE over $queryRaw (no 50-byte limit)',
+  'apps/api/src/services/product-search.service.ts': 'raw Postgres LIKE (no 50-byte limit)',
   'apps/api/src/services/admin-search.service.ts': 'Postgres definer function (no 50-byte limit)',
-  'apps/api/src/services/customer-search.service.ts': 'Postgres $queryRaw (no 50-byte limit)',
-  'apps/api/src/lib/order-search-ids.ts': 'Postgres $queryRaw (no 50-byte limit)',
+  'apps/api/src/services/customer-search.service.ts': 'raw Postgres query (no 50-byte limit)',
+  'apps/api/src/lib/order-search-ids.ts': 'raw Postgres query (no 50-byte limit)',
 };
 
 export function findUnsafeLike(src: string): string[] {
