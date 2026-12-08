@@ -132,3 +132,25 @@ describe('InstaPay receipt and the other free-plan texts', () => {
     expect(src).not.toMatch(/drops to the free plan|للباقة المجانية/);
   });
 });
+
+describe('sample values are Egyptian', () => {
+  it.each(['ar', 'en'] as const)('no %s sample or example names a place outside Egypt', lang => {
+    const found: string[] = [];
+    const walk = (v: unknown, path: string) => {
+      if (typeof v === 'string') {
+        if (
+          /sample/i.test(path) &&
+          /Riyadh|Olaya|Saudi|Shuwaikh|Kuwait|Dubai|الرياض|العليا|السعودية|الشويخ|الكويت|دبي/.test(
+            v
+          )
+        ) {
+          found.push(`${path}=${v}`);
+        }
+      } else if (v && typeof v === 'object') {
+        for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
+      }
+    };
+    walk(messages(lang), lang);
+    expect(found).toEqual([]);
+  });
+});
