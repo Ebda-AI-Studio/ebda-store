@@ -4,7 +4,7 @@
 // Rule: the page's language, else the stored one, else the shop's default. Stored at sign-up and by a completed sign-in only.
 import { createServer } from 'node:http';
 import express from 'express';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { handleAsNodeRequest } from 'cloudflare:node';
 import { encodeRpc } from '@ebda-src/repo';
@@ -13,14 +13,15 @@ import type { NextFunction, Request, Response } from 'express';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 
-const mails = vi.hoisted(() => [] as Array<{ to: string; subject: string; html: string }>);
+// per shop: a mail leaves after the answer, so one of an earlier test may arrive late
+const mails = vi.hoisted(() => ({}) as Record<string, Array<{ subject: string; html: string }>>);
 vi.mock('@sentry/node', () => import('../src/cf/stubs/sentry-node'));
 vi.mock('@sentry/profiling-node', () => import('../src/cf/stubs/sentry-profiling-node'));
 vi.mock('../src/services/store-mailer.service', async orig => ({
   ...(await orig<object>()),
   StoreMailer: {
-    sendBrandedEmail: async (_s: string, m: { to: string; subject: string; html: string }) => {
-      mails.push(m);
+    sendBrandedEmail: async (s: string, m: { subject: string; html: string }) => {
+      (mails[s] ??= []).push(m);
       return { id: 'captured' };
     },
   },
@@ -83,7 +84,6 @@ beforeAll(async () => {
   );
   createServer(app).listen(PORT);
 });
-beforeEach(() => void mails.splice(0));
 
 async function post(path: string, data: object) {
   const body = JSON.stringify(data);
@@ -147,9 +147,9 @@ async function shop(defaultLanguage: 'ar' | 'en') {
 }
 
 /** The one captured mail, in this language from the subject to the link. */
-async function expectOneMail(language: 'ar' | 'en', path: string) {
-  await vi.waitFor(() => expect(mails).toHaveLength(1), { timeout: 5000 });
-  const [m] = mails.splice(0);
+async function expectOneMail(shopId: string, language: 'ar' | 'en', path: string) {
+  await vi.waitFor(() => expect(mails[shopId] ?? []).toHaveLength(1), { timeout: 5000 });
+  const [m] = mails[shopId]!.splice(0);
   expect(ARABIC.test(m!.subject), m!.subject).toBe(language === 'ar');
   expect(m!.html).toContain(`/${language}${path}`);
   expect(m!.html).not.toContain(`/${language === 'ar' ? 'en' : 'ar'}${path}`);
@@ -162,14 +162,14 @@ describe('sign-up', () => {
   ] as const)('%s: mail, link and stored language follow the page', async (_n, dflt, page) => {
     const s = await shop(dflt);
     expect((await s.signUp('mona@x.test', { language: page })).status).toBeLessThan(300);
-    await expectOneMail(page, '/auth/verify-email');
+    await expectOneMail(s.id, page, '/auth/verify-email');
     expect(await s.stored('mona@x.test')).toBe(page);
   });
 
   it.each(['ar', 'en'] as const)('no language sent: the shop default (%s)', async dflt => {
     const s = await shop(dflt);
     await s.signUp('mona@x.test');
-    await expectOneMail(dflt, '/auth/verify-email');
+    await expectOneMail(s.id, dflt, '/auth/verify-email');
     expect(await s.stored('mona@x.test')).toBe(dflt);
   });
 
@@ -184,10 +184,10 @@ describe('sign-up', () => {
   it('a second sign-up with a known address answers the same and leaves its stored language', async () => {
     const s = await shop('ar');
     const first = await s.signUp('mona@x.test', { language: 'ar' });
-    await expectOneMail('ar', '/auth/verify-email');
+    await expectOneMail(s.id, 'ar', '/auth/verify-email');
     const again = await s.signUp('mona@x.test', { language: 'en' });
     expect(again).toEqual(first);
-    await expectOneMail('en', '/auth/login');
+    await expectOneMail(s.id, 'en', '/auth/login');
     expect(await s.stored('mona@x.test')).toBe('ar');
   });
 });
@@ -200,18 +200,18 @@ describe('asked for without being signed in', () => {
     it(`${path}: this mail follows the page, the stored language stays`, async () => {
       const s = await shop('ar');
       await s.signUp('mona@x.test', { language: 'ar' });
-      await expectOneMail('ar', '/auth/verify-email');
+      await expectOneMail(s.id, 'ar', '/auth/verify-email');
 
       await s.ageLinks();
       await s.send(path, 'mona@x.test', { language: 'en' });
-      await expectOneMail('en', link);
+      await expectOneMail(s.id, 'en', link);
       expect(await s.stored('mona@x.test')).toBe('ar');
 
       // none, or a value that is no language: the stored one
       for (const extra of [{}, { language: 'fr' }, { language: { not: 'ar' } }]) {
         await s.ageLinks();
         await s.send(path, 'mona@x.test', extra);
-        await expectOneMail('ar', link);
+        await expectOneMail(s.id, 'ar', link);
       }
       expect(await s.stored('mona@x.test')).toBe('ar');
     });

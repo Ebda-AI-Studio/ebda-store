@@ -5,7 +5,7 @@ import { assertStoreOperational, isPaidForReceipt } from '../lib/store-operation
  */
 import { inngest } from '../lib/inngest/client';
 import { resolveOrderMailLanguage } from '../lib/order-mail-language';
-import { invoiceEmailSubject } from './email-templates/invoice-subject';
+import { invoiceEmailSubject } from '../lib/invoice-email-subject';
 import { OrderService } from './order.service';
 
 /**

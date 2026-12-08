@@ -23,7 +23,7 @@ import {
   type GoldRateNoticeKind,
 } from './email-templates/gold-rate-notices';
 import { passwordResetTemplate } from './email-templates/password-reset';
-import { invoiceEmailSubject } from './email-templates/invoice-subject';
+import { invoiceEmailSubject } from '../lib/invoice-email-subject';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { resendVerificationTemplate } from './email-templates/resend-verification';

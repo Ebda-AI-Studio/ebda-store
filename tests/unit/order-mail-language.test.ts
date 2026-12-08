@@ -21,7 +21,7 @@ vi.mock('@api/services/notification-dispatcher.service', () => ({
 
 import { orderMailLanguage } from '@api/lib/order-contact';
 import { resolveOrderMailLanguage } from '@api/lib/order-mail-language';
-import { invoiceEmailSubject } from '@api/services/email-templates/invoice-subject';
+import { invoiceEmailSubject } from '@api/lib/invoice-email-subject';
 
 beforeEach(() => {
   h.customer = null;
