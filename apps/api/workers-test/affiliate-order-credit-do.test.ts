@@ -48,7 +48,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 const RATE = 12.5; // percent: 3333 piasters x 12.5% = 416.625, so the rounding is part of the assertion
 const PRICE = 3333;

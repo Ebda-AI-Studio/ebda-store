@@ -190,6 +190,9 @@ export function foldPlaceName(v: string | null | undefined): string {
     .replace(/\s+/g, ' ');
 }
 
+/** 10,000 EGP in piasters, the highest answer to setup's delivery question: a guard against a slip, settings takes any amount. */
+export const ONE_DELIVERY_PRICE_MAX = 1_000_000;
+
 /**
  * The shipping zone an ORDER ships to (receipt / order pages AND the checkout's
  * legacy zone fee, `resolveShippingFee`): the first zone whose area names

@@ -593,7 +593,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     }
     if (
       isStoreClosed(this.sync) &&
-      !/^(userState|getProfile|exportCustomer|exportRowsPage|counts|isLive)$/.test(op)
+      !/^(userState|getProfile|exportCustomer|exportRowsPage|counts|isLive|origin)$/.test(op)
     )
       return { ok: false, code: 'STORE_CLOSED', status: 410, message: 'store is closed' };
     return answerAuthOp(this.sync, op, argsJson);

@@ -289,6 +289,7 @@
         "suspend": "Suspend store",
         "suspendDescription": "Visitors cannot open the store until you bring it back.",
         "activate": "Activate store",
+        "openDelivery": "Set the delivery price",
         "activateDescription": "The store opens to visitors again.",
         "viewProducts": "View Products",
         "viewProductsCount": "{count} products",
@@ -514,7 +515,7 @@
       "successTitle": "Store Created!",
       "successSubtitle": "Your new store is ready",
       "successHeading": "Store Created Successfully!",
-      "successMessage": "{name} is now live and ready for products.",
+      "successMessage": "{name} is created and still closed. Add products, set the delivery price, then activate it.",
       "storeDetails": "Store Details",
       "storeUrl": "Store URL:",
       "defaultUrl": "Default URL:",
@@ -2537,6 +2538,8 @@
       "suspendedBody": "{name} is now suspended.",
       "reactivated": "Store reactivated",
       "reactivatedBody": "{name} is now active.",
+      "liftedClosed": "Suspension lifted",
+      "liftedClosedBody": "{name} was closed before the suspension and is still closed. Its owner can publish it.",
       "planChangeFailed": "Could not change the plan",
       "planUpdated": "Plan updated",
       "planUpdatedBody": "Store plan changed to {plan}."
@@ -10308,6 +10311,7 @@
       "body": "Your store is not public yet. Publish it when you are ready.",
       "cta": "Go live",
       "working": "Publishing…",
+      "openDelivery": "Set the delivery price",
       "failed": "We could not publish the store. Please try again.",
       "done": "Your store is live"
     },
@@ -10557,11 +10561,33 @@
         "phonePlaceholder": "01012345678",
         "accountNameLabel": "Account name shown on the transfer (optional)",
         "needHandleOrPhone": "Add an InstaPay address or a phone number to turn InstaPay on.",
-        "instapayInvalid": "Check the InstaPay address (name@bank) or the Egyptian mobile number."
+        "instapayInvalid": "Check the InstaPay address (name@bank) or the Egyptian mobile number.",
+        "delivery": {
+          "title": "How much is delivery?",
+          "onePrice": "One price for all governorates",
+          "free": "Free delivery",
+          "amountLabel": "Delivery price in EGP",
+          "help": "You can set a price per governorate later in Settings.",
+          "setInSettings": "Your delivery prices are set in Settings.",
+          "openSettings": "Open delivery prices",
+          "chooseOne": "Choose one delivery price or free delivery.",
+          "amountMissing": "Enter the delivery price.",
+          "amountInvalid": "Enter the price as a number in EGP, like 60 or 60.50.",
+          "amountZero": "If you do not charge for delivery, choose “Free delivery”.",
+          "amountTooBig": "That price is too high. The highest price here is EGP 10000.",
+          "changed": "Delivery was changed in settings after you opened this page, so what you entered was not saved. This is what is saved now. Keep it or change it, then continue.",
+          "saveFailed": "We could not save the delivery price. Please try again."
+        }
       },
       "live": {
         "title": "Your store is ready",
-        "subtitle": "Check these four things and publish.",
+        "subtitle": "Check these five things and publish.",
+        "checklistDelivery": "Delivery",
+        "deliveryOnePrice": "{price} for all governorates",
+        "deliveryFree": "Free",
+        "deliveryCustom": "Prices are set in Settings",
+        "deliveryMissing": "You have not set a delivery price. Set one or choose free delivery to publish.",
+        "setDelivery": "Set delivery",
         "checklistName": "Store name",
         "checklistTemplate": "Look",
         "checklistProduct": "Products",
@@ -10653,6 +10679,7 @@
       "shippingWarning": {
         "title": "Delivery rates are not set yet",
         "body": "Customers will not see a delivery fee at checkout, so you will not collect delivery fees. Add at least one delivery rate before you take orders.",
+        "bodyClosed": "Your store cannot be published until you set a delivery price or choose free delivery.",
         "cta": "Add delivery rates"
       },
       "title": "Get your store ready for its first order",

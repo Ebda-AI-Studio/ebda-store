@@ -510,7 +510,7 @@ const storeGoLive = change<Record<string, never>>({
   name: 'store_go_live',
   capabilityId: 'onboarding.payment-methods-and-go-live',
   description:
-    'Publish my store so shoppers can see it and order (inactive -> active). It needs a verified e-mail, a valid plan or trial and at least one payment method on. Say: "go live", "publish my store", "افتح المتجر للعملاء", "انشر المتجر".',
+    'Publish my store so shoppers can see it and order (inactive -> active). It needs a verified e-mail, a valid plan or trial, at least one payment method on, and a delivery price or free delivery. Say: "go live", "publish my store", "افتح المتجر للعملاء", "انشر المتجر".',
   schema: shape<Record<string, never>>({}),
   policy: 'confirm',
   undo: 'irreversible', // no merchant-side "unpublish" tool; the registry note: reversible only by a super-admin status change
