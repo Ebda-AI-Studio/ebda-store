@@ -32,7 +32,7 @@ describe('next-worker-smoke probes mirror the deploy probes', () => {
     it(`${app}: every smoke path+status is a --probe in cf-${wf}-deploy.yml`, () => {
       let yml = readFileSync(`.github/workflows/cf-${wf}-deploy.yml`, 'utf8');
       // the storefront's unknown-shop probes come from deploy-guard (the smoke boots without the old-address redirect)
-      if (yml.includes('--unknown-shop ')) yml += unknownShopProbes('false').join('\n');
+      if (yml.includes('--unknown-shop ')) yml += unknownShopProbes('false', 'true').join('\n');
       for (const [p, want] of PROBES[app].paths) {
         expect(yml).toContain(`${PROBES[app].host}${p}|${want}`);
       }
