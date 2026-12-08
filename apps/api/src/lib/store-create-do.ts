@@ -28,6 +28,7 @@ import { DEFAULT_TRIAL_CHOICE, type TrialChoice } from '../services/billing/tria
 import { addDays, TRIAL_DAYS, TRIAL_PLAN_CODE } from '../services/billing/period';
 import { STORE_PLAN_TO_PLAN_CODE } from '@ebda/shared';
 import logger from './logger';
+import { newStoreSettings } from './new-store-settings';
 import { sendAlert } from '../services/alerts.service';
 
 type LegacyPlan = 'free' | 'starter' | 'professional' | 'enterprise';
@@ -146,7 +147,7 @@ export async function insertDoStore(input: NewDoStore): Promise<string> {
           plan: input.plan,
           ...(input.template ? { template: input.template } : {}),
           ...(input.timezone ? { timezone: input.timezone } : {}),
-          settings: input.settings,
+          settings: newStoreSettings(input.settings),
           theme: input.theme,
           layoutSettings: input.layoutSettings,
         },

@@ -218,3 +218,6 @@ apps/api/src/cf/modules/assistant-registry.mjs
 # Generated route table the workerd sweep walks (Ruling GEN-OUT-2): written by tests/unit/route-table-manifest.test.ts via `npm run gen:route-table` (first step of cf:test); the route inventory doc is generated on demand by scripts/api-route-inventory.mjs
 apps/api/workers-test/route-table.json
 docs/api/route-inventory.md
+
+# first-shop journey: built Workers (tests/first-shop-e2e/build.sh)
+.first-shop/

@@ -290,9 +290,12 @@ describe('support sites: identical footer, language-correct links, no dead inter
       const docs = read('apps/docs/out', lang === 'ar' ? 'ar/index.html' : 'index.html');
       const help = read('apps/help/out', lang === 'ar' ? 'index.html' : 'en/index.html');
       const status = renderStatusPage(snap, lang, 'https://status.ebda.app');
-      const f = footerOf(help);
-      expect(footerOf(docs)).toBe(f);
-      expect(footerOf(status)).toBe(f);
+      // identical except the ready WhatsApp message, which names each site (whatsapp-links-carry-a-message.test.tsx)
+      const same = (html: string) =>
+        footerOf(html).replace(/(https:\/\/wa\.me\/\d+)\?text=[^"]+/, '$1');
+      const f = same(help);
+      expect(same(docs)).toBe(f);
+      expect(same(status)).toBe(f);
       // an English page never links an Arabic root, nor the other way round (audit P1-8)
       const hrefs = anchors(f).map(a => a.href);
       const want = siteNavResources(lang).map(r => r.href);
