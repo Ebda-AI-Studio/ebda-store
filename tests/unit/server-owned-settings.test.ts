@@ -33,6 +33,7 @@ describe('server-owned settings keys: the MCP switch and the gold flag (BE:S-8, 
       'emailMeNewOrdersSince',
       'goldAllowDeferredPayment',
       'mcpWriteEnabled',
+      'suspendedWhileClosed',
     ]);
     for (const k of ECHOED_SERVER_OWNED_KEYS) expect(SERVER_OWNED_SETTINGS_KEYS).toContain(k);
     expect(ECHOED_SERVER_OWNED_KEYS).not.toContain('ebdaWhatsApp'); // a planted platform link still answers 400

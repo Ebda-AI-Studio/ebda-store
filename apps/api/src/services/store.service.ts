@@ -102,6 +102,7 @@ import {
 import { sortOwnerStores } from './billing/billing-parent';
 import { NEW_STORE_LEGACY_PLAN, syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial } from './billing/trial';
+import { guardStatusChange } from './store-opening';
 import {
   claimOwnerTrial,
   ownerEmailOf,
@@ -576,10 +577,11 @@ export class StoreService {
    * path does.
    */
   static async setStatus(storeId: string, status: StoreStatus) {
+    const next = await guardStatusChange(storeId, status);
     const store = await updateStoreThrough(storeId, tx =>
       tx.store.update({
         where: { id: storeId },
-        data: { status },
+        data: { status: next },
       })
     );
     await bustStoreCaches(store.id, store.slug, store.domain);
@@ -785,7 +787,8 @@ export class StoreService {
         slug,
         domain: data.domain ?? null,
         ownerId,
-        status: merchantCreate ? 'inactive' : 'active',
+        // Closed for everyone: opening goes through store-opening.ts (DELIVERY-PRICE-BEFORE-OPEN-1).
+        status: 'inactive',
         plan,
         settings: newSettings as Record<string, unknown>,
         theme: newTheme,
@@ -821,12 +824,9 @@ export class StoreService {
           // Same fresh-store default as provisioning: no trust strip until the
           // merchant writes items (empty `items` = merchant-owned, hidden).
           layoutSettings: NEW_STORE_LAYOUT_SETTINGS,
-          ...(merchantCreate
-            ? {
-                status: 'inactive' as const,
-                plan: merchantPlan!,
-              }
-            : {}),
+          // Closed for everyone: opening goes through store-opening.ts (DELIVERY-PRICE-BEFORE-OPEN-1).
+          status: 'inactive' as const,
+          ...(merchantCreate ? { plan: merchantPlan! } : {}),
           settings: newStoreSettings(
             newSettings as Record<string, unknown>
           ) as Prisma.InputJsonObject,

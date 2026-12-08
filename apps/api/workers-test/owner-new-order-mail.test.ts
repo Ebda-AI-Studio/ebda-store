@@ -10,7 +10,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { applyD1Migrations } from 'cloudflare:test';
-import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
+import { DEFAULT_PLAN_SEEDS, EGYPT_GOVERNORATES } from '@ebda/shared';
 import { accessToken, authState, identityAccessToken } from './helpers';
 
 type DoAnswer = { ok: true; json: string } | { ok: false; code: string; message?: string };
@@ -22,7 +22,9 @@ const e = env as unknown as {
     unconfirm(id: string): Promise<void>;
   };
   PLATFORM_DB: {
-    prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } };
+    prepare(sql: string): {
+      bind(...v: unknown[]): { run(): Promise<unknown>; first<T>(): Promise<T | null> };
+    };
   };
   TEST_PLATFORM_MIGRATIONS: unknown[];
   STORE_DO: {
@@ -74,6 +76,24 @@ interface Mail {
   html: string;
 }
 
+const DELIVERY = 5000;
+const CAIRO = EGYPT_GOVERNORATES.find(g => g.en === 'Cairo')!;
+
+/** What every new shop has, whoever made it: closed, "Email me every new order" on, its shoppers' accounts in its own object. */
+async function isNew(
+  id: string,
+  store: { status: string; settings: Record<string, unknown> }
+): Promise<void> {
+  const marker = await e.PLATFORM_DB.prepare('SELECT value FROM system_settings WHERE key = ?1')
+    .bind(`customer_auth_cutover.${id}`)
+    .first<{ value: string }>();
+  expect({
+    status: store.status,
+    mail: store.settings.emailMeNewOrders,
+    shopperAccounts: JSON.parse(marker?.value ?? '{}').on,
+  }).toEqual({ status: 'inactive', mail: true, shopperAccounts: true });
+}
+
 /** A shop exactly as a new merchant makes it: the onboarding routes, no settings written by the test. */
 async function newShop(name: string, language: 'ar' | 'en' = 'ar'): Promise<Shop> {
   const owner = `mailowner-${name}`;
@@ -103,6 +123,8 @@ async function newShop(name: string, language: 'ar' | 'en' = 'ar'): Promise<Shop
     status: 'active',
     inventory: 50,
   });
+  await isNew(id, (await put('GET', `/stores/${id}`)).store);
+  await put('PUT', `/onboarding/stores/${id}/delivery`, { mode: 'one_price', feeMinor: DELIVERY });
   await put('POST', `/onboarding/stores/${id}/go-live`);
   return { id, owner, to, auth, productId: p.id ?? p.product.id };
 }
@@ -146,6 +168,8 @@ async function buy(
           lastName: 'Buyer',
           address1: '1 Test St',
           city: 'Cairo',
+          governorate: CAIRO.en,
+          area: CAIRO.areas[0]!.en,
           phone: `+2010000${String(10000 + session)}`,
           country: 'EG',
         },
@@ -199,10 +223,7 @@ describe('the owner gets one mail for every new order', () => {
   beforeAll(async () => {
     await applyD1Migrations(e.PLATFORM_DB as never, e.TEST_PLATFORM_MIGRATIONS as never);
     const keys = 'billing access platform inbox ai-usage analytics payments ops audit';
-    for (const k of [
-      ...keys.split(' ').map(x => `platform_cutover.${x}`),
-      'customer_auth_cutover.__all',
-    ])
+    for (const k of keys.split(' ').map(x => `platform_cutover.${x}`))
       await e.PLATFORM_DB.prepare(
         'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'
       )
@@ -221,7 +242,7 @@ describe('the owner gets one mail for every new order', () => {
   it('cash, guest: right owner, number, amount and link; the shop language, not the shopper language', async () => {
     const o = await buy(a, 'cod', { quantity: 2, locale: 'en' });
     const m = await mailFor(a, o);
-    expect(o.total).toBeGreaterThanOrEqual(250100);
+    expect(o.total).toBe(250100 + DELIVERY);
     expect(m.subject).toContain('طلب جديد رقم');
     expect(m.subject).toContain(`بقيمة ${pounds(o.total)}`);
     expect(m.html).toContain(link(a, o));
@@ -379,7 +400,7 @@ describe('the owner gets one mail for every new order', () => {
     );
     expect(made.owner).toMatchObject({ id: owner, emailVerified: false });
     const { store } = await ok(await api(`/stores/${made.store.id}`, { headers }));
-    expect(store.settings.emailMeNewOrders).toBe(true);
+    await isNew(made.store.id, store);
     expect(store.owner.emailVerified).toBe(false);
   }, 60_000);
 
@@ -399,7 +420,8 @@ describe('the owner gets one mail for every new order', () => {
     const { store } = await ok(
       await api(`/stores/${id}`, { headers: await token([{ id, role: 'owner' }]) })
     );
-    expect(store.settings).toMatchObject({ defaultLanguage: 'en', emailMeNewOrders: true });
+    await isNew(id, store);
+    expect(store.settings.defaultLanguage).toBe('en');
     expect(store.owner.emailVerified).toBe(true);
   }, 60_000);
 

@@ -376,6 +376,38 @@ export function whatsappUrl(text?: string): string {
   return text ? `${url}?text=${encodeURIComponent(text)}` : url;
 }
 
+/** The ONE Organization node every site's JSON-LD points at: the company site. Parity-tested against FACTS.company.organizationId. */
+export const ORGANIZATION_ID = `https://${BRAND.hosts.company}/#organization`;
+
+/**
+ * The studio's founder as structured data: identity only, under the Person @id his own site publishes, so the graphs join
+ * (Ahmad, 2026-11-11). Never on the legal pages (operator without a personal name).
+ */
+export const FOUNDER = {
+  '@type': 'Person',
+  '@id': 'https://mypovonai.com/#person',
+  name: 'Ahmad Sharaf',
+  sameAs: ['https://mypovonai.com'],
+} as const;
+
+/** The founder in his own words, for the two about pages (Ahmad, 2026-12-08). Only facts on record. */
+export const FOUNDER_TEXT = {
+  ar: {
+    name: 'أحمد شرف',
+    role: `مؤسس ${BRAND.company.shortNameAr}`,
+    text: `أسست الاستوديو وبديره من مصر، وببني ${BRAND.product.nameAr} و${BRAND.productWhatsapp.nameAr} بنفسي. لو عندك سؤال قبل ما تبدأ، ابعتلنا على واتساب.`,
+    link: 'ابعت سؤالك على واتساب',
+    alt: 'أحمد شرف مبتسم، لابس جاكيت كحلي وقميص أزرق فاتح',
+  },
+  en: {
+    name: 'Ahmad Sharaf',
+    role: `Founder of ${BRAND.company.shortNameEn}`,
+    text: `I founded the studio and run it from Egypt, and I build ${BRAND.product.nameEn} and ${BRAND.productWhatsapp.nameEn} myself. If you have a question before you start, message us on WhatsApp.`,
+    link: 'Ask your question on WhatsApp',
+    alt: 'Ahmad Sharaf smiling, in a navy jacket and a light blue shirt',
+  },
+} as const;
+
 /** The WhatsApp number for display, e.g. `+20 151 419 1411` (render left-to-right, selectable). */
 export function whatsappDisplay(): string {
   return BRAND.contact.whatsapp.replace(/^\+20(\d{3})(\d{3})(\d{4})$/, '+20 $1 $2 $3');
@@ -666,6 +698,45 @@ export function whatsappPackageName(
     return `Chat ${n.toLocaleString('en-US')} AI replies${yearly ? ' (yearly)' : ''}`;
   return `شات ${n >= 10_000 ? n.toLocaleString('en-US') : String(n)} رد ذكي${yearly ? ' سنوي' : ''}`;
 }
+
+/**
+ * THE ONE SETTING for every "start with Ebda Chat" button (Ruling AUDITS-BUILD-ALL-1). false = the button opens our WhatsApp with the
+ * chosen package in the message, because a new merchant cannot connect a number alone yet. Set it to true when they can: the buttons,
+ * their labels and the closing line switch back to the Chat app together. Log-in links never depend on it.
+ */
+export const CHAT_SELF_START: boolean = false;
+
+/** Where a "start with Ebda Chat" button leads, and what it says. `pkg` is the package of a price card. */
+export function chatStart(
+  lang: 'ar' | 'en',
+  pkg?: Exclude<WhatsAppPackageId, 'store-included'>,
+  selfStart: boolean = CHAT_SELF_START
+): { href: string; label: string } {
+  const ar = lang === 'ar';
+  const name = pkg ? whatsappPackageName(pkg, lang) : '';
+  if (selfStart) {
+    const start = ar ? 'ابدأ دلوقتي' : 'Start now';
+    const withPlan = ar ? `ابدأ بباقة ${name}` : `Start with ${name}`;
+    return { href: `https://${BRAND.hosts.chat}`, label: pkg ? withPlan : start };
+  }
+  if (pkg)
+    return {
+      href: whatsappUrl(
+        ar
+          ? `أهلًا، مهتم بباقة ${name}. (من صفحة ابدأ شات)`
+          : `Hi, I'm interested in the ${name} plan. (from the Ebda Chat page)`
+      ),
+      label: ar ? 'اختار الباقة وكلّمنا' : 'Choose this plan and message us',
+    };
+  return {
+    href: whatsappUrl(
+      ar
+        ? 'أهلًا، مهتم بابدأ شات. (من صفحة ابدأ شات)'
+        : "Hi, I'm interested in Ebda Chat. (from the Ebda Chat page)"
+    ),
+    label: ar ? 'كلّمنا على واتساب' : 'Message us on WhatsApp',
+  };
+}
 /** The monthly packages, in card order. */
 export const WHATSAPP_MONTHLY_PACKAGES = WHATSAPP_PACKAGES.filter(p => p.periodMonths === 1);
 /** A package by id (throws on an unknown id: ids are a closed set). */
@@ -763,7 +834,7 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
     {
       ...mlink(lang, 'store', lang === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn, '/'),
       id: 'store',
-      blurb: L(lang, 'متجرك أونلاين في دقايق', 'Your online store in minutes'),
+      blurb: L(lang, 'متجرك أونلاين من غير مبرمج', 'Your online store, no developer needed'),
     },
     {
       ...mlink(
@@ -775,7 +846,7 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
       id: 'whatsapp',
       blurb: L(
         lang,
-        'بيع ورد على عملائك على واتساب من مكان واحد',
+        'بيع، ورُدّ على عملائك على واتساب من مكان واحد',
         'Sell and support your customers on WhatsApp from one place'
       ),
     },
@@ -919,11 +990,7 @@ export function productBar(
       mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/whatsapp/#pricing'),
       mlink(lang, 'faq', L(lang, 'أسئلة', 'FAQ'), '/whatsapp/#faq'),
     ],
-    cta: {
-      id: 'cta',
-      label: L(lang, 'ابدأ مع ابدأ شات', 'Start with Ebda Chat'),
-      href: brandUrl(BRAND.hosts.chat),
-    },
+    cta: { id: 'cta', ...chatStart(lang) },
   };
 }
 
@@ -1364,6 +1431,7 @@ export const SITE_NAV_CSS =
 @media (min-width:1200px){.nav-menu{display:none}.header-row{reading-flow:flex-visual}.top-nav,.top-nav .nav-links{display:contents}.nav-links>li{order:1;margin-inline-start:6px}.nav-links>.nav-end{order:2;flex:1 1 0;margin:0}.header-row>.search{order:3}.header-row>.lang-switch{order:4}.nav-links>.nav-end~li{order:5}.nav-links>.nav-end~.nav-products~li{order:6}.site-header .search:focus-within button{display:block;position:absolute;inset-inline-end:4px;top:4px;min-height:36px;padding:4px 12px}.site-header .search:focus-within input{padding-inline-end:76px}}
 @media (max-width:1199px){.header-row{reading-flow:flex-visual}.top-nav .nav-links{display:none}.top-nav{order:3}.header-row>.search{margin-inline-start:auto}.header-row>.wordmark+.top-nav{margin-inline-start:0}.header-row:not(:has(>.search))>.wordmark{margin-inline-end:auto}.site-header .search:focus-within button{display:block}}
 @media (max-width:640px){.header-row{gap:4px}.wordmark{font-size:.9375rem}.nav-menu summary{justify-content:center}.nav-menu summary span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.site-header .search:not(:focus-within) input{width:44px;padding:0;border-color:transparent;background:transparent;color:transparent;cursor:pointer}.site-header .search:not(:focus-within) input::placeholder{color:transparent}.site-header .search:focus-within{position:absolute;inset-inline:16px;top:0;bottom:0;z-index:5;background:var(--canvas)}.site-header .search:focus-within .search-ico{top:22px}.site-header .search:focus-within input{flex:1 1 0;width:0}.ta-list,.ta-note{inset-inline:0;inline-size:auto}.site-bar ul{gap:16px;padding-inline-start:14px}.site-bar .site-chip{padding-inline-end:14px}}
+@media (max-width:389px){.header-row>.wordmark{flex:0 1 auto;min-width:0;white-space:normal;line-height:1.25}.header-row>.wordmark svg{flex:none}}
 @media (max-width:359px){.wordmark span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 `.replace(/\n/g, '') + SITE_NAV_PANEL_CSS;
 

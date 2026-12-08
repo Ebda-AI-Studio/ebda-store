@@ -199,6 +199,7 @@ export default function StoreBillingPage() {
   const [quote, setQuote] = useState<InstapayQuote | null>(null);
   const [cardUnavailable, setCardUnavailable] = useState(false);
   const [goLiveError, setGoLiveError] = useState('');
+  const [goLiveNeedsDelivery, setGoLiveNeedsDelivery] = useState(false);
   const [highlightPlan, setHighlightPlan] = useState<string | null>(null);
   const isSuperAdmin = user?.role === 'super_admin';
 
@@ -514,8 +515,11 @@ export default function StoreBillingPage() {
     try {
       const { error: err } = await apiPost(`/api/v1/onboarding/stores/${storeId}/go-live`);
       if (err) {
-        // 402s carry a localized message (payment method required, trial over, ...).
-        setGoLiveError(err.status === 402 && err.message ? err.message : t('goLive.failed'));
+        // 402s and the missing delivery price carry a localized message that says what to do.
+        const noDelivery = err.code === 'DELIVERY_PRICE_REQUIRED';
+        const says = err.status === 402 || noDelivery;
+        setGoLiveNeedsDelivery(noDelivery);
+        setGoLiveError(says && err.message ? err.message : t('goLive.failed'));
         return;
       }
       toastSuccess(t('goLive.done'));
@@ -718,13 +722,21 @@ export default function StoreBillingPage() {
           )}
 
           {data.storeStatus === 'inactive' && (
-            <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
+            <section id="go-live" className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
               <h2 className="mb-1 text-base font-semibold">{t('goLive.title')}</h2>
               <p className="mb-3 text-sm text-muted-foreground">{t('goLive.body')}</p>
               {goLiveError && (
-                <p role="alert" className="mb-3 text-sm text-destructive-ink">
-                  {goLiveError}
-                </p>
+                <div role="alert" className="mb-3 text-sm text-destructive-ink">
+                  <p>{goLiveError}</p>
+                  {goLiveNeedsDelivery && (
+                    <Link
+                      href={`/stores/${storeId}/shipping`}
+                      className="inline-flex min-h-11 items-center font-medium underline"
+                    >
+                      {t('goLive.openDelivery')}
+                    </Link>
+                  )}
+                </div>
               )}
               <Button className="max-md:min-h-11" disabled={busy !== null} onClick={goLive}>
                 {busy === 'golive' ? t('goLive.working') : t('goLive.cta')}

@@ -4,21 +4,6 @@
 
 Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billing saves 25%; 14-day free Growth trial; 0% commission on every plan. Sign up: https://store.ebda.app/signup
 
-## AI in Ebda Store
-It writes your product’s Google title, and search understands meaning. You review and save.
-
-### The AI writes your product’s Google title
-With one click it writes a product’s Google title and description in Arabic and English, and translates the product’s text between Arabic and English. You read what it wrote, edit it if needed, then save it. Included in every paid plan, within fair-use limits.
-Arabic: الذكاء الاصطناعي بيكتب عنوان منتجك في جوجل
-
-### Search that understands Egyptian Arabic
-Your shoppers type the way they talk: in Egyptian Arabic or in English. Search understands letter variants such as أ/ا and ه/ة, and still finds the product when the spelling is not exact. Every product gets its own search words in Egyptian Arabic and English plus the common misspellings, and you can edit them. You also see what shoppers searched for and found nothing, so you can add the missing product.
-Arabic: بحث بيفهم المصري
-
-### SEO and files AI assistants can read
-Redirects for old links and structured FAQs. Every store also publishes its own profile (llms.txt) and an always-current product feed that an AI assistant can read.
-Arabic: SEO وملفات يقراها مساعدو الذكاء الاصطناعي
-
 ## Your store and its design
 Pick how your store looks, tune it yourself, and sell from a free link or your own domain.
 
@@ -30,11 +15,34 @@ Arabic: قوالب وأشكال جاهزة ومحرر صفحات
 Every store gets a free yourname.myebda.com address, and you can connect your own domain from the dashboard. A custom domain is available on every plan.
 Arabic: لينك مجاني ودومين خاص بيك
 
+## Run the store
+Payments and shipping for Egypt, warehouses and barcodes, and the other tools you connect.
+
+### Payments and shipping the Egyptian market expects
+Cash on delivery and InstaPay from day one; card and wallet payments with your own Paymob, Kashier or FawryPay account. Shipping with Bosta, ShipBlu, Mylerz and Aramex, or deliver yourself.
+Arabic: دفع وشحن زي ما السوق المصري متعود
+
+### Multiple warehouses and purchase orders
+If you keep stock in more than one place, track inventory per warehouse, raise purchase orders to suppliers and scan product barcodes. Available on: Business plan.
+Arabic: أكتر من مخزن وأوامر شراء
+
+### Order barcodes and a packing slip
+Every order has a barcode you scan to open it straight away, in a choice of fun shapes. A packing slip carries the barcode, and you can print slips in bulk.
+Arabic: باركود للطلبات وبوليصة تغليف
+
+### Wholesale selling
+Prices that drop as quantity grows, customer groups, minimum orders, and your approval of a wholesale buyer before they can order. Available on: Business plan.
+Arabic: بيع بالجملة
+
+### Connect your store to your other tools
+When something happens in your store, such as a new order, it notifies the tool you choose, so you can connect it to your accounting, shipping or any other tool you work with. Available on: Growth and Business plans.
+Arabic: اربط متجرك بأدواتك التانية
+
 ## Sell and market
 Win back shoppers who left, talk to them after they buy, and reward them for coming back.
 
 ### Abandoned-cart recovery
-When a shopper leaves items in the cart, the store reminds them in steps and sends them back to the cart with a direct link, by notification or by email. SMS is on the Business plan, through your own SMS account. Email and SMS only go out when the shopper agreed at checkout, guests included. Available on: Growth and Business plans.
+When a shopper leaves items in the cart, the store reminds them in steps and sends them back to the cart with a direct link, by notification or by email. Emails only go out when the shopper agreed at checkout, guests included. Available on: Growth and Business plans.
 Arabic: استرجاع السلات المتروكة
 
 ### Order emails that send themselves
@@ -53,28 +61,20 @@ Arabic: نقاط ولاء ومكافآت إحالة وعمولة مسوّقين
 Customers review a product after it arrives, and you moderate reviews before they appear on your store.
 Arabic: تقييمات العملاء
 
-## Run the store
-Payments and shipping for Egypt, warehouses and barcodes, and the other tools you connect.
+## AI in Ebda Store
+It writes your product’s Google title, and search understands meaning. You review and save.
 
-### Payments and shipping the Egyptian market expects
-Cash on delivery and InstaPay from day one; card and wallet payments with your own Paymob, Kashier or FawryPay account. Shipping with Bosta, ShipBlu, Mylerz and Aramex, or deliver yourself.
-Arabic: دفع وشحن زي ما السوق المصري متعود
+### The AI writes your product’s Google title
+With one click it writes a product’s Google title and description in Arabic and English, and translates the product’s text between Arabic and English. You read what it wrote, edit it if needed, then save it. Included in every paid plan, within fair-use limits.
+Arabic: الذكاء الاصطناعي بيكتب عنوان منتجك في جوجل
 
-### Multiple warehouses and purchase orders
-If you keep stock in more than one place, track inventory per warehouse, raise purchase orders to suppliers and scan product barcodes. Available on: Business plan.
-Arabic: أكتر من مخزن وأوامر شراء
+### Search that understands Egyptian Arabic
+Your shoppers type the way they talk: in Egyptian Arabic or in English. Search understands letter variants such as أ/ا and ه/ة, and still finds the product when the spelling is not exact. Every product gets its own search words in Egyptian Arabic and English plus the common misspellings, and you can edit them. You also see what shoppers searched for and found nothing, so you can add the missing product.
+Arabic: بحث بيفهم المصري
 
-### Order barcodes and a packing slip
-Every order has a barcode you scan to open it straight away, in 23 fun shapes. A packing slip carries the barcode, and you can print slips in bulk.
-Arabic: باركود للطلبات وبوليصة تغليف
-
-### Wholesale selling (B2B)
-Prices that drop as quantity grows, customer groups, minimum orders, and your approval of a wholesale buyer before they can order. Available on: Business plan.
-Arabic: بيع بالجملة (B2B)
-
-### Connect your store to your other tools
-When something happens in your store, such as a new order, it notifies the tool you choose, so you can connect it to your accounting, shipping or any other tool you work with. Available on: Growth and Business plans.
-Arabic: اربط متجرك بأدواتك التانية
+### Ready for Google and AI assistants
+Old links lead to the new ones, and common questions are laid out clearly. Every store also has a file about itself and an up-to-date product list that AI assistants can read.
+Arabic: متجرك جاهز لجوجل ولمساعدي الذكاء الاصطناعي
 
 ## Pricing with no surprises
 A clear subscription, and nothing taken from your orders.
@@ -87,8 +87,8 @@ Arabic: صفر عمولة على طلباتك
 - Coupons and promotions, which can target customer groups
 - Returns handled from the dashboard
 - Team accounts with roles
-- Bulk product import from CSV or Excel
-- Server-side Meta and TikTok ad conversion tracking
+- Add all your products at once from an Excel sheet
+- Add your Meta and TikTok pixels to your store
 - 3D product models and AR on every plan
 - A dashboard you install on your phone that notifies you of every order
 
@@ -103,7 +103,7 @@ Q: Does search understand Egyptian Arabic?
 A: Yes. A shopper can type "كوتشي", "جزمة" or English, search understands letter variants, and every product gets AI search words that you can edit.
 
 Q: Does it recover abandoned carts?
-A: Yes, on the Growth and Business plans. The store reminds shoppers in steps by email (when they opted in at checkout, guests included), by notification. SMS is on the Business plan, through your own SMS account, when the shopper agreed to it.
+A: Yes, on the Growth and Business plans. The store reminds shoppers in steps by email (when they opted in at checkout, guests included) and by notification.
 
 Q: Is there loyalty and a referral programme?
 A: Yes. Loyalty points, tiers and referral rewards are on Growth and Business, and the affiliate programme with commission is on Business.
@@ -115,7 +115,7 @@ Q: Can I connect my store to other tools?
 A: Yes, on Growth and Business. The store notifies the tool you choose when something happens, such as a new order.
 
 Q: Are there order barcodes?
-A: Yes. Every order has a barcode in 23 fun shapes, and a packing slip carries it, with bulk printing.
+A: Yes. Every order has a barcode in a choice of fun shapes, and a packing slip carries it, with bulk printing.
 
 Q: Can I sell wholesale to businesses?
 A: Yes, on the Business plan: prices that drop with quantity, customer groups, minimum orders, and your approval of a wholesale buyer.
@@ -142,9 +142,9 @@ Both Ebda Store and Zid let you open an online store in Arabic. The difference i
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. Zid — Check Zid's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. Zid — Check which Egyptian gateways and carriers Zid supports for your account.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. Zid — Check Zid's site for its themes and editor.
-- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Zid — Check Zid's site for cart recovery and loyalty options.
+- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Zid — Check Zid's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. Zid — Check Zid's site for webhooks and integrations.
-- Wholesale (B2B) pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. Zid — Check Zid's site for wholesale pricing.
+- Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. Zid — Check Zid's site for wholesale pricing.
 - Marketing email campaigns: Ebda Store — Write a message in Arabic and English and send it to subscribers who agreed, on Growth and Business. Order emails work on every plan. Zid — Check Zid's site for email marketing options.
 - App marketplace: Ebda Store — There is no app marketplace. Zid — Check Zid's site for its app store.
 - Custom code: Ebda Store — You edit in the page builder without code, and there is no custom code editor. Zid — Check Zid's site for developer and theme customisation tools.
@@ -162,9 +162,9 @@ Shopify is a large global platform serving merchants in many countries, while Eb
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. Shopify — Has AI features. Compare the current scope and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. Shopify — Egyptian gateways and carriers depend on apps and integrations. Check what is available.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. Shopify — A very large theme store and a theme editor.
-- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Shopify — Available, built in or through apps.
+- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Shopify — Available, built in or through apps.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. Shopify — Webhooks and a developer API are available, alongside the app store.
-- Wholesale (B2B) pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. Shopify — Check Shopify's site for B2B features and which plans include them.
+- Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. Shopify — Check Shopify's site for B2B features and which plans include them.
 - Marketing email campaigns: Ebda Store — Write a message in Arabic and English and send it to subscribers who agreed, on Growth and Business. Order emails work on every plan. Shopify — Email marketing through built-in tools or apps.
 - App marketplace: Ebda Store — There is no app marketplace. Shopify — A very large app store.
 - Custom code: Ebda Store — You edit in the page builder without code, and there is no custom code editor. Shopify — A theme code editor and developer tools.
@@ -182,9 +182,9 @@ Wuilt is an Egypt-focused platform with a free store, which is a real advantage 
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. Wuilt — AI features are not stated on its homepage. Unverified.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. Wuilt — Says you can connect different electronic payment methods and ship with the largest carriers in Egypt. It names no gateway or carrier, and cash on delivery and InstaPay are not stated. Unverified.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. Wuilt — A store builder managed from one dashboard and from your phone. Paid plans cap pages and languages: Basic has 10 pages and 2 languages, Premium 20 pages and 4.
-- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Wuilt — Check Wuilt's site for cart recovery and loyalty options.
+- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. Wuilt — Check Wuilt's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. Wuilt — Check Wuilt's site for webhooks and integrations.
-- Wholesale (B2B) pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. Wuilt — Check Wuilt's site for wholesale pricing.
+- Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. Wuilt — Check Wuilt's site for wholesale pricing.
 - Marketing email campaigns: Ebda Store — Write a message in Arabic and English and send it to subscribers who agreed, on Growth and Business. Order emails work on every plan. Wuilt — Check Wuilt's site for email marketing options.
 - App marketplace: Ebda Store — There is no app marketplace. Wuilt — Check Wuilt's site for its app store.
 - Custom code: Ebda Store — You edit in the page builder without code, and there is no custom code editor. Wuilt — Check Wuilt's site for developer and theme customisation tools.
@@ -202,9 +202,9 @@ YouCan serves merchants in many countries and bills its plans in dollars; its pa
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. YouCan — Check YouCan's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. YouCan — YouCan Ship offers a list of local shipping companies, none named on its homepage. Cash on delivery and Egyptian gateways are not stated. Unverified.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. YouCan — Check YouCan's site for its themes and editor.
-- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. YouCan — Check YouCan's site for cart recovery and loyalty options.
+- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. YouCan — Check YouCan's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. YouCan — Check YouCan's site for webhooks and integrations.
-- Wholesale (B2B) pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. YouCan — Check YouCan's site for wholesale pricing.
+- Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. YouCan — Check YouCan's site for wholesale pricing.
 - Marketing email campaigns: Ebda Store — Write a message in Arabic and English and send it to subscribers who agreed, on Growth and Business. Order emails work on every plan. YouCan — Check YouCan's site for email marketing options.
 - App marketplace: Ebda Store — There is no app marketplace. YouCan — Check YouCan's site for its app store.
 - Custom code: Ebda Store — You edit in the page builder without code, and there is no custom code editor. YouCan — Check YouCan's site for developer and theme customisation tools.
@@ -222,9 +222,9 @@ EasyOrders offers a free plan and a fixed plan. We could not reach its pricing p
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. EasyOrders — Check EasyOrders's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. EasyOrders — Check which Egyptian gateways and carriers EasyOrders supports for your account.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. EasyOrders — Both plans list unlimited products, orders and visits, and a lifetime-active store. Theme and funnel documentation is published for developers.
-- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. EasyOrders — Check EasyOrders's site for cart recovery and loyalty options.
+- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. EasyOrders — Check EasyOrders's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. EasyOrders — A public API is listed for developers.
-- Wholesale (B2B) pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. EasyOrders — Check EasyOrders's site for wholesale pricing.
+- Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. EasyOrders — Check EasyOrders's site for wholesale pricing.
 - Marketing email campaigns: Ebda Store — Write a message in Arabic and English and send it to subscribers who agreed, on Growth and Business. Order emails work on every plan. EasyOrders — Check EasyOrders's site for email marketing options.
 - App marketplace: Ebda Store — There is no app marketplace. EasyOrders — Check EasyOrders's site for its app store.
 - Custom code: Ebda Store — You edit in the page builder without code, and there is no custom code editor. EasyOrders — Public API and theme documentation are listed for developers.
@@ -242,9 +242,9 @@ ExpandCart says it takes no commission on sales, and it offers multiple currenci
 - AI tools: Ebda Store — Google title and description in Arabic and English, translation of product text, and search words for every product, included in the paid plans. You review and save. ExpandCart — Check ExpandCart's site for its AI features and which plan includes them.
 - Payments and shipping in Egypt: Ebda Store — Cash on delivery and InstaPay from day one, Paymob, Kashier and FawryPay with your own account, and shipping with Bosta, ShipBlu, Mylerz and Aramex. ExpandCart — Lists 100+ payment and shipping integrations. Which of them are Egyptian is not stated. Unverified.
 - Templates and design: Ebda Store — Five templates with three looks each, and a page builder. ExpandCart — Standard includes 1 template and an advanced template editor with up to 100 products; Professional has 4 templates and up to 1,000 products.
-- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. ExpandCart — Check ExpandCart's site for cart recovery and loyalty options.
+- Cart recovery and loyalty: Ebda Store — Abandoned-cart recovery by notification from the Growth plan, and loyalty points. Plus reminder emails when the shopper opted in at checkout, guests included. ExpandCart — Check ExpandCart's site for cart recovery and loyalty options.
 - Connecting other tools (webhooks): Ebda Store — The store notifies the tool you choose when something happens, such as a new order, on Growth and Business. ExpandCart — Facebook Pixel on Standard and Google Analytics on Professional are listed.
-- Wholesale (B2B) pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. ExpandCart — Check ExpandCart's site for wholesale pricing.
+- Wholesale pricing: Ebda Store — Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan. ExpandCart — Check ExpandCart's site for wholesale pricing.
 - Marketing email campaigns: Ebda Store — Write a message in Arabic and English and send it to subscribers who agreed, on Growth and Business. Order emails work on every plan. ExpandCart — Check ExpandCart's site for email marketing options.
 - App marketplace: Ebda Store — There is no app marketplace. ExpandCart — Free marketing and SEO apps are listed on Professional, and free dropshipping apps (Knawat on Standard, AliExpress on Professional).
 - Custom code: Ebda Store — You edit in the page builder without code, and there is no custom code editor. ExpandCart — Check ExpandCart's site for developer and theme customisation tools.

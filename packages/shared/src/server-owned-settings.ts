@@ -28,6 +28,9 @@
  *
  * `emailMeNewOrdersSince` is the moment "Email me every new order" was switched on, written by `clientSettingsPatch` below: the
  * owner is mailed about orders placed from then on, never about older ones.
+ *
+ * `suspendedWhileClosed` (DELIVERY-PRICE-BEFORE-OPEN-1) says that a super admin suspended a store that was not open, so lifting
+ * the suspension publishes it and needs a delivery price: written only by `guardStatusChange` (apps/api store-opening.ts).
  */
 export const SERVER_OWNED_SETTINGS_KEYS = [
   'ebdaWhatsApp',
@@ -37,6 +40,7 @@ export const SERVER_OWNED_SETTINGS_KEYS = [
   'assistantMode',
   'autoRecommendationsEnabled',
   'emailMeNewOrdersSince',
+  'suspendedWhileClosed',
 ] as const;
 
 /**
@@ -51,6 +55,7 @@ export const ECHOED_SERVER_OWNED_KEYS: readonly string[] = [
   'assistantMode',
   'autoRecommendationsEnabled',
   'emailMeNewOrdersSince',
+  'suspendedWhileClosed',
 ];
 
 export function reservedSettingsKeys(settings: unknown): string[] {

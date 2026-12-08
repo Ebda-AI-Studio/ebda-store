@@ -23,6 +23,7 @@ import { storeDb } from './repo-factory';
 import { invalidateStoreDirectory } from './store-directory';
 import { seedCoaForStore } from '../services/accounting/account.service';
 import { storeDo } from './store-backend';
+import { customerAuthMarkerStatement, markerKey } from './customer-auth';
 import { DEFAULT_TRIAL_CHOICE, type TrialChoice } from '../services/billing/trial';
 import { addDays, TRIAL_DAYS, TRIAL_PLAN_CODE } from '../services/billing/period';
 import { STORE_PLAN_TO_PLAN_CODE } from '@ebda/shared';
@@ -119,8 +120,9 @@ export async function insertDoStore(input: NewDoStore): Promise<string> {
       `INSERT INTO "store_subscriptions" (${subNames.map(n => `"${n}"`).join(', ')}) SELECT ${subNames.map(() => '?').join(', ')} WHERE EXISTS (SELECT 1 FROM "stores" WHERE "id" = ?)`
     )
     .bind(...subNames.map(n => sub[n]), id);
+  // So does the customer-accounts marker: a store created here keeps its shoppers in its own DO from the first sign-up on.
   try {
-    const res = await db.batch([storeStmt, subStmt]);
+    const res = await db.batch([storeStmt, subStmt, customerAuthMarkerStatement(db, id)]);
     if (res[0]?.meta?.changes === 0)
       throw new AppError(409, 'STORE_LIMIT_REACHED', 'Store limit reached for this account');
   } catch (e) {
@@ -208,7 +210,11 @@ export function newSubscriptionRow(
  */
 export async function rollbackDoStore(storeId: string, stage: string): Promise<void> {
   try {
-    await d1()!.prepare('DELETE FROM "stores" WHERE "id" = ?').bind(storeId).run();
+    const db = d1()!;
+    await db.batch([
+      db.prepare('DELETE FROM "stores" WHERE "id" = ?').bind(storeId),
+      db.prepare('DELETE FROM system_settings WHERE key = ?').bind(markerKey(storeId)),
+    ]);
   } catch (e) {
     logger.error({ err: e, storeId, stage }, '[STORE_CREATE_DO] rollback failed: orphan do row');
     await sendAlert({
