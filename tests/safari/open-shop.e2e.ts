@@ -1,7 +1,19 @@
 /** A merchant with an iPhone signs up and opens the shop that shop.e2e.ts then buys in. */
 import { expect } from '@playwright/test';
 import { ADMIN, ar, mailTo } from '../first-shop-e2e/helpers';
-import { address, DELIVERY, open, PASSWORD, PRODUCTS, SHOP, test } from './phone';
+import { redUntilFixed } from './known-red';
+import {
+  address,
+  closeInstallNotice,
+  DELIVERY,
+  installNotice,
+  open,
+  PASSWORD,
+  PRODUCTS,
+  refuseCookies,
+  SHOP,
+  test,
+} from './phone';
 
 test('a merchant signs up, confirms the address and opens a shop', async ({ page }) => {
   const email = address('owner');
@@ -9,6 +21,7 @@ test('a merchant signs up, confirms the address and opens a shop', async ({ page
 
   await test.step('sign-up form', async () => {
     await open(page, `${ADMIN}/signup`);
+    await refuseCookies(page);
     await page.locator('#signup-name').fill('منى تجربة');
     await page.locator('#signup-email').fill(email);
     await page.locator('#signup-phone').fill('01012345678');
@@ -39,7 +52,14 @@ test('a merchant signs up, confirms the address and opens a shop', async ({ page
   await test.step('the shop, its products, cash, InstaPay and a delivery price', async () => {
     await page.locator('#store-name').fill(SHOP.name);
     await page.locator('#store-slug').fill(SHOP.slug);
+    // the server's answer is on the page, so the page works and has shown what it shows by itself
     await expect(page.getByText(ar('onboarding.flow.store.available'))).toBeVisible();
+    await redUntilFixed('install-notice-in-setup', () =>
+      expect(installNotice(page), 'the install notice in the shop setup').toHaveCount(0, {
+        timeout: 2_000,
+      })
+    );
+    await closeInstallNotice(page);
     await press('onboarding.flow.next');
     await expect(page.getByText(ar('onboarding.flow.template.title')).first()).toBeVisible();
     await press('onboarding.flow.next');

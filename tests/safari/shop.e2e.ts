@@ -4,7 +4,17 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { mailTo } from '../first-shop-e2e/helpers';
-import { address, DELIVERY, fits, open, PASSWORD, PRODUCTS, SHOP, test } from './phone';
+import {
+  address,
+  DELIVERY,
+  fits,
+  open,
+  PASSWORD,
+  PRODUCTS,
+  refuseCookies,
+  SHOP,
+  test,
+} from './phone';
 
 const [BAG, WALLET, MEDAL] = PRODUCTS;
 
@@ -90,6 +100,7 @@ test('cart: two quick adds of different products, another amount, one removed, k
   page,
 }) => {
   await open(page, SHOP.origin);
+  await refuseCookies(page);
   await openProduct(page, BAG.name);
   await page.getByTestId('pdp-add').tap();
   await expect(page.getByRole('link', { name: 'شوف السلة', exact: true })).toBeVisible();
@@ -136,6 +147,7 @@ test('two taps on the same button without a pause add the product once or twice'
   expect([1, 2]).toContain(await amount(page, BAG.name));
 });
 
+// this shopper never answers the cookie notice: it may not stand in the way of an order
 test('a cash order is placed for the product and the delivery', async ({ page }) => {
   const total = BAG.price + DELIVERY;
   await openProduct(page, BAG.name);
@@ -151,8 +163,10 @@ test('a cash order is placed for the product and the delivery', async ({ page })
   await fits(page);
 });
 
-test('an InstaPay order shows how to pay, also after a reload', async ({ page }) => {
+test('an InstaPay order shows how to pay, and the receipt reaches the shop', async ({ page }) => {
   const total = WALLET.price + DELIVERY;
+  await open(page, SHOP.origin);
+  await refuseCookies(page);
   await openProduct(page, WALLET.name);
   await addAndOpenCart(page);
   await toPayment(page, 'instapay', '01098765432');
@@ -166,6 +180,27 @@ test('an InstaPay order shows how to pay, also after a reload', async ({ page })
     await expect(card).toContainText(SHOP.handle);
   }
   await fits(page);
+
+  // any picture will do: the stack has no model that reads receipts, so the shopper types the details
+  await page.locator('#instapay-receipt-file').setInputFiles({
+    name: 'receipt.png',
+    mimeType: 'image/png',
+    buffer: await page.screenshot(),
+  });
+  // the page waits for the reading for up to 30 s, then offers the empty form
+  await expect(page.getByTestId('instapay-receipt-form')).toBeVisible({ timeout: 45_000 });
+  await fits(page);
+  const now = new Date().toLocaleString('sv-SE', { timeZone: 'Africa/Cairo' }); // 2026-12-08 19:05:00
+  await page.locator('#ip-amount').fill(String(total));
+  await page.locator('#ip-reference').fill('400012345678');
+  await page.locator('#ip-transferDate').fill(now.slice(0, 10));
+  await page.locator('#ip-transferTime').fill(now.slice(11, 16));
+  await page.locator('#ip-payerName').fill('منى تجربة');
+  await page.getByRole('button', { name: 'أرسل الإيصال', exact: true }).tap();
+  const sent = page.getByTestId('instapay-review-notice');
+  await expect(sent).toBeVisible();
+  await page.reload({ waitUntil: 'load' });
+  await expect(sent, 'the shop kept the receipt').toBeVisible();
 });
 
 test('a shopper opens an account, signs in, stays signed in, and sets a new password by mail', async ({
@@ -195,6 +230,7 @@ test('a shopper opens an account, signs in, stays signed in, and sets a new pass
   await test.step('sign-up', async () => {
     const since = Date.now();
     await open(page, `${SHOP.origin}/auth/register`);
+    await refuseCookies(page);
     await page.locator('input[name=firstName]').fill('منى');
     await page.locator('input[name=lastName]').fill('تجربة');
     await page.locator('input[name=email]').fill(email);
