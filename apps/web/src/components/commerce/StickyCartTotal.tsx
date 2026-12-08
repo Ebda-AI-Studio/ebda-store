@@ -35,7 +35,7 @@ export function StickyCartTotal(p: {
   // observer hook so it is resolved when that hook's effect runs).
   const ctaRef = useRef<Element | null>(null);
   // STOP-2 P2: the summary's own Total row (`[data-cart-total]`). While it is reachable on screen
-  // the bar would quote the same price a second time, so it waits until the row has left too.
+  // the bar would quote the same price a second time, so its price waits until the row has left too.
   // Without such a row (a pack that does not tag one) the CTA rule alone decides.
   const totalRef = useRef<Element | null>(null);
   useEffect(() => {
@@ -45,8 +45,10 @@ export function StickyCartTotal(p: {
   }, [p.anchorRef]);
   const offscreen = useAnchorOffscreen(ctaRef);
   const totalOffscreen = useAnchorOffscreen(totalRef);
-  const show =
-    p.itemCount > 0 && (!p.anchorRef || (offscreen && (totalOffscreen || !totalRef.current)));
+  // The summary's button can sit under the tab bar while its total is still in view: the bar then carries the button alone. There
+  // is always a checkout button in reach, and never the same price twice.
+  const show = p.itemCount > 0 && (!p.anchorRef || offscreen);
+  const showTotal = !p.anchorRef || totalOffscreen || !totalRef.current;
   // 'blocked' = the bar also carries the one-line blocked message (~24px taller),
   // so globals.css reserves more body space for it.
   const flag = p.disabled && p.blockedMessage ? 'blocked' : '1';
@@ -70,29 +72,31 @@ export function StickyCartTotal(p: {
         <p className="mb-1.5 text-xs text-muted-foreground">{p.blockedMessage}</p>
       )}
       <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs text-muted-foreground">
-            {p.totalLabel} · {p.itemCountLabel}
-          </p>
-          <p
-            data-testid="sticky-cart-total-value"
-            className="text-sm font-semibold tabular-nums text-foreground"
-          >
-            {p.total}
-          </p>
-        </div>
+        {showTotal && (
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs text-muted-foreground">
+              {p.totalLabel} · {p.itemCountLabel}
+            </p>
+            <p
+              data-testid="sticky-cart-total-value"
+              className="text-sm font-semibold tabular-nums text-foreground"
+            >
+              {p.total}
+            </p>
+          </div>
+        )}
         {p.disabled ? (
           <button
             type="button"
             disabled
-            className="h-11 rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            className={`h-11 rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 ${showTotal ? '' : 'flex-1'}`}
           >
             {p.label}
           </button>
         ) : (
           <Link
             href={p.href}
-            className="inline-flex h-11 items-center rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground"
+            className={`inline-flex h-11 items-center justify-center rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground ${showTotal ? '' : 'flex-1'}`}
           >
             {p.label}
           </Link>

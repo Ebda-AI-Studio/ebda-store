@@ -49,14 +49,16 @@ afterEach(() => {
 });
 
 describe('StickyCartTotal waits for the summary Total row too (STOP-2 P2)', () => {
-  it('hides while the summary total is in view, even with the CTA below the fold', () => {
+  it('with the total in view and the CTA out of reach it carries the button, never the price twice', () => {
     vi.stubGlobal('IntersectionObserver', IO);
     render(<Harness />);
-    report('[data-cta]', false); // CTA below the fold
-    report('[data-cart-total]', true); // but the total row is on screen
-    expect(screen.queryByTestId('sticky-cart-total')).toBeNull();
+    report('[data-cart-total]', true); // the total row is on screen
+    report('[data-cta]', false); // the CTA is under the tab bar or below the fold
+    expect(screen.getByTestId('sticky-cart-total').textContent).toBe('Checkout');
     report('[data-cart-total]', false); // total scrolled away
-    expect(screen.getByTestId('sticky-cart-total')).toBeTruthy();
+    expect(screen.getByTestId('sticky-cart-total-value').textContent).toBe('EGP 100');
+    report('[data-cta]', true); // the summary's own button is in reach: no second one
+    expect(screen.queryByTestId('sticky-cart-total')).toBeNull();
   });
   it('without a tagged total row the CTA rule alone decides', () => {
     vi.stubGlobal('IntersectionObserver', IO);

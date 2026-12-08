@@ -480,6 +480,7 @@ describe('receipt W3', () => {
     const section = container.querySelector('section')!;
     expect(section.getAttribute('data-receipt')).toBe('framed');
     expect(container.innerHTML).not.toContain('shadow-lg');
+    expect(container.querySelector('.rp-slit')).toBeNull(); // no printer slot without a printer
   });
   it('K-07: without the token the device housing is unchanged', () => {
     const { container } = render(<ReceiptPrinter order={order} paymentState="cod" store={store} />);
