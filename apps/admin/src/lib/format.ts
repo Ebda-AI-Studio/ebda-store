@@ -78,6 +78,13 @@ export function minorToMajor(piastres: number): string {
   return minorToDecimalString(piastres);
 }
 
+/**
+ * A change in percent with its sign ("+8.0%", "-3.2%"), isolated left to right: in an Arabic line the bare text reads "%8.0+".
+ */
+export function formatSignedPercent(percent: number, digits = 1): string {
+  return `⁦${percent > 0 ? '+' : ''}${percent.toFixed(digits)}%⁩`;
+}
+
 export function formatNumber(num: number): string {
   return new Intl.NumberFormat(intlLocaleForUi()).format(num);
 }

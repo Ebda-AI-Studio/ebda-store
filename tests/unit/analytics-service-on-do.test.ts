@@ -81,7 +81,15 @@ const money = {
     ],
   }),
   analyticsLowStock: async () => [
-    { id: 'p1', name: 'Lamp', slug: 'lamp', sku: null, inventory: 3, imageUrl: 'https://x/a.jpg' },
+    {
+      id: 'p1',
+      name: 'Lamp',
+      nameAr: 'لمبة',
+      slug: 'lamp',
+      sku: null,
+      inventory: 3,
+      imageUrl: 'https://x/a.jpg',
+    },
     { id: 'p2', name: 'Vase', slug: 'vase', sku: 'V', inventory: 1, imageUrl: null },
   ],
 };
@@ -187,6 +195,7 @@ describe('AnalyticsService on a DO store (Postgres throws)', () => {
     expect(low[0]).toEqual({
       id: 'p1',
       name: 'Lamp',
+      nameAr: 'لمبة',
       slug: 'lamp',
       sku: null,
       inventory: 3,

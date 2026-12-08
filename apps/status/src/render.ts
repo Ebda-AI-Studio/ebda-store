@@ -381,7 +381,7 @@ ${recent}</div>
 <p class="muted small made">${esc(t.generated)}: <time datetime="${new Date(s.generatedAt).toISOString()}">${fmt(s.generatedAt)}</time> · <a href="/api/status.json">/api/status.json</a></p>
 </div>
 </main>
-${siteFooterHtml(lang, brandMarkSvg({ size: 24, cls: 'sf-mark' }), new Date(s.generatedAt).getUTCFullYear())}
+${siteFooterHtml(lang, brandMarkSvg({ size: 24, cls: 'sf-mark' }), new Date(s.generatedAt).getUTCFullYear(), `${origin}${home}`)}
 <script src="/assets/site-nav.js" defer></script>
 <script src="/assets/typeahead.js" defer></script>
 </body>

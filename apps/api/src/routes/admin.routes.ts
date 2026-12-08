@@ -347,9 +347,12 @@ router.post(
         userAgent: req.headers['user-agent'],
       });
 
+      // An owner made here starts unconfirmed and is mailed about no order until then: the screen says so. Not known = absent.
+      const account = await getAccountState(result.owner.id).catch(() => null);
+
       res.status(201).json({
         success: true,
-        data: result,
+        data: { ...result, owner: { ...result.owner, emailVerified: account?.emailVerified } },
       });
     } catch (error) {
       next(error);

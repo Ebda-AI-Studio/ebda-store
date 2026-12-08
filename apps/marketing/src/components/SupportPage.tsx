@@ -58,7 +58,7 @@ export function SupportPage({ locale }: { locale: Locale }) {
           </p>
         </article>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="support" />
     </>
   );
 }

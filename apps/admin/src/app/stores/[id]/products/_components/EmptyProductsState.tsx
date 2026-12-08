@@ -34,7 +34,13 @@ export function EmptyProductsState({
             ? t('descriptionActiveOnly')
             : t('description')
       }
-      secondaryAction={draftsHint ? { label: t('showDrafts'), onClick: onShowDrafts } : undefined}
+      secondaryAction={
+        hasActiveFilters
+          ? undefined
+          : draftsHint
+            ? { label: t('showDrafts'), onClick: onShowDrafts }
+            : { label: t('importExport'), href: `/stores/${storeId}/bulk` }
+      }
       action={
         hasActiveFilters
           ? undefined
