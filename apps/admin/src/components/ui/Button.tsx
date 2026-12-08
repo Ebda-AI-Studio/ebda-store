@@ -6,11 +6,11 @@
  * pattern the component cannot carry). tests/unit/admin-button-system.test.ts fails on a raw
  * `<button>` that styles its own height / padding / radius.
  *
- * Scale (heights mirror @ebda/ui Input: 44px on phones, 40px from `sm:` up):
- *   sm  32px  13px  dense rows, chips, pagination, segmented filters (44px hit area on phones)
- *   md  40px  14px  the default; 44px under 640px
- *   lg  44px  16px  a page's main action, sticky footers, full-width rows
- *   icon-sm 32 · icon 40 (44 on phones) · icon-lg 44 — square icon-only buttons
+ * Scale (rule 28 / canon decision 40: every target is at least 44px at every width; 48px on one-handed merchant flows):
+ *   sm  44px  13px  dense rows, chips, pagination, segmented filters
+ *   md  44px  14px  the default
+ *   lg  48px  16px  a page's main action, sticky footers, full-width rows
+ *   icon-sm 44 · icon 44 · icon-lg 48 — square icon-only buttons
  * One radius: rounded-md (calc(var(--radius) - 2px) = 12px), the same token inputs use.
  *
  * Like @ebda/ui's Button, `type` is NOT defaulted: a <Button> inside a <form> without a type submits it,
@@ -37,10 +37,6 @@ export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon-sm' | 'icon' | 'icon-lg';
 const BASE =
   'inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:shrink-0';
 
-/** Phones and touch screens: grow a 32px control's hit area to 44px without changing how it looks. */
-const PHONE_HIT_AREA =
-  "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:[@media(pointer:fine)]:before:hidden";
-
 export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   default: 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90',
   outline:
@@ -53,10 +49,10 @@ export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 };
 
 export const BUTTON_SIZES: Record<ButtonSize, string> = {
-  sm: `h-8 px-3 text-[13px] ${PHONE_HIT_AREA}`,
+  sm: 'h-11 px-3 text-[13px]',
   md: 'h-11 px-4 text-sm',
   lg: 'h-12 px-5 text-base',
-  'icon-sm': `h-8 w-8 text-sm ${PHONE_HIT_AREA}`,
+  'icon-sm': 'h-11 w-11 text-sm',
   icon: 'h-11 w-11 text-sm',
   'icon-lg': 'h-12 w-12 text-sm',
 };

@@ -583,17 +583,15 @@ export function AdminLayout({
             hubs (Dashboard, Analytics, Settings). */}
         {hubTabs.length > 0 && <HubTabs items={hubTabs} />}
 
-        {/* Page Content. `pb-20` on mobile reserves room for the
-            fixed bottom-nav so primary actions / save buttons aren't
-            hidden behind it; the sidebar shell already absorbs that
-            on desktop so the padding is mobile-scoped. */}
+        {/* Page Content. The bottom padding clears the fixed bottom-nav on mobile AND the floating Assistant button
+            (bottom-20 + 44 px on a phone, bottom-6 + 44 px from `lg:`), so the last box of a page is never under either. */}
         {showSettingsRail ? (
-          <div className="flex gap-6 p-4 pb-20 lg:p-6 lg:pb-6">
+          <div className="flex gap-6 p-4 pb-36 lg:p-6 lg:pb-24">
             <SettingsRail storeId={navStoreId} />
             <div className="min-w-0 flex-1">{children}</div>
           </div>
         ) : (
-          <div className="p-4 pb-20 lg:p-6 lg:pb-6">{children}</div>
+          <div className="p-4 pb-36 lg:p-6 lg:pb-24">{children}</div>
         )}
       </main>
 

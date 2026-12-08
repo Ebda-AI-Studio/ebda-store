@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import { apiPut } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { StepFrame } from './StepFrame';
 
@@ -83,6 +84,8 @@ export function PaymentStep({
   const [handle, setHandle] = useState('');
   const [phone, setPhone] = useState('');
   const [accountName, setAccountName] = useState('');
+  // What the merchant typed is protected on Back, a link click and closing the tab; it is gone once Continue saves.
+  useInlineFormGuard(true, { cod, instapay, handle, phone, accountName });
   const instapayIncomplete = instapay && !handle.trim() && !phone.trim();
   const noMethod = !cod && !instapay;
   const [saving, setSaving] = useState(false);
