@@ -154,7 +154,11 @@ export default function StoreOrdersPage() {
       if (!isLatest()) return;
 
       if (apiError) {
-        setError(apiError.message || t('errors.fetchFailed'));
+        setError(
+          apiError.code === 'ORDER_SEARCH_TOO_BROAD'
+            ? t('errors.searchTooBroad')
+            : apiError.message || t('errors.fetchFailed')
+        );
       } else {
         setOrders(data?.orders || []);
         const pageMeta = data?.meta ?? data?.pagination;

@@ -28,6 +28,7 @@ import { featureService } from './feature.service';
 import { WalletService } from './wallet.service';
 import { evaluateReturnWindow } from '../lib/return-window';
 import { opKey } from '../lib/money-idempotency';
+import { orderMailLanguage } from '../lib/order-contact';
 import { storeDb, storeMoney, type MoneyClient } from '../lib/repo-factory';
 
 import {
@@ -312,7 +313,7 @@ function contactOfOrder(order: { shippingAddress?: unknown }): { email: string; 
 
 type UpdatedReturn = Prisma.ReturnGetPayload<{
   include: {
-    customer: { select: { email: true; firstName: true; lastName: true } };
+    customer: { select: { email: true; firstName: true; lastName: true; language: true } };
     order: { select: { orderNumber: true; locale: true } };
     store: { select: { name: true } };
   };
@@ -340,6 +341,7 @@ export class ReturnService {
       email: true,
       firstName: true,
       lastName: true,
+      language: true,
     });
     // the Store row is authoritative in D1/Postgres, not on the DO
     const store = await withStore(storeId, tx =>
@@ -386,13 +388,13 @@ export class ReturnService {
             : null
           : await prisma.user.findFirst({
               where: { id: data.customerId, storeId },
-              select: { email: true, firstName: true, lastName: true },
+              select: { email: true, firstName: true, lastName: true, language: true },
             });
     const order = orderRow ? { ...orderRow, customer } : null;
     const store = await withStore(storeId, tx =>
       tx.store.findFirst({ where: { id: storeId }, select: { name: true } })
     );
-    const orderLocale = (order?.locale ?? undefined) as 'en' | 'ar' | undefined;
+    const orderLocale = orderMailLanguage(order, order?.customer);
     const customerName =
       `${order?.customer?.firstName || ''} ${order?.customer?.lastName || ''}`.trim() || 'Customer';
     void deferAfterTenantCommit('email.returnConfirmation', () =>
@@ -854,14 +856,14 @@ export class ReturnService {
       include: {
         items: true,
         customer: {
-          select: { email: true, firstName: true, lastName: true },
+          select: { email: true, firstName: true, lastName: true, language: true },
         },
         store: {
           select: { name: true, returnWindowDays: true },
         },
       },
     });
-    const orderLocale = (order?.locale ?? undefined) as 'en' | 'ar' | undefined;
+    const orderLocale = orderMailLanguage(order, order?.customer);
 
     if (!order) {
       throw new AppError(400, 'INVALID_ORDER', 'Order not found or not eligible for return');
@@ -1185,7 +1187,7 @@ export class ReturnService {
           data: updateData,
           include: {
             customer: {
-              select: { email: true, firstName: true, lastName: true },
+              select: { email: true, firstName: true, lastName: true, language: true },
             },
             order: {
               select: { orderNumber: true, locale: true },
@@ -1196,7 +1198,7 @@ export class ReturnService {
           },
         });
 
-    const returnOrderLocale = (updatedReturn.order?.locale ?? undefined) as 'en' | 'ar' | undefined;
+    const returnOrderLocale = orderMailLanguage(updatedReturn.order, updatedReturn.customer);
     // A guest return (GUEST-RET-1) has no customer row: its status mail goes to the contact on the order.
     // Gated explicitly on the `guest:<orderId>` marker (GUEST-RETURN-MARKER-1), never on whether a customer happened to resolve.
     const isGuest = isGuestReturnCustomer(updatedReturn.customerId);

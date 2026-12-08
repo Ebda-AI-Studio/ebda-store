@@ -47,11 +47,13 @@ const KNOWN_ERRORS = new Set([
  */
 export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
   const t = useT('returns.newReturn');
+  const tOrderErrors = useT('orders.list.errors');
   const tCommon = useT('common');
   const toast = useToast();
   const [term, setTerm] = useState('');
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState<FoundOrder[] | null>(null);
+  const [searchFailure, setSearchFailure] = useState<'searchTooBroad' | 'fetchFailed' | null>(null);
   const [order, setOrder] = useState<FoundOrder | null>(null);
   const [sel, setSel] = useState<Selection | null>(null);
   const [reason, setReason] = useState('');
@@ -74,6 +76,7 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
     }
     setTerm('');
     setFound(null);
+    setSearchFailure(null);
     setOrder(null);
     setSel(null);
     setReason('');
@@ -87,14 +90,22 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
     if (!n) return;
     setSearching(true);
     setFound(null);
+    setSearchFailure(null);
     try {
       const { params, headers } = moveSearchToHeader(
         new URLSearchParams({ search: n, limit: '8', page: '1' })
       );
-      const { data } = await apiGet<{ orders: FoundOrder[] }>(
+      const { data, error } = await apiGet<{ orders: FoundOrder[] }>(
         `/api/v1/stores/${storeId}/orders?${params}`,
         headers
       );
+      // A search that failed is not "no order": the merchant is told what to do instead.
+      if (error) {
+        setSearchFailure(
+          error.code === 'ORDER_SEARCH_TOO_BROAD' ? 'searchTooBroad' : 'fetchFailed'
+        );
+        return;
+      }
       setFound((data?.orders ?? []).filter(o => o.status === 'delivered'));
     } finally {
       setSearching(false);
@@ -175,6 +186,11 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
                 {t('search')}
               </Button>
             </form>
+            {searchFailure && (
+              <p role="alert" className="text-sm text-destructive-ink">
+                {tOrderErrors(searchFailure)}
+              </p>
+            )}
             {found && found.length === 0 && (
               <p role="status" className="text-sm text-muted-foreground">
                 {t('noDeliveredOrder')}

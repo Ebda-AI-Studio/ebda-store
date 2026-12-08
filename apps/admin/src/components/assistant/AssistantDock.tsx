@@ -69,22 +69,24 @@ export function AssistantDock({ storeId }: { storeId: string }) {
     };
   }, [storeId]);
 
+  const close = useCallback(() => {
+    setOpen(false);
+    document.getElementById('assistant-launcher')?.focus();
+  }, []);
+
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'j') {
         e.preventDefault();
-        setOpen(o => !o);
+        // Closing goes the same way as Esc: the focused field leaves the page with the panel, so focus needs a new home.
+        if (open) close();
+        else setOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [enabled]);
-
-  const close = useCallback(() => {
-    setOpen(false);
-    document.getElementById('assistant-launcher')?.focus();
-  }, []);
+  }, [enabled, open, close]);
 
   if (!enabled) return null;
   return (

@@ -377,7 +377,11 @@ router.get(
         }));
       }
 
-      res.json({ success: true, data: { products: enriched } });
+      // `products` is cut at 20: a screen that shows a number takes `total`.
+      res.json({
+        success: true,
+        data: { products: enriched, total: products[0]?.totalMatches ?? 0 },
+      });
     } catch (error) {
       next(error);
     }

@@ -23,6 +23,7 @@ import {
   type GoldRateNoticeKind,
 } from './email-templates/gold-rate-notices';
 import { passwordResetTemplate } from './email-templates/password-reset';
+import { invoiceEmailSubject } from '../lib/invoice-email-subject';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { resendVerificationTemplate } from './email-templates/resend-verification';
@@ -145,7 +146,7 @@ export interface EmailStoreContext {
 }
 
 /** The en / ar variant by an explicit branch, never a computed member call on a caller-supplied key. */
-function byLang<T>(m: { en: T; ar: T }, lang: 'en' | 'ar'): T {
+export function byLang<T>(m: { en: T; ar: T }, lang: 'en' | 'ar'): T {
   return lang === 'ar' ? m.ar : m.en;
 }
 
@@ -894,8 +895,8 @@ export class EmailService {
       );
     const { resetPath, ...rest } = data;
     const mail = { ...rest, resetUrl: storefrontAuthLink(store, lang, resetPath) };
-    const subject = passwordResetTemplate.subject[lang](mail, store.name);
-    const content = passwordResetTemplate[lang](mail, store.name);
+    const subject = byLang(passwordResetTemplate.subject, lang)(mail, store.name);
+    const content = byLang(passwordResetTemplate, lang)(mail, store.name);
     const preheader = byLang(passwordResetTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
@@ -983,8 +984,8 @@ export class EmailService {
       );
     const { verificationPath, ...rest } = data;
     const mail = { ...rest, verificationUrl: storefrontAuthLink(store, lang, verificationPath) };
-    const subject = emailVerificationTemplate.subject[lang](mail, store.name);
-    const content = emailVerificationTemplate[lang](mail, store.name);
+    const subject = byLang(emailVerificationTemplate.subject, lang)(mail, store.name);
+    const content = byLang(emailVerificationTemplate, lang)(mail, store.name);
     const preheader = byLang(emailVerificationTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
@@ -1184,11 +1185,11 @@ export class EmailService {
   static async sendInvoice(
     storeId: string,
     data: { to: string | string[]; orderNumber: string; html: string },
-    language?: 'en' | 'ar'
+    language: 'en' | 'ar'
   ): Promise<void> {
     await this.sendForStore(storeId, {
       to: data.to,
-      subject: `Invoice ${data.orderNumber}`,
+      subject: invoiceEmailSubject(data.orderNumber, language),
       content: data.html,
       language,
     });

@@ -114,7 +114,6 @@
     "list": {
       "toolbar": {
         "addProduct": "ضيف منتج",
-        "bulkImport": "استورد منتجات من ملف",
         "orderNewArrivals": "رتّب وصل حديثًا",
         "orderBestSellers": "رتّب الأكتر مبيعًا",
         "more": "خيارات تانية للمنتجات"
@@ -279,7 +278,6 @@
       "addCategory": "ضيف قسم",
       "moreMenu": "خيارات تانية للأقسام",
       "deleteTitle": "امسح القسم",
-      "deleteConfirm": "هتمسح القسم «{name}». المنتجات نفسها مش هتتمسح.",
       "delete": "امسح القسم",
       "deleting": "بنمسح..."
     },

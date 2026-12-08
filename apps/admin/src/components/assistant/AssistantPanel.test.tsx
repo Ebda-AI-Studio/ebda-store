@@ -456,6 +456,7 @@ describe('AssistantDock', () => {
     expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     await waitFor(() => expect(screen.queryByTestId('assistant-panel')).toBeNull());
+    expect(document.activeElement).toBe(launcher);
     fireEvent.keyDown(window, { key: 'j', metaKey: true });
     expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
   });

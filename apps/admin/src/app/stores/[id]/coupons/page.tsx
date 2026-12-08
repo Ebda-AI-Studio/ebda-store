@@ -192,6 +192,11 @@ export default function CouponsPage() {
             onDelete={deleteCoupon}
             onToggleActive={toggleActive}
             onCreateFirst={openCreateModal}
+            filtered={searchTerm.trim() !== '' || filterActive !== 'all'}
+            onClearFilters={() => {
+              setSearchTerm('');
+              setFilterActive('all');
+            }}
           />
 
           {showModal && (
