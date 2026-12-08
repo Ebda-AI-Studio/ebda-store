@@ -30,8 +30,8 @@ test.beforeEach(async ({ page, baseURL }, info) => {
   await page.route(`${API}/**`, route =>
     cut ? route.abort('internetdisconnected') : route.continue()
   );
-  // The identity service is never asked for real.
-  await page.route('https://accounts.ebda.app/**', route => route.abort('internetdisconnected'));
+  // The identity service gives no answer here, before and after the cut.
+  await page.route(`${API}/accounts/**`, route => route.abort('internetdisconnected'));
 });
 test.afterEach(() => expect(cspErrors).toEqual([]));
 

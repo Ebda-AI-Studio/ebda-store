@@ -14,6 +14,7 @@
  */
 import http from 'node:http';
 import { createRequire } from 'node:module';
+import { people } from './mock-people.mjs';
 
 const require = createRequire(import.meta.url);
 const shared = require('../../packages/shared/dist/index.js');
@@ -300,6 +301,7 @@ http
         body = undefined;
       }
       const url = new URL(req.url, 'http://x');
+      if (people(req, res, url.pathname, body, user)) return;
       const out = route(
         req.method,
         url.pathname + (url.pathname.startsWith('/api/v1/uploads/list') ? url.search : ''),

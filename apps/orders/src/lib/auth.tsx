@@ -2,7 +2,16 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { useSessionCheck, type ConnectionLineState } from '@ebda/ui/session-watch';
+import {
+  forgetRefusals,
+  pageMayAct,
+  recordAccount,
+  SessionBusyError,
+  takeSessionTurn,
+  tokenSubject,
+  useSessionCheck,
+  type ConnectionLineState,
+} from '@ebda/ui/session-watch';
 import {
   getApiUrl,
   refreshSession,
@@ -16,9 +25,16 @@ import {
   readStoredRefreshToken,
   markSessionEvidence,
   clearStoredSession,
+  forgetPerson,
 } from './api';
 import { signInMessageKey } from './sign-in-error';
-import { AccountsError, accountsLogin, accountsLoginMfa, establishApiSession } from './accounts';
+import {
+  AccountsError,
+  accountsLogin,
+  accountsLoginMfa,
+  establishApiSession,
+  type LoginResult,
+} from './accounts';
 
 /**
  * Returns true on iOS/iPadOS Safari/WebKit — the only browsers where
@@ -84,19 +100,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // an older ladder stops at its next sleep (#2165). Logins and logouts
   // invalidate every in-flight check through the session generation in api.ts
   // (#2161, #2160).
-  const checkOnce = useCallback(async ({ isCurrent }: { isCurrent: () => boolean }) => {
-    try {
-      return await checkSession(API_URL, { isCurrent, once: true });
-    } finally {
-      if (isCurrent()) setIsLoading(false);
-    }
-  }, []);
-  const { user, setUser, isWaiting, runCheck, leaveEarlierSession, line } =
+  const checkOnce = useCallback(
+    async (options: { isCurrent: () => boolean; mayRenew: boolean }) => {
+      try {
+        return await checkSession(API_URL, { ...options, once: true });
+      } finally {
+        if (options.isCurrent()) setIsLoading(false);
+      }
+    },
+    []
+  );
+  const { user, setUser, isWaiting, runCheck, leaveEarlierSession, endedRef, line } =
     useSessionCheck<AuthUser>({
       checkOnce,
       isPublic: pathname === '/login',
       hasEvidence: hasSessionEvidence,
       onDoubt: setSessionDoubtListener,
+      onOtherAccount: bumpSessionGeneration,
+      forgetPerson,
     });
   const isLoading = firstCheckRuns || isWaiting;
 
@@ -162,9 +183,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isLoading && !user && pathname !== '/login') {
-      router.push('/login');
+      // Somebody who was at work is told why the sign-in form is there.
+      router.push(endedRef.current ? '/login?ended=again' : '/login');
     }
-  }, [isLoading, user, pathname, router]);
+  }, [isLoading, user, pathname, router, endedRef]);
 
   function storeSession(data: { user: AuthUser; csrfToken?: string }) {
     // A fresh session: any check still in flight is about the old one and
@@ -190,12 +212,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     bumpSessionGeneration();
     leaveEarlierSession();
     setIsLoading(false);
+    setUser(null);
   }
 
-  /** Exchange an identity-service access token for the Store session and finish signing in. */
-  async function finishSignIn(accessToken: string): Promise<void> {
-    signInAccepted();
-    const user = await establishApiSession<AuthUser>(accessToken);
+  /**
+   * Every way of signing in ends here. `identify` is the request that makes the identity session; it and the exchange for the
+   * Store session are one turn, so nothing of the person before can be written between them or after them.
+   */
+  async function signIn(
+    identify: (signal: AbortSignal) => Promise<LoginResult>,
+    fallback: string
+  ): Promise<void | MfaChallenge> {
+    const { result, user } = await takeSessionTurn('sign-in', async signal => {
+      const result = await identify(signal).catch(e => {
+        throw signInError(e, fallback);
+      });
+      if (result.mfaRequired) return { result, user: null };
+      signInAccepted();
+      clearPendingLogout();
+      recordAccount(tokenSubject(result.access_token), true);
+      const user = await establishApiSession<AuthUser>(result.access_token, signal);
+      forgetRefusals();
+      return { result, user };
+    }).catch(e => {
+      throw e instanceof SessionBusyError ? new Error('signInBusy') : e;
+    });
+    // MFA challenge: surface it to the login page so it can show the code-entry step.
+    // (Staff enroll 2FA in the full admin; here we only complete the challenge.)
+    if (result.mfaRequired || !user) {
+      signInAccepted();
+      return { mfaRequired: true, challengeToken: result.mfaRequired ? result.challenge : '' };
+    }
     if (!ADMIN_ROLES.includes(user.role)) {
       throw new Error('ADMIN_ONLY');
     }
@@ -209,33 +256,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return new Error('serverError');
   }
 
-  async function login(email: string, password: string): Promise<void | MfaChallenge> {
-    let result;
-    try {
-      result = await accountsLogin(email, password);
-    } catch (e) {
-      throw signInError(e, 'Login failed');
-    }
-    // MFA challenge: surface it to the login page so it can show the code-entry step.
-    // (Staff enroll 2FA in the full admin; here we only complete the challenge.)
-    if (result.mfaRequired) {
-      signInAccepted();
-      return { mfaRequired: true, challengeToken: result.challenge };
-    }
-    await finishSignIn(result.access_token);
-  }
+  const login = (email: string, password: string) =>
+    signIn(signal => accountsLogin(email, password, signal), 'Login failed');
 
   async function completeMfaLogin(challengeToken: string, code: string): Promise<void> {
-    let grant;
-    try {
-      grant = await accountsLoginMfa(challengeToken, code);
-    } catch (e) {
-      throw signInError(e, 'Verification failed');
-    }
-    await finishSignIn(grant.access_token);
+    await signIn(signal => accountsLoginMfa(challengeToken, code, signal), 'Verification failed');
   }
 
   async function logout() {
+    // Another account signed in meanwhile: this page closes, the other session is not ours to end.
+    if (!pageMayAct()) return;
     // No check that is still running, and no retry, may bring the session back.
     leaveEarlierSession();
     setIsLoading(false);

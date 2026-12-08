@@ -163,6 +163,32 @@ describe.each(['admin', 'orders'] as const)('%s: no clear answer about the sessi
     expect(screen.queryByTestId('connection-page')).toBeNull();
   });
 
+  it.each([403, 404, 418])(
+    'a %i that is not from our API says nothing about the session',
+    async status => {
+      net.me = { status };
+      await open();
+      await pass(20_000);
+      net.me = refusal(401, 'TOKEN_INVALID');
+      net.token = { status };
+      await pass(40_000);
+      expect(calls).toContain('token');
+      expect(toLogin()).toEqual([]);
+      expect(localStorage.getItem('hadSession')).toBe('1');
+    }
+  );
+
+  it('after two minutes the waiting page also offers to sign in again', async () => {
+    everything('offline');
+    await open();
+    await pass(115_000);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    await pass(10_000);
+    expect(toLogin()).toEqual([]);
+    fireEvent.click(screen.getAllByRole('button')[1]!);
+    expect(toLogin()).toEqual(['/login']);
+  });
+
   it('a server that never answers is unknown too, and the button asks again', async () => {
     net.me = 'silent';
     await open();

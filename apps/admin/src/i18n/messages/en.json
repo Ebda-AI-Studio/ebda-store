@@ -4,7 +4,8 @@
       "line": "No connection, we are trying again.",
       "opensByItself": "This page opens by itself when the connection is back.",
       "tryNow": "Try now",
-      "trying": "Trying…"
+      "trying": "Trying…",
+      "signInAgain": "Sign in again"
     },
     "dndA11y": {
       "instructions": "To pick up an item, press the space bar. While dragging, use the arrow keys to move it. Press space again to drop it, or Escape to cancel.",
@@ -6551,6 +6552,8 @@
     "login": {
       "stepUpRequired": "To confirm this change, sign in again. We will bring you back to the page afterwards.",
       "sessionEnded": "Your session ended because the password was changed or you signed out on another device. Please sign in again.",
+      "signInAgain": "Please sign in again to continue.",
+      "signInBusy": "Another open page of your store is still busy signing in. Wait a few seconds and try again.",
       "title": "Sign in",
       "subtitle": "Sign in and get back to your store.",
       "email": "Email",

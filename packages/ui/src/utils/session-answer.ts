@@ -2,6 +2,7 @@
  * Reading one answer about the session, the same way in the admin and the orders app: signed in, really signed out, or
  * unknown. Unknown (no answer, a time-out, 429, 5xx, a page that is not ours) is never read as either of the other two.
  */
+import { accountMark } from './session-account';
 
 /** How long a session check waits for one answer. */
 const SESSION_ANSWER_LIMIT_MS = 15_000;
@@ -29,6 +30,7 @@ export async function readMe(apiUrl: string): Promise<MeAnswer> {
   const accessToken = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  const mark = accountMark();
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(), SESSION_ANSWER_LIMIT_MS);
   try {
@@ -41,6 +43,8 @@ export async function readMe(apiUrl: string): Promise<MeAnswer> {
       data?: { user?: unknown };
       error?: { code?: unknown };
     } | null;
+    // Somebody signed in while this answer was on its way (another tab): it may be about the person before. Ask again.
+    if (accountMark() !== mark) return { status: 0, user: null, code: null };
     const code = body?.error?.code;
     return {
       status: res.status,
@@ -66,7 +70,8 @@ export function isAccountRefused(me: MeAnswer): boolean {
  * What a renewal proved: a token = refreshed, null = a clear refusal, a throw or no answer within the limit = neither.
  *
  * The limit stops the WAITING, never the renewal itself: its answer may carry the next session cookie. It stays the one renewal
- * in flight, and the next attempt joins it instead of starting a second.
+ * in flight, and the next attempt joins it instead of starting a second. Only somebody who needs its turn stops it
+ * (`takeSessionTurn`).
  */
 export function renewalOutcome(
   renewal: Promise<string | null>
@@ -82,6 +87,18 @@ export function renewalOutcome(
   });
 }
 
+/** Fresh tokens refused without a reason, in a row: after this many the person is offered to sign in again. */
+const FRESH_REFUSALS = 5;
+let refusals = 0;
+
+/** The session is confirmed and still not accepted, again and again: offer a way out. It is never ended for this. */
+export const freshTokensRefused = (): boolean => refusals >= FRESH_REFUSALS;
+
+/** A sign-in or a renewal went through: earlier refusals say nothing about this session. */
+export const forgetRefusals = (): void => {
+  refusals = 0;
+};
+
 /**
  * The identity service confirmed the session a moment ago, so an unexplained refusal of its fresh token is no sign-out: it is
  * passed on as a plain error (= unknown). A named refusal (revoked, suspended, sign in again) is passed on as it is.
@@ -89,8 +106,10 @@ export function renewalOutcome(
 export async function exchanged(exchange: Promise<unknown>): Promise<void> {
   try {
     await exchange;
+    forgetRefusals();
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code === 'TOKEN_INVALID') {
+      refusals += 1;
       throw new Error('The fresh token was not accepted yet');
     }
     throw error;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import type { ConnectionLineState } from '@ebda/ui/session-watch';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -14,6 +15,7 @@ const PRESSED_MS = 1_000;
  */
 export function ConnectionLine({ state, as }: { state: ConnectionLineState; as: 'page' | 'bar' }) {
   const t = useT('common.connection');
+  const router = useRouter();
   const [pressed, setPressed] = useState(false);
   useEffect(() => {
     if (!pressed) return;
@@ -47,7 +49,14 @@ export function ConnectionLine({ state, as }: { state: ConnectionLineState; as: 
           <p className="text-balance text-lg font-semibold text-foreground">{t('line')}</p>
           <p className="mt-2 text-sm text-muted-foreground">{t('opensByItself')}</p>
         </div>
-        {button}
+        <div className="flex flex-wrap justify-center gap-3">
+          {button}
+          {state.offerSignIn && (
+            <Button type="button" variant="ghost" onClick={() => router.push('/login')}>
+              {t('signInAgain')}
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
