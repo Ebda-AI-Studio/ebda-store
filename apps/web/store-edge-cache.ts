@@ -1,4 +1,4 @@
-import { resolveDefaultLanguage, storeSuffixes } from '@ebda/shared';
+import { parseStoreHost, resolveDefaultLanguage, storeHost, storeSuffixes } from '@ebda/shared';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { buildScopedKey } from './edge-build-id';
@@ -120,6 +120,8 @@ interface Meta {
   at: number;
   host: string;
   id: string;
+  /** Stored pages: when the store lookup the page may be built from was read; the page's 6 h count from here. */
+  lookupAt?: number;
 }
 
 /** Parse the allowlist: the single word `all`, or exact lower-case hosts only (no wildcards). */
@@ -217,7 +219,9 @@ export function epochKeysForTag(tag: string): string[] {
     ['products', 'categories', 'bundles', 'layout', 'pwa', 'blog'].includes(kind) &&
     /^[\w-]{8,64}$/.test(value)
   )
-    return [`id/${value}`];
+    // Ruling RESOLVE-SWR-2: `store/<id>` = the store record itself changed (the remembered store lookup checks this one);
+    // a catalogue or blog write changes pages, never the lookup.
+    return ['layout', 'pwa'].includes(kind) ? [`id/${value}`, `store/${value}`] : [`id/${value}`];
   const label = value.toLowerCase().replace(/^www\./, '');
   // A free store host exists under every accepted suffix (Ruling DOMAINS-1): bump the epoch of each, so a purge reaches
   // a copy cached under either the canonical or the transition host.
@@ -289,37 +293,145 @@ async function readEpoch(r2: R2Like, key: string, now: number): Promise<number> 
 
 /** True when no purge newer than `meta.at` exists for this entry. Any read error or junk value = false. */
 export async function isEntryCurrent(r2: R2Like, meta: Meta, now = Date.now()): Promise<boolean> {
-  return (await entryEpochState(r2, meta, now)) === 'current';
+  const [state, boundary] = await Promise.all([
+    purgeState(r2, ['all', `host/${meta.host}`, `id/${meta.id}`], meta.at, now),
+    readEpoch(r2, boundaryKey(meta.id), now).catch(() => NaN),
+  ]);
+  if (state !== 'current' || !Number.isFinite(boundary)) return false;
+  // Bundle boundary cap: a boundary crossed since this copy's render began ends its life.
+  return !(boundary > 0 && meta.at < boundary && boundary <= now);
 }
 
 /**
- * Like {@link isEntryCurrent} but tells a purge (`purged`) apart from an unreadable epoch store (`unknown`), so the
- * store resolver can keep serving a seconds-old memory copy through an R2 outage (Ruling RESOLVE-BULLETPROOF-1).
+ * Was anything under `keys` purged since `at`? Tells a purge (`purged`) apart from an unreadable epoch store (`unknown`), so
+ * the store resolver can keep serving a seconds-old memory copy through an R2 outage (Ruling RESOLVE-BULLETPROOF-1).
  */
-export async function entryEpochState(
+async function purgeState(
   r2: R2Like,
-  meta: Meta,
-  now = Date.now()
+  keys: string[],
+  at: number,
+  now: number
 ): Promise<'current' | 'purged' | 'unknown'> {
   let stamps: number[];
   try {
-    const keys = ['all', `host/${meta.host}`, `id/${meta.id}`];
     stamps = await Promise.all(keys.map(k => readEpoch(r2, k, now)));
   } catch {
     return 'unknown';
   }
   if (!stamps.every(Number.isFinite)) return 'unknown';
   // 1 s of margin for clock skew between the Worker that rendered and the one that purged.
-  if (!stamps.every(s => s < meta.at - 1000)) return 'purged';
-  // Bundle boundary cap: a boundary crossed since this copy's render began ends its life.
-  let boundary: number;
+  return stamps.every(s => s < at - 1000) ? 'current' : 'purged';
+}
+
+/**
+ * A lookup read this soon after a purge may still carry the old answer, so it is never used past its normal 60 s. The API
+ * has two copies in a row that can lag in another data centre: the store directory (60 s), from which the lookup answer
+ * (120 s) may be filled at the last moment. Together about 180 s; 300 s leaves room for slow KV and clock skew.
+ */
+const PURGE_SETTLE_MS = 300_000;
+
+/**
+ * State of a remembered store LOOKUP (Ruling RESOLVE-SWR-2): purged by `all`, the host and `store/<id>`. It holds no
+ * product, price or stock, so catalogue purges and bundle boundaries do not apply; stored PAGES use {@link isEntryCurrent}.
+ */
+export async function lookupEpochState(
+  r2: R2Like,
+  meta: Meta,
+  now = Date.now()
+): Promise<'current' | 'purged' | 'unknown'> {
+  return purgeState(r2, ['all', `host/${meta.host}`, `store/${meta.id}`], meta.at, now);
+}
+
+/**
+ * May a lookup past its normal 60 s still be used at once, while it is refreshed? For {@link STORE_EDGE_STALE_S}, ONE window
+ * shared with the page stored from it: that page ends 6 h after the LOOKUP was read, so a lost purge never costs 6 h + 6 h.
+ * Any doubt = no.
+ */
+export async function mayServeStaleLookup(r2: R2Like, meta: Meta, now: number): Promise<boolean> {
+  const age = now - meta.at;
+  if (age < 0 || age >= STORE_EDGE_STALE_S * 1000) return false;
+  return (
+    (await lookupEpochState(r2, { ...meta, at: meta.at - PURGE_SETTLE_MS }, now)) === 'current'
+  );
+}
+
+/** The R2 object of a remembered store lookup (written by src/lib/store-resolve-cache.ts). */
+export const lookupObject = (key: string) => `resolve-lkg/${key}`;
+
+/** The key the page's own lookup uses (middleware.ts): the canonical free address, or the custom domain. */
+function lookupKeyOf(host: string | null): string | null {
+  const parsed = parseStoreHost(host);
+  if (parsed.kind === 'subdomain') return storeHost(parsed.slug);
+  return parsed.kind === 'custom' ? parsed.hostname.replace(/^www\./, '') : null;
+}
+
+/**
+ * The read time of the lookup a render that starts NOW may be built from. Read BEFORE the render: the render uses this copy
+ * or a newer one (store-resolve-cache.ts never stretches a copy that is not the stored one), while a read during the render
+ * could already see its refresh. No copy, or one the render may not use (too old, purged) = it asks the API: `now`.
+ * Unreadable = the oldest lookup a render may use, so that page is not served again. A stamp from a clock that runs ahead never counts as later than `now`.
+ * Only the copy is waited for; the purge check (`at`) runs beside the render.
+ */
+async function lookupReadAt(
+  r2: R2Like,
+  host: string,
+  now: number
+): Promise<{ at: Promise<number> }> {
+  const is = (at: number) => ({ at: Promise.resolve(at) });
+  const key = lookupKeyOf(host);
+  if (!key) return is(now);
   try {
-    boundary = await readEpoch(r2, boundaryKey(meta.id), now);
+    const stored = await r2.get(lookupObject(key));
+    if (!stored) return is(now);
+    const copy = JSON.parse(await stored.text()) as {
+      at?: unknown;
+      value?: { data?: { store?: { id?: unknown } } } | null;
+    };
+    const { at, value } = copy;
+    if (typeof at !== 'number' || !value || now - at >= STORE_EDGE_STALE_S * 1000) return is(now);
+    if (now - at < STORE_EDGE_FRESH_S * 1000) return is(Math.min(at, now));
+    const id = String(value.data?.store?.id ?? '-');
+    const state = lookupEpochState(r2, { at: at - PURGE_SETTLE_MS, host: key, id }, now);
+    return { at: state.then(s => (s === 'purged' ? now : at)) };
   } catch {
-    return 'unknown';
+    return is(now - STORE_EDGE_STALE_S * 1000);
   }
-  if (!Number.isFinite(boundary)) return 'unknown';
-  return boundary > 0 && meta.at < boundary && boundary <= now ? 'purged' : 'current';
+}
+
+/**
+ * A `fetch` for the two edge checks of a shop ({@link storeVerdict}, `isDemoStoreHost`): answers the store lookup from the
+ * remembered copy when that may still be used, else asks the API. Without it the language redirect of `/` and the first
+ * stored page after a quiet hour wait for the API although the page itself does not.
+ */
+export function rememberedResolve(
+  r2: R2Like | undefined,
+  ask: typeof fetch = fetch,
+  now: () => number = Date.now
+): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const key = lookupKeyOf(new Headers(init?.headers).get('x-store-domain'));
+    if (r2 && key && String(input).endsWith('/public/store/resolve')) {
+      try {
+        const stored = await r2.get(lookupObject(key));
+        const copy = stored
+          ? (JSON.parse(await stored.text()) as {
+              at?: unknown;
+              value?: { data?: { store?: { id?: unknown } } } | null;
+            })
+          : null;
+        const id = copy?.value?.data?.store?.id;
+        if (
+          typeof copy?.at === 'number' &&
+          typeof id === 'string' &&
+          (await mayServeStaleLookup(r2, { at: copy.at, host: key, id }, now()))
+        )
+          return Response.json(copy.value);
+      } catch {
+        // unreadable copy: ask the API
+      }
+    }
+    return ask(input, init);
+  }) as typeof fetch;
 }
 
 /** Test seam. */
@@ -372,6 +484,7 @@ async function fill(
   try {
     const host = new URL(key).hostname;
     const startedAt = deps.now();
+    const lookup = deps.r2 ? await lookupReadAt(deps.r2, host, startedAt) : { at: startedAt };
     // The resolver verdict runs in parallel with the render and gates the store.
     const verdict = deps.verdict(host).catch((): StoreVerdict => ({ ok: false }));
     const res = await origin(renderRequest(request));
@@ -380,9 +493,13 @@ async function fill(
       settle(null);
       return res;
     }
+    const lookupAt = await lookup.at;
     const stored = new Response(res.clone().body, res);
     stored.headers.delete('set-cookie');
-    stored.headers.set(META, JSON.stringify({ at: startedAt, host, id: v.id } satisfies Meta));
+    stored.headers.set(
+      META,
+      JSON.stringify({ at: startedAt, host, id: v.id, lookupAt } satisfies Meta)
+    );
     stored.headers.set('Cache-Control', `public, max-age=${STORE_EDGE_STALE_S}`);
     stored.headers.delete('vary');
     const template = stored.clone();
@@ -415,7 +532,9 @@ export async function serveStoreEdge(
       const meta = JSON.parse(raw) as Meta;
       const now = deps.now();
       const age = (now - meta.at) / 1000;
-      if (age >= 0 && age < STORE_EDGE_STALE_S && (await isEntryCurrent(deps.r2, meta, now))) {
+      // Ruling RESOLVE-SWR-2: the 6 h count from the store lookup, which may be older than the render
+      const readAge = (now - (meta.lookupAt ?? meta.at)) / 1000;
+      if (age >= 0 && readAge < STORE_EDGE_STALE_S && (await isEntryCurrent(deps.r2, meta, now))) {
         if (age >= STORE_EDGE_FRESH_S) {
           ctx.waitUntil(fill(key, request, ctx, origin, deps, urlLocale).catch(() => {}));
           return clientCopy(hit, 'STALE', request, urlLocale);
