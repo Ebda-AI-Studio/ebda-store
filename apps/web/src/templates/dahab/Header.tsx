@@ -73,7 +73,10 @@ export default function DahabHeader({
   const wordmark = (
     <Link
       href={homeHref}
-      className="flex min-h-11 min-w-11 items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cx(
+        'flex min-h-11 min-w-11 items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        logo && 'min-w-0 max-w-full'
+      )}
       aria-label={name}
     >
       {logo ? (
@@ -104,7 +107,11 @@ export default function DahabHeader({
       <div
         className={cx(
           DAHAB_CONTAINER,
-          'grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-4 lg:h-[76px]'
+          'grid h-16 items-center gap-4 lg:h-[76px]',
+          // a logo takes only the room the menu and icons leave; they never shrink below their content
+          logo
+            ? 'grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)]'
+            : 'grid-cols-[1fr_auto_1fr]'
         )}
       >
         {/* inline start */}

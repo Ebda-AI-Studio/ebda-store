@@ -12,7 +12,12 @@ import { HomeBlogCarousel } from '../../templates/shared/HomeBlogCarousel';
 import { SectionDivider, resolveSlotDividerSettings } from '../../templates/shared/SectionDivider';
 import { toTemplateProduct, toTemplateCategory } from '../../templates/adapters';
 import { getHomepageTemplate } from '../../lib/serverTemplate';
-import type { TemplateId, PageDefinition, SectionNode } from '@ebda/shared';
+import {
+  heroAspectCss,
+  type TemplateId,
+  type PageDefinition,
+  type SectionNode,
+} from '@ebda/shared';
 import {
   sanitizeUrl,
   definitionToLayout,
@@ -595,6 +600,8 @@ export function PageRenderer({
   // Opt-in hero design key (Ruling B1-41): only a hero set to `frame: 'line'` (Vitrine's mix, or a
   // merchant's pick) draws the hairline and fills its frame; every other framed hero is unchanged.
   const heroFrameLine = layout.hero.frame === 'line';
+  // Page settings > Image shapes > Hero banner: drawn from sm up in every template that draws the shared banner.
+  const heroDesktopAspect = heroAspectCss(layout.sizing?.heroAspect, templateId);
   const bannerPresentation =
     layout.hero.presentation === 'collage' ? 'full-bleed' : layout.hero.presentation;
   const sliderEligible =
@@ -739,6 +746,7 @@ export function PageRenderer({
                 textAnchor={layout.hero.textAnchor}
                 headingZone={heroHeadingZone}
                 urlPrefix={storeUrl('')}
+                desktopAspect={heroDesktopAspect}
               />
             )}
             {layout.hero.enabled &&
@@ -754,6 +762,7 @@ export function PageRenderer({
                   textAnchor={layout.hero.textAnchor}
                   headingZone={heroHeadingZone}
                   urlPrefix={storeUrl('')}
+                  desktopAspect={heroDesktopAspect}
                 />
               )}
             {layout.hero.enabled &&

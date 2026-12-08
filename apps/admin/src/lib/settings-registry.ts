@@ -862,6 +862,13 @@ export const SETTINGS: SettingEntry[] = [
         'مكان الشعار اللوجو منتصف بداية الهيدر',
       ],
       [
+        'builder.header-logo-size',
+        'builder.theme.headerLogoSize',
+        'select=theme',
+        'logo size bigger smaller large small header wordmark',
+        'حجم الشعار اللوجو تكبير تصغير الهيدر',
+      ],
+      [
         'builder.card-brand-badge',
         'builder.theme.cardBrandBadge',
         'select=theme',

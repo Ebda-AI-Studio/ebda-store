@@ -316,3 +316,23 @@ export function getTemplateBaseline(templateId: TemplateId): StoreLayoutSettings
   const key = mapRetiredTemplate(templateId) as TemplateId;
   return TEMPLATE_LAYOUT_BASELINES[key] ?? DEFAULT_LAYOUT_SETTINGS;
 }
+
+const HERO_ASPECT_CSS: Record<string, string> = {
+  '2.45:1': '2.45/1',
+  '16:9': '16/9',
+  '4:3': '4/3',
+};
+
+/**
+ * The CSS aspect-ratio the shop draws the hero banner in from `sm` up, from Page settings > Image
+ * shapes > Hero banner (`layout.sizing.heroAspect`). A store whose value is its template's own
+ * baseline made no choice and keeps the banner it has today (`undefined`); only a different pick
+ * changes the shop.
+ */
+export function heroAspectCss(
+  chosen: string | null | undefined,
+  templateId: TemplateId
+): string | undefined {
+  if (!chosen || chosen === getTemplateBaseline(templateId).sizing.heroAspect) return undefined;
+  return HERO_ASPECT_CSS[chosen];
+}

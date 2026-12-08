@@ -11998,7 +11998,8 @@
       "resetAllYes": "Reset",
       "cancel": "Cancel",
       "searchEmpty": "Nothing matches that search.",
-      "draftNote": "Changes stay a draft until you publish."
+      "draftNote": "Changes stay a draft until you publish.",
+      "headerLogoSize": "Logo size"
     },
     "revisions": {
       "error": "History could not be loaded.",

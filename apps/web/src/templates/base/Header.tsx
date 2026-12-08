@@ -140,10 +140,20 @@ export default function MinimalHeader({
           }
           className={`${
             isCentre
-              ? 'relative grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center py-3'
+              ? `relative grid ${
+                  // a logo takes only the room the menu and icons leave (they never shrink below their content)
+                  displayLogo
+                    ? 'grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)]'
+                    : 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+                } items-center py-3`
               : isProminent
                 ? 'relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-3 py-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-4'
-                : 'relative flex items-center justify-between py-3'
+                : `relative flex items-center justify-between py-3${
+                    // lg+: the logo takes only the room beside the centred menu (a wide wordmark must not cover it)
+                    displayLogo
+                      ? ' lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:gap-x-6'
+                      : ''
+                  }`
           }${lockup && !displayLogo ? ' min-h-[var(--lh-sm)] md:min-h-[var(--lh-md)]' : ''}${
             // the search row sits under the logo on phones: the Latin line needs its height in the FIRST row (audit row 12)
             isProminent && lockup && !displayLogo && isRtl && branding.nameAr
@@ -168,6 +178,13 @@ export default function MinimalHeader({
                       // from md up) centres in the free space instead of sitting under it (WCAG 2.5.8 overlap)
                       'max-w-[calc(100%-13rem)] md:max-w-none md:max-lg:mx-auto'
                     : 'max-w-[calc(100%-13rem)] md:max-w-none'
+            }${
+              // a logo may never be wider than the room beside the icons (md) or the menu (lg+)
+              displayLogo && !isCentre && !isProminent
+                ? ' md:min-w-0 md:max-w-[calc(100%-13rem)] lg:col-start-1 lg:justify-self-start lg:max-w-full'
+                : displayLogo && isCentre
+                  ? ' min-w-0'
+                  : ''
             }`}
           >
             {displayLogo ? (
@@ -285,7 +302,9 @@ export default function MinimalHeader({
                 ? 'hidden lg:flex items-center gap-8 col-start-1 justify-self-start'
                 : isProminent
                   ? 'hidden lg:flex items-center gap-8 lg:col-span-3 lg:row-start-2 lg:justify-self-center'
-                  : 'hidden lg:flex items-center gap-10 absolute left-1/2 -translate-x-1/2'
+                  : displayLogo
+                    ? 'hidden lg:flex items-center gap-10 lg:col-start-2 lg:justify-self-center'
+                    : 'hidden lg:flex items-center gap-10 absolute left-1/2 -translate-x-1/2'
             }
           >
             {navigation.map(item => (
@@ -302,7 +321,7 @@ export default function MinimalHeader({
                 ? 'flex items-center gap-2 col-start-3 justify-self-end'
                 : isProminent
                   ? `flex items-center gap-2 col-start-2 row-start-1 justify-self-end md:col-start-3 ${longName ? 'min-h-[4.5rem] md:min-h-0' : ''}`
-                  : `flex items-center gap-2${logoPlacement ? ' ms-auto' : ''}`
+                  : `flex items-center gap-2${logoPlacement ? ' ms-auto' : ''}${displayLogo ? ' lg:col-start-3 lg:justify-self-end' : ''}`
             }
           >
             {/* Desktop-only search toggle — mobile has a persistent search

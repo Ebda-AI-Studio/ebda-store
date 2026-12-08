@@ -1581,6 +1581,19 @@
     "pageAr": "المحرر"
   },
   {
+    "id": "builder.header-logo-size",
+    "kind": "setting",
+    "route": "/builder",
+    "access": "staff",
+    "en": "Logo size",
+    "ar": "حجم الشعار",
+    "synEn": "logo size bigger smaller large small header wordmark",
+    "synAr": "حجم الشعار اللوجو تكبير تصغير الهيدر",
+    "query": "select=theme",
+    "pageEn": "Editor",
+    "pageAr": "المحرر"
+  },
+  {
     "id": "builder.card-brand-badge",
     "kind": "setting",
     "route": "/builder",
