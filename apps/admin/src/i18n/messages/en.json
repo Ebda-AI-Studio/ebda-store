@@ -6450,7 +6450,7 @@
     "actionLabels": {
       "platform_viewed": "Opened the audit log",
       "audit_platform_viewed": "Opened the audit log",
-      "store_access": "Platform admin changed something in a store",
+      "store_access": "Changed something in a store",
       "store_access_denied": "Was blocked from a store",
       "create": "Created",
       "update": "Updated",
@@ -8179,6 +8179,7 @@
       "scanNoChange": "The scan is still running or found nothing new. Refresh in a moment.",
       "scanFailed": "Could not start the scan. Try again.",
       "empty": "No reorder suggestions right now. Your stock is checked every day at 6 in the morning, Cairo time.",
+      "emptyNoScan": "No reorder suggestions. The stock check that makes them is not on for your store.",
       "comingSoon": "AI-powered reorder suggestions are coming in Batch 3.",
       "explainer": "We'll compute weekly velocity × supplier lead time + safety stock + open backorders to surface 'reorder N units of X' cards. One click to draft a PO pre-filled with quantities and the best supplier.",
       "notify": "Notify me when ready",

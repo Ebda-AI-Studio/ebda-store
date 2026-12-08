@@ -105,3 +105,11 @@ describe.each(PAGES)('check now on the %s page', (_name, Page, label, kind) => {
     expect(screen.queryByText(label)).toBeNull();
   });
 });
+
+it('the empty reorder page promises the daily check only to a shop that has it', async () => {
+  h.role = 'store_admin';
+  h.has = false;
+  render(<ReorderPage />);
+  expect(await screen.findByText('emptyNoScan')).toBeTruthy();
+  expect(screen.queryByText('empty')).toBeNull();
+});

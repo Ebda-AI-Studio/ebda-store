@@ -323,7 +323,9 @@ export default function ReorderPage() {
         {/* Empty state */}
         {!loading && !error && items.length === 0 && (
           <div className="rounded-md border border-border bg-muted/10 p-6 text-center">
-            <p className="text-sm text-muted-foreground">{t('empty')}</p>
+            <p className="text-sm text-muted-foreground">
+              {t(scanAvailable ? 'empty' : 'emptyNoScan')}
+            </p>
             <a
               href={`/stores/${storeId}/stock/reorder/rules`}
               className={`${buttonVariants({ variant: 'outline', size: 'sm' })} mt-4`}
