@@ -381,6 +381,14 @@ code {
   border-radius: 6px;
   direction: ltr;
   unicode-bidi: isolate;
+  overflow-wrap: break-word; /* a long name breaks instead of widening a phone page; table columns keep their width and scroll */
+}
+/* an item that is only a link is a row to tap (class set in build/mdx.mjs); the same for the map of a 404 page */
+.nf .nf-map a,
+.link-row > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 pre {
   background: var(--panel);
@@ -486,6 +494,37 @@ th {
   color: var(--muted);
   font-size: 0.9375rem;
 }
+/* a folded topic on the help home */
+.fold {
+  border-block-start: 1px solid var(--line);
+}
+.fold:last-child {
+  border-block-end: 1px solid var(--line);
+}
+.fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  cursor: pointer;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary::after {
+  content: '';
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline: auto 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.fold[open] > summary::after {
+  transform: rotate(225deg);
+}
 .group > h2 {
   margin: 0 0 24px;
   font-size: clamp(1.75rem, 3.4vw, 2.5rem);
@@ -523,6 +562,10 @@ th {
   font-size: 1rem;
   direction: ltr;
   justify-content: flex-start;
+}
+.op h3 > span:not(.method) {
+  min-width: 0;
+  overflow-wrap: anywhere; /* a full address has no space to break at */
 }
 .method {
   font-size: 0.75rem;

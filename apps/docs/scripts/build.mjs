@@ -342,7 +342,7 @@ for (const p of arPages) {
 {
   const { html, toc } = renderOpenApi(spec, EN.openapi, `${spec.servers?.[1]?.url ?? ''}`);
   const intro = `<p>${esc(REF.description)} The raw document is available as <a href="/openapi.json"><code>/openapi.json</code></a> (OpenAPI ${esc(spec.openapi)}).</p>
-<aside class="callout callout-soon"><strong>Coverage</strong><p>${coverage.operations} operations are annotated out of roughly ${coverage.handlers} route handlers in the API. Annotating the rest is tracked as a follow-up; for the endpoints that are not listed here, see the hand-written <a href="/storefront-api/">storefront</a> and <a href="/merchant-api/">merchant</a> API pages.</p></aside>`;
+<aside class="callout"><strong>What this page covers</strong><p>This page lists ${coverage.operations} endpoints in full detail. For the others, see the <a href="/storefront-api/">storefront</a> and <a href="/merchant-api/">merchant</a> API pages.</p></aside>`;
   enPage({
     slug: REF.slug,
     title: REF.title,

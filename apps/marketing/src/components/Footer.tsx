@@ -4,13 +4,13 @@ import { SiteLink } from './SiteLink';
 import { CookieSettingsButton } from './CookieSettingsButton';
 import { COPYRIGHT_YEAR } from '../lib/copyright-year';
 import { footerExploreColumns } from '../lib/footer-explore';
-import type { Locale, PageSlug } from '../lib/site';
+import { absoluteUrl, pagePath, type Locale, type PageSlug } from '../lib/site';
 
 /**
  * The ONE footer, identical on every marketing page and on help, docs and status: the brand column and six link
  * columns (Products, Compare, A store for, Resources, Studio, Legal), drawn from the brand module's `siteFooter` (which the support sites
- * render through `siteFooterHtml`; tests/unit/studio-nav-footer.test.ts keeps them equal). `page` is accepted for the
- * existing call sites and changes nothing: the footer no longer varies by product.
+ * render through `siteFooterHtml`; tests/unit/studio-nav-footer.test.ts keeps them equal). `page` only names the
+ * page in the ready WhatsApp message: the footer does not vary by product.
  */
 /** A social icon (shared paths from the brand module, so docs/help/status draw the same one). */
 function SocialIcon({ id }: { id: string }) {
@@ -35,8 +35,8 @@ function SocialIcon({ id }: { id: string }) {
   );
 }
 
-export function Footer({ locale }: { locale: Locale; page?: PageSlug }) {
-  const f = siteFooter(locale);
+export function Footer({ locale, page = '' }: { locale: Locale; page?: PageSlug }) {
+  const f = siteFooter(locale, absoluteUrl(pagePath(locale, page)));
   const A = ({ l }: { l: NavLink }) =>
     l.path ? (
       <PageLink href={l.path}>{l.label}</PageLink>

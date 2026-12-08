@@ -78,6 +78,12 @@ export async function renderMdx(body, opts = {}) {
         h('table', null, props.children)
       );
     },
+    // A list item that is only a link gets a 44px row; a link inside a sentence stays text.
+    li: ({ children, ...rest }) => {
+      const parts = Children.toArray(children).filter(c => typeof c !== 'string' || c.trim());
+      const onlyLink = parts.length === 1 && isValidElement(parts[0]) && parts[0].props.href;
+      return h('li', { ...rest, ...(onlyLink ? { className: 'link-row' } : {}) }, children);
+    },
     a: ({ href = '', children, ...rest }) =>
       h('a', { href, ...(/^https?:/.test(href) && !href.includes('.ebda.app') ? { rel: 'noopener' } : {}), ...rest }, children),
     Callout: ({ type = 'note', title, children }) =>
