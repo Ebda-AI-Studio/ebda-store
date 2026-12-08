@@ -9,7 +9,7 @@ export const ORDER_ALREADY_PAID = {
   message: 'This order already has a settled payment',
 } as const;
 
-export type PaymentRefusal = typeof ORDER_NOT_PAYABLE | typeof ORDER_ALREADY_PAID;
+type PaymentRefusal = typeof ORDER_NOT_PAYABLE | typeof ORDER_ALREADY_PAID;
 
 /**
  * THE rule for opening a new payment: null when the order can be paid, else why not. A cancelled or refunded order is closed; a
