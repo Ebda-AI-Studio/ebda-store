@@ -18,7 +18,13 @@
  */
 import { VariantText, ReceiptPrinterShell } from '@ebda/ui';
 import { useEffect, useState, type ReactNode } from 'react';
-import { groupOrderLinesForDisplay, orderTaxPlacement, orderLineVariantTitle } from '@ebda/shared';
+import {
+  groupOrderLinesForDisplay,
+  orderSumLines,
+  orderTaxPlacement,
+  orderLineVariantTitle,
+  type OrderSumLine,
+} from '@ebda/shared';
 import type { Order } from '@/lib/api';
 import { MINUS, signedText } from '@/lib/bidi';
 import type { StoreData } from '@/contexts/StoreContext';
@@ -230,7 +236,7 @@ export function ReceiptPrinter({
               </Num>
             </MetaRow>
             {order.deliveryLine && (
-              <MetaRow label={t('Delivery', 'التوصيل')} ar={ar}>
+              <MetaRow label={t('Delivery time', 'معاد التوصيل')} ar={ar}>
                 <span data-testid="receipt-delivery-pick">{order.deliveryLine}</span>
               </MetaRow>
             )}
@@ -366,33 +372,27 @@ function Totals({
     taxIncludedInPrice: order.taxIncludedInPrice,
   });
   const wallet = order.walletAmount ?? 0;
+  const labels: Record<OrderSumLine, string> = {
+    subtotal: t('Subtotal', 'المجموع الفرعي'),
+    discount: t('Discount', 'الخصم'),
+    // "Delivery", the word of the product page, the cart and the shipping page.
+    shipping: t('Delivery', 'التوصيل'),
+    codFee: t('Cash on delivery fee', 'رسوم الدفع عند الاستلام'),
+    tax: t('Tax', 'الضريبة'),
+  };
   return (
     <dl className="space-y-1.5">
-      {typeof order.subtotal === 'number' && (
-        <MoneyRow label={t('Subtotal', 'المجموع الفرعي')} ar={ar}>
-          <Num>{formatPrice(order.subtotal)}</Num>
+      {orderSumLines(order).map(({ line, amount }) => (
+        <MoneyRow key={line} label={labels[line]} ar={ar}>
+          {amount < 0 ? (
+            <Num>{signedText(MINUS, formatPrice(-amount))}</Num>
+          ) : line === 'shipping' && amount === 0 ? (
+            t('Free', 'مجاني')
+          ) : (
+            <Num>{formatPrice(amount)}</Num>
+          )}
         </MoneyRow>
-      )}
-      {(order.discount ?? 0) > 0 && (
-        <MoneyRow label={t('Discount', 'الخصم')} ar={ar}>
-          <Num>{signedText(MINUS, formatPrice(order.discount ?? 0))}</Num>
-        </MoneyRow>
-      )}
-      {typeof order.shipping === 'number' && (
-        <MoneyRow label={t('Shipping', 'الشحن')} ar={ar}>
-          {order.shipping > 0 ? <Num>{formatPrice(order.shipping)}</Num> : t('Free', 'مجاني')}
-        </MoneyRow>
-      )}
-      {(order.codFee ?? 0) > 0 && (
-        <MoneyRow label={t('Cash on delivery fee', 'رسوم الدفع عند الاستلام')} ar={ar}>
-          <Num>{formatPrice(order.codFee ?? 0)}</Num>
-        </MoneyRow>
-      )}
-      {(tax.taxRow ?? 0) > 0 && (
-        <MoneyRow label={t('Tax', 'الضريبة')} ar={ar}>
-          <Num>{formatPrice(tax.taxRow ?? 0)}</Num>
-        </MoneyRow>
-      )}
+      ))}
       <div className="flex items-baseline justify-between gap-3 pt-2">
         <dt className="font-bold text-sm">
           {paid ? t('Total paid', 'المدفوع') : t('Total', 'الإجمالي')}

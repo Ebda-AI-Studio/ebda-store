@@ -7,7 +7,11 @@ import Link from '../../components/StoreLink';
 import { ShopChrome } from '../../components';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { checkoutDeliveryEta, formatEstimatedDays } from '../../lib/delivery-estimate';
+import {
+  checkoutDeliveryEta,
+  deliveryDaysRule,
+  formatEstimatedDays,
+} from '../../lib/delivery-estimate';
 import { feeText, freeOverText, productDeliveryText } from '../../lib/delivery-price';
 
 interface ShippingZone {
@@ -152,6 +156,15 @@ export default function ShippingClient() {
                     );
                   })}
                 </ul>
+              )}
+
+              {(days || (listZones && zones.some(z => z.estimatedDays || z.estimatedDaysMin))) && (
+                <p data-testid="delivery-days-rule" className="mt-4 text-muted-foreground">
+                  {deliveryDaysRule(
+                    (store.settings as { deliveryOffDays?: unknown } | undefined)?.deliveryOffDays,
+                    lang
+                  )}
+                </p>
               )}
 
               {(listZones || (listGovernorates && !summary.everywhere)) && (

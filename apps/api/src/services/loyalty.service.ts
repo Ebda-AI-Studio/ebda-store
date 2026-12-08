@@ -403,6 +403,9 @@ export class LoyaltyService {
       })
     );
 
+    // The public shop payload says whether points are on: drop it, or the shop shows the old answer until its TTL.
+    if (data.loyaltyEnabled !== undefined) await featureService.bustPublicStoreCache(storeId);
+
     return {
       loyaltyEnabled: store.loyaltyEnabled,
       settings: store.loyaltySettings as unknown as LoyaltySettings,

@@ -1,5 +1,11 @@
 /** Bilingual delivery-time text for the /shipping page (zone min/max/single day counts). */
-import { deliveryDaysSchema, zoneForAddress, type DeliveryAddressLike } from '@ebda/shared';
+import {
+  DEFAULT_DELIVERY_OFF_DAYS,
+  deliveryDaysSchema,
+  deliveryOffDaysSchema,
+  zoneForAddress,
+  type DeliveryAddressLike,
+} from '@ebda/shared';
 import { countText, BUSINESS_DAYS } from './plural';
 export interface DeliveryEstimateInput {
   estimatedDays?: number | null;
@@ -21,6 +27,31 @@ export function formatEstimatedDays(zone: DeliveryEstimateInput, lang: 'ar' | 'e
     return countText(lang, one, BUSINESS_DAYS);
   }
   return lang === 'ar' ? 'مدة التوصيل تختلف حسب المنطقة' : 'Delivery time varies';
+}
+
+/**
+ * How the days above are counted, in words: the weekdays `deliveryWindow` skips for the dates on the product page and the receipt
+ * (the store's `deliveryOffDays`, Friday without a setting), and the preparation days of a made-to-order product.
+ */
+export function deliveryDaysRule(storeOffDays: unknown, lang: 'ar' | 'en'): string {
+  const parsed = deliveryOffDaysSchema.safeParse(storeOffDays);
+  const off = [...(parsed.success ? parsed.data : DEFAULT_DELIVERY_OFF_DAYS)].sort();
+  const locale = lang === 'ar' ? 'ar-EG' : 'en-US';
+  // 2023-01-01 was a Sunday, day 0
+  const names = off.map(d =>
+    new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(
+      Date.UTC(2023, 0, 1 + d)
+    )
+  );
+  const list = names.join(lang === 'ar' ? ' و' : ' and ');
+  const made =
+    lang === 'ar'
+      ? 'المنتج اللي بيتعمل مخصوص بياخد أيام تجهيزه الأول، والمعاد مكتوب في صفحته.'
+      : 'A product made to order needs its preparation days first; its page shows the dates.';
+  if (names.length === 0) return made;
+  return lang === 'ar'
+    ? `الأيام دي من غير ${list}، مفيش توصيل فيها. ${made}`
+    : `These days do not include ${list}, when there is no delivery. ${made}`;
 }
 
 interface EtaZone extends DeliveryEstimateInput {

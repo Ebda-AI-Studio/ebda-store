@@ -10,6 +10,7 @@ import { api, API_URL } from '../../../lib/api';
 import { formatDate as formatStoreDate } from '../../../lib/format-date';
 import { useToast } from '@ebda/ui';
 import { PointsBalance } from './PointsBalance';
+import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
 
 interface LoyaltyPoints {
   points: number;
@@ -56,8 +57,10 @@ export default function LoyaltyClient() {
   const [transactions, setTransactions] = useState<LoyaltyTransaction[]>([]);
   const [isLoadingPoints, setIsLoadingPoints] = useState(true);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
-  const [pointsError, setPointsError] = useState<string | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [pointsError, setPointsError] = useState<LoadFailure | null>(null);
+  const [historyError, setHistoryError] = useState<LoadFailure | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(n => n + 1);
   const [loyaltyDisabled, setLoyaltyDisabled] = useState(false);
   /** true when the customer has no loyalty record yet (not yet enrolled) */
   const [notEnrolled, setNotEnrolled] = useState(false);
@@ -95,10 +98,10 @@ export default function LoyaltyClient() {
             setLoyaltyPoints(pointsData);
           }
         } else {
-          setPointsError(json.error?.message || 'Failed to load loyalty points.');
+          setPointsError(loadFailure(json.error?.code));
         }
       } catch {
-        setPointsError('Unable to load loyalty points. Please check your connection.');
+        setPointsError('offline');
       } finally {
         setIsLoadingPoints(false);
       }
@@ -120,10 +123,10 @@ export default function LoyaltyClient() {
           const txns = json.data?.transactions ?? json.data?.history ?? json.transactions ?? [];
           setTransactions(txns);
         } else {
-          setHistoryError(json.error?.message || 'Failed to load transaction history.');
+          setHistoryError(loadFailure(json.error?.code));
         }
       } catch {
-        setHistoryError('Unable to load transaction history. Please check your connection.');
+        setHistoryError('offline');
       } finally {
         setIsLoadingHistory(false);
       }
@@ -132,7 +135,7 @@ export default function LoyaltyClient() {
     fetchPoints();
     fetchHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storeId, isEnabled]);
+  }, [storeId, isEnabled, attempt]);
 
   // Derive tier badge color
   function tierColor(tier?: string) {
@@ -395,9 +398,7 @@ export default function LoyaltyClient() {
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
         </div>
       ) : pointsError ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive-ink">
-          {pointsError}
-        </div>
+        <AccountLoadError failure={pointsError} onRetry={retry} />
       ) : loyaltyPoints ? (
         <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
           <div className="bg-gradient-to-r from-primary/10 to-primary/5 p-6">
@@ -446,9 +447,7 @@ export default function LoyaltyClient() {
           </div>
         ) : historyError ? (
           <div className="p-6">
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive-ink">
-              {historyError}
-            </div>
+            <AccountLoadError failure={historyError} onRetry={retry} />
           </div>
         ) : transactions.length === 0 ? (
           <div className="p-10 text-center">

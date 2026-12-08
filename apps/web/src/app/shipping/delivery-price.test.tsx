@@ -35,6 +35,7 @@ vi.mock('../../components/StoreLink', () => ({
 }));
 
 import ShippingClient from './ShippingClient';
+import { deliveryDaysRule } from '../../lib/delivery-estimate';
 import { DeliveryPriceLine } from '../../components/commerce/DeliveryPriceLine';
 import {
   cartDeliveryText,
@@ -123,6 +124,10 @@ describe('the shipping page', () => {
     const list = await screen.findByTestId('delivery-governorates');
     expect(list.textContent).toBe('CairoEGP 50GizaEGP 90');
     expect(document.body.textContent).toContain('2–4 business days');
+    // the same calendar as the dates on the product page and the receipt: no Friday unless the shop says otherwise
+    expect(screen.getByTestId('delivery-days-rule').textContent).toContain('do not include Friday');
+    expect(deliveryDaysRule([5, 6], 'ar')).toContain('من غير الجمعة والسبت');
+    expect(deliveryDaysRule([], 'en')).not.toContain('do not include');
     expect(document.body.textContent).toContain('If your governorate is not listed');
   });
 

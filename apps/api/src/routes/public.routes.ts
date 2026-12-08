@@ -63,6 +63,7 @@ import { getStoreIdFromRequest } from '../utils/store-helpers';
 import { assertNotDemoStore } from '../services/plan-limit.service';
 import logger from '../lib/logger';
 import { featureService } from '../services/feature.service';
+import { LoyaltyService } from '../services/loyalty.service';
 import { renderFeed } from '../lib/catalogue-feed/service';
 import { gateBackorderPayload } from '../lib/effective-inventory';
 import { notificationDispatcher } from '../services/notification-dispatcher.service';
@@ -2299,6 +2300,20 @@ router.get('/stores', async (req: Request, res: Response, next: NextFunction) =>
  * (pinned byte-for-byte by tests/integration/store-resolve-parity.test.ts). Runs inside the store
  * scope (`readInStoreContext`), so RLS still filters every table.
  */
+/**
+ * The features a shopper may be told about. The plan can include loyalty while the merchant's own switch is off (the default): an
+ * order then earns nothing, so the shop must not promise points. An unreadable switch counts as off.
+ */
+async function shopperFeatureKeys(storeId: string): Promise<string[]> {
+  const keys = await featureService.getEnabledFeatureKeys(storeId);
+  if (!keys.includes('loyalty')) return keys;
+  const on = await LoyaltyService.getSettings(storeId).then(
+    s => s.loyaltyEnabled,
+    () => false
+  );
+  return on ? keys : keys.filter(k => k !== 'loyalty');
+}
+
 async function fetchStoreExtras(storeId: string) {
   // A store on its Durable Object reads the same three sets from its own tables, in one DO round trip batch (NEON-ZERO-1 N-5).
   const repo = await storeRepo(storeId);
@@ -2405,7 +2420,7 @@ async function storePayloadParts(store: {
     notificationDispatcher.isSmsMarketingAvailable(store.id),
     cartEmailOptInAvailable(store.id),
     whatsappOptInAvailable(store.id),
-    featureService.getEnabledFeatureKeys(store.id),
+    shopperFeatureKeys(store.id),
     fetchFooterLocations(store),
   ]);
   return {

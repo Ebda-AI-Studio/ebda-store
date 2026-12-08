@@ -427,7 +427,9 @@ export default function AddressesClient() {
                 )
               )}
               {address.phone && (
-                <p className="mt-2 text-sm text-muted-foreground">{address.phone}</p>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  <bdi dir="ltr">{address.phone}</bdi>
+                </p>
               )}
 
               <div className="mt-4 flex gap-3">

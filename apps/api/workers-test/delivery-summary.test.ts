@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
 import { beforeAll, describe, expect, it } from 'vitest';
-import { EGYPT_GOVERNORATES } from '@ebda/shared';
+import { EGYPT_GOVERNORATES, orderSumLines } from '@ebda/shared';
 import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
 
 // The delivery price on the product page and in the cart (GET /stores/public/:id/shipping/summary) against what the checkout
@@ -54,6 +54,18 @@ const quote = async (governorate: string, area: string, orderTotal: number) =>
 let session = 0;
 /** A shopper's own checkout: cart line, then POST /public/orders. Returns the delivery fee on the order. */
 async function orderFee(governorate: string, area: string, quantity: number): Promise<number> {
+  const id = await placeOrder(governorate, area, quantity);
+  const read = await call(`/stores/${shop.storeId}/orders/${id}`, { token: shop.token });
+  expect(read.status, read.text).toBe(200);
+  return (read.json.data.order ?? read.json.data).shipping;
+}
+
+async function placeOrder(
+  governorate: string,
+  area: string,
+  quantity: number,
+  extra: Record<string, unknown> = {}
+): Promise<string> {
   const headers = {
     'x-store-id': shop.storeId,
     'x-session-id': `sess-delivery-summary-${++session}`,
@@ -69,6 +81,7 @@ async function orderFee(governorate: string, area: string, quantity: number): Pr
     headers,
     body: {
       paymentMethod: 'cod',
+      ...extra,
       shippingAddress: {
         firstName: 'Nour',
         lastName: 'Buyer',
@@ -82,10 +95,14 @@ async function orderFee(governorate: string, area: string, quantity: number): Pr
     },
   });
   expect(res.status, res.text).toBeLessThan(300);
-  const id = res.json.data.order?.id ?? res.json.data.id;
-  const read = await call(`/stores/${shop.storeId}/orders/${id}`, { token: shop.token });
-  expect(read.status, read.text).toBe(200);
-  return (read.json.data.order ?? read.json.data).shipping;
+  return res.json.data.order?.id ?? res.json.data.id;
+}
+
+/** The order as the thank-you page reads it: the shopper's own route, as a guest. */
+async function receiptOrder(id: string) {
+  const res = await call(`/public/orders/${id}`, { headers: { 'x-store-id': shop.storeId } });
+  expect(res.status, res.text).toBe(200);
+  return res.json.data.order;
 }
 
 describe('the delivery price before the checkout', () => {
@@ -148,6 +165,61 @@ describe('the delivery price before the checkout', () => {
     });
     expect((await quote('Cairo', 'Maadi', PRICE)).shippingCost).toBe(own.minFee);
     expect(await orderFee('Cairo', 'Maadi', 1)).toBe(own.minFee);
+  });
+
+  it('the thank-you page: the lines of a real order add up to its total, and the made-to-order days are on it', async () => {
+    const cod = await call(`/payment-settings/store/${shop.storeId}/cod`, {
+      method: 'PUT',
+      token: shop.token,
+      body: { isEnabled: true, fixedFee: 1500 },
+    });
+    expect(cod.status, cod.text).toBe(200);
+    const coupon = await call(`/stores/${shop.storeId}/coupons`, {
+      method: 'POST',
+      token: shop.token,
+      body: { code: 'TENOFF', name: 'Ten off', type: 'percentage', value: 10 },
+    });
+    expect(coupon.status, coupon.text).toBeLessThan(300);
+    const lead = await call(`/stores/${shop.storeId}/products/${productId}`, {
+      method: 'PUT',
+      token: shop.token,
+      body: { leadTimeDays: 4 },
+    });
+    expect(lead.status, lead.text).toBe(200);
+
+    const order = await receiptOrder(
+      await placeOrder('Cairo', 'Maadi', 1, { couponCode: 'TENOFF' })
+    );
+    const lines = orderSumLines(order);
+    expect(lines).toEqual([
+      { line: 'subtotal', amount: PRICE },
+      { line: 'discount', amount: -3000 },
+      { line: 'shipping', amount: 5000 },
+      { line: 'codFee', amount: 1500 },
+    ]);
+    expect(lines.reduce((sum, l) => sum + l.amount, 0)).toBe(order.total);
+    expect(order.items[0].product.leadTimeDays).toBe(4);
+  });
+
+  it('points are promised to shoppers only while the merchant’s own switch is on', async () => {
+    const features = async () => {
+      const res = await call(`/public/stores/${shop.slug}`);
+      expect(res.status, res.text).toBe(200);
+      return res.json.data.enabledFeatures as string[];
+    };
+    const flip = async (loyaltyEnabled: boolean) => {
+      const res = await call(`/stores/${shop.storeId}/loyalty/settings`, {
+        method: 'PUT',
+        token: shop.token,
+        body: { loyaltyEnabled },
+      });
+      expect(res.status, res.text).toBe(200);
+    };
+    expect(await features()).not.toContain('loyalty');
+    await flip(true);
+    expect(await features()).toContain('loyalty');
+    await flip(false);
+    expect(await features()).not.toContain('loyalty');
   });
 
   it('from the free-over amount on, the summary, the checkout and the order are all free', async () => {

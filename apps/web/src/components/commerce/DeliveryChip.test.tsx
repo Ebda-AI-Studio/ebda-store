@@ -69,6 +69,23 @@ describe('DeliveryChip', () => {
     expect(container.textContent).not.toMatch(/NaN|\b0\b/);
   });
 
+  it('a shopper whose place is known sees that place’s days, not the fastest zone’s', async () => {
+    lang = 'en';
+    zones = [
+      zone({ areas: ['Cairo'] }),
+      zone({ name: 'Aswan', areas: ['Aswan'], estimatedDaysMin: 6, estimatedDaysMax: 6 }),
+    ];
+    sessionStorage.setItem(
+      `force-checkout-form-${storeId}`,
+      JSON.stringify({ governorate: 'Aswan', area: 'Edfu' })
+    );
+    render(<DeliveryChip leadTimeDays={null} />);
+    // Wed 14 Oct + 6 delivery days, Friday skipped = Wed 21 Oct
+    await waitFor(() =>
+      expect(screen.getByTestId('delivery-chip').textContent).toMatch(/^Arrives \D*21\D*$/)
+    );
+  });
+
   it('shows the arabic window and the made-to-order line', async () => {
     zones = [zone()];
     render(<DeliveryChip leadTimeDays={5} />);

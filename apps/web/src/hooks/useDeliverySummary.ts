@@ -6,7 +6,7 @@ import type { DeliverySummary } from '@/lib/delivery-price';
 import { loadCheckoutInfo } from '@/app/checkout/_lib/savedCheckout';
 
 /** The place this browser already gave the checkout: the saved details, else this tab's unfinished form (same order as there). */
-function knownPlace(storeId: string): { governorate: string; area: string } | null {
+export function knownPlace(storeId: string): { governorate: string; area: string } | null {
   let place: { governorate?: unknown; area?: unknown } | null = loadCheckoutInfo(storeId);
   if (!place?.governorate) {
     try {

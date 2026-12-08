@@ -16,16 +16,17 @@ export interface DeliverySummary extends Figures {
 }
 
 type Lang = 'ar' | 'en';
-type Format = (amount: number) => string;
+type Format = (amount: number, opts?: { fixedDecimals?: boolean }) => string;
 
 /** "EGP 50", "EGP 50 to EGP 90", "up to EGP 90" (some places are free), "Free". */
 export function feeText(f: Figures, lang: Lang, fmt: Format): string {
   if (f.maxFee === 0) return lang === 'ar' ? 'مجاني' : 'Free';
   if (f.minFee === f.maxFee) return fmt(f.maxFee);
   if (f.minFee === 0) return lang === 'ar' ? `لحد ${fmt(f.maxFee)}` : `up to ${fmt(f.maxFee)}`;
-  return lang === 'ar'
-    ? `من ${fmt(f.minFee)} إلى ${fmt(f.maxFee)}`
-    : `${fmt(f.minFee)} to ${fmt(f.maxFee)}`;
+  // Both ends in one style: "50.00 to 120.50", not "50 to 120.50".
+  const opts = { fixedDecimals: f.minFee % 100 !== 0 || f.maxFee % 100 !== 0 };
+  const [min, max] = [fmt(f.minFee, opts), fmt(f.maxFee, opts)];
+  return lang === 'ar' ? `من ${min} إلى ${max}` : `${min} to ${max}`;
 }
 
 export function freeOverText(f: Figures, lang: Lang, fmt: Format): string | null {

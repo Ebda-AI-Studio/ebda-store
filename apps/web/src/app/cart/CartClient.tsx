@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { MINUS, SignedAmount } from '@/lib/bidi';
+import { ltrText, MINUS, SignedAmount } from '@/lib/bidi';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import Link from '../../components/StoreLink';
 import Image from 'next/image';
@@ -206,7 +206,10 @@ export default function CartClient() {
     } else if (newQuantity > (item ? cartMaxQty(item) : 10)) {
       info(
         t('Limit reached', 'وصلت للحد'),
-        t('Maximum 10 items per product', 'تقدر تطلب لحد 10 قطع من كل منتج')
+        t(
+          `You can order up to ${item ? cartMaxQty(item) : 10} of this product`,
+          `أقصى كمية من المنتج ده: ${item ? cartMaxQty(item) : 10}`
+        )
       );
     } else {
       try {
@@ -1328,7 +1331,7 @@ export default function CartClient() {
                           className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-foreground"
                         >
                           {store.phone
-                            ? `${t('Questions? Call', 'عندك سؤال؟ كلّمنا على')} ${store.phone}`
+                            ? `${t('Questions? Call', 'عندك سؤال؟ كلّمنا على')} ${ltrText(store.phone)}`
                             : t('Questions? Contact the store', 'عندك سؤال؟ كلّم المتجر')}
                         </Link>
                       </p>

@@ -6,6 +6,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 
 const { getOrders } = vi.hoisted(() => ({ getOrders: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: { getOrders, get: async () => ({ success: false }) } }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/account' }));
 vi.mock('../../contexts/LanguageContext', () => ({
   useLanguage: () => ({ language: 'en', t: (en: string) => en }),
   translations: {},
@@ -33,9 +34,29 @@ const orderStat = () => screen.getByText('Total Orders').previousElementSibling?
 it('a failed load shows a dash, not zero, and does not say there are no orders', async () => {
   getOrders.mockRejectedValue(new Error('offline'));
   render(<AccountDashboardClient />);
-  await screen.findByText(/Unable to load orders/);
+  await screen.findByRole('button', { name: 'Try again' });
   expect(orderStat()).toBe('–');
   expect(screen.queryByText('No orders yet')).toBeNull();
+});
+
+it('an ended sign-in offers to sign in and come back, in the shopper’s words, not the server’s', async () => {
+  getOrders.mockResolvedValue({
+    success: false,
+    error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+  });
+  render(<AccountDashboardClient />);
+  const signIn = await screen.findByRole('link', { name: 'Sign in' });
+  expect(signIn.getAttribute('href')).toBe('/auth/login?redirect=%2Faccount');
+  expect(screen.queryByText(/Authentication required/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
+it('any other server error keeps "try again" and never prints the server’s message', async () => {
+  getOrders.mockResolvedValue({ success: false, error: { code: 'INTERNAL', message: 'boom' } });
+  render(<AccountDashboardClient />);
+  await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.queryByText(/boom/)).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
 });
 
 it('a real zero is still zero, and the total is the server count, not the three shown', async () => {
