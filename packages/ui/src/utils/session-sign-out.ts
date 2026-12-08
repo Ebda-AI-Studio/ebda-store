@@ -38,3 +38,13 @@ export async function sendPendingLogout(
     throw error;
   }
 }
+
+/** Sign out: note it as pending BEFORE the request, so a sign-out that does not get through is not undone by the next check. */
+export function startLogout(
+  apiUrl: string,
+  refreshToken: string | null,
+  identityLogout: (signal: AbortSignal) => Promise<unknown>
+): Promise<boolean> {
+  if (typeof window !== 'undefined') localStorage.setItem(PENDING_LOGOUT_KEY, refreshToken ?? '');
+  return sendPendingLogout(apiUrl, identityLogout);
+}

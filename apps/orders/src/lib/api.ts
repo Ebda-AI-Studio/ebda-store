@@ -24,6 +24,7 @@ import {
   renewInTurn,
   requestsOfThisPage,
   sendPendingLogout,
+  startLogout,
 } from '@ebda/ui/session-watch';
 import { AccountsError, accountsLogout, accountsToken, establishApiSession } from './accounts';
 
@@ -238,8 +239,7 @@ export function clearPendingLogout(): void {
  */
 export async function performLogout(apiUrl: string, refreshToken: string | null): Promise<boolean> {
   bumpSessionGeneration();
-  if (typeof window !== 'undefined') localStorage.setItem(PENDING_LOGOUT_KEY, refreshToken ?? '');
-  return sendPendingLogout(apiUrl, signal => accountsLogout(undefined, signal));
+  return startLogout(apiUrl, refreshToken, signal => accountsLogout(undefined, signal));
 }
 
 /**
