@@ -805,10 +805,7 @@ describe('InstaPay-only default (BILLING_TRIAL_CARD_MODE unset)', () => {
       });
       await expect(
         startCheckout({ storeId, planCode: 'growth', provider: stub })
-        // #1356 gives this refusal one name, CARD_BILLING_DISABLED; both are accepted until it is on main, then only the new one.
-      ).rejects.toMatchObject({
-        code: expect.stringMatching(/^CARD_(PAYMENTS|BILLING)_DISABLED$/),
-      });
+      ).rejects.toMatchObject({ code: 'CARD_BILLING_DISABLED' });
       expect((await getSubscriptionBillingState(storeId)).trialCardMode).toBe('pay_at_trial_end');
       await chooseInstapay(storeId);
       await expect(assertStoreMayGoLive(storeId)).resolves.toMatchObject({

@@ -84,7 +84,7 @@ import { WalletService } from './wallet.service';
 import { affiliateService } from './affiliate.service';
 import { auditLog } from '../middleware/security';
 import { hasCapturedPayment, shouldApplyRefundEffects } from './order-refund-gating';
-import { refundedTotal } from './order-refunded-total';
+import { refundedTotal, WALLET_REFUND_TYPES } from './order-refunded-total';
 import logger from '../lib/logger';
 import { lineAllowsBackorder } from '../lib/effective-inventory';
 import { frozenTaxInvoiceFields, resolveActiveTaxRate } from '../lib/order-tax';
@@ -743,7 +743,7 @@ export class OrderService {
       order.status === 'refunded'
     ) {
       try {
-        const [partialA, partialB, payMeta, doneReturns] = await Promise.all([
+        const [partialA, partialB, payMeta, doneReturns, walletRows] = await Promise.all([
           repo.db.orderEvent.findMany({
             where: { storeId, orderId, toStatus: 'partial_refund_recorded' },
             select: { metadata: true },
@@ -760,10 +760,19 @@ export class OrderService {
           repo.db.return.findMany({
             // an EXCHANGE moves no money (its refundAmount is only the create-time estimate): never a refund
             where: { storeId, orderId, status: 'completed', type: { not: 'exchange' } },
-            select: { refundMethod: true, refundAmount: true, type: true },
+            select: { id: true, refundMethod: true, refundAmount: true, type: true },
+          }),
+          repo.db.walletTransaction.findMany({
+            where: { storeId, orderId, type: { in: [...WALLET_REFUND_TYPES] } },
+            select: { amount: true, returnId: true, type: true, idempotencyKey: true },
           }),
         ]);
-        refundedTotalMinor = refundedTotal(payMeta, [...partialA, ...partialB], doneReturns);
+        refundedTotalMinor = refundedTotal(
+          payMeta,
+          [...partialA, ...partialB],
+          doneReturns,
+          walletRows
+        );
       } catch (err) {
         // Display-only figure: the order must still load. The card falls back to summing its payment rows.
         logger.warn({ err, storeId, orderId }, '[order.getById] refunded total unavailable');

@@ -2055,7 +2055,8 @@ router.get(
       const money = await storeMoney(storeId);
       if (!money)
         throw new AppError(409, 'RETURNS_NEED_DO_STORE', 'Refunds by line are not available here');
-      const quote = await money.analyticsRefundQuote({ orderId, items });
+      const walletFeature = await featureService.isFeatureEnabled(storeId, 'customer_wallet');
+      const quote = await money.analyticsRefundQuote({ orderId, items, walletFeature });
       res.json({
         success: true,
         data: {
@@ -2120,6 +2121,7 @@ router.post(
           returnNumber: ret.returnNumber,
           refundMethod: data.refundMethod,
           refundAmount: ret.refundAmount,
+          refund: ret.refund ?? null,
           items: data.items,
           reason: data.reason,
         },

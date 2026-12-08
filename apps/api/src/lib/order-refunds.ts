@@ -12,7 +12,7 @@ import {
   netOrderRevenueMinor,
 } from './revenue-sql';
 
-import { refundedTotal } from '../services/order-refunded-total';
+import { refundedTotal, WALLET_REFUND_TYPES } from '../services/order-refunded-total';
 
 type StoreDbClient = Awaited<ReturnType<typeof storeDb>>;
 
@@ -59,7 +59,7 @@ export async function refundedTotalByOrder(
   const out = new Map<string, number>();
   for (let i = 0; i < orderIds.length; i += 500) {
     const ids = orderIds.slice(i, i + 500);
-    const [pays, events, returns] = await Promise.all([
+    const [pays, events, returns, wallet] = await Promise.all([
       db.payment.findMany({
         where: { orderId: { in: ids } }, // payments carry no store_id: the ids are already this store's orders
         select: { orderId: true, refundedAmount: true, metadata: true },
@@ -74,7 +74,11 @@ export async function refundedTotalByOrder(
       }),
       db.return.findMany({
         where: { storeId, orderId: { in: ids }, status: 'completed', type: { not: 'exchange' } },
-        select: { orderId: true, refundMethod: true, refundAmount: true, type: true },
+        select: { id: true, orderId: true, refundMethod: true, refundAmount: true, type: true },
+      }),
+      db.walletTransaction.findMany({
+        where: { storeId, orderId: { in: ids }, type: { in: [...WALLET_REFUND_TYPES] } },
+        select: { orderId: true, amount: true, returnId: true, type: true, idempotencyKey: true },
       }),
     ]);
     const group = <T extends { orderId: string }>(rows: T[]) => {
@@ -85,8 +89,14 @@ export async function refundedTotalByOrder(
     const p = group(pays);
     const e = group(events);
     const r = group(returns);
+    const w = group(wallet as Array<(typeof wallet)[number] & { orderId: string }>);
     for (const id of ids) {
-      const total = refundedTotal(p.get(id) ?? [], e.get(id) ?? [], r.get(id) ?? []);
+      const total = refundedTotal(
+        p.get(id) ?? [],
+        e.get(id) ?? [],
+        r.get(id) ?? [],
+        w.get(id) ?? []
+      );
       if (total > 0) out.set(id, total);
     }
   }
