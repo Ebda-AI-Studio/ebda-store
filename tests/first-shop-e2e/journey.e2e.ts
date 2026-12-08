@@ -23,6 +23,19 @@ test.afterAll(async () => {
 const button = (page: Page, key: string) =>
   page.getByRole('button', { name: ar(key), exact: true });
 
+test('the built pages answer: the sign-up page with its scripts, and an unknown shop as not found', async () => {
+  const broken: string[] = [];
+  merchant.on('response', r => {
+    if (r.status() >= 400 && new URL(r.url()).pathname.startsWith('/_next/static/'))
+      broken.push(`${r.status()} ${r.url()}`);
+  });
+  const unknown = await merchant.goto('https://no-such-first-shop.ebda.app/');
+  expect(unknown!.status(), 'the production entry of the shop pages').toBe(404);
+  const signup = await merchant.goto(`${ADMIN}/signup`, { waitUntil: 'load' });
+  expect(signup!.status()).toBe(200);
+  expect(broken, 'static files of the pages').toEqual([]);
+});
+
 test('a new person signs up and is told to look in the mailbox', async () => {
   await merchant.goto(`${ADMIN}/signup`);
   await merchant.locator('#signup-name').fill(owner.name);
@@ -89,6 +102,8 @@ test('the shop gets a name, an address, a look, a first product and two ways to 
   await next.click();
 
   await expect(merchant.getByText(ar('onboarding.flow.plan.title')).first()).toBeVisible();
+  // how the OWNER will pay Ebda Store after the trial; the step does not go on without it
+  await button(merchant, 'onboarding.flow.billing.instapayCta').click();
   await next.click();
 
   await button(merchant, 'onboarding.flow.live.publish').click();

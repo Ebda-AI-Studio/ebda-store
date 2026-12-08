@@ -21,7 +21,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Miniflare, Response as MfResponse } from 'miniflare';
+import { Miniflare, Request as MfRequest, Response as MfResponse } from 'miniflare';
 import { unstable_getMiniflareWorkerOptions as workerOptionsOf } from 'wrangler';
 import shared from '@ebda/shared';
 
@@ -104,6 +104,29 @@ async function fileStore(request, url) {
   });
 }
 
+/**
+ * Hands a request to the Worker named in the header, through a service binding: `mf.getWorker(name).fetch` would go straight to the
+ * Worker's script and skip Cloudflare's own asset router (static files, `_headers`), which answers first in production.
+ */
+const EDGE = {
+  name: 'edge',
+  modules: true,
+  compatibilityDate: '2026-08-01',
+  // Miniflare itself answers 403 to a request whose Origin is not a declared route (its guard for developer machines)
+  routes: ['*.ebda.app/*'],
+  serviceBindings: Object.fromEntries(
+    ['accounts', 'api', 'admin', 'web'].map(app => [`ebda-${app}`, `ebda-${app}`])
+  ),
+  script: `export default {
+    fetch(request, env) {
+      const headers = new Headers(request.headers);
+      const name = headers.get('x-first-shop-worker');
+      headers.delete('x-first-shop-worker');
+      return env[name].fetch(new Request(request, { headers, redirect: 'manual' }));
+    },
+  };`,
+};
+
 /** The only "internet" of this stack. */
 async function dispatch(request) {
   const url = new URL(request.url);
@@ -113,7 +136,10 @@ async function dispatch(request) {
     refused.push({ method: request.method, url: url.origin + url.pathname });
     return new MfResponse('not part of the local stack', { status: 503 });
   }
-  return (await mf.getWorker(name)).fetch(request);
+  const headers = new Headers(request.headers);
+  headers.set('x-first-shop-worker', name);
+  const edge = await mf.getWorker('edge');
+  return edge.fetch(new MfRequest(request, { headers, redirect: 'manual' }));
 }
 
 const MODULE_TYPES = {
@@ -205,7 +231,6 @@ async function front(req, res) {
       /first-shop-shopper/.test(req.headers['user-agent'] ?? '') ? '203.0.113.20' : '203.0.113.10'
     );
     headers.set('x-forwarded-proto', 'https');
-    const { Request: MfRequest } = await import('miniflare');
     const r = await dispatch(
       new MfRequest(`https://${host}${req.url}`, {
         method: req.method,
@@ -224,7 +249,7 @@ async function front(req, res) {
     if (r.body) for await (const c of r.body) res.write(c);
     res.end();
   } catch (err) {
-    console.error('[front]', req.method, req.headers.host, req.url, err);
+    console.error('[front]', req.method, req.headers.host, req.url.split('?')[0], err);
     if (!res.headersSent) res.writeHead(502);
     res.end();
   }
@@ -280,6 +305,7 @@ async function main() {
           }
           export default { fetch: () => new Response(null, { status: 404 }) };`,
       },
+      EDGE,
       ...['accounts', 'api', 'admin', 'web'].map(worker),
     ],
   });

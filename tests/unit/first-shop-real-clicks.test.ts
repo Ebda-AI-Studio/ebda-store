@@ -10,6 +10,11 @@ const FORBIDDEN: Array<[string, RegExp]> = [
   ['a synthetic event', /\bdispatchEvent\b/],
   ['a click from page script', /evaluate[\s\S]{0,200}\.(click|submit|requestSubmit)\(/],
   ['a skipped or softened test', /\btest\.(skip|fixme|fail|only)\b|\bexpect\.soft\b|\bretries\b/],
+  // Only the BROWSER maps every host to the local stack. A request from Node would go to the real ebda.app.
+  [
+    'a request that can leave this machine',
+    /\brequest\.(get|post|put|patch|delete|head|fetch|newContext)\(|\bfetch\((?!CONTROL|`\$\{CONTROL\})/,
+  ],
 ];
 export const offences = (source: string) =>
   FORBIDDEN.filter(([, re]) => re.test(source)).map(([n]) => n);
@@ -24,5 +29,12 @@ describe('first-shop journey: real clicks only', () => {
       1
     );
     expect(offences("test.skip('x')")).toEqual(['a skipped or softened test']);
+    for (const s of [
+      'await page.request.get(ADMIN)',
+      'await fetch(`${ADMIN}/x`)',
+      "fetch('https://a.test')",
+    ])
+      expect(offences(s)).toEqual(['a request that can leave this machine']);
+    expect(offences('fetch(CONTROL + p); fetch(`${CONTROL}/sql`)')).toEqual([]);
   });
 });

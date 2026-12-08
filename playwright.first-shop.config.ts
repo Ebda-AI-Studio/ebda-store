@@ -28,8 +28,9 @@ export default defineConfig({
     locale: 'ar-EG',
     timezoneId: 'Africa/Cairo',
     actionTimeout: 15_000,
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
+    // local only: CI uploads nothing (public repo)
+    trace: process.env.CI ? 'off' : 'retain-on-failure',
+    screenshot: process.env.CI ? 'off' : 'only-on-failure',
     launchOptions: {
       args: [
         `--host-resolver-rules=MAP * 127.0.0.1:${PORT}`,

@@ -11,10 +11,10 @@ APPS=("$@"); [ "$#" -gt 0 ] || APPS=(accounts api admin web)
 export WRANGLER_SEND_METRICS=false NEXT_TELEMETRY_DISABLED=1
 mkdir -p "$OUT"
 
-# cf-setup-local.sh overwrites two committed files per app: keep the committed ones and put them back, whatever happens.
+# cf-setup-local.sh and next build overwrite three committed files per app: keep the committed ones and put them back, whatever happens.
 KEEP="$(mktemp -d)"
 restore() {
-  for f in apps/{web,admin}/{wrangler.jsonc,open-next.config.ts}; do
+  for f in apps/{web,admin}/{wrangler.jsonc,open-next.config.ts,next-env.d.ts}; do
     if [ -f "$KEEP/$f" ]; then cp "$KEEP/$f" "$ROOT/$f"; fi
   done
   rm -rf "$KEEP"
@@ -34,7 +34,7 @@ for app in "${APPS[@]}"; do
     accounts | api) bundle "$app" ;;
     web | admin)
       mkdir -p "$KEEP/apps/$app"
-      cp "$ROOT/apps/$app/wrangler.jsonc" "$ROOT/apps/$app/open-next.config.ts" "$KEEP/apps/$app/"
+      cp "$ROOT/apps/$app/wrangler.jsonc" "$ROOT/apps/$app/open-next.config.ts" "$ROOT/apps/$app/next-env.d.ts" "$KEEP/apps/$app/"
       OPENNEXT_CACHE=true CF_SETUP_SKIP_DEPS=1 bash "$ROOT/scripts/cf-setup-local.sh" "$app"
       bash "$ROOT/scripts/cf-build.sh" "$app"
       bundle "$app"
