@@ -18,15 +18,22 @@
  *
  * STALENESS CLASS: store status, domain/slug ownership and plan entitlement are NEVER-stale. Every serve from L1/L2/L4
  * first checks the per-store purge EPOCHS the Worker writes to R2 on every `/api/revalidate` (store-edge-cache.ts,
- * Ruling STORE-EDGE-1): `all`, `host/<host>` and `id/<storeId>`. A copy stamped before a newer epoch is never served —
+ * Ruling STORE-EDGE-1): `all`, `host/<host>` and `store/<storeId>`. A copy stamped before a newer epoch is never served —
  * not even during an outage (fail closed: 503, not a suspended store's shop). Every API write path that changes those
- * properties ends in `bustStoreCaches` -> `revalidateStorefront`, which bumps both the host and the `id/<storeId>`
+ * properties ends in `bustStoreCaches` -> `revalidateStorefront`, which bumps both the host and the `store/<storeId>`
  * epoch. Residuals: the 2 s epoch memo (EPOCH_MEMO_MS, NZ-D3) and, during an outage only, a copy up to 24 h old when no
- * purge happened in between. Theme/content fields ride the same payload and are BOUNDED-stale at 60 s.
+ * purge happened in between.
+ * QUIET SHOP (Ruling RESOLVE-SWR-2): an unpurged copy past its 60 s and under 6 h old is served at once while ONE refresh
+ * runs in waitUntil, so anything that changed WITHOUT a purge is seen by the next visitor, not by this one.
  * No R2 (next dev / next start / tests): no cross-isolate invalidation exists, so the memory TTLs drop to 8 s / 15 s.
  * R2 bound but unreadable: a copy is served only while under 8 s old (the pre-PR window); older -> API, else 503.
  */
-import { entryEpochState, type R2Like } from '../../store-edge-cache';
+import {
+  lookupEpochState,
+  lookupObject,
+  mayServeStaleLookup,
+  type R2Like,
+} from '../../store-edge-cache';
 import { clearMissMemo, isRecentDefinitiveMiss } from '../../resolve-miss-memo';
 import { StoreTemporarilyUnavailableError } from './store-unavailable';
 
@@ -56,9 +63,13 @@ interface Entry<T> {
 
 const memory = new Map<string, Entry<unknown>>();
 const inflight = new Map<string, Promise<unknown>>();
+/**
+ * Key -> start of the refresh running behind a page (one per key and isolate). Cloudflare may cut `waitUntil` work after
+ * 30 s without running its `finally`, so an older mark no longer blocks a new refresh.
+ */
+const refreshing = new Map<string, number>();
+const REFRESH_MAX_MS = 30_000;
 const MEMORY_MAX = 5_000;
-
-const lkgKey = (key: string) => `resolve-lkg/${key}`;
 
 function idOf(value: unknown): string {
   // A parsed store carries `id`; a raw resolve body carries `data.store.id` (store-resolver.ts caches the raw body).
@@ -75,7 +86,7 @@ function idOf(value: unknown): string {
  */
 async function usable(deps: ResolveDeps, host: string, e: Entry<unknown>): Promise<boolean> {
   if (!deps.r2) return true;
-  const state = await entryEpochState(deps.r2, { at: e.at, host, id: idOf(e.value) }, deps.now());
+  const state = await lookupEpochState(deps.r2, { at: e.at, host, id: idOf(e.value) }, deps.now());
   if (state === 'current') return true;
   return state === 'unknown' && deps.now() - e.at < LOCAL_HIT_TTL_MS;
 }
@@ -94,7 +105,7 @@ function remember(key: string, e: Entry<unknown>): void {
 async function readDurable(deps: ResolveDeps, key: string): Promise<Entry<unknown> | null> {
   if (!deps.r2) return null;
   try {
-    const o = await deps.r2.get(lkgKey(key));
+    const o = await deps.r2.get(lookupObject(key));
     if (!o) return null;
     const e = JSON.parse(await o.text()) as Entry<unknown>;
     return typeof e?.at === 'number' && 'value' in e ? e : null;
@@ -176,12 +187,40 @@ export async function resolveResilient<T>(
         const r2 = deps.r2;
         deps.waitUntil(
           Promise.resolve()
-            .then(() => r2.put(lkgKey(key), JSON.stringify(e)))
+            .then(() => r2.put(lookupObject(key), JSON.stringify(e)))
             .catch(() => {})
         );
       }
       return value;
     };
+
+    // Ruling RESOLVE-SWR-2: past its 60 s a known shop is still used at once, and refreshed once behind the page, unless
+    // it was purged since. "No such shop" answers are never stretched.
+    const newest = [mem, durable]
+      .filter((c): c is Entry<T> => !!c)
+      .sort((a, b) => b.at - a.at)
+      .at(0);
+    if (
+      deps.r2 &&
+      newest &&
+      newest.value !== null &&
+      (await mayServeStaleLookup(
+        deps.r2,
+        { at: newest.at, host, id: idOf(newest.value) },
+        deps.now()
+      ))
+    ) {
+      remember(key, newest);
+      if (deps.now() - (refreshing.get(key) ?? 0) >= REFRESH_MAX_MS) {
+        refreshing.set(key, deps.now());
+        deps.waitUntil(
+          attempt()
+            .catch(error => noteResolveFailure(deps.now(), String(error)))
+            .finally(() => refreshing.delete(key))
+        );
+      }
+      return newest.value;
+    }
 
     try {
       return await attempt();
@@ -231,6 +270,7 @@ export function __resetResolveCacheForTest(a?: Alerter): void {
   memory.clear();
   clearMissMemo();
   inflight.clear();
+  refreshing.clear();
   windowStart = 0;
   windowCount = 0;
   windowAlerted = false;

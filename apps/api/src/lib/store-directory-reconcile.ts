@@ -67,21 +67,31 @@ class NoPostgresStores extends Error {}
 
 async function closeDoRow(
   d1: D1Like,
-  id: string,
+  row: D1Row,
   pgStatus: string,
-  d1Status: string,
-  pgDeleted: boolean,
-  d1Deleted: boolean
+  pgDeleted: boolean
 ): Promise<void> {
   // never loosen: a deleted Postgres row can still say `active`, which must not overwrite a suspended D1 status (NZ-D21)
-  const status = (RANK[pgStatus] ?? 99) >= (RANK[d1Status] ?? 99) ? pgStatus : d1Status;
-  const deletedAt = pgDeleted && !d1Deleted ? Date.now() : null;
+  const status = (RANK[pgStatus] ?? 99) >= (RANK[row.status] ?? 99) ? pgStatus : row.status;
+  const deletedAt = pgDeleted && !row.deleted ? Date.now() : null;
   await d1
     .prepare(
       `UPDATE "stores" SET "status" = ?, "deleted_at" = COALESCE("deleted_at", ?) WHERE "id" = ? AND "storage_backend" = 'do'`
     )
-    .bind(status, deletedAt, id)
+    .bind(status, deletedAt, row.id)
     .run();
+  // A closed shop must stop being served at once (Ruling RESOLVE-SWR-2): this writes D1 directly, so it clears the read
+  // caches itself, by the address of the row (a deleted store can no longer be looked up by id). Retried once; the row is
+  // already closed, so a failure is logged as an error and never stops the tick.
+  const bust = async () => {
+    const { bustStoreCaches } = await import('../services/store.service.js');
+    await bustStoreCaches(row.id, row.slug, row.domain);
+  };
+  await bust()
+    .catch(bust)
+    .catch(err =>
+      logger.error({ err, storeId: row.id }, '[store-directory] closed store: cache purge failed')
+    );
 }
 
 export interface ReconcileReport {
@@ -264,7 +274,7 @@ async function reconcileDoSide(
     }
     if (rec.status !== row.status) {
       if (restrictiveness(rec.status, false) > restrictiveness(row.status, false)) {
-        await closeDoRow(d1, row.id, rec.status, row.status, false, false);
+        await closeDoRow(d1, row, rec.status, false);
         report.corrected.push({ id: row.id, why: `D1 closed to match the DO (${rec.status})` });
       } else {
         report.keptRestrictive.push({
@@ -379,7 +389,7 @@ export async function reconcileStoreDirectory(
     if (row?.backend === 'do') {
       // D1 + the DO own it (plan N-22): never overwritten from Postgres, but a stricter Postgres state is applied (NZ-D14).
       if (restrictiveness(s.status, pgDeleted) > restrictiveness(row.status, !!row.deleted)) {
-        await closeDoRow(d1, s.id, s.status, row.status, pgDeleted, !!row.deleted);
+        await closeDoRow(d1, row, s.status, pgDeleted);
         report.corrected.push({
           id: s.id,
           why: `do store closed to match Postgres (${pgDeleted ? 'deleted' : s.status})`,

@@ -54,6 +54,7 @@ import { edgeBuildId } from './edge-build-id';
 import {
   bumpEpochs,
   edgeAllowlistFromEnv,
+  rememberedResolve,
   serveStoreEdge,
   storeVerdict,
   type R2Like,
@@ -161,6 +162,8 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
       },
     });
   }
+  // The edge checks of a shop read the lookup the pages remember before they ask the API (Ruling RESOLVE-SWR-2).
+  const lookup = rememberedResolve(env.NEXT_INC_CACHE_R2_BUCKET);
   // An old unprefixed URL of a locale-path store: an empty-body redirect here, never a render (Ruling
   // LOCALE-REDIRECT-EDGE-1). Null = undecidable, Next handles it exactly as before.
   const cacheApi = (globalThis as unknown as { caches?: { default?: RedirectCache } }).caches
@@ -169,7 +172,7 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
     request,
     env,
     async host => {
-      const v = await storeVerdict(host, DEMO_EDGE_API_URL);
+      const v = await storeVerdict(host, DEMO_EDGE_API_URL, lookup);
       return v.ok ? (v.defaultLanguage ?? null) : null;
     },
     cacheApi
@@ -221,11 +224,11 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
         r2: env.NEXT_INC_CACHE_R2_BUCKET,
         cache: edgeCache,
         build,
-        verdict: host => storeVerdict(host, DEMO_EDGE_API_URL),
+        verdict: host => storeVerdict(host, DEMO_EDGE_API_URL, lookup),
         now: Date.now,
       });
     },
-    host => isDemoStoreHost(host, DEMO_EDGE_API_URL),
+    host => isDemoStoreHost(host, DEMO_EDGE_API_URL, lookup),
     build
   );
 }
