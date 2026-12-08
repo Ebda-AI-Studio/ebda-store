@@ -543,7 +543,7 @@ const id = (v: unknown, what: string): string =>
 
 type Args = Record<string, unknown>;
 const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknown> = {
-  /** LoyaltyService.earnPointsFromPurchase: `featureEnabled` is the platform `loyalty` flag, resolved by the caller. */
+  /** LoyaltyService.earnPointsFromPurchase: `featureEnabled` is the platform `loyalty` flag, resolved by the caller; the merchant's switch is read in the store. */
   loyaltyEarn: (db, storeId, a) =>
     earnPointsFromPurchase(db, {
       storeId,

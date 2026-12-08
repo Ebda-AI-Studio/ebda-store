@@ -106,6 +106,7 @@ import {
 import { startSignupTrial } from '../../apps/api/src/services/billing/trial';
 import {
   chooseInstapay,
+  chooseInstapayPlan,
   enforceStoreAllowance,
   reconcileStoreAccess,
   recordManualPayment,
@@ -320,17 +321,6 @@ describe('signup funnel: store writes (platform D1 + one StoreDO per store)', ()
         expect.anything()
       );
 
-      // The merchant's receipt (screenshot + checked fields) alone activates nothing.
-      const ipRef = freshReference();
-      const { claim } = await submitTestSubscriptionReceipt(storeId, { reference: ipRef });
-      expect(claim.status).toBe('pending');
-      await expect(
-        submitTestSubscriptionReceipt(storeId, { reference: ipRef })
-      ).rejects.toMatchObject({
-        code: 'DUPLICATE_REFERENCE',
-      });
-      expect((await sub(storeId)).status).toBe('trialing');
-
       // Due day: past_due, suspension scheduled at due + 3 days; no provider call.
       const only = { subscriptionIds: [s.id] };
       await runBillingCycle(new Date(due.getTime() + 60_000), stub, only);
@@ -359,6 +349,20 @@ describe('signup funnel: store writes (platform D1 + one StoreDO per store)', ()
         expect.objectContaining({ kind: 'store_suspended' }),
         expect.anything()
       );
+
+      // The merchant's receipt (screenshot + checked fields) alone activates nothing. It is sent after the pause here: sent
+      // before, it keeps the store open (RECEIPT-KEEPS-SHOP-OPEN-1, workers-do/receipt-keeps-shop-open-d1.test.ts).
+      const ipRef = freshReference();
+      await chooseInstapayPlan({ storeId, planCode: 'growth', interval: 'monthly' });
+      const { claim } = await submitTestSubscriptionReceipt(storeId, { reference: ipRef });
+      expect(claim.status).toBe('pending');
+      await expect(
+        submitTestSubscriptionReceipt(storeId, { reference: ipRef })
+      ).rejects.toMatchObject({
+        code: 'DUPLICATE_REFERENCE',
+      });
+      expect((await sub(storeId)).status).toBe('canceled');
+      expect(storeRow(storeId).status).toBe('suspended');
 
       // Super-admin confirms the claim: one ledger row, store back at once.
       const periodStart = new Date();
