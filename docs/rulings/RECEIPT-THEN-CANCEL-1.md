@@ -18,6 +18,8 @@ which step came last:
   removes the cancellation, as before.
 - Cancel, receipt, cancel again: the last press counts, so the plan ends with the paid period.
 - A payment recorded by hand without a receipt removes the cancellation, as before.
+- The cancellation already ended the plan (overdue, and the receipt no longer kept the store open), and we approve that
+  receipt later: the paid period runs from the approval, then the plan ends, because the cancellation came last.
 
 Payment due on day 0, receipt first, then cancel:
 
