@@ -186,6 +186,7 @@ const WEB_WRITES: Record<string, { n: number; ids: string[] }> = {
   [`${WEB}/lib/affiliate-referral.ts`]: { n: 2, ids: ['affiliate'] },
   [`${WEB}/lib/posthog-purge.ts`]: { n: 1, ids: ['posthog', 'purchase-guard'] },
   [`${WEB}/contexts/CartContext.tsx`]: { n: 2, ids: ['cart'] },
+  [`${WEB}/contexts/cart-pending.ts`]: { n: 1, ids: ['cart'] },
   [`${WEB}/app/auth/register/RegisterClient.tsx`]: { n: 1, ids: ['tab-state'] },
   [`${WEB}/app/checkout/CheckoutClient.tsx`]: { n: 2, ids: ['tab-state'] },
   [`${WEB}/app/checkout/_lib/savedCheckout.ts`]: { n: 1, ids: ['saved-checkout'] },
