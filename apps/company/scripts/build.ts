@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRAND, brandUrl } from '@ebda/shared/brand';
 import { pageIssues } from '../src/build-guards';
+import { FONT_FACES } from '../src/fonts';
 import { allPages, notFound } from '../src/render';
 import { SERVICE_LINES } from '../src/service-lines-content';
 import { CHAT_URL, SITE_URL, API_URL, absoluteUrl, storePageUrl } from '../src/site';
@@ -12,7 +13,12 @@ const out = join(root, 'out');
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(join(root, 'public'), out, { recursive: true });
-cpSync(join(root, 'src/site.css'), join(out, 'site.css'));
+writeFileSync(
+  join(out, 'site.css'),
+  `${FONT_FACES.map(f => f.css).join('\n')}\n${readFileSync(join(root, 'src/site.css'), 'utf8')}`
+);
+for (const { file } of FONT_FACES)
+  cpSync(join(root, '../web/public/fonts/look', file), join(out, 'fonts/look', file));
 // the foundation tech language (vendored by the foundation bump); only the home and the service pages load it, after home.css
 cpSync(join(root, '../../packages/shared/src/foundation/tech.css'), join(out, 'tech.css'));
 writeFileSync(
@@ -80,7 +86,7 @@ write(
   `/* TEAM */\nStudio: ${BRAND.company.shortNameEn} (${BRAND.company.shortNameAr})\nSite: ${SITE_URL}\nContact: ${BRAND.supportEmail}\nLocation: Cairo, Egypt\n`
 );
 
-// Static-assets headers. CSP: no inline script; form posts only to the API origin; fonts from Google Fonts like ebda.app.
+// Static-assets headers. CSP: no inline script; form posts only to the API origin; fonts from our own address.
 // The two cloudflareinsights hosts below are for the analytics script Cloudflare adds at the edge, not our build; the live site logs it as blocked today (audits/2026-12-07-public-pages-live.md).
 write(
   '_headers',
@@ -89,7 +95,7 @@ write(
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; script-src-attr 'none'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ${API_URL} https://cloudflareinsights.com; form-action 'self' ${API_URL}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; script-src-attr 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' ${API_URL} https://cloudflareinsights.com; form-action 'self' ${API_URL}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 /*.html
   Cache-Control: public, max-age=300
@@ -99,6 +105,8 @@ write(
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /img/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
 `
 );
 const issues = pages.flatMap(pg => pageIssues(pg.path, pg.html));

@@ -115,8 +115,11 @@ describe('brand module nav data', () => {
       for (const kind of ['store', 'chat'] as const) {
         const b = productBar(kind, lang);
         for (const l of b.links) expect(l.path, l.id).toMatch(/\/(#[a-z]+)?$/);
-        expect(b.cta.href).toBe(
-          kind === 'store' ? 'https://store.ebda.app/signup' : 'https://chat.ebda.app'
+        // Ebda Chat: our WhatsApp with a ready message until a new merchant can connect a number alone (CHAT_SELF_START)
+        expect(b.cta.href).toMatch(
+          kind === 'store'
+            ? /^https:\/\/store\.ebda\.app\/signup$/
+            : /^https:\/\/wa\.me\/\d+\?text=.{20,}/
         );
       }
     });
@@ -518,7 +521,7 @@ describe('the office (BRAND.office): About, Contact and the legal notice show it
       const graphs = [studioJsonLd(lang), jsonLd(lang), whatsappJsonLd(lang, [])].flatMap(
         g => g['@graph'] as Record<string, unknown>[]
       );
-      const orgs = graphs.filter(n => n['@id'] === 'https://ebda.app/#organization');
+      const orgs = graphs.filter(n => n['@id'] === 'https://ebdaaistudio.com/#organization');
       expect(orgs.length).toBe(3);
       for (const org of orgs) {
         expect(org.address).toMatchObject({
@@ -588,7 +591,7 @@ describe('services (BRAND.services): studio home and About render all three, sep
     it(`${lang}: Organization JSON-LD lists the services as knowsAbout and makesOffer (Service, no price)`, () => {
       const orgs = [studioJsonLd(lang), jsonLd(lang), whatsappJsonLd(lang, [])]
         .flatMap(g => g['@graph'] as Record<string, unknown>[])
-        .filter(n => n['@id'] === 'https://ebda.app/#organization');
+        .filter(n => n['@id'] === 'https://ebdaaistudio.com/#organization');
       expect(orgs.length).toBe(3);
       for (const org of orgs) {
         expect(org.knowsAbout).toEqual(

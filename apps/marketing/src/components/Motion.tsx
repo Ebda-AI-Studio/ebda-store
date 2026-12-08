@@ -28,11 +28,14 @@ export function StoryScroll({
   steps,
   toasts,
   phoneLabel,
+  sampleNote,
 }: {
   title: string;
   steps: StoryStep[];
   toasts: { t: string; d: string }[];
   phoneLabel: string;
+  /** Said under the steps: the orders in the phone's notices are samples. */
+  sampleNote: string;
 }) {
   const ref = useRef<HTMLElement>(null);
 
@@ -148,6 +151,9 @@ export function StoryScroll({
                 </li>
               ))}
             </ol>
+            <p className="adm-note" data-sample-label="">
+              {sampleNote}
+            </p>
           </div>
           <div className="story-stage" role="img" aria-label={phoneLabel}>
             <Phone className="story-phone">

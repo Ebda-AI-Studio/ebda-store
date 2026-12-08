@@ -1,5 +1,8 @@
 import {
   BRAND,
+  FOUNDER,
+  FOUNDER_TEXT,
+  ORGANIZATION_ID,
   brandMarkSvg,
   officeInfo,
   SOCIAL_SAME_AS,
@@ -7,6 +10,7 @@ import {
   whatsappDisplay,
   whatsappUrl,
 } from '@ebda/shared/brand';
+import { LOCKED_PUBLIC_PLANS } from '@ebda/shared/plan-limits';
 import {
   CONTACT_TOPIC_IDS,
   CONTACT_TOPIC_LABELS,
@@ -16,6 +20,7 @@ import {
 } from '@ebda/shared/contact-enquiry';
 import { COPY } from './copy';
 import { chatVisual } from './chat-visual';
+import { fontPreloads } from './fonts';
 import { HERO_MEDIA, filmHtml, type HeroMedia } from './hero-media';
 import { HOME } from './home-copy';
 import { DEMO_STORE_URL, RING_URL, productPage, storefront } from './storefront';
@@ -40,8 +45,6 @@ const esc = (s: string) =>
     /[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
   );
-const FONTS =
-  'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap';
 const SERVICE_META = {
   ar: {
     marketing: [
@@ -115,7 +118,7 @@ export interface Page {
 function jsonLd(data: unknown) {
   return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
 }
-const ORG = `${SITE_URL}/#organization`;
+const ORG = ORGANIZATION_ID;
 function orgNode(l: Locale) {
   return {
     '@type': 'Organization',
@@ -127,6 +130,7 @@ function orgNode(l: Locale) {
     logo: `${SITE_URL}/icon-512.png`,
     address: officePostalAddress(),
     foundingDate: BRAND.company.foundedOn,
+    founder: FOUNDER,
     sameAs: SOCIAL_SAME_AS,
     email: BRAND.supportEmail,
     // STUDIO-SERVICES-1: the studio offers software (online stores included), AI (training and advice included) and marketing, nothing else.
@@ -162,7 +166,7 @@ function head(l: Locale, id: PageId, title: string, desc: string, ld: unknown[],
 ${noindex ? '<meta name="robots" content="noindex">' : ''}
 <meta property="og:type" content="website"><meta property="og:site_name" content="${esc(BRAND.company.shortNameEn)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${self}"><meta property="og:locale" content="${l === 'ar' ? 'ar_EG' : 'en_US'}"><meta property="og:image" content="${SITE_URL}/og.png"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${BRAND.colors.night}"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="${FONTS}"><link rel="stylesheet" href="/site.css">
+${fontPreloads(l)}<link rel="stylesheet" href="/site.css">
 ${jsonLd({ '@context': 'https://schema.org', '@graph': ld })}</head>`;
 }
 
@@ -222,6 +226,11 @@ function shell(
 <a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}${(opts.scripts ?? []).map(src => `<script src="${src}" defer></script>`).join('')}</body></html>`;
 }
 
+/** The lowest monthly Ebda Store price ("1,490"), from the plan catalogue. */
+const STORE_FROM = (
+  Math.min(...LOCKED_PUBLIC_PLANS.flatMap(p => p.priceMonthlyMinor || [])) / 100
+).toLocaleString('en-US');
+
 /** Home, for a business owner: what we do for you, what it looks like, how to start. No builders' words (home-copy.ts). */
 export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
   const h = HOME[l];
@@ -248,6 +257,8 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
 <article class="case case-repeat"><div class="case-before"><h3>${esc(h.repeat.before)}</h3><div class="again"><p>${esc(h.repeat.line)}</p>${`<p aria-hidden="true">${esc(h.repeat.line)}</p>`.repeat(4)}</div></div>${result(h.repeat)}</article>
 </div></section>
 <section class="offer" id="services"><div class="wrap"><h2>${esc(h.offerH)}</h2>
+<p class="offer-which">${esc(h.which.store(STORE_FROM))} <a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p>
+<p class="offer-which">${esc(h.which.software)} <a class="link-arrow" href="${pagePath(l, 'contact')}">${esc(h.which.tell)}</a></p>
 <ul class="ebda-rules">${(Object.keys(offerUrl) as (keyof typeof offerUrl)[])
     .map(k => {
       const o = h.offer[k];
@@ -399,8 +410,11 @@ function linePage(l: Locale, id: LineId): Page {
 function about(l: Locale): Page {
   const c = COPY[l],
     a = c.about,
+    who = FOUNDER_TEXT[l],
     o = officeInfo(l);
   const main = `<section class="page-hero"><div class="wrap"><h1>${esc(a.h1)}</h1><p class="lead">${esc(a.lead)}</p></div></section>
+<section class="sec" data-founder><div class="wrap founder"><picture><source type="image/avif" srcset="/founder/founder-640.avif"><source type="image/webp" srcset="/founder/founder-640.webp"><img src="/founder/founder-640.jpg" alt="${esc(who.alt)}" width="640" height="800" decoding="async"></picture><div><h2>${esc(who.name)}</h2><p class="sub">${esc(who.role)}</p><p class="sub">${esc(who.text)}</p>
+<p class="actions"><a class="btn btn-gold" href="${esc(whatsappUrl(l === 'ar' ? 'أهلًا، عندي سؤال. (من صفحة عن الاستوديو)' : 'Hi, I have a question. (from the company about page)'))}" target="_blank" rel="noopener">${esc(who.link)}</a></p></div></div></section>
 <section class="sec"><div class="wrap"><h2>${a.doH}</h2><ul class="rows rows-static">${BRAND.services.map(s => `<li><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`).join('')}
 ${LINE_IDS.map(id => `<li><span class="row-t">${esc(lineName(l, id))}</span><span class="row-d">${esc(SERVICE_LINE_CONTENT[id][l].summary)}</span></li>`).join('')}
 <li><span class="row-t">${a.productsH}</span><span class="row-d">${esc(a.productsP)}</span></li></ul></div></section>
@@ -494,7 +508,7 @@ export function notFound(l: Locale): string {
   return shell(
     l,
     'home',
-    n.title,
+    `${n.title} | ${l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn}`,
     n.title,
     [],
     `<section class="page-hero"><div class="wrap"><h1>${n.title}</h1><p class="lead">${n.p}</p><p class="actions"><a class="btn btn-gold" href="${pagePath(l, 'home')}">${n.cta}</a></p></div></section>`,
