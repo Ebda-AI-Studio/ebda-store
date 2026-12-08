@@ -19,8 +19,10 @@ export default function AccountDashboardClient() {
   const { isEnabled } = useFeatures();
   const formatPrice = useLocalePrice();
   const [recentOrders, setRecentOrders] = useState<Order[]>([]);
-  const [wishlistCount, setWishlistCount] = useState(0);
-  const [addressCount, setAddressCount] = useState(0);
+  // null = not known (loading, or the request failed): shown as a dash, never as zero.
+  const [orderCount, setOrderCount] = useState<number | null>(null);
+  const [wishlistCount, setWishlistCount] = useState<number | null>(null);
+  const [addressCount, setAddressCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,6 +46,7 @@ export default function AccountDashboardClient() {
       const result = await api.getOrders();
       if (result.success && result.data) {
         setRecentOrders(result.data.orders.slice(0, 3));
+        setOrderCount(result.data.meta?.total ?? result.data.orders.length);
         // "Saved Addresses" has no dedicated store yet — derive a real count
         // from the distinct shipping addresses the customer has actually used
         // (was hardcoded 0).
@@ -54,8 +57,8 @@ export default function AccountDashboardClient() {
             .map(a => JSON.stringify(a))
         );
         setAddressCount(seen.size);
-      } else if (result.error) {
-        setError(result.error.message || t('Failed to load orders', 'فشل تحميل الطلبات'));
+      } else {
+        setError(result.error?.message || t('Failed to load orders', 'معرفناش نحمّل الطلبات'));
       }
     } catch (err) {
       console.error('Failed to fetch orders:', err);
@@ -150,9 +153,7 @@ export default function AccountDashboardClient() {
               </svg>
             </div>
             <div>
-              <p className="text-2xl font-bold text-foreground tabular-nums">
-                {recentOrders.length}
-              </p>
+              <p className="text-2xl font-bold text-foreground tabular-nums">{orderCount ?? '–'}</p>
               <p className="text-sm text-muted-foreground">{t('Total Orders', 'إجمالي الطلبات')}</p>
             </div>
           </div>
@@ -182,7 +183,9 @@ export default function AccountDashboardClient() {
               </svg>
             </div>
             <div>
-              <p className="text-2xl font-bold text-foreground tabular-nums">{addressCount}</p>
+              <p className="text-2xl font-bold text-foreground tabular-nums">
+                {addressCount ?? '–'}
+              </p>
               <p className="text-sm text-muted-foreground">
                 {t('Saved Addresses', 'العناوين المحفوظة')}
               </p>
@@ -208,7 +211,9 @@ export default function AccountDashboardClient() {
               </svg>
             </div>
             <div>
-              <p className="text-2xl font-bold text-foreground tabular-nums">{wishlistCount}</p>
+              <p className="text-2xl font-bold text-foreground tabular-nums">
+                {wishlistCount ?? '–'}
+              </p>
               <p className="text-sm text-muted-foreground">
                 {t('Wishlist Items', 'قائمة الأمنيات')}
               </p>
@@ -230,6 +235,10 @@ export default function AccountDashboardClient() {
           <div className="p-8 text-center">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
           </div>
+        ) : orderCount === null ? (
+          <p className="p-8 text-center text-muted-foreground">
+            {t('Your orders did not load.', 'طلباتك متحمّلتش.')}
+          </p>
         ) : recentOrders.length > 0 ? (
           <div className="divide-y">
             {recentOrders.map(order => (

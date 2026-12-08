@@ -73,7 +73,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the page says "payment confirmed" only after the provider said paid (PAID-MAIL-1)', () => {
-  const CONFIRMED = 'دفعتك اتأكدت وطلبك هيتشحن قريب.';
+  const CONFIRMED = 'دفعتك اتأكدت وطلبك عند المتجر.';
 
   it('while the payment is being checked it says so, and confirms only once it is paid', async () => {
     params = new URLSearchParams('orderId=o1');

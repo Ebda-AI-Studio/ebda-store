@@ -53,6 +53,8 @@ import { MinOrderProgress } from '../../components/commerce/MinOrderProgress';
 import { cartRemovalToast } from './cart-removal';
 import { cartUpdateErrorKind } from './cart-update-error';
 import { countText, ITEMS } from '../../lib/plural';
+import { cartDeliveryText, missingForFreeText } from '../../lib/delivery-price';
+import { useDeliverySummary } from '../../hooks/useDeliverySummary';
 import { CART_CHECKOUT_CTA } from '../../lib/checkout-cta';
 import { couponErrorCopy } from '../../lib/coupon-errors';
 import { ArrowIcon } from '../../templates/shared/icons';
@@ -180,16 +182,6 @@ export default function CartClient() {
   const [promoType, setPromoType] = useState('');
   const [promoValue, setPromoValue] = useState(0);
   const [isValidating, setIsValidating] = useState(false);
-  // Default to 0 piastres. A merchant who hasn't set up shipping zones yet
-  // shouldn't have a phantom 2.5 EGP fee shown to customers — the
-  // backend's calculateShipping returns 0 when no zones exist, but the
-  // cart used to show 2.5 EGP on its own UI breakdown until the
-  // checkout step corrected it. Same for the free-shipping threshold:
-  // 0 means "no threshold configured" so the gate just resolves to
-  // free.
-  const [shippingFee, setShippingFee] = useState(0);
-  const [freeShippingThreshold, setFreeShippingThreshold] = useState(0);
-  const [shippingLoaded, setShippingLoaded] = useState(false);
   const { info, success, error: errorToast, addToast } = useToast();
 
   // Cart mutations optimistically update, reconcile via refetch, then re-throw
@@ -387,41 +379,6 @@ export default function CartClient() {
     })();
   }, [cartIsReady, cartTotal, couponBasis, cartItems, store.id]);
 
-  // Fetch shipping zones on mount
-  useEffect(() => {
-    async function fetchShipping() {
-      try {
-        const result = await api.get<{
-          zones: Array<{
-            deliveryFee: number;
-            freeShippingThreshold: number;
-            name: string;
-            isActive?: boolean;
-          }>;
-        }>(`/stores/public/${store.id}/shipping`);
-        // Always flip shippingLoaded once the call resolves, even when
-        // the merchant has zero zones configured. Otherwise the
-        // breakdown stays in "loading" mode forever and the (0)
-        // default never reaches the user.
-        if (result.success) {
-          if (result.data?.zones?.length) {
-            const activeZone =
-              result.data.zones.find(z => z.isActive !== false) || result.data.zones[0];
-            setShippingFee(activeZone.deliveryFee);
-            setFreeShippingThreshold(activeZone.freeShippingThreshold);
-          }
-          setShippingLoaded(true);
-        }
-      } catch {
-        // Network error — leave shippingLoaded false so we don't lock
-        // in a 0 fee that might be wrong; user can retry from checkout.
-      }
-    }
-    if (store.id) {
-      fetchShipping();
-    }
-  }, [store.id]);
-
   // All amounts are in piastres (1 EGP = 100 piastres) so they can be passed directly to formatPrice
   const subtotal = cartTotal;
   // An automatic promotion (server-evaluated, same resolver as checkout) does not stack with a coupon:
@@ -430,15 +387,21 @@ export default function CartClient() {
   const autoDiscount = autoPromotion?.discount ?? 0;
   const { discount, promotionWins: autoWins } = primaryDiscount(couponDiscount, autoDiscount);
   const autoLabel = t('Automatic offer', 'عرض تلقائي');
-  // shippingLoaded guards against showing a phantom fee while the zones
-  // fetch is in flight. Once loaded, `freeShippingThreshold === 0` is
-  // treated as "no threshold set" and shipping just resolves to the
-  // configured fee (which is also 0 when no zones exist).
-  const shipping = shippingLoaded
-    ? freeShippingThreshold > 0 && cartTotal >= freeShippingThreshold
-      ? 0
-      : shippingFee
-    : 0;
+  // What delivery costs: the server's answer, from the checkout's own resolver and basis (the goods subtotal). A free-delivery
+  // code is judged at checkout, so with one applied the row keeps "Calculated at checkout".
+  const deliveryLang = language === 'ar' ? 'ar' : 'en';
+  const { summary: deliverySummary } = useDeliverySummary(store.id, {
+    orderTotal: subtotal,
+    skip: !cartIsReady || subtotal <= 0,
+  });
+  const delivery = promoApplied && promoType === 'free_shipping' ? null : deliverySummary;
+  const deliveryText = cartDeliveryText(delivery, deliveryLang, formatPrice);
+  const missingForFree = missingForFreeText(delivery, deliveryLang, formatPrice);
+  // The figure never holds a delivery fee (F1), so it is "the total" only when delivery is free.
+  const totalLabel =
+    delivery?.state === 'free'
+      ? t('Total', 'الإجمالي')
+      : t('Total before delivery', 'الإجمالي قبل التوصيل');
   // VAT — same formula the API charges at order creation (computeOrderTax,
   // ruling M3-6 in docs/RULINGS.md): the taxable base is subtotal net of
   // discount plus shipping (MONEYB-2). `taxRatePercent` is already zeroed by the API for a disabled
@@ -982,14 +945,11 @@ export default function CartClient() {
                                 ? `${t('Discount', 'الخصم')}${promoType === 'percentage' ? ` (${promoValue}%)` : promoName ? ` — ${promoName}` : ''}`
                                 : undefined
                           }
-                          shipping={shipping}
-                          freeShipping={shipping === 0}
-                          // On the cart, shipping isn't resolved yet — the real
-                          // per-area fee is only known at checkout once the
-                          // customer picks a governorate/area. Show a neutral
-                          // "Calculated at checkout" label instead of a
-                          // misleading "Free".
+                          // Never an amount inside the total here: the row says what the server answered,
+                          // and stays neutral ("Calculated at checkout") without an answer.
                           shippingPending
+                          shippingText={deliveryText}
+                          totalLabel={totalLabel}
                           tax={tax}
                           taxRatePercent={taxRatePercent}
                           taxIncludedInPrice={taxIncludedInPrice}
@@ -1220,10 +1180,7 @@ export default function CartClient() {
                                 >
                                   {t('Shipping', 'الشحن')}
                                 </span>
-                                {/* Shipping is resolved at checkout (per delivery
-                                  area), not on the cart — show a neutral
-                                  "Calculated at checkout" label rather than a
-                                  premature "Free". */}
+                                {/* The server's answer; without one a neutral label, never "Free". */}
                                 <span
                                   className={`${summaryFontWeight} text-muted-foreground`}
                                   style={{
@@ -1231,10 +1188,11 @@ export default function CartClient() {
                                     ...summaryLabelStyle,
                                   }}
                                 >
-                                  {t(
-                                    'Calculated at checkout',
-                                    '\u064a\u062d\u0633\u0628 \u0639\u0646\u062f \u0627\u0644\u062f\u0641\u0639'
-                                  )}
+                                  {deliveryText ??
+                                    t(
+                                      'Calculated at checkout',
+                                      '\u0628\u064a\u062a\u062d\u0633\u0628 \u0639\u0646\u062f \u0627\u0644\u062f\u0641\u0639'
+                                    )}
                                 </span>
                               </div>
                               {tax > 0 && taxLabel && !taxIncludedInPrice && (
@@ -1265,7 +1223,7 @@ export default function CartClient() {
                                       ...summaryTotalStyle,
                                     }}
                                   >
-                                    {t('Total', 'الإجمالي')}
+                                    {totalLabel}
                                   </span>
                                   <span
                                     className={`text-xl ${summaryFontWeight} text-primary`}
@@ -1354,6 +1312,13 @@ export default function CartClient() {
                         </>
                       )}
 
+                      {/* Below the summary, so a late answer does not push the button. */}
+                      {missingForFree && (
+                        <p data-testid="cart-free-delivery" className="text-sm text-foreground">
+                          {missingForFree}
+                        </p>
+                      )}
+
                       <AcceptedPaymentBadges />
 
                       {/* IA-04 (W4): one quiet help line, not a card with an icon tile. */}
@@ -1382,7 +1347,7 @@ export default function CartClient() {
           and carries no zone fee while shipping reads "calculated at checkout", so the bar never
           quotes the pre-discount subtotal. */}
       <StickyCartTotal
-        totalLabel={t('Total', 'الإجمالي')}
+        totalLabel={totalLabel}
         total={formatPrice(total)}
         itemCount={cartCount}
         itemCountLabel={countText(lang, cartCount, ITEMS, localize(cartCount))}

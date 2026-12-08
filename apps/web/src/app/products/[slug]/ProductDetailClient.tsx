@@ -61,6 +61,7 @@ import { DahabProductDetail } from '../../../templates/dahab/ProductDetail';
 import { REGION, catalogueItemId } from '@ebda/shared';
 import { FactsTable } from '../../../components/commerce/FactsTable';
 import { DeliveryChip } from '../../../components/commerce/DeliveryChip';
+import { DeliveryPriceLine } from '../../../components/commerce/DeliveryPriceLine';
 import { InstalmentLine } from '../../../components/commerce/InstalmentLine';
 import {
   GOLD_STALE_NOTE_ID,
@@ -1566,6 +1567,7 @@ export default function ProductDetailClient({
                     </Button>
                   </div>
                   {/* X-03: a delivery date only for something that can be bought now. */}
+                  {buyableNow && <DeliveryPriceLine />}
                   {buyableNow && <DeliveryChip leadTimeDays={product.leadTimeDays} />}
                   {/* S-02: COD · return window, from the store's own settings. */}
                   <TrustLine cod={codOffer} />

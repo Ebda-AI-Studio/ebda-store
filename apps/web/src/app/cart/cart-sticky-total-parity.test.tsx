@@ -118,7 +118,11 @@ describe('CartClient wiring', () => {
   });
   it('the sticky bar repeats the summary Total row (after discounts) in the summary money format', () => {
     const bar = src.slice(src.indexOf('<StickyCartTotal'));
-    expect(bar).toMatch(/totalLabel=\{t\('Total', 'الإجمالي'\)\}/);
+    // one name for the figure in the themed summary, the fallback summary and the bar
+    expect(bar).toMatch(/totalLabel=\{totalLabel\}/);
+    expect(src.match(/totalLabel=\{totalLabel\}/g)).toHaveLength(2);
+    expect(src.slice(src.indexOf('data-cart-total=""'))).toMatch(/\{totalLabel\}\s*<\/span>/);
+    expect(src).not.toMatch(/\{t\('Total', 'الإجمالي'\)\}/);
     // every themed summary and the bar print the ONE storefront format (B1-28)
     expect(bar).toMatch(/total=\{formatPrice\(total\)\}/);
   });

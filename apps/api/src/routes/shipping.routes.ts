@@ -7,6 +7,7 @@ import multer from 'multer';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { ShippingService } from '../services/shipping.service';
+import { getDeliverySummary } from '../services/delivery-summary.service';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { EGYPT_GOVERNORATES, minorToDecimalString, REGION, BRAND } from '@ebda/shared';
 import { parsePriceCell } from '../services/price-cell';
@@ -999,6 +1000,40 @@ router.post(
       res.json({
         success: true,
         data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Public endpoint: what delivery costs, before the checkout (product page, cart, shipping page)
+// GET /public/:storeId/shipping/summary?orderTotal=&governorate=&area=&detail=1
+router.get(
+  '/public/:storeId/shipping/summary',
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = z
+        .object({
+          orderTotal: z.coerce.number().int().min(0).max(2_000_000_000).optional().default(0),
+          governorate: z.string().trim().max(60).optional(),
+          area: z.string().trim().max(150).optional(),
+          detail: z.literal('1').optional(),
+        })
+        .safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_INPUT', message: 'The delivery question is not valid' },
+        });
+        return;
+      }
+      const { detail, ...question } = parsed.data;
+      // A price the owner changed must not be answered from a cache while the checkout already charges the new one.
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        success: true,
+        data: await getDeliverySummary(req.params.storeId, { ...question, detail: detail === '1' }),
       });
     } catch (error) {
       next(error);

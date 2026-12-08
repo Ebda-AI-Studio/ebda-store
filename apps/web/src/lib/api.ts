@@ -1615,7 +1615,7 @@ class ApiClient {
 
   /** The signed-in shopper's own orders, newest first: 20 to a page unless asked otherwise, 50 at most. */
   async getOrders(at?: { page: number; limit: number }) {
-    return this.request<{ orders: Order[]; meta?: { totalPages: number } }>(
+    return this.request<{ orders: Order[]; meta?: { total?: number; totalPages: number } }>(
       at ? `/public/orders?page=${at.page}&limit=${at.limit}` : '/public/orders'
     );
   }

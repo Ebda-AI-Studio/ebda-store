@@ -1,12 +1,14 @@
 'use client';
 
 import { useShippingZones } from '../../hooks/useShippingZones';
+import { useDeliverySummary } from '../../hooks/useDeliverySummary';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
 import Link from '../../components/StoreLink';
 import { ShopChrome } from '../../components';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { formatEstimatedDays } from '../../lib/delivery-estimate';
+import { checkoutDeliveryEta, formatEstimatedDays } from '../../lib/delivery-estimate';
+import { feeText, freeOverText, productDeliveryText } from '../../lib/delivery-price';
 
 interface ShippingZone {
   id: string;
@@ -21,179 +23,169 @@ interface ShippingZone {
   estimatedDaysMax?: number | null;
 }
 
+/**
+ * The shop's real delivery prices and times. Two models: area prices (what the shipping settings write), listed per governorate from
+ * the server's summary, and zones, which carry their own times. A shop with one price gets one sentence, not 27 equal rows.
+ */
 export default function ShippingClient() {
   const { store } = useStore();
   const { zones, isLoading, fetchError } = useShippingZones<ShippingZone>(store.id);
+  const { summary, failed } = useDeliverySummary(store.id, { detail: true });
   const storeUrl = useStoreUrl();
   const { language, t } = useLanguage();
   const formatPrice = useLocalePrice();
+  const lang = language === 'ar' ? 'ar' : 'en';
+
+  const loading = isLoading || (!summary && !failed);
+  const broken = !loading && (failed || fetchError);
+  const governorates = summary?.governorates ?? [];
+  const samePrice = summary?.state === 'one' || summary?.state === 'free';
+  const listGovernorates = governorates.length > 0 && !(samePrice && summary?.everywhere);
+  const listZones = governorates.length === 0 && zones.length > 0;
+  const days = loading
+    ? null
+    : checkoutDeliveryEta(
+        {
+          zones,
+          address: {},
+          storeDeliveryDays: (store.settings as { deliveryDays?: unknown } | undefined)
+            ?.deliveryDays,
+        },
+        lang
+      );
 
   return (
     <ShopChrome>
       <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold text-foreground">
-            {t('Shipping Information', 'معلومات الشحن')}
-          </h1>
-          <p className="mt-2 text-muted-foreground">
-            {t(
-              'Everything you need to know about our shipping policies',
-              'كل اللي محتاج تعرفه عن الشحن عندنا'
-            )}
-          </p>
-        </div>
+        <h1 className="text-3xl font-bold text-foreground">
+          {t('Delivery prices and times', 'أسعار ومواعيد التوصيل')}
+        </h1>
 
-        <div className="mt-12 space-y-8">
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold text-foreground">
-              {t('Shipping Options', 'خيارات الشحن')}
-            </h2>
-
-            {/* Loading state */}
-            {isLoading && (
-              <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                {t('Loading shipping options...', 'بنحمّل خيارات الشحن...')}
-              </div>
-            )}
-
-            {/* Error / no zones configured */}
-            {!isLoading && (fetchError || zones.length === 0) && (
-              <p className="mt-4 text-muted-foreground">
-                {t('Contact us for shipping rates.', 'كلّمنا عشان تعرف أسعار الشحن.')}
-              </p>
-            )}
-
-            {/* Shipping zones from API */}
-            {!isLoading && zones.length > 0 && (
-              <div className="mt-4 space-y-4">
-                {zones.map(zone => (
-                  <div key={zone.id} className="flex items-start gap-4 rounded-lg bg-muted p-4">
-                    <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-primary/10">
-                      <svg
-                        className="h-5 w-5 text-primary"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
-                        />
-                      </svg>
-                    </div>
-                    <div>
-                      <h3 className="font-medium text-foreground">
-                        {language === 'ar' && zone.nameAr ? zone.nameAr : zone.name}
-                      </h3>
-                      {zone.areas.length > 0 && (
-                        <p className="text-sm text-muted-foreground">
-                          {language === 'ar' && zone.areasAr
-                            ? zone.areasAr.join(', ')
-                            : zone.areas.join(', ')}
-                        </p>
-                      )}
-                      <p className="text-sm text-muted-foreground">
-                        {formatEstimatedDays(zone, language)}
-                      </p>
-                      {zone.deliveryFee === 0 ? (
-                        <p className="mt-1 text-sm font-medium text-primary">
-                          {t('Free Shipping', 'شحن مجاني')}
-                        </p>
-                      ) : (
-                        <p className="mt-1 text-sm font-medium text-foreground">
-                          {formatPrice(zone.deliveryFee)}
-                        </p>
-                      )}
-                      {zone.freeShippingThreshold != null && zone.freeShippingThreshold > 0 && (
-                        <p className="text-sm font-medium text-primary">
-                          {t('FREE on orders over', 'مجاني للطلبات أكثر من')}{' '}
-                          {formatPrice(zone.freeShippingThreshold!)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold text-foreground">
-              {t('Order Tracking', 'تتبع الطلب')}
-            </h2>
-            <p className="mt-2 text-muted-foreground">
+        <section className="mt-8 min-h-24" aria-busy={loading}>
+          {loading && (
+            <p className="text-muted-foreground">
+              {t('Loading delivery prices...', 'بنحمّل أسعار التوصيل...')}
+            </p>
+          )}
+          {broken && (
+            <p className="text-foreground">
               {t(
-                "Once your order ships, you'll receive an email with your tracking number. You can track your package using:",
-                'أول ما طلبك يتشحن، هيوصلك إيميل فيه رقم التتبع. تقدر تتابع شحنتك من:'
+                'The delivery prices did not load. You see the price at checkout before you order.',
+                'أسعار التوصيل متحمّلتش. هتشوف السعر عند الدفع قبل ما تأكد الطلب.'
               )}
             </p>
-            <ul className="mt-4 space-y-2 text-muted-foreground">
-              <li className="flex items-center gap-2">
-                <svg
-                  className="h-4 w-4 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                {t(
-                  'The tracking link in your shipping confirmation email',
-                  'رابط التتبع في بريد تأكيد الشحن'
-                )}
-              </li>
-              <li className="flex items-center gap-2">
-                <svg
-                  className="h-4 w-4 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                {t('Your account order history (if logged in)', 'سجل طلبات حسابك (لو مسجّل)')}
-              </li>
-              <li className="flex items-center gap-2">
-                <svg
-                  className="h-4 w-4 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                {t("The carrier's website directly", 'موقع شركة الشحن مباشرة')}
-              </li>
-            </ul>
-          </section>
-        </div>
+          )}
+          {!loading && !broken && summary && (
+            <>
+              {!listZones && (
+                <p className="text-lg font-medium text-foreground">
+                  {productDeliveryText(summary, lang, formatPrice)}
+                </p>
+              )}
+              {days && <p className="mt-1 text-muted-foreground">{days}</p>}
 
-        <div className="mt-8 text-center">
-          <p className="text-muted-foreground">
-            {t('Have questions about shipping?', 'عندك أسئلة عن الشحن؟')}{' '}
-            <Link href={storeUrl('/contact')} className="text-primary hover:underline">
-              {t('Contact us', 'تواصل معنا')}
-            </Link>
+              {listGovernorates && (
+                <ul data-testid="delivery-governorates" className="mt-6 border-t border-border">
+                  {governorates.map(g => {
+                    const free = freeOverText(g, lang, formatPrice);
+                    return (
+                      <li
+                        key={g.en}
+                        className="flex items-baseline justify-between gap-4 border-b border-border py-3"
+                      >
+                        <span className="min-w-0 text-foreground">
+                          {g[lang]}
+                          {!g.allAreas && (
+                            <span className="block text-sm text-muted-foreground">
+                              {t('Some areas only', 'بعض المناطق بس')}
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-end tabular-nums text-foreground">
+                          {feeText(g, lang, formatPrice)}
+                          {free && (
+                            <span className="block text-sm text-muted-foreground">{free}</span>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {listZones && (
+                <ul data-testid="delivery-zones" className="border-t border-border">
+                  {zones.map(zone => {
+                    const over = zone.freeShippingThreshold ?? null;
+                    const fee = over === 0 ? 0 : zone.deliveryFee; // free from 0 = always free, as the checkout charges it
+                    const areas = lang === 'ar' && zone.areasAr?.length ? zone.areasAr : zone.areas;
+                    return (
+                      <li
+                        key={zone.id}
+                        className="flex items-baseline justify-between gap-4 border-b border-border py-4"
+                      >
+                        <div className="min-w-0">
+                          <h2 className="font-medium text-foreground">
+                            {lang === 'ar' && zone.nameAr ? zone.nameAr : zone.name}
+                          </h2>
+                          {areas.length > 0 && (
+                            <p className="text-sm text-muted-foreground">
+                              {areas.join(lang === 'ar' ? '، ' : ', ')}
+                            </p>
+                          )}
+                          {(zone.estimatedDays || zone.estimatedDaysMin) && (
+                            <p className="text-sm text-muted-foreground">
+                              {formatEstimatedDays(zone, lang)}
+                            </p>
+                          )}
+                        </div>
+                        <p className="shrink-0 text-end tabular-nums text-foreground">
+                          {fee === 0 ? t('Free', 'مجاني') : formatPrice(fee)}
+                          {over !== null && fee > 0 && (
+                            <span className="block text-sm text-muted-foreground">
+                              {t(`Free from ${formatPrice(over)}`, `مجاني من ${formatPrice(over)}`)}
+                            </span>
+                          )}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {(listZones || (listGovernorates && !summary.everywhere)) && (
+                <p className="mt-4 text-muted-foreground">
+                  {t(
+                    'If your governorate is not listed, contact the store before ordering.',
+                    'لو محافظتك مش في القائمة، كلّم المتجر قبل ما تطلب.'
+                  )}
+                </p>
+              )}
+            </>
+          )}
+        </section>
+
+        <section className="mt-10">
+          <h2 className="text-xl font-semibold text-foreground">
+            {t('Follow your order', 'تابع طلبك')}
+          </h2>
+          <p className="mt-2 text-muted-foreground">
+            {t(
+              'Follow your order from the link you see after ordering. If you gave an email address, we send updates there too.',
+              'تابع طلبك من لينك الطلب اللي بيظهرلك بعد ما تطلب. ولو كتبت إيميلك، هنبعتلك عليه التحديثات.'
+            )}
           </p>
-        </div>
+        </section>
+
+        <p className="mt-8 text-muted-foreground">
+          {t('Have a question about delivery?', 'عندك سؤال عن التوصيل؟')}{' '}
+          <Link
+            href={storeUrl('/contact')}
+            className="inline-flex min-h-11 items-center text-primary underline underline-offset-4"
+          >
+            {t('Contact the store', 'كلّم المتجر')}
+          </Link>
+        </p>
       </div>
     </ShopChrome>
   );
