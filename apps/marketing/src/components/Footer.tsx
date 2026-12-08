@@ -36,6 +36,18 @@ function SocialIcon({ id }: { id: string }) {
   );
 }
 
+/** The contact list; on the 404 the WhatsApp number carries the "from the site" message. */
+function brandContacts(
+  contacts: ReturnType<typeof siteFooter>['brand']['contacts'],
+  locale: Locale,
+  offHome: boolean
+) {
+  return offHome
+    ? contacts.map(c => (c.id === 'whatsapp' ? { ...c, href: questionUrl(locale, '404') } : c))
+    : contacts;
+}
+
+/** `offHome` is the 404: it has no page of its own, so its WhatsApp message says "from the site", not "from the home page". */
 export function Footer({
   locale,
   page = '',
@@ -43,14 +55,10 @@ export function Footer({
 }: {
   locale: Locale;
   page?: PageSlug;
-  /** The 404: it has no page of its own, so its WhatsApp message says "from the site", not "from the home page". */
   offHome?: boolean;
 }) {
   const f = siteFooter(locale, absoluteUrl(pagePath(locale, page)));
-  if (offHome) {
-    const wa = f.brand.contacts.find(c => c.id === 'whatsapp');
-    if (wa) wa.href = questionUrl(locale, '404');
-  }
+  const contacts = brandContacts(f.brand.contacts, locale, offHome);
   const A = ({ l }: { l: NavLink }) =>
     l.path ? (
       <PageLink href={l.path}>{l.label}</PageLink>
@@ -70,7 +78,7 @@ export function Footer({
             </p>
             <p className="sf-mission">{f.brand.mission}</p>
             <dl className="sf-contact">
-              {f.brand.contacts.map(c => (
+              {contacts.map(c => (
                 <div key={c.id}>
                   <dt>{c.label}</dt>
                   <dd>
