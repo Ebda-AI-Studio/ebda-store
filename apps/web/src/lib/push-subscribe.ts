@@ -11,10 +11,10 @@ export async function saveSubscription(
   storeId: string,
   subscription: { toJSON(): unknown },
   post: (path: string, body: unknown) => Promise<{ success: boolean }> = api.post.bind(api),
-  storage: Pick<Storage, 'setItem'> = localStorage
+  remember: () => void = () => localStorage.setItem(PUSH_SUBSCRIBED_KEY, '1')
 ): Promise<boolean> {
   const result = await post(`/public/${storeId}/push/subscribe`, subscription.toJSON());
   if (!result.success) return false;
-  storage.setItem(PUSH_SUBSCRIBED_KEY, '1');
+  remember();
   return true;
 }
