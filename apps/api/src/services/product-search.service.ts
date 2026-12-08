@@ -344,8 +344,9 @@ export const BUDGET_STEP_TIMEOUT_MS = 800;
 export const QUERY_EMBED_WARM_WINDOW_MS = 4 * 60 * 1000;
 let lastEmbedOkAt = 0;
 /**
- * When a vector leg last gave up on the model or on the budget charge. COLD ends after the first try, whether it worked or not:
+ * When a COLD vector leg last gave up on the model or on the budget charge. COLD ends after the first try, whether it worked or not:
  * while the AI service is down, only the first search of a window pays the longer cold wait, every next one the plain race.
+ * A miss INSIDE the window does not start it again: a model slower than the plain race would never get the longer wait back.
  */
 let lastEmbedFailedAt = 0;
 const embedIsCold = (now: number): boolean =>
@@ -709,7 +710,7 @@ async function vectorLeg(
   try {
     const first = await vectorLegOnce(storeId, raw, opts, undefined, holder);
     if (!first.degraded || !first.retryable) return first;
-    lastEmbedFailedAt = Date.now();
+    if (embedIsCold(t0)) lastEmbedFailedAt = Date.now();
     if (!mayRetry) return first;
     const left = VECTOR_LEG_DEADLINE_MS - (Date.now() - t0);
     if (left < VECTOR_RETRY_MIN_MS) return first;

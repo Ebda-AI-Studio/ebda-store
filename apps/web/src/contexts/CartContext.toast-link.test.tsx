@@ -231,6 +231,15 @@ describe('the cart link works only when no add is under way', () => {
     expect(links()).toHaveLength(1);
   });
 
+  it('S5: more than 20 messages wait at once: every one gets its link, none keeps "adding"', async () => {
+    await mount();
+    for (let i = 0; i < 22; i++) add(product(`p${i}`));
+    expect(adding()).toHaveLength(22);
+    for (const s of sent) await s.answer();
+    expect(adding()).toHaveLength(0);
+    expect(links()).toHaveLength(22);
+  });
+
   it('a message that waits does not close by itself; its 4 seconds start when the link works', async () => {
     vi.useFakeTimers();
     await mount();
@@ -361,6 +370,20 @@ describe('leaving the page while an add is under way (a full page load)', () => 
     await act(async () => void (await vi.advanceTimersByTimeAsync(22_000)));
     expect(screen.getByRole('alert').textContent).toContain('منتج pA');
     expect(shown()).toEqual({});
+    expect(h.addToCart).toHaveBeenCalledTimes(1);
+  });
+
+  it('S2: the next page cannot read the cart either (no answer at all): it says so within 25 seconds', async () => {
+    vi.useFakeTimers();
+    const first = await mount();
+    add(A);
+    await act(async () => {});
+    first.unmount();
+    h.getCart.mockImplementation(() => new Promise(() => {}));
+    await mount();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(25_000)));
+    expect(screen.getByRole('alert').textContent).toContain('منتج pA');
+    expect(adding()).toHaveLength(0);
     expect(h.addToCart).toHaveBeenCalledTimes(1);
   });
 

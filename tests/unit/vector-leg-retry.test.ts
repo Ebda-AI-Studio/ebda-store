@@ -39,6 +39,7 @@ const {
   setLastQueryEmbedOkAtForTests,
   QUERY_EMBED_COLD_BUDGET_MS,
   QUERY_EMBED_BUDGET_MS,
+  QUERY_EMBED_WARM_WINDOW_MS,
   BUDGET_STEP_TIMEOUT_MS,
   VECTOR_LEG_DEADLINE_MS,
 } = await import('../../apps/api/src/services/product-search.service');
@@ -186,6 +187,37 @@ describe('vector leg: one bounded retry on a transient miss', () => {
     expect(took[1]).toBeLessThan(QUERY_EMBED_BUDGET_MS + 300);
     expect(took[2]).toBeLessThan(QUERY_EMBED_BUDGET_MS + 300);
   }, 15_000);
+
+  it('S1: a miss inside the window does not start it again: a 700 ms model gives as many meaning results as the old cold rule', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000 });
+    try {
+      embedDelay = 700; // loses the plain race, wins the cold one
+      let got = 0;
+      let before = 0; // the rule before the retry existed: cold = no SUCCESS in the last window
+      let beforeOkAt = 0;
+      for (const word of 'abcdefghijkl') {
+        const now = Date.now();
+        const budget =
+          now - beforeOkAt > QUERY_EMBED_WARM_WINDOW_MS
+            ? QUERY_EMBED_COLD_BUDGET_MS
+            : QUERY_EMBED_BUDGET_MS;
+        if (embedDelay < budget) {
+          before += 1;
+          beforeOkAt = now + embedDelay;
+        }
+        const search = vectorLegForTests(STORE, `gift number ${word}xyz`, {
+          searcher: 'ip:1.2.3.4',
+        });
+        await vi.advanceTimersByTimeAsync(3000);
+        if (!(await search).degraded) got += 1;
+        await vi.advanceTimersByTimeAsync(3 * 60_000);
+      }
+      expect(before).toBe(6);
+      expect(got).toBeGreaterThanOrEqual(before); // was 1 of 12
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('F2: a slow first charge plus the retry never run past the deadline', async () => {
     // first charge loses its step (800 ms); the retry charges slowly too (700 ms) and then the model never answers

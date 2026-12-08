@@ -217,11 +217,7 @@ export async function deliverAdd<C>(o: {
   const code = typeof raw === 'string' ? raw : answer.error?.code;
   if (code && !NOT_AN_ANSWER.has(code)) return { is: 'refused', error: answer.error };
   giveUp.abort();
-  const look = await orAfter<Answer<C> | null>(
-    o.readCart().catch(() => null),
-    CHECK_LIMIT_MS,
-    () => null
-  );
+  const look = await readCartInTime(o.readCart);
   const cart = look?.success ? look.data?.cart : undefined;
   if (!cart) return { is: 'unsure' };
   const held = o.holds(cart);
@@ -230,6 +226,15 @@ export async function deliverAdd<C>(o: {
   return held === 'unsure' || code === 'TIMEOUT'
     ? { is: 'unsure' }
     : { is: 'refused', error: answer.error };
+}
+
+/** The server's cart, or null when the read fails or takes longer than CHECK_LIMIT_MS. */
+export function readCartInTime<C>(readCart: () => Promise<Answer<C>>): Promise<Answer<C> | null> {
+  return orAfter<Answer<C> | null>(
+    readCart().catch(() => null),
+    CHECK_LIMIT_MS,
+    () => null
+  );
 }
 
 /** `work`, or `late` when it has not answered after `ms`. */

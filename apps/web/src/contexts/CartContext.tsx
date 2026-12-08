@@ -21,6 +21,7 @@ import {
   hasLanded,
   openAdd,
   readAddMarks,
+  readCartInTime,
   saveAddMark,
   withPendingAdds,
   withoutPendingAdds,
@@ -350,7 +351,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // messages follow ONE question: is any add still without an answer? Nothing takes the shopper to a page later by itself.
   const linkToastsRef = useRef<LinkToast[]>([]);
   const trackLink = (link: LinkToast) => {
-    linkToastsRef.current = [...linkToastsRef.current.slice(-19), link];
+    linkToastsRef.current = [...linkToastsRef.current, link];
   };
   const updateLinks = useCallback(() => {
     const busy = openAddsRef.current.size > 0;
@@ -360,6 +361,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         duration: busy ? 0 : duration, // a message that waits stays; its time starts when its link works
       });
     }
+    // Old ones are forgotten only once their link works: one that still waits would say "adding" until closed by hand.
+    if (!busy) linkToastsRef.current = linkToastsRef.current.slice(-20);
   }, []);
 
   const beginAdd = useCallback(
@@ -449,8 +452,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     let waiting = opened;
     for (const pause of [0, ...LEFT_ADD_WAITS_MS]) {
       if (pause) await new Promise(r => setTimeout(r, pause));
-      const res = await api.getCart().catch(() => null);
-      const cart = res?.success ? (res.data?.cart as ServerCart | undefined) : undefined;
+      const res = await readCartInTime<ServerCart>(() => api.getCart());
+      const cart = res?.success ? res.data?.cart : undefined;
       if (cart) {
         for (const o of waiting) if (hasLanded(o.mark, cart)) close(o, cart);
         waiting = waiting.filter(o => !hasLanded(o.mark, cart));
