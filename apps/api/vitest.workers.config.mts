@@ -268,6 +268,10 @@ export default defineConfig(async () => {
                       }
                       return new Response('', { status: 404 });
                     }
+                    // OneSignal (push): answered here with the refusal the real service gives a made-up key, in the same body shape, so no
+                    // test reaches the internet (a real round trip took the CPU and the clock of the timing tests, 2026-12-08). Only OneSignal.
+                    if (/(^|\\.)onesignal\\.com$/.test(u.hostname))
+                      return Response.json({ errors: ["Access denied.  Please include an 'Authorization: ...' header with a valid API key (https://documentation.onesignal.com/docs/en/keys-and-ids#api-keys)."] }, { status: 401 });
                     if (!GATEWAYS.test(u.hostname)) return fetch(request);
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
                     if (m && u.hostname.endsWith('kashier.io')) {
