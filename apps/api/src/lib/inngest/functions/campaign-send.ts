@@ -536,7 +536,7 @@ const campaignSendFn = inngest.createFunction(
           })
         );
         // Another run took this recipient since the read above.
-        if (started.count !== 1) {
+        if (started.count === 0) {
           skipped++;
           continue;
         }

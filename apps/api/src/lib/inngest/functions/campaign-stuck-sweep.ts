@@ -84,7 +84,7 @@ export async function handleStuckCampaignSweep(
         return r.count;
       })
     );
-    if (count !== 1) continue;
+    if (count === 0) continue;
     stopped += 1;
     await step.run(`alert-stuck-campaign-${id}`, async () => {
       logger.error({ campaignId: id, storeId }, '[CAMPAIGN] stuck send stopped, back to draft');
