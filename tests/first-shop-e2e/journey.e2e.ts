@@ -1,6 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, ar, mailTo, person, sql } from './helpers';
-import { redUntilFixed } from './known-red';
 
 /** One new shop, walked in order by one merchant and one shopper. A step needs the one before it, so the file is serial. */
 test.describe.configure({ mode: 'serial' });
@@ -46,8 +45,8 @@ async function signUp(page: Page, who: typeof owner) {
   await expect(page.getByRole('status').filter({ hasText: who.email })).toBeVisible();
 }
 
-async function mailedLink(address: string): Promise<string> {
-  const mail = await mailTo(address);
+async function mailedLink(address: string, since = 0): Promise<string> {
+  const mail = await mailTo(address, since);
   const link = /href="(https:\/\/store\.ebda\.app\/verify-email[^"]+)"/.exec(mail.html ?? '')?.[1];
   expect(link, 'the mail carries the confirmation link').toBeTruthy();
   return link!.replace(/&amp;/g, '&');
@@ -60,16 +59,12 @@ async function openLink(page: Page, link: string, password: string) {
 }
 
 /** A person in a fresh browser opens a link that no longer works, with the RIGHT password: the page must offer a new link. */
-async function deadLinkHasAWayOut(browser: Browser, link: string, password: string, what: string) {
+async function openDeadLink(browser: Browser, link: string, password: string, what: string) {
   const { page, context } = await person(browser, 'merchant', { width: 390, height: 844 });
   await openLink(page, link, password);
   const newLink = button(page, 'onboarding.verify.resend');
-  // the refusal is on the page, either at the password field or as a page of its own
-  const refusal = page.locator('#verify-password[aria-invalid=true]').or(newLink);
-  await expect(refusal.first()).toBeVisible();
-  const offered = await newLink.count();
-  await context.close();
-  expect(offered, `${what} is blamed on the password only, no new link is offered`).toBe(1);
+  await expect(newLink, `${what} offers a new link`).toBeVisible();
+  return { page, context, newLink };
 }
 
 test('the built pages answer: the sign-up page with its scripts, and an unknown shop as not found', async () => {
@@ -98,13 +93,16 @@ test('the mailed link and the chosen password confirm the address', async () => 
   await expect(merchant).toHaveURL(/\/login/);
 });
 
-test('the same link opened a second time', async ({ browser }) => {
-  await redUntilFixed('used-link', () =>
-    deadLinkHasAWayOut(browser, usedLink, owner.password, 'a used link')
-  );
+test('the same link opened a second time offers a new link and the way to sign in', async ({
+  browser,
+}) => {
+  const { page, context } = await openDeadLink(browser, usedLink, owner.password, 'a used link');
+  await page.getByRole('link', { name: ar('onboarding.verify.alreadyConfirmed') }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await context.close();
 });
 
-test('a link opened too late, after the server’s own limit', async ({ browser }) => {
+test('a link opened too late offers a new link, and the new one works', async ({ browser }) => {
   const late = { ...owner, email: `late-${run}@first-shop.example`, phone: '01112345678' };
   const { page, context } = await person(browser, 'merchant', { width: 390, height: 844 });
   await signUp(page, late);
@@ -118,9 +116,12 @@ test('a link opened too late, after the server’s own limit', async ({ browser 
   );
   expect(aged, 'exactly one live link was aged').toHaveLength(1);
   await context.close();
-  await redUntilFixed('late-link', () =>
-    deadLinkHasAWayOut(browser, link, late.password, 'a late link')
-  );
+  const dead = await openDeadLink(browser, link, late.password, 'a late link');
+  const asked = Date.now();
+  await dead.newLink.click();
+  await openLink(dead.page, await mailedLink(late.email, asked), late.password);
+  await expect(button(dead.page, 'onboarding.verify.continue')).toBeVisible();
+  await dead.context.close();
 });
 
 test('the first sign-in leads to opening the shop', async () => {
@@ -177,7 +178,10 @@ test('the owner sets one delivery price for all of Egypt', async () => {
   await button(merchant, 'shipping.areaRates.firstRunSave').click();
   await expect(button(merchant, 'shipping.areaRates.firstRunSave')).toBeHidden();
   await merchant.reload(); // what the server kept, not what the page remembers
-  await expect(merchant.getByText(ar('shipping.areaRates.perGovernorateTitle'))).toBeVisible();
+  await merchant.getByRole('button', { name: /^القاهرة/ }).click();
+  await expect(
+    merchant.getByLabel(`${ar('shipping.areaRates.feeLabel')} – المعادي`, { exact: true })
+  ).toHaveValue(/^45(\.00)?$/);
 });
 
 test('a shopper on a phone finds the product in the new shop', async ({ browser }) => {
@@ -245,5 +249,6 @@ test('the owner sees the order and takes it to delivered', async () => {
   }
   await merchant.reload();
   await expect(merchant.getByText(ar('orders.status.delivered')).first()).toBeVisible();
-  await expect(merchant.getByText(ar('orders.status.paid')).first()).toBeVisible();
+  // exact: the Arabic word for "unpaid" contains the one for "paid"
+  await expect(merchant.getByText(ar('orders.detail.paid'), { exact: true })).toBeVisible();
 });
