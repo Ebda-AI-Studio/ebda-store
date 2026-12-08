@@ -101,6 +101,11 @@ let emailSpy: ReturnType<typeof vi.spyOn>;
 
 const sub = (storeId: string) =>
   withRlsBypass(tx => tx.storeSubscription.findUniqueOrThrow({ where: { storeId } }));
+/** A receipt of a transfer older than the last payment waits for a review like any other, but does not keep the store open. */
+const markTransferTooOld = (storeId: string) =>
+  withRlsBypass(tx =>
+    tx.instapayReceipt.updateMany({ where: { storeId }, data: { flags: ['DATE_TOO_OLD'] } })
+  );
 const ledger = (storeId: string) =>
   withRlsBypass(tx =>
     tx.billingEvent.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' } })
@@ -470,8 +475,15 @@ describe.skipIf(!hasDb)('signup funnel', () => {
       });
       expect((await sub(storeId)).status).toBe('trialing');
 
-      // Due day: past_due, suspension scheduled at due + 3 days; no provider call.
+      // RECEIPT-KEEPS-SHOP-OPEN-1: while it waits for our review the store stays open, also long after the due date.
       const only = { subscriptionIds: [s.id] };
+      const held = await runBillingCycle(addDays(due, 10), stub, only);
+      expect(held.suspended).toBe(0);
+      expect((await sub(storeId)).status).toBe('trialing');
+      expect((await storeRow(storeId)).status).toBe('active');
+      await markTransferTooOld(storeId);
+
+      // Due day: past_due, suspension scheduled at due + 3 days; no provider call.
       await runBillingCycle(new Date(due.getTime() + 60_000), stub, only);
       await runBillingCycle(new Date(due.getTime() + 120_000), stub, only);
       s = await sub(storeId);
@@ -981,6 +993,14 @@ describe.skipIf(!hasDb)('signup funnel', () => {
       });
       const s = await sub(b.storeId);
       const due = s.trialEndsAt!;
+      // RECEIPT-KEEPS-SHOP-OPEN-1 under the production role: no "please pay" and no pause while the receipt waits.
+      await asApp(async () => {
+        expect((await sendDueReminder(s.id, addDays(due, -1))).sent).toBe(false);
+        const held = await runBillingCycle(addDays(due, 10), stub, { subscriptionIds: [s.id] });
+        expect(held.suspended).toBe(0);
+      });
+      expect((await storeRow(b.storeId)).status).toBe('active');
+      await markTransferTooOld(b.storeId);
       await asApp(async () => {
         expect(await sendDueReminder(s.id, addDays(due, -1))).toMatchObject({
           sent: true,
