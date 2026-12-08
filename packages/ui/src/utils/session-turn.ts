@@ -45,7 +45,8 @@ export class SessionBusyError extends Error {
 class TurnLostError extends Error {}
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-const locks = () => (typeof navigator !== 'undefined' ? navigator.locks : undefined);
+/** The lock of the browser, never the one Node has for its own threads. */
+const locks = () => (typeof window !== 'undefined' ? window.navigator?.locks : undefined);
 
 function store(key: string, value: string): void {
   try {
