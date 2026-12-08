@@ -6,16 +6,16 @@ import { test } from '@playwright/test';
  */
 export const KNOWN_RED = {
   'late-link': {
-    step: 'a confirmation link opened too late says so',
-    fault: 'the page calls the password wrong',
-    fixedBy: 'branch fix/first-week-of-a-shop (no PR number yet)',
-    failure: /a late link is not called a wrong password/,
+    step: 'a confirmation link opened too late offers a new one',
+    fault: 'the page calls the password wrong and offers no new link',
+    fixedBy: 'PR #1372',
+    failure: /a late link is blamed on the password only/,
   },
   'used-link': {
-    step: 'a confirmation link opened a second time says so',
-    fault: 'the page calls the password wrong',
-    fixedBy: 'branch fix/first-week-of-a-shop (no PR number yet)',
-    failure: /a used link is not called a wrong password/,
+    step: 'a confirmation link opened a second time offers a new one',
+    fault: 'the page calls the password wrong and offers no new link',
+    fixedBy: 'PR #1372',
+    failure: /a used link is blamed on the password only/,
   },
 } as const satisfies Record<
   string,

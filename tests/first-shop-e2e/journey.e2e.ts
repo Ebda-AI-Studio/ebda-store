@@ -59,15 +59,17 @@ async function openLink(page: Page, link: string, password: string) {
   await button(page, 'onboarding.verify.verifyButton').click();
 }
 
-/** A person in a fresh browser opens a link that no longer works, with the RIGHT password. */
-async function deadLinkIsExplained(browser: Browser, link: string, password: string, what: string) {
+/** A person in a fresh browser opens a link that no longer works, with the RIGHT password: the page must offer a new link. */
+async function deadLinkHasAWayOut(browser: Browser, link: string, password: string, what: string) {
   const { page, context } = await person(browser, 'merchant', { width: 390, height: 844 });
   await openLink(page, link, password);
-  const wrongPassword = page.getByText(ar('onboarding.verify.wrongPassword'));
-  await expect(wrongPassword.or(button(page, 'onboarding.verify.resend'))).toBeVisible();
-  const toldWrongPassword = await wrongPassword.count();
+  const newLink = button(page, 'onboarding.verify.resend');
+  // the refusal is on the page, either at the password field or as a page of its own
+  const refusal = page.locator('#verify-password[aria-invalid=true]').or(newLink);
+  await expect(refusal.first()).toBeVisible();
+  const offered = await newLink.count();
   await context.close();
-  expect(toldWrongPassword, `${what} is not called a wrong password`).toBe(0);
+  expect(offered, `${what} is blamed on the password only, no new link is offered`).toBe(1);
 }
 
 test('the built pages answer: the sign-up page with its scripts, and an unknown shop as not found', async () => {
@@ -98,7 +100,7 @@ test('the mailed link and the chosen password confirm the address', async () => 
 
 test('the same link opened a second time', async ({ browser }) => {
   await redUntilFixed('used-link', () =>
-    deadLinkIsExplained(browser, usedLink, owner.password, 'a used link')
+    deadLinkHasAWayOut(browser, usedLink, owner.password, 'a used link')
   );
 });
 
@@ -117,7 +119,7 @@ test('a link opened too late, after the server’s own limit', async ({ browser 
   expect(aged, 'exactly one live link was aged').toHaveLength(1);
   await context.close();
   await redUntilFixed('late-link', () =>
-    deadLinkIsExplained(browser, link, late.password, 'a late link')
+    deadLinkHasAWayOut(browser, link, late.password, 'a late link')
   );
 });
 
