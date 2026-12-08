@@ -1,19 +1,14 @@
 'use client';
 
-import {
-  createContext,
-  useContext,
-  useState,
-  useEffect,
-  useCallback,
-  useRef,
-  ReactNode,
-} from 'react';
+import { createContext, useContext, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import {
   getApiUrl,
   refreshSession,
+  checkSession,
   checkSessionWithMountRetries,
+  hasSessionEvidence,
+  setSessionDoubtListener,
   bumpSessionGeneration,
   clearPendingLogout,
   performLogout,
@@ -28,12 +23,14 @@ import {
   sessionHintCookieClears,
   sessionHintCookieSet,
 } from '@ebda/shared';
+import { useSessionCheck, type ConnectionLineState } from '@ebda/ui/session-watch';
 import { useT } from '@/i18n/useT';
 import { FOCUS_MODE_STORAGE_KEY } from '@/lib/focus-mode-key';
 import { passkeyAssertion, type PasskeyMode } from './passkeys';
 import { SignInError, signInMessageKey } from './sign-in-error';
 import { safeSignInReturn } from './sign-in-return';
 import { PUBLIC_PATHS } from './public-paths';
+import { buildSessionEndedUrl } from './session-ended';
 import { confirmLeaveIfDirty } from '@/hooks/unsaved-navigation';
 import {
   AccountsError,
@@ -60,8 +57,11 @@ export interface MfaChallenge {
 
 interface AuthContextType {
   user: User | null;
+  /** True until the server gave a clear answer about the session; "no answer" is never reported as signed out. */
   isLoading: boolean;
   isAuthenticated: boolean;
+  /** "No connection, we are trying again": whether to show it, and the button. */
+  connection: ConnectionLineState;
   login: (email: string, password: string) => Promise<void | MfaChallenge>;
   completeMfaLogin: (challengeToken: string, code: string) => Promise<void>;
   /** Ask for an e-mailed sign-in code (merchant owners). Always resolves the same way for any address. */
@@ -127,12 +127,29 @@ export function isPublicPath(pathname: string | null | undefined): boolean {
   return !!p && (PUBLIC_PATHS.includes(p) || DEV_PREVIEW_PATHS.includes(p));
 }
 
+const checkSessionOnce = ({ isCurrent }: { isCurrent: () => boolean }) =>
+  checkSession(API_URL, { isCurrent, once: true });
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const t = useT('auth.login');
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
+  // On /login a browser that had a session keeps asking too, so a signed-in person who landed there is taken back by the login
+  // page's own redirect as soon as a check succeeds, without a reload.
+  const {
+    user,
+    setUser,
+    isWaiting: isLoading,
+    runCheck,
+    leaveEarlierSession,
+    endedRef,
+    line,
+  } = useSessionCheck<User>({
+    checkOnce: checkSessionOnce,
+    isPublic: isPublicPath(pathname),
+    hasEvidence: hasSessionEvidence,
+    onDoubt: setSessionDoubtListener,
+  });
   // Track whether the initial auth check has run so we only hit /auth/me
   // once on mount — not on every pathname change. Subsequent navigations
   // trust the in-memory user state; the 401-refresh path in api.ts handles
@@ -157,45 +174,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return (await refreshSession()) === 'refreshed';
   }, []);
 
-  // The mount check can outlive the component (retry delays, a slow /auth/me): a state update after unmount is dropped, and in
-  // a torn-down jsdom it threw 'window is not defined' as an unhandled rejection that failed a whole CI run.
-  const aliveRef = useRef(true);
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-    };
-  }, []);
-
-  const checkAuth = useCallback(async () => {
-    try {
-      // checkSessionWithMountRetries owns the full /auth/me -> throttle-retry
-      // decision (api.ts) so it is unit-testable without rendering this
-      // component (no jsdom in this repo — Ruling P2-B2-2/P2-B2-7). It stays
-      // 'throttled' — and this call keeps awaiting — for up to
-      // MOUNT_RETRY_DELAYS_MS's budget before giving up, so `isLoading` below
-      // stays true throughout and the redirect-to-/login effect cannot fire
-      // on a throttle that clears within that window (#1782). If it never
-      // clears, the credential still survives (never cleared on 'throttled')
-      // and the user lands on /login, where a full reload now actually
-      // re-checks instead of being a dead end (#1814).
-      //
-      // 'unavailable' (a 5xx/404 on /auth/me) and 'superseded' (a login or
-      // logout happened meanwhile) leave `user` untouched: only a 401 followed
-      // by a rejected refresh signs anyone out (#2096, #2161).
-      const result = await checkSessionWithMountRetries(API_URL);
-      if (!aliveRef.current) return;
-      if (result.status === 'authenticated') {
-        setUser(result.user as User);
-      } else if (result.status === 'signed-out') {
-        setUser(null);
-      }
-    } catch (error) {
-      console.error('Auth check failed:', error);
-    } finally {
-      if (aliveRef.current) setIsLoading(false);
-    }
-  }, []);
+  // checkSessionWithMountRetries (api.ts) waits out a short throttle itself
+  // (#1782). What is still unknown after that - no connection, a time-out, 429,
+  // 5xx - stays "loading" and useSessionCheck asks again with growing pauses:
+  // only a clear answer signs anyone out or opens /login (#2096, #2161).
+  const checkAuth = useCallback(
+    () => runCheck(({ isCurrent }) => checkSessionWithMountRetries(API_URL, { isCurrent })),
+    [runCheck]
+  );
 
   // Request persistent storage so iOS ITP doesn't evict localStorage (and the
   // refresh token) after ~7 days of inactivity. Best-effort: no-ops on
@@ -242,10 +228,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         typeof window !== 'undefined'
           ? `${window.location.pathname}${window.location.search}`
           : pathname;
+      // A session that ended while this page was open says so on /login, as everywhere else.
+      if (endedRef.current) {
+        router.push(buildSessionEndedUrl(here));
+        return;
+      }
       const returnTo = here && here !== '/' ? `?returnTo=${encodeURIComponent(here)}` : '';
       router.push(`/login${returnTo}`);
     }
-  }, [isLoading, user, pathname, router]);
+  }, [isLoading, user, pathname, router, endedRef]);
 
   /** Shared token-storage logic used by both normal login and MFA completion. */
   function storeSession(data: { user: User; csrfToken?: string }) {
@@ -274,8 +265,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data.user);
   }
 
+  /** The service accepted a sign-in step: a check about the earlier session may not decide any more. */
+  function signInAccepted() {
+    bumpSessionGeneration();
+    leaveEarlierSession();
+  }
+
   /** Exchange an identity-service access token for the Store session and finish signing in. */
   async function finishSignIn(accessToken: string, enrollSecondFactor = false): Promise<void> {
+    signInAccepted();
     const user = await establishApiSession<User>(accessToken);
     // Check if user is admin or staff BEFORE anything is armed: a refused customer must not keep a live refresh timer.
     const adminRoles = ['super_admin', 'store_admin', 'staff'];
@@ -312,6 +310,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // MFA challenge: surface it to the login page so it can show the code-entry step.
     if (result.mfaRequired) {
+      signInAccepted();
       return { mfaRequired: true, challengeToken: result.challenge } as MfaChallenge;
     }
     // A platform admin who has a passkey cannot sign in with the password alone: the server made no session; say so.
@@ -335,6 +334,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw signInError(e, t('mfaVerifyFailed'));
     }
     if (result.mfaRequired) {
+      signInAccepted();
       return { mfaRequired: true, challengeToken: result.challenge } as MfaChallenge;
     }
     if (result.secondFactorRequired) throw new Error(t('adminNeedsSecondFactor'));
@@ -359,6 +359,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function logout(opts?: { force?: boolean }) {
     // A dirty form on screen asks first; nothing is cleared or revoked if the user stays. A forced sign-out never asks.
     if (opts?.force !== true && !(await confirmLeaveIfDirty())) return;
+    // No check that is still running, and no retry, may bring the session back.
+    leaveEarlierSession();
     // iOS-gated like every other refresh-token read (#1945): elsewhere the
     // token rides the httpOnly cookie, which the server revokes when the body
     // carries none — a leftover localStorage value would be revoked instead.
@@ -395,6 +397,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isLoading,
         isAuthenticated: !!user,
+        connection: line,
         login,
         completeMfaLogin,
         requestLoginCode,

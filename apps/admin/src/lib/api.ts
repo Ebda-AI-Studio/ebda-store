@@ -30,6 +30,13 @@ import {
   isPlanGateError,
 } from './route-feature-gates';
 import { registerPlanGate } from './plan-gate-registry';
+import {
+  isAccountRefused,
+  isClearSessionRefusal,
+  readMe,
+  waitForRenewal,
+  type MeAnswer,
+} from '@ebda/ui/session-watch';
 import { AccountsError, accountsLogout, accountsToken, establishApiSession } from './accounts';
 import { armProactiveRefresh, disarmProactiveRefresh, grantExpiryMs } from './proactive-refresh';
 import { handleSessionEnded } from './session-ended';
@@ -223,6 +230,28 @@ export async function getFreshAccessToken(minTtlMs = 60_000): Promise<string | n
   return refreshAccessToken();
 }
 
+/** Told when a request or a renewal got no clear answer, so AuthProvider can check the session while a page is open. */
+let sessionDoubtListener: (() => void) | null = null;
+
+export function setSessionDoubtListener(listener: (() => void) | null): void {
+  sessionDoubtListener = listener;
+}
+
+/**
+ * The identity service confirmed the session a moment ago, so an unexplained refusal of its fresh token is no sign-out. A
+ * named one (revoked, suspended, sign in again) still is.
+ */
+async function exchanged(exchange: Promise<unknown>): Promise<void> {
+  try {
+    await exchange;
+  } catch (error) {
+    if (error instanceof AccountsError && error.code === 'TOKEN_INVALID') {
+      throw new RefreshThrottledError();
+    }
+    throw error;
+  }
+}
+
 export function refreshAccessToken(): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight;
 
@@ -240,7 +269,7 @@ export function refreshAccessToken(): Promise<string | null> {
         handleSessionEnded();
         return null;
       }
-      await establishApiSession(grant.access_token);
+      await exchanged(establishApiSession(grant.access_token));
       markSessionEvidence();
       rememberGrant(grant);
       return grant.access_token;
@@ -253,12 +282,12 @@ export function refreshAccessToken(): Promise<string | null> {
           if (lastGrant) handleSessionEnded();
           return null;
         }
-        // A throttle or a server outage is not "signed out": it must reach the caller or the credential-clear fires anyway.
-        if (error.status === 429 || error.status >= 500) throw new RefreshThrottledError();
-        // Any other refusal means there is no session to keep.
-        return null;
+        // Any other clear refusal means there is no session to keep.
+        if (isClearSessionRefusal(error.status, error.code)) return null;
       }
-      // Not an answer from the service at all (offline, DNS, aborted fetch): transient, never a sign-out.
+      // A throttle, an outage or no answer at all (offline, DNS, aborted fetch) is not "signed out": it must reach the caller
+      // or the credential-clear fires anyway.
+      sessionDoubtListener?.();
       throw new RefreshThrottledError();
     }
   })().finally(() => {
@@ -281,7 +310,8 @@ export type RefreshOutcome = 'refreshed' | 'rejected' | 'throttled';
 /** Run a refresh and name what it proved. */
 export async function refreshSession(): Promise<RefreshOutcome> {
   try {
-    return (await refreshAccessToken()) !== null ? 'refreshed' : 'rejected';
+    const renewal = waitForRenewal(refreshAccessToken(), () => new RefreshThrottledError());
+    return (await renewal) !== null ? 'refreshed' : 'rejected';
   } catch (error) {
     if (error instanceof RefreshThrottledError) return 'throttled';
     return 'rejected';
@@ -347,9 +377,9 @@ export function clearStoredSession(): void {
  * outcome, so once the window turns over the user signs back in without a
  * password — on the next full page load of a protected route, or now also on
  * /login itself (previously a dead end; see #1814 and the login page's
- * already-signed-in redirect). Making this automatic without any reload —
- * re-checking on focus or `visibilitychange` — is the more durable fix and is
- * deliberately still not in this PR; see Ruling P2-B2-7.
+ * already-signed-in redirect). No reload is needed for it: while the answer stays
+ * unknown, AuthProvider keeps asking with growing pauses (`useSessionWatch`) and
+ * never routes to /login for it.
  */
 export const THROTTLE_RETRY_DELAYS_MS = [1_500] as const;
 
@@ -403,6 +433,8 @@ export interface SessionCheckOptions {
   /** The caller's own staleness signal (e.g. "a newer check has started").
    *  Combined with the session generation. */
   isCurrent?: () => boolean;
+  /** One renewal at most: the caller (the session watch) has its own pauses. */
+  once?: boolean;
 }
 
 /**
@@ -476,26 +508,11 @@ async function retryPendingLogout(apiUrl: string): Promise<void> {
   if (await postLogout(apiUrl, token || null)) clearPendingLogout();
 }
 
-/**
- * A 404 on `/auth/me` that our API itself sent (`{ error: { code: 'NOT_FOUND' } }`):
- * the authenticated user no longer exists (#2283). Any other 404 — an edge or
- * platform page with no API envelope — says nothing about the identity.
- */
-async function isAccountGone(res: Response): Promise<boolean> {
-  if (res.status !== 404) return false;
-  try {
-    const body = (await res.json()) as { error?: { code?: unknown } } | null;
-    return body?.error?.code === 'NOT_FOUND';
-  } catch {
-    return false;
-  }
-}
-
-async function fetchMe(apiUrl: string): Promise<Response> {
+async function fetchMe(apiUrl: string): Promise<MeAnswer> {
   const accessToken = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  return fetch(`${apiUrl}/auth/me`, { credentials: 'include', headers });
+  return readMe(`${apiUrl}/auth/me`, headers);
 }
 
 /**
@@ -526,10 +543,9 @@ export async function checkSession(
 
   const first = await fetchMe(apiUrl);
   if (stale()) return { status: 'superseded' };
-  if (first.ok) {
-    const data = await first.json();
+  if (first.user) {
     markSessionEvidence();
-    return { status: 'authenticated', user: data.data.user };
+    return { status: 'authenticated', user: first.user };
   }
   // No session was ever here: nothing to wait out and nothing to refresh, so
   // neither the mount ladder nor a credential-less /auth/refresh runs (#2163).
@@ -540,25 +556,25 @@ export async function checkSession(
   // gone — a definitive answer about the identity, not an outage (#2283).
   // Nothing is left to refresh, so the session ends here. A mis-routed 404
   // from the edge carries no API error body and stays `unavailable`.
-  if (await isAccountGone(first)) {
+  // A 403 with our own error body (the account may not be used) is as definitive.
+  if (isAccountRefused(first)) {
     clearStoredSession();
     return { status: 'signed-out' };
   }
   if (first.status !== 401) return { status: 'unavailable' };
   if (!hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };
 
-  const outcome = await refreshSessionWaitingOutThrottle();
+  const outcome = await (options.once ? refreshSession() : refreshSessionWaitingOutThrottle());
   if (stale()) return { status: 'superseded' };
   if (outcome === 'refreshed') {
     const retry = await fetchMe(apiUrl);
     if (stale()) return { status: 'superseded' };
-    if (retry.ok) {
-      const data = await retry.json();
+    if (retry.user) {
       markSessionEvidence();
-      return { status: 'authenticated', user: data.data.user };
+      return { status: 'authenticated', user: retry.user };
     }
     if (retry.status === 429) return { status: 'throttled' };
-    if (retry.status !== 401 && !(await isAccountGone(retry))) return { status: 'unavailable' };
+    if (retry.status !== 401 && !isAccountRefused(retry)) return { status: 'unavailable' };
     clearStoredSession();
     return { status: 'signed-out' };
   }
@@ -581,10 +597,10 @@ export async function checkSession(
  *
  * `isLoading` stays true across this whole call (see `auth.tsx`'s
  * `checkAuth`), so the redirect-to-/login effect cannot fire mid-retry. If
- * every attempt is still throttled after the budget, the caller falls back to
- * the pre-existing behaviour: land on /login with the credential intact —
- * where a full reload now actually re-checks instead of being a dead end
- * (#1814), rather than this loop growing to cover the full 15-minute window.
+ * every attempt is still throttled after the budget, the caller keeps the
+ * session as "unknown" and goes on with the session watch (growing pauses, one
+ * tab at a time) instead of landing on /login, rather than this loop growing to
+ * cover the full 15-minute window.
  */
 export const MOUNT_RETRY_DELAYS_MS = [5_000, 5_000, 5_000] as const;
 
@@ -869,6 +885,8 @@ async function apiRequestInner<T = unknown>(
 
     return { data: data.data as T, error: null };
   } catch (error) {
+    // A request its own page cancelled says nothing about the connection.
+    if (!options.signal?.aborted) sessionDoubtListener?.();
     return {
       data: null,
       error: {

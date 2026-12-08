@@ -1,5 +1,11 @@
 {
   "common": {
+    "connection": {
+      "line": "No connection, we are trying again.",
+      "opensByItself": "This page opens by itself when the connection is back.",
+      "tryNow": "Try now",
+      "trying": "Trying…"
+    },
     "dndA11y": {
       "instructions": "To pick up an item, press the space bar. While dragging, use the arrow keys to move it. Press space again to drop it, or Escape to cancel.",
       "pickedUp": "Picked up the item.",

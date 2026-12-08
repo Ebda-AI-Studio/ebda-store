@@ -247,6 +247,12 @@ export interface Messages {
       manualRefundFailed: string;
     };
   };
+  connection: {
+    line: string;
+    opensByItself: string;
+    tryNow: string;
+    trying: string;
+  };
   nav: {
     orders: string;
     logout: string;
@@ -551,6 +557,12 @@ export const MESSAGES: Record<Locale, Messages> = {
         manualRefundFailed: 'Could not record the refund. Please try again.',
       },
     },
+    connection: {
+      line: 'No connection, we are trying again.',
+      opensByItself: 'This page opens by itself when the connection is back.',
+      tryNow: 'Try now',
+      trying: 'Trying…',
+    },
     nav: {
       orders: 'Orders',
       logout: 'Sign out',
@@ -850,6 +862,12 @@ export const MESSAGES: Record<Locale, Messages> = {
         manualRefundReferencePlaceholder: 'رقم التحويل أو ملاحظة قصيرة',
         manualRefundFailed: 'تعذّر تسجيل الاسترداد. حاول مرة أخرى.',
       },
+    },
+    connection: {
+      line: 'مفيش اتصال، وبنحاول تاني.',
+      opensByItself: 'الصفحة هتفتح لوحدها أول ما الاتصال يرجع.',
+      tryNow: 'جرّب دلوقتي',
+      trying: 'بنحاول…',
     },
     nav: {
       orders: 'الطلبات',
