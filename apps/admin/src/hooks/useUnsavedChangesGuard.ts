@@ -169,17 +169,22 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
           // No window any more (a test environment torn down inside the 300 ms): nothing left to pop. The timer itself must
           // survive the unmount, so it is guarded here rather than cleared in the cleanup.
           if (typeof window === 'undefined') return;
-          if (window.location.href === armedHref && isSentinel(window.history.state)) {
-            // Silent: a page switch that waits for the server's answer must not be dropped by this step.
-            silentHistoryBack(() => {
-              // an edit in the instant before the step arrived found the sentinel still there: park it again
-              if (hasUnsavedChanges()) window.history.pushState(SENTINEL, '', window.location.href);
-            });
-          } else if (window.location.href !== armedHref && window.history.length > lengthAfterArm) {
+          const skipStranded = () => {
             // A router.push landed on top of the sentinel: skip it when Back comes down to it.
+            if (window.location.href === armedHref || window.history.length <= lengthAfterArm)
+              return;
             parkedHref = armedHref;
             installSkipper();
-          }
+          };
+          if (window.location.href !== armedHref || !isSentinel(window.history.state))
+            return skipStranded();
+          // Silent: a page switch that waits for the server's answer must not be dropped by this step.
+          silentHistoryBack(() => {
+            if (!hasUnsavedChanges()) return skipStranded();
+            // an edit in the instant before the step arrived found the sentinel still there: park it again
+            if (window.location.href === armedHref && !isSentinel(window.history.state))
+              window.history.pushState(SENTINEL, '', window.location.href);
+          });
         }, 300);
       }
     };

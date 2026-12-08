@@ -239,6 +239,68 @@ describe('useUnsavedChangesGuard', () => {
       }
     });
 
+    it('a step back that never arrives does not swallow the merchant’s own Back', async () => {
+      const router = vi.fn();
+      window.addEventListener('popstate', router);
+      const back = vi.spyOn(window.history, 'back').mockImplementationOnce(() => {}); // the browser drops it
+      try {
+        const { rerender } = render(<Probe dirty />);
+        rerender(<Probe dirty={false} />); // saved
+        await wait(350);
+        expect(back).toHaveBeenCalledTimes(1);
+        await wait(1100); // the step is given up
+        window.history.back();
+        await wait(60);
+        expect(router).toHaveBeenCalledTimes(1);
+      } finally {
+        back.mockRestore();
+        window.removeEventListener('popstate', router);
+      }
+    });
+
+    it('a Back to another address is heard even while the step is still awaited', async () => {
+      const router = vi.fn();
+      window.addEventListener('popstate', router);
+      const back = vi.spyOn(window.history, 'back').mockImplementationOnce(() => {});
+      try {
+        const { rerender } = render(<Probe dirty />);
+        rerender(<Probe dirty={false} />); // saved
+        await wait(350);
+        expect(back).toHaveBeenCalledTimes(1);
+        window.history.go(-2);
+        await wait(60);
+        expect(path()).toBe('/prev');
+        expect(router).toHaveBeenCalledTimes(1);
+      } finally {
+        back.mockRestore();
+        window.removeEventListener('popstate', router);
+      }
+    });
+
+    it.each(['replaceState', 'pushState'] as const)(
+      'a page switch the router finishes (%s) while the step is on its way: the address stays the new page',
+      async how => {
+        const router = vi.fn();
+        window.addEventListener('popstate', router);
+        const realBack = window.history.back.bind(window.history);
+        const back = vi.spyOn(window.history, 'back').mockImplementationOnce(() => {
+          realBack();
+          window.history[how]({ next: true }, '', '/switched');
+        });
+        try {
+          const { rerender } = render(<Probe dirty />);
+          rerender(<Probe dirty={false} />); // saved
+          await wait(400);
+          expect(path()).toBe('/switched');
+          expect(window.history.state).toEqual({ next: true });
+          expect(router).not.toHaveBeenCalled();
+        } finally {
+          back.mockRestore();
+          window.removeEventListener('popstate', router);
+        }
+      }
+    );
+
     it('an edit in the instant of the tidy-up is guarded: no dialog by itself, and Back asks', async () => {
       requestConfirm.mockResolvedValue(false);
       const { rerender } = render(<Probe dirty />);
