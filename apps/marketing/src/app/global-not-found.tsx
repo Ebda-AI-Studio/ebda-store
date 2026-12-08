@@ -20,7 +20,7 @@ export const viewport: Viewport = { themeColor: '#FAFAFA', colorScheme: 'light d
 // Only <html> attributes change before hydration (never React-owned text or elements), so hydration stays clean;
 // the CSS (`html[data-nf]`) shows the matching language block.
 const PICK_LANG = `(function(){var en=/^\\/en(\\/|$)/.test(location.pathname);var d=document.documentElement;
-d.setAttribute('data-nf',en?'en':'ar');if(en){d.lang='en';d.dir='ltr';}})();`;
+d.setAttribute('data-nf',en?'en':'ar');if(en){d.lang='en';d.dir='ltr';document.title='Page not found | Ebda AI Studio';}})();`;
 
 function Body({ locale }: { locale: Locale }) {
   const c = NOT_FOUND[locale];

@@ -50,7 +50,7 @@ describe('marketing 404', () => {
     expect(html).not.toMatch(/قريبًا|Coming soon/);
     expect(html).not.toMatch(/<a [^>]*>Ebda (CRM|ERP|WhatsApp)<\/a>/);
     // content audit C1: Ebda Chat is live at wa.ebda.app, linked, and never inside a coming-soon item
-    expect(html).toContain('href="https://wa.ebda.app/"');
+    expect(html).toContain('href="https://chat.ebda.app/"');
     expect(html).not.toMatch(/(Ebda Chat|ابدأ شات)(<!-- -->|\s)*<b>\s*(Coming soon|قريبًا)/);
     for (const href of [
       'https://help.ebda.app',

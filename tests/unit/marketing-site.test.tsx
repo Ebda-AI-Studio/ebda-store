@@ -116,7 +116,7 @@ describe('marketing nav', () => {
       // the conversion path continues in the SAME tab (audit UI-15): no target, no new-tab note
       expect(html).toMatch(/<a href="https:\/\/store\.ebda\.app\/login">/);
       // a Store page logs in to the Store only (the studio's own pages list both products)
-      expect(html).not.toContain('wa.ebda.app');
+      expect(html).not.toContain('chat.ebda.app');
       // the Store's CTA is the header's own (one primary action); the product bar does not repeat it
       expect(html).toMatch(
         /<a href="https:\/\/store\.ebda\.app\/signup" class="btn btn-primary header-start">/
@@ -164,7 +164,7 @@ describe('marketing hero and structure', () => {
       expect(hero.match(/<li [^>]*data-ev="order"/g)).toHaveLength(3);
       expect(hero).not.toContain('data-ev="ai"');
       expect(hero).toMatch(
-        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi dir="ltr">\d+\.\d{2} EGP<\/bdi>/
+        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi dir="ltr">(EGP \d{1,3}(,\d{3})*|\d{1,3}(,\d{3})* ج\.م)<\/bdi>/
       );
       // the phone image is the largest paint: eager and high priority, with its size (no layout shift)
       expect(hero).toMatch(/<img [^>]*loading="eager"/);

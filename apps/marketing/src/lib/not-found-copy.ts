@@ -31,7 +31,7 @@ const help = `https://${BRAND.domains.help}`;
 const docs = `https://${BRAND.domains.docs}`;
 const status = `https://${BRAND.domains.status}`;
 const demo = demoLookUrl('souq', 'catalogue');
-const chatApp = `https://${BRAND.domains.whatsappApp}/`;
+const chatApp = `https://${BRAND.hosts.chat}/`;
 
 export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
   ar: {

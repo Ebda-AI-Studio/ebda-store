@@ -266,6 +266,8 @@ export const BRAND = {
     unclaimableCustomDomains: ['ebda.store'],
     /** The company home (Ebda AI Studio: who we are, services, links to the products). Its own zone; never serves a store. ONE definition. */
     company: 'ebdaaistudio.com',
+    /** CHAT-HOST-1: the Ebda Chat host people open and every public link points at. `domains.whatsappApp` (wa) is the machine/legacy host. Parity-tested against FACTS.hosts.chat. */
+    chat: 'chat.ebda.app',
   },
   /**
    * The ONE public contact address (footer, contact page). hello@, ahlan@, privacy@ and security@ all receive mail
@@ -849,7 +851,7 @@ export function siteNavLogin(
     {
       id: 'whatsapp',
       label: L(lang, 'دخول ابدأ شات', 'Log in to Ebda Chat'),
-      href: brandUrl(BRAND.domains.whatsappApp),
+      href: brandUrl(BRAND.hosts.chat),
     },
   ];
   // a product page logs in to its own product only (MKT-WA-CHROME-1: a Chat page never sends a visitor to the Store app)
@@ -920,7 +922,7 @@ export function productBar(
     cta: {
       id: 'cta',
       label: L(lang, 'ابدأ مع ابدأ شات', 'Start with Ebda Chat'),
-      href: brandUrl(BRAND.domains.whatsappApp),
+      href: brandUrl(BRAND.hosts.chat),
     },
   };
 }

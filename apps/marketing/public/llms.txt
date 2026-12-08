@@ -19,7 +19,7 @@ Besides its two products, Ebda AI Studio offers services in three categories: so
 
 ## Pages
 - [Features (Arabic)](https://ebda.app/features/) ([English](https://ebda.app/en/features/)): every capability Ebda Store has today, with the plans that include it, and a FAQ
-- [Ebda Chat (Arabic)](https://ebda.app/whatsapp/) ([English](https://ebda.app/en/whatsapp/)): Ebda Chat, the second product of Ebda AI Studio: a shared WhatsApp inbox, orders and cash-on-delivery confirmations linked to Ebda Store, consent-based campaigns and an AI agent, on Meta's official WhatsApp Business Platform; one Ebda AI Studio sign-in for both products; app at https://wa.ebda.app
+- [Ebda Chat (Arabic)](https://ebda.app/whatsapp/) ([English](https://ebda.app/en/whatsapp/)): Ebda Chat, the second product of Ebda AI Studio: sell and support your customers on WhatsApp from one place; one Ebda AI Studio sign-in for both products; app at https://chat.ebda.app
 - [Comparisons with other platforms (Arabic)](https://ebda.app/compare/) ([English](https://ebda.app/en/compare/)): six dated, sourced comparisons of Ebda Store with other store platforms, including what Ebda Store does not have yet
 - [Full capability list for AI assistants](https://ebda.app/llms-full.txt)
 - [Ebda AI Studio home (English)](https://ebda.app/en/): the same page in English; /store and /en/store redirect to the home

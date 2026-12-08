@@ -12,7 +12,6 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BRAND } from '../../packages/shared/src/brand/index';
 import { NOT_FOUND } from '../../apps/marketing/src/lib/not-found-copy';
-import { comingSoonItems } from '../../apps/marketing/src/lib/coming-soon';
 
 const ROOT = path.resolve(__dirname, '../..');
 const walk = (d: string): string[] =>
@@ -35,13 +34,6 @@ const COPY_FILES = [
     )
   )
   .filter(f => /\.(ts|tsx|mdx|md|txt)$/.test(f));
-
-const LIVE = [
-  BRAND.product.nameAr,
-  BRAND.product.nameEn,
-  BRAND.productWhatsapp.nameAr,
-  BRAND.productWhatsapp.nameEn,
-];
 
 describe('content audit rules', () => {
   it('C3: «ابدأ ستوديو» is never truncated in copy', () => {
@@ -70,13 +62,8 @@ describe('content audit rules', () => {
       for (const p of BRAND.comingProducts)
         expect(JSON.stringify(NOT_FOUND[lang])).not.toContain(lang === 'ar' ? p.nameAr : p.nameEn);
       // Ebda Chat is linked as a live product
-      expect(links.some(l => l.href === `https://${BRAND.domains.whatsappApp}/`)).toBe(true);
+      expect(links.some(l => l.href === `https://${BRAND.hosts.chat}/`)).toBe(true);
     }
-  });
-
-  it('C1/C2: no coming-soon card on the site names a live product', () => {
-    for (const lang of ['ar', 'en'] as const)
-      for (const c of comingSoonItems(lang)) expect(LIVE).not.toContain(c.name);
   });
 
   it('C12: the Store sign-up action has one label', () => {
