@@ -56,12 +56,13 @@ export function OwnerMailsPanel() {
   if (loading) return <div className="text-sm text-muted-foreground">{t('loading')}</div>;
   if (enabled === null) {
     return (
-      <div className="space-y-2">
+      <section className="w-full space-y-3 rounded-md border border-border bg-card p-4">
+        <h2 className="text-base font-semibold text-foreground">{t('ownerMails.title')}</h2>
         <p role="alert" className="text-sm text-destructive-ink">
           {t('ownerMails.loadFailed')}
         </p>
         <Button onClick={() => void load()}>{t('ownerMails.retry')}</Button>
-      </div>
+      </section>
     );
   }
   return (

@@ -53,8 +53,22 @@ function unpaidPauseAt(dueAt: Date): Date {
   return new Date(dueAt.getTime() + UNPAID_PAUSE_DAYS * DAY_MS);
 }
 
+/**
+ * Is "your store stays open while we check your receipt" true for this shop? Only when no receipt waits (the sentence is a
+ * condition) or the waiting one keeps the store open (the rule of `receiptReview` in apps/api billing/receipt-hold.ts).
+ * A receipt that waits but cannot keep it open (a used reference, a transfer too old) must not hear it.
+ */
+export function receiptSentenceTrue(review?: { waiting: boolean; keepsOpen: boolean }): boolean {
+  return !review || !review.waiting || review.keepsOpen;
+}
+
 export function trialEndText(
-  input: { method: TrialEndMethod; trialEndsAt: Date | string },
+  input: {
+    method: TrialEndMethod;
+    trialEndsAt: Date | string;
+    /** What the receipt review says for this shop; left out = the sentence stays (a page with no review at hand). */
+    receipt?: { waiting: boolean; keepsOpen: boolean };
+  },
   lang: 'ar' | 'en'
 ): string {
   const end = new Date(input.trialEndsAt);
@@ -66,9 +80,14 @@ export function trialEndText(
   }
   if (input.method === 'instapay') {
     const pause = cairoDate(unpaidPauseAt(end), lang);
+    const keep = receiptSentenceTrue(input.receipt);
+    const waits = {
+      ar: keep ? `${RECEIPT_WAITS.ar} ` : '',
+      en: keep ? `${RECEIPT_WAITS.en} ` : '',
+    };
     return lang === 'ar'
-      ? `التجربة بتخلص يوم ${date}، وده ميعاد دفع اشتراكك. لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_WAITS.ar} ${RECEIPT_EARLY.ar}`
-      : `Your trial ends on ${date}, and your payment is due that day. If it is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_WAITS.en} ${RECEIPT_EARLY.en}`;
+      ? `التجربة بتخلص يوم ${date}، وده ميعاد دفع اشتراكك. لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${waits.ar}${RECEIPT_EARLY.ar}`
+      : `Your trial ends on ${date}, and your payment is due that day. If it is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${waits.en}${RECEIPT_EARLY.en}`;
   }
   if (input.method === 'card') {
     return lang === 'ar'

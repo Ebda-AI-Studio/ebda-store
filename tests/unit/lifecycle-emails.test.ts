@@ -130,8 +130,11 @@ vi.mock('@api/lib/repo-factory', () => ({
           createdAt: o.createdAt ?? new Date(),
         };
       },
-      findMany: async () =>
-        db.earlier.map(o => ({ status: 'confirmed', paymentStatus: 'unpaid', payments: [], ...o })),
+      // `take` is honoured like the database does: the service reads only the first 20 earlier orders
+      findMany: async ({ take }: { take?: number } = {}) =>
+        db.earlier
+          .map(o => ({ status: 'confirmed', paymentStatus: 'unpaid', payments: [], ...o }))
+          .slice(0, take),
     },
     abandonedCart: {
       count: async () => {
@@ -496,6 +499,22 @@ describe('processLifecycleEmail', () => {
     expect(await firstOrder()).toEqual({ status: 'sent' });
   });
 
+  it('first_order: a shop with 20 or more orders before it is past its first one, whoever placed them', async () => {
+    // payments in advance that never came: none of them counts one by one, but 20 of them are 20 orders of a running shop
+    const gaveUp = {
+      shippingAddress: null,
+      customerId: null,
+      status: 'cancelled',
+      paymentStatus: 'unpaid',
+      payments: [{ provider: 'paymob' }],
+    };
+    db.earlier = Array.from({ length: 25 }, () => gaveUp);
+    expect(await firstOrder()).toEqual({ status: 'ignored', reason: 'not_first_order' });
+    nothingHappened();
+    db.earlier = Array.from({ length: 19 }, () => gaveUp);
+    expect(await firstOrder()).toEqual({ status: 'sent' });
+  });
+
   it('a demo shop gets none of them', async () => {
     (db.store as { isDemo?: boolean }).isDemo = true;
     for (const kind of LIFECYCLE_EMAIL_KINDS)
@@ -544,6 +563,27 @@ describe('processLifecycleEmail', () => {
     expect(await processLifecycleEmail(STORE, 'add_products')).toEqual({ status: 'later' });
     nothingHappened();
     expect(await processLifecycleEmail(STORE, 'add_products')).toEqual({ status: 'sent' });
+  });
+
+  it('first_order: the 24 hours count from the order, also after the job waited for the switch', async () => {
+    const placed = Date.now();
+    (db.order as { createdAt?: Date }).createdAt = new Date(placed);
+    switchMock.mockRejectedValue(new Error('d1 down'));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(placed + 3_600_000);
+      expect(await firstOrder()).toEqual({ status: 'later' });
+      // the job asks again every 3 hours: at 21 hours the mail is still news, at 27 hours it is not
+      switchMock.mockResolvedValue({ enabled: true });
+      vi.setSystemTime(placed + 21 * 3_600_000);
+      expect(await firstOrder()).toEqual({ status: 'sent' });
+      db.rows.length = 0;
+      vi.setSystemTime(placed + 27 * 3_600_000);
+      expect(await firstOrder()).toEqual({ status: 'ignored', reason: 'too_old' });
+      expect(db.rows).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('no trial mail while a receipt waits for our check, also for a cancelled plan; nothing is recorded', async () => {

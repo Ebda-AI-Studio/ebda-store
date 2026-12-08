@@ -1,0 +1,41 @@
+{
+  "id": "platform.owner-mails-switch",
+  "status": "live",
+  "area": "platform",
+  "version": 1,
+  "versionDate": "2026-12-08",
+  "titleAr": "إيقاف رسائل البداية والتجربة وأول طلب لكل المتاجر",
+  "titleEn": "Platform switch for the setup, trial-end and first-order mails to shop owners",
+  "screens": [],
+  "api": ["GET /admin/owner-mails", "PUT /admin/owner-mails"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["super_admin"],
+  "policy": "forbidden",
+  "undo": {
+    "class": "irreversible",
+    "note": "the switch can be set back; a mail skipped while it was off is never sent later; the audit row stays"
+  },
+  "operatorReason": {
+    "code": "platform-config",
+    "text": "one switch for every shop: it stops the mails we send to shop owners (setup help, end of trial, first order) while we fix a problem; a shop owner never sees or sets it",
+    "validUnderRule": true
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": [
+      "ليه مجاتليش رسالة البداية على الإيميل؟",
+      "ازاي اوقف رسائل ابدأ ستور اللي بتيجي لأصحاب المتاجر؟"
+    ],
+    "en": ["Why did I not get the setup mail?"]
+  },
+  "steps": [
+    "Super admin: platform settings, card for the mails to shop owners, turn it on or off",
+    "Payment reminders and order mails are not stopped by it"
+  ],
+  "edgeCases": [
+    "A mail due while the switch is off is recorded as skipped (series_off) and is never sent when the switch comes back on",
+    "When the switch cannot be read at that moment nothing is sent and nothing is recorded: the job asks again later"
+  ],
+  "gaps": []
+}

@@ -10,6 +10,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
+import { introspectWorkflow, introspectWorkflowInstance } from 'cloudflare:test';
 import { identityAccessToken } from './helpers';
 import { bootstrapMerchant, call, seedPlatform, type Merchant } from './merchant-fixture';
 
@@ -245,7 +246,13 @@ describe('the owner mails of a shop on its Durable Object', () => {
     const token = await identityAccessToken({ sub: 'super-life', stores: [], pa: 'super_admin' });
     const turn = (enabled: boolean, as = token) =>
       call('/admin/owner-mails', { method: 'PUT', token: as, body: { enabled } });
+    // the route is for a super admin only: a shop owner and a visitor are refused, for reading and for writing
     expect((await turn(false, m.token)).status).toBe(403);
+    expect((await call('/admin/owner-mails', { token: m.token })).status).toBe(403);
+    expect((await call('/admin/owner-mails')).status).toBe(401);
+    expect(
+      (await call('/admin/owner-mails', { method: 'PUT', body: { enabled: false } })).status
+    ).toBe(401);
     const on = await call('/admin/owner-mails', { token });
     expect(on.json.data, on.text).toEqual({ enabled: true });
     const off = await turn(false);
@@ -266,6 +273,65 @@ describe('the owner mails of a shop on its Durable Object', () => {
       .bind('owner_mails.updated')
       .all<{ n: number }>();
     expect(results[0]!.n).toBeGreaterThanOrEqual(2);
+  }, 120_000);
+
+  // The first-order job as the platform really runs it: started by the real order, as the Workflow the job map names, with the
+  // real steps. A queue message cannot wait (step.sleep throws there), so a job that asks again later must be mapped as a workflow.
+  const SWITCH_ROW = (value: string) =>
+    e.PLATFORM_DB.prepare(
+      'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, ?3)'
+    ).bind('life-switch-row', 'lifecycle.owner_mails', value);
+  const repairSwitch = () =>
+    e.PLATFORM_DB.prepare('DELETE FROM system_settings WHERE key = ?1')
+      .bind('lifecycle.owner_mails')
+      .run();
+
+  it('first order: the real order starts the job as a workflow; one that has to wait asks again and sends once', async () => {
+    const m = await bootstrapMerchant('lifewaitsend');
+    const p = await product(m);
+    await using runs = await introspectWorkflow(e.JOBS_WORKFLOW);
+    await runs.modifyAll(async w => {
+      // the first look finds the switch unreadable; the 3-hour wait is skipped, the second look is the real one
+      await w.mockStepResult({ name: 'first-order' }, { status: 'later' });
+      await w.disableSleeps([{ name: 'first-order-wait-1' }]);
+    });
+    await order(m, p, 'buyer-wait@example.com');
+    for (let i = 0; i < 150 && !(await log(m)).first_order; i++)
+      await new Promise(r => setTimeout(r, 200));
+    expect(await log(m)).toEqual({ first_order: 'sent' });
+  }, 120_000);
+
+  it('first order: while the switch cannot be read, nothing is sent or written, the job waits and asks again', async () => {
+    const m = await bootstrapMerchant('lifewaitbroken');
+    const orderId = await order(m, await product(m), 'buyer-broken@example.com');
+    const id = `life-first-order-${crypto.randomUUID()}`;
+    await using run = await introspectWorkflowInstance(e.JOBS_WORKFLOW, id);
+    await run.modify(async w => {
+      await w.disableSleeps([{ name: 'first-order-wait-1' }]);
+    });
+    await SWITCH_ROW('{"enabled":"maybe"}').run();
+    try {
+      await e.JOBS_WORKFLOW.create({
+        id,
+        params: {
+          fn: 'lifecycle-first-order',
+          event: {
+            name: 'order/created',
+            id,
+            ts: Date.now(),
+            data: { orderId, storeId: m.storeId, paymentMethod: 'cod' },
+          },
+        },
+      });
+      // the first look, then (after the skipped wait) the second look: both could not read the switch, and the job is still waiting
+      expect(await run.waitForStepResult({ name: 'first-order' })).toEqual({ status: 'later' });
+      expect(await run.waitForStepResult({ name: 'first-order-again-1' })).toEqual({
+        status: 'later',
+      });
+      expect(await log(m)).toEqual({});
+    } finally {
+      await repairSwitch();
+    }
   }, 120_000);
 
   it('a shop from before: a mail that was skipped stays skipped, and a later order is never called the first', async () => {

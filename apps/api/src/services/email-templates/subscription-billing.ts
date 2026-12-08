@@ -34,7 +34,12 @@ export interface SubscriptionBillingNoticeData {
   dueOn?: string;
   daysLeft?: number;
   /** payment_due during a trial: when it ends and the way to pay that was chosen, `none` included. The mail then says that. */
-  trial?: { method: TrialEndMethod; trialEndsAt: Date };
+  trial?: {
+    method: TrialEndMethod;
+    trialEndsAt: Date;
+    /** The receipt review of this shop: decides whether the "stays open while we check" sentence is printed. */
+    receipt?: { waiting: boolean; keepsOpen: boolean };
+  };
   /** grace_started / grace_ending: the date the store is paused if still unpaid (ISO date text). */
   suspendOn?: string;
   /** payment_due / store_suspended: how this subscription is paid. */

@@ -183,8 +183,9 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
     // receipt that keeps the store open it does neither: the row stays 'trialing' and no mail comes until we answer.
     if (sub.status === 'trialing' && dueAt.getTime() <= now.getTime()) return null;
     // The merchant already sent a receipt: do not ask for the money again while we check it.
-    if (sub.billingMethod === 'instapay' && (await receiptReview(storeId, dueAt)).keepsOpen)
-      return null;
+    const review =
+      sub.billingMethod === 'instapay' ? await receiptReview(storeId, dueAt) : undefined;
+    if (review?.keepsOpen) return null;
     assertBillingReminderKind(kind);
     const { count } = await tx.billingReminder.createMany({
       data: [{ storeId, subscriptionId, dueAt, kind }],
@@ -198,18 +199,21 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
     const planCode = sub.pendingPlanCode ?? sub.planCode;
     const plan = await tx.plan.findUnique({ where: { code: planCode } });
     const interval = isInterval(sub.billingInterval) ? sub.billingInterval : 'monthly';
-    return { dup: false as const, sub, store, plan, dueAt, kind, interval };
+    return { dup: false as const, sub, store, plan, dueAt, kind, interval, review };
   });
   if (!claimed) return { sent: false, reason: 'no_window' };
   if (claimed.dup) return { sent: false, reason: 'already_sent' };
 
-  const { sub, store, plan, dueAt, kind, interval } = claimed;
+  const { sub, store, plan, dueAt, kind, interval, review } = claimed;
   const lang: 'ar' | 'en' =
     (store?.settings as { defaultLanguage?: string } | null)?.defaultLanguage === 'en'
       ? 'en'
       : 'ar';
   // In a trial the shared text says what happens at its end, for the way to pay that was really chosen (or none).
-  const trial = sub.status === 'trialing' ? trialEndOf({ ...sub, trialEndsAt: dueAt }) : undefined;
+  const trialEnd =
+    sub.status === 'trialing' ? trialEndOf({ ...sub, trialEndsAt: dueAt }) : undefined;
+  // a receipt that waits but cannot keep the store open (a used reference, a transfer too old) must not hear that it does
+  const trial = trialEnd && { ...trialEnd, receipt: review };
   const daysLeft = trial
     ? cairoDaysUntil(dueAt, now)
     : Math.max(0, Math.ceil((dueAt.getTime() - now.getTime()) / DAY));

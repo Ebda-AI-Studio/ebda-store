@@ -92,7 +92,15 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
     let trialMails = 0;
     // 'later' = the platform switch of these mails could not be read: asked again an hour later, 3 times, all on this day.
     for (let round = 0; trialIds.length > 0 && round <= 3; round++) {
-      if (round > 0) await step.sleep(`trial-mail-wait-${round}`, '1h');
+      if (round > 0) {
+        // The money part of this run is finished: a wait that fails (the lock cannot be taken again) must not report the run failed.
+        try {
+          await step.sleep(`trial-mail-wait-${round}`, '1h');
+        } catch (err) {
+          logger.error({ err }, '[billing] trial mail wait failed, not asked again');
+          break;
+        }
+      }
       const again = round > 0 ? `-again-${round}` : '';
       const later: string[] = [];
       for (const id of trialIds) {
