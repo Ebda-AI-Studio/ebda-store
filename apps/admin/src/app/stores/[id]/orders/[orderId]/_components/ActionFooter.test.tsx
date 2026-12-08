@@ -145,6 +145,31 @@ describe('ActionFooter — money-safety button visibility (renders the real DOM 
     expect(screen.queryByTestId('refund-button')).toBeNull();
   });
 
+  it.each(['cancelled', 'refunded'] as const)(
+    'a %s unpaid order shows neither "Mark Paid" nor the payment link',
+    status => {
+      const order = baseOrder({
+        status,
+        paymentStatus: 'unpaid',
+        payments: [payment({ provider: 'cod', status: 'pending' })],
+      });
+      renderFooter(order);
+      expect(screen.queryByText('markPaid')).toBeNull();
+      expect(screen.queryByTestId('payment-link-button')).toBeNull();
+    }
+  );
+
+  it('an open unpaid order shows "Mark Paid" and the payment link', () => {
+    const order = baseOrder({
+      status: 'pending',
+      paymentStatus: 'unpaid',
+      payments: [payment({ provider: 'cod', status: 'pending' })],
+    });
+    renderFooter(order);
+    expect(screen.getByText('markPaid')).toBeTruthy();
+    expect(screen.getByTestId('payment-link-button')).toBeTruthy();
+  });
+
   it('shows the Refund control for a paid order with a completed online payment, and hides manual Mark-as-Paid', () => {
     const order = baseOrder({
       status: 'confirmed',
