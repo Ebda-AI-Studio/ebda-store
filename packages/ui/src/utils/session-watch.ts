@@ -36,6 +36,9 @@ export interface SessionWatch {
   stop: () => void;
 }
 
+/** Longer than any attempt lasts (about 40 s): a tab that still holds the lock is stuck, and this one stops waiting for it. */
+const MOST_BUSY_IN_A_ROW = 20;
+
 async function oneTabAtATime<T>(fn: () => Promise<T>): Promise<T | 'busy'> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (!locks?.request) return fn();
@@ -54,6 +57,7 @@ export function createSessionWatch(deps: {
   let run = 0; // 0 = stopped; a new number per start, so an answer of an earlier run changes nothing
   let runs = 0;
   let failures = 0;
+  let busyInARow = 0;
   let trying = false;
   let visible = false;
   let lastEnd = -Infinity;
@@ -85,7 +89,9 @@ export function createSessionWatch(deps: {
     publish();
     let answer: SessionWatchAnswer | 'busy';
     try {
-      answer = await oneTabAtATime(deps.attempt);
+      answer = await (busyInARow < MOST_BUSY_IN_A_ROW
+        ? oneTabAtATime(deps.attempt)
+        : deps.attempt());
     } catch {
       answer = 'unknown';
     }
@@ -94,10 +100,13 @@ export function createSessionWatch(deps: {
     lastEnd = Date.now();
     if (answer === 'clear') return stop();
     if (answer === 'busy') {
+      busyInARow += 1;
+      if (busyInARow > 2) visible = true;
       // Another tab is asking. This tab still needs its own answer, soon after.
       publish();
       return schedule(1_000 + random() * 2_000);
     }
+    busyInARow = 0;
     failures += 1;
     visible = true;
     publish();
@@ -126,6 +135,7 @@ export function createSessionWatch(deps: {
     if (run) return;
     run = ++runs;
     failures = 0;
+    busyInARow = 0;
     trying = false;
     overdue = false;
     visible = saysOffline();

@@ -73,8 +73,7 @@ export function useSessionCheck<U extends { id: string; role: string }>(config: 
       let result: SessionCheckAnswer;
       try {
         result = await check({ isCurrent });
-      } catch (error) {
-        console.error('Auth check failed:', error);
+      } catch {
         result = { status: 'unavailable' };
       }
       if (!isCurrent()) return 'unknown';
@@ -86,8 +85,9 @@ export function useSessionCheck<U extends { id: string; role: string }>(config: 
             // The shared cookie belongs to somebody else now: never show one person and act as another.
             endedRef.current = true;
             setUser(null);
-          } else if (!known || known.role !== next.role) {
-            // The same person keeps the same object, so an open page does not load again under the typed text.
+          } else if (JSON.stringify(known) !== JSON.stringify(next)) {
+            // Changed rights or a changed name arrive at once. An equal answer keeps the same object, so an open page does not
+            // load again under the typed text.
             setUser(next);
           }
           break;

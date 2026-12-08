@@ -85,9 +85,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // invalidate every in-flight check through the session generation in api.ts
   // (#2161, #2160).
   const checkOnce = useCallback(async ({ isCurrent }: { isCurrent: () => boolean }) => {
-    const result = await checkSession(API_URL, { isCurrent, once: true });
-    if (isCurrent()) setIsLoading(false);
-    return result;
+    try {
+      return await checkSession(API_URL, { isCurrent, once: true });
+    } finally {
+      if (isCurrent()) setIsLoading(false);
+    }
   }, []);
   const { user, setUser, isWaiting, runCheck, leaveEarlierSession, line } =
     useSessionCheck<AuthUser>({

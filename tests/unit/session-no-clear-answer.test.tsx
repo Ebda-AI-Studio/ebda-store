@@ -331,6 +331,42 @@ describe.each(['admin', 'orders'] as const)('%s: no clear answer about the sessi
     expect(calls).toEqual(['me']);
   });
 
+  it('changed rights of the same person arrive with the next check', async () => {
+    const { auth, Language } = await apps[app]();
+    const Provider = auth.AuthProvider as ComponentType<{ children: ReactNode }>;
+    const Rights = () => {
+      const { user } = auth.useAuth() as { user: { permissions?: string[] } | null };
+      return <p data-testid="rights">{user?.permissions?.join() ?? ''}</p>;
+    };
+    const withRights = (permissions: string[]): Answer => ({
+      status: 200,
+      body: { data: { user: { ...USER, permissions } } },
+    });
+    net.me = withRights(['orders', 'refunds']);
+    render(
+      <Language>
+        <Provider>
+          <Rights />
+        </Provider>
+      </Language>
+    );
+    await pass(0);
+    expect(screen.getByTestId('rights').textContent).toBe('orders,refunds');
+    net.me = withRights(['orders']);
+    await act(async () => void window.dispatchEvent(new Event('offline')));
+    await pass(100);
+    expect(screen.getByTestId('rights').textContent).toBe('orders');
+  });
+
+  it('a renewal without an answer stays the only one: later attempts join it', async () => {
+    net.me = refusal(401, 'TOKEN_INVALID');
+    net.token = 'silent';
+    await open();
+    for (let i = 0; i < 12; i += 1) await pass(10_000);
+    expect(calls.filter(c => c === 'me').length).toBeGreaterThan(2);
+    expect(calls.filter(c => c === 'token')).toHaveLength(1);
+  });
+
   it('an outage of ten minutes costs each open page only a few requests', async () => {
     everything({ status: 503 });
     await open();

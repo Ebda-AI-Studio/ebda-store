@@ -109,6 +109,17 @@ describe('session watch', () => {
     expect(at).toHaveLength(1);
   });
 
+  it('a tab that never gives the renewal back does not block this one for ever', async () => {
+    const request = (_name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) =>
+      fn(null);
+    vi.stubGlobal('navigator', { onLine: true, locks: { request } });
+    const { at } = watch(() => 'clear');
+    await pass(30_000);
+    expect(at).toEqual([]);
+    await pass(30_000);
+    expect(at).toHaveLength(1);
+  });
+
   it('a clear answer or stop() ends it for good', async () => {
     const done = watch(() => 'clear');
     const stopped = watch(() => 'unknown');

@@ -58,7 +58,7 @@ async function load(fetchImpl: (url: string, n: number) => unknown) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(60_000);
   });
-  return { view, fetchMock };
+  return { view };
 }
 
 describe('a page load of a signed-in merchant', () => {
@@ -78,17 +78,17 @@ describe('a page load of a signed-in merchant', () => {
   });
 
   it('one dropped connection on the first check does not show the sign-in form', async () => {
-    const { fetchMock } = await load((_u, n) => (n === 1 ? offline() : me()));
-    expect({ pushed: push.mock.calls, calls: fetchMock.mock.calls.length }).toMatchObject({
-      pushed: [],
-    });
+    const { view } = await load((_u, n) => (n === 1 ? offline() : me()));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+    expect(view.result.current.isAuthenticated).toBe(true);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('one 503 on the first check does not show the sign-in form', async () => {
-    const { fetchMock } = await load((_u, n) => (n === 1 ? json(503, {}) : me()));
-    expect({ pushed: push.mock.calls, calls: fetchMock.mock.calls.length }).toMatchObject({
-      pushed: [],
-    });
+    const { view } = await load((_u, n) => (n === 1 ? json(503, {}) : me()));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+    expect(view.result.current.isAuthenticated).toBe(true);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('a renewal that is offline for one minute does not show the sign-in form', async () => {
