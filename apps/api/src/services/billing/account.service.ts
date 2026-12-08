@@ -634,6 +634,7 @@ export async function chooseInstapayPlan(args: {
             }
           : { billingInterval: args.interval, pendingBillingInterval: null }),
         cancelAtPeriodEnd: false,
+        cancelRequestedAt: null, // also on an ended plan: choosing one is their last word now
       },
     });
   });
@@ -1268,7 +1269,55 @@ export type ManualPaymentResult = {
   approvedReceiptIds?: string[];
   /** @internal what became of the merchant's cancellation, for their message; stripped like the one above */
   cancellation?: 'stays' | 'removed';
+  /** @internal a repeated approval opened the plan again (`reopenPaidPlan`); stripped too */
+  reopened?: boolean;
 };
+
+/**
+ * A repeated approval of a payment we already recorded: if the plan was closed inside the very period that payment bought, and
+ * no money went back, the plan runs again for that same period (no new days). Once it runs there is nothing to repair.
+ */
+async function reopenPaidPlan(
+  tx: Tx,
+  paid: {
+    id: string;
+    storeId: string;
+    type: string;
+    status: string;
+    planCode: string | null;
+    billingInterval: string | null;
+    forPeriodEnd: Date | null;
+    createdAt: Date;
+  },
+  now: Date
+): Promise<boolean> {
+  const { storeId, forPeriodEnd, planCode } = paid;
+  if (paid.type !== 'manual_payment' || paid.status !== 'succeeded') return false;
+  if (!planCode || !forPeriodEnd || forPeriodEnd <= now) return false;
+  const closed = { storeId, status: 'canceled' as const, currentPeriodEnd: forPeriodEnd };
+  const sub = await tx.storeSubscription.findFirst({ where: closed });
+  if (!sub) return false;
+  const refund = await tx.billingEvent.findFirst({
+    where: { storeId, relatedEventId: paid.id, type: 'refund', status: 'succeeded' },
+    select: { id: true },
+  });
+  if (refund) return false;
+  const claim = await tx.manualPaymentClaim.findFirst({
+    where: { storeId, billingEventId: paid.id },
+    select: { createdAt: true },
+  });
+  const { count } = await tx.storeSubscription.updateMany({
+    where: closed,
+    data: {
+      planCode,
+      status: 'active',
+      ...(paid.billingInterval ? { billingInterval: paid.billingInterval } : {}),
+      billingAnchorDay: (sub.currentPeriodStart ?? forPeriodEnd).getUTCDate(),
+      cancelAtPeriodEnd: cancellationStays(sub, claim?.createdAt ?? paid.createdAt),
+    },
+  });
+  return count > 0;
+}
 
 /** An explicit manual period longer than this many intervals is refused outright (a typo or abuse, not a prepay). */
 const MAX_MANUAL_PERIOD_INTERVALS = 120;
@@ -1405,14 +1454,17 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       // D1: the ledger row is committed BEFORE the Postgres half, so a replay may be the retry of a request whose
       // Postgres half failed. Repeat it (idempotent) while the subscription is still on this payment's plan, never
       // after the store moved on (a stale replay must not drag stores.plan back).
-      if (await onD1()) {
+      const reopened = existing.planCode === plan.code && (await reopenPaidPlan(tx, existing, now));
+      if (reopened) {
+        await pgHalf(tx, existing.id);
+      } else if (await onD1()) {
         const current = await tx.storeSubscription.findUnique({
           where: { storeId: input.storeId },
         });
         if (current?.planCode === plan.code && current.status === 'active')
           await pgHalf(tx, existing.id);
       }
-      return { duplicate: true, billingEventId: existing.id } as ManualPaymentResult;
+      return { duplicate: true, billingEventId: existing.id, reopened } as ManualPaymentResult;
     }
     // Ruling BILLING-AMOUNT-GUARD-1 - AFTER the replay check above, so a retry of an already recorded payment returns
     // `duplicate` even when the price has moved since. The expected amount is what the merchant was told and the receipt
@@ -1687,7 +1739,14 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       { kind: 'subscription_paid', storeId: input.storeId, billingEventId: result.billingEventId },
     ]);
   }
-  const { approvedReceiptIds: _internal, cancellation: _told, ...publicResult } = result;
+  // Caches and store access follow the plan; the merchant already got the message that the payment arrived.
+  if (result.reopened) await runBillingEffects([{ kind: 'plan_changed', storeId: input.storeId }]);
+  const {
+    approvedReceiptIds: _internal,
+    cancellation: _told,
+    reopened: _reopened,
+    ...publicResult
+  } = result;
   return publicResult;
 }
 

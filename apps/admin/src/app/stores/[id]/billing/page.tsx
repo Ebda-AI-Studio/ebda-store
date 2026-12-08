@@ -390,10 +390,16 @@ export default function StoreBillingPage() {
   }
 
   async function cancelPlan() {
+    const plan = data?.subscription;
+    const endsNow = plan?.status === 'past_due' || !plan?.currentPeriodEnd; // as cancelSubscription decides
     const ok = await askConfirm({
       object: t('cancelObject'),
       consequence: t(
-        data?.billing?.receiptReview?.keepsOpen ? 'confirmCancelReceipt' : 'confirmCancel'
+        data?.billing?.receiptReview?.keepsOpen
+          ? 'confirmCancelReceipt'
+          : endsNow
+            ? 'confirmCancelNow'
+            : 'confirmCancel'
       ),
       confirmLabel: t('cancelAction'),
     });

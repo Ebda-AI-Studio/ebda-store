@@ -10156,6 +10156,7 @@
     "canceledNowToast": "Your plan was canceled.",
     "canceledAfterReceiptToast": "Your cancellation waits until we have checked your receipt.",
     "confirmCancelReceipt": "The cancellation waits until we have checked your receipt. If we confirm it, your plan runs to the end of the period you paid for, then ends. If we cannot accept it, your plan ends at once, or on its due date if that is later.",
+    "confirmCancelNow": "Your plan ends at once, and your store stops taking new orders. Your products and orders are kept.",
     "resumedToast": "Cancellation removed.",
     "cancelPlan": "Cancel plan",
     "resumePlan": "Keep my plan",

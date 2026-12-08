@@ -335,11 +335,20 @@ describe('billing page: one true state for a receipt', () => {
   );
 
   it.each([
-    [waiting, 'past_due', 'confirmCancelReceipt'],
-    [rejected(false), 'past_due', 'confirmCancel'],
-  ] as const)('what pressing cancel says first (%#)', async (state, status, key) => {
-    await open('en', state, status);
-    fireEvent.click(screen.getByRole('button', { name: en.billing.cancelPlan }));
-    expect(confirm.mock.calls[0][0].consequence).toBe(en.billing[key]);
+    [waiting, 'past_due', DUE, 'confirmCancelReceipt'],
+    [rejected(false), 'past_due', DUE, 'confirmCancelNow'],
+    [rejected(true, true), 'past_due', DUE, 'confirmCancelNow'],
+    [rejected(false), 'active', LATER, 'confirmCancel'],
+  ] as const)('what pressing cancel says first (%#)', async (state, status, ends, key) => {
+    for (const [locale, t] of [
+      ['en', en.billing],
+      ['ar', ar.billing],
+    ] as const) {
+      confirm.mockClear();
+      await open(locale, state, status, ends);
+      fireEvent.click(screen.getByRole('button', { name: t.cancelPlan }));
+      expect(confirm.mock.calls[0][0].consequence).toBe(t[key]);
+      cleanup();
+    }
   });
 });

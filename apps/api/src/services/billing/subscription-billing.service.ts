@@ -350,35 +350,61 @@ export async function markFailedUnlessSettled(
 
 // ───────────────────────────── settlement ─────────────────────────────────
 
+/** Matches the row only while it is still the plan, period and cancellation that were read. */
+const samePlanState = (row: SubRow) => ({
+  storeId: row.storeId,
+  planCode: row.planCode,
+  status: row.status,
+  currentPeriodEnd: row.currentPeriodEnd,
+  cancelAtPeriodEnd: row.cancelAtPeriodEnd,
+});
+
+/**
+ * `byMerchant` = the merchant's cancellation, pressed at `at`, ends the plan `row`. Then the write applies only while the plan is
+ * still that one (false = an approval came in between: nothing ended, the tier is put back), and the time is kept, because a
+ * receipt sent before it may still be approved (RECEIPT-THEN-CANCEL-1). Every other reason clears the time.
+ */
 async function downgradeToFree(
   tx: Tx,
   storeId: string,
   reason: 'dunning' | 'canceled' | 'no_payment_method' | 'trial_ended' | 'payment_reversed',
-  effects: BillingEffect[]
-): Promise<void> {
+  effects: BillingEffect[],
+  byMerchant?: { row: SubRow; at: Date | null }
+): Promise<boolean> {
   const free = await tx.plan.findUnique({ where: { code: FREE_PLAN_CODE } });
   // The Postgres half (stores.plan) goes FIRST: the subscription update is the D1 commit point, so a failure before it
   // leaves a state a retry repeats idempotently (Ruling NZ-10-2).
   if (free) await storeUpdate(tx, { where: { id: storeId }, data: { plan: free.featureTier } });
-  await tx.storeSubscription.update({
-    where: { storeId },
-    data: {
-      planCode: FREE_PLAN_CODE,
-      status: 'canceled',
-      cancelAtPeriodEnd: false,
-      trialEndsAt: null,
-      pendingPlanCode: null,
-      pendingBillingInterval: null, // a pick for a paid plan dies with the paid plan
-      dunningAttempts: 0,
-      nextRetryAt: null,
-      billingAnchorDay: null,
-      provider: null,
-      providerCustomerId: null,
-      providerSubscriptionId: null,
-      providerPaymentMethodRef: null,
-    },
-  });
+  const data = {
+    planCode: FREE_PLAN_CODE,
+    status: 'canceled' as const,
+    cancelAtPeriodEnd: false,
+    cancelRequestedAt: byMerchant?.at ?? null,
+    trialEndsAt: null,
+    pendingPlanCode: null,
+    pendingBillingInterval: null, // a pick for a paid plan dies with the paid plan
+    dunningAttempts: 0,
+    nextRetryAt: null,
+    billingAnchorDay: null,
+    provider: null,
+    providerCustomerId: null,
+    providerSubscriptionId: null,
+    providerPaymentMethodRef: null,
+  };
+  if (byMerchant) {
+    const where = samePlanState(byMerchant.row);
+    const { count } = await tx.storeSubscription.updateMany({ where, data });
+    if (count === 0) {
+      const current = await tx.storeSubscription.findUnique({ where: { storeId } });
+      if (current) await applyPlan(tx, storeId, current.planCode);
+      effects.push({ kind: 'plan_changed', storeId });
+      return false;
+    }
+  } else {
+    await tx.storeSubscription.update({ where: { storeId }, data });
+  }
   effects.push({ kind: 'downgraded', storeId, reason });
+  return true;
 }
 
 async function applyPlan(tx: Tx, storeId: string, planCode: string): Promise<void> {
@@ -1488,10 +1514,10 @@ async function endCanceledPlan(
   if (endsAt.getTime() > now.getTime()) return endsAt;
   const effects: BillingEffect[] = [];
   const ended = await withStore(storeId, async tx => {
-    const current = cancelDateOf(await tx.storeSubscription.findUnique({ where: { storeId } }));
-    if (!current || current.getTime() > now.getTime()) return false;
-    await downgradeToFree(tx, storeId, 'canceled', effects);
-    return true;
+    const row = await tx.storeSubscription.findUnique({ where: { storeId } });
+    const current = cancelDateOf(row);
+    if (!row || !current || current.getTime() > now.getTime()) return false;
+    return downgradeToFree(tx, storeId, 'canceled', effects, { row, at: row.cancelRequestedAt });
   });
   await runBillingEffects(effects);
   return ended ? 'ended' : null;
@@ -2378,46 +2404,72 @@ export async function changePlan(args: {
   return { mode: 'scheduled', effectiveAt: sub.currentPeriodEnd ?? now, planCode: plan.code };
 }
 
-/** Every press keeps its time, also a second one: a receipt sent before it no longer makes the plan go on. */
+interface CancelResult {
+  mode: 'at_period_end' | 'immediate' | 'after_receipt';
+  effectiveAt: Date | null;
+}
+const CANCEL_ATTEMPTS = 3;
+
+/**
+ * Every press keeps its time, also a second one: a receipt sent before it no longer makes the plan go on. Our approval can land
+ * while this runs, so each write applies only to the row it was decided on; otherwise it is decided again on the new row.
+ */
 export async function cancelSubscription(args: {
   storeId: string;
   now?: Date;
-}): Promise<{ mode: 'at_period_end' | 'immediate' | 'after_receipt'; effectiveAt: Date | null }> {
-  const sub = await loadSub(args.storeId);
+}): Promise<CancelResult> {
+  const at = args.now ?? new Date();
+  for (let i = 0; i < CANCEL_ATTEMPTS; i++) {
+    const done = await tryCancel(args.storeId, at);
+    if (done) return done;
+  }
+  throw new AppError(
+    409,
+    'SUBSCRIPTION_CHANGED',
+    'The subscription changed while it was being canceled; retry',
+    { retryable: true }
+  );
+}
+
+/** Null = the row changed between reading and writing: nothing was canceled. */
+async function tryCancel(storeId: string, at: Date): Promise<CancelResult | null> {
+  const sub = await loadSub(storeId);
   if (!sub || sub.status === 'canceled' || sub.planCode === FREE_PLAN_CODE) {
     throw new AppError(409, 'NOTHING_TO_CANCEL', 'There is no paid plan to cancel');
   }
   if (sub.status === 'comped')
     throw new AppError(409, 'STORE_COMPED', 'Comped stores are not billed');
-  const canceled = { cancelAtPeriodEnd: true, cancelRequestedAt: args.now ?? new Date() };
+  const canceled = { cancelAtPeriodEnd: true, cancelRequestedAt: at };
+  const stillSame = samePlanState(sub);
   // RECEIPT-THEN-CANCEL-1: they probably paid already, so the cancellation waits for our answer, also past the due date.
   const dueAt = periodEndOf(sub);
   if (
     sub.billingMethod === 'instapay' &&
     dueAt &&
-    receiptHolds(sub, await receiptReview(args.storeId, dueAt))
+    receiptHolds(sub, await receiptReview(storeId, dueAt))
   ) {
-    await withStore(args.storeId, tx =>
-      tx.storeSubscription.update({
-        where: { storeId: args.storeId },
-        data: canceled,
-      })
+    const { count } = await withStore(storeId, tx =>
+      tx.storeSubscription.updateMany({ where: stillSame, data: canceled })
     );
-    return { mode: 'after_receipt', effectiveAt: null };
+    return count > 0 ? { mode: 'after_receipt', effectiveAt: null } : null;
   }
   if (sub.status === 'past_due' || !sub.currentPeriodEnd) {
     const effects: BillingEffect[] = [];
-    await withStore(args.storeId, tx => downgradeToFree(tx, args.storeId, 'canceled', effects));
+    const ended = await withStore(storeId, async tx => {
+      // Read again AFTER the receipt: an approval writes the row before it closes the receipt.
+      const row = await tx.storeSubscription.findFirst({ where: stillSame });
+      return !!row && downgradeToFree(tx, storeId, 'canceled', effects, { row, at });
+    });
     await runBillingEffects(effects);
-    return { mode: 'immediate', effectiveAt: null };
+    return ended ? { mode: 'immediate', effectiveAt: null } : null;
   }
-  await withStore(args.storeId, tx =>
-    tx.storeSubscription.update({
-      where: { storeId: args.storeId },
+  const { count } = await withStore(storeId, tx =>
+    tx.storeSubscription.updateMany({
+      where: stillSame,
       data: { ...canceled, ...CLEAR_PENDING_PLAN_CHANGE },
     })
   );
-  return { mode: 'at_period_end', effectiveAt: sub.currentPeriodEnd };
+  return count > 0 ? { mode: 'at_period_end', effectiveAt: sub.currentPeriodEnd } : null;
 }
 
 export async function resumeSubscription(args: { storeId: string }): Promise<void> {

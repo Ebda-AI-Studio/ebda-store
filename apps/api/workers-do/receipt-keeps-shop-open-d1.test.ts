@@ -36,6 +36,47 @@ vi.mock('../src/services/billing/billing-notify', async importOriginal => ({
   },
 }));
 
+/** What happens, once, at one exact moment inside the next call: the other side's button. */
+type Moment = 'row read' | 'receipt read' | 'tier write' | 'payment write';
+const meanwhile = vi.hoisted(() => ({}) as Partial<Record<string, () => Promise<unknown>>>);
+const at = vi.hoisted(() => async (moment: string) => {
+  const other = meanwhile[moment];
+  delete meanwhile[moment];
+  await other?.();
+});
+vi.mock('../src/services/billing/receipt-hold', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/services/billing/receipt-hold')>();
+  return {
+    ...real,
+    receiptReview: async (...a: Parameters<typeof real.receiptReview>) => {
+      await at('row read');
+      const answer = await real.receiptReview(...a);
+      await at('receipt read');
+      return answer;
+    },
+  };
+});
+vi.mock('../src/lib/repo-factory', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/lib/repo-factory')>();
+  return {
+    ...real,
+    storeUpdate: async (...a: Parameters<typeof real.storeUpdate>) => {
+      await at('tier write');
+      return real.storeUpdate(...a);
+    },
+  };
+});
+vi.mock('../src/services/platform/billing-d1', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/services/platform/billing-d1')>();
+  return {
+    ...real,
+    commitManualPaymentD1: async (...a: Parameters<typeof real.commitManualPaymentD1>) => {
+      await at('payment write');
+      return real.commitManualPaymentD1(...a);
+    },
+  };
+});
+
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import '../src/services/platform/router';
@@ -43,6 +84,7 @@ import '../src/lib/store-scope-resolver';
 import { configureIdentityClient } from '../src/lib/identity-client';
 import { EmailService } from '../src/services/email.service';
 import {
+  chooseInstapayPlan,
   listClaimsForAdmin,
   recordManualPayment,
   rejectClaim,
@@ -738,6 +780,182 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
       const s = await shop(1);
       expect((await cancelSubscription({ storeId: s.id })).mode).toBe('immediate');
       expect((await row(s.subId))!.status).toBe('canceled');
+    });
+
+    const OLD = ['DATE_TOO_OLD']; // a receipt that does not keep the store open
+    const tier = async (id: string) =>
+      (await one<{ plan: string }>('SELECT plan FROM stores WHERE id = ?1', id))!.plan;
+    /** The paid month runs, pressing either button again changes nothing, and the plan ends with that month. */
+    const runsThenEnds = async (
+      s: { id: string; subId: string },
+      r: { claimId: string; ref: string },
+      start: Date
+    ) => {
+      const paid = (await row(s.subId))!;
+      expect(paid).toMatchObject({ status: 'active', stops: 1, start: start.getTime() });
+      expect(paid.end - paid.start).toBeGreaterThanOrEqual(28 * DAY);
+      expect(await tier(s.id)).toBe(PLAN.featureTier);
+      expect(await orders(s.id)).toBe('open');
+      expect((await pay(s.id, r)).duplicate).toBe(true);
+      expect(await cancelSubscription({ storeId: s.id })).toEqual({
+        mode: 'at_period_end',
+        effectiveAt: new Date(paid.end),
+      });
+      expect(await row(s.subId)).toEqual(paid);
+      expect((await renewSubscription(s.subId, new Date(paid.end - DAY))).action).toBe('skipped');
+      expect(await renewSubscription(s.subId, new Date(paid.end + 1))).toEqual({
+        action: 'canceled',
+      });
+      expect(await tier(s.id)).toBe('free');
+    };
+
+    describe('the cancellation and our approval in the same moment', () => {
+      it.each<[Moment, string[]]>([
+        ['row read', []],
+        ['receipt read', []],
+        ['receipt read', OLD],
+        ['tier write', OLD],
+      ])('approved inside the cancellation, at "%s" %j', async (moment, flags) => {
+        const s = await shop(2);
+        const r = await receipt(s.id, { sentAt: ago(2), flags });
+        meanwhile[moment] = () => pay(s.id, r);
+        expect((await cancelSubscription({ storeId: s.id })).mode).toBe('at_period_end');
+        expect(meanwhile[moment]).toBeUndefined();
+        await runsThenEnds(s, r, ago(2));
+      });
+
+      it.each([
+        ['keeps the store open', [], 2],
+        ['does not', OLD, 0],
+      ] as const)(
+        'cancelled inside the approval, the receipt %s: we approve again',
+        async (_name, flags, paidDays) => {
+          const s = await shop(2);
+          const r = await receipt(s.id, { sentAt: ago(2), flags: [...flags] });
+          meanwhile['payment write'] = () => cancelSubscription({ storeId: s.id });
+          await expect(pay(s.id, r)).rejects.toMatchObject({ code: 'SUBSCRIPTION_CHANGED' });
+          expect((await pay(s.id, r)).duplicate).toBe(false);
+          await runsThenEnds(s, r, ago(paidDays));
+        }
+      );
+
+      it('approved while the daily job ends the cancelled plan: the paid month runs', async () => {
+        const s = await shop(2);
+        const r = await receipt(s.id, { sentAt: ago(2), flags: OLD });
+        await run(
+          'UPDATE store_subscriptions SET cancel_at_period_end = 1, cancel_requested_at = ?2 WHERE id = ?1',
+          s.subId,
+          ago(1).getTime()
+        );
+        meanwhile['tier write'] = () => pay(s.id, r);
+        expect((await renewSubscription(s.subId, NOW)).action).toBe('skipped');
+        await runsThenEnds(s, r, ago(2));
+      });
+    });
+
+    describe('the cancellation ended the plan, then we approve a receipt sent before it', () => {
+      it('the paid month runs from the approval, then the plan ends', async () => {
+        const s = await shop(2);
+        const r = await receipt(s.id, { sentAt: ago(1), flags: OLD });
+        expect((await cancelSubscription({ storeId: s.id })).mode).toBe('immediate');
+        expect(await orders(s.id)).toBe('SUBSCRIPTION_REQUIRED');
+        await pay(s.id, r);
+        expect(out.effects.find(x => x.kind === 'payment_confirmed')!.cancellation).toBe('stays');
+        await runsThenEnds(s, r, NOW);
+      });
+
+      it('the same when the plan ended on its due date', async () => {
+        const s = await shop(0.5, 'active');
+        const r = await receipt(s.id, { sentAt: ago(3), flags: OLD });
+        await cancelSubscription({ storeId: s.id, now: ago(2) });
+        expect(await renewSubscription(s.subId, NOW)).toEqual({ action: 'canceled' });
+        await pay(s.id, r);
+        await runsThenEnds(s, r, NOW);
+      });
+
+      it('a receipt sent after the cancellation: the plan goes on', async () => {
+        const s = await shop(2);
+        await cancelSubscription({ storeId: s.id, now: ago(1) });
+        await pay(s.id, await receipt(s.id));
+        expect(await row(s.subId)).toMatchObject({ status: 'active', stops: 0 });
+      });
+
+      it('they chose a plan again after it: the plan goes on', async () => {
+        const s = await shop(2);
+        const r = await receipt(s.id, { sentAt: ago(1), flags: OLD });
+        await cancelSubscription({ storeId: s.id });
+        vi.stubEnv('EBDA_INSTAPAY_HANDLE', 'test@instapay');
+        await chooseInstapayPlan({ storeId: s.id, planCode: 'growth', interval: 'monthly' });
+        vi.unstubAllEnvs();
+        await pay(s.id, r);
+        expect(await row(s.subId)).toMatchObject({ status: 'active', stops: 0 });
+      });
+
+      it('"Keep my plan" was their last word and the plan ended unpaid: the plan goes on', async () => {
+        const s = await shop(-1, 'active');
+        const r = await receipt(s.id, { sentAt: ago(1), flags: OLD });
+        await cancelSubscription({ storeId: s.id });
+        await resumeSubscription({ storeId: s.id });
+        await renewSubscription(s.subId, ahead(1.1));
+        expect(await renewSubscription(s.subId, ahead(4.2))).toEqual({ action: 'suspended' });
+        await pay(s.id, r);
+        expect(await row(s.subId)).toMatchObject({ status: 'active', stops: 0 });
+      });
+    });
+
+    describe('a plan closed although its payment is recorded', () => {
+      const closedAfterPayment = async () => {
+        const s = await shop(2);
+        const r = await receipt(s.id, { sentAt: ago(2) });
+        const { billingEventId } = await pay(s.id, r);
+        const paid = (await row(s.subId))!;
+        await run(
+          "UPDATE store_subscriptions SET plan_code = 'free', status = 'canceled', billing_anchor_day = NULL, cancel_requested_at = ?2 WHERE id = ?1",
+          s.subId,
+          NOW.getTime()
+        );
+        await run("UPDATE stores SET plan = 'free' WHERE id = ?1", s.id);
+        out.effects.length = 0;
+        return { s, r, paid, billingEventId };
+      };
+
+      it('a second approval opens it for the same paid month, without a second message', async () => {
+        const { s, r, paid } = await closedAfterPayment();
+        expect((await pay(s.id, r)).duplicate).toBe(true);
+        expect(await row(s.subId)).toEqual({ ...paid, stops: 1 });
+        expect(out.effects.map(x => x.kind)).toEqual(['plan_changed']);
+        await runsThenEnds(s, r, ago(2));
+      });
+
+      it.each([
+        ['refunded', "UPDATE billing_events SET status = 'refunded' WHERE id = ?1"],
+        [
+          'partly refunded',
+          "INSERT INTO billing_events (id, store_id, type, amount_minor, currency, provider, idempotency_key, status, related_event_id) SELECT 'part-' || id, store_id, 'refund', 100, 'EGP', 'manual', 'part-' || id, 'succeeded', id FROM billing_events WHERE id = ?1",
+        ],
+      ])('%s: it stays closed', async (_name, sql) => {
+        const { s, r, billingEventId } = await closedAfterPayment();
+        await run(sql, billingEventId);
+        expect((await pay(s.id, r)).duplicate).toBe(true);
+        expect((await row(s.subId))!.status).toBe('canceled');
+        expect(out.effects).toEqual([]);
+      });
+
+      it('the paid month is over: it stays closed', async () => {
+        const { s, r } = await closedAfterPayment();
+        await run(
+          'UPDATE store_subscriptions SET current_period_end = ?2 WHERE id = ?1',
+          s.subId,
+          ago(1).getTime()
+        );
+        await run(
+          'UPDATE billing_events SET for_period_end = ?2 WHERE store_id = ?1',
+          s.id,
+          ago(1).getTime()
+        );
+        await pay(s.id, r);
+        expect((await row(s.subId))!.status).toBe('canceled');
+      });
     });
   });
 

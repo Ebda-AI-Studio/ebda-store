@@ -152,13 +152,18 @@ export function receiptHolds(
 /**
  * RECEIPT-THEN-CANCEL-1: does approving a receipt sent at `sentAt` leave the merchant's cancellation in place? Yes when they
  * pressed cancel after sending it. A receipt sent after the cancellation means they go on; no kept time = as before, it goes on.
+ * An ended plan carries a time only when the merchant's own cancellation ended it (`downgradeToFree`).
  */
 export function cancellationStays(
-  sub: { cancelAtPeriodEnd: boolean; cancelRequestedAt: Date | null } | null | undefined,
+  sub:
+    | { status: string; cancelAtPeriodEnd: boolean; cancelRequestedAt: Date | null }
+    | null
+    | undefined,
   sentAt: Date | null | undefined
 ): boolean {
   return (
-    !!sub?.cancelAtPeriodEnd &&
+    !!sub &&
+    (sub.cancelAtPeriodEnd || sub.status === 'canceled') &&
     !!sub.cancelRequestedAt &&
     !!sentAt &&
     sentAt.getTime() <= sub.cancelRequestedAt.getTime()
