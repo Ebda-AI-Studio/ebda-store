@@ -280,7 +280,7 @@ export function AiUsageSummaryCard({
           </div>
           <Link
             href={`/stores/${storeId}/ai-usage`}
-            className="text-xs text-primary hover:underline"
+            className="inline-flex min-h-11 items-center text-xs text-primary hover:underline"
           >
             {t('viewLog')}
           </Link>
@@ -353,7 +353,10 @@ export function AiUsageSummaryCard({
     <div className="rounded-md border bg-card p-6 shadow-sm">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-base font-semibold text-foreground">{t('standaloneHeader')}</h2>
-        <Link href={`/stores/${storeId}/ai-usage`} className="text-xs text-primary hover:underline">
+        <Link
+          href={`/stores/${storeId}/ai-usage`}
+          className="inline-flex min-h-11 items-center text-xs text-primary hover:underline"
+        >
           {t('viewLog')}
         </Link>
       </div>
