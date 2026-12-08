@@ -647,6 +647,16 @@ export const SETTINGS: SettingEntry[] = [
       ar: 'بريد الفاتورة مستلم الفاتورة',
     }
   ),
+  setting(
+    'delivery.new-order-email',
+    '/delivery',
+    'checkoutDelivery.page.emailMeNewOrdersLabel',
+    'owner',
+    {
+      en: 'email me every new order new order email alert owner notification',
+      ar: 'ابعتلي ايميل مع كل طلب جديد تنبيه طلب جديد',
+    }
+  ),
   // ── Shipping ───────────────────────────────────────────────────────────────
   setting('shipping.area-rates', '/shipping', 'shipping.areaRates.sectionTitle', 'owner', {
     en: 'shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount',
@@ -1059,7 +1069,7 @@ export const SETTINGS_LABEL_BASELINE: Record<string, number> = {
   '/ai-usage': 0, // the switch is a component (components/ai/AiSwitchCard), anchored ai.switch
   '/branding': 43,
   '/builder': 30, // part C: +1 = look-gallery card label (covered by builder.look-switch); the visual editor: panels are generated from the registry; the header chrome controls are anchored builder.header-*
-  '/delivery': 14,
+  '/delivery': 15,
   '/shipping': 22, // T4: first-run card (fee, free-over)
   '/payment-settings': 24, // +6: the instalments card (enable, months, markup, provider ar/en, min price), anchored payment.instalments
   '/tax': 20,

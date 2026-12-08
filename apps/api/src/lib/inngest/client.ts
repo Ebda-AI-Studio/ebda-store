@@ -26,6 +26,12 @@ type OrderCreatedEvent = EventPayload & {
   };
 };
 
+/** An order the owner has to act on (InstaPay waiting for its transfer, or found by the hourly check): starts only the owner's mail. */
+type OrderPlacedEvent = EventPayload & {
+  name: 'order/placed';
+  data: { orderId: string; storeId: string };
+};
+
 type BulkImportStartedEvent = EventPayload & {
   name: 'bulk-import/started';
   data: {
@@ -434,6 +440,7 @@ type StoreSelfServeProvisionedEvent = EventPayload & {
 
 export type AppEvent =
   | OrderCreatedEvent
+  | OrderPlacedEvent
   | BulkImportStartedEvent
   | InvoiceEmailRequestedEvent
   | BulkAiTranslateEvent

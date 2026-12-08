@@ -1,0 +1,75 @@
+/**
+ * What happens when a store's trial ends, in ONE place: the setup's plan step, the trial email and the billing page
+ * all print this text. The billing job decides (apps/api/src/services/billing: period.ts, renewSubscription,
+ * manualPayDue); `tests/unit/trial-end-text.test.ts` fails when the two day counts here differ from that code.
+ *
+ *  - instapay: payment is due when the trial ends; not confirmed PAUSE_DAYS later = the store is paused. A receipt that
+ *    still waits for review does not stop the pause, so the text says "confirmed by", never "pay by".
+ *  - card: charged when the trial ends; after the last failed retry the store takes no new orders.
+ *  - none: no payment method; the store takes no new orders from the end of the trial.
+ * There is no free plan to fall back on: a lapsed store takes no orders, so no case may promise one.
+ */
+export const TRIAL_LENGTH_DAYS = 14;
+// pq-allow(unused-export): test seam, tests/unit/trial-end-text.test.ts compares it with INSTAPAY_GRACE_DAYS
+export const UNPAID_PAUSE_DAYS = 3;
+
+/** `cancelled`: the plan was cancelled during the trial, so it ends with the trial: nothing is due and there are no extra days. */
+export type TrialEndMethod = 'instapay' | 'card' | 'none' | 'cancelled';
+
+const DAY_MS = 86_400_000;
+
+/** A date as the merchant reads it, in Cairo time and with Latin digits. */
+function cairoDate(at: Date, lang: 'ar' | 'en'): string {
+  return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Africa/Cairo',
+  }).format(at);
+}
+
+/** The store stays open through the CONFIRMED payment, and a confirmation needs the receipt: so upload it early. */
+const RECEIPT_EARLY = {
+  ar: 'ارفع إيصال انستاباي بدري من صفحة الاشتراك، عشان الدفع يتأكد في ميعاده.',
+  en: 'Upload your InstaPay receipt early on the billing page, so the payment is confirmed in time.',
+};
+
+/** When an InstaPay store whose payment was due at `dueAt` is paused. */
+function unpaidPauseAt(dueAt: Date): Date {
+  return new Date(dueAt.getTime() + UNPAID_PAUSE_DAYS * DAY_MS);
+}
+
+export function trialEndText(
+  input: { method: TrialEndMethod; trialEndsAt: Date | string },
+  lang: 'ar' | 'en'
+): string {
+  const end = new Date(input.trialEndsAt);
+  const date = cairoDate(end, lang);
+  if (input.method === 'cancelled') {
+    return lang === 'ar'
+      ? `إنت لغيت الاشتراك، فهيخلص مع التجربة يوم ${date}. من ساعتها المتجر مش هيستقبل طلبات جديدة، ومش مطلوب منك أي دفع. منتجاتك وطلباتك هتفضل محفوظة.`
+      : `You cancelled your plan, so it ends with the trial on ${date}. From then on your store takes no new orders, and nothing is due. Your products and orders are kept.`;
+  }
+  if (input.method === 'instapay') {
+    const pause = cairoDate(unpaidPauseAt(end), lang);
+    return lang === 'ar'
+      ? `التجربة بتخلص يوم ${date}، وده ميعاد دفع اشتراكك. لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_EARLY.ar}`
+      : `Your trial ends on ${date}, and your payment is due that day. If it is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_EARLY.en}`;
+  }
+  if (input.method === 'card') {
+    return lang === 'ar'
+      ? `التجربة بتخلص يوم ${date}، وساعتها هنخصم اشتراكك من الكارت. لو الخصم ما نفعش بعد كذا محاولة، المتجر مش هيستقبل طلبات جديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`
+      : `Your trial ends on ${date}, and we charge your card then. If the charge keeps failing, your store stops taking new orders. Your products and orders are kept.`;
+  }
+  return lang === 'ar'
+    ? `التجربة بتخلص يوم ${date}. لو ما اخترتش طريقة دفع لاشتراكك قبلها، المتجر مش هيستقبل طلبات جديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`
+    : `Your trial ends on ${date}. If you have not chosen how to pay for your plan by then, your store takes no new orders. Your products and orders are kept.`;
+}
+
+/** The same rule for a renewal (no trial): an InstaPay payment due at `dueAt`. */
+export function unpaidRenewalText(dueAt: Date | string, lang: 'ar' | 'en'): string {
+  const pause = cairoDate(unpaidPauseAt(new Date(dueAt)), lang);
+  return lang === 'ar'
+    ? `لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_EARLY.ar}`
+    : `If your payment is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_EARLY.en}`;
+}

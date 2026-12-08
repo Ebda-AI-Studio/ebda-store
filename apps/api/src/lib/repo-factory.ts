@@ -2084,7 +2084,10 @@ export function doStoreDelegate(
           ? Object.fromEntries(
               Object.keys(ownerSel)
                 .filter(k => ownerSel[k])
-                .map(k => [k, (full as Record<string, unknown>)[k]])
+                .map(k => [
+                  k,
+                  k === 'emailVerified' ? acc?.emailVerified : (full as Record<string, unknown>)[k],
+                ])
             )
           : full;
     }

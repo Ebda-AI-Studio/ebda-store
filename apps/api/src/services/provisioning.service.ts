@@ -39,6 +39,7 @@ import {
   isBuiltSkin,
 } from '@ebda/shared';
 import { storeDb, storeUpdate, storeWriter } from '../lib/repo-factory';
+import { newStoreSettings } from '../lib/new-store-settings';
 import {
   finishDoStoreCreate,
   insertDoStore,
@@ -359,7 +360,7 @@ export class ProvisioningService {
                   layoutSettings: NEW_STORE_LAYOUT_SETTINGS,
                   plan,
                   ...(isValidTimeZone(requestedZone) ? { timezone: requestedZone } : {}),
-                  settings: {
+                  settings: newStoreSettings({
                     theme: settingsRest.theme || 'default',
                     currency: settingsRest.currency || REGION.currency,
                     ...settingsRest,
@@ -367,7 +368,7 @@ export class ProvisioningService {
                     defaultLanguage:
                       (settingsRest as { defaultLanguage?: string }).defaultLanguage ||
                       REGION.defaultLocale,
-                  },
+                  }) as Prisma.InputJsonObject,
                 },
               })
             );

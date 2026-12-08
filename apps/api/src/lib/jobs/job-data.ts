@@ -160,6 +160,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'accounting-post-stock-adjustment-journal',
   'shipment-create',
   'order-created-fanout',
+  // reads its order through `storeDb`, the owner's account from the identity service (workers-test/owner-new-order-mail.test.ts)
+  'owner-new-order-mail',
   'order-status-changed-fanout',
   'order-refunded-fanout',
   // Ruling NZ-AN-1: the GSC ingest and the search-log purge read and write the store's analytics tables, which live in its

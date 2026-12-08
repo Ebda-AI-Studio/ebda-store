@@ -280,6 +280,15 @@ export default function NotificationsPage() {
     <AdminLayout title={tPage('title')} subtitle={tPage('subtitle')}>
       <div className="mb-6">
         <EnableOrderAlertsButton />
+        <p className="mt-3 text-sm text-muted-foreground">
+          {tPage('newOrderEmailHint')}{' '}
+          <Link
+            href={`/stores/${storeId}/delivery?setting=delivery.new-order-email`}
+            className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
+          >
+            {tPage('newOrderEmailLink')}
+          </Link>
+        </p>
       </div>
       {loading ? (
         <div className="flex items-center justify-center h-64">
