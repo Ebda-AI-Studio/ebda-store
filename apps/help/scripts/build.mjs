@@ -23,17 +23,20 @@ import { assertNoBrokenLinks } from '@ebda/site-kit/build/links';
 import { writeSearchAssets } from '@ebda/site-kit/build/search';
 import { loadContent as loadContentRaw, resetOut, writePage } from '@ebda/site-kit/build/site';
 import { buildManifest } from './help-manifest.mjs';
+import { isHiddenArticle } from './hidden.mjs';
 
 // `{{STORE_ZONE}}` in content stands for the store zone host: the ONE setting is BRAND.hosts.storeZone.
 const withStoreZone = page => {
   const fill = s => (typeof s === 'string' ? s.replaceAll('{{STORE_ZONE}}', BRAND.hosts.storeZone) : s);
   return { ...page, body: fill(page.body), data: Object.fromEntries(Object.entries(page.data).map(([k, v]) => [k, fill(v)])) };
 };
-const loadContent = dir => loadContentRaw(dir).map(withStoreZone);
+// `hidden: true` articles are dropped here, before anything is built from them (see hidden.mjs).
+const loadContent = dir => loadContentRaw(dir).filter(a => !isHiddenArticle(a)).map(withStoreZone);
 
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.join(root, 'out');
+const out = process.env.HELP_OUT_DIR ?? path.join(root, 'out');
+const contentDir = process.env.HELP_CONTENT_DIR ?? path.join(root, 'content'); // the env overrides exist for the hidden-article test (tests/unit/help-hidden-articles.test.ts)
 const ORIGIN = `https://${BRAND.domains.help}`;
 
 const L = {
@@ -112,14 +115,14 @@ const PRODUCT_NAME = {
   ...Object.fromEntries(PRODUCT_FOLDERS.map(f => [f.id, f.name])),
 };
 const loadLang = lang => [
-  ...loadContent(path.join(root, 'content', lang)).map(a => ({
+  ...loadContent(path.join(contentDir, lang)).map(a => ({
     ...a,
     product: 'store',
     path: a.slug,
   })),
   ...PRODUCT_FOLDERS.flatMap(f =>
-    existsSync(path.join(root, 'content', lang, f.id))
-      ? loadContent(path.join(root, 'content', lang, f.id)).map(a => ({
+    existsSync(path.join(contentDir, lang, f.id))
+      ? loadContent(path.join(contentDir, lang, f.id)).map(a => ({
           ...a,
           product: f.id,
           path: `${f.id}/${a.slug}`,
@@ -288,7 +291,7 @@ writeFileSync(
           lang,
           path: a.path,
           body: a.body,
-          raw: readFileSync(path.join(root, 'content', lang, `${a.path}.mdx`), 'utf8'),
+          raw: readFileSync(path.join(contentDir, lang, `${a.path}.mdx`), 'utf8'),
         }))
       )
     ),
