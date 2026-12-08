@@ -60,6 +60,9 @@ vi.mock('../src/services/provider-verification.service', () => ({
 vi.mock('../src/lib/inngest/send-after-commit', () => ({
   sendEventAfterCommit: vi.fn(async () => undefined),
 }));
+vi.mock('../src/services/feature.service', () => ({
+  featureService: { isFeatureEnabled: async () => true },
+}));
 vi.mock('../src/services/alerts.service', () => ({ sendAlert: vi.fn(async () => ({})) }));
 vi.mock('../src/services/onesignal.service', () => ({
   OneSignalService: { notifyAdminsOfShipmentFailure: vi.fn(async () => undefined) },
@@ -79,8 +82,8 @@ const e = env as unknown as {
 type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
 
 const T0 = 1_700_000_000_000;
-const A = 'bosta-shop-a';
-const B = 'bosta-shop-b';
+const A = '8a1c0000-0000-4000-8000-00000000000a';
+const B = '8a1c0000-0000-4000-8000-00000000000b';
 const stubOf = (s: string) => e.STORE_DO.get(e.STORE_DO.idFromName(s));
 const sql = (s: string, q: string, ...args: unknown[]) =>
   runInDurableObject(stubOf(s), (_i, st) => void st.storage.sql.exec(q, ...args));
@@ -156,9 +159,8 @@ async function order(
   if (o.cod !== null) {
     await sql(
       s,
-      `INSERT INTO payments (id, store_id, order_id, provider, status, amount, currency, created_at, updated_at) VALUES (?, ?, ?, 'cod', 'cod_pending', ?, 'EGP', ?, ?)`,
+      `INSERT INTO payments (id, order_id, provider, status, amount, currency, created_at, updated_at) VALUES (?, ?, 'cod', 'cod_pending', ?, 'EGP', ?, ?)`,
       `pay-${orderId}`,
-      s,
       orderId,
       o.cod,
       T0,
@@ -168,9 +170,8 @@ async function order(
   if (o.instapay) {
     await sql(
       s,
-      `INSERT INTO payments (id, store_id, order_id, provider, status, amount, currency, created_at, updated_at) VALUES (?, ?, ?, 'instapay', 'pending', ?, 'EGP', ?, ?)`,
+      `INSERT INTO payments (id, order_id, provider, status, amount, currency, created_at, updated_at) VALUES (?, ?, 'instapay', 'pending', ?, 'EGP', ?, ?)`,
       `ip-${orderId}`,
-      s,
       orderId,
       o.total,
       T0,
