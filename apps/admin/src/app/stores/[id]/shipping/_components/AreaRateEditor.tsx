@@ -10,16 +10,19 @@ import {
   useRef,
 } from 'react';
 import { useToast } from '@ebda/ui';
-import { EGYPT_GOVERNORATES, minorToDecimalString, REGION } from '@ebda/shared';
+import { EGYPT_GOVERNORATES, REGION } from '@ebda/shared';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut, apiDelete, apiFetch } from '../../../../../lib/api';
 import { RowActions } from '../../../../../components/RowActions';
 import {
   feeFieldOf,
+  freeOverFieldOf,
   getIncompleteNewRows,
+  hasBadAmount,
   isActiveWithoutFee,
   isFreeFee,
+  isUntouchedNewArea,
   majorToMinor,
 } from './areaRateValidation';
 
@@ -43,6 +46,8 @@ interface AreaRate {
 
 // Per-row local state (EGP strings for inputs)
 interface AreaRowState {
+  /** The store holds a rate for this area. */
+  stored?: boolean;
   isActive: boolean;
   feeMajor: string; // "15.00"
   thresholdMajor: string; // "100.00" or ""
@@ -80,10 +85,6 @@ export interface AreaRateEditorHandle {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function minorToMajor(piastres: number): string {
-  return minorToDecimalString(piastres);
-}
 
 function rowKey(governorate: string, area: string) {
   return `${governorate}||${area}`;
@@ -294,10 +295,10 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
             // Overlay onto the static Egypt map
             const k = rowKey(rate.governorate, rate.area);
             map[k] = {
+              stored: true,
               isActive: rate.isActive,
               feeMajor: feeFieldOf(rate),
-              thresholdMajor:
-                rate.freeShippingThreshold != null ? minorToMajor(rate.freeShippingThreshold) : '',
+              thresholdMajor: freeOverFieldOf(rate),
             };
           } else {
             // Non-static: add to custom rows
@@ -311,8 +312,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               areaAr: rate.areaAr,
               isActive: rate.isActive,
               feeMajor: feeFieldOf(rate),
-              thresholdMajor:
-                rate.freeShippingThreshold != null ? minorToMajor(rate.freeShippingThreshold) : '',
+              thresholdMajor: freeOverFieldOf(rate),
             });
           }
         }
@@ -513,36 +513,33 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   }): Promise<boolean> {
     const stateNow = override?.areaState ?? areaState;
     const rowsNow = override?.customRows ?? customRows;
-    // Guard against silently dropping brand-new zones/areas the merchant just
-    // added but left inactive with no fee. These rows would otherwise be
-    // filtered out of the bulk payload below while `handleSave` still shows a
-    // success toast — telling the merchant it saved when it didn't.
+    // Brand-new zones the merchant just added but left inactive with no fee.
     const incompleteNewRows = getIncompleteNewRows(rowsNow);
     if (incompleteNewRows.length > 0) {
       const names = incompleteNewRows.map(r => r.area).join(', ');
       toastError(t('errorTitle'), t('incompleteRowsError', { areas: names }));
       return false;
     }
-    // An empty price is not 0: without this an area switched on with an empty field was stored as free delivery.
-    const withoutFee = [
+    const namesWhere = (wrong: (row: AreaRowState) => boolean) => [
       ...EGYPT_GOVERNORATES.flatMap(gov =>
         gov.areas
           .filter(area => {
             const row = stateNow[rowKey(gov.en, area.en)];
-            return row && isActiveWithoutFee(row);
+            return row && wrong(row);
           })
           .map(area => (isAr ? area.ar : area.en))
       ),
-      ...rowsNow.filter(isActiveWithoutFee).map(r => (isAr && r.areaAr) || r.area),
+      ...rowsNow.filter(wrong).map(r => (isAr && r.areaAr) || r.area),
     ];
-    if (withoutFee.length > 0) {
-      toastError(
-        t('errorTitle'),
-        t('activeWithoutFee', {
-          count: withoutFee.length,
-          areas: withoutFee.slice(0, 3).join(isAr ? '، ' : ', '),
-        })
-      );
+    // An empty price is not 0: without this an area switched on with an empty field was stored as free delivery.
+    for (const [message, wrong] of [
+      ['activeWithoutFee', isActiveWithoutFee],
+      ['badAmount', hasBadAmount],
+    ] as const) {
+      const names = namesWhere(wrong);
+      if (names.length === 0) continue;
+      const areas = names.slice(0, 3).join(isAr ? '، ' : ', ');
+      toastError(t('errorTitle'), t(message, { count: names.length, areas }));
       return false;
     }
 
@@ -568,9 +565,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         for (const area of gov.areas) {
           const k = rowKey(gov.en, area.en);
           const row = stateNow[k];
-          if (!row) continue;
+          if (!row || isUntouchedNewArea(row)) continue;
           const fee = majorToMinor(row.feeMajor);
-          if (!row.isActive && fee === 0) continue;
           const entry: (typeof rates)[number] = {
             country: REGION.countryName.en,
             countryAr: REGION.countryName.ar,
@@ -592,7 +588,6 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
       // 2. Custom rows (includes custom Egypt areas AND other countries)
       for (const row of rowsNow) {
         const fee = majorToMinor(row.feeMajor);
-        if (!row.isActive && fee === 0) continue;
         const entry: (typeof rates)[number] = {
           country: row.country,
           countryAr: row.countryAr,
@@ -646,7 +641,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         };
       }
     }
-    setAreaState(next);
+    // Saved: the grid is loaded again from the store. Refused: the card stays, with what was typed.
     await handleSave({ areaState: next, customRows });
   }
 

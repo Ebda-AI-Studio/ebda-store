@@ -106,3 +106,151 @@ describe('saving', () => {
     expect(api.apiPut.mock.calls[0][1].rates[0]).toMatchObject({ area: 'Maadi', deliveryFee: 0 });
   });
 });
+
+type Stored = { area: string; deliveryFee: number; isActive: boolean; [k: string]: unknown };
+/** The editor on a store that keeps what it is sent, as the API does: a rate that is not sent stays as it is. */
+async function editorOn(...rates: Stored[]) {
+  const held = new Map(rates.map(r => [r.area, r]));
+  const ref = await editorWith([]);
+  api.apiGet.mockImplementation(async () => ({ data: { rates: [...held.values()] }, error: null }));
+  api.apiPut.mockImplementation(async (_url: string, body: { rates: Stored[] }) => {
+    for (const r of body.rates)
+      held.set(r.area, {
+        ...r,
+        id: r.area,
+        freeShippingThreshold: (r.freeShippingThreshold as number | undefined) ?? null,
+      });
+    return { data: {}, error: null };
+  });
+  const reload = () => act(async () => ref.current!.reset());
+  await reload();
+  fireEvent.click(screen.getByText('Cairo'));
+  const field = (label: string, area: string) =>
+    screen.getByLabelText(`${label} – ${area}`) as HTMLInputElement;
+  const toggle = (area: string) => screen.getByRole('switch', { name: area });
+  return {
+    held,
+    reload,
+    flip: (area: string) => fireEvent.click(toggle(area)),
+    price: (area: string, value: string) =>
+      fireEvent.change(field('feeLabel', area), { target: { value } }),
+    freeOver: (area: string, value: string) =>
+      fireEvent.change(field('freeOverLabel', area), { target: { value } }),
+    row: (area: string) => [
+      toggle(area).getAttribute('aria-checked') === 'true' ? 'on' : 'off',
+      field('feeLabel', area).value,
+      field('freeOverLabel', area).value,
+    ],
+    save: async () => {
+      let saved: boolean | undefined;
+      await act(async () => {
+        saved = await ref.current!.save();
+      });
+      return saved;
+    },
+  };
+}
+const area = (name: string, deliveryFee: number, isActive: boolean) =>
+  rate({ id: name, area: name, areaAr: name, deliveryFee, isActive }) as unknown as Stored;
+
+describe('what is stored after a save is what the screen shows', () => {
+  it('free to off, a price to off, a price emptied and off, off to free, off to a price, all in one save', async () => {
+    const e = await editorOn(
+      area('Maadi', 0, true),
+      area('Zamalek', 4500, true),
+      area('Nasr City', 6000, true),
+      area('Heliopolis', 0, false),
+      area('Helwan', 0, false)
+    );
+    e.flip('Maadi');
+    e.flip('Zamalek');
+    e.price('Nasr City', '');
+    e.flip('Nasr City');
+    e.flip('Heliopolis');
+    e.price('Heliopolis', '0');
+    e.flip('Helwan');
+    e.price('Helwan', '70');
+    expect(await e.save()).toBe(true);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+
+    const stored = (name: string) => {
+      const r = e.held.get(name)!;
+      return [r.isActive, r.deliveryFee];
+    };
+    expect(stored('Maadi')).toEqual([false, 0]);
+    expect(stored('Zamalek')).toEqual([false, 4500]);
+    expect(stored('Nasr City')).toEqual([false, 0]);
+    expect(stored('Heliopolis')).toEqual([true, 0]);
+    expect(stored('Helwan')).toEqual([true, 7000]);
+
+    await e.reload();
+    expect(e.row('Maadi')).toEqual(['off', '', '']);
+    expect(e.row('Zamalek')).toEqual(['off', '45.00', '']);
+    expect(e.row('Nasr City')).toEqual(['off', '', '']);
+    expect(e.row('Heliopolis')).toEqual(['on', '0.00', '']);
+    expect(e.row('Helwan')).toEqual(['on', '70.00', '']);
+  });
+
+  it('an area of the owner’s own that was free is switched off too', async () => {
+    const e = await editorOn(area('Maadi', 4500, true), area('My Village', 0, true));
+    e.flip('My Village');
+    expect(await e.save()).toBe(true);
+    expect(e.held.get('My Village')).toMatchObject({ isActive: false, deliveryFee: 0 });
+  });
+
+  it('whatever was typed is sent, also on an area that is off; an area nobody touched is not', async () => {
+    const e = await editorOn(area('Maadi', 4500, true));
+    e.freeOver('Zamalek', '500');
+    expect(await e.save()).toBe(true);
+    expect([...e.held.keys()].sort()).toEqual(['Maadi', 'Zamalek']);
+    expect(e.row('Zamalek')).toEqual(['off', '', '500.00']);
+  });
+});
+
+describe('"free over" is an amount above 0, or empty', () => {
+  it.each(['-500', '0', '0.001'])('%s is refused and the area is named', async bad => {
+    const e = await editorOn(area('Maadi', 4500, true));
+    e.freeOver('Maadi', bad);
+    expect(await e.save()).toBe(false);
+    expect(api.apiPut).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error.mock.calls[0][1]).toBe('badAmount|{"count":1,"areas":"Maadi"}');
+  });
+
+  it('a price below 0 on an area that is off is refused, not dropped', async () => {
+    const e = await editorOn(area('Maadi', 4500, true));
+    e.price('Zamalek', '-5'); // typing a price switches the area on
+    e.flip('Zamalek');
+    expect(await e.save()).toBe(false);
+    expect(toast.error.mock.calls[0][1]).toBe('badAmount|{"count":1,"areas":"Zamalek"}');
+  });
+
+  it('for all areas at once: refused as well', async () => {
+    const e = await editorOn(area('Maadi', 4500, true));
+    fireEvent.change(screen.getByLabelText('applyAllGlobalThreshold'), {
+      target: { value: '-500' },
+    });
+    fireEvent.click(screen.getByText('applyAllGlobalThresholdBtn'));
+    expect(await e.save()).toBe(false);
+    expect(api.apiPut).not.toHaveBeenCalled();
+  });
+
+  it('the one-price card: refused, and the card stays with what was typed', async () => {
+    await editorWith([]);
+    const type = (placeholder: string, value: string) =>
+      fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+    type('firstRunFeePlaceholder', '45');
+    type('firstRunFreeOverPlaceholder', '-500');
+    await act(async () => void fireEvent.click(screen.getByText('firstRunSave')));
+    expect(api.apiPut).not.toHaveBeenCalled();
+    expect(toast.error.mock.calls[0][1]).toMatch(/^badAmount/);
+    expect(screen.getByDisplayValue('-500')).toBeTruthy();
+  });
+
+  it('a 0 the old fault stored shows as empty and is gone after the next save', async () => {
+    const e = await editorOn({ ...area('Maadi', 4500, true), freeShippingThreshold: 0 });
+    expect(e.row('Maadi')).toEqual(['on', '45.00', '']);
+    expect(await e.save()).toBe(true);
+    expect(e.held.get('Maadi')!.freeShippingThreshold).toBeNull();
+  });
+});

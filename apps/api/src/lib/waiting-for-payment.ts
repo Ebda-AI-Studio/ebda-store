@@ -7,16 +7,25 @@ import type { storeDb } from './repo-factory';
 import { refundedTotalByOrder } from './order-refunds';
 import { COD_PAYMENT_PROVIDERS } from './revenue-sql';
 
+/** The shop gets this money itself, not through a gateway. */
+const CASH_OR_INSTAPAY = [...COD_PAYMENT_PROVIDERS, 'instapay'];
+
 /**
- * Not cancelled, not refunded, not paid. An order without a payment row (a phone order) counts; an order that only has an open
- * online payment does not: that is a checkout somebody left, nobody owes that money.
+ * Not cancelled, not refunded, not paid. An order without a payment row (a phone order) counts; an order that only has an online
+ * payment, open or declined, does not: that is a checkout somebody left, nobody owes that money. A declined payment LINK marks
+ * the order `failed` while its cash or InstaPay row stays open: that money is still due, so it counts.
  */
 export const waitingForPaymentWhere = (): Prisma.OrderWhereInput => ({
-  paymentStatus: 'unpaid',
   status: { notIn: ['cancelled', 'refunded'] },
   OR: [
-    { payments: { none: {} } },
-    { payments: { some: { provider: { in: [...COD_PAYMENT_PROVIDERS, 'instapay'] } } } },
+    { paymentStatus: 'unpaid', payments: { none: {} } },
+    { paymentStatus: 'unpaid', payments: { some: { provider: { in: CASH_OR_INSTAPAY } } } },
+    {
+      paymentStatus: 'failed',
+      payments: {
+        some: { provider: { in: CASH_OR_INSTAPAY }, status: { in: ['cod_pending', 'pending'] } },
+      },
+    },
   ],
 });
 

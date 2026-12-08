@@ -8,7 +8,13 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { ShippingService } from '../services/shipping.service';
 import { storeDb, storeWriter } from '../lib/repo-factory';
-import { EGYPT_GOVERNORATES, minorToDecimalString, REGION, BRAND } from '@ebda/shared';
+import {
+  EGYPT_GOVERNORATES,
+  freeOverAmount,
+  minorToDecimalString,
+  REGION,
+  BRAND,
+} from '@ebda/shared';
 import { parsePriceCell } from '../services/price-cell';
 import { tenantContext } from '../middleware/tenant-context';
 import { exportLimiter } from '../middleware/security';
@@ -152,6 +158,7 @@ router.get(
 
       if (rates.length > 0) {
         for (const r of rates) {
+          const freeOver = freeOverAmount(r.freeShippingThreshold);
           sheet.addRow(
             neutralizeRowObject({
               governorate: r.governorate,
@@ -159,8 +166,7 @@ router.get(
               area: r.area,
               areaAr: r.areaAr,
               deliveryFee: minorToMajor(r.deliveryFee),
-              freeShippingThreshold:
-                r.freeShippingThreshold != null ? minorToMajor(r.freeShippingThreshold) : '',
+              freeShippingThreshold: freeOver !== null ? minorToMajor(freeOver) : '',
               isActive: r.isActive ? 'Yes' : 'No',
             })
           );
@@ -634,7 +640,7 @@ export function resolveImportRow(
     row.freeShippingThreshold !== null &&
     String(row.freeShippingThreshold).trim() !== ''
   ) {
-    const parsedThreshold = parseMajorToMinor(row.freeShippingThreshold);
+    const parsedThreshold = freeOverAmount(parseMajorToMinor(row.freeShippingThreshold));
     if (parsedThreshold === null) {
       return {
         error: { row: rowNumber, area: rawArea, reason: 'invalid free-shipping threshold' },

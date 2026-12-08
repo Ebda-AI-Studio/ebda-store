@@ -1,4 +1,4 @@
-import { minorToDecimalString, roundToMinor } from '@ebda/shared';
+import { freeOverAmount, minorToDecimalString, roundToMinor } from '@ebda/shared';
 // Pure helpers shared by AreaRateEditor. Kept in a plain .ts module (no JSX)
 // so they can be unit tested directly, without pulling in the client
 // component's React/next-intl/@ebda/ui dependency graph.
@@ -17,6 +17,12 @@ export function feeFieldOf(rate: { deliveryFee: number; isActive: boolean }): st
   return rate.deliveryFee > 0 || rate.isActive ? minorToDecimalString(rate.deliveryFee) : '';
 }
 
+/** The "free over" field of a stored rate: a stored 0 is no amount (`freeOverAmount`), so the field is empty. */
+export function freeOverFieldOf(rate: { freeShippingThreshold: number | null }): string {
+  const over = freeOverAmount(rate.freeShippingThreshold);
+  return over === null ? '' : minorToDecimalString(over);
+}
+
 /** A written price of 0 (free delivery); an empty field is not free. */
 export function isFreeFee(feeMajor: string): boolean {
   return feeMajor.trim() !== '' && Number(feeMajor) === 0;
@@ -31,6 +37,30 @@ export function isActiveWithoutFee(row: { isActive: boolean; feeMajor: string })
   return row.isActive && (fee === '' || !(Number(fee) >= 0));
 }
 
+/**
+ * A typed amount that is none: a price below 0, or a "free over" that is not above 0. `majorToMinor` makes 0 of both, and "free
+ * over 0" was free delivery on every order.
+ */
+export function hasBadAmount(row: { feeMajor: string; thresholdMajor: string }): boolean {
+  const fee = row.feeMajor.trim();
+  return (
+    (fee !== '' && !(Number(fee) >= 0)) ||
+    (row.thresholdMajor.trim() !== '' && majorToMinor(row.thresholdMajor) === 0)
+  );
+}
+
+/** An area the store does not hold and the owner did not touch. Every other row is sent, so "Saved" is true for all of them. */
+export function isUntouchedNewArea(row: {
+  stored?: boolean;
+  isActive: boolean;
+  feeMajor: string;
+  thresholdMajor: string;
+}): boolean {
+  return (
+    !row.stored && !row.isActive && row.feeMajor.trim() === '' && row.thresholdMajor.trim() === ''
+  );
+}
+
 export interface IncompleteRowCheckInput {
   /** DB id — present if the row was fetched from the server; absent if unsaved */
   id?: string;
@@ -41,13 +71,8 @@ export interface IncompleteRowCheckInput {
 
 /**
  * Brand-new custom zones/areas (never persisted — no `id`) that are still
- * inactive with no fee. `AreaRateEditor`'s `submitAddArea`/`submitAddLoc`
- * default `isActive` to `feeMajor !== ''`, so adding a zone without a fee
- * creates exactly this row. `handleSave`'s bulk-payload builder silently
- * filters rows matching `!isActive && fee === 0` — for these unsaved rows
- * that means the merchant's new zone never reaches the server, even though
- * the save reports success. Use this to block that save and tell the
- * merchant which zones need attention.
+ * inactive with no fee: nothing a shopper could order to. The save is blocked
+ * and names the zones that need attention.
  */
 export function getIncompleteNewRows<T extends IncompleteRowCheckInput>(customRows: T[]): T[] {
   return customRows.filter(row => !row.id && !row.isActive && majorToMinor(row.feeMajor) === 0);

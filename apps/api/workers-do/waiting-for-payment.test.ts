@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
+import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 
@@ -37,6 +38,14 @@ interface Row {
   daysAgo?: number;
 }
 
+/** The payment row as the money code leaves it: a declined gateway payment does not close the cash or InstaPay row beside it. */
+function rowStatus(provider: string, pay: string): string {
+  if (pay === 'paid') return 'completed';
+  if (pay === 'refunded' || pay === 'disputed') return pay;
+  if (provider === 'cod') return 'cod_pending';
+  return provider === 'instapay' || pay === 'unpaid' ? 'pending' : 'failed';
+}
+
 async function shop(id: string, orders: Record<string, Row>) {
   await e.PLATFORM_DB.prepare(
     "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, 'S', ?1, 'owner', 'do', 'active', ?2, ?2)"
@@ -68,10 +77,11 @@ async function shop(id: string, orders: Record<string, Row>) {
       (o.providers ?? []).forEach((provider, i) =>
         s.storage.sql.exec(
           `INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount, currency, created_at, updated_at)
-           VALUES (?, ?, ?, 'pending', ?, ?, 'EGP', ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, 'EGP', ?, ?)`,
           `${id}:${number}:${i}`,
           `${id}:${number}`,
           provider,
+          rowStatus(provider, o.pay),
           o.total,
           o.refunded ?? 0,
           at + i,
@@ -174,5 +184,96 @@ describe('waiting for payment', () => {
         orders: 5,
         amount: owed,
       });
+  });
+
+  it('every payment status with every way to pay: the figure and the list give the same answer', async () => {
+    const ways: Record<string, string[]> = {
+      phone: [],
+      cash: ['cod'],
+      instapay: ['instapay'],
+      card: ['paymob'],
+      'cash+link': ['cod', 'paymob'],
+      'instapay+link': ['instapay', 'paymob'],
+    };
+    const counts: Record<string, string[]> = {
+      unpaid: ['phone', 'cash', 'instapay', 'cash+link', 'instapay+link'],
+      // a declined card alone is a checkout somebody left; a declined link leaves the cash or the transfer due
+      failed: ['cash', 'instapay', 'cash+link', 'instapay+link'],
+      paid: [],
+      refunded: [],
+      disputed: [],
+    };
+    const orders = Object.fromEntries(
+      Object.keys(counts).flatMap(pay =>
+        Object.entries(ways).map(([way, providers]) => [
+          `${pay}:${way}`,
+          { total: 1_000, status: 'confirmed', pay, providers },
+        ])
+      )
+    );
+    await shop('waiting-shop-table', orders);
+    const want = Object.entries(counts).flatMap(([pay, list]) => list.map(way => `${pay}:${way}`));
+    expect(await numbers('waiting-shop-table')).toEqual(want.sort());
+    expect(await AnalyticsService.getWaitingForPayment('waiting-shop-table', window)).toEqual({
+      orders: want.length,
+      amount: want.length * 1_000,
+    });
+  });
+
+  it('played through: a cash order, its payment link declined, then delivered', async () => {
+    const id = 'waiting-shop-link';
+    await shop(id, {});
+    const stub = e.STORE_DO.get(e.STORE_DO.idFromName(id));
+    const op = async (name: string, args: object) => {
+      const a = (await stub.moneyOp(id, name, encodeRpc(args))) as
+        | { ok: true; json: string }
+        | { ok: false; code: string };
+      if (!a.ok) throw new Error(`${name} refused ${a.code}`);
+      return decodeRpc<{ orderId: string; total: number }>(a.json);
+    };
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('p1', ?, 'Shirt', 'shirt', 32600, 5, 'active')`,
+        id
+      );
+    });
+    const figure = () =>
+      AnalyticsService.getWaitingForPayment(id, {
+        startDate: window.startDate,
+        endDate: new Date(Date.now() + DAY),
+      });
+    const { orderId, total } = await op('createOrder', {
+      lines: [{ productId: 'p1', quantity: 1 }],
+      shippingAddress: { phone: '01000000001' },
+      paymentMethod: 'cod',
+    });
+    await op('paymentCreate', { orderId, provider: 'cod', amount: total });
+    expect(await figure()).toEqual({ orders: 1, amount: total });
+
+    const ref = `tx-${id}`;
+    await op('paymentCreate', { orderId, provider: 'paymob', amount: total, transactionId: ref });
+    await op('paymentWebhook', {
+      input: {
+        provider: 'paymob',
+        eventId: 'declined-1',
+        providerRef: ref,
+        kind: 'payment',
+        status: 'failed',
+        amount: total,
+        currency: 'EGP',
+      },
+    });
+    const pay = () =>
+      runInDurableObject(
+        stub,
+        (_i, s) => s.storage.sql.exec('SELECT payment_status AS p FROM orders').one().p
+      );
+    expect(await pay()).toBe('failed');
+    expect(await figure()).toEqual({ orders: 1, amount: total });
+
+    for (const status of ['confirmed', 'processing', 'shipped', 'delivered'])
+      await op('orderStatus', { orderId, status });
+    expect(await pay()).toBe('paid');
+    expect(await figure()).toEqual({ orders: 0, amount: 0 });
   });
 });
