@@ -1806,8 +1806,7 @@ class ApiClient {
    * Posts to POST /api/v1/public/:storeId/views so the nightly analytics
    * rollup can count views in FunnelSnapshot.productViews.
    *
-   * Uses `navigator.sendBeacon` when available (non-blocking, survives page
-   * unload) and falls back to a keepalive fetch. Both approaches are
+   * Uses a cookie-less keepalive fetch (non-blocking, survives page unload),
    * fire-and-forget — any error is silently ignored. Guard against SSR.
    *
    * Call once per PDP mount, after verifying we are in a browser context.
@@ -1820,18 +1819,9 @@ class ApiClient {
     const body = JSON.stringify(sessionId ? { productId, sessionId } : { productId });
     const type = 'application/json';
 
-    try {
-      if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
-        const blob = new Blob([body], { type });
-        const sent = navigator.sendBeacon(url, blob);
-        if (sent) return; // sendBeacon succeeded — we're done
-      }
-    } catch {
-      // sendBeacon threw — fall through to fetch keepalive
-    }
-
-    // Keepalive fetch fallback (Chrome/FF when sendBeacon returns false for
-    // large payloads, or in environments without sendBeacon).
+    // A keepalive fetch, not navigator.sendBeacon: a beacon always carries the shopper's sign-in
+    // cookie, and a signed-in shopper's raw write is refused on a shop's own domain. A keepalive
+    // fetch also survives page unload, and can be sent without cookies.
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': type },
