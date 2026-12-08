@@ -15,6 +15,7 @@
 
 import { hasSessionHintCookie, sessionHintCookieClears } from '@ebda/shared';
 import {
+  exchanged,
   isAccountRefused,
   isClearSessionRefusal,
   readMe,
@@ -443,21 +444,6 @@ let sessionDoubtListener: (() => void) | null = null;
 
 export function setSessionDoubtListener(listener: (() => void) | null): void {
   sessionDoubtListener = listener;
-}
-
-/**
- * The identity service confirmed the session a moment ago, so an unexplained refusal of its fresh token is no sign-out. A
- * named one (revoked, suspended, sign in again) still is.
- */
-async function exchanged(exchange: Promise<unknown>): Promise<void> {
-  try {
-    await exchange;
-  } catch (error) {
-    if (error instanceof AccountsError && error.code === 'TOKEN_INVALID') {
-      throw new RefreshThrottledError();
-    }
-    throw error;
-  }
 }
 
 export function refreshAccessToken(): Promise<string | null> {

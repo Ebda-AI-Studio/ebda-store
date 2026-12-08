@@ -81,3 +81,18 @@ export function renewalOutcome(
       .finally(() => clearTimeout(timer));
   });
 }
+
+/**
+ * The identity service confirmed the session a moment ago, so an unexplained refusal of its fresh token is no sign-out: it is
+ * passed on as a plain error (= unknown). A named refusal (revoked, suspended, sign in again) is passed on as it is.
+ */
+export async function exchanged(exchange: Promise<unknown>): Promise<void> {
+  try {
+    await exchange;
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === 'TOKEN_INVALID') {
+      throw new Error('The fresh token was not accepted yet');
+    }
+    throw error;
+  }
+}
