@@ -91,6 +91,13 @@ afterEach(() => {
 });
 
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+/**
+ * The pauses of the watch are spread at random (50-150 %, the longest about 90 s), so a test that needs "the next check" waits
+ * for the state it needs, with a limit, instead of a fixed time that a long draw can overshoot.
+ */
+const passUntil = async (done: () => boolean, limitMs = 120_000) => {
+  for (let waited = 0; waited < limitMs && !done(); waited += 500) await pass(500);
+};
 const toLogin = () =>
   nav.push.mock.calls.map(c => String(c[0])).filter(u => u.startsWith('/login'));
 
@@ -171,8 +178,9 @@ describe.each(['admin', 'orders'] as const)('%s: no clear answer about the sessi
       await pass(20_000);
       net.me = refusal(401, 'TOKEN_INVALID');
       net.token = { status };
-      await pass(40_000);
+      await passUntil(() => calls.includes('token'));
       expect(calls).toContain('token');
+      await pass(5_000);
       expect(toLogin()).toEqual([]);
       expect(localStorage.getItem('hadSession')).toBe('1');
     }
