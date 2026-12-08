@@ -158,7 +158,7 @@ function QuotaBar({
       <div className="mb-1 flex items-center justify-between text-xs">
         <span className="font-medium text-foreground">
           {label} — {current.toLocaleString(undefined, withNumerals())} /{' '}
-          {cap.toLocaleString(undefined, withNumerals())} ({pct}%)
+          {cap.toLocaleString(undefined, withNumerals())} <bdi dir="ltr">({pct}%)</bdi>
         </span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">

@@ -41,3 +41,22 @@ describe('super-admin user form words', () => {
     }
   });
 });
+
+describe('user form active switch and short select labels', () => {
+  it('the active switch is the shared Toggle (the old hand-made one drew its knob outside the track in Arabic)', () => {
+    const src = readFileSync(
+      resolve(process.cwd(), 'apps/admin/src/app/users/[id]/page.tsx'),
+      'utf8'
+    );
+    expect(src).toContain('<Toggle');
+    expect(src).not.toContain('peer-checked:after:translate-x-full');
+  });
+
+  it('the unset ceiling option is short enough for a phone select and the hint carries the consequence', () => {
+    for (const lang of ['en', 'ar']) {
+      const a = read(lang).platformSettings.assistant;
+      expect(a.modes.inherit.length, lang).toBeLessThanOrEqual(24);
+      expect(a.modeHint.length, lang).toBeGreaterThan(a.modes.inherit.length);
+    }
+  });
+});
