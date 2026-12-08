@@ -4357,7 +4357,14 @@ export async function reconcilePlanTiers(
       repaired++;
       // A repaired plan is a plan change (Ruling RESOLVE-SWR-2): the feature map, then the public store answers that list it.
       await featureService.invalidateCache(d.storeId);
-      await bustStoreCachesById(d.storeId);
+      await bustStoreCachesById(d.storeId)
+        .catch(() => bustStoreCachesById(d.storeId))
+        .catch(err =>
+          logger.error(
+            { err, storeId: d.storeId },
+            '[billing] plan tier repaired, but the store caches could not be cleared (2 tries)'
+          )
+        );
     } catch (err) {
       logger.error({ err, storeId: d.storeId }, '[billing] plan tier repair failed');
     }

@@ -34,7 +34,6 @@ import logger from '../lib/logger';
 import { ProvisioningService } from './provisioning.service';
 import { bustStoreCaches, StoreService } from './store.service';
 import { SetupGuideService } from './setup-guide.service';
-import { PaymentService } from './payment.service';
 import { readInStoreContext } from '../lib/store-scoped-read';
 import { storeIdBySlug } from '../lib/definer';
 import { assertOwnerMayCreateStore, ownerStoreAllowance } from './plan-limit.service';
@@ -453,6 +452,8 @@ export class OnboardingService {
         },
       });
     }
+    // loaded here: creating a store must not pull in every payment provider
+    const { PaymentService } = await import('./payment.service.js');
     PaymentService.clearCache(storeId);
     await SetupGuideService.setManual(storeId, 'payment', true);
     await sendOnboardingStepToCi(storeId, 'payment_methods');
