@@ -1,0 +1,51 @@
+name: throwaway b169 browser install
+on:
+  push:
+    branches: ['throwaway/b169-browser']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: playwright only
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --no-audit --no-fund @playwright/test@1.60.0
+          cat > measure.cjs <<'EOF'
+          const { chromium } = require('@playwright/test');
+          (async () => {
+            const b = await chromium.launch(); const p = await b.newPage(); const c = await p.context().newCDPSession(p);
+            await c.send('DOM.enable'); await c.send('CSS.enable');
+            const fams = ['sans-serif', 'serif', 'monospace', 'system-ui', 'Arial', 'Georgia', 'ui-monospace'];
+            const texts = { ar: 'أضف إلى السلة', arDigits: '١٢٣ ج.م', en: 'Add to cart 123', sym: '✓ ★ → ‹ ×' };
+            for (const f of fams) for (const [k, t] of Object.entries(texts)) {
+              await p.setContent(`<span id=s style="font:16px ${f}">${t}</span>`);
+              const r = await p.locator('#s').evaluate(e => { const q = e.getBoundingClientRect(); return [q.width.toFixed(2), q.height]; });
+              const { root } = await c.send('DOM.getDocument'); const { nodeId } = await c.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#s' });
+              const { fonts } = await c.send('CSS.getPlatformFontsForNode', { nodeId });
+              console.log(f, k, r.join('x'), fonts.map(x => x.familyName + ':' + x.glyphCount).join(','));
+            }
+            await b.close();
+          })();
+          EOF
+      - name: fonts and mirrors of the image
+        run: |
+          fc-list :lang=ar family; echo ---; cat /etc/apt/apt-mirrors.txt
+      - name: 1 normal install
+        run: cd "$RUNNER_TEMP/pw" && time bash "$GITHUB_WORKSPACE/scripts/ci/install-chromium.sh" && node measure.cjs | tee before.txt
+      - name: 2 library missing and apt ended early, the step is red and no apt-get stays behind
+        run: |
+          cd "$RUNNER_TEMP/pw"
+          sudo dpkg --purge --force-depends libasound2t64
+          if APT_SECONDS=1 bash "$GITHUB_WORKSPACE/scripts/ci/install-chromium.sh"; then echo "::error::passed without the library"; exit 1; fi
+          if pgrep -a apt-get; then echo "::error::orphan"; exit 1; fi
+          sudo flock -n /var/lib/dpkg/lock-frontend true && echo "no orphan, lock free"
+      - name: 3 library missing, the fallback repairs it
+        run: cd "$RUNNER_TEMP/pw" && time bash "$GITHUB_WORKSPACE/scripts/ci/install-chromium.sh"
+      - name: 4 text sizes before and after the apt fonts
+        run: cd "$RUNNER_TEMP/pw" && node measure.cjs > after.txt; diff before.txt after.txt && echo same || true
