@@ -24,8 +24,15 @@ const cookie = jwt.sign(
   { expiresIn: '30m', issuer: 'ebda-api', audience: 'ebda-app' }
 );
 
-/** What the API's middleware answers for a request the browser would send. */
-function serverAnswer(url: string, init: { credentials?: string; headers?: unknown }): number {
+/**
+ * What the API's middleware answers for a request the browser would send. csrfProtection checks a
+ * cookie's identity asynchronously, so this waits for its verdict: `next()` is a 200, a response is
+ * its status. A verdict that never comes fails the test instead of reading as a pass.
+ */
+function serverAnswer(
+  url: string,
+  init: { credentials?: string; headers?: unknown }
+): Promise<number> {
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries((init.headers ?? {}) as Record<string, string>)) {
     headers[k.toLowerCase()] = v;
@@ -36,24 +43,28 @@ function serverAnswer(url: string, init: { credentials?: string; headers?: unkno
     cookies: init.credentials === 'omit' ? {} : { token: cookie },
     headers: { 'content-type': 'application/json', origin: SHOP, ...headers },
   } as unknown as Request;
-  let status = 200;
-  const res = {
-    status(c: number) {
-      status = c;
-      return this;
-    },
-    json: () => res,
-  } as unknown as Response;
-  csrfProtection(req, res, vi.fn() as unknown as NextFunction);
-  return status;
+  return new Promise<number>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('csrfProtection gave no verdict')), 2000);
+    const done = (code: number) => {
+      clearTimeout(timer);
+      resolve(code);
+    };
+    let status = 200;
+    const res = {
+      status(c: number) {
+        status = c;
+        return this;
+      },
+      json: () => {
+        done(status);
+        return res;
+      },
+    } as unknown as Response;
+    csrfProtection(req, res, (() => done(200)) as unknown as NextFunction);
+  });
 }
 
-const asyncAnswer = async (url: string, init: Parameters<typeof serverAnswer>[1]) => {
-  // csrfProtection is async for the cookie path; give it a tick to settle.
-  const req = serverAnswer(url, init);
-  await new Promise(r => setTimeout(r, 20));
-  return req;
-};
+const asyncAnswer = serverAnswer;
 
 describe('raw call, signed-in shopper, own domain (the bug)', () => {
   it('a cookie-carrying write to /public/ is refused', async () => {
@@ -111,6 +122,24 @@ describe('how the client sends each write now', () => {
     expect(r.success).toBe(true);
     expect(sent[0][1].credentials).toBe('include'); // the cookie rides, so the headers must too
     expect(await asyncAnswer(sent[0][0], sent[0][1] as never)).toBe(200);
+  });
+
+  it('push subscribe with a wrong token is refused (the check can fail)', async () => {
+    store.sessionId = 'sess_test';
+    store.csrfToken = 'not-the-minted-token';
+    await generateCsrfToken('sess_test', USER);
+    const sent: Array<[string, RequestInit]> = [];
+    globalThis.fetch = vi.fn(async (u: unknown, i?: RequestInit) => {
+      sent.push([String(u), i ?? {}]);
+      return {
+        ok: false,
+        status: 403,
+        json: async () => ({ success: false }),
+      } as unknown as Response;
+    }) as never;
+    const { api } = await import('@web/lib/api');
+    await api.post('/public/s1/push/subscribe', { endpoint: 'e' });
+    expect(await asyncAnswer(sent[0][0], sent[0][1] as never)).toBe(403);
   });
 
   it('unsubscribe, sms unsubscribe, review, affiliate: no cookies, accepted', async () => {
