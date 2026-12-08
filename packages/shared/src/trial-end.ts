@@ -13,7 +13,8 @@ export const TRIAL_LENGTH_DAYS = 14;
 // pq-allow(unused-export): test seam, tests/unit/trial-end-text.test.ts compares it with INSTAPAY_GRACE_DAYS
 export const UNPAID_PAUSE_DAYS = 3;
 
-export type TrialEndMethod = 'instapay' | 'card' | 'none';
+/** `cancelled`: the plan was cancelled during the trial, so it ends with the trial: nothing is due and there are no extra days. */
+export type TrialEndMethod = 'instapay' | 'card' | 'none' | 'cancelled';
 
 const DAY_MS = 86_400_000;
 
@@ -44,6 +45,11 @@ export function trialEndText(
 ): string {
   const end = new Date(input.trialEndsAt);
   const date = cairoDate(end, lang);
+  if (input.method === 'cancelled') {
+    return lang === 'ar'
+      ? `إنت لغيت الاشتراك، فهيخلص مع التجربة يوم ${date}. من ساعتها المتجر مش هيستقبل طلبات جديدة، ومش مطلوب منك أي دفع. منتجاتك وطلباتك هتفضل محفوظة.`
+      : `You cancelled your plan, so it ends with the trial on ${date}. From then on your store takes no new orders, and nothing is due. Your products and orders are kept.`;
+  }
   if (input.method === 'instapay') {
     const pause = cairoDate(unpaidPauseAt(end), lang);
     return lang === 'ar'

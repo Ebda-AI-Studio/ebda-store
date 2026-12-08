@@ -427,6 +427,21 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(screen.queryByText(/^trial\.nextChargeLine/)).toBeNull();
   });
 
+  it('cancelled during the trial: the plan ends with it, no payment due and no pause date', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, cancelAtPeriodEnd: true },
+        availablePlans: plans,
+        billing: { ...instapayChosen, nextCharge: null },
+      })
+    );
+    render(<StoreBillingPage />);
+    const text = (await screen.findByTestId('end-of-term')).textContent;
+    expect(text).toContain('You cancelled your plan, so it ends with the trial');
+    expect(text).not.toMatch(/payment is due|paused/);
+    expect(screen.queryByText('trial.instapayDue')).toBeNull();
+  });
+
   it('B2: a term renewing a year from now says "renews on", never "payment due" or "returns to free"', async () => {
     mockApi(
       billing({

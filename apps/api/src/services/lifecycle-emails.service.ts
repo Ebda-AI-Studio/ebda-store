@@ -45,6 +45,7 @@ export type LifecycleResult =
 
 const TRIAL_END_SELECT = {
   trialEndsAt: true,
+  cancelAtPeriodEnd: true,
   billingMethod: true,
   provider: true,
   providerPaymentMethodRef: true,
@@ -54,12 +55,14 @@ const TRIAL_END_SELECT = {
 function trialEndOf(
   sub: {
     trialEndsAt: Date | null;
+    cancelAtPeriodEnd: boolean;
     billingMethod: string | null;
     provider: string | null;
     providerPaymentMethodRef: string | null;
   } | null
 ): { method: TrialEndMethod; trialEndsAt: Date } | undefined {
   if (!sub?.trialEndsAt) return undefined;
+  if (sub.cancelAtPeriodEnd) return { method: 'cancelled', trialEndsAt: sub.trialEndsAt };
   const hasCard = !!sub.provider && !!sub.providerPaymentMethodRef;
   const method = sub.billingMethod === 'instapay' ? 'instapay' : hasCard ? 'card' : 'none';
   return { method, trialEndsAt: sub.trialEndsAt };

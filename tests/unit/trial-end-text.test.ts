@@ -24,7 +24,7 @@ const messages = (l: 'ar' | 'en') =>
 const FREE_PLAN =
   /free plan|returns to free|moves to free|الباقة المجانية|للباقة المجانية|باقتك المجانية|للمجانية/i;
 const end = new Date('2026-12-22T10:00:00.000Z');
-const email = (method: 'instapay' | 'card' | 'none', lang: 'ar' | 'en') =>
+const email = (method: 'instapay' | 'card' | 'none' | 'cancelled', lang: 'ar' | 'en') =>
   lifecycleContent(
     {
       kind: 'trial_recap',
@@ -67,6 +67,24 @@ describe('end of the trial', () => {
       expect(en).toMatch(/new orders/);
       expect(en).not.toContain('25 December');
     }
+  });
+
+  it.each(['ar', 'en'] as const)('%s: cancelled during the trial: it ends with it', lang => {
+    const text = trialEndText({ method: 'cancelled', trialEndsAt: end }, lang);
+    expect(text).toContain(lang === 'ar' ? '22 ديسمبر 2026' : '22 December 2026');
+    expect(text).not.toMatch(/25 |receipt|إيصال|payment is due|ميعاد دفع/);
+    expect(text).toMatch(lang === 'ar' ? /مش هيستقبل طلبات جديدة/ : /takes no new orders/);
+    expect(email('cancelled', lang)).toContain(text);
+  });
+
+  it.each([
+    ['ar', new RegExp(`وقدامك ${INSTAPAY_GRACE_DAYS} أيام كمان`)],
+    ['en', new RegExp(`you have ${INSTAPAY_GRACE_DAYS} more days`)],
+  ])('the %s help page names the same days', (lang, days) => {
+    const page = join(ROOT, `apps/help/content/${lang}/plans-and-billing.mdx`);
+    const help = readFileSync(page, 'utf8');
+    expect(help).toMatch(days);
+    expect(help).toMatch(lang === 'ar' ? /لغيت اشتراكك أثناء التجربة/ : /cancelled your plan/);
   });
 
   it('dates are Cairo dates', () => {

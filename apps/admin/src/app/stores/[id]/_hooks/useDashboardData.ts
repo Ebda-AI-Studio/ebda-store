@@ -133,7 +133,8 @@ export function useDashboardData(storeId: string): DashboardData {
           }
         );
         if (data?.store) {
-          setStore(data.store);
+          // a save changes nothing about the owner, and its answer does not say whether the address is confirmed
+          setStore(prev => ({ ...data.store, owner: prev?.owner ?? data.store.owner }));
           setIsEditing(false);
           setFormErrors({});
         } else if (apiError) {

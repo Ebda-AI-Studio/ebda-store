@@ -141,6 +141,11 @@
     }
   },
   "stores": {
+    "ownerUnconfirmed": {
+      "title": "Orders are not mailed until the owner confirms the address",
+      "body": "The owner's address is {email}. To confirm it, request a password link for that address. The owner opens the email and chooses a password, and that confirms the address too.",
+      "action": "Request the password link"
+    },
     "dashboard": {
       "editStore": "Edit Store",
       "loadingTitle": "Store Details",
@@ -9527,7 +9532,7 @@
       "invoiceEmailLabel": "Invoice recipient email",
       "invoiceEmailPlaceholder": "owner@example.com",
       "emailMeNewOrdersLabel": "Email me every new order",
-      "emailMeNewOrdersHint": "One email per order to the address you signed up with, with a button that opens the order. Customers never get it.",
+      "emailMeNewOrdersHint": "One email per order to the address you signed up with, with a button that opens the order. Customers never get it. Orders that you or your team add from the dashboard are not emailed.",
       "deliveryDaysTitle": "Delivery time (business days)",
       "deliveryDaysHint": "Shown on product pages as \"Arrives between … and …\" when your shipping zones carry no day estimate. Leave empty to hide. Days with no delivery (below) are skipped.",
       "deliveryDaysMin": "From (days)",

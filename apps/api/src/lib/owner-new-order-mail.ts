@@ -1,6 +1,7 @@
 import { withStore } from '@ebda/database';
 import { config } from '../config';
 import { EmailService } from '../services/email.service';
+import { auditLogExists } from './definer';
 import { getAccountState } from './identity-client';
 import { resolveOrderInvoiceRecipient } from './order-notification-address';
 import { storeDb } from './repo-factory';
@@ -76,6 +77,11 @@ export async function sendOwnerNewOrderMail(args: {
   // no older order. Without this, switching on would mail the orders of the hours before (the hourly check, a late "paid").
   const since = settings.emailMeNewOrdersSince;
   if (typeof since === 'string' && placedAt < Date.parse(since)) return { sent: false };
+
+  // An order typed in by the shop itself is no news, also when it is paid later (`order/created` fires then). This record is the
+  // only mark such an order has. If it cannot be read the mail goes out: one too many is better than a shopper's order missed.
+  if (await auditLogExists('order.admin_created', 'order', orderId).catch(() => false))
+    return { sent: false };
 
   // The address lives only in the identity service. The store record's `owner` relation carries the name and the address but
   // not `status` / `emailVerified` on a Durable Object store, so the account itself is asked.

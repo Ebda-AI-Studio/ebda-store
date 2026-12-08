@@ -359,6 +359,50 @@ describe('the owner gets one mail for every new order', () => {
     expect(await about(shop, o)).toHaveLength(0);
   }, 90_000);
 
+  it('a shop made by the super admin: the mail is on, and both answers say the owner has not confirmed the address', async () => {
+    const owner = 'mailowner-made-by-admin';
+    await e.ACCOUNTS_STUB.unconfirm(owner);
+    const headers = {
+      authorization: `Bearer ${await identityAccessToken({ sub: 'super-nom', stores: [], pa: 'super_admin' })}`,
+    };
+    const made = await ok(
+      await api('/admin/stores', {
+        method: 'POST',
+        headers,
+        body: {
+          storeName: 'Made by admin',
+          storeSlug: 'nom-by-admin',
+          ownerEmail: `${owner}@owners.example.com`,
+          ownerName: 'New Owner',
+        },
+      })
+    );
+    expect(made.owner).toMatchObject({ id: owner, emailVerified: false });
+    const { store } = await ok(await api(`/stores/${made.store.id}`, { headers }));
+    expect(store.settings.emailMeNewOrders).toBe(true);
+    expect(store.owner.emailVerified).toBe(false);
+  }, 60_000);
+
+  it('a shop made with POST /stores, with settings of its own: the mail is on', async () => {
+    const sub = 'mailowner-post-stores';
+    const token = async (stores: Array<{ id: string; role: string }>) => ({
+      authorization: `Bearer ${await identityAccessToken({ sub, email: `${sub}@owners.example.com`, stores })}`,
+    });
+    const made = await ok(
+      await api('/stores', {
+        method: 'POST',
+        headers: await token([]),
+        body: { name: 'Posted', slug: 'nom-posted', settings: { defaultLanguage: 'en' } },
+      })
+    );
+    const id = (made.store ?? made).id as string;
+    const { store } = await ok(
+      await api(`/stores/${id}`, { headers: await token([{ id, role: 'owner' }]) })
+    );
+    expect(store.settings).toMatchObject({ defaultLanguage: 'en', emailMeNewOrders: true });
+    expect(store.owner.emailVerified).toBe(true);
+  }, 60_000);
+
   it('plan overdue: orders and mails go on; plan ended: the shop takes no order, so there is none to miss', async () => {
     const plan = async (name: string, status: string) => {
       const shop = await newShop(name);

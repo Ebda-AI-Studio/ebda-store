@@ -39,6 +39,7 @@ import {
   ownerStores,
   storeCreateOnDo,
 } from '../lib/store-create-do';
+import { newStoreSettings } from '../lib/new-store-settings';
 import { assertMediaOriginOrUnchanged } from '../lib/media-url-guard';
 import { config as appConfig } from '../config';
 import { archiveFiscalRecords, assertNoMoneyInFlight } from './store-closure.service';
@@ -600,6 +601,8 @@ export class StoreService {
               email: true,
               firstName: true,
               lastName: true,
+              // the dashboard says so while the owner cannot be mailed about orders
+              emailVerified: true,
               ...(opts.includeAcquisition ? { acquisition: true } : {}),
             },
           },
@@ -824,7 +827,9 @@ export class StoreService {
                 plan: merchantPlan!,
               }
             : {}),
-          settings: newSettings,
+          settings: newStoreSettings(
+            newSettings as Record<string, unknown>
+          ) as Prisma.InputJsonObject,
           // 2026-07-12 design structural batch: new stores get the card-frame dedup
           // ON by default (Ahmad-approved for NEW
           // stores only — every existing store keeps these flags undefined/false

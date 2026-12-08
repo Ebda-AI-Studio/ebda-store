@@ -603,7 +603,13 @@ export default function StoreBillingPage() {
   let endOfTermText: string | null = null;
   if (info && !payOnOtherStore) {
     if (status === 'trialing' && trialEnd)
-      endOfTermText = trialEndText({ method: trialEndMethod(info), trialEndsAt: trialEnd }, locale);
+      endOfTermText = trialEndText(
+        {
+          method: data?.subscription.cancelAtPeriodEnd ? 'cancelled' : trialEndMethod(info),
+          trialEndsAt: trialEnd,
+        },
+        locale
+      );
     else if (status === 'active' && instapayChosen && dueNow && info.nextCharge)
       endOfTermText = unpaidRenewalText(info.nextCharge.at, locale);
   }

@@ -21,6 +21,10 @@ vi.mock('../../apps/api/src/lib/repo-factory', () => ({
 vi.mock('../../apps/api/src/lib/store-operational', () => ({
   storeOperational: async (id: string) => id !== 'store-paused',
 }));
+const staffMade = vi.fn(async (..._a: unknown[]) => false);
+vi.mock('../../apps/api/src/lib/definer', () => ({
+  auditLogExists: (...a: unknown[]) => staffMade(...a),
+}));
 vi.mock('../../apps/api/src/lib/identity-client', () => ({
   getAccountState: (...a: unknown[]) => account(...a),
 }));
@@ -98,6 +102,14 @@ describe('what is read at send time', () => {
     expect(await send(storeId)).toEqual({ sent: false });
     expect(sendMock).not.toHaveBeenCalled();
   });
+  it('an order typed in by the shop itself: no mail, also when it is paid later; a failed look-up sends', async () => {
+    put('store-a', { emailMeNewOrders: true });
+    staffMade.mockResolvedValueOnce(true);
+    expect(await send('store-a')).toEqual({ sent: false });
+    expect(staffMade).toHaveBeenCalledWith('order.admin_created', 'order', 'o1');
+    staffMade.mockRejectedValueOnce(new Error('d1 down'));
+    expect(await send('store-a')).toEqual({ sent: true });
+  });
 });
 
 describe('an InstaPay order that is not paid yet', () => {
@@ -169,8 +181,7 @@ describe('the email', () => {
 });
 
 describe('wiring', () => {
-  it('a new shop is created with the setting on, the first-order mail opens the order, the setting is never public', () => {
-    expect(src('apps/api/src/services/onboarding.service.ts')).toContain('emailMeNewOrders: true');
+  it('the first-order mail opens the order, the setting is never public', () => {
     expect(src('apps/api/src/services/lifecycle-emails.service.ts')).toContain(
       '/orders/${opts.orderId}'
     );

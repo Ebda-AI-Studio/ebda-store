@@ -8,6 +8,7 @@ import { buttonVariants } from '@/components/ui/Button';
 import Link from 'next/link';
 import { AdminLayout } from '../../../components/AdminLayout';
 import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
+import { StoreOwnerUnconfirmedNotice } from '@/components/OwnerUnconfirmedNotice';
 import { useAuth } from '../../../lib/auth';
 import { getStoreDisplayUrl, getStoreHref } from '../../../lib/store-url';
 import { useT } from '@/i18n/useT';
@@ -118,6 +119,7 @@ export default function StoreDetailPage() {
         storeId={store.id}
         keys={['maxProducts', 'maxOrdersPerMonth', 'maxStaff', 'maxStorageMb', 'ai']}
       />
+      <StoreOwnerUnconfirmedNotice store={store} />
       {/* B3.1: the setup card is the first block of the body, outside the next-step slot. */}
       <SetupGuideCard
         storeId={store.id}
