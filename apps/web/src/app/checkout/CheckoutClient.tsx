@@ -1,5 +1,6 @@
 'use client';
 
+import { footerDisabledSlugs } from '../../templates/shared/display-helpers';
 import { focusFirstError } from '@/lib/focus-first-error';
 import { signedText } from '@/lib/bidi';
 import { randomUuid } from '@/lib/uuid';
@@ -34,6 +35,7 @@ import {
   subscriptionRequiredCopy,
 } from './_lib/checkoutErrors';
 import { checkoutBundleErrorCopy } from '../../lib/checkout-bundle-errors';
+import { consentedAffiliateRef } from '../../lib/affiliate-referral';
 import {
   PRODUCT_NO_LONGER_AVAILABLE,
   pickProductName,
@@ -57,11 +59,11 @@ import {
   catalogueItemId,
   fromMinor,
   REGION,
-  isValidEgyptianMobile,
   WHATSAPP_OPTIN_LABEL,
   WHATSAPP_OPTIN_NOTE,
 } from '@ebda/shared';
 import { GovernorateAreaSelect } from './_components/GovernorateAreaSelect';
+import { checkoutPhoneError, serverPhoneError } from './_lib/phoneField';
 import { DeliverySection } from './_components/DeliverySection';
 import { saveCheckoutInfo, loadCheckoutInfo, clearCheckoutInfo } from './_lib/savedCheckout';
 import { handlePaymentCreateResult } from './_lib/paymentResult';
@@ -963,19 +965,9 @@ export default function CheckoutClient() {
       );
     }
 
-    // Phone validation (Egypt format)
-    if (!formData.phone.trim()) {
-      errors.phone = t('Phone number is required', 'رقم الموبايل مطلوب');
-    } else {
-      // Egyptian mobile: 010/011/012/015 + 8 digits, with or without the
-      // trunk 0 / +20 (Eastern Arabic digits accepted). One shared rule.
-      if (!isValidEgyptianMobile(formData.phone)) {
-        errors.phone = t(
-          'Please enter a valid Egyptian mobile number (e.g. 01012345678)',
-          'اكتب رقم موبايل مصري صحيح (مثال: 01012345678)'
-        );
-      }
-    }
+    // Phone: the same shared rule the API applies (normalise, then 7-15 digits; any country).
+    const phoneError = checkoutPhoneError(formData.phone, t);
+    if (phoneError) errors.phone = phoneError;
 
     // Governorate + Area validation
     if (!formData.governorate) {
@@ -1669,6 +1661,7 @@ export default function CheckoutClient() {
           useWallet: walletApplied > 0 ? true : undefined,
           // Only an explicit tick on a rendered box is sent; omitted otherwise.
           smsOptIn: showSmsOptIn && smsOptIn ? true : undefined,
+          affiliateRef: consentedAffiliateRef(),
           // Arabic variant titles + email language follow the shopper's language.
           locale: orderLocale(language),
         },
@@ -1801,7 +1794,9 @@ export default function CheckoutClient() {
             // better than the generic "Something went wrong" toast.
             const rawMsg = msgs[0];
             let translated = rawMsg;
-            if (/email/i.test(rawMsg)) {
+            if (localField === 'phone') {
+              translated = serverPhoneError(rawMsg, t);
+            } else if (/email/i.test(rawMsg)) {
               translated = t('Please enter a valid email address', 'اكتب بريد إلكتروني صحيح');
             } else if (/required|min|too small|expected/i.test(rawMsg)) {
               translated = t('This field is required', 'الخانة دي مطلوبة');
@@ -2013,6 +2008,14 @@ export default function CheckoutClient() {
           refreshWallet();
           setUseWalletBalance(false);
           break;
+        // Ruling T01-SHIP-1: the delivery fee lookup failed, so the order was refused before any write instead of booking free
+        // delivery. Honest and specific: nothing was charged or created, and a retry works once the lookup answers.
+        case 'SHIPPING_UNAVAILABLE':
+          friendly = t(
+            'We could not calculate delivery right now. Please try again in a moment.',
+            'معرفناش نحسب مصاريف الشحن دلوقتي. جرّب تاني كمان شوية.'
+          );
+          break;
         case 'INVALID_COUPON':
           // Generic on purpose: the API no longer says whether a code is unknown, expired or used up.
           await removeCoupon();
@@ -2176,6 +2179,12 @@ export default function CheckoutClient() {
           if (createdOrderId) {
             router.push(storeUrl(`/checkout/success?orderId=${createdOrderId}`));
           }
+          break;
+        case 'ORDER_NOT_PAYABLE':
+          friendly = t(
+            'This order was cancelled or refunded, so it cannot be paid. Please place a new order.',
+            'الطلب ده اتلغى أو فلوسه رجعت، فمش هينفع يتدفع. اعمل طلب جديد.'
+          );
           break;
         case 'TIMEOUT':
           friendly = t(
@@ -2842,6 +2851,10 @@ export default function CheckoutClient() {
                     formatPrice={formatPrice}
                     belowMinimumOrder={belowMinimumOrder || goldPriceChanged}
                     isDemo={store.isDemo === true}
+                    disabledPolicySlugs={footerDisabledSlugs(
+                      store.disabledCmsSlugs,
+                      store.enabledFeatures
+                    )}
                     deliverySection={
                       checkoutDelivery ? (
                         <div data-error={!!deliveryWindowError}>

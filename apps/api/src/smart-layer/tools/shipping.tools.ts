@@ -12,17 +12,20 @@
 import type { ToolSpec, TurnCtx } from '@ebda/shared/smart-layer';
 import { deliveryDaysSchema, deliveryOffDaysSchema } from '@ebda/shared';
 import { AppError } from '../../middleware/error-handler';
+import { refuseUnconfirmedEnable } from '../../lib/provider-confirm-gate';
 import { ShippingService } from '../../services/shipping.service';
 import { StoreService } from '../../services/store.service';
 import { shippingCarrierService } from '../../services/shipping-carrier.service';
 import { assertMayConfigureCarrier } from '../../services/carriers/carrier-connection.service';
 import { CARRIER_CODES, type CarrierCode } from '../../services/carriers/types';
-import { change, egp, f, pair, row, shape } from './kit';
+import { change, egp, f, pair, row, shape, forField, unclearFor } from './kit';
+import { nameRecords } from '../target-identity';
 import { fld, readStoreRow } from './store-settings.tools';
+import { poundsToPiasters } from '../money';
 
 type Rec = Record<string, unknown>;
 const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_admin', 'super_admin')`; a super admin never acts through the assistant
-const toMinor = (x: number) => Math.round(x * 100);
+const toMinor = poundsToPiasters;
 
 // ---- shipping.zones-rates ------------------------------------------------------------------------------------------------------------------
 type RateEdit = {
@@ -50,13 +53,19 @@ const rateBase = shape<RateArgs>(
       f.obj(
         {
           rateId: f.id('Id of an existing area rate of this store (from the shipping page).'),
-          deliveryFeeEgp: f.num('New delivery fee for the area, in EGP (a decimal, e.g. 45.5).', {
-            max: 100_000,
-          }),
+          deliveryFeeEgp: f.pounds(
+            'New delivery fee for the area, in EGP (a decimal, e.g. 45.5).',
+            {
+              max: 100_000,
+            }
+          ),
           freeShippingOverEgp: f.nullable(
-            f.num('Order total in EGP from which shipping to the area is free. null removes it.', {
-              max: 10_000_000,
-            })
+            f.pounds(
+              'Order total in EGP from which shipping to the area is free. null removes it.',
+              {
+                max: 10_000_000,
+              }
+            )
           ),
           isActive: f.bool('false stops delivering to the area at checkout; true resumes it.'),
         },
@@ -120,8 +129,16 @@ const shippingRateSet = change<RateArgs>({
       }))
       .sort((x, y) => (x.id < y.id ? -1 : 1));
   },
-  describe: (_ctx, a, st) => {
+  describe: async (ctx, a, st) => {
     const byId = new Map((st as RateRow[]).map(r => [r.id, r]));
+    const ids = a.rates.map(r => r.rateId);
+    const names = await nameRecords(ctx.storeId, 'rateId', ids, unclearFor(ctx));
+    const label = (k: keyof typeof RATE_FIELD_LABELS, id: string) => {
+      const n = names.get(id);
+      if (!n) throw new AppError(404, 'NOT_FOUND', 'Shipping area rate not found');
+      const [ar, en] = RATE_FIELD_LABELS[k];
+      return [`${ar}: ${n.text.ar}`, `${en}: ${n.text.en}`] as const;
+    };
     const rows = [];
     const restore: RateEdit[] = [];
     let priceTouched = false;
@@ -131,14 +148,7 @@ const shippingRateSet = change<RateArgs>({
       if (e.deliveryFeeEgp !== undefined) {
         priceTouched = true;
         undo.deliveryFeeEgp = cur.deliveryFee / 100;
-        rows.push(
-          row(
-            `${RATE_FIELD_LABELS.deliveryFeeEgp[0]}: ${cur.areaAr}`,
-            `${RATE_FIELD_LABELS.deliveryFeeEgp[1]}: ${cur.area}`,
-            egp(cur.deliveryFee),
-            e.deliveryFeeEgp
-          )
-        );
+        rows.push(row(...label('deliveryFeeEgp', cur.id), egp(cur.deliveryFee), e.deliveryFeeEgp));
       }
       if (e.freeShippingOverEgp !== undefined) {
         priceTouched = true;
@@ -146,8 +156,7 @@ const shippingRateSet = change<RateArgs>({
           cur.freeShippingThreshold === null ? null : cur.freeShippingThreshold / 100;
         rows.push(
           row(
-            `${RATE_FIELD_LABELS.freeShippingOverEgp[0]}: ${cur.areaAr}`,
-            `${RATE_FIELD_LABELS.freeShippingOverEgp[1]}: ${cur.area}`,
+            ...label('freeShippingOverEgp', cur.id),
             egp(cur.freeShippingThreshold),
             e.freeShippingOverEgp
           )
@@ -155,14 +164,7 @@ const shippingRateSet = change<RateArgs>({
       }
       if (e.isActive !== undefined) {
         undo.isActive = cur.isActive;
-        rows.push(
-          row(
-            `${RATE_FIELD_LABELS.isActive[0]}: ${cur.areaAr}`,
-            `${RATE_FIELD_LABELS.isActive[1]}: ${cur.area}`,
-            cur.isActive,
-            e.isActive
-          )
-        );
+        rows.push(row(...label('isActive', cur.id), cur.isActive, e.isActive));
       }
       restore.push(undo);
     }
@@ -173,6 +175,7 @@ const shippingRateSet = change<RateArgs>({
       ),
       rows,
       affectedCount: a.rates.length,
+      items: { shown: restore.length, written: a.rates.length },
       restore: { rates: restore },
       touchesCheckout: true, // the rate shoppers pay at checkout
       ...(priceTouched ? { changesPrice: true } : {}),
@@ -203,7 +206,7 @@ type DeliveryArgs = {
 };
 const deliveryBase = shape<DeliveryArgs>(
   {
-    minimumOrderEgp: f.num(
+    minimumOrderEgp: f.pounds(
       'Smallest order total in EGP the store accepts at checkout (decimal). 0 means no minimum.',
       { max: 10_000_000 }
     ),
@@ -299,7 +302,9 @@ const checkoutDeliverySet = change<DeliveryArgs>({
         `هغيّر إعدادات التوصيل في الدفع (${keys.length})`,
         `Change checkout delivery settings (${keys.length})`
       ),
-      rows: keys.map(k => row(DELIVERY_LABELS[k]![0], DELIVERY_LABELS[k]![1], before[k], a[k])),
+      rows: keys.map(k =>
+        forField(k, row(DELIVERY_LABELS[k]![0], DELIVERY_LABELS[k]![1], before[k], a[k]))
+      ),
       affectedCount: 1,
       restore: Object.fromEntries(keys.map(k => [k, before[k]])),
       touchesCheckout: true,
@@ -328,7 +333,7 @@ const carrierBase = shape<CarrierArgs>(
   {
     carrier: f.enum([...CARRIER_CODES] as [string, ...string[]], 'The shipping company.'),
     enabled: f.bool(
-      'true turns the carrier on (it must already be connected and tested); false turns it off.'
+      'false turns the carrier off. true is only for manual delivery: a connected company is turned on by the merchant on the shipping-companies screen, never here.'
     ),
     isDefault: f.bool('true makes it the default carrier for new shipments (it must be on).'),
   },
@@ -342,11 +347,30 @@ const carrierSchema = {
 };
 type CarrierState = { carrier: string; exists: boolean; enabled: boolean; isDefault: boolean };
 
+/**
+ * A connected (non-manual) carrier that is off is turned on only through the activation screen (Test, then confirm), never by the assistant
+ * and never by an undo whose inverse says enabled:true. Reuses the legacy routes' rule; the message is the plain bilingual sentence the card shows.
+ * (No role is passed on purpose: no role exempts the assistant from the confirm step.)
+ */
+function refuseAssistantEnable(a: CarrierArgs, cur: CarrierState): void {
+  if (a.enabled !== true || cur.enabled) return;
+  try {
+    refuseUnconfirmedEnable(undefined, a.carrier);
+  } catch (err) {
+    if (!(err instanceof AppError) || err.code !== 'CONFIRMATION_REQUIRED') throw err;
+    throw new AppError(
+      409,
+      'CONFIRMATION_REQUIRED',
+      `تشغيل شركة الشحن ${a.carrier} بيتم من شاشة شركات الشحن بزرار "اختبر وشغّل"، مش من المساعد. / Turning on ${a.carrier} is done on the shipping-companies screen with "Test and turn on", not by the assistant.`
+    );
+  }
+}
+
 const carrierSettings = change<CarrierArgs>({
   name: 'carrier_settings',
   capabilityId: 'shipping.carriers',
   description:
-    "Turn an already connected shipping company on or off and choose the default one (Bosta, ShipBlu, Mylerz, Aramex, manual delivery). It never takes or shows a login, API key or secret: credentials are entered by the merchant on the secure shipping-companies screen, and a carrier that is not connected and tested there cannot be turned on. The default carrier is the one every Ship press books with, and the courier fees are charged by the carrier to the merchant's own carrier account (not by Ebda Store).",
+    "Turn a shipping company OFF, switch manual delivery on or off, and choose the default one (Bosta, ShipBlu, Mylerz, Aramex, manual delivery). It never turns a connected company (Bosta, ShipBlu, Mylerz, Aramex) ON: that needs the merchant's own Test and turn on on the shipping-companies screen, so do not offer it, and send the merchant there instead. It never takes or shows a login, API key or secret: credentials are entered by the merchant on the secure shipping-companies screen. The default carrier is the one every Ship press books with, and the courier fees are charged by the carrier to the merchant's own carrier account (not by Ebda Store).",
   schema: carrierSchema,
   undo: 'reversible',
   gate: { roles: STORE_ROLES, feature: 'shipping_carriers' },
@@ -366,13 +390,16 @@ const carrierSettings = change<CarrierArgs>({
     return {
       carrier: a.carrier,
       exists: Boolean(r),
-      enabled: Boolean(r?.enabled),
+      // the switch is read from the row itself, never the cached list: it decides whether a turn-on is refused
+      enabled: await shippingCarrierService.isCarrierOnNow(ctx.storeId, a.carrier),
       isDefault: Boolean(r?.isDefault),
     };
   },
   describe: (_ctx, a, st) => {
     const cur = st as CarrierState;
+    refuseAssistantEnable(a, cur);
     const rows = [];
+    const turnsOff = a.enabled === false && cur.enabled && a.carrier !== 'manual';
     const restore: Rec = { carrier: a.carrier };
     if (a.enabled !== undefined) {
       rows.push(
@@ -393,20 +420,29 @@ const carrierSettings = change<CarrierArgs>({
     }
     return {
       summary: pair(
-        `هغيّر إعدادات شركة الشحن ${a.carrier}`,
-        `Change carrier settings for ${a.carrier}`
+        `هغيّر إعدادات شركة الشحن ${a.carrier}${turnsOff ? '. ولو عايز ترجّعها تشتغل، من شاشة شركات الشحن' : ''}`,
+        `Change carrier settings for ${a.carrier}${turnsOff ? '. To turn it back on, use the shipping-companies screen' : ''}`
       ),
       rows,
       affectedCount: 1,
       restore,
     };
   },
-  run: (ctx, a) =>
-    shippingCarrierService.upsertCarrierConfig(ctx.storeId, a.carrier, {
+  run: (ctx, a, st) => {
+    // Apply and undo both land here (the inverse of "off" is enabled:true): refuse an unconfirmed turn-on loudly, never silently.
+    refuseAssistantEnable(a, st as CarrierState);
+    return shippingCarrierService.upsertCarrierConfig(ctx.storeId, a.carrier, {
       ...(a.enabled !== undefined ? { enabled: a.enabled } : {}),
       ...(a.isDefault !== undefined ? { isDefault: a.isDefault } : {}),
-    }),
-  inverse: (_a, restore) => (restore ? { tool: 'carrier_settings', args: restore as Rec } : null),
+    });
+  },
+  // Turning a connected carrier back on is the activation screen's job, so the "off" of one has no undo (the card says where).
+  inverse: (_a, restore) => {
+    if (!restore) return null;
+    const r = { ...(restore as Rec) };
+    if (r.enabled === true && r.carrier !== 'manual') delete r.enabled;
+    return Object.keys(r).length > 1 ? { tool: 'carrier_settings', args: r } : null;
+  },
 });
 
 /** Wave 2 (plan 4 C2): shipping tools. */

@@ -1,19 +1,27 @@
-/* Ebda docs + help — the studio's light canvas (as ebda.app), Ebda gold / brass / silver accents, a dark footer band. Brand tokens (--night, --gold,
+/* Ebda docs + help: the tech language at medium (docs, on night) and light (help, night header and band, cream reading) strength. Brand tokens (--night, --gold,
    --lift, --font-*) are injected from BRAND on :root by the page shell. */
 :root {
-  --canvas: #fafafa;
-  --panel: #ffffff;
-  --raise: #f2f2f2;
-  --line: #e2e3e3;
-  --fg: #121314;
-  --muted: #575c5d;
+  --canvas: #faf8f3;
+  --panel: #fffdf9;
+  --raise: #f1eee6;
+  --line: #e4dfd3;
+  --line-strong: #85806f;
+  --fg: #14130f;
+  --muted: #58554b;
   /* gold as TEXT would fail AA at body size, so the text form is the brand gold mixed toward black (as ebda.app) */
   --accent-text: color-mix(in srgb, var(--gold) 70%, #000);
   --ok: #0d7a43;
-  --warn: #8a5a00;
+  --warn: #7a5f33;
   --bad: #b42318;
   --radius: 12px;
-  --maxw: 1180px;
+  --maxw: 1280px;
+}
+/* docs: the whole page on night (.band-dark re-points the neutrals); the state colours need their light forms there */
+body.band-dark {
+  --ok: #5fc48d;
+  --warn: #cba873;
+  --bad: #ff8f84;
+  color-scheme: dark;
 }
 * {
   box-sizing: border-box;
@@ -108,213 +116,208 @@ ol {
   color: var(--night);
 }
 
-/* header */
-.site-header {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  background: color-mix(in srgb, var(--canvas) 92%, transparent);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--line);
-}
-.header-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  padding-block: 10px;
-}
-.wordmark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  text-decoration: none;
-  color: var(--fg);
-}
-.wm-latin {
-  font-family: var(--font-sans);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-.wm-lockup {
-  height: 28px;
-  width: auto;
-  display: block;
-}
-.wm-ar {
-  color: var(--accent-text);
-}
-.wm-site {
-  color: var(--muted);
-  font-size: 0.9rem;
-  border-inline-start: 1px solid var(--line);
-  padding-inline-start: 8px;
-}
-.top-nav {
-  flex: 1;
-}
-.top-nav ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.top-nav a {
-  color: var(--fg);
-  text-decoration: none;
-  padding: 6px 2px;
-  display: inline-block;
-}
-.top-nav a:hover {
-  color: var(--accent-text);
-}
+/* the header, its search field and the site bar are SITE_NAV_CSS (packages/shared/src/brand), one source with status */
 .search {
-  display: flex;
-  gap: 6px;
   position: relative;
-}
-.ta-list,
-.ta-note {
-  position: absolute;
-  inset-inline-start: 0;
-  top: calc(100% + 6px);
-  z-index: 30;
-  inline-size: min(420px, calc(100vw - 32px));
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.14);
-  text-align: start;
-}
-.ta-note {
-  padding: 12px 14px;
-  color: var(--muted);
-}
-.ta-list[hidden],
-.ta-note[hidden] {
-  display: none;
-}
-.ta-list a {
-  border-radius: 8px;
-}
-.ta-list a {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-block-size: 44px;
-  justify-content: center;
-  padding: 8px 12px;
-  color: var(--fg);
-  text-decoration: none;
-}
-.ta-list a[aria-selected='true'],
-.ta-list a:hover {
-  background: var(--raise);
-  outline: 1px solid var(--gold);
-}
-.ta-list mark {
-  background: transparent;
-  color: var(--gold);
-  font-weight: 600;
-}
-.ta-all {
-  color: var(--muted) !important;
-  font-size: 0.9em;
-}
-@media (max-width: 640px) {
-  .ta-list,
-  .ta-note {
-    inset-inline: 0;
-    inline-size: auto;
-  }
+  gap: 8px;
 }
 .search input {
   background: var(--panel);
   color: var(--fg);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 8px 14px;
   min-width: 0;
-  width: 190px;
+  min-height: 44px;
   font: inherit;
 }
 .search button,
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
   background: var(--gold);
   color: var(--night);
   border: 0;
-  border-radius: 10px;
-  padding: 8px 14px;
+  border-radius: 999px;
+  padding: 8px 22px;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
-  display: inline-block;
 }
+.search button:hover,
 .btn:hover {
   background: var(--lift);
   color: var(--night);
 }
 .btn-ghost {
   background: transparent;
-  color: var(--accent-text);
-  border: 1px solid var(--gold);
+  color: var(--fg);
+  border: 1px solid var(--line-strong);
 }
-.lang-switch {
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  text-decoration: none;
+
+/* the night band above the content: the page's name, one line, the search */
+.band {
+  border-block-end: 1px solid var(--line);
+  padding-block: clamp(40px, 6vw, 80px);
+}
+.band h1 {
+  max-inline-size: 20ch;
+  margin: 0 0 16px;
+  font-size: clamp(2.25rem, 5.4vw, 3.5rem);
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.band h1:lang(en) {
+  letter-spacing: -0.025em;
+}
+.band h1:lang(ar) {
+  line-height: 1.3;
+}
+.band p {
+  max-inline-size: 56ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+.band .search {
+  max-inline-size: 640px;
+  margin-block-start: 28px;
+}
+.band .search input {
+  flex: 1;
+  min-height: 52px;
+  padding-inline: 18px;
+}
+.band .search button {
+  min-height: 52px;
+}
+.band p.band-more {
+  margin-block-start: 12px;
+  font-size: 1rem;
+}
+.band-more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* docs home: the words beside the code, one column on a phone */
+.band-split,
+.split {
+  display: grid;
+  gap: 32px;
+}
+.band-split > *,
+.split > * {
+  min-width: 0;
+}
+.band-code pre {
+  margin: 0 0 12px;
+}
+.band .band-code p {
+  font-size: 0.9375rem;
+}
+.split > div > h2 {
+  margin: 0 0 16px;
+  font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+}
+.split > div > p {
+  max-inline-size: 56ch;
+  color: var(--muted);
+}
+.split pre {
+  margin: 0;
+}
+.group .ebda-rules {
+  margin-block-start: 0;
+}
+.group .ebda-rules h3 code {
+  font-family: var(--font-mono);
+  font-size: clamp(1.125rem, 1.8vw, 1.5rem);
+  padding: 0;
+  background: none;
+  overflow-wrap: anywhere;
+}
+.home-prose {
+  margin-block-end: 32px;
+}
+.tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+@media (min-width: 900px) {
+  .band-split,
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: clamp(40px, 6vw, 96px);
+    align-items: start;
+  }
 }
 
 /* layout */
 .layout {
   display: block;
-  padding-block: 24px 56px;
+  padding-block: clamp(32px, 4vw, 56px) 72px;
 }
 .main {
   min-width: 0;
+}
+.side {
+  margin-block-start: 48px;
+}
+.side details {
+  border-block-end: 1px solid var(--line);
+}
+.side summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.side summary::before {
+  content: '';
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline: 2px 12px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.side summary::-webkit-details-marker {
+  display: none;
 }
 .side ul {
   list-style: none;
   padding: 0;
   margin: 0 0 12px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 .side a {
-  display: block;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--fg);
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 6px;
+  color: var(--muted);
   text-decoration: none;
-  font-size: 0.9rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.side a:hover {
+  color: var(--fg);
 }
 .side a[aria-current='page'] {
-  background: var(--raise);
-  border-color: var(--gold);
   color: var(--accent-text);
-}
-.side-title {
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin: 12px 0 6px;
+  font-weight: 600;
 }
 .toc {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 8px 14px;
-  margin-bottom: 24px;
-  background: var(--panel);
+  border-block: 1px solid var(--line);
+  padding-block: 8px;
+  margin-block: 24px;
 }
 .toc ul {
   margin: 0;
@@ -322,39 +325,41 @@ ol {
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 16px;
+  gap: 0 24px;
 }
-@media (min-width: 900px) {
+.toc a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+@media (min-width: 1000px) {
   .layout.has-side {
     display: grid;
-    /* The reading column is capped (prose is 78ch); an uncapped 1fr left the article hugging one side of
-       the 1180px wrap, with a dead gutter on the other at wide desktops. Cap the column and centre the pair. */
-    grid-template-columns: 240px minmax(0, 52rem);
-    justify-content: center;
-    gap: 40px;
+    /* the reading column is capped (prose is 72ch); the side navigation sits at the start, the article beside it */
+    grid-template-columns: 260px minmax(0, 52rem);
+    gap: 64px;
     align-items: start;
   }
   .side {
+    grid-column: 1;
+    grid-row: 1;
     position: sticky;
-    top: 84px;
-    max-height: calc(100vh - 100px);
+    top: 80px;
+    max-height: calc(100vh - 96px);
+    margin: 0;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
   }
-  .side ul {
-    display: block;
-  }
-  .side li {
-    margin: 2px 0;
-  }
-  .side a {
-    border: 0;
-    border-radius: 8px;
+  .has-side > .main {
+    grid-column: 2;
+    grid-row: 1;
   }
 }
 
 /* prose */
 .prose {
-  max-width: 78ch;
+  max-width: 72ch;
 }
 .prose h2 {
   border-top: 1px solid var(--line);
@@ -363,6 +368,10 @@ ol {
 .prose img {
   max-width: 100%;
   height: auto;
+}
+/* :lang(ar) sets the Arabic face on every element; code keeps its own */
+code:lang(ar) {
+  font-family: var(--font-mono);
 }
 code {
   font-family: var(--font-mono);
@@ -381,11 +390,22 @@ pre {
   overflow-x: auto;
   direction: ltr;
   text-align: left;
-  line-height: 1.55;
+  font-size: 0.9375rem;
+  line-height: 1.6;
 }
 pre code {
   background: none;
   padding: 0;
+  font-size: inherit;
+}
+/* a phone is too narrow to scroll a command sideways: long lines wrap, the indentation stays */
+@media (max-width: 640px) {
+  pre {
+    padding: 12px;
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 }
 .table-scroll {
   overflow-x: auto;
@@ -408,7 +428,7 @@ th {
   font-weight: 600;
 }
 .callout {
-  border-inline-start: 4px solid var(--gold);
+  border: 1px solid var(--gold);
   background: var(--panel);
   padding: 10px 16px;
   border-radius: 8px;
@@ -434,25 +454,44 @@ th {
   vertical-align: middle;
 }
 
-/* cards / lists */
-.cards {
+/* lists of pages: hairlines, no boxes */
+.topics {
   list-style: none;
+  margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  column-gap: 48px;
 }
-.cards li {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 14px 16px;
+.topics li {
+  border-block-start: 1px solid var(--line);
+  padding-block: 8px 20px;
 }
-.cards a {
+.topics a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--fg);
+  font-size: 1.0625rem;
   font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
 }
-.cards p {
-  margin: 4px 0 0;
+.topics a:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+.topics p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+.group > h2 {
+  margin: 0 0 24px;
+  font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+}
+.group + .group {
+  margin-block-start: clamp(48px, 6vw, 84px);
 }
 .results {
   list-style: none;
@@ -559,47 +598,5 @@ th {
   }
   .nf .search.nf-search input {
     flex: none;
-  }
-}
-
-/*
- * UI audit 2026-11-11 (P2 #15): at 390 px the header wrapped to three rows (wordmark, nav + search, language)
- * and spent 105 px of the viewport on chrome. On a phone it is ONE row: the brand mark (its name stays in the
- * accessibility tree), the menu, a flexible search field and the language link.
- */
-@media (max-width: 640px) {
-  .header-row {
-    flex-wrap: nowrap;
-    gap: 8px;
-  }
-  .wordmark span {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .top-nav {
-    flex: none;
-  }
-  .search {
-    flex: 1 1 0;
-    min-inline-size: 0;
-  }
-  .search input {
-    inline-size: 100%;
-    min-block-size: 44px;
-  }
-  .search button {
-    padding-inline: 10px;
-    min-block-size: 44px;
-  }
-  .lang-switch {
-    flex: none;
-    padding-inline: 8px;
-    min-block-size: 44px;
-    display: inline-flex;
-    align-items: center;
   }
 }

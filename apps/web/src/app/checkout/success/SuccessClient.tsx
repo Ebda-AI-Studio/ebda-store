@@ -193,10 +193,18 @@ function SuccessContent() {
                   'Your order has been placed. Please have the payment ready when your order is delivered.',
                   'طلبك اتسجل. جهّز المبلغ لما الطلب يوصلك.'
                 )
-              : t(
-                  'Your payment is confirmed and your order will be shipped soon.',
-                  'دفعتك اتأكدت وطلبك هيتشحن قريب.'
-                );
+              : paymentState === 'paid'
+                ? t(
+                    'Your payment is confirmed and your order will be shipped soon.',
+                    'دفعتك اتأكدت وطلبك هيتشحن قريب.'
+                  )
+                : paymentState === 'verifying'
+                  ? t('We are checking your payment now.', 'بنراجع دفعتك دلوقتي.')
+                  : // `unknown`: nothing was checked, so nothing is claimed about the money.
+                    t(
+                      'You can check the status of your order and payment from your account.',
+                      'تقدر تتابع حالة طلبك ودفعتك من حسابك.'
+                    );
 
   // The receipt printer owns the confirmation moment (Task 10 ruling): while
   // it renders (loading or loaded) the hero icon and the COD banner step aside,

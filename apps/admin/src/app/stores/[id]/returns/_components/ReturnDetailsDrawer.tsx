@@ -5,10 +5,8 @@ import { useLocale } from 'next-intl';
 import { Badge } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
-import { useFeatures } from '@/hooks/useFeatures';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { ReturnLifecycleTimeline } from '../../../../../components/return-timeline/ReturnLifecycleTimeline';
-import { RETURN_COLORS } from './types';
 import type { ReturnItem, ReturnRecord } from './types';
 
 import { formatPrice } from '@/lib/format';
@@ -94,10 +92,10 @@ export function ReturnDetailsDrawer({
 }: ReturnDetailsDrawerProps) {
   const t = useT('returns.details');
   const tType = useT('returns.type');
-  const { isEnabled: isFeatureEnabled, isLoading: featuresLoading } = useFeatures();
-  const walletEnabled = !featuresLoading && isFeatureEnabled('customer_wallet');
 
   if (!open || !record) return null;
+  const { refund } = record;
+  const closed = ['completed', 'rejected', 'cancelled'].includes(record.status);
 
   return (
     <div
@@ -105,7 +103,7 @@ export function ReturnDetailsDrawer({
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-xl shadow-lg max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto"
+        className="bg-card rounded-md shadow-md max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b p-4">
@@ -136,11 +134,7 @@ export function ReturnDetailsDrawer({
         <div className="p-6 space-y-6">
           {/* Status & Type */}
           <div className="flex items-center gap-3">
-            <OrderStatusBadge
-              status={record.status}
-              namespace="returns.status"
-              colorMap={RETURN_COLORS}
-            />
+            <OrderStatusBadge status={record.status} family="return" />
             <Badge variant="outline">{tType(record.type)}</Badge>
           </div>
 
@@ -188,18 +182,28 @@ export function ReturnDetailsDrawer({
           {/* Refund Info */}
           <div className="p-4 bg-muted rounded-lg">
             <div className="flex items-center justify-between">
-              <span className="font-medium text-foreground">{t('refundAmount')}</span>
-              <span className="text-lg font-bold text-primary">
-                {formatCurrency(record.refundAmount)}
+              <span className="font-medium text-foreground">
+                {t(closed ? 'refundAmount' : 'refundExpected')}
+              </span>
+              <span className="text-lg font-bold text-primary" data-testid="return-refund">
+                {refund ? formatCurrency(refund.outside + refund.wallet) : '-'}
               </span>
             </div>
-            {/* Customer wallet (D1): a completed store-credit refund landed in
-                the wallet — only true while the feature is on. */}
-            {walletEnabled &&
-              record.status === 'completed' &&
-              record.refundMethod === 'store_credit' && (
-                <p className="mt-1 text-xs text-muted-foreground">{t('creditedToWallet')}</p>
-              )}
+            {/* where it goes: both amounts when there are two places */}
+            {refund && refund.wallet > 0 && refund.outside > 0 && (
+              <p className="mt-1 text-sm text-foreground">
+                {t('refundSplit', {
+                  wallet: formatCurrency(refund.wallet),
+                  outside: formatCurrency(refund.outside),
+                })}
+              </p>
+            )}
+            {record.status === 'completed' && refund && refund.wallet > 0 && !refund.outside && (
+              <p className="mt-1 text-xs text-muted-foreground">{t('creditedToWallet')}</p>
+            )}
+            {!closed && record.type !== 'exchange' && (
+              <p className="mt-1 text-sm text-muted-foreground">{t('refundExpectedNote')}</p>
+            )}
           </div>
 
           {/* Lifecycle timeline — collapsible, read-only audit trail */}
@@ -273,10 +277,10 @@ function ReturnItemRow({ item }: { item: ReturnItem }) {
           alt=""
           width={48}
           height={48}
-          className="w-12 h-12 rounded object-cover"
+          className="w-12 h-12 rounded-md object-cover"
         />
       ) : (
-        <div className="w-12 h-12 rounded bg-muted flex items-center justify-center">
+        <div className="w-12 h-12 rounded-md bg-muted flex items-center justify-center">
           <svg
             className="w-6 h-6 text-muted-foreground"
             fill="none"

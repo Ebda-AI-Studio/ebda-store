@@ -6,6 +6,7 @@ import { withNumerals } from '@ebda/shared';
 import { api } from '@/lib/api';
 import { isPasskeyCancel, passkeysSupported, runPasskeyRegistration } from '@/lib/passkeys';
 import { useLanguage } from '../contexts/LanguageContext';
+import ConfirmPassword from './ConfirmPassword';
 
 /**
  * Account page: the shopper's passkeys for THIS store (Face ID / Touch ID / Windows Hello). Optional.
@@ -44,8 +45,6 @@ export default function PasskeysCard() {
   const [removeId, setRemoveId] = useState<string | null>(null);
   const pending = useRef<Action | null>(null);
   const [askPassword, setAskPassword] = useState(false);
-  const [password, setPassword] = useState('');
-  const [stepUpError, setStepUpError] = useState('');
 
   const fmt = (iso: string) =>
     new Date(iso).toLocaleDateString(
@@ -70,7 +69,6 @@ export default function PasskeysCard() {
     } catch (e) {
       if ((e as ActionError).code === 'STEP_UP_REQUIRED') {
         pending.current = action;
-        setStepUpError('');
         setAskPassword(true);
       } else if (!isPasskeyCancel(e)) {
         toastError(
@@ -140,28 +138,11 @@ export default function PasskeysCard() {
       await load();
     };
 
-  async function submitStepUp(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const r = await api.post('/auth/passkeys/step-up', { password });
-      if (!r.success) {
-        setStepUpError(
-          t(
-            'That password did not match. Try again.',
-            '\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0645\u0634 \u0645\u0638\u0628\u0648\u0637\u0629. \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a.'
-          )
-        );
-        return;
-      }
-      setPassword('');
-      setAskPassword(false);
-      const next = pending.current;
-      pending.current = null;
-      if (next) await run(next);
-    } finally {
-      setBusy(false);
-    }
+  function confirmed() {
+    setAskPassword(false);
+    const next = pending.current;
+    pending.current = null;
+    if (next) void run(next);
   }
 
   if (!supported) return null;
@@ -184,47 +165,13 @@ export default function PasskeysCard() {
       </div>
 
       {askPassword && (
-        <form onSubmit={submitStepUp} className="space-y-3 border-b bg-muted/40 p-4">
-          <p className="text-sm text-foreground">
-            {t(
-              'Type your password once to confirm it is you.',
-              '\u0627\u0643\u062a\u0628 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629 \u0639\u0634\u0627\u0646 \u0646\u062a\u0623\u0643\u062f \u0625\u0646\u0647 \u0625\u0646\u062a.'
-            )}
-          </p>
-          {stepUpError && (
-            <div
-              role="alert"
-              className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-ink"
-            >
-              {stepUpError}
-            </div>
-          )}
-          <Input
-            label={t('Password', '\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631')}
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            required
-          />
-          <div className="flex gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 flex-1"
-              onClick={() => {
-                pending.current = null;
-                setAskPassword(false);
-                setPassword('');
-              }}
-            >
-              {t('Cancel', '\u0625\u0644\u063a\u0627\u0621')}
-            </Button>
-            <Button type="submit" className="min-h-11 flex-1" isLoading={busy} disabled={!password}>
-              {t('Confirm', '\u062a\u0623\u0643\u064a\u062f')}
-            </Button>
-          </div>
-        </form>
+        <ConfirmPassword
+          onConfirmed={confirmed}
+          onCancel={() => {
+            pending.current = null;
+            setAskPassword(false);
+          }}
+        />
       )}
 
       <ul className="divide-y">

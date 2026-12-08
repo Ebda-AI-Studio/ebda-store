@@ -14,7 +14,9 @@ import {
   type TurnCtx,
 } from '@ebda/shared/smart-layer';
 import { memoryStorage } from '../../../packages/shared/src/foundation/smart-layer/eval/memory-storage';
-import { storeRegistry } from '@api/smart-layer/registry';
+import { loadStoreRegistry, storeRegistry } from '@api/smart-layer/registry';
+
+await loadStoreRegistry();
 
 export const roundTripCtx = (over: Partial<TurnCtx> = {}): TurnCtx => ({
   product: 'store',
@@ -24,6 +26,7 @@ export const roundTripCtx = (over: Partial<TurnCtx> = {}): TurnCtx => ({
   locale: 'en',
   now: 1_800_000_000_000,
   conversationId: 'c',
+  authTime: Math.floor(Date.now() / 1000), // TEN-4: a fresh sign-in
   releaseId: 'r',
   ...over,
 });

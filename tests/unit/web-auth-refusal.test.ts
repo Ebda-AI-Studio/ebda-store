@@ -43,16 +43,27 @@ describe('readTypedBeforeHydration', () => {
 
 describe('storefront auth forms use both', () => {
   const dir = join(__dirname, '../../apps/web/src/app/auth');
-  for (const file of [
-    'login/LoginClient.tsx',
-    'register/RegisterClient.tsx',
-    'forgot-password/ForgotPasswordClient.tsx',
-  ]) {
+  // The sign-in form goes through AuthContext.login (SHOPPER-SIGNOUT-1: a sign-in the provider never hears about bounced the
+  // shopper back to sign-in), which hands the API's own error back as `refusal`; the other forms read `result.error`.
+  for (const [file, refusal] of [
+    ['login/LoginClient.tsx', /authRefusalText\(result\.refusal, t\)/],
+    ['register/RegisterClient.tsx', /authRefusalText\(result\.error, t\)/],
+    ['forgot-password/ForgotPasswordClient.tsx', /authRefusalText\(result\.error, t\)/],
+  ] as const) {
     it(file, () => {
       const src = readFileSync(join(dir, file), 'utf8');
-      expect(src).toMatch(/authRefusalText\(result\.error, t\)/);
+      expect(src).toMatch(refusal);
       expect(src).toMatch(/readTypedBeforeHydration\(formRef\.current/);
       expect(src).not.toMatch(/'Failed to (login|send reset email)'/);
     });
   }
+  it('AuthContext.login hands the API error back unchanged as `refusal` (the code the form maps to our wording)', () => {
+    const src = readFileSync(
+      join(__dirname, '../../apps/web/src/contexts/AuthContext.tsx'),
+      'utf8'
+    );
+    expect(src).toMatch(/refusal: result\.error,/);
+    // the sign-in form never prints the provider's English fallback
+    expect(readFileSync(join(dir, 'login/LoginClient.tsx'), 'utf8')).not.toMatch(/result\.error\b/);
+  });
 });

@@ -48,10 +48,11 @@ import { affiliateService } from '../../services/affiliate.service';
 import { LoyaltyService, storeCustomerIdentities } from '../../services/loyalty.service';
 import { WalletService, WALLET_MAX_ENTRY_FILS } from '../../services/wallet.service';
 import { listLifecycleLog } from '../../services/lifecycle-emails.service';
-import { change, egp, f, pair, row, shape, type Described } from './kit';
+import { change, egp, f, pair, row, shape, type Described, forCustomer } from './kit';
+import { poundsToPiasters } from '../money';
 
 const OWNER = { roles: ['store_admin'] } as const;
-const piasters = (x: number): number => Math.round(x * 100);
+const piasters = poundsToPiasters;
 const escapeText = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Plain text -> the simple paragraphs a campaign / broadcast body stores (the service sanitizes again). */
@@ -137,7 +138,7 @@ const campaignSend = change<CampaignSendArgs>({
     bodyText: f.str('Email body, plain text', { max: 5000 }),
     subjectAr: f.str('Arabic subject, if sending Arabic copy too', { max: 200 }),
     bodyTextAr: f.str('Arabic body, plain text', { max: 5000 }),
-    scheduledAt: f.nullable(f.str('ISO 8601 send time; omit or null = send now', { max: 40 })),
+    scheduledAt: f.nullable(f.when('Send time; omit or null = send now')),
   }),
   policy: 'confirm',
   undo: 'irreversible', // mail that left cannot be recalled; campaign_cancel only stops one that has not started
@@ -215,7 +216,7 @@ const campaignSendDraft = change<CampaignIdArgs>({
   schema: shape<CampaignIdArgs>(
     {
       campaignId: f.id('The draft campaign id'),
-      scheduledAt: f.nullable(f.str('ISO 8601 send time; omit or null = now', { max: 40 })),
+      scheduledAt: f.nullable(f.when('Send time; omit or null = now')),
     },
     ['campaignId']
   ),
@@ -438,6 +439,7 @@ const pushBroadcast = change<PushArgs>({
 // ---- WhatsApp consent -----------------------------------------------------------------------------------------------------------------------
 const whatsappConsentRevoke = change<{ phone: string }>({
   name: 'whatsapp_consent_revoke',
+  masked: ['phone'], // a shopper's number: the card shows it masked
   capabilityId: 'notify.whatsapp-link',
   description:
     'Withdraw ONE customer\'s WhatsApp marketing consent by phone number ("وقف رسايل الواتساب للعميل ده", "stop WhatsApp offers for this number"). Revoke only: a merchant can never grant a customer\'s consent, so this cannot be undone from here. Order and shipping messages are not affected. The card shows the number masked.',
@@ -636,6 +638,7 @@ const affiliatePayout = change<PayoutArgs>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   // routes/affiliate.routes.ts POST /:id/payouts: authorize(store_admin, super_admin) + requireFeature('affiliate') + rejectImpersonated
   gate: { ...OWNER, feature: 'affiliate' },
   audit: {
@@ -753,6 +756,16 @@ const loyaltyAward = change<AwardArgs>({
         'Every customer in this request was already credited; nothing is left to award.'
       );
     const total = a.points * rows.length;
+    // EVERY customer is on the card (at most 50): who gets points is the point of the card, and points have checkout value
+    const personRows = all.map(r => ({
+      skipped: r.already,
+      row: forCustomer(
+        r.customerId,
+        r.already
+          ? row(`${r.label}`, `${r.label}`, r.points, 'already credited, skipped')
+          : row(`رصيد ${r.label}`, `Balance of ${r.label}`, r.points, r.points + a.points)
+      ),
+    }));
     return {
       summary: pair(
         `هديّ ${a.points} نقطة لكل واحد من ${rows.length} عميل (الإجمالي ${total} نقطة)${all.length > rows.length ? `، وتخطيت ${all.length - rows.length} اتحسبلهم قبل كده` : ''}. النقاط ليها قيمة في الدفع، ومينفعش أرجّعها من هنا.`,
@@ -763,15 +776,10 @@ const loyaltyAward = change<AwardArgs>({
         row('النقاط لكل عميل', 'Points each', null, a.points),
         row('إجمالي النقاط', 'Total points', null, total),
         row('السبب', 'Reason', null, a.description ?? null),
-        ...all
-          .slice(0, 20)
-          .map(r =>
-            r.already
-              ? row(`${r.label}`, `${r.label}`, r.points, 'already credited, skipped')
-              : row(`رصيد ${r.label}`, `Balance of ${r.label}`, r.points, r.points + a.points)
-          ),
+        ...personRows.map(x => x.row),
       ],
       affectedCount: rows.length,
+      items: { shown: personRows.filter(r => !r.skipped).length, written: rows.length },
       restore: null,
     };
   },
@@ -893,6 +901,7 @@ const walletAdjust = change<WalletArgs>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   // routes/wallet.routes.ts POST /:storeId/customers/:customerId/wallet/adjustments: authorize(store_admin, super_admin) + requireFeature('customer_wallet')
   gate: { ...OWNER, feature: 'customer_wallet' },
   audit: {
@@ -918,7 +927,7 @@ const walletAdjust = change<WalletArgs>({
         `I will ${amount > 0 ? 'credit' : 'debit'} the wallet of ${customer} by EGP ${egp(Math.abs(amount))} (from ${egp(balance)} to ${egp(balance + amount)}). It cannot be undone from here.`
       ),
       rows: [
-        row('العميل', 'Customer', null, customer),
+        forCustomer(a.customerId, row('العميل', 'Customer', null, customer)),
         row('التعديل (جنيه)', 'Adjustment (EGP)', null, egp(amount)),
         row('الرصيد (جنيه)', 'Balance (EGP)', egp(balance), egp(balance + amount)),
         row('السبب', 'Note', null, a.note),
@@ -991,6 +1000,7 @@ const campaignsOverview = readTool({
     'Show the latest email campaigns (status, how many were sent) and how many newsletter subscribers a campaign would reach now, with the daily sending limit ("حملاتي", "كام مشترك هيوصله الايميل", "my campaigns").',
   roles: ['store_admin'],
   feature: 'email_campaigns',
+  trust: 'untrusted', // `lastError` is the sending provider's own error text (third party)
   read: async ctx => ({
     reach: await reachOf(ctx.storeId),
     campaigns: (
@@ -1059,7 +1069,7 @@ const lifecycleOverview = readTool({
   capabilityId: 'marketing.lifecycle-emails',
   description:
     'List the setup and onboarding emails Ebda Store sends the merchant (welcome, tips) and whether each was sent, skipped or is still pending ("ايه الرسايل اللي بتتبعت لي؟", "what automatic emails are sent").',
-  roles: ['store_admin', 'staff'],
+  roles: ['store_admin'], // the Setup emails page is owner-only (staff get 403 on the route too)
   read: ctx => listLifecycleLog(ctx.storeId),
 });
 const affiliatesOverview = readTool({

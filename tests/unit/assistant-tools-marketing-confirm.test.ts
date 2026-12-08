@@ -7,6 +7,11 @@ const m = vi.hoisted(() => ({
   promo: { getById: vi.fn(), create: vi.fn(), toggleActive: vi.fn() },
   coupon: { getById: vi.fn(), delete: vi.fn() },
 }));
+vi.mock('../../apps/api/src/smart-layer/identity-reads', async () => {
+  const fake = await import('../helpers/assistant-identity-reads');
+  fake.known.promotion = ['pr1', 'pr-new'];
+  return fake;
+});
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
@@ -18,6 +23,10 @@ vi.mock('@api/services/feature.service', () => ({
 vi.mock('@api/lib/store-scoped-read', () => ({
   runInStoreTenantContext: async (_s: string, fn: () => unknown) => fn(),
   readInStoreContext: async (_s: string, fn: () => unknown) => fn(),
+}));
+// the product reader of the card (it names every product of a change)
+vi.mock('@api/smart-layer/product-lookup', () => ({
+  productById: async (_s: string, id: string) => ({ id, name: `Product ${id}`, variants: [] }),
 }));
 vi.mock('@api/services/promotion.service', () => ({ PromotionService: m.promo }));
 vi.mock('@api/services/coupon.service', () => ({ CouponService: m.coupon }));
@@ -92,13 +101,19 @@ describe('promotion_create', () => {
     expect(d.changesPrice).toBe(true);
     expect(d.touchesCheckout).toBe(true);
     expect(d.rows.find(r => r.label.en === 'Discount')?.after).toBe('15.5 EGP');
-    expect(d.rows.find(r => r.label.en === 'Applies to')?.after).toEqual(['p1']);
+    expect(d.rows.find(r => r.label.en === 'Product')?.after).toEqual({
+      ar: 'Product p1',
+      en: 'Product p1',
+    });
     const reasons = effectivePolicy(T('promotion_create'), d, { cap }).reasons;
     expect(reasons).toEqual(expect.arrayContaining(['price', 'checkout']));
   });
   it('an unscoped promotion says "all products"', async () => {
     const d = await previewOf(T('promotion_create'), { name: 'x', type: 'percentage', value: 10 });
-    expect(d.rows.find(r => r.label.en === 'Applies to')?.after).toBe('all products');
+    expect(d.rows.find(r => r.label.en === 'Applies to')?.after).toEqual({
+      ar: 'كل المنتجات',
+      en: 'all products',
+    });
   });
   it('applies in piasters through PromotionService with the assistant audit; refs are products', async () => {
     const t = T('promotion_create');
@@ -169,7 +184,7 @@ describe('coupon_delete', () => {
     expect(t.undo).toBe('irreversible');
     expect(t.inverse).toBeUndefined();
     const d = await previewOf(t, args);
-    expect(d.rows[0]!.before).toBe('EID10 (Eid) 50 EGP');
+    expect(d.rows[1]!.before).toBe('EID10 · Eid · 50 EGP');
     expect(d.affectedCount).toBe(1);
     expect(effectivePolicy(t, d, { cap }).reasons).toContain('delete');
   });

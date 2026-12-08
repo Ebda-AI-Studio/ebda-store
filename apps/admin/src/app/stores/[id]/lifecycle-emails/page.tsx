@@ -3,9 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
+import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { Button } from '@/components/ui/Button';
 import { ErrorState } from '../../../../components/ErrorState';
-import { apiGet } from '../../../../lib/api';
+import { useToast } from '@ebda/ui';
+import { apiGet, apiPost } from '../../../../lib/api';
 import { formatDateTime } from '../../../../lib/format';
 
 type Status = 'sent' | 'skipped' | 'failed' | 'pending';
@@ -20,13 +23,6 @@ interface Log {
   entries: Entry[];
 }
 
-const STATUS_CLASS: Record<Status, string> = {
-  sent: 'bg-success/10 text-success-ink',
-  skipped: 'bg-muted text-muted-foreground',
-  failed: 'bg-destructive/10 text-destructive-ink',
-  pending: 'bg-muted text-muted-foreground',
-};
-
 /** The merchant's view of the self-serve lifecycle emails Ebda sent (and why some were not needed). */
 export default function LifecycleEmailsPage() {
   const params = useParams();
@@ -34,6 +30,8 @@ export default function LifecycleEmailsPage() {
   const t = useT('lifecycleEmails');
   const [log, setLog] = useState<Log | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  const [sending, setSending] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -43,6 +41,18 @@ export default function LifecycleEmailsPage() {
     if (apiError) setError(apiError.message ?? '');
     else if (data) setLog(data);
   }, [storeId]);
+
+  /** Owner-only: mail this one message to the owner's own address (never a customer), to see it and check the unsubscribe header. */
+  const sendTest = async (kind: string) => {
+    setSending(kind);
+    const { data, error: apiError } = await apiPost<{ to: string }>(
+      `/api/v1/stores/${storeId}/lifecycle-emails/test-send`,
+      { kind }
+    );
+    setSending(null);
+    if (apiError) toast.error(apiError.message || t('testSendFailed'));
+    else toast.success(t('testSent', { to: data?.to ?? '' }));
+  };
 
   useEffect(() => {
     void load();
@@ -59,9 +69,9 @@ export default function LifecycleEmailsPage() {
       ) : (
         <div className="space-y-4">
           {log.optedOut && (
-            <p className="rounded-xl border border-border bg-card p-4 text-sm">{t('optedOut')}</p>
+            <p className="rounded-md border border-border bg-card p-4 text-sm">{t('optedOut')}</p>
           )}
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <div className="overflow-x-auto rounded-md border border-border bg-card">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-start text-muted-foreground">
@@ -69,6 +79,7 @@ export default function LifecycleEmailsPage() {
                   <th className="p-3 text-start font-medium">{t('colStatus')}</th>
                   <th className="p-3 text-start font-medium">{t('colWhen')}</th>
                   <th className="p-3 text-start font-medium">{t('colNote')}</th>
+                  <th className="p-3 text-start font-medium">{t('colTest')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -76,15 +87,22 @@ export default function LifecycleEmailsPage() {
                   <tr key={e.kind} className="border-b border-border last:border-0">
                     <td className="p-3">{t(`kind.${e.kind}`)}</td>
                     <td className="p-3">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_CLASS[e.status]}`}
-                      >
-                        {t(e.status)}
-                      </span>
+                      <OrderStatusBadge family="lifecycleEmail" status={e.status} />
                     </td>
                     <td className="p-3 whitespace-nowrap">{e.at ? formatDateTime(e.at) : '-'}</td>
                     <td className="p-3 text-muted-foreground">
                       {e.reason ? t(`reason.${e.reason}`) : ''}
+                    </td>
+                    <td className="p-3">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        onClick={() => void sendTest(e.kind)}
+                        disabled={sending !== null}
+                      >
+                        {sending === e.kind ? t('testSending') : t('testSend')}
+                      </Button>
                     </td>
                   </tr>
                 ))}

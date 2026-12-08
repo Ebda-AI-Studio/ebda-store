@@ -7,6 +7,7 @@ import { getAccountState } from '../lib/identity-client';
 import { gateRead, onAccessD1 } from '../services/platform/access-d1';
 import type { McpStore } from './resolve-store';
 import { AppError } from '../middleware/error-handler';
+import { assertStaffSecondFactor } from '../middleware/require-mfa';
 import logger from '../lib/logger';
 
 /**
@@ -175,6 +176,21 @@ export async function isStoreMember(
   userId: string,
   role: string
 ): Promise<boolean> {
+  const member = await isStoreMemberRow(storeId, userId, role);
+  // AUTH-PASSKEY-1: a staff member without an enrolled second factor is not a member here either (same gate as
+  // requireStoreAccess; fails closed, an unreadable account propagates as an error, never a pass).
+  if (member && role === 'staff') {
+    try {
+      await assertStaffSecondFactor(undefined, userId);
+    } catch (e) {
+      if (e instanceof AppError && e.code === 'MFA_ENROLLMENT_REQUIRED') return false;
+      throw e;
+    }
+  }
+  return member;
+}
+
+async function isStoreMemberRow(storeId: string, userId: string, role: string): Promise<boolean> {
   if (await onAccessD1()) {
     const g = await gateRead(storeId, userId);
     if (!g) return false;

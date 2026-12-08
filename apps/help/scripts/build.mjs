@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BRAND, BRAND_STORE_APP_URL, siteMedalHtml, siteNavMap } from '@ebda/shared/brand';
+import { BRAND, BRAND_STORE_APP_URL, siteNavMap } from '@ebda/shared/brand';
 import { renderMdx } from '@ebda/site-kit/build/mdx';
 import {
   esc,
@@ -14,6 +14,8 @@ import {
   render404Main,
   renderSidebar,
   renderToc,
+  renderTopics,
+  searchForm,
   writeSeoFiles,
   writeSiteCss,
 } from '@ebda/site-kit/build/shell';
@@ -157,7 +159,7 @@ const base = lang => {
     search: c.search,
     skipLabel: c.skip,
     footer: renderFooter({ lang }),
-    langSwitch: { label: L[other].switch.label, lang: other },
+    langSwitch: { label: L[lang].switch.label, lang: other },
   };
 };
 
@@ -172,25 +174,27 @@ for (const lang of ['ar', 'en']) {
   const other = lang === 'ar' ? 'en' : 'ar';
 
   // Home
-  const cardsFor = product =>
-    content[lang]
-      .filter(a => a.product === product)
-      .map(
-        a =>
-          `<li><a href="${articleUrl(lang, a.path)}">${esc(a.data.title)}</a>${a.data.status === 'soon' ? ` <span class="badge">${esc(c.soon)}</span>` : ''}<p class="muted">${esc(a.data.description)}</p></li>`
-      )
-      .join('');
-  // One section per product (BRAND-ARCH-1). Ebda Store is the only live product; the others get their own
-  // section the day they ship, never a "coming soon" card.
-  const homeMain = `<div class="prose"><h1>${esc(c.homeTitle)}</h1><p>${esc(c.homeIntro)}</p><p><a class="btn" href="${BRAND_STORE_APP_URL}/signup">${esc(c.homeCta)}</a></p>${Object.keys(
-    PRODUCT_NAME
-  )
+  const topicsFor = product =>
+    renderTopics(
+      content[lang]
+        .filter(a => a.product === product)
+        .map(a => ({
+          href: articleUrl(lang, a.path),
+          title: a.data.title,
+          text: a.data.description,
+          badge: a.data.status === 'soon' ? c.soon : undefined,
+        }))
+    );
+  // The night band: the name, one line and the search (so the header carries no second search box on this page).
+  const hero = `<div class="band band-dark"><div class="wrap"><h1>${esc(c.homeTitle)}</h1><p>${esc(c.homeIntro)}</p>${searchForm(base(lang), 'q', 'search')}<p class="band-more"><a href="${BRAND_STORE_APP_URL}/signup">${esc(c.homeCta)}</a></p></div></div>`;
+  // One section per product (BRAND-ARCH-1). A product gets its own section the day it ships, never a "coming soon" card.
+  const homeMain = Object.keys(PRODUCT_NAME)
     .filter(id => content[lang].some(a => a.product === id))
     .map(
       id =>
-        `${siteMedalHtml(id === 'whatsapp' ? 'm12' : 'm8')}<section aria-labelledby="p-${id}"><h2 id="p-${id}">${esc(PRODUCT_NAME[id][lang])}</h2><ul class="cards">${cardsFor(id)}</ul></section>`
+        `<section class="group" aria-labelledby="p-${id}"><h2 id="p-${id}">${esc(PRODUCT_NAME[id][lang])}</h2>${topicsFor(id)}</section>`
     )
-    .join('')}</div>`;
+    .join('');
   writePage(
     out,
     homeUrl(lang),
@@ -201,8 +205,9 @@ for (const lang of ['ar', 'en']) {
       canonical: ORIGIN + homeUrl(lang),
       alternates: alternates('/', '/en/'),
       langSwitch: { ...base(lang).langSwitch, href: homeUrl(other) },
+      hero,
+      noHeaderSearch: true,
       main: homeMain,
-      tess: true,
     })
   );
   urls.push(homeUrl(lang));

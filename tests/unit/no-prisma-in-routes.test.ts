@@ -17,6 +17,7 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { expectNoStale } from '../helpers/ratchet';
 
 const ROOT = join(__dirname, '../../apps/api/src/routes');
 const API_SRC = join(__dirname, '../../apps/api/src');
@@ -56,9 +57,9 @@ const RATCHET: Record<string, { max: number; reason: string }> = {
   'merchant-webhooks.routes.ts': { max: 1, reason: `$executeRaw: ${UNPORTED}` },
   'notification.routes.ts': { max: 4, reason: `notificationLog: ${UNPORTED}` },
   'order.routes.ts': {
-    max: 5,
+    max: 2,
     reason:
-      'payment/order/$transaction: the Postgres branch of bulk-mark-paid and refresh-refund-status (single mark-paid moved to OrderService.markCodPaid), reached ONLY when storeMoney(storeId) is null (a Postgres store); a DO store takes the money op and returns first',
+      'payment/order update: the Postgres branch of refresh-refund-status, reached ONLY when storeMoney(storeId) is null (a Postgres store); a DO store takes the money op and returns first (single and bulk mark-paid moved to OrderService.markCodPaid / cod-collection.service)',
   },
   'payment-settings.routes.ts': { max: 6, reason: `store: ${D1}` },
   'provider-activation.routes.ts': { max: 1, reason: `store: ${D1}` },
@@ -153,6 +154,6 @@ describe('no new prisma.<x> call anywhere in the Worker source (NEON-ZERO ratche
 
   it('the baseline names no file that no longer has a call (it only ever shrinks)', () => {
     const stale = Object.keys(baseline).filter(f => !nonRoute.has(f));
-    expect(stale, 'rerun with UPDATE_PRISMA_BASELINE=1 to drop them').toEqual([]);
+    expectNoStale(stale, 'rerun with UPDATE_PRISMA_BASELINE=1 to drop them');
   });
 });

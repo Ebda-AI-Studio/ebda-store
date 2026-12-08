@@ -11,22 +11,31 @@ import { useT } from '@/i18n/useT';
 import {
   conversationIdFor,
   forgetConversation,
+  cardWasWaiting,
+  setCardWaiting,
   applyPreview,
   confirmApproval,
   getConversation,
+  getRecentChanges,
+  type RecentChange,
+  plainText,
   postTurn,
   rejectApproval,
   sendFeedback,
   undoApplied,
+  waitStep,
   type AssistantMode,
   type AssistantSegment,
   type AssistantStatus,
   type PreviewCardData,
 } from '@/lib/assistant';
 import { Button } from '@/components/ui/Button';
+import { TEXTAREA_CLASSES } from '@/components/ui/tokens';
+import { cn } from '@ebda/ui/cn';
 import { Segments } from './Citation';
 import { ConfirmCard } from './ConfirmCard';
 import { PreviewCard } from './PreviewCard';
+import { RecentChanges } from './RecentChanges';
 
 const MAX = 2000;
 type Item =
@@ -38,6 +47,8 @@ type Item =
       turnId?: string;
       status?: AssistantStatus;
       previews?: PreviewCardData[];
+      /** The server ran this turn with the change tools off (marked text in the chat): the fixed sentence is in the segments; a New chat button sits next to it. */
+      strict?: boolean;
     };
 
 export function AssistantPanel({
@@ -59,15 +70,23 @@ export function AssistantPanel({
   const [items, setItems] = useState<Item[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [waited, setWaited] = useState(0);
   const [failed, setFailed] = useState<string | null>(null);
   const [off, setOff] = useState(false);
   const [rated, setRated] = useState<Record<string, 'up' | 'down'>>({});
+  // My recent changes (24 h): outside the chat so a reload and a new chat still show them with their Undo.
+  const [recent, setRecent] = useState<{ items: RecentChange[]; now: number }>({
+    items: [],
+    now: 0,
+  });
   // One-time confirmation tokens, in memory only: never stored, never in the URL, gone on reload (the card then asks to be prepared again).
   const grants = useRef<Record<string, string>>({});
   const conv = useRef(conversationIdFor(storeId, userId));
   const panel = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  // The page was refreshed while a card waited: the history has its sentence but not the card.
+  const [cardGone, setCardGone] = useState(() => cardWasWaiting(storeId, userId));
 
   useEffect(() => {
     let alive = true;
@@ -78,7 +97,11 @@ export function AssistantPanel({
             (x): Item =>
               x.role === 'merchant'
                 ? { id: x.id, role: 'merchant', text: x.text }
-                : { id: x.id, role: 'assistant', segments: [{ kind: 'text', text: x.text }] }
+                : {
+                    id: x.id,
+                    role: 'assistant',
+                    segments: [{ kind: 'text', text: plainText(x.text) }],
+                  }
           )
         );
     });
@@ -88,9 +111,62 @@ export function AssistantPanel({
     };
   }, [storeId]);
 
+  const refreshRecent = useCallback(async () => {
+    const r = await getRecentChanges(storeId);
+    if (r?.data) setRecent({ items: r.data.items ?? [], now: r.data.now });
+  }, [storeId]);
   useEffect(() => {
-    log.current?.scrollTo?.({ top: log.current.scrollHeight });
+    void refreshRecent();
+  }, [refreshRecent]);
+  // After any apply or undo the list is read again (a fresh change appears, an undone one goes).
+  const applyAndRefresh = async (id: string) => {
+    const r = await applyPreview(storeId, id, locale);
+    if (r.data?.status === 'applied') {
+      setCardWaiting(storeId, userId, false);
+      void refreshRecent();
+    }
+    return r;
+  };
+  const confirmAndRefresh = async (id: string, tok: string) => {
+    const r = await confirmApproval(storeId, id, tok, locale);
+    if (r.data?.status === 'applied') {
+      setCardWaiting(storeId, userId, false);
+      void refreshRecent();
+    }
+    return r;
+  };
+  const reject = async (id: string) => {
+    const r = await rejectApproval(storeId, id, locale);
+    if (!r.error) setCardWaiting(storeId, userId, false);
+    return r;
+  };
+  const undoAndRefresh = async (id: string) => {
+    const r = await undoApplied(storeId, id, locale);
+    if (r.data?.status === 'undone') void refreshRecent();
+    return r;
+  };
+
+  useEffect(() => {
+    const box = log.current;
+    const last = items.at(-1);
+    // An answer with a card is read from its start (its buttons stay in view); anything else shows its end.
+    const card = !busy && last?.role === 'assistant' && !!last.previews?.length;
+    const from = card ? box?.lastElementChild : null;
+    box?.scrollTo?.({
+      top: from
+        ? box.scrollTop + from.getBoundingClientRect().top - box.getBoundingClientRect().top - 16
+        : box.scrollHeight,
+    });
   }, [items, busy]);
+
+  // Progress while the answer is being written: the step changes with the seconds waited (the answer arrives in one piece).
+  useEffect(() => {
+    if (!busy) return;
+    setWaited(0);
+    const started = Date.now();
+    const timer = setInterval(() => setWaited(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
 
   useEffect(() => {
     const el = panel.current;
@@ -127,6 +203,7 @@ export function AssistantPanel({
       const clean = q.trim();
       if (!clean || busy) return;
       setFailed(null);
+      setCardGone(false);
       setBusy(true);
       setItems(cur => [...cur, { id: crypto.randomUUID(), role: 'merchant', text: clean }]);
       setText('');
@@ -139,6 +216,7 @@ export function AssistantPanel({
         setOff(true);
         return onUnavailable();
       }
+      setCardWaiting(storeId, userId, !!r.data.previews?.length);
       setItems(cur => [
         ...cur,
         {
@@ -148,11 +226,20 @@ export function AssistantPanel({
           turnId: r.data!.turnId,
           status: r.data!.status,
           previews: r.data!.previews,
+          strict: r.data!.strict === true,
         },
       ]);
     },
-    [busy, locale, onUnavailable, storeId]
+    [busy, locale, onUnavailable, storeId, userId]
   );
+
+  const startNewChat = () => {
+    forgetConversation(storeId, userId);
+    conv.current = conversationIdFor(storeId, userId);
+    setItems([]);
+    setFailed(null);
+    setCardGone(false);
+  };
 
   const rate = (turnId: string, thumb: 'up' | 'down') => {
     if (rated[turnId]) return;
@@ -172,24 +259,14 @@ export function AssistantPanel({
       aria-modal="false"
       aria-labelledby="assistant-title"
       data-testid="assistant-panel"
-      className="fixed inset-y-0 end-0 z-50 flex w-full flex-col border-s border-border bg-background shadow-2xl sm:w-[26rem]"
+      className="fixed inset-y-0 end-0 z-50 flex w-full flex-col border-s border-border bg-background shadow-xl sm:w-[26rem]"
     >
       <header className="flex items-center gap-2 border-b border-border bg-card px-4 py-3">
         <h2 id="assistant-title" className="me-auto text-base font-semibold">
           {t('title')}
         </h2>
         {items.length > 0 && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              forgetConversation(storeId, userId);
-              conv.current = conversationIdFor(storeId, userId);
-              setItems([]);
-              setFailed(null);
-            }}
-          >
+          <Button type="button" variant="outline" size="sm" onClick={startNewChat}>
             {t('newChat')}
           </Button>
         )}
@@ -197,6 +274,18 @@ export function AssistantPanel({
           <X className="h-5 w-5" aria-hidden="true" />
         </Button>
       </header>
+
+      <RecentChanges
+        items={recent.items}
+        now={recent.now}
+        grants={grants.current}
+        onUndo={id => undoApplied(storeId, id, locale)} // not refreshing: the undone line stays until the next refresh
+        onConfirm={confirmAndRefresh}
+        onReject={reject}
+        onApply={applyAndRefresh}
+        onChanged={() => void refreshRecent()}
+        defaultOpen={items.length === 0}
+      />
 
       <div
         ref={log}
@@ -238,7 +327,7 @@ export function AssistantPanel({
           m.role === 'merchant' ? (
             <div
               key={m.id}
-              className="max-w-[92%] self-end rounded-2xl bg-muted px-3.5 py-2 text-sm"
+              className="max-w-[92%] self-end rounded-lg bg-muted px-3.5 py-2 text-sm"
             >
               <span className="sr-only">{t('you')}: </span>
               <p dir="auto" className="whitespace-pre-wrap break-words">
@@ -249,21 +338,34 @@ export function AssistantPanel({
             <div
               key={m.id}
               data-status={m.status}
-              className="max-w-[92%] self-start rounded-2xl border border-border bg-card px-3.5 py-2.5 text-sm"
+              className={`self-start rounded-lg border border-border bg-card py-2.5 text-sm ${
+                m.previews?.length ? 'grid w-full gap-2.5 px-2.5' : 'max-w-[92%] px-3.5'
+              }`}
             >
               <span className="sr-only">{t('title')}: </span>
               <p className="whitespace-pre-wrap break-words leading-relaxed">
                 <Segments segments={m.segments} storeId={storeId} onNavigate={() => undefined} />
               </p>
+              {m.strict && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={startNewChat}
+                >
+                  {t('newChat')}
+                </Button>
+              )}
               {m.previews?.map(c =>
                 c.policy === 'confirm' ? (
                   <ConfirmCard
                     key={c.previewId}
                     card={c}
                     token={c.approvalId ? grants.current[c.approvalId] : undefined}
-                    onConfirm={(id, tok) => confirmApproval(storeId, id, tok, locale)}
-                    onReject={id => rejectApproval(storeId, id, locale)}
-                    onUndo={id => undoApplied(storeId, id, locale)}
+                    onConfirm={confirmAndRefresh}
+                    onReject={reject}
+                    onUndo={undoAndRefresh}
                     onFresh={(id, tok) => {
                       grants.current[id] = tok;
                     }}
@@ -273,8 +375,10 @@ export function AssistantPanel({
                     key={c.previewId}
                     card={c}
                     mode={mode}
-                    onApply={id => applyPreview(storeId, id, locale)}
-                    onUndo={id => undoApplied(storeId, id, locale)}
+                    onApply={applyAndRefresh}
+                    onUndo={undoAndRefresh}
+                    onConfirm={confirmAndRefresh}
+                    onReject={reject}
                   />
                 )
               )}
@@ -315,6 +419,11 @@ export function AssistantPanel({
             </div>
           )
         )}
+        {cardGone && items.length > 0 && (
+          <p role="note" className="text-sm text-muted-foreground">
+            {t('confirm.noToken')}
+          </p>
+        )}
         {busy && (
           <div
             role="status"
@@ -325,13 +434,13 @@ export function AssistantPanel({
               <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary [animation-delay:150ms]" />
               <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary [animation-delay:300ms]" />
             </span>
-            <span>{t('thinking')}</span>
+            <span>{t(waitStep(waited))}</span>
           </div>
         )}
         {failed !== null && (
           <div
             role="alert"
-            className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card p-3 text-center text-sm text-muted-foreground"
+            className="flex flex-col items-center gap-2 rounded-md border border-border bg-card p-3 text-center text-sm text-muted-foreground"
           >
             <CircleAlert className="h-5 w-5" aria-hidden="true" />
             <p>{t('error')}</p>
@@ -377,7 +486,7 @@ export function AssistantPanel({
               void ask(text);
             }
           }}
-          className="min-h-11 max-h-36 resize-none rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm leading-normal focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+          className={cn(TEXTAREA_CLASSES, 'max-h-36 resize-none')}
         />
         <Button
           type="submit"

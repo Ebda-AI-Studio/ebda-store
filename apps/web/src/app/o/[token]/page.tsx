@@ -3,6 +3,8 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { API_URL } from '../../../lib/api';
 import { localizedMetadata } from '../../../lib/seo/localized-metadata';
+import { OrderStatusInstapay } from './OrderStatusInstapay';
+import { shopperOrderStatusLabel } from '@/lib/shopper-order-status';
 
 /**
  * The guest-safe order summary behind the COD WhatsApp button (Ruling WA-COD-V2-2). Server-rendered and read-only:
@@ -27,17 +29,9 @@ type Summary = {
   currency: string;
   locale: 'ar' | 'en';
   area: string | null;
+  /** G54: an InstaPay order waiting for the transfer; the page shows the payment instructions and the upload. */
+  instapayPayable?: boolean;
   items: { name: string; variant: string | null; quantity: number }[];
-};
-
-const STATUS: Record<string, [string, string]> = {
-  pending: ['مستني التأكيد', 'Awaiting confirmation'],
-  confirmed: ['اتأكد', 'Confirmed'],
-  processing: ['بيتجهّز', 'Being prepared'],
-  shipped: ['اتشحن', 'Shipped'],
-  delivered: ['اتسلّم', 'Delivered'],
-  cancelled: ['اتلغى', 'Cancelled'],
-  refunded: ['اتردّ', 'Refunded'],
 };
 
 export default async function OrderStatusPage({ params }: { params: Promise<{ token: string }> }) {
@@ -53,7 +47,7 @@ export default async function OrderStatusPage({ params }: { params: Promise<{ to
   const { data } = (await res.json()) as { data: Summary };
   const ar = data.locale === 'ar';
   const L = (a: string, e: string) => (ar ? a : e);
-  const status = STATUS[data.status]?.[ar ? 0 : 1] ?? data.status;
+  const status = shopperOrderStatusLabel(data.status, ar);
   const total = new Intl.NumberFormat(ar ? 'ar-EG-u-nu-latn' : 'en-EG', {
     style: 'currency',
     currency: data.currency,
@@ -89,6 +83,10 @@ export default async function OrderStatusPage({ params }: { params: Promise<{ to
           </div>
         ) : null}
       </dl>
+      {data.instapayPayable ? (
+        // the token is `<storeId>.<orderId>.<exp>.<sig>`; the API re-verifies it on every InstaPay call
+        <OrderStatusInstapay orderId={token.split('.')[1] ?? ''} token={token} />
+      ) : null}
       <p className="mt-8 text-xs opacity-70">
         {L('لتفاصيل أكتر سجّل دخولك بحسابك.', 'Sign in to your account for full details.')}
       </p>

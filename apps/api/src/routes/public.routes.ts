@@ -1,4 +1,5 @@
 import { redeemWaCheckout } from '../lib/wa/bridge/redeem';
+import { redeemAgentCheckout } from '../lib/agent-checkout/link';
 import { signOrderStatusLinkToken } from '../lib/order-status-link-token';
 import { Router, Request, Response, NextFunction } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
@@ -78,18 +79,20 @@ import {
   getCached,
   invalidateStoreProductCachesAfterOrder,
 } from '../lib/public-cache';
+import { edgeGenValuesOf } from '../lib/edge-gens';
 import { storeLookupForHost } from '../lib/store-host';
 import { lookupStore, publicStorePage, type StoreStatusName } from '../lib/definer';
 import { lookupStoreCached } from '../lib/store-directory';
 import { redis } from '../services/redis.service';
 import { previewTokenKey } from '../lib/builder-preview-token';
 import {
-  isReservedSlug,
+  isLegacyReservedSlug,
   storefrontOrigin,
   CONTACT_HONEYPOT_FIELD,
   normalizeArabicSearch,
   normalizeLegacyTemplate,
   deliveryLineFromNotes,
+  phoneOrBlankSchema,
 } from '@ebda/shared';
 import {
   assertScalarQuery,
@@ -248,7 +251,7 @@ export const shippingAddressSchema = z.object({
   floor: z.string().max(50).optional(),
   apartment: z.string().max(50).optional(),
   country: z.string().trim().min(2).max(60),
-  phone: z.string().max(40).optional(),
+  phone: phoneOrBlankSchema.optional(),
   // Email is optional. The form sends '' when the buyer leaves it blank;
   // z.string().email() rejects '' and .optional() only permits undefined, so a
   // blank email also 400'd the order. Treat '' (or whitespace) as "not given".
@@ -257,6 +260,19 @@ export const shippingAddressSchema = z.object({
     z.string().email().optional()
   ),
 });
+
+/**
+ * The storefront's consented affiliate code (Ruling CONSENT-AFFILIATE-1), read from the body OUTSIDE the order schema on purpose:
+ * a malformed value must never fail a checkout, so anything that is not a short non-empty string is dropped to "no code". The
+ * code is only a lookup key here; whether it credits anybody is decided by AffiliateService.linkOrderToReferral (this store's
+ * approved affiliate with a live clicked referral), and a wrong code is ignored silently.
+ */
+function affiliateRefFromBody(body: unknown): string | undefined {
+  const v = (body as { affiliateRef?: unknown } | null | undefined)?.affiliateRef;
+  if (typeof v !== 'string') return undefined;
+  const code = v.trim();
+  return code.length > 0 && code.length <= 64 ? code : undefined;
+}
 
 export const createOrderSchema = z.object({
   shippingAddress: shippingAddressSchema,
@@ -441,6 +457,15 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
       JSON.stringify({ ...listOptions, semantic: semanticMode })
     );
 
+    // Per request and uncached by us (FeatureService has its own cache): read in its own scope so a
+    // route that opens no request transaction (Ruling LAZY-TX-1) never touches the DB unscoped.
+    // Started HERE, in parallel with the cache read/fill (it does not depend on it): one round trip off every
+    // request instead of one after it. The backorder flag is applied to the payload after both finish (below).
+    const backorderRead = readInStoreContext(storeId, () =>
+      featureService.isFeatureEnabled(storeId, 'inventory.backorder')
+    );
+    backorderRead.catch(() => undefined); // awaited below; never an unhandled rejection if the list read throws first
+
     const result = await getCached(
       cacheKey,
       120,
@@ -453,6 +478,10 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
           })
         ),
       {
+        // The edge fill snapshot already read this store's generations before any data read: reuse them as
+        // the fill's "before" instead of a second AuthState round trip in front of the data read. A list key
+        // only: product writes bust the `public:products:<store>:` prefix, never one list key.
+        prefixGens: edgeGenValuesOf(req),
         // Never cache a degraded list (transient: race lost, provider/SQL error, searcher limit, or
         // the request that DISCOVERS a spent budget, whose key still says `on`). A budget-spent list
         // is cached for 120 s only while 120 s remain before the next Cairo day (TTL floor), so no
@@ -497,11 +526,8 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
     // an edge-cached listing/PDP can show the old pre-order state for up to
     // sMaxAge 60s + staleWhileRevalidate 300s. BOUNDED-stale by design: the cart and
     // checkout re-read the feature uncached (lineAllowsBackorder) and stay authoritative.
-    // Per request and uncached by us (FeatureService has its own cache): read in its own scope so a
-    // route that opens no request transaction (Ruling LAZY-TX-1) never touches the DB unscoped.
-    const backorderOn = await readInStoreContext(storeId, () =>
-      featureService.isFeatureEnabled(storeId, 'inventory.backorder')
-    );
+    // (Read above, in parallel with the cache read.)
+    const backorderOn = await backorderRead;
     // A hybrid-ranked list (semantic search on) depends on the mode and on the provider's health at
     // that moment, which no edge key can see: never shared-cacheable (SEARCH-T12-7). Every other
     // list keeps the edge policy unchanged.
@@ -607,7 +633,7 @@ router.get('/size-charts', async (req: Request, res: Response, next: NextFunctio
 /**
  * GET /public/feed/products.json — AI Product Feed (agent_feed; all paid plans).
  * Fail-closed: 404 when the feature is not enabled for the store, so the
- * URL does not reveal the add-on's existence on stores that didn't buy it.
+ * URL does not reveal the feature's existence on stores whose plan does not include it.
  * Response is the raw feed JSON (no {success,data} envelope) — this is a
  * public, machine-readable document consumed directly by AI shopping
  * agents, not an internal API response.
@@ -1188,7 +1214,9 @@ router.post(
       }
       const { token } = z.object({ token: z.string().max(4000) }).parse(req.body);
       const storeId = await getStoreIdFromRequest(req);
-      const result = await redeemWaCheckout(storeId, token, sessionId);
+      // Two link kinds share this one path (no new page on the web Worker): an assistant's link (AGENT-CHECKOUT-LINK-1), then Chat's.
+      const agent = await redeemAgentCheckout(storeId, token, sessionId);
+      const result = agent.redeemed ? agent : await redeemWaCheckout(storeId, token, sessionId);
       if (!result.redeemed) {
         res
           .status(400)
@@ -1454,7 +1482,7 @@ router.post(
         orderCustomerId,
         sessionId,
         orderData,
-        undefined,
+        affiliateRefFromBody(req.body),
         {
           checkoutIp: ipKeyGenerator(req.ip ?? '') || null,
           buyer: buyerFromRequest(req),
@@ -1491,7 +1519,7 @@ const quoteOrderSchema = z.object({
       city: z.string().max(120).optional(),
       state: z.string().max(120).optional(),
       country: z.string().max(60).optional(),
-      phone: z.string().max(40).optional(),
+      phone: phoneOrBlankSchema.optional(),
       email: z.string().max(255).optional(),
     })
     .default({}),
@@ -2076,6 +2104,8 @@ router.get(
             include: {
               product: {
                 include: {
+                  // Card "3D" chip (id only; wishlistCardProduct maps it to has3d).
+                  model3d: { select: { id: true } },
                   images: {
                     orderBy: { position: 'asc' },
                     take: 1,
@@ -2451,7 +2481,7 @@ router.get('/stores/:slugOrId', async (req: Request, res: Response, next: NextFu
 
     // A reserved label (`app`, `api`, `www`, …) is never a store: answer 404
     // without touching the cache or the database.
-    if (!isUuid && isReservedSlug(slugOrId)) {
+    if (!isUuid && isLegacyReservedSlug(slugOrId)) {
       res.status(404).json({
         success: false,
         error: { code: 'STORE_NOT_FOUND', message: 'Store not found' },

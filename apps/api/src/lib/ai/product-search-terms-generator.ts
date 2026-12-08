@@ -20,6 +20,7 @@ import { rethrowAsAppError } from './gemini-errors';
 import { recordUsage } from '../../services/ai.service';
 import { assertAiQuota } from '../ai-quota';
 import { inventedAttributeFilter } from './search-terms-attribute-filter';
+import logger from '../logger';
 
 export interface SearchTermsInput {
   storeId: string;
@@ -105,33 +106,46 @@ export async function generateProductSearchTerms(
 ): Promise<string | null> {
   await assertAiQuota({ storeId: input.storeId, bulk: true });
   const model = new GeminiFailoverClient(apiKey).getGenerativeModel({ model: modelName });
-  let result;
-  try {
-    result = await model.generateContent(buildSearchTermsPrompt(input));
-  } catch (err) {
-    rethrowAsAppError(err, 'AI search terms failed');
+  // An unusable reply (not JSON, wrong shape) is a model glitch, not a verdict on the product: ask ONCE more before giving up,
+  // so a one-off glitch does not leave a product without words until the next daily sweep (audit 2026-12-07: a product had none).
+  // Both calls are recorded as spend. A reply that parses but loses every term to the filters is not retried (same input).
+  let replyTerms: string[] | null = null;
+  for (let attempt = 0; attempt < 2 && replyTerms === null; attempt++) {
+    let result;
+    try {
+      result = await model.generateContent(buildSearchTermsPrompt(input));
+    } catch (err) {
+      rethrowAsAppError(err, 'AI search terms failed');
+    }
+    const usage = result.response.usageMetadata;
+    await recordUsage(
+      input.storeId,
+      'search-terms',
+      usage?.promptTokenCount ?? 0,
+      usage?.candidatesTokenCount ?? 0,
+      false,
+      { model: modelName }
+    );
+    // parseAiJson THROWS on a non-JSON reply; an unusable reply is "no words", not an error.
+    let raw: unknown;
+    try {
+      raw = parseAiJson(result.response.text());
+    } catch {
+      continue;
+    }
+    // M4: Zod at the edge. Bounded before any split or filter: more than 100 items is not a
+    // usable reply; a non-string or over-long item is dropped on its own.
+    const parsed = SearchTermsReply.safeParse(raw);
+    if (!parsed.success) continue;
+    replyTerms = parsed.data.terms.filter((t): t is string => t !== null);
   }
-  const usage = result.response.usageMetadata;
-  await recordUsage(
-    input.storeId,
-    'search-terms',
-    usage?.promptTokenCount ?? 0,
-    usage?.candidatesTokenCount ?? 0,
-    false,
-    { model: modelName }
-  );
-  // parseAiJson THROWS on a non-JSON reply; an unusable reply is "no words", not an error.
-  let raw: unknown;
-  try {
-    raw = parseAiJson(result.response.text());
-  } catch {
+  if (replyTerms === null) {
+    logger.warn(
+      { storeId: input.storeId },
+      '[search-terms] no usable reply after 2 tries; product keeps no words'
+    );
     return null;
   }
-  // M4: Zod at the edge. Bounded before any split or filter: more than 100 items is not a
-  // usable reply; a non-string or over-long item is dropped on its own.
-  const parsed = SearchTermsReply.safeParse(raw);
-  if (!parsed.success) return null;
-  const replyTerms = parsed.data.terms.filter((t): t is string => t !== null);
   // Split on the stored separators FIRST (as cleanSearchTerms will), so the PII gate sees
   // every piece that can end up stored, not a "words, 0101…" string it might pass whole.
   // Enforced, not only asked for (I5): a gender / age / season word the product data never
@@ -163,5 +177,11 @@ export async function generateProductSearchTerms(
         !hasMixedScriptWord(t) &&
         !invented(t)
     );
-  return cleanSearchTerms(terms.join(','));
+  const stored = cleanSearchTerms(terms.join(','));
+  if (!stored)
+    logger.warn(
+      { storeId: input.storeId, replied: replyTerms.length },
+      '[search-terms] every word was filtered out; product keeps no words'
+    );
+  return stored;
 }

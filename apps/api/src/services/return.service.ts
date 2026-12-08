@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { normalizePhoneForStorage } from '@ebda/shared';
+import { phoneMatchKey } from '@ebda/shared';
 import { customerRow, customerRows, isLiveCustomer, pickSelected } from '../lib/customer-directory';
 import { prisma, Prisma, ReturnStatus, ReturnType, withStore } from '@ebda/database';
 import { AppError } from '../middleware/error-handler';
@@ -204,55 +204,6 @@ function formatMajor(piastres: number): string {
 }
 
 /**
- * Serialise the return writes that read an order's claimed or returned
- * quantities and then act on them — `create()`'s over-claim check and
- * `complete()`'s allocation (#1393). Two of them on the same order would
- * otherwise each read the other's work as not there yet.
- *
- * A transaction-scoped ADVISORY lock, not `SELECT … FOR UPDATE` on the order
- * row like the inventory fanout takes. `complete()` holds this for the whole
- * request, provider call included, and PaymentService.refund commits the
- * order's `refunded` flip on a transaction of its own — which would wait
- * forever on a row lock this request holds, while this request waits for it.
- * The advisory key locks no row, so nothing else that touches the order is
- * blocked by it. Released when the request transaction ends; outside one
- * (scripts, tests) it is released at once and is a no-op.
- */
-async function lockOrderReturns(orderId: string): Promise<void> {
-  await prisma.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`return-order:${orderId}`}, 0))`;
-}
-
-/**
- * The same lock, for the CUSTOMER-facing `create()` — bounded (issues 2004 /
- * 2030). `complete()` holds this key across the provider refund round-trip
- * (a gateway refund can take several seconds), and a storefront return submission
- * must not sit on a pooled connection behind a merchant's refund until its own
- * 30s transaction times out as a P2028 500. It polls the non-blocking
- * `pg_try_advisory_xact_lock` for a short window — long enough for a racing
- * create or a quick completion to finish — then answers a clean 409 the
- * shopper can retry. Same key, so the serialisation #1393 needs is unchanged.
- */
-const CREATE_LOCK_WAIT_MS = 3_000;
-const CREATE_LOCK_POLL_MS = 100;
-async function lockOrderReturnsBounded(orderId: string): Promise<void> {
-  const deadline = Date.now() + CREATE_LOCK_WAIT_MS;
-  for (;;) {
-    const rows = await prisma.$queryRaw<
-      Array<{ locked: boolean }>
-    >`SELECT pg_try_advisory_xact_lock(hashtextextended(${`return-order:${orderId}`}, 0)) AS locked`;
-    if (rows[0]?.locked) return;
-    if (Date.now() >= deadline) {
-      throw new AppError(
-        409,
-        'RETURN_ORDER_BUSY',
-        'Another return on this order is being processed. Please try again in a moment.'
-      );
-    }
-    await new Promise(resolve => setTimeout(resolve, CREATE_LOCK_POLL_MS));
-  }
-}
-
-/**
  * A store's customers are User rows in the identity/Postgres side, not in its Durable Object: a DO read cannot `include`
  * them (prisma-lite refuses a cross-database relation), so the DO paths read the return without `customer` and attach it here.
  */
@@ -309,6 +260,29 @@ export async function withCustomer<T extends { customerId: string }>(
     const { id: _id, ...rest } = u;
     const keep = Object.fromEntries(Object.keys(select).map(k => [k, rest[k]]));
     return { ...r, customer: { ...(select.id ? { id: u.id } : {}), ...keep } };
+  });
+}
+
+/**
+ * Each return with the money it gave or will give back: `outside` (card, cash, bank, credit the shop keeps) and `wallet` (the
+ * customer wallet). Every screen, message and assistant answer shows this, not `refundAmount`, which is the bookkeeping column.
+ * `null` = not known (a failed read never hides the list, nor fails a refund that is already recorded).
+ */
+async function withRefundMoney<T extends { id: string }>(
+  storeId: string,
+  rows: T[]
+): Promise<Array<T & { refund: { outside: number; wallet: number } | null }>> {
+  let byId: Record<string, { outside: number; wallet: number }> = {};
+  try {
+    const money = await storeMoney(storeId);
+    if (money && rows.length > 0)
+      byId = (await money.analyticsReturnMoney({ returnIds: rows.map(r => r.id) })).returns;
+  } catch (err) {
+    logger.error({ err, storeId }, '[ReturnService] the money of the returns could not be read');
+  }
+  return rows.map(r => {
+    const m = byId[r.id];
+    return { ...r, refund: m ? { outside: m.outside, wallet: m.wallet } : null };
   });
 }
 
@@ -482,8 +456,8 @@ export class ReturnService {
     const onOrder = (order?.shippingAddress ?? {}) as Record<string, unknown>;
     // Always run both compares (a dummy value for a missing order) so the work does not depend on the order existing.
     const phoneOk = guestFactorEquals(
-      normalizePhoneForStorage(typeof onOrder.phone === 'string' ? onOrder.phone : ''),
-      normalizePhoneForStorage(phone ?? '')
+      phoneMatchKey(typeof onOrder.phone === 'string' ? onOrder.phone : ''),
+      phoneMatchKey(phone ?? '')
     );
     const emailOk = guestFactorEquals(
       typeof onOrder.email === 'string' ? onOrder.email.trim().toLowerCase() : '',
@@ -612,7 +586,7 @@ export class ReturnService {
       : listed;
 
     return {
-      returns: returns as typeof listed,
+      returns: await withRefundMoney(storeId, returns as typeof listed),
       meta: {
         page,
         limit,
@@ -678,9 +652,9 @@ export class ReturnService {
         lastName: true,
         phone: true,
       });
-      return withUser as typeof found;
+      return (await withRefundMoney(storeId, [withUser as typeof found]))[0];
     }
-    const returnRequest = found;
+    const returnRequest = { ...found, refund: null };
 
     return returnRequest;
   }
@@ -994,11 +968,9 @@ export class ReturnService {
     // requests and double-book the manual/store-credit refund side
     // (adversarial audit P1-2 blast radius).
     //
-    // Read under the order's returns lock: two requests submitted together
-    // (a double-tapped submit, two tabs) would otherwise both read the claims
-    // as they were before either, and both reserve the same units. Bounded:
-    // a merchant's in-flight gateway refund on this order holds the same key.
-    await lockOrderReturnsBounded(data.orderId);
+    // Postgres path only (Node: unit tests, local dev); no order lock (Ruling NZ-REFUND-LOCK-1). On the Worker a store took
+    // `createOnDo` above: `createReturn` reads the claims and inserts in ONE `transactionSync` (packages/repo/src/do/returns.ts),
+    // and a `pg` store answers 410 before reaching here.
     const priorReturns = await prisma.return.findMany({
       where: {
         storeId,
@@ -1351,12 +1323,10 @@ export class ReturnService {
       throw new AppError(400, 'INVALID_STATUS', 'Return must be received before completing');
     }
 
-    // One completion per ORDER at a time (#1393). The claim below is per
-    // Return row, so two DIFFERENT returns on the same order could both pass
-    // it, both read prior returns without the other (neither is completed
-    // yet), and both refund the same line. Held until the request commits, so
-    // the second one reads the first as completed.
-    if (returnRequest.orderId) await lockOrderReturns(returnRequest.orderId);
+    // One completion per ORDER at a time (#1393) is the DO's job now (Ruling NZ-REFUND-LOCK-1): on the Worker a store took
+    // `completeOnDo` above, whose `returnClaim` refuses a sibling return being completed (`assertOrderNotBusy`,
+    // RETURN_ORDER_BUSY) in ONE `transactionSync`; a `pg` store answers 410 before reaching here. This Postgres path (Node:
+    // unit tests, local dev) takes no order lock.
 
     // ATOMIC CLAIM. The check above is a read, and the flip to 'completed'
     // happens hundreds of lines later, AFTER the provider round-trip — so two
@@ -1882,7 +1852,8 @@ export class ReturnService {
       ).return.findFirst({
         where: { id: returnId, storeId },
       });
-      return { ...row!, tierCarryWaived: done.tierCarryWaived };
+      const [shown] = await withRefundMoney(storeId, [row!]);
+      return { ...shown, tierCarryWaived: done.tierCarryWaived };
     } catch (err) {
       if (providerRefundExecuted) {
         logger.error(
@@ -1911,7 +1882,7 @@ export class ReturnService {
    * Read-only, and computed by the same helpers `complete()` uses, so the
    * figure shown is the figure sent. It can still change if another return or
    * refund on the order lands before the merchant confirms; `complete()`
-   * recomputes under the order lock and refuses rather than overshooting.
+   * recomputes inside its claim (one DO section) and refuses rather than overshooting.
    */
   static async refundPreview(
     storeId: string,
@@ -1967,7 +1938,8 @@ export class ReturnService {
     }
 
     // What a non-gateway completion records: the net allocation for a partial
-    // return, the existing figure for a full one (see complete()).
+    // return, the existing figure for a full one (see complete()). A store on a
+    // Durable Object reads its own plan instead (`figures` below).
     const recordedAmount = partial ? partial.cashCredit : returnRequest.refundAmount;
 
     // With the customer wallet on, `store_credit` is real money into the
@@ -1991,6 +1963,24 @@ export class ReturnService {
             tierAdj.total
           )
         : null;
+
+    // The amounts come from the plan the completion itself runs, in the store's own database. They also decide below whether
+    // the card is open: the older calculation above does not know which line carried the coupon.
+    const money = await storeMoney(storeId);
+    const figures = money
+      ? await money.analyticsReturnFigures({
+          returnId,
+          refundOverrides,
+          walletFeature: storeCreditToWallet !== null,
+        })
+      : null;
+    if (partial && figures?.original)
+      partial = {
+        ...partial,
+        cashCredit: figures.original.outside + figures.original.wallet,
+        gatewayShare: figures.original.outside,
+        walletShare: figures.original.wallet,
+      };
 
     let gateway: {
       available: boolean;
@@ -2064,13 +2054,23 @@ export class ReturnService {
       }
     }
 
+    if (gateway.available && figures?.original)
+      gateway = {
+        ...gateway,
+        amount: figures.original.outside,
+        walletShare: figures.original.wallet,
+      };
+
     return {
       returnId,
       status: returnRequest.status,
       type: returnRequest.type,
       isFullReturn,
-      recordedAmount,
-      storeCreditToWallet,
+      recordedAmount: figures?.outside?.outside ?? recordedAmount,
+      /** Cash, bank, record only, credit the shop keeps: what the customer wallet gets back first, on top of `recordedAmount`. */
+      walletBack: figures?.outside?.wallet ?? 0,
+      storeCreditToWallet:
+        storeCreditToWallet !== null ? (figures?.storeCredit?.wallet ?? storeCreditToWallet) : null,
       gateway,
       /** Per item: standard refund, the tier adjustment with its reason, the adjusted refund (empty unless a line is tier-priced). */
       lines: tierAdj.lines,
@@ -2686,7 +2686,7 @@ export class ReturnService {
     ]);
 
     return {
-      returns,
+      returns: await withRefundMoney(storeId, returns),
       meta: {
         page,
         limit,
