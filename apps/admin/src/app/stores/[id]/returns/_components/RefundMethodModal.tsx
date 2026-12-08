@@ -9,11 +9,18 @@ import { apiGet } from '../../../../../lib/api';
 import { tryToMinor } from '@ebda/shared';
 import { formatPrice } from '@/lib/format';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
-type RefundMethod = 'original' | 'store_credit' | 'bank_transfer' | 'manual';
+type RefundMethod = 'original' | 'store_credit' | 'cash' | 'bank_transfer' | 'manual';
 
 // 'manual' ("Already refunded — record only") is offered ONLY when a refund for
 // this return already went to the provider — see `visibleMethods` below.
-const REFUND_METHODS: RefundMethod[] = ['original', 'store_credit', 'bank_transfer', 'manual'];
+// 'cash' is a record only, like 'bank_transfer': the server books both the same way, for the same amount.
+const REFUND_METHODS: RefundMethod[] = [
+  'original',
+  'store_credit',
+  'cash',
+  'bank_transfer',
+  'manual',
+];
 
 /** B2B Task 8b: one return item of a partial return on a tier-priced line (ReturnService.computeLineAdjustments). */
 export interface TierAdjustmentLine {

@@ -4816,12 +4816,12 @@
         "PARTIAL_REFUND_EXCEEDS_PAYMENT": "Part of this payment was already refunded outside this return, so what is left is less than this return is worth. Complete it with store credit or bank transfer and settle the difference with the customer.",
         "PARTIAL_REFUND_NOTHING_TO_REFUND": "Every item in this return was already refunded by an earlier return.",
         "PAYMENT_FULLY_REFUNDED": "This payment has already been refunded in full.",
-        "NO_COMPLETED_PAYMENT": "This order has no online payment to refund. Choose store credit or bank transfer.",
+        "NO_COMPLETED_PAYMENT": "This order has no online payment to refund. Choose cash, bank transfer or store credit.",
         "EXCHANGE_CANNOT_REFUND_TO_GATEWAY": "An exchange does not refund the customer. Choose store credit or complete it as a return.",
         "PROVIDER_REFUND_FAILED": "The payment provider refused the refund. Nothing was sent — try again or choose another method.",
         "INVALID_STATUS": "Mark the return as received before completing it.",
         "INVALID_STATE": "A refund on this payment is already in progress. Do NOT complete the return again: refresh the page and check the payment's refund status first.",
-        "PAYMENT_NOT_REFUNDABLE": "This payment has no payment-provider transaction (for example cash on delivery), so it cannot be refunded at the gateway. Choose store credit or bank transfer.",
+        "PAYMENT_NOT_REFUNDABLE": "This payment has no payment-provider transaction (for example cash on delivery), so it cannot be refunded at the gateway. Choose cash, bank transfer or store credit.",
         "ALREADY_REFUNDED": "This payment has already been refunded in full.",
         "REFUND_EXCEEDS_REMAINING": "The refund is more than what is left un-refunded on this payment. Refresh the page — part of it was refunded elsewhere.",
         "REFUND_EXCEEDS_ORDER": "This would refund more than the customer paid for the order. Earlier refunds (card, InstaPay, store credit or a cash return) already cover part of it, so nothing was changed.",
@@ -4858,6 +4858,10 @@
         "bank_transfer": {
           "label": "Bank transfer",
           "description": "Send the refund to the customer's bank account manually."
+        },
+        "cash": {
+          "label": "Cash",
+          "description": "You hand the money back to the customer in cash. This only records it."
         },
         "manual": {
           "label": "Already refunded — record only",
