@@ -1,7 +1,7 @@
 /**
  * Rollout controls for the Store assistant. Platform switches (global kill, Store kill, global mode cap, killed tools) are D1 `system_settings`
  * rows (`sl.global`, `sl.product.store`, `sl.tools`, JSON values) so a super admin changes them without a deploy. The per-store flag is
- * `settings.assistantMode` on the store (default off); a merchant cannot raise it, only a super admin sets it. The merchant's own AI switch
+ * `settings.assistantMode` on the store (absent = act, so the platform cap decides; a saved `off` stays off); a merchant cannot change it, only a super admin sets it. The merchant's own AI switch
  * (`aiFeaturesEnabled`) ALSO turns the assistant off for that store.
  *
  * Staleness class: NEVER-stale (a kill switch). Nothing here is cached: every turn reads D1 and the store row, and the engine reads them again at
@@ -72,12 +72,22 @@ export async function readPlatformFlags(
   };
 }
 
+/**
+ * AI-ON-BY-DEFAULT-1: a store with NO saved mode (never touched by a super admin, or a value that is not a mode) reads as `act`, so the platform
+ * cap alone decides how far the assistant goes. A mode a super admin SAVED (including `off`) is an explicit choice and is returned as saved.
+ * Only `PUT /admin/assistant/stores/:id/mode` writes the key; creation and seeds never do, so absent really means "never chosen".
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/assistant-default-mode.test.ts
+export const storeModeOf = (saved: unknown): Mode =>
+  MODES.includes(saved as Mode) ? (saved as Mode) : 'act';
+
 async function readStoreMode(storeId: string): Promise<Mode> {
   const row = await (
     await storeDb(storeId)
   ).store.findUnique({ where: { id: storeId }, select: { settings: true } });
-  const m = ((row?.settings ?? {}) as Record<string, unknown>).assistantMode;
-  return MODES.includes(m as Mode) ? (m as Mode) : 'off';
+  if (!row) return 'off'; // no store row: nothing to default for (the AI switch read fails closed too)
+  const m = ((row.settings ?? {}) as Record<string, unknown>).assistantMode;
+  return storeModeOf(m);
 }
 
 /** Why the assistant is off for a store (QA-112): the ONE explanation both the merchant `/status` and the super-admin card read. */

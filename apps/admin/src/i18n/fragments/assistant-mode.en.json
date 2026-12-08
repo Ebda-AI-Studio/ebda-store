@@ -3,7 +3,7 @@
     "dashboard": {
       "assistantMode": {
         "title": "Store assistant",
-        "subtitle": "Per-store rollout. Off by default; only a super admin can change it.",
+        "subtitle": "Per-store mode. On by default, up to the platform-wide cap; only a super admin can change it, and a mode saved as off stays off.",
         "modeLabel": "Assistant mode",
         "loading": "Loading…",
         "loadFailed": "Could not load the assistant mode.",
@@ -15,7 +15,7 @@
         "confirmBody": "This store's team will get the assistant in mode \"{mode}\".",
         "saveFailed": "Could not save the mode. Nothing was changed.",
         "lastChanged": "Last changed by {by} at {at}",
-        "neverChanged": "Never changed (default: off).",
+        "neverChanged": "Never changed (default: Act, up to the platform-wide cap).",
         "unknownActor": "an unknown user",
         "modes": {
           "off": {
