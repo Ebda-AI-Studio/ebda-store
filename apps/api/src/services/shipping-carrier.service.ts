@@ -788,12 +788,7 @@ class ShippingCarrierService {
 
     // ...and every earlier reference of this order at this courier (also when Manual came between)
     if (cancelCount > 0 && resolvedCarrierCode !== 'manual') {
-      await this.assertNoEarlierReferenceParcel(
-        storeId,
-        resolvedCarrierCode,
-        order.id,
-        cancelCount
-      );
+      await this.assertNoEarlierReferenceParcel(storeId, order.id, cancelCount);
     }
 
     // ---- claim the row (committed on its own, before the carrier is called)
@@ -823,6 +818,7 @@ class ShippingCarrierService {
           orderId: order.id,
           orderNumber: order.orderNumber,
           merchantReference,
+          firstAttempt: !existing,
           pickupAddress,
           deliveryAddress,
           items,
@@ -954,21 +950,24 @@ class ShippingCarrierService {
   }
 
   /**
-   * Before a booking with a later reference (`-rN`): ask the courier for EVERY earlier reference of this order, also when
-   * another courier (Manual) came between. A parcel that is still alive there is refused (never a second parcel); one the
-   * courier terminated is gone and does not count. A lookup that cannot be answered refuses too.
+   * Before a booking with a later reference (`-rN`): ask EVERY courier of this shop that can look a reference up (not only the
+   * new one: the lost attempt may have been at another courier, with Manual in between) for EVERY earlier reference of this
+   * order. A parcel that is still alive there is refused (never a second parcel); one the courier terminated is gone and does
+   * not count. A lookup that cannot be answered refuses too. Same shop only: the configs are read for this store.
    */
   private async assertNoEarlierReferenceParcel(
     storeId: string,
-    carrier: CarrierCode,
     orderId: string,
     cancelCount: number
   ) {
-    const impl = CARRIER_REGISTRY[carrier];
-    if (!impl?.lookupByReference) return;
-    for (const reference of this.referencesBefore(orderId, cancelCount)) {
-      const look = await this.findEarlierParcel(storeId, carrier, reference);
-      if (look.canLook && look.found) throw this.parcelMayExist(impl.name, look.found);
+    for (const code of Object.keys(CARRIER_REGISTRY) as CarrierCode[]) {
+      const impl = CARRIER_REGISTRY[code];
+      if (code === 'manual' || !impl?.lookupByReference) continue;
+      if (!(await this.getCarrierConfig(storeId, code))) continue; // not connected in this shop
+      for (const reference of this.referencesBefore(orderId, cancelCount)) {
+        const look = await this.findEarlierParcel(storeId, code, reference);
+        if (look.canLook && look.found) throw this.parcelMayExist(impl.name, look.found);
+      }
     }
   }
 

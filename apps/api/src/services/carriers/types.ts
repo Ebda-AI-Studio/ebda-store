@@ -110,6 +110,8 @@ export interface CarrierShipmentRequest {
    * idempotency header, so adapters key their own duplicate guard on it.
    */
   merchantReference?: string;
+  /** The order never had a booking attempt before this one (its row was claimed just now): there is nothing to search for. */
+  firstAttempt?: boolean;
   /** Manual carrier: the name the merchant typed, and the tracking number they were given. */
   manual?: { carrierName: string; trackingNumber: string };
   notes?: string;

@@ -539,8 +539,32 @@ export class BostaCarrier implements ShippingCarrierProvider {
       throw err;
     }
     if (res.status === 404) return null;
-    const hit = this.hitOf(res.body, reference);
-    return hit && !this.isTerminated(hit.state) ? hit : null;
+    // inside create the search state is all there is: a live hit without a readable state is not adopted
+    return this.liveHit(this.matchesOf(res.body, reference), true);
+  }
+
+  /**
+   * The one live parcel among the matches. A terminated one is gone. With `needState`, a match whose state cannot be read
+   * is refused (we cannot tell whether it lives); more than one live match is refused (we cannot tell which is ours).
+   */
+  private liveHit(
+    matches: Array<{ id?: string; trackingNumber: string; state?: unknown }>,
+    needState: boolean
+  ): { id?: string; trackingNumber: string; state?: unknown } | null {
+    if (needState && matches.some(m => stateCode(m.state) === null)) {
+      throw new CarrierError(
+        'CARRIER_REJECTED',
+        'bosta.search: a parcel of this order was found but its state is not readable; look in Bosta'
+      );
+    }
+    const live = matches.filter(m => !this.isTerminated(m.state));
+    if (live.length > 1) {
+      throw new CarrierError(
+        'CARRIER_REJECTED',
+        'bosta.search: more than one live parcel carries this reference; look in Bosta'
+      );
+    }
+    return live[0] ?? null;
   }
 
   /**
@@ -551,10 +575,10 @@ export class BostaCarrier implements ShippingCarrierProvider {
    * hit of this reference without a tracking number THROWS: a guess here books a second parcel.
    * A delivery of another reference is not a hit.
    */
-  private hitOf(
+  private matchesOf(
     body: Body,
     reference: string
-  ): { id?: string; trackingNumber: string; state?: unknown } | null {
+  ): Array<{ id?: string; trackingNumber: string; state?: unknown }> {
     const unreadable = (why: string) =>
       new CarrierError('CARRIER_REJECTED', `bosta.search: the answer could not be read (${why})`);
     if (!body || typeof body !== 'object' || body.success === false) {
@@ -577,19 +601,21 @@ export class BostaCarrier implements ShippingCarrierProvider {
         throw unreadable('an entry without a reference');
       }
     }
-    const hit = list.find(d => d.businessReference === reference);
-    if (!hit) return null;
-    if (
-      (typeof hit.trackingNumber !== 'string' && typeof hit.trackingNumber !== 'number') ||
-      String(hit.trackingNumber) === ''
-    ) {
-      throw unreadable('a hit without a tracking number');
-    }
-    return {
-      id: hit._id ? String(hit._id) : undefined,
-      trackingNumber: String(hit.trackingNumber),
-      state: hit.state,
-    };
+    return list
+      .filter(d => d.businessReference === reference)
+      .map(hit => {
+        if (
+          (typeof hit.trackingNumber !== 'string' && typeof hit.trackingNumber !== 'number') ||
+          String(hit.trackingNumber) === ''
+        ) {
+          throw unreadable('a hit without a tracking number');
+        }
+        return {
+          id: hit._id ? String(hit._id) : undefined,
+          trackingNumber: String(hit.trackingNumber),
+          state: hit.state,
+        };
+      });
   }
 
   /** A parcel Bosta has terminated or cancelled is gone: it is never adopted. */
@@ -617,7 +643,9 @@ export class BostaCarrier implements ShippingCarrierProvider {
     if (res.body?.success === false) {
       throw new CarrierError('CARRIER_UNAVAILABLE', 'bosta.search: the answer was not a success');
     }
-    const hit = this.hitOf(res.body, reference);
+    const matches = this.matchesOf(res.body, reference);
+    // one match: its own delivery tells the state; several: the search must tell them apart
+    const hit = this.liveHit(matches, matches.length > 1);
     if (!hit) return null;
     // the search answer carries no cash; the delivery itself does (`cod`, EGP)
     const one = await this.call<Body>(
@@ -626,7 +654,14 @@ export class BostaCarrier implements ShippingCarrierProvider {
       ctx,
       `/deliveries/business/${encodeURIComponent(hit.trackingNumber)}`
     );
-    // a parcel terminated at Bosta is not a parcel any more (never adopted, never blocks a new booking)
+    // a parcel terminated at Bosta is not a parcel any more (never adopted, never blocks a new booking);
+    // a state that cannot be read is refused: we cannot tell whether it lives
+    if (stateCode(one.body?.data?.state) === null) {
+      throw new CarrierError(
+        'CARRIER_REJECTED',
+        'bosta.lookup: a parcel of this order was found but its state is not readable; look in Bosta'
+      );
+    }
     if (this.isTerminated(one.body?.data?.state)) return null;
     const raw = one.body?.data?.cod;
     let cod: number | null = null;
@@ -680,7 +715,10 @@ export class BostaCarrier implements ShippingCarrierProvider {
       );
     }
 
-    const existing = await this.findByReference(credentials, ctx, reference);
+    // a first attempt has no earlier parcel (its row was claimed under a unique key just before): nothing to search for
+    const existing = data.firstAttempt
+      ? null
+      : await this.findByReference(credentials, ctx, reference);
     if (existing) return this.shipmentOf(existing.trackingNumber, existing.id);
 
     const { city, district } = await this.locate(dest, ctx);

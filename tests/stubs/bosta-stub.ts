@@ -240,8 +240,9 @@ export class BostaStub {
                 _id: p.id,
                 trackingNumber: p.trackingNumber,
                 businessReference: p.businessReference,
+                state: { code: p.state, value: STATE_NAME[p.state] },
               }
-            : []
+            : {}
         );
       }
       return ok({

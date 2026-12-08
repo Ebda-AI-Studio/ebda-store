@@ -1807,7 +1807,7 @@
         "failedTitle": "The carrier could not book this shipment",
         "failedHint": "The order is placed and unaffected. It was tried {attempts} time(s). Press Retry booking, or ship it another way.",
         "creating": "Booking with the carrier…",
-        "stuck": "The last booking did not finish. Press Retry: we ask the courier first and never book a second parcel.",
+        "stuck": "The last booking did not finish. Press \"Create shipment\": we ask the courier first and never book a second parcel.",
         "wasCancelled": "The previous shipment was cancelled. You can create a new one.",
         "blocked": {
           "instapay": "This InstaPay order cannot be shipped until you confirm the transfer arrived.",

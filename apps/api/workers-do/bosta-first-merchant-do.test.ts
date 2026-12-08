@@ -39,12 +39,26 @@ const h = vi.hoisted(() => {
     trackShipment: vi.fn(),
     places: vi.fn(),
   };
-  return { adapter };
+  // a second connected courier that can look a reference up (the shop has Bosta and this one)
+  const other = {
+    ...adapter,
+    name: 'ShipBlu',
+    code: 'shipblu',
+    createShipment: vi.fn(),
+    lookupByReference: vi.fn(),
+    cancelShipment: vi.fn(),
+    trackShipment: vi.fn(),
+    places: vi.fn(),
+  };
+  return { adapter, other };
 });
 
 vi.mock('../src/services/carriers/registry', async orig => {
   const real = await orig<typeof import('../src/services/carriers/registry')>();
-  return { ...real, CARRIER_REGISTRY: { ...real.CARRIER_REGISTRY, bosta: h.adapter } };
+  return {
+    ...real,
+    CARRIER_REGISTRY: { ...real.CARRIER_REGISTRY, bosta: h.adapter, shipblu: h.other },
+  };
 });
 vi.mock('../src/services/carriers/carrier-connection.service', async orig => ({
   ...(await orig<typeof import('../src/services/carriers/carrier-connection.service')>()),
@@ -228,8 +242,9 @@ beforeAll(async () => {
   await mkStore(B);
 });
 beforeEach(async () => {
-  for (const f of Object.values(h.adapter))
+  for (const f of [...Object.values(h.adapter), ...Object.values(h.other)])
     if (typeof f === 'function' && 'mockReset' in f) f.mockReset();
+  h.other.createShipment.mockResolvedValue({ trackingNumber: 'S-1', carrierShipmentId: 'S-1' });
   h.adapter.createShipment.mockResolvedValue(booked);
   await bostaRow(A);
 });
@@ -533,6 +548,70 @@ describe('earlier references of an order are looked up before a new booking', ()
       code: 'PARCEL_LOOKUP_FAILED',
     });
     expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+});
+
+describe('first booking never searches; a retry does', () => {
+  it('a new order: the adapter is told it is the first attempt', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await book(A, id, { expectedCod: 125000 });
+    expect(h.adapter.createShipment.mock.calls[0][1].firstAttempt).toBe(true);
+    expect(h.adapter.lookupByReference).not.toHaveBeenCalled();
+  });
+
+  it('a retry after a failed booking is not a first attempt', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await failedAttempt(A, id, 125000);
+    h.adapter.lookupByReference.mockResolvedValue(null);
+    await book(A, id, { expectedCod: 125000 });
+    expect(h.adapter.createShipment.mock.calls[0][1].firstAttempt).toBe(false);
+  });
+});
+
+describe('every connected courier is asked for the earlier references', () => {
+  const connectOther = async () => {
+    const w = await realRepo.storeWriter(A);
+    await w.shippingCarrierConfig.create({
+      data: {
+        storeId: A,
+        carrier: 'shipblu',
+        credentials: '',
+        credentialHints: {},
+        testMode: true,
+        enabled: true,
+        isDefault: false,
+        settings: {},
+      } as never,
+    });
+    await shippingCarrierService.invalidateCarrierConfigCache(A);
+  };
+
+  it('Bosta answer lost, Manual, cancel Manual, then ShipBlu: refused while the Bosta parcel may live', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await connectOther();
+    await rowOf(A, id, { status: 'cancelled', carrier: 'manual', cancelled: 1 });
+    h.adapter.lookupByReference.mockImplementation(async (_c: unknown, ref: string) =>
+      ref === id ? { trackingNumber: 'T-LOST', cod: 125000 } : null
+    );
+    h.other.lookupByReference.mockResolvedValue(null);
+    await expect(
+      shippingCarrierService.createShipmentForOrder(A, id, 'shipblu' as never, {
+        expectedCod: 125000,
+      })
+    ).rejects.toMatchObject({ code: 'PARCEL_MAY_EXIST' });
+    expect(h.other.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('nothing alive anywhere: the other courier books', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await connectOther();
+    await rowOf(A, id, { status: 'cancelled', carrier: 'manual', cancelled: 1 });
+    h.adapter.lookupByReference.mockResolvedValue(null);
+    h.other.lookupByReference.mockResolvedValue(null);
+    await shippingCarrierService.createShipmentForOrder(A, id, 'shipblu' as never, {
+      expectedCod: 125000,
+    });
+    expect(h.other.createShipment).toHaveBeenCalledTimes(1);
   });
 });
 

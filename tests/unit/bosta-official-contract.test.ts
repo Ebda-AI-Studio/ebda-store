@@ -713,10 +713,10 @@ describe('host selection and auth', () => {
 
 describe('lookupByReference: the strict look-up before a retry books anything', () => {
   const book = async (stub: BostaStub, carrier: BostaCarrier, ref: string, codAmount: number) =>
-    carrier.createShipment(
-      creds,
-      shipmentRequest({ codAmount, merchantReference: ref }) as CarrierShipmentRequest
-    );
+    carrier.createShipment(creds, {
+      ...(shipmentRequest({ codAmount, merchantReference: ref }) as CarrierShipmentRequest),
+      firstAttempt: true,
+    });
 
   it('reads the documented single object in data, and the cash of the delivery (piastres)', async () => {
     const { stub, carrier } = mk();
@@ -736,8 +736,9 @@ describe('lookupByReference: the strict look-up before a retry books anything', 
       cod: 5_000,
     });
     expect(await carrier.lookupByReference(creds, 'ref-none')).toBeNull();
+    // the undocumented `{}` is not a recognised empty answer for a retry (a first booking never reads it)
     stub.searchShape = 'single';
-    expect(await carrier.lookupByReference(creds, 'ref-none')).toBeNull();
+    await expect(carrier.lookupByReference(creds, 'ref-none')).rejects.toBeInstanceOf(CarrierError);
   });
 
   it('401 / 403 (this key may not search) and an outage THROW: never read as "none"', async () => {
@@ -843,5 +844,105 @@ describe('terminate: a 2xx with success:false is not a cancel', () => {
       });
     const carrier = new BostaCarrier({ fetchImpl, baseUrl: BOSTA_STUB.baseUrl, timeoutMs: 200 });
     expect(await carrier.cancelShipment(creds, '123')).toMatchObject({ status: 'not_cancellable' });
+  });
+});
+
+describe('a plain first booking does not depend on the search answer', () => {
+  const answers: Array<[string, unknown, number]> = [
+    ['[]', { success: true, data: [] }, 200],
+    ['{}', { success: true, data: {} }, 200],
+    ['null', { success: true, data: null }, 200],
+    ['{docs: []}', { success: true, data: { docs: [] } }, 200],
+    ['deliveries []', { success: true, data: { deliveries: [] } }, 200],
+    ['400', { success: false, message: 'bad' }, 400],
+    ['401', { success: false, message: 'no' }, 401],
+    ['404', { success: false, message: 'none' }, 404],
+  ];
+  const mkAnswering = (answer: unknown, status: number) => {
+    const stub = new BostaStub();
+    const fetchImpl = async (url: string, init?: RequestInit) =>
+      new URL(url).pathname.endsWith('/deliveries/search')
+        ? new Response(JSON.stringify(answer), { status })
+        : stub.fetch(url, init);
+    return {
+      stub,
+      carrier: new BostaCarrier({ fetchImpl, baseUrl: BOSTA_STUB.baseUrl, timeoutMs: 200 }),
+    };
+  };
+  for (const [name, answer, status] of answers) {
+    it(`answer ${name}: the first booking books exactly one parcel, no search`, async () => {
+      const { stub, carrier } = mkAnswering(answer, status);
+      await carrier.createShipment(creds, {
+        ...(shipmentRequest({ merchantReference: 'ref-first' }) as CarrierShipmentRequest),
+        firstAttempt: true,
+      });
+      expect(posts(stub)).toHaveLength(1);
+      expect(posts(stub, '/deliveries/search')).toHaveLength(0);
+    });
+  }
+  it('a retry still searches and refuses on an unknown shape', async () => {
+    const { stub, carrier } = mkAnswering({ success: true, data: {} }, 200);
+    await expect(
+      carrier.createShipment(creds, {
+        ...(shipmentRequest({ merchantReference: 'ref-retry' }) as CarrierShipmentRequest),
+        firstAttempt: false,
+      })
+    ).rejects.toBeInstanceOf(CarrierError);
+    expect(posts(stub)).toHaveLength(0);
+  });
+});
+
+describe('a found parcel is only adopted when its state is known and it is the one live match', () => {
+  const answering = (search: unknown, one?: unknown) => {
+    const stub = new BostaStub();
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith('/deliveries/search')) return new Response(JSON.stringify(search));
+      if (one && /\/deliveries\/business\/[^/]+$/.test(path))
+        return new Response(JSON.stringify(one));
+      return stub.fetch(url, init);
+    };
+    return {
+      stub,
+      carrier: new BostaCarrier({ fetchImpl, baseUrl: BOSTA_STUB.baseUrl, timeoutMs: 200 }),
+    };
+  };
+  const d = (tn: string, state?: unknown) => ({
+    _id: `id-${tn}`,
+    trackingNumber: tn,
+    businessReference: 'ref-m',
+    ...(state === undefined ? {} : { state }),
+  });
+  const req = () =>
+    ({
+      ...(shipmentRequest({ merchantReference: 'ref-m' }) as CarrierShipmentRequest),
+      firstAttempt: false,
+    }) as CarrierShipmentRequest;
+
+  it('a hit without a state is refused inside create (nothing booked)', async () => {
+    const { stub, carrier } = answering({ success: true, data: { deliveries: [d('1')] } });
+    await expect(carrier.createShipment(creds, req())).rejects.toBeInstanceOf(CarrierError);
+    expect(posts(stub)).toHaveLength(0);
+  });
+  it('a hit without a state is refused by the strict lookup', async () => {
+    const { carrier } = answering(
+      { success: true, data: { deliveries: [d('1', { code: 10 })] } },
+      { success: true, data: { cod: 5 } }
+    );
+    await expect(carrier.lookupByReference(creds, 'ref-m')).rejects.toBeInstanceOf(CarrierError);
+  });
+  it('two live matches: refused', async () => {
+    const { carrier } = answering({
+      success: true,
+      data: { deliveries: [d('1', { code: 10 }), d('2', { code: 21 })] },
+    });
+    await expect(carrier.lookupByReference(creds, 'ref-m')).rejects.toBeInstanceOf(CarrierError);
+  });
+  it('a terminated match listed before a live one does not hide it', async () => {
+    const { carrier } = answering(
+      { success: true, data: { deliveries: [d('1', { code: 48 }), d('2', { code: 10 })] } },
+      { success: true, data: { cod: 5, state: { code: 10 } } }
+    );
+    expect(await carrier.lookupByReference(creds, 'ref-m')).toMatchObject({ trackingNumber: '2' });
   });
 });
