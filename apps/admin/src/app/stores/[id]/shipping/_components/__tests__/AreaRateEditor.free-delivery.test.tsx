@@ -91,6 +91,12 @@ describe('saving', () => {
     });
     expect(api.apiPut).not.toHaveBeenCalled();
     expect(toast.error.mock.calls[0][1]).toBe('activeWithoutFee|{"count":1,"areas":"Maadi"}');
+    // below 0 is not a price either: it used to become 0
+    fireEvent.change(field, { target: { value: '-5' } });
+    await act(async () => {
+      expect(await ref.current!.save()).toBe(false);
+    });
+    expect(api.apiPut).not.toHaveBeenCalled();
     // a written 0 is the owner's word: saved as free, and said beside the field
     fireEvent.change(field, { target: { value: '0' } });
     expect(screen.getByText('currency · freeDelivery')).toBeTruthy();

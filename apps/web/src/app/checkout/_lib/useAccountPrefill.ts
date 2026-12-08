@@ -72,8 +72,12 @@ export function mayShowStoredForm(
   const owner = readOwner(storeId);
   return !owner || (!authLoading && owner === userId);
 }
-/** The "save my info" copy on this device names somebody other than the signed-in shopper. */
+/**
+ * The "save my info" copy on this device belongs to somebody else: saved by an account that is not the one signed in now (nobody
+ * signed in included: the session may have ended), or a guest's copy that names another person than the signed-in shopper.
+ */
 export function isOtherPersonsCopy(saved: SavedCheckout, user: AccountUser | null): boolean {
+  if (saved.ownerId) return saved.ownerId !== user?.id;
   if (!user) return false;
   return !(saved.email ? same(saved.email, user.email) : same(saved.phone, user.phone));
 }
@@ -177,4 +181,15 @@ export function useAccountPrefill<T extends PrefillFields>({
   useEffect(() => {
     if (area) setSelectedArea(area);
   }, [area, setSelectedArea]);
+
+  // The Back button can bring this page back as it was left, with the account's details on it, after a sign-out on a later page.
+  // Load it again: the sign-in is asked anew, and the form of this tab returns only for its owner.
+  useEffect(() => {
+    if (!userId) return;
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) window.location.reload();
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, [userId]);
 }

@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api }));
 
 import { mayShowStoredForm, isOtherPersonsCopy, useAccountPrefill } from './useAccountPrefill';
-import { saveCheckoutInfo } from './savedCheckout';
+import { forgetCheckoutOnSignOut, loadCheckoutInfo, saveCheckoutInfo } from './savedCheckout';
 
 const EMPTY = {
   email: '',
@@ -148,6 +148,51 @@ describe('useAccountPrefill', () => {
     await settle();
     expect(r.result.current).toMatchObject({ firstName: 'Mona', street: 'Street 9' });
     expect(isOtherPersonsCopy({ ...copy, governorateAr: '', areaAr: '' }, omar)).toBe(false);
+  });
+
+  it('a copy saved while signed in is for that account only: not for a guest, an ended session or a second account', () => {
+    const copy = { ...EMPTY, email: mona.email, governorateAr: '', areaAr: '', ownerId: 'u1' };
+    expect(isOtherPersonsCopy(copy, mona)).toBe(false);
+    expect(isOtherPersonsCopy(copy, null)).toBe(true);
+    expect(isOtherPersonsCopy(copy, omar)).toBe(true);
+    // the same e-mail typed by hand does not make it the second account's copy
+    expect(isOtherPersonsCopy({ ...copy, email: omar.email }, omar)).toBe(true);
+    // a guest's own "save my info" still comes back to a guest
+    expect(isOtherPersonsCopy({ ...copy, ownerId: undefined }, null)).toBe(false);
+  });
+
+  it('a sign-out leaves nothing for the guest who uses the device next', async () => {
+    const first = rig(mona);
+    await settle();
+    sessionStorage.setItem('force-checkout-form-s1', JSON.stringify(first.result.current));
+    saveCheckoutInfo('s1', { ...first.result.current, governorateAr: '', areaAr: '' });
+    first.unmount();
+    forgetCheckoutOnSignOut('s1');
+    expect(loadCheckoutInfo('s1')).toBeNull();
+    expect(mayShowStoredForm('s1', null, false)).toBe(false);
+    const guest = rig(null);
+    await settle();
+    expect(guest.result.current).toEqual(EMPTY);
+    expect(sessionStorage.getItem('force-checkout-form-s1')).toBeNull();
+    expect(mayShowStoredForm('s1', null, false)).toBe(true); // from here on the form is the guest's own
+  });
+
+  it('a page the Back button kept is loaded again when it showed an account, and left alone for a guest', async () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    const show = (persisted: boolean) =>
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
+    const guest = rig(null);
+    show(true);
+    expect(reload).not.toHaveBeenCalled();
+    guest.unmount();
+    rig(mona);
+    await settle();
+    show(false);
+    expect(reload).not.toHaveBeenCalled();
+    show(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it('the stored form waits for the sign-in and is shown only to its owner', async () => {

@@ -22,9 +22,13 @@ export function isFreeFee(feeMajor: string): boolean {
   return feeMajor.trim() !== '' && Number(feeMajor) === 0;
 }
 
-/** An area that is on but has an empty price: saving it would store 0, so the shop would deliver there for free. */
+/**
+ * An area that is on but has no usable price: empty, below 0 or not a number. `majorToMinor` makes 0 of all three, so saving it
+ * would deliver there for free without the owner having said so.
+ */
 export function isActiveWithoutFee(row: { isActive: boolean; feeMajor: string }): boolean {
-  return row.isActive && row.feeMajor.trim() === '';
+  const fee = row.feeMajor.trim();
+  return row.isActive && (fee === '' || !(Number(fee) >= 0));
 }
 
 export interface IncompleteRowCheckInput {

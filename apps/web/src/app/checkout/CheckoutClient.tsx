@@ -1572,6 +1572,7 @@ export default function CheckoutClient() {
           apartment: formData.apartment,
           landmark: formData.landmark,
           notes: formData.notes,
+          ...(user ? { ownerId: user.id } : {}),
         });
       } else {
         clearCheckoutInfo(store.id);

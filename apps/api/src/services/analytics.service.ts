@@ -12,6 +12,7 @@ import { getCached } from '../lib/public-cache';
 import { analyticsDashboardPrefix } from '../lib/revenue-cache';
 import { netRevenue } from './revenue.service';
 import { topCustomersNet } from '../lib/order-refunds';
+import { waitingForPayment } from '../lib/waiting-for-payment';
 import {
   netLinesInnerSql,
   netLinesWrapSql,
@@ -1234,41 +1235,16 @@ export class AnalyticsService {
     }));
   }
 
-  /**
-   * Orders of the window whose money has not arrived yet: cash still to be collected on delivery AND transfers the shop has not
-   * confirmed. Not a revenue figure, so `awaiting_payment_confirmation` counts here; cancelled and refunded orders owe nothing.
-   */
+  /** The dashboard's "waiting for payment" figure (lib/waiting-for-payment.ts). Not a revenue figure. */
   static async getWaitingForPayment(
     storeId: string,
     dateRange?: DateRange
   ): Promise<{ orders: number; amount: number }> {
     const now = new Date();
-    const startDate = dateRange?.startDate || currentMonthStart(now);
-    const endDate = dateRange?.endDate || now;
-    const nothingOwed: ('cancelled' | 'refunded')[] = ['cancelled', 'refunded'];
-    const money = await storeMoney(storeId);
-    if (money) {
-      const rows = await money.analyticsOrdersBy({
-        by: 'paymentStatus',
-        startMs: startDate.getTime(),
-        endMs: endDate.getTime(),
-        nonRevenue: nothingOwed,
-      });
-      const unpaid = rows.find(r => r.key === 'unpaid');
-      return { orders: unpaid?.count ?? 0, amount: unpaid?.total ?? 0 };
-    }
-    const r = await prisma.order.aggregate({
-      where: {
-        storeId,
-        deletedAt: null,
-        createdAt: { gte: startDate, lte: endDate },
-        status: { notIn: nothingOwed },
-        paymentStatus: 'unpaid',
-      },
-      _sum: { total: true },
-      _count: true,
+    return waitingForPayment(await storeDb(storeId), storeId, {
+      from: dateRange?.startDate || currentMonthStart(now),
+      to: dateRange?.endDate || now,
     });
-    return { orders: r._count, amount: r._sum.total ?? 0 };
   }
 
   /**

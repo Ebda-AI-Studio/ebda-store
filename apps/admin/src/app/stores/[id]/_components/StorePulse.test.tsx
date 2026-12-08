@@ -87,6 +87,7 @@ describe('KpiRow', () => {
       <KpiRow
         stats={{ ...stats, conversionRate: 15, conversionViews: 20 }}
         unpaid={null}
+        period="last_7"
         storeId="s1"
       />
     );
@@ -99,24 +100,31 @@ describe('KpiRow', () => {
       <KpiRow
         stats={{ ...stats, conversionRate: 5, conversionViews: 200 }}
         unpaid={null}
+        period="last_7"
         storeId="s1"
       />
     );
     expect(screen.getByTestId('kpi-conversion').textContent).toContain('5%');
   });
   it('unknown conversion is a labelled "not set", never a bare dash or 0%; unpaid links to the filtered orders', () => {
-    render(<KpiRow stats={stats} unpaid={{ orders: 3, revenue: 9000 }} storeId="s1" />);
+    render(
+      <KpiRow stats={stats} unpaid={{ orders: 3, revenue: 9000 }} period="last_7" storeId="s1" />
+    );
     expect(screen.getByTestId('kpi-conversion').textContent).toContain('notSet');
     expect(screen.getByTestId('kpi-conversion').textContent).not.toContain('—');
     expect(screen.getByTestId('kpi-conversion').textContent).not.toContain('0%');
-    expect(screen.getByTestId('kpi-unpaid').getAttribute('href')).toBe('/stores/s1/orders');
+    expect(screen.getByTestId('kpi-unpaid').getAttribute('href')).toBe(
+      '/stores/s1/orders?status=waiting_payment&period=last_7'
+    );
   });
   it('a failed unpaid read is a dash with a note, not zero', () => {
-    render(<KpiRow stats={stats} unpaid="error" storeId="s1" />);
+    render(<KpiRow stats={stats} unpaid="error" period="last_7" storeId="s1" />);
     expect(screen.getByTestId('kpi-unpaid').textContent).toContain('unpaidFailed');
   });
   it('stats error renders nothing (the hero owns the error)', () => {
-    const { container } = render(<KpiRow stats="error" unpaid={null} storeId="s1" />);
+    const { container } = render(
+      <KpiRow stats="error" unpaid={null} period="last_7" storeId="s1" />
+    );
     expect(container.firstChild).toBeNull();
   });
 });
@@ -168,6 +176,7 @@ describe('small base (UIUX F6)', () => {
         <KpiRow
           stats={{ ...stats, totalOrders: 3, ordersChange: 200, previousOrders: 1 }}
           unpaid={null}
+          period="last_7"
           storeId="s1"
         />
       </>
@@ -200,6 +209,7 @@ describe('first sales (D1)', () => {
       <KpiRow
         stats={{ ...stats, totalOrders: 0, ordersChange: 0, previousOrders: 0 }}
         unpaid={{ orders: 0, revenue: 0 }}
+        period="last_7"
         storeId="s1"
       />
     );

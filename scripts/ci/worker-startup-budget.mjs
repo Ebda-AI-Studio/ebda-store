@@ -177,6 +177,10 @@ export const BANNED_BUNDLE_INPUTS = [
     why: 'the barcode shape masks (94 KB of base64) bundled into worker.js; they ship as apps/api/src/cf/modules/barcode-shape-masks.mjs, loaded on first use (design note docs/design/api-bundle-barcode-masks-lazy-module.md)',
   },
   {
+    re: /\/cf\/modules\/invoice-font\.mjs$/,
+    why: 'the invoice font (about 430 KB of hex) bundled into worker.js; it ships as apps/api/src/cf/modules/invoice-font.mjs, loaded on the first Arabic invoice (apps/api/src/lib/invoice-font.ts)',
+  },
+  {
     re: /\/cf\/modules\/assistant-registry\.mjs$/,
     why: 'the assistant capability registry (about 100 KB) bundled into worker.js; it ships as apps/api/src/cf/modules/assistant-registry.mjs, loaded on first use (design note docs/design/api-bundle-registry-lazy-module.md)',
   },
