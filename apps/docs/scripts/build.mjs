@@ -19,6 +19,7 @@ import {
 import { assertNoBrokenLinks } from '@ebda/site-kit/build/links';
 import { writeSearchAssets } from '@ebda/site-kit/build/search';
 import { loadContent, resetOut, writePage } from '@ebda/site-kit/build/site';
+import { renderDocsHome } from './home.mjs';
 import { renderOpenApi } from './openapi-render.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,7 +37,7 @@ const PRODUCT = BRAND.product.nameEn;
 const EN = {
   site: `${BRAND.company.shortNameEn} Docs`,
   skip: 'Skip to content',
-  search: { action: '/search/', label: 'Search', placeholder: 'Search the docs' },
+  search: { action: '/search/', label: 'Search', placeholder: 'Search docs' },
   sidebarLabel: 'Documentation',
   tocLabel: 'On this page',
   openapi: {
@@ -127,6 +128,9 @@ const sidebarFor = current =>
 
 const footer = renderFooter({ lang: 'en' });
 
+const topic = (p, href) => ({ href, title: p.data.title, text: p.data.description });
+const refTopic = { href: url(REF.slug), title: REF.title, text: REF.description };
+
 const searchDocs = [];
 const urls = ['/', '/ar/', '/search/'];
 
@@ -134,7 +138,7 @@ const urls = ['/', '/ar/', '/search/'];
 const hasArTwin = slug => slug !== 'index' && slug !== REF.slug;
 const arUrlOf = slug => (slug === 'index' ? '/ar/' : `/ar${url(slug)}`);
 
-function enPage({ slug, title, description, section, main, headings, bodyHtml }) {
+function enPage({ slug, title, description, section, main, headings, bodyHtml, home }) {
   const html = renderPage({
     lang: 'en',
     title:
@@ -162,8 +166,11 @@ function enPage({ slug, title, description, section, main, headings, bodyHtml })
       lang: 'ar',
     },
     search: EN.search,
-    sidebar: sidebarFor(slug),
-    main: `<article class="prose">${renderToc(headings, EN.tocLabel)}${main}</article>`,
+    sidebar: home ? undefined : sidebarFor(slug),
+    main: home
+      ? home.main
+      : `<article class="prose"><h1>${esc(title)}</h1>${renderToc(headings, EN.tocLabel)}${main}</article>`,
+    hero: home?.hero,
     footer,
     skipLabel: EN.skip,
   });
@@ -181,31 +188,24 @@ function enPage({ slug, title, description, section, main, headings, bodyHtml })
 
 for (const p of pages) {
   const { html, headings } = await renderMdx(p.body, { tableLabel: p.data.title });
-  const cards =
+  const home =
     p.slug === 'index'
-      ? `<h2 id="topics">Topics</h2><ul class="topics">${pages
-          .filter(x => x.slug !== 'index')
-          .map(
-            x =>
-              `<li><a href="${url(x.slug)}">${esc(x.data.title)}</a><p class="muted">${esc(x.data.description)}</p></li>`
-          )
-          .join(
-            ''
-          )}<li><a href="${url(REF.slug)}">${esc(REF.title)}</a><p class="muted">${esc(REF.description)}</p></li></ul><h2 id="p-whatsapp">${esc(WA.section)}</h2><ul class="topics">${waEn
-          .map(
-            x =>
-              `<li><a href="${url(x.slug)}">${esc(x.data.title)}</a><p class="muted">${esc(x.data.description)}</p></li>`
-          )
-          .join('')}</ul>`
-      : '';
+      ? renderDocsHome({
+          lang: 'en',
+          proseHtml: html,
+          api: [...pages.filter(x => x.slug !== 'index').map(x => topic(x, url(x.slug))), refTopic],
+          chat: waEn.map(x => topic(x, url(x.slug))),
+        })
+      : undefined;
   enPage({
     slug: p.slug,
     title: p.data.title,
     description: p.data.description,
     section: p.data.section ?? 'Docs',
-    main: `<h1>${esc(p.data.title)}</h1>${html}${cards}`,
-    headings,
-    bodyHtml: html + cards,
+    main: html,
+    headings: home ? home.headings : headings,
+    bodyHtml: home ? home.hero + home.main : html,
+    home,
   });
 }
 
@@ -217,7 +217,7 @@ for (const p of waEn) {
     title: p.data.title,
     description: p.data.description,
     section: WA.section,
-    main: `<h1>${esc(p.data.title)}</h1>${html}`,
+    main: html,
     headings,
     bodyHtml: html,
   });
@@ -267,9 +267,9 @@ for (const p of waAr) {
       active: 'docs',
       theme: 'night',
       langSwitch: { href: url(p.slug), label: 'English', lang: 'en' },
-      search: { action: '/search/', label: 'بحث', placeholder: 'ابحث في الوثائق (بالإنجليزية)' },
+      search: { action: '/search/', label: 'بحث', placeholder: 'دوّر في الوثائق' },
       sidebar: arSidebar(p.slug),
-      main: `<article class="prose">${renderToc(headings, 'في هذه الصفحة')}<h1>${esc(p.data.title)}</h1>${html}</article>`,
+      main: `<article class="prose"><h1>${esc(p.data.title)}</h1>${renderToc(headings, 'في هذه الصفحة')}${html}</article>`,
       footer: arFooter,
       skipLabel: 'روح للمحتوى',
     })
@@ -306,9 +306,9 @@ for (const p of arPages) {
       active: 'docs',
       theme: 'night',
       langSwitch: { href: url(p.slug), label: 'English', lang: 'en' },
-      search: { action: '/search/', label: 'بحث', placeholder: 'ابحث في الوثائق (بالإنجليزية)' },
+      search: { action: '/search/', label: 'بحث', placeholder: 'دوّر في الوثائق' },
       sidebar: arSidebar(p.slug),
-      main: `<article class="prose">${renderToc(headings, 'في هذه الصفحة')}<h1>${esc(p.data.title)}</h1>${html}</article>`,
+      main: `<article class="prose"><h1>${esc(p.data.title)}</h1>${renderToc(headings, 'في هذه الصفحة')}${html}</article>`,
       footer: arFooter,
       skipLabel: 'تخطَّ إلى المحتوى',
     })
@@ -334,7 +334,7 @@ for (const p of arPages) {
     title: REF.title,
     description: REF.description,
     section: REF.section,
-    main: `<h1>${esc(REF.title)}</h1>${intro}${html}`,
+    main: intro + html,
     headings: toc,
     bodyHtml: intro + html,
   });
@@ -343,19 +343,15 @@ for (const p of arPages) {
 // Arabic landing page.
 {
   const { html } = await renderMdx(arIndex.body, { tableLabel: arIndex.data.title });
-  const cards = `<ul class="topics">${arPages
-    .slice()
-    .sort((a, b) => (a.data.order ?? 99) - (b.data.order ?? 99))
-    .map(
-      x =>
-        `<li><a href="${arUrlOf(x.slug)}">${esc(x.data.title)}</a><p class="muted">${esc(x.data.description)}</p></li>`
-    )
-    .join('')}</ul><h2 id="p-whatsapp">${esc(WA.sectionAr)}</h2><ul class="topics">${waAr
-    .map(
-      x =>
-        `<li><a href="/ar${url(x.slug)}">${esc(x.data.title)}</a><p class="muted">${esc(x.data.description)}</p></li>`
-    )
-    .join('')}</ul>`;
+  const home = renderDocsHome({
+    lang: 'ar',
+    proseHtml: html,
+    api: arPages
+      .slice()
+      .sort((a, b) => (a.data.order ?? 99) - (b.data.order ?? 99))
+      .map(x => topic(x, arUrlOf(x.slug))),
+    chat: waAr.map(x => topic(x, `/ar${url(x.slug)}`)),
+  });
   const page = renderPage({
     lang: 'ar',
     title: `وثائق ${BRAND.company.shortNameAr}`,
@@ -373,10 +369,11 @@ for (const p of arPages) {
     search: {
       action: '/search/',
       label: 'بحث',
-      placeholder: 'ابحث في الوثائق (بالإنجليزية)',
+      placeholder: 'دوّر في الوثائق',
       index: '/search-index.en.json',
     },
-    main: `<article class="prose"><h1>${esc(arIndex.data.title)}</h1>${html}${cards}</article>`,
+    hero: home.hero,
+    main: home.main,
     footer: renderFooter({ lang: 'ar' }),
     skipLabel: 'روح للمحتوى',
   });
@@ -468,7 +465,7 @@ for (const lang of ['en', 'ar']) {
         ? {
             action: '/search/',
             label: 'بحث',
-            placeholder: 'ابحث في الوثائق (بالإنجليزية)',
+            placeholder: 'دوّر في الوثائق',
             index: '/search-index.en.json',
           }
         : EN.search,
@@ -479,7 +476,7 @@ for (const lang of ['en', 'ar']) {
           ? {
               action: '/search/',
               label: 'بحث',
-              placeholder: 'ابحث في الوثائق (بالإنجليزية)',
+              placeholder: 'دوّر في الوثائق',
               index: '/search-index.en.json',
             }
           : EN.search,

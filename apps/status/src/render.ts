@@ -226,8 +226,8 @@ h2{font-size:clamp(1.5rem,3vw,2rem);margin:0 0 16px}h3{font-size:1.125rem;margin
   SITE_FOOTER_CSS;
 
 const SEARCH = {
-  ar: { label: 'بحث', placeholder: 'دوّر في الخدمات والأحداث والمساعدة' },
-  en: { label: 'Search', placeholder: 'Search services, incidents and help' },
+  ar: { label: 'بحث', placeholder: 'دوّر في الخدمات' },
+  en: { label: 'Search', placeholder: 'Search status' },
 };
 const HELP = `https://${BRAND.domains.help}`;
 

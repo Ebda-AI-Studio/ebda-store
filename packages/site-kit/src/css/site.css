@@ -205,6 +205,60 @@ ol {
   min-height: 44px;
 }
 
+/* docs home: the words beside the code, one column on a phone */
+.band-split,
+.split {
+  display: grid;
+  gap: 32px;
+}
+.band-split > *,
+.split > * {
+  min-width: 0;
+}
+.band-code pre {
+  margin: 0 0 12px;
+}
+.band .band-code p {
+  font-size: 0.9375rem;
+}
+.split > div > h2 {
+  margin: 0 0 16px;
+  font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+}
+.split > div > p {
+  max-inline-size: 56ch;
+  color: var(--muted);
+}
+.split pre {
+  margin: 0;
+}
+.group .ebda-rules {
+  margin-block-start: 0;
+}
+.group .ebda-rules h3 code {
+  font-family: var(--font-mono);
+  font-size: clamp(1.125rem, 1.8vw, 1.5rem);
+  padding: 0;
+  background: none;
+  overflow-wrap: anywhere;
+}
+.home-prose {
+  margin-block-end: 32px;
+}
+.tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+@media (min-width: 900px) {
+  .band-split,
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: clamp(40px, 6vw, 96px);
+    align-items: start;
+  }
+}
+
 /* layout */
 .layout {
   display: block;
@@ -315,6 +369,10 @@ ol {
   max-width: 100%;
   height: auto;
 }
+/* :lang(ar) sets the Arabic face on every element; code keeps its own */
+code:lang(ar) {
+  font-family: var(--font-mono);
+}
 code {
   font-family: var(--font-mono);
   font-size: 0.9em;
@@ -332,11 +390,22 @@ pre {
   overflow-x: auto;
   direction: ltr;
   text-align: left;
-  line-height: 1.55;
+  font-size: 0.9375rem;
+  line-height: 1.6;
 }
 pre code {
   background: none;
   padding: 0;
+  font-size: inherit;
+}
+/* a phone is too narrow to scroll a command sideways: long lines wrap, the indentation stays */
+@media (max-width: 640px) {
+  pre {
+    padding: 12px;
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 }
 .table-scroll {
   overflow-x: auto;
