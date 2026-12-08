@@ -11,6 +11,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { AuthStateStore, WRITE_COMMANDS, type Op } from './auth-state-core';
+import { currentColo } from './colo';
 
 export type { Op, SetOptions } from './auth-state-core';
 
@@ -33,6 +34,14 @@ export class AuthState extends DurableObject {
     const out = this.ctx.storage.transactionSync(() => ops.map(op => this.store.run(op, now)));
     if (ops.some(op => WRITE_COMMANDS.has(op[0]))) await this.scheduleAlarm(now);
     return out;
+  }
+
+  /**
+   * Where THIS instance runs (Ruling PERF-AUTHSTATE-1, measurement only): the Cloudflare location code from the edge trace,
+   * `null` when it cannot be read. Called only by the flag-gated super-admin echo route (DO_COLO_ECHO); no state is touched.
+   */
+  async colo(): Promise<string | null> {
+    return currentColo();
   }
 
   async alarm(): Promise<void> {

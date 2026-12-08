@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
 import { PASSWORD_RESET_TTL_MINUTES, isValidEmail, promisedTime } from '@ebda/shared';
 import { AuthShell } from '@/components/auth/AuthShell';
@@ -82,7 +83,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthShell title={t('title')} subtitle={t('subtitle')} switchLine={backLink}>
-      <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+      <ReadyForm className="space-y-4" onSubmit={handleSubmit} noValidate>
         {formError && (
           <div
             role="alert"
@@ -111,7 +112,7 @@ export default function ForgotPasswordPage() {
         <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? t('submitting') : t('submit')}
         </Button>
-      </form>
+      </ReadyForm>
     </AuthShell>
   );
 }

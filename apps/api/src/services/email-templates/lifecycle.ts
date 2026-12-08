@@ -1,4 +1,4 @@
-import type { LifecycleEmailKind } from '@ebda/shared';
+import { trialEndText, type LifecycleEmailKind, type TrialEndMethod } from '@ebda/shared';
 import { escapeHtml } from './_util';
 
 /**
@@ -23,8 +23,12 @@ export interface LifecycleEmailData {
   recoveredCarts?: number;
   /** trial_recap: whole days left in the trial. */
   daysLeft?: number;
+  /** trial_recap: when the trial ends and how the plan is paid; together they decide what happens then. */
+  trialEnd?: { method: TrialEndMethod; trialEndsAt: Date };
   /** first_order: Ebda link carrying the referral UTMs. */
   referralUrl?: string;
+  /** first_order: the admin page of that order. When set the button opens the order (the referral ask comes later). */
+  orderUrl?: string;
   /** Owner-only "send test to myself": the subject says so, so it is never mistaken for the real one. */
   isTest?: boolean;
 }
@@ -136,17 +140,18 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
     case 'trial_recap': {
       const n = d.recoveredCarts ?? 0;
       const days = d.daysLeft ?? 0;
+      const end = d.trialEnd ? [trialEndText(d.trialEnd, lang)] : [];
       return ar
         ? {
             subject: `فاضل ${days} أيام على نهاية التجربة`,
             heading: n > 0 ? `رجّعنالك ${n} سلة` : 'شوف التجربة عملت إيه',
             body: [
               n > 0
-                ? `خلال التجربة، استرجاع السلات المتروكة رجّع ${n} سلة لمتجرك. بعد ${days} أيام التجربة بتخلص، واختار الباقة اللي تكمّل بيها.`
-                : `التجربة بتخلص بعد ${days} أيام. لسه مفيش سلات مسترجعة، وده طبيعي لو الطلبات لسه قليلة. شوف الباقات واختار اللي يناسبك.`,
-              'لو مختارتش باقة، المتجر بيفضل شغال على الباقة المجانية بحدودها.',
+                ? `خلال التجربة، استرجاع السلات المتروكة رجّع ${n} سلة لمتجرك.`
+                : 'لسه مفيش سلات مسترجعة، وده طبيعي لو الطلبات لسه قليلة.',
+              ...end,
             ],
-            cta: 'اختار الباقة',
+            cta: 'افتح صفحة الاشتراك',
             href: d.links.billing,
           }
         : {
@@ -154,11 +159,11 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             heading: n > 0 ? `We brought back ${n} carts` : 'See what the trial did',
             body: [
               n > 0
-                ? `During the trial, abandoned-cart recovery brought ${n} carts back to your store. The trial ends in ${days} days: choose the plan you continue on.`
-                : `The trial ends in ${days} days. No carts have been recovered yet, which is normal while orders are few. Look at the plans and choose what fits.`,
-              'If you do not choose a plan, your store keeps running on the free plan with its limits.',
+                ? `During the trial, abandoned-cart recovery brought ${n} carts back to your store.`
+                : 'No carts have been recovered yet, which is normal while orders are few.',
+              ...end,
             ],
-            cta: 'Choose a plan',
+            cta: 'Open billing',
             href: d.links.billing,
           };
     }
@@ -167,6 +172,23 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
       const msg = ar
         ? `جربت ابدأ ستور لمتجري وشغال كويس: ${link}`
         : `I run my store on Ebda Store and it works well: ${link}`;
+      if (d.orderUrl) {
+        return ar
+          ? {
+              subject: 'أول طلب وصل!',
+              heading: 'مبروك على أول طلب',
+              body: [`أول طلب في ${name} وصل. افتحه وأكّده وابدأ جهّزه.`],
+              cta: 'افتح الطلب وأكّده',
+              href: d.orderUrl,
+            }
+          : {
+              subject: 'Your first order is in!',
+              heading: 'Congratulations on your first order',
+              body: [`The first order in ${name} has arrived. Open it and confirm it.`],
+              cta: 'Open and confirm the order',
+              href: d.orderUrl,
+            };
+      }
       return ar
         ? {
             subject: 'أول طلب وصل!',

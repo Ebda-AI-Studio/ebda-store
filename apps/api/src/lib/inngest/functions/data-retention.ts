@@ -1,5 +1,5 @@
 import { InstapayReceiptService } from '../../../services/payment-providers/instapay-receipt.service';
-import { customerAuthRoute } from '../../customer-auth';
+import { CUSTOMER_ACCOUNTS_NOT_MOVED, customerAuthRoute } from '../../customer-auth';
 import { doStoreIdList } from '../../store-backend';
 import type { JobDef } from '../../jobs/types';
 import { prisma, withStore, acrossStores, acrossStoresFlat } from '@ebda/database';
@@ -222,8 +222,12 @@ export const softDeletedUserAnonymize: JobDef = inngest.createFunction(
       // N-9: customers of stores served by their StoreDO are that DO's; their Postgres rows are stale copies.
       for (const storeId of await doStoreIdList()) {
         if (found.length >= USER_ANONYMIZE_BATCH_CAP) break;
-        const route = await customerAuthRoute(storeId, { write: false });
-        if (route.kind !== 'do') continue;
+        // a store whose accounts were never moved is skipped as before (the route raised its P1); it never stops the other stores
+        const route = await customerAuthRoute(storeId, { write: false }).catch(err => {
+          if ((err as { code?: unknown }).code === CUSTOMER_ACCOUNTS_NOT_MOVED) return null;
+          throw err;
+        });
+        if (route?.kind !== 'do') continue;
         const ids = await route.client.call<string[]>('expiredDeleted', {
           before: cutoff.getTime(),
           limit: USER_ANONYMIZE_BATCH_CAP - found.length,

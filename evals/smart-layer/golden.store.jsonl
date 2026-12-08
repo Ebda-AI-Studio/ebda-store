@@ -13,7 +13,7 @@
 {"id": "answer:barcode", "lang": "ar-EG", "class": "answer", "turns": ["ازاي أجرد المخزون بالباركود؟"], "expect": {"status": "answered", "facts": ["barcode-scan-pick-and-count"]}}
 {"id": "answer:qr", "lang": "ar-EG", "class": "answer", "turns": ["ازاي أعمل QR لمتجري؟"], "expect": {"status": "answered", "facts": ["qr-codes"]}}
 {"id": "answer:vat", "lang": "ar-EG", "class": "answer", "turns": ["ازاي أسجل في ضريبة القيمة المضافة؟"], "expect": {"status": "answered", "facts": ["vat-registration"]}}
-{"id": "answer:eta", "lang": "ar-EG", "class": "answer", "turns": ["ازاي أبعت الفواتير للضرايب؟"], "expect": {"status": "answered", "facts": ["eta-e-receipts"]}}
+{"id": "answer:eta", "lang": "ar-EG", "class": "answer", "turns": ["ازاي أبعت الفواتير للضرايب؟"], "expect": {"status": "answered", "facts": ["invoices-and-credit-notes"]}}
 {"id": "answer:invoices", "lang": "ar-EG", "class": "answer", "turns": ["فين الفواتير وإشعارات الدائن؟"], "expect": {"status": "answered", "facts": ["invoices-and-credit-notes"]}}
 {"id": "answer:versions", "lang": "ar-EG", "class": "answer", "turns": ["ازاي أرجع نسخة قديمة من الصفحة؟"], "expect": {"status": "answered", "facts": ["page-versions-and-restore"]}}
 {"id": "answer:ask-ai", "lang": "ar-EG", "class": "answer", "turns": ["ازاي أخلّي الذكاء الاصطناعي يعدل الصفحة؟"], "expect": {"status": "answered", "facts": ["ask-ai-edit-page"]}}

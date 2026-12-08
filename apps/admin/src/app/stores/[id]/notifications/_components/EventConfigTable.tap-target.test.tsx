@@ -25,6 +25,7 @@ describe('EventConfigTable tap targets', () => {
         smsEnabled
         pushEnabled
         saving={false}
+        whatsapp={{ kind: 'ready', active: false }}
         onToggleEventChannel={onToggle}
         onSave={() => undefined}
       />

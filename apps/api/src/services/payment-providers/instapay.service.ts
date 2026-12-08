@@ -1264,6 +1264,13 @@ export class InstapayService {
   }
 
   static async notifyMerchantAwaiting(storeId: string, orderId: string): Promise<void> {
+    // The owner's new-order mail (functions/owner-new-order-mail.ts): `order/created` only exists once the transfer is confirmed, and the
+    // owner is the one who confirms it. Not awaited, like the cash order's event: the shopper never waits for a mail.
+    void inngest
+      .send({ name: 'order/placed', data: { orderId, storeId } })
+      .catch((err: unknown) =>
+        logger.error({ err, orderId }, '[INSTAPAY] failed to enqueue order/placed')
+      );
     await this.notifyMerchant(storeId, orderId, 'awaiting');
   }
 

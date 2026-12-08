@@ -29,7 +29,7 @@ const PLAN_GATED_FEATURES: Record<
  * `error.details`, which every client reads first) and the flat legacy fields (`code`, `feature`, `upgradeTo`, `messageEn/Ar`)
  * the admin client still reads for the upsell. `error.code` was missing, so a caller of any gated route got `undefined`.
  */
-function featureDisabledBody(
+export function featureDisabledBody(
   featureKey: FeatureKey,
   extra: Record<string, unknown> = {}
 ): Record<string, unknown> {

@@ -63,6 +63,7 @@ import { assertStoreMayGoLive } from '@api/services/billing/go-live-gate';
 import { addDays } from '@api/services/billing/period';
 import { ProvisioningService } from '@api/services/provisioning.service';
 import { OnboardingService } from '@api/services/onboarding.service';
+import { ShippingService } from '@api/services/shipping.service';
 import { StoreService } from '@api/services/store.service';
 import { planService } from '@api/services/plan.service';
 import { EmailService } from '@api/services/email.service';
@@ -109,6 +110,12 @@ const storeRow = (id: string) => prisma.store.findUniqueOrThrow({ where: { id } 
 const planPrice = async (code: string, interval: 'monthly' | 'yearly') => {
   const p = await prisma.plan.findUniqueOrThrow({ where: { code } });
   return interval === 'yearly' ? p.priceYearlyMinor! : p.priceMonthlyMinor!;
+};
+
+/** The owner chose free delivery in setup (a store opens only with a delivery answer), then publishes. */
+const openStore = async (storeId: string) => {
+  await ShippingService.setOneDeliveryPrice(storeId, 0);
+  return OnboardingService.goLive(storeId);
 };
 
 /** A self-serve store on the signup trial, as onboarding creates it. */
@@ -236,7 +243,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
         ok: true,
         reason: 'trial_with_card',
       });
-      const live = await OnboardingService.goLive(storeId);
+      const live = await openStore(storeId);
       expect(live.status).toBe('active');
 
       const trialEnd = s.trialEndsAt!;
@@ -428,7 +435,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
       await expect(assertStoreMayGoLive(storeId)).resolves.toMatchObject({
         reason: 'trial_instapay',
       });
-      await OnboardingService.goLive(storeId);
+      await openStore(storeId);
 
       let s = await sub(storeId);
       const due = s.trialEndsAt!;
@@ -618,7 +625,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
         periodEnd: addDays(new Date(), 30),
         actorId: first.ownerId,
       });
-      await OnboardingService.goLive(first.storeId);
+      await openStore(first.storeId);
       const extra: string[] = [];
       for (const n of [2, 3]) {
         const r = await ProvisioningService.provisionStore({
@@ -630,7 +637,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
           ownerName: 'Funnel Owner',
         });
         extra.push(r.store.id);
-        await OnboardingService.goLive(r.store.id); // rides the oldest store's Business plan
+        await openStore(r.store.id); // rides the oldest store's Business plan
       }
       for (const id of extra) expect((await storeRow(id)).status).toBe('active');
 
@@ -661,7 +668,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
     it('a super-admin suspension is never lifted by billing', async () => {
       const { storeId } = await trialStore('opsusp');
       await chooseInstapay(storeId);
-      await OnboardingService.goLive(storeId);
+      await openStore(storeId);
       await StoreService.setStatus(storeId, 'suspended'); // operator, reason NULL
       expect(await restoreFromBilling(storeId, 'unpaid')).toBe(false);
       expect(await restoreFromBilling(storeId, 'over_store_limit')).toBe(false);
@@ -698,7 +705,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
         periodEnd: addDays(new Date(), 30),
         actorId: first.ownerId,
       });
-      await OnboardingService.goLive(first.storeId);
+      await openStore(first.storeId);
       const r = await ProvisioningService.provisionStore({
         storeName: `F ${tag} child`,
         storeSlug: `fn-${tag}c-${run}`,
@@ -707,7 +714,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
         ownerEmail: first.email,
         ownerName: 'Funnel Owner',
       });
-      await OnboardingService.goLive(r.store.id); // rides the parent's Business plan
+      await openStore(r.store.id); // rides the parent's Business plan
       return { parent: first, childId: r.store.id };
     }
 
@@ -977,7 +984,7 @@ describe.skipIf(!hasDb)('signup funnel', () => {
         await chooseInstapay(b.storeId);
         await submitTestSubscriptionReceipt(b.storeId);
         // As the route runs it: in the store's scope (router.param tenantContext).
-        await runInStoreScope(b.storeId, () => OnboardingService.goLive(b.storeId));
+        await runInStoreScope(b.storeId, () => openStore(b.storeId));
       });
       const s = await sub(b.storeId);
       const due = s.trialEndsAt!;

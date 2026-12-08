@@ -11,6 +11,7 @@ import dynamic from 'next/dynamic';
 import Link from '../../components/StoreLink';
 import { useRouter } from 'next/navigation';
 import { Button, Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { MinimalChrome } from '../../components';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useCart } from '../../contexts/CartContext';
@@ -2390,7 +2391,7 @@ export default function CheckoutClient() {
                   }}
                 />
               )}
-              <form id="checkout-shipping-form" onSubmit={handleSubmit}>
+              <ReadyForm id="checkout-shipping-form" onSubmit={handleSubmit}>
                 {unavailableLinesNotice && !checkoutError && (
                   <div
                     role="alert"
@@ -2894,7 +2895,7 @@ export default function CheckoutClient() {
                     }
                   />
                 )}
-              </form>
+              </ReadyForm>
             </div>
 
             {/* Order Summary */}

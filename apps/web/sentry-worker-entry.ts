@@ -41,6 +41,7 @@
 import { default as nextHandler } from './.open-next/worker.js';
 import * as Sentry from '@sentry/cloudflare';
 import {
+  formFieldRedirect,
   healthResponse,
   isHealthRequest,
   scrubSentryBreadcrumb,
@@ -135,13 +136,22 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   if (isHealthRequest(request)) return healthResponse('web', env, request.method);
   const { hostname, pathname, search } = new URL(request.url);
   const route = companyHostRoute(hostname, pathname, search);
-  if (route.kind === 'redirect') {
-    return Response.redirect(route.location, route.status);
-  }
   if (route.kind === 'proxy') {
     // `new Request(url, request)` copies method/headers/body; the outbound
     // Host is derived from the proxy origin so Pages serves the company site.
     return fetch(new Request(route.origin + pathname + search, request));
+  }
+  // Addresses are tidied first; the middleware applies the same rule to the same paths.
+  const tidied = /^\/(api|_next)\//.test(pathname)
+    ? null
+    : formFieldRedirect({
+        method: request.method,
+        url: request.url,
+        nextUrl: { pathname, search },
+      });
+  if (tidied) return tidied;
+  if (route.kind === 'redirect') {
+    return Response.redirect(route.location, route.status);
   }
   // A free store host on the OLD base domain (flag-gated, GET/HEAD, never machine paths): 301 to the canonical host before
   // any render or edge-cache read (Ruling DOMAINS-1).

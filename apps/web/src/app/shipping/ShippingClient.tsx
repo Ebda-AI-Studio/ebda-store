@@ -126,8 +126,8 @@ export default function ShippingClient() {
             </h2>
             <p className="mt-2 text-muted-foreground">
               {t(
-                "Once your order ships, you'll receive an email with your tracking number. You can track your package using:",
-                'أول ما طلبك يتشحن، هيوصلك إيميل فيه رقم التتبع. تقدر تتابع شحنتك من:'
+                'If you gave an email address with your order, we send updates there. You can follow your order from:',
+                'لو كتبت إيميلك مع الطلب، هنبعتلك عليه التحديثات. تقدر تتابع طلبك من:'
               )}
             </p>
             <ul className="mt-4 space-y-2 text-muted-foreground">
@@ -146,8 +146,8 @@ export default function ShippingClient() {
                   />
                 </svg>
                 {t(
-                  'The tracking link in your shipping confirmation email',
-                  'رابط التتبع في بريد تأكيد الشحن'
+                  'The order link you see right after ordering',
+                  'لينك الطلب اللي بيظهرلك بعد ما تطلب'
                 )}
               </li>
               <li className="flex items-center gap-2">
@@ -180,7 +180,10 @@ export default function ShippingClient() {
                     d="M5 13l4 4L19 7"
                   />
                 </svg>
-                {t("The carrier's website directly", 'موقع شركة الشحن مباشرة')}
+                {t(
+                  "The carrier's website, if the store gave you a tracking number",
+                  'موقع شركة الشحن، لو المتجر بعتلك رقم تتبع'
+                )}
               </li>
             </ul>
           </section>

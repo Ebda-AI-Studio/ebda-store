@@ -26,7 +26,13 @@ import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { limitLevel, limitPct } from '@/lib/plan-limits';
 import { billingDisplayStatus, showPeriodEnd, trialDaysLeft } from '@/lib/billing-state';
 import { Button } from '@/components/ui/Button';
-import { formatMoney, type PlanLimits, withNumerals } from '@ebda/shared';
+import {
+  formatMoney,
+  type PlanLimits,
+  trialEndText,
+  unpaidRenewalText,
+  withNumerals,
+} from '@ebda/shared';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, apiPost, apiPut } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
@@ -41,6 +47,7 @@ import {
   cardLabel,
   fmtDate as fmtBillingDate,
   planLabel,
+  trialEndMethod,
 } from '../../../../components/billing/format';
 import { EbdaBillingReceipt } from '../../../../components/billing/EbdaBillingReceipt';
 import { pickReceiptCharge } from '../../../../components/billing/receipt-charge';
@@ -192,6 +199,7 @@ export default function StoreBillingPage() {
   const [quote, setQuote] = useState<InstapayQuote | null>(null);
   const [cardUnavailable, setCardUnavailable] = useState(false);
   const [goLiveError, setGoLiveError] = useState('');
+  const [goLiveNeedsDelivery, setGoLiveNeedsDelivery] = useState(false);
   const [highlightPlan, setHighlightPlan] = useState<string | null>(null);
   const isSuperAdmin = user?.role === 'super_admin';
 
@@ -507,8 +515,11 @@ export default function StoreBillingPage() {
     try {
       const { error: err } = await apiPost(`/api/v1/onboarding/stores/${storeId}/go-live`);
       if (err) {
-        // 402s carry a localized message (payment method required, trial over, ...).
-        setGoLiveError(err.status === 402 && err.message ? err.message : t('goLive.failed'));
+        // 402s and the missing delivery price carry a localized message that says what to do.
+        const noDelivery = err.code === 'DELIVERY_PRICE_REQUIRED';
+        const says = err.status === 402 || noDelivery;
+        setGoLiveNeedsDelivery(noDelivery);
+        setGoLiveError(says && err.message ? err.message : t('goLive.failed'));
         return;
       }
       toastSuccess(t('goLive.done'));
@@ -590,6 +601,22 @@ export default function StoreBillingPage() {
     !!instapay && (instapay.available || instapayChosen) && (instapayChosen || !cardPayments);
   // Beyond the owner's store allowance: paying on this store buys nothing.
   const payOnOtherStore = data?.payOnStore ?? null;
+  // What happens if nothing is paid. An extra store follows its main store, and an overdue one has its own notice.
+  const status = data?.subscription.status;
+  const trialEnd = info?.trialEndsAt ?? data?.subscription.trialEndsAt;
+  let endOfTermText: string | null = null;
+  if (info && !payOnOtherStore) {
+    if (status === 'trialing' && trialEnd)
+      endOfTermText = trialEndText(
+        {
+          method: data?.subscription.cancelAtPeriodEnd ? 'cancelled' : trialEndMethod(info),
+          trialEndsAt: trialEnd,
+        },
+        locale
+      );
+    else if (status === 'active' && instapayChosen && dueNow && info.nextCharge)
+      endOfTermText = unpaidRenewalText(info.nextCharge.at, locale);
+  }
   const showPaymentMethod =
     !!info &&
     !payOnOtherStore &&
@@ -695,13 +722,21 @@ export default function StoreBillingPage() {
           )}
 
           {data.storeStatus === 'inactive' && (
-            <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
+            <section id="go-live" className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
               <h2 className="mb-1 text-base font-semibold">{t('goLive.title')}</h2>
               <p className="mb-3 text-sm text-muted-foreground">{t('goLive.body')}</p>
               {goLiveError && (
-                <p role="alert" className="mb-3 text-sm text-destructive-ink">
-                  {goLiveError}
-                </p>
+                <div role="alert" className="mb-3 text-sm text-destructive-ink">
+                  <p>{goLiveError}</p>
+                  {goLiveNeedsDelivery && (
+                    <Link
+                      href={`/stores/${storeId}/shipping`}
+                      className="inline-flex min-h-11 items-center font-medium underline"
+                    >
+                      {t('goLive.openDelivery')}
+                    </Link>
+                  )}
+                </div>
               )}
               <Button className="max-md:min-h-11" disabled={busy !== null} onClick={goLive}>
                 {busy === 'golive' ? t('goLive.working') : t('goLive.cta')}
@@ -951,9 +986,12 @@ export default function StoreBillingPage() {
                     })}
                   </p>
                 )}
-                {info.nextCharge && dueNow && (
-                  <p className="text-xs text-muted-foreground sm:col-span-2">
-                    {t('trial.returnsToFree')}
+                {endOfTermText && (
+                  <p
+                    className="text-sm text-muted-foreground sm:col-span-2"
+                    data-testid="end-of-term"
+                  >
+                    {endOfTermText}
                   </p>
                 )}
                 {info.termBasis && (
