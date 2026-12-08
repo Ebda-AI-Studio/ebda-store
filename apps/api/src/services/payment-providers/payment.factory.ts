@@ -22,6 +22,7 @@ import { alertUnbookedRefund } from './unbooked-refund-alert';
 import { alertOrphanedProviderInvoice } from './orphaned-invoice-alert';
 import { recordPaymentEvent } from '../payment-event.service';
 import { invalidateCustomersCache } from '../../lib/public-cache';
+import { revalidateStorefront } from '../../lib/revalidate-storefront';
 import { buildPaymentLineItems } from '../../lib/payment-line-items';
 import { paymentRefusal } from '../../lib/order-payable';
 import { storefrontReturnUrls } from '../../lib/storefront-auth-link';
@@ -3280,9 +3281,17 @@ export class PaymentService {
 
   /**
    * Clear provider cache (call when config changes)
+   *
+   * Also purges the store's storefront pages: the product page says whether cash on delivery is offered, so a payment
+   * setting is part of what a cached page shows. Every payment-settings write ends here (Ruling RESOLVE-SWR-2).
    */
   static clearCache(storeId?: string): void {
     factory.clearCache(storeId);
+    // after the commit, so a page rendered in between cannot read the old row again
+    if (storeId)
+      void deferAfterTenantCommit('payment.storefront-purge', async () =>
+        revalidateStorefront({ tags: [`layout:${storeId}`] })
+      );
   }
 }
 

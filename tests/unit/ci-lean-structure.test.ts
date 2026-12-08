@@ -41,6 +41,7 @@ const MAIN_LANE = [
   'orphan-tests',
   'test-e2e',
   'builder-e2e',
+  'first-shop',
   'security',
   'mutation',
 ];
@@ -174,7 +175,12 @@ describe('ci.yml lanes', () => {
 
   // Ruling CI-FULL-MAIN-1: evaluate each job's `if:` for an event (a small, closed evaluator: anything it cannot
   // rewrite throws, so a new expression shape fails here instead of silently passing).
-  const runsOn = (event: string, schedule = '', seen = new Map<string, boolean>()) => {
+  const runsOn = (
+    event: string,
+    schedule = '',
+    seen = new Map<string, boolean>(),
+    treeProven = false
+  ) => {
     const run = (name: string): boolean => {
       if (seen.has(name)) return seen.get(name)!;
       const j = ci.jobs[name];
@@ -185,8 +191,8 @@ describe('ci.yml lanes', () => {
         const expr = j.if
           .replace(/^\$\{\{\s*|\s*\}\}$/g, '')
           .replace(/needs\.([\w-]+)\.result == 'success'/g, (_, n) => String(run(n)))
-          // MERGE-QUEUE-1 part B: `tested-tree` answers skip=false unless a merge group proved the tree, so the evaluator's world (no such evidence) is `true`
-          .replace(/needs\.tested-tree\.outputs\.skip != 'true'/g, 'true')
+          // MERGE-QUEUE-1 part B: `tested-tree` answers skip=false unless a merge group proved the tree (`treeProven`)
+          .replace(/needs\.tested-tree\.outputs\.skip != 'true'/g, String(!treeProven))
           // MQ-SCOPE-1: `heavy` is only ever 'false' on a light merge group; every other event (and the evaluator's world) is heavy
           .replace(/needs\.tested-tree\.outputs\.heavy != 'false'/g, 'true')
           // CRITICAL-PATH-1: `docs_only` is only ever 'true' on a strictly docs-only merge group; every other event is not docs-only
@@ -241,6 +247,19 @@ describe('ci.yml lanes', () => {
       'notify-failure',
     ])
       expect(runsOn('push'), j).toContain(j);
+  });
+
+  it('the first-shop journey skips a push whose tree is proven, and never a merge group', () => {
+    const proven = (event: string) => runsOn(event, '', new Map(), true);
+    expect(proven('push')).not.toContain('first-shop');
+    expect(proven('merge_group')).toContain('first-shop');
+    for (const event of ['push', 'merge_group']) expect(runsOn(event)).toContain('first-shop');
+    expect(ci.jobs['first-shop'].needs).toEqual(['tested-tree']);
+  });
+
+  it('the failure alert names a red first-shop journey', () => {
+    expect(raw).toContain('FIRST_SHOP_RES: ${{ needs.first-shop.result }}');
+    expect(raw).toMatch(/for entry in [^\n]*"first-shop:\$FIRST_SHOP_RES"/);
   });
 
   it('the full lane dry-runs marketing so its page-weight budget is proven on main (Ruling MKT-LEGAL-HTML-BUDGET-2)', () => {
