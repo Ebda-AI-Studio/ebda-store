@@ -79,16 +79,31 @@ const VARS = {
     SEARCH_SEMANTIC_ENABLED: 'false',
   },
   admin: { EBDA_STORE_ZONE_ENABLED: 'true' },
-  // the `--var` values of cf-web-deploy.yml
-  web: {
-    REVALIDATE_SECRET: revalidate,
-    EBDA_STORE_ZONE_ENABLED: 'true',
-    LEGACY_STORE_HOST_REDIRECT: 'false',
-    STOREFRONT_LOCALE_PATHS: 'true',
-    STOREFRONT_LOCALE_PATHS_STORES: 'all',
-    STOREFRONT_HTML_EDGE_HOSTS: 'all',
-  },
+  // the zone stays on: build.sh bakes it into the pages, and the journey's shop lives on myebda.com
+  web: { ...webDeployVars(), REVALIDATE_SECRET: revalidate, EBDA_STORE_ZONE_ENABLED: 'true' },
 };
+
+/**
+ * The `--var` settings of cf-web-deploy.yml, read from that file: the repo variable where the workflow hands it over, else the deploy's
+ * own default. A setting in another form, or a repo variable that first-shop-journey.yml does not pass, stops the stack.
+ */
+function webDeployVars() {
+  const deploy = readFileSync(path.join(ROOT, '.github/workflows/cf-web-deploy.yml'), 'utf8');
+  const own = ['BUILD_COMMIT_SHA', 'SENTRY_DSN']; // per build, and a secret: set elsewhere or left out
+  const names = [...deploy.matchAll(/--var "(\w+):/g)].map(m => m[1]).filter(n => !own.includes(n));
+  const vars = {};
+  for (const [, name, repoVar, fallback] of deploy.matchAll(
+    /--var "(\w+):\$\{\{ vars\.(\w+) \|\| '([^']*)' \}\}"/g
+  )) {
+    if (process.env.CI && process.env[repoVar] === undefined)
+      throw new Error(`first-shop-journey.yml must pass vars.${repoVar}`);
+    vars[name] = process.env[repoVar] || fallback;
+  }
+  const unread = names.filter(n => !(n in vars));
+  if (names.length === 0 || unread.length > 0)
+    throw new Error(`cannot read the --var settings of cf-web-deploy.yml: ${unread.join(', ')}`);
+  return vars;
+}
 
 const workerFor = host => {
   if (host === 'accounts.ebda.app') return 'ebda-accounts';

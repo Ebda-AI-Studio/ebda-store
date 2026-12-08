@@ -15,16 +15,21 @@ on:
       - 'package-lock.json'
       - 'scripts/cf-build.sh'
       - 'scripts/cf-setup-local.sh'
+      - 'scripts/cf-routes.cjs'
+      - 'scripts/ci/**'
       - 'tests/first-shop-e2e/**'
       - 'playwright.first-shop.config.ts'
+      - '.github/actions/npm-ci/**'
+      - '.github/workflows/cf-web-deploy.yml'
       - '.github/workflows/first-shop-journey.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Only a newer push to the same PR stops a run. In the queue and on main each run counts: a cancelled journey fails the gate.
 concurrency:
-  group: first-shop-journey-${{ github.ref }}
+  group: first-shop-journey-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -51,4 +56,11 @@ jobs:
       # (a mailed link carries its code there). To see a trace, run the suite locally. `shell: bash` gives pipefail, so a red run stays red.
       - name: Walk the path
         shell: bash
+        env: # the repo variables cf-web-deploy.yml deploys with; stack.mjs stops when one is missing here
+          SHOW_DEMO_STORE_LINK: ${{ vars.SHOW_DEMO_STORE_LINK }}
+          STOREFRONT_LOCALE_PATHS: ${{ vars.STOREFRONT_LOCALE_PATHS }}
+          STOREFRONT_LOCALE_PATHS_STORES: ${{ vars.STOREFRONT_LOCALE_PATHS_STORES }}
+          EBDA_STORE_ZONE_ENABLED: ${{ vars.EBDA_STORE_ZONE_ENABLED }}
+          LEGACY_STORE_HOST_REDIRECT: ${{ vars.LEGACY_STORE_HOST_REDIRECT }}
+          STOREFRONT_HTML_EDGE_HOSTS: ${{ vars.STOREFRONT_HTML_EDGE_HOSTS }}
         run: npx playwright test -c playwright.first-shop.config.ts 2>&1 | sed -uE 's/\?[^[:space:]]*=[^[:space:]]*/?…/g'
