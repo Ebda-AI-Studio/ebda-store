@@ -10,6 +10,7 @@
  * There is no free plan to fall back on: a lapsed store takes no orders, so no case may promise one.
  */
 export const TRIAL_LENGTH_DAYS = 14;
+// pq-allow(unused-export): test seam, tests/unit/trial-end-text.test.ts compares it with INSTAPAY_GRACE_DAYS
 export const UNPAID_PAUSE_DAYS = 3;
 
 export type TrialEndMethod = 'instapay' | 'card' | 'none';
@@ -27,7 +28,7 @@ function cairoDate(at: Date, lang: 'ar' | 'en'): string {
 }
 
 /** When an InstaPay store whose payment was due at `dueAt` is paused. */
-export function unpaidPauseAt(dueAt: Date): Date {
+function unpaidPauseAt(dueAt: Date): Date {
   return new Date(dueAt.getTime() + UNPAID_PAUSE_DAYS * DAY_MS);
 }
 
