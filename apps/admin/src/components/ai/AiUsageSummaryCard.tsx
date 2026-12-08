@@ -335,7 +335,8 @@ export function AiUsageSummaryCard({
                   height={40}
                   ariaLabel={t('sparklineAriaLabel')}
                 />
-                <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+                {/* the line is drawn left to right in both languages, so its dates are too */}
+                <div dir="ltr" className="mt-1 flex justify-between text-xs text-muted-foreground">
                   <span>{summary.last30Days[0]?.day ?? ''}</span>
                   <span>{summary.last30Days[summary.last30Days.length - 1]?.day ?? ''}</span>
                 </div>
@@ -440,7 +441,7 @@ export function AiUsageSummaryCard({
             <span>{t('last30Days')}</span>
           </div>
           <Sparkline data={summary.last30Days} height={60} ariaLabel={t('sparklineAriaLabel')} />
-          <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+          <div dir="ltr" className="mt-1 flex justify-between text-xs text-muted-foreground">
             <span>{summary.last30Days[0]?.day ?? ''}</span>
             <span>{summary.last30Days[summary.last30Days.length - 1]?.day ?? ''}</span>
           </div>

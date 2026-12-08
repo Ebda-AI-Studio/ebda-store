@@ -1,6 +1,6 @@
 'use client';
 
-import { formatPrice, intlLocaleForUi } from '@/lib/format';
+import { formatPrice, formatSignedPercent, intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -13,7 +13,7 @@ import { apiGet } from '@/lib/api';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { isUntrackedForGuests } from '@/lib/guest-checkout';
 
-import { minorToDecimalString, withNumerals } from '@ebda/shared';
+import { withNumerals } from '@ebda/shared';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface TopSku {
@@ -61,11 +61,6 @@ interface InsightsDashboard {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function major(piastres: number | null | undefined): string {
-  if (typeof piastres !== 'number' || !Number.isFinite(piastres)) return '0.00';
-  return minorToDecimalString(piastres);
-}
-
 // Unknown (null) renders as "—", never as a false 0.0%.
 function pct(val: number | null | undefined): string {
   if (typeof val !== 'number' || !Number.isFinite(val)) return '—';
@@ -85,7 +80,6 @@ function num(v: number | null | undefined, digits = 2): string {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function InsightsDashboardPage() {
-  const tc = useT('common');
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('insights.dashboard');
@@ -183,29 +177,24 @@ export default function InsightsDashboardPage() {
           {/* AOV */}
           <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">{t('aov')}</p>
-            <p className="text-2xl font-semibold tabular-nums">{major(aovThis)}</p>
-            <p className="text-xs text-muted-foreground">
-              {tc('egp')}
-              {aovChange !== 0 && (
-                <span
-                  className={`ms-2 font-medium ${
-                    aovChange >= 0 ? 'text-success-ink' : 'text-destructive-ink'
-                  }`}
-                >
-                  {aovChange >= 0 ? '+' : ''}
-                  {num(aovChange, 1)}%
-                </span>
-              )}
-            </p>
+            <p className="text-2xl font-semibold tabular-nums">{formatPrice(aovThis)}</p>
+            {aovChange !== 0 && (
+              <p
+                className={`text-xs font-medium ${
+                  aovChange >= 0 ? 'text-success-ink' : 'text-destructive-ink'
+                }`}
+              >
+                {formatSignedPercent(aovChange)}
+              </p>
+            )}
           </div>
 
           {/* MRR / 30d revenue */}
           <div className="rounded-md border border-border p-4 space-y-1">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">{t('mrr30d')}</p>
             <p className="text-2xl font-semibold tabular-nums text-success-ink">
-              {major(data.mrr30d)}
+              {formatPrice(data.mrr30d ?? 0)}
             </p>
-            <p className="text-xs text-muted-foreground">{tc('egp')}</p>
           </div>
 
           {/* Repeat purchase rate */}

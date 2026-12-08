@@ -68,11 +68,10 @@ function formatDate(iso: string): string {
   });
 }
 
-/** "Product · 1a2b3c4d" — what the call was about; "—" when not recorded. */
-function subjectLabel(row: UsageRow): string {
+/** What kind of thing the call was about; "—" when not recorded. Never its id: an id tells the owner nothing. */
+function subjectLabel(row: UsageRow, t: (key: string) => string): string {
   if (!row.subjectType) return '—';
-  const kind = formatFeature(row.subjectType);
-  return row.subjectId ? `${kind} · ${row.subjectId.slice(0, 8)}` : kind;
+  return row.subjectType === 'product' ? t('table.subjectProduct') : formatFeature(row.subjectType);
 }
 
 // ── Main page ──────────────────────────────────────────────────────────
@@ -131,7 +130,13 @@ export default function AiUsagePage() {
     },
     {
       header: t('table.feature'),
-      cell: row => <span className="text-foreground">{formatFeature(row.feature)}</span>,
+      cell: row => (
+        <span className="text-foreground">
+          {t.has(`featureNames.${row.feature}`)
+            ? t(`featureNames.${row.feature}`)
+            : formatFeature(row.feature)}
+        </span>
+      ),
     },
     {
       header: t('table.tokens'),
@@ -143,11 +148,7 @@ export default function AiUsagePage() {
         </span>
       ),
     },
-    {
-      header: t('table.model'),
-      hideOnMobile: true,
-      cell: row => <span className="text-muted-foreground text-xs">{row.model ?? '—'}</span>,
-    },
+    // No model column: the model id is our own detail; the merchant reads feature, cost and status.
     {
       header: t('table.cost'),
       alignEnd: true,
@@ -163,11 +164,7 @@ export default function AiUsagePage() {
     {
       header: t('table.subject'),
       hideOnMobile: true,
-      cell: row => (
-        <span className="text-muted-foreground text-xs" title={row.subjectId ?? undefined}>
-          {subjectLabel(row)}
-        </span>
-      ),
+      cell: row => <span className="text-muted-foreground text-xs">{subjectLabel(row, t)}</span>,
     },
     {
       header: t('table.status'),

@@ -337,10 +337,8 @@ function PlansInner() {
       primaryOnMobile: true,
       cell: p => (
         <div>
+          {/* STORE-QA-15: the plan's name only. Internal keys (code, feature tier) are never table copy. */}
           <div className="font-medium text-foreground">{locale === 'ar' ? p.nameAr : p.nameEn}</div>
-          <div className="text-xs text-muted-foreground">
-            {p.code} · {p.featureTier}
-          </div>
         </div>
       ),
     },
