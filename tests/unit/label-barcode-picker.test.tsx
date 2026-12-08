@@ -212,12 +212,11 @@ describe('receipt (order barcode) picker shares the same layout-stable tiles', (
 });
 
 describe('BARKOD credit line', () => {
-  it('shows the credit without the permission clause in both pickers', () => {
+  it('shows the full credit of the drawings in both pickers', () => {
     const a = render('en', <ShapePicker value="plain" onChange={() => {}} />);
     const b = render('en', <ReceiptBarcodePicker storeId="s1" value="plain" onSaved={() => {}} />);
     for (const h of [a, b]) {
-      expect(h).toContain('Shape drawings by BARKOD studio (barkod.studio).');
-      expect(h).not.toContain('used with permission');
+      expect(h).toContain('Shape drawings by BARKOD studio (barkod.studio), used with permission.');
     }
   });
 });
