@@ -2022,6 +2022,16 @@ jobs:
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
 
+  # The path of a new shop, in the full lane and on EVERY merge group: no scope may skip it, so the gate below takes nothing but a
+  # success from it. A push to main whose exact tree a merge group proved skips it, like the other heavy jobs. On a pull request the
+  # same workflow runs by itself when the diff touches the path.
+  first-shop:
+    name: First shop
+    needs: [tested-tree]
+    # always(): a red or skipped tested-tree must not skip the journey
+    if: always() && !cancelled() && github.event_name != 'pull_request' && (github.event_name == 'merge_group' || needs.tested-tree.outputs.skip != 'true')
+    uses: ./.github/workflows/first-shop-journey.yml
+
   # MERGE-QUEUE-1: the ONE check a queue ruleset requires besides `Repo guards` and `API Worker boots on workerd` (the other full-lane and
   # pull-request-lane jobs cannot be required: GitHub matches required checks by name on the pull request AND the merge group, and
   # each lane only reports on its own event). On a pull request it is an instant success; on a merge group it is green only when every
@@ -2042,6 +2052,7 @@ jobs:
         test-integration,
         test-e2e,
         builder-e2e,
+        first-shop,
         security,
         tested-tree,
       ]
@@ -2097,6 +2108,7 @@ jobs:
         test-integration,
         test-e2e,
         builder-e2e,
+        first-shop,
         api-workerd-smoke,
         workerd-integration,
         worker-dry-run,
@@ -2134,6 +2146,7 @@ jobs:
           INT_RES: ${{ needs.test-integration.result }}
           E2E_RES: ${{ needs.test-e2e.result }}
           BUILDER_E2E_RES: ${{ needs.builder-e2e.result }}
+          FIRST_SHOP_RES: ${{ needs.first-shop.result }}
           WORKERD_RES: ${{ needs.api-workerd-smoke.result }}
           WORKERD_DO_RES: ${{ needs.workerd-integration.result }}
           DRYRUN_RES: ${{ needs.worker-dry-run.result }}
@@ -2147,7 +2160,7 @@ jobs:
           # Collect which jobs failed (vs which skipped vs passed) so Ahmad
           # can see what to look at without clicking through.
           FAILED_JOBS=""
-          for entry in "guards:$GUARDS_RES" "build:$BUILD_RES" "security:$SECURITY_RES" "unit:$UNIT_RES" "orphan-tests:$ORPHAN_RES" "integration:$INT_RES" "e2e:$E2E_RES" "builder-e2e:$BUILDER_E2E_RES" "workerd:$WORKERD_RES" "workerd-do:$WORKERD_DO_RES" "worker-dry-run:$DRYRUN_RES" "mutation:$MUTATION_RES"; do
+          for entry in "guards:$GUARDS_RES" "build:$BUILD_RES" "security:$SECURITY_RES" "unit:$UNIT_RES" "orphan-tests:$ORPHAN_RES" "integration:$INT_RES" "e2e:$E2E_RES" "builder-e2e:$BUILDER_E2E_RES" "first-shop:$FIRST_SHOP_RES" "workerd:$WORKERD_RES" "workerd-do:$WORKERD_DO_RES" "worker-dry-run:$DRYRUN_RES" "mutation:$MUTATION_RES"; do
             name="${entry%:*}"
             res="${entry#*:}"
             if [ "$res" = "failure" ]; then
