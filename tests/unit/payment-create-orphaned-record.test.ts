@@ -17,6 +17,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
   paymentCreate: vi.fn(),
+  orderFindFirst: vi.fn(),
   paymentConfigFindMany: vi.fn(),
   providerCreatePayment: vi.fn(),
   orphanAlert: vi.fn(async () => undefined),
@@ -29,6 +30,7 @@ vi.mock('@ebda/database', () => ({
       create: (...a: unknown[]) => h.paymentCreate(...a),
       count: async () => 0,
     },
+    order: { findFirst: (...a: unknown[]) => h.orderFindFirst(...a) },
     paymentConfig: { findMany: (...a: unknown[]) => h.paymentConfigFindMany(...a) },
     providerActivationRequest: { findMany: async () => [] },
   },
@@ -90,6 +92,8 @@ const request: CreatePaymentRequest = {
 beforeEach(() => {
   vi.clearAllMocks();
   PaymentService.clearCache(STORE_ID);
+  // createPayment reads the order before it asks the gateway and again before it hands out the link: an open order
+  h.orderFindFirst.mockReset().mockResolvedValue({ status: 'pending', paymentStatus: 'unpaid' });
   h.paymentConfigFindMany.mockResolvedValue([
     {
       provider: 'paymob',
@@ -143,6 +147,41 @@ describe('PaymentService.createPayment — orphaned invoice on a failed record w
       currency: 'EGP',
       source: 'record',
     });
+  });
+
+  it.each([
+    ['cannot be read', () => Promise.reject(new Error('store unreachable'))],
+    ['is gone', () => Promise.resolve(null)],
+    ['was cancelled', () => Promise.resolve({ status: 'cancelled', paymentStatus: 'unpaid' })],
+    ['was paid', () => Promise.resolve({ status: 'confirmed', paymentStatus: 'paid' })],
+  ])(
+    'the order %s once the gateway accepted, and the write fails → the alert still fires',
+    async (_n, later) => {
+      h.providerCreatePayment.mockImplementationOnce(async () => {
+        h.orderFindFirst.mockImplementation(later);
+        return { success: true, provider: 'paymob', transactionId: 'txn-2370', paymentUrl: 'u' };
+      });
+      h.paymentCreate.mockRejectedValueOnce(new Error('write failed'));
+      await expect(PaymentService.createPayment(request, 'paymob', STORE_ID)).rejects.toThrow(
+        'write failed'
+      );
+      expect(h.orphanAlert).toHaveBeenCalledTimes(1);
+      expect(h.orphanAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ transactionId: 'txn-2370', source: 'record' })
+      );
+    }
+  );
+
+  it('the second read of the order fails AFTER the row was written → no link, the payment is on record, so no alert', async () => {
+    h.orderFindFirst
+      .mockResolvedValueOnce({ status: 'pending', paymentStatus: 'unpaid' })
+      .mockRejectedValueOnce(new Error('store unreachable'));
+    await expect(PaymentService.createPayment(request, 'paymob', STORE_ID)).rejects.toThrow(
+      'store unreachable'
+    );
+    expect(h.paymentCreate).toHaveBeenCalledTimes(1);
+    expect(h.paymentCreate.mock.calls[0][0].data).toMatchObject({ transactionId: 'txn-2370' });
+    expect(h.orphanAlert).not.toHaveBeenCalled();
   });
 
   it('gateway rejected → no alert (nothing was minted)', async () => {
