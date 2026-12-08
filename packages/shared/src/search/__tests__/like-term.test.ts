@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { LIKE_PATTERN_MAX_BYTES, likeTerm, type LikeOp } from '../like-term';
+import { likeTerm } from '../like-term';
+
+type LikeOp = Parameters<typeof likeTerm>[1];
 
 // `likeTerm` is the one place a typed term becomes SQL. It must answer EXACTLY the rows that contain / start / end with the term,
 // for a short term (LIKE) and a long one (instr/substr) alike, and no statement may carry a LIKE pattern over 50 bytes.
@@ -76,7 +78,6 @@ describe('likeTerm', () => {
     const long = likeTerm('v', 'contains', 'ع'.repeat(25));
     expect(long.sql).not.toContain('LIKE');
     expect(long.params).toEqual(['ع'.repeat(25)]);
-    expect(LIKE_PATTERN_MAX_BYTES).toBe(50);
   });
   it('escapes count toward the limit: 25 percent signs escape to 50 bytes plus two wildcards', () => {
     expect(likeTerm('v', 'contains', '%'.repeat(25)).sql).not.toContain('LIKE');

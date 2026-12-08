@@ -8,13 +8,13 @@
 // Every runtime search goes through `likeTerm`; tests/unit/like-term-guard.test.ts fails on a LIKE that does not.
 import { escapeLike } from './arabic-normalize';
 
-export const LIKE_PATTERN_MAX_BYTES = 50;
+const LIKE_PATTERN_MAX_BYTES = 50;
 
-export type LikeOp = 'contains' | 'startsWith' | 'endsWith';
+type LikeOp = 'contains' | 'startsWith' | 'endsWith';
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
-export interface LikeTerm {
+interface LikeTerm {
   /** SQL predicate over `col`; holds exactly one `?` per entry of `params`. */
   sql: string;
   params: unknown[];
