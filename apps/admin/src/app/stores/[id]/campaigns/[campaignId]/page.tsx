@@ -495,7 +495,7 @@ export default function CampaignDetailPage() {
           <div className="text-sm text-destructive-ink">
             <p>{tReason(known ?? 'notSent')}</p>
             {!known && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-muted-foreground">
                 <bdi dir="ltr">{r.error}</bdi>
               </p>
             )}

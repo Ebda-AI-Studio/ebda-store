@@ -67,7 +67,7 @@ export function RefreshPaymentButton({
       disabled={disabled || busy}
       title={t('buttonTooltip')}
       variant="outline"
-      className="min-h-11 flex-1 min-w-[8rem] justify-center gap-2 font-semibold"
+      className="flex-auto min-w-[8rem] justify-center gap-2 font-semibold"
     >
       <svg
         className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`}
