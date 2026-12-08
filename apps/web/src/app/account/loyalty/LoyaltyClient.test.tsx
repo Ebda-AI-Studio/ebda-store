@@ -4,18 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 
 const h = vi.hoisted(() => ({
+  lang: 'en',
+  isEnabled: () => true, // one identity, as the real context gives: the page loads again when it changes
   store: { id: 'store-1', timezone: 'Africa/Cairo' },
   toast: { success: () => undefined, error: () => undefined },
 }));
 vi.mock('../../../contexts/StoreContext', () => ({ useStore: () => ({ store: h.store }) }));
 vi.mock('../../../contexts/LanguageContext', () => ({
-  useLanguage: () => ({ t: (en: string) => en, language: 'en' }),
+  useLanguage: () => ({
+    t: (en: string, ar: string) => (h.lang === 'ar' ? ar : en),
+    language: h.lang,
+  }),
 }));
 vi.mock('../../../hooks/useNumerals', () => ({
   useNumerals: () => ({ localize: (s: string) => s }),
 }));
 vi.mock('../../../contexts/FeatureContext', () => ({
-  useFeatures: () => ({ isEnabled: () => true }),
+  useFeatures: () => ({ isEnabled: h.isEnabled }),
 }));
 vi.mock('../../../lib/api', () => ({ API_URL: 'https://api.test', api: {} }));
 vi.mock('@ebda/ui', () => ({ useToast: () => h.toast }));
@@ -25,6 +30,7 @@ import LoyaltyClient from './LoyaltyClient';
 let points: object | null;
 let enabled: boolean;
 beforeEach(() => {
+  h.lang = 'en';
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -51,12 +57,28 @@ describe('the loyalty page and the switch of the shop', () => {
     expect(screen.queryByText('Current Balance')).toBeNull();
   });
 
-  it('off but the shopper has points: they stay visible', async () => {
+  it.each([
+    ['en', /switched its loyalty program off, so you cannot earn or use points now/],
+    ['ar', /المتجر ده قفل برنامج الولاء، فمش هتقدر تكسب نقط أو تستخدمها دلوقتي/],
+  ])(
+    '%s, off but the shopper has points: they stay visible, with a line that it is off',
+    async (lang, says) => {
+      h.lang = lang;
+      points = { points: 345, tier: 'bronze' };
+      enabled = false;
+      render(<LoyaltyClient />);
+      await waitFor(() => expect(screen.getByText('345')).toBeTruthy());
+      expect(screen.getByRole('status').textContent).toMatch(says);
+      expect(screen.queryByText('Loyalty Program Not Enabled')).toBeNull();
+    }
+  );
+
+  it('on and the shopper has points: no such line', async () => {
     points = { points: 345, tier: 'bronze' };
-    enabled = false;
+    enabled = true;
     render(<LoyaltyClient />);
     await waitFor(() => expect(screen.getByText('345')).toBeTruthy());
-    expect(screen.queryByText('Loyalty Program Not Enabled')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('on and no points: not shown as switched off', async () => {
