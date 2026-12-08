@@ -24,6 +24,7 @@ const h = vi.hoisted(() => {
 });
 const HOST = 'quiet-shop.example';
 const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 vi.mock('next/headers', () => ({
   headers: async () => ({ get: (k: string) => (k === 'x-store-domain' ? HOST : null) }),
@@ -48,20 +49,31 @@ const { fetchInitialProduct, fetchProductDetailLayoutSettings } =
   await import('../../app/products/[slug]/ProductDetailBody');
 const { fetchPublicShippingZones } = await import('../shipping-public');
 const { fetchPageDocument } = await import('../page-document');
-const { bumpEpochs, resetEpochMemo, rememberedResolve, storeVerdict, resetStoreVerdicts } =
-  await import('../../../store-edge-cache');
+const {
+  bumpEpochs,
+  resetEpochMemo,
+  rememberedResolve,
+  serveStoreEdge,
+  storeVerdict,
+  resetStoreVerdicts,
+} = await import('../../../store-edge-cache');
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 let clock: number;
 let status: string;
+/** The shop the address belongs to. */
+let owner: string;
 /** Every API call, and whether the page had to wait for it (no stored answer to show). */
 let calls: Array<{ path: string; blocking: boolean }>;
 let dataCache: Map<string, { tags: string[]; body: string }>;
 
 function answer(path: string): unknown {
   if (path.endsWith('/store/resolve'))
-    return { success: true, data: { store: { id: ID, slug: 'quiet', status, template: 'qamar' } } };
+    return {
+      success: true,
+      data: { store: { id: owner, slug: 'quiet', status, template: 'qamar' } },
+    };
   if (path.includes('/public/products/')) return { data: { product: { id: 'p', slug: 'one' } } };
   if (path.endsWith('/payments/config')) return { success: true, data: { cod: {} } };
   return { data: {} };
@@ -116,6 +128,7 @@ async function visitProductPage() {
 beforeEach(() => {
   clock = 1_800_000_000_000;
   status = 'active';
+  owner = ID;
   calls = [];
   dataCache = new Map();
   h.objects.clear();
@@ -151,7 +164,7 @@ describe('first visit after a quiet hour: API calls the product page waits for',
   it('budget 0: a Worker that just started shows the page without waiting for the API', async () => {
     await visitProductPage();
     await settle();
-    clock += 5 * HOUR;
+    clock += 5 * HOUR - MIN; // the lookup is used until it is 5 h old
     newIsolate();
     const release = holdLookup();
     const visit = await visitProductPage(); // would hang here if the page waited for the lookup
@@ -205,21 +218,57 @@ describe('a closed, moved or changed shop is never served from the old answer', 
     expect((await getStoreOrNotFound()).status).toBe('suspended');
   });
 
-  it('an answer read within 2 minutes after a purge may still be the old one: not shown past its 60 s', async () => {
-    await purge([`store-domain:${HOST}`]);
-    clock += 30_000; // another data centre's API copy can lag the purge by up to 60 s
-    await getStoreOrNotFound(); // still says active
+  // the API's two copies in another data centre can lag a purge by 60 s + 120 s
+  it.each([30, 130, 180, 290])(
+    'an answer read %i s after a purge may still be the old one: not shown past its 60 s',
+    async seconds => {
+      await purge([`store-domain:${HOST}`]);
+      clock += seconds * 1000;
+      await getStoreOrNotFound(); // still says active
+      await settle();
+      status = 'suspended';
+      clock += 61_000;
+      expect((await getStoreOrNotFound()).status).toBe('suspended');
+    }
+  );
+
+  it.each([
+    ['the purge the move sends', [`store-domain:${HOST}`, 'store-slug:shop-b', `layout:${OTHER}`]],
+    ['the address purge alone', [`store-domain:${HOST}`]],
+  ])('a domain that moved from shop A to shop B never shows A again: %s', async (_what, tags) => {
+    expect((await getStoreOrNotFound()).id).toBe(ID);
     await settle();
+    clock += HOUR;
+    owner = OTHER;
+    await purge(tags);
+    clock += 3_000;
+    expect((await getStoreOrNotFound()).id).toBe(OTHER); // the Worker that remembered A
+    newIsolate();
+    expect((await getStoreOrNotFound()).id).toBe(OTHER);
+    await settle();
+    clock += HOUR;
+    newIsolate();
+    expect((await getStoreOrNotFound()).id).toBe(OTHER);
+  });
+
+  it('a newer answer that could not be stored is asked again, not replaced by the older stored one', async () => {
+    await getStoreOrNotFound();
+    await settle();
+    clock += 2 * MIN;
+    const put = vi.spyOn(h.r2, 'put').mockRejectedValue(new Error('R2 write failed'));
     status = 'suspended';
-    clock += 61_000;
+    await getStoreOrNotFound();
+    await settle(); // the refresh: in memory only
+    put.mockRestore();
+    clock += 2 * MIN;
     expect((await getStoreOrNotFound()).status).toBe('suspended');
   });
 
-  it('older than 6 h, or purges unreadable: the page waits for the API', async () => {
+  it('5 h old, or purges unreadable: the page waits for the API', async () => {
     await getStoreOrNotFound();
     await settle();
     status = 'suspended';
-    clock += 6 * HOUR + 1;
+    clock += 5 * HOUR;
     expect((await getStoreOrNotFound()).status).toBe('suspended');
     await settle();
     status = 'active';
@@ -237,6 +286,110 @@ describe('a closed, moved or changed shop is never served from the old answer', 
     clock += 31_000;
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
     expect((await getStoreOrNotFound()).id).toBe(ID);
+  });
+});
+
+describe('a purge that is lost: a stored page ends 6 h after its store lookup was read', () => {
+  let pages: Map<string, Response>;
+  beforeEach(() => void (pages = new Map()));
+  /** One visit to a stored page: how it was served, and the shop status it shows. */
+  const open = async (path = '/ar/about') => {
+    const res = await serveStoreEdge(
+      new Request(`https://${HOST}${path}`, { headers: { accept: 'text/html' } }),
+      { waitUntil: p => void h.state.waits.push(p) },
+      async () =>
+        new Response(`<html>${(await getStoreOrNotFound()).status}</html>`, {
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        }),
+      {
+        allow: new Set([HOST]),
+        r2: h.r2,
+        cache: {
+          match: async (k: string) => pages.get(k)?.clone(),
+          put: async (k: string, r: Response) => void pages.set(k, r),
+        },
+        build: 'aaaaaaaa-1111-4111-8111-111111111111',
+        verdict: async () => ({ ok: true, id: ID }),
+        now: () => clock,
+      }
+    );
+    const seen = `${res.headers.get('x-store-edge')} ${/<html>(\w+)/.exec(await res.text())?.[1]}`;
+    while (h.state.waits.length) await settle();
+    return seen;
+  };
+  /** A lookup read `age` ago, and nothing in memory. */
+  const lookupOf = async (age: number) => {
+    await getStoreOrNotFound();
+    await settle();
+    clock += age;
+    newIsolate();
+  };
+
+  it.each([
+    ['just read', 0, 6 * HOUR],
+    ['4 h old', 4 * HOUR, 2 * HOUR],
+    ['almost 5 h old', 5 * HOUR - MIN, HOUR + MIN],
+    ['5 h old, so read again', 5 * HOUR, 6 * HOUR],
+  ])('lookup %s', async (_what, age, life) => {
+    await lookupOf(age);
+    expect(await open()).toBe('MISS active');
+    status = 'suspended';
+    const stored = new Map([...pages].map(([k, v]) => [k, v.clone()]));
+    clock += life - 1000;
+    newIsolate();
+    expect(await open()).toBe('STALE active');
+    pages = stored; // the page of the first visit again, without the refresh
+    clock += 1000;
+    newIsolate();
+    expect((await open()).split(' ')[0]).toBe('MISS');
+  });
+
+  it('however the visits fall, the old state is gone 6 h after it was last read', async () => {
+    for (const step of [HOUR, 2.9 * HOUR, 4.9 * HOUR, 5.9 * HOUR]) {
+      pages.clear();
+      h.objects.clear();
+      newIsolate();
+      status = 'active';
+      await open();
+      const read = clock;
+      status = 'suspended';
+      for (let i = 0; i < 12; i++) {
+        clock += step;
+        newIsolate();
+        // another page each time too: it is built from the lookup, not from a stored page
+        const seen = [await open(), await open(`/ar/p${i}`)];
+        if (clock - read >= 6 * HOUR)
+          expect(seen.join(), `every ${step / HOUR} h`).not.toMatch(/ active/);
+      }
+    }
+  });
+
+  it('a lookup that was purged does not shorten the page that was built from a new one', async () => {
+    await lookupOf(4 * HOUR);
+    await purge([`layout:${ID}`]);
+    clock += 3_000;
+    expect(await open()).toBe('MISS active');
+    clock += 5 * HOUR;
+    newIsolate();
+    expect(await open()).toBe('STALE active');
+  });
+
+  it('a lookup stamped by a clock that runs ahead does not make the page live longer', async () => {
+    await lookupOf(0);
+    clock -= 20_000; // this machine is 20 s behind the one that read the lookup
+    expect(await open()).toBe('MISS active');
+    clock += 6 * HOUR;
+    newIsolate();
+    expect((await open()).split(' ')[0]).toBe('MISS');
+  });
+
+  it('an unreadable lookup counts as the oldest one a page may use', async () => {
+    await lookupOf(4 * HOUR);
+    h.objects.set(`resolve-lkg/${HOST}`, '{broken');
+    expect(await open()).toBe('MISS active');
+    clock += HOUR;
+    newIsolate();
+    expect((await open()).split(' ')[0]).toBe('MISS');
   });
 });
 

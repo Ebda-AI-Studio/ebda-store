@@ -23,8 +23,9 @@
  * properties ends in `bustStoreCaches` -> `revalidateStorefront`, which bumps both the host and the `store/<storeId>`
  * epoch. Residuals: the 2 s epoch memo (EPOCH_MEMO_MS, NZ-D3) and, during an outage only, a copy up to 24 h old when no
  * purge happened in between.
- * QUIET SHOP (Ruling RESOLVE-SWR-2): an unpurged copy past its 60 s and under 6 h old is served at once while ONE refresh
- * runs in waitUntil, so anything that changed WITHOUT a purge is seen by the next visitor, not by this one.
+ * QUIET SHOP (Ruling RESOLVE-SWR-2): an unpurged copy past its 60 s and under 5 h old (LOOKUP_STALE_MS) is served at once
+ * while ONE refresh runs in waitUntil. A change WITHOUT a purge is in the next render; a page stored from the old copy ends
+ * 6 h after that copy was read (store-edge-cache.ts), so it shows at the latest then.
  * No R2 (next dev / next start / tests): no cross-isolate invalidation exists, so the memory TTLs drop to 8 s / 15 s.
  * R2 bound but unreadable: a copy is served only while under 8 s old (the pre-PR window); older -> API, else 503.
  */
@@ -195,22 +196,20 @@ export async function resolveResilient<T>(
     };
 
     // Ruling RESOLVE-SWR-2: past its 60 s a known shop is still used at once, and refreshed once behind the page, unless
-    // it was purged since. "No such shop" answers are never stretched.
-    const newest = [mem, durable]
-      .filter((c): c is Entry<T> => !!c)
-      .sort((a, b) => b.at - a.at)
-      .at(0);
+    // it was purged since. "No such shop" answers are never stretched. Only the stored copy is: the edge counts a page's
+    // life from it (lookupReadAt), so a newer answer that could not be stored (R2 write failed) is asked again.
     if (
       deps.r2 &&
-      newest &&
-      newest.value !== null &&
+      durable &&
+      durable.value !== null &&
+      (!mem || mem.at <= durable.at) &&
       (await mayServeStaleLookup(
         deps.r2,
-        { at: newest.at, host, id: idOf(newest.value) },
+        { at: durable.at, host, id: idOf(durable.value) },
         deps.now()
       ))
     ) {
-      remember(key, newest);
+      remember(key, durable);
       if (deps.now() - (refreshing.get(key) ?? 0) >= REFRESH_MAX_MS) {
         refreshing.set(key, deps.now());
         deps.waitUntil(
@@ -219,7 +218,7 @@ export async function resolveResilient<T>(
             .finally(() => refreshing.delete(key))
         );
       }
-      return newest.value;
+      return durable.value;
     }
 
     try {

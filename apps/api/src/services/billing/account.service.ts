@@ -21,7 +21,7 @@ import { AppError } from '../../middleware/error-handler';
 import { auditLog } from '../../middleware/security';
 import logger from '../../lib/logger';
 import { getEntitlements } from '../plan-entitlements';
-import { bustStoreCaches } from '../store.service';
+import { bustStoreCaches, bustStoreCachesById } from '../store.service';
 import { featureService } from '../feature.service';
 import {
   FREE_PLAN_CODE,
@@ -162,6 +162,22 @@ async function afterStatusChange(storeId: string): Promise<void> {
   await featureService.invalidateCache(storeId).catch(() => undefined);
   // ...and Ebda Chat's spend gate (STORE-STANDING-1, #839). The write observer sends it too; same job, it re-reads the standing.
   await notifyStandingChanged(storeId);
+}
+
+/**
+ * After a committed write of `stores.plan`: the feature map, then the public store answers that list it (Ruling
+ * RESOLVE-SWR-2). Never throws: the payment or plan is already recorded, so a failed clear is tried twice and logged.
+ */
+async function afterPlanChange(storeId: string): Promise<void> {
+  await featureService.invalidateCache(storeId).catch(() => undefined);
+  await bustStoreCachesById(storeId)
+    .catch(() => bustStoreCachesById(storeId))
+    .catch(err =>
+      logger.error(
+        { err, storeId },
+        '[billing] plan changed, but the store caches could not be cleared (2 tries)'
+      )
+    );
 }
 
 // ─────────────────────────── store allowance ──────────────────────────────
@@ -307,7 +323,7 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
         return r;
       });
       if (count > 0) {
-        await featureService.invalidateCache(child.id).catch(() => undefined);
+        await afterPlanChange(child.id);
         logger.info({ childId: child.id }, '[billing] child plan lapsed with its parent');
       }
     }
@@ -356,7 +372,7 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
       return r;
     });
     if (count > 0) {
-      await featureService.invalidateCache(child.id).catch(() => undefined);
+      await afterPlanChange(child.id);
       logger.info({ childId: child.id, planCode: parent.planCode }, '[billing] child plan synced');
     }
   }
@@ -1554,10 +1570,11 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
     };
   });
 
+  // Also for a replay: it may just have written the plan that the first try could not (the heal above).
+  await afterPlanChange(input.storeId);
   if (!result.duplicate) {
     // the approved receipts' screenshots are deleted now that the approval has committed (M-003; a miss is retried weekly)
     await InstapayReceiptService.deleteImages(input.storeId, result.approvedReceiptIds ?? []);
-    await featureService.invalidateCache(input.storeId).catch(() => undefined);
     await reconcileStoreAccess(input.storeId);
     await runBillingEffects([
       {

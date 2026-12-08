@@ -16,28 +16,41 @@ than a purge of that shop is never shown.
 
 ## Decision
 
-1. `store-resolve-cache.ts`: a remembered shop older than 60 s and younger than `STALE_SERVE_MS` (6 h, the same window as the
-   stored page, STORE-EDGE-4) is used at once; one refresh runs in `waitUntil`. "No such shop" answers keep their 30 s.
+1. `store-resolve-cache.ts`: a remembered shop older than 60 s and younger than `LOOKUP_STALE_MS` (5 h) is used at once; one
+   refresh runs in `waitUntil`. "No such shop" answers keep their 30 s. A stored page ends 6 h after the LOOKUP it may be built
+   from was read, not 6 h after its own render: from a new lookup it lives 6 h (STORE-EDGE-4), from a 4 h old one 2 h, from
+   the oldest one 1 h. Without this the two windows add up (6 h + 5 h) when a purge is lost. Cost: one R2 read before a page
+   is rendered for storing. A shorter window (2 h) was rejected: small shops are often quiet for longer.
 2. Product, category, bundle and blog purges no longer drop the remembered lookup. `layout:<id>` and `pwa:<id>` write a second
    epoch, `store/<id>`; the lookup checks `all`, `host/<host>` and `store/<id>`. Stored pages still check `id/<id>`: prices,
    stock and "sold out" are purged exactly as before.
-3. An answer that was read less than `PURGE_SETTLE_MS` (2 min) after a purge is not used past its 60 s: the API's own KV copy
-   can lag a purge by up to 60 s in another data centre, and that lag must not be stretched to hours.
+3. An answer that was read less than `PURGE_SETTLE_MS` (5 min) after a purge is not used past its 60 s. In another data centre
+   the API can still answer from two copies in a row, the store directory (60 s) and the lookup answer (120 s), about 3 min
+   together; that lag must not be stretched to hours.
 4. The edge check of a shop (language redirect of `/`, permission to store a page) reads the same remembered answer
    (`rememberedResolve`), so it does not bring the waiting call back.
 5. The cash-on-delivery line is read through the data cache under `layout:<id>`, and `PaymentService.clearCache`, where every
    payment-settings write ends, purges that tag. Before, a stored product page could show the old line for up to 6 h.
 6. The repairs that wrote a status or plan without a purge now purge (taken from #909): the hourly store-directory
-   reconciler, the plan-tier repair and a retried downgrade. `tests/unit/store-writes-purge-lookup.test.ts` fails when a file
-   writes a store's status, plan, address or deletion and clears nothing.
+   reconciler, the plan-tier repair and a retried downgrade. So do a child shop's plan that follows its parent and a plan paid
+   by manual transfer (also when a replay writes it): they purged products only, which no longer drops the lookup (2).
+   `tests/unit/store-writes-purge-lookup.test.ts` checks every single write of a store's status, plan, address or deletion:
+   a clear must follow it on its own path.
 
 ## Longest delay until a change shows
 
-| Change                                            | Purge arrives                                             | Purge lost                                           |
-| ------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------- |
-| suspended, plan ended, domain moved, shop deleted | 2 s (epoch memo), at most about 2 min with the KV lag (3) | first visit within 6 h, then refreshed (as the page) |
-| price, stock, sold out                            | unchanged                                                 | unchanged                                            |
-| cash on delivery on or off                        | 2 s                                                       | first visit, then refreshed                          |
+| Change                                                               | Purge arrives                        | Purge lost                                             | Purge lost, before this change |
+| -------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------ | ------------------------------ |
+| suspended, closed, reopened, plan changed, address moved, theme      | 2 s, about 3 min with the API lag \* | 6 h after the last read of the old state \*\*          | 6 h \*\*                       |
+| child shop plan, plan paid by manual transfer                        | the same (new purge)                 | the same                                               | the same                       |
+| cash on delivery on or off                                           | 2 s (new purge)                      | first visit after the change, its stored page 6 h more | stored page 6 h, never purged  |
+| price, stock, sold out                                               | unchanged                            | unchanged                                              | unchanged                      |
+| shop FAQ, how-to, page switched off, opt-in boxes (no purge on main) | no purge yet                         | 6 h after the last read of the old state \*\*          | 6 h \*\*                       |
+
+\* A page that is rendered and stored inside those 3 minutes can keep the old state for up to 6 h, as before (STORE-EDGE-1,
+residual 4). \*\* Plus the API's own 3 minutes. Two older limits stay: while the API is down a copy up to 24 h old may be shown
+(RESOLVE-BULLETPROOF-1), and pages of our demo shops are stored for 24 h (DEMO-EDGE-1), from a lookup that can now be up to
+5 h old.
 
 A purge that does not arrive is retried and then raises the P1 alert (STORE-EDGE-4). Cart, checkout, order and payment never
 read these answers: they ask the API, which refuses a closed shop.
@@ -54,5 +67,5 @@ Size: `posthog-js` runs in the browser only, so the Cloudflare build gives the s
 
 Guard: `apps/web/src/lib/__tests__/first-visit-budget.test.ts` counts the API calls a product page waits for.
 
-Cost if wrong: one visitor after a quiet spell sees a shop's old name, theme or opening state for one page view; no order can
-be placed on it.
+Cost if wrong: after a lost purge, visitors see a shop's old name, theme or opening state for up to 6 h, as before; no order
+can be placed on a closed shop.

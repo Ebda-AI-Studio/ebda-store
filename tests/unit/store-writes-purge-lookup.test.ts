@@ -1,12 +1,16 @@
 /**
- * Ruling RESOLVE-SWR-2 guard (from #909): the storefront may use a remembered store lookup for up to 6 h, so every write of
+ * Ruling RESOLVE-SWR-2 guard (from #909): the storefront may use a remembered store lookup for hours, so every write of
  * a store's status, plan, address or deletion must clear it. `bustStoreCaches` does: it purges the shop's addresses and
- * `layout:<id>`, the two things the lookup is checked against. This scan fails when a file writes one of those columns and
- * neither clears the caches nor is named below with the file that does.
+ * `layout:<id>`, the two things the lookup is checked against.
+ *
+ * The scan looks at each WRITE, not at each file: after the write, on the way out of its function, a clear must follow. A
+ * clear on another path of the same file or function does not count. A write whose columns cannot be read from the call
+ * (`storeUpdate(tx, args)`) counts as a write of these columns, unless `args` is a constant of the same file.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 import { epochKeysForTag } from '../../apps/web/store-edge-cache';
 
 const SRC = path.resolve(__dirname, '../../apps/api/src');
@@ -15,21 +19,158 @@ const files = (readdirSync(SRC, { recursive: true }) as string[]).filter(
   f => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.includes('__tests__')
 );
 
-const WRITE =
-  /\b(storeUpdate|storeUpdateMany|updateStoreThrough|storeUpdateOnDo)\(|\.store\.(update|updateMany|upsert|delete|deleteMany)\(|UPDATE\s+"?stores"?\s/;
+const MAY_WRITE =
+  /\b(storeUpdate|storeUpdateMany|storeUpdateOnDo)\(|\.store\s*\.(update|updateMany|upsert|delete|deleteMany)\(|UPDATE\s+"?stores"?\s/;
+const WRITE_FN = /^(storeUpdate|storeUpdateMany|storeUpdateOnDo)$/;
+const WRITE_METHOD = /\.store\s*\.(update|updateMany|upsert|delete|deleteMany)$/;
 const COLUMN =
-  /\b(status|slug|domain|domainStatus|deletedAt|billingSuspendedReason|plan)\s*:|data:\s*\{[^}\n]*\b(status|slug|domain|deletedAt|plan)\b|SET\s+"?(status|slug|plan|domain|deleted_at)"?\s*=/;
+  /\b(status|slug|domain|domainStatus|deletedAt|billingSuspendedReason|plan)\b\s*(?=[:,}])/;
+const SQL_WRITE =
+  /UPDATE\s+"?stores"?\s+SET\b[\s\S]*?"?\b(status|slug|plan|domain|deleted_at)\b"?\s*=[\s\S]*?(WHERE|$)/;
 const CLEARS = /\b(bustStoreCaches|bustStoreCachesById)\(/;
 
-/** Files that write such a column and leave the clearing to another file. */
-const DELEGATED: Record<string, { via: string; why: string }> = {
-  'services/store-domain.service.ts': {
-    via: 'services/domain-claim.service.ts',
-    why: 'calls DomainClaimService.afterDomainChanged',
+/** Clearing functions that live in another file than the write. The test checks that each one clears. */
+const CLEARS_ELSEWHERE: Record<string, string> = {
+  afterDomainChanged: 'services/domain-claim.service.ts',
+};
+
+/** `file#function` -> how many of its writes leave the clearing to `via`, or need none. */
+const EXEMPT: Record<string, { writes: number; via?: string; why: string }> = {
+  'services/billing/subscription-billing.service.ts#downgradeToFree': {
+    writes: 1,
+    via: 'services/billing/billing-notify.ts',
+    why: 'pushes the effect `downgraded`, which clears after the commit',
   },
+  'services/billing/subscription-billing.service.ts#applyPlan': {
+    writes: 1,
+    via: 'services/billing/billing-notify.ts',
+    why: 'every caller is checked in its own test below',
+  },
+  'services/store.service.ts#updateStoreThrough': {
+    writes: 1,
+    via: 'services/store.service.ts',
+    why: 'repeats the `tx.store.update` of its caller on the store object: each caller is checked',
+  },
+  // A claim that is not verified yet writes `domainStatus` only; the lookup neither filters on it nor returns it.
+  ...Object.fromEntries(
+    ['claim', 'cancelPending', 'release', 'sync', 'activate'].map(fn => [
+      `services/domain-claim.service.ts#${fn}`,
+      { writes: 1, why: 'a claim without `domain`: pending, failed or dropped' },
+    ])
+  ),
+};
+
+type Fn = ts.FunctionLikeDeclaration;
+const isFn = (n: ts.Node): n is Fn =>
+  ts.isFunctionDeclaration(n) ||
+  ts.isFunctionExpression(n) ||
+  ts.isArrowFunction(n) ||
+  ts.isMethodDeclaration(n);
+
+function nameOf(fn: ts.Node): string | null {
+  const own = (fn as Fn).name;
+  if (own) return own.getText();
+  const p = fn.parent;
+  return p && (ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p)) ? p.name.getText() : null;
+}
+
+interface Write {
+  line: number;
+  fn: string;
+  cleared: boolean;
+}
+
+/** Every write of a column the lookup depends on, and whether a clear follows it. */
+function storeWrites(source: string): Write[] {
+  const file = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true);
+  const all: ts.Node[] = [];
+  const visit = (n: ts.Node) => {
+    all.push(n);
+    ts.forEachChild(n, visit);
+  };
+  visit(file);
+
+  // A named function of this file that clears by itself is a clear too (`afterStatusChange`, `purgeRepaired`, ...).
+  const helpers = new Set(Object.keys(CLEARS_ELSEWHERE));
+  for (const n of all)
+    if (isFn(n) && n.body && nameOf(n) && CLEARS.test(n.body.getText())) helpers.add(nameOf(n)!);
+  const clears = (n: ts.Node): boolean => {
+    if (ts.isCallExpression(n)) {
+      const called = n.expression.getText().split('.').pop()!;
+      if (/^(bustStoreCaches|bustStoreCachesById)$/.test(called) || helpers.has(called))
+        return true;
+    }
+    return ts.forEachChild(n, c => clears(c) || undefined) ?? false;
+  };
+
+  const writesColumn = (call: ts.CallExpression): boolean => {
+    if (/\.(delete|deleteMany)$/.test(call.expression.getText())) return true;
+    let args: ts.Node | undefined = call.arguments.at(-1);
+    if (args && ts.isIdentifier(args)) {
+      const name = args.text;
+      args = all.find(
+        (n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && n.name.getText() === name
+      )?.initializer;
+    }
+    while (args && (ts.isAsExpression(args) || ts.isSatisfiesExpression(args)))
+      args = args.expression;
+    if (!args || !ts.isObjectLiteralExpression(args)) return true;
+    const data = args.properties.filter(
+      p => p.name && /^(data|create|update)$/.test(p.name.getText())
+    );
+    return (
+      data.length === 0 ||
+      data.some(
+        p =>
+          !ts.isPropertyAssignment(p) ||
+          !ts.isObjectLiteralExpression(p.initializer) ||
+          COLUMN.test(p.initializer.getText())
+      )
+    );
+  };
+
+  /** Walk from the write to the end of its outermost function: does a later statement clear? */
+  const followed = (write: ts.Node): boolean => {
+    let left = false; // an unconditional return: the rest of THIS function does not run
+    for (let n = write; n.parent; n = n.parent) {
+      const p = n.parent;
+      if (isFn(p)) left = false;
+      else if (!left && (ts.isBlock(p) || ts.isCaseClause(p))) {
+        const list = p.statements as ts.NodeArray<ts.Node>;
+        for (const s of list.slice(list.indexOf(n) + 1)) {
+          if (clears(s)) return true;
+          if (ts.isReturnStatement(s) || ts.isThrowStatement(s)) {
+            left = true;
+            break;
+          }
+        }
+        if (ts.isReturnStatement(n)) left = true;
+      }
+    }
+    return false;
+  };
+
+  return all.flatMap(n => {
+    const call =
+      ts.isCallExpression(n) &&
+      (WRITE_FN.test(n.expression.getText()) || WRITE_METHOD.test(n.expression.getText())) &&
+      writesColumn(n);
+    const sql =
+      (ts.isStringLiteralLike(n) || ts.isTemplateExpression(n)) && SQL_WRITE.test(n.getText());
+    if (!call && !sql) return [];
+    let fn = '-';
+    for (let p = n.parent; p; p = p.parent) if (isFn(p)) fn = nameOf(p) ?? fn;
+    const line = file.getLineAndCharacterOfPosition(n.getStart()).line + 1;
+    return [{ line, fn, cleared: followed(n) }];
+  });
+}
+
+/** Files that are the write itself or its copy, never the first writer. */
+const PLUMBING: Record<string, { via?: string; why: string }> = {
+  'lib/repo-factory.ts': { why: 'storeUpdate and friends themselves: their callers are checked' },
   'lib/store-directory-sync.ts': {
     via: 'services/store.service.ts',
-    why: 'the D1 copy of a write that store.service.ts clears; never the first writer',
+    why: 'the D1 copy of a write that store.service.ts clears',
   },
   'lib/store-tombstone.ts': {
     via: 'lib/store-directory-reconcile.ts',
@@ -37,17 +178,22 @@ const DELEGATED: Record<string, { via: string; why: string }> = {
   },
 };
 
-function writesColumn(src: string): boolean {
-  const lines = src.split('\n');
-  return lines.some(
-    (l, i) =>
-      !/^\s*(\*|\/\/)/.test(l) && WRITE.test(l) && COLUMN.test(lines.slice(i, i + 14).join('\n'))
-  );
-}
-
 describe('a changed store is never served from a remembered lookup', () => {
-  it('every writer of status, plan, address or deletion clears the caches', () => {
-    const writers = files.filter(f => writesColumn(read(f)));
+  it('every write of status, plan, address or deletion is followed by a clear', () => {
+    const missing: string[] = [];
+    const seen = new Set<string>();
+    const exempted: Record<string, number> = {};
+    for (const f of files) {
+      const src = read(f);
+      if (PLUMBING[f] || !MAY_WRITE.test(src)) continue;
+      for (const w of storeWrites(src)) {
+        seen.add(f);
+        if (w.cleared) continue;
+        const key = `${f}#${w.fn}`;
+        if (EXEMPT[key]) exempted[key] = (exempted[key] ?? 0) + 1;
+        else missing.push(`${f}:${w.line} (${w.fn})`);
+      }
+    }
     for (const known of [
       'services/store.service.ts',
       'services/plan.service.ts',
@@ -55,12 +201,40 @@ describe('a changed store is never served from a remembered lookup', () => {
       'services/billing/subscription-billing.service.ts',
       'lib/store-directory-reconcile.ts',
     ])
-      expect(writers, 'the scan is not empty').toContain(known);
-    expect(
-      writers.filter(
-        f => !CLEARS.test(read(f)) && !(DELEGATED[f] && CLEARS.test(read(DELEGATED[f].via)))
-      )
-    ).toEqual([]);
+      expect([...seen], 'the scan is not empty').toContain(known);
+    expect(missing).toEqual([]);
+    // exact: one more write in an exempt function is a new write to look at
+    expect(exempted).toEqual(
+      Object.fromEntries(Object.entries(EXEMPT).map(([k, v]) => [k, v.writes]))
+    );
+  });
+
+  it('what a write leaves the clearing to does clear', () => {
+    for (const { via } of [...Object.values(EXEMPT), ...Object.values(PLUMBING)])
+      if (via) expect(read(via), via).toMatch(CLEARS);
+    expect(read('routes/public.routes.ts'), 'the lookup uses it: claims must clear').not.toMatch(
+      /domainStatus/
+    );
+    for (const [fn, f] of Object.entries(CLEARS_ELSEWHERE)) {
+      const src = read(f);
+      const body = src.slice(src.indexOf(`static async ${fn}(`));
+      expect(body.slice(0, body.indexOf('\n  }\n')), fn).toMatch(CLEARS);
+    }
+  });
+
+  it('a clear elsewhere in the file, or on another path of the function, does not count', () => {
+    const scan = (body: string) =>
+      storeWrites(`async function other(id) { await bustStoreCachesById(id); }
+        async function sync(id, args) { ${body} }`).map(w => w.cleared);
+    const write = `await withStore(id, async tx => { await storeUpdate(tx, { where: { id }, data: { plan: 'free' } }); return 1; });`;
+    expect(scan(`${write} await featureService.invalidateCache(id);`)).toEqual([false]);
+    expect(scan(`if (id) { ${write} return; } await bustStoreCachesById(id);`)).toEqual([false]);
+    expect(scan(`await bustStoreCachesById(id); ${write}`)).toEqual([false]);
+    expect(scan(`await storeUpdate(tx, args);`)).toEqual([false]);
+    expect(scan(`const a = { data: { status } }; await storeUpdate(tx, a);`)).toEqual([false]);
+    expect(scan(`${write} await bustStoreCachesById(id);`)).toEqual([true]);
+    expect(scan(`${write} await other(id);`)).toEqual([true]);
+    expect(scan(`await storeUpdate(tx, { data: { taxEnabled: false } });`)).toEqual([]);
   });
 
   it('every plan write of the billing service is followed by an effect that clears the caches', () => {
