@@ -26,6 +26,7 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [signInAgain, setSignInAgain] = useState(false);
   // When the account has 2FA, login() returns a challenge token and we switch
   // to a code-entry step instead of failing.
   const [mfaChallengeToken, setMfaChallengeToken] = useState<string | null>(null);
@@ -41,6 +42,10 @@ export default function LoginPage() {
   useEffect(() => {
     if (!isLoading && isAuthenticated) router.replace('/orders');
   }, [isLoading, isAuthenticated, router]);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('ended')) setSignInAgain(true);
+  }, []);
 
   // On mount: prefill email + check box if a remembered email exists.
   useEffect(() => {
@@ -189,6 +194,14 @@ export default function LoginPage() {
             </ReadyForm>
           ) : (
             <ReadyForm onSubmit={handleSubmit} className="space-y-4">
+              {signInAgain && !error && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-border bg-muted px-3 py-2 text-sm text-foreground"
+                >
+                  {t.login.signInAgain}
+                </p>
+              )}
               <div>
                 <label htmlFor="email" className="mb-1 block text-sm font-medium text-foreground">
                   {t.login.email}

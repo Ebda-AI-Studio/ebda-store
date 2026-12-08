@@ -5,13 +5,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../components/AdminLayout';
-import { apiGet } from '../../../lib/api';
-import {
-  AccountsError,
-  accountsFetch,
-  accountsToken,
-  establishApiSession,
-} from '../../../lib/accounts';
+import { apiGet, renewStoreSession } from '../../../lib/api';
+import { AccountsError, accountsFetch, accountsToken } from '../../../lib/accounts';
+import { tokenForThisPage } from '@ebda/ui/session-watch';
 import { useAuth } from '../../../lib/auth';
 import { useT } from '@/i18n/useT';
 import { LegalAcceptancesPanel } from '../../../components/legal/LegalAcceptancesPanel';
@@ -51,10 +47,9 @@ async function acct<T>(
   syncStore = false
 ): Promise<{ data?: T; error?: { message: string; code: string } }> {
   try {
-    const grant = await accountsToken();
+    const grant = await tokenForThisPage(accountsToken);
     const data = await accountsFetch<T>(path, { json, bearer: grant.access_token });
-    if (syncStore)
-      await establishApiSession((await accountsToken()).access_token).catch(() => undefined);
+    if (syncStore) await renewStoreSession();
     return { data };
   } catch (e) {
     if (e instanceof AccountsError) return { error: { message: e.message, code: e.code } };

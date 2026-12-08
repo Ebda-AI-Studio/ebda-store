@@ -62,7 +62,11 @@ export default defineConfig({
       port: ADMIN_PORT,
       timeout: 240_000,
       reuseExistingServer: !process.env.CI,
-      env: { NEXT_PUBLIC_API_URL: `http://localhost:${API_PORT}` },
+      env: {
+        NEXT_PUBLIC_API_URL: `http://localhost:${API_PORT}`,
+        // The identity service is the stand-in too (mock-people.mjs): no spec asks the real one.
+        NEXT_PUBLIC_ACCOUNTS_URL: `http://localhost:${API_PORT}/accounts`,
+      },
     },
   ],
 });

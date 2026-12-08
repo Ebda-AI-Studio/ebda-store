@@ -54,6 +54,7 @@ export default function LoginPage() {
 
   // A revoked session sends people here with ?ended=1 (and the flag): say why, calmly, once.
   const [sessionEnded, setSessionEnded] = useState(false);
+  const [signInAgain, setSignInAgain] = useState(false);
   const [stepUp, setStepUp] = useState(false);
   useEffect(() => {
     const flagged = consumeSessionEnded();
@@ -61,6 +62,7 @@ export default function LoginPage() {
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('ended') === '1';
     if (flagged || queried) setSessionEnded(true);
+    if (new URLSearchParams(window.location.search).get('ended') === 'again') setSignInAgain(true);
     if (new URLSearchParams(window.location.search).get('stepup') === '1') setStepUp(true);
   }, []);
 
@@ -116,7 +118,7 @@ export default function LoginPage() {
     } catch (err) {
       if (!isPasskeyCancel(err)) {
         setError(
-          err instanceof Error && err.message === t('accessDenied')
+          err instanceof SignInError || (err instanceof Error && err.message === t('accessDenied'))
             ? err.message
             : t('passkeyFailed')
         );
@@ -424,12 +426,12 @@ export default function LoginPage() {
       }
     >
       <ReadyForm className="space-y-4" onSubmit={handleSubmit}>
-        {sessionEnded && !error && (
+        {(sessionEnded || signInAgain) && !error && (
           <div
             role="status"
             className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
           >
-            {t('sessionEnded')}
+            {t(sessionEnded ? 'sessionEnded' : 'signInAgain')}
           </div>
         )}
         {stepUp && !sessionEnded && !error && (
