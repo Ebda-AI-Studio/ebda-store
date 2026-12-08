@@ -54,9 +54,10 @@ describe('ci.yml wiring', () => {
   it('the first-shop journey runs on every merge group, and no scope excuses a missing success', () => {
     expect(gate.match(/needs:\s*\[([\s\S]*?)\]/)![1]).toMatch(/\bfirst-shop,/);
     const journey = job('first-shop')!;
-    expect(journey).toContain("\n    if: github.event_name != 'pull_request'\n");
+    // always(): a red or skipped upstream job would skip it otherwise; when it runs is proved in ci-lean-structure.test.ts
+    expect(journey).toMatch(/\n {4}if: always\(\) && !cancelled\(\) && /);
     expect(journey).toContain('uses: ./.github/workflows/first-shop-journey.yml');
-    expect(journey).not.toMatch(/\n {4}(needs|continue-on-error):/); // a skipped upstream job would skip it
+    expect(journey).not.toMatch(/\n {4}continue-on-error:/);
     const lightest = {
       heavy: 'false',
       docsOnly: 'true',
