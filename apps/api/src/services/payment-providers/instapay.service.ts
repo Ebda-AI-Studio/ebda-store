@@ -55,6 +55,7 @@ import { AppError } from '../../middleware/error-handler';
 import { storeDb, storeMoney } from '../../lib/repo-factory';
 import { runInStoreCtx } from '../../lib/jobs/store-db';
 import logger from '../../lib/logger';
+import { sendOwnerNewOrderMail } from '../../lib/owner-new-order-mail';
 import { inngest } from '../../lib/inngest/client';
 import { deferAfterTenantCommit } from '../../lib/after-tenant-commit';
 import { invalidateCustomersCache } from '../../lib/public-cache';
@@ -1283,9 +1284,24 @@ export class InstapayService {
       select: { orderNumber: true, total: true, currency: true },
     });
     const store = await withStore(storeId, tx =>
-      tx.store.findUnique({ where: { id: storeId }, select: { name: true } })
+      tx.store.findUnique({ where: { id: storeId }, select: { name: true, settings: true } })
     );
     if (!order) return;
+    // "Email me every new order": an InstaPay order is mailed when it is PLACED (its order/created fan-out only runs once
+    // the transfer is confirmed), saying it is not paid yet. A failing mail never stops the push or the order.
+    if (kind === 'awaiting') {
+      const lang = (store?.settings as { defaultLanguage?: string } | null)?.defaultLanguage;
+      await sendOwnerNewOrderMail({
+        storeId,
+        storeName: store?.name ?? storeId,
+        settings: store?.settings,
+        order: { id: orderId, ...order },
+        lang: lang === 'en' ? 'en' : 'ar',
+        awaitingPayment: true,
+      }).catch((err: unknown) =>
+        logger.warn({ err, storeId, orderId }, '[instapay] owner new-order mail failed')
+      );
+    }
     await OneSignalService.notifyAdminsOfInstapay({
       orderId,
       orderNumber: order.orderNumber,
