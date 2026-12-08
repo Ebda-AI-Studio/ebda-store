@@ -15,7 +15,7 @@ export const KNOWN_RED = {
   'english-account-mail': {
     step: 'the links in the account mails of an Arabic shopper lead to the Arabic page',
     fault: 'the sign-up form does not send the language, so the mails and their links are English',
-    fixedBy: 'no branch yet',
+    fixedBy: 'branch fix/shopper-mail-language',
     failure: /the mailed link keeps the Arabic page/,
   },
 } as const satisfies Record<string, Fault>;
