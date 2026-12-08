@@ -6,6 +6,7 @@ import { storeFilter } from '../../jobs/store-scope';
 import { sendAlert } from '../../../services/alerts.service';
 import { alertCodParked, alertCodRepost } from '../../accounting/cod-repost-alerts';
 import {
+  alertHeldRefunds,
   alertRefundOvercharge,
   alertRefundSweepIncomplete,
   OVERCHARGE_ALERT_SHOWN,
@@ -128,6 +129,7 @@ export const accountingDailyClose: JobDef = inngest.createFunction(
             found: out.found,
             changed: out.changed.length,
             shown: out.changed.slice(0, OVERCHARGE_ALERT_SHOWN),
+            held: out.held ?? [],
             incomplete: out.errors.length > 0,
             capped: out.capped,
           };
@@ -152,6 +154,17 @@ export const accountingDailyClose: JobDef = inngest.createFunction(
           );
         } catch (err) {
           logger.error({ err, storeId: store.id }, 'refund-overcharge alert failed');
+        }
+      if (r.held.length > 0)
+        try {
+          await step.run(`refund-held-alert-${store.id}`, () =>
+            alertHeldRefunds(
+              { id: store.id, name: store.name, slug: store.slug ?? undefined },
+              r.held
+            )
+          );
+        } catch (err) {
+          logger.error({ err, storeId: store.id }, 'refund-held alert failed');
         }
       overOpen += r.found;
       overNew += r.changed;

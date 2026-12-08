@@ -28,6 +28,7 @@ interface PartialRefundButtonProps {
 /** Errors the merchant can act on, each with its own bilingual copy under `orders.detail.partialRefund.errors` (the API text is English-only). */
 const KNOWN_ERRORS = new Set([
   'REFUND_EXCEEDS_ORDER',
+  'REFUND_HELD_UNTIL_CONFIRMED',
   'NOTHING_REFUNDABLE',
   'INVALID_QUANTITY',
   'FULL_RETURN_RESTOCK_ALL',
@@ -192,6 +193,11 @@ export function PartialRefundButton({
                 </dd>
               </div>
             </dl>
+            {(quote.held ?? 0) > 0 && (
+              <p role="status" className="text-sm text-foreground" data-testid="refund-held">
+                {t('held', { amount: minorToDecimalString(quote.held ?? 0), currency })}
+              </p>
+            )}
 
             {guestOrNotDelivered ? (
               <p role="alert" className="text-sm text-destructive-ink">

@@ -1,5 +1,5 @@
 import type { SyncSql } from './sync-sql';
-import { refundableBalance } from './refundable';
+import { heldBack, heldRefunds, refundableBalance } from './refundable';
 
 /**
  * Nightly refund-over-charge reconcile (Ruling MONEY-FACT-STORE-1 follow-up, canon M13: record, clamp, alert, never abort).
@@ -25,6 +25,8 @@ import { refundableBalance } from './refundable';
  */
 const FLAG = 'refund_over_reported:';
 const CURSOR = 'refund_over_cursor:';
+const HELD_FLAG = 'refund_held_reported:';
+const HELD_ALERT_AFTER_MS = 24 * 3600_000;
 const REFUND_SWEEP_CAP = 2000;
 const PAGE = 500;
 
@@ -41,6 +43,8 @@ interface RefundSweepResult {
   found: number;
   unchanged: number;
   changed: RefundOverFinding[];
+  /** refunds held back without proof for a day or longer (`heldRefunds`), each returned once */
+  held: Array<{ orderNumber: string; claimedMinor: number; confirmedMinor: number }>;
   errors: string[];
   /** true = this night stopped at the cap and tomorrow resumes after the saved cursor; false = the pass reached the end and wrapped. */
   capped: boolean;
@@ -110,6 +114,7 @@ export function refundOverchargeSweepOp(
     found: 0,
     unchanged: 0,
     changed: [],
+    held: [],
     errors: [],
     capped: false,
   };
@@ -149,6 +154,24 @@ export function refundOverchargeSweepOp(
       after = orderId;
       out.scanned++;
       try {
+        for (const h of heldBack(db, storeId, orderId) > 0
+          ? heldRefunds(db, storeId, orderId)
+          : []) {
+          if (
+            now - h.matchedAt < HELD_ALERT_AFTER_MS ||
+            flagGet(db, HELD_FLAG + h.claimId) !== null
+          )
+            continue;
+          db.run('INSERT INTO do_flags (name, value) VALUES (?, ?)', [
+            HELD_FLAG + h.claimId,
+            h.claimed,
+          ]);
+          out.held.push({
+            orderNumber: String(o.order_number ?? ''),
+            claimedMinor: h.claimed,
+            confirmedMinor: h.confirmed,
+          });
+        }
         const ov = orderOvershoot(db, storeId, orderId);
         const over = ov.over;
         if (over <= 0) continue;

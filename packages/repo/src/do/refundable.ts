@@ -117,6 +117,93 @@ export function refundableBalance(
   };
 }
 
+/** A refund of ours that a provider confirmation was matched with by amount only: nothing says the two are the same refund. */
+interface HeldRefund {
+  paymentId: string;
+  claimId: string;
+  refundId: string;
+  /** what we asked the provider to refund */
+  claimed: number;
+  /** what the provider confirmed, and what is counted */
+  confirmed: number;
+  matchedAt: number;
+}
+
+/** `reason` of the `refund_reconciled` event a person writes who saw at the provider that the two are the same refund. */
+export const MATCH_CONFIRMED = 'match_confirmed';
+
+/**
+ * The order's refunds still without proof. Proof is the provider's own answer to that claim with that refund id, or a person
+ * (`matchRefundToClaim`). A second confirmation is NOT proof: it may be another refund made in the provider's dashboard. Nor is the
+ * provider's refunded total: no gateway documents whether it includes refunds that are still pending.
+ */
+export function heldRefunds(db: SyncSql, storeId: string, orderId: string): HeldRefund[] {
+  return db
+    .all(
+      `SELECT a.payment_id AS pid, json_extract(a.details, '$.claimId') AS cid, json_extract(a.details, '$.refundId') AS rid,
+              json_extract(a.details, '$.amount') AS confirmed, a.created_at AS at, json_extract(c.details, '$.amount') AS claimed
+         FROM payment_events a JOIN payment_events c ON c.payment_id = a.payment_id AND c.event_type = 'refund_initiated'
+              AND json_extract(c.details, '$.claimId') = json_extract(a.details, '$.claimId')
+        WHERE a.store_id = ?1 AND a.order_id = ?2 AND a.event_type = 'refund_webhook_absorbed'
+          AND json_extract(a.details, '$.inferred') = 1 AND json_extract(a.details, '$.via') IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM payment_events x WHERE x.payment_id = a.payment_id
+               AND json_extract(x.details, '$.claimId') = json_extract(a.details, '$.claimId')
+               AND ((x.event_type = 'refund_completed' AND json_extract(x.details, '$.via') IS NULL
+                     AND json_extract(x.details, '$.refundId') = json_extract(a.details, '$.refundId'))
+                 OR (x.event_type = 'refund_reconciled' AND json_extract(x.details, '$.reason') = ?3)))`,
+      [storeId, orderId, MATCH_CONFIRMED]
+    )
+    .map(r => ({
+      paymentId: String(r.pid),
+      claimId: String(r.cid),
+      refundId: String(r.rid),
+      claimed: n(r.claimed),
+      confirmed: n(r.confirmed),
+      matchedAt: n(r.at),
+    }));
+}
+
+/**
+ * Money that may have left ON TOP of what is counted, so nothing may give it back again (card, InstaPay, cash, store credit, wallet):
+ * if the confirmation belonged to another refund, ours is still on its way. Never part of `refunded`: it is not shown, booked or
+ * reported as a refund. At most what is left on the payment, because the provider cannot send more than it charged.
+ */
+export function heldBack(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  paymentId?: string
+): number {
+  const byPayment = new Map<string, number>();
+  for (const h of heldRefunds(db, storeId, orderId))
+    if (!paymentId || h.paymentId === paymentId)
+      byPayment.set(h.paymentId, (byPayment.get(h.paymentId) ?? 0) + h.claimed);
+  let held = 0;
+  for (const [id, sum] of byPayment)
+    held += Math.min(
+      sum,
+      Math.max(
+        0,
+        n(db.all('SELECT amount - refunded_amount AS s FROM payments WHERE id = ?1', [id])[0]?.s)
+      )
+    );
+  return held;
+}
+
+/** What may still be given back on the order, whatever the channel. The only figure a path that pays out may use as its limit. */
+export const availableToRefund = (db: SyncSql, storeId: string, orderId: string): number =>
+  refundableBalance(db, storeId, orderId).refundable - heldBack(db, storeId, orderId);
+
+/** Refused only because of `held`: the merchant is told why less is available than the order shows as not refunded. */
+export const refundHeld = (held: number, available: number): MoneyError =>
+  new MoneyError(
+    'REFUND_HELD_UNTIL_CONFIRMED',
+    'An earlier refund of this order got no answer from the payment provider. A refund was confirmed later, but it is not certain that it is the same one, so this amount is held back. Check the refunds of this payment in the provider dashboard.',
+    409,
+    { held, available: Math.max(0, available) }
+  );
+
 /** Refuse `amount` more out of this order when it would take the order past what was paid (409, nothing written). */
 export function assertRefundable(
   db: SyncSql,
@@ -126,6 +213,8 @@ export function assertRefundable(
 ): RefundableBalance {
   const b = refundableBalance(db, storeId, orderId);
   if (amount > b.refundable) throw exceeds(b, amount);
+  const held = amount > 0 ? heldBack(db, storeId, orderId) : 0;
+  if (held > 0 && amount > b.refundable - held) throw refundHeld(held, b.refundable - held);
   return b;
 }
 
@@ -142,8 +231,10 @@ export function assertWithinPaid(
   before?: RefundableBalance
 ): void {
   const b = refundableBalance(db, storeId, orderId);
-  if (b.refundable < 0 && (!before || b.refunded > before.refunded))
-    throw exceeds(b, b.refunded - (before?.refunded ?? 0));
+  if (before && b.refunded <= before.refunded) return;
+  if (b.refundable < 0) throw exceeds(b, b.refunded - (before?.refunded ?? 0));
+  const held = heldBack(db, storeId, orderId);
+  if (held > 0 && b.refundable < held) throw refundHeld(held, b.refundable - held);
 }
 
 function exceeds(b: RefundableBalance, amount: number): MoneyError {

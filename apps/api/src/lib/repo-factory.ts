@@ -1288,6 +1288,8 @@ export interface MoneyClient {
       chargedMinor: number;
       refundedMinor: number;
     }>;
+    /** refunds held back without proof for a day, each once (absent from an object that still runs the previous version) */
+    held?: Array<{ orderNumber: string; claimedMinor: number; confirmedMinor: number }>;
     errors: string[];
     capped: boolean;
   }>;

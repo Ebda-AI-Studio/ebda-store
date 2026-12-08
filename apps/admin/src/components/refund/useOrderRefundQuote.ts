@@ -17,6 +17,8 @@ export interface RefundQuote {
   refunded: number;
   /** the ONE refundable balance across every channel; the server refuses more than this */
   refundable: number;
+  /** not in `refundable`: an earlier refund the provider did not answer may still take it. Absent: an older API. */
+  held?: number;
   paymentProvider: string | null;
   returnable: { ok: true } | { ok: false; reason: 'NOT_DELIVERED' | 'GUEST_ORDER' };
   lines: Array<{

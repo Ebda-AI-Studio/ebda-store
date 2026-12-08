@@ -33,7 +33,16 @@ import {
 } from '../../../shared/src/refunds/refund-settlement';
 import { cancelOrder, refundOrder } from './refund';
 import { issueCodReceiptTolerant, deferredReceiptMethod } from './fiscal';
-import { assertRefundable, queueMoneyAlert, refundableBalance } from './refundable';
+import {
+  assertRefundable,
+  availableToRefund,
+  heldBack,
+  heldRefunds,
+  MATCH_CONFIRMED,
+  queueMoneyAlert,
+  refundableBalance,
+  refundHeld,
+} from './refundable';
 import { approveSubmittedReceipts, ensureReceiptSchema } from './instapay-receipts';
 import { MoneyError, type SyncSql } from './sync-sql';
 
@@ -535,7 +544,13 @@ export function beginRefund(
         400,
         { remaining: Math.max(0, cap) }
       );
-    const amount = a.amount ?? cap;
+    // an earlier refund without proof may still be on its way: it limits what we send, on this payment and on the order. `isFull` keeps
+    // comparing with the true remainder, so sending all that is available does not mark the payment or the order refunded
+    const available = Math.min(
+      remaining - heldBack(db, a.storeId, p.order_id, p.id),
+      orderLeft - heldBack(db, a.storeId, p.order_id)
+    );
+    const amount = a.amount ?? available;
     const isFull = amount >= remaining;
     const flipsOrder = isFull && !a.itemLevel;
     const o = loadOrder(db, a.storeId, p.order_id);
@@ -566,6 +581,7 @@ export function beginRefund(
           { [field]: value }
         );
     }
+    if (amount > available || available <= 0) throw refundHeld(cap - available, available);
     const claimedStatus = isFull ? 'refunded' : 'partially_refunded';
     const cas = db.run(
       "UPDATE payments SET status = ?1, refunded_amount = ?2, updated_at = ?3 WHERE id = ?4 AND status IN ('completed', 'partially_refunded') AND refunded_amount = ?5",
@@ -1747,7 +1763,13 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       orderId: p.order_id,
       eventType: REFUND_ABSORBED_EVENT,
       provider: input.provider,
-      details: { claimId: s.absorbedClaimId, refundId: r.refundId, amount: r.amount ?? null },
+      details: {
+        claimId: s.absorbedClaimId,
+        refundId: r.refundId,
+        amount: r.amount ?? null,
+        // matched by its amount, not by an id: our refund may still come on top (heldRefunds) until there is proof
+        ...(answered || running ? { inferred: true } : {}),
+      },
       now,
     });
     if (answered)
@@ -1999,6 +2021,23 @@ export function matchRefundToClaim(
         "SELECT 1 AS x FROM payment_events WHERE payment_id = ? AND event_type = ? AND json_extract(details, '$.claimId') = ?",
         [p.id, type, a.claimId]
       ).length > 0;
+    // a match made by amount only: the operator saw in the provider dashboard that it IS this refund, nothing is held back any more
+    const unproven = heldRefunds(db, a.storeId, p.order_id).find(h => h.claimId === a.claimId);
+    if (unproven) {
+      if (unproven.refundId !== a.providerRefundId)
+        throw err('CLAIM_CLOSED', `claim is matched with refund ${unproven.refundId}`, 409);
+      addPaymentEvent(db, {
+        storeId: a.storeId,
+        paymentId: p.id,
+        orderId: p.order_id,
+        eventType: REFUND_RECONCILED_EVENT,
+        provider: p.provider,
+        userId: a.actorUserId,
+        details: { claimId: a.claimId, reason: MATCH_CONFIRMED, refundId: unproven.refundId },
+        now,
+      });
+      return 'matched';
+    }
     if (has(REFUND_ABSORBED_EVENT)) return 'already_matched';
     if (!has(REFUND_EXECUTED_EVENT))
       throw err('CLAIM_NOT_EXECUTED', 'claim has no executed refund to match', 409);
@@ -2211,11 +2250,18 @@ export function recordManualRefund(
         ORDER BY p.created_at, p.id`,
       [a.storeId, a.orderId]
     );
-    let left = Math.max(0, refundableBalance(db, a.storeId, a.orderId).refundable);
+    let left = Math.max(0, availableToRefund(db, a.storeId, a.orderId));
+    // read before the loop: recording on a payment lowers what its hold can still cover
+    const held = new Map(
+      rows.map(r => [r.id, heldBack(db, a.storeId, a.orderId, r.id as string)] as const)
+    );
     let recorded = 0;
     for (const r of rows) {
       const p = loadPayment(db, a.storeId, r.id as string);
-      const amount = Math.min(Math.max(0, p.amount - p.refunded_amount), left);
+      const amount = Math.min(
+        Math.max(0, p.amount - p.refunded_amount - (held.get(p.id) ?? 0)),
+        left
+      );
       left -= amount;
       recorded += amount;
       const meta = parse(p.metadata);

@@ -39,6 +39,29 @@ export async function alertRefundOvercharge(
   if (outcome === 'failed') throw new Error('refund-overcharge page was not delivered');
 }
 
+/** Refunds without an answer that a confirmation was matched with by amount only, still without proof after a day: once per refund. */
+export async function alertHeldRefunds(
+  store: { id: string; name: string; slug?: string },
+  held: Array<{ orderNumber: string; claimedMinor: number; confirmedMinor: number }>
+): Promise<void> {
+  const lines = held
+    .slice(0, OVERCHARGE_ALERT_SHOWN)
+    .map(
+      h =>
+        `#${h.orderNumber}: we asked for ${formatMoney(h.claimedMinor, 'en')}, the provider confirmed ${formatMoney(h.confirmedMinor, 'en')}`
+    );
+  const more = held.length > lines.length ? `; and ${held.length - lines.length} more` : '';
+  const outcome = await sendAlert({
+    scope: 'store',
+    store,
+    level: 'p1',
+    source: 'cron.refund-held',
+    title: `Refunds held back without proof — ${store.name}`,
+    body: `${held.length} refund(s) got no answer and were matched with a later confirmation by amount only, so the amount cannot be refunded again: ${lines.join('; ')}${more}. Check in the provider dashboard whether it is one refund or two, then confirm the match.`,
+  });
+  if (outcome === 'failed') throw new Error('refund-held page was not delivered');
+}
+
 const SHOWN_STORES = 20;
 
 /**

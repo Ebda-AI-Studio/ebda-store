@@ -83,7 +83,10 @@ vi.mock('@ebda/database', async orig => {
   return {
     ...real,
     withStore: vi.fn(async (_id: string, fn: (tx: unknown) => unknown) =>
-      fn({ store: { findUnique: async () => store, findFirst: async () => store } })
+      fn({
+        store: { findUnique: async () => store, findFirst: async () => store },
+        user: { findFirst: async () => null },
+      })
     ),
   };
 });
@@ -239,6 +242,14 @@ async function shop(payments: number[], provider = 'paymob') {
         'UPDATE payment_events SET created_at = created_at - ?1, occurred_at = occurred_at - ?1',
         ms
       ),
+    /** a known customer, so that store credit has a wallet to go to */
+    withCustomer: async () => {
+      await q(
+        `INSERT INTO customers (id, store_id, first_name, last_name) VALUES ('cust', ?, 'A', 'B')`,
+        store
+      );
+      await q(`UPDATE orders SET customer_id = 'cust' WHERE id = ?`, orderId);
+    },
     counted: () => sum('SELECT SUM(refunded_amount) AS n FROM payments'),
     order: async () =>
       (await q('SELECT status, payment_status FROM orders WHERE id = ?', orderId))[0],
@@ -401,13 +412,22 @@ describe('refunds the provider names next to ours', () => {
 /** orders in the random run; raise it by hand for a longer one */
 const ORDERS = 60;
 describe('random refunds against the provider list', () => {
-  it(`${ORDERS} orders: what is counted is what was sent, and nothing goes out above the charge`, async () => {
-    let seed = 20261208;
-    const rnd = (n: number) => {
-      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
-      return Math.floor((seed / 0x80000000) * n);
+  const draws = (seed: number) => (n: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    return Math.floor((seed / 0x80000000) * n);
+  };
+  const run = async (gap: boolean) => {
+    const rnd = draws(20261208);
+    const extra = draws(7); // draws of its own for cash and credit
+    const seen = {
+      refunds: 0,
+      lost: 0,
+      dropped: 0,
+      dashboard: 0,
+      confirmations: 0,
+      cash: 0,
+      credit: 0,
     };
-    const seen = { refunds: 0, lost: 0, dropped: 0, dashboard: 0, confirmations: 0 };
     const wrong: string[] = [];
     for (let k = 0; k < ORDERS; k++) {
       gw.sent.length = gw.events.length = 0;
@@ -415,6 +435,29 @@ describe('random refunds against the provider list', () => {
       // a third of the orders each: our refunds only; also some that never left; also refunds made in the dashboard
       const kind = k % 3;
       const s = await shop(paid);
+      const total = paid.reduce((a, b) => a + b, 0);
+      let given = 0;
+      if (gap) await s.withCustomer();
+      /** the merchant hands back cash or store credit: a fixed amount, or all the admin says is left */
+      const giveOutside = async (n: number) => {
+        const way = extra(2) ? 'amount' : 'walletCredit';
+        const quote = await s.op('analyticsRefundQuote', { orderId: s.orderId });
+        const value = extra(3) === 0 ? quote.refundable : [500, 1700][extra(2)];
+        if (value <= 0 || (await s.order()).status === 'refunded') return;
+        const ok = await s
+          .op('refundBook', { orderId: s.orderId, refundKey: `out-${n}`, [way]: value })
+          .then(
+            () => true,
+            () => false
+          );
+        if (ok !== value <= quote.refundable)
+          wrong.push(`${k} step ${n}: ${way} ${value} of ${quote.refundable}: ${ok}`);
+        if (!ok) return;
+        seen[way === 'amount' ? 'cash' : 'credit']++;
+        given += value;
+        if (really() + given > total)
+          wrong.push(`${k} step ${n}: ${really() + given - total} above the charge by ${way}`);
+      };
       const left = (i: number) => paid[i] - really(s.tx(i));
       const owed: Sent[] = []; // sent, and not yet reported to us
       const done: Sent[] = [];
@@ -468,6 +511,8 @@ describe('random refunds against the provider list', () => {
           const x = gw.sent[had];
           if (x) {
             seen.refunds++;
+            if (really() + given > total)
+              wrong.push(`${k} step ${n}: ${really() + given - total} above the charge by card`);
             if (left(i) < 0)
               wrong.push(
                 `${k} step ${n}: ${-left(i)} sent above the charge, another amount matched: ${vi.mocked(sendAlert).mock.calls.some(c => JSON.stringify(c).includes(s.store) && JSON.stringify(c).includes('another_amount'))}`
@@ -479,6 +524,7 @@ describe('random refunds against the provider list', () => {
             }
           } else if (gw.answer === 'dropped') seen.dropped++;
         }
+        if (gap && extra(2)) await giveOutside(n);
         await check(`step ${n}`);
       }
       while (owed.length) {
@@ -489,7 +535,7 @@ describe('random refunds against the provider list', () => {
       await s.deliver();
       await check('end', true);
       // a dashboard refund has no document or entry yet, and one that never left has none to have
-      if (kind === 0) {
+      if (kind === 0 && !gap) {
         const f = await s.effects();
         if (f.documents !== really() || f.books !== really())
           wrong.push(`${k} end: sent ${really()}, documents ${f.documents}, books ${f.books}`);
@@ -507,7 +553,104 @@ describe('random refunds against the provider list', () => {
     );
     expect(wrong).toEqual([]);
     expect(Math.min(seen.lost, seen.dropped, seen.dashboard)).toBeGreaterThan(5);
-  }, 600_000);
+    if (gap) expect(Math.min(seen.cash, seen.credit)).toBeGreaterThan(5);
+  };
+  it(
+    `${ORDERS} orders: what is counted is what was sent, and nothing goes out above the charge`,
+    () => run(false),
+    900_000
+  );
+  it(
+    `${ORDERS} orders: the same with cash and store credit given in between`,
+    () => run(true),
+    900_000
+  );
+});
+
+describe('a refund matched by its amount only is held back until there is proof', () => {
+  /** 500 sent without an answer, and a dashboard refund of 500 that takes its place */
+  const gap = async (payments = [20200]) => {
+    const s = await shop(payments);
+    gw.answer = 'lost';
+    await s.refund(500).catch(() => undefined);
+    const dash = { tx: s.tx(0), id: 'dash-1', amount: 500 };
+    gw.sent.push(dash);
+    await s.confirm(dash);
+    gw.answer = 'ok';
+    return s;
+  };
+  const quote = (s: Awaited<ReturnType<typeof shop>>) =>
+    s.op('analyticsRefundQuote', { orderId: s.orderId });
+
+  it('a second dashboard refund of the same amount is no proof: all that is left leaves room for ours', async () => {
+    const s = await gap();
+    const second = { tx: s.tx(0), id: 'dash-2', amount: 500 };
+    gw.sent.push(second);
+    await s.confirm(second);
+    expect(await quote(s)).toMatchObject({ refunded: 1000, refundable: 18700, held: 500 });
+    await s.refund();
+    expect(really()).toBe(20200);
+    expect((await s.order()).status).toBe('delivered');
+    await s.confirm(gw.sent[0]);
+    expect(await s.counted()).toBe(20200);
+    expect((await s.order()).status).toBe('refunded');
+  });
+
+  it('every way of giving money back stops at the same limit, and says why', async () => {
+    const s = await gap();
+    await s.withCustomer();
+    const over = 19201;
+    await expect(s.refund(over)).rejects.toMatchObject({ code: 'REFUND_HELD_UNTIL_CONFIRMED' });
+    for (const way of ['amount', 'walletCredit'])
+      await expect(
+        s.op('refundBook', { orderId: s.orderId, refundKey: way, [way]: over })
+      ).rejects.toThrow('REFUND_HELD_UNTIL_CONFIRMED');
+    expect(await s.counted()).toBe(500);
+    await s.op('refundBook', { orderId: s.orderId, refundKey: 'all', walletCredit: over - 1 });
+    expect((await quote(s)).refundable).toBe(0);
+  });
+
+  it('a person who confirms the match frees the amount; another refund id does not, nor does another store', async () => {
+    const s = await gap();
+    const other = await gap();
+    const claim = async (x: typeof s) =>
+      (
+        await x.q(
+          `SELECT json_extract(details, '$.claimId') AS id FROM payment_events WHERE event_type = 'refund_initiated'`
+        )
+      )[0].id as string;
+    const match = async (x: typeof s, claimId: string, providerRefundId: string) =>
+      x.op('refundMatchClaim', {
+        claimId,
+        providerRefundId,
+        actorUserId: 'owner',
+        orderId: x.orderId,
+      });
+    await expect(match(s, await claim(s), 'dash-9')).rejects.toThrow('CLAIM_CLOSED');
+    await expect(match(other, await claim(s), 'dash-1')).rejects.toThrow('CLAIM_NOT_FOUND');
+    expect((await quote(s)).held).toBe(500);
+    await match(s, await claim(s), 'dash-1');
+    expect(await quote(s)).toMatchObject({ refunded: 500, refundable: 19700, held: 0 });
+    expect(await quote(other)).toMatchObject({ refunded: 500, refundable: 19200, held: 500 });
+  });
+
+  it('still without proof after a day: reported once, with both amounts', async () => {
+    const s = await gap();
+    const held = async () => (await s.op('refundOverchargeSweep', {})).held;
+    expect(await held()).toEqual([]);
+    await s.age(25 * HOURS);
+    expect(await held()).toEqual([
+      { orderNumber: expect.any(String), claimedMinor: 500, confirmedMinor: 500 },
+    ]);
+    expect(await held()).toEqual([]);
+  });
+
+  it('the answer of the call itself is proof: nothing is held after an early confirmation', async () => {
+    const s = await shop([20200]);
+    gw.before = s.confirm;
+    await s.refund(7000);
+    expect(await quote(s)).toMatchObject({ refunded: 7000, refundable: 13200, held: 0 });
+  });
 });
 
 describe('an order paid by two payments', () => {
@@ -523,6 +666,28 @@ describe('an order paid by two payments', () => {
     expect(await s.order()).toEqual({ status: 'delivered', payment_status: 'paid' });
     expect(await s.counted()).toBe(5340);
     expect(await s.effects()).toEqual(all(5340));
+  });
+
+  it('an InstaPay payment sent back in full does not refund the order while the card payment stands', async () => {
+    const s = await shop([5340, 10000]);
+    await s.q(`UPDATE payments SET provider = 'instapay' WHERE id = 'pay0'`);
+    const record = () =>
+      s.op('instapayRefundRecord', {
+        orderId: s.orderId,
+        amountMinor: 5340,
+        reference: 'REF1',
+        referenceKey: 'REF1',
+        actorUserId: 'owner',
+      });
+    expect(await record()).toMatchObject({ duplicate: false, full: false, status: 'refunded' });
+    expect(await record()).toMatchObject({ duplicate: true, full: false });
+    expect(await s.order()).toEqual({ status: 'delivered', payment_status: 'paid' });
+    expect(await s.counted()).toBe(5340);
+    gw.answer = 'ok';
+    await s.refund(undefined, 1);
+    expect(really()).toBe(10000);
+    expect(await s.order()).toEqual({ status: 'refunded', payment_status: 'refunded' });
+    expect(await s.counted()).toBe(15340);
   });
 
   for (const via of ['admin', 'provider dashboard', 'late confirmation'])

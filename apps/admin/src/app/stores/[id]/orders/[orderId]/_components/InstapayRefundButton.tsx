@@ -93,7 +93,14 @@ export function InstapayRefundButton({
     const result = res.data;
     if (!result) {
       // the one refundable balance (#659): earlier refunds already cover this, say so instead of a generic failure
-      toastError(res.error?.code === 'REFUND_EXCEEDS_ORDER' ? t('exceedsOrder') : t('failed'));
+      const code = res.error?.code;
+      toastError(
+        code === 'REFUND_EXCEEDS_ORDER'
+          ? t('exceedsOrder')
+          : code === 'REFUND_HELD_UNTIL_CONFIRMED'
+            ? t('held')
+            : t('failed')
+      );
       return;
     }
     toastSuccess(result.duplicate ? t('duplicate') : t('done'));
