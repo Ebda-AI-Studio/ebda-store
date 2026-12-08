@@ -13,7 +13,8 @@ import { getEbdaTracker } from '../../lib/ebda-tracker';
 import { useAuth } from '../../lib/auth';
 import { validateSignup, type SignupFields } from '../../lib/onboarding-validation';
 import { useT } from '@/i18n/useT';
-import { legalPolicyUrl, type LegalDocKey } from '@ebda/shared';
+import { EMAIL_CONFIRM_LINK_TIME, legalPolicyUrl, type LegalDocKey } from '@ebda/shared';
+import { useResendConfirmation } from '@/components/auth/useResendConfirmation';
 import { STATIC_PLANS } from '../../components/billing/plans';
 import { isTrialPlanCode, storePlan, type PlanSelection } from '../../components/billing/types';
 import { storeSignupSlug } from '../../components/onboarding/signup-slug';
@@ -55,8 +56,7 @@ export default function SignupPage() {
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [resending, setResending] = useState(false);
-  const [resent, setResent] = useState(false);
+  const resend = useResendConfirmation(sentTo ?? '');
   // Abuse controls: a server-signed "form loaded at" token (a submit that is
   // too fast is refused) and a honeypot input real people never see or fill.
   const [formToken, setFormToken] = useState('');
@@ -156,20 +156,6 @@ export default function SignupPage() {
     setSentTo(email);
   }
 
-  async function handleResend() {
-    if (!sentTo) return;
-    setResending(true);
-    setResent(false);
-    setFormError('');
-    const { error } = await apiPost('/api/v1/auth/merchant/resend-verification', { email: sentTo });
-    setResending(false);
-    if (error) {
-      setFormError(error.status === 429 ? tErr('rateLimited') : tErr('generic'));
-      return;
-    }
-    setResent(true);
-  }
-
   const signInSwitch = (
     <>
       {t('haveAccount')}{' '}
@@ -185,13 +171,15 @@ export default function SignupPage() {
   if (sentTo) {
     return (
       <AuthShell title={tSent('title')} panel="steps">
-        <p role="status" className="text-sm text-muted-foreground">
-          {tSent('body', { email: sentTo })}
-        </p>
+        <div className="space-y-3 text-sm text-foreground">
+          <p role="status">{tSent('body', { email: sentTo, ...EMAIL_CONFIRM_LINK_TIME })}</p>
+          <p>{tSent('password')}</p>
+          <p>{tSent('spam')}</p>
+        </div>
         <div className="mt-6 space-y-3">
-          {formError && (
+          {(resend.outcome === 'rateLimited' || resend.outcome === 'failed') && (
             <p role="alert" className="text-sm text-destructive-ink">
-              {formError}
+              {tErr(resend.outcome === 'rateLimited' ? 'rateLimited' : 'generic')}
             </p>
           )}
           <Button
@@ -199,14 +187,14 @@ export default function SignupPage() {
             variant="outline"
             size="lg"
             className="w-full"
-            disabled={resending}
-            onClick={handleResend}
+            disabled={resend.disabled}
+            onClick={resend.send}
           >
-            {resending ? tSent('resending') : tSent('resend')}
+            {resend.outcome === 'sending' ? tSent('resending') : tSent('resend')}
           </Button>
-          {resent && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {tSent('resent')}
+          {resend.outcome === 'sent' && (
+            <p role="status" className="text-sm text-foreground">
+              {tSent('resent', EMAIL_CONFIRM_LINK_TIME)}
             </p>
           )}
           <p className="flex min-h-11 items-center text-sm">
