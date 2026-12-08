@@ -512,8 +512,10 @@ publicRouter.get(
         return;
       }
 
-      // Use session id from cookie or generate a transient one
+      // The visitor id the storefront also sends with the order (`x-session-id`): only that order can use this click. Without
+      // one the click is counted, but no order can be linked to it.
       const sessionId =
+        req.header('x-session-id') ||
         (req as any).sessionId ||
         req.cookies?.sessionId ||
         `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;

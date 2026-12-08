@@ -1028,6 +1028,7 @@ export class OrderService {
         customerId,
         data,
         cart: { id: cart.id, items: cart.items, bundles: cartBundles },
+        sessionId,
         referralCode,
         requestContext,
       });
@@ -2492,9 +2493,7 @@ export class OrderService {
     // `deferAfterTenantCommit` (lib/after-tenant-commit.ts) instead — this one
     // must not, because the order response depends on it having happened.
     if (referralCode) {
-      await affiliateService
-        .linkOrderToReferral(storeId, order.id, referralCode)
-        .catch(err => logger.error({ err }, 'Affiliate referral link failed'));
+      await affiliateService.linkPlacedOrder(storeId, order.id, referralCode, sessionId);
     }
 
     // SMS-marketing consent (issue 206). Only an explicit tick records
@@ -2601,6 +2600,7 @@ export class OrderService {
         }>;
         bundles: Array<{ id?: string; bundleId: string; quantity: number }>;
       };
+      sessionId: string;
       referralCode?: string;
       requestContext?: {
         checkoutIp?: string | null;
@@ -2727,9 +2727,12 @@ export class OrderService {
     // the engine consumed the cart (its rows were deleted in the order's section)
     if (!placed.replayed) {
       if (c.referralCode)
-        await affiliateService
-          .linkOrderToReferral(storeId, placed.orderId, c.referralCode)
-          .catch(err => logger.error({ err }, 'Affiliate referral link failed'));
+        await affiliateService.linkPlacedOrder(
+          storeId,
+          placed.orderId,
+          c.referralCode,
+          c.sessionId
+        );
       if (data.paymentMethod === 'cod' || placed.paymentStatus === 'paid') {
         inngest
           .send({

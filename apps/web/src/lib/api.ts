@@ -741,7 +741,8 @@ class ApiClient {
     this.storeId = storeId;
   }
 
-  private getSessionId(): string {
+  /** The random visitor id sent with the cart, the checkout and the affiliate click. */
+  getSessionId(): string {
     if (typeof window === 'undefined') return 'server';
     let sessionId = localStorage.getItem('sessionId');
     if (!sessionId) {

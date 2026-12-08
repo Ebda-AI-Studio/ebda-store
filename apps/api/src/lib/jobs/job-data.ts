@@ -51,6 +51,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
 ]);
 
 export const PORTED_JOBS: ReadonlySet<string> = new Set([
+  // reads through storeDb, links through the DO procedure, pays through the DO money op (AffiliateService.retryLink)
+  'affiliate-link-retry',
   // STORE-EDGE-4: reads the store's bundle windows through withStoreDb (storeDb), then POSTs the storefront purge
   'storefront-bundle-boundary',
   'wholesale-pending-nudge-cron',
