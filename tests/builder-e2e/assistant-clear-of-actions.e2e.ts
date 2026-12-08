@@ -98,6 +98,18 @@ async function open(page: Page, path: string, lang: string, baseURL: string) {
     const path = new URL(r.request().url()).pathname.split(STORE)[1];
     if (path === '/assistant/status')
       return r.fulfill(json({ enabled: true, mode: 'answer-only' }));
+    // a new shop: the setup is not finished, so the bar also has the setup chip
+    if (path === '/setup-guide')
+      return r.fulfill(
+        json({
+          items: [],
+          doneCount: 2,
+          totalCount: 7,
+          requiredDone: 2,
+          requiredTotal: 6,
+          dismissed: false,
+        })
+      );
     if (path === `/orders/${ORDER}`) return r.fulfill(json({ order }));
     if (path === '/orders')
       return r.fulfill(json({ orders, meta: { page: 1, limit: 20, total: 12, totalPages: 1 } }));
@@ -250,6 +262,10 @@ test('phone header: whole order number, switch in the menu, 44 px targets', asyn
     await page.setViewportSize({ width, height: 713 });
     const title = page.locator('[data-header-title-block] :is(h1, p)').first();
     await expect(title).toHaveText(NUMBER);
+    // the shop has a setup chip (an unfinished setup), and it takes no room here
+    const chip = page.getByTestId('launch-chip');
+    await expect(chip).toBeAttached();
+    await expect(chip).toBeHidden();
     const box = await title.evaluate(el => {
       // the text's own box against the title's box: a clipped line would reach below it
       const range = document.createRange();

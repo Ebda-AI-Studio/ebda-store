@@ -9,14 +9,14 @@
 export const PASSWORD_RESET_TTL_MINUTES = 15;
 
 /**
- * How long the link in the "confirm your email" message works, in minutes, as the admin pages promise it. The identity
- * service owns the behaviour (`OTP_TTL_MINUTES.email`, apps/accounts/src/otp.ts); tests/unit/promised-link-times.test.ts
- * fails when the two differ.
+ * How long the emailed sign-in code works, as the admin pages promise it. The identity service owns the behaviour
+ * (`LOGIN_CODE_TTL_MINUTES`, apps/accounts/src/login-code.ts); tests/unit/promised-link-times.test.ts fails when the two
+ * differ.
  */
-export const EMAIL_CONFIRM_LINK_TTL_MINUTES = 10;
-
-/** The same for the emailed sign-in code (`LOGIN_CODE_TTL_MINUTES`, apps/accounts/src/login-code.ts), pinned by the same test. */
 export const SIGN_IN_CODE_TTL_MINUTES = 10;
+
+/** How long the identity service refuses after too many tries on the confirmation page (`CODE_GUESS`, apps/accounts/src/throttle.ts), pinned by the same test. */
+export const CODE_TRIES_WAIT_MINUTES = 15;
 
 /**
  * How a promised time is said on screen: "{n} minutes" below 60 minutes, "{n} hours" from 60 on (whole hours, rounded
@@ -28,3 +28,6 @@ export function promisedTime(minutes: number): { unit: 'minutes' | 'hours'; n: n
     ? { unit: 'minutes', n: minutes }
     : { unit: 'hours', n: Math.floor(minutes / 60) };
 }
+
+/** How long the "confirm your email" link works, as every page says it (`OTP_TTL_MINUTES.email`, apps/accounts/src/otp.ts), pinned by the same test. */
+export const EMAIL_CONFIRM_LINK_TIME = promisedTime(10);

@@ -39,6 +39,8 @@ describe('product photo hint', () => {
         for (const part of ['1200', '1500', '4:5', '300', '10']) expect(text).toContain(part);
         expect(text).not.toMatch(/1000|600|800|compress|ضغط|ضغطها/);
         expect(raw).toContain('{width}');
+        // width first in Arabic too: without the left-to-right isolate the line shows "1500 × 1200"
+        if (l === 'ar') expect(text).toContain('⁦1200 × 1500⁩');
       }
     }
   );

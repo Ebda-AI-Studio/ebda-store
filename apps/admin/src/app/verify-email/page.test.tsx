@@ -4,7 +4,7 @@
  * fragment; verifying also needs the password chosen at signup, so the page asks for it and POSTs once per submit.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 
 const { accountsFetch, apiPost } = vi.hoisted(() => ({ accountsFetch: vi.fn(), apiPost: vi.fn() }));
@@ -159,8 +159,39 @@ describe('verify-email page, throttled (UX:S-5)', () => {
       target: { value: 'a@b.test' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.verify.resend' }));
-    expect(await screen.findByText('onboarding.verify.rateLimited')).toBeTruthy();
+    // its own text: the resend limit lasts longer than the one on wrong codes
+    expect(await screen.findByText('onboarding.verify.resendLimited')).toBeTruthy();
+    expect(screen.queryByText('onboarding.verify.rateLimited')).toBeNull();
     expect(screen.queryByText('onboarding.verify.resent')).toBeNull();
+  });
+});
+
+describe('verify-email page, the resend button', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('rests for 60 seconds after "Sent"; another address starts fresh', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    visit(`?email=${encodeURIComponent(EMAIL)}`);
+    apiPost.mockResolvedValue({ data: {}, error: null });
+    renderPage();
+    const button = () => screen.getByRole('button', { name: 'onboarding.verify.resend' });
+    await act(async () => fireEvent.click(button()));
+    expect(screen.getByText('onboarding.verify.resent')).toBeTruthy();
+    expect(button()).toHaveProperty('disabled', true);
+    act(() => void vi.advanceTimersByTime(59_000));
+    expect(button()).toHaveProperty('disabled', true);
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(button()).toHaveProperty('disabled', false);
+
+    await act(async () => fireEvent.click(button()));
+    expect(button()).toHaveProperty('disabled', true);
+    fireEvent.change(screen.getByLabelText('onboarding.verify.email'), {
+      target: { value: 'other@shop.test' },
+    });
+    expect(screen.queryByText('onboarding.verify.resent')).toBeNull();
+    expect(button()).toHaveProperty('disabled', false);
   });
 });
 
@@ -202,6 +233,19 @@ describe('verify-email page, the ways out of an expired link', () => {
       screen.getByRole('link', { name: 'onboarding.verify.otherWay' }).getAttribute('href')
     ).toBe('/forgot-password');
   });
+
+  it.each(['INVALID_CODE', 'VALIDATION_ERROR'])(
+    'a link opened again after it worked (%s) offers the way to sign in, whatever the address',
+    async code => {
+      visit(LINK);
+      const { AccountsError } = await import('../../lib/accounts');
+      accountsFetch.mockRejectedValue(new AccountsError(400, code, 'x'));
+      renderPage();
+      await submitPassword();
+      const link = await screen.findByRole('link', { name: 'onboarding.verify.alreadyConfirmed' });
+      expect(link.getAttribute('href')).toBe('/login');
+    }
+  );
 
   it('half a link still fills in the address', async () => {
     visit(`?email=${encodeURIComponent(EMAIL)}`);

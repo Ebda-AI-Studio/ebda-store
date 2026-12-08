@@ -58,7 +58,6 @@ export default function NewProductPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
-  /** Template of the store — used to show per-theme recommended upload sizes. */
   const [images, setImages] = useState<string[]>([]);
   /** Store's default language decides which name field comes first (UX:PN-2). Falls back to the admin language. */
   const [storeLang, setStoreLang] = useState<'ar' | 'en' | null>(null);
@@ -112,7 +111,7 @@ export default function NewProductPage() {
       }
     }
 
-    async function fetchStoreTemplate() {
+    async function fetchStoreLanguage() {
       try {
         const { data } = await apiGet<{
           store: { settings?: { defaultLanguage?: string } | null };
@@ -125,7 +124,7 @@ export default function NewProductPage() {
     }
 
     fetchCategories();
-    fetchStoreTemplate();
+    fetchStoreLanguage();
   }, [storeId, isAuthenticated]);
 
   const updateField = (field: string, value: string) => {

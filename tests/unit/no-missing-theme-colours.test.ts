@@ -15,15 +15,17 @@ const walk = (dir: string): string[] =>
   });
 
 describe('surface colours exist', () => {
-  it.each(['apps/admin', 'apps/orders'])(
-    '%s uses no popover colour (not a token of this app)',
-    app => {
-      const config = readFileSync(join(root, app, 'tailwind.config.js'), 'utf8');
-      expect(config).not.toMatch(/popover/); // if it is ever defined, this test is the place to relax
-      const users = walk(join(root, app, 'src'))
-        .filter(f => /(bg|text|border)-popover/.test(readFileSync(f, 'utf8')))
-        .map(f => f.replace(root, ''));
-      expect(users).toEqual([]);
-    }
-  );
+  it.each(['apps/admin', 'apps/orders'])('%s: every surface colour it uses is defined', app => {
+    const config = readFileSync(join(root, app, 'tailwind.config.js'), 'utf8');
+    const missing = walk(join(root, app, 'src')).flatMap(f =>
+      [
+        ...readFileSync(f, 'utf8').matchAll(
+          /\b(?:bg|text|border)-(popover|card|muted|accent|secondary|background|foreground)\b/g
+        ),
+      ]
+        .filter(([, token]) => !new RegExp(`\\b${token}: `).test(config))
+        .map(([used]) => `${f.replace(root, '')}: ${used}`)
+    );
+    expect(missing).toEqual([]);
+  });
 });

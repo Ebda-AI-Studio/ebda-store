@@ -33,11 +33,11 @@ vi.mock('@/i18n/useT', () => {
   return { useT };
 });
 
-import { EMAIL_CONFIRM_LINK_TTL_MINUTES, promisedTime } from '@ebda/shared';
+import { EMAIL_CONFIRM_LINK_TIME } from '@ebda/shared';
 import SignupPage from './page';
 
 // What the page promises is computed from the constant, never typed here.
-const PROMISED = JSON.stringify(promisedTime(EMAIL_CONFIRM_LINK_TTL_MINUTES)).slice(1, -1);
+const PROMISED = JSON.stringify(EMAIL_CONFIRM_LINK_TIME).slice(1, -1);
 import ar from '../../i18n/messages/ar.json';
 
 beforeEach(() => {

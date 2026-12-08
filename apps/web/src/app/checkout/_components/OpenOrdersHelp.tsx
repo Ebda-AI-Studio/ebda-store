@@ -56,12 +56,18 @@ export function OpenOrdersNotice({ signedIn }: { signedIn: boolean }) {
     setOpen(0);
     if (!signedIn) return;
     let alive = true;
-    api
-      .getOrders()
-      .then(r => {
-        if (alive && r.success) setOpen(countOpenOrders(r.data?.orders));
-      })
-      .catch(() => {}); // only a hint: without it the order button still answers
+    // every page: an old order can still be open behind many newer ones
+    const count = async () => {
+      let found = 0;
+      for (let page = 1, pages = 1; alive && page <= pages; page++) {
+        const r = await api.getOrders({ page, limit: 50 });
+        if (!r.success) return;
+        found += countOpenOrders(r.data?.orders);
+        pages = r.data?.meta?.totalPages ?? 1;
+      }
+      if (alive) setOpen(found);
+    };
+    count().catch(() => {}); // only a hint: without it the order button still answers
     return () => {
       alive = false;
     };

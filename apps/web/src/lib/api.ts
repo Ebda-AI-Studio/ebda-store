@@ -1597,8 +1597,11 @@ class ApiClient {
     }>('/public/wholesale/status');
   }
 
-  async getOrders() {
-    return this.request<{ orders: Order[] }>('/public/orders');
+  /** The signed-in shopper's own orders, newest first: 20 to a page unless asked otherwise, 50 at most. */
+  async getOrders(at?: { page: number; limit: number }) {
+    return this.request<{ orders: Order[]; meta?: { totalPages: number } }>(
+      at ? `/public/orders?page=${at.page}&limit=${at.limit}` : '/public/orders'
+    );
   }
 
   /** "Order again" (Ruling B4-8): the signed-in customer's last distinct product ids. Per customer, never cached. */

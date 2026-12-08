@@ -10412,7 +10412,7 @@
       "resend": "Send a new link",
       "resending": "Sending…",
       "resent": "Sent, if this address has an account waiting to be confirmed. The new link works for {unit, select, hours {{n, plural, one {{n} hour} other {{n} hours}}} other {{n, plural, one {{n} minute} other {{n} minutes}}}}. Use the newest email.",
-      "backToLogin": "Back to sign in",
+      "alreadyConfirmed": "Already confirmed? Sign in",
       "passwordTitle": "Confirm your password",
       "passwordBody": "Enter the password you chose when you signed up to finish verifying your email.",
       "passwordHint": "Opened this on another phone, or someone else signed you up? Tap \"Forgot your password?\" below, choose a new password, and your email is confirmed at the same time.",
@@ -10422,7 +10422,8 @@
       "otherWay": "Choose a new password instead",
       "otherWayHint": "This confirms your email too.",
       "forgotPassword": "Forgot your password?",
-      "rateLimited": "Too many attempts in a row. Wait a minute and try again."
+      "rateLimited": "Too many attempts. Wait {unit, select, hours {{n, plural, one {{n} hour} other {{n} hours}}} other {{n, plural, one {{n} minute} other {{n} minutes}}}}, then send yourself a new link.",
+      "resendLimited": "You asked for the link too many times. Try again later."
     },
     "flow": {
       "title": "Set up your store",
@@ -10438,7 +10439,7 @@
         "resend": "Send the link again",
         "resent": "Sent, if this address has an account waiting to be confirmed. The new link works for {unit, select, hours {{n, plural, one {{n} hour} other {{n} hours}}} other {{n, plural, one {{n} minute} other {{n} minutes}}}}. Use the newest email.",
         "sendFailed": "Could not resend the email. Please try again shortly.",
-        "rateLimited": "You asked for the link too many times in a row. Wait a minute and try again."
+        "rateLimited": "You asked for the link too many times. Try again later."
       },
       "store": {
         "title": "Name your store",

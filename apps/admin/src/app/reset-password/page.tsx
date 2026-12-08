@@ -105,7 +105,7 @@ export default function ResetPasswordPage() {
     return (
       <AuthShell title={t('invalidTitle')} switchLine={backLink}>
         <p role="alert" className="text-sm leading-relaxed text-muted-foreground">
-          {t('invalidBody', { ...promisedTime(PASSWORD_RESET_TTL_MINUTES) })}
+          {t('invalidBody', promisedTime(PASSWORD_RESET_TTL_MINUTES))}
         </p>
         <div className="mt-6">
           <Button

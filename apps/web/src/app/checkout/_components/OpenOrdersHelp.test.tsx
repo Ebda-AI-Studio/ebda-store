@@ -72,6 +72,18 @@ describe('open orders at checkout', () => {
     expect(screen.getByText('See my orders').getAttribute('href')).toBe('/account/orders');
   });
 
+  it('counts an open order behind a full page of newer ones', async () => {
+    h.getOrders.mockImplementation(async ({ page }: { page: number }) => ({
+      success: true,
+      data: { orders: page === 1 ? [open] : [waiting], meta: { totalPages: 2 } },
+    }));
+    render(<OpenOrdersNotice signedIn />);
+    expect((await screen.findByTestId('open-orders-notice')).textContent).toContain(
+      '2 open orders'
+    );
+    expect(h.getOrders).toHaveBeenCalledTimes(2);
+  });
+
   it('one open order, or a failed read, shows nothing', async () => {
     h.getOrders.mockResolvedValueOnce({ success: true, data: { orders: [open] } });
     const first = render(<OpenOrdersNotice signedIn />);

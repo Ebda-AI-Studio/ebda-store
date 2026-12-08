@@ -8,13 +8,15 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IntlMessageFormat } from 'intl-messageformat';
 import {
-  EMAIL_CONFIRM_LINK_TTL_MINUTES,
+  CODE_TRIES_WAIT_MINUTES,
+  EMAIL_CONFIRM_LINK_TIME,
   PASSWORD_RESET_TTL_MINUTES,
   SIGN_IN_CODE_TTL_MINUTES,
   promisedTime,
 } from '../../packages/shared/src/auth-policy'; // the source the admin compiles, not an older build
 import { LOGIN_CODE_TTL_MINUTES } from '../../apps/accounts/src/login-code';
 import { OTP_TTL_MINUTES } from '../../apps/accounts/src/otp';
+import { CODE_GUESS, WINDOW_MS } from '../../apps/accounts/src/throttle';
 
 const messages = (l: 'ar' | 'en') =>
   JSON.parse(
@@ -24,18 +26,33 @@ const messages = (l: 'ar' | 'en') =>
     onboarding: {
       signup: { sent: Record<string, string> };
       verify: Record<string, string>;
+      flow: { verifyGate: Record<string, string> };
     };
   };
 
 describe('times the admin promises = times the identity service keeps', () => {
   it('email confirmation link', () => {
-    expect(EMAIL_CONFIRM_LINK_TTL_MINUTES).toBe(OTP_TTL_MINUTES.email);
+    expect(EMAIL_CONFIRM_LINK_TIME).toEqual(promisedTime(OTP_TTL_MINUTES.email));
   });
   it('password reset link', () => {
     expect(PASSWORD_RESET_TTL_MINUTES).toBe(OTP_TTL_MINUTES.password_reset);
   });
   it('emailed sign-in code', () => {
     expect(SIGN_IN_CODE_TTL_MINUTES).toBe(LOGIN_CODE_TTL_MINUTES);
+  });
+  it('the wait after too many tries on the confirmation page', () => {
+    expect(CODE_TRIES_WAIT_MINUTES * 60_000).toBe(CODE_GUESS.windowMs ?? WINDOW_MS);
+  });
+  it.each([
+    ['en', 'Wait 15 minutes,'],
+    ['ar', 'استنى 15 دقيقة،'],
+  ] as const)('%s: says that wait, and no time for the resend limit', (l, wait) => {
+    const { verify, flow } = messages(l).onboarding;
+    expect(
+      new IntlMessageFormat(verify.rateLimited, l).format(promisedTime(CODE_TRIES_WAIT_MINUTES))
+    ).toContain(wait);
+    for (const text of [verify.resendLimited, flow.verifyGate.rateLimited])
+      expect(text).not.toMatch(/minute|دقيقة|\d/);
   });
 
   it.each(['ar', 'en'] as const)('%s: these texts take the minutes, they never type them', l => {
@@ -74,9 +91,9 @@ describe('the time text says minutes below 60 and hours from 60 on', () => {
   });
 
   it("the page text for today's constant carries the number the constant says", () => {
-    const t = promisedTime(EMAIL_CONFIRM_LINK_TTL_MINUTES);
+    const t = EMAIL_CONFIRM_LINK_TIME;
     const word = t.unit === 'hours' ? /hour/ : /minute/;
-    expect(say('en', EMAIL_CONFIRM_LINK_TTL_MINUTES)).toMatch(new RegExp(`${t.n} ${word.source}`));
+    expect(say('en', OTP_TTL_MINUTES.email)).toMatch(new RegExp(`${t.n} ${word.source}`));
   });
 
   it('English: 1 and many, minutes and hours', () => {

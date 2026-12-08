@@ -14,6 +14,7 @@ import { consumeSessionEnded } from '../../lib/session-ended';
 import { SignInError } from '../../lib/sign-in-error';
 import { SIGN_IN_CODE_TTL_MINUTES, promisedTime } from '@ebda/shared';
 import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
+import { useResendConfirmation } from '@/components/auth/useResendConfirmation';
 
 const REMEMBER_EMAIL_KEY = 'force-admin-remember-email';
 
@@ -41,6 +42,7 @@ export default function LoginPage() {
     isAuthenticated,
   } = useAuth();
   const [email, setEmail] = useState('');
+  const resend = useResendConfirmation(email);
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
@@ -450,7 +452,7 @@ export default function LoginPage() {
             {confirmHelp === 'maybe' && (
               <p className="text-sm text-foreground">{t('justSignedUp')}</p>
             )}
-            <ResendConfirmation key={email} email={email} />
+            <ResendConfirmation resend={resend} />
           </div>
         )}
 
