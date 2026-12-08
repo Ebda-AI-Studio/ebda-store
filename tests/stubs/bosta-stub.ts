@@ -91,9 +91,15 @@ const CITIES = CITY_ROWS.map(([code, name, nameAr, _id, dropOff]) => ({
 }));
 
 /** STUB-CHOICE: a compact subset of districts (the real list is large). */
-const DISTRICTS: Record<string, Array<[string, string, string, string]>> = {
-  // cityId -> [zoneId, zoneName, districtId, districtName]
+const DISTRICTS: Record<string, Array<[string, string, string, string, string?]>> = {
+  // cityId -> [zoneId, zoneName, districtId, districtName, districtOtherName (Arabic)]
+  g3GchTSmCgR2JynsJ: [['zDamanhur', 'Damanhur', 'dDamanhur1', 'Damanhur']],
+  ruBSjGBDX9wpRa3cc: [
+    ['zMenouf', 'Menouf City', 'dMenouf1', 'Menouf City', 'مدينه منوف'],
+    ['zMenouf', 'Menouf City', 'dKhatatbah1', 'ElKhatatbah', 'الخطاطبه'],
+  ],
   FceDyHXwpSYYF9zGW: [
+    ['zDown', 'Downtown Cairo', 'dDowntown1', 'Downtown Cairo', 'وسط البلد'],
     ['zNasr', 'Nasr City', 'dNasr1', 'Nasr City'],
     ['zMaadi', 'Maadi', 'dMaadi1', 'Maadi'],
     ['zHeli', 'Heliopolis', 'dHeli1', 'Heliopolis'],
@@ -101,19 +107,21 @@ const DISTRICTS: Record<string, Array<[string, string, string, string]>> = {
   '0064Qb0OgcA': [
     ['zDokki', 'Dokki', 'dDokki1', 'Dokki'],
     ['zHaram', 'Haram', 'dHaram1', 'Haram'],
-    ['zOct', '6th of October', 'dOct1', '6th of October'],
+    // the zone as Bosta's published list names it; the first district is made up
+    ['zOct', '6 October', 'dOctFirst', 'First District'],
+    ['zOct', '6 October', 'dPalmOct', 'Palm Hills - October City'],
   ],
   Jrb6X6ucjiYgMP4T7: [['zSmouha', 'Smouha', 'dSmouha1', 'Smouha']],
 };
 
 const districtRows = (cityId: string) =>
-  (DISTRICTS[cityId] ?? []).map(([zoneId, zoneName, districtId, districtName]) => ({
+  (DISTRICTS[cityId] ?? []).map(([zoneId, zoneName, districtId, districtName, otherName]) => ({
     zoneId,
     zoneName,
     zoneOtherName: zoneName,
     districtId,
     districtName,
-    districtOtherName: districtName,
+    districtOtherName: otherName ?? districtName,
     pickupAvailability: true,
     dropOffAvailability: true,
   }));
@@ -163,6 +171,8 @@ export class BostaStub {
   keyScope: 'write' | 'full' = 'full';
   /** STUB-CHOICE: the search endpoint is documented Bearer-only; `true` makes it refuse an API key. */
   searchRequiresBearer = false;
+  /** The documented search answer is ONE object in `data`; `list` is the older assumed shape (both are read). */
+  searchShape: 'list' | 'single' = 'list';
   /** STUB-CHOICE: the AWB answers JSON `{ data: base64 }` or the raw base64 text. */
   awbFormat: 'json' | 'raw' = 'json';
   /** Pickup locations the account owns. */
@@ -222,6 +232,19 @@ export class BostaStub {
       const hits = [...this.parcels.values()].filter(
         p => p.businessReference === body?.businessReference
       );
+      if (this.searchShape === 'single') {
+        const p = hits[0];
+        return ok(
+          p
+            ? {
+                _id: p.id,
+                trackingNumber: p.trackingNumber,
+                businessReference: p.businessReference,
+                state: { code: p.state, value: STATE_NAME[p.state] },
+              }
+            : {}
+        );
+      }
       return ok({
         deliveries: hits.map(p => ({
           _id: p.id,

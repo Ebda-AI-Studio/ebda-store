@@ -201,7 +201,11 @@ vi.mock('@api/lib/wa/standing-state', () => ({
   }),
 }));
 vi.mock('@api/services/shipping-carrier.service', () => ({
-  shippingCarrierService: { createShipmentForOrder: h.createShipment },
+  shippingCarrierService: {
+    createShipmentForOrder: h.createShipment,
+    // the default courier has automatic booking switched on (COURIER-BOOK-BY-HAND-1: off unless the shop did)
+    autoBookCarrier: async () => 'bosta',
+  },
 }));
 vi.mock('@api/services/onesignal.service', () => ({
   OneSignalService: {
@@ -1128,7 +1132,7 @@ describe('shipment-create on a DO store', () => {
   it('books through the carrier service with no Postgres transaction', async () => {
     const r = await bookShipment({ storeId: DO_STORE, orderId: 'o1' });
     expect(r).toEqual({ shipmentId: 'sh1', status: 'created' });
-    expect(h.createShipment).toHaveBeenCalledWith(DO_STORE, 'o1', undefined);
+    expect(h.createShipment).toHaveBeenCalledWith(DO_STORE, 'o1', 'bosta');
   });
 });
 

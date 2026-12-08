@@ -39,13 +39,39 @@ interface CarrierOption {
   capabilities: { label: boolean; polling: boolean; cod: boolean | 'unconfirmed' };
 }
 
+type CashView =
+  | { ok: true; amount: number; why: string }
+  | { ok: false; code: string; reason: string; message: string };
+
+interface PlaceOption {
+  id: string;
+  name: string;
+  nameAr?: string;
+}
+interface PlacesView {
+  match: 'matched' | 'choose' | 'not_served';
+  regions: PlaceOption[];
+  regionId: string | null;
+  areas: Array<PlaceOption & { likely: boolean }>;
+  areaId: string | null;
+}
+
 interface ShipmentCardData {
   shipment: ShipmentRow | null;
   carriers: CarrierOption[];
+  /** What the booking would ask the courier to collect, or why it would refuse (the booking's own rule). */
+  cash: CashView | null;
+  /** Paid after booking while the parcel is still moving. */
+  cashWarning: { booked: number; now: number } | null;
+  /** The booking claim is older than the server's claim lifetime. */
+  claimStale?: boolean;
   codAmount: number;
   canBook: boolean;
   orderStatus: string | null;
 }
+
+/** Above this the card asks the merchant to check with the courier (piastres). */
+const HIGH_CASH = 1_000_000;
 
 const MANUAL_STATUSES = [
   'picked_up',
@@ -102,12 +128,47 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
     void load();
   }, [load]);
 
+  // The courier's own areas, when it is not certain where the address is (Bosta). Only the courier's list is offered.
+  const [places, setPlaces] = useState<PlacesView | null>(null);
+  const [placesState, setPlacesState] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const [regionId, setRegionId] = useState('');
+  const [areaId, setAreaId] = useState('');
+  // A claim the server calls dead (older than its claim lifetime): the card offers the way on; the booking asks the courier first.
+  const claimStuck = !!data?.claimStale;
+  const bookable = !!data && (!data.shipment || data.shipment.status !== 'creating' || claimStuck);
+  const placesFor = bookable && carrier && carrier !== 'manual' ? carrier : '';
+  const loadPlaces = useCallback(
+    async (code: string, region?: string) => {
+      setPlacesState('loading');
+      const q = `carrier=${encodeURIComponent(code)}${region ? `&regionId=${encodeURIComponent(region)}` : ''}`;
+      const { data: res, error } = await apiGet<{ places: PlacesView | null }>(
+        `${base}/orders/${orderId}/shipment/places?${q}`
+      );
+      if (error) {
+        setPlaces(null);
+        setPlacesState('failed');
+        return;
+      }
+      setPlaces(res?.places ?? null);
+      if (res?.places) setRegionId(res.places.regionId ?? region ?? '');
+      setPlacesState('idle');
+    },
+    [base, orderId]
+  );
+  useEffect(() => {
+    setPlaces(null);
+    setRegionId('');
+    setAreaId('');
+    if (placesFor) void loadPlaces(placesFor);
+  }, [placesFor, loadPlaces]);
+
   if (!data) return null;
   const { shipment, carriers, canBook, orderStatus } = data;
   const failed = shipment?.status === 'creation_failed';
   const active =
     !!shipment && !failed && shipment.status !== 'cancelled' && shipment.status !== 'creating';
   const current = carriers.find(c => c.code === shipment?.carrier);
+  const carrierName = carriers.find(c => c.code === carrier)?.name ?? carrier;
   const fmtTime = (iso: string) =>
     new Date(iso).toLocaleString(locale, {
       dateStyle: 'medium',
@@ -136,16 +197,47 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
     }
   };
 
+  // The server's refusals that have a plain sentence of their own here (both languages).
+  const plainError = (error?: { message?: string; code?: string } | null) => {
+    switch (error?.code) {
+      case 'CASH_UNCLEAR':
+        return t('cashRefused');
+      case 'COD_CHANGED':
+        return t('cashChanged');
+      case 'PARCEL_MAY_EXIST':
+        return t('parcelMayExist');
+      case 'PARCEL_LOOKUP_FAILED':
+        return t('parcelLookupFailed');
+      case 'NOT_SERVED':
+        return t('place.notServed', {
+          carrier: carriers.find(c => c.code === carrier)?.name ?? '',
+        });
+      default:
+        return error?.message || t('failed');
+    }
+  };
+
   const create = (code: string) =>
     run(
       'create',
-      () =>
-        apiPost(`${base}/orders/${orderId}/ship`, {
+      async () => {
+        const res = await apiPost(`${base}/orders/${orderId}/ship`, {
           carrier: code,
           ...(code === 'manual'
             ? { manual: { carrierName: manualName.trim(), trackingNumber: manualTracking.trim() } }
-            : {}),
-        }),
+            : {
+                // the cash the merchant saw: a changed amount is refused by the server (409)
+                expectedCod: data.cash?.ok ? data.cash.amount : 0,
+                ...(regionId && areaId ? { place: { regionId, areaId } } : {}),
+              }),
+        });
+        if (res.error) {
+          const message = plainError(res.error as { message?: string; code?: string });
+          if ((res.error as { code?: string }).code === 'COD_CHANGED') await load();
+          return { error: { message } };
+        }
+        return res;
+      },
       t('created')
     );
 
@@ -247,6 +339,17 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
           {shipment.codAmount > 0 && (
             <p className="text-sm text-foreground">
               {t('cod', { amount: formatMoney(shipment.codAmount) })}
+            </p>
+          )}
+          {data.cashWarning && (
+            <p
+              className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive-ink"
+              data-testid="shipment-cash-warning"
+            >
+              {t('cashWarning', {
+                booked: formatMoney(data.cashWarning.booked),
+                now: formatMoney(data.cashWarning.now),
+              })}
             </p>
           )}
           {shipment.error && <p className="text-sm text-destructive-ink">{shipment.error}</p>}
@@ -369,7 +472,9 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
             </div>
           )}
           {shipment?.status === 'creating' && (
-            <p className="text-sm text-muted-foreground">{t('creating')}</p>
+            <p className="text-sm text-muted-foreground">
+              {claimStuck ? t('stuck') : t('creating')}
+            </p>
           )}
           {shipment?.status === 'cancelled' && (
             <p className="text-sm text-muted-foreground">{t('wasCancelled')}</p>
@@ -377,12 +482,95 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
 
           {blockedReason ? (
             <p className="text-sm text-muted-foreground">{blockedReason}</p>
-          ) : shipment?.status === 'creating' ? null : (
+          ) : shipment?.status === 'creating' && !claimStuck ? null : (
             <>
-              {data.codAmount > 0 && (
-                <p className="text-sm text-foreground">
-                  {t('codWillCollect', { amount: formatMoney(data.codAmount) })}
+              {carrier !== 'manual' && data.cash && (
+                <div className="space-y-1" data-testid="shipment-cash">
+                  {data.cash.ok ? (
+                    <>
+                      <p className="text-sm text-foreground">
+                        {data.cash.amount > 0
+                          ? t('codWillCollect', { amount: formatMoney(data.cash.amount) })
+                          : t('cashZero')}
+                      </p>
+                      {data.cash.amount > HIGH_CASH && (
+                        <p className="text-sm text-muted-foreground">{t('cashHigh')}</p>
+                      )}
+                    </>
+                  ) : (
+                    <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                      <p className="text-sm text-destructive-ink">
+                        {t(`cashReason.${data.cash.reason}`)}
+                      </p>
+                      <p className="text-sm text-foreground mt-1">{t('cashRefused')}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+              {carrier !== 'manual' && placesState === 'failed' && (
+                <p className="text-sm text-muted-foreground">
+                  {t('place.failed', { carrier: carrierName })}
                 </p>
+              )}
+              {carrier !== 'manual' && places?.match === 'not_served' && (
+                <p className="text-sm text-destructive-ink">
+                  {t('place.notServed', { carrier: carrierName })}
+                </p>
+              )}
+              {carrier !== 'manual' && places?.match === 'choose' && (
+                <fieldset className="space-y-2" data-testid="shipment-place">
+                  <legend className="text-sm text-muted-foreground">
+                    {t('place.unsure', { carrier: carrierName })}
+                  </legend>
+                  <select
+                    aria-label={t('place.governorate')}
+                    value={regionId}
+                    onChange={e => {
+                      setRegionId(e.target.value);
+                      setAreaId('');
+                      if (e.target.value) void loadPlaces(carrier, e.target.value);
+                    }}
+                    className={FIELD_CLASSES}
+                  >
+                    <option value="">{t('place.governorate')}</option>
+                    {places.regions.map(r => (
+                      <option key={r.id} value={r.id}>
+                        {locale === 'ar' && r.nameAr ? r.nameAr : r.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={t('place.area')}
+                    value={areaId}
+                    disabled={!regionId || placesState === 'loading'}
+                    onChange={e => setAreaId(e.target.value)}
+                    className={FIELD_CLASSES}
+                  >
+                    <option value="">
+                      {placesState === 'loading' ? t('place.loading') : t('place.area')}
+                    </option>
+                    {places.areas.some(a => a.likely) && (
+                      <optgroup label={t('place.likely')}>
+                        {places.areas
+                          .filter(a => a.likely)
+                          .map(a => (
+                            <option key={a.id} value={a.id}>
+                              {locale === 'ar' && a.nameAr ? a.nameAr : a.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                    <optgroup label={t('place.others')}>
+                      {places.areas
+                        .filter(a => !a.likely)
+                        .map(a => (
+                          <option key={a.id} value={a.id}>
+                            {locale === 'ar' && a.nameAr ? a.nameAr : a.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                  </select>
+                </fieldset>
               )}
               <label className="block text-sm">
                 <span className="text-muted-foreground">{t('carrier')}</span>
@@ -432,7 +620,11 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
                 disabled={
                   busy !== null ||
                   !carrier ||
-                  (carrier === 'manual' && (!manualName.trim() || !manualTracking.trim()))
+                  (carrier === 'manual' && (!manualName.trim() || !manualTracking.trim())) ||
+                  (carrier !== 'manual' &&
+                    (!data.cash?.ok ||
+                      places?.match === 'not_served' ||
+                      (places?.match === 'choose' && !(regionId && areaId))))
                 }
                 variant="default"
               >

@@ -6,6 +6,7 @@ import { type TurnCtx, type ToolSpec } from '@ebda/shared/smart-layer';
 import { AppError } from '../../middleware/error-handler';
 import { OrderService } from '../../services/order.service';
 import { shippingCarrierService } from '../../services/shipping-carrier.service';
+import { readDestination } from '../../services/carriers/destination';
 import { CARRIER_CODES } from '../../services/carriers/types';
 import { listOpenBackorders, cancelBackorder } from '../../services/accounting/backorder.service';
 import { InstapayService } from '../../services/payment-providers/instapay.service';
@@ -341,12 +342,15 @@ async function readShipment(ctx: TurnCtx, orderId: string) {
     trackingNumber?: string | null;
   } | null;
   const addr = (o.shippingAddress ?? {}) as Rec;
+  const place = readDestination(addr);
   return {
     orderId,
     orderNumber: o.orderNumber,
     orderStatus: d.orderStatus,
     canBook: d.canBook,
     codMinor: d.codAmount as number,
+    // the one cash rule: when it is unclear the card refuses instead of showing 0.00
+    cashRefusal: d.cash && !d.cash.ok ? { code: d.cash.code, message: d.cash.message } : null,
     carriers: (d.carriers as Array<{ code: string }>).map(c => c.code),
     // the carrier the service picks when none is named (getDefaultCarrierCode: the enabled default config)
     defaultCarrier:
@@ -360,7 +364,8 @@ async function readShipment(ctx: TurnCtx, orderId: string) {
     shipmentId: shipment?.id ?? null,
     shipmentStatus: shipment?.status ?? null,
     shipmentCarrier: shipment?.carrier ?? null,
-    city: (addr.city as string | undefined) ?? null,
+    // governorate and area, read the way the booking reads them (a shop order has no `city`)
+    city: [place.state, place.area].filter(Boolean).join(' - ') || null,
     street: ((addr.address1 ?? addr.street) as string | undefined) ?? null,
   };
 }
@@ -424,6 +429,8 @@ const bookShipment = change<{
         'MANUAL_NEEDS_DETAILS',
         'A manual shipment needs the courier name and the tracking number.'
       );
+    if (who !== 'manual' && s.cashRefusal)
+      throw new AppError(409, s.cashRefusal.code, s.cashRefusal.message);
     return {
       summary: pair(
         `هحجز شحنة للأوردر ${s.orderNumber} مع ${who}${s.codMinor ? `، والكوريير هيحصّل ${egp(s.codMinor)} ج.م` : ''}. الحجز بيتكلف رسوم شحن.`,
