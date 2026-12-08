@@ -81,6 +81,16 @@ export default function LoyaltyClient() {
         }
 
         if (res.ok && json.success) {
+          // No points yet: the page is reachable by plan feature, so ask whether the shop has its programme switched on.
+          if (!json.data?.points) {
+            const info = await authFetch(`${API_URL}/public/${storeId}/loyalty/info`)
+              .then(r => r.json())
+              .catch(() => null);
+            if (info?.data?.enabled === false) {
+              setLoyaltyDisabled(true);
+              return;
+            }
+          }
           const pointsData = json.data?.points ?? json.data ?? json;
           if (pointsData === null || pointsData === undefined) {
             // Loyalty is enabled for this store (feature gate in layout ensures
@@ -184,6 +194,8 @@ export default function LoyaltyClient() {
           setTransactions(txns);
         }
         setIsLoadingHistory(false);
+      } else if (result.error?.code === 'LOYALTY_DISABLED') {
+        setLoyaltyDisabled(true); // switched off since the page was opened
       } else {
         const msg =
           result.error?.message ||

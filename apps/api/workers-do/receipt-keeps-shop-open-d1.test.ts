@@ -34,6 +34,8 @@ import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import '../src/services/platform/router';
 import '../src/lib/store-scope-resolver';
+import { configureIdentityClient } from '../src/lib/identity-client';
+import { EmailService } from '../src/services/email.service';
 import {
   listClaimsForAdmin,
   recordManualPayment,
@@ -42,7 +44,11 @@ import {
 } from '../src/services/billing/account.service';
 import { receiptReview, remindTeamOfWaitingReceipts } from '../src/services/billing/receipt-hold';
 import { redis } from '../src/services/redis.service';
-import { reminderDueAt, sendGraceEndingNotice } from '../src/services/billing/reminders.service';
+import {
+  reminderDueAt,
+  sendDueReminder,
+  sendGraceEndingNotice,
+} from '../src/services/billing/reminders.service';
 import {
   getSubscriptionBillingState,
   renewSubscription,
@@ -193,6 +199,35 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
     expect((await sendGraceEndingNotice(s.subId, NOW)).sent).toBe(false);
     const other = await shop(2.5);
     expect((await sendGraceEndingNotice(other.subId, NOW)).sent).toBe(true);
+  });
+
+  it('no "please pay" while the receipt waits; after we reject it the reminder of that day goes out, once', async () => {
+    const mail = vi
+      .spyOn(EmailService, 'sendSubscriptionBillingNotice')
+      .mockResolvedValue(undefined as never);
+    configureIdentityClient({
+      getAccountState: async (id: string) => ({ id, email: 'owner@example.test' }),
+    } as never);
+    try {
+      const s = await shop(-3, 'active'); // due in 3 days
+      const { claimId } = await receipt(s.id);
+      expect((await sendDueReminder(s.subId, NOW)).sent).toBe(false);
+      expect(mail).not.toHaveBeenCalled();
+
+      await reject(s.id, claimId);
+      expect(await sendDueReminder(s.subId, NOW)).toEqual({ sent: true, kind: 'd3' });
+      expect((await sendDueReminder(s.subId, NOW)).sent).toBe(false);
+      expect(await sendDueReminder(s.subId, ahead(2))).toEqual({ sent: true, kind: 'd1' });
+      expect(
+        mail.mock.calls.map(c => [c[1].kind, (c[1] as { daysLeft?: number }).daysLeft])
+      ).toEqual([
+        ['payment_due', 3],
+        ['payment_due', 1],
+      ]);
+    } finally {
+      configureIdentityClient();
+      mail.mockRestore();
+    }
   });
 
   it('a rejected receipt gives 3 days, says the date, and then the store pauses', async () => {
