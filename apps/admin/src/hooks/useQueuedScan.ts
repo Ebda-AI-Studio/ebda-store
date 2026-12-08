@@ -48,7 +48,9 @@ export function useQueuedScan(opts: {
     try {
       const { error } = await apiPost(path, {});
       if (error) {
-        toast.error(t('scanFailed'), error.message || '');
+        // The hourly limit is not a failure: "could not start, try again" over "try again later" contradicts itself.
+        if (error.code === 'RATE_LIMITED') toast.info(error.message);
+        else toast.error(t('scanFailed'), error.message || '');
         return;
       }
       toast.info(t('scanQueued'));

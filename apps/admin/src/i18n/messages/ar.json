@@ -765,7 +765,8 @@
         "clear": "إلغاء التحديد"
       },
       "priceFrom": "من",
-      "selectProduct": "اختار {name}"
+      "selectProduct": "اختار {name}",
+      "selectAllOnPage": "اختار كل منتجات الصفحة"
     },
     "detail": {
       "loading": "جارٍ التحميل...",
@@ -1183,7 +1184,7 @@
         "errorPriceRequired": "أدخل سعرًا لـ «{name}».",
         "errorPriceInvalid": "سعر «{name}» يجب أن يكون رقمًا موجبًا.",
         "defaultOptionName": "Variant",
-        "parentSkuNote": "تُولَّد أرقام SKU تلقائيًا بصيغة “{sku}-<اسم المتغير>”.",
+        "parentSkuNote": "رقم SKU لكل متغير بيتعمل لوحده: رقم المنتج {sku} وبعده اسم المتغير.",
         "multiAxisLockNote": "أسماء المتغيرات متعددة المحاور مقفولة — تقدر تعدل السعر والمخزون والصورة بس.",
         "deleteDialog": {
           "object": "المتغير «{name}»",
@@ -2313,7 +2314,7 @@
     "lowStock": {
       "title": "تنبيهات المخزون المنخفض (المخزون الحالي)",
       "allStocked": "جميع المنتجات متوفرة بشكل جيد",
-      "unitsLeft": "{count} متبقٍّ",
+      "unitsLeft": "فاضل {count}",
       "openBackorders": "طلبات متأخرة مفتوحة: {count}",
       "acceptsBackorder": "يقبل الطلبات المتأخرة",
       "reorderRule": "إعادة الطلب: حد {min} / كمية {qty} / مهلة {lead} يوم"
@@ -2680,7 +2681,7 @@
       },
       "webPush": {
         "title": "إشعارات الويب للمتجر",
-        "hint": "معطّل افتراضيًا. عند التفعيل، يمكن للعملاء الاشتراك في إشعارات الويب (يتطلب ميزة إشعارات الدفع ضمن باقتك).",
+        "hint": "معطّل افتراضيًا. عند التفعيل، يمكن للعملاء الاشتراك في إشعارات الويب (يتطلب ميزة الإشعارات الفورية ضمن باقتك).",
         "enableLabel": "تفعيل الاشتراك في إشعارات الويب للمتجر"
       },
       "cardFrameDedup": {
@@ -5432,7 +5433,7 @@
     },
     "webPush": {
       "title": "إشعارات المتصفح للعملاء",
-      "hint": "مقفولة في الأول. لما تشغّلها العميل يقدر يشترك ويستلم إشعارات على المتصفح (محتاجة إن باقتك فيها إشعارات الدفع).",
+      "hint": "مقفولة في الأول. لما تشغّلها العميل يقدر يشترك ويستلم إشعارات على المتصفح (محتاجة إن باقتك فيها الإشعارات الفورية).",
       "onToast": "إشعارات المتصفح اشتغلت",
       "offToast": "إشعارات المتصفح اتقفلت",
       "failedTitle": "مقدرناش نغيّر إشعارات المتصفح",
@@ -6423,6 +6424,7 @@
   "audit": {
     "title": "سجلات التدقيق",
     "subtitle": "تتبع جميع أنشطة المنصة والتغييرات",
+    "loadFailed": "معرفناش نحمّل السجل دلوقتي.",
     "refresh": "تحديث",
     "filterEntityLabel": "تصفية حسب الكيان",
     "filterActionLabel": "تصفية حسب الإجراء",
@@ -6477,7 +6479,19 @@
       "return_completed": "أنهى مرتجع",
       "inventory_adjusted": "عدّل المخزون",
       "admin_export_orders": "صدّر الطلبات",
-      "webhook_event_replay": "أعاد إرسال حدث ويب هوك"
+      "webhook_event_replay": "أعاد إرسال حدث ويب هوك",
+      "user_login": "سجّل دخول",
+      "user_login_failed": "محاولة دخول فشلت",
+      "user_register": "فتح حساب جديد",
+      "user_created": "أضاف مستخدم",
+      "store_updated": "عدّل بيانات متجر",
+      "store_status_updated": "غيّر حالة متجر",
+      "store_provisioned": "جهّز متجر جديد",
+      "store_self_serve_created": "فتح متجر جديد",
+      "store_plan_assigned": "حدد باقة لمتجر",
+      "store_plan_changed": "غيّر باقة متجر",
+      "file_uploaded": "رفع ملف",
+      "bulk_export": "صدّر بيانات"
     },
     "entityLabels": {
       "store": "متجر",
@@ -6910,7 +6924,7 @@
       "closeSidebar": "إغلاق الشريط الجانبي",
       "goBack": "رجوع",
       "viewStore": "عرض المتجر",
-      "forcePlatformBrand": "Platform",
+      "forcePlatformBrand": "المنصة",
       "forceAdminBrand": "ستور",
       "forceBrandPrefix": "ابدأ ستور",
       "languageLabel": "اللغة",

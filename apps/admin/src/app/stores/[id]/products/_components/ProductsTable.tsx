@@ -299,7 +299,7 @@ export function ProductsTable({
           checked={allSelected}
           indeterminate={!allSelected && someSelected}
           onChange={() => onToggleSelectAll(allPageIds)}
-          ariaLabel="Select all on this page"
+          ariaLabel={t('selectAllOnPage')}
         />
       </div>
       <DataTable<Product>

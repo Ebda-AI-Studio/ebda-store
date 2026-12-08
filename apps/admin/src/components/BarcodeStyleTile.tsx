@@ -15,7 +15,7 @@ const TILE_LAYOUT =
 const TILE_STATE = {
   on: 'border-primary bg-primary/10 text-foreground ring-2 ring-primary/40',
   off: 'border-border bg-background text-muted-foreground hover:bg-muted',
-  blocked: 'cursor-not-allowed border-border bg-muted/40 text-muted-foreground opacity-50',
+  blocked: 'cursor-not-allowed border-border bg-muted/40 text-muted-foreground',
 } as const;
 const ART_BOX = 'flex h-14 w-full min-w-0 items-center justify-center overflow-hidden';
 const ART_SVG = 'block h-full w-full text-foreground [&>svg]:h-full [&>svg]:w-full';
@@ -33,7 +33,7 @@ export function BarcodeStyleGrid({
     <div
       role="radiogroup"
       aria-label={label}
-      className={`grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 p-1 sm:grid-cols-[repeat(4,minmax(0,1fr))] ${className}`}
+      className={`grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 p-1 ${className}`}
     >
       {children}
     </div>
@@ -122,10 +122,11 @@ export function BarcodeStyleTile({
       }}
       className={`${TILE_LAYOUT} ${selected ? TILE_STATE.on : blockedReason ? TILE_STATE.blocked : TILE_STATE.off}`}
     >
-      <span className={ART_BOX}>
+      <span className={blocked ? `${ART_BOX} opacity-50` : ART_BOX}>
         {id === 'off' ? <NoBarcodeGlyph /> : <BarcodeArt shape={id} sample={sample} />}
       </span>
-      <span className="w-full truncate text-center font-medium">{name}</span>
+      {/* The whole name, on two lines when the tile is narrow: a cut-off name cannot be chosen by name. */}
+      <span className="w-full text-center font-medium leading-tight">{name}</span>
     </button>
   );
 }

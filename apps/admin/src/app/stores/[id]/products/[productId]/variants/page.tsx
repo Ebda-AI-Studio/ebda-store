@@ -3,7 +3,9 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
+import { productLabel } from '@/lib/product-label';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
 import { apiGet } from '../../../../../../lib/api';
 import { formatPrice } from '../../../../../../lib/format';
@@ -16,6 +18,7 @@ export default function ProductVariantsPage() {
   const router = useRouter();
   const storeId = params?.id as string;
   const productId = params?.productId as string;
+  const locale = useLocale();
   const t = useT('products.variants');
   const tSummary = useT('products.variants.summary');
 
@@ -83,7 +86,7 @@ export default function ProductVariantsPage() {
 
   return (
     <AdminLayout
-      title={t('title', { productName: product.name })}
+      title={t('title', { productName: productLabel(product, locale) })}
       subtitle={t('subtitle')}
       actions={
         <Button

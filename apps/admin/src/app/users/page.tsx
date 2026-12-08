@@ -298,7 +298,7 @@ export default function UsersPage() {
               placeholder={t('searchPlaceholder')}
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className={FIELD_CLASSES}
+              className={`${FIELD_CLASSES} ps-10`}
             />
           </div>
           <Button type="submit" variant="outline" size="sm">

@@ -765,7 +765,8 @@
         "clear": "Clear selection"
       },
       "priceFrom": "From",
-      "selectProduct": "Select {name}"
+      "selectProduct": "Select {name}",
+      "selectAllOnPage": "Select all on this page"
     },
     "detail": {
       "loading": "Loading...",
@@ -1183,7 +1184,7 @@
         "errorPriceRequired": "Set a price for “{name}”.",
         "errorPriceInvalid": "Price for “{name}” must be a positive number.",
         "defaultOptionName": "Variant",
-        "parentSkuNote": "Per-variant SKUs are auto-generated as “{sku}-<variant>”.",
+        "parentSkuNote": "Per-variant SKUs are made for you: “{sku}-” and then the variant name.",
         "multiAxisLockNote": "Multi-axis names are locked — edit price, stock, or image only.",
         "deleteDialog": {
           "object": "Variant “{name}”",
@@ -6423,6 +6424,7 @@
   "audit": {
     "title": "Audit Logs",
     "subtitle": "Track all platform activity and changes",
+    "loadFailed": "We could not load the log right now.",
     "refresh": "Refresh",
     "filterEntityLabel": "Filter by entity",
     "filterActionLabel": "Filter by action",
@@ -6477,7 +6479,19 @@
       "return_completed": "Completed a return",
       "inventory_adjusted": "Adjusted inventory",
       "admin_export_orders": "Exported orders",
-      "webhook_event_replay": "Replayed a webhook event"
+      "webhook_event_replay": "Replayed a webhook event",
+      "user_login": "Signed in",
+      "user_login_failed": "Failed to sign in",
+      "user_register": "Opened an account",
+      "user_created": "Added a user",
+      "store_updated": "Edited a store",
+      "store_status_updated": "Changed a store's status",
+      "store_provisioned": "Set up a new store",
+      "store_self_serve_created": "Opened a new store",
+      "store_plan_assigned": "Set a store's plan",
+      "store_plan_changed": "Changed a store's plan",
+      "file_uploaded": "Uploaded a file",
+      "bulk_export": "Exported data"
     },
     "entityLabels": {
       "store": "Store",

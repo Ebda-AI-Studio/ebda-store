@@ -3,7 +3,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const h = vi.hoisted(() => ({ role: 'store_admin', apiGet: vi.fn(), apiPost: vi.fn() }));
+const h = vi.hoisted(() => ({
+  role: 'store_admin',
+  apiGet: vi.fn(),
+  apiPost: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}));
 
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
 vi.mock('next/navigation', () => ({
@@ -20,7 +25,7 @@ vi.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: 'u1', role: h.role 
 vi.mock('@/i18n/useT', () => ({ useT: () => (key: string) => key }));
 vi.mock('@ebda/ui', async importOriginal => ({
   ...(await importOriginal<typeof import('@ebda/ui')>()),
-  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+  useToast: () => h.toast,
 }));
 vi.mock('@/components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -56,6 +61,18 @@ describe.each(PAGES)('check now on the %s page', (_name, Page, label, kind) => {
         {}
       )
     );
+  });
+
+  it('a second check within the hour says so, without "could not start, try again"', async () => {
+    h.role = 'store_admin';
+    h.apiPost.mockResolvedValue({
+      data: null,
+      error: { code: 'RATE_LIMITED', message: 'already ran' },
+    });
+    render(<Page />);
+    fireEvent.click(await screen.findByText(label));
+    await waitFor(() => expect(h.toast.info).toHaveBeenCalledWith('already ran'));
+    expect(h.toast.error).not.toHaveBeenCalled();
   });
 
   it('a staff member does not see it', async () => {

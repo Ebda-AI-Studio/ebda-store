@@ -10,6 +10,7 @@ import { apiGet } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useStore } from '../../contexts/StoreContext';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '@/components/ErrorState';
 
 interface AuditLog {
   id: string;
@@ -87,6 +88,7 @@ export default function AuditLogsPage() {
     totalPages: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [entityFilter, setEntityFilter] = useState<string>('all');
   const [actionFilter, setActionFilter] = useState<string>('all');
   const [expandedLog, setExpandedLog] = useState<string | null>(null);
@@ -101,16 +103,19 @@ export default function AuditLogsPage() {
       if (actionFilter !== 'all') params.append('action', actionFilter);
       if (selectedStoreId !== 'all') params.append('storeId', selectedStoreId);
 
-      const { data } = await apiGet<{
+      const { data, error } = await apiGet<{
         logs: AuditLog[];
         meta: Pagination;
       }>(`/api/v1/admin/audit-logs?${params}`);
+      // A failed read is not an empty log.
+      setLoadFailed(!!error || !data);
       if (data) {
         setLogs(data.logs || []);
         setPagination(prev => ({ ...prev, ...data.meta }));
       }
     } catch (error) {
       console.error('Failed to fetch audit logs:', error);
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -191,6 +196,8 @@ export default function AuditLogsPage() {
                 <div className="h-4 w-32 bg-muted rounded-md animate-pulse" />
               </div>
             ))
+          ) : loadFailed ? (
+            <ErrorState message={t('loadFailed')} onRetry={() => void fetchLogs()} />
           ) : logs.length > 0 ? (
             logs.map(log => (
               <div key={log.id} className="p-4">
@@ -249,7 +256,10 @@ export default function AuditLogsPage() {
                         </span>
                       )}
                     </p>
-                    <p className="mt-1 text-xs text-muted-foreground" dir="ltr">
+                    <p className="mt-1 text-sm text-muted-foreground sm:hidden">
+                      {formatDateTime(log.createdAt)}
+                    </p>
+                    <p className="mt-1 text-start text-xs text-muted-foreground" dir="ltr">
                       {[log.ipAddress, log.userAgent ? log.userAgent.slice(0, 50) : null]
                         .filter(Boolean)
                         .join(' | ')}
@@ -274,10 +284,10 @@ export default function AuditLogsPage() {
                     )}
                   </div>
 
-                  {/* Timestamp */}
-                  <div className="text-end flex-shrink-0">
-                    <p className="text-sm text-muted-foreground">{formatDateTime(log.createdAt)}</p>
-                  </div>
+                  {/* Timestamp: beside the text from sm up, inside it on a phone (it took half the width there) */}
+                  <p className="hidden flex-shrink-0 text-end text-sm text-muted-foreground sm:block">
+                    {formatDateTime(log.createdAt)}
+                  </p>
                 </div>
               </div>
             ))

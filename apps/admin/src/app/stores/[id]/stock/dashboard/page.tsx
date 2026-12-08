@@ -45,7 +45,7 @@ export default function StockDashboardPage() {
   const tc = useT('common');
   const { user } = useAuth();
   const canScan = user?.role === 'store_admin' || user?.role === 'super_admin';
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { success: toastSuccess, error: toastError, info: toastInfo } = useToast();
   const [lowStockScanning, setLowStockScanning] = useState(false);
 
   // On-demand low-stock digest (mirrors the reorder/deadstock "Re-scan now").
@@ -59,7 +59,9 @@ export default function StockDashboardPage() {
       {}
     );
     setLowStockScanning(false);
-    if (apiError) toastError(t('lowStockScanFailed'), apiError.message || '');
+    // The hourly limit is not a failure (same as useQueuedScan).
+    if (apiError?.code === 'RATE_LIMITED') toastInfo(apiError.message);
+    else if (apiError) toastError(t('lowStockScanFailed'), apiError.message || '');
     else toastSuccess(t('lowStockScanQueued'));
   }
 

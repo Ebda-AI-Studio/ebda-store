@@ -289,23 +289,25 @@ export default function ReorderPage() {
               </p>
             )}
           </div>
-          <a
-            href={`/stores/${storeId}/stock/reorder/rules`}
-            className={buttonVariants({ variant: 'outline', size: 'sm' })}
-          >
-            {t('rules.manage')}
-          </a>
-          {canScan && (
-            <Button
-              type="button"
-              onClick={handleRescan}
-              disabled={rescanning}
-              variant="outline"
-              size="sm"
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={`/stores/${storeId}/stock/reorder/rules`}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
             >
-              {rescanning ? tc('loading') : t('rescanNow')}
-            </Button>
-          )}
+              {t('rules.manage')}
+            </a>
+            {canScan && (
+              <Button
+                type="button"
+                onClick={handleRescan}
+                disabled={rescanning}
+                variant="outline"
+                size="sm"
+              >
+                {rescanning ? tc('loading') : t('rescanNow')}
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Error */}

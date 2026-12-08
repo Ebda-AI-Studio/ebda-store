@@ -11,7 +11,7 @@ import { useAuth } from '@/lib/auth';
 import { apiGet, apiPost } from '@/lib/api';
 import { useQueuedScan } from '@/hooks/useQueuedScan';
 import { formatPrice } from '@/lib/format';
-import { withNumerals } from '@ebda/shared';
+import { intlLocale, withNumerals } from '@ebda/shared';
 
 import { Button } from '@/components/ui/Button';
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -93,13 +93,10 @@ function FlagCard({
         )}
       </div>
 
-      {/* AI clearance copy */}
-      <p className="text-sm text-muted-foreground leading-relaxed">{item.clearanceCopyEn}</p>
-      {item.clearanceCopyAr && (
-        <p className="text-sm text-muted-foreground leading-relaxed" dir="rtl">
-          {item.clearanceCopyAr}
-        </p>
-      )}
+      {/* AI clearance copy in the UI language; the Arabic text may be absent, then English (as on the reorder page) */}
+      <p className="text-sm text-muted-foreground leading-relaxed" dir="auto">
+        {(locale === 'ar' && item.clearanceCopyAr) || item.clearanceCopyEn}
+      </p>
 
       {/* Details grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
@@ -156,6 +153,7 @@ function FlagCard({
 export default function DeadstockPage() {
   const params = useParams();
   const storeId = params?.id as string;
+  const locale = useLocale();
   const t = useT('stock.deadstock');
   const tc = useT('common');
   const { user } = useAuth();
@@ -237,7 +235,10 @@ export default function DeadstockPage() {
             {lastScanned && (
               <p className="text-xs text-muted-foreground">
                 {t('lastScanned', {
-                  time: new Date(lastScanned).toLocaleString(undefined, withNumerals()),
+                  time: new Intl.DateTimeFormat(
+                    intlLocale(locale),
+                    withNumerals({ dateStyle: 'medium', timeStyle: 'short' })
+                  ).format(new Date(lastScanned)),
                 })}
               </p>
             )}
