@@ -134,12 +134,12 @@ export function restR2({ accountId, token, rps = 2, fetchImpl = fetch, sleep = m
   });
 }
 
-/** io.media for backupMedia(): source = ebda-media, destination = the backup bucket, both over REST. */
+/** io.media for backupMedia(): source = ebda-media, destination = the backup bucket, both over REST. listStored: for backupDue(). */
 export function restMediaIo({ accountId, token, source = 'ebda-media', dest = BUCKET, rps }) {
   const r = restR2({ accountId, token, rps });
   const src = r(source);
   const dst = r(dest);
-  return { list: src.list, getSource: src.get, put: dst.put, get: dst.get };
+  return { list: src.list, getSource: src.get, put: dst.put, get: dst.get, listStored: dst.list };
 }
 
 /** A directory standing in for the bucket (the weekly fixture drill and the tests). */

@@ -3,9 +3,11 @@ name: Cloudflare backup restore drill (fixture)
 # access: scripts/ops/drill-fixture.mjs builds a local bucket with the real backup pipeline over a local StoreDO (workerd), then
 # restore-drill.mjs decrypts it and replays it into a fresh StoreDO through the production __import path, comparing per-table counts
 # and content digests. The drill against the REAL R2 backups is a controller step (docs/DB-BACKUP-RESTORE.md "Real recovery").
+# Twice a week (Monday, Thursday) so one start that GitHub drops does not cost a week; the status Worker pages when the last pass is
+# more than 8 days old (Ruling BACKUP-WATCH-1, apps/status/src/backup-watch.ts).
 on:
   schedule:
-    - cron: '41 4 * * 1'
+    - cron: '41 4 * * 1,4'
   workflow_dispatch:
 
 permissions:
