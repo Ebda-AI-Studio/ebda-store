@@ -525,7 +525,7 @@ describe('marketing honesty', () => {
     const org = jsonLd('en')['@graph'][0] as Record<string, unknown>;
     expect(org.name).toBe('Ebda AI Studio');
     expect(org.alternateName).toBe('ابدأ ستوديو للذكاء الاصطناعي');
-    expect(org.url).toBe('https://ebda.app');
+    expect(org.url).toBe('https://ebdaaistudio.com'); // the one Organization is the company site's
     expect(org).not.toHaveProperty('parentOrganization');
     expect(JSON.stringify(org)).not.toMatch(/whisky/i);
   });

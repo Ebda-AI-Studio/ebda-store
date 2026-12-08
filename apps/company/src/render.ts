@@ -414,8 +414,8 @@ function about(l: Locale): Page {
     who = FOUNDER_TEXT[l],
     o = officeInfo(l);
   const main = `<section class="page-hero"><div class="wrap"><h1>${esc(a.h1)}</h1><p class="lead">${esc(a.lead)}</p></div></section>
-<section class="sec sec-tint" data-founder><div class="wrap founder"><picture><source type="image/avif" srcset="/founder/founder-640.avif"><source type="image/webp" srcset="/founder/founder-640.webp"><img src="/founder/founder-640.jpg" alt="${esc(who.alt)}" width="640" height="800" decoding="async"></picture><div><h2>${esc(who.name)}</h2><p class="sub">${esc(who.role)}</p><p class="sub">${esc(who.text)}</p>
-<p class="actions"><a class="btn btn-line" href="${esc(whatsappUrl(l === 'ar' ? 'أهلًا، عندي سؤال. (من صفحة عن الاستوديو)' : 'Hi, I have a question. (from the company about page)'))}" target="_blank" rel="noopener">${esc(who.link)}</a></p></div></div></section>
+<section class="sec" data-founder><div class="wrap founder"><picture><source type="image/avif" srcset="/founder/founder-640.avif"><source type="image/webp" srcset="/founder/founder-640.webp"><img src="/founder/founder-640.jpg" alt="${esc(who.alt)}" width="640" height="800" decoding="async"></picture><div><h2>${esc(who.name)}</h2><p class="sub">${esc(who.role)}</p><p class="sub">${esc(who.text)}</p>
+<p class="actions"><a class="btn btn-gold" href="${esc(whatsappUrl(l === 'ar' ? 'أهلًا، عندي سؤال. (من صفحة عن الاستوديو)' : 'Hi, I have a question. (from the company about page)'))}" target="_blank" rel="noopener">${esc(who.link)}</a></p></div></div></section>
 <section class="sec"><div class="wrap"><h2>${a.doH}</h2><ul class="rows rows-static">${BRAND.services.map(s => `<li><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`).join('')}
 ${LINE_IDS.map(id => `<li><span class="row-t">${esc(lineName(l, id))}</span><span class="row-d">${esc(SERVICE_LINE_CONTENT[id][l].summary)}</span></li>`).join('')}
 <li><span class="row-t">${a.productsH}</span><span class="row-d">${esc(a.productsP)}</span></li></ul></div></section>

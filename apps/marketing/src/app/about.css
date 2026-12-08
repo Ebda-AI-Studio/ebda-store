@@ -108,6 +108,13 @@ html[dir='rtl'] .ab-h2::after {
   gap: 28px 56px;
   justify-items: start;
 }
+/* a person's name, not a section label: no capitals, no letter spacing */
+.ab-founder .ab-h2 {
+  color: var(--fg);
+  font-size: 1.75rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
 .ab-founder img {
   display: block;
   width: 240px;

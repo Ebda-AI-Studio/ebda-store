@@ -78,7 +78,8 @@ describe('claims without proof stay out', () => {
   ]);
   const company = allPages().map(p => p.html);
   it('no "in minutes", no SMS reminders, no free plan, no builders words', () => {
-    for (const h of [...pages, ...company]) {
+    // what a visitor reads: the text without the tags (a card's id may be "b2b")
+    for (const h of [...pages, ...company].map(x => x.replace(/<[^>]+>/g, ' '))) {
       expect(h).not.toMatch(/في دقايق|in minutes/i);
       expect(h).not.toMatch(/\bSMS\b|llms\.txt|\bB2B\b|من جهة السيرفر|server-side/i);
       expect(h).not.toMatch(/باقة مجانية|الباقة المجانية|free plan/i);

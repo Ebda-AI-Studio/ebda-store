@@ -41,7 +41,9 @@ describe('Ebda Chat page', () => {
       expect(html).not.toMatch(/orange|#ff6e01/i);
     });
     it(`${l}: the four cards show the constant's prices (monthly and yearly) and AI credits`, () => {
-      expect(html.match(/data-plan-cta="/g)).toHaveLength(4);
+      // the included card has one link; each of the three paid cards has a monthly and a yearly one (the switch shows one of them)
+      expect(html.match(/data-plan-cta="/g)).toHaveLength(7);
+      expect(html.match(/data-plan-cta="[a-z0-9-]+-yearly"/g)).toHaveLength(3);
       // there is no free plan: the store-included card names what it is included with and shows no price figure
       const included = html.slice(
         html.indexOf('data-plan="store-included"'),
