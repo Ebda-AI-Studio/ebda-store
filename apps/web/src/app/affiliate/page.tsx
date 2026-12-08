@@ -70,6 +70,8 @@ function AffiliatePageContent() {
       const res = await fetch(`${API_URL}/public/${storeId}/affiliates/apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // The application uses no signed-in identity; sent without the sign-in cookie.
+        credentials: 'omit',
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim(),

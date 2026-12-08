@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useFeatures } from '../contexts/FeatureContext';
 import { useStore } from '../contexts/StoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { api } from '../lib/api';
 
 const DISMISSED_KEY = 'push-dismissed';
 const SUBSCRIBED_KEY = 'push-subscribed';
@@ -72,11 +73,10 @@ export function PushNotificationPrompt() {
         applicationServerKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? undefined,
       });
 
-      await fetch(`/api/v1/public/${store.id}/push/subscribe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(subscription.toJSON()),
-      });
+      // The handler binds the device to the signed-in shopper, so this goes through the ApiClient
+      // (token headers), not a raw call. Remember "subscribed" only once the server said yes.
+      const result = await api.post(`/public/${store.id}/push/subscribe`, subscription.toJSON());
+      if (!result.success) return;
 
       localStorage.setItem(SUBSCRIBED_KEY, '1');
     } catch {

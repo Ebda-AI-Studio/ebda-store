@@ -1,0 +1,34 @@
+/**
+ * Guard: the storefront never sends a raw write that carries the shopper's sign-in cookie.
+ *
+ * In the browser a shop on its own domain calls its own address, so a plain `fetch` or a
+ * `navigator.sendBeacon` attaches the signed-in shopper's cookie. The API then wants the token
+ * headers (X-Session-ID + X-CSRF-Token), which only the ApiClient sends, and answers 403.
+ * A write is therefore sent either through the ApiClient (lib/api.ts) or, when it needs no
+ * identity, with `credentials: 'omit'`.
+ */
+import { describe, it, expect } from 'vitest';
+import { rawFetchCalls, sendBeaconUses } from '../helpers/storefront-fetch-calls';
+
+// lib/api.ts is the ApiClient itself (token headers). verify-email is exempt in the API guard.
+const ALLOWED_FILES = new Set(['lib/api.ts', 'app/auth/verify-email/VerifyEmailClient.tsx']);
+
+describe('storefront raw writes', () => {
+  it('every raw write outside the ApiClient sends credentials: omit', () => {
+    const offenders = rawFetchCalls()
+      .filter(c => c.isWrite && !c.omitsCookies && !ALLOWED_FILES.has(c.file))
+      .map(c => `${c.file}:${c.line}`);
+    expect(offenders).toEqual([]);
+  });
+
+  it('finds the writes it is meant to watch (the scan is not empty)', () => {
+    const watched = rawFetchCalls()
+      .filter(c => c.isWrite && c.omitsCookies)
+      .map(c => c.file);
+    expect(watched.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('no sendBeacon in the storefront (it always carries the cookie)', () => {
+    expect(sendBeaconUses().filter(f => f !== 'builder/preview/editor-inert.ts')).toEqual([]);
+  });
+});

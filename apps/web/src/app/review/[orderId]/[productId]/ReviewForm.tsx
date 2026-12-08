@@ -98,6 +98,8 @@ export function ReviewForm({ orderId, productId, token, product, store }: Props)
       const res = await fetch(`${API_URL}/public/reviews/submit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // The review link's own token authorises this call; no sign-in cookie needed.
+        credentials: 'omit',
         body: JSON.stringify({
           orderId,
           productId,
