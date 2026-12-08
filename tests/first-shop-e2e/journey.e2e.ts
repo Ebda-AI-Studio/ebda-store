@@ -132,7 +132,7 @@ test('the first sign-in leads to opening the shop', async () => {
   await expect(merchant.locator('#store-name')).toBeVisible();
 });
 
-test('the shop gets a name, an address, a look, a first product and two ways to be paid, and opens', async () => {
+test('the shop gets a name, an address, a look, a first product, two ways to be paid and a delivery price, and opens', async () => {
   const next = button(merchant, 'onboarding.flow.next');
   await merchant.locator('#store-name').fill(shop.name);
   await merchant.locator('#store-slug').fill(shop.slug);
@@ -157,6 +157,11 @@ test('the shop gets a name, an address, a look, a first product and two ways to 
     .getByLabel(ar('onboarding.flow.payment.handleLabel'))
     .fill('first-shop-owner@instapay');
   await merchant.getByLabel(ar('onboarding.flow.payment.accountNameLabel')).fill(owner.name);
+  const delivery = merchant.getByTestId('delivery-question');
+  await delivery
+    .getByText(ar('onboarding.flow.payment.delivery.onePrice'), { exact: true })
+    .click();
+  await delivery.getByLabel(ar('onboarding.flow.payment.delivery.amountLabel')).fill('45');
   await next.click();
 
   await expect(merchant.getByText(ar('onboarding.flow.plan.title')).first()).toBeVisible();
@@ -202,14 +207,8 @@ async function saves(press: () => Promise<void>, path: RegExp) {
   expect(answer.ok(), `the server kept it (${answer.status()})`).toBe(true);
 }
 
-test('the owner sets one delivery price for all of Egypt', async () => {
-  await merchant.goto(`${shop.admin}/shipping`);
-  await merchant.getByPlaceholder(ar('shipping.areaRates.firstRunFeePlaceholder')).fill('45');
-  await saves(
-    () => button(merchant, 'shipping.areaRates.firstRunSave').click(),
-    /\/shipping\/area-rates\/bulk$/
-  );
-  await merchant.reload(); // what the server kept, not what the page remembers
+test('the delivery price answered in the setup is in the settings', async () => {
+  await merchant.goto(`${shop.admin}/shipping`); // a new page load: what the server kept
   await merchant.getByRole('button', { name: /^القاهرة/ }).click();
   await expect(
     merchant.getByLabel(`${ar('shipping.areaRates.feeLabel')} – المعادي`, { exact: true })
