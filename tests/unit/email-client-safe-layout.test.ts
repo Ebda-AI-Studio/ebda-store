@@ -458,7 +458,7 @@ describe('invoice email', () => {
       resolve(__dirname, '../../apps/api/src/lib/inngest/functions/invoice-email.ts'),
       'utf8'
     );
-    expect(src).toContain('InvoiceService.generateInvoiceEmail(storeId, orderId)');
+    expect(src).toContain('InvoiceService.generateInvoiceEmail(storeId, orderId, language)');
     expect(src).not.toMatch(/InvoiceService\.generateInvoice\(/);
   });
 

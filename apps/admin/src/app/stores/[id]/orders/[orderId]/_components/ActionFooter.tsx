@@ -1,7 +1,11 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { orderActionVisibility, refundViaProviderRemaining } from '@ebda/shared';
+import {
+  orderActionVisibility,
+  orderPaymentSummary,
+  refundViaProviderRemaining,
+} from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { statusOptionsForRole } from '../../_components/types';
 import { PaymentLinkButton } from './PaymentLinkButton';
@@ -259,6 +263,9 @@ export function ActionFooter({
                   onRefreshed={onPaymentRefreshed}
                 />
               )}
+              {showMarkPaid && order.status === 'cancelled' && (
+                <p className="px-2 text-sm text-muted-foreground">{t('refreshPaidLate')}</p>
+              )}
               {/* Refund via provider — actually moves money back to the
                     customer's card. Distinct from the "Refunded" status menu
                     entry, which is only DB bookkeeping for already-refunded
@@ -277,6 +284,8 @@ export function ActionFooter({
                     the server re-checks everything (refundable balance, line quantities, permission per method). */}
               {canRefund &&
                 order.status === 'delivered' &&
+                // A refund through a return leaves paymentStatus "paid": the recorded money says when nothing is left.
+                orderPaymentSummary(order).state !== 'refunded' &&
                 (order.paymentStatus === 'paid' ||
                   order.paymentStatus === 'partially_refunded') && (
                   <PartialRefundButton

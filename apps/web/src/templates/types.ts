@@ -1004,6 +1004,10 @@ export interface OrderSummaryProps {
    * amount. Takes precedence over `freeShipping`/`shipping`. Default false.
    */
   shippingPending?: boolean;
+  /** With `shippingPending`: the server's delivery answer ("EGP 50 to EGP 90") instead of "Calculated at checkout". */
+  shippingText?: string | null;
+  /** Name of the total row when it is not the final amount ("Total before delivery"). */
+  totalLabel?: string;
   tax?: number;
   /** The store's active VAT rate as a percentage (e.g. 5 for 5%) — used to
    *  label the `tax` row ("VAT (5%)"). Ignored when `tax` is 0. */

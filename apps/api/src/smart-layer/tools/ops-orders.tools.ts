@@ -17,11 +17,7 @@ import {
 } from '../../services/order-provider-refund.service';
 import { change, egp, f, pair, row, shape } from './kit';
 import { EtaReceiptService } from '../../services/eta-receipt.service';
-import {
-  invoiceEmailSubject,
-  invoiceRecipient,
-  queueInvoiceEmail,
-} from '../../services/order-invoice-email.service';
+import { invoiceRecipient, queueInvoiceEmail } from '../../services/order-invoice-email.service';
 import { OWNER, OWNER_OR_STAFF, iso, notFound, untrusted, type Rec } from './ops-shared';
 
 const orderRefs = (a: { orderId: string }) => [{ kind: 'order', id: a.orderId }];
@@ -533,7 +529,7 @@ const invoiceEmail = change<{ orderId: string }>({
   refs: orderRefs,
   state: (ctx, a) => invoiceRecipient(ctx.storeId, a.orderId),
   describe: (_ctx, _a, st) => {
-    const s = st as { to: string | null; orderNumber: string };
+    const s = st as { to: string | null; orderNumber: string; subject: string };
     if (!s.to) throw new AppError(400, 'NO_EMAIL', 'Order has no customer email on file');
     return {
       summary: pair(
@@ -543,7 +539,7 @@ const invoiceEmail = change<{ orderId: string }>({
       rows: [
         row('الأوردر', 'Order', s.orderNumber, s.orderNumber),
         untrusted(row('المستلم', 'Recipient', null, s.to)),
-        row('عنوان الرسالة', 'Subject', null, invoiceEmailSubject(s.orderNumber)),
+        row('عنوان الرسالة', 'Subject', null, s.subject),
       ],
       affectedCount: 1,
     };

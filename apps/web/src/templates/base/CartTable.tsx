@@ -53,7 +53,7 @@ export default function MinimalCartTable({
                 />
               ) : null}
             </Link>
-            <div className="flex flex-1 flex-col justify-between">
+            <div className="flex min-w-0 flex-1 flex-col justify-between">
               <div>
                 <Link
                   href={`${urlPrefix}/products/${item.slug}`}
@@ -85,7 +85,8 @@ export default function MinimalCartTable({
                   </p>
                 )}
               </div>
-              <div className="flex items-center justify-between text-sm">
+              {/* A price that has no room beside "Remove" goes under it, at the end: never against it, never past the edge. */}
+              <div className="flex flex-wrap items-center justify-between gap-x-4 text-sm">
                 <div className="flex items-center gap-3 text-muted-foreground">
                   <button
                     type="button"
@@ -123,7 +124,10 @@ export default function MinimalCartTable({
                     {isRtl ? 'إزالة' : 'Remove'}
                   </button>
                 </div>
-                <p className="text-sm text-foreground tabular-nums" style={typography?.price}>
+                <p
+                  className="ms-auto text-sm text-foreground tabular-nums"
+                  style={typography?.price}
+                >
                   {item.unavailable ? (
                     <s>{format(item.price * item.quantity)}</s>
                   ) : (

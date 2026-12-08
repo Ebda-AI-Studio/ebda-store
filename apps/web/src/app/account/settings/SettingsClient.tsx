@@ -10,6 +10,7 @@ import { forgetCheckoutOnSignOut } from '../../checkout/_lib/savedCheckout';
 import PasskeysCard from '../../../components/PasskeysCard';
 import ConfirmPassword from '../../../components/ConfirmPassword';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
+import { newPasswordProblem, saveErrorText } from '../save-error';
 
 interface User {
   id: string;
@@ -83,7 +84,7 @@ export default function SettingsClient() {
       } else {
         toastError(
           t('SMS offers', translations['SMS offers']),
-          result.error?.message || t('Failed to update', 'معرفناش نحدّث')
+          saveErrorText(result.error?.code, t)
         );
       }
     } catch {
@@ -151,8 +152,7 @@ export default function SettingsClient() {
         setConfirming(true);
       } else {
         if (!e) showPhone(user);
-        const msg =
-          result.error?.message || t('Failed to update profile', 'معرفناش نحدّث الملف الشخصي');
+        const msg = saveErrorText(result.error?.code, t);
         setMessage({ type: 'error', text: msg });
         toastError(t('Update failed', 'معرفناش نحدّث'), msg);
       }
@@ -179,38 +179,9 @@ export default function SettingsClient() {
     setIsSaving(true);
     setMessage(null);
 
-    if (passwordData.newPassword !== passwordData.confirmPassword) {
-      setMessage({ type: 'error', text: 'Passwords do not match' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (passwordData.newPassword.length < 8) {
-      setMessage({ type: 'error', text: 'Password must be at least 8 characters' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (!/[A-Z]/.test(passwordData.newPassword)) {
-      setMessage({ type: 'error', text: 'Password must contain at least one uppercase letter' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (!/[a-z]/.test(passwordData.newPassword)) {
-      setMessage({ type: 'error', text: 'Password must contain at least one lowercase letter' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (!/[0-9]/.test(passwordData.newPassword)) {
-      setMessage({ type: 'error', text: 'Password must contain at least one number' });
-      setIsSaving(false);
-      return;
-    }
-
-    if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(passwordData.newPassword)) {
-      setMessage({ type: 'error', text: 'Password must contain at least one special character' });
+    const problem = newPasswordProblem(passwordData.newPassword, passwordData.confirmPassword, t);
+    if (problem) {
+      setMessage({ type: 'error', text: problem });
       setIsSaving(false);
       return;
     }
@@ -232,7 +203,7 @@ export default function SettingsClient() {
           t('Your password has been changed.', 'كلمة المرور اتغيّرت.')
         );
       } else {
-        const msg = result.error?.message || 'Failed to update password';
+        const msg = saveErrorText(result.error?.code, t);
         setMessage({ type: 'error', text: msg });
         toastError(t('Update failed', 'معرفناش نحدّث'), msg);
       }

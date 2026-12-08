@@ -241,6 +241,32 @@ describe('review-request on a DO store', () => {
     });
   });
 
+  it.each([
+    ['the order, not the account', 'en', 'ar', 'ar', 'en'],
+    ['an Arabic account when the order has none', null, 'ar', 'en', 'ar'],
+    ['an old account holding English, in an Arabic shop: the shop default', null, 'en', 'ar', 'ar'],
+    ['the shop default when neither has one', null, null, 'ar', 'ar'],
+    ['the shop default (English shop)', null, null, 'en', 'en'],
+  ])('language: %s, and the link opens in it', async (_n, locale, account, shop, expected) => {
+    h.doDb.order.findUnique.mockResolvedValue({ ...order, locale });
+    h.money.orderStamp.mockResolvedValue({ stamped: true });
+    h.platform.store.findUnique.mockResolvedValue({
+      slug: 'demo',
+      domain: null,
+      settings: { defaultLanguage: shop },
+    });
+    const buyer = { id: 'u1', firstName: 'Mona', lastName: 'A', email: 'mona@example.com' };
+    h.platform.user.findMany.mockResolvedValue([{ ...buyer, phone: null, language: account }]);
+    await call(reviewRequest, event);
+    const [, data, language] = h.emailReview.mock.calls[0] as unknown as [
+      string,
+      { items: Array<{ reviewLink: string }> },
+      string,
+    ];
+    expect(language).toBe(expected);
+    expect(new URL(data.items[0].reviewLink).pathname).toBe(`/${expected}/review/o1/p1`);
+  });
+
   it('double-fire: the second delivery sees the stamp and sends nothing', async () => {
     let stamp: Date | null = null;
     h.doDb.order.findUnique.mockImplementation(async () => ({
