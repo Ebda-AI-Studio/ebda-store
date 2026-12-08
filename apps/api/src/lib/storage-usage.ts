@@ -7,6 +7,8 @@
  * request sees them. Residual: an upload that is reserved but then fails keeps its bytes counted until the TTL
  * re-lists the bucket (over-counts, never under-counts).
  */
+import { SharedFlight } from './shared-flight';
+
 export interface UsagePage {
   sizes: number[];
   nextCursor: string | null;
@@ -31,27 +33,25 @@ export async function sumStoreBytes(list: ListPage, maxPages = USAGE_MAX_PAGES):
 
 const cache = new Map<string, { at: number; bytes: number }>();
 
-/** One in-flight listing per store: a cold burst shares it, so no listing overwrites another request's reservation. */
-const inflight = new Map<string, Promise<number>>();
+/**
+ * One in-flight listing per store: a cold burst shares it, so no listing overwrites another request's reservation. A SharedFlight
+ * (CANCELLED-LEADER-1): the listing outlives a disconnecting first request, and a caller never waits on one that is dead.
+ */
+const inflight = new SharedFlight<number>();
 
-export async function cachedStoreBytes(
+export function cachedStoreBytes(
   storeId: string,
   list: ListPage,
   now: number = Date.now()
 ): Promise<number> {
   const hit = cache.get(storeId);
-  if (hit && now - hit.at < USAGE_TTL_MS) return hit.bytes;
-  let p = inflight.get(storeId);
-  if (!p) {
-    p = sumStoreBytes(list)
-      .then(bytes => {
-        cache.set(storeId, { at: now, bytes });
-        return bytes;
-      })
-      .finally(() => inflight.delete(storeId));
-    inflight.set(storeId, p);
-  }
-  return p;
+  if (hit && now - hit.at < USAGE_TTL_MS) return Promise.resolve(hit.bytes);
+  return inflight.run(storeId, () =>
+    sumStoreBytes(list).then(bytes => {
+      cache.set(storeId, { at: now, bytes });
+      return bytes;
+    })
+  );
 }
 
 /**
