@@ -52,9 +52,9 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       <button
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
+        {...submitState}
         aria-busy={isLoading || undefined}
         {...props}
-        {...submitState}
       >
         {isLoading ? (
           <>

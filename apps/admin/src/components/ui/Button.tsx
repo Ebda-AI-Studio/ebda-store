@@ -81,13 +81,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     <button
       ref={ref}
       className={buttonVariants({ variant, size, className })}
-      aria-busy={isLoading || undefined}
-      {...props}
       {...useSubmitDisabled({
         type: props.type,
         form: props.form,
         disabled: disabled || isLoading,
       })}
+      aria-busy={isLoading || undefined}
+      {...props}
     >
       {/* aria-busy announces the wait; the spinner is decoration. */}
       {isLoading ? (
