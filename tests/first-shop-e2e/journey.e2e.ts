@@ -191,6 +191,12 @@ test('a shopper on a phone finds the product in the new shop', async ({ browser 
   await expect(shopper.getByRole('heading', { level: 1, name: 'شنطة قماش' })).toBeVisible();
 });
 
+/** Exactly this amount in pounds, right after `label` if given; between the parts only spaces and invisible direction marks. */
+function egp(amount: number, label = ''): RegExp {
+  const gap = '[\\s\\u200e\\u200f\\u061c\\u2066-\\u2069]*';
+  return new RegExp(`${label}${gap}(?<![\\d.,])${amount}(\\.00)?${gap}ج\\.م`);
+}
+
 async function pick(page: Page, placeholder: string, query: string) {
   const input = page.getByPlaceholder(placeholder);
   await input.click();
@@ -218,15 +224,17 @@ test('the shopper orders with cash on delivery and is asked for 300 + 45', async
   await shopper.locator('input[name=paymentMethod][value=cod]').check();
   await shopper.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
   await expect(shopper).toHaveURL(/\/checkout\/success/);
-  await expect(shopper.getByTestId('success-cod-banner')).toBeVisible();
-  await expect(shopper.getByText(/(?<!\d)345(\.00)? ج\.م/).first()).toBeVisible();
+  const slip = shopper.getByRole('region', { name: 'فاتورة الطلب' });
+  await expect(slip.getByRole('status')).toContainText('الدفع عند الاستلام');
+  await expect(slip).toContainText(egp(45, 'الشحن'));
+  await expect(slip).toContainText(egp(345, 'الإجمالي'));
 });
 
 test('the owner sees the order and takes it to delivered', async () => {
   await merchant.goto(`${shop.admin}/orders`);
   await merchant.getByRole('link', { name: /ORD-/ }).first().click();
   await expect(merchant).toHaveURL(/\/orders\/[^/]+$/);
-  await expect(merchant.getByText(/(?<!\d)345(\.00)? ج\.م/).first()).toBeVisible();
+  await expect(merchant.getByText(egp(345)).first()).toBeVisible();
   const actions = merchant.getByRole('toolbar', { name: ar('orders.detail.actions.toolbarLabel') });
   for (const status of ['confirmed', 'processing', 'shipped', 'delivered']) {
     const step = actions.getByRole('button', { name: ar(`orders.status.${status}`), exact: true });
