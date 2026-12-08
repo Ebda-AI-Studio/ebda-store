@@ -8308,6 +8308,7 @@
         "runsOut": "هيخلص {date}",
         "today": "النهارده",
         "inDays": "بعد {days, plural, one {يوم واحد} two {يومين} few {{days, number, latn} أيام} many {{days, number, latn} يوم} other {{days, number, latn} يوم}}",
+        "cappedProducts": "متجرك باع أكتر من {count, number, latn} صنف مختلف (كل مقاس أو لون بيتحسب صنف لوحده)، فالتوقع بيغطي أكتر {count, number, latn} صنف مبيعاً.",
         "thinProducts": "{count, plural, one {منتج واحد مبيعاته قليلة ومش بنتوقع له.} two {منتجين مبيعاتهم قليلة ومش بنتوقع لهم.} few {{count, number, latn} منتجات مبيعاتهم قليلة ومش بنتوقع لهم.} many {{count, number, latn} منتج مبيعاتهم قليلة ومش بنتوقع لهم.} other {{count, number, latn} منتج مبيعاتهم قليلة ومش بنتوقع لهم.}}"
       }
     },
