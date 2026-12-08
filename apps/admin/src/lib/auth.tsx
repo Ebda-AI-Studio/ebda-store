@@ -31,7 +31,7 @@ import {
 import { useT } from '@/i18n/useT';
 import { FOCUS_MODE_STORAGE_KEY } from '@/lib/focus-mode-key';
 import { passkeyAssertion, type PasskeyMode } from './passkeys';
-import { signInMessageKey } from './sign-in-error';
+import { SignInError, signInMessageKey } from './sign-in-error';
 import { safeSignInReturn } from './sign-in-return';
 import { PUBLIC_PATHS } from './public-paths';
 import { confirmLeaveIfDirty } from '@/hooks/unsaved-navigation';
@@ -296,7 +296,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   function signInError(e: unknown, fallback: string): Error {
     if (e instanceof AccountsError) {
       // Our own sentence for every refusal; the service's raw English never reaches the page (audit A-1).
-      return new Error(t(signInMessageKey(e.status, e.code)));
+      const key = signInMessageKey(e.status, e.code);
+      return new SignInError(t(key), key);
     }
     // A network failure ('Failed to fetch') is not a sentence for a merchant either.
     return new Error(fallback);
