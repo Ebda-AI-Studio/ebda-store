@@ -213,9 +213,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-        {t('title')}
-      </h2>
+      <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {tiles.map(tile => (
           <Link
@@ -224,7 +222,7 @@ export function DashboardAccountingSummary({ storeId }: Props) {
             className={`block rounded-lg border p-4 transition-colors bg-card ${toneClass[tile.tone]}`}
           >
             <p className="text-xs font-medium text-muted-foreground">{tile.label}</p>
-            <p className="mt-2 text-2xl font-bold tracking-tight">
+            <p className="mt-2 text-2xl font-bold">
               {tile.value}
               {tile.unit && (
                 <span className="ms-1 text-sm font-medium text-muted-foreground">{tile.unit}</span>

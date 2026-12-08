@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../components/AdminLayout';
+import { Toggle } from '../../../components/Toggle';
 import { apiGet, apiPut, apiDelete } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
@@ -446,15 +447,11 @@ export default function UserDetailPage() {
                     <p className="font-medium text-foreground">{t('activeStatus')}</p>
                     <p className="text-sm text-muted-foreground">{t('activeStatusHint')}</p>
                   </div>
-                  <label className="relative inline-flex cursor-pointer items-center">
-                    <input
-                      type="checkbox"
-                      checked={editStatus === 'active'}
-                      onChange={e => setEditStatus(e.target.checked ? 'active' : 'inactive')}
-                      className="sr-only peer"
-                    />
-                    <div className="peer h-6 w-11 rounded-full bg-muted after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-border after:bg-card after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-primary/20" />
-                  </label>
+                  <Toggle
+                    checked={editStatus === 'active'}
+                    onChange={on => setEditStatus(on ? 'active' : 'inactive')}
+                    label={t('activeStatus')}
+                  />
                 </div>
               </div>
 

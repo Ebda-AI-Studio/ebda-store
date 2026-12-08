@@ -20,4 +20,9 @@ describe('auth shell gives the cookie bar real space', () => {
     expect(shell).toContain('h-[calc(100dvh-var(--ebda-consent-h,0px))]');
     expect(shell).toMatch(/data-testid="auth-form-column"\s+className="[^"]*overflow-y-auto/);
   });
+  it('the setup and gate pages (onboarding, verify-email, accept-invite) keep the same room at the bottom', () => {
+    const shell = read('../onboarding/PublicShell.tsx');
+    expect(shell).toContain('pb-[calc(1.25rem+var(--ebda-consent-h,0px))]');
+    expect(shell).toContain('min-h-[calc(100dvh-2.5rem-var(--ebda-consent-h,0px))]');
+  });
 });

@@ -158,7 +158,7 @@ function QuotaBar({
       <div className="mb-1 flex items-center justify-between text-xs">
         <span className="font-medium text-foreground">
           {label} — {current.toLocaleString(undefined, withNumerals())} /{' '}
-          {cap.toLocaleString(undefined, withNumerals())} ({pct}%)
+          {cap.toLocaleString(undefined, withNumerals())} <bdi dir="ltr">({pct}%)</bdi>
         </span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -241,6 +241,8 @@ export function AiUsageSummaryCard({
   }
 
   const dailyPct = Math.min(100, Math.round((summary.today / Math.max(summary.dailyCap, 1)) * 100));
+  // 0 = the store has no monthly limit of its own: show no bar rather than the platform pool as if it were its limit.
+  const hasMonthlyCap = summary.monthlyCap > 0;
   const monthlyPct = Math.min(
     100,
     Math.round((summary.thisMonth / Math.max(summary.monthlyCap, 1)) * 100)
@@ -278,7 +280,7 @@ export function AiUsageSummaryCard({
           </div>
           <Link
             href={`/stores/${storeId}/ai-usage`}
-            className="text-xs text-primary hover:underline"
+            className="inline-flex min-h-11 items-center text-xs text-primary hover:underline"
           >
             {t('viewLog')}
           </Link>
@@ -294,12 +296,14 @@ export function AiUsageSummaryCard({
               cap={summary.dailyCap}
               pct={dailyPct}
             />
-            <QuotaBar
-              label={t('quotaBarMonthly')}
-              current={summary.thisMonth}
-              cap={summary.monthlyCap}
-              pct={monthlyPct}
-            />
+            {hasMonthlyCap && (
+              <QuotaBar
+                label={t('quotaBarMonthly')}
+                current={summary.thisMonth}
+                cap={summary.monthlyCap}
+                pct={monthlyPct}
+              />
+            )}
           </div>
 
           {/* Right: mini stats + sparkline */}
@@ -349,7 +353,10 @@ export function AiUsageSummaryCard({
     <div className="rounded-md border bg-card p-6 shadow-sm">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-base font-semibold text-foreground">{t('standaloneHeader')}</h2>
-        <Link href={`/stores/${storeId}/ai-usage`} className="text-xs text-primary hover:underline">
+        <Link
+          href={`/stores/${storeId}/ai-usage`}
+          className="inline-flex min-h-11 items-center text-xs text-primary hover:underline"
+        >
           {t('viewLog')}
         </Link>
       </div>
@@ -362,12 +369,14 @@ export function AiUsageSummaryCard({
           cap={summary.dailyCap}
           pct={dailyPct}
         />
-        <QuotaBar
-          label={t('quotaBarMonthly')}
-          current={summary.thisMonth}
-          cap={summary.monthlyCap}
-          pct={monthlyPct}
-        />
+        {hasMonthlyCap && (
+          <QuotaBar
+            label={t('quotaBarMonthly')}
+            current={summary.thisMonth}
+            cap={summary.monthlyCap}
+            pct={monthlyPct}
+          />
+        )}
       </div>
 
       {/* Stat chips */}
