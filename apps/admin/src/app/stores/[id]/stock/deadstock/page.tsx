@@ -159,7 +159,7 @@ export default function DeadstockPage() {
   const t = useT('stock.deadstock');
   const tc = useT('common');
   const { user } = useAuth();
-  const isSuperAdmin = user?.role === 'super_admin';
+  const canScan = user?.role === 'store_admin' || user?.role === 'super_admin';
 
   const [items, setItems] = useState<DeadStockFlag[]>([]);
   const [meta, setMeta] = useState<ListMeta | null>(null);
@@ -242,7 +242,7 @@ export default function DeadstockPage() {
               </p>
             )}
           </div>
-          {isSuperAdmin && (
+          {canScan && (
             <Button
               type="button"
               onClick={handleRescan}

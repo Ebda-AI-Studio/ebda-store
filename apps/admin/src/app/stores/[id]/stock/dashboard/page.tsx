@@ -44,7 +44,7 @@ export default function StockDashboardPage() {
   const t = useT('stock.dashboard');
   const tc = useT('common');
   const { user } = useAuth();
-  const isSuperAdmin = user?.role === 'super_admin';
+  const canScan = user?.role === 'store_admin' || user?.role === 'super_admin';
   const { success: toastSuccess, error: toastError } = useToast();
   const [lowStockScanning, setLowStockScanning] = useState(false);
 
@@ -210,7 +210,7 @@ export default function StockDashboardPage() {
 
   return (
     <AdminLayout title={t('title')}>
-      {isSuperAdmin && (
+      {canScan && (
         <div className="mb-4 flex justify-end page-full">
           <Button
             type="button"

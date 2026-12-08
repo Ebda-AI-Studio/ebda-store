@@ -202,7 +202,7 @@ export default function ReorderPage() {
   const tc = useT('common');
   const locale = useLocale();
   const { user } = useAuth();
-  const isSuperAdmin = user?.role === 'super_admin';
+  const canScan = user?.role === 'store_admin' || user?.role === 'super_admin';
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [items, setItems] = useState<ReorderSuggestion[]>([]);
@@ -295,7 +295,7 @@ export default function ReorderPage() {
           >
             {t('rules.manage')}
           </a>
-          {isSuperAdmin && (
+          {canScan && (
             <Button
               type="button"
               onClick={handleRescan}

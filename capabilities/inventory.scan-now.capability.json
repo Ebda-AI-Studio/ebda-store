@@ -1,0 +1,53 @@
+{
+  "id": "inventory.scan-now",
+  "status": "live",
+  "area": "inventory",
+  "version": 1,
+  "versionDate": "2026-12-08",
+  "titleAr": "شغّل فحص المخزون دلوقتي",
+  "titleEn": "Run the reorder, low-stock and dead-stock scans now",
+  "screens": [
+    "/stores/[id]/stock/dashboard",
+    "/stores/[id]/stock/reorder",
+    "/stores/[id]/stock/deadstock"
+  ],
+  "api": [
+    "POST /stores/:storeId/stock/reorder-scan/run-now",
+    "POST /stores/:storeId/stock/low-stock-scan/run-now",
+    "POST /stores/:storeId/stock/deadstock-scan/run-now"
+  ],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["owner", "super_admin"],
+  "policy": "free",
+  "undo": {
+    "class": "none",
+    "note": "a scan only reads and raises suggestions"
+  },
+  "helpArticle": "scan-stock-now",
+  "questions": {
+    "ar": [
+      "عايز اشغّل فحص المخزون دلوقتي",
+      "ازاي اعمل scan للمخزون؟",
+      "ازاي اعرف المخزون اللي محتاج طلب جديد؟"
+    ],
+    "en": ["How do I run a stock scan now?"]
+  },
+  "steps": [
+    "Open Reorder suggestions or Dead stock and press Re-scan now, or press Send low-stock alert now on the stock overview"
+  ],
+  "edgeCases": [
+    "One run per scan per store per hour (429 after that); platform staff are not limited",
+    "Only the store owner can run it; a staff member is refused",
+    "The low-stock scan emails the owner about products that newly dropped low; no scan messages a customer"
+  ],
+  "gaps": [],
+  "readOnlyPost": {
+    "routes": [
+      "POST /stores/:storeId/stock/reorder-scan/run-now",
+      "POST /stores/:storeId/stock/low-stock-scan/run-now",
+      "POST /stores/:storeId/stock/deadstock-scan/run-now"
+    ],
+    "reason": "A scan only reads orders and stock and derives its own reorder, low-stock or dead-stock suggestion rows. It never changes the catalogue, a price, a stock level or sends a message to a customer."
+  }
+}
