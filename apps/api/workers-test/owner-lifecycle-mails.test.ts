@@ -208,8 +208,15 @@ describe('the owner mails of a shop on its Durable Object', () => {
     const m = await bootstrapMerchant('lifecancelled');
     const p = await product(m);
     const first = await order(m, p, 'first@example.com'); // its job never ran
+    // the checkout's second call: it writes the payment row that marks a cash order
+    const pay = await call('/payments/create', {
+      method: 'POST',
+      headers: { 'x-store-id': m.storeId, 'x-session-id': `sess-life-${session}` },
+      body: { orderId: first, provider: 'cod' },
+    });
+    expect(pay.status, pay.text).toBe(200);
     const cancelled = await call(`/stores/${m.storeId}/orders/${first}/status`, {
-      method: 'PATCH',
+      method: 'PUT',
       token: m.token,
       body: { status: 'cancelled' },
     });
