@@ -225,7 +225,11 @@ describe('a product that does not open', () => {
   });
 
   it('a thrown request is the same: could not load', async () => {
-    api.apiGet.mockRejectedValue(new Error('aborted'));
+    api.apiGet.mockImplementation(async (url: string) => {
+      if (url.includes('/products/p1')) throw new Error('aborted');
+      if (url.includes('/categories')) return { data: { categories: [] } };
+      return { data: {} };
+    });
     renderPage();
     expect(await screen.findByText('loadFailed')).toBeTruthy();
     expect(screen.queryByText('notFoundTitle')).toBeNull();

@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   apiPost: vi.fn(),
   apiFetch: vi.fn(),
 }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../../../../../../lib/api', () => api);
 vi.mock('@/lib/api', () => api);
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
@@ -22,7 +23,7 @@ vi.mock('@/i18n/useT', () => {
 });
 vi.mock('@ebda/ui', async original => ({
   ...(await original<Record<string, unknown>>()),
-  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+  useToast: () => toast,
 }));
 
 import { AreaRateEditor, type AreaRateEditorHandle } from '../AreaRateEditor';
@@ -52,7 +53,10 @@ async function open(rates: unknown[]) {
 const isOn = (area: string) =>
   screen.getByRole('switch', { name: area }).getAttribute('aria-checked') === 'true';
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.apiPut.mockResolvedValue({ data: {}, error: null });
+});
 afterEach(cleanup);
 
 describe('governorate count', () => {

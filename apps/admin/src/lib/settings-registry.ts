@@ -659,8 +659,8 @@ export const SETTINGS: SettingEntry[] = [
   ),
   // ── Shipping ───────────────────────────────────────────────────────────────
   setting('shipping.area-rates', '/shipping', 'shipping.areaRates.sectionTitle', 'owner', {
-    en: 'shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount',
-    ar: 'رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني',
+    en: 'shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount switch off all areas governorate stop delivery',
+    ar: 'رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني قفل كل المناطق وقف التوصيل',
   }),
   setting('shipping.return-policy', '/shipping', 'shipping.returnPolicy.title', 'owner', {
     en: 'return window days refund who pays return shipping',

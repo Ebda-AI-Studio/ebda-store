@@ -1254,8 +1254,8 @@
     "access": "owner",
     "en": "Delivery areas & fees",
     "ar": "مناطق التوصيل والرسوم",
-    "synEn": "shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount",
-    "synAr": "رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني",
+    "synEn": "shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount switch off all areas governorate stop delivery",
+    "synAr": "رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني قفل كل المناطق وقف التوصيل",
     "pageEn": "Shipping",
     "pageAr": "الشحن"
   },
