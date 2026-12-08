@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { ImageUpload } from '../../../components/ImageUpload';
@@ -31,12 +31,18 @@ export function ProductStep({
   const [stock, setStock] = useState('10');
   const [photo, setPhoto] = useState('');
   // A half-typed product is protected on Back, a link click and closing the tab; an empty or saved form is clean.
-  useInlineFormGuard(true, { name, price, stock, photo });
+  const { markClean } = useInlineFormGuard(true, { name, price, stock, photo });
   const [errors, setErrors] = useState<{ name?: string; price?: string; stock?: string }>({});
   const [formError, setFormError] = useState('');
   const [adding, setAdding] = useState(false);
   const [addedCount, setAddedCount] = useState(initialCount);
   const [justAdded, setJustAdded] = useState('');
+  // After a successful add the form is the saved state again, whatever stock the merchant keeps for the next product. Done
+  // in an effect so the snapshot is taken from the render AFTER the fields were emptied, not from the one that sent the request.
+  const [saves, setSaves] = useState(0);
+  useEffect(() => {
+    if (saves > 0) markClean();
+  }, [saves, markClean]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
@@ -72,6 +78,7 @@ export function ProductStep({
     setPrice('');
     setPhoto('');
     setAddedCount(addedCount + 1);
+    setSaves(n => n + 1);
     onAdded(addedCount + 1);
   }
 

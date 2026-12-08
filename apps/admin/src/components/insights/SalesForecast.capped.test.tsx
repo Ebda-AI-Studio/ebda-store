@@ -47,4 +47,17 @@ describe('SalesForecast 300-product sentence', () => {
     expect(key(en as never).cappedProducts).toContain('{count');
     expect(key(ar as never).cappedProducts).toContain('{count');
   });
+  // The API counts product + variant pairs (the forecast ranks each size or colour on its own), so the sentence names ITEMS and says
+  // what one item is: a count of pairs must never be called "products" (60 products x 6 variants sold = 360 items).
+  it('calls the counted unit an item, with a size or colour counting on its own', () => {
+    const key = (o: typeof en) => o.insights.dashboard.forecast;
+    const enText = key(en as never).cappedProducts;
+    const arText = key(ar as never).cappedProducts;
+    expect(enText).toMatch(/items/);
+    expect(enText).toMatch(/size or colour/);
+    expect(enText).not.toMatch(/products/);
+    expect(arText).toContain('صنف');
+    expect(arText).toContain('مقاس أو لون');
+    expect(arText).not.toContain('منتج');
+  });
 });

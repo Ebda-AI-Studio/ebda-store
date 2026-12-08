@@ -272,10 +272,12 @@ export function PartialRefundButton({
               </p>
             )}
 
-            {/* Pinned to the bottom of the dialog's scroll area: on a short screen "Refund now" stays in reach. */}
+            {/* Pinned to the bottom of the dialog's scroll area: on a short screen "Refund now" stays in reach.
+                The scroll area has 16 px padding below its content: `-bottom-4` pins the row over it and `!-mb-4` beats the
+                parent's `space-y-4` (which would reset the negative margin), so no strip shows under the row. */}
             <div
               data-testid="partial-refund-actions"
-              className="sticky bottom-0 -mx-6 -mb-4 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-3"
+              className="sticky -bottom-4 -mx-6 !-mb-4 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-3"
             >
               <Button variant="outline" onClick={close} disabled={busy}>
                 {tCommon('cancel')}

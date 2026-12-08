@@ -210,9 +210,12 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
   const [previewValueId, setPreviewValueId] = useState<string | null>(null);
   // Typed alt text / AR switch are protected once the saved values have loaded; every adopt() (load or save) is a new baseline.
   const { markClean } = useInlineFormGuard(!loading, { altText, altTextAr, arEnabled });
+  // Only an adopt() is a new baseline. A USDZ upload changes `model` too, but not the typed alt text: marking clean on every
+  // `model` change would drop unsaved alt text without a warning.
+  const [baselineTick, setBaselineTick] = useState(0);
   useEffect(() => {
     markClean();
-  }, [model, markClean]);
+  }, [baselineTick, markClean]);
   const viewerRef = useRef<ProductModelViewerHandle>(null);
   const glbInput = useRef<HTMLInputElement>(null);
   const usdzInput = useRef<HTMLInputElement>(null);
@@ -224,6 +227,7 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
     setAltTextAr(m?.altTextAr ?? '');
     setArEnabled(m?.arEnabled ?? true);
     setRows(prev => (opts ? rowsFrom(m, opts) : prev));
+    setBaselineTick(n => n + 1);
   }, []);
 
   useEffect(() => {
