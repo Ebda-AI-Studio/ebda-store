@@ -557,10 +557,11 @@ export default function StoreBillingPage() {
     notice === 'receiptRejected' ||
     notice === 'overdue' ||
     notice === 'overStoreLimit';
-  // RECEIPT-KEEPS-SHOP-OPEN-1: the notice on top says it all. While the receipt waits nothing else on the page asks for money;
-  // after a rejection the transfer details stay, but no line names a past due date or another outcome.
+  // RECEIPT-KEEPS-SHOP-OPEN-1: the notice on top says it all, so the renewal section (a past due date, "pay to keep") is not
+  // shown beside it. While we check a receipt nothing asks for money again; after a rejection the transfer details come back.
   const receiptWaiting = notice === 'receiptWaiting';
   const receiptAnswer = receiptWaiting || notice === 'receiptRejected';
+  const checkingReceipt = receiptAnswer && !!info?.receiptReview?.waiting;
   const chosenPlan = data?.availablePlans.find(p => p.code === info?.pendingPlanCode);
   const chargePlan = data?.availablePlans.find(p => p.code === info?.nextCharge?.planCode);
   const instapay = info?.instapay;
@@ -855,21 +856,19 @@ export default function StoreBillingPage() {
             </dl>
           </section>
 
-          {info && (
+          {info && !receiptAnswer && (
             <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <h2 className="text-base font-semibold">{t('trial.title')}</h2>
                 <OrderStatusBadge
                   family="subscription"
-                  status={receiptWaiting ? 'awaiting_payment' : displayStatus}
-                  label={receiptWaiting ? tNotice('receiptStatus') : t(`status.${displayStatus}`)}
+                  status={displayStatus}
+                  label={t(`status.${displayStatus}`)}
                 />
               </div>
-              {!receiptAnswer && (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {t(`stateLine.${displayStatus}`)}
-                </p>
-              )}
+              <p className="mt-2 text-sm text-muted-foreground">
+                {t(`stateLine.${displayStatus}`)}
+              </p>
               <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
                 {(info.trialEndsAt ?? data.subscription.trialEndsAt) && (
                   <div className="flex justify-between gap-2">
@@ -898,7 +897,7 @@ export default function StoreBillingPage() {
                     </dd>
                   </div>
                 )}
-                {info.nextCharge && !receiptAnswer && (
+                {info.nextCharge && (
                   <div className="flex justify-between gap-2 sm:col-span-2">
                     <dt className="text-muted-foreground">
                       {t(
@@ -950,7 +949,7 @@ export default function StoreBillingPage() {
                     </dd>
                   </div>
                 )}
-                {info.nextCharge && !receiptAnswer && info.pendingBillingInterval && (
+                {info.nextCharge && info.pendingBillingInterval && (
                   <p className="text-sm text-muted-foreground sm:col-span-2">
                     {t('trial.switchingInterval', {
                       interval: t(
@@ -962,7 +961,7 @@ export default function StoreBillingPage() {
                     })}
                   </p>
                 )}
-                {info.nextCharge && !receiptAnswer && dueNow && (
+                {info.nextCharge && dueNow && (
                   <p className="text-xs text-muted-foreground sm:col-span-2">
                     {t('trial.returnsToFree')}
                   </p>
@@ -1039,7 +1038,7 @@ export default function StoreBillingPage() {
                     >
                       {t('pay.useInstapay')}
                     </Button>
-                  ) : receiptWaiting ? (
+                  ) : checkingReceipt ? (
                     <details>
                       <summary className="flex min-h-11 w-fit cursor-pointer items-center text-sm font-medium underline">
                         {tNotice('receiptAnotherPhoto')}
@@ -1116,7 +1115,7 @@ export default function StoreBillingPage() {
                           {fmtBillingDate(c.createdAt, locale)}
                         </p>
                         {c.reviewNote && <p className="mt-1">{c.reviewNote}</p>}
-                        {c.status === 'rejected' && instapayChosen && !receiptWaiting && (
+                        {c.status === 'rejected' && instapayChosen && !checkingReceipt && (
                           <a
                             href="#instapay-upload"
                             className="mt-1 inline-block text-sm font-medium text-primary-ink underline"
@@ -1257,7 +1256,7 @@ export default function StoreBillingPage() {
                         <Button
                           size="sm"
                           className="max-md:min-h-11"
-                          disabled={price === null || busy !== null || receiptWaiting}
+                          disabled={price === null || busy !== null || checkingReceipt}
                           onClick={() => chooseInstapayPlan(p.code)}
                         >
                           {price === null ? t('priceUnset') : t('chooseThisPlan')}

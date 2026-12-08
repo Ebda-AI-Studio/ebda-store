@@ -167,10 +167,10 @@ describe('billing page: one true state for a receipt', () => {
     expect(notice.getByRole('link', { name: /ahlan@ebda\.app/ })).toBeTruthy();
     expect(text).not.toContain('ebda@instapay');
     expect(text).not.toContain(en.billing.status.past_due);
-    expect(screen.getAllByText(en.billing.notice.receiptStatus)).toHaveLength(2);
+    expect(screen.getByText(en.billing.notice.receiptStatus)).toBeTruthy();
     const again = screen.getByText(en.billing.notice.receiptAnotherPhoto);
     expect(again.closest('details')!.open).toBe(false);
-    for (const b of screen.queryAllByRole('button', { name: en.billing.chooseThisPlan }))
+    for (const b of screen.getAllByRole('button', { name: en.billing.chooseThisPlan }))
       expect((b as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -189,9 +189,10 @@ describe('billing page: one true state for a receipt', () => {
       /second receipt.*does not delay the pause/
     );
     cleanup();
-    await open('en', rejected(true, true));
+    const text = await open('en', rejected(true, true));
     expect(screen.getByRole('alert').textContent).toMatch(
       /checking the new receipt.*does not delay the pause/
     );
+    expect(text).not.toContain('ebda@instapay'); // no second transfer while we check this one
   });
 });
