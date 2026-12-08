@@ -38,6 +38,7 @@ import {
   isBuiltSkin,
 } from '@ebda/shared';
 import { storeDb, storeUpdate, storeWriter } from '../lib/repo-factory';
+import { newStoreSettings } from '../lib/new-store-settings';
 import {
   finishDoStoreCreate,
   insertDoStore,
@@ -358,7 +359,7 @@ export class ProvisioningService {
                   layoutSettings: NEW_STORE_LAYOUT_SETTINGS,
                   plan,
                   ...(isValidTimeZone(requestedZone) ? { timezone: requestedZone } : {}),
-                  settings: {
+                  settings: newStoreSettings({
                     theme: settingsRest.theme || 'default',
                     currency: settingsRest.currency || REGION.currency,
                     ...settingsRest,
@@ -366,7 +367,7 @@ export class ProvisioningService {
                     defaultLanguage:
                       (settingsRest as { defaultLanguage?: string }).defaultLanguage ||
                       REGION.defaultLocale,
-                  },
+                  }) as Prisma.InputJsonObject,
                 },
               })
             );
@@ -638,11 +639,11 @@ export class ProvisioningService {
    * Update store status
    */
   static async updateStoreStatus(storeId: string, status: 'active' | 'inactive' | 'suspended') {
-    const next = await guardStatusChange(storeId, status);
+    const change = await guardStatusChange(storeId, status);
     const store = await withStore(storeId, tx =>
       storeUpdate(tx, {
         where: { id: storeId },
-        data: { status: next },
+        data: { status: change.status },
       })
     );
     // Account status is NEVER-stale (adversarial audit P1-7) — bust the
@@ -650,6 +651,7 @@ export class ProvisioningService {
     // on EVERY status writer, or a suspended store keeps serving the cached
     // active storefront for up to the TTL.
     await bustStoreCaches(store.id, store.slug, store.domain);
+    await change.written();
     return store;
   }
 

@@ -58,6 +58,7 @@ import { aiAutofillCleanup } from './ai-autofill-cleanup';
 import { aiAutofillSweep } from './ai-autofill-sweep';
 import { searchProductIndex, searchIndexBackstop } from './search-product-index';
 import { orderCapiConversion } from './order-capi-conversion';
+import { ownerNewOrderMail } from './owner-new-order-mail';
 import { ebdaAdsConversion } from './ebda-ads-conversion';
 import { etaReceiptEnqueue, etaReceiptRedrive, etaReceiptSubmit } from './eta-receipt';
 import { orderAutoCancelUnpaid } from './order-auto-cancel-unpaid';
@@ -180,6 +181,8 @@ const allInngestFunctions: JobDef[] = [
   searchIndexBackstop,
   // Server-side conversion API: Meta CAPI + TikTok Events API on purchase
   orderCapiConversion,
+  // "Email me every new order": one durable run per order, to the shop owner
+  ownerNewOrderMail,
   // Ebda's OWN acquisition funnel: Meta CAPI for registration / store created / first paid sub.
   ebdaAdsConversion,
   // Egypt ETA e-receipts (Ruling ETA-1): enqueue on order created/refunded, submit + verdict poll, durable timer.

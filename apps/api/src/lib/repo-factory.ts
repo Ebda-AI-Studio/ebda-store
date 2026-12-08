@@ -1993,7 +1993,13 @@ export function makeMoneyClient(
 
 /** The `owner` fields a Durable Object store read serves; any other is refused. */
 // pq-allow(unused-export): tests/unit/store-owner-fields.test.ts holds every owner select in the API against it
-export const DO_STORE_OWNER_FIELDS: readonly string[] = ['id', 'email', 'firstName', 'lastName'];
+export const DO_STORE_OWNER_FIELDS: readonly string[] = [
+  'id',
+  'email',
+  'firstName',
+  'lastName',
+  'emailVerified',
+];
 
 /**
  * `db.store` for a store served by its Durable Object (NEON-ZERO-1). `Store` is split (D1 directory columns, DO profile +
@@ -2098,7 +2104,10 @@ export function doStoreDelegate(
           ? Object.fromEntries(
               Object.keys(ownerSel)
                 .filter(k => ownerSel[k])
-                .map(k => [k, (full as Record<string, unknown>)[k]])
+                .map(k => [
+                  k,
+                  k === 'emailVerified' ? acc?.emailVerified : (full as Record<string, unknown>)[k],
+                ])
             )
           : full;
     }

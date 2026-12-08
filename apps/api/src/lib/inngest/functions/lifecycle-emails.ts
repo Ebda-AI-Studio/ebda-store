@@ -11,21 +11,21 @@ import { getEnrollment, processLifecycleEmail } from '../../../services/lifecycl
 
 /**
  * Self-serve lifecycle emails (growth strategy 3.4). EVENT-DRIVEN, no cron (Ruling INNGEST-BUDGET-1:
- * the cron budget is full): one run per self-serve store, started by `store/went-live`,
+ * the cron budget is full): one run per store, started by `store/went-live` (whoever opened it),
  * that SLEEPS (`step.sleepUntil`, durable across deploys) to each due time, then re-reads the real
  * state in `processLifecycleEmail` and sends only if the step is still undone. Cost per store is about
  * 12 executions once, not a tick a day for every store.
  *
- * Days count from the moment the owner opens the shop, not from its creation: these mails speak about an open shop, and a
+ * Days count from the moment the shop is opened, not from its creation: these mails speak about an open shop, and a
  * shop that was still closed on day 1 used to lose the whole series.
  *
  *   day 1  no product yet           -> add_products
  *   day 3  payment or shipping unset -> payment_shipping
  *   day 5  no order yet              -> test_order
  *   day 7                            -> share_link
- *   trial end - 4 days, still trialing -> trial_recap (the daily billing reminders cover days 3, 1, 0)
  *
- * The first-order referral ask is the second function below (`order/created`).
+ * The trial mail (`trial_recap`) is NOT part of this run: a shop that never opened gets it too, so the daily billing run sends
+ * it (billing-renewal.ts). The first-order referral ask is the second function below (`order/created`).
  * Idempotent per (store, kind) through the `store_lifecycle_emails` row; a retry re-runs a step
  * harmlessly. Concurrency is not limited here: a sleeping run holds no worker, and the hobby plan
  * cap (5) is what `inngest-plan-limits.test.ts` guards.
@@ -34,12 +34,15 @@ const DAY = 86_400_000;
 
 const SETUP = ['add_products', 'payment_shipping', 'test_order', 'share_link'] as const;
 
-/** No two timed mails are due closer together than this, so one that runs late never shares a day with the next. */
+/**
+ * No setup mail is due closer than this to the next one or to the trial mail. The trial mail goes out with the daily run in the
+ * 24 hours after its date, so two days keep them on different days.
+ */
 const GAP = 2 * DAY;
 
 /**
- * Every timed mail in the order it is due. The trial mail has a fixed date, the setup mails count from the opening: a setup mail
- * that would come too close to the trial mail moves to after it, and the ones behind it move along.
+ * The setup mails count from the opening: one that would come too close to the trial mail moves to after it, and the ones behind
+ * it move along.
  */
 function schedule(
   start: number,
@@ -58,17 +61,16 @@ function schedule(
     }
     out.push({ kind, at });
   }
-  if (recap !== null) out.push({ kind: 'trial_recap', at: recap });
-  return out.sort((a, b) => a.at - b.at);
+  return out;
 }
 
 /** Reasons that mean "stop the whole sequence for this store". */
-const STOP = new Set(['opted_out', 'store_not_active', 'store_missing', 'not_self_serve']);
+const STOP = new Set(['opted_out', 'store_not_active']);
 
 const lifecycleEmailsFn = inngest.createFunction(
   {
     id: 'lifecycle-emails',
-    name: 'Lifecycle emails: setup nudges + trial recap (sleeps between steps)',
+    name: 'Lifecycle emails: setup nudges (sleeps between steps)',
     retries: 3,
     triggers: [{ event: 'store/went-live' }],
   },
@@ -79,7 +81,7 @@ const lifecycleEmailsFn = inngest.createFunction(
       return { skipped: 'missing-id' };
     }
     const enrollment = await step.run('load-enrollment', () => getEnrollment(storeId));
-    if (!enrollment) return { skipped: 'not-self-serve' };
+    if (!enrollment) return { skipped: 'store-missing' };
     // A run that started before the series began at go-live has no `liveAt` and keeps its dates.
     const start = new Date(liveAt ?? enrollment.createdAt).getTime();
 

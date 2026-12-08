@@ -1,5 +1,5 @@
 /**
- * A store read on a Durable Object store serves four owner fields (DO_STORE_OWNER_FIELDS) and refuses any other. It used to answer
+ * A store read on a Durable Object store serves five owner fields (DO_STORE_OWNER_FIELDS) and refuses any other. It used to answer
  * `undefined`, and the owner's setup mails were silently never sent. This lists every `owner: { select }` in the API, so a new
  * field is seen here and not as a 501 in production.
  */
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '..', '..');
-const SERVED = ['email', 'firstName', 'id', 'lastName'];
+const SERVED = ['email', 'emailVerified', 'firstName', 'id', 'lastName'];
 
 function ownerSelects(): Record<string, string[]> {
   const files = execFileSync('git', ['ls-files', 'apps/api/src'], { cwd: ROOT, encoding: 'utf8' })

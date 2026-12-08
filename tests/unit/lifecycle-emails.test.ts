@@ -295,14 +295,49 @@ describe('processLifecycleEmail', () => {
     });
   });
 
-  it('is not for stores without a signup trial (super-admin provisioned): nothing recorded', async () => {
-    db.sub = null;
-    expect(await processLifecycleEmail(STORE, 'share_link')).toEqual({
-      status: 'ignored',
-      reason: 'not_self_serve',
-    });
-    expect(db.rows).toEqual([]);
-    expect(sendMock).not.toHaveBeenCalled();
+  it('a store without a signup trial (made by a super admin) gets the setup mails, not the trial or first-order mail', async () => {
+    for (const sub of [null, { status: 'active', trialEndsAt: null }]) {
+      db.sub = sub;
+      db.rows = [];
+      sendMock.mockClear();
+      for (const kind of ['trial_recap', 'first_order'] as const)
+        expect(await processLifecycleEmail(STORE, kind, { orderId: 'o1' })).toEqual({
+          status: 'ignored',
+          reason: 'not_self_serve',
+        });
+      expect(db.rows).toEqual([]);
+      for (const kind of ['add_products', 'payment_shipping', 'test_order', 'share_link'] as const)
+        expect(await processLifecycleEmail(STORE, kind), kind).toEqual({ status: 'sent' });
+      expect(sendMock).toHaveBeenCalledTimes(4);
+    }
+  });
+
+  it('a store that was never opened gets the trial mail, with words of its own, and no setup mail', async () => {
+    const store = db.store as { status: string };
+    store.status = 'inactive';
+    try {
+      expect(await processLifecycleEmail(STORE, 'share_link')).toMatchObject({
+        reason: 'store_not_active',
+      });
+      expect(await processLifecycleEmail(STORE, 'trial_recap')).toEqual({ status: 'sent' });
+      const sent = sendMock.mock.calls[0][0];
+      expect(sent.closed).toBe(true);
+      expect(lifecycleContent(sent, 'ar')).toContain('متجرك لسه مقفول');
+      expect(lifecycleContent(sent, 'en')).toContain('Your store is still closed');
+      expect(lifecycleContent({ ...sent, closed: false }, 'en')).not.toContain('closed');
+      db.rows = [];
+      await optOut(STORE);
+      expect(await processLifecycleEmail(STORE, 'trial_recap')).toMatchObject({
+        reason: 'opted_out',
+      });
+      db.rows = [];
+      store.status = 'suspended';
+      expect(await processLifecycleEmail(STORE, 'trial_recap')).toMatchObject({
+        reason: 'store_not_active',
+      });
+    } finally {
+      store.status = 'active';
+    }
   });
 
   it('marks the row failed (never leaves it looking sent) when the enqueue throws', async () => {
@@ -320,6 +355,10 @@ describe('processLifecycleEmail', () => {
     db.recovered = 3;
     await processLifecycleEmail(STORE, 'trial_recap', { now: new Date('2026-11-01T00:00:00Z') });
     expect(sendMock.mock.calls[0][0]).toMatchObject({ recoveredCarts: 3, daysLeft: 4 });
+    db.rows = [];
+    db.sub = { ...(db.sub as object), billingMethod: 'instapay', cancelAtPeriodEnd: true };
+    await processLifecycleEmail(STORE, 'trial_recap', { now: new Date('2026-11-01T00:00:00Z') });
+    expect(sendMock.mock.calls[1][0].trialEnd.method).toBe('cancelled');
     db.rows = [];
     db.sub = { status: 'active', trialEndsAt: new Date('2026-11-05T00:00:00Z') };
     expect(await processLifecycleEmail(STORE, 'trial_recap')).toMatchObject({

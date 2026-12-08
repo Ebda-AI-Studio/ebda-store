@@ -163,6 +163,22 @@ describe('billing notice email', () => {
         expect(html).not.toContain('wa.me');
       });
     }
+    it(`payment_due (${lang}): in the trial it says when the trial ends, and what is due; a renewal keeps its words`, () => {
+      const d = { ...base, kind: 'payment_due' as const, dueOn: '2026-12-20', daysLeft: 3 };
+      const [subject, body, days] =
+        lang === 'ar'
+          ? ['Amelia: التجربة بتخلص بعد 3 أيام', 'التجربة بتخلص يوم 2026-12-20.', 'بكرة']
+          : ['Amelia: your trial ends in 3 days', 'Your trial ends on 2026-12-20.', 'tomorrow'];
+      const trial = { ...d, trial: true };
+      expect(subscriptionBillingTemplate.subject[lang](trial)).toBe(subject);
+      expect(subscriptionBillingTemplate.subject[lang]({ ...trial, daysLeft: 1 })).toContain(days);
+      const renewal = subscriptionBillingTemplate[lang](d);
+      expect(renewal).not.toMatch(/trial|التجربة/);
+      expect(subscriptionBillingTemplate.subject[lang](d)).not.toMatch(/trial|التجربة/);
+      // the same mail with one sentence more: the amount and the way to pay stay
+      expect(subscriptionBillingTemplate[lang](trial).replace(`${body} `, '')).toBe(renewal);
+      expect(subscriptionBillingTemplate[lang](trial)).toContain(body);
+    });
     it(`payment_due (${lang}): VAT OFF -> no VAT wording; ON -> VAT line with TRN`, () => {
       const off = subscriptionBillingTemplate[lang]({ ...base, kind: 'payment_due', vat: null });
       expect(off).not.toMatch(/VAT|ضريبة/);

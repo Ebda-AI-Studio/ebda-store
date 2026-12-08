@@ -27,15 +27,19 @@ const STORE_WRITE =
   /\b(?:storeUpdate|storeUpdateMany|(?:tx|prisma|db|w)\.store\.(?:update|updateMany|upsert))\(/g;
 
 /** Store writes whose `data` can set the status to active, with the 700 characters of code before them. */
-function openingWrites(src: string): Array<{ call: string; before: string }> {
-  const out: Array<{ call: string; before: string }> = [];
+function openingWrites(src: string): Array<{ call: string; before: string; after: string }> {
+  const out: Array<{ call: string; before: string; after: string }> = [];
   const push = (call: string, at: number) => {
     const d = call.search(/\bdata:\s*\{/);
     if (d < 0) return;
     const data = balanced(call, call.indexOf('{', d));
     // `status` as a written KEY (plain, shorthand or in a conditional spread), unless its value is another literal
     if (!/[{,]\s*status\s*(?:[,}]|:(?!\s*'(?!active)))/.test(data)) return;
-    out.push({ call, before: src.slice(Math.max(0, at - 2500), at) });
+    out.push({
+      call,
+      before: src.slice(Math.max(0, at - 2500), at),
+      after: src.slice(at, at + 2500),
+    });
   };
   for (const m of src.matchAll(STORE_WRITE))
     push(balanced(src, m.index! + m[0].length - 1), m.index!);
@@ -79,6 +83,13 @@ describe('every way to open a store asks for the delivery price', () => {
       expect(w.before, `${w.file}: ${w.call}`).toMatch(
         /await (?:assertDeliveryBeforeOpening|guardStatusChange)\(/
       );
+    }
+  });
+
+  it('each one announces the opening after the write (the setup mails to the owner start there)', () => {
+    for (const w of found) {
+      if (RESTORES.includes(w.file) || w.file === TEST_SEAM) continue;
+      expect(w.after, w.file).toMatch(/await (?:announceOpening\(|change\??\.written\(\))/);
     }
   });
 

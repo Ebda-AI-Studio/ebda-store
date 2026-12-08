@@ -28,6 +28,7 @@ import {
   storeOrigin,
   type LifecycleEmailKind,
   type LifecycleStatus,
+  type TrialEndMethod,
 } from '@ebda/shared';
 import { config } from '../config';
 import logger from '../lib/logger';
@@ -45,6 +46,31 @@ export type LifecycleResult =
 
 /** A timed mail more than a day late is not sent; the job keeps the due days at least two apart, so never two of them on one day. */
 const LATE_MS = 86_400_000;
+
+const TRIAL_END_SELECT = {
+  trialEndsAt: true,
+  cancelAtPeriodEnd: true,
+  billingMethod: true,
+  provider: true,
+  providerPaymentMethodRef: true,
+} as const;
+
+/** The end-of-trial case of this subscription, in the order `renewSubscription` decides it. */
+function trialEndOf(
+  sub: {
+    trialEndsAt: Date | null;
+    cancelAtPeriodEnd: boolean;
+    billingMethod: string | null;
+    provider: string | null;
+    providerPaymentMethodRef: string | null;
+  } | null
+): { method: TrialEndMethod; trialEndsAt: Date } | undefined {
+  if (!sub?.trialEndsAt) return undefined;
+  if (sub.cancelAtPeriodEnd) return { method: 'cancelled', trialEndsAt: sub.trialEndsAt };
+  const hasCard = !!sub.provider && !!sub.providerPaymentMethodRef;
+  const method = sub.billingMethod === 'instapay' ? 'instapay' : hasCard ? 'card' : 'none';
+  return { method, trialEndsAt: sub.trialEndsAt };
+}
 
 /** Facts the skip rules read. Plain data so the rules are unit-testable without a database. */
 export interface LifecycleFacts {
@@ -108,7 +134,7 @@ export interface LifecycleEnrollment {
   trialEndsAt: string | null;
 }
 
-/** A self-serve store is one that started a signup trial; null = unknown store or not enrolled. */
+/** The dates the setup mails are planned with. A store made by a super admin has no trial; null = unknown store. */
 export async function getEnrollment(storeId: string): Promise<LifecycleEnrollment | null> {
   return withStore(storeId, async tx => {
     const store = await tx.store.findUnique({
@@ -120,10 +146,9 @@ export async function getEnrollment(storeId: string): Promise<LifecycleEnrollmen
       where: { storeId },
       select: { trialEndsAt: true },
     });
-    if (!sub?.trialEndsAt) return null;
     return {
       createdAt: store.createdAt.toISOString(),
-      trialEndsAt: sub.trialEndsAt.toISOString(),
+      trialEndsAt: sub?.trialEndsAt?.toISOString() ?? null,
     };
   });
 }
@@ -148,14 +173,16 @@ export async function processLifecycleEmail(
     if (!store) return null;
     const sub = await tx.storeSubscription.findUnique({
       where: { storeId },
-      select: { status: true, trialEndsAt: true },
+      select: { status: true, ...TRIAL_END_SELECT },
     });
     return { store, sub };
   });
   if (!ctx) return { status: 'ignored', reason: 'store_missing' };
   const { store, sub } = ctx;
-  // Not a self-serve store (super-admin provisioned, "done for you"): these emails are not for it.
-  if (!sub?.trialEndsAt) return { status: 'ignored', reason: 'not_self_serve' };
+  // The setup mails are for every shop that opens, also one a super admin made. The trial mail needs a trial, and the
+  // first-order mail stays with shops that signed up themselves.
+  if ((kind === 'trial_recap' || kind === 'first_order') && !sub?.trialEndsAt)
+    return { status: 'ignored', reason: 'not_self_serve' };
   // A showroom has no merchant to nudge (its owner address is the operator's own).
   if (await isDemoStore(storeId)) return { status: 'ignored', reason: 'demo_store' };
 
@@ -171,7 +198,13 @@ export async function processLifecycleEmail(
   // The account lives in the identity service; the store record's `owner` relation has no status on a Durable Object store, so
   // every one of these mails was skipped there. An outage throws (the job runs the step again) and is never recorded as a skip.
   const owner = await getAccountState(store.ownerId);
-  if (store.status !== 'active' || owner?.status !== 'active') return skip('store_not_active');
+  // The trial runs out for a shop that was never opened too; a suspended one gets nothing.
+  const closed = store.status === 'inactive';
+  if (
+    (store.status !== 'active' && !(closed && kind === 'trial_recap')) ||
+    owner?.status !== 'active'
+  )
+    return skip('store_not_active');
   if (!owner.email || !owner.emailVerified) return skip('no_recipient');
 
   // Real state, read through the same service the dashboard checklist uses.
@@ -182,7 +215,7 @@ export async function processLifecycleEmail(
     paymentDone: done('payment'),
     shippingDone: done('shipping'),
     hasOrder: done('test_order'),
-    trialing: sub.status === 'trialing',
+    trialing: sub?.status === 'trialing',
   };
 
   if (kind === 'first_order') {
@@ -250,10 +283,14 @@ export async function processLifecycleEmail(
         },
         unsubscribeUrl: lifecycleUnsubscribeUrl(storeId),
         recoveredCarts,
-        daysLeft: sub.trialEndsAt
+        closed,
+        daysLeft: sub?.trialEndsAt
           ? Math.max(0, Math.ceil((sub.trialEndsAt.getTime() - now.getTime()) / 86_400_000))
           : undefined,
+        trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
         referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
+        orderUrl:
+          kind === 'first_order' && opts.orderId ? `${admin}/orders/${opts.orderId}` : undefined,
       },
       lang
     );
@@ -306,12 +343,12 @@ export async function sendLifecycleTestEmail(
     if (!store) return null;
     const sub = await tx.storeSubscription.findUnique({
       where: { storeId },
-      select: { trialEndsAt: true },
+      select: TRIAL_END_SELECT,
     });
-    return { store, trialEndsAt: sub?.trialEndsAt ?? null };
+    return { store, sub, trialEndsAt: sub?.trialEndsAt ?? null };
   });
   if (!ctx) return { status: 'not_found' };
-  const { store, trialEndsAt } = ctx;
+  const { store, sub, trialEndsAt } = ctx;
   if (store.ownerId !== actorUserId) return { status: 'not_owner' };
   const to = store.owner?.email;
   if (!to) return { status: 'no_recipient' };
@@ -339,6 +376,7 @@ export async function sendLifecycleTestEmail(
           : kind === 'trial_recap'
             ? 4
             : undefined,
+        trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
         referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
       },
       lang

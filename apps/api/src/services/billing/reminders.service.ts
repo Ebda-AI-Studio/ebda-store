@@ -13,6 +13,7 @@ import {
   BILLING_GRACE_REMINDER_KINDS,
   BILLING_PAYMENT_REMINDER_KINDS,
   BILLING_REMINDER_KINDS,
+  TRIAL_RECAP_DAYS_BEFORE_END,
 } from '@ebda/shared';
 import { acrossBilling, d1All, d1Run, onD1 } from '../platform/billing-d1';
 import { config } from '../../config';
@@ -20,6 +21,7 @@ import { getEntityStoreId } from '../../lib/definer';
 import logger from '../../lib/logger';
 import { isStoreGoneError } from '../../lib/jobs/store-gone';
 import { EmailService } from '../email.service';
+import { processLifecycleEmail } from '../lifecycle-emails.service';
 import { socketService } from '../socket.service';
 import {
   FREE_PLAN_CODE,
@@ -111,6 +113,37 @@ export async function findReminderCandidates(now: Date): Promise<string[]> {
   );
 }
 
+/**
+ * Trials that end in 3 to 4 days: the friendly trial mail, for EVERY shop in its trial, opened or not. The window is one day
+ * wide, so the daily run meets each trial once, the day before the 3-day reminder; a missed run is not made up for. A plan
+ * cancelled during the trial is included (the mail says that it ends with the trial).
+ */
+export async function findTrialMailCandidates(now: Date): Promise<string[]> {
+  const to = addDays(now, TRIAL_RECAP_DAYS_BEFORE_END);
+  return scanSubscriptionIds(
+    {
+      planCode: { notIn: [...GRANTED_PLAN_CODES, FREE_PLAN_CODE] },
+      status: 'trialing',
+      trialEndsAt: { gt: addDays(to, -1), lte: to },
+    },
+    'trial-mail'
+  );
+}
+
+/** The trial mail of one subscription. Opt-out, confirmed address and once per store: `processLifecycleEmail`. */
+export async function sendTrialMail(subscriptionId: string, now: Date): Promise<string> {
+  try {
+    const storeId = await getEntityStoreId('store_subscription', subscriptionId);
+    if (!storeId) return 'not_found';
+    // A child store is included in its parent's plan: its end is not a date the owner has to act on.
+    if (!(await isBillableStoreId(storeId))) return 'child_store';
+    return (await processLifecycleEmail(storeId, 'trial_recap', { now })).status;
+  } catch (err) {
+    if (!isStoreGoneError(err)) throw err;
+    return 'store_gone';
+  }
+}
+
 export type ReminderResult = { sent: false; reason: string } | { sent: true; kind: ReminderKind };
 
 /** One reminder. A closed / removed store is skipped with a log, never thrown (it would fail the whole daily run). */
@@ -169,11 +202,15 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
   const daysLeft = Math.max(0, Math.ceil((dueAt.getTime() - now.getTime()) / DAY));
   const dueOn = dueAt.toISOString().slice(0, 10);
   const method: 'card' | 'instapay' = sub.billingMethod === 'instapay' ? 'instapay' : 'card';
+  const trial = sub.status === 'trialing';
   const url = `/stores/${storeId}/billing`;
+  const dueMessage = lang === 'ar' ? `موعد الدفع ${dueOn}.` : `Your payment is due on ${dueOn}.`;
+  const trialMessage =
+    lang === 'ar' ? `التجربة بتخلص يوم ${dueOn}.` : `Your trial ends on ${dueOn}.`;
   socketService.notifyStore(storeId, {
     type: 'billing_payment_due',
     title: lang === 'ar' ? 'تذكير بموعد الدفع' : 'Payment reminder',
-    message: lang === 'ar' ? `موعد الدفع ${dueOn}.` : `Your payment is due on ${dueOn}.`,
+    message: trial ? `${trialMessage} ${dueMessage}` : dueMessage,
     data: { storeId, url, dueOn, kind },
     createdAt: new Date(),
   });
@@ -192,6 +229,7 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
         billingUrl: `${config.adminUrl ?? ''}${url}`,
         dueOn,
         daysLeft,
+        trial,
         method,
         cardLast4: sub.paymentMethodLast4,
         instapayHandle: method === 'instapay' ? instapayHandle() : null,

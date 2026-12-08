@@ -31,6 +31,8 @@ export interface SubscriptionBillingNoticeData {
   /** payment_due: the due date (ISO date text) and whole days left (0 = today). */
   dueOn?: string;
   daysLeft?: number;
+  /** payment_due: the store is in its trial, so the due day is the day the trial ends and the mail says so. */
+  trial?: boolean;
   /** grace_started / grace_ending: the date the store is paused if still unpaid (ISO date text). */
   suspendOn?: string;
   /** payment_due / store_suspended: how this subscription is paid. */
@@ -95,6 +97,22 @@ function whatsappLine(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
   return lang === 'ar'
     ? `<p dir="rtl">أسئلة؟ راسلنا على <a href="mailto:${mail}" dir="ltr">${mail}</a></p>`
     : `<p>Questions? Email us at <a href="mailto:${mail}">${mail}</a></p>`;
+}
+
+/** "your trial ends in 3 days" for the subject of a reminder during the trial. */
+function trialEndsIn(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string {
+  const n = d.daysLeft ?? 0;
+  if (lang === 'en')
+    return `your trial ends ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}`;
+  return `التجربة بتخلص ${n === 0 ? 'النهارده' : n === 1 ? 'بكرة' : n === 2 ? 'بعد يومين' : `بعد ${n} أيام`}`;
+}
+
+/** The body of a payment reminder; in the trial it first says when the trial ends. */
+function reminderText(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string {
+  if (!d.trial) return dueText(d, lang);
+  const on = escapeHtml(d.dueOn ?? '');
+  const ends = lang === 'ar' ? `التجربة بتخلص يوم ${on}.` : `Your trial ends on ${on}.`;
+  return `${ends} ${dueText(d, lang)}`;
 }
 
 function dueText(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string {
@@ -180,7 +198,9 @@ export const subscriptionBillingTemplate = {
     en: (d: SubscriptionBillingNoticeData) =>
       reviewSubject(d, 'en') ??
       (d.kind === 'payment_due'
-        ? `${d.storeName}: your ${d.planName} payment is due ${d.daysLeft === 0 ? 'today' : `in ${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'}`}`
+        ? d.trial
+          ? `${d.storeName}: ${trialEndsIn(d, 'en')}`
+          : `${d.storeName}: your ${d.planName} payment is due ${d.daysLeft === 0 ? 'today' : `in ${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'}`}`
         : d.kind === 'grace_started'
           ? `${d.storeName}: your payment is overdue, the store pauses on ${d.suspendOn}`
           : d.kind === 'grace_ending'
@@ -193,7 +213,9 @@ export const subscriptionBillingTemplate = {
     ar: (d: SubscriptionBillingNoticeData) =>
       reviewSubject(d, 'ar') ??
       (d.kind === 'payment_due'
-        ? `${d.storeName}: ${d.daysLeft === 0 ? 'دفعة باقة ' + d.planName + ' مستحقة اليوم' : 'دفعة باقة ' + d.planName + ' مستحقة خلال ' + d.daysLeft + ' يوم'}`
+        ? d.trial
+          ? `${d.storeName}: ${trialEndsIn(d, 'ar')}`
+          : `${d.storeName}: ${d.daysLeft === 0 ? 'دفعة باقة ' + d.planName + ' مستحقة اليوم' : 'دفعة باقة ' + d.planName + ' مستحقة خلال ' + d.daysLeft + ' يوم'}`
         : d.kind === 'grace_started'
           ? `${d.storeName}: دفعتك متأخرة، والمتجر هيتوقف في ${d.suspendOn}`
           : d.kind === 'grace_ending'
@@ -209,7 +231,7 @@ export const subscriptionBillingTemplate = {
     (d.kind === 'payment_due'
       ? `
     <h2>Payment reminder</h2>
-    <p>${dueText(d, 'en')}</p>
+    <p>${reminderText(d, 'en')}</p>
     ${vatLine(d, 'en')}
     ${instapayBlock(d, 'en')}
     <p><a href="${escapeHtml(d.billingUrl)}">Open billing</a></p>
@@ -247,7 +269,7 @@ export const subscriptionBillingTemplate = {
     (d.kind === 'payment_due'
       ? `
     <h2 dir="rtl">تذكير بالدفع</h2>
-    <p dir="rtl">${dueText(d, 'ar')}</p>
+    <p dir="rtl">${reminderText(d, 'ar')}</p>
     ${vatLine(d, 'ar')}
     ${instapayBlock(d, 'ar')}
     <p dir="rtl"><a href="${escapeHtml(d.billingUrl)}">افتح صفحة الفواتير</a></p>

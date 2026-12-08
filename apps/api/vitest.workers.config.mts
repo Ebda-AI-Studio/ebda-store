@@ -110,7 +110,13 @@ export default defineConfig(async () => {
             TEST_ACCOUNTS_PRIVATE_JWK: JSON.stringify(ACCOUNTS_PRIVATE_JWK),
           },
           d1Databases: { PLATFORM_DB: 'platform-db' },
-          serviceBindings: { API: 'api', API_ZONE: 'api-zone', S3_STUB: 'gateway-stub' },
+          serviceBindings: {
+            API: 'api',
+            API_ZONE: 'api-zone',
+            S3_STUB: 'gateway-stub',
+            ACCOUNTS_STUB: 'accounts-stub',
+            MAILBOX: 'mailbox',
+          },
           durableObjects: {
             // Defined in the test worker itself (workers-test/entry.ts): runDurableObjectAlarm needs that.
             TEST_SCHEDULE: { className: 'TestSchedule', useSQLite: true },
@@ -133,6 +139,39 @@ export default defineConfig(async () => {
           },
           workers: [
             {
+              // The mail provider (the EMAIL binding), the only replaced part of the mail path. It takes mail for
+              // '@owners.example.com' (workers-test/owner-new-order-mail.test.ts) and keeps it; GET /?to= lists it. Any other address
+              // fails as it did without a binding, so a test that watches the dead-letter list is unchanged.
+              // In the address: 'failonce' = the first send of a mail fails, 'dead' = every send fails, 'hang' = the first send hangs 15 s.
+              name: 'mailbox',
+              modules: true,
+              compatibilityDate: '2026-08-01',
+              script: `
+                import { WorkerEntrypoint } from 'cloudflare:workers';
+                const mails = [];
+                const tries = new Map();
+                export default class extends WorkerEntrypoint {
+                  async fetch(request) {
+                    const to = new URL(request.url).searchParams.get('to');
+                    return Response.json({ mails: mails.filter(m => m.to === to), tries: [...tries].filter(([k]) => k.startsWith(to + ' ')).map(([, n]) => n) });
+                  }
+                  async send(m) {
+                    const to = String(m.to);
+                    if (!to.endsWith('@owners.example.com')) throw new Error('EMAIL send_email binding missing');
+                    const key = to + ' ' + m.subject;
+                    const n = (tries.get(key) ?? 0) + 1;
+                    tries.set(key, n);
+                    if (to.includes('dead') || (to.includes('failonce') && n === 1)) throw new Error('provider down');
+                    if (to.includes('hang') && n === 1) {
+                      await new Promise(r => setTimeout(r, 15000));
+                      throw new Error('provider timed out');
+                    }
+                    mails.push({ to, subject: m.subject, html: m.html });
+                    return { messageId: crypto.randomUUID() };
+                  }
+                }`,
+            },
+            {
               name: 'accounts-stub',
               modules: true,
               compatibilityDate: '2026-08-01',
@@ -142,8 +181,19 @@ export default defineConfig(async () => {
                 // so no other test's shared sid can ever be revoked by accident.
                 const revoked = new Set();
                 const held = new Set();
+                const failing = new Map();
+                const unconfirmed = new Set();
                 export default class extends WorkerEntrypoint {
+                  // workers-test/owner-new-order-mail.test.ts: the next n state reads of this account fail (identity outage)
+                  async failNextStates(id, n) { failing.set(id, n); }
+                  async unconfirm(id) { unconfirmed.add(id); }
                   async getAccountState(id) {
+                    const left = failing.get(id) ?? 0;
+                    if (left > 0) { failing.set(id, left - 1); throw new Error('identity down'); }
+                    // 'mailowner-' accounts have an address that can receive mail ('.invalid' ones are dropped before the provider)
+                    if (String(id).startsWith('mailowner-'))
+                      return { id, email: id + '@owners.example.com', emailVerified: !unconfirmed.has(id), mfaEnabled: false,
+                        mfaEnrolledAt: null, status: 'active', role: 'store_admin', firstName: 'T', lastName: 'T', phone: null, language: 'ar' };
                     if (String(id).startsWith('statefail-')) throw new TypeError('upstream text that must stay inside'); // identity-unavailable.test.ts
                     // the first read of a 'heldstate-' account takes 1.5 s (identity-cancelled-request.test.ts)
                     if (String(id).startsWith('heldstate-') && !held.has(id)) { held.add(id); await new Promise(r => setTimeout(r, 1500)); }
@@ -165,7 +215,7 @@ export default defineConfig(async () => {
                   // as the real inviteFor: an address that already has an account answers THAT account (created: false). Here an
                   // account's address is '<id>@exit-test.invalid' (getAccountState above), so a uuid local part is an existing one.
                   async inviteUser(i) {
-                    const m = /^([0-9a-f-]{36})@exit-test\.invalid$/.exec(i.email);
+                    const m = /^([0-9a-f-]{36})@exit-test\.invalid$/.exec(i.email) ?? /^(mailowner-.+)@owners\.example\.com$/.exec(i.email);
                     return m ? { id: m[1], created: false } : { id: i.id, created: true };
                   }
                   async updateProfile(id, _i, _r, actor) {
@@ -332,6 +382,9 @@ export default defineConfig(async () => {
                 STORAGE_SECRET_KEY: 's',
                 STORAGE_BUCKET: 'uploads',
                 STORAGE_PRIVATE_BUCKET: 'private',
+                // the hourly check looks at orders older than this (10 min in production): 0.6 s, so a test need not wait
+                // (owner-new-order-mail.test.ts, the only test that runs that check; the 10 min are in jobs-money-on-do.test.ts)
+                STUCK_ORDER_NOTIFY_MINUTES: '0.01',
                 // the storefront's purge endpoint, answered by gateway-stub (workers-test/pwa-switch-purge-d1.test.ts)
                 STOREFRONT_REVALIDATE_URL: 'https://storefront-stub.test',
               },
@@ -354,7 +407,7 @@ export default defineConfig(async () => {
               },
               // The identity service (Service Binding ACCOUNTS): the route sweep needs the account facts (MFA enrolled, active)
               // that the real one answers from D1 `ebda-identity`. A user named `super-*` is an enrolled platform admin.
-              serviceBindings: { ACCOUNTS: 'accounts-stub' },
+              serviceBindings: { ACCOUNTS: 'accounts-stub', EMAIL: 'mailbox' },
               queueProducers: {
                 EMAIL_QUEUE: { queueName: 'ebda-email' },
                 SMS_QUEUE: { queueName: 'ebda-sms' },

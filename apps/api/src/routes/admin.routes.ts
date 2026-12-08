@@ -347,9 +347,12 @@ router.post(
         userAgent: req.headers['user-agent'],
       });
 
+      // An owner made here starts unconfirmed and is mailed about no order until then: the screen says so. Not known = absent.
+      const account = await getAccountState(result.owner.id).catch(() => null);
+
       res.status(201).json({
         success: true,
-        data: result,
+        data: { ...result, owner: { ...result.owner, emailVerified: account?.emailVerified } },
       });
     } catch (error) {
       next(error);
@@ -1140,7 +1143,8 @@ router.put(
       if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
         throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
       }
-      const nextStatus = status === undefined ? undefined : await guardStatusChange(id, status);
+      const change = status === undefined ? undefined : await guardStatusChange(id, status);
+      const nextStatus = change?.status;
       // Only after the refusals: a refused grant must close no claim.
       await closeClaimsOnSlugGrant(req.user!.userId, slug);
 
@@ -1177,6 +1181,7 @@ router.put(
       if (before?.slug && before.slug !== store.slug) {
         await invalidateCached(`public:store:${before.slug}`);
       }
+      await change?.written();
 
       await auditLog({
         action: 'store.updated',

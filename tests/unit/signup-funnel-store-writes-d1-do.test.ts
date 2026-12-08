@@ -55,9 +55,8 @@ vi.mock('@api/lib/identity-client', async importOriginal => ({
   ...(await importOriginal<object>()),
   getAccountState: async (id: string) => {
     const a = h.accounts.get(id);
-    return a
-      ? { id, role: a.role, status: 'active', email: a.email, firstName: 'T', lastName: 'U' }
-      : null;
+    const state = { status: 'active', emailVerified: true, firstName: 'T', lastName: 'U' };
+    return a ? { id, role: a.role, email: a.email, ...state } : null;
   },
   getAccountsBrief: async (ids: string[]) =>
     ids.flatMap(id => (h.accounts.has(id) ? [{ id, email: h.accounts.get(id)!.email }] : [])),
@@ -113,12 +112,17 @@ import {
   suspendForBilling,
 } from '../../apps/api/src/services/billing/account.service';
 import { runCompMigration } from '../../apps/api/src/services/billing/comp-migration';
-import { sendDueReminder } from '../../apps/api/src/services/billing/reminders.service';
+import {
+  findTrialMailCandidates,
+  sendDueReminder,
+  sendTrialMail,
+} from '../../apps/api/src/services/billing/reminders.service';
 import { assertStoreMayGoLive } from '../../apps/api/src/services/billing/go-live-gate';
 import { addDays } from '../../apps/api/src/services/billing/period';
 import { OnboardingService } from '../../apps/api/src/services/onboarding.service';
 import { inngest } from '../../apps/api/src/lib/inngest/client';
 import { planService } from '../../apps/api/src/services/plan.service';
+import { ProvisioningService } from '../../apps/api/src/services/provisioning.service';
 import { ShippingService } from '../../apps/api/src/services/shipping.service';
 import { StoreService } from '../../apps/api/src/services/store.service';
 import express from 'express';
@@ -314,6 +318,7 @@ describe('signup funnel: store writes (platform D1 + one StoreDO per store)', ()
         storeId,
         expect.objectContaining({
           kind: 'payment_due',
+          trial: true,
           method: 'instapay',
           instapayHandle: 'ebda@instapay',
           paymentReference: chosen.paymentReference,
@@ -530,6 +535,79 @@ describe('store allowance: downgrade/lapse suspends extra stores oldest-first-ke
       },
     ]);
     send.mockRestore();
+  });
+
+  it.each(['PATCH /stores/:id/status', 'PATCH /admin/stores/:id/status', 'PUT /admin/stores/:id'])(
+    'a super admin who opens a store starts them too, once, and lifting a suspension does not: %s',
+    async way => {
+      const send = vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] });
+      const started = () =>
+        send.mock.calls.flatMap(([e]) => e).filter(e => e.name === 'store/went-live');
+      const owner = mkOwner(`byadmin${way.length}`);
+      const storeId = await childStore('byadmin', owner); // no trial, as a store made by a super admin
+      const adminId = crypto.randomUUID();
+      h.accounts.set(adminId, { role: 'super_admin', email: `admin-${adminId}@test.local` });
+      const app = express();
+      app.use(express.json());
+      app.use('/api/v1/admin', adminRoutes);
+      app.use(errorHandler);
+      const set = (status: 'active' | 'suspended') =>
+        inStore(storeId, async () => {
+          if (way.startsWith('PATCH /stores')) return StoreService.setStatus(storeId, status);
+          if (way.startsWith('PATCH /admin'))
+            return ProvisioningService.updateStoreStatus(storeId, status);
+          const res = await request(app)
+            .put(`/api/v1/admin/stores/${storeId}`)
+            .set('x-test-user', adminId)
+            .send({ status });
+          expect(res.status, JSON.stringify(res.body)).toBe(200);
+        });
+      await inStore(storeId, () => ShippingService.setOneDeliveryPrice(storeId, 0));
+      expect(started()).toEqual([]);
+      await set('active');
+      expect(storeRow(storeId).status).toBe('active');
+      await set('active'); // already open
+      await set('suspended');
+      await set('active');
+      expect(started()).toEqual([
+        {
+          id: `went-live-${storeId}`,
+          name: 'store/went-live',
+          data: { storeId, liveAt: expect.any(String) },
+        },
+      ]);
+      send.mockRestore();
+    }
+  );
+
+  it('the trial mail: every store in its trial, opened or not, once, in the day that starts 4 days before the end', async () => {
+    const mail = vi.spyOn(EmailService, 'sendLifecycleEmail').mockResolvedValue(undefined);
+    const closed = await trialStore('recapclosed');
+    const s = await sub(closed.storeId);
+    const end = s.trialEndsAt!;
+    const inWindow = async (daysBefore: number) =>
+      (await findTrialMailCandidates(addDays(end, -daysBefore))).includes(s.id);
+    expect(await inWindow(4.01)).toBe(false);
+    expect(await inWindow(4)).toBe(true);
+    expect(await inWindow(3.01)).toBe(true);
+    expect(await inWindow(3)).toBe(false); // the 3-day reminder
+    const now = addDays(end, -4);
+    const send = () => inStore(closed.storeId, () => sendTrialMail(s.id, now));
+    expect(storeRow(closed.storeId).status).toBe('inactive');
+    expect(await send()).toBe('sent');
+    expect(await send()).toBe('duplicate');
+    expect(mail).toHaveBeenCalledTimes(1);
+    expect(mail.mock.calls[0]![0]).toMatchObject({
+      kind: 'trial_recap',
+      to: closed.email,
+      closed: true,
+      daysLeft: 4,
+    });
+    const child = await childStore('recapchild', closed);
+    expect(await inStore(child, async () => sendTrialMail((await sub(child)).id, now))).toBe(
+      'child_store'
+    );
+    mail.mockRestore();
   });
 
   it('a billing suspension is written to the D1 directory row AND to the store DO (the single writer, in order)', async () => {

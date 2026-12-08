@@ -8,9 +8,12 @@ import {
 import {
   findGraceEndingCandidates,
   findReminderCandidates,
+  findTrialMailCandidates,
   sendDueReminder,
   sendGraceEndingNotice,
+  sendTrialMail,
 } from '../../../services/billing/reminders.service';
+import logger from '../../logger';
 
 /**
  * Daily subscription billing cycle (SP5 task 3 + signup funnel) — 04:00 UTC
@@ -27,6 +30,8 @@ import {
  *    `renewSubscription` does one subscription. Each subscription is its own
  *    `step.run`, so one merchant's failure never blocks the rest and Inngest
  *    retries only that step.
+ * 3. The friendly trial mail, 4 days before a trial ends (`trial_recap`). Last, and a failure is only logged: a mail never
+ *    stops a renewal.
  *
  * Safe to re-run at any time (manual backfill, Inngest retry, double
  * delivery): the charge's idempotency key `sub:<id>:<periodEnd ISO>` (retries
@@ -76,6 +81,18 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
       });
       results.push(r);
     }
-    return { examined: ids.length, expiredCheckouts: expired, reminders, results };
+    const trialIds = await step.run('find-trial-mails', () =>
+      findTrialMailCandidates(new Date(nowIso))
+    );
+    let trialMails = 0;
+    for (const id of trialIds) {
+      try {
+        const r = await step.run(`trial-mail-${id}`, () => sendTrialMail(id, new Date(nowIso)));
+        if (r === 'sent') trialMails++;
+      } catch (err) {
+        logger.error({ err, subscriptionId: id }, '[billing] trial mail failed');
+      }
+    }
+    return { examined: ids.length, expiredCheckouts: expired, reminders, results, trialMails };
   }
 );
