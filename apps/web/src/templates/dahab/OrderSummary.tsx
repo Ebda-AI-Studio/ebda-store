@@ -6,7 +6,6 @@ import type { OrderSummaryProps } from '../types';
 import { useOrderSummaryBase } from '../shared/useOrderSummaryBase';
 import { ArrowIcon } from '../shared/icons';
 import { useLocalePrice } from '../../hooks/useLocalePrice';
-import { DahabPaymentMarks } from './Footer';
 import { DAHAB_BTN_PRIMARY, cx } from './ui';
 import { REGION } from '@ebda/shared';
 
@@ -164,7 +163,6 @@ export default function DahabOrderSummary({
             )}
           </button>
         ))}
-      <DahabPaymentMarks className="mt-6 justify-center" />
     </aside>
   );
 }

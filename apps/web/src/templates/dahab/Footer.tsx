@@ -8,6 +8,7 @@
  * page surface. Newsletter signup is a page section on Dahab (builder
  * `newsletter`), so the footer does not repeat it.
  */
+import { usePathname } from 'next/navigation';
 import Link from '../../components/StoreLink';
 import { AcceptedPaymentBadges } from '../../components/AcceptedPaymentBadges';
 import type { FooterProps } from '../types';
@@ -30,6 +31,18 @@ const LINK =
   'inline-flex min-h-11 min-w-11 items-center justify-center text-sm text-foreground/70 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm';
 const HEAD = 'font-display mb-4 text-lg text-foreground rtl:text-xl';
 
+/**
+ * PAYMENT-LOGOS-ONCE-1: the cart and checkout already show the ways to pay, so the footer does not
+ * draw them a second time there. Matches by path segment after any language or store prefix
+ * (`/cart`, `/ar/cart`, `/s/shop/en/checkout/x`); `/products/cart-cover` is not the cart.
+ */
+export function footerShowsPaymentMarks(pathname: string | null | undefined): boolean {
+  const segs = (pathname ?? '').toLowerCase().split('/').filter(Boolean);
+  const stop = segs.findIndex(s => s === 'products' || s === 'blog' || s === 'categories');
+  const route = stop === -1 ? segs : segs.slice(0, stop);
+  return !route.some(s => s === 'cart' || s === 'checkout');
+}
+
 export function DahabPaymentMarks({ className }: { className?: string }) {
   return <AcceptedPaymentBadges variant="dahab" className={className} />;
 }
@@ -51,6 +64,7 @@ export default function DahabFooter({
   locations,
 }: FooterProps) {
   const { isRtl: ctxIsRtl, t } = useLanguage();
+  const showMarks = footerShowsPaymentMarks(usePathname());
   const isRtl = isRtlProp ?? ctxIsRtl;
   const name = (isRtl && branding.nameAr ? branding.nameAr : branding.name) || '';
   const logo = footerLogo || (isRtl && branding.logoAr ? branding.logoAr : branding.logo);
@@ -226,7 +240,7 @@ export default function DahabFooter({
             'flex flex-col gap-5 py-6 md:flex-row md:items-center md:justify-between'
           )}
         >
-          <DahabPaymentMarks />
+          {showMarks && <DahabPaymentMarks />}
           {/* Legal row (S-01): privacy · terms · returns · ©, from resolveBottomBar.
               Dahab's bar already has its hairline above. */}
           <FooterLegalRow
