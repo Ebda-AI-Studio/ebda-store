@@ -1385,6 +1385,21 @@
     "list": {
       "title": "Store Orders",
       "subtitle": "View and manage orders for this store",
+      "missingReceipts": {
+        "title": "Paid orders without a receipt: {count}",
+        "body": "The money is recorded, but the receipt could not be issued. Ebda Store tries again every hour, or you can try now.",
+        "outOfReach": "Paid more than {days} days ago: {count}. A retry cannot issue these receipts.",
+        "show": "Show orders",
+        "hide": "Hide orders",
+        "retry": "Try again now",
+        "paidOn": "Paid {date}",
+        "tooOld": "Too old for a retry",
+        "newestOnly": "Showing the newest {shown} of {total}.",
+        "issued": "Receipts issued: {count}",
+        "stillMissing": "Receipts still not issued: {count}.",
+        "stillMissingNote": "The orders stay paid. Ebda Store tries again every hour.",
+        "retryFailed": "The retry did not go through. Check your connection and try again."
+      },
       "backToStore": "Back to Store",
       "search": {
         "placeholder": "Search orders..."
@@ -1868,8 +1883,9 @@
       },
       "receiptPending": {
         "title": "The receipt for this order is pending",
-        "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo.",
-        "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo."
+        "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet. You can try again from the orders page.",
+        "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet. You can try again from the orders page.",
+        "openList": "Open the orders page"
       }
     },
     "layout": {

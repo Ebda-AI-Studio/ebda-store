@@ -16,6 +16,7 @@ import { useT } from '@/i18n/useT';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { exportFilename, moveSearchToHeader, orderListFilterParams } from '@ebda/shared';
+import { MissingReceipts } from './_components/MissingReceipts';
 import { OrdersFilters } from './_components/OrdersFilters';
 import { OrdersBulkBar } from './_components/OrdersBulkBar';
 import { OrdersTable } from './_components/OrdersTable';
@@ -456,6 +457,14 @@ export default function StoreOrdersPage() {
       }
     >
       <PlanLimitNotice storeId={storeId} keys={['maxOrdersPerMonth']} />
+
+      {/* The API refuses the retry for Ebda's super-admin: a store's documents are the merchant's. */}
+      <MissingReceipts
+        key={storeId}
+        storeId={storeId}
+        canRetry={!!user && user.role !== 'super_admin'}
+        refreshKey={refreshKey}
+      />
 
       <DateRangePicker
         period={period}

@@ -77,6 +77,22 @@ export interface Messages {
     markPaidError: string;
     readOnly: string;
   };
+  missingReceipts: {
+    title: string;
+    body: string;
+    outOfReach: string;
+    show: string;
+    hide: string;
+    retry: string;
+    retrying: string;
+    paidOn: string;
+    tooOld: string;
+    newestOnly: string;
+    issued: string;
+    stillMissing: string;
+    stillMissingNote: string;
+    retryFailed: string;
+  };
   perPage: {
     label: string;
   };
@@ -331,6 +347,22 @@ export const MESSAGES: Record<Locale, Messages> = {
       markPaidSuccess: '{count} order(s) marked as paid',
       markPaidError: 'Could not mark orders as paid',
       readOnly: 'You need manage permission to bulk-mark orders.',
+    },
+    missingReceipts: {
+      title: 'Paid orders without a receipt: {count}',
+      body: 'The money is recorded, but the receipt could not be issued. Ebda Store tries again every hour, or you can try now.',
+      outOfReach: 'Paid more than {days} days ago: {count}. A retry cannot issue these receipts.',
+      show: 'Show orders',
+      hide: 'Hide orders',
+      retry: 'Try again now',
+      retrying: 'Trying…',
+      paidOn: 'Paid {date}',
+      tooOld: 'Too old for a retry',
+      newestOnly: 'Showing the newest {shown} of {total}.',
+      issued: 'Receipts issued: {count}',
+      stillMissing: 'Receipts still not issued: {count}.',
+      stillMissingNote: 'The orders stay paid. Ebda Store tries again every hour.',
+      retryFailed: 'The retry did not go through. Check your connection and try again.',
     },
     perPage: {
       label: 'per page',
@@ -616,6 +648,23 @@ export const MESSAGES: Record<Locale, Messages> = {
       markPaidSuccess: 'تم تعليم {count} طلب/طلبات كمدفوعة',
       markPaidError: 'تعذّر تعليم الطلبات كمدفوعة',
       readOnly: 'تحتاج إلى صلاحية إدارة للتعليم الجماعي.',
+    },
+    missingReceipts: {
+      title: 'طلبات مدفوعة من غير إيصال: {count}',
+      body: 'الفلوس متسجلة، بس الإيصال ما اتصدرش. Ebda Store بتجرّب تاني كل ساعة، وتقدر تجرّب دلوقتي.',
+      outOfReach:
+        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها.',
+      show: 'اعرض الطلبات',
+      hide: 'اخفي الطلبات',
+      retry: 'جرّب تاني دلوقتي',
+      retrying: 'بنجرّب…',
+      paidOn: 'اتدفع {date}',
+      tooOld: 'قديم على إعادة المحاولة',
+      newestOnly: 'معروض أحدث {shown} من {total}.',
+      issued: 'إيصالات اتصدرت: {count}',
+      stillMissing: 'إيصالات لسه ما اتصدرتش: {count}.',
+      stillMissingNote: 'الطلبات لسه متسجلة مدفوعة، وEbda Store بتجرّب تاني كل ساعة.',
+      retryFailed: 'إعادة المحاولة ما تمّتش. اتأكد من النت وجرّب تاني.',
     },
     perPage: {
       label: 'لكل صفحة',
