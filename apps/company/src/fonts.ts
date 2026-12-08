@@ -6,6 +6,7 @@ import type { Locale } from './site';
  * one after the first paint, and the Arabic headline jumped between two and three lines (layout shift 0.13 to 0.16 on a phone).
  */
 const weightOf = (css: string) => css.match(/font-weight: (\d+)/)?.[1] ?? '';
+// pq-allow(unused-export): apps/company/scripts/build.ts imports it (copies the files, writes the rules); the guard does not read scripts/
 export const FONT_FACES = LOOK_FONT_FACES['IBM Plex Sans Arabic'].filter(f =>
   ['400', '500', '600'].includes(weightOf(f.css))
 );
