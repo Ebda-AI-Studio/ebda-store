@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Dashboard setup-guide checklist (SP5 task 2): "open the dashboard -> rows
+ * Dashboard setup card (SP5 task 2 + brief B3.1): "open the dashboard -> rows
  * render". The API owns `done` (derived from real store data); the UI must
  * render it faithfully, only offer manual ticks on items that allow them, and
  * persist hide/show through the API rather than the browser.
@@ -12,8 +12,18 @@ import { SETUP_GUIDE_ITEMS, type SetupGuideState } from '@ebda/shared';
 const { apiGet, apiPut } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPut: vi.fn() }));
 vi.mock('../../../../lib/api', () => ({ apiGet, apiPut }));
 vi.mock('next/link', () => ({
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => (
-    <a href={href}>{children}</a>
+  default: ({
+    href,
+    children,
+    className,
+  }: {
+    href: string;
+    children: React.ReactNode;
+    className?: string;
+  }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
   ),
 }));
 vi.mock('@/i18n/useT', () => {
@@ -50,8 +60,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('setup guide checklist', () => {
-  it('renders every item with its API-derived state and a progress count', async () => {
+const gold = (root: ParentNode) =>
+  Array.from(root.querySelectorAll('a,button')).filter(
+    el =>
+      /(^|\s)bg-primary(\s|$)/.test(el.className) && /text-primary-foreground/.test(el.className)
+  );
+const REQUIRED = ['add_product', 'brand', 'shipping', 'payment', 'test_order', 'share'];
+
+describe('setup card', () => {
+  it('renders every item with its API-derived state; the count is required steps only', async () => {
     apiGet.mockResolvedValue({ data: guide(['add_product', 'shipping']), error: null });
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     await screen.findByText('onboarding.setupGuide.items.add_product.title');
@@ -60,26 +77,45 @@ describe('setup guide checklist', () => {
     expect(row('add_product').dataset.done).toBe('true');
     expect(row('shipping').dataset.done).toBe('true');
     expect(row('brand').dataset.done).toBe('false');
-    expect(screen.getByText('onboarding.setupGuide.progress:{"done":2,"total":7}')).toBeTruthy();
-    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2');
-    // The optional domain row says so.
+    expect(screen.getByText('onboarding.setupGuide.progress:{"done":2,"total":6}')).toBeTruthy();
+    const bar = screen.getByRole('progressbar');
+    expect(bar.getAttribute('aria-valuenow')).toBe('2');
+    expect(bar.getAttribute('aria-valuemax')).toBe('6');
+    // one segment per required step; the optional domain row is not a segment
+    expect(bar.querySelectorAll('[data-segment]')).toHaveLength(6);
+    expect(bar.querySelectorAll('[data-segment="done"]')).toHaveLength(2);
+    // The optional domain row says so; done rows are muted with no strike-through anywhere.
     expect(row('domain').textContent).toContain('onboarding.setupGuide.optional');
+    expect(document.querySelector('.line-through')).toBeNull();
   });
 
-  it('links pending items to their admin page, with no link once done', async () => {
+  it('is the setup anchor, with ONE gold button: the first open required row is expanded', async () => {
+    apiGet.mockResolvedValue({ data: guide(['add_product']), error: null });
+    render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
+    await screen.findByText('onboarding.setupGuide.items.brand.title');
+    expect(document.getElementById('setup-guide')).toBeTruthy();
+    const section = document.getElementById('setup-guide') as HTMLElement;
+    expect(gold(section)).toHaveLength(1);
+    expect(row('brand').dataset.next).toBe('true');
+    expect(row('brand').textContent).toContain('onboarding.setupGuide.items.brand.action');
+    expect(document.querySelectorAll('li[data-next]')).toHaveLength(1);
+    // the optional domain row is never the next step
+    expect(row('domain').dataset.next).toBeUndefined();
+  });
+
+  it('links every row as a whole (done rows too); test order opens the storefront', async () => {
     apiGet.mockResolvedValue({ data: guide(['add_product']), error: null });
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     await screen.findByText('onboarding.setupGuide.items.brand.title');
     expect(row('brand').querySelector('a')?.getAttribute('href')).toBe('/stores/s1/branding');
     expect(row('shipping').querySelector('a')?.getAttribute('href')).toBe('/stores/s1/shipping');
-    expect(row('add_product').querySelector('a')).toBeNull();
-    // Test order opens the storefront itself.
+    expect(row('add_product').querySelector('a')?.getAttribute('href')).toBe('/stores/s1/products');
     expect(row('test_order').querySelector('a')?.getAttribute('href')).toBe(
       'https://shop.ebda.app'
     );
   });
 
-  it('offers manual ticks only where the API allows them (never on data-derived items)', async () => {
+  it('offers manual ticks on every manual row at any time, never on data-derived items', async () => {
     apiGet.mockResolvedValue({ data: guide(['add_product']), error: null });
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     await screen.findByText('onboarding.setupGuide.items.brand.title');
@@ -87,13 +123,15 @@ describe('setup guide checklist', () => {
     expect(row('add_product').textContent).not.toContain(mark);
     expect(row('brand').textContent).not.toContain(mark);
     expect(row('shipping').textContent).not.toContain(mark);
+    expect(row('test_order').textContent).not.toContain(mark);
     expect(row('payment').textContent).toContain(mark);
     expect(row('domain').textContent).toContain(mark);
   });
 
   it('ticks a manual item through the API and re-renders from the answer', async () => {
-    apiGet.mockResolvedValue({ data: guide([]), error: null });
-    apiPut.mockResolvedValue({ data: guide(['payment']), error: null });
+    const upToShipping = ['add_product', 'brand', 'shipping'];
+    apiGet.mockResolvedValue({ data: guide(upToShipping), error: null });
+    apiPut.mockResolvedValue({ data: guide([...upToShipping, 'payment']), error: null });
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     await screen.findByText('onboarding.setupGuide.items.payment.title');
     fireEvent.click(within(row('payment')).getByText('onboarding.setupGuide.markDone'));
@@ -103,29 +141,59 @@ describe('setup guide checklist', () => {
       })
     );
     await waitFor(() => expect(row('payment').dataset.done).toBe('true'));
+    // the done manual row now offers the undo
+    expect(row('payment').textContent).toContain('onboarding.setupGuide.markUndone');
   });
 
-  it('opening the WhatsApp share marks "share" done and builds a wa.me link', async () => {
+  it('copying the store link marks "share" done only AFTER the clipboard write resolves', async () => {
+    let resolve!: () => void;
+    const writeText = vi.fn().mockReturnValue(new Promise<void>(r => (resolve = r)));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     apiGet.mockResolvedValue({ data: guide([]), error: null });
     apiPut.mockResolvedValue({ data: guide(['share']), error: null });
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     await screen.findByText('onboarding.setupGuide.items.share.title');
-    const link = row('share').querySelector('a') as HTMLAnchorElement;
-    expect(link.getAttribute('href')).toContain('https://wa.me/?text=');
-    expect(link.getAttribute('href')).toContain(encodeURIComponent('https://shop.ebda.app'));
-    fireEvent.click(link);
+    fireEvent.click(row('share').querySelector('button') as HTMLButtonElement);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://shop.ebda.app'));
+    expect(apiPut).not.toHaveBeenCalled();
+    resolve();
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/setup-guide/items/share', {
         done: true,
       })
     );
+    // feedback appears even though the share row was collapsed (not the next step)
+    expect((await screen.findAllByText('onboarding.setupGuide.copied')).length).toBeGreaterThan(0);
   });
 
-  it('hides via the API (persisted) and can be shown again', async () => {
+  it('a blocked clipboard shows the link to copy by hand and does NOT mark share done', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    apiGet.mockResolvedValue({ data: guide([]), error: null });
+    render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
+    await screen.findByText('onboarding.setupGuide.items.share.title');
+    fireEvent.click(row('share').querySelector('button') as HTMLButtonElement);
+    const alert = await screen.findByText('onboarding.setupGuide.copyFailed');
+    expect(alert).toBeTruthy();
+    expect((screen.getByDisplayValue('https://shop.ebda.app') as HTMLInputElement).readOnly).toBe(
+      true
+    );
+    expect(screen.getByLabelText('onboarding.setupGuide.copyFieldLabel')).toBeTruthy();
+    expect(apiPut).not.toHaveBeenCalled();
+  });
+
+  it('hides via the API (persisted) and can be shown again; reports visibility to the page', async () => {
+    const seen: boolean[] = [];
     apiGet.mockResolvedValue({ data: guide([]), error: null });
     apiPut.mockResolvedValueOnce({ data: guide([], true), error: null });
     apiPut.mockResolvedValueOnce({ data: guide([], false), error: null });
-    render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
+    render(
+      <SetupGuideCard
+        storeId="s1"
+        storeUrl="https://shop.ebda.app"
+        onVisibleChange={v => seen.push(v)}
+      />
+    );
     fireEvent.click(await screen.findByText('onboarding.setupGuide.dismiss'));
     await waitFor(() =>
       expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/setup-guide/dismissed', {
@@ -139,21 +207,42 @@ describe('setup guide checklist', () => {
       })
     );
     await screen.findByText('onboarding.setupGuide.title');
+    expect(seen).toContain(true);
+    expect(seen).toContain(false);
+    expect(seen[seen.length - 1]).toBe(true);
   });
 
-  it('renders nothing once every required item is done, and an error line on failure', async () => {
-    apiGet.mockResolvedValueOnce({
-      data: guide(['add_product', 'brand', 'shipping', 'payment', 'test_order', 'share']),
-      error: null,
-    });
-    const { container, unmount } = render(
-      <SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />
+  it('with every required step done it shows one success row (no gold), then nothing once hidden', async () => {
+    const seen: boolean[] = [];
+    apiGet.mockResolvedValueOnce({ data: guide(REQUIRED), error: null });
+    apiPut.mockResolvedValueOnce({ data: guide(REQUIRED, true), error: null });
+    const { container } = render(
+      <SetupGuideCard
+        storeId="s1"
+        storeUrl="https://shop.ebda.app"
+        onVisibleChange={v => seen.push(v)}
+      />
     );
-    await waitFor(() => expect(apiGet).toHaveBeenCalled());
-    await new Promise(r => setTimeout(r, 20));
-    expect(container.textContent).toBe('');
-    unmount();
+    await screen.findByText('onboarding.setupGuide.successTitle');
+    expect(screen.getByTestId('setup-guide-success')).toBeTruthy();
+    expect(document.querySelectorAll('li[data-key]')).toHaveLength(0);
+    expect(gold(container)).toHaveLength(0);
+    expect(seen[seen.length - 1]).toBe(false);
+    fireEvent.click(screen.getByText('onboarding.setupGuide.dismiss'));
+    await waitFor(() => expect(container.textContent).toBe(''));
+  });
 
+  it('the card is the first block; the missing-delivery-rates warning follows it', async () => {
+    apiGet.mockResolvedValue({ data: guide(['add_product']), error: null });
+    const { container } = render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
+    await screen.findByTestId('shipping-missing-warning');
+    expect(container.firstElementChild?.id).toBe('setup-guide');
+    expect(container.lastElementChild?.getAttribute('data-testid')).toBe(
+      'shipping-missing-warning'
+    );
+  });
+
+  it('renders an error line on failure', async () => {
     apiGet.mockResolvedValueOnce({ data: null, error: { code: 'X', message: 'x', status: 500 } });
     render(<SetupGuideCard storeId="s1" storeUrl="https://shop.ebda.app" />);
     expect(await screen.findByRole('alert')).toBeTruthy();

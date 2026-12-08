@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useState, Suspense } from 'react';
 import { useStore } from '../../contexts/StoreContext';
 import { ShopChrome } from '../../components';
 import { useFeatures } from '../../contexts/FeatureContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { demoRefusalText } from '../../lib/demo-refusal';
 import { API_URL } from '../../lib/api';
+import { useAffiliateReferral } from '../../lib/affiliate-referral';
 
 import { REGION } from '@ebda/shared';
 import { pickLocalizedName } from '../../templates/shared/display-helpers';
@@ -16,37 +16,7 @@ import { pickLocalizedName } from '../../templates/shared/display-helpers';
 // ==========================================
 
 function useReferralTracking() {
-  const { store } = useStore();
-  const searchParams = useSearchParams();
-
-  useEffect(() => {
-    if (!store?.id || store.id === 'demo') return;
-
-    const ref = searchParams?.get('ref');
-    if (!ref) return;
-
-    // Only track once per session — check cookie
-    const cookieName = `affiliate_ref`;
-    const existing = document.cookie
-      .split(';')
-      .map(c => c.trim())
-      .find(c => c.startsWith(`${cookieName}=`));
-
-    if (existing) return; // Already tracked this session
-
-    // Set cookie (30 days)
-    const expires = new Date();
-    expires.setDate(expires.getDate() + 30);
-    const secure = window.location.protocol === 'https:' ? '; Secure' : ''; // ZAP 10011
-    document.cookie = `${cookieName}=${encodeURIComponent(ref)}; expires=${expires.toUTCString()}; path=/; SameSite=Lax${secure}`;
-
-    // Register click with API (fire-and-forget)
-    fetch(`${API_URL}/public/${store.id}/affiliates/track?ref=${encodeURIComponent(ref)}`, {
-      method: 'GET',
-    }).catch(() => {
-      // Silently ignore tracking errors — don't break the page
-    });
-  }, [store?.id, searchParams]);
+  useAffiliateReferral();
 }
 
 // ==========================================
@@ -281,6 +251,8 @@ function AffiliatePageContent() {
                     id="phone"
                     name="phone"
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={form.phone}
                     onChange={handleChange}
                     placeholder={REGION.phone.placeholderIntl}

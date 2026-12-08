@@ -52,6 +52,7 @@ const refundOrder = change<{ orderId: string; reason?: string }>({
   policy: 'confirm',
   undo: 'irreversible',
   money: true,
+  stepUp: true, // TEN-4: same step-up as its HTTP twin / money-out rule (smart-layer/step-up.ts)
   messagesCustomers: true,
   // order.routes.ts POST /:orderId/refund-via-provider: authorize('store_admin','staff') + requirePermission('orders:refund') (staff lack it). Owner only in practice.
   gate: { roles: OWNER_OR_STAFF, permission: 'orders:refund' },

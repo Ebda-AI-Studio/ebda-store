@@ -11,10 +11,11 @@
  *    re-sent automatically — the webhook settles it, or an operator reconciles
  *    it from /billing-events.
  *  - Money is integer piastres; plan prices come from `plans` (null = refuse).
- *  - Proration: NONE in v1. Upgrade = takes effect immediately for a FULL
- *    charge of the new plan and a fresh period starting now (unused time on the
- *    old plan is not credited). Downgrade / cancel = at the period end, no
- *    refund. `comped` is never charged.
+ *  - Proration (Ruling G35-PRORATE-1, math in `proration.ts`): an upgrade takes
+ *    effect immediately and charges the prorated difference (new total - old
+ *    total) x remaining days / period days, VAT included, rounded up; the paid
+ *    period keeps its start and end. Downgrade / cancel = at the period end, no
+ *    refund, no credit. `comped` is never charged.
  *  - Dunning: renewal fails on day 0 -> `past_due`; retries at +3 days and +7
  *    days after the missed period end; the third failure downgrades the store
  *    to `free` + status `canceled` (data is kept, free limits apply) and
@@ -36,11 +37,13 @@ import { getBillingRefundStoreId, getEntityStoreId } from '../../lib/definer';
 import { pageAcrossStores } from '../../lib/cross-store';
 import { AppError } from '../../middleware/error-handler';
 import { config } from '../../config';
+import { platformDb } from '../../lib/platform-db';
 import logger from '../../lib/logger';
 import { isStoreGoneError } from '../../lib/jobs/store-gone';
 import { sendAlert } from '../alerts.service';
 import {
   acrossBilling,
+  claimBillingEventD1,
   deferBillingWebhookD1,
   listDeferredBillingWebhooksD1,
   onD1,
@@ -69,6 +72,7 @@ import {
   GRANTED_PLAN_CODES,
   MAX_DUNNING_ATTEMPTS,
   INSTAPAY_GRACE_DAYS,
+  REMINDER_OFFSETS,
   TRIAL_DAYS,
   isGrantedPlan,
   addDays,
@@ -79,7 +83,9 @@ import {
   upgradeKey,
   type BillingInterval,
   addIntervalAnchored,
+  intervalOfPeriod,
 } from './period';
+import { CLEAR_PENDING_PLAN_CHANGE } from './pending-change';
 import { runBillingEffects, type BillingEffect } from './billing-notify';
 import {
   grantedCarryMs,
@@ -88,10 +94,26 @@ import {
   shiftedByGrants,
   sweepFreeMonthGrants,
 } from './grants.service';
-import { assertPayableStore, isBillableStoreId, suspendForBilling } from './account.service';
+import {
+  assertPayableStore,
+  isBillableStoreId,
+  paymentNotDueYet,
+  restoreFromBilling,
+  suspendForBilling,
+} from './account.service';
+import { applyAddonGrant, replaceQueuedTerms } from './addon-grant';
+import { ADDON_MARKER_PREFIX, ADDON_PLAN_PREFIX, skuOfPlanCode } from './addon-catalog';
+import { SETTLE_LEASE, SETTLE_LEASE_MS } from './settle-lease';
+import { renewDueAddons } from './addon-renewal';
 import { auditLog } from '../../middleware/security';
-import { instapayHandle, instapayQrUrl, supportContact } from './manual-config';
-import { findReminderCandidates, sendDueReminder } from './reminders.service';
+import { instapayHandle, instapayMobile, instapayQrUrl, supportContact } from './manual-config';
+import {
+  claimGraceStage,
+  deliverGraceStage,
+  findReminderCandidates,
+  resendUnsentGraceNotices,
+  sendDueReminder,
+} from './reminders.service';
 import {
   chargeFor,
   ledgerVat,
@@ -102,6 +124,7 @@ import {
   type PlatformVat,
 } from './charge-amount';
 import { storeUpdate } from '../../lib/repo-factory';
+import { periodStartFor, quotePlanChange, type PlanChangeQuote } from './proration';
 
 type Tx = Prisma.TransactionClient;
 
@@ -128,6 +151,61 @@ export interface Outcome {
   cardLast4?: string;
   cardBrand?: string;
   customerRef?: string;
+  /**
+   * #627, what the success is worth and who said so: `charge_request` = the gateway's direct answer to OUR charge call for
+   * the row's amount; `gateway` = a status lookup or signed webhook that STATED `amountMinor` / `currency`. A success
+   * with neither is never settled (`maySettle`): it is held for a person.
+   */
+  amountSource?: 'charge_request' | 'gateway';
+  amountMinor?: number | null;
+  currency?: string | null;
+}
+
+/** The marker a held charge carries on its own ledger row (`billing_events.failure_reason`), so NO settle path takes it. */
+const HELD_ROW_PREFIX = 'held:';
+/**
+ * The marker a person's decision leaves (`resolveHeldBillingWebhook`). FINAL: once a person has decided (refunded / credited
+ * / ...), NOTHING settles the row again, whatever arrives later - a late signed webhook would otherwise apply a plan for
+ * money already refunded, or apply a credited one twice. A late delivery is recorded + alerted instead (`row_resolved`).
+ */
+const RESOLVED_ROW_PREFIX = 'held_resolved:';
+/**
+ * Where-clause fragment (put it in an `AND`) for EVERY bulk write on pending/failed ledger rows: a row carrying a hold
+ * (`held:*`) or a person's decision (`held_resolved:*`) is never touched, so a hold written between a read and the write
+ * is not overwritten (check + write in one statement). A null marker passes; `NOT startsWith` alone would drop nulls.
+ */
+const NOT_HELD = {
+  OR: [{ failureReason: null }, { NOT: { failureReason: { startsWith: 'held' } } }],
+};
+
+/**
+ * #627: THE one predicate every settle path goes through (settleInTx). A row with an open hold is never settled, either
+ * way (a person decides); a SUCCESS on a charge row must carry an amount we can check: from our own charge call, or one
+ * the gateway stated that equals the row in the row's currency. Anything else is a hold, never a settle on trust.
+ */
+export function maySettle(
+  row: { type: string; amountMinor: number; currency: string; failureReason: string | null },
+  o: Outcome
+): { ok: true } | { ok: false; reason: 'held' | 'resolved' | HeldBillingWebhook['reason'] } {
+  if (row.failureReason?.startsWith(RESOLVED_ROW_PREFIX)) return { ok: false, reason: 'resolved' };
+  if (row.failureReason?.startsWith(HELD_ROW_PREFIX)) return { ok: false, reason: 'held' };
+  if (o.status !== 'succeeded' || row.type === 'card_setup') return { ok: true };
+  if (o.amountSource === 'charge_request') {
+    // The gateway's direct answer to OUR charge of this row's amount: trusted when it states nothing more. If it DOES state an
+    // amount or currency (a lookup-style body), a disagreement is still a hold, never a settle on the strength of the call.
+    if (typeof o.amountMinor === 'number' && o.amountMinor !== row.amountMinor)
+      return { ok: false, reason: 'amount_mismatch' };
+    if (o.currency && o.currency.toUpperCase() !== String(row.currency).toUpperCase())
+      return { ok: false, reason: 'currency_mismatch' };
+    return { ok: true };
+  }
+  if (o.amountSource !== 'gateway' || typeof o.amountMinor !== 'number')
+    return { ok: false, reason: 'amount_missing' };
+  if (!o.currency) return { ok: false, reason: 'currency_missing' };
+  if (o.amountMinor !== row.amountMinor) return { ok: false, reason: 'amount_mismatch' };
+  if (o.currency.toUpperCase() !== String(row.currency).toUpperCase())
+    return { ok: false, reason: 'currency_mismatch' };
+  return { ok: true };
 }
 
 interface LedgerRow {
@@ -190,8 +268,30 @@ function vatColumns(charge: ChargeAmount | undefined) {
  * already claimed (another run / a retry): the caller must NOT call the provider.
  * `ON CONFLICT DO NOTHING` — a duplicate never aborts the surrounding tx.
  */
-async function claimEvent(input: ClaimInput): Promise<string | null> {
+export async function claimEvent(input: ClaimInput): Promise<string | null> {
   const id = crypto.randomUUID();
+  if (await onD1()) {
+    // D1: one native statement, never a prisma-lite write count (see claimBillingEventD1).
+    const { vatMinor, vat } = input.charge ? ledgerVat(input.charge) : { vatMinor: 0, vat: null };
+    const won = await claimBillingEventD1({
+      id,
+      storeId: input.storeId,
+      subscriptionId: input.subscriptionId ?? null,
+      type: input.type,
+      planCode: input.planCode ?? null,
+      billingInterval: input.billingInterval ?? null,
+      forPeriodEnd: input.forPeriodEnd ?? null,
+      attempt: input.attempt ?? 0,
+      amountMinor: input.amountMinor,
+      provider: input.provider,
+      idempotencyKey: input.idempotencyKey,
+      relatedEventId: input.relatedEventId ?? null,
+      vatMinor,
+      vat,
+      raw: input.raw ?? null,
+    });
+    return won ? id : null;
+  }
   const { count } = await withStore(input.storeId, tx =>
     tx.billingEvent.createMany({
       data: [
@@ -220,12 +320,16 @@ async function claimEvent(input: ClaimInput): Promise<string | null> {
   return count === 1 ? id : null;
 }
 
-async function markFailedUnlessSettled(id: string, reason: string, raw?: unknown): Promise<void> {
+export async function markFailedUnlessSettled(
+  id: string,
+  reason: string,
+  raw?: unknown
+): Promise<void> {
   await inEventStore(
     id,
     (tx, storeId) =>
       tx.billingEvent.updateMany({
-        where: { id, storeId, status: 'pending' },
+        where: { id, storeId, status: 'pending', AND: [NOT_HELD] },
         data: {
           status: 'failed',
           failureReason: reason,
@@ -241,7 +345,7 @@ async function markFailedUnlessSettled(id: string, reason: string, raw?: unknown
 async function downgradeToFree(
   tx: Tx,
   storeId: string,
-  reason: 'dunning' | 'canceled' | 'no_payment_method' | 'trial_ended',
+  reason: 'dunning' | 'canceled' | 'no_payment_method' | 'trial_ended' | 'payment_reversed',
   effects: BillingEffect[]
 ): Promise<void> {
   const free = await tx.plan.findUnique({ where: { code: FREE_PLAN_CODE } });
@@ -256,6 +360,7 @@ async function downgradeToFree(
       cancelAtPeriodEnd: false,
       trialEndsAt: null,
       pendingPlanCode: null,
+      pendingBillingInterval: null, // a pick for a paid plan dies with the paid plan
       dunningAttempts: 0,
       nextRetryAt: null,
       billingAnchorDay: null,
@@ -273,6 +378,93 @@ async function applyPlan(tx: Tx, storeId: string, planCode: string): Promise<voi
   if (plan) await storeUpdate(tx, { where: { id: storeId }, data: { plan: plan.featureTier } });
 }
 
+/** A ledger row that bought an add-on or an AI pack (`upgrade` + `addon:<sku>`), not a plan. */
+function isAddonRow(row: { type: string; planCode: string | null }): boolean {
+  return row.type === 'upgrade' && !!row.planCode?.startsWith(ADDON_PLAN_PREFIX);
+}
+
+/**
+ * Zero-amount bookkeeping rows (`addon-cancel:` / `addon-resume:` here; `addon-grant:` / `addon-overlap:` up the stack)
+ * share `type: 'upgrade'` + `status: 'succeeded'` but are NOT payments: they must never read as a newer plan charge (B2).
+ */
+function isAddonMarkerRow(row: { planCode: string | null }): boolean {
+  return !!row.planCode?.startsWith(ADDON_MARKER_PREFIX);
+}
+
+/**
+ * A prorated upgrade was paid (Ruling G35-PRORATE-1): the plan changes NOW and the paid period keeps its start, end and
+ * anchor day (the charge was the difference for the days left in THAT period). A scheduled downgrade is dropped (the
+ * merchant chose the higher plan after it). If the period moved between the quote and the payment (a renewal settled
+ * in between), the money still bought the higher plan: apply it, keep the period, and tell an operator to check the
+ * difference against the new period.
+ */
+async function applyUpgradeSuccess(
+  tx: Tx,
+  row: LedgerRow,
+  now: Date,
+  effects: BillingEffect[]
+): Promise<void> {
+  if (!row.planCode) return;
+  const sub = await tx.storeSubscription.findUnique({ where: { storeId: row.storeId } });
+  if (!sub) {
+    logger.error(
+      { storeId: row.storeId, eventId: row.id },
+      '[billing] upgrade paid for a store with no subscription'
+    );
+    return;
+  }
+  await applyPlan(tx, row.storeId, row.planCode); // Postgres half first; the subscription write is the commit point
+  if (row.forPeriodEnd === null) {
+    // FULL-price upgrade (a trial or an unpaid term, money review C1): a fresh paid period from now, exactly like a
+    // checkout, plus the free months still unconsumed.
+    const interval = isInterval(row.billingInterval) ? row.billingInterval : 'monthly';
+    await tx.storeSubscription.update({
+      where: { storeId: row.storeId },
+      data: {
+        planCode: row.planCode,
+        status: 'active',
+        billingInterval: interval,
+        currentPeriodStart: now,
+        currentPeriodEnd: new Date(
+          addInterval(now, interval).getTime() + (await grantedCarryMs(tx, row.storeId, now))
+        ),
+        billingAnchorDay: now.getUTCDate(),
+        trialEndsAt: null,
+        ...CLEAR_PENDING_PLAN_CHANGE,
+        cancelAtPeriodEnd: false,
+        dunningAttempts: 0,
+        nextRetryAt: null,
+      },
+    });
+    effects.push({ kind: 'plan_changed', storeId: row.storeId });
+    effects.push({ kind: 'payment_recorded', storeId: row.storeId });
+    effects.push({ kind: 'subscription_paid', storeId: row.storeId, billingEventId: row.id });
+    return;
+  }
+  await tx.storeSubscription.update({
+    where: { storeId: row.storeId },
+    data: {
+      planCode: row.planCode,
+      status: 'active',
+      ...CLEAR_PENDING_PLAN_CHANGE,
+      cancelAtPeriodEnd: false,
+      dunningAttempts: 0,
+      nextRetryAt: null,
+    },
+  });
+  const quotedEnd = row.forPeriodEnd.getTime();
+  if (quotedEnd !== (sub.currentPeriodEnd?.getTime() ?? null)) {
+    void sendAlert({
+      level: 'p1',
+      title: 'Billing: an upgrade was paid after the period it was priced for moved',
+      body: `store ${row.storeId}, event ${row.id}: priced for the period ending ${row.forPeriodEnd?.toISOString() ?? 'none'}, the subscription now ends ${sub.currentPeriodEnd?.toISOString() ?? 'none'} (at ${now.toISOString()}). The plan was changed; check the charged difference against the new period.`,
+    }).catch(() => undefined);
+  }
+  effects.push({ kind: 'plan_changed', storeId: row.storeId });
+  effects.push({ kind: 'payment_recorded', storeId: row.storeId });
+  effects.push({ kind: 'subscription_paid', storeId: row.storeId, billingEventId: row.id });
+}
+
 async function applySuccess(
   tx: Tx,
   row: LedgerRow,
@@ -284,12 +476,21 @@ async function applySuccess(
     await applyCardSaved(tx, row, o, now);
     return;
   }
-  if (row.type === 'checkout' || row.type === 'upgrade') {
+  if (isAddonRow(row)) {
+    // An add-on payment never touches the subscription (SELF-SERVICE A8/A9): it grants its own term.
+    await applyAddonGrant(tx, row, now, effects);
+    return;
+  }
+  if (row.type === 'upgrade') {
+    await applyUpgradeSuccess(tx, row, now, effects);
+    return;
+  }
+  if (row.type === 'checkout') {
     if (!row.planCode) return;
     const interval = isInterval(row.billingInterval) ? row.billingInterval : 'monthly';
     const existing = await tx.storeSubscription.findUnique({ where: { storeId: row.storeId } });
     const token = o.cardToken ? encryption.encrypt(o.cardToken) : undefined;
-    if (row.type === 'checkout' && !token) {
+    if (!token) {
       logger.warn(
         { storeId: row.storeId, eventId: row.id },
         '[billing] checkout succeeded without a card token — the plan cannot auto-renew'
@@ -481,15 +682,17 @@ const WEBHOOK_PROCESSING = 'processing';
 const WEBHOOK_DEFERRED = 'deferred';
 const WEBHOOK_CLAIM_STALE_MS = 120_000;
 
-/** D1 settle lease marker (stored in `failure_reason` while a success is being applied) and how long it holds. */
-const SETTLE_LEASE = 'settling';
-const SETTLE_LEASE_MS = 120_000;
+/** The D1 settle lease marker and how long it holds: see settle-lease.ts. */
 
 /**
  * Repeat the idempotent parts of a success whose subscription write already committed: the tier on `stores` and the
  * notifications the interrupted attempt never sent.
  */
 async function healAppliedSuccess(tx: Tx, row: LedgerRow, effects: BillingEffect[]): Promise<void> {
+  if (isAddonRow(row)) {
+    effects.push({ kind: 'addon_granted', storeId: row.storeId });
+    return;
+  }
   const sub = await tx.storeSubscription.findUnique({ where: { storeId: row.storeId } });
   const planCode = row.type === 'card_setup' ? null : (row.planCode ?? sub?.planCode ?? null);
   if (planCode) await applyPlan(tx, row.storeId, planCode);
@@ -504,6 +707,7 @@ async function healAppliedSuccess(tx: Tx, row: LedgerRow, effects: BillingEffect
 
 /** Did an earlier, interrupted settlement of this success already move the subscription? (D1 lease path only.) */
 async function alreadyApplied(tx: Tx, row: LedgerRow & { createdAt: Date }): Promise<boolean> {
+  if (isAddonRow(row)) return row.forPeriodEnd !== null; // the grant writes the term end; unset until granted
   const sub = await tx.storeSubscription.findUnique({ where: { storeId: row.storeId } });
   if (!sub) return false;
   const started = sub.currentPeriodStart?.getTime();
@@ -520,7 +724,9 @@ async function alreadyApplied(tx: Tx, row: LedgerRow & { createdAt: Date }): Pro
       !!row.forPeriodEnd &&
       started >= row.forPeriodEnd.getTime()
     );
-  if (row.type === 'checkout' || row.type === 'upgrade')
+  // a prorated upgrade keeps the period, so only the plan tells whether it landed
+  if (row.type === 'upgrade') return sub.status === 'active' && sub.planCode === row.planCode;
+  if (row.type === 'checkout')
     return (
       sub.status === 'active' &&
       sub.planCode === row.planCode &&
@@ -543,12 +749,20 @@ export async function settleInTx(
   o: Outcome,
   now: Date,
   effects: BillingEffect[]
-): Promise<{ transitioned: boolean }> {
+): Promise<{ transitioned: boolean; refused?: 'held' | 'resolved'; held?: HeldBillingWebhook }> {
   // Runs inside the event's store scope (inEventStore / the webhook's withStore).
   const row = await tx.billingEvent.findUnique({
     where: { id: eventId, storeId: currentStoreId() },
   });
   if (!row) return { transitioned: false };
+  const verdict = maySettle(row, o);
+  if (!verdict.ok) {
+    if (verdict.reason === 'held' || verdict.reason === 'resolved')
+      return { transitioned: false, refused: verdict.reason };
+    // a success we cannot check: hold the row (no settle path will take it) and queue it for a person, same section
+    const info = await holdLedgerRow(tx, row, verdict.reason, o);
+    return info ? { transitioned: false, held: info } : { transitioned: false };
+  }
   const raw = (o.raw ?? undefined) as Prisma.InputJsonValue | undefined;
   if (o.status === 'succeeded' && row.type === 'card_setup' && !o.cardToken) {
     // "Saved" with no token saves nothing: the store must not pass the go-live gate.
@@ -570,6 +784,7 @@ export async function settleInTx(
           id: eventId,
           storeId: row.storeId,
           status: { in: ['pending', 'failed'] },
+          AND: [NOT_HELD],
           OR: [
             { failureReason: null },
             { failureReason: { not: SETTLE_LEASE } },
@@ -614,7 +829,12 @@ export async function settleInTx(
       }
     }
     const upd = await tx.billingEvent.updateMany({
-      where: { id: eventId, storeId: row.storeId, status: { in: ['pending', 'failed'] } },
+      where: {
+        id: eventId,
+        storeId: row.storeId,
+        status: { in: ['pending', 'failed'] },
+        AND: [NOT_HELD],
+      },
       data: settled,
     });
     if (upd.count === 0) return { transitioned: false };
@@ -622,7 +842,7 @@ export async function settleInTx(
     return { transitioned: true };
   }
   const upd = await tx.billingEvent.updateMany({
-    where: { id: eventId, storeId: row.storeId, status: 'pending' },
+    where: { id: eventId, storeId: row.storeId, status: 'pending', AND: [NOT_HELD] },
     data: {
       status: 'failed',
       failureReason: o.failureReason ?? 'failed',
@@ -649,14 +869,101 @@ export async function settleInTx(
   return { transitioned: true };
 }
 
+/**
+ * Mark a ledger row held (`failure_reason = held:<reason>`, status untouched) and add it to the ONE held queue (a
+ * `billing_webhook_events` row, outcome `held`, keyed `settle:<rowId>` so a repeat adds nothing), in the caller's section.
+ */
+async function holdLedgerRow(
+  tx: Tx,
+  row: {
+    id: string;
+    storeId: string;
+    provider: string;
+    amountMinor: number;
+    currency: string;
+    failureReason?: string | null;
+  },
+  reason: HeldBillingWebhook['reason'],
+  o: Outcome
+): Promise<HeldBillingWebhook | null> {
+  const info: HeldBillingWebhook = {
+    reason,
+    kind: `settle.${o.status}`,
+    provider: row.provider,
+    storeId: row.storeId,
+    merchantOrderId: row.id,
+    providerRef: o.providerRef ?? null,
+    expectedMinor: row.amountMinor,
+    gotMinor: typeof o.amountMinor === 'number' ? o.amountMinor : null,
+    expectedCurrency: row.currency,
+    gotCurrency: o.currency ?? null,
+    occurredAt: new Date().toISOString(),
+    // the decline reason the `held:` marker replaces stays visible to the person resolving it
+    ...(row.failureReason ? { priorFailureReason: row.failureReason } : {}),
+  };
+  const marked = await tx.billingEvent.updateMany({
+    where: {
+      id: row.id,
+      storeId: row.storeId,
+      status: { in: ['pending', 'failed'] },
+      AND: [NOT_HELD],
+    },
+    data: { failureReason: `${HELD_ROW_PREFIX}${reason}` },
+  });
+  // a row that is no longer open (already succeeded) was not held: no queue entry, no alert for a hold that is not there
+  if (marked.count === 0) return null;
+  await tx.billingWebhookEvent.createMany({
+    data: [
+      {
+        provider: row.provider,
+        eventId: `settle:${row.id}`,
+        eventType: info.kind,
+        outcome: WEBHOOK_HELD,
+        detail: JSON.stringify(info),
+      },
+    ],
+    skipDuplicates: true,
+  });
+  return info;
+}
+
 async function settleCharge(eventId: string, o: Outcome, now: Date) {
   const effects: BillingEffect[] = [];
   const res = await inEventStore(eventId, tx => settleInTx(tx, eventId, o, now, effects), {
     transitioned: false,
   });
   await runBillingEffects(effects);
+  if (res.held)
+    await alertHeldBillingWebhook(res.held.provider ?? 'unknown', `settle:${eventId}`, res.held);
   return res;
 }
+
+/**
+ * A super admin approved an InstaPay payment for a pending ledger row (add-on purchase): settle it through the SAME
+ * guarded pending -> succeeded transition a card webhook uses, so the grant happens exactly once and a replay is a no-op.
+ */
+export const settleApprovedPayment = (
+  eventId: string,
+  providerRef: string,
+  now: Date,
+  /**
+   * What the person confirmed was received. It is the gateway-style statement `maySettle` needs (#627): a success that
+   * states no amount is held, and one that states an amount or currency different from the ledger row is held too, so a
+   * tampered or mismatched claim never grants.
+   */
+  confirmed: { amountMinor: number; currency: string }
+) =>
+  settleDefinitive(
+    eventId,
+    {
+      status: 'succeeded',
+      providerRef,
+      amountSource: 'gateway',
+      amountMinor: confirmed.amountMinor,
+      currency: confirmed.currency,
+    },
+    now
+  );
 
 /** Test seam: the pause between settle retries (ms per attempt). */
 export const settleRetry = { delayMs: 250, attempts: 3 };
@@ -695,7 +1002,7 @@ async function settleDefinitive(eventId: string, o: Outcome, now: Date) {
 
 type ChargeAttempt = { settled: 'succeeded' | 'failed' } | { settled: 'pending'; reason?: string };
 
-async function chargeAndSettle(args: {
+export async function chargeAndSettle(args: {
   provider: BillingProvider;
   eventId: string;
   token: string;
@@ -758,6 +1065,10 @@ async function chargeAndSettle(args: {
       providerRef: res.chargeId,
       failureReason: res.failureReason,
       raw: res.raw,
+      // the gateway's direct answer to OUR charge of `args.amountMinor` for this row
+      amountSource: 'charge_request',
+      amountMinor: res.amountMinor ?? undefined,
+      currency: res.currency ?? undefined,
     },
     args.now
   );
@@ -804,8 +1115,8 @@ export async function startCheckout(args: {
   if (resolveTrialCardMode(args.provider) !== 'card_on_file') {
     throw new AppError(
       409,
-      'CARD_PAYMENTS_DISABLED',
-      'Card payments are not available; pay by InstaPay from this page'
+      'CARD_BILLING_DISABLED',
+      'Card payments are not available on Ebda Store right now. Pay by InstaPay instead.'
     );
   }
   const provider = args.provider ?? getBillingProvider();
@@ -1154,16 +1465,25 @@ type SubRow = NonNullable<Awaited<ReturnType<typeof loadSub>>>;
  */
 async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<RenewalResult> {
   if (sub.status !== 'past_due') {
-    const { count } = await withStore(sub.storeId, tx =>
-      tx.storeSubscription.updateMany({
+    const suspendAt = addDays(periodEnd, INSTAPAY_GRACE_DAYS);
+    // Ruling BILL-NOTICE-1: the grace-start notice stage is claimed in the SAME transaction as the
+    // past_due decision, BEFORE anything is sent; a re-run finds the row taken and sends nothing.
+    const { count, claimed } = await withStore(sub.storeId, async tx => {
+      const upd = await tx.storeSubscription.updateMany({
         where: { id: sub.id, storeId: sub.storeId, status: sub.status, billingMethod: 'instapay' },
-        data: {
-          status: 'past_due',
-          currentPeriodEnd: periodEnd,
-          nextRetryAt: addDays(periodEnd, INSTAPAY_GRACE_DAYS),
-        },
-      })
-    );
+        data: { status: 'past_due', currentPeriodEnd: periodEnd, nextRetryAt: suspendAt },
+      });
+      const won =
+        // d1-exact-ok: prisma-lite updateMany count is a row count; the where is keyed by id (at most one row)
+        upd.count === 1 &&
+        (await claimGraceStage(tx, {
+          storeId: sub.storeId,
+          subscriptionId: sub.id,
+          dueAt: periodEnd,
+          kind: 'grace_start',
+        }));
+      return { count: upd.count, claimed: won };
+    });
     if (count === 1) {
       await auditLog({
         action: 'billing.manual_payment_overdue',
@@ -1173,6 +1493,12 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
         details: { dueAt: periodEnd.toISOString(), graceDays: INSTAPAY_GRACE_DAYS },
       });
     }
+    if (claimed) {
+      await deliverGraceStage(
+        { storeId: sub.storeId, subscriptionId: sub.id, dueAt: periodEnd, kind: 'grace_start' },
+        { kind: 'grace_started', storeId: sub.storeId, suspendAt }
+      );
+    }
     return {
       action: 'skipped',
       reason: count === 1 ? 'awaiting_manual_payment' : 'already_advanced',
@@ -1181,14 +1507,49 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
   if (!sub.nextRetryAt || sub.nextRetryAt.getTime() > now.getTime()) {
     return { action: 'skipped', reason: 'not_due' };
   }
+  // Ruling BILL-NOTICE-2: D1 has no interactive transaction, so the writes below are NOT atomic. The ORDER makes a crash
+  // between any two of them self-healing, because the retry (what keeps the row in the due scan) is cleared LAST:
+  // (1) suspend the store (idempotent: only an `active` store flips); (2) claim the `suspended` notice stage (once-only
+  // insert); (3) clear the retry. A failure after (1) or (2) leaves the row due, so the next cycle re-runs (1) as a no-op,
+  // (2) as a no-op and finishes (3). Clearing the retry first (the old order) stranded the store: the row left the due
+  // scan and nothing ever suspended it.
+  const suspended = await suspendForBilling(sub.storeId, 'unpaid', now);
+  const claimed = await withStore(sub.storeId, tx =>
+    claimGraceStage(tx, {
+      storeId: sub.storeId,
+      subscriptionId: sub.id,
+      dueAt: periodEnd,
+      kind: 'suspended',
+    })
+  );
   const { count } = await withStore(sub.storeId, tx =>
     tx.storeSubscription.updateMany({
       where: { id: sub.id, storeId: sub.storeId, status: 'past_due', nextRetryAt: sub.nextRetryAt },
       data: { nextRetryAt: null },
     })
   );
-  if (count === 0) return { action: 'skipped', reason: 'already_advanced' };
-  return lapseManualSubscription(sub, now);
+  if (count === 0) {
+    // Lost the compare-and-set. If a payment landed between (1) and now the row is `active` again: undo OUR suspension.
+    // (A row another run already lapsed is `canceled`, and a canceled row must keep its `unpaid` suspension.)
+    if (suspended) {
+      const cur = await withStore(sub.storeId, tx =>
+        tx.storeSubscription.findUnique({ where: { id: sub.id, storeId: sub.storeId } })
+      );
+      if (cur && cur.status === 'active') await restoreFromBilling(sub.storeId, 'unpaid');
+    }
+    return { action: 'skipped', reason: 'already_advanced' };
+  }
+  // The suspension and the `suspended` notice stage are already done above (BILL-NOTICE-2); the lapse now downgrades the row
+  // (#836) and, when this run claimed the stage, delivers the notice through the outbox (BILL-NOTICE-3).
+  const lapsed = await lapseManualSubscription(sub, now, { periodEnd, claimed });
+  if (lapsed.action === 'skipped' && suspended) {
+    // The downgrade lost its compare-and-set (a payment landed after the retry was cleared): undo OUR suspension.
+    const cur = await withStore(sub.storeId, tx =>
+      tx.storeSubscription.findUnique({ where: { id: sub.id, storeId: sub.storeId } })
+    );
+    if (cur && cur.status === 'active') await restoreFromBilling(sub.storeId, 'unpaid');
+  }
+  return lapsed;
 }
 
 /**
@@ -1196,8 +1557,14 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
  * `canceled`. Also the self-heal for rows an earlier build left `past_due` with `nextRetryAt = null` (the due scan
  * selects them; see findDueSubscriptionIds). Idempotent: the downgrade only applies to a row that is still the same
  * InstaPay `past_due` subscription, and suspendForBilling is compare-and-set.
+ * `grace` is passed by the normal grace-over path, which has ALREADY suspended the store and claimed the `suspended`
+ * notice stage (BILL-NOTICE-2/3); the self-heal call has neither, so it keeps the plain `store_suspended` effect.
  */
-async function lapseManualSubscription(sub: SubRow, now: Date): Promise<RenewalResult> {
+async function lapseManualSubscription(
+  sub: SubRow,
+  now: Date,
+  grace?: { periodEnd: Date; claimed: boolean }
+): Promise<RenewalResult> {
   const effects: BillingEffect[] = [];
   const downgraded = await withStore(sub.storeId, async tx => {
     const cur = await tx.storeSubscription.findUnique({ where: { storeId: sub.storeId } });
@@ -1217,10 +1584,20 @@ async function lapseManualSubscription(sub: SubRow, now: Date): Promise<RenewalR
     storeId: sub.storeId,
     details: { planCode: sub.planCode, graceDays: INSTAPAY_GRACE_DAYS },
   });
-  await runBillingEffects([
-    { kind: 'store_suspended', storeId: sub.storeId, applied: suspended },
-    ...effects,
-  ]);
+  if (grace) {
+    await runBillingEffects(effects);
+    // `applied` = this run owns the notice (the stage row is claimed once), even when a previous run did the suspension.
+    if (grace.claimed)
+      await deliverGraceStage(
+        { storeId: sub.storeId, subscriptionId: sub.id, dueAt: grace.periodEnd, kind: 'suspended' },
+        { kind: 'store_suspended', storeId: sub.storeId, applied: true }
+      );
+  } else {
+    await runBillingEffects([
+      { kind: 'store_suspended', storeId: sub.storeId, applied: suspended },
+      ...effects,
+    ]);
+  }
   return { action: 'suspended' };
 }
 
@@ -1277,6 +1654,38 @@ export async function findDueSubscriptionIds(
   return rows.map(r => r.id);
 }
 
+/** Ledger rows matching `where` in every store (one D1 query, or one scope per store on Postgres); a failing store is logged. */
+async function ledgerRowsAcrossStores(
+  where: Prisma.BillingEventWhereInput,
+  label: string
+): Promise<
+  Array<{
+    id: string;
+    storeId: string;
+    idempotencyKey: string;
+    providerRef: string | null;
+    provider: string | null;
+    createdAt: Date;
+  }>
+> {
+  const parts = await acrossBilling(
+    storeId =>
+      prisma.billingEvent.findMany({
+        where: { ...(storeId ? { storeId } : {}), ...where },
+        select: {
+          id: true,
+          storeId: true,
+          idempotencyKey: true,
+          providerRef: true,
+          provider: true,
+          createdAt: true,
+        },
+      }),
+    { onStoreError: (storeId, err) => logger.error({ err, storeId }, `[billing] ${label} failed`) }
+  );
+  return parts.flatMap(p => p.value);
+}
+
 /** A renewal / upgrade charge is "stuck" when its outcome has not arrived this long after it was claimed. */
 export const STUCK_CHARGE_AFTER_MS = 3_600_000;
 
@@ -1297,28 +1706,13 @@ export async function sweepStuckCharges(
   provider?: BillingProvider
 ): Promise<{ polled: number; settled: number; notFound: number; stillStuck: number }> {
   const cutoff = new Date(now.getTime() - STUCK_CHARGE_AFTER_MS);
-  const parts = await acrossBilling(
-    storeId =>
-      prisma.billingEvent.findMany({
-        where: {
-          ...(storeId ? { storeId } : {}),
-          type: { in: ['renewal', 'upgrade'] },
-          status: 'pending',
-          createdAt: { lt: cutoff },
-        },
-        select: {
-          id: true,
-          storeId: true,
-          idempotencyKey: true,
-          providerRef: true,
-          createdAt: true,
-        },
-      }),
-    {
-      onStoreError: (storeId, err) => logger.error({ err, storeId }, '[billing] stuck scan failed'),
-    }
+  const parts = await ledgerRowsAcrossStores(
+    { type: { in: ['renewal', 'upgrade'] }, status: 'pending', createdAt: { lt: cutoff } },
+    'stuck scan'
   );
-  const rows = parts.flatMap(p => p.value);
+  // An InstaPay add-on row is pending only between the claim and a super admin's approval retry: the card gateway has
+  // never heard of it, so asking it would answer "never taken" and fail a payment that was made.
+  const rows = parts.filter(r => r.provider !== 'instapay');
   let active: BillingProvider | null = provider ?? null;
   if (!active && rows.length > 0) {
     try {
@@ -1361,10 +1755,15 @@ export async function sweepStuckCharges(
           providerRef: res.chargeId,
           failureReason: res.failureReason,
           raw: res.raw,
+          // #627: a status lookup only counts when it STATES the amount; a bare SUCCESS is held, not settled
+          amountSource: 'gateway',
+          amountMinor: res.amountMinor ?? null,
+          currency: res.currency ?? null,
         },
         now
       );
       if (t.transitioned) out.settled++;
+      else if (t.held) stuck.push(r.id);
     } catch (err) {
       logger.warn(
         { err, eventId: r.id },
@@ -1374,6 +1773,19 @@ export async function sweepStuckCharges(
     }
   }
   out.stillStuck = stuck.length;
+  // an open hold whose first P1 was lost (a crash between COMMIT and the alert) must not stay silent: every sweep re-alerts
+  try {
+    const open = await listHeldBillingWebhooks({ status: 'open', limit: 200 });
+    if (open.length > 0)
+      await sendAlert({
+        level: 'p1',
+        source: 'billing.held.open',
+        title: `Billing: ${open.length} held subscription payment(s) awaiting a person`,
+        body: `Open on the super-admin billing page (Held payments). Merchants may have paid without being upgraded.`,
+      });
+  } catch (err) {
+    logger.warn({ err }, '[billing] open-hold digest failed');
+  }
   if (stuck.length > 0) {
     void sendAlert({
       level: 'p1',
@@ -1381,7 +1793,77 @@ export async function sweepStuckCharges(
       body: `${stuck.length} renewal/upgrade charge(s) pending for over an hour with no gateway answer: ${stuck.slice(0, 10).join(', ')}. Not retried (a retry could charge the customer twice). Check the gateway dashboard and /billing-events.`,
     }).catch(() => undefined);
   }
+  await sweepStuckRefunds(now, active).catch(err =>
+    logger.error({ err }, '[billing] stuck-refund sweep failed')
+  );
   return out;
+}
+
+/**
+ * Ebda Store refunds whose outcome never arrived (pending past the in-flight window, MONEY-REVERSAL-2): asked against
+ * the gateway's record of the CHARGE (`listReversals`). The refund's own ref listed as a successful reversal settles
+ * it `succeeded`. A refund with no ref, or one the gateway does not list (yet), stays pending and is paged; it is
+ * never failed blindly, because the money may already be back with the customer.
+ */
+async function sweepStuckRefunds(now: Date, provider: BillingProvider | null): Promise<void> {
+  const rows = await ledgerRowsAcrossStores(
+    {
+      type: 'refund',
+      status: 'pending',
+      createdAt: { lt: new Date(now.getTime() - REFUND_IN_FLIGHT_MS) },
+    },
+    'stuck refund scan'
+  );
+  if (rows.length === 0) return;
+  let active = provider;
+  if (!active) {
+    try {
+      active = getBillingProvider();
+    } catch {
+      active = null;
+    }
+  }
+  const unresolved: string[] = [];
+  for (const r of rows) {
+    // a settled full refund that ends access pushes its `downgraded` effect here; it runs after the tx commits
+    const effects: BillingEffect[] = [];
+    try {
+      const settled = await withStore(r.storeId, async tx => {
+        const refund = await tx.billingEvent.findUnique({
+          where: { id: r.id, storeId: r.storeId },
+        });
+        const charge = refund?.relatedEventId
+          ? await tx.billingEvent.findUnique({
+              where: { id: refund.relatedEventId, storeId: r.storeId },
+            })
+          : null;
+        if (!refund?.providerRef || !charge?.providerRef || !active?.listReversals) return false;
+        const res = await active.listReversals({
+          chargeId: charge.providerRef,
+          merchantOrderId: charge.id,
+        });
+        if (!res.reversals.some(v => v.ref === refund.providerRef)) return false;
+        if (
+          await linkToBookedReversal(tx, r.storeId, refund.id, refund.provider, refund.providerRef)
+        )
+          return true;
+        await settleRefundInTx(tx, r.storeId, refund.id, true, undefined, effects);
+        return true;
+      });
+      await runBillingEffects(effects);
+      if (!settled) unresolved.push(r.id);
+    } catch (err) {
+      logger.warn({ err, eventId: r.id }, '[billing] stuck refund lookup failed; left pending');
+      unresolved.push(r.id);
+    }
+  }
+  if (unresolved.length) {
+    void sendAlert({
+      level: 'p1',
+      title: 'Billing: refunds with an unknown outcome',
+      body: `${unresolved.length} Ebda Store refund(s) pending past the in-flight window that the gateway record does not settle: ${unresolved.slice(0, 10).join(', ')}. Left pending (the money may already be back). A reversal the gateway reports for that charge is booked on its own. Check the gateway dashboard and /billing-events.`,
+    }).catch(() => undefined);
+  }
 }
 
 export async function expireStaleCheckouts(now: Date): Promise<number> {
@@ -1394,6 +1876,7 @@ export async function expireStaleCheckouts(now: Date): Promise<number> {
           type: { in: ['checkout', 'card_setup'] },
           status: 'pending',
           createdAt: { lt: cutoff },
+          AND: [NOT_HELD],
           // a row holding a LIVE D1 settle lease is being paid, not abandoned; a stale lease (its settler died) expires
           OR: [
             { failureReason: null },
@@ -1436,6 +1919,15 @@ export async function runBillingCycle(
     }
   }
   if (!only) {
+    // BILL-NOTICE-3: finish grace notices claimed by a run that died (or failed) before sending them.
+    try {
+      summary.reminders += await resendUnsentGraceNotices(now);
+    } catch (err) {
+      summary.errors++;
+      logger.error({ err }, '[billing] grace notice resend threw');
+    }
+  }
+  if (!only) {
     // FOUNDING-1: apply pending free months / re-create lost ones before the due list is read (a granted month
     // moves a store's due date). Never blocks the renewals below.
     await sweepFreeMonthGrants(now).catch(err =>
@@ -1451,6 +1943,15 @@ export async function runBillingCycle(
     );
     await sweepStuckCharges(now, provider).catch(err =>
       logger.error({ err }, '[billing] stuck-charge sweep failed')
+    );
+    // #837: refunds / chargebacks made outside Ebda that no webhook reported.
+    await reconcileGatewayReversals(now, provider).catch(err =>
+      logger.error({ err }, '[billing] reversal reconcile failed')
+    );
+  }
+  if (!only) {
+    await renewDueAddons(now, provider).catch(err =>
+      logger.error({ err }, '[billing] add-on renewal pass failed')
     );
   }
   const ids = await findDueSubscriptionIds(now, only);
@@ -1473,18 +1974,193 @@ export async function runBillingCycle(
 // ───────────────────────── merchant plan operations ───────────────────────
 
 export type ChangePlanResult =
-  | { mode: 'upgraded'; status: 'succeeded' | 'failed' | 'pending'; eventId: string }
+  | {
+      mode: 'upgraded';
+      status: 'succeeded' | 'failed' | 'pending';
+      eventId: string;
+      /** What was charged: the prorated difference (Ruling G35-PRORATE-1). */
+      amountMinor: number;
+    }
   | { mode: 'scheduled'; effectiveAt: Date; planCode: string };
+
+/** What a plan change would do and cost right now: the change-plan screen, the assistant card and `changePlan` itself. */
+interface ChangePlanPreview {
+  planCode: string;
+  interval: BillingInterval;
+  quote: PlanChangeQuote;
+  /**
+   * How an upgrade is priced (money review of #887). `prorated`: the current period was PAID, so the difference for the
+   * days left is charged and the period is kept. `full`: nothing was paid for the current term (a trial, or a plan the
+   * team assigned with no payment), so the new plan's full price is charged and a fresh period starts now.
+   */
+  basis: 'prorated' | 'full';
+}
+
+/**
+ * What was actually paid for the current period (VAT included): succeeded plan payments (checkout, renewal, upgrade,
+ * manual payment naming a catalogue plan, so never an add-on) since the period started (one day of slack), minus the
+ * refunds that succeeded against them. 0 = the term was not paid for (trial, team-assigned).
+ */
+async function paidForCurrentPeriod(
+  storeId: string,
+  periodStart: Date,
+  planCodes: string[],
+  /** The plan the store is on and the end of this period: an upgrade INTO that plan priced for this period already paid its difference. */
+  current: { planCode: string; periodEnd: Date | null }
+): Promise<{ paidMinor: number; currentPlanPaidInFull: boolean }> {
+  const since = new Date(periodStart.getTime() - 86_400_000);
+  const charges = await withStore(storeId, tx =>
+    tx.billingEvent.findMany({
+      where: {
+        storeId,
+        status: 'succeeded',
+        amountMinor: { gt: 0 },
+        type: { in: ['checkout', 'renewal', 'upgrade', 'manual_payment'] },
+        planCode: { in: planCodes },
+        createdAt: { gte: since },
+      },
+      select: { id: true, amountMinor: true, type: true, planCode: true, forPeriodEnd: true },
+    })
+  );
+  if (charges.length === 0) return { paidMinor: 0, currentPlanPaidInFull: false };
+  const refunds = await withStore(storeId, tx =>
+    tx.billingEvent.findMany({
+      where: {
+        storeId,
+        type: 'refund',
+        status: 'succeeded',
+        relatedEventId: { in: charges.map(c => c.id) },
+      },
+      select: { amountMinor: true, relatedEventId: true },
+    })
+  );
+  const paid = charges.reduce((n, c) => n + c.amountMinor, 0);
+  const paidMinor = Math.max(0, paid - refunds.reduce((n, r) => n + r.amountMinor, 0));
+  // G35-PRORATE-1: base + the prorated difference of an earlier upgrade of THIS period together bought the current plan's
+  // whole period, but their sum is below the plan's catalogue total (the difference is for the days left only). A second
+  // upgrade must credit that whole total, or it charges the merchant the first upgrade's missing days again. An upgrade
+  // row with any refund against it is not trusted this way: the plain paid-minus-refunds sum applies.
+  const refunded = new Set(refunds.map(r => r.relatedEventId));
+  const currentPlanPaidInFull =
+    current.periodEnd !== null &&
+    charges.some(
+      c =>
+        c.type === 'upgrade' &&
+        c.planCode === current.planCode &&
+        c.forPeriodEnd?.getTime() === current.periodEnd!.getTime() &&
+        !refunded.has(c.id)
+    );
+  return { paidMinor, currentPlanPaidInFull };
+}
+
+/**
+ * Price a card plan change for a store (Ruling G35-PRORATE-1) without changing anything. Throws the same refusals
+ * `changePlan` would (no subscription, comped, same plan, no price). An upgrade is prorated ONLY for an active, paid,
+ * still-running period, crediting min(catalogue price, what was paid); a trial or an unpaid (team-assigned) term pays
+ * the full new price for a fresh period; an upgrade while the period has already ended is refused (409 RENEW_FIRST),
+ * never priced at zero.
+ */
+export async function previewChangePlan(args: {
+  storeId: string;
+  planCode: string;
+  now?: Date;
+}): Promise<ChangePlanPreview> {
+  const now = args.now ?? new Date();
+  const sub = await loadSub(args.storeId);
+  if (!sub) throw new AppError(409, 'NO_SUBSCRIPTION', 'Start a plan first');
+  if (sub.status === 'comped' || isGrantedPlan(sub.planCode)) {
+    throw new AppError(409, 'STORE_COMPED', 'Comped stores are not billed');
+  }
+  const interval = isInterval(sub.billingInterval) ? sub.billingInterval : 'monthly';
+  const { plan, price } = await loadPayablePlan(args.planCode, interval);
+  if (plan.code === sub.planCode && !sub.pendingPlanCode) {
+    throw new AppError(400, 'SAME_PLAN', 'Already on this plan');
+  }
+  const catalogue = await prisma.plan.findMany();
+  const current = catalogue.find(p => p.code === sub.planCode);
+  const currentPrice = (current && priceFor(current, interval)) || 0;
+  const vat = await resolvePlatformVat();
+  const isUpgrade = price > currentPrice;
+  const periodEnd = sub.currentPeriodEnd;
+
+  if (isUpgrade) {
+    const ended = periodEnd !== null && periodEnd.getTime() <= now.getTime();
+    if (!['active', 'trialing'].includes(sub.status) || (sub.status === 'active' && ended)) {
+      // C2: a period that is over (or a store past due) has nothing left to prorate: renewing comes first.
+      throw new AppError(
+        409,
+        'RENEW_FIRST',
+        'The paid period has ended: renew the current plan first, then upgrade'
+      );
+    }
+    const periodStart =
+      sub.currentPeriodStart ?? (periodEnd ? periodStartFor(periodEnd, interval) : now);
+    const { paidMinor: paid, currentPlanPaidInFull } =
+      sub.status === 'active' && periodEnd
+        ? await paidForCurrentPeriod(
+            args.storeId,
+            periodStart,
+            catalogue.map(p => p.code),
+            { planCode: sub.planCode, periodEnd }
+          )
+        : { paidMinor: 0, currentPlanPaidInFull: false };
+    if (paid === 0 || !periodEnd) {
+      // C1: a trial or a term the team assigned with no payment: the full new price, a fresh period from now.
+      const charge = subscriptionChargeAmount(price, vat);
+      const freshEnd = addInterval(now, interval);
+      return {
+        planCode: plan.code,
+        interval,
+        basis: 'full',
+        quote: {
+          kind: 'upgrade',
+          remainingDays: 0,
+          periodDays: 0,
+          currentTotalMinor: 0,
+          newTotalMinor: charge.totalMinor,
+          charge,
+          effectiveAt: now,
+          periodEnd: freshEnd,
+        },
+      };
+    }
+    const quote = quotePlanChange({
+      currentPriceMinor: currentPrice,
+      newPriceMinor: price,
+      periodStart,
+      periodEnd,
+      now,
+      vat,
+      // C3: never credit more than was paid for this period; an earlier upgrade INTO the current plan this period = its whole total
+      paidTotalMinor: currentPlanPaidInFull ? null : paid,
+    });
+    return { planCode: plan.code, interval, basis: 'prorated', quote };
+  }
+
+  const end = periodEnd ?? now;
+  const quote = quotePlanChange({
+    currentPriceMinor: currentPrice,
+    newPriceMinor: price,
+    periodStart: sub.currentPeriodStart ?? periodStartFor(end, interval),
+    periodEnd: end,
+    now,
+    vat,
+  });
+  return { planCode: plan.code, interval, basis: 'prorated', quote };
+}
 
 export async function changePlan(args: {
   storeId: string;
   planCode: string;
+  /** The amount the merchant was shown (quote endpoint). Given and different from today's quote = 409, nothing charged. */
+  expectedAmountMinor?: number;
   now?: Date;
   provider?: BillingProvider;
 }): Promise<ChangePlanResult> {
   await assertPayableStore(args.storeId);
   const now = args.now ?? new Date();
-  const provider = args.provider ?? getBillingProvider();
+  // The card provider is resolved only where a card is charged (the upgrade below): a downgrade or a switch to the free
+  // plan charges nothing, so it must work with card billing off (BILLING_PROVIDER=none throws CARD_BILLING_DISABLED).
   const sub = await loadSub(args.storeId);
   if (!sub) throw new AppError(409, 'NO_SUBSCRIPTION', 'Start a plan first');
   if (sub.status === 'comped' || isGrantedPlan(sub.planCode)) {
@@ -1498,19 +2174,39 @@ export async function changePlan(args: {
       planCode: FREE_PLAN_CODE,
     };
   }
-  const interval = isInterval(sub.billingInterval) ? sub.billingInterval : 'monthly';
-  const { plan, price } = await loadPayablePlan(args.planCode, interval);
-  if (plan.code === sub.planCode && !sub.pendingPlanCode) {
-    throw new AppError(400, 'SAME_PLAN', 'Already on this plan');
-  }
-  if (!sub.providerPaymentMethodRef || !sub.provider || sub.status !== 'active') {
+  const { planCode, interval, quote, basis } = await previewChangePlan({ ...args, now });
+  // A change that charges a card is refused first, and typed, with card billing off (BILLING_PROVIDER=none): answering
+  // "add a payment method" there would send the merchant to a card form that cannot work. A downgrade charges nothing.
+  if (quote.kind === 'upgrade' && quote.charge.totalMinor > 0)
+    void (args.provider ?? getBillingProvider());
+  if (
+    !sub.providerPaymentMethodRef ||
+    !sub.provider ||
+    !(sub.status === 'active' || (sub.status === 'trialing' && basis === 'full'))
+  ) {
     throw new AppError(409, 'NO_PAYMENT_METHOD', 'Start a checkout to add a payment method first');
   }
-  const current = await prisma.plan.findUnique({ where: { code: sub.planCode } });
-  const currentPrice = (current && priceFor(current, interval)) || 0;
+  const plan = (await loadPayablePlan(planCode, interval)).plan;
+  if (
+    args.expectedAmountMinor !== undefined &&
+    args.expectedAmountMinor !== (quote.kind === 'upgrade' ? quote.charge.totalMinor : 0)
+  ) {
+    throw new AppError(
+      409,
+      'QUOTE_CHANGED',
+      'The amount changed since it was shown; check it again',
+      {
+        amountMinor: quote.kind === 'upgrade' ? quote.charge.totalMinor : 0,
+      }
+    );
+  }
 
-  if (price > currentPrice) {
-    // UPGRADE — immediate, full charge, fresh period from now (no proration).
+  if (quote.kind === 'upgrade' && quote.charge.totalMinor > 0) {
+    // UPGRADE (Ruling G35-PRORATE-1). prorated: the difference for the days left, same period (the row names the period
+    // it was priced for). full: the new plan's full price, a fresh period from the payment (`forPeriodEnd` null).
+    const forPeriodEnd = basis === 'prorated' ? sub.currentPeriodEnd : null;
+    const amount = quote.charge;
+    // C4: ONE upgrade charge per (subscription, period, target plan) at a time. A pending one is returned, not repeated.
     const prior = await withStore(args.storeId, tx =>
       tx.billingEvent.findMany({
         where: {
@@ -1518,29 +2214,51 @@ export async function changePlan(args: {
           subscriptionId: sub.id,
           type: 'upgrade',
           planCode: plan.code,
-          forPeriodEnd: sub.currentPeriodEnd,
+          forPeriodEnd,
         },
-        select: { status: true },
+        select: { id: true, status: true, amountMinor: true },
       })
     );
-    if (prior.some(p => p.status === 'pending')) {
-      throw new AppError(409, 'UPGRADE_IN_PROGRESS', 'An upgrade charge is already in progress');
+    const pending = prior.find(p => p.status === 'pending');
+    if (pending) {
+      return {
+        mode: 'upgraded',
+        status: 'pending',
+        eventId: pending.id,
+        amountMinor: pending.amountMinor,
+      };
     }
-    const amount = await chargeFor(price);
+    const provider = args.provider ?? getBillingProvider();
+    const key = upgradeKey(sub.id, plan.code, sub.currentPeriodEnd, prior.length + 1);
     const eventId = await claimEvent({
       storeId: args.storeId,
       subscriptionId: sub.id,
       type: 'upgrade',
       planCode: plan.code,
       billingInterval: interval,
-      forPeriodEnd: sub.currentPeriodEnd,
+      forPeriodEnd,
       amountMinor: amount.totalMinor,
       charge: amount,
       provider: provider.name,
-      idempotencyKey: upgradeKey(sub.id, plan.code, sub.currentPeriodEnd, prior.length + 1),
+      idempotencyKey: key,
     });
-    if (!eventId)
-      throw new AppError(409, 'UPGRADE_IN_PROGRESS', 'An upgrade charge is already in progress');
+    if (!eventId) {
+      // a concurrent submit claimed the same key first: answer with ITS charge, never charge twice
+      const held = await withStore(args.storeId, tx =>
+        tx.billingEvent.findFirst({
+          where: { storeId: args.storeId, idempotencyKey: key },
+          select: { id: true, status: true, amountMinor: true },
+        })
+      );
+      if (!held)
+        throw new AppError(409, 'UPGRADE_IN_PROGRESS', 'An upgrade charge is already in progress');
+      return {
+        mode: 'upgraded',
+        status: held.status === 'succeeded' || held.status === 'failed' ? held.status : 'pending',
+        eventId: held.id,
+        amountMinor: held.amountMinor,
+      };
+    }
     let token: string;
     try {
       token = encryption.decrypt(sub.providerPaymentMethodRef);
@@ -1550,25 +2268,31 @@ export async function changePlan(args: {
         { status: 'failed', failureReason: 'payment_method_unreadable' },
         now
       );
-      return { mode: 'upgraded', status: 'failed', eventId };
+      return { mode: 'upgraded', status: 'failed', eventId, amountMinor: amount.totalMinor };
     }
     const r = await chargeAndSettle({
       provider,
       eventId,
       token,
       amountMinor: amount.totalMinor,
-      idempotencyKey: upgradeKey(sub.id, plan.code, sub.currentPeriodEnd, prior.length + 1),
-      description: `${plan.nameEn} upgrade (${interval})`,
+      idempotencyKey: key,
+      description:
+        basis === 'prorated'
+          ? `${plan.nameEn} upgrade (${interval}, ${quote.remainingDays}/${quote.periodDays} days)`
+          : `${plan.nameEn} (${interval})`,
       now,
     });
-    return { mode: 'upgraded', status: r.settled, eventId };
+    return { mode: 'upgraded', status: r.settled, eventId, amountMinor: amount.totalMinor };
   }
 
-  // DOWNGRADE — at the period end; renewal then charges the cheaper plan.
+  // DOWNGRADE (or an upgrade with no paid day left, or a switch back to the current plan): at the period end; the
+  // renewal then charges the plan in `pendingPlanCode` (null = the current plan) at its full price.
+  const pendingPlanCode = plan.code === sub.planCode ? null : plan.code;
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { pendingPlanCode: plan.code, cancelAtPeriodEnd: false },
+      // a card switch carries no interval: an earlier InstaPay interval pick dies with the schedule it belonged to
+      data: { ...CLEAR_PENDING_PLAN_CHANGE, pendingPlanCode, cancelAtPeriodEnd: false },
     })
   );
   return { mode: 'scheduled', effectiveAt: sub.currentPeriodEnd ?? now, planCode: plan.code };
@@ -1592,7 +2316,7 @@ export async function cancelSubscription(args: {
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { cancelAtPeriodEnd: true, pendingPlanCode: null },
+      data: { cancelAtPeriodEnd: true, ...CLEAR_PENDING_PLAN_CHANGE },
     })
   );
   return { mode: 'at_period_end', effectiveAt: sub.currentPeriodEnd };
@@ -1603,10 +2327,17 @@ export async function resumeSubscription(args: { storeId: string }): Promise<voi
   if (!sub || !['active', 'trialing'].includes(sub.status)) {
     throw new AppError(409, 'NOTHING_TO_RESUME', 'Nothing to resume');
   }
+  // QA-123 (a): a scheduled plan change also overwrote `billingInterval` with the new plan's interval, so "keep my plan"
+  // must put the interval back too - read from the period the store actually paid (its own dates), else left as is.
+  const restored = sub.status === 'active' ? intervalOfPeriod(sub) : null;
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { cancelAtPeriodEnd: false, pendingPlanCode: null },
+      data: {
+        cancelAtPeriodEnd: false,
+        ...CLEAR_PENDING_PLAN_CHANGE,
+        ...(sub.pendingPlanCode && restored ? { billingInterval: restored } : {}),
+      },
     })
   );
 }
@@ -1615,8 +2346,40 @@ export async function resumeSubscription(args: { storeId: string }): Promise<voi
 
 export interface WebhookResult {
   duplicate: boolean;
-  outcome: 'processed' | 'ignored' | 'deferred';
+  outcome: 'processed' | 'ignored' | 'deferred' | 'held';
   detail?: string;
+}
+
+/**
+ * #627: a signed `charge.succeeded` we cannot match to what we billed (unknown order, a different amount or currency, or no
+ * amount / currency at all) is MONEY THE MERCHANT PAID. It is never `ignored`: the dedupe row is kept as `held` with the
+ * facts in `detail` (JSON), a P1 alert goes out after the commit, and the super-admin billing page lists it until a person
+ * resolves it (`resolveHeldBillingWebhook`). The provider still gets 200: the fact is recorded, a retry adds nothing.
+ */
+const WEBHOOK_HELD = 'held';
+const WEBHOOK_HELD_RESOLVED = 'held_resolved';
+interface HeldBillingWebhook {
+  reason:
+    | 'unknown_order'
+    | 'amount_mismatch'
+    | 'currency_mismatch'
+    | 'amount_missing'
+    | 'currency_missing'
+    | 'kind_mismatch'
+    | 'row_resolved';
+  /** The ledger row's earlier failure reason, replaced by the `held:` marker. */
+  priorFailureReason?: string;
+  /** The billing provider that owns the row (set by `holdLedgerRow`; the alert names it). */
+  provider?: string;
+  kind: string;
+  storeId: string | null;
+  merchantOrderId: string | null;
+  providerRef: string | null;
+  expectedMinor: number | null;
+  gotMinor: number | null;
+  expectedCurrency: string | null;
+  gotCurrency: string | null;
+  occurredAt: string;
 }
 
 /**
@@ -1639,6 +2402,11 @@ export async function applyWebhookEvent(
     webhookStoreId = event.providerRef
       ? await getBillingRefundStoreId(providerName, event.providerRef)
       : null;
+    // A refund Ebda did not start (gateway dashboard, reversal) has no pending refund row to find the store by: the
+    // charge it reverses does, through the merchant order id the gateway echoes (#837).
+    if (!webhookStoreId && event.merchantOrderId && UUID_RE.test(event.merchantOrderId)) {
+      webhookStoreId = await getEntityStoreId('billing_event', event.merchantOrderId);
+    }
   } else if (
     event.kind !== 'ignored' &&
     event.merchantOrderId &&
@@ -1647,6 +2415,10 @@ export async function applyWebhookEvent(
     webhookStoreId = await getEntityStoreId('billing_event', event.merchantOrderId);
   }
   const scopedStoreId = webhookStoreId;
+  const reversals: ReversalOutcome[] = [];
+  let unmatchedReversal = false;
+  let ambiguousReversal = false;
+  const heldRef: { v: HeldBillingWebhook | null } = { v: null };
   const applyInner = async (tx: Tx): Promise<WebhookResult> => {
     const ignore = async (detail: string): Promise<WebhookResult> => {
       await tx.billingWebhookEvent.updateMany({
@@ -1657,6 +2429,52 @@ export async function applyWebhookEvent(
     };
 
     if (event.kind === 'ignored') return ignore('unhandled_event');
+    let currentRow: { failureReason: string | null } | null = null;
+    const hold = async (
+      reason: HeldBillingWebhook['reason'],
+      expected: { amountMinor: number; currency: string } | null
+    ): Promise<WebhookResult> => {
+      const info: HeldBillingWebhook = {
+        reason,
+        kind: event.kind,
+        storeId: scopedStoreId,
+        merchantOrderId: event.merchantOrderId,
+        providerRef: event.providerRef,
+        expectedMinor: expected?.amountMinor ?? null,
+        gotMinor: event.amountMinor,
+        expectedCurrency: expected?.currency ?? null,
+        gotCurrency: event.currency,
+        occurredAt: event.occurredAt.toISOString(),
+      };
+      await tx.billingWebhookEvent.updateMany({
+        where: { provider: providerName, eventId: event.eventId },
+        data: { outcome: WEBHOOK_HELD, detail: JSON.stringify(info) },
+      });
+      // the ledger row (when there is one) carries the hold too, so NO other settle path (the stuck-charge sweep, a
+      // later delivery) can settle it while a person has not decided (maySettle)
+      // (an already-held row keeps its FIRST reason: the later delivery is still recorded on its own dedupe row)
+      if (
+        event.merchantOrderId &&
+        scopedStoreId &&
+        UUID_RE.test(event.merchantOrderId) &&
+        !currentRow?.failureReason?.startsWith('held')
+      )
+        await tx.billingEvent.updateMany({
+          where: {
+            id: event.merchantOrderId,
+            storeId: scopedStoreId,
+            // only THIS provider's own charge row: a foreign/refund row with a guessed id is never marked
+            provider: providerName,
+            type: { not: 'refund' },
+            status: { in: ['pending', 'failed'] },
+            AND: [NOT_HELD],
+          },
+          data: { failureReason: `${HELD_ROW_PREFIX}${reason}` },
+        });
+      heldRef.v = info;
+      return { duplicate: false, outcome: 'held', detail: reason };
+    };
+    const isCharge = event.kind === 'charge.succeeded';
 
     // Refund confirmations (async refunds only; sync ones are settled by refundCharge).
     if (event.kind === 'refund.succeeded' || event.kind === 'refund.failed') {
@@ -1672,7 +2490,52 @@ export async function applyWebhookEvent(
               },
             })
           : null;
-      if (!refundRow) return ignore('unknown_refund');
+      if (!refundRow) {
+        if (event.kind !== 'refund.succeeded' || !event.providerRef)
+          return ignore('unknown_refund');
+        // A confirmed refund Ebda did not start (#837): book it against the charge it reverses. Never dropped: a
+        // reversal that matches no charge pages a person below.
+        const charge = scopedStoreId
+          ? await findReversedCharge(tx, scopedStoreId, providerName, event)
+          : null;
+        if (!charge) {
+          unmatchedReversal = true;
+          return ignore('unknown_refund');
+        }
+        const known = await reversalIdentity(tx, charge, providerName, event.providerRef);
+        if (known.kind === 'booked') return ignore('refund_already_booked');
+        if (known.kind === 'ebda_refund_pending' && refundInFlight(known.row, now)) {
+          // Ebda Store started a refund on this charge minutes ago and its API call has not written the ref yet: the
+          // webhook can beat the response (Ruling MONEY-REVERSAL-2). Whatever the amount, nothing is booked from here
+          // while it is in flight: the gateway redelivers, and once refundCharge has written the ref the delivery
+          // matches that row (or, past the window, is booked once and paged). Booking now could count the money twice.
+          throw new AppError(
+            503,
+            'REFUND_NOT_YET_RECORDED',
+            'An Ebda Store refund for this charge is still being recorded; retry shortly',
+            { retryable: true }
+          );
+        }
+        if (known.kind === 'ebda_refund_unreferenced') {
+          ambiguousReversal = true;
+          return ignore('refund_ambiguous');
+        }
+        const out = await applyOutOfBandReversalInTx(
+          tx,
+          charge,
+          {
+            provider: providerName,
+            ref: event.providerRef,
+            amountMinor: event.amountMinor,
+            operation: 'refund',
+            source: 'webhook',
+          },
+          now,
+          effects
+        );
+        if (out) reversals.push(out);
+        return { duplicate: false, outcome: 'processed', detail: 'out_of_band_reversal' };
+      }
       await settleRefundInTx(
         tx,
         refundRow.storeId,
@@ -1690,10 +2553,35 @@ export async function applyWebhookEvent(
             where: { id: event.merchantOrderId, storeId: scopedStoreId },
           })
         : null;
+    currentRow = row;
     if (!row || row.provider !== providerName || row.type === 'refund') {
       logger.warn({ providerName, eventId: event.eventId }, '[billing] webhook for unknown order');
-      return ignore('unknown_order');
+      return isCharge ? hold('unknown_order', null) : ignore('unknown_order');
     }
+    // A person already decided this row (held_resolved:*): FINAL. Record the late delivery as a needs-attention fact
+    // (never drop money), P1 only when it is a success; the provider still gets 200; nothing is settled or re-held.
+    if (row.failureReason?.startsWith(RESOLVED_ROW_PREFIX)) {
+      const info: HeldBillingWebhook = {
+        reason: 'row_resolved',
+        kind: event.kind,
+        provider: providerName,
+        storeId: scopedStoreId,
+        merchantOrderId: row.id,
+        providerRef: event.providerRef,
+        expectedMinor: row.amountMinor,
+        gotMinor: event.amountMinor,
+        expectedCurrency: row.currency,
+        gotCurrency: event.currency,
+        occurredAt: event.occurredAt.toISOString(),
+      };
+      await tx.billingWebhookEvent.updateMany({
+        where: { provider: providerName, eventId: event.eventId },
+        data: { outcome: WEBHOOK_HELD, detail: JSON.stringify(info) },
+      });
+      if (isCharge) heldRef.v = info;
+      return { duplicate: false, outcome: 'held', detail: 'row_resolved' };
+    }
+    const expected = { amountMinor: row.amountMinor, currency: row.currency };
     // A card event settles ONLY a card_setup row, and a charge event never does:
     // otherwise a "card saved" delivery could activate a paid plan with no money,
     // or a charge could be booked against a no-charge setup.
@@ -1703,16 +2591,21 @@ export async function applyWebhookEvent(
         { eventId: event.eventId, kind: event.kind, rowType: row.type },
         '[billing] webhook kind does not match the ledger row'
       );
-      return ignore('kind_mismatch');
+      return isCharge ? hold('kind_mismatch', expected) : ignore('kind_mismatch');
     }
+    // a success MUST carry its amount and currency: a charge we cannot check is held, never settled on trust
+    if (isCharge && event.amountMinor === null) return hold('amount_missing', expected);
+    if (isCharge && !event.currency) return hold('currency_missing', expected);
     if (event.amountMinor !== null && event.amountMinor !== row.amountMinor) {
       logger.error(
         { eventId: event.eventId, expected: row.amountMinor, got: event.amountMinor },
-        '[billing] webhook amount mismatch — ignored'
+        '[billing] webhook amount mismatch'
       );
-      return ignore('amount_mismatch');
+      return isCharge ? hold('amount_mismatch', expected) : ignore('amount_mismatch');
     }
-    await settleInTx(
+    if (event.currency && event.currency.toUpperCase() !== String(row.currency).toUpperCase())
+      return isCharge ? hold('currency_mismatch', expected) : ignore('currency_mismatch');
+    const settled = await settleInTx(
       tx,
       row.id,
       {
@@ -1725,10 +2618,28 @@ export async function applyWebhookEvent(
         cardLast4: event.card?.last4,
         cardBrand: event.card?.brand,
         customerRef: event.customerRef,
+        amountSource: 'gateway',
+        amountMinor: event.amountMinor,
+        currency: event.currency,
       },
       now,
       effects
     );
+    // the shared predicate refused (an open hold on the row): the delivery is recorded as held, not processed
+    if (settled.refused) {
+      await tx.billingWebhookEvent.updateMany({
+        where: { provider: providerName, eventId: event.eventId },
+        data: {
+          outcome: WEBHOOK_HELD,
+          detail: JSON.stringify({
+            reason: 'row_already_held',
+            merchantOrderId: row.id,
+            storeId: scopedStoreId,
+          }),
+        },
+      });
+      return { duplicate: false, outcome: 'held', detail: 'row_already_held' };
+    }
     return { duplicate: false, outcome: 'processed' };
   };
   // The dedupe row is a CLAIM, not a receipt: it is inserted as `processing` and finalised after the settlement. On
@@ -1823,7 +2734,667 @@ export async function applyWebhookEvent(
     ? await withStore(webhookStoreId, apply)
     : await apply(prisma as unknown as Tx);
   await runBillingEffects(effects);
+  for (const r of reversals) alertReversal(r);
+  if (unmatchedReversal) {
+    void sendAlert({
+      level: 'p1',
+      title: 'Billing: a gateway refund matches no Ebda Store charge',
+      body: `${providerName} confirmed a refund (transaction ${event.providerRef}, order ${event.merchantOrderId ?? 'none'}, amount ${event.amountMinor ?? 'not stated'} piastres) that Ebda Store did not start and that matches no charge. Nothing was revoked. Find the store in the gateway dashboard and record it by hand.`,
+    }).catch(() => undefined);
+  }
+  if (ambiguousReversal) void alertAmbiguousReversal(providerName, event.providerRef);
+  if (result.outcome === 'held' && heldRef.v)
+    await alertHeldBillingWebhook(providerName, event.eventId, heldRef.v);
   return result;
+}
+
+async function alertHeldBillingWebhook(
+  providerName: string,
+  eventId: string,
+  h: HeldBillingWebhook
+): Promise<void> {
+  const { sendAlert } = await import('../alerts.service.js');
+  await sendAlert({
+    level: 'p1',
+    ...(h.storeId ? { scope: 'store' as const, store: { id: h.storeId, name: h.storeId } } : {}),
+    source: `billing.webhook.held.${h.reason}`,
+    title: `Subscription payment held: ${h.reason}`,
+    body: `${providerName} reported a successful charge we could not match (${h.reason}): expected ${h.expectedMinor ?? '?'} ${h.expectedCurrency ?? ''}, got ${h.gotMinor ?? '?'} ${h.gotCurrency ?? ''}. The merchant may have paid without being upgraded. Resolve it on the super-admin billing page (Held payments).`,
+    context: { provider: providerName, eventId, ...h },
+  }).catch(err => logger.error({ err, eventId }, '[billing] held-webhook alert failed'));
+}
+
+/**
+ * The `billing_webhook_events` client for the held queue. The table is PLATFORM-owned (model-split: d1; GLOBAL_MODELS in the tenant
+ * guard: no tenant scope applies), so the queue is read and written where the webhook handler writes it: the platform D1 client once
+ * `billing` is on D1 (a bare `prisma` call there is POSTGRES_REMOVED on a Worker), the Postgres client before that. One place, one
+ * narrow cast (the D1 client is prisma-shaped), instead of a cast at every call site.
+ */
+type WebhookEvents = Pick<Tx['billingWebhookEvent'], 'findMany' | 'findFirst' | 'updateMany'>;
+async function heldQueueDb(): Promise<WebhookEvents> {
+  if (await onD1()) {
+    const platform = await platformDb();
+    if (platform) return platform.billingWebhookEvent as unknown as WebhookEvents;
+  }
+  // before billing is on D1 the queue is still the Postgres table
+  const postgres = prisma as unknown as Tx;
+  return postgres.billingWebhookEvent;
+}
+
+/** Super-admin queue: every held subscription payment (newest first), with its facts. */
+export async function listHeldBillingWebhooks(args: {
+  status: 'open' | 'resolved';
+  limit?: number;
+  /** also say which open holds are add-on payments (the admin panel); the sweep's digest only counts and skips the extra reads */
+  flagAddons?: boolean;
+}) {
+  const rows = await (
+    await heldQueueDb()
+  ).findMany({
+    where: { outcome: args.status === 'open' ? WEBHOOK_HELD : WEBHOOK_HELD_RESOLVED },
+    orderBy: { receivedAt: 'desc' },
+    take: Math.min(Math.max(args.limit ?? 100, 1), 200),
+  });
+  const parsed = rows.map(r => {
+    let detail: Record<string, unknown> = {};
+    try {
+      detail = r.detail ? (JSON.parse(r.detail) as Record<string, unknown>) : {};
+    } catch {
+      detail = { unparsed: r.detail };
+    }
+    return { r, detail };
+  });
+  // Which held rows are ADD-ON payments (the panel offers them only refund / not ours, Ruling ADDON-HELD-CREDIT-A): one ledger read per
+  // store, open holds only (a handful).
+  const addonRows = new Set<string>();
+  if (args.status === 'open' && args.flagAddons) {
+    const byStore = new Map<string, string[]>();
+    for (const { detail } of parsed) {
+      const sid = typeof detail.storeId === 'string' ? detail.storeId : null;
+      const oid = typeof detail.merchantOrderId === 'string' ? detail.merchantOrderId : null;
+      if (sid && oid && UUID_RE.test(oid)) byStore.set(sid, [...(byStore.get(sid) ?? []), oid]);
+    }
+    for (const [sid, ids] of byStore) {
+      const found = await withStore(sid, tx =>
+        tx.billingEvent.findMany({
+          where: { storeId: sid, id: { in: ids }, planCode: { startsWith: ADDON_PLAN_PREFIX } },
+          select: { id: true },
+        })
+      ).catch(() => []);
+      for (const f of found) addonRows.add(f.id);
+    }
+  }
+  return parsed.map(({ r, detail }) => ({
+    id: r.id,
+    provider: r.provider,
+    eventId: r.eventId,
+    receivedAt: r.receivedAt,
+    status: args.status,
+    ...detail,
+    isAddon: typeof detail.merchantOrderId === 'string' && addonRows.has(detail.merchantOrderId),
+  }));
+}
+
+/**
+ * A person settled a held payment (credited the plan by hand, refunded it at the provider, or confirmed it is not ours):
+ * the row moves to `held_resolved` with who, when and the note. Only an OPEN hold can be resolved (a second click is 409).
+ */
+export async function resolveHeldBillingWebhook(args: {
+  id: string;
+  actorId: string;
+  action: 'credited' | 'refunded' | 'not_ours';
+  note: string;
+  /** the audit row, written BEFORE anything changes: a resolve that cannot be audited changes nothing */
+  audit: () => Promise<void>;
+}): Promise<void> {
+  const queue = await heldQueueDb();
+  // An OPEN hold, or a hold an earlier build / attempt already moved to `held_resolved` whose LEDGER row is still `held:` (the
+  // queue closed first in the old order and the ledger close then failed): that one must stay resolvable, never a 409 that
+  // strands a paid merchant. Whether the ledger half is still owed is decided below, against the ledger row itself.
+  const row = await queue.findFirst({
+    where: { id: args.id, outcome: { in: [WEBHOOK_HELD, WEBHOOK_HELD_RESOLVED] } },
+  });
+  if (!row)
+    throw new AppError(
+      409,
+      'HELD_PAYMENT_NOT_OPEN',
+      'This held payment is already resolved or does not exist'
+    );
+  const queueAlreadyClosed = row.outcome === WEBHOOK_HELD_RESOLVED;
+  let detail: Record<string, unknown> = {};
+  try {
+    detail = row.detail ? (JSON.parse(row.detail) as Record<string, unknown>) : {};
+  } catch {
+    detail = { unparsed: row.detail };
+  }
+  const priorAction = (detail.resolution as { action?: unknown } | undefined)?.action;
+  // Ruling ADDON-HELD-CREDIT-A: nothing can write a hand credit for an add-on, so `credited` could only ever match a later card purchase
+  // (a double charge). Refused BEFORE the audit row and before any write: the person refunds it (the merchant can buy again) or marks it
+  // not ours.
+  if (args.action === 'credited') {
+    const preRowId = typeof detail.merchantOrderId === 'string' ? detail.merchantOrderId : null;
+    const preStoreId = typeof detail.storeId === 'string' ? detail.storeId : null;
+    if (preRowId && preStoreId && UUID_RE.test(preRowId)) {
+      const pre = await withStore(preStoreId, tx =>
+        tx.billingEvent.findFirst({
+          where: { id: preRowId, storeId: preStoreId },
+          select: { planCode: true },
+        })
+      );
+      if (pre?.planCode?.startsWith(ADDON_PLAN_PREFIX))
+        throw new AppError(
+          409,
+          'HELD_ADDON_CREDIT_UNSUPPORTED',
+          'An add-on payment cannot be credited by hand: refund it (the merchant can buy the add-on again) or mark it not ours'
+        );
+    }
+  }
+  await args.audit();
+  // 1) the LEDGER row first (the money truth, in its OWN store's scope): a person's decision. Idempotent: a row already
+  //    `held_resolved:<same action>` (an earlier attempt whose queue close failed) completes; a failure here leaves the
+  //    queue entry OPEN so the resolve can simply be retried. `ledgerStillOwed` = this call found the ledger row still
+  //    `held:` and closed it (the only thing a queue entry that is ALREADY closed can still need).
+  const rowId = typeof detail.merchantOrderId === 'string' ? detail.merchantOrderId : null;
+  const storeId = typeof detail.storeId === 'string' ? detail.storeId : null;
+  let ledgerClosedNow = false;
+  if (rowId && storeId && UUID_RE.test(rowId))
+    await withStore(storeId, async tx => {
+      const r = await tx.billingEvent.findFirst({
+        where: { id: rowId, storeId },
+        select: { failureReason: true, status: true, planCode: true, idempotencyKey: true },
+      });
+      if (!r || r.status === 'succeeded') return;
+      // an add-on's InstaPay CLAIM closes with its held ledger row (idempotent: a retry after a failed queue close repeats it)
+      const closeClaim = async () => {
+        if (args.action === 'credited') return; // refused up front for an add-on row; a plan row has no claim to close here
+        const { closeAddonClaimForResolvedHold } = await import('./addon-claim-close.js');
+        await closeAddonClaimForResolvedHold(tx, {
+          storeId,
+          row: { id: rowId, planCode: r.planCode, idempotencyKey: r.idempotencyKey },
+          action: args.action,
+          note: args.note,
+          actorId: args.actorId,
+        });
+      };
+      if (r.failureReason?.startsWith(RESOLVED_ROW_PREFIX)) {
+        if (queueAlreadyClosed) return; // both halves done already: the usual "not open" below
+        if (r.failureReason !== `${RESOLVED_ROW_PREFIX}${args.action}`)
+          throw new AppError(
+            409,
+            'HELD_PAYMENT_ACTION_CONFLICT',
+            `This payment was already resolved as ${r.failureReason.slice(RESOLVED_ROW_PREFIX.length)}`
+          );
+        await closeClaim();
+        return;
+      }
+      if (r.failureReason?.startsWith(HELD_ROW_PREFIX)) {
+        // the ledger half is still owed for a queue entry an earlier build closed: it completes the decision ALREADY recorded
+        if (queueAlreadyClosed && typeof priorAction === 'string' && priorAction !== args.action)
+          throw new AppError(
+            409,
+            'HELD_PAYMENT_ACTION_CONFLICT',
+            `This payment was already resolved as ${priorAction}`
+          );
+        const closed = await tx.billingEvent.updateMany({
+          where: { id: rowId, storeId, failureReason: r.failureReason },
+          data: { status: 'failed', failureReason: `${RESOLVED_ROW_PREFIX}${args.action}` },
+        });
+        ledgerClosedNow = closed.count > 0;
+        await closeClaim();
+      }
+    });
+  // 2) then the queue entry (already closed by an earlier attempt / build: nothing left to do here unless the ledger half was owed)
+  if (queueAlreadyClosed) {
+    if (!ledgerClosedNow)
+      throw new AppError(
+        409,
+        'HELD_PAYMENT_NOT_OPEN',
+        'This held payment is already resolved or does not exist'
+      );
+    return;
+  }
+  const done = await queue.updateMany({
+    where: { id: args.id, outcome: WEBHOOK_HELD },
+    data: {
+      outcome: WEBHOOK_HELD_RESOLVED,
+      detail: JSON.stringify({
+        ...detail,
+        resolution: {
+          action: args.action,
+          note: args.note,
+          by: args.actorId,
+          at: new Date().toISOString(),
+        },
+      }),
+    },
+  });
+  if (done.count < 1)
+    throw new AppError(
+      409,
+      'HELD_PAYMENT_NOT_OPEN',
+      'This held payment is already resolved or does not exist'
+    );
+}
+
+// ───────────────────── refunds / chargebacks made outside Ebda (#837) ─────────────────────
+
+/** Ledger rows that took money by card for a plan: what a gateway reversal can take back. */
+const CARD_MONEY_IN_TYPES = ['checkout', 'upgrade', 'renewal'];
+/** A full `billing_events` row (the module's LedgerRow carries only the settle fields). */
+type BillingEventRow = NonNullable<Awaited<ReturnType<Tx['billingEvent']['findFirst']>>>;
+
+interface ReversalFact {
+  provider: string;
+  /** The gateway's own id for the reversal transaction (the idempotency key: one ledger row per reversal). */
+  ref: string;
+  /** As the gateway states it; null = not stated (treated as the whole remainder, and a person is paged). */
+  amountMinor: number | null;
+  operation: string;
+  source: 'webhook' | 'reconcile';
+}
+
+interface ReversalOutcome {
+  storeId: string;
+  chargeId: string;
+  refundEventId: string;
+  provider: string;
+  operation: string;
+  source: ReversalFact['source'];
+  /** What the gateway said (null = not stated). */
+  reportedMinor: number | null;
+  /** What the ledger books: never more than the charge still holds. */
+  bookedMinor: number;
+  /** Reported above what the charge still held: recorded in `raw`, paged, never refused. */
+  excessMinor: number;
+  fullReversal: boolean;
+  revokedPlan: boolean;
+}
+
+/**
+ * Has this gateway reversal already been booked, or could it be one Ebda Store started itself? The gateway's reversal
+ * id is the ONE identity for Ebda-started and external refunds alike:
+ *  - `booked`: a refund row with this provider + ref exists, in ANY status (Ebda-started or out-of-band);
+ *  - `ebda_refund_pending`: Ebda started a refund on this charge whose API call has not written its ref yet (the
+ *    webhook can beat the response; refundCharge records the pending row BEFORE it calls the gateway);
+ *  - `ebda_refund_unreferenced`: a succeeded Ebda refund on this charge has no ref (the gateway returned none), so it
+ *    cannot be told apart: never auto-booked, a person is paged;
+ *  - `new`: nothing Ebda knows of.
+ */
+async function reversalIdentity(
+  tx: Tx,
+  charge: BillingEventRow,
+  provider: string,
+  ref: string
+): Promise<
+  | { kind: 'booked' | 'ebda_refund_unreferenced' | 'new' }
+  | { kind: 'ebda_refund_pending'; row: BillingEventRow }
+> {
+  const sameRef = await tx.billingEvent.findFirst({
+    where: { storeId: charge.storeId, type: 'refund', provider, providerRef: ref },
+    select: { id: true },
+  });
+  if (sameRef) return { kind: 'booked' };
+  const unref = await tx.billingEvent.findFirst({
+    where: {
+      storeId: charge.storeId,
+      type: 'refund',
+      relatedEventId: charge.id,
+      providerRef: null,
+      status: { in: ['pending', 'succeeded'] },
+    },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (unref?.status === 'pending') return { kind: 'ebda_refund_pending', row: unref };
+  if (unref) return { kind: 'ebda_refund_unreferenced' };
+  return { kind: 'new' };
+}
+
+/**
+ * A pending Ebda Store refund whose gateway ref turns out to be booked already by ANOTHER refund row (an out-of-band
+ * booking made after the in-flight window): close this one as linked to that booking instead of settling it, so one
+ * gateway reversal stays one ledger row. Returns true when it linked.
+ */
+async function linkToBookedReversal(
+  tx: Tx,
+  storeId: string,
+  refundId: string,
+  provider: string,
+  ref: string
+): Promise<boolean> {
+  const booked = await tx.billingEvent.findFirst({
+    where: { storeId, type: 'refund', provider, providerRef: ref, NOT: { id: refundId } },
+    select: { id: true },
+  });
+  if (!booked) return false;
+  await tx.billingEvent.updateMany({
+    where: { id: refundId, storeId, status: 'pending' },
+    data: { status: 'failed', failureReason: `linked_to_gateway_reversal:${booked.id}` },
+  });
+  return true;
+}
+
+/**
+ * A pending Ebda Store refund counts as "its API call is still running" only this long (Ruling MONEY-REVERSAL-2).
+ * Past it, a reversal the gateway reports is booked, and the stuck sweep asks the gateway about the pending row.
+ */
+const REFUND_IN_FLIGHT_MS = 15 * 60_000;
+const refundInFlight = (row: { createdAt: Date }, now: Date) =>
+  now.getTime() - row.createdAt.getTime() < REFUND_IN_FLIGHT_MS;
+
+function alertAmbiguousReversal(provider: string, ref: string | null, chargeId?: string): void {
+  void sendAlert({
+    level: 'p1',
+    title: 'Billing: a gateway refund may duplicate an Ebda Store refund',
+    body: `${provider} reports reversal ${ref ?? '(no id)'}${chargeId ? ` on charge ${chargeId}` : ''}, and that charge has an Ebda Store refund with no gateway id yet, so they cannot be told apart for sure. A pending refund past its in-flight window, or one of another amount, does not stop the booking (access fails closed); a succeeded one does. Compare the gateway dashboard with /billing-events.`,
+  }).catch(() => undefined);
+}
+
+/**
+ * When the term a card charge paid for ends: a renewal pays from the period end it renewed (`forPeriodEnd`) for one
+ * interval; a checkout or upgrade starts a fresh period when it settles (no proration), so from its creation.
+ */
+function chargeTermEnd(charge: BillingEventRow): Date {
+  const interval = isInterval(charge.billingInterval) ? charge.billingInterval : 'monthly';
+  const from =
+    charge.type === 'renewal' && charge.forPeriodEnd ? charge.forPeriodEnd : charge.createdAt;
+  return addInterval(from, interval);
+}
+
+async function findReversedCharge(
+  tx: Tx,
+  storeId: string,
+  provider: string,
+  event: BillingWebhookEvent
+): Promise<BillingEventRow | null> {
+  const where = {
+    storeId,
+    provider,
+    type: { in: CARD_MONEY_IN_TYPES },
+    status: { in: ['succeeded', 'refunded'] },
+  };
+  if (event.merchantOrderId && UUID_RE.test(event.merchantOrderId)) {
+    const byOrder = await tx.billingEvent.findFirst({
+      where: { ...where, id: event.merchantOrderId },
+    });
+    if (byOrder) return byOrder;
+  }
+  return event.providerRef
+    ? tx.billingEvent.findFirst({ where: { ...where, providerRef: event.providerRef } })
+    : null;
+}
+
+/**
+ * Book a refund or chargeback the gateway made OUTSIDE Ebda against the charge it reverses. Global rule: an external
+ * money fact is never refused. It is recorded in full (the reported amount stays in `raw`), the ledger amount is
+ * clamped to what the charge still holds, and the excess is paged. Idempotent on the gateway's reversal id.
+ *
+ * Once the charge is FULLY reversed: the charge flips to `refunded`, the free months it earned are revoked, and if it
+ * is the payment behind the CURRENT plan (the latest money-in row of the store) the plan is revoked at once
+ * (`downgradeToFree(..., 'payment_reversed')`, which drops every cache layer through the `downgraded` effect). The
+ * plan is not put back into dunning: retrying a card whose holder disputed the charge would charge them again. A
+ * partial reversal changes no plan; the P1 asks a person to decide.
+ */
+async function applyOutOfBandReversalInTx(
+  tx: Tx,
+  charge: BillingEventRow,
+  fact: ReversalFact,
+  now: Date,
+  effects: BillingEffect[]
+): Promise<ReversalOutcome | null> {
+  const storeId = charge.storeId;
+  const key = `oob-reversal:${fact.provider}:${fact.ref}`;
+  // One identity (the gateway ref): booked = nothing to do. A succeeded Ebda refund with no ref cannot be told apart:
+  // paged, not booked. A PENDING Ebda refund is "in flight" only inside the window (MONEY-REVERSAL-2): the reconcile
+  // waits for it; past the window, or for a refund of another amount, the reversal is booked (fail closed on access,
+  // never lose the money fact) and a person is paged. A stale pending row of the same amount is closed as superseded
+  // so it can never settle a second time; the daily reconcile books the gateway's own record of it if it was real.
+  const known = await reversalIdentity(tx, charge, fact.provider, fact.ref);
+  if (known.kind === 'booked') return null;
+  if (known.kind === 'ebda_refund_unreferenced') {
+    if (fact.source === 'reconcile') alertAmbiguousReversal(fact.provider, fact.ref, charge.id);
+    return null;
+  }
+  if (known.kind === 'ebda_refund_pending') {
+    const inFlight = refundInFlight(known.row, now);
+    if (inFlight && fact.source === 'reconcile') return null;
+    alertAmbiguousReversal(fact.provider, fact.ref, charge.id);
+    if (!inFlight && (fact.amountMinor === null || fact.amountMinor === known.row.amountMinor)) {
+      await tx.billingEvent.updateMany({
+        where: { id: known.row.id, storeId, status: 'pending' },
+        data: {
+          status: 'failed',
+          failureReason: `superseded_by_gateway_reversal:${fact.ref}`.slice(0, 200),
+        },
+      });
+    }
+  }
+  const prior = await tx.billingEvent.aggregate({
+    where: { storeId, relatedEventId: charge.id, type: 'refund', status: 'succeeded' },
+    _sum: { amountMinor: true },
+  });
+  const priorMinor = prior._sum.amountMinor ?? 0;
+  const remaining = Math.max(0, charge.amountMinor - priorMinor);
+  const reported =
+    fact.amountMinor !== null && Number.isSafeInteger(fact.amountMinor) && fact.amountMinor > 0
+      ? fact.amountMinor
+      : null;
+  const booked = Math.min(reported ?? remaining, remaining);
+  const excess = reported !== null ? reported - booked : 0;
+  const refundEventId = crypto.randomUUID();
+  await tx.billingEvent.create({
+    data: {
+      id: refundEventId,
+      storeId,
+      subscriptionId: charge.subscriptionId,
+      type: 'refund',
+      planCode: charge.planCode,
+      billingInterval: charge.billingInterval,
+      amountMinor: booked,
+      currency: charge.currency,
+      provider: fact.provider,
+      providerRef: fact.ref,
+      idempotencyKey: key,
+      status: 'succeeded',
+      relatedEventId: charge.id,
+      vatMinor: charge.vatMinor ? Math.round((charge.vatMinor * booked) / charge.amountMinor) : 0,
+      raw: {
+        outOfBand: true,
+        operation: fact.operation,
+        source: fact.source,
+        reportedAmountMinor: fact.amountMinor,
+        excessMinor: excess,
+        recordedAt: now.toISOString(),
+      },
+    },
+  });
+  const fullReversal = priorMinor + booked >= charge.amountMinor;
+  let revokedPlan = false;
+  if (fullReversal) {
+    const flipped = await tx.billingEvent.updateMany({
+      where: { id: charge.id, storeId, status: 'succeeded' },
+      data: { status: 'refunded' },
+    });
+    if (flipped.count > 0) {
+      await revokeGrantsForEvent(tx, charge.id, 'payment_refunded', now, storeId);
+      // An add-on / AI-pack charge bought no plan period: reversing it ends THAT add-on's term only (the flip above), moves
+      // a term queued behind it up, and drops every cache layer (entitlements are NEVER-stale). The plan is untouched.
+      if (isAddonRow(charge)) {
+        const sku = skuOfPlanCode(charge.planCode);
+        if (sku) await replaceQueuedTerms(tx, storeId, sku, now);
+        effects.push({ kind: 'addon_granted', storeId });
+      }
+    }
+    if (isAddonRow(charge)) {
+      return {
+        storeId,
+        chargeId: charge.id,
+        refundEventId,
+        provider: fact.provider,
+        operation: fact.operation,
+        source: fact.source,
+        reportedMinor: fact.amountMinor,
+        bookedMinor: booked,
+        excessMinor: excess,
+        fullReversal,
+        revokedPlan: false,
+      };
+    }
+    // add-on / marker rows are not plan payments: they never count as "the payment behind the current plan"
+    const recent = await tx.billingEvent.findMany({
+      where: {
+        storeId,
+        type: { in: [...CARD_MONEY_IN_TYPES, 'manual_payment'] },
+        status: { in: ['succeeded', 'refunded'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      select: { id: true, type: true, planCode: true },
+    });
+    const latest = recent.find(r => !isAddonRow(r) && !isAddonMarkerRow(r)) ?? null;
+    const sub = await tx.storeSubscription.findUnique({ where: { storeId } });
+    // Revoke when the reversed charge is the payment behind the current plan OR the term it paid for is still running
+    // (e.g. a yearly payment followed by an upgrade: the later charge is the latest, but the term the reversed money
+    // bought has not ended). Only a charge whose term is fully over leaves access unchanged (MONEY-REVERSAL-1).
+    if (
+      (latest?.id === charge.id || chargeTermEnd(charge).getTime() > now.getTime()) &&
+      sub &&
+      ['active', 'trialing', 'past_due'].includes(sub.status) &&
+      sub.planCode !== FREE_PLAN_CODE &&
+      !isGrantedPlan(sub.planCode)
+    ) {
+      await downgradeToFree(tx, storeId, 'payment_reversed', effects);
+      revokedPlan = true;
+    }
+  }
+  return {
+    storeId,
+    chargeId: charge.id,
+    refundEventId,
+    provider: fact.provider,
+    operation: fact.operation,
+    source: fact.source,
+    reportedMinor: fact.amountMinor,
+    bookedMinor: booked,
+    excessMinor: excess,
+    fullReversal,
+    revokedPlan,
+  };
+}
+
+function alertReversal(r: ReversalOutcome): void {
+  const what = r.operation === 'chargeback' || r.operation === 'dispute' ? 'chargeback' : 'refund';
+  void sendAlert({
+    level: 'p1',
+    title: `Billing: a ${what} was made outside Ebda Store (${r.provider})`,
+    body:
+      `Store ${r.storeId}, charge ${r.chargeId}: ${r.provider} reports a ${r.operation} of ` +
+      `${r.reportedMinor ?? 'an unstated amount (booked as the whole remainder)'} piastres (via ${r.source}). ` +
+      `Booked ${r.bookedMinor} as refund ${r.refundEventId}.` +
+      (r.excessMinor > 0
+        ? ` ${r.excessMinor} piastres MORE than the charge still held: recorded, not booked. Check the gateway.`
+        : '') +
+      (r.revokedPlan
+        ? ' It paid the current plan: the store is now on free (canceled).'
+        : r.fullReversal
+          ? ' Fully reversed; it was not the payment behind the current plan, so the plan is unchanged.'
+          : ' Partial: the plan is unchanged. Decide whether access should change.'),
+  }).catch(() => undefined);
+}
+
+/**
+ * Daily reversal reconcile (#837). Kashier's webhook docs list no chargeback / dispute event, so a webhook alone
+ * cannot be trusted to report every take-back. Once a day, every card charge from the last
+ * `REVERSAL_LOOKBACK_DAYS` that still counts as paid is checked against the gateway's own record
+ * (`provider.listReversals`), and any reversal the ledger does not have yet is booked through the same path as the
+ * webhook (idempotent on the gateway's reversal id). Skip-if-unchanged by construction: no card provider (production
+ * is InstaPay-only today, `BILLING_PROVIDER=none`) or no charge in the window = no gateway call. A gateway that
+ * cannot answer, or an operation this code does not know, pages a person; it is never read as "nothing happened".
+ */
+const REVERSAL_LOOKBACK_DAYS = 120;
+
+// pq-allow(unused-export): runBillingCycle (same file) is the runtime caller; exported for the D1 money test
+export async function reconcileGatewayReversals(
+  now: Date,
+  provider?: BillingProvider
+): Promise<{ checked: number; booked: number; failed: number }> {
+  const out = { checked: 0, booked: 0, failed: 0 };
+  let active: BillingProvider | null = provider ?? null;
+  if (!active) {
+    try {
+      active = getBillingProvider();
+    } catch {
+      return out; // card billing is off (InstaPay only): no gateway to ask
+    }
+  }
+  if (!active.listReversals) return out;
+  const since = new Date(now.getTime() - REVERSAL_LOOKBACK_DAYS * 86_400_000);
+  const charges = await ledgerRowsAcrossStores(
+    {
+      provider: active.name,
+      type: { in: CARD_MONEY_IN_TYPES },
+      status: 'succeeded',
+      providerRef: { not: null },
+      createdAt: { gte: since },
+    },
+    'reversal reconcile scan'
+  );
+  const failures: string[] = [];
+  const unknown: string[] = [];
+  for (const c of charges) {
+    out.checked++;
+    try {
+      const res = await active.listReversals({ chargeId: c.providerRef!, merchantOrderId: c.id });
+      if (res.unknownOperations.length) unknown.push(`${c.id}: ${res.unknownOperations.join('/')}`);
+      for (const rev of res.reversals) {
+        const effects: BillingEffect[] = [];
+        const outcome = await withStore(c.storeId, async tx => {
+          const charge = await tx.billingEvent.findUnique({
+            where: { id: c.id, storeId: c.storeId },
+          });
+          if (!charge) return null;
+          return applyOutOfBandReversalInTx(
+            tx,
+            charge,
+            {
+              provider: active!.name,
+              ref: rev.ref,
+              amountMinor: rev.amountMinor,
+              operation: rev.operation,
+              source: 'reconcile',
+            },
+            now,
+            effects
+          );
+        });
+        await runBillingEffects(effects);
+        if (outcome) {
+          out.booked++;
+          alertReversal(outcome);
+        }
+      }
+    } catch (err) {
+      out.failed++;
+      failures.push(c.id);
+      logger.warn(
+        { err, eventId: c.id },
+        '[billing] reversal reconcile could not read the gateway'
+      );
+    }
+  }
+  if (failures.length || unknown.length) {
+    void sendAlert({
+      level: 'p1',
+      title: 'Billing: the daily refund/chargeback check could not read every charge',
+      body:
+        (failures.length
+          ? `${failures.length} charge(s) the gateway did not answer for (retried tomorrow): ${failures.slice(0, 10).join(', ')}. `
+          : '') +
+        (unknown.length
+          ? `Operations this code does not know (could be a chargeback): ${unknown.slice(0, 10).join('; ')}. Check them in the gateway dashboard.`
+          : ''),
+    }).catch(() => undefined);
+  }
+  return out;
 }
 
 /**
@@ -2029,18 +3600,21 @@ async function confirmAndApplyWebhook(
  */
 async function endAccessForRefund(
   tx: Tx,
-  charge: { id: string; storeId: string; type: string; createdAt: Date },
+  charge: { id: string; storeId: string; type: string; createdAt: Date; planCode?: string | null },
   keepAccess: boolean,
   now: Date,
   effects: BillingEffect[]
 ): Promise<void> {
   if (keepAccess || !['checkout', 'renewal', 'upgrade'].includes(charge.type)) return;
+  // An add-on / AI-pack payment (`upgrade` + `addon:<sku>`) bought no plan period: refunding it never touches the plan
+  // (its entitlement is revoked by settleRefundInTx), and it is never the "newer charge" that owns the period.
+  if (isAddonRow({ type: charge.type, planCode: charge.planCode ?? null })) return;
   const { storeId } = charge;
   const sub = await tx.storeSubscription.findUnique({ where: { storeId } });
   if (!sub || !['active', 'past_due', 'trialing'].includes(sub.status)) return;
   if (sub.planCode === FREE_PLAN_CODE || isGrantedPlan(sub.planCode)) return;
   // only the NEWEST paid charge can own the current period: an older one bought a period already used up
-  const newer = await tx.billingEvent.findFirst({
+  const newerRows = await tx.billingEvent.findMany({
     where: {
       storeId,
       id: { not: charge.id },
@@ -2048,9 +3622,9 @@ async function endAccessForRefund(
       status: { in: ['succeeded', 'refunded'] },
       createdAt: { gt: charge.createdAt },
     },
-    select: { id: true },
+    select: { id: true, type: true, planCode: true },
   });
-  if (newer) return;
+  if (newerRows.some(r => !isAddonRow(r) && !isAddonMarkerRow(r))) return;
   // the free months this payment earned go too (FOUNDING-3)
   await revokeGrantsForEvent(tx, charge.id, 'payment_refunded', now, storeId);
   await downgradeToFree(tx, storeId, 'canceled', effects);
@@ -2063,7 +3637,12 @@ async function settleRefundInTx(
   succeeded: boolean,
   reason: string | undefined,
   /** a full refund that ends access pushes its `downgraded` effect here; the caller runs it after the tx */
-  effects: BillingEffect[]
+  effects: BillingEffect[],
+  /**
+   * Finish an interrupted settlement: the refund row already reads `succeeded` but the charge it refunds was not flipped yet
+   * (D1 has no interactive transaction). Every step below is compare-and-set, so repeating it only completes what is missing.
+   */
+  resume = false
 ): Promise<void> {
   const upd = await tx.billingEvent.updateMany({
     where: { id: refundId, storeId, status: 'pending' },
@@ -2071,8 +3650,9 @@ async function settleRefundInTx(
       ? { status: 'succeeded' }
       : { status: 'failed', failureReason: reason ?? 'refund_failed' },
   });
-  if (upd.count === 0 || !succeeded) return;
+  if (!succeeded || (upd.count === 0 && !resume)) return;
   const refund = await tx.billingEvent.findUnique({ where: { id: refundId, storeId } });
+  if (upd.count === 0 && refund?.status !== 'succeeded') return;
   if (!refund?.relatedEventId) return;
   const charge = await tx.billingEvent.findUnique({
     where: { id: refund.relatedEventId, storeId },
@@ -2096,6 +3676,13 @@ async function settleRefundInTx(
     // referrer in another tenant is restored by restoreRevokedGrants / the daily sweep).
     if (flipped.count === 1) {
       await revokeGrantsForEvent(tx, charge.id, 'payment_refunded', new Date(), storeId);
+      // A refunded add-on stops being an entitlement AT ONCE: drop the cached feature map (NEVER-stale class).
+      if (isAddonRow(charge)) {
+        // A term queued behind the refunded one starts now instead of waiting for its end (F1).
+        const sku = skuOfPlanCode(charge.planCode);
+        if (sku) await replaceQueuedTerms(tx, storeId, sku, new Date());
+        effects?.push({ kind: 'addon_granted', storeId });
+      }
     }
   }
 }
@@ -2124,6 +3711,10 @@ export async function refundCharge(args: {
   if (charge.type === 'manual_payment' || charge.type === 'card_setup') {
     // A manual payment was never taken by the gateway; a card setup took nothing.
     throw new AppError(409, 'NOT_REFUNDABLE', 'Refund manual payments outside the gateway');
+  }
+  if (charge.provider === 'instapay') {
+    // InstaPay is push-only: its providerRef is the payer's transfer id, which the card gateway cannot refund.
+    throw new AppError(409, 'NOT_REFUNDABLE', 'Refund InstaPay payments outside the gateway');
   }
   if (charge.status !== 'succeeded' || !charge.providerRef) {
     throw new AppError(409, 'NOT_REFUNDABLE', 'Only a succeeded charge can be refunded');
@@ -2173,6 +3764,14 @@ export async function refundCharge(args: {
       idempotencyKey: key,
     });
     await withStore(charge.storeId, async tx => {
+      // One money fact = one ledger row: the gateway's ref may already be booked (a webhook / the reconcile booked it
+      // out-of-band after the in-flight window). Then this row is linked to that booking and never settled again.
+      if (
+        res.refundId &&
+        (await linkToBookedReversal(tx, charge.storeId, refundId, charge.provider, res.refundId))
+      ) {
+        return;
+      }
       await tx.billingEvent.updateMany({
         where: { id: refundId, storeId: charge.storeId, status: 'pending' },
         data: {
@@ -2208,6 +3807,108 @@ export async function refundCharge(args: {
   }
 }
 
+/**
+ * Reverse an approved InstaPay ADD-ON purchase (money-abuse audit P5): the receipt was a mistake or a fake. Super admin
+ * only (route). The money goes back OUTSIDE the gateway (InstaPay is push-only), so this records it and ends the
+ * entitlement: a `refund` ledger row (provider `instapay`, key `addon-reverse:<id>`, once) settles through the same
+ * transition a gateway refund uses, which flips the payment to `refunded` (the term ends AT ONCE: entitlement reads only
+ * succeeded rows), revokes grants and emits `addon_granted` (drops the feature cache and the public store payload).
+ * A replay returns the first reversal; nothing is ever reversed twice.
+ */
+export async function reverseInstapayAddonPayment(args: {
+  eventId: string;
+  reason: string;
+  actorId: string;
+}): Promise<{ refundEventId: string; duplicate: boolean }> {
+  const storeId = await getEntityStoreId('billing_event', args.eventId);
+  const charge = storeId
+    ? await withStore(storeId, tx =>
+        tx.billingEvent.findUnique({ where: { id: args.eventId, storeId } })
+      )
+    : null;
+  if (!charge || !storeId) throw new AppError(404, 'NOT_FOUND', 'No such charge');
+  if (charge.type !== 'upgrade' || !isAddonRow(charge) || charge.provider !== 'instapay')
+    throw new AppError(
+      409,
+      'NOT_AN_INSTAPAY_ADDON',
+      'Only an InstaPay add-on payment can be reversed here'
+    );
+  const key = `addon-reverse:${charge.id}`;
+  const existing = await withStore(storeId, tx =>
+    tx.billingEvent.findFirst({
+      where: { storeId, idempotencyKey: key },
+      select: { id: true, status: true },
+    })
+  );
+  if (existing) {
+    // D1 has no interactive transaction: the refund row and its settlement are two steps. A run interrupted between them
+    // leaves a PENDING row, and answering "duplicate" for it would leave the purchase unrefunded and the add-on on while the
+    // admin was told it was reversed. So a still-pending row is settled now, and so is a `succeeded` refund whose charge was
+    // not flipped yet (every settlement step is compare-and-set, so a repeat only completes what is missing).
+    if (
+      existing.status === 'pending' ||
+      (existing.status === 'succeeded' && charge.status === 'succeeded')
+    ) {
+      await settleAddonReversal(storeId, existing.id, args);
+      return { refundEventId: existing.id, duplicate: false };
+    }
+    return { refundEventId: existing.id, duplicate: true };
+  }
+  if (charge.status !== 'succeeded')
+    throw new AppError(409, 'NOT_REVERSIBLE', 'Only a succeeded payment can be reversed');
+  const refundId = await claimEvent({
+    storeId,
+    subscriptionId: charge.subscriptionId,
+    type: 'refund',
+    planCode: charge.planCode,
+    amountMinor: charge.amountMinor,
+    provider: 'instapay',
+    idempotencyKey: key,
+    relatedEventId: charge.id,
+  });
+  if (!refundId) {
+    // lost the claim race: the winner is (or was) settling; finish a pending row instead of reporting a bare duplicate
+    const raced = await withStore(storeId, tx =>
+      tx.billingEvent.findFirst({
+        where: { storeId, idempotencyKey: key },
+        select: { id: true, status: true },
+      })
+    );
+    if (
+      raced?.status === 'pending' ||
+      (raced?.status === 'succeeded' && charge.status === 'succeeded')
+    )
+      await settleAddonReversal(storeId, raced.id, args);
+    return { refundEventId: raced?.id ?? '', duplicate: true };
+  }
+  await settleAddonReversal(storeId, refundId, args);
+  return { refundEventId: refundId, duplicate: false };
+}
+
+/** Settle the pending outside-the-gateway refund row of an InstaPay add-on reversal (guarded on pending, safe to repeat). */
+async function settleAddonReversal(
+  storeId: string,
+  refundId: string,
+  args: { reason: string; actorId: string }
+): Promise<void> {
+  const effects: BillingEffect[] = [];
+  await withStore(storeId, async tx => {
+    await tx.billingEvent.updateMany({
+      where: { id: refundId, storeId, status: 'pending' },
+      data: {
+        raw: {
+          outsideGateway: true,
+          reason: args.reason.slice(0, 500),
+          actorId: args.actorId,
+        } as Prisma.InputJsonValue,
+      },
+    });
+    await settleRefundInTx(tx, storeId, refundId, true, undefined, effects, true);
+  });
+  await runBillingEffects(effects);
+  await restoreRevokedGrants().catch(() => undefined);
+}
+
 // ───────────────────────────── read models (UI) ───────────────────────────
 
 const PUBLIC_FIELDS = {
@@ -2230,7 +3931,11 @@ const PUBLIC_FIELDS = {
 export async function listStoreCharges(storeId: string, limit = 50) {
   const rows = await withStore(storeId, tx =>
     tx.billingEvent.findMany({
-      where: { storeId },
+      // the append-only cancel / resume rows are bookkeeping, not charges
+      where: {
+        storeId,
+        OR: [{ planCode: null }, { NOT: { planCode: { startsWith: ADDON_MARKER_PREFIX } } }],
+      },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(limit, 1), 200),
       select: PUBLIC_FIELDS,
@@ -2392,6 +4097,45 @@ export function nextChargeOf(
   return { at, planCode, amountMinor: charge.totalMinor, vat: ledgerVat(charge).vat };
 }
 
+type TermBasis = 'paid' | 'assigned' | 'comped' | 'trial';
+
+/**
+ * What the current term rests on (B2). `comped`/`trial` come from the status. Otherwise the term is `paid` when a
+ * succeeded payment naming a catalogue plan (checkout, renewal, upgrade, manual payment; an add-on purchase or a row
+ * with no plan never counts) was made
+ * since the current period started (one day of slack), else `assigned`: a super admin set the plan with no payment.
+ */
+// pq-allow(unused-export): test seam, imported by tests/integration/subscription-billing.test.ts
+export async function termBasisOf(
+  storeId: string,
+  sub: { status: string; planCode: string; currentPeriodStart: Date | null },
+  /** The plan catalogue's codes (the caller already read the plans). */
+  planCodes: string[]
+): Promise<TermBasis | null> {
+  if (sub.status === 'comped' || isGrantedPlan(sub.planCode)) return 'comped';
+  if (sub.status === 'trialing') return 'trial';
+  if (sub.status === 'canceled' || sub.planCode === FREE_PLAN_CODE) return null;
+  const since = sub.currentPeriodStart
+    ? new Date(sub.currentPeriodStart.getTime() - 86_400_000)
+    : new Date(0);
+  // A plan payment names a real plan: `planCode IN (the plan catalogue)` excludes add-on purchases (`addon:<sku>`) and
+  // rows with no plan in the WHERE, so no cap on add-on rows can push the plan payment out (money review of #896).
+  const paid = await withStore(storeId, tx =>
+    tx.billingEvent.findFirst({
+      where: {
+        storeId,
+        status: 'succeeded',
+        amountMinor: { gt: 0 },
+        type: { in: ['checkout', 'renewal', 'upgrade', 'manual_payment'] },
+        planCode: { in: planCodes },
+        createdAt: { gte: since },
+      },
+      select: { id: true },
+    })
+  );
+  return paid ? 'paid' : 'assigned';
+}
+
 /** Billing-cycle facts the merchant Billing page needs beyond the entitlements. */
 export async function getSubscriptionBillingState(storeId: string) {
   const sub = await loadSub(storeId);
@@ -2431,7 +4175,20 @@ export async function getSubscriptionBillingState(storeId: string) {
   const payQuote = pendingInterval ? nextChargeOf(sub, plans, vat, pendingInterval) : next;
   const now = Date.now();
   const daysLeft = next ? Math.ceil((next.at.getTime() - now) / 86_400_000) : null;
+  const termBasis = sub
+    ? await termBasisOf(
+        storeId,
+        sub,
+        plans.map(p => p.code)
+      )
+    : null;
   const handle = instapayHandle();
+  // QA-123 (b): a pending downgrade is paid from 7 days before the period ends; until then no amount / payee is shown.
+  const notDue = await paymentNotDueYet(
+    sub,
+    { planCode: next?.planCode ?? sub?.planCode ?? '', amountMinor: next?.amountMinor ?? null },
+    new Date(now)
+  );
   const support = supportContact();
   return {
     billingInterval: sub?.billingInterval ?? 'monthly',
@@ -2446,15 +4203,26 @@ export async function getSubscriptionBillingState(storeId: string) {
     /** InstaPay instructions; `handle` null = InstaPay not offered (not configured). */
     instapay: {
       available: !!handle,
-      handle,
+      /** A pending downgrade not due yet: payee, amount and QR are withheld (QA-123). */
+      notDue,
+      handle: notDue ? null : handle,
+      /** The same account's mobile (EBDA_INSTAPAY_MOBILE); null = none configured. */
+      mobile: notDue ? null : instapayMobile(),
       reference: sub?.paymentReference ?? null,
-      amountMinor: payQuote?.amountMinor ?? null,
+      amountMinor: notDue ? null : (payQuote?.amountMinor ?? null),
       /** Ebda VAT inside the amount + Ebda's TRN/legal name; null = no VAT line. */
-      vat: payQuote?.vat ?? null,
+      vat: notDue ? null : (payQuote?.vat ?? null),
       /** Ebda's InstaPay QR image (EBDA_INSTAPAY_QR_URL); null = no QR shown. */
-      qrUrl: handle ? instapayQrUrl() : null,
+      qrUrl: handle && !notDue ? instapayQrUrl() : null,
       pendingClaims,
     },
+    /**
+     * B2: true while the next payment is inside the reminder window (REMINDER_OFFSETS, 7 days) or past due. Outside it
+     * the screen says "renews on", never "payment due" or "returns to free" (a year-long term showed both a year early).
+     */
+    inRenewalWindow: daysLeft !== null && daysLeft <= Math.max(...REMINDER_OFFSETS),
+    /** What the CURRENT term rests on: paid, assigned by Ebda Store (no payment), comped, trial; null = none. */
+    termBasis,
     /** Banner input: the next due date when it is within 7 days (or already past). */
     dueSoon:
       next && daysLeft !== null && daysLeft <= 7

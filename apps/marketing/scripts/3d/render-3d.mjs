@@ -1,6 +1,6 @@
 // Renders the poster stills (transparent, 1200 px) for the new Jasmine and Dahab models.
 //   node apps/marketing/scripts/3d/render-3d.mjs stills        (from the repo root; needs the Playwright Chromium)
-// `openHarness` is also used by render-lantern.mjs.
+// `openHarness` is exported for other 3D render scripts.
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';

@@ -98,10 +98,9 @@ const auth = async (page: Page, fallback: string): Promise<Record<string, string
 async function removeSection(page: Page, sid: string) {
   const row = page.getByTestId(`tree-row-${sid}`);
   if (!(await row.count())) return;
-  await row
-    .getByRole('button', { name: /^(حذف|Remove)/ })
-    .first()
-    .click();
+  await row.getByTestId('tree-more').click();
+  await page.getByTestId('tree-menu-delete').click();
+  await page.getByTestId('tree-menu-delete-confirm').click();
   await expect(row).toHaveCount(0);
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'saved', {
     timeout: 30_000,
@@ -191,6 +190,12 @@ for (const lang of ['ar', 'en'] as const) {
           for (const m of snap.matchAll(NAMELESS)) nameless.push(`${what}: ${m[0].trim()}`);
         }
       };
+      // at 1280 the settings pane starts folded (uiux M4 B5.3): unfold it so its content is what gets scanned
+      const openSettings = page.getByRole('button', {
+        name: L('افتح لوحة الإعدادات', 'Open settings panel'),
+      });
+      if (await openSettings.isVisible()) await openSettings.click();
+      await expect(page.getByTestId('page-settings-panel')).toBeVisible();
       await scan('page settings');
       const ids = await treeIds(page);
       for (const sid of ids) {
@@ -240,13 +245,11 @@ for (const lang of ['ar', 'en'] as const) {
       await row(mover).click();
       await row(mover).focus();
       await page.keyboard.press('Alt+ArrowDown');
-      await expect(live(page)).toHaveText(
-        L(/اتنقل القسم .+ لتحت، بقى رقم 4 من/, /Moved .+ down, now 4 of/)
-      );
+      await expect(live(page)).toHaveText(L(/.+ بقى رقم 4 من/, /.+ is now 4 of/));
       await expect(row(mover)).toBeFocused(); // the focus stays on the row that moved
 
       await page.getByTestId('undo').click();
-      await expect(live(page)).toHaveText(L(/لفوق، بقى رقم 3 من/, /up, now 3 of/));
+      await expect(live(page)).toHaveText(L(/بقى رقم 3 من/, /is now 3 of/));
 
       // the last section that can be hidden: an earlier test may have left one hidden ("Show"), a
       // pinned one has no hide button at all
@@ -255,7 +258,7 @@ for (const lang of ['ar', 'en'] as const) {
         if (
           await page
             .getByTestId(`tree-row-${sid}`)
-            .getByRole('button', { name: L(/^إخفاء/, /^Hide/) })
+            .getByRole('button', { name: L(/^اخفي/, /^Hide/) })
             .count()
         ) {
           victim = sid;
@@ -264,18 +267,16 @@ for (const lang of ['ar', 'en'] as const) {
       }
       await page
         .getByTestId(`tree-row-${victim}`)
-        .getByRole('button', { name: L(/^إخفاء/, /^Hide/) })
+        .getByRole('button', { name: L(/^اخفي/, /^Hide/) })
         .first()
         .click();
       await expect(live(page)).toHaveText(L(/اتخبّى القسم/, /^Hid /));
       await page.getByTestId('undo').click();
       await expect(live(page)).toHaveText(L(/اتظهر القسم/, /^Showed /));
 
-      await page
-        .getByTestId(`tree-row-${victim}`)
-        .getByRole('button', { name: L(/^حذف/, /^Remove/) })
-        .first()
-        .click();
+      await page.getByTestId(`tree-row-${victim}`).getByTestId('tree-more').click();
+      await page.getByTestId('tree-menu-delete').click();
+      await page.getByTestId('tree-menu-delete-confirm').click();
       await expect(live(page)).toHaveText(
         L(/اتحذف القسم .+ فاضل \d+ قسم/, /^Removed .+ sections left/)
       );
@@ -328,7 +329,7 @@ test.describe('keyboard + IME on the real canvas (ar 1280)', () => {
     // keyboard on the canvas: the selected section moves with Alt+ArrowDown
     await frame.locator('body').press('Alt+ArrowDown');
     await expect.poll(async () => (await treeIds(page)).indexOf(sid)).toBe(3);
-    await expect(live(page)).toHaveText(/لتحت، بقى رقم 4 من/);
+    await expect(live(page)).toHaveText(/بقى رقم 4 من/);
     // the canvas follows the tree: the same relative order in the storefront document (a section
     // an earlier test hid is in the tree but not in the canvas)
     const canvasOrder = await frame
@@ -342,16 +343,9 @@ test.describe('keyboard + IME on the real canvas (ar 1280)', () => {
     expect(canvasOrder.filter(x => treeNow.includes(x))).toEqual(
       treeNow.filter(x => canvasOrder.includes(x))
     );
-    // the tree buttons
-    await page
-      .getByRole('button', { name: new RegExp(`^حرّك .+ لأعلى`) })
-      .first()
-      .waitFor();
-    await page
-      .getByTestId(`tree-row-${sid}`)
-      .getByRole('button', { name: /لأعلى$/ })
-      .first()
-      .click();
+    // the row's more menu (move up lives there since B5.1)
+    await page.getByTestId(`tree-row-${sid}`).getByTestId('tree-more').click();
+    await page.getByTestId('tree-menu-up').click();
     await expect.poll(async () => (await treeIds(page)).indexOf(sid)).toBe(2);
     await page.getByTestId('undo').click();
     await expect.poll(async () => (await treeIds(page)).indexOf(sid)).toBe(3);

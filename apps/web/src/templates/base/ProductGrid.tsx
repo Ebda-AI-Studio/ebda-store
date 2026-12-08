@@ -1,9 +1,12 @@
 'use client';
 
 import type { ProductGridProps } from '../types';
-import { useLanguage } from '../../contexts/LanguageContext';
+import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { getGridColsClass, getDisplayTitle, fitDesktopColumns } from '../shared';
 import ProductCard from './ProductCard';
+import { useStore } from '../../contexts/StoreContext';
+import EmptyState from './EmptyState';
+import { headingAlign } from '../shared/pack-styles';
 
 export default function MinimalProductGrid({
   products,
@@ -21,7 +24,8 @@ export default function MinimalProductGrid({
 
   onRemoveFromWishlist,
 }: ProductGridProps) {
-  const { isRtl: ctxIsRtl } = useLanguage();
+  const { isRtl: ctxIsRtl, t } = useLanguage();
+  const { store } = useStore();
   const isRtl = isRtlProp ?? ctxIsRtl;
   const displayTitle = getDisplayTitle(isRtl, title, titleAr);
   const gridCols = getGridColsClass(fitDesktopColumns(products.length, columns) as 2 | 3 | 4 | 5);
@@ -34,7 +38,11 @@ export default function MinimalProductGrid({
     >
       <div className="container mx-auto px-4">
         {displayTitle && (
-          <h2 className="text-sm tracking-[0.2em] uppercase text-muted-foreground mb-10 sm:mb-12 md:mb-16 text-center">
+          <h2
+            className={`text-sm tracking-[0.2em] uppercase text-muted-foreground mb-10 sm:mb-12 md:mb-16 ${
+              headingAlign(store.template) === 'center' ? 'text-center' : 'text-start'
+            }`}
+          >
             {displayTitle}
           </h2>
         )}
@@ -66,9 +74,14 @@ export default function MinimalProductGrid({
 
         {/* Empty State */}
         {products.length === 0 && (
-          <div className="text-center py-24">
-            <p className="text-sm text-muted-foreground">{isRtl ? 'مفيش منتجات' : 'No products'}</p>
-          </div>
+          <EmptyState
+            isRtl={isRtl}
+            title={t('No products here yet.', translations['No products here yet.'])}
+            description={t(
+              'Check back soon, new products are on the way.',
+              translations['Check back soon, new products are on the way.']
+            )}
+          />
         )}
       </div>
     </section>

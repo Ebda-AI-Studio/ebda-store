@@ -10,11 +10,6 @@
 export type CardId =
   | 'ai'
   | 'search'
-  | 'assistant'
-  | 'accounting'
-  | 'inventory'
-  | 'analytics'
-  | 'instapay'
   | 'seo'
   | 'builder'
   | 'domain'
@@ -48,11 +43,6 @@ export interface RegistryEntry {
 export const REGISTRY: Record<CapabilityId, RegistryEntry> = {
   ai: { status: 'live', ai: true },
   search: { status: 'live', ai: true },
-  assistant: { status: 'live', ai: true },
-  accounting: { status: 'live', ai: true },
-  inventory: { status: 'live', ai: true },
-  analytics: { status: 'live', ai: true },
-  instapay: { status: 'live', ai: true },
   seo: { status: 'live', ai: true },
   builder: { status: 'live' },
   domain: { status: 'live' },
@@ -75,7 +65,7 @@ export type ThemeId = 'ai' | 'store' | 'sell' | 'ops' | 'pricing';
 export const THEMES: readonly { id: ThemeId; ids: readonly CardId[] }[] = [
   {
     id: 'ai',
-    ids: ['ai', 'search', 'assistant', 'accounting', 'inventory', 'analytics', 'instapay', 'seo'],
+    ids: ['ai', 'search', 'seo'],
   },
   { id: 'store', ids: ['builder', 'domain'] },
   { id: 'sell', ids: ['cart', 'emails', 'campaigns', 'loyalty', 'reviews'] },

@@ -34,6 +34,12 @@ module.exports = {
           // issue 2380) and message text stay pixel-identical.
           ink: 'hsl(var(--destructive-ink))',
         },
+        // STOREFRONT-PAYMENT-LOGOS-1: one fixed plate for payment marks; use ONLY in PaymentIcons.tsx.
+        'payment-plate': {
+          DEFAULT: 'hsl(var(--payment-plate))',
+          ink: 'hsl(var(--payment-plate-ink))',
+          border: 'hsl(var(--payment-plate-border))',
+        },
         success: {
           DEFAULT: 'hsl(var(--success))',
           foreground: 'hsl(var(--success-foreground))',

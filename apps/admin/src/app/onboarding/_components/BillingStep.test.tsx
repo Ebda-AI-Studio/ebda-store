@@ -18,21 +18,20 @@ import type { BillingInfo } from '../../../components/billing/types';
 
 function setup(billing: BillingInfo | null) {
   const onBillingChange = vi.fn();
-  const onDone = vi.fn();
+  const onReadyChange = vi.fn();
   render(
     <BillingStep
       storeId="s1"
       billing={billing}
       plans={STATIC_PLANS}
       onBillingChange={onBillingChange}
-      onBack={vi.fn()}
-      onDone={onDone}
+      onReadyChange={onReadyChange}
     />
   );
-  return { onBillingChange, onDone };
+  return { onBillingChange, onReadyChange };
 }
-const next = () =>
-  screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
+/** The plan step's Continue is locked until the half reports ready. */
+const ready = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.at(-1)?.[0] as boolean;
 
 afterEach(() => {
   cleanup();
@@ -46,7 +45,7 @@ describe('BillingStep', () => {
     apiPost.mockResolvedValue({ data: { redirectUrl: 'https://pay.test/card/1' }, error: null });
     const loc = { href: '', search: '' };
     vi.stubGlobal('location', loc);
-    setup(billingFixture());
+    const { onReadyChange } = setup(billingFixture());
     expect(
       screen.getByText(
         (c, el) =>
@@ -56,7 +55,7 @@ describe('BillingStep', () => {
           c.includes('"plan":"Growth"')
       )
     ).toBeTruthy();
-    expect(next().disabled).toBe(true);
+    expect(ready(onReadyChange)).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.billing.cardCta' }));
     await waitFor(() => expect(loc.href).toBe('https://pay.test/card/1'));
     expect(apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/billing/card-setup', {
@@ -112,13 +111,13 @@ describe('BillingStep', () => {
       error: null,
     });
     apiGet.mockResolvedValue({ data: { billing: chosen }, error: null });
-    const { onBillingChange } = setup(
+    const { onBillingChange, onReadyChange } = setup(
       billingFixture({
         trialCardMode: 'pay_at_trial_end',
         instapay: { ...chosen.instapay, handle: null, reference: null, amountMinor: null },
       })
     );
-    expect(next().disabled).toBe(true);
+    expect(ready(onReadyChange)).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.billing.instapayCta' }));
     await waitFor(() => expect(onBillingChange).toHaveBeenCalledWith(chosen));
     expect(apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/billing/payment-method', {
@@ -127,7 +126,7 @@ describe('BillingStep', () => {
   });
 
   it('InstaPay chosen: shows the transfer details and the "transfer before" instruction', () => {
-    const { onDone } = setup(
+    const { onReadyChange } = setup(
       billingFixture({
         trialCardMode: 'pay_at_trial_end',
         billingMethod: 'instapay',
@@ -148,9 +147,7 @@ describe('BillingStep', () => {
     expect(screen.queryByRole('img')).toBeNull();
     expect(screen.queryByTestId('instapay-vat')).toBeNull();
     expect(screen.getByText(/instapayHow:\{"date":"20 November 2026"\}/)).toBeTruthy();
-    expect(next().disabled).toBe(false);
-    fireEvent.click(next());
-    expect(onDone).toHaveBeenCalled();
+    expect(ready(onReadyChange)).toBe(true);
   });
 
   it('InstaPay QR + phone steps + VAT line when configured; a QR that fails to load is hidden', () => {
@@ -189,14 +186,13 @@ describe('BillingStep', () => {
   });
 
   it('with no way to pay it says so clearly and still lets the merchant continue', () => {
-    const { onDone } = setup(billingFixture({ trialCardMode: 'pay_at_trial_end' }));
+    const { onReadyChange } = setup(billingFixture({ trialCardMode: 'pay_at_trial_end' }));
     expect(screen.getByText('onboarding.flow.billing.noOption')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.billing.continueAnyway' }));
-    expect(onDone).toHaveBeenCalled();
+    expect(ready(onReadyChange)).toBe(true);
   });
 
   it('shows the saved card and unlocks Continue', () => {
-    setup(
+    const { onReadyChange } = setup(
       billingFixture({
         hasPaymentMethod: true,
         billingMethod: 'card',
@@ -204,7 +200,7 @@ describe('BillingStep', () => {
       })
     );
     expect(screen.getByText('•••• 4242 visa')).toBeTruthy();
-    expect(next().disabled).toBe(false);
+    expect(ready(onReadyChange)).toBe(true);
   });
 
   it('back from the hosted page: polls the state until the webhook has saved the card', async () => {

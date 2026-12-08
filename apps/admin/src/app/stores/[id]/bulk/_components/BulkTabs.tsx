@@ -20,6 +20,12 @@ const TABS: ReadonlyArray<{
     iconPath: 'M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12',
   },
   {
+    id: 'shopify',
+    key: 'shopify',
+    iconPath:
+      'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.3 2.3c-.6.6-.2 1.7.7 1.7H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z',
+  },
+  {
     id: 'catalog',
     key: 'catalog',
     iconPath:
@@ -74,7 +80,7 @@ export function BulkTabs({ activeTab, onTabChange }: BulkTabsProps) {
 
   return (
     <div className="mb-6 border-b">
-      <nav role="tablist" aria-label={t('ariaLabel')} className="flex gap-4">
+      <nav role="tablist" aria-label={t('ariaLabel')} className="flex gap-4 overflow-x-auto">
         {TABS.map((tab, index) => {
           const isActive = activeTab === tab.id;
           return (
@@ -89,7 +95,7 @@ export function BulkTabs({ activeTab, onTabChange }: BulkTabsProps) {
               tabIndex={isActive ? 0 : -1}
               onClick={() => onTabChange(tab.id)}
               onKeyDown={e => handleKeyDown(e, index)}
-              className={`pb-3 max-sm:min-h-11 max-sm:inline-flex max-sm:items-center text-sm font-medium transition ${
+              className={`shrink-0 whitespace-nowrap pb-3 max-sm:min-h-[48px] max-sm:inline-flex max-sm:items-center text-sm font-medium transition ${
                 isActive
                   ? 'border-b-2 border-primary text-primary'
                   : 'text-muted-foreground hover:text-foreground'

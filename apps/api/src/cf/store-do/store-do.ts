@@ -42,6 +42,7 @@ import {
   type MoneyAnswer,
   applyStoreSettings,
   patchStoreSettings,
+  casStoreFields,
   bootstrapStoreRows,
   readStoreRecord,
   encodeRpc,
@@ -84,6 +85,7 @@ import * as repo from './repo';
 import { StoreError } from './repo';
 import { runMigrations, SCHEMA_VERSION } from './migrations';
 import { exportOrder, storeTables } from './tables';
+import { exportFiscalPage, type FiscalSection } from './fiscal-export';
 import {
   countCustomerRows,
   eraseCustomerRows,
@@ -668,6 +670,32 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   }
 
   /**
+   * Compare-and-set of Store fields (issue #620): writes each field only while it still holds the expected value, in one synchronous
+   * transaction. Input is an RPC JSON string `{ expect, set }`.
+   */
+  async casStoreFields(
+    storeId: string,
+    inputJson: string
+  ): Promise<Result<{ written: string[]; stale: string[]; directoryOnly: string[] }>> {
+    try {
+      this.bind(storeId);
+      if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
+      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const input = decodeRpc<{ expect: Record<string, unknown>; set: Record<string, unknown> }>(
+        inputJson
+      );
+      return {
+        ok: true,
+        data: casStoreFields(doSqlRunner(this.ctx.storage), meta, storeId, input),
+      };
+    } catch (e) {
+      if (e instanceof StoreMismatch) return { ok: false, code: 'STORE_MISMATCH', status: 403 };
+      const err = e as { code?: string };
+      return { ok: false, code: err.code ?? 'CAS_REFUSED', status: 409 };
+    }
+  }
+
+  /**
    * First-time bootstrap of a store created on this DO (N-18, Ruling NZ-D11): `store_profile` + `store_config` + the inactive
    * default VAT rate. Idempotent (a retry converges). The API wrote the D1 directory row first.
    */
@@ -1078,6 +1106,22 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   /** READ-ONLY money-in-flight gate for the all-or-nothing merchant erasure preflight (Ruling NZ-D20). Writes and closes nothing. */
   async moneyInFlight(): Promise<Record<string, number>> {
     return moneyInFlightOnDo(this.sync) as unknown as Record<string, number>;
+  }
+
+  /**
+   * READ-ONLY page of this store's fiscal records for the platform fiscal archive (Ruling FISCAL-ARCHIVE-1). Allowed on a CLOSED
+   * store (a deletion exports AFTER the close, so the export cannot miss a late sale). Never writes; PII minimised (see fiscal-export.ts).
+   */
+  fiscalExportPage(
+    storeId: string,
+    section: FiscalSection,
+    after: string | null,
+    limit: number
+  ): Result<{ rows: Record<string, unknown>[]; next: string | null }> {
+    return run(() => {
+      this.bind(storeId);
+      return exportFiscalPage(this.ctx.storage.sql, section, after, limit);
+    });
   }
 
   /** Merchant: wipe the whole DO (rows, alarm). Customer: delete/scrub the registry rows that match. */

@@ -1,12 +1,13 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { buttonVariants } from '@/components/ui/Button';
 import { RowActions } from '../../../../components/RowActions';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
 import { DateRangePicker } from '../../../../components/DateRangePicker';
 import { apiGet, apiPut, apiPost, apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
@@ -19,6 +20,7 @@ import { OrdersFilters } from './_components/OrdersFilters';
 import { OrdersBulkBar } from './_components/OrdersBulkBar';
 import { OrdersTable } from './_components/OrdersTable';
 import { OrdersPagination } from './_components/OrdersPagination';
+import { STATUS_FILTERS } from './_components/types';
 import type { Order, Pagination, StatusFilter } from './_components/types';
 import { ConfirmActionModal } from '../../../../components/ConfirmActionModal';
 import type { Period, ResolvedDateRange } from '../analytics/_components/types';
@@ -39,6 +41,16 @@ interface ConfirmState {
 export default function StoreOrdersPage() {
   const params = useParams();
   const storeId = params?.id as string;
+  // A deep link `?search=EB-1234` (chat, email, ⌘K) opens the list already filtered.
+  const searchParams = useSearchParams();
+  const initialSearch = searchParams?.get('search') ?? '';
+  // A deep link `?status=pending` (the dashboard "New orders" tile) opens the list on that tab; an unknown value is ignored.
+  const requestedStatus = searchParams?.get('status') ?? '';
+  const initialStatus: StatusFilter = (STATUS_FILTERS as readonly string[]).includes(
+    requestedStatus
+  )
+    ? (requestedStatus as StatusFilter)
+    : 'all';
   const t = useT('orders.list');
   const tConfirm = useT('orders.list.confirm');
   // Staff cannot record a refund (the API needs orders:refund): hide the option, not just fail it.
@@ -70,8 +82,8 @@ export default function StoreOrdersPage() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
+  const [search, setSearch] = useState(initialSearch);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
@@ -443,6 +455,8 @@ export default function StoreOrdersPage() {
         </div>
       }
     >
+      <PlanLimitNotice storeId={storeId} keys={['maxOrdersPerMonth']} />
+
       <DateRangePicker
         period={period}
         custom={customRange}
@@ -464,7 +478,7 @@ export default function StoreOrdersPage() {
       />
 
       {error && (
-        <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink">
+        <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink">
           {error}
           <button type="button" className="ms-4 font-medium underline" onClick={fetchOrders}>
             {t('errors.retry')}
@@ -481,7 +495,7 @@ export default function StoreOrdersPage() {
         onClearSelection={() => setSelectedOrders(new Set())}
       />
 
-      <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
+      <div className="rounded-md border bg-card shadow-sm overflow-hidden">
         <OrdersTable
           orders={filteredOrders}
           isLoading={isLoading}

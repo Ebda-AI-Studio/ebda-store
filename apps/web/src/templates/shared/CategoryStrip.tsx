@@ -21,6 +21,7 @@ import type { CategoryStripProps } from '../types';
 import { useStore } from '../../contexts/StoreContext';
 import { getLook, resolveColor } from '@ebda/shared';
 import { responsiveFontSize } from './section-typography';
+import { StarterSlot } from './StarterSlot';
 
 /**
  * Horizontal-scroll category strip. Cards are square 1:1 images with
@@ -75,7 +76,7 @@ export function CategoryStrip({
   // pack-style frame when the outer showCardFrame is on AND the merchant
   // opted into frameChromeDedup. Default unchanged otherwise.
   const dedupInnerFrame = !!showCardFrame && store.theme?.frameChromeDedup === true;
-  if (categories.length === 0) return null;
+  if (categories.length === 0) return <StarterSlot section="categories" pack={pack} />;
   const sizeCap = categorySizeClass(cardSize);
   const shape = cardShapeClasses(cardShape);
   const aspectCls = shape.aspect || cardAspectClass(cardAspect) || 'aspect-square';
@@ -84,6 +85,7 @@ export function CategoryStrip({
     <section className="px-4 sm:px-6 lg:px-8" dir={isRtl ? 'rtl' : 'ltr'} data-zone="categories">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
+          sectionType="category-grid"
           title={title}
           titleAr={titleAr}
           kicker={kicker}
@@ -177,7 +179,7 @@ export function CategoryStrip({
                       {isOverlay && showLabel !== false && (
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent px-3 pb-3 pt-10 text-center">
                           <h3
-                            className="text-white drop-shadow-sm line-clamp-1 text-sm sm:text-base font-semibold"
+                            className="text-white drop-shadow-sm line-clamp-2 text-balance pb-[0.15em] leading-snug text-sm sm:text-base font-semibold"
                             data-zone="categoryLabel"
                             style={{
                               fontFamily: categoryLabelZone?.fontFamily,
@@ -197,7 +199,7 @@ export function CategoryStrip({
                     </div>
                     {!isOverlay && showLabel && (
                       <p
-                        className={`mt-5 text-center line-clamp-2 ${styles.categoryCaption}`}
+                        className={`mt-5 min-h-[calc(2lh+0.15em)] text-balance pb-[0.15em] text-center line-clamp-2 ${styles.categoryCaption}`}
                         data-zone="categoryLabel"
                         style={{
                           fontFamily: categoryLabelZone?.fontFamily,

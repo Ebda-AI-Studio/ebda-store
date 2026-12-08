@@ -2,6 +2,7 @@
 // apps/api/src/services/analytics.service.ts are raw SQL aggregates (distinct customer keys, profit lines, date_trunc buckets,
 // the on-hand twin); each op here is the SQLite spelling of ONE of them, scoped by the `store_id` the DO holds. All are reads.
 import { MoneyError, type SyncSql } from './sync-sql';
+import { STOCK_COST_COVERAGE_SQLITE } from './finance-ops';
 import {
   netLinesInnerSql,
   netLinesWrapSql,
@@ -252,7 +253,8 @@ export function analyticsStockOp(db: SyncSql, storeId: string) {
         WHEN EXISTS (SELECT 1 FROM product_variants pv WHERE pv.product_id = p.id)
         THEN COALESCE((SELECT SUM(pv.inventory * COALESCE(pv.cost_price, p.cost_price, 0))
                          FROM product_variants pv WHERE pv.product_id = p.id AND pv.is_active = 1), 0)
-        ELSE p.inventory * COALESCE(p.cost_price, 0) END), 0) AS total
+        ELSE p.inventory * COALESCE(p.cost_price, 0) END), 0) AS total,
+       ${STOCK_COST_COVERAGE_SQLITE}
        FROM products p WHERE p.store_id = ? AND p.deleted_at IS NULL`,
     [storeId]
   )[0] as Record<string, unknown>;
@@ -266,6 +268,8 @@ export function analyticsStockOp(db: SyncSql, storeId: string) {
   )[0] as Record<string, unknown>;
   return {
     stockValue: num(value.total),
+    stockedProducts: num(value.stocked),
+    uncostedProducts: num(value.uncosted),
     backorderCount: num(bo.count),
     backorderValue: num(bo.value),
   };
@@ -356,6 +360,55 @@ export function analyticsNetRevenueOp(db: SyncSql, storeId: string, a: Record<st
   return { revenue: num(r.revenue), orders: num(r.orders) };
 }
 
+/** [{ fromMs, toMs }] -> checked windows + a VALUES list. Every value is a validated integer, so inlining them is injection-safe. */
+function windowsArg(v: unknown) {
+  const raw = Array.isArray(v) ? v : [];
+  if (raw.length === 0 || raw.length > 400) throw new MoneyError('BAD_ARGS', 'windows', 400);
+  const windows = raw.map((w: Record<string, unknown>, i: number) => ({
+    i,
+    fromMs: intArg(w.fromMs, 'fromMs'),
+    toMs: intArg(w.toMs, 'toMs'),
+  }));
+  return { windows, values: windows.map(w => `(${w.i}, ${w.fromMs}, ${w.toMs})`).join(', ') };
+}
+
+/**
+ * Units sold per product / variant in each [fromMs, toMs) window (the sales forecast's daily demand), over the ONE revenue order
+ * population. Grouped here, so the API never loads order lines: at most `limit` products come back (the best sellers of the
+ * whole period), each with its complete series, one number per window in order.
+ */
+export function analyticsProductDaysOp(db: SyncSql, storeId: string, a: Record<string, unknown>) {
+  const { windows, values } = windowsArg(a.windows);
+  const limit = intArg(a.limit, 'limit', 1, 1000);
+  const rows = db.all(
+    `WITH w(i, f, t) AS (VALUES ${values}),
+     d AS MATERIALIZED (
+       SELECT w.i AS i, oi.product_id AS p, oi.variant_id AS v, SUM(MAX(0, oi.quantity)) AS q
+         FROM w
+         JOIN orders o ON o.created_at >= w.f AND o.created_at < w.t
+         JOIN order_items oi ON oi.order_id = o.id
+        WHERE o.store_id = ?1 AND o.deleted_at IS NULL AND oi.product_id IS NOT NULL
+          AND ${revenueOrderPredicateSql('o', 'sqlite')}
+        GROUP BY w.i, oi.product_id, oi.variant_id),
+     top AS MATERIALIZED (SELECT p, v FROM d GROUP BY p, v ORDER BY SUM(q) DESC, p, v LIMIT ?2)
+     SELECT d.i AS i, d.p AS p, d.v AS v, d.q AS q FROM top JOIN d ON d.p = top.p AND d.v IS top.v`,
+    [storeId, limit]
+  );
+  const out = new Map<string, { productId: string; variantId: string | null; units: number[] }>();
+  for (const r of rows) {
+    const productId = String(r.p);
+    const variantId = r.v === null || r.v === undefined ? null : String(r.v);
+    const key = `${productId}:${variantId ?? ''}`;
+    let e = out.get(key);
+    if (!e) {
+      e = { productId, variantId, units: windows.map(() => 0) };
+      out.set(key, e);
+    }
+    e.units[num(r.i)] = num(r.q);
+  }
+  return [...out.values()];
+}
+
 /**
  * Net revenue + order count of the ONE revenue definition for MANY [fromMs, toMs) windows in ONE query (the funnel rollup's per-day
  * figures). `windows` is [{ fromMs, toMs }] (at most 400, integers, disjoint); the result is one row per window, in order.
@@ -365,15 +418,7 @@ export function analyticsNetRevenueDaysOp(
   storeId: string,
   a: Record<string, unknown>
 ) {
-  const raw = Array.isArray(a.windows) ? a.windows : [];
-  if (raw.length === 0 || raw.length > 400) throw new MoneyError('BAD_ARGS', 'windows', 400);
-  const windows = raw.map((w: Record<string, unknown>, i: number) => ({
-    i,
-    fromMs: intArg(w.fromMs, 'fromMs'),
-    toMs: intArg(w.toMs, 'toMs'),
-  }));
-  // integers validated above, so inlining them into the VALUES list is injection-safe
-  const values = windows.map(w => `(${w.i}, ${w.fromMs}, ${w.toMs})`).join(', ');
+  const { windows, values } = windowsArg(a.windows);
   const rows = db.all(
     `WITH w(i, f, t) AS (VALUES ${values})
      SELECT w.i AS i, COALESCE(SUM(${orderNetRevenueSql('o', 'sqlite')}), 0) AS revenue, COUNT(*) AS orders

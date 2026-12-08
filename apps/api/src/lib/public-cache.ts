@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { redis } from '../services/redis.service';
 import { BoundedMap } from './bounded-map';
-import { revalidateStorefront } from './revalidate-storefront';
+import { revalidateStorefront, revalidateStorefrontWithRetry } from './revalidate-storefront';
+import logger from './logger';
 import { retryTransientRead } from './db-retry';
 import { isWorkers } from './runtime';
 import { dropEdgeGensMemo } from './edge-gens-memo';
@@ -63,6 +64,9 @@ const GEN_MAX_DEPTH = 3;
 const GEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 /** The generations a fill of `key` must watch: root, `seg:` prefixes (≤ depth), the key. */
+
+/** The ONE name of the durable order-purge event (sender here, `storefront-order-purge.ts` listens). */
+export const ORDER_PURGE_EVENT = 'storefront/order-purge-requested' as const;
 export function generationNamesFor(key: string): string[] {
   const names = [''];
   let idx = -1;
@@ -132,7 +136,19 @@ export async function getCached<T>(
    * `cacheIf(data) === false` = return this value but store it in NO layer (a degraded answer,
    * e.g. a keyword-only fallback of a hybrid search, must never stand in for the full one).
    */
-  opts: { cacheIf?: (data: T) => boolean } = {}
+  opts: {
+    cacheIf?: (data: T) => boolean;
+    /**
+     * Prefix generations an earlier step of THIS request already read, before any data read (the edge fill snapshot,
+     * `edgeGenValuesOf`). Only for a LIST key whose own exact generation no writer ever bumps (writers bust the
+     * `public:products:<store>:` prefix, never one list key): the fill then reuses those values as its "before" read
+     * instead of making its own AuthState round trip in front of the data read, and watches the prefix names only
+     * (same names before and after, so the fill-race check is unchanged). A value read earlier is more conservative
+     * than one read now (a bump in between only makes the fill skip its write), never less. Any prefix name missing
+     * from the map falls back to the full read.
+     */
+    prefixGens?: ReadonlyMap<string, string>;
+  } = {}
 ): Promise<T> {
   // FIX-002: the in-memory layer is a fallback for a DOWN Redis only. While
   // Redis is healthy another replica's invalidation clears Redis but can never
@@ -180,7 +196,16 @@ export async function getCached<T>(
     try {
       const genNames = generationNamesFor(key);
       const localBefore = readLocalGens(genNames);
-      const sharedBefore = await readSharedGens(genNames);
+      const prefixNames = opts.prefixGens ? genNames.slice(0, -1) : undefined;
+      const reuse =
+        prefixNames !== undefined && prefixNames.every(n => opts.prefixGens!.has(n))
+          ? prefixNames
+          : undefined;
+      // The names the fill-race guard watches, before the fetch and again after it.
+      const watched = reuse ?? genNames;
+      const sharedBefore = reuse
+        ? reuse.map(n => opts.prefixGens!.get(n)).join(',')
+        : await readSharedGens(genNames);
       // A cache fill is a read by construction, so a dropped pooler connection
       // (Neon idling a socket — EBDA-API-2D/2E/2F) is re-run a bounded number of
       // times instead of 500ing the storefront. `fetchFn` MUST stay a pure read.
@@ -191,12 +216,12 @@ export async function getCached<T>(
       const cacheable = opts.cacheIf ? opts.cacheIf(data) : true;
       if (cacheable && sharedBefore !== null) {
         const writeBack = async () => {
-          if ((await readSharedGens(genNames)) !== sharedBefore) return;
+          if ((await readSharedGens(watched)) !== sharedBefore) return;
           try {
             await redis.set(key, JSON.stringify(data), ttlSeconds);
             // An invalidation that bumped between the check above and this write
             // has already run (or is running) its delete; take our entry back out.
-            if ((await readSharedGens(genNames)) !== sharedBefore) {
+            if ((await readSharedGens(watched)) !== sharedBefore) {
               await redis.delete(key);
             }
           } catch {
@@ -448,6 +473,27 @@ export const ORDER_PURGE_COALESCE_MS = 10_000;
 /** Open coalescing windows by store: `pending` = an order arrived mid-window; `openedAt` = when it opened. */
 const orderPurgeWindows = new BoundedMap<string, { pending: boolean; openedAt: number }>(10_000);
 
+/** Awaited purge for the durable trailing job (`storefront-order-purge`, #663): returns the outcome, retries included. */
+export function purgeStorefrontProductsNow(storeId: string) {
+  return revalidateStorefrontWithRetry({
+    tags: [`products:${storeId}`, `categories:${storeId}`, `bundles:${storeId}`],
+  });
+}
+
+/**
+ * #663: ask for the durable trailing purge. A debounced queue job (lib/inngest/functions/storefront-order-purge.ts)
+ * purges 10 s after the LAST order of a burst, independent of any request's `waitUntil`. A failed enqueue is logged,
+ * never thrown: Redis is already cleared and the leading purge already ran.
+ */
+async function requestTrailingOrderPurge(storeId: string): Promise<void> {
+  try {
+    const { inngest } = await import('./inngest/client.js');
+    await inngest.send({ name: ORDER_PURGE_EVENT, data: { storeId } });
+  } catch (err) {
+    logger.error({ err, storeId }, '[order-purge] could not enqueue the durable trailing purge');
+  }
+}
+
 function purgeStorefrontProducts(storeId: string): void {
   revalidateStorefront({
     tags: [`products:${storeId}`, `categories:${storeId}`, `bundles:${storeId}`],
@@ -458,7 +504,8 @@ function purgeStorefrontProducts(storeId: string): void {
  * Open a window and schedule its trailing purge. The wait is a promise handed to `ctx.waitUntil`
  * (`cfWaitUntil`), NOT a bare `setTimeout`: Workers do not promise a timer survives the response, so a
  * dropped timer left the window open for the isolate's life and the NEVER-stale inventory purge never
- * fired. As a second line, `invalidateStoreProductCachesAfterOrder` treats a window older than
+ * fired. This window is now only a best-effort mid-burst coalescer: the guaranteed purge of the last order is the
+ * debounced durable job (#663). As a second line, `invalidateStoreProductCachesAfterOrder` treats a window older than
  * 2x the coalesce time as dead and purges itself, so even a dropped waitUntil costs at most one extra window.
  */
 function openOrderPurgeWindow(storeId: string): void {
@@ -497,7 +544,9 @@ function openOrderPurgeWindow(storeId: string): void {
  * this one.
  */
 export async function invalidateStoreProductCachesAfterOrder(storeId: string): Promise<void> {
-  await clearProductsRedis(storeId);
+  // Durable guarantee for the last order of a burst (#663); the window below only coalesces mid-burst purges. In parallel with
+  // the Redis clear (never serial: Ruling PERF-ORDER-PURGE-1 keeps order create's waves unchanged; the enqueue never throws).
+  await Promise.all([clearProductsRedis(storeId), requestTrailingOrderPurge(storeId)]);
   const open = orderPurgeWindows.get(storeId);
   if (open && Date.now() - open.openedAt < ORDER_PURGE_COALESCE_MS * 2) {
     open.pending = true;

@@ -89,12 +89,17 @@ function render(opts: { slides?: unknown[]; editorMode?: boolean; products?: boo
 
 describe('hero slide without a picture (bug 2)', () => {
   const noImage = [{ headline: 'x' }, {}];
-  it('editor: a placeholder that selects the first slide, with no empty button', () => {
+  it('editor: the starter slot selects the first slide', () => {
     const html = render({ slides: noImage, editorMode: true });
     expect(html).toContain('data-empty-section="hero"');
-    expect(html).toContain(translations['Add a picture to this slide']);
+    expect(html).toContain(translations['Put your main banner photo here.']);
     expect(html).toContain('data-builder-block="slide-1"');
     expect(html).not.toContain('data-cta="button"');
+  });
+  it('editor, slider mode: exactly one hero starter slot', () => {
+    const html = render({ slides: noImage, editorMode: true });
+    expect(html.split('data-empty-section="hero"').length - 1).toBe(1);
+    expect(html.split('data-starter-slot="hero"').length - 1).toBe(1);
   });
   it('storefront: no placeholder and no slide markup', () => {
     const html = render({ slides: noImage });
@@ -111,13 +116,11 @@ describe('hero slide without a picture (bug 2)', () => {
 });
 
 describe('new arrivals with no products (bug 3)', () => {
-  it('editor: the explanation, the editor-only note and an add-products link', () => {
+  it('editor: the starter slot, its owner-only tag and an add-products button', () => {
     const html = render({ editorMode: true });
     expect(html).toContain('data-empty-section="newArrivals"');
-    expect(html).toContain(translations['Add products and your newest ones will appear here.']);
-    expect(html).toContain(
-      translations['Only you see this in the editor. Visitors do not see an empty section.']
-    );
+    expect(html).toContain(translations['Your products will show here.']);
+    expect(html).toContain(translations['Only you can see this']);
     expect(html).toMatch(/data-builder-action="open-admin"[^>]*data-builder-target="products"/);
   });
   it('storefront: the section and the link are absent', () => {

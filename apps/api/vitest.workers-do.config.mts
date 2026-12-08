@@ -25,9 +25,20 @@ export default defineConfig(async () => {
           // N-9: envelope key for the encrypted customer-credential backup (test value only)
           bindings: {
             CUSTOMER_AUTH_BACKUP_KEY: Buffer.alloc(32, 7).toString('base64'),
+            // the saved-card token is stored encrypted (addon-renewal-d1.test.ts); test value only
+            ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000',
             TEST_PLATFORM_MIGRATIONS: platformMigrations,
+            // workers-do/shopify-import.test.ts: the real S3 client of StorageService, pointed at a host the test routes to R2
+            STORAGE_ENDPOINT: 'https://s3-stub.test',
+            STORAGE_ACCESS_KEY: 'k',
+            STORAGE_SECRET_KEY: 's',
+            STORAGE_BUCKET: 'uploads',
+            STORAGE_PUBLIC_URL: 'https://media.test',
           },
-          durableObjects: { STORE_DO: { className: 'StoreDO', useSQLite: true } },
+          durableObjects: {
+            STORE_DO: { className: 'StoreDO', useSQLite: true },
+            AUTH_STATE: { className: 'AuthState', useSQLite: true },
+          },
           r2Buckets: ['STORE_BACKUPS', 'MEDIA_BUCKET', 'CI_BUCKET'],
           d1Databases: ['PLATFORM_DB', 'IDENTITY_DB', 'RESTORE_DB'],
           kvNamespaces: ['KV_CACHE'],
@@ -42,8 +53,11 @@ export default defineConfig(async () => {
         '@ebda/shared/observe': here('../../packages/shared/src/observe-kit.ts'),
         '@ebda/shared/wa-v1': here('../../packages/shared/src/foundation/contracts/wa-v1.ts'),
         '@ebda/shared/request-guard': here('../../packages/shared/src/foundation/request-guard.ts'),
+        '@ebda/shared/search-franco': here('../../packages/shared/src/search/franco-query.ts'),
         '@ebda/shared/web-search': here('../../packages/shared/src/web-search-kit.ts'),
         '@ebda/shared': here('../../packages/shared/src/index.ts'),
+        // storefront-first-party-session.test.ts runs the storefront's /api/v1 proxy route handler on workerd ('@/' = apps/web/src)
+        '@': here('../web/src'),
         // hub-fanout.test.ts imports lib/platform-hub (-> billing-d1 -> @ebda/database): from SOURCE, as wrangler.jsonc does,
         // never the CommonJS dist (whose `pg` cannot load on workerd).
         ioredis: here('./src/cf/stubs/ioredis.ts'),
@@ -55,6 +69,7 @@ export default defineConfig(async () => {
       },
     },
     test: {
+      globalSetup: ['../../tests/global-setup-assistant-assets.ts'],
       include: ['workers-do/**/*.test.ts'],
       testTimeout: 30_000,
       hookTimeout: 30_000,

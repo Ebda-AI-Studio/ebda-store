@@ -114,7 +114,12 @@ jobs:
       has_build_apps: ${{ steps.affected.outputs.has_build_apps }}
       integration: ${{ steps.affected.outputs.integration }}
       integration_paths: ${{ steps.affected.outputs.integration_paths }}
+      builder_e2e: ${{ steps.affected.outputs.builder_e2e }}
+      tap_targets: ${{ steps.affected.outputs.tap_targets }}
+      api_node_load: ${{ steps.affected.outputs.api_node_load }}
       all: ${{ steps.affected.outputs.all }}
+      unit_mode: ${{ steps.unit-select.outputs.unit_mode }}
+      unit_related: ${{ steps.unit-select.outputs.unit_related }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -138,6 +143,13 @@ jobs:
           # GitHub-controlled SHA (not user text); bound via env per workflow-injection hygiene.
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/ci-affected.mjs --base "$BASE_SHA"
+      # CI-LEAN-1: the PR unit run is RELATED tests only (changed files + the tests that import or text-reference them); the merge queue
+      # runs the whole suite on latest main. Fails closed to `full` (root/config/prisma change, unreadable diff, > 400 referencing tests).
+      - id: unit-select
+        name: Select related unit tests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/ci/pr-unit-select.mjs --base "$BASE_SHA"
 
   # Always-on, cheap repo guards. Runs on every PR (docs-only included) and on
   # every main push, so it has no `needs` and no `if`.
@@ -156,6 +168,12 @@ jobs:
     outputs:
       skip: ${{ steps.decide.outputs.skip }}
       heavy: ${{ steps.scope.outputs.heavy }}
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+      marketing: ${{ steps.scope.outputs.marketing }}
+      builder: ${{ steps.scope.outputs.builder }}
+      web: ${{ steps.scope.outputs.web }}
+      admin: ${{ steps.scope.outputs.admin }}
+      dry_run_apps: ${{ steps.scope.outputs.dry_run_apps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Private TMPDIR per runner
@@ -210,6 +228,15 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      # Foundation drift (register row "Foundation version drift"): the vendored foundation may be one release behind, never two or
+      # more for over 7 days. A GitHub read failure warns and passes (an api.github.com outage must not block every merge).
+      - name: Foundation drift (vendored tag vs latest foundation tag)
+        # The script bounds every GitHub read (10 s each, 30 s overall) and warns-and-passes on a hang; this is the backstop.
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/foundation-drift-check.mjs
+
       # Migration ordering (Ruling MIG-ORD-1): a PR may not add a migration
       # folder whose 14-digit timestamp sorts at or before main's newest, and
       # no two folders may share a timestamp. Runs before `npm ci`; fails CLOSED
@@ -250,7 +277,8 @@ jobs:
 
       # Ebda must not ship upstream-product branding; always cheap, always run.
       - name: No-inherited-branding test
-        if: github.event_name != 'push'
+        # a merge group (like a push) already runs this file in the full unit shards: only a pull request needs it here
+        if: github.event_name == 'pull_request'
         run: npx vitest run tests/unit/no-force-branding.test.ts --reporter=verbose --retry=0
 
       # Prettier on the files the PR changed (the main lane checks the whole
@@ -310,7 +338,7 @@ jobs:
   typecheck:
     name: Type Check
     needs: [changes]
-    if: needs.changes.outputs.typecheck != ''
+    if: needs.changes.outputs.typecheck != '' || needs.changes.outputs.api_node_load == 'true'
     # PR-CI-CHEAP-1: no workerd/macOS need, so the light runner (GitHub Linux), not a heavy Mac slot
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
     timeout-minutes: 20
@@ -354,6 +382,18 @@ jobs:
           done
           exit $status
 
+      # API-NODE-LOAD-1: the Node build (tsc && tsc-alias into apps/api/dist) is what the queue-only Integration job boots; #1234 value-imported
+      # '@ebda-src/repo' (a Worker-bundler alias) and was ejected from the queue with MODULE_NOT_FOUND. Build it here and require() every module
+      # the server loads (no port, no database): red names the module. Layer 1 (tests/unit/api-node-build-imports.test.ts) is the fast static twin.
+      - name: Built Node API loads (api_node_load paths only)
+        if: needs.changes.outputs.api_node_load == 'true'
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          npm run build -w packages/shared
+          npm run build -w apps/api
+          node scripts/ci/api-node-load.mjs --explain
+
   # Unit tests for the affected paths. tests/unit (the cross-app source and
   # workflow pins) runs whenever any code changed; app/package suites run when
   # their workspace (or a dependency) changed. No coverage here: the coverage
@@ -362,7 +402,7 @@ jobs:
   # <= 3 min. `vitest --shard=i/N` splits by file; fail-fast is off so every shard reports. The roll-up job
   # `Unit Tests (affected)` below keeps the check name stable.
   unit:
-    name: ${{ format('Unit shard {0}/{1} (affected)', matrix.shard, needs.changes.outputs.all == 'true' && 3 || 1) }}
+    name: ${{ format('Unit shard {0}/{1} (affected)', matrix.shard, (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && 3 || 1) }}
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     strategy:
@@ -370,7 +410,7 @@ jobs:
       matrix:
         # PR-CI-CHEAP-1: ONE job when the affected set is narrow (setup paid once, not 3x); the whole suite (root config /
         # packages/shared|database change => `all`) keeps 3 shards so wall time stays bounded.
-        shard: ${{ fromJSON(needs.changes.outputs.all == 'true' && '[1,2,3]' || '[1]') }}
+        shard: ${{ fromJSON((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '[1,2,3]' || '[1]') }}
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     # 35, not 20: on a congested Umbra runner the SETUP (npm ci, builds, chromium) took 16.5 of the 20 minutes and
     # the job was CANCELLED while its 3.7 minutes of tests were still running (#253, #256: cancelled, not failed).
@@ -410,12 +450,33 @@ jobs:
         # The unit suite measures chart layout in a real browser, including on Umbra.
         run: bash scripts/ci/install-chromium.sh
 
+      - name: Fetch the base branch (admin design ratchet compares baselines against it)
+        # actions/checkout is shallow and never fetches main, so tests/unit/admin-design-tokens.test.ts could not
+        # read the base baseline. It fails closed under CI, so the base ref must exist. No --depth on purpose: tests/unit/migration-order-gate.test.ts bans a bare
+        # shallow `git fetch` in workflows; this fetches ONE branch, which is cheap enough.
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: git fetch --no-tags origin "$BASE_REF:refs/remotes/origin/$BASE_REF"
+
       - name: Run unit tests (affected paths)
         env:
           UNIT_PATHS: ${{ needs.changes.outputs.unit }}
-          UNIT_SHARDS: ${{ needs.changes.outputs.all == 'true' && 3 || 1 }}
+          UNIT_SHARDS: ${{ (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && 3 || 1 }}
+          UNIT_MODE: ${{ needs.changes.outputs.unit_mode }}
+          UNIT_RELATED: ${{ needs.changes.outputs.unit_related }}
           NODE_OPTIONS: --max-old-space-size=4096
-        run: npx vitest run $UNIT_PATHS --shard=${{ matrix.shard }}/$UNIT_SHARDS --reporter=verbose --retry=0
+        run: |
+          if [ "$UNIT_MODE" = related ]; then
+            # CI-LEAN-1: single shard, related tests only (scripts/ci/pr-unit-select.mjs); the merge queue runs the full suite
+            # The list is NEWLINE-separated (paths may hold spaces or [brackets]): read it into an array, never word-split it. The PR config is
+            # vitest.config.ts narrowed to the roots the full unit job runs, so tests/integration can never be pulled in.
+            related=()
+            while IFS= read -r f; do [ -n "$f" ] && related+=("$f"); done <<<"$UNIT_RELATED"
+            if [ "${#related[@]}" -eq 0 ]; then echo "no related unit tests to run"; exit 0; fi
+            npx vitest related --run "${related[@]}" --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --reporter=verbose --retry=0
+          else
+            npx vitest run $UNIT_PATHS --shard=${{ matrix.shard }}/$UNIT_SHARDS --reporter=verbose --retry=0
+          fi
 
       # The editor control matrix and the classic-builder parity ratchet (plan 2026-10-22-visual-editor,
       # Task 5): the committed docs/ebda/templates/editor-matrix.* must be current and every not-wired row
@@ -462,12 +523,22 @@ jobs:
   # Arabic (RTL) and English at 390 / 820 / 1280, against the in-memory API
   # (tests/builder-e2e/mock-api.mjs) and a contract fake of the storefront
   # canvas. No database, no network beyond localhost. Main lane (nightly /
-  # dispatch, like test-e2e): PRs stay lint + typecheck + affected unit
-  # (docs/ebda/ci.md budget); run it locally before a PR with
+  # dispatch, like test-e2e) and the merge queue; on a PR only when the diff touches
+  # the editor paths (BUILDER_E2E_PATHS). Run it locally before a PR with
   # `npx playwright test -c playwright.builder.config.ts`.
   builder-e2e:
-    name: Builder E2E (ar/en x 390/820/1280)
-    needs: [build]
+    name: ${{ format('Builder E2E (ar/en x 390/820/1280) shard {0}/2', matrix.shard) }}
+    # CRITICAL-PATH-1: it does not wait for Build (the job installs and builds what it needs itself, no artifact comes from Build), so it starts with the
+    # unit shards instead of after an 11 min Build; 2 shards of the 192 tests (Playwright --shard) halve its 18.5 min. The job id stays for the
+    # `Merge queue gate`; the check names are not branch-ruleset requirements (only Repo guards, API Worker boots on workerd and the gate are).
+    # BUILDER-E2E-PR-1: also on a PULL REQUEST whose diff is on BUILDER_E2E_PATHS (scripts/ci-affected.mjs, output `builder_e2e` of the `changes` job);
+    # otherwise skipped on a PR. `always()` because `changes` only exists on a PR (skipped elsewhere); every other event keeps its old condition.
+    needs: [tested-tree, changes]
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && needs.changes.outputs.builder_e2e == 'true') || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     # 35, not 25: the green run 42827770627 took 20m03s for 192 tests on one worker (hosted 2 vCPU), 80% of the old
     # cap; a slow runner would cancel a passing suite.
@@ -501,9 +572,132 @@ jobs:
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
         run: bash scripts/ci/install-chromium.sh
       - name: Run builder E2E
-        run: npx playwright test -c playwright.builder.config.ts
+        run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/2
         env:
           CI: 'true'
+      - name: Release the heavy-job host lock
+        if: always()
+        run: bash scripts/ci/heavy-lock.sh release
+
+  # Storefront tap-target guard (docs/plans/2026-11-30-storefront-tap-targets.md): every template pack's key pages in a real Chromium at
+  # 390 / 500 px, Arabic and English, against a local Postgres seeded with the five showroom stores, the API (node) and `next dev` of
+  # apps/web; fails on any interactive element whose MEASURED hit area is under 44 px (allow-list with named reasons in the suite).
+  # TAP-TARGETS-PR-1: PULL REQUEST only, and only when the diff is on TAP_TARGETS_PATHS (scripts/ci-affected.mjs, output `tap_targets` of
+  # the `changes` job). Not in the main lane or the merge queue gate: a storefront change that regresses a tap target is caught on its PR.
+  tap-targets:
+    name: Storefront tap targets (44 px)
+    needs: [tested-tree, changes]
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true'
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 110 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
+    services:
+      postgres:
+        image: ${{ !contains(vars.EBDA_RUNS_ON, 'ebda-mac') && 'pgvector/pgvector:0.8.0-pg17' || '' }}
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: force_test
+        ports:
+          - 5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1500m
+          --health-cmd "pg_isready -U test -d force_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+          --health-start-period 30s
+      redis:
+        image: ${{ !contains(vars.EBDA_RUNS_ON, 'ebda-mac') && 'redis:7-alpine' || '' }}
+        ports:
+          - 6379
+        options: >-
+          --tmpfs /data:rw,size=256m
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Private TMPDIR per runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
+      - name: Heavy-job host lock (Mac runner only; one heavy test job at a time, Ruling CI-MAC-RUNNER-1)
+        run: bash scripts/ci/heavy-lock.sh acquire
+      - name: Test database + Redis (service containers on Linux; a per-job database on the Mac)
+        env:
+          CI_PG_PORT: ${{ job.services.postgres.ports['5432'] }}
+          CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: bash scripts/ci/ci-services.sh up
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+      - name: Generate Prisma Client
+        run: npm run db:generate
+      - name: Build database package
+        run: npm run build -w packages/database
+      - name: Build shared package
+        run: npm run build -w packages/shared
+      - name: Run database migrations
+        run: npx prisma migrate deploy --schema=packages/database/prisma/schema.prisma
+        env:
+          DATABASE_URL: ${{ env.CI_PG_URL }}
+          DIRECT_URL: ${{ env.CI_PG_URL }}
+      - name: Seed the five showroom stores (local database only)
+        run: DAHAB_ALL_SHOWROOMS=1 bash scripts/dahab-demo/seed-local-hosts.sh
+        env:
+          DATABASE_URL: ${{ env.CI_PG_URL }}
+          DIRECT_URL: ${{ env.CI_PG_URL }}
+      - name: Build the assistant assets the API imports
+        run: npm run gen:assistant-assets -w apps/api
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: bash scripts/ci/install-chromium.sh
+      - name: Start the API and the storefront (next dev)
+        env:
+          NODE_ENV: development
+          DATABASE_URL: ${{ env.CI_PG_URL }}
+          DIRECT_URL: ${{ env.CI_PG_URL }}
+          REDIS_URL: ${{ env.CI_REDIS_URL }}
+          API_PORT: '4000'
+          WEB_URL: http://localhost:3400
+          NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+        run: |
+          # throw-away per-run keys for this disposable local API (nothing real is ever signed or encrypted)
+          export JWT_SECRET="$(openssl rand -hex 32)" ENCRYPTION_KEY="$(openssl rand -hex 32)"
+          (cd apps/api && nohup npx tsx src/index.ts > "$RUNNER_TEMP/tap-api.log" 2>&1 & echo $! > "$RUNNER_TEMP/tap-api.pid")
+          (cd apps/web && nohup npx next dev -p 3400 > "$RUNNER_TEMP/tap-web.log" 2>&1 & echo $! > "$RUNNER_TEMP/tap-web.pid")
+          for i in $(seq 1 90); do curl -fsS http://localhost:4000/health >/dev/null 2>&1 && break; sleep 2; done
+          curl -fsS http://localhost:4000/health >/dev/null || { echo "::error::API did not start"; tail -40 "$RUNNER_TEMP/tap-api.log"; exit 1; }
+          for i in $(seq 1 90); do curl -fsS -o /dev/null http://storedemo.localhost:3400/ 2>/dev/null && break; sleep 2; done
+          curl -fsS -o /dev/null http://storedemo.localhost:3400/ || { echo "::error::storefront did not start"; tail -40 "$RUNNER_TEMP/tap-web.log"; exit 1; }
+      - name: Run the tap-target guard
+        run: npx playwright test -c playwright.taptargets.config.ts
+        env:
+          CI: 'true'
+      - name: Upload the guard logs and failure traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tap-targets-logs
+          path: |
+            ${{ runner.temp }}/tap-api.log
+            ${{ runner.temp }}/tap-web.log
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop the API and the storefront (by pid)
+        if: always()
+        run: |
+          for f in tap-api tap-web; do
+            [ -f "$RUNNER_TEMP/$f.pid" ] && kill "$(cat "$RUNNER_TEMP/$f.pid")" 2>/dev/null || true
+          done
+      - name: Test database + Redis teardown
+        if: always()
+        run: bash scripts/ci/ci-services.sh down
       - name: Release the heavy-job host lock
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
@@ -521,14 +715,19 @@ jobs:
     # PR: only the Workers the PR touched. Full lane (main push, nightly, dispatch; `changes` is skipped there, hence
     # always()): marketing, so its page-weight budget is proven on main too. It broke unseen on main on 2026-11-10
     # because no main run measured it (Ruling MKT-LEGAL-HTML-BUDGET-2); the other Workers build in their deploy workflows.
-    if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.has_workers == 'true') && needs.tested-tree.outputs.skip != 'true'
+    if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.has_workers == 'true') && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.docs_only != 'true' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.dry_run_apps != '[]')
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     # Exempt from the hosted run+10 rule: cf-cache-bindings-assert guards a roomy budget (>=25) per leg (issue 2155).
     timeout-minutes: 90 # 30 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.workers || '["marketing"]') }}
+        # MQ-WEB-DRYRUN-1: a merge group runs the apps its OWN diff can move (mq-scope: marketing, web, admin), not marketing alone; the
+        # Merge queue gate needs this job, so a web / admin leg that fails (size over its absolute ceiling, startup CPU over main) ejects the group.
+        app: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.workers || (github.event_name == 'merge_group' && needs.tested-tree.outputs.dry_run_apps || '["marketing"]')) }}
+        # Push to main also dry-runs the storefront and the merchant admin: their ABSOLUTE startup-CPU ceilings (worker-startup-budget-web.json,
+        # -admin.json) were never measured on main (Ruling WORKER-CPU-GATE-1). Same job, same steps; the budget steps below run the no-baseline (absolute) arm there.
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"app":"web"},{"app":"admin"}]' || '[]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Private TMPDIR per runner
@@ -606,7 +805,10 @@ jobs:
       - name: Dry-run the ${{ matrix.app }} deploy (wrangler starts on the deploy's Node)
         if: matrix.app != 'status' && matrix.app != 'accounts'
         working-directory: apps/${{ matrix.app }}
-        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/wrangler-dry-${{ matrix.app }}"
+        run: |
+          # web + admin deploy with the UTF-8 esbuild preload (scripts/ci/esbuild-utf8.cjs); dry-run the same way.
+          if [ "${{ matrix.app }}" = web ] || [ "${{ matrix.app }}" = admin ]; then export NODE_OPTIONS="$NODE_OPTIONS --require $GITHUB_WORKSPACE/scripts/ci/esbuild-utf8.cjs"; fi
+          npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/wrangler-dry-${{ matrix.app }}"
         env:
           NEXT_PUBLIC_API_URL: http://localhost:4000
 
@@ -639,7 +841,8 @@ jobs:
         if: matrix.app == 'web'
         timeout-minutes: 20
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          # a merge group is measured against main like a pull request (the group as a whole: two PRs that each fit but together do not fail here)
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; then
             node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget-web.json"
           else
             node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --record "$RUNNER_TEMP/worker-startup-budget-web.json"
@@ -650,10 +853,12 @@ jobs:
         if: matrix.app == 'admin'
         timeout-minutes: 25
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          # a merge group is measured against main like a pull request (the group as a whole: two PRs that each fit but together do not fail here)
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; then
             node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
           else
-            node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
+            # main push / nightly (M02): the admin CPU reading is REPORT-ONLY here (one noisy runner must not turn main red); the size ceilings stay blocking
+            node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --cpu-report-only --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
           fi
       - name: Upload the admin startup measurement
         if: matrix.app == 'admin' && always()
@@ -887,6 +1092,11 @@ jobs:
         run: npm run db:generate
       - name: StoreDO / D1 / R2 integration tests
         run: npm run cf:test:do -w apps/api
+      # Decision 10 / D09-033 MUTATION PROOF: removes each layer of the store scope from the real source and requires the two-store tests
+      # (workers-do/two-store-isolation + tenant-unresolved-id) to FAIL, on workerd with real StoreDO SQLite + D1. A scope that can be deleted
+      # without a red test, or a moved anchor, fails this step. The source is restored in a `finally` (scripts/ci/tenant-scope-mutation.mjs).
+      - name: Tenant scope mutation proof (two-store tests must fail when the scope is removed)
+        run: node scripts/ci/tenant-scope-mutation.mjs
       - name: Release the heavy-job host lock
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
@@ -1003,6 +1213,14 @@ jobs:
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
         # The unit suite measures chart layout in a real browser, including on Umbra.
         run: bash scripts/ci/install-chromium.sh
+
+      - name: Fetch the base branch (admin design ratchet compares baselines against it)
+        # actions/checkout is shallow and never fetches main, so tests/unit/admin-design-tokens.test.ts could not
+        # read the base baseline. It fails closed under CI, so the base ref must exist. No --depth on purpose: tests/unit/migration-order-gate.test.ts bans a bare
+        # shallow `git fetch` in workflows; this fetches ONE branch, which is cheap enough.
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: git fetch --no-tags origin "$BASE_REF:refs/remotes/origin/$BASE_REF"
 
       - name: Run unit tests with coverage
         # Globs BEYOND tests/unit are load-bearing, not tidiness. vitest.config.ts
@@ -1138,7 +1356,8 @@ jobs:
     # test lands outside every job's glob again.
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     timeout-minutes: 15
-    needs: [build]
+    needs: [tested-tree]
+    if: github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Private TMPDIR per runner
@@ -1246,19 +1465,24 @@ jobs:
           "
 
   test-integration:
-    name: Integration Tests
+    name: ${{ format('Integration Tests (shard {0}/2)', matrix.shard) }}
     # Two lanes (2026-10-25, #227 merged four edited integration test files that never ran): the FULL/nightly lane runs
     # the whole tier after `build`; a pull request runs it ONLY when scripts/ci-affected.mjs says an integration test
     # or a service one imports changed (`changes.outputs.integration`), and then just those files.
     if: >-
       always() && !cancelled() && (
-        (github.event_name != 'pull_request' && needs.build.result == 'success') ||
+        (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false') ||
         (github.event_name == 'pull_request' && needs.changes.outputs.integration == 'true'))
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     # 40, not 25: the full suite (305 files + serial lane) reached its last lane and was cancelled at 25:01 on a
     # hosted runner (run 42046806700, PR 437); a wide PR runs every integration file.
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 100 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
-    needs: [build, changes]
+    needs: [tested-tree, changes]
+    # CRITICAL-PATH-1: 2 shards (vitest --shard on the parallel pass, the serial planner lane split by file), no wait for Build.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres:
         image: ${{ !contains(vars.EBDA_RUNS_ON, 'ebda-mac') && 'pgvector/pgvector:0.8.0-pg17' || '' }}
@@ -1449,16 +1673,20 @@ jobs:
           # --passWithNoTests: a narrowed PR run can select ONLY planner-lane files (payment-outage-isolation), which
           # PLANNER_EXCLUDES removes from this parallel pass; they run in the serial pass below, so an empty parallel
           # pass is correct, not a failure (it died with "No test files found" on #565).
-          npx vitest run $targets $PLANNER_EXCLUDES --passWithNoTests --reporter=verbose --retry=1
+          npx vitest run $targets $PLANNER_EXCLUDES --passWithNoTests --reporter=verbose --retry=1 --shard="$SHARD/$SHARDS"
           # serial planner pass: the whole lane on a full run, only the selected planner files on a narrowed PR run
           lane="$(bash scripts/ci/planner-lane.sh list)"
           if [ "$targets" != "tests/integration apps/api/src" ]; then
             lane="$(for f in $lane; do for t in $targets; do case "$f" in "$t"*) echo "$f";; esac; done; done)"
           fi
+          # the serial lane is split by file across the shards (scripts/ci/shard-lines.sh: line N goes to shard ((N-1) mod SHARDS) + 1)
+          lane="$(printf '%s\n' "$lane" | bash scripts/ci/shard-lines.sh "$SHARD" "$SHARDS")"
           if [ -n "$lane" ]; then npx vitest run $lane --no-file-parallelism --reporter=verbose --retry=1; fi
         env:
           EVENT_NAME: ${{ github.event_name }}
           INTEGRATION_PATHS: ${{ needs.changes.outputs.integration_paths }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: '2'
           # Integration tests run against the ephemeral postgres SERVICE CONTAINER
           # (localhost below), never a Neon branch. The old TEST_DATABASE_URL path
           # (pointed at the ep-spring-dew preview branch) is retired with staging —
@@ -1496,7 +1724,8 @@ jobs:
     name: E2E Tests
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 35 || 85 }} # 25 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
-    needs: [build]
+    needs: [tested-tree]
+    if: github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
     services:
       postgres:
         image: ${{ !contains(vars.EBDA_RUNS_ON, 'ebda-mac') && 'pgvector/pgvector:0.8.0-pg17' || '' }}
@@ -1651,7 +1880,7 @@ jobs:
       - name: Check for secrets
         # The action runs trufflehog in a docker container; the Mac runner has no docker, so it runs on Linux only.
         if: runner.os == 'Linux'
-        uses: trufflesecurity/trufflehog@ea68ca03c865c5f324e86e849ced20ed3cf9dbbb # v3.99.8
+        uses: trufflesecurity/trufflehog@d232362a64a09a9e7d58267b8f5acef00ae90e23 # v3.100.0
         with:
           path: ./
           extra_args: --only-verified
@@ -1785,23 +2014,25 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
       - name: Private TMPDIR per runner
         # same rule as every Node job here (tests/unit/ci-private-tmpdir.test.ts): two runners on one VM share /tmp
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
       - name: Verdict
         env:
           EVENT: ${{ github.event_name }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          if [ "$EVENT" = pull_request ]; then echo "merge-queue-gate: pull request: the full lane runs on the merge group"; exit 0; fi
+          # BUILDER-E2E-PR-1: a pull request is a plain success unless its Builder E2E failed (the verdict script knows); the Node steps above
+          # only run for it when builder-e2e failed or was cancelled, so an ordinary PR keeps the instant success.
+          if [ "$EVENT" = pull_request ] && [ "${{ needs.builder-e2e.result }}" != failure ] && [ "${{ needs.builder-e2e.result }}" != cancelled ]; then echo "merge-queue-gate: pull request: the full lane runs on the merge group"; exit 0; fi
           node scripts/ci/merge-queue-gate.mjs
 
   notify-failure:

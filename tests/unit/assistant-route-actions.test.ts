@@ -56,6 +56,7 @@ vi.mock('@api/middleware/auth', () => ({
 // Membership exactly as the real guard decides it for these roles: a store_admin or staff belongs to ONE store (their token's); super_admin to all.
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: unknown, _r: unknown, n: () => void) => n(),
+  requireRecentLogin: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (
@@ -70,6 +71,7 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/security', () => ({
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  assistantActionLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/lib/repo-factory', async () => {
   const { AppError } = await import('@api/middleware/error-handler');
@@ -245,6 +247,22 @@ describe('assistant route: apply and undo (B7)', () => {
       action: 'store.announcement_updated',
     });
     expect((h.audit[0]!.details as Record<string, unknown>).actor).toBe('assistant');
+  });
+
+  it('a change recorded without an inverse offers no undo window (undoUntil 0)', async () => {
+    configureAssistant({
+      ai: scripted('new'),
+      controls: controls(),
+      changeTools: [makeAnnounce({ inverse: () => null })],
+    } as never);
+    const turn = await request(app)
+      .post(`/stores/${A}/assistant/turn`)
+      .send({ conversationId: CONV, text: 'set announcement bar text', locale: 'ar' });
+    const res = await apply(turn.body.data.previews[0].previewId);
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe('applied');
+    expect(res.body.data.undoUntil).toBe(0);
+    expect(h.store.text).toBe('new');
   });
 
   it('with the assistant switched off, apply and undo are refused (403 ASSISTANT_OFF) and read nothing', async () => {

@@ -6,6 +6,7 @@ import {
   type SnapshotRung,
   type TierLadderSnapshot,
 } from './return-adjustment';
+import { settleFiscalOnReversal } from './fiscal';
 import { applyWalletEntry, refundOrder, reverseOrderEffects } from './refund';
 import {
   assertRefundable,
@@ -21,7 +22,19 @@ import {
   REFUND_RECONCILED_EVENT,
   REFUND_RELEASED_EVENT,
 } from './payments';
-import { PROVIDER_TO_CASH_CODE, postEntry, systemAccountId, type JournalLine } from './ledger';
+import {
+  PROVIDER_TO_CASH_CODE,
+  clampLinesToRoom,
+  everyUnitReturned,
+  healableAccountId,
+  postEntry,
+  postRefundJournal,
+  refundJournalHeadroom,
+  saleCashAccount,
+  systemAccountId,
+  type JournalLine,
+} from './ledger';
+import { recordClampedRefundJournal } from './refundable';
 
 /**
  * The Return row lifecycle and the partial-return journal on the StoreDO (INFRA-CF-1 last-mile R1, Ruling CF-RETURNS-1).
@@ -462,8 +475,14 @@ function computeLineAdjustments(
 export interface ReturnCreateArgs {
   storeId: string;
   orderId: string;
-  /** the shopper (required unless `byMerchant`, which uses the order's own customer) */
+  /** the shopper's account id (required unless `byMerchant` or `guest`). Never null: a guest return says `guest: true`. */
   customerId?: string;
+  /**
+   * Ruling GUEST-RET-1 / GUEST-RETURN-MARKER-1: a SHOPPER-opened return on a GUEST order (no account). The order is matched by
+   * `customer_id IS NULL` (the route authenticated the shopper by order number + the order's phone/email) and the row stores the
+   * `guest:<orderId>` marker. Account shoppers keep `customer_id = ?3`.
+   */
+  guest?: boolean;
   type: string;
   reason: string;
   reasonDetail?: string;
@@ -539,19 +558,24 @@ export function createReturn(db: SyncSql, a: ReturnCreateArgs): { returnId: stri
       a.byMerchant
         ? `SELECT id, order_number, updated_at, delivered_at, customer_id FROM orders
             WHERE id = ?1 AND store_id = ?2 AND status = 'delivered' AND deleted_at IS NULL`
-        : `SELECT id, order_number, updated_at, delivered_at, customer_id FROM orders
+        : a.guest
+          ? `SELECT id, order_number, updated_at, delivered_at, customer_id FROM orders
+            WHERE id = ?1 AND store_id = ?2 AND customer_id IS NULL AND status = 'delivered' AND deleted_at IS NULL`
+          : `SELECT id, order_number, updated_at, delivered_at, customer_id FROM orders
             WHERE id = ?1 AND store_id = ?2 AND customer_id = ?3 AND status = 'delivered' AND deleted_at IS NULL`,
-      a.byMerchant
+      a.byMerchant || a.guest
         ? [sid(a.orderId, 'orderId'), storeId]
         : [sid(a.orderId, 'orderId'), storeId, sid(a.customerId, 'customerId')]
     )[0];
     if (!o)
       throw new MoneyError('INVALID_ORDER', 'Order not found or not eligible for return', 400);
-    const returnCustomerId = a.byMerchant
-      ? typeof o.customer_id === 'string'
-        ? o.customer_id
-        : guestReturnCustomerId(o.id as string)
-      : (a.customerId as string);
+    // a shopper-opened return: an account shopper matched `customer_id = ?3`; a guest (`guest: true`) matched a NULL-customer order
+    const returnCustomerId =
+      a.byMerchant || a.guest
+        ? typeof o.customer_id === 'string'
+          ? o.customer_id
+          : guestReturnCustomerId(o.id as string)
+        : (a.customerId as string);
     const lines = orderLines(db, o.id as string);
 
     // the merchant's published return window binds the seller (evaluateReturnWindow)
@@ -838,6 +862,22 @@ function outstandingClaims(
   }
   return [...claimed].filter(id => !released.has(id));
 }
+/** What the provider was sent for this return: the sum of its unreleased claims; null when there is none. */
+function sentToGateway(
+  db: SyncSql,
+  storeId: string,
+  orderId: string | null,
+  returnId: string
+): number | null {
+  if (!orderId) return null;
+  const key = `return:${returnId}`;
+  const open = new Set(outstandingClaims(db, storeId, orderId, key));
+  const sent = refundEvents(db, storeId, orderId, key, [REFUND_CLAIM_EVENT]).reduce(
+    (s, e) => s + (open.has(String(e.d.claimId)) ? num(e.d.amount) : 0),
+    0
+  );
+  return sent > 0 ? sent : null;
+}
 /** reconcileOutstandingRefundClaims: a non-gateway completion is the merchant settling an indeterminate gateway refund. */
 function reconcileClaims(
   db: SyncSql,
@@ -1101,6 +1141,19 @@ function planReturn(
         400
       );
   }
+  // Store credit the merchant keeps outside the wallet, for every line: the recorded estimate is the gross line value, so a
+  // discounted order would record more credit than the goods cost. Never more than the goods' share of what was paid.
+  const offWalletCredit =
+    refundMethod === 'store_credit' &&
+    isInventoryRestoring &&
+    orderId &&
+    isFullReturn &&
+    !walletFeature
+      ? Math.min(
+          num(ret.refund_amount),
+          allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit
+        )
+      : null;
   return {
     returnId,
     orderId,
@@ -1112,7 +1165,7 @@ function planReturn(
     partial,
     tierLines: tier.lines,
     tierTotal: tier.total,
-    allocatedAmount: partial ? partial.cashCredit : null,
+    allocatedAmount: partial ? partial.cashCredit : offWalletCredit,
     walletCreditAmount,
     walletShare,
     skipProvider,
@@ -1200,7 +1253,10 @@ function assertOrderNotRefunded(db: SyncSql, storeId: string, orderId: string): 
 /** The money a return completion pays out through the DO itself (store credit, a cash/bank/manual payout, a wallet share). */
 function nonProviderPayout(plan: ReturnPlan, method: string, ret: Row): number {
   if (plan.isGatewayRefund) return plan.walletShare;
-  if (method === 'store_credit') return plan.walletCreditAmount ?? 0;
+  if (method === 'store_credit')
+    return plan.isInventoryRestoring
+      ? (plan.walletCreditAmount ?? plan.allocatedAmount ?? num(ret.refund_amount))
+      : 0;
   if ((MANUAL_RETURN_METHODS as readonly string[]).includes(method))
     return plan.allocatedAmount ?? num(ret.refund_amount);
   return 0;
@@ -1265,8 +1321,12 @@ export function finishReturn(
     );
     const before = plan.orderId ? refundableBalance(db, a.storeId, plan.orderId) : null;
     // what the customer is owed: the partial allocation, else (full gateway) what the gateway was sent, else the estimate stays
+    // (an implicit "whole payment" refund is capped by the order's balance, so what was sent is read from its claim)
     const refundAmount =
-      plan.allocatedAmount ?? (plan.isGatewayRefund ? (a.gatewayAmount ?? null) : null);
+      plan.allocatedAmount ??
+      (plan.isGatewayRefund
+        ? (a.gatewayAmount ?? sentToGateway(db, a.storeId, plan.orderId, a.returnId))
+        : null);
     const finalAmount = plan.walletCreditAmount ?? refundAmount ?? num(ret.refund_amount);
     db.run(
       `UPDATE returns SET status = 'completed', refund_method = ?1, refunded_at = ?2, refund_amount = ?3, updated_at = ?2
@@ -1367,6 +1427,10 @@ export function finishReturn(
     // #624: a store-credit / cash / manual completion must leave refunds <= paid, or the whole section rolls back
     if (!plan.isGatewayRefund && plan.orderId && before)
       assertWithinPaid(db, a.storeId, plan.orderId, before);
+    // the refund document of a full return commits with the refund: after the money legs (it states them), never only in the
+    // queued `order/refunded` job, whose enqueue can fail for good
+    if (plan.isInventoryRestoring && plan.orderId && plan.isFullReturn && !a.gatewayRanFullEffects)
+      settleFiscalOnReversal(db, { storeId: a.storeId, orderId: plan.orderId, now });
     return {
       returnId: a.returnId,
       replayed: false,
@@ -1525,13 +1589,9 @@ export function postPartialReturnJournal(
 
     let posted = 0;
     if (cashCredit > 0) {
-      // mirror the ORIGINAL sale entry's own cash account (first debit line)
-      const originalCashLine = db.all(
-        `SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid LIMIT 1`,
-        [cashOriginal.id]
-      )[0];
+      // mirror the ORIGINAL sale entry's own cash account (never its wallet line: 2150 is credited by the wallet leg only)
       const cashAccountId =
-        (originalCashLine?.account_id as string | undefined) ??
+        saleCashAccount(db, storeId, cashOriginal.id as string) ??
         systemAccountId(db, storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
       const revenueAccountId = systemAccountId(db, storeId, '4000');
       const legs = isBackorderCancel
@@ -1555,13 +1615,13 @@ export function postPartialReturnJournal(
         legLine(cashAccountId, legs.gateway, `Order ${order.orderNumber} partial refund`);
         if (legs.wallet > 0)
           legLine(
-            systemAccountId(db, storeId, '2150'),
+            healableAccountId(db, storeId, '2150', a.now ?? Date.now()),
             legs.wallet,
             `Order ${order.orderNumber} partial refund to customer wallet`
           );
         if (legs.storeCredit > 0)
           legLine(
-            systemAccountId(db, storeId, '2160'),
+            healableAccountId(db, storeId, '2160', a.now ?? Date.now()),
             legs.storeCredit,
             `Order ${order.orderNumber} partial refund as store credit`
           );
@@ -1595,7 +1655,23 @@ export function postPartialReturnJournal(
           refId: order.id,
         });
       entryLines.push(...creditLines);
-      if (creditTotal > 0) {
+      // the refund-reversal invariant (ledger.ts refundJournalHeadroom): this return can never reverse more than the sale
+      // still has booked, whichever order the refund events ran in. Clamp, record, alert; never abort.
+      const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
+      const wantedDebit = entryLines.reduce((s, l) => s + l.debit, 0);
+      let postLines = entryLines;
+      if (wantedDebit > room) {
+        recordClampedRefundJournal(db, {
+          storeId,
+          orderId,
+          wanted: wantedDebit,
+          posted: room,
+          source: `partial_return:${refundKey}`,
+          now: a.now ?? Date.now(),
+        });
+        postLines = clampLinesToRoom(entryLines, room);
+      }
+      if (creditTotal > 0 && postLines.length > 0) {
         postEntry(db, {
           storeId,
           source: 'order',
@@ -1604,7 +1680,7 @@ export function postPartialReturnJournal(
           memoAr: isBackorderCancel
             ? `إلغاء بند طلب مسبق — طلب ${order.orderNumber}`
             : `مرتجع جزئي — طلب ${order.orderNumber}`,
-          lines: entryLines,
+          lines: postLines,
           now: a.now,
         });
         posted += 1;
@@ -1696,16 +1772,33 @@ export function postAmountOnlyRefundJournal(
     )[0];
     if (!sale) return { posted: 0, skipped: 'no-original-entry' };
     if (sale.status === 'reversed') return { posted: 0, skipped: 'original-reversed' };
-    const cashAccountId = db.all(
-      `SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid LIMIT 1`,
-      [sale.id]
-    )[0]?.account_id as string | undefined;
+    const cashAccountId =
+      saleCashAccount(db, storeId, sale.id as string) ??
+      (db.all(
+        `SELECT account_id FROM journal_lines WHERE entry_id = ?1 AND debit > 0 ORDER BY rowid LIMIT 1`,
+        [sale.id]
+      )[0]?.account_id as string | undefined);
     if (!cashAccountId)
       throw new MoneyError(
         'SALE_ENTRY_WITHOUT_DEBIT',
         `postAmountOnlyRefundJournal: sale entry for ${orderId} has no debit line`,
         409
       );
+    // the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
+    // clamp, record and alert, never abort the refund
+    const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
+    if (room < amount) {
+      recordClampedRefundJournal(db, {
+        storeId,
+        orderId,
+        wanted: amount,
+        posted: room,
+        source: `amount_only:${refundKey}`,
+        now: a.now ?? Date.now(),
+      });
+      if (room <= 0) return { posted: 0, skipped: 'clamped' };
+    }
+    const bookAmount = Math.min(amount, room);
     postEntry(db, {
       storeId,
       source: 'order',
@@ -1715,7 +1808,7 @@ export function postAmountOnlyRefundJournal(
       lines: [
         {
           accountId: systemAccountId(db, storeId, '4090'),
-          debit: amount,
+          debit: bookAmount,
           credit: 0,
           lineMemo: 'Revenue refunded (no goods returned)',
           refTable: 'orders',
@@ -1724,7 +1817,7 @@ export function postAmountOnlyRefundJournal(
         {
           accountId: cashAccountId,
           debit: 0,
-          credit: amount,
+          credit: bookAmount,
           lineMemo: `Order ${order.orderNumber} refund ${refundKey.slice('refund:'.length)}`,
           refTable: 'orders',
           refId: order.id,
@@ -1734,6 +1827,88 @@ export function postAmountOnlyRefundJournal(
     });
     return { posted: 1 };
   });
+}
+
+/**
+ * An amount only the provider reported (a refund made in its dashboard), not one sent from here or recorded by the merchant.
+ * It has no books event of its own: the merchant records it as a return ("record only"), and that return is what is booked.
+ */
+function onlyReportedByProvider(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  m: { refundKey?: unknown; external?: unknown }
+): boolean {
+  const key = String(m.refundKey);
+  if (m.external !== true || key.startsWith('instapay:')) return false;
+  return !db.all(
+    `SELECT 1 AS x FROM payment_events WHERE store_id = ?1 AND order_id = ?2 AND event_type = ?3
+        AND json_extract(details, '$.refundId') = ?4 LIMIT 1`,
+    [storeId, orderId, REFUND_EXECUTED_EVENT, key]
+  )[0];
+}
+
+/**
+ * Book every refund of an order whose sale entry was only just posted: a refund journal asked for before the sale existed was
+ * skipped (`no-original-entry`) and nothing retries it. Read from the records themselves (completed returns, cancelled
+ * backorder lines, amounts refunded outside a return) and posted under the keys the live refund job uses, so a job that is
+ * still queued finds them booked. A refund made in the provider's dashboard is not booked here (`onlyReportedByProvider`).
+ */
+export function replayRefundJournals(
+  db: SyncSql,
+  a: { storeId: string; orderId: string; now?: number }
+): void {
+  const { storeId, orderId, now } = a;
+  for (const e of db.all(
+    `SELECT to_status, metadata FROM order_events
+      WHERE store_id = ?1 AND order_id = ?2 AND to_status IN (?3, 'partial_refund_recorded') ORDER BY created_at, id`,
+    [storeId, orderId, BACKORDER_CANCEL_MARKER]
+  )) {
+    const m = JSON.parse(String(e.metadata ?? '{}')) as {
+      refundKey?: unknown;
+      amount?: unknown;
+      external?: unknown;
+      items?: Array<{ orderItemId: string; quantity: number }>;
+    } | null;
+    if (typeof m?.refundKey !== 'string') continue;
+    if (e.to_status === BACKORDER_CANCEL_MARKER) {
+      if (Array.isArray(m.items) && m.items.length > 0)
+        postPartialReturnJournal(db, {
+          storeId,
+          orderId,
+          refundKey: m.refundKey,
+          items: m.items,
+          now,
+        });
+    } else if (num(m.amount) > 0 && !onlyReportedByProvider(db, storeId, orderId, m))
+      // the event holds the provider's refund id; the live job books it as `refund:<id>`
+      postAmountOnlyRefundJournal(db, {
+        storeId,
+        orderId,
+        refundKey: m.refundKey.startsWith('refund:') ? m.refundKey : `refund:${m.refundKey}`,
+        amount: num(m.amount),
+        now,
+      });
+  }
+  if (everyUnitReturned(db, storeId, orderId)) {
+    postRefundJournal(db, { storeId, orderId, now });
+    return;
+  }
+  for (const r of db.all(
+    `SELECT id FROM returns WHERE store_id = ?1 AND order_id = ?2 AND status = 'completed' AND type IN ('return', 'refund')
+      ORDER BY refunded_at, id`,
+    [storeId, orderId]
+  ))
+    postPartialReturnJournal(db, {
+      storeId,
+      orderId,
+      refundKey: r.id as string,
+      items: returnItems(db, r.id as string).map(i => ({
+        orderItemId: i.order_item_id as string,
+        quantity: num(i.quantity),
+      })),
+      now,
+    });
 }
 
 // ---------------------------------------------------------------- admin refund quote (STORE-QA-76)

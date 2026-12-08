@@ -1,5 +1,6 @@
 'use client';
 
+import { codeKey } from '../../shopify-import/_lib/codes';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -117,7 +118,7 @@ export default function CatalogImportReviewPage() {
       }
     >
       {job && running && (
-        <div className="mb-4 rounded-xl border bg-card p-4" role="status">
+        <div className="mb-4 rounded-md border bg-card p-4" role="status">
           <p className="text-sm text-foreground">
             {job.status === 'creating' ? t('review.creating') : t('review.processing')}
           </p>
@@ -149,7 +150,7 @@ export default function CatalogImportReviewPage() {
       )}
 
       {job?.status === 'failed' && (
-        <p role="alert" className="mb-4 rounded-xl border bg-card p-4 text-sm text-destructive-ink">
+        <p role="alert" className="mb-4 rounded-md border bg-card p-4 text-sm text-destructive-ink">
           {job.errorCode && t.has(`errors.${job.errorCode}`)
             ? t(`errors.${job.errorCode}`)
             : t('errors.GENERIC')}
@@ -157,7 +158,7 @@ export default function CatalogImportReviewPage() {
       )}
 
       {failedFiles.length > 0 && (
-        <ul className="mb-4 divide-y rounded-xl border bg-card text-sm">
+        <ul className="mb-4 divide-y rounded-md border bg-card text-sm">
           {failedFiles.map(f => (
             <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
               <span className="min-w-0">
@@ -204,7 +205,7 @@ export default function CatalogImportReviewPage() {
       )}
 
       {items.length === 0 ? (
-        <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">
+        <p className="rounded-md border bg-card p-6 text-sm text-muted-foreground">
           {running ? t('review.waiting') : t('review.empty')}
         </p>
       ) : (
@@ -215,7 +216,7 @@ export default function CatalogImportReviewPage() {
                 <input
                   type="checkbox"
                   aria-label={t('review.selectDraft')}
-                  className="mt-5 h-4 w-4"
+                  className="mt-5 h-5 w-5"
                   checked={selected.has(item.id)}
                   onChange={e => {
                     const next = new Set(selected);
@@ -274,11 +275,17 @@ export default function CatalogImportReviewPage() {
                 void run(async () => {
                   const r = await publish(storeId, jobId, [...selected]);
                   if (r.data) {
+                    const reasons = [...new Set(r.data.refused.map(x => x.code))].map(c =>
+                      t(codeKey(t, 'review.refusedReasons', c))
+                    );
                     setNotice(
-                      t('review.published', {
-                        published: r.data.published,
-                        refused: r.data.refused.length,
-                      })
+                      [
+                        t('review.published', {
+                          published: r.data.published,
+                          refused: r.data.refused.length,
+                        }),
+                        ...reasons,
+                      ].join(' ')
                     );
                     setSelected(new Set());
                   } else setNotice(t('errors.GENERIC'));

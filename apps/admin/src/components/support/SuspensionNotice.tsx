@@ -2,20 +2,13 @@
 
 /**
  * Shown on every store page while the store is suspended (SELF-SERVICE A13): the reason staff recorded, and one
- * appeal form. Renders nothing for a store that is not suspended (the API answers 404). Staff decide the appeal.
+ * appeal form. Renders nothing for a store that is not suspended (the API answers 200 `{ suspended: false }`). Staff decide the appeal.
  */
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
-import { apiGetQuiet } from '@/lib/api';
+import { invalidateSuspension, readSuspension, type Suspension } from '@/lib/suspension-read';
 import { RequestForm } from './RequestForm';
-
-interface Suspension {
-  kind: 'policy' | 'billing';
-  reason: string | null;
-  suspendedAt: string | null;
-  appeal: { status: string; createdAt: string } | null;
-}
 
 export function SuspensionNotice({ storeId }: { storeId: string }) {
   const t = useT('components.support');
@@ -25,8 +18,8 @@ export function SuspensionNotice({ storeId }: { storeId: string }) {
   useEffect(() => {
     if (!storeId) return;
     let live = true;
-    void apiGetQuiet<Suspension>(`/api/v1/stores/${storeId}/suspension`).then(r => {
-      if (live) setS(r.data ?? null);
+    void readSuspension(storeId).then(r => {
+      if (live) setS(r);
     });
     return () => {
       live = false;
@@ -36,6 +29,7 @@ export function SuspensionNotice({ storeId }: { storeId: string }) {
   if (!s) return null;
   return (
     <section
+      id="suspension-notice"
       role="alert"
       className="border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-sm lg:px-6"
     >
@@ -52,9 +46,10 @@ export function SuspensionNotice({ storeId }: { storeId: string }) {
           <RequestForm
             mode="appeal"
             storeId={storeId}
-            onDone={() =>
-              setS({ ...s, appeal: { status: 'open', createdAt: new Date().toISOString() } })
-            }
+            onDone={() => {
+              invalidateSuspension(storeId);
+              setS({ ...s, appeal: { status: 'open', createdAt: new Date().toISOString() } });
+            }}
             onCancel={() => setForm(false)}
           />
         </div>

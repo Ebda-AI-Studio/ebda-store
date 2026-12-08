@@ -213,6 +213,29 @@ describe('parseSettlementCsv', () => {
     expect(rejected.find(r => r.line === 5)?.reason).toMatch(/net is not collected minus fee/);
   });
 
+  it('a refused / returned parcel (nothing collected, a fee charged) is accepted with a negative net, never any other negative', () => {
+    const { rows, rejected } = parseSettlementCsv(
+      [
+        'tracking,collected,fee,net',
+        'R1,0,25.00,-25.00', // RTO: gross 0, fee 25, net -25
+        'R2,,25.00,-25.00', // gross derived (0)
+        'R3,100.00,1.00,-99.00', // cash collected: a negative net is a bad row
+        'R4,0,-5.00,5.00', // a negative fee stays refused
+      ].join('\n'),
+      'bosta'
+    );
+    expect(rows.map(r => [r.trackingNumber, r.grossAmount, r.feeAmount, r.netAmount])).toEqual([
+      ['R1', 0, 2_500, -2_500],
+      ['R2', 0, 2_500, -2_500],
+    ]);
+    expect(rejected.map(r => r.line)).toEqual([4, 5]);
+    const p = parseSettlementCsv(
+      'tracking,collected_piastres,fee_piastres,net_piastres\nR1,0,2500,-2500',
+      'bosta'
+    );
+    expect(p.rows[0]).toMatchObject({ grossAmount: 0, feeAmount: 2_500, netAmount: -2_500 });
+  });
+
   it('refuses a statement with no usable header', () => {
     const { rows, rejected } = parseSettlementCsv('foo,bar\n1,2', 'bosta');
     expect(rows).toEqual([]);
