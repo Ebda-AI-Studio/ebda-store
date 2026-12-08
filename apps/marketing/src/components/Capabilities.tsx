@@ -5,9 +5,9 @@ import { pagePath, type Locale } from '../lib/site';
 
 /** Renders the free-address example in a left-to-right isolate so it never reverses inside Arabic text. */
 export function withHost(text: string) {
-  const parts = text.split(/(yourname\.ebda\.app)/);
+  const parts = text.split(/(yourname\.myebda\.com)/);
   return parts.map((t, i) =>
-    t === 'yourname.ebda.app' ? (
+    t === 'yourname.myebda.com' ? (
       <bdi key={i} dir="ltr">
         {t}
       </bdi>

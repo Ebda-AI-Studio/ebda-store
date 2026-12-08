@@ -7,8 +7,8 @@ import type { Locale } from './site';
  * scripts/dahab-demo/catalogue.mjs. The photos are the catalogue's own AI-generated samples. Type is IBM Plex (the live look sets its headings in Reem Kufi).
  */
 export const DEMO_STORE_URL = {
-  ar: 'https://storedemo-dahab.ebda.app/ar',
-  en: 'https://storedemo-dahab.ebda.app/en',
+  ar: 'https://storedemo-dahab.myebda.com/ar',
+  en: 'https://storedemo-dahab.myebda.com/en',
 };
 
 export const PIECES = [

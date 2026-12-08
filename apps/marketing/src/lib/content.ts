@@ -563,7 +563,7 @@ export const COPY: Record<Locale, Copy> = {
       },
       items: [
         { t: 'الضريبة محسوبة', d: 'لو مسجّل ضريبيًا، القيمة المضافة بتتحسب لوحدها.' },
-        { t: 'دومين باسمك', d: 'اربط دومينك، أو خليك على <اسمك>.ebda.app.' },
+        { t: 'دومين باسمك', d: 'اربط دومينك، أو خليك على <اسمك>.myebda.com.' },
         { t: 'عربي وإنجليزي', d: 'متجرك ولوحة التحكم بالعربي من الأساس، ومعاهم إنجليزي.' },
       ],
     },
@@ -977,7 +977,7 @@ export const COPY: Record<Locale, Copy> = {
       },
       items: [
         { t: 'VAT, handled', d: 'Registered for VAT? It’s calculated for you.' },
-        { t: 'Your own domain', d: 'Connect your domain, or stay on <you>.ebda.app.' },
+        { t: 'Your own domain', d: 'Connect your domain, or stay on <you>.myebda.com.' },
         {
           t: 'Arabic and English',
           d: 'Your store and dashboard are Arabic first, with English too.',

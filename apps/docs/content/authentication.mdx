@@ -29,7 +29,7 @@ Multi-factor authentication (TOTP) is optional for merchants and enforced for pl
 
 Storefront requests carry no user. They name the store with one of:
 
-- `x-store-domain`: the storefront host, for example `amelia.ebda.app` or a verified custom domain. `<slug>.ebda.app` resolves by slug; any other host resolves by custom domain. Reserved and malformed hosts resolve to nothing, never to a default store.
+- `x-store-domain`: the storefront host, for example `storedemo.myebda.com` or a verified custom domain. `<slug>.myebda.com` resolves by slug; any other host resolves by custom domain. Reserved and malformed hosts resolve to nothing, never to a default store.
 - `x-store-id`: the store's UUID.
 
 If neither resolves to an active store the API answers `400 STORE_NOT_RESOLVED`.
