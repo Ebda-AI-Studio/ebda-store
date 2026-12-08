@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
-import { ADMIN, ar, mailTo, person } from './helpers';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { ADMIN, ar, mailTo, person, sql } from './helpers';
+import { redUntilFixed } from './known-red';
 
 /** One new shop, walked in order by one merchant and one shopper. A step needs the one before it, so the file is serial. */
 test.describe.configure({ mode: 'serial' });
@@ -11,17 +12,63 @@ const owner = {
   phone: '01012345678',
   password: 'Str0ng!Passw0rd-first-shop',
 };
+const shop = {
+  name: 'Dokkan Mariam',
+  slug: `first-shop-${run}`,
+  origin: `https://first-shop-${run}.myebda.com`,
+  admin: '',
+};
 let merchant: Page;
+let shopper: Page;
+let usedLink = '';
 
 test.beforeAll(async ({ browser }) => {
   merchant = (await person(browser, 'merchant', { width: 1164, height: 800 })).page;
 });
 test.afterAll(async () => {
   await merchant?.context().close();
+  await shopper?.context().close();
 });
 
 const button = (page: Page, key: string) =>
   page.getByRole('button', { name: ar(key), exact: true });
+
+async function signUp(page: Page, who: typeof owner) {
+  await page.goto(`${ADMIN}/signup`);
+  await page.locator('#signup-name').fill(who.name);
+  await page.locator('#signup-email').fill(who.email);
+  await page.locator('#signup-phone').fill(who.phone);
+  await page.locator('#signup-password').fill(who.password);
+  await page.locator('#signup-legal').check();
+  // the server refuses a form sent faster than a person can fill it (3 s); the limit stays on here
+  await page.waitForTimeout(3_200);
+  await page.locator('form button[type=submit]').click();
+  await expect(page.getByRole('status').filter({ hasText: who.email })).toBeVisible();
+}
+
+async function mailedLink(address: string): Promise<string> {
+  const mail = await mailTo(address);
+  const link = /href="(https:\/\/store\.ebda\.app\/verify-email[^"]+)"/.exec(mail.html ?? '')?.[1];
+  expect(link, 'the mail carries the confirmation link').toBeTruthy();
+  return link!.replace(/&amp;/g, '&');
+}
+
+async function openLink(page: Page, link: string, password: string) {
+  await page.goto(link);
+  await page.locator('#verify-password').fill(password);
+  await button(page, 'onboarding.verify.verifyButton').click();
+}
+
+/** A person in a fresh browser opens a link that no longer works, with the RIGHT password. */
+async function deadLinkIsExplained(browser: Browser, link: string, password: string, what: string) {
+  const { page, context } = await person(browser, 'merchant', { width: 390, height: 844 });
+  await openLink(page, link, password);
+  const wrongPassword = page.getByText(ar('onboarding.verify.wrongPassword'));
+  await expect(wrongPassword.or(button(page, 'onboarding.verify.resend'))).toBeVisible();
+  const toldWrongPassword = await wrongPassword.count();
+  await context.close();
+  expect(toldWrongPassword, `${what} is not called a wrong password`).toBe(0);
+}
 
 test('the built pages answer: the sign-up page with its scripts, and an unknown shop as not found', async () => {
   const broken: string[] = [];
@@ -29,35 +76,49 @@ test('the built pages answer: the sign-up page with its scripts, and an unknown 
     if (r.status() >= 400 && new URL(r.url()).pathname.startsWith('/_next/static/'))
       broken.push(`${r.status()} ${r.url()}`);
   });
-  const unknown = await merchant.goto('https://no-such-first-shop.ebda.app/');
+  const unknown = await merchant.goto('https://no-such-first-shop.myebda.com/');
   expect(unknown!.status(), 'the production entry of the shop pages').toBe(404);
+  // the rendered page for an unknown shop, not the bare text for a host that is no shop address at all
+  expect(unknown!.headers()['content-type']).toContain('text/html');
   const signup = await merchant.goto(`${ADMIN}/signup`, { waitUntil: 'load' });
   expect(signup!.status()).toBe(200);
   expect(broken, 'static files of the pages').toEqual([]);
 });
 
 test('a new person signs up and is told to look in the mailbox', async () => {
-  await merchant.goto(`${ADMIN}/signup`);
-  await merchant.locator('#signup-name').fill(owner.name);
-  await merchant.locator('#signup-email').fill(owner.email);
-  await merchant.locator('#signup-phone').fill(owner.phone);
-  await merchant.locator('#signup-password').fill(owner.password);
-  await merchant.locator('#signup-legal').check();
-  // the server refuses a form sent faster than a person can fill it (3 s); the limit stays on here
-  await merchant.waitForTimeout(3_200);
-  await merchant.locator('form button[type=submit]').click();
-  await expect(merchant.getByRole('status').filter({ hasText: owner.email })).toBeVisible();
+  await signUp(merchant, owner);
 });
 
 test('the mailed link and the chosen password confirm the address', async () => {
-  const mail = await mailTo(owner.email);
-  const link = /href="(https:\/\/store\.ebda\.app\/verify-email[^"]+)"/.exec(mail.html ?? '')?.[1];
-  expect(link, 'the mail carries the confirmation link').toBeTruthy();
-  await merchant.goto(link!.replace(/&amp;/g, '&'));
-  await merchant.locator('#verify-password').fill(owner.password);
-  await button(merchant, 'onboarding.verify.verifyButton').click();
+  usedLink = await mailedLink(owner.email);
+  await openLink(merchant, usedLink, owner.password);
   await button(merchant, 'onboarding.verify.continue').click();
   await expect(merchant).toHaveURL(/\/login/);
+});
+
+test('the same link opened a second time', async ({ browser }) => {
+  await redUntilFixed('used-link', () =>
+    deadLinkIsExplained(browser, usedLink, owner.password, 'a used link')
+  );
+});
+
+test('a link opened too late, after the server’s own limit', async ({ browser }) => {
+  const late = { ...owner, email: `late-${run}@first-shop.example`, phone: '01112345678' };
+  const { page, context } = await person(browser, 'merchant', { width: 390, height: 844 });
+  await signUp(page, late);
+  const link = await mailedLink(late.email);
+  // workerd's clock cannot be moved, so the stored end of the link's life is: one second ago
+  const aged = await sql<{ id: string }>(
+    'accounts',
+    `UPDATE verification_tokens SET expires_at = ?1
+     WHERE type = 'email' AND used_at IS NULL AND user_id = (SELECT id FROM users WHERE email = ?2) RETURNING id`,
+    [new Date(Date.now() - 1_000).toISOString(), late.email]
+  );
+  expect(aged, 'exactly one live link was aged').toHaveLength(1);
+  await context.close();
+  await redUntilFixed('late-link', () =>
+    deadLinkIsExplained(browser, link, late.password, 'a late link')
+  );
 });
 
 test('the first sign-in leads to opening the shop', async () => {
@@ -67,12 +128,6 @@ test('the first sign-in leads to opening the shop', async () => {
   await expect(merchant).toHaveURL(/\/onboarding/);
   await expect(merchant.locator('#store-name')).toBeVisible();
 });
-
-const shop = {
-  name: 'Dokkan Mariam',
-  slug: `first-shop-${run}`,
-  origin: `https://first-shop-${run}.ebda.app`,
-};
 
 test('the shop gets a name, an address, a look, a first product and two ways to be paid, and opens', async () => {
   const next = button(merchant, 'onboarding.flow.next');
@@ -108,4 +163,77 @@ test('the shop gets a name, an address, a look, a first product and two ways to 
 
   await button(merchant, 'onboarding.flow.live.publish').click();
   await expect(merchant.getByText(ar('onboarding.flow.live.doneTitle'))).toBeVisible();
+  await expect(merchant.getByText(new URL(shop.origin).host)).toBeVisible();
+});
+
+test('the owner sets one delivery price for all of Egypt', async () => {
+  await merchant.getByRole('link', { name: ar('onboarding.flow.live.dashboard') }).click();
+  await expect(merchant).toHaveURL(/\/stores\/[^/]+$/);
+  shop.admin = merchant.url();
+  await merchant.goto(`${shop.admin}/shipping`);
+  await merchant.getByPlaceholder(ar('shipping.areaRates.firstRunFeePlaceholder')).fill('45');
+  await button(merchant, 'shipping.areaRates.firstRunSave').click();
+  await expect(button(merchant, 'shipping.areaRates.firstRunSave')).toBeHidden();
+  await merchant.reload(); // what the server kept, not what the page remembers
+  await expect(merchant.getByText(ar('shipping.areaRates.perGovernorateTitle'))).toBeVisible();
+});
+
+test('a shopper on a phone finds the product in the new shop', async ({ browser }) => {
+  shopper = (await person(browser, 'shopper', { width: 390, height: 844 })).page;
+  const home = await shopper.goto(shop.origin);
+  expect(home!.status()).toBe(200);
+  await expect(shopper.locator('html')).toHaveAttribute('dir', 'rtl');
+  await shopper.goto(`${shop.origin}/products`);
+  await shopper
+    .getByRole('link', { name: /شنطة قماش/ })
+    .first()
+    .click();
+  await expect(shopper.getByRole('heading', { level: 1, name: 'شنطة قماش' })).toBeVisible();
+});
+
+async function pick(page: Page, placeholder: string, query: string) {
+  const input = page.getByPlaceholder(placeholder);
+  await input.click();
+  await input.fill(query);
+  await page.getByRole('option').first().click();
+}
+
+test('the shopper orders with cash on delivery and is asked for 300 + 45', async () => {
+  await shopper.getByTestId('pdp-add').click();
+  await shopper.goto(`${shop.origin}/cart`);
+  await shopper
+    .getByRole('link', { name: /إتمام|الدفع/ })
+    .first()
+    .click();
+  await expect(shopper).toHaveURL(/\/checkout/);
+  await shopper.locator('input[autocomplete="given-name"]').fill('Salma');
+  await shopper.locator('input[autocomplete="family-name"]').fill('Test');
+  await shopper.locator('input[autocomplete="tel"]').fill('01212345678');
+  await shopper.locator('input[autocomplete="email"]').fill(`shopper-${run}@first-shop.example`);
+  await pick(shopper, 'المحافظة', 'القاهرة');
+  await pick(shopper, 'المنطقة', 'المعادي');
+  await shopper.locator('input[autocomplete="address-line1"]').fill('Test Street');
+  await shopper.getByLabel(/رقم المبنى/).fill('12');
+  await shopper.getByRole('button', { name: 'المتابعة للدفع' }).click();
+  await shopper.locator('input[name=paymentMethod][value=cod]').check();
+  await shopper.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
+  await expect(shopper).toHaveURL(/\/checkout\/success/);
+  await expect(shopper.getByTestId('success-cod-banner')).toBeVisible();
+  await expect(shopper.getByText(/(?<!\d)345(\.00)? ج\.م/).first()).toBeVisible();
+});
+
+test('the owner sees the order and takes it to delivered', async () => {
+  await merchant.goto(`${shop.admin}/orders`);
+  await merchant.getByRole('link', { name: /ORD-/ }).first().click();
+  await expect(merchant).toHaveURL(/\/orders\/[^/]+$/);
+  await expect(merchant.getByText(/(?<!\d)345(\.00)? ج\.م/).first()).toBeVisible();
+  const actions = merchant.getByRole('toolbar', { name: ar('orders.detail.actions.toolbarLabel') });
+  for (const status of ['confirmed', 'processing', 'shipped', 'delivered']) {
+    const step = actions.getByRole('button', { name: ar(`orders.status.${status}`), exact: true });
+    await step.click();
+    await expect(step, `the order is ${status}`).toBeHidden();
+  }
+  await merchant.reload();
+  await expect(merchant.getByText(ar('orders.status.delivered')).first()).toBeVisible();
+  await expect(merchant.getByText(ar('orders.status.paid')).first()).toBeVisible();
 });

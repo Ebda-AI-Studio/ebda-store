@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * The local stack of the first-shop journey: the four BUILT Workers (accounts, api, admin, web: tests/first-shop-e2e/build.sh) in ONE
+ * The local stack of the first-shop journey: the four BUILT Workers (accounts, api, admin, web: tests/first-shop-e2e/build.sh) in
  * Miniflare (workerd, D1, Durable Objects, R2, KV, Queues, Workflows), bound to each other as in production, from their own wrangler configs.
+ * web has an instance of its own: one Miniflare keeps ONE static-files folder for all its Workers, so web would be served admin's.
  *
  * Nothing here can reach the internet or production:
  *   - the browser resolves EVERY host name to the https front below (playwright.first-shop.config.ts);
@@ -36,7 +37,8 @@ const mails = [];
 const refused = [];
 const files = new Map();
 const tmp = mkdtempSync(path.join(tmpdir(), 'first-shop-'));
-let mf;
+let mf; // accounts, api, admin
+let mfWeb;
 
 const es256 = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const jwk = {
@@ -71,19 +73,28 @@ const VARS = {
     STORAGE_BUCKET: 'media',
     STORAGE_PRIVATE_BUCKET: 'private',
     STORAGE_PUBLIC_URL: 'https://media.ebda.app',
+    EBDA_STORE_ZONE_ENABLED: 'true',
     EBDA_INSTAPAY_HANDLE: 'first-shop@instapay',
     // no AI binding here, so say so: the boot check refuses semantic search without a provider
     SEARCH_SEMANTIC_ENABLED: 'false',
   },
-  admin: {},
-  web: { REVALIDATE_SECRET: revalidate },
+  admin: { EBDA_STORE_ZONE_ENABLED: 'true' },
+  // the `--var` values of cf-web-deploy.yml
+  web: {
+    REVALIDATE_SECRET: revalidate,
+    EBDA_STORE_ZONE_ENABLED: 'true',
+    LEGACY_STORE_HOST_REDIRECT: 'false',
+    STOREFRONT_LOCALE_PATHS: 'true',
+    STOREFRONT_LOCALE_PATHS_STORES: 'all',
+    STOREFRONT_HTML_EDGE_HOSTS: 'all',
+  },
 };
 
 const workerFor = host => {
   if (host === 'accounts.ebda.app') return 'ebda-accounts';
   if (host === 'api.ebda.app') return 'ebda-api';
   if (host === 'store.ebda.app') return 'ebda-admin';
-  if (/^[a-z0-9-]+\.ebda\.app$/.test(host) && host !== 'media.ebda.app') return 'ebda-web';
+  if (/^[a-z0-9-]+\.(ebda\.app|myebda\.com)$/.test(host)) return 'ebda-web';
   return null;
 };
 
@@ -108,24 +119,30 @@ async function fileStore(request, url) {
  * Hands a request to the Worker named in the header, through a service binding: `mf.getWorker(name).fetch` would go straight to the
  * Worker's script and skip Cloudflare's own asset router (static files, `_headers`), which answers first in production.
  */
-const EDGE = {
+const edgeFor = apps => ({
   name: 'edge',
   modules: true,
   compatibilityDate: '2026-08-01',
   // Miniflare itself answers 403 to a request whose Origin is not a declared route (its guard for developer machines)
-  routes: ['*.ebda.app/*'],
-  serviceBindings: Object.fromEntries(
-    ['accounts', 'api', 'admin', 'web'].map(app => [`ebda-${app}`, `ebda-${app}`])
-  ),
+  routes: ['*.ebda.app/*', '*.myebda.com/*'],
+  serviceBindings: Object.fromEntries(apps.map(app => [`ebda-${app}`, `ebda-${app}`])),
   script: `export default {
     fetch(request, env) {
       const headers = new Headers(request.headers);
       const name = headers.get('x-first-shop-worker');
       headers.delete('x-first-shop-worker');
+      headers.set('host', new URL(request.url).host); // always there in production; a Node request cannot set it
       return env[name].fetch(new Request(request, { headers, redirect: 'manual' }));
     },
   };`,
-};
+});
+
+async function toWorker(name, request) {
+  const headers = new Headers(request.headers);
+  headers.set('x-first-shop-worker', name);
+  const edge = await (name === 'ebda-web' ? mfWeb : mf).getWorker('edge');
+  return edge.fetch(new MfRequest(request, { headers, redirect: 'manual' }));
+}
 
 /** The only "internet" of this stack. */
 async function dispatch(request) {
@@ -136,10 +153,7 @@ async function dispatch(request) {
     refused.push({ method: request.method, url: url.origin + url.pathname });
     return new MfResponse('not part of the local stack', { status: 503 });
   }
-  const headers = new Headers(request.headers);
-  headers.set('x-first-shop-worker', name);
-  const edge = await mf.getWorker('edge');
-  return edge.fetch(new MfRequest(request, { headers, redirect: 'manual' }));
+  return toWorker(name, request);
 }
 
 const MODULE_TYPES = {
@@ -177,7 +191,11 @@ function worker(app) {
   o.outboundService = dispatch;
   if (o.assets) o.assets = { ...o.assets, directory: path.join(OUT, `${app}-assets`) };
   if (app === 'api')
-    o.serviceBindings = { ...o.serviceBindings, EMAIL: { name: 'mailbox', entrypoint: 'Mailbox' } };
+    o.serviceBindings = {
+      ...o.serviceBindings,
+      EMAIL: { name: 'mailbox', entrypoint: 'Mailbox' },
+      STOREFRONT: request => toWorker('ebda-web', request),
+    };
   return o;
 }
 
@@ -305,11 +323,16 @@ async function main() {
           }
           export default { fetch: () => new Response(null, { status: 404 }) };`,
       },
-      EDGE,
-      ...['accounts', 'api', 'admin', 'web'].map(worker),
+      edgeFor(['accounts', 'api', 'admin']),
+      ...['accounts', 'api', 'admin'].map(worker),
     ],
   });
-  await mf.ready;
+  mfWeb = new Miniflare({
+    host: '127.0.0.1',
+    port: 0,
+    workers: [edgeFor(['web']), worker('web')],
+  });
+  await Promise.all([mf.ready, mfWeb.ready]);
   await applyMigrations('ebda-accounts', 'DB', path.join(ROOT, 'apps/accounts/migrations'));
   await seedPlatform(
     await applyMigrations(
@@ -350,7 +373,7 @@ async function main() {
 }
 
 const stop = async () => {
-  await mf?.dispose().catch(() => {});
+  await Promise.allSettled([mf?.dispose(), mfWeb?.dispose()]);
   rmSync(tmp, { recursive: true, force: true });
   process.exit(0);
 };

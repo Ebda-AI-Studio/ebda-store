@@ -35,7 +35,9 @@ for app in "${APPS[@]}"; do
     web | admin)
       mkdir -p "$KEEP/apps/$app"
       cp "$ROOT/apps/$app/wrangler.jsonc" "$ROOT/apps/$app/open-next.config.ts" "$ROOT/apps/$app/next-env.d.ts" "$KEEP/apps/$app/"
-      OPENNEXT_CACHE=true CF_SETUP_SKIP_DEPS=1 bash "$ROOT/scripts/cf-setup-local.sh" "$app"
+      # as cf-web-deploy.yml / cf-admin-deploy.yml: the page cache only on web, shops on the store zone (myebda.com)
+      export EBDA_STORE_ZONE_ENABLED=true NEXT_PUBLIC_EBDA_STORE_ZONE_ENABLED=true
+      OPENNEXT_CACHE="$([ "$app" = web ] && echo true || echo false)" CF_SETUP_SKIP_DEPS=1 bash "$ROOT/scripts/cf-setup-local.sh" "$app"
       bash "$ROOT/scripts/cf-build.sh" "$app"
       bundle "$app"
       rm -rf "$OUT/$app-assets"
