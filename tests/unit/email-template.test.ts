@@ -79,6 +79,14 @@ describe('renderBrandedShell', () => {
     expect(html).not.toMatch(/<div class="store-name"[^>]*>Demo Shop<\/div>/);
   });
 
+  it('a relative or http logo cannot load in a mail client: the wordmark is shown instead', () => {
+    for (const logo of ['/uploads/logo.png', 'http://r2.dev/logo.png', 'uploads/logo.png']) {
+      const html = renderBrandedShell('<p>hi</p>', baseStore({ logo }));
+      expect(html).not.toContain(`src="${logo}"`);
+      expect(html).toMatch(/<div class="store-name"[^>]*>Demo Shop<\/div>/);
+    }
+  });
+
   it('uses store theme primary color when set as hex (canonical primaryColor key)', () => {
     const html = renderBrandedShell('<p>hi</p>', baseStore({ theme: { primaryColor: '#2D1418' } }));
     // Inline, solid hex: Gmail drops CSS custom properties with the <style> block.

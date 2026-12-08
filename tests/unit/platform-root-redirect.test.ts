@@ -57,9 +57,14 @@ describe('platform root redirect', () => {
   it('keeps the merchant 404 branded and free of the platform pitch', () => {
     const src = web('app/not-found.tsx');
     // Store context still gets the merchant's own not-found …
+    // (it may sit inside the wholesale buyer's product fallback, which acts only on a signed-in shopper's product URL)
     expect(src).toMatch(
-      /if \(notFoundKind\(storeDomain, store\) === 'store'\) \{\s*return <StoreNotFound store=\{store\} \/>;/
+      /if \(notFoundKind\(storeDomain, store\) === 'store'\) \{\s*(\/\/[^\n]*\n\s*)*return (\(\s*<WholesaleProductFallback>\s*)?<StoreNotFound store=\{store\} \/>/
     );
+    // the store branch never shows the platform's unknown-host page
+    const from = src.indexOf("=== 'store'");
+    const storeBranch = src.slice(from, src.indexOf('\n  }\n', from));
+    expect(storeBranch).not.toMatch(/UnknownHostNotFound|ebda\.app/);
     // … and the platform landing is gone from the 404 path entirely.
     expect(src).not.toMatch(/EditorialLanding/);
     expect(src).toMatch(/<UnknownHostNotFound /);

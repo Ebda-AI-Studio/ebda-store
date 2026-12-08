@@ -139,7 +139,10 @@ export default function SettingsClient() {
         showPhone(result.data.user);
         // The SMS-offers card shows the profile phone; re-read it.
         fetchSmsConsent();
-        setMessage({ type: 'success', text: 'Profile updated successfully!' });
+        setMessage({
+          type: 'success',
+          text: t('Profile updated successfully!', 'ملفك الشخصي اتحدّث.'),
+        });
         toastSuccess(
           t('Profile saved', 'الملف الشخصي اتحفظ'),
           t('Your profile has been updated.', 'ملفك الشخصي اتحدّث.')
@@ -219,7 +222,10 @@ export default function SettingsClient() {
       );
 
       if (result.success) {
-        setMessage({ type: 'success', text: 'Password updated successfully!' });
+        setMessage({
+          type: 'success',
+          text: t('Password updated successfully!', 'كلمة المرور اتحدّثت.'),
+        });
         setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
         toastSuccess(
           t('Password updated', 'كلمة المرور اتحدّثت'),

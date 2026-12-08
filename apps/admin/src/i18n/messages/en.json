@@ -3710,7 +3710,8 @@
       "enabled": "On",
       "disabled": "Off",
       "save": "Save the app",
-      "switchTitle": "Turn the app on for your customers"
+      "switchTitle": "Turn the app on for your customers",
+      "offWarning": "If you turn the app off, customers who allowed notifications stop receiving them. When you turn it on again, each customer has to allow notifications again."
     },
     "messages": {
       "populated": "Populated from store branding",
