@@ -255,7 +255,7 @@ export function RefundMethodModal({
               return (
                 <label
                   key={value}
-                  className={`flex items-start gap-3 rounded-lg border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5 ${
+                  className={`flex w-full items-start gap-3 rounded-lg border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5 ${
                     disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/50'
                   }`}
                 >

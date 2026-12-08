@@ -491,7 +491,7 @@ export default function UsersPage() {
                 </p>
               )}
             </div>
-            {inviteError && (
+            {inviteError && !Object.values(inviteFieldErrors).includes(inviteError) && (
               <p className="text-sm text-destructive-ink" role="alert">
                 {inviteError}
               </p>
