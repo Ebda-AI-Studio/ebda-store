@@ -589,7 +589,7 @@ export function SimpleVariantsForm({
               <div className="mt-2 sm:max-w-xs">
                 <label
                   htmlFor={`variant-barcode-${row.rowId}`}
-                  className="mb-1 block text-xs font-medium text-muted-foreground"
+                  className="mb-1 block text-sm font-medium text-muted-foreground"
                 >
                   {t('colBarcode')}
                 </label>

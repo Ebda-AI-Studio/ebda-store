@@ -51,7 +51,7 @@ export function ShapePicker({
         })}
       </BarcodeStyleGrid>
       {blocked.length > 0 && (
-        <p className="text-xs font-medium text-foreground">
+        <p className="text-sm font-medium text-foreground">
           {minAll !== null ? tl('needsHeight', { min: String(minAll), have }) : tl('needsWidth')}
         </p>
       )}

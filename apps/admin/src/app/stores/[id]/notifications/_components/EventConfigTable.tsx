@@ -147,7 +147,7 @@ export function EventConfigTable({
             {t('title')}
           </h2>
           <p className="text-sm text-muted-foreground mt-0.5">{t('subtitle')}</p>
-          <p data-testid="whatsapp-explainer" className="text-xs text-muted-foreground mt-2">
+          <p data-testid="whatsapp-explainer" className="mt-2 text-sm text-muted-foreground">
             {t('whatsapp.explainer')}
           </p>
         </div>
@@ -184,9 +184,9 @@ export function EventConfigTable({
 function WhatsAppCell({ eventKey, status }: { eventKey: string; status: WhatsAppStatus }) {
   const t = useT('notifications.events.whatsapp');
   const link =
-    'inline-flex min-h-11 items-center text-xs font-medium text-primary-ink underline underline-offset-2';
+    'inline-flex min-h-11 items-center text-sm font-medium text-primary-ink underline underline-offset-2';
   if (status.kind === 'loading') {
-    return <span className="text-xs text-muted-foreground">{t('loading')}</span>;
+    return <span className="text-sm text-muted-foreground">{t('loading')}</span>;
   }
   if (status.kind === 'error') {
     return (
