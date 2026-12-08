@@ -6,7 +6,7 @@ Secret: `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`, then `gh secret set CLA
 
 Cost if wrong: while the secret is missing, every risky PR is red by design.
 
-Fork PRs are never skipped and never reviewed with secrets: the check is red until a maintainer adds the label `ai-review-passed` (foundation AIR-5).
+Fork PRs are never skipped and never reviewed with secrets: the check is red until a maintainer stamps exactly that commit (`controller/review`) and then adds the label `ai-review-passed` (foundation AIR-5, PR-TARGET-1).
 
 ## AI-REVIEW-LABEL-1 (2026-11-15)
 

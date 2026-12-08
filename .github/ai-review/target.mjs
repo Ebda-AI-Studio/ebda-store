@@ -7,6 +7,7 @@
 // Fail closed: an API error throws (the run goes red, no success status is written).
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { decide as stampOn } from './size-stamp.mjs';
 
 export const PASS_LABEL = 'ai-review-passed';
 export const CONTEXT = 'AI review';
@@ -39,29 +40,37 @@ export function headFirstSeen(run, runs) {
   return Math.min(Date.parse(run.created_at), ...times);
 }
 
-/** A person put `ai-review-passed` on the PR after this head arrived, and it is still there. A bot's label (any workflow token) never counts. */
-export function labelledByPerson(pr, issueEvents, seenAt) {
+/**
+ * A person put `ai-review-passed` on the PR and it is still there. A bot's label (any workflow token) never counts. A label belongs to the PR, not
+ * to a commit, so it is only the request: WHICH commit was approved is said by the controller stamp on that exact sha (size-stamp.mjs).
+ */
+export function labelledByPerson(pr, issueEvents) {
   if (!pr.labels.some(l => l.name === PASS_LABEL)) return false;
   const last = issueEvents
     .filter(e => (e.event === 'labeled' || e.event === 'unlabeled') && e.label?.name === PASS_LABEL)
     .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
     .at(-1);
-  return last?.event === 'labeled' && last.actor?.type === 'User' && Date.parse(last.created_at) > seenAt;
+  return last?.event === 'labeled' && last.actor?.type === 'User';
 }
 
 /**
+ * statuses: the commit statuses of exactly run.head_sha. openPulls: open PRs into the default branch (read for a fork only).
  * earlier: verdict jobs of earlier runs of THIS workflow on this head, [{conclusion, completed_at}].
  * rerun: a person re-ran the request or the review, so an earlier verdict does not stand.
  */
-export function decide({ run, repo, pr, issueEvents, runs, earlier, rerun }) {
+export function decide({ run, repo, pr, issueEvents, statuses, openPulls = [], earlier, rerun }) {
   if (run.event !== 'pull_request') return { mode: 'none', reason: `not a pull request run (${run.event})` };
   if (!pr) return { mode: 'none', reason: 'no open pull request into the default branch has this head' };
-  if (labelledByPerson(pr, issueEvents, headFirstSeen(run, runs)))
-    return { mode: 'pass', reason: 'a maintainer reviewed this head and added ai-review-passed' };
-  if (run.head_repository?.full_name !== repo)
+  const fork = run.head_repository?.full_name !== repo;
+  // the status belongs to the commit, so a commit that is also the head of our own PR gets its verdict from that PR alone
+  const ours = openPulls.find(p => p.head.sha === run.head_sha && p.head.repo?.full_name === repo);
+  if (fork && ours) return { mode: 'none', reason: `#${ours.number} of this repository has the same head and decides` };
+  if (labelledByPerson(pr, issueEvents) && stampOn(statuses).pass)
+    return { mode: 'pass', reason: 'a maintainer approved exactly this commit (controller stamp + ai-review-passed)' };
+  if (fork)
     return {
       mode: 'fail',
-      reason: 'fork PR: a maintainer must review this head and add ai-review-passed',
+      reason: 'fork PR: a maintainer must review this commit, stamp it (controller/review), then add ai-review-passed',
       dropLabel: true,
     };
   if (pr.draft) return { mode: 'none', reason: 'draft: reviewed when it is marked ready' };
@@ -130,11 +139,15 @@ async function target(event) {
   const pulls = await pages(`/pulls?state=open&head=${encodeURIComponent(head)}`);
   const pr = findPr(run, pulls, event.repository.default_branch);
   let issueEvents = [];
-  let runs = [];
+  let statuses = [];
+  let openPulls = [];
   const earlier = [];
   if (pr) {
     issueEvents = await pages(`/issues/${pr.number}/events`);
-    runs = await pages(`/actions/runs?event=pull_request&head_sha=${run.head_sha}`, x => x.workflow_runs);
+    statuses = await pages(`/commits/${run.head_sha}/statuses`);
+    if (run.head_repository?.full_name !== env.GITHUB_REPOSITORY)
+      openPulls = await pages(`/pulls?state=open&base=${encodeURIComponent(event.repository.default_branch)}`);
+    const runs = await pages(`/actions/runs?event=pull_request&head_sha=${run.head_sha}`, x => x.workflow_runs);
     const since = new Date(headFirstSeen(run, runs)).toISOString().slice(0, 19) + 'Z';
     // run-name of ai-review.yml is written by the default branch's file, so a PR cannot produce a run that matches here
     const own = await pages(
@@ -142,14 +155,16 @@ async function target(event) {
       x => x.workflow_runs
     );
     for (const r of own.filter(
-      r => r.display_title === `AI review ${run.head_sha}` && String(r.id) !== env.GITHUB_RUN_ID
+      r =>
+        r.display_title === `AI review ${run.head_repository?.full_name} ${run.head_sha}` &&
+        String(r.id) !== env.GITHUB_RUN_ID
     ))
       earlier.push(
         ...(await pages(`/actions/runs/${r.id}/jobs`, x => x.jobs)).filter(j => j.name === VERDICT_JOB)
       );
   }
   const rerun = Number(env.GITHUB_RUN_ATTEMPT) > 1 || run.run_attempt > 1;
-  const d = decide({ run, repo: env.GITHUB_REPOSITORY, pr, issueEvents, runs, earlier, rerun });
+  const d = decide({ run, repo: env.GITHUB_REPOSITORY, pr, issueEvents, statuses, openPulls, earlier, rerun });
   // pending at once: the merge gate waits for an unfinished status instead of not seeing one
   if (d.mode === 'review') await setStatus(run.head_sha, 'pending', 'review running');
   console.log(`${d.mode}: ${d.reason}${pr ? ` (#${pr.number})` : ''}`);

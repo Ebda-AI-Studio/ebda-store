@@ -373,6 +373,24 @@ describe('a PR that edits the review gate needs a controller stamp (Ruling PR-TA
     '.github/ai-review/prompt.md',
     'scripts/ci/merge-gate.sh',
     'scripts/ci/pr-quality-on-head.mjs',
+    // ci.yml holds the queue step, and any workflow file can report a check under any name: all of them need the stamp
+    '.github/workflows/ci.yml',
+    '.github/workflows/a-new-one.yaml',
+    '.github/actions/npm-ci/action.yml',
+    '.pr-quality.json',
+    'scripts/foundation/merge-gate.sh',
+    'scripts/foundation/merge-gate-required.mjs',
+    'scripts/ci/merge-gate-required.mjs',
+    'scripts/ci/merge-queue-gate.mjs',
+    'scripts/ci/merge-queue-enqueue.sh',
+    'scripts/ci/mq-scope.mjs',
+    'scripts/ci/tested-tree.mjs',
+    'scripts/ci-affected.mjs',
+    'tests/unit/ops/merge-gate.test.ts',
+    'tests/unit/pr-target-retired.test.ts',
+    'tests/unit/review-gate-api.test.ts',
+    'tests/unit/merge-queue-gate.test.ts',
+    'tests/unit/ai-review-size-stamp.test.mjs',
   ])('%s without a stamp is refused although every check is green', file => {
     const r = gate(`apps/web/src/x.ts\n${file}\n`, []);
     expect(r.status).toBe(1);
@@ -385,9 +403,23 @@ describe('a PR that edits the review gate needs a controller stamp (Ruling PR-TA
     const red = stamp({ state: 'failure', created_at: '2026-12-08T11:00:00Z' });
     expect(gate(file, [stamp(), red]).status).toBe(1);
   });
-  it('other PRs need no stamp, and an unreadable file list refuses', () => {
-    expect(gate('apps/web/src/x.ts\n.github/workflows/ci.yml\n', []).status).toBe(0);
+  it('ordinary PRs need no stamp: product code, its tests, docs, baselines, budgets', () => {
+    const ordinary = [
+      'apps/web/src/x.ts',
+      'apps/api/src/.github/x.ts',
+      'tests/unit/order-id-gate.test.ts',
+      'docs/ebda/ci.md',
+      'package-lock.json',
+      '.pr-quality-baseline.json', // may only shrink, judged by the base branch's guard
+      'scripts/ci/worker-startup-budget.json',
+    ];
+    expect(gate(`${ordinary.join('\n')}\n`, []).status).toBe(0);
+  });
+  it('an unreadable or cut file list is never "no gate file"', () => {
     expect(gate('', [stamp()]).status).toBe(2);
+    const many = Array.from({ length: 3000 }, (_, i) => `apps/web/src/${i}.ts`).join('\n');
+    expect(gate(many, []).status).toBe(1);
+    expect(gate(many, [stamp()]).status).toBe(0);
   });
 });
 

@@ -51,16 +51,42 @@ async function api(path) {
   return r.json();
 }
 
+/**
+ * The runs that belong to this PR. GitHub's run list does not name the PR that started a run (`pull_requests` lists every open PR with that head
+ * and is empty for a fork), so a run counts only from the PR's own repository and branch, and never when it is listed for another PR.
+ */
+export const ownRuns = (runs, pull) =>
+  runs.filter(
+    r =>
+      r.head_sha === pull.head.sha &&
+      r.head_branch === pull.head.ref &&
+      r.head_repository?.full_name === pull.head.repo?.full_name &&
+      (r.pull_requests ?? []).every(p => p.number === pull.number)
+  );
+
 async function look(pr) {
-  const sha = (await api(`/pulls/${pr}`)).head.sha;
-  const runs = (
-    await api(
-      `/actions/workflows/pr-quality.yml/runs?event=pull_request&head_sha=${sha}&per_page=100`
-    )
-  ).workflow_runs;
+  const pull = await api(`/pulls/${pr}`);
+  const { sha, ref, user } = pull.head;
+  // a second PR (open or closed) from the same branch at the same commit: its runs cannot be told apart from ours
+  const head = encodeURIComponent(`${user.login}:${ref}`);
+  const twin = (await api(`/pulls?state=all&head=${head}&per_page=100`)).find(
+    p => p.number !== pr && p.head.sha === sha
+  );
+  if (twin)
+    return {
+      ok: false,
+      wait: false,
+      message: `#${twin.number} has the same branch and commit, so a run cannot be tied to this PR: push a new commit, then queue again`,
+    };
+  const all = await api(
+    `/actions/workflows/pr-quality.yml/runs?event=pull_request&head_sha=${sha}&per_page=100`
+  );
+  const runs = ownRuns(all.workflow_runs, pull);
   const run = newest(runs);
   const jobs =
-    run?.status === 'completed' ? (await api(`/actions/runs/${run.id}/jobs?per_page=100`)).jobs : [];
+    run?.status === 'completed'
+      ? (await api(`/actions/runs/${run.id}/jobs?per_page=100`)).jobs
+      : [];
   return judge(runs, jobs);
 }
 
@@ -70,7 +96,11 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   // a description edit while queued restarts the run, and a read can fail once: ask for up to about 3 minutes
   for (let i = 0; pr && i < 9; i++) {
     if (i) await new Promise(done => setTimeout(done, Number(process.env.RETRY_MS ?? 20_000)));
-    v = await look(pr).catch(e => ({ ok: false, wait: true, message: `cannot read: ${e.message}` }));
+    v = await look(pr).catch(e => ({
+      ok: false,
+      wait: true,
+      message: `cannot read: ${e.message}`,
+    }));
     if (!v.wait) break;
   }
   console.log(`${v.ok ? '' : '::error::'}pr-quality-on-head: ${pr ? `#${pr}: ` : ''}${v.message}`);

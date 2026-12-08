@@ -9,14 +9,15 @@ name: AI review
 # The verdict is the commit status `AI review` on the PR head (a workflow_run job reports on main, not on the PR); the merge gate reads it.
 # Classification is fail-closed (.github/ai-review/risky-paths.mjs): only docs, markdown and NEWLY ADDED test files skip review; a modified or
 # deleted existing test is reviewed, because several safety guards are test files.
-# FORK PRs are never reviewed with secrets and never skipped: the status is red until a maintainer reviews the PR and adds the label
-# `ai-review-passed` AFTER the head arrived. A label a person adds to a same-repo PR (e.g. an oversized diff) is honoured the same way.
+# FORK PRs are never reviewed with secrets and never skipped: the status is red until a maintainer reviews the commit, stamps exactly that sha
+# (`controller/review` or `controller/money-review`, see below) and THEN adds the label `ai-review-passed` (the label starts this workflow
+# again). The label alone approves nothing. A same-repo PR can be passed by hand the same way.
 # A diff over 400 KB is not bot-reviewed (Ruling AI-REVIEW-SIZE-1): it passes only if the head carries a success commit status
 # `controller/review` or `controller/money-review` from an allowed account (AI_REVIEW_STAMP_CREATORS, default voidengineer-911; newest wins);
 # otherwise it fails. Stamp, then RE-RUN this workflow's run: a status added afterwards does not retrigger it.
 # Risky + any infra problem (no secret, CLI crash, bad JSON) = FAIL, never pass. Secret: CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`).
 # Differs from ebda-foundation/.github/workflows/ai-review.yml until the foundation takes over the same split (docs/rulings/PR-TARGET-1.md).
-run-name: AI review ${{ github.event.workflow_run.head_sha }}
+run-name: AI review ${{ github.event.workflow_run.head_repository.full_name }} ${{ github.event.workflow_run.head_sha }}
 
 on:
   workflow_run:

@@ -131,7 +131,7 @@ const mode = (over = {}) =>
     repo: REPO,
     pr: pull(),
     issueEvents: [],
-    runs: [],
+    statuses: [],
     earlier: [],
     rerun: false,
     ...over,
@@ -165,46 +165,49 @@ describe('which PR is reviewed', () => {
   });
 });
 
+const stamp = (over = {}) => ({
+  context: 'controller/review',
+  state: 'success',
+  created_at: '2026-12-08T10:20:00Z',
+  creator: { login: 'voidengineer-911' },
+  ...over,
+});
+
 describe('a maintainer label', () => {
   const after = '2026-12-08T10:30:00Z';
-  it('passes a head only when a person added it after the head arrived', () => {
-    expect(mode({ pr: pull(labelled), issueEvents: [label(after)] })).toBe('pass');
-    expect(mode({ pr: pull(labelled), issueEvents: [label('2026-12-08T09:00:00Z')] })).toBe(
+  const statuses = [stamp()];
+  it('passes a head only together with a controller stamp on exactly that commit', () => {
+    const pr = pull(labelled);
+    const issueEvents = [label(after)];
+    expect(mode({ pr, issueEvents, statuses })).toBe('pass');
+    expect(mode({ pr, issueEvents })).toBe('review');
+    expect(mode({ pr, issueEvents, statuses: [stamp({ creator: { login: 'x' } })] })).toBe(
       'review'
     );
+    expect(mode({ pr, issueEvents, statuses: [stamp({ state: 'failure' })] })).toBe('review');
   });
   it('a label set by a workflow token never counts', () => {
-    expect(mode({ pr: pull(labelled), issueEvents: [label(after, 'Bot')] })).toBe('review');
+    expect(mode({ pr: pull(labelled), issueEvents: [label(after, 'Bot')], statuses })).toBe(
+      'review'
+    );
   });
   it('a later bot label does not inherit an older person label, and a removed one is gone', () => {
     const events = [label(after), label('2026-12-08T10:40:00Z', 'Bot')];
-    expect(mode({ pr: pull(labelled), issueEvents: events })).toBe('review');
-    expect(mode({ pr: pull(), issueEvents: [label(after)] })).toBe('review');
-  });
-  it('the arrival of the head is its first run on this branch, so a late request still honours the label', () => {
-    const late = run({ created_at: '2026-12-08T10:30:05Z' });
-    const pr = pull(labelled);
-    const issueEvents = [label(after)];
-    expect(mode({ run: late, pr, issueEvents, runs: [run()] })).toBe('pass');
-    expect(mode({ run: late, pr, issueEvents, runs: [run({ head_branch: 'other' })] })).toBe(
-      'review'
-    );
+    expect(mode({ pr: pull(labelled), issueEvents: events, statuses })).toBe('review');
+    expect(mode({ pr: pull(), issueEvents: [label(after)], statuses })).toBe('review');
   });
 });
 
 describe('a fork', () => {
   const fork = { full_name: 'fork/r' };
   const pr = (over = {}) => pull({ head: { sha: SHA, repo: fork }, ...over });
-  it('is never reviewed with the secret: red until a maintainer labels this head', () => {
+  it('is never reviewed with the secret: red until a maintainer stamps and labels this commit', () => {
     const f = run({ head_repository: fork });
+    const issueEvents = [label('2026-12-08T10:30:00Z')];
     expect(mode({ run: f, pr: pr() })).toBe('fail');
     expect(mode({ run: f, pr: pr(), rerun: true })).toBe('fail');
-    expect(mode({ run: f, pr: pr(labelled), issueEvents: [label('2026-12-08T09:00:00Z')] })).toBe(
-      'fail'
-    );
-    expect(mode({ run: f, pr: pr(labelled), issueEvents: [label('2026-12-08T10:30:00Z')] })).toBe(
-      'pass'
-    );
+    expect(mode({ run: f, pr: pr(labelled), issueEvents })).toBe('fail');
+    expect(mode({ run: f, pr: pr(labelled), issueEvents, statuses: [stamp()] })).toBe('pass');
   });
 });
 
