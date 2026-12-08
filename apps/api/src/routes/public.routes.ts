@@ -63,6 +63,7 @@ import { getStoreIdFromRequest } from '../utils/store-helpers';
 import { assertNotDemoStore } from '../services/plan-limit.service';
 import logger from '../lib/logger';
 import { featureService } from '../services/feature.service';
+import { LoyaltyService } from '../services/loyalty.service';
 import { renderFeed } from '../lib/catalogue-feed/service';
 import { gateBackorderPayload } from '../lib/effective-inventory';
 import { notificationDispatcher } from '../services/notification-dispatcher.service';
@@ -2278,6 +2279,21 @@ router.get('/stores', async (req: Request, res: Response, next: NextFunction) =>
 });
 
 /**
+ * The features a shopper may be told about. The plan can include loyalty while the merchant's own switch is off (the default): an
+ * order then earns nothing, so the shop must not promise points. `loyalty.switched_off` takes its place: the account pages then ask
+ * whether this shopper still has points, and keep the link to them.
+ */
+const shopperFeatureKeys = (keys: string[], loyaltyOn: boolean): string[] =>
+  loyaltyOn ? keys : keys.map(k => (k === 'loyalty' ? 'loyalty.switched_off' : k));
+
+/** The merchant's own switch. An unreadable one counts as off. */
+const loyaltySwitchedOn = (storeId: string): Promise<boolean> =>
+  LoyaltyService.getSettings(storeId).then(
+    s => s.loyaltyEnabled,
+    () => false
+  );
+
+/**
  * The store's active FAQs + how-tos for the public store payloads below.
  *
  * `store_faqs` / `store_howtos` carry STRICT RLS policies — `store_id =
@@ -2397,7 +2413,8 @@ async function storePayloadParts(store: {
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
-    enabledFeatures,
+    planFeatures,
+    loyaltyOn,
     locations,
   ] = await Promise.all([
     resolveActiveTaxRate(store.id),
@@ -2406,6 +2423,7 @@ async function storePayloadParts(store: {
     cartEmailOptInAvailable(store.id),
     whatsappOptInAvailable(store.id),
     featureService.getEnabledFeatureKeys(store.id),
+    loyaltySwitchedOn(store.id),
     fetchFooterLocations(store),
   ]);
   return {
@@ -2414,7 +2432,7 @@ async function storePayloadParts(store: {
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
-    enabledFeatures,
+    enabledFeatures: shopperFeatureKeys(planFeatures, loyaltyOn),
     locations,
   };
 }

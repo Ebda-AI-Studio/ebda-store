@@ -30,6 +30,7 @@ import {
 import { JsonLd } from '../../../components/JsonLd';
 import ProductDetailClient from './ProductDetailClient';
 import { fetchCodOffer } from '../../../lib/cod-offer';
+import { fetchInstalmentOffer } from '../../../lib/instalment-offer';
 
 /**
  * Product detail (PDP) page body — extracted 2026-07-12 (tenant-cacheable
@@ -215,18 +216,21 @@ export async function ProductDetailBody({
   /** Visual builder canvas token (`?_builder=` inside the `?_preview` iframe): renders the page's DRAFT document. */
   builderToken?: string;
 }) {
-  const [initialProduct, layout, shippingZones, codOffer, pageDocument] = await Promise.all([
-    fetchInitialProduct(slug, store),
-    fetchProductDetailLayoutSettings(store.id, draftToken),
-    // Feeds `offers.shippingDetails` in the Product JSON-LD below. Resolves to
-    // [] on any failure, so it can never turn a product page into an error.
-    fetchPublicShippingZones(store.id),
-    // S-02: the COD half of the trust line, in the server HTML (no post-load shift).
-    fetchCodOffer(store),
-    // The product page's section document (published, or the draft for the editor canvas); a failure
-    // renders today's order.
-    fetchPageDocument(store.id, 'product', builderToken),
-  ]);
+  const [initialProduct, layout, shippingZones, codOffer, instalmentOffer, pageDocument] =
+    await Promise.all([
+      fetchInitialProduct(slug, store),
+      fetchProductDetailLayoutSettings(store.id, draftToken),
+      // Feeds `offers.shippingDetails` in the Product JSON-LD below. Resolves to
+      // [] on any failure, so it can never turn a product page into an error.
+      fetchPublicShippingZones(store.id),
+      // S-02: the COD half of the trust line, in the server HTML (no post-load shift).
+      fetchCodOffer(store),
+      // Asks nothing unless the merchant switched the instalment estimate on.
+      fetchInstalmentOffer(store),
+      // The product page's section document (published, or the draft for the editor canvas); a failure
+      // renders today's order.
+      fetchPageDocument(store.id, 'product', builderToken),
+    ]);
 
   // Genuine miss on a real store: try to resolve a renamed-slug 308 before
   // giving up. See `storeRedirectUrl`'s doc comment for why the platform
@@ -327,6 +331,7 @@ export async function ProductDetailBody({
           initialProduct={initialProduct}
           layout={layout}
           codOffer={codOffer}
+          instalmentOffer={instalmentOffer}
           // Canonical, store-aware URL for the share row: real in the server HTML and before hydration.
           shareUrl={
             initialProduct ? storeAbsoluteUrl(store, `/products/${initialProduct.slug}`) : undefined

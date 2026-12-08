@@ -84,6 +84,16 @@ describe('open orders at checkout', () => {
     expect(h.getOrders).toHaveBeenCalledTimes(2);
   });
 
+  it('stops after four pages for a shopper with a very long history', async () => {
+    h.getOrders.mockImplementation(async () => ({
+      success: true,
+      data: { orders: [open], meta: { totalPages: 40 } },
+    }));
+    render(<OpenOrdersNotice signedIn />);
+    await screen.findByTestId('open-orders-notice');
+    expect(h.getOrders).toHaveBeenCalledTimes(4);
+  });
+
   it('one open order, or a failed read, shows nothing', async () => {
     h.getOrders.mockResolvedValueOnce({ success: true, data: { orders: [open] } });
     const first = render(<OpenOrdersNotice signedIn />);

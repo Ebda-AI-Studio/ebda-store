@@ -48,6 +48,32 @@ const coupon = (limit: number, perUser = 0) =>
   `INSERT INTO coupons (id, store_id, code, name, type, value, usage_limit, usage_limit_per_user, scope_product_ids, scope_category_ids) VALUES ('c1', '$S', 'SEVEN', 'x', 'fixed', 100, ${limit}, ${perUser}, '[]', '[]')`;
 
 describe('StoreDO.moneyOp createAdminOrder', () => {
+  it('records whether a delivery price was set: none, typed by the merchant, a free-delivery coupon, a zone; amounts as before', async () => {
+    const store = 'adm-delivery';
+    const stub = await seed(store, coupon(0).replace("'fixed', 100", "'free_shipping', 0"));
+    const place = async (over: object) => {
+      const a = await op(stub, store, 'createAdminOrder', admin(over));
+      expect(a.ok, JSON.stringify(a)).toBe(true);
+      return runInDurableObject(stub, (_i, s) =>
+        s.storage.sql
+          .exec(
+            'SELECT shipping, total, delivery_unset AS unset FROM orders ORDER BY rowid DESC LIMIT 1'
+          )
+          .one()
+      );
+    };
+    expect(await place({})).toEqual({ shipping: 0, total: 1000, unset: 1 });
+    expect(await place({ shippingOverride: 0 })).toEqual({ shipping: 0, total: 1000, unset: 0 });
+    expect(await place({ couponCode: 'SEVEN' })).toEqual({ shipping: 0, total: 1000, unset: 0 });
+    await runInDurableObject(stub, (_i, s) => {
+      s.storage.sql.exec(
+        `INSERT INTO shipping_zones (id, store_id, name, areas, delivery_fee) VALUES ('z', ?, 'Egypt', '["egypt"]', 500)`,
+        store
+      );
+    });
+    expect(await place({})).toEqual({ shipping: 500, total: 1500, unset: 0 });
+  });
+
   it('a coupon with 7 uses, 40 concurrent phone orders: exactly 7 get it, the rest are refused, usage_count ends at 7', async () => {
     const stub = await seed('adm-coupon', coupon(7));
     const answers = await Promise.all(

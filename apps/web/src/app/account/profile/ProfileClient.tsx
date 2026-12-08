@@ -8,6 +8,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import ConfirmPassword from '../../../components/ConfirmPassword';
+import { newPasswordProblem, saveErrorText } from '../save-error';
 
 import { REGION } from '@ebda/shared';
 export default function ProfileClient() {
@@ -81,10 +82,7 @@ export default function ProfileClient() {
         setConfirming(true);
       } else {
         if (!e) restorePhone();
-        toastError(
-          t('Update failed', 'معرفناش نحدّث'),
-          result.error?.message || t('Failed to update profile', 'معرفناش نحدّث الملف الشخصي')
-        );
+        toastError(t('Update failed', 'معرفناش نحدّث'), saveErrorText(result.error?.code, t));
       }
     } catch {
       if (!e) restorePhone();
@@ -101,13 +99,9 @@ export default function ProfileClient() {
     e.preventDefault();
     setPasswordError('');
 
-    if (passwords.newPassword !== passwords.confirmPassword) {
-      setPasswordError('Passwords do not match');
-      return;
-    }
-
-    if (passwords.newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters');
+    const problem = newPasswordProblem(passwords.newPassword, passwords.confirmPassword, t);
+    if (problem) {
+      setPasswordError(problem);
       return;
     }
 
@@ -126,9 +120,7 @@ export default function ProfileClient() {
         );
         setPasswords({ currentPassword: '', newPassword: '', confirmPassword: '' });
       } else {
-        setPasswordError(
-          result.error?.message || t('Failed to change password', 'معرفناش نغيّر كلمة المرور')
-        );
+        setPasswordError(saveErrorText(result.error?.code, t));
       }
     } catch {
       setPasswordError(t('An unexpected error occurred.', 'حصل خطأ مش متوقع.'));

@@ -64,6 +64,12 @@ export function CookieConsentBanner() {
     };
   }, []);
 
+  // The bar covers part of the screen: the buy and checkout bars measure the free area again when it comes and goes.
+  const shown = !hasDecided && !inPreviewFrame && fontsReady;
+  useEffect(() => {
+    window.dispatchEvent(new Event('resize'));
+  }, [shown]);
+
   // Don't render once the user has decided. The footer "Cookie preferences"
   // link is how they get back to change their mind later.
   if (hasDecided) return null;

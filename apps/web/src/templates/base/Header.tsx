@@ -144,7 +144,12 @@ export default function MinimalHeader({
               : isProminent
                 ? 'relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-3 py-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-4'
                 : 'relative flex items-center justify-between py-3'
-          }${lockup && !displayLogo ? ' min-h-[var(--lh-sm)] md:min-h-[var(--lh-md)]' : ''}`}
+          }${lockup && !displayLogo ? ' min-h-[var(--lh-sm)] md:min-h-[var(--lh-md)]' : ''}${
+            // the search row sits under the logo on phones: the Latin line needs its height in the FIRST row (audit row 12)
+            isProminent && lockup && !displayLogo && isRtl && branding.nameAr
+              ? ' max-md:items-start max-md:grid-rows-[minmax(calc(var(--lh-sm)-1.5rem),auto)_auto]'
+              : ''
+          }`}
         >
           {/* Logo — absolute-centered on mobile (visual middle of the
               row regardless of asymmetric hamburger/actions widths),

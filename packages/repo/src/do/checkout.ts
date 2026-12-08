@@ -690,6 +690,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         400
       );
     shipping = quote.freeShipping ? 0 : quote.shippingCost;
+    // Kept on the order: a 0 without a price is not "free", whatever the owner's prices are later.
+    let deliveryUnset = !quote.matched;
 
     // ---- 5. coupon (targeting, per-customer limit by phone/email) and promotions (best-of, never stacked) --------------
     const cartItems = cartItemsForTargeting(db, input.storeId, priced);
@@ -738,8 +740,10 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         );
       appliedCoupon = c;
       couponEval = t;
-      if (freeShip) shipping = 0;
-      else
+      if (freeShip) {
+        shipping = 0;
+        deliveryUnset = false;
+      } else
         couponValueDiscount = Math.max(
           0,
           computeDiscount(
@@ -919,8 +923,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     const num = freshOrderNumber(db, now);
     const paymentStatus = fullyWalletPaid ? 'paid' : 'unpaid';
     db.run(
-      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, discount, cod_fee, total, currency, coupon_code, coupon_discount, promotion_discount, applied_promotion_id, bundle_discount, loyalty_points_redeemed, loyalty_discount, wallet_amount, customer_notes, shipping_address, billing_address, checkout_ip, idempotency_key, manual_hold_admitted, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, delivery_unset, discount, cod_fee, total, currency, coupon_code, coupon_discount, promotion_discount, applied_promotion_id, bundle_discount, loyalty_points_redeemed, loyalty_discount, wallet_amount, customer_notes, shipping_address, billing_address, checkout_ip, idempotency_key, manual_hold_admitted, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         orderId,
         input.storeId,
@@ -937,6 +941,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         taxFields.sellerTaxLegalName,
         priced.groupPriceApplied ? priced.priceGroupName : null,
         shipping,
+        deliveryUnset ? 1 : 0,
         discount,
         codFee,
         total,

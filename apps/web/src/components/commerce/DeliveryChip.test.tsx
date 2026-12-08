@@ -28,7 +28,14 @@ vi.mock('@/lib/shipping-public', () => ({
   fetchPublicShippingZones: vi.fn(async () => zones),
 }));
 
+const { get } = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('@/lib/api', () => ({ api: { get } }));
+vi.mock('@/hooks/useLocalePrice', () => ({
+  useLocalePrice: () => (v: number) => `EGP ${v / 100}`,
+}));
+
 import { DeliveryChip } from './DeliveryChip';
+import { DeliveryPriceLine } from './DeliveryPriceLine';
 
 const zone = (over: Record<string, unknown> = {}) => ({
   name: 'Cairo',
@@ -42,6 +49,7 @@ const zone = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   storeId = `store-${++n}`;
+  get.mockReset().mockResolvedValue({ success: true, data: { state: 'one' } });
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-14T10:00:00Z'));
 });
@@ -67,6 +75,43 @@ describe('DeliveryChip', () => {
     await new Promise(r => setTimeout(r, 20));
     expect(container.innerHTML).toBe('');
     expect(container.textContent).not.toMatch(/NaN|\b0\b/);
+  });
+
+  it('a shopper whose place is known sees that place’s days, not the fastest zone’s', async () => {
+    lang = 'en';
+    zones = [
+      zone({ areas: ['Cairo'] }),
+      zone({ name: 'Aswan', areas: ['Aswan'], estimatedDaysMin: 6, estimatedDaysMax: 6 }),
+    ];
+    sessionStorage.setItem(
+      `force-checkout-form-${storeId}`,
+      JSON.stringify({ governorate: 'Aswan', area: 'Edfu' })
+    );
+    render(<DeliveryChip leadTimeDays={null} />);
+    // Wed 14 Oct + 6 delivery days, Friday skipped = Wed 21 Oct
+    await waitFor(() =>
+      expect(screen.getByTestId('delivery-chip').textContent).toMatch(/^Arrives \D*21\D*$/)
+    );
+  });
+
+  it('no arrival dates for a place the shop does not deliver to, and the price line shares the one request', async () => {
+    lang = 'en';
+    settings = { deliveryDays: { min: 2, max: 4 } };
+    get.mockResolvedValue({ success: true, data: { state: 'unavailable' } });
+    sessionStorage.setItem(
+      `force-checkout-form-${storeId}`,
+      JSON.stringify({ governorate: 'Qena', area: 'Qena' })
+    );
+    render(
+      <>
+        <DeliveryPriceLine />
+        <DeliveryChip leadTimeDays={null} />
+      </>
+    );
+    await screen.findByText('The store does not deliver to your area');
+    await new Promise(r => setTimeout(r, 20));
+    expect(screen.queryByTestId('delivery-chip')).toBeNull();
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it('shows the arabic window and the made-to-order line', async () => {

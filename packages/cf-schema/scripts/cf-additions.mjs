@@ -70,6 +70,13 @@ export const latePrismaColumns = {
   TrustRequest: { decidedAt: 18 },
 };
 
+// The same for the store's own database (one Durable Object per store): numbers of `migrations/store`, each applied once by the StoreDO.
+export const STORE_LATE_COLUMN_MIGRATIONS = { 13: 'order_delivery_unset' };
+export const lateStorePrismaColumns = {
+  // "No delivery price was set", recorded when the order is placed. NULL = placed before it was kept.
+  Order: { deliveryUnset: 13 },
+};
+
 export const extraColumns = {
   // TAX-1 (NEON-FOLD-1 9.1): Ebda's own invoices are VAT / ETA ready. Filled and policed by 0004_billing_tax_ready.sql.
   BillingEvent: [
