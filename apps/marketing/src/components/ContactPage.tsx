@@ -1,7 +1,8 @@
 import { PageLink } from './PageLink';
-import { BRAND, siteFooter, whatsappDisplay, whatsappUrl } from '@ebda/shared/brand';
+import { BRAND, siteFooter, whatsappDisplay } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
 import { pageJsonLd } from '../lib/seo';
+import { questionUrl } from '../lib/setup-help';
 import { HOME, SECURITY_EMAIL, type Locale } from '../lib/site';
 import { ContactForm } from './ContactForm';
 import '@/app/about.css';
@@ -51,7 +52,7 @@ export function ContactPage({ locale }: { locale: Locale }) {
                 <h2 id="contact-wa-h">{p.whatsappH}</h2>
                 <p>{p.whatsappP}</p>
                 <p>
-                  <SiteLink href={whatsappUrl()} locale={locale}>
+                  <SiteLink href={questionUrl(locale, 'contact')} locale={locale}>
                     <bdi dir="ltr">{whatsappDisplay()}</bdi>
                   </SiteLink>
                 </p>

@@ -265,7 +265,9 @@ export default {
     }
     // A person who mistyped a status URL gets the studio's calm 404 (search + a map); API clients keep the JSON.
     if (!path.startsWith('/api/') && (req.headers.get('accept') ?? '').includes('text/html')) {
-      const lang = pickStudioLang(req.headers.get('accept-language'), url.searchParams.get('lang'));
+      // an address under /en/ is an English page, whatever the browser's language
+      const asked = url.searchParams.get('lang') ?? (path.startsWith('/en/') ? 'en' : null);
+      const lang = pickStudioLang(req.headers.get('accept-language'), asked);
       return new Response(
         req.method === 'HEAD' ? null : renderStudioPage({ lang, kind: 'not-found' }),
         {
