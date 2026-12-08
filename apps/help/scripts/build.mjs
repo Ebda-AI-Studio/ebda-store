@@ -8,6 +8,7 @@ import { BRAND, BRAND_STORE_APP_URL, siteNavMap } from '@ebda/shared/brand';
 import { renderMdx } from '@ebda/site-kit/build/mdx';
 import {
   esc,
+  renderChatGuideStart,
   renderFooter,
   renderPage,
   renderSearchMain,
@@ -227,10 +228,12 @@ for (const lang of ['ar', 'en']) {
   for (const a of content[lang]) {
     const { html, headings } = await renderMdx(a.body, { tableLabel: a.data.title });
     const soon = a.data.status === 'soon' ? `<p><span class="badge">${esc(c.soon)}</span></p>` : '';
+    // Drawn here, never in a.body: the guide is a pinned copy and help-manifest.json hashes its body.
+    const chatStart = a.product === 'whatsapp' ? renderChatGuideStart(lang, a.data.title) : '';
     const appLink = a.data.appPath
       ? `<p><a class="btn btn-ghost" href="${esc(BRAND_STORE_APP_URL + a.data.appPath)}">${esc(c.openApp)}</a></p>`
       : '';
-    const main = `<article class="prose"><p class="muted small">${esc(PRODUCT_NAME[a.product][lang])}</p><h1>${esc(a.data.title)}</h1>${soon}${renderToc(headings, c.tocLabel)}${html}${appLink}</article>`;
+    const main = `<article class="prose"><p class="muted small">${esc(PRODUCT_NAME[a.product][lang])}</p><h1>${esc(a.data.title)}</h1>${soon}${chatStart}${renderToc(headings, c.tocLabel)}${html}${appLink}</article>`;
     writePage(
       out,
       articleUrl(lang, a.path),

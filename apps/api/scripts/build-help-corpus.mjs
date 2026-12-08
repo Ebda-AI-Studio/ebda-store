@@ -22,7 +22,7 @@ async function load() {
     export { toRegistryView } from ${JSON.stringify(join(FDN, 'smart-layer/registry-view.ts'))};
     export { helpDoc, chunkHelp, corpusHash } from ${JSON.stringify(join(FDN, 'smart-layer/help.ts'))};
     export { capabilitySchema } from ${JSON.stringify(join(FDN, 'capability.ts'))};
-    export { BRAND } from ${JSON.stringify(join(ROOT, 'packages/shared/src/brand/index.ts'))};`;
+    export { BRAND, chatGuideStart, whatsappUrl } from ${JSON.stringify(join(ROOT, 'packages/shared/src/brand/index.ts'))};`;
   const r = await build({
     stdin: { contents: entry, resolveDir: ROOT, loader: 'ts' },
     bundle: true,
@@ -35,6 +35,8 @@ async function load() {
     `data:text/javascript;base64,${Buffer.from(r.outputFiles[0].text).toString('base64')}`
   );
 }
+
+const CONNECT_GUIDE = 'whatsapp/connect-your-own-number';
 
 const walk = dir =>
   readdirSync(dir)
@@ -49,7 +51,16 @@ const walk = dir =>
 
 /** `contentRoot` is the folder with the ar/ and en/ article folders; the default is the real help content (tests pass a fixture). */
 export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content')) {
-  const { toRegistryView, helpDoc, chunkHelp, corpusHash, capabilitySchema, BRAND } = await load();
+  const {
+    toRegistryView,
+    helpDoc,
+    chunkHelp,
+    corpusHash,
+    capabilitySchema,
+    BRAND,
+    chatGuideStart,
+    whatsappUrl,
+  } = await load();
   const dir = join(ROOT, 'capabilities');
   const entries = readdirSync(dir)
     .filter(f => f.endsWith('.capability.json'))
@@ -71,7 +82,16 @@ export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content'))
         continue;
       }
       // `{{STORE_ZONE}}` in an article is the store zone host (the ONE setting, BRAND.hosts.storeZone)
-      docs.push(helpDoc(slug, lang, raw.replaceAll('{{STORE_ZONE}}', BRAND.hosts.storeZone)));
+      const doc = helpDoc(slug, lang, raw.replaceAll('{{STORE_ZONE}}', BRAND.hosts.storeZone));
+      // The assistant must not send a merchant into steps they cannot do alone yet. The line the help site draws on top of the
+      // guide stands inside the "Steps" part here, because each heading is its own chunk.
+      const start = slug === CONNECT_GUIDE ? chatGuideStart(lang, doc.title) : null;
+      if (start)
+        doc.body = doc.body.replace(
+          /^## (Steps|الخطوات)$/m,
+          h => `${h}\n${start.text} ${whatsappUrl()}`
+        );
+      docs.push(doc);
     }
   }
   // uiLabels are derived from the titles when the registry is read (registry.ts), so they are not stored twice.

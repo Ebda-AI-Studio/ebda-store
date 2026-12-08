@@ -737,6 +737,29 @@ export function chatStart(
     label: ar ? 'كلّمنا على واتساب' : 'Message us on WhatsApp',
   };
 }
+/**
+ * The line on top of every Ebda Chat guide while a new merchant cannot connect a number alone (same setting as `chatStart`).
+ * `guide` is the page's title, so the message says where the question comes from. null = the guide stands without the line.
+ */
+export function chatGuideStart(
+  lang: 'ar' | 'en',
+  guide: string,
+  selfStart: boolean = CHAT_SELF_START
+): { text: string; href: string; label: string } | null {
+  if (selfStart) return null;
+  const { label } = chatStart(lang, undefined, false);
+  return lang === 'ar'
+    ? {
+        text: 'عايز تبدأ مع ابدأ شات؟ ابعتلنا على واتساب، وهنوصّل رقمك معاك.',
+        href: whatsappUrl(`أهلًا، مهتم بابدأ شات. (من دليل «${guide}»)`),
+        label,
+      }
+    : {
+        text: 'Want to start with Ebda Chat? Message us on WhatsApp, and we will connect your number with you.',
+        href: whatsappUrl(`Hi, I'm interested in Ebda Chat. (from the guide "${guide}")`),
+        label,
+      };
+}
 /** The monthly packages, in card order. */
 export const WHATSAPP_MONTHLY_PACKAGES = WHATSAPP_PACKAGES.filter(p => p.periodMonths === 1);
 /** A package by id (throws on an unknown id: ids are a closed set). */

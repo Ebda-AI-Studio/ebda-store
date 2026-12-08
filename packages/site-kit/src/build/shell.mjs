@@ -8,6 +8,7 @@ import {
   SITE_FOOTER_CSS,
   SITE_NAV_JS,
   SITE_SEARCH_ICON,
+  chatGuideStart,
   siteBarHtml,
   siteFooterHtml,
   siteNavHtml,
@@ -279,6 +280,13 @@ export function renderToc(headings, label) {
   return `<nav class="toc" aria-label="${esc(label)}"><ul>${items
     .map(h => `<li><a href="#${esc(h.id)}">${esc(h.text)}</a></li>`)
     .join('')}</ul></nav>`;
+}
+
+/** The line under the title of an Ebda Chat guide (`chatGuideStart`); '' once a merchant can connect a number alone. */
+export function renderChatGuideStart(lang, title, selfStart) {
+  const start = chatGuideStart(lang, title, selfStart);
+  if (!start) return '';
+  return `<div class="callout guide-start"><p>${esc(start.text)}</p><p><a class="btn" href="${esc(start.href)}">${esc(start.label)}</a></p></div>`;
 }
 
 /** The one studio footer (brand module `siteFooterHtml`): the same five columns on help, docs and status. */
