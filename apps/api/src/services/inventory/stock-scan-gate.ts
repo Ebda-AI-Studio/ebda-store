@@ -22,7 +22,7 @@ const RULES: Record<StockScanKind, { feature: FeatureKey; ai: boolean }> = {
   deadstock: { feature: 'inventory.basic', ai: true },
 };
 
-export interface StockScanRefusal {
+interface StockScanRefusal {
   allowed: false;
   reason: 'feature_disabled' | 'plan_ineligible';
   feature: FeatureKey;
@@ -30,7 +30,7 @@ export interface StockScanRefusal {
   /** The sold plan that includes the scan. Null when the plan is not the cause (the feature was switched off for this store). */
   upgradeTo: { code: string; nameEn: string; nameAr: string } | null;
 }
-export type StockScanGate = { allowed: true } | StockScanRefusal;
+type StockScanGate = { allowed: true } | StockScanRefusal;
 
 function soldPlan(tier: StorePlan | null): StockScanRefusal['upgradeTo'] {
   const plan = tier && publicPlanForStorePlan(tier);
