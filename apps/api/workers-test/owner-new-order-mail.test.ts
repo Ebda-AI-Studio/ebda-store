@@ -340,7 +340,10 @@ describe('the owner gets one mail for every new order', () => {
         await authState('email:failed', [['lrange', 'email:failed', 0, -1]])
       )[0] as string[];
     }
-    const mine = parked.map(x => JSON.parse(x)).filter(x => x.options.html.includes(o.id));
+    // the new-order mail only: this shop's first order also starts the first-order mail (a workflow now), parked the same way
+    const mine = parked
+      .map(x => JSON.parse(x))
+      .filter(x => x.options.subject.includes(o.orderNumber) && x.options.html.includes(o.id));
     expect(mine).toHaveLength(1);
     expect(mine[0].options.to).toBe(shop.to);
   }, 90_000);
