@@ -106,10 +106,52 @@ describe.each(PAGES)('check now on the %s page', (_name, Page, label, kind) => {
   });
 });
 
-it('the empty reorder page promises the daily check only to a shop that has it', async () => {
+const BASIC = { code: 'basic', nameEn: 'Basic', nameAr: 'الأساسية' };
+const listWithout = (scanUpgradeTo: typeof BASIC | null) =>
+  h.apiGet.mockImplementation(async (path: string) =>
+    /reorder-suggestions|deadstock-flags/.test(path)
+      ? {
+          // an old, open suggestion of a check the shop no longer has
+          data: { data: [{ id: 'old' }], meta: { total: 3 }, scanAvailable: false, scanUpgradeTo },
+          error: null,
+        }
+      : { data: null, error: { message: 'x' } }
+  );
+
+describe.each([
+  ['reorder', ReorderPage],
+  ['deadstock', DeadstockPage],
+] as const)('the %s page of a shop without the check', (_name, Page) => {
+  beforeEach(() => {
+    h.role = 'store_admin';
+  });
+
+  it('shows the upgrade card that leads to the plan with the check, not the old list', async () => {
+    listWithout(BASIC);
+    render(<Page />);
+    const cta = await screen.findByText('upgradeCta');
+    expect(cta.getAttribute('href')).toBe('/stores/store-1/billing?plan=basic#plans');
+    expect(screen.getByText('unlocks')).toBeTruthy();
+    expect(screen.queryByText('empty')).toBeNull();
+    expect(screen.queryByText('card.dismiss')).toBeNull();
+  });
+
+  it('names no plan when the check was switched off for the store', async () => {
+    listWithout(null);
+    render(<Page />);
+    expect(await screen.findByText('emptyNoScan')).toBeTruthy();
+    expect(screen.queryByText('upgradeCta')).toBeNull();
+    expect(screen.queryByText('empty')).toBeNull();
+  });
+});
+
+it('the stock overview does not count the suggestions of a check the shop does not have', async () => {
   h.role = 'store_admin';
   h.has = false;
-  render(<ReorderPage />);
-  expect(await screen.findByText('emptyNoScan')).toBeTruthy();
-  expect(screen.queryByText('empty')).toBeNull();
+  listWithout(BASIC);
+  render(<DashboardPage />);
+  await waitFor(() => expect(screen.getAllByText('checkOffPlan')).toHaveLength(2));
+  expect(screen.queryByText('3')).toBeNull();
+  expect(screen.queryByText('viewAll')).toBeNull();
+  expect(screen.getByText('alertsOff')).toBeTruthy();
 });

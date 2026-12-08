@@ -22,7 +22,7 @@ const RULES: Record<StockScanKind, { feature: FeatureKey; ai: boolean }> = {
   deadstock: { feature: 'inventory.basic', ai: true },
 };
 
-interface StockScanRefusal {
+export interface StockScanRefusal {
   allowed: false;
   reason: 'feature_disabled' | 'plan_ineligible';
   feature: FeatureKey;

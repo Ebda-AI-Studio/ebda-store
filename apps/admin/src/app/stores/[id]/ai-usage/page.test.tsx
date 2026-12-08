@@ -32,11 +32,18 @@ import AiUsagePage from './page';
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
 describe('store ai-usage log wording', () => {
   it('names the feature in words, and an unknown one still reads as text; no model column', async () => {
+    // the wide table: the subject column is not on a phone
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
     const row = {
       id: 'r1',
       feature: 'seo',
@@ -47,7 +54,10 @@ describe('store ai-usage log wording', () => {
     };
     apiGet.mockResolvedValueOnce({
       data: {
-        rows: [row, { ...row, id: 'r2', feature: 'brand_new' }],
+        rows: [
+          { ...row, subjectType: 'product', subjectId: '1a2b3c4d-0000-4000-8000-000000000000' },
+          { ...row, id: 'r2', feature: 'brand_new' },
+        ],
         total: 2,
         page: 1,
         pageSize: 20,
@@ -58,6 +68,8 @@ describe('store ai-usage log wording', () => {
     expect((await screen.findAllByText('aiUsage.featureNames.seo')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Brand New').length).toBeGreaterThan(0);
     expect(screen.queryByText('some-model-id')).toBeNull();
+    expect(screen.getAllByText('aiUsage.table.subjectProduct').length).toBeGreaterThan(0);
+    expect(document.body.innerHTML).not.toContain('1a2b3c4d');
   });
 });
 

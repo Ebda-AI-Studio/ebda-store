@@ -192,6 +192,7 @@ describe('adapter contract', () => {
       quote_plan: ['typed-source', 'our own plan prices'],
       shopper_features_status: ['store-data', 'booleans of switched-on features'],
       show_me_where: ['typed-source', 'our own screen registry'],
+      stock_scan_start: ['typed-source', 'a fixed status and our own sentence'],
       wallet_overview: ['untrusted', 'customer ids and balances of shoppers'],
       whatsapp_link_status: ['store-data', 'three booleans'],
     };

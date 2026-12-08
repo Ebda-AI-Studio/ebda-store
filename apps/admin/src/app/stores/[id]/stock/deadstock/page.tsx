@@ -10,6 +10,7 @@ import { ArrowStart, ArrowEnd } from '@/components/ArrowStart';
 import { useAuth } from '@/lib/auth';
 import { apiGet, apiPost } from '@/lib/api';
 import { useQueuedScan } from '@/hooks/useQueuedScan';
+import { ScanNotAvailable, type ScanState } from '../_components/ScanNotAvailable';
 import { formatPrice } from '@/lib/format';
 import { intlLocale, withNumerals } from '@ebda/shared';
 
@@ -158,8 +159,10 @@ export default function DeadstockPage() {
   const tc = useT('common');
   const { user } = useAuth();
   // The API says whether this shop's plan has the check (the same rule the check itself asks).
-  const [scanAvailable, setScanAvailable] = useState(false);
-  const canScan = scanAvailable && (user?.role === 'store_admin' || user?.role === 'super_admin');
+  const [scan, setScan] = useState<ScanState | null>(null);
+  const scanOff = scan?.scanAvailable === false;
+  const canScan =
+    scan?.scanAvailable === true && (user?.role === 'store_admin' || user?.role === 'super_admin');
 
   const [items, setItems] = useState<DeadStockFlag[]>([]);
   const [meta, setMeta] = useState<ListMeta | null>(null);
@@ -172,22 +175,20 @@ export default function DeadstockPage() {
     async (page = 1, silent = false): Promise<string | null> => {
       if (!storeId) return null;
       if (!silent) setLoading(true);
-      const { data, error: apiError } = await apiGet<{
-        data: DeadStockFlag[];
-        meta: ListMeta;
-        valueUnknownCount?: number;
-        scanAvailable?: boolean;
-      }>(`/api/v1/stores/${storeId}/stock/deadstock-flags?status=open&page=${page}&perPage=20`);
+      const { data, error: apiError } = await apiGet<
+        { data: DeadStockFlag[]; meta: ListMeta; valueUnknownCount?: number } & ScanState
+      >(`/api/v1/stores/${storeId}/stock/deadstock-flags?status=open&page=${page}&perPage=20`);
       setLoading(false);
       if (apiError) {
         if (!silent) setError(apiError.message);
         return null;
       }
       if (data) {
-        setItems(data.data);
-        setMeta(data.meta);
-        setScanAvailable(data.scanAvailable === true);
-        setValueUnknownCount(data.valueUnknownCount ?? 0);
+        const off = data.scanAvailable === false;
+        setItems(off ? [] : data.data);
+        setMeta(off ? null : data.meta);
+        setScan(data);
+        setValueUnknownCount(off ? 0 : (data.valueUnknownCount ?? 0));
         if (data.data.length > 0) {
           setLastScanned(data.data[0].scannedAt);
           return data.data[0].scannedAt;
@@ -267,7 +268,10 @@ export default function DeadstockPage() {
         {loading && <p className="text-sm text-muted-foreground">{tc('loading')}</p>}
 
         {/* Empty state */}
-        {!loading && !error && items.length === 0 && (
+        {!loading && !error && scan && scanOff && (
+          <ScanNotAvailable scan={scan} unlocks={t('unlocks')} off={t('emptyNoScan')} />
+        )}
+        {!loading && !error && !scanOff && items.length === 0 && (
           <div className="rounded-md border border-border bg-muted/10 p-6 text-center">
             <p className="text-sm text-muted-foreground">{t('empty')}</p>
           </div>

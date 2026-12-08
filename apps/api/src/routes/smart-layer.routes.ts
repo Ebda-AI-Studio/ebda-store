@@ -30,11 +30,16 @@ import { createClearanceCouponFromFlag } from '../services/accounting/deadstock-
 import { acknowledgeProfitAnomaly } from '../services/accounting/profit-anomaly.service';
 import { runInStoreCtx } from '../lib/jobs/store-db';
 import { stockScanNow } from '../middleware/stock-scan-now';
-import { stockScanGate } from '../services/inventory/stock-scan-gate';
+import { stockScanGate, type StockScanKind } from '../services/inventory/stock-scan-gate';
 
-const reorderScan = stockScanNow('reorder');
-const lowStockScan = stockScanNow('low-stock');
-const deadstockScan = stockScanNow('deadstock');
+/** What the screen shows: the button only when the rule the scan itself asks says yes, else the plan that has the check (or none). */
+async function scanOnScreen(storeId: string, kind: StockScanKind) {
+  const scan = await stockScanGate(storeId, kind);
+  return {
+    scanAvailable: scan.allowed,
+    scanUpgradeTo: scan.allowed ? null : scan.upgradeTo,
+  };
+}
 
 const router = Router({ mergeParams: true });
 
@@ -97,12 +102,11 @@ router.get(
           db.reorderSuggestion.count({ where }),
         ]);
       });
-      // The screen shows "Re-scan now" only when the rule the scan itself asks says yes.
-      const scan = await stockScanGate(req.params.storeId, 'reorder');
+      const scan = await scanOnScreen(req.params.storeId, 'reorder');
 
       res.json({
         success: true,
-        data: { data: items, meta: pageMeta(page, perPage, total), scanAvailable: scan.allowed },
+        data: { data: items, meta: pageMeta(page, perPage, total), ...scan },
       });
     } catch (err) {
       next(err);
@@ -208,7 +212,7 @@ router.get(
         ])
       );
 
-      const scan = await stockScanGate(req.params.storeId, 'deadstock');
+      const scan = await scanOnScreen(req.params.storeId, 'deadstock');
 
       res.json({
         success: true,
@@ -216,7 +220,7 @@ router.get(
           data: items,
           meta: pageMeta(page, perPage, total),
           valueUnknownCount,
-          scanAvailable: scan.allowed,
+          ...scan,
         },
       });
     } catch (err) {
@@ -361,9 +365,7 @@ router.post(
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
-  reorderScan.allowed,
-  reorderScan.limiter,
-  reorderScan.start
+  stockScanNow('reorder')
 );
 
 // ─── POST /:storeId/stock/low-stock-scan/run-now ─────────────────────────────
@@ -381,9 +383,7 @@ router.post(
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
-  lowStockScan.allowed,
-  lowStockScan.limiter,
-  lowStockScan.start
+  stockScanNow('low-stock')
 );
 
 // ─── POST /:storeId/stock/deadstock-scan/run-now ─────────────────────────────
@@ -394,9 +394,7 @@ router.post(
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
-  deadstockScan.allowed,
-  deadstockScan.limiter,
-  deadstockScan.start
+  stockScanNow('deadstock')
 );
 
 export default router;

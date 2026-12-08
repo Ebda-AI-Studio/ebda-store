@@ -323,7 +323,8 @@ function PlatformAiUsagePageInner() {
           was never actually priced. */}
       {!platform.ratesConfigured ? (
         <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning-ink">
-          <strong>{t('noRatesConfiguredTitle')}</strong> {t('noRatesConfiguredBody')}
+          <strong>{t('noRatesConfiguredTitle')}</strong>{' '}
+          {t(platform.monthCostMicros === 0 ? 'noRatesConfiguredBody' : 'noRatesNewCallsBody')}
         </div>
       ) : platform.monthUnpricedCalls > 0 ? (
         <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning-ink">
@@ -335,6 +336,10 @@ function PlatformAiUsagePageInner() {
           {t('unpricedCallsBody')}
         </div>
       ) : null}
+
+      {platform.monthCostMicros > 0 && (
+        <p className="mb-6 text-sm text-muted-foreground">{t('spendCurrencyNote')}</p>
+      )}
 
       {/* ── Filters ─────────────────────────────────────────────────── */}
       <div className="mb-4 flex flex-wrap items-center gap-3">

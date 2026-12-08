@@ -16,6 +16,8 @@ import {
   getPurchaseOrder,
   receivePurchaseOrder,
 } from '../../services/accounting/purchase-order.service';
+import type { StockScanKind } from '../../services/inventory/stock-scan-gate';
+import { startStockScanNow } from '../../services/inventory/stock-scan-now';
 import { change, egp, f, pair, row, shape, forField } from './kit';
 import {
   createAdjustment,
@@ -787,8 +789,42 @@ const barcodeCountSet = change<CountArgs>({
       : null,
 });
 
+/**
+ * The "scan now" buttons. `free` like its capability: a scan reads the stock and raises suggestions, it changes no product and
+ * messages no customer. The owner check, the plan rule and the hourly limit are the button's own (`startStockScanNow`).
+ */
+const stockScanArgs = shape<{ check: StockScanKind }>(
+  {
+    check: f.enum(
+      ['reorder', 'low-stock', 'deadstock'],
+      'reorder = what to buy again, low-stock = email the owner about products that newly dropped low, deadstock = what does not sell'
+    ),
+  },
+  ['check']
+);
+const stockScanStart: ToolSpec = {
+  name: 'stock_scan_start',
+  capabilityId: 'inventory.scan-now',
+  description:
+    'Start ONE stock check now (once an hour per check). Only when the merchant asks to run or repeat a check, never for a question about how it works. Tell the merchant the returned message. Say: "check my stock now", "run the dead stock scan", "افحص المخزون دلوقتي", "شغّل فحص البضاعة الراكدة".',
+  policy: 'free',
+  undo: 'none',
+  resultTrust: 'typed-source',
+  args: stockScanArgs.args,
+  jsonSchema: stockScanArgs.jsonSchema,
+  read: async (ctx: TurnCtx, { check }: { check: StockScanKind }) => {
+    const { status, messageAr, messageEn } = await startStockScanNow(check, {
+      storeId: ctx.storeId,
+      userId: ctx.userId,
+      role: ctx.role,
+    });
+    return { check, status, message: { ar: messageAr, en: messageEn } };
+  },
+} as unknown as ToolSpec;
+
 export function opsInventoryTools(): ToolSpec[] {
   return [
+    stockScanStart,
     warehouseUpdate,
     warehouseSetDefault,
     warehouseCreate,

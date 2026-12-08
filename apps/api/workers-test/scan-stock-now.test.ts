@@ -151,6 +151,10 @@ describe.skipIf(ENV_DB())('scan stock now', () => {
         'low-stock': (await get('my-features')).features['inventory.stock_alerts'],
         deadstock: (await get('stock/deadstock-flags')).scanAvailable,
       };
+      // the page names a plan only when the plan is the reason
+      const { scanUpgradeTo } = await get('stock/reorder-suggestions');
+      if (screen.reorder || set.off) expect(scanUpgradeTo).toBeNull();
+      else expect(scanUpgradeTo.code).toBe('basic');
       for (const kind of KINDS) {
         const ok = has.includes(kind);
         expect(screen[kind], `${kind} button`).toBe(ok);

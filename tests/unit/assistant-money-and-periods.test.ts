@@ -418,6 +418,7 @@ describe('every free tool is accounted for (a new one must say how it treats mon
     'guide_wallet_credit',
     'pages_list',
     'shopper_features_status',
+    'stock_scan_start', // a status and a sentence
     'customer_account_status',
     'profit_anomalies_list',
     'campaigns_overview',

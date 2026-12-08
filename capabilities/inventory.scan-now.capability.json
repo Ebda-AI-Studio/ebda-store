@@ -37,7 +37,7 @@
     "Open Reorder suggestions or Dead stock and press Re-scan now, or press Send low-stock alert now on the stock overview"
   ],
   "edgeCases": [
-    "The low-stock scan needs inventory.stock_alerts (Growth and Business); the reorder and dead-stock scans need a trial or a paid plan. Without it the button is not shown and the API answers 403 FEATURE_DISABLED, which does not use up the hour",
+    "The low-stock scan needs inventory.stock_alerts (Growth and Business); the reorder and dead-stock scans need a trial or a paid plan. Without it the page says which plan has the check instead of showing the button, and the API answers 403 FEATURE_DISABLED, which does not use up the hour",
     "A scan that could not be started gives the hour back",
     "One run per scan per store per hour (429 after that); platform staff are not limited",
     "Only the store owner can run it; a staff member is refused",
