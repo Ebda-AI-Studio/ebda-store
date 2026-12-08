@@ -109,7 +109,7 @@ html[dir='rtl'] .ab-h2::after {
   justify-items: start;
 }
 /* a person's name, not a section label: no capitals, no letter spacing */
-.ab-founder .ab-h2 {
+html .ab-founder .ab-h2 {
   color: var(--fg);
   font-size: 1.75rem;
   letter-spacing: 0;
