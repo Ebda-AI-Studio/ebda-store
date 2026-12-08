@@ -16,8 +16,7 @@ const FORBIDDEN: Array<[string, RegExp]> = [
     /\brequest\.(get|post|put|patch|delete|head|fetch|newContext)\(|\bfetch\((?!CONTROL|`\$\{CONTROL\})/,
   ],
 ];
-export const offences = (source: string) =>
-  FORBIDDEN.filter(([, re]) => re.test(source)).map(([n]) => n);
+const offences = (source: string) => FORBIDDEN.filter(([, re]) => re.test(source)).map(([n]) => n);
 
 describe('first-shop journey: real clicks only', () => {
   const files = readdirSync(DIR).filter(f => f.endsWith('.ts'));
