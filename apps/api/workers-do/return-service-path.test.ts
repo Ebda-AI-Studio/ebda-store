@@ -678,6 +678,54 @@ describe('a return through the admin routes: one amount everywhere', () => {
     await s.giveBack([1], 'original', { outside: 5250, wallet: 1750 });
   });
 
+  it('the last card refund while an earlier return is stuck: its message names what this step paid back', async () => {
+    const s = await shop({ provider: 'paymob', wallet: 3000 });
+    const stuck = await s.open([0]);
+    const other = await s.open([1]);
+    const real = await repo.storeMoney(s.store);
+    const spy = vi.spyOn(repo, 'storeMoney').mockResolvedValue({
+      ...real!,
+      returnFinish: async () => {
+        throw new Error('connection lost');
+      },
+    } as never);
+    expect((await s.complete(stuck, 'original')).status).toBeGreaterThanOrEqual(500);
+    spy.mockRestore();
+    expect(out.asked.map(a => a.amount)).toEqual([3750]); // sent to the card, the return is not completed
+    await s.deliver();
+    out.messages.length = out.mails.length = 0;
+
+    const walletBefore = (await s.facts()).wallet;
+    // no other return can go on meanwhile; the order page can still send the rest of the card
+    const blocked = await s.complete(other, 'original');
+    expect([blocked.status, blocked.body.error.code]).toEqual([409, 'RETURN_ORDER_BUSY']);
+    await inRequest(() =>
+      PaymentService.refund({ transactionId: `tx-${s.store}` }, undefined, s.store)
+    );
+    await s.deliver();
+    const onCard = (await s.q('SELECT refunded_amount AS n FROM payments'))[0].n - 3750;
+    const toWallet = (await s.facts()).wallet - walletBefore;
+    expect({ onCard, toWallet }).toEqual({ onCard: 5250, toWallet: 3000 });
+    expect(out.messages.map(m => m.amount.minor)).toEqual([onCard + toWallet]);
+    expect(out.mails[0].html).toContain(
+      `${emailMoney(toWallet, 'EGP', 'en')} of it went to your wallet`
+    );
+  });
+
+  it('the loyalty programme is off now: a return still takes back the points the order earned while it was on', async () => {
+    const s = await shop({});
+    const turn = (to: 0 | 1) => s.q('UPDATE store_config SET loyalty_enabled = ?', to);
+    const points = async () => (await s.q('SELECT points AS n FROM loyalty_points'))[0].n;
+    await turn(1);
+    await s.op('loyaltyEarn', { customerId: 'cust', orderId: s.orderId, featureEnabled: true });
+    expect(await points()).toBe(120);
+    await turn(0);
+    await s.giveBack([0], 'cash', { outside: 5000, wallet: 0 });
+    expect(await points()).toBe(70);
+    await s.giveBack([1], 'cash', { outside: 7000, wallet: 0 });
+    expect(await points()).toBe(0);
+  });
+
   it('a part-wallet card order returned line by line to the card: each step is split between the card and the wallet', async () => {
     const s = await shop({ provider: 'paymob', wallet: 3000, shipping: 6000 });
     // 3000 of the 18000 paid came from the wallet: 5000 -> 833, then 12000 -> 2000 in all
