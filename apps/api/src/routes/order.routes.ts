@@ -52,7 +52,7 @@ const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
 import { hasCapturedPayment } from '../services/order-refund-gating';
-import { auditLog, writeLimiter, exportLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter, exportLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
@@ -62,6 +62,11 @@ import { PaymentService } from '../services/payment-providers/payment.factory';
 import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
 import { recordPaymentEvent, recordPaymentEventForStore } from '../services/payment-event.service';
 import { storeDb, storeMoney } from '../lib/repo-factory';
+import {
+  COD_RECEIPT_REPAIR_MAX_AGE_DAYS,
+  codReceiptRepairWindowStart,
+  receiptPendingList,
+} from '../lib/order-receipt-state';
 import { listAuditWithActors } from '../lib/audit-actors';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
@@ -1307,6 +1312,81 @@ router.post(
           receiptsPending: pending.map(p => ({ orderId: p.orderId, orderNumber: p.orderNumber })),
         },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * GET /stores/:storeId/orders/receipts/pending
+ * The paid orders that have no receipt yet, and which of them a retry can still reach. When the state cannot be read the
+ * answer carries no number and no list (unknown is never 0).
+ */
+router.get(
+  '/receipts/pending',
+  ...adminMiddleware,
+  requirePermission('orders:read'),
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const list = await receiptPendingList(req.params.storeId);
+      res.json({
+        success: true,
+        data: { retryWindowDays: COD_RECEIPT_REPAIR_MAX_AGE_DAYS, ...(list ?? {}) },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * POST /stores/:storeId/orders/receipts/retry
+ * The merchant runs the hourly receipt repair now, with the job's own window. No body: the store's Durable Object selects the
+ * orders. Idempotent per order (an order that holds a receipt is never selected), so a second press issues nothing.
+ */
+router.post(
+  '/receipts/retry',
+  authenticate,
+  // As bulk-mark-paid: a store's order documents are the merchant's, never Ebda's super-admin's.
+  authorize('store_admin', 'staff'),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const money = await storeMoney(storeId);
+      if (!money)
+        throw new AppError(
+          409,
+          'RECEIPT_RETRY_UNAVAILABLE',
+          'Receipts cannot be retried for this store right now'
+        );
+      const { repaired, failed } = await money.codReceiptRepair({
+        paidAfterMs: codReceiptRepairWindowStart(Date.now()),
+      });
+      if (failed.length > 0)
+        logger.warn(
+          { storeId, failed: failed.length },
+          '[order] merchant receipt retry: some receipts are still pending'
+        );
+      await auditLog({
+        action: 'order.receipts_retried',
+        userId: getAuthUser(req).userId,
+        storeId,
+        resourceType: 'order',
+        details: {
+          issued: repaired.length,
+          failed: failed.length,
+          orderNumbers: repaired.map(r => r.orderNumber).join(', '),
+        },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      // The reason of a failure is the operator's (the hourly job alerts on it); the merchant gets the counts.
+      res.json({ success: true, data: { issued: repaired.length, failed: failed.length } });
     } catch (error) {
       next(error);
     }

@@ -59,7 +59,36 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The first request of the order LIST itself (the page also reads .../orders/receipts/pending). */
+const listCall = () => {
+  const call = api.apiGet.mock.calls.find(c =>
+    String(c[0]).startsWith('/api/v1/stores/store-1/orders?')
+  );
+  expect(call, 'the order list was requested').toBeTruthy();
+  return call;
+};
+
 describe('orders list deep link', () => {
+  it('the paid orders without a receipt are asked for only after the order list has answered', async () => {
+    location.search = '';
+    let answer: (v: unknown) => void = () => undefined;
+    const held = new Promise(r => (answer = r));
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.startsWith('/api/v1/stores/store-1/orders?') ? held : { data: null }
+    );
+    render(
+      <ToastProvider>
+        <OrdersPage />
+      </ToastProvider>
+    );
+    await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+    const receipts = () =>
+      api.apiGet.mock.calls.filter(c => String(c[0]).endsWith('/orders/receipts/pending'));
+    await new Promise(r => setTimeout(r, 50));
+    expect(receipts()).toHaveLength(0);
+    answer({ data: { orders: [], meta: { total: 0, totalPages: 1 } } });
+    await waitFor(() => expect(receipts()).toHaveLength(1));
+  });
   it('?search= seeds the box and the first list request carries the term', async () => {
     location.search = '?search=EB-1234';
     render(
@@ -72,7 +101,7 @@ describe('orders list deep link', () => {
       .findByRole('searchbox')
       .catch(() => screen.getByRole('textbox'))) as HTMLInputElement;
     expect(box.value).toBe('EB-1234');
-    const call = api.apiGet.mock.calls.find(c => String(c[0]).includes('/orders'));
+    const call = listCall();
     const headers = call?.[1];
     expect(JSON.stringify(headers ?? '')).toContain('EB-1234');
   });
@@ -84,7 +113,7 @@ describe('orders list deep link', () => {
       </ToastProvider>
     );
     await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
-    const call = api.apiGet.mock.calls.find(c => String(c[0]).includes('/orders'));
+    const call = listCall();
     expect(String(call?.[0])).toContain('status=pending');
   });
   it('an unknown ?status= value is ignored (all orders)', async () => {
@@ -95,7 +124,7 @@ describe('orders list deep link', () => {
       </ToastProvider>
     );
     await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
-    const call = api.apiGet.mock.calls.find(c => String(c[0]).includes('/orders'));
+    const call = listCall();
     expect(String(call?.[0])).not.toContain('status=');
   });
   it('no ?search= leaves the list unfiltered', async () => {
@@ -106,7 +135,7 @@ describe('orders list deep link', () => {
       </ToastProvider>
     );
     await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
-    const call = api.apiGet.mock.calls.find(c => String(c[0]).includes('/orders'));
+    const call = listCall();
     const headers = call?.[1];
     expect(JSON.stringify(headers ?? '')).not.toContain('EB-1234');
   });
