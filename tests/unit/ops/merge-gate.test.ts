@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseWorkflow, requiredChecks } from '../../../scripts/ci/merge-gate-required.mjs';
@@ -9,6 +9,11 @@ const ROOT = join(__dirname, '../../..');
 const GATE = join(ROOT, 'scripts/ci/merge-gate.sh');
 const WF = join(ROOT, '.github/workflows');
 const REQ = [
+  // Ruling PR-TARGET-1: the review request and the three PR quality checks; an absent one keeps the gate waiting, never green
+  'AI review request',
+  'Capability baselines',
+  'PR body sections',
+  'Slop baselines',
   'API Worker boots on workerd',
   'App builds (affected)',
   'Deploy workflow changes need the deploy-change label',
@@ -318,6 +323,71 @@ describe('merge-gate.sh', () => {
   it('needs the full streak: --polls 3 does not merge on the first green poll', () => {
     const r = run(green);
     expect(r.out.match(/green poll/g)?.length).toBe(3);
+  });
+});
+
+describe('a PR that edits the review gate needs a controller stamp (Ruling PR-TARGET-1)', () => {
+  const stamp = (over = {}) => ({
+    context: 'controller/review',
+    state: 'success',
+    created_at: '2026-12-08T10:00:00Z',
+    creator: { login: 'voidengineer-911' },
+    ...over,
+  });
+  const gate = (files: string, statuses: unknown) => {
+    const dir = mkdtempSync(join(tmpdir(), 'mg-edit-'));
+    try {
+      const view = {
+        headRefOid: SHA,
+        mergeable: 'MERGEABLE',
+        statusCheckRollup: REQ.map(name => ({
+          __typename: 'CheckRun',
+          name,
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+        })),
+      };
+      writeFileSync(join(dir, 'view.json'), JSON.stringify(view));
+      writeFileSync(join(dir, 'files'), files);
+      writeFileSync(join(dir, 'statuses.json'), JSON.stringify(statuses));
+      return spawnSync('bash', [GATE, '1', SHA, '--polls', '1', '--interval', '0', '--dry-run'], {
+        env: {
+          ...process.env,
+          MERGE_GATE_VIEW_CMD: `cat ${join(dir, 'view.json')}`,
+          MERGE_GATE_SKIP_RED_MAIN: '1',
+          MERGE_GATE_GATE_FILES_CMD: `cat ${join(dir, 'files')}`,
+          MERGE_GATE_STATUSES_CMD: `cat ${join(dir, 'statuses.json')}`,
+          MERGE_GATE_MAX_TICKS: '2',
+        },
+        encoding: 'utf8',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  it.each([
+    '.github/workflows/pr-quality.yml',
+    '.github/workflows/ai-review.yml',
+    '.github/workflows/ai-review-request.yml',
+    '.github/pr-quality/slop-guard.mjs',
+    '.github/ai-review/prompt.md',
+    'scripts/ci/merge-gate.sh',
+    'scripts/ci/pr-quality-on-head.mjs',
+  ])('%s without a stamp is refused although every check is green', file => {
+    const r = gate(`apps/web/src/x.ts\n${file}\n`, []);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(file);
+  });
+  it('passes with the stamp; a stamp by someone else or a newer red one does not count', () => {
+    const file = '.github/workflows/pr-quality.yml\n';
+    expect(gate(file, [stamp()]).status).toBe(0);
+    expect(gate(file, [stamp({ creator: { login: 'github-actions[bot]' } })]).status).toBe(1);
+    const red = stamp({ state: 'failure', created_at: '2026-12-08T11:00:00Z' });
+    expect(gate(file, [stamp(), red]).status).toBe(1);
+  });
+  it('other PRs need no stamp, and an unreadable file list refuses', () => {
+    expect(gate('apps/web/src/x.ts\n.github/workflows/ci.yml\n', []).status).toBe(0);
+    expect(gate('', [stamp()]).status).toBe(2);
   });
 });
 

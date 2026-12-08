@@ -1,0 +1,284 @@
+/**
+ * Ruling PR-TARGET-1: GitHub blocks `pull_request_target` on public repos, so a workflow on that event never starts and reports nothing.
+ * PR quality runs on `pull_request` with base-branch guards; the AI review runs from the default branch on `workflow_run`.
+ */
+import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import yaml from 'js-yaml';
+// @ts-expect-error plain .mjs without types
+import { decide, findPr, verdict } from '../../.github/ai-review/target.mjs';
+// @ts-expect-error plain .mjs without types
+import { JOBS, judge, queuedPr } from '../../scripts/ci/pr-quality-on-head.mjs';
+
+const WF = path.resolve(__dirname, '../../.github/workflows');
+const raw = (f: string) => readFileSync(path.join(WF, f), 'utf8');
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const load = (f: string) => yaml.load(raw(f)) as any;
+const code = (f: string) =>
+  raw(f)
+    .split('\n')
+    .filter(l => !/^\s*#/.test(l))
+    .join('\n');
+
+describe('no workflow waits for an event GitHub blocks', () => {
+  it.each(readdirSync(WF).filter(f => /\.ya?ml$/.test(f)))(
+    '%s does not use pull_request_target',
+    f => {
+      expect(code(f)).not.toMatch(/^\s+(?!#)pull_request_target\s*:|^on:.*pull_request_target/m);
+    }
+  );
+});
+
+describe('pr-quality.yml', () => {
+  const wf = load('pr-quality.yml');
+  it('runs on every pull request, unfiltered, with a read-only token and no secret', () => {
+    expect(Object.keys(wf.on)).toEqual(['pull_request']);
+    expect(Object.keys(wf.on.pull_request)).toEqual(['types']);
+    expect(Object.values(wf.permissions).every(v => v === 'read')).toBe(true);
+    expect(code('pr-quality.yml')).not.toMatch(/secrets\./);
+    for (const j of Object.values<any>(wf.jobs)) {
+      expect(j.if).toBeUndefined();
+      expect(j.permissions).toBeUndefined();
+    }
+  });
+  it('every guard script it runs comes from the base checkout, never from the PR', () => {
+    const jobs = wf.jobs;
+    expect(jobs['pr-body'].steps[0].with.ref).toBe('${{ github.base_ref }}');
+    for (const id of ['slop-baselines', 'capability-ratchet']) {
+      const text = jobs[id].steps.map((s: { run?: string }) => s.run ?? '').join('\n');
+      const ran = [...text.matchAll(/(?:node|bash) (\S+\.(?:mjs|sh))/g)].map(m => m[1]);
+      expect(ran.length).toBeGreaterThan(0);
+      for (const script of ran) expect(script).toMatch(/^base\//);
+    }
+  });
+  it('the queue gate asks for exactly its job names', () => {
+    expect(Object.values<any>(wf.jobs).map(j => j.name)).toEqual(JOBS);
+  });
+});
+
+describe('the AI review split', () => {
+  const req = load('ai-review-request.yml');
+  const wf = load('ai-review.yml');
+  it('the pull_request half has no token, no secret, no checkout and no artifact', () => {
+    expect(Object.keys(req.on)).toEqual(['pull_request']);
+    expect(req.permissions).toEqual({});
+    expect(code('ai-review-request.yml')).not.toMatch(
+      /secrets\.|github\.token|uses:|permissions: w/
+    );
+  });
+  it('the privileged half starts only through workflow_run of that request', () => {
+    expect(wf.on).toEqual({ workflow_run: { workflows: [req.name], types: ['completed'] } });
+    expect(wf.permissions).toEqual({});
+  });
+  it('it checks out only the default branch, without credentials, and reads no artifact', () => {
+    const steps = Object.values<any>(wf.jobs).flatMap(j => j.steps);
+    const checkouts = steps.filter(s => s.uses?.startsWith('actions/checkout@'));
+    expect(checkouts.length).toBe(4);
+    for (const c of checkouts) {
+      expect(c.with.ref).toBe('${{ github.event.repository.default_branch }}');
+      expect(c.with['persist-credentials']).toBe(false);
+      expect(c.with.repository).toBeUndefined();
+    }
+    expect(code('ai-review.yml')).not.toMatch(
+      /download-artifact|gh run download|git (-C \S+ )?(checkout|switch|worktree|archive)/
+    );
+  });
+  it('no event value is pasted into a shell script', () => {
+    for (const s of Object.values<any>(wf.jobs).flatMap(j => j.steps))
+      expect(s.run ?? '').not.toContain('${{');
+  });
+  it('only the review job sees the secret, and it never runs for a fork', () => {
+    for (const [id, j] of Object.entries<any>(wf.jobs))
+      expect(JSON.stringify(j).includes('secrets.'), id).toBe(id === 'review');
+    expect(wf.jobs.review.if).toMatch(
+      /^github\.event\.workflow_run\.head_repository\.full_name == github\.repository && /
+    );
+    expect(wf.jobs.review.permissions.statuses).toBe('read');
+  });
+});
+
+const REPO = 'o/r';
+const SHA = 'a'.repeat(40);
+const run = (over = {}) => ({
+  event: 'pull_request',
+  head_sha: SHA,
+  head_branch: 'feat/x',
+  head_repository: { full_name: REPO },
+  created_at: '2026-12-08T10:00:00Z',
+  run_attempt: 1,
+  ...over,
+});
+const pull = (over = {}) => ({
+  number: 7,
+  state: 'open',
+  draft: false,
+  labels: [] as { name: string }[],
+  base: { ref: 'main' },
+  head: { sha: SHA, repo: { full_name: REPO } },
+  ...over,
+});
+const labelled = { labels: [{ name: 'ai-review-passed' }] };
+const label = (created_at: string, type = 'User', event = 'labeled') => ({
+  event,
+  created_at,
+  label: { name: 'ai-review-passed' },
+  actor: { type },
+});
+const mode = (over = {}) =>
+  decide({
+    run: run(),
+    repo: REPO,
+    pr: pull(),
+    issueEvents: [],
+    runs: [],
+    earlier: [],
+    rerun: false,
+    ...over,
+  }).mode;
+
+describe('which PR is reviewed', () => {
+  it('only an open PR into main with exactly this head from exactly this repository', () => {
+    expect(findPr(run(), [pull()], 'main')?.number).toBe(7);
+    for (const other of [
+      { state: 'closed' },
+      { base: { ref: 'feat/base' } },
+      { head: { sha: 'b'.repeat(40), repo: { full_name: REPO } } },
+      { head: { sha: SHA, repo: { full_name: 'fork/r' } } },
+      { head: { sha: SHA, repo: null } },
+    ])
+      expect(findPr(run(), [pull(other)], 'main')).toBeNull();
+  });
+  it('a new head is reviewed; no PR, a draft or another event gives no verdict at all', () => {
+    expect(mode()).toBe('review');
+    expect(mode({ pr: null })).toBe('none');
+    expect(mode({ pr: pull({ draft: true }) })).toBe('none');
+    expect(mode({ run: run({ event: 'push' }) })).toBe('none');
+  });
+  it('a head keeps its verdict on a label or body edit, and a re-run reviews again', () => {
+    const job = (conclusion: string, at: string) => ({ conclusion, completed_at: at });
+    const failed = [job('failure', '2026-12-08T10:05:00Z')];
+    expect(mode({ earlier: failed })).toBe('fail');
+    expect(mode({ earlier: [...failed, job('success', '2026-12-08T10:09:00Z')] })).toBe('pass');
+    expect(mode({ earlier: [job('skipped', '2026-12-08T10:05:00Z')] })).toBe('review');
+    expect(mode({ earlier: failed, rerun: true })).toBe('review');
+  });
+});
+
+describe('a maintainer label', () => {
+  const after = '2026-12-08T10:30:00Z';
+  it('passes a head only when a person added it after the head arrived', () => {
+    expect(mode({ pr: pull(labelled), issueEvents: [label(after)] })).toBe('pass');
+    expect(mode({ pr: pull(labelled), issueEvents: [label('2026-12-08T09:00:00Z')] })).toBe(
+      'review'
+    );
+  });
+  it('a label set by a workflow token never counts', () => {
+    expect(mode({ pr: pull(labelled), issueEvents: [label(after, 'Bot')] })).toBe('review');
+  });
+  it('a later bot label does not inherit an older person label, and a removed one is gone', () => {
+    const events = [label(after), label('2026-12-08T10:40:00Z', 'Bot')];
+    expect(mode({ pr: pull(labelled), issueEvents: events })).toBe('review');
+    expect(mode({ pr: pull(), issueEvents: [label(after)] })).toBe('review');
+  });
+  it('the arrival of the head is its first run on this branch, so a late request still honours the label', () => {
+    const late = run({ created_at: '2026-12-08T10:30:05Z' });
+    const pr = pull(labelled);
+    const issueEvents = [label(after)];
+    expect(mode({ run: late, pr, issueEvents, runs: [run()] })).toBe('pass');
+    expect(mode({ run: late, pr, issueEvents, runs: [run({ head_branch: 'other' })] })).toBe(
+      'review'
+    );
+  });
+});
+
+describe('a fork', () => {
+  const fork = { full_name: 'fork/r' };
+  const pr = (over = {}) => pull({ head: { sha: SHA, repo: fork }, ...over });
+  it('is never reviewed with the secret: red until a maintainer labels this head', () => {
+    const f = run({ head_repository: fork });
+    expect(mode({ run: f, pr: pr() })).toBe('fail');
+    expect(mode({ run: f, pr: pr(), rerun: true })).toBe('fail');
+    expect(mode({ run: f, pr: pr(labelled), issueEvents: [label('2026-12-08T09:00:00Z')] })).toBe(
+      'fail'
+    );
+    expect(mode({ run: f, pr: pr(labelled), issueEvents: [label('2026-12-08T10:30:00Z')] })).toBe(
+      'pass'
+    );
+  });
+});
+
+describe('the published verdict', () => {
+  const v = (over = {}) =>
+    verdict({ mode: 'review', classify: 'success', risky: 'true', review: 'success', ...over })
+      .state;
+  it('is a success only for a finished review or an all-safe diff', () => {
+    expect(v()).toBe('success');
+    expect(v({ risky: 'false', review: 'skipped' })).toBe('success');
+  });
+  it.each([
+    { review: 'failure' },
+    { review: 'cancelled' },
+    { review: 'skipped' },
+    { review: undefined },
+    { classify: 'failure', risky: '', review: 'skipped' },
+    { classify: 'cancelled', risky: 'false', review: 'skipped' },
+    { risky: '', review: 'skipped' },
+    { mode: 'fail' },
+    { mode: '' },
+  ])('%j is a failure', over => expect(v(over)).toBe('failure'));
+});
+
+describe('the merge queue asks for the PR quality run', () => {
+  const r = (over = {}) => ({
+    id: 1,
+    event: 'pull_request',
+    status: 'completed',
+    conclusion: 'success',
+    created_at: '2026-12-08T10:00:00Z',
+    ...over,
+  });
+  const jobs = JOBS.map((name: string) => ({ name, conclusion: 'success' }));
+  it('reads the PR number from the queue branch', () => {
+    expect(queuedPr(`refs/heads/gh-readonly-queue/main/pr-1034-${SHA}`)).toBe(1034);
+    expect(queuedPr('refs/heads/main')).toBeNull();
+    expect(queuedPr(undefined)).toBeNull();
+  });
+  it('passes on a green run with all three jobs', () => {
+    expect(judge([r()], jobs).ok).toBe(true);
+  });
+  it('a missing run is never green (39 PRs merged that way)', () => {
+    expect(judge([], []).ok).toBe(false);
+    expect(judge([r({ event: 'pull_request_target' })], jobs).ok).toBe(false);
+  });
+  it.each(['startup_failure', 'failure', 'cancelled', 'skipped'])('%s fails', conclusion => {
+    expect(judge([r({ conclusion })], jobs).ok).toBe(false);
+  });
+  it('the newest run decides, and an unfinished one is waited for', () => {
+    const newer = { id: 2, created_at: '2026-12-08T11:00:00Z' };
+    expect(judge([r({ ...newer, conclusion: 'failure' }), r()], jobs).ok).toBe(false);
+    expect(judge([r(), r({ ...newer, status: 'in_progress' })], jobs)).toMatchObject({
+      ok: false,
+      wait: true,
+    });
+  });
+  it('a green run without one of the jobs fails', () => {
+    expect(judge([r()], jobs.slice(1)).ok).toBe(false);
+    expect(
+      judge([r()], [...jobs.slice(1), { name: JOBS[0], conclusion: 'skipped' }]).message
+    ).toContain(JOBS[0]);
+  });
+  it('is wired into the required check on a merge group', () => {
+    const gate = load('ci.yml').jobs['merge-queue-gate'];
+    const step = gate.steps.find((s: { run?: string }) =>
+      s.run?.includes('node scripts/ci/pr-quality-on-head.mjs')
+    );
+    expect(step.if).toBe("github.event_name == 'merge_group'");
+    expect(step['continue-on-error']).toBeUndefined();
+    expect(gate.permissions).toEqual({
+      contents: 'read',
+      actions: 'read',
+      'pull-requests': 'read',
+    });
+  });
+});

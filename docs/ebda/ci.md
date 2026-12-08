@@ -299,7 +299,7 @@ failure alerts on main and cron runs; without them the notify jobs skip.
 
 ## G56: PR head with no `CI` / gitleaks / blast-radius run
 
-Symptom: `AI review` and `PR quality` (both `pull_request_target`) ran on a head, but nothing triggered by `pull_request` did, so
+Symptom: a head has no run of any `pull_request` workflow (since PR-TARGET-1 that includes `PR quality` and `AI review request`), so
 `ops/merge-gate.sh` waits for required checks that never report. Seen on #776, #804, #865, #872. Config is not the cause (the
 workflows' triggers, paths and concurrency are fine; every missing run is a `pull_request` event, none a `push` or target event),
 so GitHub dropped the `pull_request` event for that push. Closing and reopening always emits a fresh one.
