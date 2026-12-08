@@ -29,6 +29,10 @@ If you charge a fee for cash on delivery (a fixed amount, a percentage, or both,
 
 When the order is **Delivered**, the cash is collected: the order is marked **Paid** automatically, the same as pressing **Mark paid**. A COD order is never cancelled automatically for being unpaid, because the customer pays on delivery, which can be days later. You cancel it yourself, or it is cancelled when the parcel comes back to you (see below).
 
+### When a paid order has no receipt
+
+The receipt is issued when the order is paid. If it could not be issued, the order stays paid and **Paid orders without a receipt** appears at the top of **Orders**. Ebda Store tries again every hour, and you can press **Try again now**. An order paid more than 30 days ago stays in the list, but a retry cannot issue its receipt: if you need it, send the order number to the Ebda Store team.
+
 ### When the parcel comes back
 
 If the courier brings the parcel back (the customer refused it, or delivery failed), move the shipment to **Returned**. The order is cancelled, nothing is owed on cash on delivery, and the items go back into stock unless you untick **Put the items back in stock**. For a carrier that reports a return by itself, the items go back into stock.

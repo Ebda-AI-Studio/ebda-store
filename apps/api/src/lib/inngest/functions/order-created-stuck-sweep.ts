@@ -6,6 +6,10 @@ import { storeNameOf, sweepStoresDb, withStoreDb } from '../../jobs/store-db';
 import { stepRunUnlessEmpty } from '../empty-exit';
 import { alarmStoreId } from '../../jobs/store-scope';
 import { storeMoney } from '../../repo-factory';
+import {
+  COD_RECEIPT_REPAIR_MAX_AGE_DAYS,
+  codReceiptRepairWindowStart,
+} from '../../order-receipt-state';
 import { logSweepRun } from '../sweep-run-log';
 import { codReceiptStaleCountCall, journalStaleCountCall } from '../../jobs/daily-keyed-count';
 
@@ -70,9 +74,6 @@ const OWNER_MAIL_MAX_AGE_HOURS = 6;
 const JOURNAL_REPAIR_MAX_AGE_HOURS = Number(process.env.JOURNAL_REPAIR_MAX_AGE_HOURS) || 72;
 // A stale count whose countedAt is older than this came from an earlier tick today (a keyed replay): already reported.
 const STALE_COUNT_FRESH_MS = 10 * 60_000;
-// COD-RECEIPT-ATOMIC-1: a COD order whose cash was recorded but whose receipt failed (a "pending receipt") is completed when
-// it was collected inside this window. Bounded so a store never gets receipts back-issued for ancient history.
-const COD_RECEIPT_REPAIR_MAX_AGE_DAYS = Number(process.env.COD_RECEIPT_REPAIR_MAX_AGE_DAYS) || 30;
 
 /** Minimal shape of the Inngest `step` this handler uses (kept for unit tests). */
 interface SweepStep {
@@ -457,7 +458,7 @@ async function repairMissingCodReceipts(
     const money = await storeMoney(storeId);
     if (!money) return { repaired: [], failed: [], staleMissing: 0 };
     const now = Date.now();
-    const windowStart = now - COD_RECEIPT_REPAIR_MAX_AGE_DAYS * 86_400_000;
+    const windowStart = codReceiptRepairWindowStart(now);
     const fixed = await money.codReceiptRepair({ paidAfterMs: windowStart, take: SWEEP_TAKE });
     // A receipt that keeps failing must not go silent when it ages out of the repair window: count them once a UTC day
     // (keyed op: a same-day replay returns the stored count with its original countedAt) and page. Only orders paid since
