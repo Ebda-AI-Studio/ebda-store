@@ -1,0 +1,48 @@
+{
+  "id": "inventory.scan-now",
+  "status": "live",
+  "area": "inventory",
+  "version": 1,
+  "versionDate": "2026-12-08",
+  "titleAr": "شغّل فحص المخزون دلوقتي",
+  "titleEn": "Run the reorder, low-stock and dead-stock scans now",
+  "screens": [
+    "/stores/[id]/stock/dashboard",
+    "/stores/[id]/stock/reorder",
+    "/stores/[id]/stock/deadstock"
+  ],
+  "api": [
+    "POST /stores/:storeId/stock/reorder-scan/run-now",
+    "POST /stores/:storeId/stock/low-stock-scan/run-now",
+    "POST /stores/:storeId/stock/deadstock-scan/run-now"
+  ],
+  "mcpTool": null,
+  "planGate": "inventory.basic; inventory.stock_alerts",
+  "roles": ["owner", "super_admin"],
+  "policy": "confirm",
+  "undo": {
+    "class": "none",
+    "note": "a started scan cannot be taken back: it uses the hour, may use AI and may email the owner"
+  },
+  "helpArticle": "scan-stock-now",
+  "questions": {
+    "ar": [
+      "عايز اشغّل فحص المخزون دلوقتي",
+      "ازاي اعمل scan للمخزون؟",
+      "ازاي اعرف المخزون اللي محتاج طلب جديد؟"
+    ],
+    "en": ["How do I run a stock scan now?"]
+  },
+  "steps": [
+    "Open Reorder suggestions or Dead stock and press Re-scan now, or press Send low-stock alert now on the stock overview"
+  ],
+  "edgeCases": [
+    "The low-stock scan needs inventory.stock_alerts (Growth and Business); the reorder and dead-stock scans need a trial or a paid plan. Without it the page says which plan has the check instead of showing the button, and the API answers 403 FEATURE_DISABLED, which does not use up the hour",
+    "A scan that could not be started gives the hour back",
+    "One run per scan per store per hour (429 after that); platform staff are not limited",
+    "Only the store owner can run it; a staff member is refused",
+    "The low-stock scan emails the owner about products that newly dropped low; no scan messages a customer",
+    "The assistant does not start a scan; it links the screens that have the button"
+  ],
+  "gaps": []
+}

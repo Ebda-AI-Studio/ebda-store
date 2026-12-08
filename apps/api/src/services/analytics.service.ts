@@ -1184,20 +1184,27 @@ export class AnalyticsService {
     //
     // Raw SQL because the filter and the sort both need the computed on-hand.
     const money = await storeMoney(storeId);
-    if (money)
-      return (await money.analyticsLowStock({ threshold })).map(r => ({
+    if (money) {
+      type LowStockRow = Awaited<ReturnType<typeof money.analyticsLowStock>>[number];
+      const low: Array<LowStockRow & { nameAr?: string | null }> = await money.analyticsLowStock({
+        threshold,
+      });
+      return low.map(r => ({
         id: r.id,
         name: r.name,
+        nameAr: r.nameAr ?? null,
         slug: r.slug,
         sku: r.sku,
         inventory: r.inventory,
         images: r.imageUrl ? [{ url: r.imageUrl }] : [],
         totalMatches: r.totalMatches,
       }));
+    }
     const rows = await prisma.$queryRaw<
       Array<{
         id: string;
         name: string;
+        name_ar: string | null;
         slug: string;
         sku: string | null;
         inventory: bigint | number;
@@ -1205,7 +1212,7 @@ export class AnalyticsService {
         total_matches: bigint | number;
       }>
     >`
-      SELECT p.id, p.name, p.slug, p.sku, ${ON_HAND_SQL} AS inventory, COUNT(*) OVER () AS total_matches,
+      SELECT p.id, p.name, p.name_ar, p.slug, p.sku, ${ON_HAND_SQL} AS inventory, COUNT(*) OVER () AS total_matches,
              (SELECT pi.url FROM public.product_images pi
                WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS image_url
       FROM public.products p
@@ -1221,6 +1228,7 @@ export class AnalyticsService {
     return rows.map(r => ({
       id: r.id,
       name: r.name,
+      nameAr: r.name_ar,
       slug: r.slug,
       sku: r.sku,
       inventory: Number(r.inventory),

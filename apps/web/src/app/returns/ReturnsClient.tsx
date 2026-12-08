@@ -534,7 +534,6 @@ export default function ReturnsClient() {
     'وفقاً لقانون حماية المستهلك المصري (رقم 181 لسنة 2018) يحق لك إرجاع المنتج أو استبداله خلال 14 يوماً من استلامه دون إبداء سبب. ولا ينطبق ذلك على المنتجات التي لا يمكن إرجاعها بطبيعتها أو بسبب عبوتها، والسلع سريعة التلف، والمنتجات التي غيّرتها، والمنتجات المصنوعة حسب الطلب، والكتب والصحف والبرامج.'
   );
   // legal-register:end
-  const returnsEmail = email || t('our support team', 'فريق الدعم');
   return (
     <ShopChrome>
       <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
@@ -656,25 +655,30 @@ export default function ReturnsClient() {
                 {
                   step: '1',
                   title: t('Contact Us', 'تواصل معنا'),
-                  desc: t(
-                    `Email us at ${returnsEmail} with your order number and reason for return.`,
-                    `راسلنا على ${returnsEmail} مع رقم طلبك وسبب الإرجاع.`
-                  ),
+                  desc: email
+                    ? t(
+                        `Email us at ${email} with your order number and reason for return.`,
+                        `راسلنا على ${email} مع رقم طلبك وسبب الإرجاع.`
+                      )
+                    : t(
+                        'Write to us from the Contact page with your order number and reason for return.',
+                        'راسلنا من صفحة اتصل بنا مع رقم طلبك وسبب الإرجاع.'
+                      ),
                 },
                 {
                   step: '2',
-                  title: t('Get Return Label', 'الحصول على ملصق الإرجاع'),
+                  title: t('Agree on the Handover', 'الاتفاق على طريقة الاستلام'),
                   desc: t(
-                    "We'll send you a prepaid return shipping label via email.",
-                    'سنرسل لك ملصق شحن إرجاع مدفوع مسبقاً عبر البريد الإلكتروني.'
+                    'The store reviews your request and agrees with you how to collect the item.',
+                    'يراجع المتجر طلبك ويتفق معك على طريقة استلام المنتج.'
                   ),
                 },
                 {
                   step: '3',
-                  title: t('Ship the Item', 'شحن المنتج'),
+                  title: t('Hand Over the Item', 'تسليم المنتج'),
                   desc: t(
-                    'Pack the item securely and drop it off at any authorized shipping location.',
-                    'قم بتغليف المنتج بشكل آمن وتسليمه في أي موقع شحن معتمد.'
+                    'Pack the item securely and hand it over the way you agreed.',
+                    'قم بتغليف المنتج بشكل آمن وتسليمه بالطريقة المتفق عليها.'
                   ),
                 },
                 {

@@ -232,6 +232,18 @@ describe('reorder scan ops (Ruling CF-JOBS-4)', () => {
         upserted: 1,
       }
     );
+
+    // a run without AI (keepReasons): the numbers move, the older good reasons stay; a new row gets the fallback text
+    const texts = () =>
+      r.q(`SELECT suggested_qty q, reasoning_en e, reasoning_ar a FROM reorder_suggestions`);
+    const none = { reasoningEn: 'unavailable', reasoningAr: null, keepReasons: true };
+    const good = { ...item(5), reasoningEn: 'good', reasoningAr: 'كويس' };
+    r.op('reorderUpsert', { scannedAtMs: 4000, items: [good] });
+    r.op('reorderUpsert', { scannedAtMs: 5000, items: [{ ...item(7), ...none }] });
+    expect(texts()).toEqual([{ q: 7, e: 'good', a: 'كويس' }]);
+    r.raw.exec('DELETE FROM reorder_suggestions');
+    r.op('reorderUpsert', { scannedAtMs: 6000, items: [{ ...item(8), ...none }] });
+    expect(texts()).toEqual([{ q: 8, e: 'unavailable', a: null }]);
   });
 });
 

@@ -185,7 +185,7 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
           </p>
         </div>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page={`for/${slug}`} />
     </>
   );
 }

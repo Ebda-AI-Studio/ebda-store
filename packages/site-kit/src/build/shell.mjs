@@ -8,6 +8,7 @@ import {
   SITE_FOOTER_CSS,
   SITE_NAV_JS,
   SITE_SEARCH_ICON,
+  chatGuideStart,
   siteBarHtml,
   siteFooterHtml,
   siteNavHtml,
@@ -143,7 +144,7 @@ const tokensCss = () =>
  * @param {{action:string,label:string,placeholder:string,index?:string}} p.search
  * @param {string} [p.sidebar]        html (a <nav>)
  * @param {string} p.main             html
- * @param {string} p.footer           html
+ * @param {string | ((pageUrl: string) => string)} p.footer   html, or `renderFooter(...)`
  * @param {string[]} [p.scripts]
  * @param {string} p.skipLabel
  * @param {string} [p.ogImage]
@@ -204,7 +205,7 @@ ${p.main}
 ${p.sidebar ?? ''}
 </div>
 </main>
-${p.footer}
+${typeof p.footer === 'function' ? p.footer(p.canonical) : p.footer}
 <script src="/assets/site-nav.js" defer></script>
 <script src="/assets/typeahead.js" defer></script>${(p.scripts ?? []).map(s => `<script src="${esc(s)}" defer></script>`).join('')}
 </body>
@@ -281,9 +282,20 @@ export function renderToc(headings, label) {
     .join('')}</ul></nav>`;
 }
 
-/** The one studio footer (brand module `siteFooterHtml`): the same five columns on help, docs and status. */
+/** The line under the title of an Ebda Chat guide (`chatGuideStart`); '' once a merchant can connect a number alone. */
+export function renderChatGuideStart(lang, title, selfStart) {
+  const start = chatGuideStart(lang, title, selfStart);
+  if (!start) return '';
+  return `<div class="callout guide-start"><p>${esc(start.text)}</p><p><a class="btn" href="${esc(start.href)}">${esc(start.label)}</a></p></div>`;
+}
+
+/**
+ * The one studio footer (brand module `siteFooterHtml`): the same five columns on help, docs and status. Returns a function of the
+ * page's address, which `renderPage` fills in: the ready WhatsApp message names the page.
+ */
 export function renderFooter({ lang }) {
-  return siteFooterHtml(lang, '<img class="sf-mark" src="/icon.svg" alt="" width="24" height="24">', new Date().getUTCFullYear());
+  return pageUrl =>
+    siteFooterHtml(lang, '<img class="sf-mark" src="/icon.svg" alt="" width="24" height="24">', new Date().getUTCFullYear(), pageUrl);
 }
 
 /** Search results page body (script reads data-* attributes). */

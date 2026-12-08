@@ -131,7 +131,12 @@ let n = 0;
 // pq-allow(unused-export): workerd test seam; its importers are workers-test/*.test.ts files, which the guard does not count as a use
 export async function bootstrapMerchant(
   label: string,
-  opts: { live?: boolean; look?: boolean } = {}
+  opts: {
+    live?: boolean;
+    look?: boolean;
+    /** Runs right after the store is created, before any other request for it (a per-isolate cache has not seen it yet). */
+    afterCreate?: (storeId: string) => Promise<void>;
+  } = {}
 ): Promise<Merchant> {
   await seedPlatform();
   const i = ++n;
@@ -161,6 +166,7 @@ export async function bootstrapMerchant(
   const storeId: string = created.json?.data?.store?.id;
   if (!storeId)
     throw new Error(`bootstrapMerchant(${label}): ${created.status} ${created.text.slice(0, 300)}`);
+  await opts.afterCreate?.(storeId);
   token = await identityToken(sub, email, [{ id: storeId, role: 'owner' }]);
   await call('/auth/session', { method: 'POST', token });
   // `look: false` keeps the store on its onboarding defaults: the look PUT publishes page revisions (builder tests need rev 0)
@@ -188,6 +194,12 @@ export async function bootstrapMerchant(
       method: 'POST',
       token,
       body: { method: 'instapay' },
+    });
+    // a store opens only with a delivery price (store-opening.ts): one free zone, so addresses without an area still check out
+    await call(`/stores/${storeId}/shipping`, {
+      method: 'POST',
+      token,
+      body: { name: 'Egypt', areas: ['Egypt'], deliveryFee: 0 },
     });
     const live = await call(`/onboarding/stores/${storeId}/go-live`, { method: 'POST', token });
     if (live.status >= 400)

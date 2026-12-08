@@ -383,11 +383,11 @@ const subscriptionCancel = change<Record<string, never>>({
     return {
       summary: pair(
         overdue
-          ? `إلغاء اشتراكك في ${st.planName.ar}: هيتحول متجرك للباقة المجانية فورًا.`
-          : `إلغاء اشتراكك في ${st.planName.ar}: هيفضل شغال لحد ${st.currentPeriodEnd} وبعدها يتحول للباقة المجانية.`,
+          ? `إلغاء اشتراكك في ${st.planName.ar}: المتجر مش هيستقبل طلبات جديدة فورًا، ومنتجاتك وطلباتك هتفضل محفوظة.`
+          : `إلغاء اشتراكك في ${st.planName.ar}: هيفضل شغال لحد ${st.currentPeriodEnd}، وبعدها المتجر مش هيستقبل طلبات جديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`,
         overdue
-          ? `Cancel ${st.planName.en}: the store drops to the free plan right away.`
-          : `Cancel ${st.planName.en}: it stays active until ${st.currentPeriodEnd}, then drops to the free plan.`
+          ? `Cancel ${st.planName.en}: the store takes no new orders right away. Your products and orders are kept.`
+          : `Cancel ${st.planName.en}: it stays active until ${st.currentPeriodEnd}, then the store takes no new orders. Your products and orders are kept.`
       ),
       rows: [
         row('الباقة', 'Plan', st.planCode, 'free'),
@@ -483,7 +483,7 @@ const storeGoLive = change<Record<string, never>>({
   name: 'store_go_live',
   capabilityId: 'onboarding.payment-methods-and-go-live',
   description:
-    'Publish my store so shoppers can see it and order (inactive -> active). It needs a verified e-mail, a valid plan or trial and at least one payment method on. Say: "go live", "publish my store", "افتح المتجر للعملاء", "انشر المتجر".',
+    'Publish my store so shoppers can see it and order (inactive -> active). It needs a verified e-mail, a valid plan or trial, at least one payment method on, and a delivery price or free delivery. Say: "go live", "publish my store", "افتح المتجر للعملاء", "انشر المتجر".',
   schema: shape<Record<string, never>>({}),
   policy: 'confirm',
   undo: 'irreversible', // no merchant-side "unpublish" tool; the registry note: reversible only by a super-admin status change

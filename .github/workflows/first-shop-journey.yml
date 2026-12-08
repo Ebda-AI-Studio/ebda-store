@@ -1,0 +1,53 @@
+name: first-shop-journey
+# A new person signs up, opens a shop and sells, in a real browser against the four real Workers in local workerd
+# (playwright.first-shop.config.ts). Nothing is deployed and nothing outside the runner is reached; no secret is used.
+# Runs on a PR that touches the path. The merge-queue half belongs into ci.yml (`Merge queue gate`) and follows separately.
+on:
+  pull_request:
+    paths:
+      - 'apps/accounts/**'
+      - 'apps/api/**'
+      - 'apps/admin/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/cf-build.sh'
+      - 'scripts/cf-setup-local.sh'
+      - 'tests/first-shop-e2e/**'
+      - 'playwright.first-shop.config.ts'
+      - '.github/workflows/first-shop-journey.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-shop-journey-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  journey:
+    name: First shop journey
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+      - run: npm run db:generate
+      - run: npm run build -w packages/database
+      - run: npm run build -w packages/shared
+      - name: Build the four Workers as their deploys do
+        run: bash tests/first-shop-e2e/build.sh
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: bash scripts/ci/install-chromium.sh
+      # Logs of a public repo are public: no trace, screenshot or page dump is uploaded, and every address is printed without its query part
+      # (a mailed link carries its code there). To see a trace, run the suite locally. `shell: bash` gives pipefail, so a red run stays red.
+      - name: Walk the path
+        shell: bash
+        run: npx playwright test -c playwright.first-shop.config.ts 2>&1 | sed -uE 's/\?[^[:space:]]*=[^[:space:]]*/?…/g'

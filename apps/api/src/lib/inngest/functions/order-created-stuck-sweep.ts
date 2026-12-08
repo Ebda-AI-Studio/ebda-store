@@ -2,7 +2,7 @@ import type { JobDef } from '../../jobs/types';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { sendAlert } from '../../../services/alerts.service';
-import { storeNameOf, sweepStoresDb } from '../../jobs/store-db';
+import { storeNameOf, sweepStoresDb, withStoreDb } from '../../jobs/store-db';
 import { stepRunUnlessEmpty } from '../empty-exit';
 import { alarmStoreId } from '../../jobs/store-scope';
 import { storeMoney } from '../../repo-factory';
@@ -68,6 +68,7 @@ const STUCK_ORDER_NOTIFY_MINUTES = Number(process.env.STUCK_ORDER_NOTIFY_MINUTES
 // within minutes; 12h is a generous ceiling that safely excludes old orders.
 const STUCK_ORDER_MAX_AGE_MINUTES = Number(process.env.STUCK_ORDER_MAX_AGE_MINUTES) || 720;
 const SWEEP_TAKE = 200;
+const OWNER_MAIL_MAX_AGE_HOURS = 6;
 // The journal reconcile looks back further than the re-send: a missing books entry is silent for the shopper, so an
 // outage over a weekend must still be repaired. Bounded so a store that turns accounting on never back-posts its history.
 const JOURNAL_REPAIR_MAX_AGE_HOURS = Number(process.env.JOURNAL_REPAIR_MAX_AGE_HOURS) || 72;
@@ -95,6 +96,10 @@ export async function handleOrderCreatedStuckSweep(
 }> {
   const journalsRepaired = await repairMissingJournals(step, event);
   const codReceiptsRepaired = await repairMissingCodReceipts(step, event);
+  // After the step's own retries: a mail to the owner must not keep the paid orders below from their re-send.
+  await restartOwnerMails(step, event).catch((err: unknown) =>
+    logger.error({ err }, '[order-created-stuck-sweep] owner mails not checked this time')
+  );
   const cutoff = new Date(Date.now() - STUCK_ORDER_NOTIFY_MINUTES * 60_000);
   const floorCutoff = new Date(Date.now() - STUCK_ORDER_MAX_AGE_MINUTES * 60_000);
 
@@ -190,6 +195,52 @@ export async function handleOrderCreatedStuckSweep(
     journalsRepaired,
     codReceiptsRepaired,
   };
+}
+
+/**
+ * The owner's new-order mail for a cash or InstaPay order whose start event was lost (the re-send below sees paid orders only, and
+ * these are paid later). No state is needed: the order id is the run id, so an order that already had its run starts nothing.
+ * Six hours back is enough for an hourly tick. An order from before the owner switched the mail on (so every order from before
+ * this job existed) starts a run that sends nothing: `emailMeNewOrdersSince` in lib/owner-new-order-mail.ts. A store with the
+ * mail switched off starts nothing.
+ */
+async function restartOwnerMails(
+  step: SweepStep,
+  event: { data?: unknown } | undefined
+): Promise<void> {
+  const storeId = alarmStoreId(event);
+  if (!storeId) return;
+  await step.run('restart-owner-mails', async () => {
+    const now = Date.now();
+    const placed = await withStoreDb(storeId, async db => {
+      const store = await db.store.findUnique({
+        where: { id: storeId },
+        select: { settings: true },
+      });
+      const settings = store?.settings as { emailMeNewOrders?: unknown } | null | undefined;
+      if (settings?.emailMeNewOrders !== true) return [];
+      return db.payment.findMany({
+        where: {
+          order: { storeId },
+          provider: { in: ['cod', 'instapay'] },
+          createdAt: {
+            lt: new Date(now - STUCK_ORDER_NOTIFY_MINUTES * 60_000),
+            gt: new Date(now - OWNER_MAIL_MAX_AGE_HOURS * 3_600_000),
+          },
+        },
+        select: { orderId: true },
+        orderBy: { createdAt: 'desc' },
+        take: SWEEP_TAKE,
+      });
+    });
+    for (const { orderId } of placed)
+      await inngest
+        .send({ name: 'order/placed', data: { orderId, storeId } })
+        .catch((err: unknown) =>
+          logger.error({ err, orderId }, '[order-created-stuck-sweep] owner mail restart failed')
+        );
+    return placed.length;
+  });
 }
 
 /**

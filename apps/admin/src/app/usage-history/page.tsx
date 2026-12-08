@@ -76,6 +76,7 @@ function formatMonth(periodStart: string, locale: string): string {
 function UsageHistoryInner() {
   const t = useT('usageHistory');
   const tCommon = useT('common');
+  const tAi = useT('aiUsage.platform');
   const [periods, setPeriods] = useState<UsagePeriod[] | null>(null);
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -212,6 +213,7 @@ function UsageHistoryInner() {
 
   return (
     <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{tAi('spendCurrencyNote')}</p>
       <label className="flex items-center gap-2 text-sm">
         <span className="text-muted-foreground">{t('month')}</span>
         <select

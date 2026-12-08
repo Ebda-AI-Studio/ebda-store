@@ -85,6 +85,7 @@ const money = {
       {
         id: 'p1',
         name: 'Lamp',
+        nameAr: 'لمبة',
         slug: 'lamp',
         sku: null,
         inventory: 3,
@@ -195,6 +196,7 @@ describe('AnalyticsService on a DO store (Postgres throws)', () => {
     expect(low[0]).toEqual({
       id: 'p1',
       name: 'Lamp',
+      nameAr: 'لمبة',
       slug: 'lamp',
       sku: null,
       inventory: 3,

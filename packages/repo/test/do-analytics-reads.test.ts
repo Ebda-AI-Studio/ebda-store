@@ -250,6 +250,16 @@ describe('analyticsLowStock', () => {
     expect(r).toHaveLength(20);
     expect(new Set(r.map((x: any) => x.totalMatches))).toEqual(new Set([45]));
   });
+
+  it('carries the Arabic name, null when the merchant wrote none', () => {
+    const { raw, op } = rig();
+    raw.exec("UPDATE products SET name_ar = 'لمبة' WHERE id = 'p1'");
+    const r = op('analyticsLowStock', { threshold: 10 });
+    expect(r.map((x: any) => [x.id, x.nameAr])).toEqual([
+      ['p3', null],
+      ['p1', 'لمبة'],
+    ]);
+  });
 });
 
 describe('analyticsStock', () => {

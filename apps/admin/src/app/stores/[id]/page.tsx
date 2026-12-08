@@ -8,6 +8,7 @@ import { buttonVariants } from '@/components/ui/Button';
 import Link from 'next/link';
 import { AdminLayout } from '../../../components/AdminLayout';
 import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
+import { StoreOwnerUnconfirmedNotice } from '@/components/OwnerUnconfirmedNotice';
 import { useAuth } from '../../../lib/auth';
 import { getStoreDisplayUrl, getStoreHref } from '../../../lib/store-url';
 import { useT } from '@/i18n/useT';
@@ -63,6 +64,7 @@ export default function StoreDetailPage() {
     fetchStore,
     handleSave,
     handleStatusChange,
+    statusError,
     resetEditForm,
   } = useDashboardData(storeId);
 
@@ -118,10 +120,12 @@ export default function StoreDetailPage() {
         storeId={store.id}
         keys={['maxProducts', 'maxOrdersPerMonth', 'maxStaff', 'maxStorageMb', 'ai']}
       />
+      <StoreOwnerUnconfirmedNotice store={store} />
       {/* B3.1: the setup card is the first block of the body, outside the next-step slot. */}
       <SetupGuideCard
         storeId={store.id}
         storeUrl={getStoreHref(store)}
+        closed={store.status === 'inactive'}
         onVisibleChange={setSetupCardVisible}
       />
       <NeedsAction storeId={store.id} />
@@ -165,7 +169,7 @@ export default function StoreDetailPage() {
             setIsEditing(false);
             resetEditForm();
           }}
-          onActivate={() => setIsEditing(true)}
+          onActivate={() => router.push(`/stores/${store.id}/billing#go-live`)}
           onEdit={() => setIsEditing(true)}
         />
         <div className="space-y-6">
@@ -193,6 +197,8 @@ export default function StoreDetailPage() {
           isChangingStatus={isChangingStatus}
           onRequestSuspend={() => setShowSuspendModal(true)}
           onActivate={() => handleStatusChange('active')}
+          error={statusError}
+          storeId={store.id}
         />
       )}
 

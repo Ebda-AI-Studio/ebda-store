@@ -1,6 +1,6 @@
 'use client';
 
-import { formatPrice, intlLocaleForUi } from '@/lib/format';
+import { formatPrice, formatSignedPercent, intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -191,19 +191,15 @@ export default function InsightsDashboardPage() {
             <p className="text-2xl font-semibold tabular-nums">
               {formatPrice(Math.round(aovThis))}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {aovChange !== 0 && (
-                <span
-                  dir="ltr"
-                  className={`font-medium ${
-                    aovChange >= 0 ? 'text-success-ink' : 'text-destructive-ink'
-                  }`}
-                >
-                  {aovChange >= 0 ? '+' : ''}
-                  {num(aovChange, 1)}%
-                </span>
-              )}
-            </p>
+            {aovChange !== 0 && (
+              <p
+                className={`text-xs font-medium ${
+                  aovChange >= 0 ? 'text-success-ink' : 'text-destructive-ink'
+                }`}
+              >
+                {formatSignedPercent(aovChange)}
+              </p>
+            )}
           </div>
 
           {/* MRR / 30d revenue */}

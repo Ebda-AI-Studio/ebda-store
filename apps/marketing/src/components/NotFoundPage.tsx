@@ -80,7 +80,7 @@ export function NotFoundPage({ locale }: { locale: Locale }) {
           </SiteLink>
         </div>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} offHome />
     </>
   );
 }

@@ -27,7 +27,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 let n = 0;
 const nextIp = () => `198.52.${(n >> 8) & 255}.${n++ & 255 || 1}`;

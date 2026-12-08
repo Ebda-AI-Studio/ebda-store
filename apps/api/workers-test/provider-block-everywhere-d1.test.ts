@@ -39,7 +39,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 const PROVIDER = 'kashier';
 const A = '/provider-activation/store';

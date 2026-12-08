@@ -1,11 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { useLocale } from 'next-intl';
+import type { ScanState } from '../_components/ScanNotAvailable';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useFeatures } from '@/hooks/useFeatures';
+import { isScanRefusal } from '@/hooks/useQueuedScan';
 import { useToast } from '@ebda/ui';
 import { formatPrice } from '@/lib/format';
 
@@ -31,7 +36,7 @@ interface LowStockResponse {
 
 type BackordersArray = unknown[];
 
-interface SuggestionListResponse {
+interface SuggestionListResponse extends ScanState {
   data: unknown[];
   meta?: { total: number };
 }
@@ -45,8 +50,15 @@ export default function StockDashboardPage() {
   const t = useT('stock.dashboard');
   const tc = useT('common');
   const { user } = useAuth();
-  const isSuperAdmin = user?.role === 'super_admin';
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { isEnabled, isLoading: featuresLoading, loadFailed } = useFeatures();
+  // Low-stock alerts are not in every plan: no button for a check that would never send the email.
+  const mayScan =
+    (user?.role === 'store_admin' || user?.role === 'super_admin') && !featuresLoading;
+  const canScan = mayScan && isEnabled('inventory.stock_alerts');
+  // Flags that could not be read are not "off": then neither the button nor the sentence.
+  const alertsOff = mayScan && !loadFailed && !canScan;
+  const locale = useLocale();
+  const { success: toastSuccess, error: toastError, info: toastInfo } = useToast();
   const [lowStockScanning, setLowStockScanning] = useState(false);
 
   // On-demand low-stock digest (mirrors the reorder/deadstock "Re-scan now").
@@ -60,7 +72,8 @@ export default function StockDashboardPage() {
       {}
     );
     setLowStockScanning(false);
-    if (apiError) toastError(t('lowStockScanFailed'), apiError.message || '');
+    if (apiError && isScanRefusal(apiError)) toastInfo(apiError.message);
+    else if (apiError) toastError(t('lowStockScanFailed'), apiError.message || '');
     else toastSuccess(t('lowStockScanQueued'));
   }
 
@@ -70,6 +83,16 @@ export default function StockDashboardPage() {
   const [backorderCount, setBackorderCount] = useState<number | null>(null);
   const [reorderCount, setReorderCount] = useState<number | null>(null);
   const [deadstockCount, setDeadstockCount] = useState<number | null>(null);
+  // A check the shop does not have: its old suggestions are out of date, so the card says why instead of counting them.
+  const [reorderOff, setReorderOff] = useState<ScanState | null>(null);
+  const [deadstockOff, setDeadstockOff] = useState<ScanState | null>(null);
+  const offHint = (off: ScanState | null) => {
+    if (!off) return null;
+    const plan = off.scanUpgradeTo;
+    return plan
+      ? t('checkOffPlan', { plan: locale === 'ar' ? plan.nameAr : plan.nameEn })
+      : t('checkOff');
+  };
   // Per-card error state — fixes the original "Database operation failed"
   // bug where a single failing fetch (e.g. /finance/dashboard for a store
   // with no chart of accounts) blanked the entire page. Now each card
@@ -122,6 +145,7 @@ export default function StockDashboardPage() {
       `/api/v1/stores/${storeId}/stock/reorder-suggestions?status=open&perPage=1`
     ).then(({ data, error: e }) => {
       if (e) setReorderErr(e.message);
+      else if (data?.scanAvailable === false) setReorderOff(data);
       else if (data) {
         setReorderCount(data.meta?.total ?? data.data?.length ?? 0);
       }
@@ -132,6 +156,7 @@ export default function StockDashboardPage() {
       `/api/v1/stores/${storeId}/stock/deadstock-flags?status=open&perPage=1`
     ).then(({ data, error: e }) => {
       if (e) setDeadstockErr(e.message);
+      else if (data?.scanAvailable === false) setDeadstockOff(data);
       else if (data) {
         setDeadstockCount(data.meta?.total ?? data.data?.length ?? 0);
       }
@@ -148,6 +173,8 @@ export default function StockDashboardPage() {
     backorderCount !== null ||
     reorderCount !== null ||
     deadstockCount !== null ||
+    reorderOff !== null ||
+    deadstockOff !== null ||
     financeErr !== null ||
     onHandErr !== null ||
     lowStockErr !== null ||
@@ -195,14 +222,17 @@ export default function StockDashboardPage() {
     },
     {
       label: t('reorderSuggestions'),
-      value: reorderCount !== null ? String(reorderCount) : reorderErr ? '—' : '…',
+      value: reorderCount !== null ? String(reorderCount) : reorderErr || reorderOff ? '—' : '…',
+      offHint: offHint(reorderOff),
       warn: reorderCount !== null && reorderCount > 0,
       href: `/stores/${storeId}/stock/reorder`,
       errMsg: reorderErr,
     },
     {
       label: t('deadStockCount'),
-      value: deadstockCount !== null ? String(deadstockCount) : deadstockErr ? '—' : '…',
+      value:
+        deadstockCount !== null ? String(deadstockCount) : deadstockErr || deadstockOff ? '—' : '…',
+      offHint: offHint(deadstockOff),
       warn: deadstockCount !== null && deadstockCount > 0,
       href: `/stores/${storeId}/stock/deadstock`,
       errMsg: deadstockErr,
@@ -211,7 +241,7 @@ export default function StockDashboardPage() {
 
   return (
     <AdminLayout title={t('title')}>
-      {isSuperAdmin && (
+      {canScan && (
         <div className="mb-4 flex justify-end page-full">
           <Button
             type="button"
@@ -223,6 +253,17 @@ export default function StockDashboardPage() {
             {lowStockScanning ? tc('loading') : t('lowStockScanNow')}
           </Button>
         </div>
+      )}
+      {alertsOff && (
+        <p className="mb-4 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground page-full">
+          {t('alertsOff')}
+          <Link
+            href={`/stores/${storeId}/billing#plans`}
+            className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
+          >
+            {t('seePlans')}
+          </Link>
+        </p>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 page-full">
         {kpis.map(kpi => {
@@ -253,9 +294,10 @@ export default function StockDashboardPage() {
                   {kpi.hint}
                 </p>
               )}
+              {kpi.offHint && <p className="text-sm text-muted-foreground">{kpi.offHint}</p>}
               {kpi.href && !kpi.errMsg && (
                 <p className="text-xs text-primary underline underline-offset-2 cursor-pointer">
-                  {t('viewAll')}
+                  {t(kpi.offHint ? 'seeDetails' : 'viewAll')}
                 </p>
               )}
             </div>

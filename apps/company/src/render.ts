@@ -8,6 +8,7 @@ import {
   SOCIAL_SAME_AS,
   officePostalAddress,
   whatsappDisplay,
+  whatsappFromPage,
   whatsappUrl,
 } from '@ebda/shared/brand';
 import { LOCKED_PUBLIC_PLANS } from '@ebda/shared/plan-limits';
@@ -91,13 +92,15 @@ const SOCIAL_NAME = {
     whatsapp: 'WhatsApp',
   },
 } as const;
-function socialLinks(l: Locale): string {
+/** Our WhatsApp with a ready message that names this site and page. */
+const waFrom = (l: Locale, id: PageId) => whatsappFromPage(l, absoluteUrl(pagePath(l, id)));
+function socialLinks(l: Locale, page: PageId): string {
   const items: { id: keyof typeof SOCIAL_ICONS; url: string }[] = [];
   for (const [host, id] of SOCIAL_HOST) {
     const url = SOCIAL_SAME_AS.find(u => new URL(u).hostname.endsWith(host));
     if (url) items.push({ id, url });
   }
-  if (BRAND.contact.whatsapp) items.push({ id: 'whatsapp', url: whatsappUrl() });
+  if (BRAND.contact.whatsapp) items.push({ id: 'whatsapp', url: waFrom(l, page) });
   const link = ({ id, url }: (typeof items)[number]) => {
     const ic = SOCIAL_ICONS[id];
     const label =
@@ -187,14 +190,14 @@ function header(l: Locale, id: PageId) {
 </div></header>`;
 }
 
-function footer(l: Locale) {
+function footer(l: Locale, page: PageId) {
   const c = COPY[l].footer;
   const nav = COPY[l].nav;
   const col = (h: string, items: [string, string][]) =>
     `<div><h2>${h}</h2><ul>${items.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('')}</ul></div>`;
   const year = new Date().getUTCFullYear();
   return `<footer class="foot"><div class="wrap foot-in">
-<div class="foot-brand"><p class="foot-name">${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</p><p>${c.tag}</p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p>${socialLinks(l)}</div>
+<div class="foot-brand"><p class="foot-name">${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}</p><p>${c.tag}</p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p>${socialLinks(l, page)}</div>
 ${col(c.studio, [
   [nav.about, pagePath(l, 'about')],
   [nav.contact, pagePath(l, 'contact')],
@@ -223,7 +226,7 @@ function shell(
 ) {
   const links = (opts.css ?? []).map(href => `<link rel="stylesheet" href="${href}">`).join('');
   return `<!doctype html><html lang="${l}" dir="${l === 'ar' ? 'rtl' : 'ltr'}">${head(l, id, title, desc, ld, opts.noindex).replace('</head>', `${links}</head>`)}<body>
-<a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}${(opts.scripts ?? []).map(src => `<script src="${src}" defer></script>`).join('')}</body></html>`;
+<a class="skip" href="#main">${COPY[l].skip}</a>${header(l, id)}<main id="main">${main}</main>${footer(l, id)}${opts.script ? '<script src="/contact.js" defer></script>' : ''}${(opts.scripts ?? []).map(src => `<script src="${src}" defer></script>`).join('')}</body></html>`;
 }
 
 /** The lowest monthly Ebda Store price ("1,490"), from the plan catalogue. */
@@ -275,7 +278,7 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
 <ol class="ebda-rules">${h.steps.map(([t, d]) => `<li><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
 <p class="steps-ai">${esc(h.ai)}</p></div></section>
 <section class="contact-home ebda-sec-large ebda-band-tint" id="contact"><div class="wrap"><h2>${esc(h.contactH)}</h2><p class="contact-p">${esc(h.contactP)}</p>
-<div class="ways"><div class="way-main"><h3>${esc(h.whatsapp)}</h3><p><a href="${esc(whatsappUrl())}" target="_blank" rel="noopener" dir="ltr">${esc(whatsappDisplay())}</a></p></div>
+<div class="ways"><div class="way-main"><h3>${esc(h.whatsapp)}</h3><p><a href="${esc(waFrom(l, 'home'))}" target="_blank" rel="noopener" dir="ltr">${esc(whatsappDisplay())}</a></p></div>
 <div><h3>${esc(h.write)}</h3><p><a href="${pagePath(l, 'contact')}">${esc(h.writeLink)}</a></p><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p></div>
 <div><h3>${esc(h.officeH)}</h3><p>${esc(h.officeP)}</p><p><a href="${esc(office.mapUrl)}" target="_blank" rel="noopener">${esc(office.address)}</a></p></div></div></div></section>`;
   const ld = [
@@ -477,7 +480,7 @@ function contact(l: Locale): Page {
 <div class="cf-hp" aria-hidden="true"><input type="text" name="${CONTACT_HONEYPOT_FIELD}" tabindex="-1" autocomplete="off"></div>
 <div class="cf-row cf-consent"><input id="cf-consent" name="consent" type="checkbox" required><label for="cf-consent">${f.consentBefore}<a href="${legalUrl(l, 'privacy')}">${f.consentLink}</a>${f.consentAfter}</label></div>
 <button class="btn btn-gold" type="submit">${f.submit}</button><p class="cf-reply">${f.replyNote}</p></form></div>
-<aside class="contact-side"><h2>${c.whatsappH}</h2><p><a href="${esc(whatsappUrl())}" dir="ltr" rel="noopener" target="_blank">${esc(BRAND.contact.whatsapp)}</a></p><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p></aside></div></section>`;
+<aside class="contact-side"><h2>${c.whatsappH}</h2><p><a href="${esc(waFrom(l, 'contact'))}" dir="ltr" rel="noopener" target="_blank">${esc(BRAND.contact.whatsapp)}</a></p><h2>${c.emailLead}</h2><p><a href="mailto:${BRAND.supportEmail}" dir="ltr">${BRAND.supportEmail}</a></p><h2>${c.officeH}</h2><p>${esc(o.address)}</p><p class="muted">${esc(o.meeting)}</p></aside></div></section>`;
   const ld = [
     orgNode(l),
     {

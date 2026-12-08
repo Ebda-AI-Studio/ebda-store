@@ -78,7 +78,7 @@ export function CreditsPage({ locale }: { locale: Locale }) {
           </p>
         </article>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="credits" />
     </>
   );
 }

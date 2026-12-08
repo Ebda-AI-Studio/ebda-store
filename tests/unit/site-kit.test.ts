@@ -35,6 +35,11 @@ describe('site-kit MDX', () => {
     expect(body).toBe('Body');
   });
 
+  it("reads a doubled apostrophe in a single-quoted title as one (YAML), never shows ''", () => {
+    const { data } = parseFrontmatter("---\ntitle: 'Your customers'' data'\n---\nBody");
+    expect(data.title).toBe("Your customers' data");
+  });
+
   it('renders headings with stable unicode ids, wraps tables and escapes HTML', async () => {
     const { html, headings } = await renderMdx(
       '## أنشئ متجرك\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n<Callout title="T">x</Callout>\n'
