@@ -16,6 +16,10 @@ const gw = vi.hoisted(() => ({
   answer: 'ok' as 'ok' | 'refuse' | 'lost' | 'dropped',
   /** runs after the money left and before the caller hears anything */
   before: null as null | ((s: { tx: string; id: string; amount: number }) => Promise<unknown>),
+  /** runs while a call is at the provider that will refuse it */
+  beforeRefusal: null as null | (() => Promise<unknown>),
+  /** how the NEXT call ends, whatever `answer` says by then (another refund may run inside it) */
+  then: null as null | 'ok' | 'refuse' | 'lost',
   events: [] as Array<{ name: string; data: any }>,
   n: 0,
 }));
@@ -55,12 +59,19 @@ vi.mock('../src/services/payment-providers/v2-bridge', async orig => {
     ...(await orig<object>()),
     V2ProviderBridge: class {
       async refund(r: { transactionId: string; amount: number }) {
-        if (gw.answer === 'refuse') throw new ProviderRejectedError('refused', 400);
+        const then = gw.then;
+        gw.then = null;
+        if (gw.beforeRefusal) {
+          const run = gw.beforeRefusal;
+          gw.beforeRefusal = null;
+          await run();
+        }
+        if ((then ?? gw.answer) === 'refuse') throw new ProviderRejectedError('refused', 400);
         if (gw.answer === 'dropped') throw new Error('timeout');
         const s = { tx: r.transactionId, id: `re-${++gw.n}`, amount: r.amount };
         gw.sent.push(s);
         if (gw.before) await gw.before(s);
-        if (gw.answer === 'lost') throw new Error('timeout');
+        if ((then ?? gw.answer) === 'lost') throw new Error('timeout');
         return { refundId: s.id, status: 'completed' };
       }
     },
@@ -361,6 +372,30 @@ describe('refunds the provider names next to ours', () => {
     await s.confirm(gw.sent[1]);
     expect(await s.counted()).toBe(really());
   });
+
+  for (const first of ['lost', 'ok', 'refuse'] as const)
+    it(`two refunds of the same amount at once, the second confirmed and answered first (first: ${first})`, async () => {
+      const s = await shop([20200]);
+      gw.answer = 'ok';
+      const second = async () => {
+        gw.before = s.confirm;
+        await s.refund(1700);
+        gw.before = null;
+      };
+      if (first === 'refuse') gw.beforeRefusal = second;
+      else gw.before = second;
+      // the first call is at the provider while the second one starts and ends; only then does the first hear something
+      gw.then = first;
+      await s.refund(1700).catch(() => undefined);
+      for (const x of [...gw.sent]) {
+        await s.q('DELETE FROM payment_event_log');
+        await s.confirm(x);
+      }
+      await s.deliver();
+      expect(really()).toBe(first === 'refuse' ? 1700 : 3400);
+      expect(await s.counted()).toBe(really());
+      expect(await s.effects()).toEqual(all(really()));
+    });
 });
 
 /** orders in the random run; raise it by hand for a longer one */

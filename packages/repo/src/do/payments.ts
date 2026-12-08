@@ -53,6 +53,8 @@ const CLOSING_EVENTS = [
   REFUND_ABSORBED_EVENT,
 ];
 const AMOUNT_TOLERANCE_FILS = 5;
+/** `via` of a `refund_completed` event that a confirmation wrote; the provider's own answer to the call has no `via`. */
+const VIA_CONFIRMATION = 'provider_confirmation';
 
 interface UnansweredClaim {
   claimId: string;
@@ -660,8 +662,31 @@ export function completeRefund(
       [p.id, REFUND_ABSORBED_EVENT, a.claimId]
     )[0]?.rid as string | undefined;
     // the answered id was already FILED under another claim (a webhook with this id was absorbed by a same-amount sibling):
-    // close this claim on that evidence so it cannot hold later Kashier refunds forever
-    if (!absorbedAs && readAccountedRefundEventIds(parse(p.metadata)).includes(a.refundId))
+    // close this claim on that evidence so it cannot hold later Kashier refunds forever. A sibling without an answer of its own
+    // was matched by its amount only and the provider now says whose refund it is: the confirmation moves here (`movedFrom`)
+    // and the sibling waits for its own again, so that one is matched and not added on top.
+    if (
+      !absorbedAs &&
+      readAccountedRefundEventIds(parse(p.metadata)).includes(a.refundId) &&
+      db.run(
+        `UPDATE payment_events SET details = json_set(details, '$.movedFrom', json_extract(details, '$.claimId'),
+                '$.claimId', ?1, '$.via', 'id_match_reassigned')
+          WHERE payment_id = ?2 AND json_extract(details, '$.refundId') = ?3 AND json_extract(details, '$.claimId') <> ?1
+            AND ((event_type = ?4 AND json_extract(details, '$.via') IS NULL)
+              OR (event_type = ?5 AND json_extract(details, '$.via') = ?6))
+            AND NOT EXISTS (SELECT 1 FROM payment_events x WHERE x.payment_id = ?2 AND x.event_type = ?5
+                 AND json_extract(x.details, '$.via') IS NULL
+                 AND json_extract(x.details, '$.claimId') = json_extract(payment_events.details, '$.claimId'))`,
+        [
+          a.claimId,
+          p.id,
+          a.refundId,
+          REFUND_ABSORBED_EVENT,
+          REFUND_EXECUTED_EVENT,
+          VIA_CONFIRMATION,
+        ]
+      ).changes === 0
+    )
       addPaymentEvent(db, {
         storeId: a.storeId,
         paymentId: p.id,
@@ -872,7 +897,7 @@ function completeFromConfirmation(
     eventType: REFUND_EXECUTED_EVENT,
     to: claim.claimedStatus,
     provider: p.provider,
-    details: { ...late, providerStatus: 'completed', via: 'provider_confirmation' },
+    details: { ...late, providerStatus: 'completed', via: VIA_CONFIRMATION },
     now,
   });
   if (claim.refundKey || loadOrder(db, storeId, p.order_id).status === 'refunded') return null;
