@@ -59,7 +59,7 @@ import {
 import { platformFamilyOnD1 } from '../platform/cutover';
 import { cfBindings } from '../../cf/bindings';
 import { updateOpenClaim } from './claim-cas';
-import { manualPaymentKey, pauseDateAfterRejection } from './receipt-hold';
+import { manualPaymentKey, pauseDateAfterRejection, receiptReview } from './receipt-hold';
 import { billingParentOf, childCoverage, isBillableStore, sortOwnerStores } from './billing-parent';
 import { goLiveVerdict } from './go-live-verdict';
 import {
@@ -698,11 +698,22 @@ export async function paymentNotDueYet(
   );
 }
 
+/** When the payment of a live subscription is (or was) due; null = canceled or granted, nothing is due. */
+function paymentDueAt(sub: {
+  status: string;
+  trialEndsAt: Date | null;
+  currentPeriodEnd: Date | null;
+}): Date | null {
+  if (sub.status === 'trialing') return sub.trialEndsAt ?? sub.currentPeriodEnd;
+  return sub.status === 'active' || sub.status === 'past_due' ? sub.currentPeriodEnd : null;
+}
+
 /**
  * Where a manually paid period starts (audit M2): never before the time the store
  * already has. Paying early (reminders start 7 days ahead) starts at the current period
  * end; paying during the trial starts at the trial end; paying late, or from canceled,
- * starts now. Pure: unit-tested and mutation-checked.
+ * starts now. Ruling RECEIPT-PERIOD-START-1: `stayedOpen` (`receiptWaitedOpen`) = the store was open while the receipt
+ * waited, so a late period starts at the old due date and the waiting days are paid days. Pure: unit-tested and mutation-checked.
  */
 export function manualPeriodFor(
   sub: {
@@ -712,10 +723,14 @@ export function manualPeriodFor(
     billingAnchorDay?: number | null;
   } | null,
   interval: BillingInterval,
-  now: Date
+  now: Date,
+  stayedOpen = false
 ): { periodStart: Date; periodEnd: Date } {
   let start = now;
-  if (sub?.status === 'trialing' && sub.trialEndsAt && sub.trialEndsAt > now) {
+  const dueAt = sub && paymentDueAt(sub);
+  if (stayedOpen && dueAt && dueAt <= now) {
+    start = dueAt;
+  } else if (sub?.status === 'trialing' && sub.trialEndsAt && sub.trialEndsAt > now) {
     start = sub.trialEndsAt;
   } else if (
     (sub?.status === 'active' || sub?.status === 'past_due') &&
@@ -746,10 +761,30 @@ export async function suggestManualPeriod(
   interval: BillingInterval,
   now: Date = new Date()
 ) {
-  const sub = await withStore(storeId, tx =>
-    tx.storeSubscription.findUnique({ where: { storeId } })
+  return withStore(storeId, async tx =>
+    manualPeriodFor(
+      await tx.storeSubscription.findUnique({ where: { storeId } }),
+      interval,
+      now,
+      await receiptWaitedOpen(tx, storeId)
+    )
   );
-  return manualPeriodFor(sub, interval, now);
+}
+
+const isOpen = (s: { status: string; billingSuspendedReason: string | null } | null) =>
+  s?.status === 'active' && !s.billingSuspendedReason;
+
+/** RECEIPT-PERIOD-START-1: a plan payment of this store waits for our review and the store is open, not paused. */
+async function receiptWaitedOpen(tx: Tx, storeId: string): Promise<boolean> {
+  const store = await tx.store.findUnique({
+    where: { id: storeId },
+    select: { status: true, billingSuspendedReason: true },
+  });
+  if (!isOpen(store)) return false;
+  const waiting = await tx.manualPaymentClaim.count({
+    where: { storeId, status: 'pending', NOT: { planCode: { startsWith: 'addon:' } } },
+  });
+  return waiting > 0;
 }
 
 // ───────────────────────────── claims ─────────────────────────────────────
@@ -1019,17 +1054,30 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
       }),
       prisma.storeSubscription.findMany({ where: { storeId: { in: ids } } }),
     ]);
+    const stayedOpen = (c: ClaimRow) =>
+      c.status === 'pending' && !c.planCode.startsWith('addon:') && isOpen(c.store);
+    // What our answer does to an overdue open store; read once per store, only for the stores it matters to.
+    const holds = new Map<string, 'keeps_open' | 'no_more_time'>();
+    for (const sub of subs) {
+      const dueAt = paymentDueAt(sub);
+      if (!dueAt || dueAt > now || !claims.some(c => c.storeId === sub.storeId && stayedOpen(c)))
+        continue;
+      const review = await receiptReview(sub.storeId, dueAt);
+      if (review.keepsOpen) holds.set(sub.storeId, 'keeps_open');
+      else if (review.rejected?.last) holds.set(sub.storeId, 'no_more_time');
+    }
     return claims.map(c => {
       const r = receipts.find(x => x.claimId === c.id);
       const sub = subs.find(x => x.storeId === c.storeId) ?? null;
       const interval: BillingInterval = isInterval(c.billingInterval)
         ? c.billingInterval
         : 'monthly';
-      const period = manualPeriodFor(sub, interval, now);
+      const period = manualPeriodFor(sub, interval, now, stayedOpen(c));
       return {
         claim: c,
         receipt: r ? toReceiptView(r) : null,
         period,
+        receiptHold: stayedOpen(c) ? (holds.get(c.storeId) ?? null) : null,
         subStatus: sub?.status ?? null,
       };
     });
@@ -1068,7 +1116,7 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
   return parts
     .flatMap(p => p.value)
     .sort((a, b) => a.claim.createdAt.getTime() - b.claim.createdAt.getTime())
-    .map(({ claim: c, receipt, period, subStatus }) => ({
+    .map(({ claim: c, receipt, period, subStatus, receiptHold }) => ({
       id: c.id,
       storeId: c.storeId,
       storeName: c.store.name,
@@ -1088,6 +1136,8 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
       reviewNote: c.reviewNote,
       createdAt: c.createdAt,
       receipt,
+      /** Overdue and open: this receipt keeps the store open until we answer, or (after two rejections) no longer does. */
+      receiptHold,
       /** The period an approval would record (audit M2: never burns paid days). */
       suggestedPeriodStart: period.periodStart,
       suggestedPeriodEnd: period.periodEnd,
@@ -1148,8 +1198,8 @@ async function rejectClaimInner(args: {
     }
     return !claim.planCode.startsWith('addon:');
   });
-  const openUntil = isPlan ? await pauseDateAfterRejection(args.storeId) : null;
-  await runBillingEffects([{ kind: 'payment_rejected', storeId: args.storeId, note, openUntil }]);
+  const time = isPlan ? await pauseDateAfterRejection(args.storeId) : null;
+  await runBillingEffects([{ kind: 'payment_rejected', storeId: args.storeId, note, ...time }]);
 }
 
 // ─────────────────────────── manual payment ───────────────────────────────
@@ -1362,7 +1412,8 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
     // currentPeriodEnd under the same lock, so the period computed below is never from a read a grant is about to change.
     await lockSubscription(tx, input.storeId);
     const sub = await tx.storeSubscription.findUnique({ where: { storeId: input.storeId } });
-    const rule = manualPeriodFor(sub, input.interval, now);
+    const stayedOpen = await receiptWaitedOpen(tx, input.storeId);
+    const rule = manualPeriodFor(sub, input.interval, now, stayedOpen);
     const { periodStart, periodEnd } = explicit
       ? { periodStart: input.periodStart!, periodEnd: input.periodEnd! }
       : rule;
@@ -1435,7 +1486,11 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       paidAt: input.paidAt.toISOString(),
       periodStart: periodStart.toISOString(),
       periodEnd: periodEnd.toISOString(),
-      periodRule: explicit ? 'operator_override' : 'max(now, current_end)',
+      periodRule: explicit
+        ? 'operator_override'
+        : stayedOpen
+          ? 'current_end (receipt waited, store open)'
+          : 'max(now, current_end)',
       previousPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       previousStatus: sub?.status ?? null,
       recordedBy: input.actorId,

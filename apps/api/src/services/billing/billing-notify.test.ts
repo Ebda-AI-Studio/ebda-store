@@ -70,6 +70,22 @@ describe('merchant billing notices (S2-1/2, S2-11)', () => {
     );
   });
 
+  it('a rejection names the date the store stays open until; the second one also that another receipt does not delay the pause', async () => {
+    const openUntil = new Date('2026-12-14T09:00:00Z');
+    for (const last of [false, true]) {
+      vi.clearAllMocks();
+      await runBillingEffects([
+        { kind: 'payment_rejected', storeId: 's1', note: 'السبب', openUntil, last },
+      ]);
+      const bell = (notifyStore.mock.calls[0]![1] as { message: string }).message;
+      const mail = (sendNotice.mock.calls[0]![1] as { reason: string }).reason;
+      for (const text of [bell, mail]) {
+        expect(text).toContain('متجرك هيفضل مفتوح لحد يوم 2026-12-14');
+        expect(text.includes('مش هيأجل وقف المتجر')).toBe(last);
+      }
+    }
+  });
+
   it('a canceled store is told orders are paused, never that Free limits apply', async () => {
     await runBillingEffects([{ kind: 'downgraded', storeId: 's1', reason: 'canceled' }]);
     const note = notifyStore.mock.calls[0]![1] as { message: string };

@@ -10,7 +10,7 @@ import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
 const out = vi.hoisted(() => ({
   outcome: 'sent',
   alerts: [] as Array<{ title: string; body?: string }>,
-  effects: [] as Array<{ kind: string; openUntil?: Date | null }>,
+  effects: [] as Array<{ kind: string; openUntil?: Date | null; last?: boolean }>,
 }));
 vi.mock('../src/services/alerts.service', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -34,11 +34,19 @@ import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import '../src/services/platform/router';
 import '../src/lib/store-scope-resolver';
-import { recordManualPayment, rejectClaim } from '../src/services/billing/account.service';
+import {
+  listClaimsForAdmin,
+  recordManualPayment,
+  rejectClaim,
+  suggestManualPeriod,
+} from '../src/services/billing/account.service';
 import { receiptReview, remindTeamOfWaitingReceipts } from '../src/services/billing/receipt-hold';
 import { redis } from '../src/services/redis.service';
-import { sendGraceEndingNotice } from '../src/services/billing/reminders.service';
-import { renewSubscription } from '../src/services/billing/subscription-billing.service';
+import { reminderDueAt, sendGraceEndingNotice } from '../src/services/billing/reminders.service';
+import {
+  getSubscriptionBillingState,
+  renewSubscription,
+} from '../src/services/billing/subscription-billing.service';
 
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -293,6 +301,136 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
     });
     expect(await storeStatus(s.id)).toBe('active');
     expect((await subRow(s.subId))!.status).toBe('active');
+  });
+
+  describe('where the paid period starts (RECEIPT-PERIOD-START-1)', () => {
+    const period = (id: string) =>
+      one<{ current_period_start: number; current_period_end: number }>(
+        'SELECT current_period_start, current_period_end FROM store_subscriptions WHERE id = ?1',
+        id
+      );
+    const plus = (from: Date, months: number) => {
+      const d = new Date(from);
+      d.setUTCDate(1);
+      d.setUTCMonth(d.getUTCMonth() + months);
+      const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+      d.setUTCDate(Math.min(from.getUTCDate(), last));
+      return d.getTime();
+    };
+    /** Approve a waiting receipt; the queue and the form must have promised exactly what is recorded. */
+    async function approve(
+      s: { id: string; subId: string },
+      r: { claimId: string; ref: string },
+      interval: 'monthly' | 'yearly' = 'monthly',
+      explicit: { periodStart?: Date; periodEnd?: Date } = {}
+    ) {
+      const queued = (await listClaimsForAdmin('pending')).find(c => c.id === r.claimId)!;
+      const suggested = await suggestManualPeriod(s.id, interval, NOW);
+      const done = await recordManualPayment({
+        storeId: s.id,
+        planCode: 'growth',
+        interval,
+        amountMinor: interval === 'yearly' ? PLAN.priceYearlyMinor! : PLAN.priceMonthlyMinor!,
+        method: 'instapay',
+        reference: r.ref,
+        paidAt: NOW,
+        actorId: 'admin-1',
+        claimId: r.claimId,
+        now: NOW,
+        ...explicit,
+      });
+      expect(suggested).toEqual({ periodStart: done.periodStart, periodEnd: done.periodEnd });
+      const day = (d: Date) => d.toISOString().slice(0, 10);
+      expect(day(queued.suggestedPeriodStart)).toBe(day(done.periodStart!));
+      // what the merchant is told, and the date the next reminders count from
+      expect(out.effects.find(x => x.kind === 'payment_confirmed')).toMatchObject({
+        periodEnd: done.periodEnd,
+      });
+      const row = (await period(s.subId))!;
+      expect(row.current_period_end).toBe(done.periodEnd!.getTime());
+      return { start: row.current_period_start, end: row.current_period_end, queued };
+    }
+
+    it('10 held days are paid days: the month starts at the old due date, and so does the next reminder', async () => {
+      const s = await shop(10);
+      const got = await approve(s, await receipt(s.id, { sentAt: ago(9) }));
+      expect([got.start, got.end]).toEqual([ago(10).getTime(), plus(ago(10), 1)]);
+      expect(got.queued.receiptHold).toBe('keeps_open');
+      const row = { status: 'active', trialEndsAt: null, currentPeriodEnd: new Date(got.end) };
+      expect(reminderDueAt(row)!.getTime()).toBe(plus(ago(10), 1));
+    });
+
+    it('rejected twice, then approved while still open: the old due date', async () => {
+      const s = await shop(10);
+      for (let i = 0; i < 2; i++) await reject(s.id, (await receipt(s.id)).claimId);
+      const told = out.effects.filter(x => x.kind === 'payment_rejected');
+      expect(told.map(x => x.last)).toEqual([false, true]);
+      const got = await approve(s, await receipt(s.id));
+      expect(got.start).toBe(ago(10).getTime());
+      expect(got.queued.receiptHold).toBe('no_more_time');
+    });
+
+    it('paused, then approved: the approval', async () => {
+      const s = await shop(10);
+      expect(await renewSubscription(s.subId, NOW)).toEqual({ action: 'suspended' });
+      const got = await approve(s, await receipt(s.id));
+      expect([got.start, got.end]).toEqual([NOW.getTime(), plus(NOW, 1)]);
+      expect(got.queued.receiptHold).toBeNull();
+    });
+
+    it('paid before the due date: the running period is untouched, the new one follows it', async () => {
+      const s = await shop(-5, 'active');
+      expect((await approve(s, await receipt(s.id))).start).toBe(ahead(5).getTime());
+    });
+
+    it('a yearly plan: one year from the old due date', async () => {
+      const s = await shop(10);
+      const r = await receipt(s.id);
+      await run(
+        "UPDATE manual_payment_claims SET billing_interval = 'yearly', amount_minor = ?1 WHERE id = ?2",
+        PLAN.priceYearlyMinor,
+        r.claimId
+      );
+      const got = await approve(s, r, 'yearly');
+      expect([got.start, got.end]).toEqual([ago(10).getTime(), plus(ago(10), 12)]);
+    });
+
+    it('no receipt waits: a late payment recorded by hand starts now, as before', async () => {
+      const s = await shop(2);
+      const { periodStart } = await suggestManualPeriod(s.id, 'monthly', NOW);
+      expect(periodStart).toEqual(NOW);
+    });
+
+    it('an explicit month from today would give the waiting days away: refused', async () => {
+      const s = await shop(10);
+      const r = await receipt(s.id);
+      await expect(
+        approve(s, r, 'monthly', { periodStart: NOW, periodEnd: new Date(plus(NOW, 1)) })
+      ).rejects.toMatchObject({ code: 'PERIOD_NOT_IN_CLAIM' });
+    });
+  });
+
+  it('the billing page is told the receipt, then our answer and the date, also before the job marked the row overdue', async () => {
+    const s = await shop(0.5, 'active');
+    const { claimId } = await receipt(s.id);
+    const state = async () => {
+      const b = await getSubscriptionBillingState(s.id);
+      return { suspendAt: b.suspendAt, ...b.receiptReview };
+    };
+    expect(await state()).toMatchObject({
+      keepsOpen: true,
+      suspendAt: null,
+      receipt: { amountMinor: PLAN.priceMonthlyMinor, sentAt: NOW },
+      rejected: null,
+    });
+    await reject(s.id, claimId);
+    const told = out.effects.find(x => x.kind === 'payment_rejected')!;
+    expect(await state()).toMatchObject({
+      keepsOpen: false,
+      suspendAt: told.openUntil,
+      receipt: null,
+      rejected: { note: 'not received', last: false },
+    });
   });
 
   it('a receipt that arrives while the store is being paused takes the pause back, for its child store too, silently', async () => {

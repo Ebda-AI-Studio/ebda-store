@@ -1,3 +1,4 @@
+import { formatMoney } from '@ebda/shared';
 import { planLabel as soldPlanLabel } from '@/lib/plan-labels';
 import { cardLabel, fmtDate, type UiLocale } from './format';
 import type { BillingInfo } from './types';
@@ -7,6 +8,7 @@ export type BillingNoticeKind =
   | 'unpaid'
   | 'overStoreLimit'
   | 'receiptWaiting'
+  | 'receiptRejected'
   | 'overdue'
   | 'graceEnding'
   | 'dueSoon';
@@ -22,7 +24,9 @@ export function billingNotice(
   if (b.suspension?.reason === 'unpaid') return 'unpaid';
   if (b.suspension?.reason === 'over_store_limit') return 'overStoreLimit';
   // Ruling RECEIPT-KEEPS-SHOP-OPEN-1: they paid and we are checking; no pause date and no "pay" until we answer.
-  if (b.receiptReview?.keepsOpen && (b.overdue || b.dueSoon)) return 'receiptWaiting';
+  if (b.receiptReview?.keepsOpen) return 'receiptWaiting';
+  // We said no: why, until when the store stays open, and what another receipt still does.
+  if (b.receiptReview?.rejected && b.suspendAt) return 'receiptRejected';
   // Ruling BILL-NOTICE-1: the last day of grace gets its own, louder wording.
   if (b.overdue && b.suspendAt && new Date(b.suspendAt).getTime() - Date.now() <= 86_400_000) {
     return 'graceEnding';
@@ -50,7 +54,30 @@ export function noticeText(
         body: t(b.receiptReview?.waiting ? 'unpaidReceiptBody' : 'unpaidBody'),
       };
     case 'receiptWaiting':
-      return { title: t('receiptWaitingTitle'), body: null };
+      return {
+        title: t('receiptWaitingTitle'),
+        body: b.receiptReview?.receipt
+          ? t('receiptWaitingBody', {
+              amount: formatMoney(b.receiptReview.receipt.amountMinor, locale, {
+                fixedDecimals: true,
+              }),
+              date: fmtDate(b.receiptReview.receipt.sentAt, locale),
+            })
+          : t('receiptNothingToPay'),
+      };
+    case 'receiptRejected': {
+      const rejected = b.receiptReview?.rejected;
+      const note = rejected?.note?.replace(/[.\s]+$/, '');
+      const next = !rejected?.last
+        ? 'receiptSendRight'
+        : b.receiptReview?.waiting
+          ? 'receiptNewNoDelay'
+          : 'receiptNoMoreDelay';
+      return {
+        title: t('receiptRejectedTitle', { date: fmtDate(b.suspendAt, locale) }),
+        body: [note && t('receiptReason', { note }), t(next)].filter(Boolean).join(' '),
+      };
+    }
     case 'overStoreLimit':
       return {
         title: t('overLimitTitle'),

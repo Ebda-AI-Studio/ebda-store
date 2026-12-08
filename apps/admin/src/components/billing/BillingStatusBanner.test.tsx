@@ -112,6 +112,13 @@ describe('a waiting receipt (RECEIPT-KEEPS-SHOP-OPEN-1)', () => {
       'graceEnding'
     );
   });
+  it('after a rejection the banner names the date the store stays open until, also before the row is overdue', () => {
+    const review = { waiting: false, keepsOpen: false, rejected: { note: 'x', last: false } };
+    const no = { ...overdue, receiptReview: review };
+    expect(billingNotice(no)).toBe('receiptRejected');
+    expect(billingNotice({ ...no, overdue: false })).toBe('receiptRejected');
+    expect(billingNotice({ ...no, suspendAt: null })).toBe('overdue');
+  });
   it('a paused store with a waiting receipt reads that it opens again, not that it must pay', () => {
     const paused = { ...overdue, suspension: { reason: 'unpaid' as const, at: 'x' } };
     const waiting = { ...paused, receiptReview: { waiting: true, keepsOpen: false } };

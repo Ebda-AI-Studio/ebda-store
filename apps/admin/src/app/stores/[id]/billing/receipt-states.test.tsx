@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+/**
+ * RECEIPT-KEEPS-SHOP-OPEN-1: what a merchant reads on the billing page while a receipt waits and after we rejected one. Rendered
+ * with the REAL Arabic and English texts: the page must say one thing, and never ask for money we are already checking.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import ar from '../../../../i18n/messages/ar.json';
+import en from '../../../../i18n/messages/en.json';
+
+const { apiGet, ui } = vi.hoisted(() => ({
+  apiGet: vi.fn(),
+  ui: { locale: 'en' as 'en' | 'ar', messages: {} as Record<string, unknown> },
+}));
+vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => vi.fn() }));
+vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'store-1' }) }));
+vi.mock('next-intl', () => ({ useLocale: () => ui.locale }));
+vi.mock('../../../../lib/api', () => ({
+  apiGet,
+  apiPost: vi.fn(),
+  apiPut: vi.fn(),
+  apiFetch: vi.fn(),
+}));
+vi.mock('../../../../lib/auth', () => ({ useAuth: () => ({ user: { role: 'store_admin' } }) }));
+vi.mock('../../../../components/AdminLayout', () => ({
+  AdminLayout: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
+}));
+vi.mock('../../../../i18n/useT', () => {
+  const cache = new Map<string, unknown>();
+  return {
+    useT: (ns: string) => {
+      const id = `${ui.locale}:${ns}`;
+      if (!cache.has(id)) {
+        const messages = ui.messages;
+        cache.set(id, (key: string, vars: Record<string, unknown> = {}) => {
+          const text = `${ns}.${key}`
+            .split('.')
+            .reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], messages);
+          return String(text ?? key).replace(/\{(\w+)\}/g, (m, v) => String(vars[v] ?? m));
+        });
+      }
+      return cache.get(id);
+    },
+  };
+});
+vi.mock('@ebda/ui', () => ({
+  Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  Button: (p: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...p} />,
+  Select: ({ label }: { label: string }) => <select aria-label={label} />,
+  Input: ({ label }: { label?: string }) => <input aria-label={label} />,
+  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+}));
+
+import StoreBillingPage from './page';
+import { billingFixture } from '../../../../components/billing/fixtures';
+import type { BillingInfo } from '../../../../components/billing/types';
+
+const DUE = '2026-12-06T09:00:00.000Z';
+const OPEN_UNTIL = '2030-12-14T09:00:00.000Z';
+const growth = {
+  code: 'growth',
+  nameEn: 'Growth',
+  nameAr: 'النمو',
+  priceMonthlyMinor: 99900,
+  priceYearlyMinor: 999000,
+  limits: {
+    maxProducts: 500,
+    maxStaff: 5,
+    maxOrdersPerMonth: 1000,
+    maxStorageMb: 5000,
+    maxStores: 1,
+    platformFeeBps: 0,
+    codPlatformFeeBps: 0,
+    analyticsTier: 'basic',
+    supportTier: 'email',
+  },
+};
+
+/** An overdue InstaPay store, as the API describes it, in one receipt state. */
+async function open(
+  locale: 'en' | 'ar',
+  receiptReview: NonNullable<BillingInfo['receiptReview']>
+): Promise<string> {
+  ui.locale = locale;
+  ui.messages = locale === 'ar' ? ar : en;
+  const summary = {
+    plan: { ...growth, subscribedPlanCode: 'growth' },
+    subscription: {
+      status: 'past_due',
+      currentPeriodEnd: DUE,
+      trialEndsAt: null,
+      cancelAtPeriodEnd: false,
+    },
+    limits: growth.limits,
+    usage: { maxStorageMb: null },
+    ordersOverLimitMonth: null,
+    storeStatus: 'active',
+    availablePlans: [
+      growth,
+      { ...growth, code: 'business', nameEn: 'Business', nameAr: 'الأعمال' },
+    ],
+    billing: billingFixture({
+      pendingPlanCode: null,
+      trialEndsAt: null,
+      cardBilling: false,
+      trialCardMode: null,
+      billingMethod: 'instapay',
+      nextCharge: { at: DUE, planCode: 'growth', amountMinor: 99900 },
+      instapay: {
+        available: true,
+        handle: 'ebda@instapay',
+        reference: 'EB-1',
+        amountMinor: 99900,
+        pendingClaims: 1,
+      },
+      overdue: true,
+      suspendAt: receiptReview.keepsOpen ? null : OPEN_UNTIL,
+      receiptReview,
+    }),
+  };
+  apiGet.mockImplementation(async (url: string) => ({
+    data: url.endsWith('/invoices')
+      ? { charges: [] }
+      : url.endsWith('/payment-claims')
+        ? { claims: [] }
+        : summary,
+    error: null,
+  }));
+  render(<StoreBillingPage />);
+  await screen.findByRole('heading', { name: locale === 'ar' ? 'النمو' : 'Growth', level: 2 });
+  return screen.getByRole('main').textContent ?? '';
+}
+
+const receipt = { amountMinor: 99900, sentAt: '2026-12-07T09:00:00.000Z' };
+const waiting = { waiting: true, keepsOpen: true, receipt, rejected: null };
+const rejected = (last: boolean, again = false) => ({
+  waiting: again,
+  keepsOpen: false,
+  receipt: again ? receipt : null,
+  rejected: { note: 'The amount is missing.', last },
+});
+/** No state may name a free plan, the past due date, or the "pay to keep" line. */
+const NEVER = {
+  en: [/\bfree\b/i, /6 December/, /Pay to keep/, /due by/],
+  ar: [/مجاني/, /6 ديسمبر/, /ادفع عشان/, /مستحق/],
+};
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('billing page: one true state for a receipt', () => {
+  it.each(['en', 'ar'] as const)('%s: no state contradicts itself', async locale => {
+    for (const state of [waiting, rejected(false), rejected(true), rejected(true, true)]) {
+      const text = await open(locale, state);
+      for (const never of NEVER[locale]) expect(text).not.toMatch(never);
+      cleanup();
+    }
+  });
+
+  it('waiting: received, being checked, stays open, nothing to pay; no transfer details, a small way to send again', async () => {
+    const text = await open('en', waiting);
+    const notice = within(screen.getByRole('status'));
+    expect(notice.getByText(/Your store stays open until we answer/)).toBeTruthy();
+    expect(notice.getByText(/999\.00.*7 December 2026.*nothing more to pay now/)).toBeTruthy();
+    expect(notice.getByRole('link', { name: /ahlan@ebda\.app/ })).toBeTruthy();
+    expect(text).not.toContain('ebda@instapay');
+    expect(text).not.toContain(en.billing.status.past_due);
+    expect(screen.getAllByText(en.billing.notice.receiptStatus)).toHaveLength(2);
+    const again = screen.getByText(en.billing.notice.receiptAnotherPhoto);
+    expect(again.closest('details')!.open).toBe(false);
+    for (const b of screen.queryAllByRole('button', { name: en.billing.chooseThisPlan }))
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('rejected: why, until when the store stays open, how to send again, with the transfer details', async () => {
+    const text = await open('en', rejected(false));
+    const notice = screen.getByRole('alert').textContent;
+    expect(notice).toContain('Your store stays open until 14 December 2030');
+    expect(notice).toContain('Reason: The amount is missing. Upload the right receipt below');
+    expect(notice).not.toContain('does not delay');
+    expect(text).toContain('ebda@instapay');
+  });
+
+  it('second rejection: also that a further receipt does not delay the pause, before and after it is sent', async () => {
+    await open('en', rejected(true));
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /second receipt.*does not delay the pause/
+    );
+    cleanup();
+    await open('en', rejected(true, true));
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /checking the new receipt.*does not delay the pause/
+    );
+  });
+});

@@ -77,7 +77,13 @@ export interface BillingInfo {
   /** InstaPay: the store pauses at this time if unpaid. */
   suspendAt: string | null;
   /** A plan receipt waits for our review, and whether it keeps the store open. Absent = none (older API). */
-  receiptReview?: { waiting: boolean; keepsOpen: boolean };
+  receiptReview?: {
+    waiting: boolean;
+    keepsOpen: boolean;
+    receipt?: { amountMinor: number; sentAt: string } | null;
+    /** Our last answer for this due date was a rejection; `last` = a further receipt no longer delays the pause. */
+    rejected?: { note: string | null; last: boolean } | null;
+  };
   /** wa.me link, or null when support WhatsApp is not configured. */
   supportWhatsappUrl: string | null;
   /** Ebda support email: shown whenever there is no WhatsApp link. */

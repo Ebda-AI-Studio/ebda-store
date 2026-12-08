@@ -75,8 +75,17 @@ export type BillingEffect =
       /** The ledger row of this payment: its hashed id is the receipt's scannable number. */
       billingEventId?: string;
     }
-  /** The super-admin rejected an InstaPay payment, with the reason; `openUntil` = the store stays open until then. */
-  | { kind: 'payment_rejected'; storeId: string; note: string; openUntil?: Date | null }
+  /**
+   * The super-admin rejected an InstaPay payment, with the reason; `openUntil` = the store stays open until then, `last` = a
+   * further receipt no longer delays the pause.
+   */
+  | {
+      kind: 'payment_rejected';
+      storeId: string;
+      note: string;
+      openUntil?: Date | null;
+      last?: boolean;
+    }
   /** A billing suspension was lifted: the store is back. */
   | { kind: 'store_restored'; storeId: string; reason: 'unpaid' | 'over_store_limit' }
   | {
@@ -303,11 +312,12 @@ async function runOne(effect: BillingEffect): Promise<void> {
       effect.kind === 'payment_confirmed' ? effect.periodEnd.toISOString().slice(0, 10) : '';
     const openDay =
       effect.kind === 'payment_rejected' ? effect.openUntil?.toISOString().slice(0, 10) : undefined;
+    const lastTime = effect.kind === 'payment_rejected' && effect.last;
     const openUntil = !openDay
       ? ''
       : lang === 'ar'
-        ? ` متجرك هيفضل مفتوح لحد يوم ${openDay}.`
-        : ` Your store stays open until ${openDay}.`;
+        ? ` متجرك هيفضل مفتوح لحد يوم ${openDay}.${lastTime ? ' ده تاني إيصال منقدرش نقبله، فلو بعت إيصال تاني مش هيأجل وقف المتجر.' : ''}`
+        : ` Your store stays open until ${openDay}.${lastTime ? ' This was the second receipt we could not accept, so another one does not delay the pause.' : ''}`;
     const copy =
       effect.kind === 'payment_confirmed'
         ? {

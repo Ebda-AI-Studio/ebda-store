@@ -102,7 +102,7 @@ import {
   suspendForBilling,
   undoUnpaidPause,
 } from './account.service';
-import { movePauseDate, receiptReview } from './receipt-hold';
+import { movePauseDate, openUntilOf, receiptReview } from './receipt-hold';
 import { applyAddonGrant, replaceQueuedTerms } from './addon-grant';
 import { ADDON_MARKER_PREFIX, ADDON_PLAN_PREFIX, skuOfPlanCode } from './addon-catalog';
 import { SETTLE_LEASE, SETTLE_LEASE_MS } from './settle-lease';
@@ -4251,15 +4251,14 @@ export async function getSubscriptionBillingState(storeId: string) {
         : null,
     overdue: sub?.status === 'past_due',
     /** InstaPay: the store is suspended at this time if still unpaid; null while a waiting receipt keeps it open. */
-    suspendAt:
-      sub?.billingMethod === 'instapay' &&
-      sub.status === 'past_due' &&
-      sub.nextRetryAt &&
-      !review.keepsOpen
-        ? review.pauseAt(sub.nextRetryAt)
-        : null,
-    /** RECEIPT-KEEPS-SHOP-OPEN-1: a plan receipt waits for our review, and whether it keeps the store open meanwhile. */
-    receiptReview: { waiting: review.waiting, keepsOpen: review.keepsOpen },
+    suspendAt: sub ? openUntilOf(sub, periodEndOf(sub), review) : null,
+    /** RECEIPT-KEEPS-SHOP-OPEN-1: a plan receipt waits for our review, whether it keeps the store open, and our last answer. */
+    receiptReview: {
+      waiting: review.waiting,
+      keepsOpen: review.keepsOpen,
+      receipt: review.receipt,
+      rejected: review.rejected,
+    },
     /** wa.me link to Ebda support (no WhatsApp API); null when not configured. */
     supportWhatsappUrl: support.whatsappUrl,
     /** Always set (EBDA_SUPPORT_EMAIL, default BRAND.supportEmail): the fallback contact. */

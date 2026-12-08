@@ -18,7 +18,7 @@ import logger from '../../lib/logger';
 import { sendAlert } from '../alerts.service';
 import { redis } from '../redis.service';
 import { d1All, onD1 } from '../platform/billing-d1';
-import { INSTAPAY_GRACE_DAYS, addDays } from './period';
+import { INSTAPAY_GRACE_DAYS, REMINDER_OFFSETS, addDays } from './period';
 
 const MAX_REJECTED_RECEIPTS = 2;
 const RECEIPT_RETRY_DAYS = INSTAPAY_GRACE_DAYS;
@@ -34,6 +34,10 @@ interface ReceiptReview {
   waiting: boolean;
   /** ...and it keeps the store open until we answer. */
   keepsOpen: boolean;
+  /** The waiting receipt the merchant is told about (the one that keeps the store open, if any). */
+  receipt: { amountMinor: number; sentAt: Date } | null;
+  /** Our last answer for this due date was a rejection; `last` = a further receipt no longer delays the pause. */
+  rejected: { note: string | null; last: boolean } | null;
   /** When the store pauses, given the date it would pause without the rejected receipts. */
   pauseAt(base: Date): Date;
 }
@@ -51,15 +55,15 @@ async function referenceSpent(reference: string): Promise<boolean> {
 
 export async function receiptReview(storeId: string, dueAt: Date | null): Promise<ReceiptReview> {
   const plan = { method: 'instapay', NOT: { planCode: { startsWith: 'addon:' } } };
-  const { waiting, rejectedAt } = await withStore(storeId, async tx => {
+  const { waiting, rejectedAt, lastAnswer } = await withStore(storeId, async tx => {
     const pending = await tx.manualPaymentClaim.findMany({
       where: { ...plan, storeId, status: 'pending' },
-      select: { id: true, payerReference: true },
+      select: { id: true, payerReference: true, amountMinor: true, createdAt: true },
     });
     const receipts = pending.length
       ? await tx.instapayReceipt.findMany({
           where: { storeId, claimId: { in: pending.map(c => c.id) }, status: 'submitted' },
-          select: { claimId: true, flags: true },
+          select: { claimId: true, flags: true, amountMinor: true },
         })
       : [];
     const rejected = dueAt
@@ -70,33 +74,76 @@ export async function receiptReview(storeId: string, dueAt: Date | null): Promis
           select: { reviewedAt: true },
         })
       : [];
+    // What the merchant reads: our newest answer, from the first reminder for this due date on.
+    const answered = dueAt
+      ? await tx.manualPaymentClaim.findMany({
+          where: {
+            ...plan,
+            storeId,
+            status: { in: ['rejected', 'confirmed'] },
+            reviewedAt: { gt: addDays(dueAt, -REMINDER_OFFSETS[0]) },
+          },
+          orderBy: { reviewedAt: 'desc' },
+          take: 1,
+          select: { status: true, reviewNote: true },
+        })
+      : [];
     return {
       waiting: pending.flatMap(c => {
         const receipt = receipts.find(r => r.claimId === c.id);
         return receipt
-          ? [{ reference: c.payerReference, tooOld: receipt.flags.includes('DATE_TOO_OLD') }]
+          ? [
+              {
+                reference: c.payerReference,
+                tooOld: receipt.flags.includes('DATE_TOO_OLD'),
+                shown: { amountMinor: receipt.amountMinor ?? c.amountMinor, sentAt: c.createdAt },
+              },
+            ]
           : [];
       }),
       rejectedAt: rejected.flatMap(c => (c.reviewedAt ? [c.reviewedAt] : [])),
+      lastAnswer: answered[0],
     };
   });
-  let keepsOpen = false;
-  if (rejectedAt.length < MAX_REJECTED_RECEIPTS) {
+  const noMoreTime = rejectedAt.length >= MAX_REJECTED_RECEIPTS;
+  let holding: (typeof waiting)[number] | undefined;
+  if (!noMoreTime) {
     for (const r of waiting) {
       if (r.tooOld || (await referenceSpent(r.reference))) continue;
-      keepsOpen = true;
+      holding = r;
       break;
     }
   }
   const last = rejectedAt.at(-1);
   return {
     waiting: waiting.length > 0,
-    keepsOpen,
+    keepsOpen: !!holding,
+    receipt: (holding ?? waiting[0])?.shown ?? null,
+    rejected:
+      lastAnswer?.status === 'rejected'
+        ? { note: lastAnswer.reviewNote ?? null, last: noMoreTime }
+        : null,
     pauseAt: base => {
       const retryUntil = last ? addDays(last, RECEIPT_RETRY_DAYS) : base;
       return retryUntil.getTime() > base.getTime() ? retryUntil : base;
     },
   };
+}
+
+/**
+ * Until when an unpaid InstaPay store stays open; null = no date (paused, or a waiting receipt keeps it open). Before the billing
+ * job has marked the row overdue this is the date that job will write.
+ */
+export function openUntilOf(
+  sub: { billingMethod: string | null; status: string; nextRetryAt: Date | null },
+  dueAt: Date | null,
+  review: ReceiptReview
+): Date | null {
+  if (sub.billingMethod !== 'instapay' || !dueAt || review.keepsOpen) return null;
+  if (sub.status === 'past_due') return sub.nextRetryAt && review.pauseAt(sub.nextRetryAt);
+  return review.rejected && ['active', 'trialing'].includes(sub.status)
+    ? review.pauseAt(addDays(dueAt, INSTAPAY_GRACE_DAYS))
+    : null;
 }
 
 /** Move the pause date of an overdue InstaPay row forward; a row that changed meanwhile is left alone. */
@@ -121,13 +168,13 @@ export async function movePauseDate(
 
 /**
  * After a plan receipt was rejected: give the time it earns and return the date the store stays open until, for the
- * merchant's message. Null = no date to promise (not due yet, already paused, no time left, or another receipt holds).
- * The daily job derives the same date, so a failure here loses only the date in the message.
+ * merchant's message, and whether it was the last one that gives time. Null = no date to promise (not due yet, already paused,
+ * no time left, or another receipt holds). The daily job derives the same date, so a failure here loses only the date in the message.
  */
 export async function pauseDateAfterRejection(
   storeId: string,
   now: Date = new Date()
-): Promise<Date | null> {
+): Promise<{ openUntil: Date; last: boolean } | null> {
   try {
     const sub = await withStore(storeId, tx =>
       tx.storeSubscription.findUnique({ where: { storeId } })
@@ -141,7 +188,9 @@ export async function pauseDateAfterRejection(
     const review = await receiptReview(storeId, dueAt);
     const pauseAt = review.pauseAt(sub.nextRetryAt ?? addDays(dueAt, INSTAPAY_GRACE_DAYS));
     if (sub.status === 'past_due') await movePauseDate(sub, pauseAt);
-    return !review.keepsOpen && pauseAt.getTime() > now.getTime() ? pauseAt : null;
+    return !review.keepsOpen && pauseAt.getTime() > now.getTime()
+      ? { openUntil: pauseAt, last: !!review.rejected?.last }
+      : null;
   } catch (err) {
     logger.error({ err, storeId }, '[billing] pause date after a rejected receipt failed');
     return null;
