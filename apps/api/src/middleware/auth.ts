@@ -5,7 +5,11 @@ import { AppError } from './error-handler';
 import { redis } from '../services/redis.service';
 import { getUserState } from '../lib/definer';
 import { getAccountState } from '../lib/identity-client';
-import { withIdentityTimeout, identityFailureFields } from '../lib/identity-timeout';
+import {
+  withIdentityTimeout,
+  identityFailureCause,
+  identityFailureFields,
+} from '../lib/identity-timeout';
 import { accountStateCached } from '../lib/identity-live-cache';
 import { needsLiveIdentity } from '../lib/auth-sensitivity';
 import logger from '../lib/logger';
@@ -275,7 +279,13 @@ export async function authenticateAccounts(
       },
       '[auth] identity live check failed'
     );
-    throw new AppError(503, 'IDENTITY_UNAVAILABLE', 'Sign-in service unavailable, try again');
+    throw new AppError(
+      503,
+      'IDENTITY_UNAVAILABLE',
+      'Sign-in service unavailable, try again',
+      undefined,
+      { cause: identityFailureCause('live check', err) }
+    );
   }
   if (revoked) throw new AppError(401, 'TOKEN_REVOKED', 'Session has been revoked');
   // Unknown (or erased) user = BLOCKED, never a default (Ruling NZ-D2).
@@ -307,7 +317,13 @@ export async function assertImpersonatorLive(p: {
     ]);
   } catch (err) {
     logger.error({ err: (err as Error).message }, '[auth] impersonator live check failed');
-    throw new AppError(503, 'IDENTITY_UNAVAILABLE', 'Sign-in service unavailable, try again');
+    throw new AppError(
+      503,
+      'IDENTITY_UNAVAILABLE',
+      'Sign-in service unavailable, try again',
+      undefined,
+      { cause: identityFailureCause('impersonator check', err) }
+    );
   }
   if (revoked || !account || account.status !== 'active' || account.role !== 'super_admin')
     throw new AppError(401, 'TOKEN_REVOKED', 'Session has been revoked');

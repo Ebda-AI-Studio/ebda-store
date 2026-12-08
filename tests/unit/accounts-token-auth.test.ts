@@ -268,6 +268,9 @@ describe('authenticate: identity-service tokens', () => {
       const { err, req } = await run(authenticate, await mint());
       expect(err).toMatchObject({ statusCode: 503, code: 'IDENTITY_UNAVAILABLE' });
       expect(req.user).toBeUndefined();
+      // the reason travels with the error for error tracking: the step and the call, never the upstream text
+      const reason = (err as unknown as Error).cause as Error;
+      expect(reason.message).toMatch(/^live check: isRevoked failed \(Error\), \d+ of 3000 ms$/);
     }
   });
 

@@ -184,3 +184,67 @@ describe('QA-105 diagnostics: which call failed, how long, vs the budget', () =>
     expect(identityFailureFields(caught)).not.toHaveProperty('token');
   });
 });
+
+describe('a failed sign-in check carries its safe reason (for error tracking only)', () => {
+  const secret = 'person@example.invalid sid_0123456789';
+  const causeOf = (e: unknown) => (e as Error).cause as Error;
+
+  it('a failed identity call names the call and the error class, never its message', async () => {
+    const { getAccountState } = await import('@api/lib/identity-client');
+    configureIdentityClient({
+      getAccountState: async () => {
+        throw Object.assign(new Error(secret), { name: 'D1Error' });
+      },
+    } as never);
+    const e = await getAccountState('u1').catch(x => x);
+    expect(e).toMatchObject({ statusCode: 503, code: 'IDENTITY_UNAVAILABLE', details: undefined });
+    expect(causeOf(e).name).toBe('IdentityFailure');
+    expect(causeOf(e).message).toBe('identity call: getAccountState failed (D1Error)');
+  });
+
+  it('the outer step keeps the reason of the inner call and adds the elapsed time', async () => {
+    const { identityFailureCause } = await import('@api/lib/identity-timeout');
+    const { getAccountState } = await import('@api/lib/identity-client');
+    configureIdentityClient({
+      getAccountState: async () => {
+        throw new TypeError(secret);
+      },
+    } as never);
+    const e = await withIdentityTimeout(getAccountState('u1'), 'getAccountState').catch(x => x);
+    expect(identityFailureCause('live check', e).message).toMatch(
+      /^live check: getAccountState failed \(TypeError\), \d+ of 3000 ms$/
+    );
+  });
+
+  it('tells a time limit, an ended request and a missing binding apart', async () => {
+    const { identityFailureCause } = await import('@api/lib/identity-timeout');
+    vi.useFakeTimers();
+    const p = withIdentityTimeout(new Promise(() => {}), 'isRevoked').catch(x => x);
+    await vi.advanceTimersByTimeAsync(IDENTITY_LIVE_TIMEOUT_MS + 1);
+    expect(identityFailureCause('live check', await p).message).toMatch(
+      /^live check: isRevoked timed out \(AppError\), \d+ of 3000 ms$/
+    );
+    // no call name = not one of this request's own calls, so it came from the shared account-state read
+    const ended = new Error(
+      'This promise was created by a request that has since ended, so it can never settle.'
+    );
+    expect(identityFailureCause('live check', ended).message).toBe(
+      'live check: unknown request ended (Error)'
+    );
+    const missing = new Error('ACCOUNTS service binding is not configured');
+    expect(identityFailureCause('live check', missing).message).toBe(
+      'live check: unknown not configured (Error)'
+    );
+  });
+
+  it('copies nothing from an unusual error name or message', async () => {
+    const { identityFailureCause } = await import('@api/lib/identity-timeout');
+    const odd = Object.assign(new Error(secret), { name: secret });
+    const cause = identityFailureCause('live check', odd);
+    expect(`${cause.name} ${cause.message} ${JSON.stringify(cause)}`).not.toMatch(/person|sid_/);
+    expect(cause.cause).toBeUndefined();
+    expect(identityFailureCause('live check', undefined).message).toBe(
+      'live check: unknown failed (Error)'
+    );
+  });
+});
