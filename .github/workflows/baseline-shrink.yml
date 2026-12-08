@@ -77,6 +77,9 @@ jobs:
       - name: Open or update the one shrink PR
         env:
           GH_TOKEN: ${{ secrets.BASELINE_SHRINK_TOKEN || github.token }}
+          # The pre-push hook runs the repo-scanning tests. With the strict setting a stale line in a HAND-edited list (reported above, never a
+          # failure) stopped the push, and no removal was ever published (run 48069583281). Growth still fails here, as on every PR.
+          RATCHET_STRICT_STALE: ''
         run: |
           set -euo pipefail
           if [ -z "$(git status --porcelain)" ]; then echo "nothing stale, no PR"; exit 0; fi
