@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CODE_TRIES_WAIT_MINUTES, EMAIL_CONFIRM_LINK_TIME, promisedTime } from '@ebda/shared';
 import { Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
 import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
 import { useResendConfirmation } from '@/components/auth/useResendConfirmation';
@@ -99,7 +100,7 @@ export default function VerifyEmailPage() {
   if (phase.kind === 'form') {
     return (
       <PublicShell title={t('passwordTitle')} subtitle={t('passwordBody')}>
-        <form className="space-y-4" onSubmit={handleVerify}>
+        <ReadyForm className="space-y-4" onSubmit={handleVerify}>
           <Input
             id="verify-password"
             type="password"
@@ -132,7 +133,7 @@ export default function VerifyEmailPage() {
           >
             {t('passwordHint')}
           </p>
-        </form>
+        </ReadyForm>
       </PublicShell>
     );
   }
@@ -163,7 +164,7 @@ export default function VerifyEmailPage() {
       : EMAIL_CONFIRM_LINK_TIME;
   return (
     <PublicShell title={t('failedTitle')} subtitle={t(phase.reason, time)}>
-      <form
+      <ReadyForm
         className="space-y-4"
         onSubmit={e => {
           e.preventDefault();
@@ -191,7 +192,7 @@ export default function VerifyEmailPage() {
           <span className="block">{t('otherWayHint')}</span>
         </p>
         {alreadyConfirmed}
-      </form>
+      </ReadyForm>
     </PublicShell>
   );
 }
