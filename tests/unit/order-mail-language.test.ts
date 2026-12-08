@@ -32,7 +32,8 @@ describe('orderMailLanguage', () => {
   it.each([
     ['ar', 'en', 'ar'],
     ['en', 'ar', 'en'],
-    [null, 'en', 'en'],
+    [null, 'ar', 'ar'],
+    [null, 'en', undefined],
     ['fr', 'ar', 'ar'],
     [null, null, undefined],
     [null, 'fr', undefined],
@@ -51,7 +52,12 @@ describe('resolveOrderMailLanguage', () => {
     h.customer = { language: 'en' };
     expect(await resolveOrderMailLanguage('s', { locale: 'ar', customerId: 'u' })).toBe('ar');
     expect(h.reads).toBe(0);
-    expect(await resolveOrderMailLanguage('s', { locale: null, customerId: 'u' })).toBe('en');
+    // an old account holds a never-chosen 'en': the shop's default (Arabic here) wins, as before this change
+    expect(await resolveOrderMailLanguage('s', { locale: null, customerId: 'u' })).toBe('ar');
+    h.shop = 'en';
+    h.customer = { language: 'ar' };
+    expect(await resolveOrderMailLanguage('s', { locale: null, customerId: 'u' })).toBe('ar');
+    h.shop = 'ar';
   });
 
   it('a guest, or a shopper that is gone, gets the shop default', async () => {

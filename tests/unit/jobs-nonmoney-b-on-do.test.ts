@@ -243,7 +243,8 @@ describe('review-request on a DO store', () => {
 
   it.each([
     ['the order, not the account', 'en', 'ar', 'ar', 'en'],
-    ['the account when the order has none', null, 'en', 'ar', 'en'],
+    ['an Arabic account when the order has none', null, 'ar', 'en', 'ar'],
+    ['an old account holding English, in an Arabic shop: the shop default', null, 'en', 'ar', 'ar'],
     ['the shop default when neither has one', null, null, 'ar', 'ar'],
     ['the shop default (English shop)', null, null, 'en', 'en'],
   ])('language: %s, and the link opens in it', async (_n, locale, account, shop, expected) => {
