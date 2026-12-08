@@ -105,7 +105,8 @@ export const setAccountRole = (
   thenInvalidate({ userId }, () =>
     call('setRole', r => r.setRole?.(userId, role, reason, ifCurrentRole))
   );
-export const eraseIdentityUser = (userId: string) => call('eraseUser', r => r.eraseUser?.(userId));
+export const eraseIdentityUser = (userId: string) =>
+  thenInvalidate({ userId }, () => call('eraseUser', r => r.eraseUser?.(userId)));
 /** PDPL export of the identity service's own rows for the user (profile, sessions, passkey labels; never a hash or key). */
 export const exportIdentityUser = (userId: string) =>
   call('exportUser', r => r.exportUser?.(userId));

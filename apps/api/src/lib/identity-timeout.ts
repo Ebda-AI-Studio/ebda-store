@@ -62,6 +62,12 @@ export function identityFailureFields(err: unknown): Record<string, unknown> {
   };
 }
 
+/** The runtime's own error for waiting on work whose request is over. Matched by text: it has no code or class. */
+export const isEndedRequestError = (err: unknown): boolean =>
+  /request that has since ended|different request/i.test(
+    String((err as { message?: unknown } | undefined)?.message ?? '')
+  );
+
 /** Why an identity call failed, in fixed words only (see {@link identityFailureCause}). */
 class IdentityFailure extends Error {
   readonly call: string;
@@ -92,7 +98,7 @@ export function identityFailureCause(step: string, err: unknown, callName?: stri
   const message = String((err as { message?: unknown } | undefined)?.message ?? '');
   const kind = f.timedOut
     ? 'timed out'
-    : /request that has since ended|different request/i.test(message)
+    : isEndedRequestError(err)
       ? 'request ended'
       : /is not (configured|available)$/.test(message)
         ? 'not configured'

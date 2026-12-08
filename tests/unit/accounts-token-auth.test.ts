@@ -2,7 +2,7 @@
  * The Store verifies identity-service tokens (Rulings ID-1/ID-2): ES256 only, exact issuer/audience/type, JWKS from the
  * identity Worker, per-request revocation, role mapping. Contract: business/ebda/plans/2026-10-24-ebda-identity-token-contract.md.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import jwt from 'jsonwebtoken';
 import { SignJWT, exportJWK, generateKeyPair, type JWK } from 'jose';
 import type { Request, Response, NextFunction } from 'express';
@@ -35,9 +35,14 @@ vi.mock('../../apps/api/src/lib/identity-client', () => ({
   // The identity service is the ONE authority for existence + status (Ruling NZ-D2); `rows` stands in for it here.
   getAccountState: async (id: string) => {
     const r = rows.get(id);
-    return r && !r.deletedAt ? { id, role: r.role, status: r.status } : null;
+    const answer = r && !r.deletedAt ? { id, role: r.role, status: r.status } : null;
+    accountReads += 1;
+    await holdAccountRead?.(id); // the answer was read; it is still on its way back
+    return answer;
   },
 }));
+let accountReads = 0;
+let holdAccountRead: ((id: string) => Promise<void> | undefined) | undefined;
 
 const { authenticate, optionalAuthenticate, accountsUser } =
   await import('../../apps/api/src/middleware/auth');
@@ -535,5 +540,63 @@ describe('account-state cache (BE:E-1, Ruling FP-4)', () => {
     expect((await run(authenticate, token)).err).toBeUndefined();
     revoked.add('sid-1');
     expect((await run(authenticate, token)).err).toMatchObject({ code: 'TOKEN_REVOKED' });
+  });
+});
+
+describe('a shared account read never lets a changed account through', () => {
+  afterEach(() => {
+    holdAccountRead = undefined;
+  });
+  /** Holds the FIRST account read; `release` lets its answer arrive. */
+  const holdFirst = () => {
+    let release!: () => void;
+    const gate = new Promise<void>(r => (release = r));
+    let first = true;
+    holdAccountRead = () => {
+      if (!first) return undefined;
+      first = false;
+      return gate;
+    };
+    return release;
+  };
+  const reading = async (from: number) => vi.waitFor(() => expect(accountReads).toBe(from + 1));
+
+  it.each([
+    ['suspended', () => void (rows.get('user-1')!.status = 'suspended'), 403],
+    ['inactive', () => void (rows.get('user-1')!.status = 'inactive'), 403],
+    ['deleted', () => void (rows.get('user-1')!.deletedAt = new Date()), 401],
+    ['signed out everywhere', () => void revoked.add('sid-1'), 401],
+  ])(
+    '%s while the read is on its way: every waiting request is refused',
+    async (_n, change, status) => {
+      invalidateAccountState('user-1');
+      const release = holdFirst();
+      const from = accountReads;
+      const token = await mint();
+      const waiting = [run(authenticate, token), run(authenticate, token)];
+      await reading(from);
+      change();
+      invalidateAccountState('user-1'); // what every Store path that changes an account does
+      release();
+      for (const { err, req } of await Promise.all(waiting)) {
+        expect(err).toMatchObject({ statusCode: status });
+        expect(req.user).toBeUndefined();
+      }
+    }
+  );
+
+  it('two accounts read at the same time each get their own answer', async () => {
+    rows.set('user-2', { ...rows.get('user-1')!, id: 'user-2', status: 'suspended' });
+    invalidateAccountState('user-1');
+    const release = holdFirst();
+    const from = accountReads;
+    const one = run(authenticate, await mint());
+    await reading(from);
+    const two = await run(authenticate, await mint({ sub: 'user-2', claims: { sid: 'sid-2' } }));
+    expect(two.err).toMatchObject({ statusCode: 403 });
+    release();
+    const first = await one;
+    expect(first.err).toBeUndefined();
+    expect(first.req.user).toMatchObject({ userId: 'user-1' });
   });
 });

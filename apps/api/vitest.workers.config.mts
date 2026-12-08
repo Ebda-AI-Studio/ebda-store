@@ -141,9 +141,12 @@ export default defineConfig(async () => {
                 // Sessions ended through revokeSession, for sids carrying 'revocable-' only (workers-test/identity-revoke-instant.test.ts),
                 // so no other test's shared sid can ever be revoked by accident.
                 const revoked = new Set();
+                const held = new Set();
                 export default class extends WorkerEntrypoint {
                   async getAccountState(id) {
                     if (String(id).startsWith('statefail-')) throw new TypeError('upstream text that must stay inside'); // identity-unavailable.test.ts
+                    // the first read of a 'heldstate-' account takes 1.5 s (identity-cancelled-request.test.ts)
+                    if (String(id).startsWith('heldstate-') && !held.has(id)) { held.add(id); await new Promise(r => setTimeout(r, 1500)); }
                     return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: id.startsWith('super-'),
                       mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin',
                       firstName: 'T', lastName: 'T', phone: id.startsWith('phoned-') ? '+201001234567' : null, language: 'en' };

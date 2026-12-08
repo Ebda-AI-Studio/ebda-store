@@ -6,7 +6,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('@api/lib/definer', () => ({ getUserState: async () => null }));
-vi.mock('@api/cf/bindings', () => ({ cfBindings: () => undefined }));
+vi.mock('@api/cf/bindings', () => ({
+  cfBindings: () => undefined,
+  cfWaitUntil: (p: Promise<unknown>) => void p.catch(() => undefined),
+}));
 
 const { withIdentityTimeout, IDENTITY_LIVE_TIMEOUT_MS } = await import('@api/lib/identity-timeout');
 const { accountStateCached, invalidateAccountState, resetLiveIdentityCache, LIVE_IDENTITY_TTL_MS } =
@@ -16,6 +19,7 @@ const {
   setAccountStatus,
   setAccountRole,
   revokeIdentityUser,
+  eraseIdentityUser,
   updateIdentityProfile,
 } = await import('@api/lib/identity-client');
 
@@ -125,6 +129,7 @@ describe('the Store paths that change an account drop the cache (FP-4)', () => {
     ['setAccountRole', () => setAccountRole('u1', 'staff', 'r')],
     ['updateIdentityProfile', () => updateIdentityProfile('u1', { firstName: 'N' })],
     ['revokeIdentityUser', () => revokeIdentityUser('u1', 'r')],
+    ['eraseIdentityUser', () => eraseIdentityUser('u1')],
   ])('%s invalidates, even when the call throws', async (_name, call) => {
     const rpc = fakeRpc();
     configureIdentityClient(rpc);
@@ -148,6 +153,7 @@ function fakeRpc() {
     setRole: maybe,
     updateProfile: maybe,
     revokeUser: maybe,
+    eraseUser: maybe,
   }) as never as {
     fail: boolean;
     setStatus: () => Promise<undefined>;
@@ -246,5 +252,51 @@ describe('a failed sign-in check carries its safe reason (for error tracking onl
     expect(identityFailureCause('live check', undefined).message).toBe(
       'live check: unknown failed (Error)'
     );
+  });
+});
+
+describe('a cancelled request no longer blocks the next one (shared account read)', () => {
+  const positive = (v: { status: string } | null) => v?.status === 'active';
+  const active = { status: 'active' };
+
+  it('a read that never ends is replaced: a waiting request reads again itself', async () => {
+    vi.useFakeTimers();
+    const load = vi
+      .fn<() => Promise<{ status: string }>>()
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue(active);
+    void accountStateCached('u1', load, positive);
+    const next = accountStateCached('u1', load, positive);
+    await vi.advanceTimersByTimeAsync(IDENTITY_LIVE_TIMEOUT_MS + 1_000);
+    const outcome = await Promise.race([next, Promise.resolve().then(() => 'still waiting')]);
+    expect(outcome).toBe(active);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('a read whose request has ended is read again once; any other failure is passed on', async () => {
+    const ended = new Error('This promise was created by a request that has since ended');
+    const load = vi
+      .fn<() => Promise<{ status: string }>>()
+      .mockRejectedValueOnce(ended)
+      .mockResolvedValue(active);
+    await expect(accountStateCached('u1', load, positive)).resolves.toBe(active);
+    const always = vi.fn(async () => Promise.reject(ended));
+    await expect(accountStateCached('u2', always, positive)).rejects.toBe(ended);
+    expect(always).toHaveBeenCalledTimes(2);
+    const down = vi.fn(async () => Promise.reject(new Error('down')));
+    await expect(accountStateCached('u3', down, positive)).rejects.toThrow('down');
+    expect(down).toHaveBeenCalledTimes(1);
+  });
+
+  it('a read that hit the time limit is a refusal for everyone waiting and is not kept', async () => {
+    vi.useFakeTimers();
+    const slow = vi.fn(() => withIdentityTimeout(new Promise<typeof active>(() => {}), 'x'));
+    const waiting = [1, 2].map(() => accountStateCached('u1', slow, positive).catch(e => e));
+    await vi.advanceTimersByTimeAsync(IDENTITY_LIVE_TIMEOUT_MS + 1);
+    for (const e of await Promise.all(waiting)) expect(e).toMatchObject({ statusCode: 503 });
+    expect(slow).toHaveBeenCalledTimes(1);
+    const load = vi.fn(async () => active);
+    await accountStateCached('u1', load, positive);
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });
