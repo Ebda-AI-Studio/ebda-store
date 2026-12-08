@@ -126,12 +126,12 @@ export function useStorePulse(storeId: string, period: PulsePeriod) {
     void apiGet<{ products: PulseTopProduct[] }>(`${base}/top-products?limit=5&${rangeQs}`).then(
       ({ data, error }) => set('topProducts', error || !data ? 'error' : data.products)
     );
-    void apiGet<{ payments: { status: string; revenue: number; orders: number }[] }>(
+    void apiGet<{ waiting?: { orders: number; amount: number } }>(
       `${base}/payment-status?${rangeQs}`
     ).then(({ data, error }) => {
-      if (error || !data) return set('unpaid', 'error');
-      const row = data.payments.find(p => p.status === 'pending');
-      set('unpaid', { orders: row?.orders ?? 0, revenue: row?.revenue ?? 0 });
+      // An API that does not send `waiting` yet is "unknown", never zero.
+      if (error || !data?.waiting) return set('unpaid', 'error');
+      set('unpaid', { orders: data.waiting.orders, revenue: data.waiting.amount });
     });
   }, [storeId, period, tick, beginRequest]);
 

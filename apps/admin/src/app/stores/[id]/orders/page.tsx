@@ -22,6 +22,7 @@ import { OrdersBulkBar } from './_components/OrdersBulkBar';
 import { OrdersTable } from './_components/OrdersTable';
 import { OrdersPagination } from './_components/OrdersPagination';
 import { STATUS_FILTERS } from './_components/types';
+import { PULSE_PERIODS } from '../_hooks/useStorePulse';
 import type { Order, Pagination, StatusFilter } from './_components/types';
 import { ConfirmActionModal } from '../../../../components/ConfirmActionModal';
 import type { Period, ResolvedDateRange } from '../analytics/_components/types';
@@ -71,7 +72,9 @@ export default function StoreOrdersPage() {
     return [10, 25, 50, 100].includes(parsed) ? parsed : 25;
   })();
 
-  const [period, setPeriod] = useState<Period>('last_30');
+  // The dashboard figure also sends its own period, so the list holds the orders it counted.
+  const requestedPeriod = PULSE_PERIODS.find(p => p === searchParams?.get('period'));
+  const [period, setPeriod] = useState<Period>(requestedPeriod ?? 'last_30');
   const [customRange, setCustomRange] = useState<ResolvedDateRange | undefined>(undefined);
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -109,7 +112,9 @@ export default function StoreOrdersPage() {
     (): URLSearchParams =>
       orderListFilterParams({
         range: resolveDateRange(period, customRange),
-        status: statusFilter === 'all' ? undefined : statusFilter,
+        ...(statusFilter === 'waiting_payment'
+          ? { paymentStatus: 'waiting' }
+          : { status: statusFilter === 'all' ? undefined : statusFilter }),
         search: debouncedSearch,
       }),
     [period, customRange, statusFilter, debouncedSearch]

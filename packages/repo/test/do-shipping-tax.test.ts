@@ -184,12 +184,22 @@ describe('shipping: calculateShipping', () => {
     });
   });
 
-  it('threshold 0 means always free; null means never', () => {
-    const { db, rate } = fx();
+  // Was "0 = always free". The settings form stored a typed -500 as 0, so a 0 is nobody's decision; free delivery is a price of 0.
+  it('threshold 0 is no threshold, like null: never free, for an area rate, a zone and the first zone', () => {
+    const { db, rate, zone } = fx();
     rate('r1', 'Cairo', 'A', 3000, { thr: 0 });
     rate('r2', 'Cairo', 'B', 3000, { thr: null });
-    expect(calculateShipping(db, 's1', 'A', 0, 'Cairo').freeShipping).toBe(true);
-    expect(calculateShipping(db, 's1', 'B', 2_000_000_000, 'Cairo').freeShipping).toBe(false);
+    for (const area of ['A', 'B'])
+      expect(calculateShipping(db, 's1', area, 2_000_000_000, 'Cairo')).toMatchObject({
+        freeShipping: false,
+        shippingCost: 3000,
+      });
+    zone('z1', { store: 's2', areas: ['Tanta'], fee: 7000, thr: 0 });
+    for (const area of ['Tanta', 'Elsewhere'])
+      expect(calculateShipping(db, 's2', area, 2_000_000_000)).toMatchObject({
+        freeShipping: false,
+        shippingCost: 7000,
+      });
   });
 
   it('zone match is by WHOLE folded name (never a substring), area first then governorate, Arabic folded', () => {

@@ -461,8 +461,8 @@ const outsideCalls = async () =>
   (await refusedCalls()).map(
     call => `${call.method} ${new URL(call.url).host}${new URL(call.url).pathname}`
   );
-/** The Arabic invoice loads its font from Google (invoice.service.ts). When it carries its own font, this list becomes []: nothing else changes. */
-const INVOICE_CALLS: string[] = ['GET fonts.googleapis.com/css2'];
+/** The invoice carries its own font (apps/api/src/lib/invoice-font.ts): it calls nobody. */
+const INVOICE_CALLS: string[] = [];
 
 test('a cash order with a coupon: 300 - 30 + 45 = 315 on shop, mail, order, invoice and in the books', async ({
   browser,
