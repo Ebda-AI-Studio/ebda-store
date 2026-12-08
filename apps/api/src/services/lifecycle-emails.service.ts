@@ -18,6 +18,7 @@
 import { isDemoStore } from '../lib/demo-store';
 import { prisma, withStore } from '@ebda/database';
 import { getAccountState } from '../lib/identity-client';
+import { orderNoNews } from '../lib/order-news';
 import { storeDb } from '../lib/repo-factory';
 import { customersById, runInStoreCtx } from '../lib/jobs/store-db';
 import {
@@ -34,6 +35,9 @@ import {
 import { config } from '../config';
 import logger from '../lib/logger';
 import { EmailService } from './email.service';
+import { getOwnerMailsSwitch } from './owner-mails-switch.service';
+import { getEntitlements } from './plan-entitlements';
+import { ordersOpenFor } from './plan-limit.service';
 import { SetupGuideService } from './setup-guide.service';
 import { lifecycleUnsubscribeUrl } from '../lib/lifecycle-unsubscribe-token';
 
@@ -43,10 +47,18 @@ export type LifecycleResult =
   | { status: 'failed'; reason: string }
   | { status: 'duplicate' }
   /** Nothing recorded (the trigger does not apply to this store/order); the next trigger may retry. */
-  | { status: 'ignored'; reason: string };
+  | { status: 'ignored'; reason: string }
+  /** The platform switch could not be read: nothing sent, nothing recorded, the job asks again later. */
+  | { status: 'later' };
 
-/** A timed mail more than a day late is not sent; the job keeps the due days at least two apart, so never two of them on one day. */
+/**
+ * A mail more than a day late is not sent: counted from its due time, or from the moment the first order was placed. The job keeps
+ * the due days at least two apart, so never two of them on one day.
+ */
 const LATE_MS = 86_400_000;
+
+/** A shop with this many orders before is past its first one, whoever placed them. */
+const EARLIER_ORDERS = 20;
 
 const TRIAL_END_SELECT = {
   trialEndsAt: true,
@@ -227,12 +239,30 @@ export async function processLifecycleEmail(
     });
     if (!order || order.status === 'cancelled')
       return { status: 'ignored', reason: 'order_unusable' };
-    const earlier = await db.order.findMany({
-      where: { storeId, status: { not: 'cancelled' }, createdAt: { lt: order.createdAt } },
-      select: { shippingAddress: true, customerId: true },
+    // An old cash order that is paid or delivered now, or an order the shop typed in, is not the news "your first order is in".
+    const placed = { id: opts.orderId, createdAt: order.createdAt };
+    const noNews = await orderNoNews(placed, LATE_MS, now);
+    if (noNews) return { status: 'ignored', reason: noNews };
+    const before = await db.order.findMany({
+      where: { storeId, createdAt: { lt: order.createdAt } },
+      select: {
+        status: true,
+        paymentStatus: true,
+        shippingAddress: true,
+        customerId: true,
+        payments: { select: { provider: true } },
+      },
       orderBy: { createdAt: 'asc' },
-      take: 20,
+      take: EARLIER_ORDERS,
     });
+    if (before.length === EARLIER_ORDERS) return { status: 'ignored', reason: 'not_first_order' };
+    // A cancelled order was still an order, unless it is a payment in advance that never came.
+    const earlier = before.filter(
+      o =>
+        o.status !== 'cancelled' ||
+        !['unpaid', 'failed'].includes(o.paymentStatus) ||
+        o.payments.some(p => p.provider === 'cod')
+    );
     // the buyer is a platform `User`, attached after the read (Ruling CF-JOBS-4)
     const customers = await customersById(
       storeId,
@@ -262,6 +292,22 @@ export async function processLifecycleEmail(
       await storeDb(storeId)
     ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
   }
+
+  // "Try an order" and "share your link" are wrong for a shop whose plan ended: it stays open but refuses every order.
+  if (kind === 'test_order' || kind === 'share_link') {
+    const plan = await getEntitlements(storeId);
+    if (!plan || !ordersOpenFor(plan, now)) return skip('orders_closed');
+  }
+
+  // The platform switch, last. Off is recorded as skipped, so switching it on again never sends what was due in between.
+  let seriesOn: boolean;
+  try {
+    seriesOn = (await getOwnerMailsSwitch()).enabled;
+  } catch (err) {
+    logger.error({ err, storeId, kind }, '[lifecycle-email] platform switch unreadable, not sent');
+    return { status: 'later' };
+  }
+  if (!seriesOn) return skip('series_off');
 
   // Win the row first; only the winner sends.
   if (!(await record_('sent', null))) return { status: 'duplicate' };

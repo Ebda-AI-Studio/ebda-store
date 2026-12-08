@@ -9436,6 +9436,8 @@
       "store_not_active": "The store was not live when this was due (not activated yet or suspended), so it was skipped",
       "no_recipient": "No confirmed owner email",
       "moment_passed": "Its day had already passed, so it was not sent",
+      "orders_closed": "The store could not take orders then, so it was not sent",
+      "series_off": "These emails were stopped for all stores at that time",
       "ENQUEUE_FAILED": "The email could not be queued",
       "unsubscribed_by_link": "Unsubscribed from an email link"
     },
@@ -11529,6 +11531,20 @@
     "subtitle": "Settings that apply to the whole Ebda Store platform.",
     "loading": "Loading…",
     "loadFailed": "Could not load platform settings.",
+    "ownerMails": {
+      "title": "Setup and trial emails (all stores)",
+      "explain": "The emails that help a new store owner: the setup steps, the end of the trial and the first order. Payment, order and account emails are not affected.",
+      "enabled": "Send these emails",
+      "confirmOff": "No store owner gets these emails while this is off. Emails that fall due in that time are not sent later.",
+      "confirmOn": "Store owners get these emails again from now on. Emails that fell due while this was off are not sent.",
+      "turnOff": "Stop the emails",
+      "turnOn": "Send them again",
+      "savedOff": "The emails are stopped for all stores.",
+      "savedOn": "The emails are on for all stores.",
+      "saveFailed": "Could not save. {message}",
+      "loadFailed": "Could not read this setting. While it cannot be read, these emails wait.",
+      "retry": "Try again"
+    },
     "assistant": {
       "title": "Assistant controls (all stores)",
       "explain": "Platform switches for the merchant assistant. They apply to every store at once. Saving asks you to confirm your sign-in again.",

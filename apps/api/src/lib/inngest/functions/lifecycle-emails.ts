@@ -1,4 +1,4 @@
-import type { JobDef } from '../../jobs/types';
+import type { JobDef, JobStep } from '../../jobs/types';
 import {
   LIFECYCLE_DELAY_DAYS,
   TRIAL_RECAP_DAYS_BEFORE_END,
@@ -7,7 +7,11 @@ import {
 import logger from '../../logger';
 import { storeActiveForJob } from '../../jobs/store-db';
 import { inngest } from '../client';
-import { getEnrollment, processLifecycleEmail } from '../../../services/lifecycle-emails.service';
+import {
+  getEnrollment,
+  processLifecycleEmail,
+  type LifecycleResult,
+} from '../../../services/lifecycle-emails.service';
 
 /**
  * Self-serve lifecycle emails (growth strategy 3.4). EVENT-DRIVEN, no cron (Ruling INNGEST-BUDGET-1:
@@ -67,6 +71,23 @@ function schedule(
 /** Reasons that mean "stop the whole sequence for this store". */
 const STOP = new Set(['opted_out', 'store_not_active']);
 
+/** While the platform switch cannot be read: ask again every 3 hours, for a day. After that the mail is too late anyway. */
+const AGAIN_MS = 3 * 60 * 60 * 1000;
+const AGAIN_MAX = 8;
+
+async function sendOrAskAgain(
+  step: Pick<JobStep, 'run' | 'sleep'>,
+  id: string,
+  send: () => Promise<LifecycleResult>
+): Promise<LifecycleResult> {
+  let r = await step.run(id, send);
+  for (let n = 1; r.status === 'later' && n <= AGAIN_MAX; n++) {
+    await step.sleep(`${id}-wait-${n}`, AGAIN_MS);
+    r = await step.run(`${id}-again-${n}`, send);
+  }
+  return r;
+}
+
 const lifecycleEmailsFn = inngest.createFunction(
   {
     id: 'lifecycle-emails',
@@ -94,7 +115,7 @@ const lifecycleEmailsFn = inngest.createFunction(
         ))
       )
         return { stoppedAt: kind, reason: 'store_not_active' };
-      const r = await step.run(`send-${kind}`, () =>
+      const r = await sendOrAskAgain(step, `send-${kind}`, () =>
         processLifecycleEmail(storeId, kind, { dueAt })
       );
       if (r.status === 'skipped' && STOP.has(r.reason))
@@ -116,7 +137,7 @@ const firstOrderFn = inngest.createFunction(
   async ({ event, step }) => {
     const { storeId, orderId } = (event.data ?? {}) as { storeId?: string; orderId?: string };
     if (!storeId || !orderId) return { skipped: 'missing-ids' };
-    return step.run('first-order', () =>
+    return sendOrAskAgain(step, 'first-order', () =>
       processLifecycleEmail(storeId, 'first_order', { orderId })
     );
   }

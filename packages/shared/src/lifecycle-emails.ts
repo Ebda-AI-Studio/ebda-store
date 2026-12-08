@@ -40,6 +40,12 @@ export const LIFECYCLE_DELAY_DAYS = {
 /** The trial recap goes out this many days before the trial ends (the daily reminders start at 3). */
 export const TRIAL_RECAP_DAYS_BEFORE_END = 4;
 
+/** `system_settings` key of the platform switch that stops these mails for every shop (super admin, platform settings). */
+export const OWNER_MAILS_SETTING_KEY = 'lifecycle.owner_mails';
+export interface OwnerMailsSwitch {
+  enabled: boolean;
+}
+
 /** UTM values of the two referral surfaces, so the marketing site's first-touch capture can tell them apart. */
 export const REFERRAL_UTM = {
   badge: { source: 'ebda_store_badge', medium: 'referral', campaign: 'powered_by' },

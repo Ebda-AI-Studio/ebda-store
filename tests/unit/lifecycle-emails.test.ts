@@ -33,7 +33,13 @@ const db = vi.hoisted(() => ({
   } as unknown,
   // the identity service's answer; the store record has no owner status on a Durable Object store
   account: { email: 'owner@example.com', status: 'active', emailVerified: true } as unknown,
-  earlier: [] as Array<{ shippingAddress: unknown; customerId: string | null }>,
+  earlier: [] as Array<{
+    shippingAddress: unknown;
+    customerId: string | null;
+    status?: string;
+    paymentStatus?: string;
+    payments?: Array<{ provider: string }>;
+  }>,
   sub: { status: 'trialing', trialEndsAt: new Date('2026-11-05T00:00:00Z') } as unknown,
   guide: { add_product: false, payment: false, shipping: false, test_order: false } as Record<
     string,
@@ -49,6 +55,16 @@ const db = vi.hoisted(() => ({
 const sendMock = vi.hoisted(() => vi.fn());
 const accountMock = vi.hoisted(() => vi.fn());
 vi.mock('@api/lib/identity-client', () => ({ getAccountState: accountMock }));
+const typedInMock = vi.hoisted(() => vi.fn());
+vi.mock('@api/lib/definer', () => ({ auditLogExists: typedInMock }));
+const switchMock = vi.hoisted(() => vi.fn());
+vi.mock('@api/services/owner-mails-switch.service', () => ({ getOwnerMailsSwitch: switchMock }));
+// what the plan says about taking orders; the rule itself (ordersOpenFor) is the real one
+const planMock = vi.hoisted(() => vi.fn());
+vi.mock('@api/services/plan-entitlements', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getEntitlements: planMock,
+}));
 
 vi.mock('@ebda/database', () => ({
   prisma: {},
@@ -99,15 +115,21 @@ vi.mock('@api/lib/repo-factory', () => ({
   storeDb: async () => ({
     order: {
       findUnique: async () => {
-        const o = db.order as { status: string; shippingAddress: unknown; customer?: unknown };
+        const o = db.order as {
+          status: string;
+          shippingAddress: unknown;
+          customer?: unknown;
+          createdAt?: Date;
+        };
         return {
           status: o.status,
           shippingAddress: o.shippingAddress,
           customerId: o.customer ? 'u1' : null,
-          createdAt: new Date(),
+          createdAt: o.createdAt ?? new Date(),
         };
       },
-      findMany: async () => db.earlier,
+      findMany: async () =>
+        db.earlier.map(o => ({ status: 'confirmed', paymentStatus: 'unpaid', payments: [], ...o })),
     },
     abandonedCart: {
       count: async () => {
@@ -129,10 +151,12 @@ vi.mock('@api/services/email.service', () => ({
 }));
 vi.mock('@api/lib/logger', () => ({ default: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
+import { clearDemoStoreCache } from '@api/lib/demo-store';
 import {
   LIFECYCLE_EMAIL_KINDS,
   LIFECYCLE_DELAY_DAYS,
   REFERRAL_UTM,
+  cairoDaysUntil,
   isLifecycleKind,
   referralUrl,
 } from '@ebda/shared';
@@ -179,6 +203,10 @@ beforeEach(() => {
     customer: { email: 'buyer@example.com' },
   };
   db.recovered = 0;
+  clearDemoStoreCache();
+  typedInMock.mockReset().mockResolvedValue(false);
+  switchMock.mockReset().mockResolvedValue({ enabled: true });
+  planMock.mockReset().mockResolvedValue({ status: 'active' });
   sendMock.mockReset();
   sendMock.mockResolvedValue(undefined);
 });
@@ -417,6 +445,109 @@ describe('processLifecycleEmail', () => {
     expect(await processLifecycleEmail(STORE, 'first_order', { orderId: 'o3' })).toEqual({
       status: 'duplicate',
     });
+  });
+
+  const firstOrder = () => processLifecycleEmail(STORE, 'first_order', { orderId: 'o1' });
+  const nothingHappened = () => {
+    expect(db.rows).toEqual([]);
+    expect(sendMock).not.toHaveBeenCalled();
+  };
+
+  it('first_order: an order of the days before is no news when it is paid or delivered now', async () => {
+    const order = db.order as { createdAt?: Date };
+    order.createdAt = new Date(Date.now() - 25 * 3_600_000);
+    expect(await firstOrder()).toEqual({ status: 'ignored', reason: 'too_old' });
+    nothingHappened();
+    order.createdAt = new Date(Date.now() - 20 * 3_600_000);
+    expect(await firstOrder()).toEqual({ status: 'sent' });
+  });
+
+  it('first_order: not for an order the shop typed in; a look-up that fails throws and records nothing', async () => {
+    typedInMock.mockResolvedValueOnce(true);
+    expect(await firstOrder()).toEqual({ status: 'ignored', reason: 'typed_in' });
+    expect(typedInMock).toHaveBeenCalledWith('order.admin_created', 'order', 'o1');
+    typedInMock.mockRejectedValueOnce(new Error('d1 down'));
+    await expect(firstOrder()).rejects.toThrow('d1 down');
+    nothingHappened();
+    expect(await firstOrder()).toEqual({ status: 'sent' });
+  });
+
+  it('first_order: not for a cancelled order', async () => {
+    (db.order as { status: string }).status = 'cancelled';
+    expect(await firstOrder()).toEqual({ status: 'ignored', reason: 'order_unusable' });
+    nothingHappened();
+  });
+
+  it('first_order: a cancelled order before it counts, a payment in advance that never came does not', async () => {
+    const cancelled = { shippingAddress: null, customerId: null, status: 'cancelled' };
+    const card = { ...cancelled, payments: [{ provider: 'paymob' }] };
+    for (const o of [
+      { ...cancelled, payments: [{ provider: 'cod' }] },
+      { ...card, paymentStatus: 'refunded' },
+    ]) {
+      db.earlier = [o];
+      expect(await firstOrder()).toEqual({ status: 'ignored', reason: 'not_first_order' });
+    }
+    nothingHappened();
+    db.earlier = [card, { ...card, paymentStatus: 'failed' }];
+    expect(await firstOrder()).toEqual({ status: 'sent' });
+  });
+
+  it('a demo shop gets none of them', async () => {
+    (db.store as { isDemo?: boolean }).isDemo = true;
+    for (const kind of LIFECYCLE_EMAIL_KINDS)
+      expect(await processLifecycleEmail(STORE, kind, { orderId: 'o1' }), kind).toEqual({
+        status: 'ignored',
+        reason: 'demo_store',
+      });
+    nothingHappened();
+  });
+
+  it('a shop that cannot take orders is not told to try one or to share its link', async () => {
+    const past = new Date(Date.now() - 86_400_000);
+    const ended = { status: 'trialing', trialEndsAt: past, billingMethod: null };
+    for (const plan of [{ status: 'canceled' }, { ...ended, hasSavedCard: false }, null]) {
+      planMock.mockResolvedValue(plan);
+      db.rows = [];
+      for (const kind of ['test_order', 'share_link'] as const)
+        expect(await processLifecycleEmail(STORE, kind), kind).toEqual({
+          status: 'skipped',
+          reason: 'orders_closed',
+        });
+    }
+    expect(sendMock).not.toHaveBeenCalled();
+    db.rows = [];
+    planMock.mockResolvedValue({ ...ended, hasSavedCard: true });
+    expect(await processLifecycleEmail(STORE, 'share_link')).toEqual({ status: 'sent' });
+  });
+
+  it('the platform switch is off: nothing goes out, and what was due is not sent after it is on again', async () => {
+    switchMock.mockResolvedValue({ enabled: false });
+    for (const kind of LIFECYCLE_EMAIL_KINDS)
+      expect(await processLifecycleEmail(STORE, kind, { orderId: 'o1' }), kind).toEqual({
+        status: 'skipped',
+        reason: 'series_off',
+      });
+    switchMock.mockResolvedValue({ enabled: true });
+    for (const kind of LIFECYCLE_EMAIL_KINDS)
+      expect(await processLifecycleEmail(STORE, kind, { orderId: 'o1' }), kind).toEqual({
+        status: 'duplicate',
+      });
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('the platform switch cannot be read: not sent, not recorded, sent at the next try', async () => {
+    switchMock.mockRejectedValueOnce(new Error('d1 down'));
+    expect(await processLifecycleEmail(STORE, 'add_products')).toEqual({ status: 'later' });
+    nothingHappened();
+    expect(await processLifecycleEmail(STORE, 'add_products')).toEqual({ status: 'sent' });
+  });
+
+  it('the days left are days in Cairo, not in UTC', () => {
+    // 22:30 UTC on the 4th is 00:30 on the 5th in Cairo (winter, UTC+2)
+    const end = new Date('2026-12-04T22:30:00Z');
+    expect(cairoDaysUntil(end, new Date('2026-12-04T10:00:00Z'))).toBe(1);
+    expect(cairoDaysUntil(end, new Date('2026-12-04T22:10:00Z'))).toBe(0);
   });
 
   it('log lists every kind in send order, pending until something happened', async () => {
