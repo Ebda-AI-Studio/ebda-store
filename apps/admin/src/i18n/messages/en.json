@@ -623,7 +623,7 @@
       "fallbackThisStore": "this store",
       "toolbar": {
         "addProduct": "Add Product",
-        "bulkImport": "Bulk Import",
+        "importExport": "Import & export",
         "backToStore": "Back to Store",
         "orderNewArrivals": "Order New Arrivals",
         "orderBestSellers": "Order Best Sellers",
@@ -677,6 +677,7 @@
         "descriptionActiveOnly": "Your products may still be drafts. Check the Drafts view, or add a product.",
         "showDrafts": "Show drafts",
         "addProduct": "Add Product",
+        "importExport": "Import products from a file",
         "titleFiltered": "No matching products"
       },
       "pagination": {
