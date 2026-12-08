@@ -338,7 +338,8 @@ export class OnboardingService {
           template: look.skin as SelfServeTemplate,
           ownerEmail: user.email,
           ownerName: `${user.firstName} ${user.lastName}`.trim() || user.email,
-          settings: { defaultLanguage: input.language ?? 'ar' },
+          // A NEW shop starts with "email me every new order" on (owner's confirmed address); existing shops keep no key = off.
+          settings: { defaultLanguage: input.language ?? 'ar', emailMeNewOrders: true },
         });
         provisioned = true;
         // Ebda's own ads funnel: the browser fires StoreCreated with the same id. Fail-open.

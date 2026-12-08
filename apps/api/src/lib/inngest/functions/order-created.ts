@@ -11,6 +11,7 @@ import { OneSignalService } from '../../../services/onesignal.service';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { resolveOrderInvoiceRecipient } from '../../order-notification-address';
+import { sendOwnerNewOrderMail } from '../../owner-new-order-mail';
 
 /** The customer to mail: a DO-served store's customer comes from its DO and only when still active (N-9); else Postgres. */
 async function customerOf(storeId: string, id: string) {
@@ -232,6 +233,24 @@ export const orderCreated: JobDef = inngest.createFunction(
           data: { orderId: order.id, storeId, to, toMerchant: true },
         });
       }),
+      // "Email me every new order" (on for a NEW shop, the owner's confirmed sign-up address; see owner-new-order-mail.ts).
+      // Like the customer mail: a store that is not operational sends nothing.
+      step.run('send-owner-new-order-mail', async () =>
+        (await storeOperational(storeId))
+          ? sendOwnerNewOrderMail({
+              storeId,
+              storeName: store?.name ?? storeId,
+              settings: store?.settings,
+              order: {
+                id: order.id,
+                orderNumber: order.orderNumber,
+                total: order.total,
+                currency: order.currency,
+              },
+              lang: emailLocale ?? 'ar',
+            })
+          : undefined
+      ),
       step.run('dispatch-notification-channels', async () => {
         await notificationDispatcher.dispatch(storeId, 'order_confirmed', {
           customerName,

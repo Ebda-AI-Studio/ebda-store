@@ -27,6 +27,8 @@ export interface LifecycleEmailData {
   trialEnd?: { method: TrialEndMethod; trialEndsAt: Date };
   /** first_order: Ebda link carrying the referral UTMs. */
   referralUrl?: string;
+  /** first_order: the admin page of that order. When set the button opens the order (the referral ask comes later). */
+  orderUrl?: string;
   /** Owner-only "send test to myself": the subject says so, so it is never mistaken for the real one. */
   isTest?: boolean;
 }
@@ -170,6 +172,23 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
       const msg = ar
         ? `جربت ابدأ ستور لمتجري وشغال كويس: ${link}`
         : `I run my store on Ebda Store and it works well: ${link}`;
+      if (d.orderUrl) {
+        return ar
+          ? {
+              subject: 'أول طلب وصل!',
+              heading: 'مبروك على أول طلب',
+              body: [`أول طلب في ${name} وصل. افتحه وأكّده عشان العميل يعرف إنك شُفته.`],
+              cta: 'افتح الطلب وأكّده',
+              href: d.orderUrl,
+            }
+          : {
+              subject: 'Your first order is in!',
+              heading: 'Congratulations on your first order',
+              body: [`The first order in ${name} has arrived. Open it and confirm it.`],
+              cta: 'Open and confirm the order',
+              href: d.orderUrl,
+            };
+      }
       return ar
         ? {
             subject: 'أول طلب وصل!',

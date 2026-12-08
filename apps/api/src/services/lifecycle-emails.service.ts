@@ -263,6 +263,8 @@ export async function processLifecycleEmail(
           : undefined,
         trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
         referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
+        orderUrl:
+          kind === 'first_order' && opts.orderId ? `${admin}/orders/${opts.orderId}` : undefined,
       },
       lang
     );

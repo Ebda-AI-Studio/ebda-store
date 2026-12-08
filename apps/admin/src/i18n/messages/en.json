@@ -9496,6 +9496,8 @@
       "invoiceEmailSectionHint": "Every order in this store emails its invoice to this address (e.g. the store owner), and refund alerts go here too. Order emails never go anywhere else. Leave empty to disable.",
       "invoiceEmailLabel": "Invoice recipient email",
       "invoiceEmailPlaceholder": "owner@example.com",
+      "emailMeNewOrdersLabel": "Email me every new order",
+      "emailMeNewOrdersHint": "One email per order to the address you signed up with, with a button that opens the order. Customers never get it.",
       "deliveryDaysTitle": "Delivery time (business days)",
       "deliveryDaysHint": "Shown on product pages as \"Arrives between … and …\" when your shipping zones carry no day estimate. Leave empty to hide. Days with no delivery (below) are skipped.",
       "deliveryDaysMin": "From (days)",

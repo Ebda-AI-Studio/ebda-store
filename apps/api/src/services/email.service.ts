@@ -70,6 +70,7 @@ import {
 } from './email-templates/plan-limit-reached';
 import { oneClickUnsubscribeHeaders } from '../lib/lifecycle-unsubscribe-token';
 import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/lifecycle';
+import { ownerNewOrderTemplate, type OwnerNewOrderData } from './email-templates/owner-new-order';
 import {
   subscriptionBillingTemplate,
   type SubscriptionBillingNoticeData,
@@ -1362,6 +1363,22 @@ export class EmailService {
         language,
         replyTo: BRAND.supportEmail,
         headers: oneClickUnsubscribeHeaders(data.unsubscribeUrl),
+      },
+      { queue: true }
+    );
+  }
+
+  /** "New order" notice to the shop OWNER (platform sender, durable queue). No shopper data in it. */
+  static async sendOwnerNewOrder(
+    data: OwnerNewOrderData & { to: string },
+    language: 'en' | 'ar' = 'ar'
+  ): Promise<void> {
+    await this.sendPlatform(
+      {
+        to: data.to,
+        subject: ownerNewOrderTemplate.subject(data, language),
+        content: ownerNewOrderTemplate.content(data, language),
+        language,
       },
       { queue: true }
     );
