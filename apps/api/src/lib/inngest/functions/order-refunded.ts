@@ -737,9 +737,13 @@ export async function handleOrderRefunded(
   await step.run('reverse-affiliate-commission', async () => {
     // Partial return: the affiliate's commission on the kept items stays
     // earned — clawing back the whole-order commission on a trivial partial
-    // return underpaid affiliates (adversarial audit P1-2).
-    if (isPartial) return { skipped: true };
-    return runInStoreCtx(storeId, () => affiliateService.reverseCommission(storeId, orderId));
+    // return underpaid affiliates (adversarial audit P1-2). The LAST part of an order that came back completely has no kept
+    // items left, so it takes the commission back like a whole return.
+    return runInStoreCtx(storeId, async () => {
+      if (isPartial && !(await affiliateService.orderCameBack(storeId, orderId)))
+        return { skipped: true };
+      return affiliateService.reverseCommission(storeId, orderId);
+    });
   });
 
   // Reverse loyalty points credited at delivery + re-credit points spent at

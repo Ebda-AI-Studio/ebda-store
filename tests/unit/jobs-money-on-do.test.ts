@@ -221,7 +221,11 @@ vi.mock('@api/services/notification-dispatcher.service', () => ({
   notificationDispatcher: { dispatch: vi.fn(async () => undefined) },
 }));
 vi.mock('@api/services/affiliate.service', () => ({
-  affiliateService: { reverseCommission: vi.fn(async () => null), processCommission: vi.fn() },
+  affiliateService: {
+    reverseCommission: vi.fn(async () => null),
+    processCommission: vi.fn(),
+    orderCameBack: async () => false,
+  },
 }));
 vi.mock('@api/services/warehouse.service', () => ({
   WarehouseService: {

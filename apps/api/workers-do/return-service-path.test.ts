@@ -121,6 +121,7 @@ import '../src/lib/store-scope-resolver';
 import returnRoutes from '../src/routes/return.routes';
 import * as repo from '../src/lib/repo-factory';
 import { sendAlert } from '../src/services/alerts.service';
+import { affiliateService } from '../src/services/affiliate.service';
 import { ReturnService } from '../src/services/return.service';
 import { partialRefundBody, type PartialRefundResult } from '../src/lib/partial-refund-response';
 import { PaymentService } from '../src/services/payment-providers/payment.factory';
@@ -724,6 +725,64 @@ describe('a return through the admin routes: one amount everywhere', () => {
     expect(await points()).toBe(70);
     await s.giveBack([1], 'cash', { outside: 7000, wallet: 0 });
     expect(await points()).toBe(0);
+  });
+
+  describe('the affiliate commission of a returned order', () => {
+    /** The order (120 EGP of goods) came from a click on an affiliate's link; 10% commission. */
+    async function referred(s: Awaited<ReturnType<typeof shop>>) {
+      await s.q(
+        `INSERT INTO affiliates (id, store_id, name, email, referral_code, status, commission_rate) VALUES ('af', ?, 'A', 'partner@example.test', 'CODE', 'approved', 1000)`,
+        s.store
+      );
+      await s.q(
+        `INSERT INTO affiliate_referrals (id, store_id, affiliate_id, referral_code, session_id, status, created_at, cookie_expires_at)
+         SELECT 'ref', store_id, 'af', 'CODE', 'visitor', 'clicked', created_at - 1000, created_at + 1000 FROM orders WHERE id = ?`,
+        s.orderId
+      );
+      return {
+        link: () =>
+          inRequest(() =>
+            affiliateService.retryLink({
+              storeId: s.store,
+              orderId: s.orderId,
+              referralCode: 'CODE',
+              sessionKey: 'visitor',
+            })
+          ),
+        earned: async () =>
+          (await s.q('SELECT total_earned AS t, pending_balance AS p FROM affiliates'))[0],
+      };
+    }
+
+    it('everything comes back in cash, in two parts: the first part keeps the commission, the last one takes it back', async () => {
+      const s = await shop({});
+      const a = await referred(s);
+      await a.link();
+      expect(await a.earned()).toEqual({ t: 1200, p: 1200 });
+      await s.giveBack([0], 'cash', { outside: 5000, wallet: 0 });
+      expect(await a.earned()).toEqual({ t: 1200, p: 1200 });
+      await s.giveBack([1], 'cash', { outside: 7000, wallet: 0 });
+      expect(await a.earned()).toEqual({ t: 0, p: 0 });
+    });
+
+    it.each([
+      ['in full, in cash', [[0, 1]], 'cash', 0],
+      ['in full, in two cash parts', [[0], [1]], 'cash', 0],
+      ['in full, to the card', [[0, 1]], 'original', 0],
+      ['in part, in cash', [[0]], 'cash', 1200],
+    ])(
+      'linked only after the order came back %s: the same commission as if it had been linked in time',
+      async (_name, parts, method, commission) => {
+        const s = await shop(method === 'original' ? { provider: 'paymob' } : {});
+        const a = await referred(s);
+        for (const lines of parts) {
+          const outside = lines.reduce((n, i) => n + [5000, 7000][i], 0);
+          await s.giveBack(lines, method, { outside, wallet: 0 });
+        }
+        expect(await a.link()).toEqual({ linked: true });
+        expect(await a.earned()).toEqual({ t: commission, p: commission });
+      }
+    );
   });
 
   it('a part-wallet card order returned line by line to the card: each step is split between the card and the wallet', async () => {

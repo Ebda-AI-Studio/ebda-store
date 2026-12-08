@@ -10,6 +10,7 @@ import { storeDb, storeMoney, storeWriter, storeWritesToDo } from '../lib/repo-f
 import { opKey } from '../lib/money-idempotency';
 import logger from '../lib/logger';
 import { affiliateCommissionMinor, phoneMatchKey } from '@ebda/shared';
+import { loadPriorReversedQty } from './accounting/posting/prior-reversed-qty';
 import { sendAlert } from './alerts.service';
 import { recordAffiliateEvent, affiliateEventCreate } from './affiliate-event.service';
 
@@ -629,7 +630,14 @@ class AffiliateService {
         )
       : (
           await prisma.affiliateReferral.updateMany({
-            where: { id: referral.id, storeId, status: 'clicked', orderId: null },
+            where: {
+              id: referral.id,
+              storeId,
+              status: 'clicked',
+              orderId: null,
+              // one referral per order, as on the Durable Object (a code has one affiliate, so its clicks are the candidates)
+              affiliate: { referrals: { none: { storeId, orderId } } },
+            },
             data: { orderId, status: 'converted', convertedAt },
           })
         ).count;
@@ -715,11 +723,31 @@ class AffiliateService {
     );
     if (!referral) return { linked: false };
     // Delivered before the link was there: the delivery found nothing to pay, so it is paid now (claimed once, as always).
+    // An order that came back completely in the meantime earns nothing; one that came back in part earns, as always.
     const order = await (
       await storeDb(storeId)
     ).order.findUnique({ where: { id: orderId, storeId }, select: { status: true } });
-    if (order?.status === 'delivered') await this.processCommission(storeId, orderId);
+    if (order?.status === 'delivered' && !(await this.orderCameBack(storeId, orderId)))
+      await this.processCommission(storeId, orderId);
     return { linked: true };
+  }
+
+  /**
+   * Did the whole order come back: its money was given back in full, or its completed returns together cover every line? A
+   * return paid in cash leaves the order `delivered` and `paid`, so the returns themselves must be counted.
+   */
+  async orderCameBack(storeId: string, orderId: string): Promise<boolean> {
+    const db = await storeDb(storeId);
+    const order = await db.order.findUnique({
+      where: { id: orderId, storeId },
+      select: { paymentStatus: true },
+    });
+    if (order?.paymentStatus === 'refunded') return true;
+    const [lines, { prevQty }] = await Promise.all([
+      db.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true } }),
+      loadPriorReversedQty(db as never, { storeId, orderId }),
+    ]);
+    return lines.length > 0 && lines.every(l => (prevQty.get(l.id) ?? 0) >= l.quantity);
   }
 
   // ---- Process Commission ----

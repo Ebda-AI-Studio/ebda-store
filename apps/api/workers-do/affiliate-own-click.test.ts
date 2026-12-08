@@ -187,6 +187,22 @@ describe('affiliate commission: the right click, never the own order, once', () 
     expect(await s.earned()).toBe(1000);
   });
 
+  it('the retry after the money was given back in full links the order and pays nothing', async () => {
+    const s = await shop();
+    const orderId = await s.order({ status: 'delivered' });
+    await s.sql("UPDATE orders SET payment_status = 'refunded' WHERE id = ?", orderId);
+    await s.sql(
+      `INSERT INTO affiliate_referrals (id, store_id, affiliate_id, referral_code, session_id, status, created_at, cookie_expires_at)
+       VALUES ('c', ?, 'af', 'CODE', 'key', 'clicked', ?, ?)`,
+      s.id,
+      Date.now() - 1000,
+      Date.now() + 60_000
+    );
+    const data = { storeId: s.id, orderId, referralCode: 'CODE', sessionKey: 'key' };
+    expect(await affiliateService.retryLink(data)).toEqual({ linked: true });
+    expect(await s.earned()).toBe(0);
+  });
+
   it('the placed order is not found: recorded and alerted once, and the retry fails loudly instead of ending as done', async () => {
     const s = await shop();
     await s.click('shopper');
