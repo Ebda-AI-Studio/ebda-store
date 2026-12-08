@@ -171,6 +171,8 @@ export class BostaStub {
   keyScope: 'write' | 'full' = 'full';
   /** STUB-CHOICE: the search endpoint is documented Bearer-only; `true` makes it refuse an API key. */
   searchRequiresBearer = false;
+  /** The documented search answer is ONE object in `data`; `list` is the older assumed shape (both are read). */
+  searchShape: 'list' | 'single' = 'list';
   /** STUB-CHOICE: the AWB answers JSON `{ data: base64 }` or the raw base64 text. */
   awbFormat: 'json' | 'raw' = 'json';
   /** Pickup locations the account owns. */
@@ -230,6 +232,18 @@ export class BostaStub {
       const hits = [...this.parcels.values()].filter(
         p => p.businessReference === body?.businessReference
       );
+      if (this.searchShape === 'single') {
+        const p = hits[0];
+        return ok(
+          p
+            ? {
+                _id: p.id,
+                trackingNumber: p.trackingNumber,
+                businessReference: p.businessReference,
+              }
+            : {}
+        );
+      }
       return ok({
         deliveries: hits.map(p => ({
           _id: p.id,

@@ -1,0 +1,419 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
+import { runInStoreScope } from '@ebda/database';
+import { decodeRpc, encodeRpc } from '@ebda-src/repo';
+import type { StoreDO } from '../src/cf/store-do/store-do';
+import { setCfBindings, type CfBindings } from '../src/cf/bindings';
+
+/**
+ * Bosta for the first shop, on workerd with a REAL StoreDO (SQLite): the booking rules of COURIER-BOOK-BY-HAND-1.
+ *
+ *  - B: automatic booking only for the default courier whose settings say `autoBook: true`, read fresh; no settings save can set it;
+ *  - C: ONE cash function for the booking: paid or wallet-covered = 0 (even with an old open cash row), the open cash row only when it
+ *    equals total minus wallet, everything else is refused; the press carries the amount the merchant saw (409 when it changed);
+ *  - D: after an attempt whose answer was lost or failed, the old courier is asked before any new booking or cancel;
+ *  - places: one shop never reads another shop's order.
+ * The courier adapter is a fake (no call to the real Bosta, no key); everything else (service, DO rows, money) is real.
+ *
+ * Red proofs (each turns the named tests red; recorded in the PR): remove the `cashForBooking` refusal in createShipmentForOrder ->
+ * "refused" cash tests; remove the `expectedCod` compare -> "changed"; remove `assertNoEarlierParcel` -> "earlier attempt" tests;
+ * remove the `autoBook === true` read in `autoBookCarrier` -> "autoBook"; remove `delete settings.autoBook` -> "no save".
+ */
+const h = vi.hoisted(() => {
+  const adapter = {
+    name: 'Bosta',
+    code: 'bosta',
+    capabilities: {
+      quote: false,
+      label: true,
+      webhooks: true,
+      polling: false,
+      cod: true,
+      pickup: 'request',
+      pickupWindow: 'none',
+      pickupCancel: true,
+    },
+    createShipment: vi.fn(),
+    lookupByReference: vi.fn(),
+    cancelShipment: vi.fn(),
+    trackShipment: vi.fn(),
+    places: vi.fn(),
+  };
+  return { adapter };
+});
+
+vi.mock('../src/services/carriers/registry', async orig => {
+  const real = await orig<typeof import('../src/services/carriers/registry')>();
+  return { ...real, CARRIER_REGISTRY: { ...real.CARRIER_REGISTRY, bosta: h.adapter } };
+});
+vi.mock('../src/services/carriers/carrier-connection.service', async orig => ({
+  ...(await orig<typeof import('../src/services/carriers/carrier-connection.service')>()),
+  assertCarrierEnableAllowed: () => undefined,
+}));
+vi.mock('../src/services/payment-providers/provider-gate', () => ({
+  isProviderUsableForStore: async () => true,
+}));
+vi.mock('../src/services/provider-verification.service', () => ({
+  recordProviderOperation: vi.fn(async () => undefined),
+  reportConnectionCheck: vi.fn(async () => undefined),
+}));
+vi.mock('../src/lib/inngest/send-after-commit', () => ({
+  sendEventAfterCommit: vi.fn(async () => undefined),
+}));
+vi.mock('../src/services/alerts.service', () => ({ sendAlert: vi.fn(async () => ({})) }));
+vi.mock('../src/services/onesignal.service', () => ({
+  OneSignalService: { notifyAdminsOfShipmentFailure: vi.fn(async () => undefined) },
+}));
+
+const realRepo =
+  await vi.importActual<typeof import('../src/lib/repo-factory')>('../src/lib/repo-factory');
+const { shippingCarrierService } = await import('../src/services/shipping-carrier.service');
+const { bookShipment } = await import('../src/lib/inngest/functions/shipment-create');
+const { cashForBooking } = await import('../src/services/carriers/booking-cash');
+
+const e = env as unknown as {
+  PLATFORM_DB: D1Database;
+  TEST_PLATFORM_MIGRATIONS: unknown[];
+  STORE_DO: DurableObjectNamespace<StoreDO>;
+};
+type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
+
+const T0 = 1_700_000_000_000;
+const A = 'bosta-shop-a';
+const B = 'bosta-shop-b';
+const stubOf = (s: string) => e.STORE_DO.get(e.STORE_DO.idFromName(s));
+const sql = (s: string, q: string, ...args: unknown[]) =>
+  runInDurableObject(stubOf(s), (_i, st) => void st.storage.sql.exec(q, ...args));
+
+async function mkStore(id: string) {
+  await e.PLATFORM_DB.prepare(
+    "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'do', 'active', ?5, ?5)"
+  )
+    .bind(id, 'Shop', `slug-${id}`, `owner-${id}`, T0)
+    .run();
+  await stubOf(id).seed({
+    products: [],
+    store: {
+      id,
+      slug: `slug-${id}`,
+      name: 'Shop',
+      currency: 'EGP',
+      ownerId: `owner-${id}`,
+      createdAt: T0,
+      updatedAt: T0,
+    },
+  });
+  await sql(
+    id,
+    `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('p1', ?, 'Widget', 'widget', 125000, 500, 'active')`,
+    id
+  );
+}
+
+const op = async (s: string, name: string, args: object) =>
+  (await stubOf(s).moneyOp(s, name, encodeRpc(args))) as Answer;
+
+let seq = 0;
+/**
+ * A placed order with chosen money, in piastres: total, wallet part, the order's payment state and the cash row (null = none).
+ */
+async function order(
+  s: string,
+  o: {
+    total: number;
+    wallet?: number;
+    paid?: boolean;
+    cod: number | null;
+    status?: string;
+    instapay?: boolean;
+  }
+) {
+  const placed = await op(s, 'createOrder', {
+    lines: [{ productId: 'p1', quantity: 1 }],
+    shippingAddress: {
+      firstName: 'Mona',
+      lastName: 'Ali',
+      phone: '01012345678',
+      address1: '12 Street name here',
+      governorate: 'Cairo',
+      area: 'Maadi',
+    },
+    paymentMethod: 'cod',
+    idempotencyKey: `k-${s}-${++seq}`,
+  });
+  if (!placed.ok) throw new Error(`seed order refused: ${placed.code}`);
+  const { orderId } = decodeRpc<{ orderId: string }>(placed.json);
+  await sql(
+    s,
+    `UPDATE orders SET total = ?, wallet_amount = ?, payment_status = ?, status = ? WHERE id = ?`,
+    o.total,
+    o.wallet ?? 0,
+    o.paid ? 'paid' : 'unpaid',
+    o.status ?? 'confirmed',
+    orderId
+  );
+  await sql(s, `DELETE FROM payments WHERE order_id = ?`, orderId);
+  if (o.cod !== null) {
+    await sql(
+      s,
+      `INSERT INTO payments (id, store_id, order_id, provider, status, amount, currency, created_at, updated_at) VALUES (?, ?, ?, 'cod', 'cod_pending', ?, 'EGP', ?, ?)`,
+      `pay-${orderId}`,
+      s,
+      orderId,
+      o.cod,
+      T0,
+      T0
+    );
+  }
+  if (o.instapay) {
+    await sql(
+      s,
+      `INSERT INTO payments (id, store_id, order_id, provider, status, amount, currency, created_at, updated_at) VALUES (?, ?, ?, 'instapay', 'pending', ?, 'EGP', ?, ?)`,
+      `ip-${orderId}`,
+      s,
+      orderId,
+      o.total,
+      T0,
+      T0
+    );
+  }
+  return orderId;
+}
+
+const bostaRow = async (s: string, settings: Record<string, unknown> = {}, isDefault = true) => {
+  const w = await realRepo.storeWriter(s);
+  await w.shippingCarrierConfig.deleteMany({ where: { storeId: s } });
+  await w.shippingCarrierConfig.create({
+    data: {
+      storeId: s,
+      carrier: 'bosta',
+      credentials: '',
+      credentialHints: {},
+      testMode: true,
+      enabled: true,
+      isDefault,
+      settings,
+    } as never,
+  });
+  await shippingCarrierService.invalidateCarrierConfigCache(s);
+};
+const shipmentOf = async (s: string, orderId: string) =>
+  (await realRepo.storeWriter(s)).shipment.findFirst({ where: { orderId, storeId: s } });
+const failedAttempt = async (s: string, orderId: string, cod: number) => {
+  await (
+    await realRepo.storeWriter(s)
+  ).shipment.create({
+    data: {
+      storeId: s,
+      orderId,
+      carrier: 'bosta',
+      status: 'creation_failed',
+      error: 'timeout',
+      codAmount: cod,
+      createAttempts: 1,
+      pickupAddress: {},
+      deliveryAddress: {},
+    } as never,
+  });
+};
+const booked = { trackingNumber: 'T-1', carrierShipmentId: 'T-1' };
+const book = (s: string, orderId: string, opts: Record<string, unknown> = {}) =>
+  shippingCarrierService.createShipmentForOrder(s, orderId, 'bosta' as never, opts);
+
+beforeAll(async () => {
+  setCfBindings(e as unknown as CfBindings);
+  await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
+  await mkStore(A);
+  await mkStore(B);
+});
+beforeEach(async () => {
+  for (const f of Object.values(h.adapter))
+    if (typeof f === 'function' && 'mockReset' in f) f.mockReset();
+  h.adapter.createShipment.mockResolvedValue(booked);
+  await bostaRow(A);
+});
+
+describe('cash: one rule for every booking (piastres)', () => {
+  it('1,250.00 with 200.00 from the wallet: the courier collects 1,050.00', async () => {
+    const id = await order(A, { total: 125000, wallet: 20000, cod: 105000 });
+    expect(
+      cashForBooking({
+        status: 'confirmed',
+        total: 125000,
+        walletAmount: 20000,
+        payments: [{ provider: 'cod', status: 'cod_pending', amount: 105000 }],
+      })
+    ).toEqual({ ok: true, amount: 105000, why: 'cod_row' });
+    await book(A, id, { expectedCod: 105000 });
+    expect(h.adapter.createShipment.mock.calls[0][1].codAmount).toBe(105000);
+    expect((await shipmentOf(A, id))?.codAmount).toBe(105000);
+  });
+
+  it('paid after the cash row was made: 0, the old open row is ignored', async () => {
+    const id = await order(A, { total: 125000, paid: true, cod: 125000 });
+    await book(A, id, { expectedCod: 0 });
+    expect(h.adapter.createShipment.mock.calls[0][1].codAmount).toBeUndefined();
+    expect((await shipmentOf(A, id))?.codAmount).toBe(0);
+  });
+
+  it('the wallet covers the whole total: 0', async () => {
+    const id = await order(A, { total: 20000, wallet: 20000, cod: null });
+    await book(A, id, { expectedCod: 0 });
+    expect(h.adapter.createShipment.mock.calls[0][1].codAmount).toBeUndefined();
+  });
+
+  it('refused: the cash row differs from what is still owed (nothing booked, no row)', async () => {
+    const id = await order(A, { total: 125000, wallet: 20000, cod: 125000 });
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CASH_UNCLEAR',
+    });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+    expect(await shipmentOf(A, id)).toBeNull();
+  });
+
+  it('refused: unpaid with no cash row (a phone order)', async () => {
+    const id = await order(A, { total: 125000, cod: null });
+    await expect(book(A, id, { expectedCod: 0 })).rejects.toMatchObject({ code: 'CASH_UNCLEAR' });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('refused: an InstaPay transfer is still waiting', async () => {
+    const id = await order(A, { total: 125000, cod: 125000, instapay: true });
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toMatchObject({
+      code: 'CASH_UNCLEAR',
+    });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('changed: the amount the merchant saw is no longer the amount: 409, nothing booked', async () => {
+    const id = await order(A, { total: 125000, wallet: 20000, cod: 105000 });
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'COD_CHANGED',
+    });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('the card and the booking use the same function; paid after booking warns', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    const card = await shippingCarrierService.getShipmentForOrder(A, id);
+    expect(card.cash).toEqual({ ok: true, amount: 125000, why: 'cod_row' });
+    expect(card.cashWarning).toBeNull();
+    await book(A, id, { expectedCod: 125000 });
+    await sql(A, `UPDATE orders SET payment_status = 'paid' WHERE id = ?`, id);
+    const after = await shippingCarrierService.getShipmentForOrder(A, id);
+    expect(after.cashWarning).toEqual({ booked: 125000, now: 0 });
+  });
+});
+
+describe('autoBook: no parcel without a press', () => {
+  it('off by default: the job books nothing', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
+    const out = await bookShipment({ storeId: A, orderId: id });
+    expect(out).toEqual({ skipped: 'auto_book_off' });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('on only for the default courier, read fresh (no 5 minute cache)', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull(); // warms the cache
+    const w = await realRepo.storeWriter(A);
+    await w.shippingCarrierConfig.updateMany({
+      where: { storeId: A, carrier: 'bosta' },
+      data: { settings: { autoBook: true } },
+    });
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta');
+    const out = await bookShipment({ storeId: A, orderId: id });
+    expect(out).toMatchObject({ status: 'created' });
+    expect(h.adapter.createShipment).toHaveBeenCalledTimes(1);
+  });
+
+  it('a courier that is not the default is never booked by itself', async () => {
+    await bostaRow(A, { autoBook: true }, false);
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
+  });
+
+  it('no save can turn it on; one that is already on is kept', async () => {
+    await shippingCarrierService.upsertCarrierConfig(A, 'bosta' as never, {
+      settings: { autoBook: true, packageSize: 'SMALL' },
+    });
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBeNull();
+    await bostaRow(A, { autoBook: true });
+    await shippingCarrierService.upsertCarrierConfig(A, 'bosta' as never, {
+      settings: { packageSize: 'LARGE' },
+    });
+    expect(await shippingCarrierService.autoBookCarrier(A)).toBe('bosta');
+  });
+});
+
+describe('earlier attempt: the old courier is asked first', () => {
+  it('found with the same cash: taken, the booking goes on', async () => {
+    const id = await order(A, { total: 125000, wallet: 20000, cod: 105000 });
+    await failedAttempt(A, id, 105000);
+    h.adapter.lookupByReference.mockResolvedValue({ trackingNumber: 'T-9', cod: 105000 });
+    await book(A, id, { expectedCod: 105000 });
+    expect(h.adapter.lookupByReference.mock.calls[0][1]).toBe(id);
+    expect(h.adapter.createShipment).toHaveBeenCalledTimes(1);
+  });
+
+  it('found with other cash: refused, nothing booked', async () => {
+    const id = await order(A, { total: 125000, wallet: 20000, cod: 105000 });
+    await failedAttempt(A, id, 125000);
+    h.adapter.lookupByReference.mockResolvedValue({ trackingNumber: 'T-9', cod: 125000 });
+    await expect(book(A, id, { expectedCod: 105000 })).rejects.toMatchObject({
+      code: 'PARCEL_MAY_EXIST',
+    });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('the lookup fails (401/403, outage, unreadable): refused', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await failedAttempt(A, id, 125000);
+    h.adapter.lookupByReference.mockRejectedValue(new Error('403'));
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toMatchObject({
+      code: 'PARCEL_LOOKUP_FAILED',
+    });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('none found: the booking goes on', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await failedAttempt(A, id, 125000);
+    h.adapter.lookupByReference.mockResolvedValue(null);
+    await book(A, id, { expectedCod: 125000 });
+    expect(h.adapter.createShipment).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancelling a failed booking asks the courier first', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await failedAttempt(A, id, 125000);
+    const row = (await shipmentOf(A, id))!;
+    h.adapter.lookupByReference.mockRejectedValue(new Error('down'));
+    await expect(
+      runInStoreScope(A, () => shippingCarrierService.cancelShipment(row.id))
+    ).rejects.toMatchObject({ code: 'PARCEL_LOOKUP_FAILED' });
+    expect((await shipmentOf(A, id))?.status).toBe('creation_failed');
+  });
+});
+
+describe('places: one shop never reads another shop order', () => {
+  it("shop B cannot list the areas of shop A's order", async () => {
+    h.adapter.places.mockResolvedValue({
+      match: 'choose',
+      regions: [],
+      regionId: null,
+      areas: [],
+      areaId: null,
+    });
+    const id = await order(A, { total: 125000, cod: 125000 });
+    expect((await shippingCarrierService.getPlacesForOrder(A, id, 'bosta' as never))?.match).toBe(
+      'choose'
+    );
+    await bostaRow(B);
+    await expect(
+      shippingCarrierService.getPlacesForOrder(B, id, 'bosta' as never)
+    ).rejects.toMatchObject({ statusCode: 404 });
+  });
+});

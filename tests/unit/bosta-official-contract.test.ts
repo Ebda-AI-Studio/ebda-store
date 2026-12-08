@@ -710,3 +710,44 @@ describe('host selection and auth', () => {
     expect(stub.requests).toHaveLength(0);
   });
 });
+
+describe('lookupByReference: the strict look-up before a retry books anything', () => {
+  const book = async (stub: BostaStub, carrier: BostaCarrier, ref: string, codAmount: number) =>
+    carrier.createShipment(
+      creds,
+      shipmentRequest({ codAmount, merchantReference: ref }) as CarrierShipmentRequest
+    );
+
+  it('reads the documented single object in data, and the cash of the delivery (piastres)', async () => {
+    const { stub, carrier } = mk();
+    stub.searchShape = 'single';
+    const made = await book(stub, carrier, 'ref-1', 105_000);
+    expect(await carrier.lookupByReference(creds, 'ref-1')).toEqual({
+      trackingNumber: made.trackingNumber,
+      cod: 105_000,
+    });
+  });
+
+  it('reads a list answer too, and a reference nobody holds is null', async () => {
+    const { stub, carrier } = mk();
+    const made = await book(stub, carrier, 'ref-2', 5_000);
+    expect(await carrier.lookupByReference(creds, 'ref-2')).toMatchObject({
+      trackingNumber: made.trackingNumber,
+      cod: 5_000,
+    });
+    expect(await carrier.lookupByReference(creds, 'ref-none')).toBeNull();
+    stub.searchShape = 'single';
+    expect(await carrier.lookupByReference(creds, 'ref-none')).toBeNull();
+  });
+
+  it('401 / 403 (this key may not search) and an outage THROW: never read as "none"', async () => {
+    const { stub, carrier } = mk();
+    stub.searchRequiresBearer = true;
+    await expect(carrier.lookupByReference(creds, 'ref-3')).rejects.toBeInstanceOf(CarrierError);
+    stub.searchRequiresBearer = false;
+    stub.faults.down = 'unavailable';
+    await expect(carrier.lookupByReference(creds, 'ref-3')).rejects.toMatchObject({
+      retryable: true,
+    });
+  });
+});

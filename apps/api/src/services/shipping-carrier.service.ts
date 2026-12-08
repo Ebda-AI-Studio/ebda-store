@@ -984,7 +984,9 @@ class ShippingCarrierService {
         this.callContext({ ...cfg, storeId })
       );
       return { canLook: true as const, found };
-    } catch {
+    } catch (err) {
+      // an outage is the job's to retry (nothing is booked); any other failure (401/403, unreadable) is a refusal
+      if (err instanceof CarrierError && err.retryable) throw err;
       throw lookupFailed();
     }
   }

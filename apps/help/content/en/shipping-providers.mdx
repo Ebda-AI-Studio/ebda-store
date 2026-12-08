@@ -42,8 +42,11 @@ delivery are between you and the carrier, not Ebda Store. Connecting is only a c
    Changing a key later turns the carrier off until it is checked again.
 5. Fill in your **pickup address** and the carrier's settings on the same card.
 
-When an order is ready, **Ship** books the parcel with your default carrier. The cash to collect is the
-order's unpaid cash-on-delivery amount, sent in EGP. Printing the label, tracking, cancelling and
+A parcel is booked only when you press **Create shipment** on the order. Nothing is booked by itself.
+The card shows the cash the courier will collect (or "nothing to collect: already paid") before you press. If we
+cannot tell the right amount, for example a phone order that is not paid and has no cash amount, nothing is booked:
+use **Manual** delivery or fix the payment first. If Bosta is not sure which area an address is in, you choose the
+governorate and the area on the card. Printing the label, tracking, cancelling and
 requesting the courier pickup are on the order.
 
 ## Turning a carrier on yourself
@@ -129,7 +132,7 @@ Mylerz portal. ShipBlu requests the pickup itself when the parcel is booked, so 
 - **"Credentials wrong" or "not reachable" on save:** the first means the carrier refused the keys (check them
   and save again), the second means the carrier did not answer (your keys are saved; press **Test connection**
   again later). Use manual delivery meanwhile.
-- **The carrier is not answering:** the order is untouched and booking is retried automatically.
+- **The carrier is not answering:** the order is untouched. Press **Retry booking** on the order after a moment. Before booking again, we ask the courier whether the earlier attempt left a parcel; if we cannot be sure, look in the courier's dashboard and use **Manual** delivery.
 
 ## Need another carrier?
 
