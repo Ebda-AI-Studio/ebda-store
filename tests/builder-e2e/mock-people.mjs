@@ -20,8 +20,6 @@ const cookie = (name, value) => `${name}=${value}; Path=/; HttpOnly; SameSite=La
 /** True = answered here. The CORS headers are already set. */
 export function people(req, res, path, body, user) {
   const sent = cookiesOf(req);
-  if (!sent.e2e_people) return false;
-  const run = runOf(sent.e2e_people);
   const reply = (status, data, setCookie) => {
     if (setCookie) res.setHeader('Set-Cookie', setCookie);
     res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -30,6 +28,12 @@ export function people(req, res, path, body, user) {
     );
     return true;
   };
+  const isIdentity = path.startsWith('/accounts/');
+  if (!sent.e2e_people) {
+    // The one fixed user of the other specs has no identity session.
+    return isIdentity ? reply(401, { code: 'NO_SESSION' }) : false;
+  }
+  const run = runOf(sent.e2e_people);
   if (path === '/__people/hold') {
     run.held.add(body.end);
     return reply(200, {});
@@ -66,5 +70,5 @@ export function people(req, res, path, body, user) {
     return sent.e2e_store
       ? answer(200, { user: { ...user, id: sent.e2e_store } })
       : answer(401, { code: 'TOKEN_INVALID' });
-  return false;
+  return isIdentity ? reply(404, { code: 'NOT_FOUND' }) : false;
 }

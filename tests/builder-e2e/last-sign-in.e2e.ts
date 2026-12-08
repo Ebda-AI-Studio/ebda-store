@@ -7,6 +7,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 
 const API = `http://localhost:${process.env.MOCK_API_PORT || 4510}`;
 const PAGE = '/stores/0a0b0c0d-0000-4000-8000-00000000e2e0/products/new';
+const LOGIN = `/login?returnTo=${encodeURIComponent(PAGE)}`;
 const SECOND = { identity: 'second', store: 'second' };
 
 const control = (context: BrowserContext, path: string, data = {}) =>
@@ -54,7 +55,7 @@ async function signIn(page: Page) {
 for (const end of ['token', 'session']) {
   test(`a late ${end} answer changes nothing after the sign-in`, async ({ context, page }) => {
     await control(context, 'hold', { end });
-    await page.goto('/login');
+    await page.goto(LOGIN);
     await expect.poll(() => count(context, end), { timeout: 60_000 }).toBe(1);
     await signIn(page);
     await exchangeOfSignIn(context);
@@ -78,7 +79,7 @@ test('two tabs: the other tab stops, closes its page and sends nothing more', as
   await first.evaluate(() => void window.dispatchEvent(new Event('offline')));
   await expect.poll(() => count(context, 'session')).toBe(before + 1);
   const second = await context.newPage();
-  await second.goto('/login');
+  await second.goto(LOGIN);
   await signIn(second);
   await exchangeOfSignIn(context);
   await control(context, 'release');
@@ -91,20 +92,20 @@ test('two tabs: the other tab stops, closes its page and sends nothing more', as
 
 test('a closed tab keeps nobody waiting', async ({ context, page: first }) => {
   await control(context, 'hold', { end: 'session' });
-  await first.goto('/login');
+  await first.goto(LOGIN);
   await expect.poll(() => count(context, 'session'), { timeout: 60_000 }).toBe(1);
   const second = await context.newPage();
   await first.close();
   await control(context, 'release');
   await context.clearCookies({ name: 'e2e_identity' });
-  await second.goto('/login');
+  await second.goto(LOGIN);
   await signIn(second);
   await expect.poll(() => cookies(context), { timeout: 2_500 }).toEqual(SECOND);
 });
 
 test('the browser takes no cookie from a request that was stopped', async ({ context, page }) => {
   await context.clearCookies({ name: 'e2e_identity' });
-  await page.goto('/login');
+  await page.goto(LOGIN);
   const url = `${API}/api/v1/auth/session`;
   const bearer = (sub: string) =>
     `Bearer x.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.x`;

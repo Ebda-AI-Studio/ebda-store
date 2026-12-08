@@ -6,7 +6,7 @@
  * Nobody goes ahead just because the wait was long:
  *  - a renewal that does not end is told to stop. It aborts its requests, and the turn is free only after they are over;
  *  - a closed tab loses the turn at once (the browser does that). A tab that sleeps cannot stop by itself: after
- *    TURN_MAX_AGE_MS its turn is taken away, and when it wakes up it puts the Store cookie right (`renewInTurn`);
+ *    TURN_MAX_AGE_MS its turn passes on, and when it wakes up it renews once more (`renewInTurn`);
  *  - until then the one who waits is refused (`SessionBusyError`) with nothing sent, and can simply try again.
  */
 import { exchanged } from './session-answer';
@@ -134,7 +134,7 @@ export async function takeSessionTurn<T>(
       globalThis.addEventListener?.('storage', onStorage);
     } else {
       limit = setTimeout(() => control.abort(), OWN_LIMIT_MS);
-      // Without the shared lock the other tabs are at least told to stop.
+      // Without the shared lock the other tabs are told to stop.
       if (!manager) askToLetGo();
     }
     try {
@@ -200,7 +200,7 @@ export async function renewInTurn<G extends { access_token: string }>(steps: {
   try {
     return await takeSessionTurn('renewal', signal => renew(signal, true));
   } catch (error) {
-    // This tab slept and its answer may have come after a newer sign-in: let the Store cookie follow the identity cookie again.
+    // This tab slept through its turn: renew once more, so that both cookies belong to one person.
     if (error instanceof TurnLostError)
       takeSessionTurn('renewal', signal => renew(signal, false)).catch(() => undefined);
     throw error;

@@ -61,6 +61,26 @@ test('at page load: the page waits, says why, and opens by itself', async ({ pag
   expect(path(page)).toBe(FORM);
 });
 
+test('a long wait: the page also offers to sign in again', async ({ page }, info) => {
+  cut = true;
+  await page.clock.install();
+  await page.goto(FORM);
+  await expect(page.locator('body')).toBeVisible();
+  const signIn = page.getByRole('button', { name: copy.signInAgain });
+  await expect(async () => {
+    await page.clock.runFor(10_000);
+    await expect(signIn).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 60_000 });
+  await insideTheScreen(page, 'connection-page');
+  expect((await signIn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.screenshot({ path: info.outputPath('long-wait.png') });
+  expect(path(page)).toBe(FORM);
+  await signIn.click();
+  await page.waitForURL(/\/login/, { timeout: 60_000 });
+  await page.clock.runFor(1_000);
+  await expect(page.locator('input[type=email]')).toBeVisible({ timeout: 60_000 });
+});
+
 test('while typing: the form stays, with the text, and the line goes away by itself', async ({
   page,
 }, info) => {
