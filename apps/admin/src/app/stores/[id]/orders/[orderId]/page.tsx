@@ -301,7 +301,7 @@ export default function OrderDetailPage() {
               </span>
             </div>
 
-            <ReceiptPendingNotice order={order} />
+            <ReceiptPendingNotice storeId={storeId} order={order} />
 
             {/* Reading order (UX:O-3): status + next action (above and in the footer), items + totals, who and
                 where to, then payment, shipment, notes, documents. Two columns on desktop keep that order

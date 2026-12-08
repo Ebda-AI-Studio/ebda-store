@@ -1388,6 +1388,21 @@
     "list": {
       "title": "Store Orders",
       "subtitle": "View and manage orders for this store",
+      "missingReceipts": {
+        "title": "Paid orders without a receipt: {count}",
+        "body": "The money is recorded, but the receipt could not be issued. Ebda Store tries again every hour, or you can try now.",
+        "outOfReach": "Paid more than {days} days ago: {count}. A retry cannot issue these receipts. The orders stay paid. If you need a receipt, send the order number to the Ebda Store team.",
+        "show": "Show orders",
+        "hide": "Hide orders",
+        "retry": "Try again now",
+        "paidOn": "Paid {date}",
+        "tooOld": "Too old for a retry",
+        "newestOnly": "Showing the newest {shown} of {total}.",
+        "issued": "Receipts issued: {count}",
+        "stillMissing": "Receipts still not issued: {count}.",
+        "stillMissingNote": "The orders stay paid. Ebda Store tries again every hour.",
+        "retryFailed": "The retry did not go through. Check your connection and try again."
+      },
       "backToStore": "Back to Store",
       "search": {
         "placeholder": "Search orders..."
@@ -1871,8 +1886,10 @@
       },
       "receiptPending": {
         "title": "The receipt for this order is pending",
-        "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo.",
-        "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet and keeps retrying automatically. It will show up here once it is issued. There is nothing for you to redo."
+        "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet. You can try again from the orders page.",
+        "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet. You can try again from the orders page.",
+        "bodyTooOld": "This order stays recorded as paid, but its receipt was not issued, and it was paid too long ago for a retry. If you need the receipt, send the order number to the Ebda Store team.",
+        "openList": "Open the orders page"
       }
     },
     "layout": {
@@ -4822,12 +4839,12 @@
         "PARTIAL_REFUND_EXCEEDS_PAYMENT": "Part of this payment was already refunded outside this return, so what is left is less than this return is worth. Complete it with store credit or bank transfer and settle the difference with the customer.",
         "PARTIAL_REFUND_NOTHING_TO_REFUND": "Every item in this return was already refunded by an earlier return.",
         "PAYMENT_FULLY_REFUNDED": "This payment has already been refunded in full.",
-        "NO_COMPLETED_PAYMENT": "This order has no online payment to refund. Choose store credit or bank transfer.",
+        "NO_COMPLETED_PAYMENT": "This order has no online payment to refund. Choose cash, bank transfer or store credit.",
         "EXCHANGE_CANNOT_REFUND_TO_GATEWAY": "An exchange does not refund the customer. Choose store credit or complete it as a return.",
         "PROVIDER_REFUND_FAILED": "The payment provider refused the refund. Nothing was sent — try again or choose another method.",
         "INVALID_STATUS": "Mark the return as received before completing it.",
         "INVALID_STATE": "A refund on this payment is already in progress. Do NOT complete the return again: refresh the page and check the payment's refund status first.",
-        "PAYMENT_NOT_REFUNDABLE": "This payment has no payment-provider transaction (for example cash on delivery), so it cannot be refunded at the gateway. Choose store credit or bank transfer.",
+        "PAYMENT_NOT_REFUNDABLE": "This payment has no payment-provider transaction (for example cash on delivery), so it cannot be refunded at the gateway. Choose cash, bank transfer or store credit.",
         "ALREADY_REFUNDED": "This payment has already been refunded in full.",
         "REFUND_EXCEEDS_REMAINING": "The refund is more than what is left un-refunded on this payment. Refresh the page — part of it was refunded elsewhere.",
         "REFUND_EXCEEDS_ORDER": "This would refund more than the customer paid for the order. Earlier refunds (card, InstaPay, store credit or a cash return) already cover part of it, so nothing was changed.",
@@ -4865,13 +4882,17 @@
           "label": "Bank transfer",
           "description": "Send the refund to the customer's bank account manually."
         },
+        "cash": {
+          "label": "Cash",
+          "description": "You hand the money back to the customer in cash. This only records it."
+        },
         "manual": {
           "label": "Already refunded — record only",
           "description": "The refund already reached the customer. Complete the return without sending anything."
         }
       },
       "previewLoading": "Working out the refund…",
-      "previewError": "Couldn't load the refund amount. The original payment method is unavailable until it loads — close and reopen to retry.",
+      "previewError": "Couldn't load the refund amount. You can't complete the return until it loads. Close this window and open it again to retry.",
       "alreadyIssuedNotice": "A refund for this return was already sent to the payment provider. Check the provider dashboard. If the customer has their money, choose \"Already refunded — record only\" to complete the return without refunding again.",
       "continue": "Continue",
       "back": "Back",
@@ -6541,6 +6562,7 @@
   "users": {
     "title": "Users",
     "subtitle": "Manage all users on the platform",
+    "inviteRoleHelp": "This form invites store owners only. Platform admins cannot be added from here.",
     "inviteUser": "Invite User",
     "email": "Email",
     "firstName": "First name",
