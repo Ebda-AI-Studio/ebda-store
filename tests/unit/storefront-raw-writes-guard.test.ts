@@ -8,10 +8,16 @@
  * identity, with `credentials: 'omit'`.
  */
 import { describe, it, expect } from 'vitest';
-import { rawFetchCalls, sendBeaconUses } from '../helpers/storefront-fetch-calls';
+import { rawFetchCalls, scanSource, sendBeaconUses } from '../helpers/storefront-fetch-calls';
 
 // lib/api.ts is the ApiClient itself (token headers). verify-email is exempt in the API guard.
-const ALLOWED_FILES = new Set(['lib/api.ts', 'app/auth/verify-email/VerifyEmailClient.tsx']);
+// app/api/v1/[...path]/route.ts is the server-side forwarder itself (it builds the upstream headers, no browser cookies).
+// ReturnsClient's authFetch is read-only by its own doc and is not listed: a write through it would be flagged.
+const ALLOWED_FILES = new Set([
+  'lib/api.ts',
+  'app/auth/verify-email/VerifyEmailClient.tsx',
+  'app/api/v1/[...path]/route.ts',
+]);
 
 describe('storefront raw writes', () => {
   it('every raw write outside the ApiClient sends credentials: omit', () => {
@@ -30,5 +36,24 @@ describe('storefront raw writes', () => {
 
   it('no sendBeacon in the storefront (it always carries the cookie)', () => {
     expect(sendBeaconUses().filter(f => f !== 'builder/preview/editor-inert.ts')).toEqual([]);
+  });
+
+  it('sees window.fetch, globalThis.fetch, authFetch and a method that is not a literal', () => {
+    const src = [
+      "window.fetch('/a', { method: 'POST' });",
+      "globalThis.fetch('/b', { method: 'DELETE' });",
+      "authFetch('/c', { method: 'PUT', body: '{}' });",
+      'fetch(url, { method });',
+      "fetch('/ok', { method: 'GET' });",
+      "fetch('/ok2', { method: 'POST', credentials: 'omit' });",
+    ].join('\n');
+    expect(scanSource('x.tsx', src).map(c => [c.isWrite, c.omitsCookies])).toEqual([
+      [true, false],
+      [true, false],
+      [true, false],
+      [true, false],
+      [false, false],
+      [true, true],
+    ]);
   });
 });

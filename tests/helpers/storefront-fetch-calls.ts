@@ -39,23 +39,30 @@ function callText(src: string, open: number): string {
   return src.slice(open);
 }
 
-export function rawFetchCalls(): RawCall[] {
+/** Every `fetch(`, `window.fetch(`, `globalThis.fetch(` and `authFetch(` call in one source text. */
+export function scanSource(file: string, src: string): RawCall[] {
   const calls: RawCall[] = [];
-  for (const full of sourceFiles()) {
-    const src = readFileSync(full, 'utf8');
-    const re = /(?<![\w.])fetch\(/g;
-    for (let m = re.exec(src); m; m = re.exec(src)) {
-      const text = callText(src, m.index + m[0].length - 1);
-      calls.push({
-        file: path.relative(WEB_SRC, full),
-        line: src.slice(0, m.index).split('\n').length,
-        text,
-        isWrite: /method\s*:\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i.test(text),
-        omitsCookies: /credentials\s*:\s*['"`]omit['"`]/.test(text),
-      });
-    }
+  const re = /(?<![\w.])(?:(?:window\.|globalThis\.)?fetch|authFetch)\(/g;
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    const text = callText(src, m.index + m[0].length - 1);
+    calls.push({
+      file,
+      line: src.slice(0, m.index).split('\n').length,
+      text,
+      isWrite:
+        /method\s*:\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i.test(text) ||
+        // a method that is not a literal GET/HEAD cannot be shown to be a read
+        (/\bmethod\b\s*[:,}]/.test(text) && !/method\s*:\s*['"`](GET|HEAD)['"`]/i.test(text)),
+      omitsCookies: /credentials\s*:\s*['"`]omit['"`]/.test(text),
+    });
   }
   return calls;
+}
+
+export function rawFetchCalls(): RawCall[] {
+  return sourceFiles().flatMap(full =>
+    scanSource(path.relative(WEB_SRC, full), readFileSync(full, 'utf8'))
+  );
 }
 
 export function sendBeaconUses(): string[] {

@@ -5,10 +5,10 @@ import Image from 'next/image';
 import { useFeatures } from '../contexts/FeatureContext';
 import { useStore } from '../contexts/StoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { api } from '../lib/api';
+import { PUSH_SUBSCRIBED_KEY, saveSubscription } from '../lib/push-subscribe';
 
 const DISMISSED_KEY = 'push-dismissed';
-const SUBSCRIBED_KEY = 'push-subscribed';
+const SUBSCRIBED_KEY = PUSH_SUBSCRIBED_KEY;
 
 /**
  * Storefront push-notification subscribe prompt.
@@ -50,7 +50,8 @@ export function PushNotificationPrompt() {
       if (localStorage.getItem(SUBSCRIBED_KEY)) return;
       if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
       if (typeof Notification === 'undefined') return;
-      if (Notification.permission !== 'default') return;
+      // 'granted' without a saved subscription (allow, then a failed save) may be asked again; only a refusal stops it.
+      if (Notification.permission === 'denied') return;
       setVisible(true);
     };
 
@@ -73,12 +74,8 @@ export function PushNotificationPrompt() {
         applicationServerKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? undefined,
       });
 
-      // The handler binds the device to the signed-in shopper, so this goes through the ApiClient
-      // (token headers), not a raw call. Remember "subscribed" only once the server said yes.
-      const result = await api.post(`/public/${store.id}/push/subscribe`, subscription.toJSON());
-      if (!result.success) return;
-
-      localStorage.setItem(SUBSCRIBED_KEY, '1');
+      // Remembers "subscribed" only once the server said yes (see lib/push-subscribe.ts).
+      await saveSubscription(store.id, subscription);
     } catch {
       // Subscribe failed silently — push is an enhancement, not critical
     }
