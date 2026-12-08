@@ -39,6 +39,7 @@ import {
   ownerStores,
   storeCreateOnDo,
 } from '../lib/store-create-do';
+import { newStoreSettings } from '../lib/new-store-settings';
 import { assertMediaOriginOrUnchanged } from '../lib/media-url-guard';
 import { config as appConfig } from '../config';
 import { archiveFiscalRecords, assertNoMoneyInFlight } from './store-closure.service';
@@ -55,6 +56,7 @@ import {
   NEW_STORE_LAYOUT_SETTINGS,
   getLook,
   LOOK_OWNED_THEME_KEYS,
+  clientSettingsPatch,
   stripServerOwnedSettings,
   isRetiredTemplate,
   normalizeLegacyTemplate,
@@ -601,6 +603,8 @@ export class StoreService {
               email: true,
               firstName: true,
               lastName: true,
+              // the dashboard says so while the owner cannot be mailed about orders
+              emailVerified: true,
               ...(opts.includeAcquisition ? { acquisition: true } : {}),
             },
           },
@@ -823,7 +827,9 @@ export class StoreService {
           // Closed for everyone: opening goes through store-opening.ts (DELIVERY-PRICE-BEFORE-OPEN-1).
           status: 'inactive' as const,
           ...(merchantCreate ? { plan: merchantPlan! } : {}),
-          settings: newSettings,
+          settings: newStoreSettings(
+            newSettings as Record<string, unknown>
+          ) as Prisma.InputJsonObject,
           // 2026-07-12 design structural batch: new stores get the card-frame dedup
           // ON by default (Ahmad-approved for NEW
           // stores only — every existing store keeps these flags undefined/false
@@ -922,18 +928,19 @@ export class StoreService {
         ? (data.settings as Record<string, unknown>)
         : undefined;
     const onDo = incoming ? await storeWritesToDo(storeId) : false;
-    const atomicPatch = incoming && !onDo ? stripServerOwnedSettings(incoming) : undefined;
+    const settingsSet = incoming ? clientSettingsPatch(store.settings, incoming) : undefined;
+    const atomicPatch = onDo ? undefined : settingsSet;
 
     const updatedStore = await updateStoreThrough(storeId, async tx => {
       const mergedSettings = incoming && !onDo ? undefined : data.settings; // an incoming object is written by the atomic path
       const write = (args: Parameters<typeof tx.store.update>[0]) => {
-        if (!incoming || !onDo) return tx.store.update(args);
+        if (!settingsSet || !onDo) return tx.store.update(args);
         // BE:F-2: a DO store merges ONLY the sent keys inside the DO (StoreDO `patchSettings`), never a read-merge-write here.
         const fields: Record<string, unknown> = { ...(args.data as Record<string, unknown>) };
         delete fields.settings;
         return storePatchOnDo(
           storeId,
-          { fields, json: { settings: { set: stripServerOwnedSettings(incoming) } } },
+          { fields, json: { settings: { set: settingsSet } } },
           { include: { owner: true } }
         );
       };
@@ -1939,7 +1946,7 @@ export class StoreService {
       if (parts.social) json.socialLinks = { set: parts.social.set, remove: parts.social.remove };
       if (parts.settings && typeof parts.settings === 'object' && !Array.isArray(parts.settings))
         json.settings = {
-          set: stripServerOwnedSettings(parts.settings as Record<string, unknown>),
+          set: clientSettingsPatch(before.settings, parts.settings as Record<string, unknown>),
         };
       if (contactPatch)
         json.settings = { ...(json.settings ?? {}), merge: { contact: contactPatch } };

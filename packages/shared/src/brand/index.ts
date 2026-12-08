@@ -376,6 +376,17 @@ export function whatsappUrl(text?: string): string {
   return text ? `${url}?text=${encodeURIComponent(text)}` : url;
 }
 
+/**
+ * Our WhatsApp with a ready question that names the site and page by its address, for a number or icon that stands on every page.
+ * No link of ours to WhatsApp goes out without a text (tests/unit/whatsapp-links-carry-a-message.test.tsx).
+ */
+export function whatsappFromPage(lang: 'ar' | 'en', pageUrl: string): string {
+  const page = pageUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  return whatsappUrl(
+    lang === 'ar' ? `أهلًا، عندي سؤال. (من صفحة ${page})` : `Hi, I have a question. (from ${page})`
+  );
+}
+
 /** The ONE Organization node every site's JSON-LD points at: the company site. Parity-tested against FACTS.company.organizationId. */
 export const ORGANIZATION_ID = `https://${BRAND.hosts.company}/#organization`;
 
@@ -737,6 +748,30 @@ export function chatStart(
     label: ar ? 'كلّمنا على واتساب' : 'Message us on WhatsApp',
   };
 }
+/**
+ * The line on top of every Ebda Chat guide while a new merchant cannot connect a number alone (same setting as `chatStart`).
+ * `guide` is the page's title, so the message says where the question comes from. null = the guide stands without the line.
+ */
+// pq-allow(unused-export): imported by .mjs builders (packages/site-kit/src/build/shell.mjs, apps/api/scripts/build-help-corpus.mjs)
+export function chatGuideStart(
+  lang: 'ar' | 'en',
+  guide: string,
+  selfStart: boolean = CHAT_SELF_START
+): { text: string; href: string; label: string } | null {
+  if (selfStart) return null;
+  const { label } = chatStart(lang, undefined, false);
+  return lang === 'ar'
+    ? {
+        text: 'عايز تبدأ مع ابدأ شات؟ ابعتلنا على واتساب، وهنوصّل رقمك معاك.',
+        href: whatsappUrl(`أهلًا، مهتم بابدأ شات. (من دليل «${guide}»)`),
+        label,
+      }
+    : {
+        text: 'Want to start with Ebda Chat? Message us on WhatsApp, and we will connect your number with you.',
+        href: whatsappUrl(`Hi, I'm interested in Ebda Chat. (from the guide "${guide}")`),
+        label,
+      };
+}
 /** The monthly packages, in card order. */
 export const WHATSAPP_MONTHLY_PACKAGES = WHATSAPP_PACKAGES.filter(p => p.periodMonths === 1);
 /** A package by id (throws on an unknown id: ids are a closed set). */
@@ -1011,7 +1046,10 @@ export interface SiteFooterColumn {
  * 2026-10-23, kept by Ruling DESIGN-LEAD-2 on 2026-11-30: it is on every page of five sites); the comparison and vertical pages are
  * linked from the end of /store (ExploreLinks). The legal entity's full name is not here: it lives on the legal pages only (AR-STUDIO-NAME-1).
  */
-export function siteFooter(lang: NavLang): {
+export function siteFooter(
+  lang: NavLang,
+  pageUrl: string = lang === 'ar' ? BRAND_MARKETING_URL : `${BRAND_MARKETING_URL}/en`
+): {
   label: string;
   brand: {
     name: string;
@@ -1050,7 +1088,7 @@ export function siteFooter(lang: NavLang): {
           id: 'whatsapp',
           label: L(lang, 'واتساب', 'WhatsApp'),
           value: whatsappDisplay(),
-          href: whatsappUrl(),
+          href: whatsappFromPage(lang, pageUrl),
         },
       ],
       social: SOCIAL_PROFILES.map(a => ({
@@ -1250,8 +1288,13 @@ const colHtml = (c: SiteFooterColumn) =>
     .join('')}</ul></nav>`;
 
 /** The footer for the support sites: the same data as the marketing React `Footer`. `markHtml` is the caller's icon. */
-export function siteFooterHtml(lang: NavLang, markHtml: string, year: number): string {
-  const f = siteFooter(lang);
+export function siteFooterHtml(
+  lang: NavLang,
+  markHtml: string,
+  year: number,
+  pageUrl?: string
+): string {
+  const f = siteFooter(lang, pageUrl);
   const contacts = f.brand.contacts
     .map(
       c =>
@@ -1431,7 +1474,7 @@ export const SITE_NAV_CSS =
 @media (min-width:1200px){.nav-menu{display:none}.header-row{reading-flow:flex-visual}.top-nav,.top-nav .nav-links{display:contents}.nav-links>li{order:1;margin-inline-start:6px}.nav-links>.nav-end{order:2;flex:1 1 0;margin:0}.header-row>.search{order:3}.header-row>.lang-switch{order:4}.nav-links>.nav-end~li{order:5}.nav-links>.nav-end~.nav-products~li{order:6}.site-header .search:focus-within button{display:block;position:absolute;inset-inline-end:4px;top:4px;min-height:36px;padding:4px 12px}.site-header .search:focus-within input{padding-inline-end:76px}}
 @media (max-width:1199px){.header-row{reading-flow:flex-visual}.top-nav .nav-links{display:none}.top-nav{order:3}.header-row>.search{margin-inline-start:auto}.header-row>.wordmark+.top-nav{margin-inline-start:0}.header-row:not(:has(>.search))>.wordmark{margin-inline-end:auto}.site-header .search:focus-within button{display:block}}
 @media (max-width:640px){.header-row{gap:4px}.wordmark{font-size:.9375rem}.nav-menu summary{justify-content:center}.nav-menu summary span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.site-header .search:not(:focus-within) input{width:44px;padding:0;border-color:transparent;background:transparent;color:transparent;cursor:pointer}.site-header .search:not(:focus-within) input::placeholder{color:transparent}.site-header .search:focus-within{position:absolute;inset-inline:16px;top:0;bottom:0;z-index:5;background:var(--canvas)}.site-header .search:focus-within .search-ico{top:22px}.site-header .search:focus-within input{flex:1 1 0;width:0}.ta-list,.ta-note{inset-inline:0;inline-size:auto}.site-bar ul{gap:16px;padding-inline-start:14px}.site-bar .site-chip{padding-inline-end:14px}}
-@media (max-width:389px){.header-row>.wordmark{flex:0 1 auto;min-width:0;white-space:normal;line-height:1.25}.header-row>.wordmark svg{flex:none}}
+@media (max-width:389px){.header-row>.top-nav,.header-row>.search{flex:none}.header-row>.wordmark{flex:0 1 auto;min-width:0;white-space:normal;line-height:1.25}.header-row>.wordmark svg{flex:none}}
 @media (max-width:359px){.wordmark span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 `.replace(/\n/g, '') + SITE_NAV_PANEL_CSS;
 
@@ -1463,7 +1506,7 @@ export const SITE_FOOTER_CSS = `
 .sf-social span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .sf-col h2{font-size:.8125rem;font-weight:600;color:${BRAND.colors.lift};margin:0 0 6px}
 .sf-col ul{list-style:none;margin:0;padding:0;display:grid}
-.sf-col a,.sf-col button{display:inline-flex;align-items:center;padding:6px 0;min-height:44px;color:#f3f5f4;background:none;border:0;font:inherit;text-align:start;cursor:pointer}
+.sf-col a,.sf-col button{display:inline-flex;align-items:center;padding:6px 0;min-height:44px;min-width:44px;color:#f3f5f4;background:none;border:0;font:inherit;text-align:start;cursor:pointer}
 .sf-col button:hover{color:${BRAND.colors.lift};text-decoration:underline;text-underline-offset:3px}
 .sf-bottom{border-top:1px solid #2f3435;margin-top:32px;padding-top:16px}
 .sf-bottom p{margin:0;color:#a9b1af}

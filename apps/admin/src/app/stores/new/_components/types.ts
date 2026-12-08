@@ -11,6 +11,8 @@ export interface CreatedOwner {
   firstName: string;
   lastName: string;
   temporaryPassword?: string;
+  /** Absent = not known. */
+  emailVerified?: boolean;
 }
 
 export type Step = 'store' | 'owner' | 'review';

@@ -13,6 +13,11 @@ const { apiGet, confirm, ui } = vi.hoisted(() => ({
   confirm: vi.fn(async (_: { consequence: string }) => false),
   ui: { locale: 'en' as 'en' | 'ar', messages: {} as Record<string, unknown> },
 }));
+// As in page.test.tsx: the trial-end text is read from its source, never from a built dist/.
+vi.mock('@ebda/shared', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  ...(await import('../../../../../../../packages/shared/src/trial-end')),
+}));
 vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => confirm }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'store-1' }) }));
 vi.mock('next-intl', () => ({ useLocale: () => ui.locale }));

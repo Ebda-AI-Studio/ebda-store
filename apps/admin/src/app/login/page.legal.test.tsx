@@ -29,9 +29,19 @@ afterEach(() => {
 
 describe('admin /login legal links', () => {
   it.each([
-    ['en', 'https://ebda.app/en/terms/', 'https://ebda.app/en/privacy/'],
-    ['ar', 'https://ebda.app/terms/', 'https://ebda.app/privacy/'],
-  ])('%s: Terms and Privacy, new tab, 44px high', async (l, terms, privacy) => {
+    [
+      'en',
+      'https://ebda.app/en/terms/',
+      'https://ebda.app/en/privacy/',
+      'https://help.ebda.app/en/account-security/',
+    ],
+    [
+      'ar',
+      'https://ebda.app/terms/',
+      'https://ebda.app/privacy/',
+      'https://help.ebda.app/account-security/',
+    ],
+  ])('%s: Terms, Privacy and help, new tab, 44px high', async (l, terms, privacy, help) => {
     locale = l;
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', {
@@ -49,9 +59,9 @@ describe('admin /login legal links', () => {
     }));
     const { container } = render(<LoginPage />);
     const sel = 'nav[aria-label] a[target="_blank"]';
-    await waitFor(() => expect(container.querySelectorAll(sel).length).toBe(2));
+    await waitFor(() => expect(container.querySelectorAll(sel).length).toBe(3));
     const links = Array.from(container.querySelectorAll(sel));
-    expect(links.map(a => a.getAttribute('href'))).toEqual([terms, privacy]);
+    expect(links.map(a => a.getAttribute('href'))).toEqual([terms, privacy, help]);
     for (const a of links) {
       expect(a.getAttribute('target')).toBe('_blank');
       expect(a.className).toContain('min-h-11');

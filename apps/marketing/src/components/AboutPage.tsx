@@ -179,7 +179,7 @@ export function AboutPage({ locale }: { locale: Locale }) {
           <PageLink href={pagePath(locale, 'legal')}>{p.legalLink}</PageLink>
         </p>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="about" />
     </>
   );
 }
