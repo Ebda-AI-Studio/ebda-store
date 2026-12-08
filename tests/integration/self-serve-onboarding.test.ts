@@ -27,6 +27,7 @@ import crypto from 'crypto';
 import { prisma } from '@ebda/database';
 import { RETIRED_TEMPLATES } from '@ebda/shared';
 import { planService } from '@api/services/plan.service';
+import { ShippingService } from '@api/services/shipping.service';
 import merchantSignupRoutes from '@api/routes/merchant-signup.routes';
 import authRoutes from '@api/routes/auth.routes';
 import onboardingRoutes from '@api/routes/onboarding.routes';
@@ -509,18 +510,12 @@ describe.skipIf(!hasDb)('self-serve merchant onboarding', () => {
       expect(refused.body.error.code).toBe('PAYMENT_METHOD_REQUIRED');
       await saveCard(jwt, storeId);
 
-      // DELIVERY-PRICE-BEFORE-OPEN-1: no delivery price and no free delivery chosen -> still closed.
-      const noDelivery = await api()
-        .post(`/api/v1/onboarding/stores/${storeId}/go-live`)
-        .set(bearer(jwt));
-      expect(noDelivery.status).toBe(400);
-      expect(noDelivery.body.error.code).toBe('DELIVERY_PRICE_REQUIRED');
-      const delivery = await api()
-        .put(`/api/v1/onboarding/stores/${storeId}/delivery`)
-        .set(bearer(jwt))
-        .send({ mode: 'one_price', feeMinor: 6050 });
-      expect(delivery.status).toBe(200);
-      expect(delivery.body.data).toEqual({ mode: 'one_price', feeMinor: 6050 });
+      // DELIVERY-PRICE-BEFORE-OPEN-1. Through the service: this file's requests share one address and already use the whole
+      // write limit (30 a minute). The refusal and the route are in self-serve-onboarding-live.test.ts and on workerd.
+      expect(await ShippingService.setOneDeliveryPrice(storeId, 6050)).toEqual({
+        mode: 'one_price',
+        feeMinor: 6050,
+      });
 
       const live = await api()
         .post(`/api/v1/onboarding/stores/${storeId}/go-live`)

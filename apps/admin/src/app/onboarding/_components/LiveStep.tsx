@@ -276,7 +276,7 @@ export function LiveStep({
             <li
               key={row.key}
               data-done={row.done}
-              className="flex min-h-12 items-center gap-3 px-4 py-1"
+              className="flex min-h-12 items-center gap-3 px-4 py-1 data-[done=false]:py-3"
             >
               <Icon
                 className={`h-5 w-5 shrink-0 ${row.done ? 'text-success-ink' : 'text-muted-foreground'}`}
