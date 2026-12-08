@@ -1,0 +1,65 @@
+name: safari
+# A merchant opens a shop and a shopper buys in it, in WebKit (the engine of every iPhone browser), Arabic, phone size, on the local stack of the
+# first-shop journey (playwright.safari.config.ts). Nothing is deployed, nothing outside the runner is reached, the suite uses no secret.
+# Every night on main, and on a PR that changes the suite itself; not in the merge queue. Red at night = an issue and one Telegram message.
+on:
+  schedule:
+    - cron: '37 1 * * *'
+  pull_request:
+    paths:
+      - 'tests/safari/**'
+      - 'playwright.safari.config.ts'
+      - 'scripts/ci/webkit-server.sh'
+      - '.github/workflows/safari.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safari-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  safari:
+    name: Shop in WebKit
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+      - run: npm run db:generate
+      - run: npm run build -w packages/database
+      - run: npm run build -w packages/shared
+      - name: Build the four Workers as their deploys do
+        run: bash tests/first-shop-e2e/build.sh
+      - name: Start WebKit (Playwright's image)
+        timeout-minutes: 10
+        run: bash scripts/ci/webkit-server.sh
+      # as in first-shop-journey.yml: the log is public, so addresses are printed without their query part and nothing is uploaded
+      - name: Open a shop and buy in it
+        shell: bash
+        env:
+          PW_TEST_CONNECT_WS_ENDPOINT: ws://127.0.0.1:4946/
+        run: npx playwright test -c playwright.safari.config.ts 2>&1 | sed -uE 's/\?[^[:space:]]*=[^[:space:]]*/?…/g'
+
+  notify-scheduled:
+    name: Notify on scheduled failure
+    needs: [safari]
+    # never on a pull request: no secret where PR code runs
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/notify-scheduled-failure.yml
+    with:
+      workflow-name: Safari
+      result: ${{ needs.safari.result }}
+      dry-run: ${{ github.ref != 'refs/heads/main' }}
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
