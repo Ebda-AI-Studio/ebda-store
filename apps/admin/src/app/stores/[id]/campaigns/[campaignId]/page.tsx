@@ -122,6 +122,9 @@ function snapshotOf(f: FormState): string {
 
 type PendingAction = 'sendNow' | 'schedule' | 'delete' | 'cancel' | null;
 
+/** The message is at the top and Send at the bottom: bring it on the screen when it appears. */
+const showAlert = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'center' });
+
 export default function CampaignDetailPage() {
   const { gate } = useRequireFeature('email_campaigns');
 
@@ -531,6 +534,7 @@ export default function CampaignDetailPage() {
 
         {error && (
           <div
+            ref={showAlert}
             role="alert"
             className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           >

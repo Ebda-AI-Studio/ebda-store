@@ -98,6 +98,19 @@ const fixtures: Record<string, unknown> = {
     sentLast24h: 80,
     remainingToday: 920,
   },
+  // stopped, and everyone on the list is done
+  '/campaigns/c3': {
+    campaign: { ...campaign, id: 'c3', sentCount: 119 },
+    statusCounts: { queued: 0, sent: 119, failed: 1, bounced: 0, unsubscribed: 0 },
+    hasSendHistory: true,
+  },
+  '/campaigns/audience?c3': {
+    count: 120,
+    left: 0,
+    dailyCap: 1000,
+    sentLast24h: 119,
+    remainingToday: 881,
+  },
   '/campaigns/c2': {
     campaign: { ...campaign, id: 'c2', status: 'sent', lastError: null, sentCount: 1 },
     statusCounts: { queued: 0, sent: 1, failed: 2, bounced: 0, unsubscribed: 1 },
@@ -252,7 +265,8 @@ async function open(page: Page, path: string, width: number) {
   };
   await page.route(new RegExp(`/api/v1/((admin/)?stores/${STORE}/|payment-settings/)`), r => {
     if (r.request().method() !== 'GET') return r.fallback();
-    const at = new URL(r.request().url()).pathname;
+    const url = new URL(r.request().url());
+    const at = url.pathname + (url.searchParams.get('campaignId') === 'c3' ? '?c3' : '');
     const data = at.includes('/payment-settings/')
       ? { storeConfigs: [] }
       : fixtures[at.split(STORE)[1]!];
@@ -383,6 +397,14 @@ for (const width of [390, 1280])
     await shot(page, `campaign-stopped-${width}`);
     expect(await tooWide(page)).toEqual([]);
 
+    // Nobody left: the answer is where the merchant is looking, not above the top of the screen.
+    await page.goto(`${S}/campaigns/c3`);
+    await page.getByRole('button', { name: ar ? 'إرسال الآن' : 'Send now' }).click();
+    const refused = page.getByText(ar ? /مفيش حد فاضل نبعتها له/ : /nobody left to send it to/);
+    await expect.soft(refused).toBeInViewport({ ratio: 1 });
+    await shot(page, `campaign-nobody-left-${width}`);
+    expect(await tooWide(page)).toEqual([]);
+
     await page.goto(`${S}/campaigns/c2`);
     const reason = page.getByText(
       ar ? /الإرسال اتقطع عند الشخص ده/ : /Sending was interrupted at this person/
@@ -390,8 +412,8 @@ for (const width of [390, 1280])
     await expect(reason).toBeVisible();
     // on the screen itself, not beyond the edge of a table that scrolls sideways
     const at = (await reason.boundingBox())!;
-    expect(at.x).toBeGreaterThanOrEqual(0);
-    expect(at.x + at.width).toBeLessThanOrEqual(width);
+    expect.soft(at.x).toBeGreaterThanOrEqual(0);
+    expect.soft(at.x + at.width).toBeLessThanOrEqual(width);
     await shot(page, `campaign-recipients-${width}`);
     expect(await tooWide(page)).toEqual([]);
 
@@ -400,7 +422,7 @@ for (const width of [390, 1280])
     const sales = page.getByText(/48,216/).first();
     await expect(sales).toBeVisible();
     // the amount starts on the side its label starts on
-    await expect(sales).toHaveCSS('direction', ar ? 'rtl' : 'ltr');
+    await expect.soft(sales).toHaveCSS('direction', ar ? 'rtl' : 'ltr');
     await page.waitForTimeout(1000);
     await shot(page, `home-${width}`);
     expect(await tooWide(page)).toEqual([]);
@@ -408,7 +430,7 @@ for (const width of [390, 1280])
     await page.goto(`${S}/orders/o1`);
     await page.getByRole('toolbar').last().locator('[aria-haspopup="menu"]').click();
     const refresh = page.getByRole('button', { name: ar ? 'تحديث حالة الدفع' : 'Refresh payment' });
-    expect((await refresh.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect.soft((await refresh.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await shot(page, `order-${width}`);
     expect(await tooWide(page)).toEqual([]);
 
@@ -418,6 +440,13 @@ for (const width of [390, 1280])
     for (const box of await push.locator('input[type="text"], textarea').all())
       await box.fill('تخفيضات الشتا بدأت دلوقتي '.repeat(40));
     await page.waitForTimeout(500);
+    // The log's heading has a line of its own on a phone, not a narrow column beside its two filters.
+    const heading = page
+      .getByRole('heading', { name: ar ? 'أحدث الإشعارات' : 'Recent Notifications' })
+      .locator('..');
+    await expect(heading).toBeVisible();
+    if (width === 390)
+      expect.soft((await heading.boundingBox())!.width, 'log heading').toBeGreaterThan(250);
     await shot(page, `push-form-${width}`);
     expect(await tooWide(page)).toEqual([]);
 
