@@ -74,6 +74,7 @@ vi.mock('@api/middleware/security', () => ({
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
   assistantActionLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  adminReadLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 vi.mock('@api/lib/repo-factory', async () => {
   const { AppError } = await import('@api/middleware/error-handler');
@@ -278,6 +279,33 @@ describe('assistant route: turns', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.status).toBe('off');
     expect(s.calls).toEqual([]);
+  });
+
+  it('the response carries `strict` from the engine: false in a new chat; true in a chat stored before the safety record existed (no record = strict)', async () => {
+    const fresh = await turn(A, { text: 'ازاي أربط دومين؟' });
+    expect(fresh.body.data.strict).toBe(false);
+    // a conversation of an older release: its turn rows carry no `untrusted` field
+    const OLD = '44444444-4444-4444-8444-444444444444';
+    await h.journal!.call('appendTurn', [
+      {
+        id: 'old-1',
+        storeId: A,
+        conversationId: `u-owner:${OLD}`,
+        userId: 'u-owner',
+        role: 'assistant',
+        maskedText: 'old answer',
+        at: 1,
+        releaseId: 'r',
+      },
+    ]);
+    configureAssistant({
+      ...scriptedAi([{ text: 'تمام.' }]),
+      help,
+      controls: mode('act'),
+    } as never);
+    const res = await turn(A, { conversationId: OLD, text: 'ازاي أربط دومين؟' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.strict).toBe(true); // the field survives the route's hand-picked response
   });
 
   it('answer-only: owner and staff both get a grounded answer with a "show me where" segment; the journal is masked', async () => {

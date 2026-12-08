@@ -2156,7 +2156,7 @@
         "erasedToastDescription": "This customer's data has been anonymized.",
         "erasedCrmReviewTitle": "Customer erased — check the customers list",
         "erasedCrmNotMatched": "This customer's data has been anonymized. No record in your customers list matched their email or phone — if they appear there under other contact details, delete that record manually.",
-        "erasedCrmAmbiguous": "The account was anonymized, but more than one record in your customers list matched its email or phone, so those were left unchanged to avoid erasing someone else. Review the customers list and delete the right record manually.",
+        "erasedCrmAmbiguous": "The account was anonymized, but a record with the same contact needs review: we could not be sure it belongs to this person, so it was left unchanged to avoid erasing someone else. Review the customers list and delete the right record manually.",
         "eraseModalTitle": "Erase customer data",
         "eraseModalBody": "This permanently anonymizes the customer's name, email, phone, and addresses. Order records are kept (with personal data removed) for tax-compliance retention.",
         "eraseModalWarning": "This action cannot be undone.",
@@ -13209,6 +13209,7 @@
       "applied": "Done. You can undo it for 24 hours.",
       "appliedNoUndo": "Done. The undo window has ended.",
       "undone": "I put it back the way it was.",
+      "undoFailed": "I could not undo it. The change is still in place, try again.",
       "stale": "The data changed, this is the new version. Review it before you apply.",
       "untrusted": "This text came from a customer or from a source outside your store.",
       "suggestionMode": "The assistant is in suggestion mode: it prepares the preview but does not apply. Applying opens later.",
@@ -13216,9 +13217,22 @@
       "failed": {
         "forbidden": "Your role does not allow this change. Ask the store owner.",
         "expired": "This preview expired. Ask the assistant to prepare it again.",
+        "off": "This change is no longer made from the chat. Nothing was changed.",
         "killed": "The assistant is paused right now. Nothing was changed.",
         "error": "I could not apply it. Nothing was changed, try again."
-      }
+      },
+      "product": "Product",
+      "priceNow": "Price now: {price}",
+      "variant": "Variant: {title}",
+      "hasVariants": "{count, plural, one {{count} variant} other {{count} variants}}",
+      "rowsCount": "{count, plural, one {{count} row} other {{count} rows}}: scroll to see all of them"
+    },
+    "recent": {
+      "title": "My recent changes with the assistant ({count})",
+      "undo": "Put it back",
+      "left": "You can still undo it for {hours, plural, one {{hours} hour} other {{hours} hours}}",
+      "noUndo": "This change cannot be undone.",
+      "noSummary": "A change you made with the assistant."
     },
     "introDo": "I tell you how to do something, show you the screen and prepare the change as a preview. You review and apply it, and you can undo it.",
     "confirm": {
@@ -13244,6 +13258,7 @@
         "forbidden": "Your role no longer allows this change. Nothing was changed.",
         "expired": "This confirmation expired (15 minutes). Ask the assistant to prepare it again.",
         "used": "This confirmation was already used or is no longer valid. Nothing was changed.",
+        "off": "This change is no longer made from the chat. Nothing was changed.",
         "killed": "The assistant is paused right now. Nothing was changed.",
         "error": "I could not apply it. Nothing was changed, try again."
       }

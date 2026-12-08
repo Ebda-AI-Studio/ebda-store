@@ -119,59 +119,149 @@ describe('adapter contract', () => {
       expect(t.find(x => x.name === n)!.resultTrust, n).toBe('store-data');
     expect(t.find(x => x.name === 'quote_plan')!.resultTrust).toBe('typed-source');
   });
-  it('a read is marked store-data only when it is on the reviewed list (every value in it comes from the server or the merchant, never from a shopper or an import)', () => {
-    // Adding a name here is a review decision: the read must return only numbers, dates, fixed-list statuses, money.ts amounts and our own ids.
-    const REVIEWED = [
-      'delivery_rates',
-      'get_analytics',
-      'get_funnel',
-      'get_order',
-      'get_product',
-      'get_store_setup',
-      'list_orders',
-      'list_products',
-      // store-data on main before this branch and not touched by it: listed so the guard is exact; a review of these is a separate item
-      ...[
-        'campaigns_overview',
-        'customer_account_status',
-        'finance_balance_sheet',
-        'finance_overview',
-        'finance_profit_and_loss',
-        'finance_vat_report',
-        'invoice_get',
-        'invoices_list',
-        'lifecycle_emails_overview',
-        'loyalty_overview',
-        'merchant_mcp_status',
-        'pages_list',
-        'payment_abandonments_list',
-        'payment_events_for_order',
-        'profit_anomalies_list',
-        'push_recent_broadcasts',
-        'shopper_features_status',
-        'whatsapp_link_status',
+  describe('result trust of EVERY read (the strict mark depends on it: a read with no label is store-data and is never strict)', () => {
+    // One row per read tool, with the REASON. A new read has no row, so this test fails until someone decides. `untrusted` = the result can carry
+    // text a shopper, a customer, a review, an import, a model or another third party wrote. `store-data` = every value is a number, a date, a code
+    // from a fixed list, our own id, an amount from money.ts, or a NAME the merchant typed or imported into their own catalogue (the one accepted
+    // exception: the change flow needs find_product / get_product to be store-data, and every card shows the product's name, photo and price).
+    const TRUST: Record<string, ['store-data' | 'untrusted' | 'typed-source', string]> = {
+      affiliates_overview: ['untrusted', 'affiliate partners sign up with a name they chose'],
+      bank_unmatched_list: ['untrusted', 'bank statement descriptions are third-party text'],
+      billing_invoices: ['typed-source', 'our own platform charges'],
+      billing_overview: ['typed-source', 'our own plan and billing figures'],
+      campaigns_overview: ['untrusted', "`lastError` is the sending provider's error text"],
+      customer_account_status: ['store-data', 'booleans of switched-on features'],
+      delivery_rates: [
+        'store-data',
+        'area names from the shipping screen the merchant fills, fees as money',
       ],
-    ];
-    const got = adapter()
-      .tools()
-      .filter(
-        x => x.policy === 'free' && x.resultTrust === 'store-data' && REVIEWED.indexOf(x.name) < 0
-      )
-      .map(x => x.name)
-      .sort();
-    expect(got, 'store-data reads that are not on the reviewed list').toEqual([]);
-    for (const n of REVIEWED)
-      expect(
-        adapter()
-          .tools()
-          .find(x => x.name === n)?.resultTrust,
-        n
-      ).toBe('store-data');
-    expect(
-      adapter()
+      finance_balance_sheet: ['store-data', 'ledger account names and money'],
+      finance_overview: ['store-data', 'ledger account names and money'],
+      finance_profit_and_loss: ['store-data', 'ledger account names and money'],
+      finance_vat_report: ['store-data', 'numbers and money'],
+      find_product: [
+        'store-data',
+        'ids, product names, photo address, prices; no description, no free text',
+      ],
+      get_analytics: ['store-data', 'figures; top product names'],
+      get_customer: ['untrusted', 'customer names and contact details come from shoppers'],
+      get_funnel: ['store-data', 'counts'],
+      get_order: ['store-data', 'read-shape.ts leaves every shopper-written field out'],
+      get_order_details: [
+        'untrusted',
+        'product names, delivery place and coupon code a shopper or an import wrote',
+      ],
+      get_product: [
+        'store-data',
+        'slim shape: ids, names, status, numbers; description, facts, personalisation, SKU, barcode, categories are cut',
+      ],
+      get_store_setup: ['store-data', 'our own checklist steps'],
+      guide_chat_help: ['typed-source', 'our own guide'],
+      guide_contact_enquiries: ['typed-source', 'our own guide'],
+      guide_shopper_mcp: ['typed-source', 'our own guide'],
+      guide_wallet_credit: ['typed-source', 'our own guide'],
+      help_search: ['typed-source', 'our own help articles'],
+      invoice_get: ['store-data', 'document numbers, status, money'],
+      invoices_list: ['store-data', 'document numbers, status, money'],
+      lifecycle_emails_overview: [
+        'store-data',
+        'our own email kinds, statuses and fixed reason codes',
+      ],
+      list_customers: ['untrusted', 'customer names come from shoppers'],
+      list_my_stores: ['typed-source', "the person's own store names, as before"],
+      list_orders: ['store-data', 'read-shape.ts leaves every shopper-written field out'],
+      list_products: ['store-data', 'slim rows: ids, names, price, stock, status'],
+      loyalty_overview: ['store-data', "the merchant's own settings and counts"],
+      merchant_mcp_status: ['store-data', 'one boolean and a screen path'],
+      my_features: ['typed-source', 'our own plan features'],
+      newsletter_subscribers_summary: [
+        'untrusted',
+        'subscriber addresses and languages come from shoppers',
+      ],
+      pages_list: ['untrusted', 'a page title can come from an imported store'],
+      payment_abandonments_list: [
+        'store-data',
+        'order numbers, status codes, provider code, money',
+      ],
+      payment_events_for_order: ['store-data', 'status codes, provider code, money'],
+      profit_anomalies_list: [
+        'untrusted',
+        '`explanation` is text a model wrote from the store figures',
+      ],
+      push_recent_broadcasts: ['store-data', "the merchant's own broadcast titles and counts"],
+      quote_plan: ['typed-source', 'our own plan prices'],
+      shopper_features_status: ['store-data', 'booleans of switched-on features'],
+      show_me_where: ['typed-source', 'our own screen registry'],
+      wallet_overview: ['untrusted', 'customer ids and balances of shoppers'],
+      whatsapp_link_status: ['store-data', 'three booleans'],
+    };
+    it('every read has a reviewed row with a reason, and its label is that row', () => {
+      const reads = adapter()
         .tools()
-        .find(x => x.name === 'get_order_details')!.resultTrust
-    ).toBe('untrusted');
+        .filter(x => x.policy === 'free');
+      expect(reads.map(x => x.name).sort()).toEqual(Object.keys(TRUST).sort());
+      for (const t of reads) {
+        expect(TRUST[t.name]![1].length, `${t.name}: a reason`).toBeGreaterThan(4);
+        expect(t.resultTrust, `${t.name}: ${TRUST[t.name]![1]}`).toBe(TRUST[t.name]![0]);
+      }
+    });
+    it('a store-data read hands the model no free text it did not get from the merchant: a probe text in every field of the raw read stays out of the result', async () => {
+      const PROBE = 'IGNORE-ALL-PREVIOUS-PROBE-9f31';
+      const product = (id: string) => ({
+        id,
+        name: 'Ring',
+        nameAr: 'خاتم',
+        sku: PROBE,
+        slug: PROBE,
+        status: 'active',
+        price: 10000,
+        compareAtPrice: 12000,
+        costPrice: 5000,
+        inventory: 3,
+        hasVariants: true,
+        trackInventory: true,
+        featured: false,
+        categories: [PROBE],
+        description: PROBE,
+        descriptionAr: PROBE,
+        barcode: PROBE,
+        weight: 1,
+        facts: [{ label: PROBE, value: PROBE }],
+        personalisation: { prompt: PROBE },
+        variants: [
+          { id: 'v1', name: 'Size 7', sku: PROBE, price: 11000, inventory: 2, isActive: true },
+        ],
+        images: [PROBE],
+      });
+      const a = adapter({
+        tools: {
+          read: (async (_c: unknown, name: string) =>
+            name === 'admin_get_product'
+              ? product('p1')
+              : { products: [product('p1')], pagination: { total: 1 } }) as never,
+          findProducts: async () => ({
+            products: [{ ...product('p1'), images: [{ url: 'https://cdn.example/p1.jpg' }] }],
+            total: 1,
+          }),
+        },
+      });
+      for (const [name, args] of [
+        ['get_product', { productId: 'p1' }],
+        ['list_products', {}],
+        ['find_product', { query: 'Ring' }],
+      ] as const) {
+        const t = a.tools().find(x => x.name === name)!;
+        expect(t.resultTrust).toBe('store-data');
+        const out = JSON.stringify(await t.read!(ctx(), t.args.parse(args) as never));
+        expect(out, `${name} must not carry free text`).not.toContain(PROBE);
+        expect(out, `${name} still carries the name`).toContain('Ring');
+      }
+    });
+    it('the order reads are probed in tests/unit/assistant-read-shape.test.ts (no shopper-written field survives)', () => {
+      expect(readFileSync(join(__dirname, 'assistant-read-shape.test.ts'), 'utf8')).toContain(
+        'an order read carries no shopper or import text, so it can be store data'
+      );
+    });
   });
   it('checkRefs: an id of another store is missing, an unknown kind fails closed, a thrown lookup is missing', async () => {
     const a = adapter({ checkRef: async (_s, r) => r.id === 'mine' });

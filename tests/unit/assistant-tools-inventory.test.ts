@@ -17,6 +17,10 @@ const m = vi.hoisted(() => ({
   updateRule: vi.fn(),
   deleteRule: vi.fn(),
 }));
+vi.mock(
+  '../../apps/api/src/smart-layer/identity-reads',
+  () => import('../helpers/assistant-identity-reads')
+);
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));

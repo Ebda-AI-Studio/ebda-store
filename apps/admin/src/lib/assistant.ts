@@ -58,6 +58,8 @@ interface AssistantTurn {
   previews: PreviewCardData[];
   approvals?: ApprovalGrant[];
   turnId: string;
+  /** True when the server ran the turn with the change tools off (marked text in the chat). */
+  strict?: boolean;
 }
 export type ApplyData =
   | { status: 'applied'; appliedId: string; undoUntil: number }
@@ -68,6 +70,14 @@ export type ConfirmData =
 export type UndoData =
   | { status: 'undone' }
   | { status: 'stale' | 'needs_confirm'; card: PreviewCardData; approvals?: ApprovalGrant[] };
+/** One change this person made with the assistant in the last 24 hours (`GET /assistant/applied`): what the card showed, when, and until when Undo works (0 = no undo). */
+export interface RecentChange {
+  appliedId: string;
+  appliedAt: number;
+  undoUntil: number;
+  summary: { ar: string; en: string } | null;
+  rows: PreviewRowData[];
+}
 interface StoredTurn {
   id: string;
   role: 'merchant' | 'assistant';
@@ -79,6 +89,8 @@ const base = (storeId: string) => `/api/v1/stores/${encodeURIComponent(storeId)}
 
 export const getAssistantStatus = (storeId: string) =>
   apiGet<{ enabled: boolean; mode?: AssistantMode }>(`${base(storeId)}/status`);
+export const getRecentChanges = (storeId: string) =>
+  apiGet<{ items: RecentChange[]; now: number }>(`${base(storeId)}/applied`);
 export const applyPreview = (storeId: string, previewId: string, locale: 'ar' | 'en') =>
   apiPost<ApplyData>(`${base(storeId)}/previews/${encodeURIComponent(previewId)}/apply`, {
     locale,
@@ -126,7 +138,8 @@ export function safeHref(href: string): string | null {
   }
 }
 
-const KEY = (storeId: string, userId: string) => `assistant.conversation.${storeId}.${userId}`;
+/** `v2`: chats opened before the safety record existed have no record on their turns and stay strict for good, so a deployed panel never picks their id up again (they remain readable on the server). Keep the `assistant.conversation.` prefix: sign-out clears by it. */
+const KEY = (storeId: string, userId: string) => `assistant.conversation.v2.${storeId}.${userId}`;
 /** The conversation id survives a reload, per STORE AND PERSON (cleared on sign-out by clearStoredSession); storage can throw (private window), then it is simply a new one. */
 export function conversationIdFor(storeId: string, userId: string): string {
   try {
@@ -142,7 +155,24 @@ export function conversationIdFor(storeId: string, userId: string): string {
 export function forgetConversation(storeId: string, userId: string): void {
   try {
     sessionStorage.removeItem(KEY(storeId, userId));
+    sessionStorage.removeItem(`${KEY(storeId, userId)}.card`);
   } catch {
     /* nothing to forget */
+  }
+}
+/** A card waits for an answer. Only this fact survives a reload (never the card or its token), so the chat can say that the card is gone. */
+export function setCardWaiting(storeId: string, userId: string, waiting: boolean): void {
+  try {
+    if (waiting) sessionStorage.setItem(`${KEY(storeId, userId)}.card`, '1');
+    else sessionStorage.removeItem(`${KEY(storeId, userId)}.card`);
+  } catch {
+    /* without storage the chat itself is new after a reload */
+  }
+}
+export function cardWasWaiting(storeId: string, userId: string): boolean {
+  try {
+    return sessionStorage.getItem(`${KEY(storeId, userId)}.card`) === '1';
+  } catch {
+    return false;
   }
 }

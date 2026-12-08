@@ -15,6 +15,8 @@ import { createExpense } from '../../services/accounting/expense.service';
 import { listAccountsTree, type AccountsTreeNode } from '../../services/accounting/account.service';
 import { getSupplier } from '../../services/accounting/supplier.service';
 import { change, egp, f, pair, row, shape } from './kit';
+import { poundsToPiasters } from '../money';
+import { isDay } from '../when';
 
 type Rec = Record<string, unknown>;
 const STORE_ROLES = ['store_admin'] as const; // the routes' `authorize('store_admin', 'super_admin')`; a super admin never acts through the assistant
@@ -35,7 +37,7 @@ const dateField = {
     .string()
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD')
-    .refine(v => !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime()), 'not a real date'),
+    .refine(isDay, 'not a real date'),
   js: {
     type: 'string',
     pattern: '^\\d{4}-\\d{2}-\\d{2}$',
@@ -47,11 +49,11 @@ const shapeDef = shape<ExpenseArgs>(
   {
     expenseAccountId: f.id('The expense category account (chart of accounts id).'),
     paidFromAccountId: f.id('The cash or bank account the money was paid from.'),
-    amountEgp: f.num('Amount in EGP (a decimal number, e.g. 250.5), before tax.', {
+    amountEgp: f.pounds('Amount in EGP (a decimal number, e.g. 250.5), before tax.', {
       min: 0.01,
       max: 100_000_000,
     }),
-    taxAmountEgp: f.num('Tax part in EGP (decimal), if any.', { max: 100_000_000 }),
+    taxAmountEgp: f.pounds('Tax part in EGP (decimal), if any.', { max: 100_000_000 }),
     expenseDate: dateField,
     supplierId: f.id('The supplier id, if the expense is for a supplier.'),
     notes: f.text('Notes in English.', { max: 1000 }),
@@ -62,7 +64,7 @@ const shapeDef = shape<ExpenseArgs>(
 
 const flatten = (nodes: AccountsTreeNode[]): AccountsTreeNode[] =>
   nodes.flatMap(n => [n, ...flatten(n.children)]);
-const piasters = (egpValue: number) => Math.round(egpValue * 100);
+const piasters = poundsToPiasters;
 
 type ExpenseState = {
   expenseAccount: Rec;
