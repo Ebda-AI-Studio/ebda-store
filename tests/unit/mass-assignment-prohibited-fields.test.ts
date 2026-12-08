@@ -556,6 +556,10 @@ const ROUTE_INVENTORY: Record<string, Coverage> = {
   "order.routes.ts POST '/:orderId/mark-paid'": {
     exempt: 'reads no request body — orderId/storeId come from the URL params',
   },
+  "order.routes.ts POST '/:orderId/cash-on-delivery'": {
+    exempt:
+      'reads no request body — the amount is worked out by the server; ids from the URL params',
+  },
   "order.routes.ts POST '/:orderId/confirm-instapay'": {
     exempt: 'reads no request body — orderId/storeId come from the URL params',
   },

@@ -9,6 +9,7 @@
   "screens": ["/stores/[id]/orders/[orderId]", "/stores/[id]/orders"],
   "api": [
     "POST /stores/:storeId/orders/:orderId/mark-paid",
+    "POST /stores/:storeId/orders/:orderId/cash-on-delivery",
     "GET /stores/:storeId/orders/receipts/pending",
     "POST /stores/:storeId/orders/receipts/retry",
     "POST .../orders/bulk-mark-paid",

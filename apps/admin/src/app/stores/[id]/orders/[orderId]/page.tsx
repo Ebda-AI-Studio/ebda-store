@@ -35,6 +35,9 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { ArrowStart } from '@/components/ArrowStart';
 
 import { Button, buttonVariants } from '@/components/ui/Button';
+
+/** A shipment in one of these is over: nothing is left with the courier to cancel. */
+const PARCEL_FINISHED = ['cancelled', 'creation_failed', 'delivered', 'returned'];
 export default function OrderDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -115,9 +118,23 @@ export default function OrderDetailPage() {
     } else if (newStatus === 'cancelled') {
       // Cancel sat one tap from the primary with no question asked (UX:O-3): name the order, then act.
       void (async () => {
+        // A parcel that is booked and not finished is still with the courier: say so before the merchant confirms.
+        const { data: ship, error: shipError } = await apiGet<{
+          shipment: { status: string; carrier: string; carrierName: string | null } | null;
+        }>(`/api/v1/stores/${storeId}/orders/${orderId}/shipment`);
+        const live =
+          ship?.shipment && !PARCEL_FINISHED.includes(ship.shipment.status) ? ship.shipment : null;
+        // not being able to look is never read as "no parcel"
+        const unchecked = !ship || !!shipError;
         const ok = await askConfirm({
           object: t('cancelDialog.object', { number: order?.orderNumber ?? '' }),
-          consequence: t('cancelDialog.consequence'),
+          consequence: live
+            ? `${t('cancelDialog.consequence')} ${t('cancelDialog.parcelStillOut', {
+                carrier: live.carrierName || live.carrier,
+              })}`
+            : unchecked
+              ? `${t('cancelDialog.consequence')} ${t('cancelDialog.parcelUnchecked')}`
+              : t('cancelDialog.consequence'),
           confirmLabel: t('cancelDialog.confirmLabel'),
         });
         if (ok) await handleStatusChange(newStatus);

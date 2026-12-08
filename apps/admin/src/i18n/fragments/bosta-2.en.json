@@ -1,0 +1,25 @@
+{
+  "orders": {
+    "detail": {
+      "cancelDialog": {
+        "parcelUnchecked": "We could not check whether a parcel is booked for this order. Look at the Shipment card on this page before you cancel: cancelling the order does not cancel a parcel.",
+        "parcelStillOut": "The parcel is still with {carrier}. Cancelling the order does not cancel it. To stop it, cancel the shipment on this page first (before the courier picks it up)."
+      },
+      "shipment": {
+        "cashSet": "The courier collects the cash",
+        "cashSetHint": "If the customer pays the courier at the door, say so here. We work out the amount ourselves: the order total minus what the wallet covered.",
+        "cashSetDone": "Done. The courier will collect the cash.",
+        "cashSetError": {
+          "ALREADY_PAID": "This order is already paid, so the courier has no cash to collect.",
+          "ORDER_NOT_PAYABLE": "This order is cancelled, refunded or disputed, so no cash can be set up for it.",
+          "PAYMENT_WAITING": "A payment link or an InstaPay transfer is still waiting on this order. Wait for it, or cancel it first, otherwise the customer could pay twice.",
+          "PAYMENT_TAKEN": "Part of this order was already paid. Use Manual delivery for it.",
+          "NOTHING_OWED": "Nothing is owed on this order, so the courier has no cash to collect.",
+          "COD_NOT_AVAILABLE": "Cash on delivery is switched off in your payment settings. Switch it on, or use Manual delivery.",
+          "GOLD_PREPAID_ONLY": "This order has gold items, which are paid up front unless your store allows cash or instalments. Change that in your gold settings, or use Manual delivery."
+        },
+        "failedHint": "The order is placed and unaffected. It was tried {attempts} time(s). Before you ship it another way, look in the courier's dashboard: a parcel may already be there. Then press Retry booking, or use Manual."
+      }
+    }
+  }
+}
