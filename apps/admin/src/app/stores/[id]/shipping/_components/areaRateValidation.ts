@@ -87,3 +87,9 @@ export interface IncompleteRowCheckInput {
 export function getIncompleteNewRows<T extends IncompleteRowCheckInput>(customRows: T[]): T[] {
   return customRows.filter(row => !row.id && !row.isActive && majorToMinor(row.feeMajor) === 0);
 }
+
+/** A usable written price (a written 0 counts: free delivery). An empty or negative field is none. */
+export function hasPrice(feeMajor: string): boolean {
+  const fee = feeMajor.trim();
+  return fee !== '' && Number(fee) >= 0;
+}

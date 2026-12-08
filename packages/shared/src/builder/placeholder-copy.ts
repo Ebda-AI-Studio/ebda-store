@@ -29,6 +29,24 @@ export const PLACEHOLDER_STARTER_COPY = {
   },
 } as const;
 
+/**
+ * The sample HEADINGS a starter page ships with. They are real words (a merchant may write "Our
+ * story" on purpose), so they are NOT placeholder copy and never stop a publish; they only say that
+ * a starter section was never filled in, together with the sample text next to them.
+ */
+export const STARTER_SECTION_HEADINGS = {
+  imageTextHeading: { en: 'Our story', ar: 'حكايتنا' },
+  collageTitle: { en: 'Our edit', ar: 'اختياراتنا' },
+} as const;
+
+/** True when `v` is still the starter heading `key` was given (either language). */
+export function isStarterHeading(v: unknown, key: keyof typeof STARTER_SECTION_HEADINGS): boolean {
+  if (typeof v !== 'string') return false;
+  const n = normalize(v);
+  const h = STARTER_SECTION_HEADINGS[key];
+  return n === normalize(h.en) || n === normalize(h.ar);
+}
+
 const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
   /^n\/a$/i,
   /^tbd$/i,

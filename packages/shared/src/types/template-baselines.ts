@@ -336,3 +336,24 @@ export function heroAspectCss(
   if (!chosen || chosen === getTemplateBaseline(templateId).sizing.heroAspect) return undefined;
   return HERO_ASPECT_CSS[chosen];
 }
+
+/**
+ * Page settings > Image shapes > Product photos / Category photos: the shape the shop draws the
+ * photos of product cards and category tiles in. Like `heroAspectCss`, a value equal to the
+ * template's own baseline is no choice (`undefined` = every card keeps the look it has today).
+ */
+export function productPhotoAspect(
+  chosen: string | null | undefined,
+  templateId: TemplateId
+): '1:1' | '3:4' | undefined {
+  if (chosen !== '1:1' && chosen !== '3:4') return undefined;
+  return chosen === getTemplateBaseline(templateId).sizing.productImageAspect ? undefined : chosen;
+}
+
+export function categoryPhotoAspect(
+  chosen: string | null | undefined,
+  templateId: TemplateId
+): '1:1' | '3:4' | '2:3' | undefined {
+  if (chosen !== '1:1' && chosen !== '3:4' && chosen !== '2:3') return undefined;
+  return chosen === getTemplateBaseline(templateId).sizing.categoryImageAspect ? undefined : chosen;
+}

@@ -47,7 +47,7 @@ import {
   kitchenDayBlockSchema,
   TRUST_BADGE_ICONS,
 } from './sections-document-only';
-import { PLACEHOLDER_STARTER_COPY } from './placeholder-copy';
+import { PLACEHOLDER_STARTER_COPY, STARTER_SECTION_HEADINGS } from './placeholder-copy';
 import { DEFAULT_LAYOUT_SETTINGS } from '../types/store-layout';
 import type { LegacyHomeSectionKey } from './section-keys';
 import { VIEWPORTS, type Viewport } from './viewports';
@@ -372,8 +372,8 @@ const SIGNATURE_DEFS: SectionDefInput[] = [
         nameEn: 'Collage',
         nameAr: 'كولاج',
         settings: {
-          title: 'Our edit',
-          titleAr: 'اختياراتنا',
+          title: STARTER_SECTION_HEADINGS.collageTitle.en,
+          titleAr: STARTER_SECTION_HEADINGS.collageTitle.ar,
           ctaText: 'Shop the edit',
           ctaTextAr: 'تسوّق الاختيارات',
           ctaHref: '/products',
@@ -908,8 +908,8 @@ export const SECTION_REGISTRY: readonly SectionDefinition[] = [
         nameEn: 'Image with text',
         nameAr: 'صورة مع نص',
         settings: {
-          heading: 'Our story',
-          headingAr: 'حكايتنا',
+          heading: STARTER_SECTION_HEADINGS.imageTextHeading.en,
+          headingAr: STARTER_SECTION_HEADINGS.imageTextHeading.ar,
           body: PLACEHOLDER_STARTER_COPY.imageTextBody.en,
           bodyAr: PLACEHOLDER_STARTER_COPY.imageTextBody.ar,
           imagePosition: 'start',

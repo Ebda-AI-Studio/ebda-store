@@ -143,6 +143,14 @@ export interface StoreTheme {
   waMeCodConfirm?: boolean;
 }
 
+/**
+ * How a tab writes the form. A picture upload finishes seconds after it started, so it must hand
+ * over an update function (`prev => ({ ...prev, logo })`) and never a copy taken when it began.
+ */
+export type BrandingSetter = (
+  next: StoreBranding | ((prev: StoreBranding) => StoreBranding)
+) => void;
+
 export interface StoreBranding {
   id: string;
   /** The storefront skin (`stores.template`): which template-owned controls the Theme tab offers. */

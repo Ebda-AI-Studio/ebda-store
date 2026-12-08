@@ -478,7 +478,7 @@
     },
     "list": {
       "title": "Stores",
-      "subtitleCount": "{count} stores on the platform",
+      "subtitleCount": "{count, plural, one {1 store on the platform} other {# stores on the platform}}",
       "subtitleFiltered": "{count} stores ({status})",
       "createStore": "Create Store",
       "searchPlaceholder": "Search by name, slug, or owner…",
@@ -522,7 +522,8 @@
       "emptyHintDefault": "Get started by creating your first store on the platform",
       "emptyCta": "Create Your First Store",
       "deleteStore": "Delete store",
-      "rowMenuLabel": "Options for store {name}"
+      "rowMenuLabel": "Options for store {name}",
+      "subtitleCountOwn": "{count, plural, one {1 store} other {# stores}}"
     },
     "new": {
       "title": "Create New Store",
@@ -860,7 +861,7 @@
       "notFoundTitle": "This product no longer exists",
       "notFound": "Product not found",
       "notFoundBody": "It may have been deleted or moved to another store. Use the button below to return to your catalogue.",
-      "loadFailed": "Failed to load product",
+      "loadFailed": "Check your connection and try again.",
       "updateFailed": "Failed to update product. Please try again.",
       "title": "Edit: {name}",
       "fallbackTitle": "Product",
@@ -1072,7 +1073,9 @@
         "leadDays": "{days, plural, one {{days, number, latn} day} other {{days, number, latn} days}} to prepare",
         "sizeFromCategory": "From the category",
         "seoEmpty": "Not filled yet"
-      }
+      },
+      "loadFailedTitle": "We could not open this product",
+      "retry": "Try again"
     },
     "recommendations": {
       "loading": "Loading...",
@@ -3522,7 +3525,9 @@
       "firstRunFreeOverPlaceholder": "e.g. 1000",
       "firstRunSave": "Save this price for all of Egypt",
       "perGovernorateTitle": "Different prices per governorate",
-      "perGovernorateHint": "Open a governorate and set the price of each area in it."
+      "perGovernorateHint": "Open a governorate and set the price of each area in it.",
+      "allAreas": "All areas of this governorate",
+      "allAreasUnpriced": "{count, plural, one {1 area has no price and stays off until you price it.} other {# areas have no price and stay off until you price them.}}"
     },
     "returnPolicy": {
       "title": "Return policy",
@@ -4114,7 +4119,8 @@
       "importProducts": "Import Products",
       "previewButton": "Preview Import",
       "previewing": "Checking file...",
-      "clear": "Clear"
+      "clear": "Clear",
+      "csvReadyWithSizes": "{products} products and {variants} sizes ready for import"
     },
     "preview": {
       "title": "Review before importing",
@@ -12125,7 +12131,8 @@
       "bar": "This is a suggestion on a read-only preview. Apply it to your draft or discard it.",
       "on": "on",
       "off": "off"
-    }
+    },
+    "publishedClosed": "Published. Your shop is still closed: customers see the new page as soon as you open the shop."
   },
   "instapayReceipt": {
     "form": {

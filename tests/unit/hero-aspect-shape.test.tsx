@@ -35,6 +35,8 @@ window.matchMedia ??= ((q: string) => ({
 
 const { HeroBanner } = await import('../../apps/web/src/templates/shared/HeroBanner');
 const { HeroSlider } = await import('../../apps/web/src/templates/shared/HeroSlider');
+const { DahabHeroBanner, DahabHeroSlider } =
+  await import('../../apps/web/src/templates/dahab/Hero');
 
 afterEach(cleanup);
 const TEMPLATES: TemplateId[] = ['dahab', 'qamar', 'souq', 'jasmine', 'lamma'];
@@ -66,6 +68,22 @@ describe('hero banner shape (Image shapes > Hero banner)', () => {
     const boxes = [...container.querySelectorAll('[style*="--hero-d-aspect"]')];
     expect(boxes.length).toBe(3);
     for (const b of boxes) expect(b.getAttribute('style')).toContain('--hero-d-aspect: 4/3');
+  });
+
+  it('the Dahab stage takes the picked shape from lg up (single and slider), else its fixed stage', () => {
+    const one = render(<DahabHeroBanner {...slide} desktopAspect="4/3" />).container;
+    const section = one.querySelector('section') as HTMLElement;
+    expect(section.className).toContain('lg:aspect-[var(--hero-d-aspect)]');
+    expect(section.getAttribute('style')).toContain('--hero-d-aspect: 4/3');
+    const many = render(
+      <DahabHeroSlider slides={[slide, { ...slide, image: '/b.jpg' }]} desktopAspect="4/3" />
+    ).container.querySelector('section') as HTMLElement;
+    expect(many.className).toContain('lg:aspect-[var(--hero-d-aspect)]');
+    const plain = render(<DahabHeroBanner {...slide} />).container.querySelector(
+      'section'
+    ) as HTMLElement;
+    expect(plain.className).toContain('lg:h-[min(84vh,760px)]');
+    expect(plain.className).not.toContain('hero-d-aspect');
   });
 
   it('no choice made: no shape variable, the standard 1920/700 banner as today', () => {

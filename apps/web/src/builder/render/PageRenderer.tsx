@@ -12,6 +12,7 @@ import { HomeBlogCarousel } from '../../templates/shared/HomeBlogCarousel';
 import { SectionDivider, resolveSlotDividerSettings } from '../../templates/shared/SectionDivider';
 import { toTemplateProduct, toTemplateCategory } from '../../templates/adapters';
 import { getHomepageTemplate } from '../../lib/serverTemplate';
+import { ImageShapesProvider, resolveImageShapes } from '../../templates/shared/image-shapes';
 import {
   heroAspectCss,
   type TemplateId,
@@ -602,6 +603,8 @@ export function PageRenderer({
   const heroFrameLine = layout.hero.frame === 'line';
   // Page settings > Image shapes > Hero banner: drawn from sm up in every template that draws the shared banner.
   const heroDesktopAspect = heroAspectCss(layout.sizing?.heroAspect, templateId);
+  // Page settings > Image shapes > Product / Category photos: the draft's choice reaches every card below.
+  const imageShapes = resolveImageShapes(layout.sizing, templateId);
   const bannerPresentation =
     layout.hero.presentation === 'collage' ? 'full-bleed' : layout.hero.presentation;
   const sliderEligible =
@@ -1603,17 +1606,21 @@ export function PageRenderer({
   );
   // a11y P2-2: a look home with no hero opens with an h1, the store's name. The wrapper exists only
   // then, so every other tree (legacy stores, pinned fixtures) keeps its exact shape and ids.
-  return !editorMode && !homeHasHero && getLook(store.look) ? (
-    <>
-      <h1 className="sr-only">{(isRtl ? store.nameAr || store.name : store.name) || ''}</h1>
-      {body}
-    </>
-  ) : editorMode ? (
-    <EditorModeProvider value>
-      <style data-builder-hidden-style>{HIDDEN_SECTION_STYLES}</style>
-      {body}
-    </EditorModeProvider>
-  ) : (
-    body
+  return (
+    <ImageShapesProvider value={imageShapes}>
+      {!editorMode && !homeHasHero && getLook(store.look) ? (
+        <>
+          <h1 className="sr-only">{(isRtl ? store.nameAr || store.name : store.name) || ''}</h1>
+          {body}
+        </>
+      ) : editorMode ? (
+        <EditorModeProvider value>
+          <style data-builder-hidden-style>{HIDDEN_SECTION_STYLES}</style>
+          {body}
+        </EditorModeProvider>
+      ) : (
+        body
+      )}
+    </ImageShapesProvider>
   );
 }

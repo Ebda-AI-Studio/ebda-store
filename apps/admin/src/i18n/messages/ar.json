@@ -522,7 +522,8 @@
       "emptyHintDefault": "ابدأ بإنشاء أول متجر على المنصة",
       "emptyCta": "أنشئ أول متجر لك",
       "deleteStore": "امسح المتجر",
-      "rowMenuLabel": "خيارات المتجر {name}"
+      "rowMenuLabel": "خيارات المتجر {name}",
+      "subtitleCountOwn": "{count} متجر"
     },
     "new": {
       "title": "إنشاء متجر جديد",
@@ -860,7 +861,7 @@
       "notFoundTitle": "المنتج ده مبقاش موجود",
       "notFound": "المنتج غير موجود",
       "notFoundBody": "قد يكون قد تم حذفه أو نقله إلى متجر آخر. استخدم الزر أدناه للعودة إلى قائمة المنتجات.",
-      "loadFailed": "معرفناش نحمّل المنتج",
+      "loadFailed": "اتأكد من النت وجرّب تاني.",
       "updateFailed": "معرفناش نحفظ التعديلات. جرّب تاني.",
       "title": "تعديل: {name}",
       "fallbackTitle": "المنتج",
@@ -1072,7 +1073,9 @@
         "leadDays": "تجهيز {days, plural, =1 {يوم} =2 {يومين} few {{days, number, latn} أيام} other {{days, number, latn} يوم}}",
         "sizeFromCategory": "حسب الفئة",
         "seoEmpty": "لسه فاضي"
-      }
+      },
+      "loadFailedTitle": "ما قدرناش نفتح المنتج",
+      "retry": "جرّب تاني"
     },
     "recommendations": {
       "loading": "جارٍ التحميل...",
@@ -3522,7 +3525,9 @@
       "firstRunFreeOverPlaceholder": "مثلًا 1000",
       "firstRunSave": "احفظ السعر ده لكل مصر",
       "perGovernorateTitle": "أسعار مختلفة لكل محافظة",
-      "perGovernorateHint": "افتح المحافظة وحدد سعر كل منطقة فيها."
+      "perGovernorateHint": "افتح المحافظة وحدد سعر كل منطقة فيها.",
+      "allAreas": "كل مناطق المحافظة دي",
+      "allAreasUnpriced": "{count} منطقة من غير سعر، هتفضل مقفولة لحد ما تحط لها سعر."
     },
     "returnPolicy": {
       "title": "سياسة الإرجاع",
@@ -4114,7 +4119,8 @@
       "importProducts": "استيراد المنتجات",
       "previewButton": "معاينة الاستيراد",
       "previewing": "جارٍ فحص الملف...",
-      "clear": "مسح"
+      "clear": "مسح",
+      "csvReadyWithSizes": "{products} منتج و{variants} مقاس جاهزين للاستيراد"
     },
     "preview": {
       "title": "راجع قبل الاستيراد",
@@ -12125,7 +12131,8 @@
       "bar": "ده اقتراح على معاينة للعرض بس. طبّقه على المسودة أو تجاهله.",
       "on": "شغّال",
       "off": "مقفول"
-    }
+    },
+    "publishedClosed": "اتنشرت. متجرك لسه مقفول: العملاء هيشوفوا الصفحة الجديدة أول ما تفتح المتجر."
   },
   "instapayReceipt": {
     "form": {

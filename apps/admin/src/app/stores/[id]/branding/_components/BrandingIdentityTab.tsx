@@ -3,12 +3,12 @@
 import { useT } from '@/i18n/useT';
 import { LogoUploader } from './LogoUploader';
 import { AITranslateMissingButton } from '../../../../../components/AITranslateMissingButton';
-import type { StoreBranding } from './types';
+import type { StoreBranding, BrandingSetter } from './types';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 interface BrandingIdentityTabProps {
   branding: StoreBranding;
-  onChange: (branding: StoreBranding) => void;
+  onChange: BrandingSetter;
   /** Tenant scope, threaded into the logo uploader for per-store R2 keys. */
   storeId: string;
 }
