@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { plannedRateLimit } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { CACHEGEN_SHARD, authStateColos } from '../cf/auth-state-client';
 
@@ -11,6 +12,21 @@ import { CACHEGEN_SHARD, authStateColos } from '../cf/auth-state-client';
  * location codes only. Remove the flag value after the investigation.
  */
 const superAdmin = [authenticate, requireMfaEnrolled, authorize('super_admin')];
+
+/** One call wakes 37 Durable Objects, so a user gets 10 a minute. */
+const doColoLimiter = plannedRateLimit('do-colo', {
+  windowMs: 60_000,
+  max: 10,
+  message: {
+    success: false,
+    error: { code: 'RATE_LIMITED', message: 'Too many placement reads, wait a minute.' },
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  skip: () => process.env.NODE_ENV === 'test',
+  keyGenerator: req => `do-colo-${req.user?.userId ?? 'anon'}`,
+});
 
 async function workerColo(): Promise<string | null> {
   try {
@@ -28,6 +44,7 @@ export const adminDoColoRoutes = Router();
 adminDoColoRoutes.get(
   '/do-colo',
   ...superAdmin,
+  doColoLimiter,
   async (_req: Request, res: Response, next: NextFunction) => {
     try {
       if (process.env.DO_COLO_ECHO !== 'on') throw new AppError(404, 'not_found', 'not found');
