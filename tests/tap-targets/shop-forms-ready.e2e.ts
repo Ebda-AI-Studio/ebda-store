@@ -21,6 +21,7 @@ for (const path of [
   '/auth/register',
   '/auth/forgot-password',
   '/auth/reset-password?token=t',
+  '/affiliate', // the feature row comes from scripts/tap-targets/seed-fixtures.sql
 ]) {
   test(`${path}: the page's files never arrive`, async ({ page }) => {
     await page.goto(`${ORIGIN}${path}`); // compiled once, so the next load is only about the blocked files
@@ -28,13 +29,8 @@ for (const path of [
     const seen = watchAddresses(page);
     await page.goto(`${ORIGIN}${path}`, { waitUntil: 'commit' });
     const form = formOf(page).first();
-    // A form the server does not send cannot be used early: then there is nothing to check here.
-    const inHtml = await form.waitFor({ timeout: 10_000 }).then(
-      () => true,
-      () => false
-    );
-    if (path === '/auth/login' || path === '/auth/register') expect(inHtml).toBe(true);
-    if (!inHtml) return;
+    // Every one of these forms is in the server HTML. One that is missing is a failure: nothing would be checked below.
+    await expect(form, `the form of ${path} is in the server HTML`).toBeVisible();
     const fields = form.locator('input:not([type=hidden]):not([type=checkbox])');
     const n = await fields.count();
     for (let i = 0; i < n; i++) {
