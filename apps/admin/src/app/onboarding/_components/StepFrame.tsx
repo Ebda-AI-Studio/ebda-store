@@ -63,7 +63,13 @@ export function StepFrame({
             />
           ))}
         </div>
-        <h2 className="mt-5 text-xl font-semibold text-foreground">{t(`${step}.title`)}</h2>
+        <h2
+          tabIndex={-1}
+          data-step-heading=""
+          className="mt-5 text-xl font-semibold text-foreground outline-none"
+        >
+          {t(`${step}.title`)}
+        </h2>
         <p className="mt-1 text-base text-muted-foreground">{t(`${step}.subtitle`)}</p>
       </header>
       <div className="space-y-4">{children}</div>

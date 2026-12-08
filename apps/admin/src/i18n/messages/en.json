@@ -10725,7 +10725,8 @@
         "dailyLimit": "You have created several stores today. Try again tomorrow.",
         "limit": "You have reached the store limit for this account. Ask for a higher limit below.",
         "claimAddress": "Claim this address",
-        "takenTry": "This link is taken. Try one of these:"
+        "takenTry": "This link is taken. Try one of these:",
+        "creating": "Setting up your store. This can take a few seconds, please wait."
       },
       "template": {
         "title": "Choose your store's look",
@@ -10920,7 +10921,8 @@
         },
         "payment": {
           "title": "Choose payment methods",
-          "desc": "Cash on delivery and InstaPay.",
+          "desc": "Cash on delivery is on. Add the other ways your customers pay.",
+          "descInstapay": "Cash on delivery and InstaPay.",
           "action": "Choose"
         },
         "domain": {
