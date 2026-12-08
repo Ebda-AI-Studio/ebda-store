@@ -3,9 +3,13 @@
  * one-time tokens. Merchant / staff / admin auth is identity-service based and never comes through here.
  *
  * A DO store's customers are served by its StoreDO exactly when D1 `system_settings` holds `customer_auth_cutover.<storeId>`
- * (per store) or `customer_auth_cutover.__all` (global). Only `scripts/cf/cutover-customer-auth.mjs --commit` (the CONTROLLER)
- * writes them, after copying and verifying the store's rows. Before the marker every call is served by Postgres exactly as
- * before (Ruling NEON-ZERO-2: one marker, one source of truth, no dual read).
+ * (per store) or `customer_auth_cutover.__all` (global). A store created on its DO gets the marker in the same D1 batch as its
+ * `stores` row (lib/store-create-do.ts); for a store that was MOVED only `scripts/cf/cutover-customer-auth.mjs --commit` writes it,
+ * after copying and verifying the store's rows. Before the marker every call is served by Postgres where Postgres exists (Ruling
+ * NEON-ZERO-2: one marker, one source of truth, no dual read).
+ *
+ * On a Worker without Postgres (Ruling NZ-D23) a store with no marker is asked where it comes from (`unmarkedOnWorker`): created in
+ * its DO -> served there and the marker is written; moved in -> 503 + P1, never an empty customer list.
  *
  * ONE freeze mechanism: platform/cutover.ts `readCutoverKeys` (#407's), keyed per store here. The freeze row
  * carries an expiry, "off" is never cached while frozen, a write is refused 503 by an isolate that has not yet seen the marker while the freeze exists (one that has seen it writes to the DO; Ruling NZ-PG-5), and the script
@@ -15,6 +19,9 @@
 import crypto from 'crypto';
 import { cfBindings } from '../cf/bindings';
 import { AppError } from '../middleware/error-handler';
+import { sendAlert } from '../services/alerts.service';
+import logger from './logger';
+import { postgresRemovedOnThisWorker } from './postgres-present';
 import { backendFor, storeDo } from './store-backend';
 import {
   readCutoverKeys,
@@ -42,8 +49,13 @@ const offUntil = new Map<string, number>();
 export function resetCustomerAuthCaches(): void {
   on.clear();
   offUntil.clear();
+  notMovedAlerted.clear();
   resetCutoverCache();
 }
+
+/** The store was moved onto its DO but its customer accounts were not: nobody may be told "no such customer" from an empty list. */
+export const CUSTOMER_ACCOUNTS_NOT_MOVED = 'CUSTOMER_ACCOUNTS_NOT_MOVED';
+const notMovedAlerted = new Set<string>();
 
 const unreadable = () =>
   new AppError(503, 'CUSTOMER_AUTH_CUTOVER_UNREADABLE', 'Platform database is unavailable');
@@ -126,23 +138,80 @@ export async function assertNoCustomerAuthFreeze(): Promise<void> {
 }
 
 /**
- * For store-create (#408): a store created ON a Durable Object has no Postgres customers to copy, so it starts with the marker
- * on. Call it in the SAME step that writes the D1 `stores` row with `storage_backend = 'do'`:
- *   `await markCustomerAuthOnDo(platformDb, store.id)`
- * Idempotent (`ON CONFLICT DO NOTHING`). Without it the new store's first customers register in Postgres.
+ * The marker of a store created ON a Durable Object (it has no Postgres customers to copy), as a prepared D1 statement:
+ * lib/store-create-do.ts puts it in the SAME atomic batch as the `stores` row. Idempotent, and a no-op when the `stores` row was not
+ * written (the plan limit refused the insert).
  */
+export function customerAuthMarkerStatement<S>(
+  db: { prepare(sql: string): { bind(...v: unknown[]): S } },
+  storeId: string
+): S {
+  return db
+    .prepare(
+      "INSERT INTO system_settings (id, key, value, category, is_public) SELECT ?, ?, ?, 'cutover', 0 WHERE EXISTS (SELECT 1 FROM stores WHERE id = ?) ON CONFLICT (key) DO NOTHING"
+    )
+    .bind(
+      crypto.randomUUID(),
+      markerKey(storeId),
+      JSON.stringify({ on: true, by: 'store-create' }),
+      storeId
+    );
+}
+
+/** Writes that marker on its own: a store created before creation wrote it (`unmarkedOnWorker`). */
 export async function markCustomerAuthOnDo(
   db: {
     prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } };
   },
   storeId: string
 ): Promise<void> {
-  await db
-    .prepare(
-      "INSERT INTO system_settings (id, key, value, category, is_public) VALUES (?1, ?2, ?3, 'cutover', 0) ON CONFLICT (key) DO NOTHING"
-    )
-    .bind(crypto.randomUUID(), markerKey(storeId), JSON.stringify({ on: true, by: 'store-create' }))
-    .run();
+  await customerAuthMarkerStatement(db, storeId).run();
+}
+
+/**
+ * A DO store with no marker on a Worker without Postgres. Its own DO knows whether it was created there (op `origin`):
+ *   - created there: its customers were never anywhere else, so the DO serves them, and the marker is written so that the state on
+ *     record matches what runs (a failed write is logged and tried again by the next isolate);
+ *   - moved in: its accounts may still be outside, so every call is refused 503 and a P1 names the store (once per isolate);
+ *   - no answer from the DO: 503, like an unreadable marker.
+ * Reached only after the marker read, so "unreadable = 503" and the freeze of a write come first.
+ */
+async function unmarkedOnWorker(storeId: string): Promise<CustomerAuthRoute> {
+  const client = new CustomerAuthClient(storeId);
+  let createdHere: boolean;
+  try {
+    ({ createdHere } = await client.call<{ createdHere: boolean }>('origin'));
+  } catch (err) {
+    logger.error({ err, storeId }, '[customer-auth] store origin unreadable');
+    throw unreadable();
+  }
+  if (createdHere) {
+    on.add(storeId);
+    const db = cfBindings() as { PLATFORM_DB?: Parameters<typeof markCustomerAuthOnDo>[0] };
+    if (db.PLATFORM_DB)
+      await markCustomerAuthOnDo(db.PLATFORM_DB, storeId).catch(err =>
+        logger.warn({ err, storeId }, '[customer-auth] marker of a created store was not written')
+      );
+    return { kind: 'do', client };
+  }
+  if (!notMovedAlerted.has(storeId)) {
+    notMovedAlerted.add(storeId);
+    void sendAlert({
+      level: 'p1',
+      source: 'api.customer_accounts_not_moved',
+      title: 'A store cannot sign its shoppers in: their accounts were never moved',
+      body:
+        `Store ${storeId} was moved onto its Durable Object, but system_settings has no ${markerKey(storeId)} row and this Worker ` +
+        'has no Postgres. Sign-up and sign-in answer 503 there. See docs/runbooks/customer-auth-cutover.md.',
+      context: { storeId, marker: markerKey(storeId) },
+    }).catch(() => undefined);
+  }
+  throw new AppError(
+    503,
+    CUSTOMER_ACCOUNTS_NOT_MOVED,
+    'Customer accounts of this store are not available right now',
+    { messageAr: 'حسابات العملاء في المتجر ده مش متاحة دلوقتي.' }
+  );
 }
 
 export type CustomerAuthRoute = { kind: 'do'; client: CustomerAuthClient } | { kind: 'pg' };
@@ -160,7 +229,8 @@ export async function customerAuthRoute(
   const onDo = opts.write
     ? await customerAuthOnDoForWrite(storeId)
     : await customerAuthOnDo(storeId);
-  return onDo ? { kind: 'do', client: new CustomerAuthClient(storeId) } : { kind: 'pg' };
+  if (onDo) return { kind: 'do', client: new CustomerAuthClient(storeId) };
+  return postgresRemovedOnThisWorker() ? unmarkedOnWorker(storeId) : { kind: 'pg' };
 }
 
 interface AuthStub {

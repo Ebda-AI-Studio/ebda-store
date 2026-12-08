@@ -228,6 +228,25 @@ describe('insertDoStore + finishDoStoreCreate (Postgres poisoned)', () => {
     expect(rec).toMatchObject({ id, name: 'Nour', slug: 'nour', ownerId: 'owner-1' });
   });
 
+  const markers = () =>
+    sqlite
+      .prepare("SELECT key FROM system_settings WHERE key LIKE 'customer_auth_cutover.%'")
+      .all()
+      .map(r => (r as { key: string }).key);
+
+  it('GUARD: every created store has its customer-accounts marker; a refused or rolled-back one leaves none', async () => {
+    const id = await insertDoStore(input());
+    expect(markers()).toEqual([`customer_auth_cutover.${id}`]);
+    await expect(insertDoStore(input({ slug: 'over', maxOwnedStores: 1 }))).rejects.toMatchObject({
+      code: 'STORE_LIMIT_REACHED',
+    });
+    h.failBootstrap = true;
+    await expect(insertDoStore(input({ slug: 'broken' }))).rejects.toMatchObject({
+      code: 'BOOTSTRAP_REFUSED',
+    });
+    expect(markers()).toEqual([`customer_auth_cutover.${id}`]);
+  });
+
   it('a second store for the owner (no trial) rides its plan: active subscription, no trial', async () => {
     const id = await insertDoStore(input({ slug: 'two', plan: 'enterprise' }));
     const sub = sqlite

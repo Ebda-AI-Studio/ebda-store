@@ -5,7 +5,7 @@ Scope: storefront CUSTOMERS (`users.role = 'customer'`, their refresh tokens, pa
 
 ## How the switch works
 
-For a DO store the API serves customer auth from its StoreDO exactly when D1 `system_settings` has `customer_auth_cutover.<storeId>` (or the global `customer_auth_cutover.__all`). Deploying the code moves nothing. There is never a dual read. The DO tables are `_cauth_users`, `_cauth_refresh`, `_cauth_tokens`, `_cauth_passkeys`; the DO is the revocation authority (a revoke bumps `token_version` and revokes refresh rows in one section, then pushes the new version to the AuthState cache).
+For a DO store the API serves customer auth from its StoreDO exactly when D1 `system_settings` has `customer_auth_cutover.<storeId>` (or the global `customer_auth_cutover.__all`). A store created on its DO gets its own row in the same D1 batch as its `stores` row. On the Worker (no Postgres) a DO store without a row is asked where it comes from: created in its DO, it is served there and its row is written; moved in (its DO holds `cf_import_ledger` / `cf_import_state` rows) or empty, every customer-auth call answers 503 `CUSTOMER_ACCOUNTS_NOT_MOVED` with a P1, until its accounts are copied with the script below. Deploying the code moves nothing. There is never a dual read. The DO tables are `_cauth_users`, `_cauth_refresh`, `_cauth_tokens`, `_cauth_passkeys`; the DO is the revocation authority (a revoke bumps `token_version` and revokes refresh rows in one section, then pushes the new version to the AuthState cache).
 
 ## Preconditions
 

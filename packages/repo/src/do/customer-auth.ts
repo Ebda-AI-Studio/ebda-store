@@ -1208,6 +1208,22 @@ export function markLive(db: SyncSql, now = Date.now()): void {
   ]);
 }
 
+/**
+ * Was this store CREATED in this Durable Object, or moved into it? A created store has its `store_profile` row and not one trace of
+ * the data move (packages/cf-migrate store-admin.mjs writes a `cf_import_ledger` row per page and `cf_import_state` at the seal), so
+ * its customers were never anywhere else. No profile row (never bootstrapped, or wiped by `__unseal`) is NOT "created here".
+ */
+export function origin(db: SyncSql): Res<{ createdHere: boolean }> {
+  const movedIn = ['cf_import_ledger', 'cf_import_state'].some(
+    t =>
+      !!one(db, `SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = '${t}'`) &&
+      !!one(db, `SELECT 1 AS x FROM ${t} LIMIT 1`)
+  );
+  return ok({
+    createdHere: !movedIn && !!one(db, 'SELECT 1 AS x FROM store_profile LIMIT 1'),
+  });
+}
+
 /** Idempotent upsert of one page, one section. Refused once live. */
 export function importRows(
   db: SyncSql,
