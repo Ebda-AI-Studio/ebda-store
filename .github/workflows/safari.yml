@@ -23,11 +23,11 @@ concurrency:
 jobs:
   safari:
     name: Shop in WebKit
-    # code of a fork never runs here: without the variable below the job falls back to our own machine (tests/unit/workflow-fork-code.test.ts)
+    # code of a fork never runs here, also not if the variable below names our own machine one day (tests/unit/workflow-fork-code.test.ts)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

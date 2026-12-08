@@ -1,6 +1,6 @@
 /**
- * Code of a fork may not reach our own machine. A job that runs on `pull_request` and falls back to a self-hosted label (the form
- * workflow-hosted-runners-only.test.ts demands) carries the condition below, so it stays closed also when the runner variable is missing.
+ * Code of a fork may not reach our own machine. A job that runs on `pull_request` names no label of ours, also not as the fallback for a missing
+ * runner variable (Ruling PR-FALLBACK-HOSTED-1), or it carries the condition below. The VALUE of the variable is a setting: no test sees it.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -41,17 +41,8 @@ function open(source: string): string[] {
     .map(([name]) => name);
 }
 
-/** Workflows that were open when this guard came (2026-12-08): number of jobs, may only go down. A workflow that is not listed has none. */
-const KNOWN: Record<string, number> = {
-  'ai-review-request.yml': 1,
-  'blast-radius.yml': 1,
-  'ci.yml': 25,
-  'deploy-change-label.yml': 1,
-  'first-shop-journey.yml': 1,
-  'gitleaks.yml': 2,
-  'migration-guard.yml': 1,
-  'pr-quality.yml': 3,
-};
+/** Open jobs per workflow, may only go down (35 when this guard came). The last file is being changed in PR #1390. */
+const KNOWN: Record<string, number> = { 'first-shop-journey.yml': 1 };
 
 describe('code of a fork and our own machine', () => {
   const found = Object.fromEntries(
@@ -70,8 +61,17 @@ describe('code of a fork and our own machine', () => {
       'lower these numbers'
     ).toEqual([]);
   });
-  it('the Safari workflow is closed, and the guard sees it when the condition goes', () => {
-    const source = readFileSync(path.join(DIR, 'safari.yml'), 'utf8');
+  it('the guard sees a job of ci.yml that gets the Mac fallback back', () => {
+    const source = readFileSync(path.join(DIR, 'ci.yml'), 'utf8');
+    expect(open(source)).toEqual([]);
+    for (const mac of ['["self-hosted","ebda-mac"]', '["ebda-mac-light"]'])
+      expect(open(source.replace('["ubuntu-24.04"]', mac)), mac).toHaveLength(1);
+  });
+  it('with a Mac label only the condition closes a job, and an `||` beside it opens it again', () => {
+    const source = readFileSync(path.join(DIR, 'safari.yml'), 'utf8').replace(
+      '["ubuntu-24.04"]',
+      '["self-hosted","ebda-mac"]'
+    );
     expect(open(source)).toEqual([]);
     expect(open(source.replace(SAME_REPO, 'true'))).toEqual(['safari']);
     expect(open(source.replace(SAME_REPO, `${SAME_REPO} || always()`))).toEqual(['safari']);
