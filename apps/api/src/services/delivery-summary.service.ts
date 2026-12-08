@@ -128,6 +128,16 @@ export function summarizeDelivery(
   const known = inGovernorate[0];
   const own = known ? { en: known.governorate, ar: known.governorateAr } : null;
 
+  // A governorate of Egypt this shop does not serve at all: no price of another place. (A name nobody knows is ignored.)
+  const unserved = wanted && !known ? LISTED.find(p => lower(p.governorate) === wanted) : undefined;
+  if (unserved)
+    return {
+      state: 'unavailable',
+      everywhere: false,
+      governorate: { en: unserved.governorate, ar: unserved.governorateAr },
+      ...NO_FIGURES,
+    };
+
   // The shopper's own address: exactly the question the checkout asks.
   if (known && opts.area) {
     const price = priceOf(rates, zones, { ...known, area: opts.area }, orderTotal);

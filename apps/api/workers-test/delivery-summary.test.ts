@@ -270,6 +270,11 @@ describe('the delivery price before the checkout', () => {
     const closed = { governorate: 'Cairo', area: 'Maadi' };
     expect((await summary(shop.storeId, closed)).state).toBe('unavailable');
     expect((await quote('Cairo', 'Maadi', PRICE)).matched).toBe(false);
+    // a whole governorate without delivery: not the price of Cairo
+    expect((await summary(shop.storeId, { governorate: 'Aswan', area: 'Edfu' })).state).toBe(
+      'unavailable'
+    );
+    expect((await quote('Aswan', 'Edfu', PRICE)).matched).toBe(false);
   });
 
   it('a shop that switched every price off has no price: unset, not free', async () => {
