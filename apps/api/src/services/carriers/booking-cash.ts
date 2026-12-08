@@ -9,6 +9,7 @@ import { AWAITING_PAYMENT_CONFIRMATION } from '@ebda/shared';
  *
  *   paid order, or the wallet covers the total          -> 0 (also with an old open cash row left over)
  *   one open cash row equal to total minus the wallet   -> that amount
+ *   an unpaid order with a cancelled backordered unit     -> refuse (the cash row is not trusted)
  *   anything else (the row differs, no cash row on an unpaid order such as a phone order,
  *   InstaPay still waiting, a state we do not know)     -> refuse
  */
@@ -17,6 +18,8 @@ type CashOrder = {
   total: number;
   walletAmount?: number | null;
   paymentStatus?: string | null;
+  /** A backordered unit of this order was cancelled after it was placed. */
+  backorderCancelled?: boolean;
   payments?: Array<{ provider: string; status: string; amount: number; createdAt?: Date }>;
 };
 
@@ -25,6 +28,7 @@ type CashRefusal =
   | 'awaiting_transfer'
   | 'transfer_waiting'
   | 'no_cod_row'
+  | 'backorder_cancelled'
   | 'cod_mismatch';
 
 export type CashDecision =
@@ -70,6 +74,15 @@ export function cashForBooking(order: CashOrder): CashDecision {
       code: 'CASH_UNCLEAR',
       reason: 'transfer_waiting',
       message: `An InstaPay transfer for this order is still waiting. ${WAY_OUT}`,
+    };
+  }
+
+  if (order.backorderCancelled) {
+    return {
+      ok: false,
+      code: 'CASH_UNCLEAR',
+      reason: 'backorder_cancelled',
+      message: `A unit of this order was cancelled after it was placed, so the cash to collect cannot be worked out. ${WAY_OUT}`,
     };
   }
 

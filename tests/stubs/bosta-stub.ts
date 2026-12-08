@@ -241,7 +241,7 @@ export class BostaStub {
                 trackingNumber: p.trackingNumber,
                 businessReference: p.businessReference,
               }
-            : {}
+            : []
         );
       }
       return ok({

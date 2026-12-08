@@ -751,3 +751,97 @@ describe('lookupByReference: the strict look-up before a retry books anything', 
     });
   });
 });
+
+describe('search answers: only a recognised empty answer means "no parcel"', () => {
+  const answering = (answer: unknown, status = 200) => {
+    const stub = new BostaStub();
+    const fetchImpl = async (url: string, init?: RequestInit) =>
+      new URL(url).pathname.endsWith('/deliveries/search')
+        ? new Response(typeof answer === 'string' ? answer : JSON.stringify(answer), { status })
+        : stub.fetch(url, init);
+    return new BostaCarrier({ fetchImpl, baseUrl: BOSTA_STUB.baseUrl, timeoutMs: 200 });
+  };
+  const empties = [
+    ['an empty list in data', { success: true, data: [] }],
+    ['an empty deliveries list', { success: true, data: { deliveries: [], count: 0 } }],
+  ] as const;
+  const unknowns = [
+    ['an unknown shape', { success: true, data: { somethingNew: 1 } }],
+    ['an empty object', { success: true, data: {} }],
+    ['no data at all', { success: true }],
+    ['data null', { success: true, data: null }],
+    ['a hit without a business reference', { success: true, data: { trackingNumber: '9' } }],
+    [
+      'a list entry without a business reference',
+      { success: true, data: { deliveries: [{ trackingNumber: '9' }] } },
+    ],
+    [
+      'a hit without a tracking number',
+      { success: true, data: { businessReference: 'ref-x', _id: 'a' } },
+    ],
+    ['a string', '"ok"'],
+    ['not JSON', '<html>'],
+  ] as const;
+
+  for (const [name, answer] of empties) {
+    it(`${name} is "no parcel"`, async () => {
+      expect(await answering(answer).lookupByReference(creds, 'ref-x')).toBeNull();
+    });
+  }
+  for (const [name, answer] of unknowns) {
+    it(`${name} throws on the strict lookup`, async () => {
+      await expect(answering(answer).lookupByReference(creds, 'ref-x')).rejects.toBeInstanceOf(
+        CarrierError
+      );
+    });
+    it(`${name} books nothing (createShipment throws before any create)`, async () => {
+      const stub = new BostaStub();
+      const fetchImpl = async (url: string, init?: RequestInit) =>
+        new URL(url).pathname.endsWith('/deliveries/search')
+          ? new Response(typeof answer === 'string' ? answer : JSON.stringify(answer), {
+              status: 200,
+            })
+          : stub.fetch(url, init);
+      const carrier = new BostaCarrier({ fetchImpl, baseUrl: BOSTA_STUB.baseUrl, timeoutMs: 200 });
+      await expect(
+        carrier.createShipment(
+          creds,
+          shipmentRequest({ merchantReference: 'ref-x' }) as CarrierShipmentRequest
+        )
+      ).rejects.toBeInstanceOf(CarrierError);
+      expect(posts(stub)).toHaveLength(0);
+    });
+  }
+
+  it('a hit of another reference is not a hit (a recognised list)', async () => {
+    const a = answering({
+      success: true,
+      data: { deliveries: [{ trackingNumber: '9', businessReference: 'other' }] },
+    });
+    expect(await a.lookupByReference(creds, 'ref-x')).toBeNull();
+  });
+
+  it('a parcel terminated at Bosta is never adopted (lookup says none)', async () => {
+    const { stub, carrier } = mk();
+    const made = await carrier.createShipment(
+      creds,
+      shipmentRequest({ merchantReference: 'ref-t' }) as CarrierShipmentRequest
+    );
+    expect(await carrier.cancelShipment(creds, made.carrierShipmentId)).toMatchObject({
+      status: 'cancelled',
+    });
+    expect(await carrier.lookupByReference(creds, 'ref-t')).toBeNull();
+    expect(stub.requests.length).toBeGreaterThan(0);
+  });
+});
+
+describe('terminate: a 2xx with success:false is not a cancel', () => {
+  it('is not_cancellable, with Bosta message', async () => {
+    const fetchImpl = async () =>
+      new Response(JSON.stringify({ success: false, message: 'cannot terminate now' }), {
+        status: 200,
+      });
+    const carrier = new BostaCarrier({ fetchImpl, baseUrl: BOSTA_STUB.baseUrl, timeoutMs: 200 });
+    expect(await carrier.cancelShipment(creds, '123')).toMatchObject({ status: 'not_cancellable' });
+  });
+});

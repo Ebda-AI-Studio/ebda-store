@@ -1777,7 +1777,8 @@
           "awaiting_transfer": "The InstaPay transfer is not confirmed yet.",
           "transfer_waiting": "An InstaPay transfer for this order is still waiting.",
           "no_cod_row": "The order is not paid and has no cash-on-delivery amount (for example a phone order).",
-          "cod_mismatch": "The cash-on-delivery amount does not match what the customer still owes."
+          "cod_mismatch": "The cash-on-delivery amount does not match what the customer still owes.",
+          "backorder_cancelled": "A unit of this order was cancelled after it was placed, so the cash to collect cannot be worked out."
         },
         "cashChanged": "The cash to collect changed. The card now shows the new amount: check it and press again.",
         "cashWarning": "This order was paid after the parcel was booked. The courier is still set to collect {booked}, but the order now needs {now}. Cancel the shipment and book it again, or tell the courier.",
@@ -1806,6 +1807,7 @@
         "failedTitle": "The carrier could not book this shipment",
         "failedHint": "The order is placed and unaffected. It was tried {attempts} time(s). Press Retry booking, or ship it another way.",
         "creating": "Booking with the carrier…",
+        "stuck": "The last booking did not finish. Press Retry: we ask the courier first and never book a second parcel.",
         "wasCancelled": "The previous shipment was cancelled. You can create a new one.",
         "blocked": {
           "instapay": "This InstaPay order cannot be shipped until you confirm the transfer arrived.",

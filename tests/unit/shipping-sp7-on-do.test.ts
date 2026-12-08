@@ -593,7 +593,21 @@ describe('SP7 shipping on the DO (platform D1 directory, one StoreDO per store)'
       expect((await shipmentOf(o.id))?.status).toBe('cancelled');
       expect(orderStatus(o.id)).toBe('processing');
 
-      // re-booking after a cancel is a NEW parcel (a new reference), on the same row
+      // the courier still holds that parcel (it was only force-cancelled here): a new booking would be a second parcel
+      const before = bosta.parcels.size;
+      await expect(book(s, o.id, 'bosta')).rejects.toMatchObject({ code: 'PARCEL_MAY_EXIST' });
+      expect(bosta.parcels.size).toBe(before);
+    });
+
+    it('a parcel cancelled at the courier can be booked again: a NEW parcel (a new reference), on the same row', async () => {
+      const s = await mkStore('rebook');
+      await bostaConfig(s);
+      const o = await mkOrder(s);
+      const sh = await book(s, o.id, 'bosta');
+      const res = await asApp(async () =>
+        http().post(`/api/v1/stores/${s.id}/orders/${o.id}/ship/cancel`).set(auth(s.jwt)).send({})
+      );
+      expect(res.status).toBe(200);
       const before = bosta.parcels.size;
       const again = await book(s, o.id, 'bosta');
       expect(again.id).toBe(sh.id);

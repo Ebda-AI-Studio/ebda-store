@@ -273,7 +273,7 @@ export interface ShippingCarrierProvider {
    * an attempt whose answer was lost or failed, so a second parcel is never booked on a guess. Optional capability.
    */
   lookupByReference?(
-    credentials: any,
+    credentials: Record<string, unknown>,
     reference: string,
     ctx?: CarrierCallContext
   ): Promise<{ trackingNumber: string; cod: number | null } | null>;
@@ -336,7 +336,7 @@ export interface ShippingCarrierProvider {
    * from. `regionId` lists another region's areas. A courier without it is mapped in its settings.
    */
   places?(
-    credentials: any,
+    credentials: Record<string, unknown>,
     address: ShipmentAddress,
     ctx?: CarrierCallContext,
     regionId?: string

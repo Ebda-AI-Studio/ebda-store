@@ -76,6 +76,18 @@ export interface BostaCredentials {
   webhookSecret?: string;
 }
 
+/** The stored credentials of a store, read as Bosta's: no key is a misconfiguration, never a guess. */
+function bostaCredentialsOf(stored: Record<string, unknown>): BostaCredentials {
+  const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined);
+  const apiKey = text(stored?.apiKey);
+  if (!apiKey) throw new CarrierError('CARRIER_MISCONFIGURED', 'Bosta apiKey is missing');
+  return {
+    apiKey,
+    businessLocationId: text(stored.businessLocationId),
+    webhookSecret: text(stored.webhookSecret),
+  };
+}
+
 /** Spec 2: "limit is 30,000 EGP" (error 3007). */
 export const BOSTA_MAX_COD_EGP = 30_000;
 /** Spec 10: Egypt's country id for `GET /cities?countryId=`. */
@@ -527,26 +539,62 @@ export class BostaCarrier implements ShippingCarrierProvider {
       throw err;
     }
     if (res.status === 404) return null;
-    return this.hitOf(res.body, reference);
+    const hit = this.hitOf(res.body, reference);
+    return hit && !this.isTerminated(hit.state) ? hit : null;
   }
 
   /**
-   * The search answer, read for ONE reference. The documented answer is a single object in `data`;
-   * a list (`data` itself, or `data.deliveries | list | results`) is read too. A delivery of another
-   * reference is not a hit.
+   * The search answer, read for ONE reference. ONLY a recognised empty answer means "no parcel":
+   * `data` an empty array, or an empty list under `data.deliveries | list | results`. The documented
+   * answer is a single object in `data` (a delivery with its `businessReference` and `trackingNumber`);
+   * a list of such objects is read too. Every other shape, an entry without a readable reference, or a
+   * hit of this reference without a tracking number THROWS: a guess here books a second parcel.
+   * A delivery of another reference is not a hit.
    */
-  private hitOf(body: Body, reference: string): { id?: string; trackingNumber: string } | null {
-    const data = body?.data;
-    const list =
-      data && typeof data === 'object' && !Array.isArray(data) && 'trackingNumber' in data
-        ? [data as Body]
-        : listOf(body, ['deliveries', 'list', 'results']);
-    const hit = list.find(d => d && String(d.businessReference ?? '') === reference);
-    if (!hit || hit.trackingNumber === undefined || hit.trackingNumber === null) return null;
+  private hitOf(
+    body: Body,
+    reference: string
+  ): { id?: string; trackingNumber: string; state?: unknown } | null {
+    const unreadable = (why: string) =>
+      new CarrierError('CARRIER_REJECTED', `bosta.search: the answer could not be read (${why})`);
+    if (!body || typeof body !== 'object' || body.success === false) {
+      throw unreadable('not a success');
+    }
+    const data = body.data;
+    let list: Body[];
+    if (Array.isArray(data)) {
+      list = data;
+    } else if (data && typeof data === 'object') {
+      const key = ['deliveries', 'list', 'results'].find(k => Array.isArray(data[k]));
+      if (key) list = data[key];
+      else if ('trackingNumber' in data || 'businessReference' in data) list = [data];
+      else throw unreadable('unknown shape');
+    } else {
+      throw unreadable('no data');
+    }
+    for (const d of list) {
+      if (!d || typeof d !== 'object' || typeof d.businessReference !== 'string') {
+        throw unreadable('an entry without a reference');
+      }
+    }
+    const hit = list.find(d => d.businessReference === reference);
+    if (!hit) return null;
+    if (
+      (typeof hit.trackingNumber !== 'string' && typeof hit.trackingNumber !== 'number') ||
+      String(hit.trackingNumber) === ''
+    ) {
+      throw unreadable('a hit without a tracking number');
+    }
     return {
       id: hit._id ? String(hit._id) : undefined,
       trackingNumber: String(hit.trackingNumber),
+      state: hit.state,
     };
+  }
+
+  /** A parcel Bosta has terminated or cancelled is gone: it is never adopted. */
+  private isTerminated(state: unknown): boolean {
+    return mapBostaState(state) === 'cancelled';
   }
 
   /**
@@ -557,10 +605,11 @@ export class BostaCarrier implements ShippingCarrierProvider {
    * parcel on a guess.
    */
   async lookupByReference(
-    credentials: BostaCredentials,
+    stored: Record<string, unknown>,
     reference: string,
     ctx?: CarrierCallContext
   ): Promise<{ trackingNumber: string; cod: number | null } | null> {
+    const credentials = bostaCredentialsOf(stored);
     const res = await this.call<Body>('bosta.search', credentials, ctx, '/deliveries/search', {
       method: 'POST',
       body: JSON.stringify({ businessReference: reference }),
@@ -577,6 +626,8 @@ export class BostaCarrier implements ShippingCarrierProvider {
       ctx,
       `/deliveries/business/${encodeURIComponent(hit.trackingNumber)}`
     );
+    // a parcel terminated at Bosta is not a parcel any more (never adopted, never blocks a new booking)
+    if (this.isTerminated(one.body?.data?.state)) return null;
     const raw = one.body?.data?.cod;
     let cod: number | null = null;
     try {
@@ -806,7 +857,7 @@ export class BostaCarrier implements ShippingCarrierProvider {
 
   /** Where Bosta would take this address, and its own list for the merchant to choose from. */
   async places(
-    _credentials: BostaCredentials,
+    _credentials: Record<string, unknown>,
     address: ShipmentAddress,
     ctx?: CarrierCallContext,
     regionId?: string
@@ -1133,8 +1184,17 @@ export class BostaCarrier implements ShippingCarrierProvider {
       { method: 'DELETE' },
       [400, 403, 404, 409, 422]
     );
-    if (res.status >= 200 && res.status < 300) return { status: 'cancelled' };
     const b = (res.body ?? {}) as Body;
+    if (res.status >= 200 && res.status < 300) {
+      // a 2xx that says success:false is not a cancel
+      if (b.success === false) {
+        return {
+          status: 'not_cancellable',
+          message: typeof b.message === 'string' ? b.message.slice(0, 200) : undefined,
+        };
+      }
+      return { status: 'cancelled' };
+    }
     if (res.status === 404) return { status: 'failed', message: 'not found at Bosta' };
     if (res.status === 403 && b.errorCode === 1008) {
       return {

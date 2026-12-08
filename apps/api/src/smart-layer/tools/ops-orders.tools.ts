@@ -349,6 +349,8 @@ async function readShipment(ctx: TurnCtx, orderId: string) {
     orderStatus: d.orderStatus,
     canBook: d.canBook,
     codMinor: d.codAmount as number,
+    // the one cash rule: when it is unclear the card refuses instead of showing 0.00
+    cashRefusal: d.cash && !d.cash.ok ? { code: d.cash.code, message: d.cash.message } : null,
     carriers: (d.carriers as Array<{ code: string }>).map(c => c.code),
     // the carrier the service picks when none is named (getDefaultCarrierCode: the enabled default config)
     defaultCarrier:
@@ -427,6 +429,8 @@ const bookShipment = change<{
         'MANUAL_NEEDS_DETAILS',
         'A manual shipment needs the courier name and the tracking number.'
       );
+    if (who !== 'manual' && s.cashRefusal)
+      throw new AppError(409, s.cashRefusal.code, s.cashRefusal.message);
     return {
       summary: pair(
         `هحجز شحنة للأوردر ${s.orderNumber} مع ${who}${s.codMinor ? `، والكوريير هيحصّل ${egp(s.codMinor)} ج.م` : ''}. الحجز بيتكلف رسوم شحن.`,

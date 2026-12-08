@@ -20,6 +20,9 @@ interface HistoryEntry {
   description?: string;
 }
 
+/** The server's claim lifetime (CLAIM_STALE_MS in the shipping service). */
+const STUCK_CLAIM_MS = 5 * 60_000;
+
 interface ShipmentRow {
   id: string;
   carrier: string;
@@ -30,6 +33,7 @@ interface ShipmentRow {
   codAmount: number;
   error: string | null;
   createAttempts: number;
+  updatedAt?: string;
   statusHistory: HistoryEntry[];
 }
 
@@ -131,7 +135,12 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
   const [placesState, setPlacesState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const [regionId, setRegionId] = useState('');
   const [areaId, setAreaId] = useState('');
-  const bookable = !!data && (!data.shipment || data.shipment.status !== 'creating');
+  // A claim older than this is dead (the server allows a new booking, after asking the courier): the card then offers the way on.
+  const claimStuck =
+    data?.shipment?.status === 'creating' &&
+    !!data.shipment.updatedAt &&
+    Date.now() - new Date(data.shipment.updatedAt).getTime() > STUCK_CLAIM_MS;
+  const bookable = !!data && (!data.shipment || data.shipment.status !== 'creating' || claimStuck);
   const placesFor = bookable && carrier && carrier !== 'manual' ? carrier : '';
   const loadPlaces = useCallback(
     async (code: string, region?: string) => {
@@ -468,7 +477,9 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
             </div>
           )}
           {shipment?.status === 'creating' && (
-            <p className="text-sm text-muted-foreground">{t('creating')}</p>
+            <p className="text-sm text-muted-foreground">
+              {claimStuck ? t('stuck') : t('creating')}
+            </p>
           )}
           {shipment?.status === 'cancelled' && (
             <p className="text-sm text-muted-foreground">{t('wasCancelled')}</p>
@@ -476,7 +487,7 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
 
           {blockedReason ? (
             <p className="text-sm text-muted-foreground">{blockedReason}</p>
-          ) : shipment?.status === 'creating' ? null : (
+          ) : shipment?.status === 'creating' && !claimStuck ? null : (
             <>
               {carrier !== 'manual' && data.cash && (
                 <div className="space-y-1" data-testid="shipment-cash">

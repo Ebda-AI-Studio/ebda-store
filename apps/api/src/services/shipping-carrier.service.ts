@@ -39,6 +39,7 @@ import logger from '../lib/logger';
 import { CARRIER_REGISTRY } from './carriers/registry';
 import { readDestination } from './carriers/destination';
 import { cashForBooking, egp, type CashDecision } from './carriers/booking-cash';
+import { BACKORDER_CANCEL_MARKER } from './accounting/posting/prior-reversed-qty';
 import { withAramexEmails } from './carriers/aramex.carrier';
 import {
   activeCredentials,
@@ -714,7 +715,7 @@ class ShippingCarrierService {
 
     const settings = (carrierConfig?.settings as Record<string, any>) ?? {};
     let pickupAddress = this.buildPickupAddress(storeId, settings);
-    const shippingAddr = order.shippingAddress as Record<string, any>;
+    const shippingAddr = order.shippingAddress as Record<string, unknown>;
     let deliveryAddress = this.buildDeliveryAddress(shippingAddr, order.customer?.email);
     // The merchant's choice lives on the shipment (the order's address stays as written), so a
     // retry with the same courier keeps it.
@@ -742,7 +743,10 @@ class ShippingCarrierService {
     }));
     // ONE rule for the cash, on every booking path (press, job, assistant): 0 only on proof, the open cash row only when it
     // equals what is still owed, anything else is refused. Manual delivery books nothing with a courier, so it never refuses.
-    const cash = cashForBooking(order);
+    const cash = cashForBooking({
+      ...order,
+      backorderCancelled: await this.hasCancelledBackorder(storeId, orderId),
+    });
     if (!cash.ok && resolvedCarrierCode !== 'manual') {
       throw new AppError(409, cash.code, cash.message);
     }
@@ -780,6 +784,16 @@ class ShippingCarrierService {
         carrier: resolvedCarrierCode,
         codAmount,
       });
+    }
+
+    // ...and every earlier reference of this order at this courier (also when Manual came between)
+    if (cancelCount > 0 && resolvedCarrierCode !== 'manual') {
+      await this.assertNoEarlierReferenceParcel(
+        storeId,
+        resolvedCarrierCode,
+        order.id,
+        cancelCount
+      );
     }
 
     // ---- claim the row (committed on its own, before the carrier is called)
@@ -921,6 +935,41 @@ class ShippingCarrierService {
       '[ShippingCarrierService] Shipment created'
     );
     return shipment;
+  }
+
+  /** A backordered unit of this order was cancelled (its sale was reversed, the order's total and cash row were not changed). */
+  private async hasCancelledBackorder(storeId: string, orderId: string): Promise<boolean> {
+    const ev = await (
+      await storeDb(storeId)
+    ).orderEvent.findFirst({
+      where: { storeId, orderId, toStatus: BACKORDER_CANCEL_MARKER },
+      select: { id: true },
+    });
+    return !!ev;
+  }
+
+  /** The references an order has used so far, oldest first: `<id>`, `<id>-r1`, ... (the booking numbers them by cancels). */
+  private referencesBefore(orderId: string, cancelCount: number): string[] {
+    return Array.from({ length: cancelCount }, (_, i) => (i === 0 ? orderId : `${orderId}-r${i}`));
+  }
+
+  /**
+   * Before a booking with a later reference (`-rN`): ask the courier for EVERY earlier reference of this order, also when
+   * another courier (Manual) came between. A parcel that is still alive there is refused (never a second parcel); one the
+   * courier terminated is gone and does not count. A lookup that cannot be answered refuses too.
+   */
+  private async assertNoEarlierReferenceParcel(
+    storeId: string,
+    carrier: CarrierCode,
+    orderId: string,
+    cancelCount: number
+  ) {
+    const impl = CARRIER_REGISTRY[carrier];
+    if (!impl?.lookupByReference) return;
+    for (const reference of this.referencesBefore(orderId, cancelCount)) {
+      const look = await this.findEarlierParcel(storeId, carrier, reference);
+      if (look.canLook && look.found) throw this.parcelMayExist(impl.name, look.found);
+    }
   }
 
   /**
@@ -1094,10 +1143,22 @@ class ShippingCarrierService {
 
     let carrierNote = 'Cancelled with carrier';
     let carrierCancelled = false;
-    // A failed booking may still have left a parcel at the courier: ask the courier first (never "nothing was booked" on a guess).
+    // A row whose booking may have left a parcel (failed, or stuck in `creating`): ask the courier first (never "nothing was booked" on a guess).
     let cancelId = shipment.carrierShipmentId;
     let foundParcel = false;
-    if (shipment.status === CREATION_FAILED && carrierCode !== 'manual') {
+    let unsure = shipment.status === CREATION_FAILED;
+    if (shipment.status === 'creating' && carrierCode !== 'manual') {
+      // a live claim: the booking is happening right now; cancelling would race it into a second parcel
+      if (Date.now() - shipment.updatedAt.getTime() <= CLAIM_STALE_MS) {
+        throw new AppError(
+          409,
+          'SHIPMENT_IN_PROGRESS',
+          'This shipment is being booked right now. Wait a few minutes, then try again.'
+        );
+      }
+      unsure = true;
+    }
+    if (unsure && carrierCode !== 'manual') {
       const history = Array.isArray(shipment.statusHistory)
         ? (shipment.statusHistory as Array<{ status?: string }>)
         : [];
@@ -1113,7 +1174,7 @@ class ShippingCarrierService {
         foundParcel = true;
       }
     }
-    if (cancelId && (shipment.status !== CREATION_FAILED || foundParcel)) {
+    if (cancelId && (!unsure || foundParcel)) {
       const carrierConfig =
         carrierCode === 'manual'
           ? null
@@ -1266,7 +1327,12 @@ class ShippingCarrierService {
     );
     const orderStatus = order?.status ?? null;
     // the SAME function the booking uses: what the card shows is what the press would send, or the reason it would refuse
-    const cash: CashDecision | null = order ? cashForBooking(order) : null;
+    const cash: CashDecision | null = order
+      ? cashForBooking({
+          ...order,
+          backorderCancelled: await this.hasCancelledBackorder(storeId, orderId),
+        })
+      : null;
     // paid (or part-paid) after the booking while the parcel is still moving: the courier would still ask for the old amount
     const bookedCod = shipment?.codAmount ?? 0;
     const stillMoving =
@@ -1841,20 +1907,21 @@ class ShippingCarrierService {
     return firstEnabled ? (firstEnabled.carrier as CarrierCode) : null;
   }
 
-  private buildDeliveryAddress(a: Record<string, any>, email?: string | null): ShipmentAddress {
+  private buildDeliveryAddress(a: Record<string, unknown>, email?: string | null): ShipmentAddress {
+    const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
     return {
-      name: `${a.firstName ?? ''} ${a.lastName ?? ''}`.trim() || 'Customer',
-      phone: a.phone ?? '',
+      name: `${str(a.firstName) ?? ''} ${str(a.lastName) ?? ''}`.trim() || 'Customer',
+      phone: str(a.phone) ?? '',
       email: email ?? undefined,
-      line1: a.address1 ?? a.line1 ?? '',
-      line2: a.address2 ?? a.line2,
-      country: a.country ?? 'EG',
-      postalCode: a.postalCode,
-      block: a.block,
-      street: a.street,
-      building: a.building,
-      floor: a.floor,
-      apartment: a.apartment,
+      line1: str(a.address1) ?? str(a.line1) ?? '',
+      line2: str(a.address2) ?? str(a.line2),
+      country: str(a.country) ?? 'EG',
+      postalCode: str(a.postalCode),
+      block: str(a.block),
+      street: str(a.street),
+      building: str(a.building),
+      floor: str(a.floor),
+      apartment: str(a.apartment),
       ...readDestination(a),
     };
   }
@@ -1881,7 +1948,9 @@ class ShippingCarrierService {
       db.shipment.findFirst({ where: { orderId, storeId }, select: { deliveryAddress: true } }),
     ]);
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
-    const address = this.buildDeliveryAddress((order.shippingAddress ?? {}) as Record<string, any>);
+    const address = this.buildDeliveryAddress(
+      (order.shippingAddress ?? {}) as Record<string, unknown>
+    );
     const kept = (shipment?.deliveryAddress as unknown as ShipmentAddress | undefined)?.place;
     if (kept?.carrier === carrier) address.place = kept;
     return impl.places(cfg.credentials, address, this.callContext({ ...cfg, storeId }), regionId);

@@ -399,6 +399,173 @@ describe('earlier attempt: the old courier is asked first', () => {
   });
 });
 
+/** A shipment row in a chosen state: `creating` (aged by `ageMs`) or `cancelled` with a history, any courier. */
+const rowOf = async (
+  s: string,
+  orderId: string,
+  o: { status: string; carrier?: string; cod?: number; ageMs?: number; cancelled?: number }
+) => {
+  const w = await realRepo.storeWriter(s);
+  const row = await w.shipment.create({
+    data: {
+      storeId: s,
+      orderId,
+      carrier: o.carrier ?? 'bosta',
+      status: o.status,
+      codAmount: o.cod ?? 0,
+      createAttempts: 1,
+      pickupAddress: {},
+      deliveryAddress: {},
+      statusHistory: Array.from({ length: o.cancelled ?? 0 }, () => ({ status: 'cancelled' })),
+    } as never,
+  });
+  if (o.ageMs !== undefined)
+    await sql(s, `UPDATE shipments SET updated_at = ? WHERE id = ?`, Date.now() - o.ageMs, row.id);
+  return row;
+};
+const cancel = (s: string, id: string) =>
+  runInStoreScope(s, () => shippingCarrierService.cancelShipment(id));
+const STALE = 10 * 60_000;
+
+describe('a booking that may have left a parcel: cancel never says "nothing was booked" on a guess', () => {
+  it('a fresh `creating` row cannot be cancelled: 409, the courier is not asked, nothing changes', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    const row = await rowOf(A, id, { status: 'creating', cod: 125000, ageMs: 1000 });
+    await expect(cancel(A, row.id)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SHIPMENT_IN_PROGRESS',
+    });
+    expect((await shipmentOf(A, id))?.status).toBe('creating');
+    expect(h.adapter.cancelShipment).not.toHaveBeenCalled();
+  });
+
+  it('a stale `creating` row asks the courier first: lookup fails -> refused, row stays', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    const row = await rowOf(A, id, { status: 'creating', cod: 125000, ageMs: STALE });
+    h.adapter.lookupByReference.mockRejectedValue(new Error('down'));
+    await expect(cancel(A, row.id)).rejects.toMatchObject({ code: 'PARCEL_LOOKUP_FAILED' });
+    expect((await shipmentOf(A, id))?.status).toBe('creating');
+  });
+
+  it('a stale `creating` row: a parcel with the same cash is cancelled at the courier', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    const row = await rowOf(A, id, { status: 'creating', cod: 125000, ageMs: STALE });
+    h.adapter.lookupByReference.mockResolvedValue({ trackingNumber: 'T-7', cod: 125000 });
+    h.adapter.cancelShipment.mockResolvedValue({ status: 'cancelled' });
+    await cancel(A, row.id);
+    expect(h.adapter.cancelShipment.mock.calls[0][1]).toBe('T-7');
+    expect((await shipmentOf(A, id))?.status).toBe('cancelled');
+  });
+
+  it('a stale `creating` row with no parcel at the courier is cancelled (nothing booked)', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    const row = await rowOf(A, id, { status: 'creating', cod: 125000, ageMs: STALE });
+    h.adapter.lookupByReference.mockResolvedValue(null);
+    await cancel(A, row.id);
+    expect(h.adapter.cancelShipment).not.toHaveBeenCalled();
+    expect((await shipmentOf(A, id))?.status).toBe('cancelled');
+  });
+
+  it('failed booking, parcel found with the same cash: cancelled at the courier', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await failedAttempt(A, id, 125000);
+    const row = (await shipmentOf(A, id))!;
+    h.adapter.lookupByReference.mockResolvedValue({ trackingNumber: 'T-8', cod: 125000 });
+    h.adapter.cancelShipment.mockResolvedValue({ status: 'cancelled' });
+    await cancel(A, row.id);
+    expect(h.adapter.cancelShipment.mock.calls[0][1]).toBe('T-8');
+    expect((await shipmentOf(A, id))?.status).toBe('cancelled');
+  });
+
+  it('failed booking, parcel found with other cash: refused, row stays', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await failedAttempt(A, id, 125000);
+    const row = (await shipmentOf(A, id))!;
+    h.adapter.lookupByReference.mockResolvedValue({ trackingNumber: 'T-8', cod: 5000 });
+    await expect(cancel(A, row.id)).rejects.toMatchObject({ code: 'PARCEL_MAY_EXIST' });
+    expect((await shipmentOf(A, id))?.status).toBe('creation_failed');
+  });
+
+  it('failed booking at a courier that cannot look: refused, row stays', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await failedAttempt(A, id, 125000);
+    const row = (await shipmentOf(A, id))!;
+    const look = h.adapter.lookupByReference;
+    (h.adapter as { lookupByReference?: unknown }).lookupByReference = undefined;
+    try {
+      await expect(cancel(A, row.id)).rejects.toMatchObject({ code: 'PARCEL_MAY_EXIST' });
+    } finally {
+      h.adapter.lookupByReference = look;
+    }
+    expect((await shipmentOf(A, id))?.status).toBe('creation_failed');
+  });
+});
+
+describe('earlier references of an order are looked up before a new booking', () => {
+  it('Manual came between: a live parcel of the first reference blocks a new Bosta booking', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    // the first Bosta attempt was lost, then Manual was booked and cancelled: the row is `cancelled`, carrier manual
+    await rowOf(A, id, { status: 'cancelled', carrier: 'manual', cancelled: 1 });
+    h.adapter.lookupByReference.mockImplementation(async (_c: unknown, ref: string) =>
+      ref === id ? { trackingNumber: 'T-1ST', cod: 125000 } : null
+    );
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toMatchObject({
+      code: 'PARCEL_MAY_EXIST',
+    });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('every earlier reference is asked (-r1 too), and none found books the new one', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await rowOf(A, id, { status: 'cancelled', carrier: 'manual', cancelled: 2 });
+    h.adapter.lookupByReference.mockResolvedValue(null);
+    await book(A, id, { expectedCod: 125000 });
+    const asked = h.adapter.lookupByReference.mock.calls.map(c => c[1]);
+    expect(asked).toEqual(expect.arrayContaining([id, `${id}-r1`]));
+    expect(h.adapter.createShipment.mock.calls[0][1].merchantReference).toBe(`${id}-r2`);
+  });
+
+  it('an earlier lookup that fails refuses: nothing booked', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await rowOf(A, id, { status: 'cancelled', carrier: 'manual', cancelled: 1 });
+    h.adapter.lookupByReference.mockRejectedValue(new Error('403'));
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toMatchObject({
+      code: 'PARCEL_LOOKUP_FAILED',
+    });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+  });
+});
+
+describe('cash after a cancelled backordered unit on an unpaid cash order', () => {
+  it('refused with CASH_UNCLEAR (Manual is the way out); nothing booked, totals untouched', async () => {
+    const id = await order(A, { total: 125000, cod: 125000 });
+    await sql(
+      A,
+      `INSERT INTO order_events (id, store_id, order_id, to_status, metadata) VALUES ('ev-bo', ?, ?, 'backorder_line_cancelled', '{}')`,
+      A,
+      id
+    );
+    await expect(book(A, id, { expectedCod: 125000 })).rejects.toMatchObject({
+      code: 'CASH_UNCLEAR',
+    });
+    expect(h.adapter.createShipment).not.toHaveBeenCalled();
+    const card = await shippingCarrierService.getShipmentForOrder(A, id);
+    expect(card.cash).toMatchObject({ ok: false, code: 'CASH_UNCLEAR' });
+  });
+
+  it('a paid order with such a cancel is still 0 (the courier collects nothing)', async () => {
+    const id = await order(A, { total: 125000, paid: true, cod: null });
+    await sql(
+      A,
+      `INSERT INTO order_events (id, store_id, order_id, to_status, metadata) VALUES ('ev-bo2', ?, ?, 'backorder_line_cancelled', '{}')`,
+      A,
+      id
+    );
+    await book(A, id, { expectedCod: 0 });
+    expect(h.adapter.createShipment).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('places: one shop never reads another shop order', () => {
   it("shop B cannot list the areas of shop A's order", async () => {
     h.adapter.places.mockResolvedValue({
