@@ -332,6 +332,8 @@ export interface ManualPaymentD1 {
   raw: unknown;
   anchorDay: number;
   billingMethod: string;
+  /** The merchant cancelled while this receipt waited: the paid period runs, then the plan ends (RECEIPT-THEN-CANCEL-1). */
+  cancelAtPeriodEnd: boolean;
   /** `updated_at` of the subscription row this payment was computed from (null = there was none). */
   expectedSubUpdatedAt: Date | null;
   now: Date;
@@ -374,13 +376,13 @@ export async function commitManualPaymentD1(
     },
     {
       sql: `INSERT INTO store_subscriptions (id, store_id, plan_code, status, billing_interval, current_period_start, current_period_end, billing_anchor_day, trial_ends_at, pending_plan_code, cancel_at_period_end, dunning_attempts, next_retry_at, billing_method, created_at, updated_at)
-            SELECT ?1, ?2, ?3, 'active', ?4, ?5, ?6, ?7, NULL, NULL, 0, 0, NULL, ?8, ?9, ?9
+            SELECT ?1, ?2, ?3, 'active', ?4, ?5, ?6, ?7, NULL, NULL, ?11, 0, NULL, ?8, ?9, ?9
              WHERE EXISTS (SELECT 1 FROM billing_events WHERE id = ?10 AND created_at = ?9 AND store_id = ?2)
             ON CONFLICT (store_id) DO UPDATE SET
               plan_code = excluded.plan_code, status = 'active', billing_interval = excluded.billing_interval,
               current_period_start = excluded.current_period_start, current_period_end = excluded.current_period_end,
               billing_anchor_day = excluded.billing_anchor_day, trial_ends_at = NULL, pending_plan_code = NULL, pending_billing_interval = NULL,
-              cancel_at_period_end = 0, dunning_attempts = 0, next_retry_at = NULL,
+              cancel_at_period_end = excluded.cancel_at_period_end, dunning_attempts = 0, next_retry_at = NULL,
               billing_method = excluded.billing_method, updated_at = excluded.updated_at`,
       params: [
         a.subscriptionId ?? crypto.randomUUID(),
@@ -393,6 +395,7 @@ export async function commitManualPaymentD1(
         a.billingMethod,
         nowMs,
         a.eventId,
+        a.cancelAtPeriodEnd ? 1 : 0,
       ],
     },
   ]);

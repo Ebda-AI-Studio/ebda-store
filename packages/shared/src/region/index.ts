@@ -409,6 +409,22 @@ export function normalizePhoneForStorage<T extends string | null | undefined>(in
   return normalizeNumeric(trimmed).replace(/[\s\-().]/g, '') as T;
 }
 
+/**
+ * Every spelling a stored order may hold this phone under (older rows pre-date today's normalisation): a limit per shopper
+ * compares the stored phone with all of them. Empty for a blank phone.
+ */
+export function phoneVariants(phone: string | null | undefined): string[] {
+  const stored = normalizePhoneForStorage(phone);
+  if (!stored) return [];
+  // a foreign number typed 00<cc>... is the same number as +<cc>...
+  const e164 = stored.startsWith('00') ? `+${stored.slice(2)}` : stored;
+  const digits = e164.replace(/^\+/, '');
+  const out = new Set<string>([e164, digits]);
+  if (digits.startsWith('20') && digits.length === 12) out.add(`0${digits.slice(2)}`);
+  if (e164.startsWith('+') && !digits.startsWith('20')) out.add(`00${digits}`);
+  return [...out];
+}
+
 export function isValidEgyptianMobile(input: string): boolean {
   return normalizeEgyptianMobile(input) !== null;
 }

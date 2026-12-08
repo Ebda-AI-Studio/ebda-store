@@ -121,6 +121,7 @@ import '../src/lib/store-scope-resolver';
 import returnRoutes from '../src/routes/return.routes';
 import * as repo from '../src/lib/repo-factory';
 import { sendAlert } from '../src/services/alerts.service';
+import { affiliateService } from '../src/services/affiliate.service';
 import { ReturnService } from '../src/services/return.service';
 import { partialRefundBody, type PartialRefundResult } from '../src/lib/partial-refund-response';
 import { PaymentService } from '../src/services/payment-providers/payment.factory';
@@ -663,7 +664,125 @@ describe('a return through the admin routes: one amount everywhere', () => {
       booksWallet: 0,
       wallet: 0,
     });
-    // NOT covered: this refund empties the card, so the message names the whole order (100), not this line (open)
+  });
+
+  it('the last card return empties the card: its message names this return, not the whole order', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true });
+    await s.giveBack([0], 'original', { outside: 3000, wallet: 0 });
+    await s.giveBack([1], 'original', { outside: 7000, wallet: 0 });
+  });
+
+  it('the same for an order paid in part from the wallet: the card part and the wallet part of this return', async () => {
+    const s = await shop({ provider: 'paymob', wallet: 3000 });
+    // 3000 of the 12000 paid came from the wallet, so a quarter of each line goes back there
+    await s.giveBack([0], 'original', { outside: 3750, wallet: 1250 });
+    await s.giveBack([1], 'original', { outside: 5250, wallet: 1750 });
+  });
+
+  it('the last card refund while an earlier return is stuck: its message names what this step paid back', async () => {
+    const s = await shop({ provider: 'paymob', wallet: 3000 });
+    const stuck = await s.open([0]);
+    const other = await s.open([1]);
+    const real = await repo.storeMoney(s.store);
+    const spy = vi.spyOn(repo, 'storeMoney').mockResolvedValue({
+      ...real!,
+      returnFinish: async () => {
+        throw new Error('connection lost');
+      },
+    } as never);
+    expect((await s.complete(stuck, 'original')).status).toBeGreaterThanOrEqual(500);
+    spy.mockRestore();
+    expect(out.asked.map(a => a.amount)).toEqual([3750]); // sent to the card, the return is not completed
+    await s.deliver();
+    out.messages.length = out.mails.length = 0;
+
+    const walletBefore = (await s.facts()).wallet;
+    // no other return can go on meanwhile; the order page can still send the rest of the card
+    const blocked = await s.complete(other, 'original');
+    expect([blocked.status, blocked.body.error.code]).toEqual([409, 'RETURN_ORDER_BUSY']);
+    await inRequest(() =>
+      PaymentService.refund({ transactionId: `tx-${s.store}` }, undefined, s.store)
+    );
+    await s.deliver();
+    const onCard = (await s.q('SELECT refunded_amount AS n FROM payments'))[0].n - 3750;
+    const toWallet = (await s.facts()).wallet - walletBefore;
+    expect({ onCard, toWallet }).toEqual({ onCard: 5250, toWallet: 3000 });
+    expect(out.messages.map(m => m.amount.minor)).toEqual([onCard + toWallet]);
+    expect(out.mails[0].html).toContain(
+      `${emailMoney(toWallet, 'EGP', 'en')} of it went to your wallet`
+    );
+  });
+
+  it('the loyalty programme is off now: a return still takes back the points the order earned while it was on', async () => {
+    const s = await shop({});
+    const turn = (to: 0 | 1) => s.q('UPDATE store_config SET loyalty_enabled = ?', to);
+    const points = async () => (await s.q('SELECT points AS n FROM loyalty_points'))[0].n;
+    await turn(1);
+    await s.op('loyaltyEarn', { customerId: 'cust', orderId: s.orderId, featureEnabled: true });
+    expect(await points()).toBe(120);
+    await turn(0);
+    await s.giveBack([0], 'cash', { outside: 5000, wallet: 0 });
+    expect(await points()).toBe(70);
+    await s.giveBack([1], 'cash', { outside: 7000, wallet: 0 });
+    expect(await points()).toBe(0);
+  });
+
+  describe('the affiliate commission of a returned order', () => {
+    /** The order (120 EGP of goods) came from a click on an affiliate's link; 10% commission. */
+    async function referred(s: Awaited<ReturnType<typeof shop>>) {
+      await s.q(
+        `INSERT INTO affiliates (id, store_id, name, email, referral_code, status, commission_rate) VALUES ('af', ?, 'A', 'partner@example.test', 'CODE', 'approved', 1000)`,
+        s.store
+      );
+      await s.q(
+        `INSERT INTO affiliate_referrals (id, store_id, affiliate_id, referral_code, session_id, status, created_at, cookie_expires_at)
+         SELECT 'ref', store_id, 'af', 'CODE', 'visitor', 'clicked', created_at - 1000, created_at + 1000 FROM orders WHERE id = ?`,
+        s.orderId
+      );
+      return {
+        link: () =>
+          inRequest(() =>
+            affiliateService.retryLink({
+              storeId: s.store,
+              orderId: s.orderId,
+              referralCode: 'CODE',
+              sessionKey: 'visitor',
+            })
+          ),
+        earned: async () =>
+          (await s.q('SELECT total_earned AS t, pending_balance AS p FROM affiliates'))[0],
+      };
+    }
+
+    it('everything comes back in cash, in two parts: the first part keeps the commission, the last one takes it back', async () => {
+      const s = await shop({});
+      const a = await referred(s);
+      await a.link();
+      expect(await a.earned()).toEqual({ t: 1200, p: 1200 });
+      await s.giveBack([0], 'cash', { outside: 5000, wallet: 0 });
+      expect(await a.earned()).toEqual({ t: 1200, p: 1200 });
+      await s.giveBack([1], 'cash', { outside: 7000, wallet: 0 });
+      expect(await a.earned()).toEqual({ t: 0, p: 0 });
+    });
+
+    it.each([
+      ['in full, in cash', [[0, 1]], 'cash', 0],
+      ['in full, in two cash parts', [[0], [1]], 'cash', 0],
+      ['in full, to the card', [[0, 1]], 'original', 0],
+      ['in part, in cash', [[0]], 'cash', 1200],
+    ])(
+      'linked only after the order came back %s: the same commission as if it had been linked in time',
+      async (_name, parts, method, commission) => {
+        const s = await shop(method === 'original' ? { provider: 'paymob' } : {});
+        const a = await referred(s);
+        for (const lines of parts) {
+          const outside = lines.reduce((n, i) => n + [5000, 7000][i], 0);
+          await s.giveBack(lines, method, { outside, wallet: 0 });
+        }
+        expect(await a.link()).toEqual({ linked: true });
+        expect(await a.earned()).toEqual({ t: commission, p: commission });
+      }
+    );
   });
 
   it('a part-wallet card order returned line by line to the card: each step is split between the card and the wallet', async () => {

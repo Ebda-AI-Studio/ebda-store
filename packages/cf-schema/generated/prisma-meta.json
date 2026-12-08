@@ -19472,6 +19472,13 @@
           "optional": false,
           "default": "false"
         },
+        "cancelRequestedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "cancel_requested_at",
+          "list": false,
+          "optional": true
+        },
         "provider": {
           "kind": "scalar",
           "type": "String",
