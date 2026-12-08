@@ -46,8 +46,8 @@ export async function sql<T = Record<string, unknown>>(
   return ((await r.json()) as { results: T[] }).results;
 }
 
-/** The newest mail to this address after `since`, as it left the API: rendered, through the real queue. */
-export async function mailTo(address: string, since = 0): Promise<Mail> {
+/** The newest mail to this address after `since`, as it left the API: rendered, through the real queue. `what` names it when it is missing. */
+export async function mailTo(what: string, address: string, since = 0): Promise<Mail> {
   let found: Mail | undefined;
   await expect
     .poll(
@@ -57,7 +57,7 @@ export async function mailTo(address: string, since = 0): Promise<Mail> {
           .at(-1);
         return Boolean(found);
       },
-      { message: `a mail to ${address}`, timeout: 30_000 }
+      { message: `${what} arrives at ${address}`, timeout: 30_000 }
     )
     .toBe(true);
   return found!;
