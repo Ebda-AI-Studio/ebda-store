@@ -95,7 +95,7 @@
   "devDependencies": {
     "@commitlint/cli": "^20.5.3",
     "@commitlint/config-conventional": "^20.5.3",
-    "@playwright/test": "1.60.0",
+    "@playwright/test": "1.65.2",
     "@resvg/resvg-js": "^2.6.2",
     "@secretlint/secretlint-rule-preset-recommend": "^12.0.0",
     "@stryker-mutator/core": "^9.6.1",
@@ -105,8 +105,8 @@
     "@types/node": "^20.10.0",
     "@types/supertest": "^7.2.0",
     "@types/swagger-jsdoc": "^6.0.4",
-    "@typescript-eslint/eslint-plugin": "^8.59.1",
-    "@typescript-eslint/parser": "^8.59.1",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
     "@vitest/coverage-v8": "^4.1.12",
     "@vitest/ui": "^4.1.12",
     "eslint": "^9.0.0",
@@ -116,15 +116,15 @@
     "jsdom": "^29.1.1",
     "lint-staged": "^16.4.0",
     "path-to-regexp": "^6.3.0",
-    "prettier": "3.8.4",
+    "prettier": "3.10.2",
     "prisma": "^6.19.3",
     "secretlint": "^12.0.0",
-    "supertest": "^7.2.2",
+    "supertest": "^7.3.2",
     "typescript": "^5.3.0",
-    "typescript-eslint": "^8.59.1",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.12",
     "zod": "4.6.7",
-    "zxing-wasm": "^3.1.6"
+    "zxing-wasm": "^3.1.8"
   },
   "lint-staged": {
     "*": [
