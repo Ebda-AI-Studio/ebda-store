@@ -31,7 +31,7 @@ export interface Narration {
 }
 
 /** The segment names the merchant reads on the segments page (insights.segments.segment in the admin texts). */
-export const SEGMENT_NAMES: Record<string, { en: string; ar: string }> = {
+const SEGMENT_NAMES: Record<string, { en: string; ar: string }> = {
   vip: { en: 'VIP', ar: 'VIP' },
   loyal: { en: 'Loyal', ar: 'مخلص' },
   potential: { en: 'Active Buyer', ar: 'مشتري نشط' },
@@ -48,7 +48,7 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * that still holds an English phrase (two Latin words in a row, the shop's own name aside) is dropped. No sentence is better
  * than half a one.
  */
-export function arabicOnly(text: unknown, storeName: string): string {
+function arabicOnly(text: unknown, storeName: string): string {
   if (typeof text !== 'string') return '';
   let out = text.replace(/(\d)\s*EGP\b/g, '$1 جنيه');
   for (const [key, name] of Object.entries(SEGMENT_NAMES)) {
