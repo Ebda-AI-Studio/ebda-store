@@ -8,6 +8,7 @@ import { isWorkers } from './runtime';
 import { dropEdgeGensMemo } from './edge-gens-memo';
 import { cfWaitUntil } from '../cf/bindings';
 import { currentIoTally } from './io-tally';
+import { SharedFlight } from './shared-flight';
 
 /**
  * Public-route response cache. Used by the storefront-facing endpoints
@@ -39,7 +40,7 @@ const memoryCache = new BoundedMap<string, { data: unknown; expiresAt: number }>
  * (e.g. a hot category page) down to one query + N cache hits. Cross-pod, the
  * herd is at most (pod count), not (request count).
  */
-const inFlight = new Map<string, Promise<unknown>>();
+const inFlight = new SharedFlight<unknown>();
 /**
  * DEV_STATS only (Ruling API-HANG-4): the AuthState deadlines a fill's leader hit, so a single-flight follower, which waited on
  * the same fill, carries them on its own request (`x-dev-io-ops`). Empty and unused in production (the tally has no `ops`).
@@ -178,21 +179,10 @@ export async function getCached<T>(
   // Miss on both layers: single-flight the fetch so concurrent callers for this
   // key don't each run fetchFn(). A late waiter that arrives after the fetch
   // resolved will re-read the now-warm cache on its next call.
-  const existing = inFlight.get(key) as Promise<T> | undefined;
-  if (existing) {
-    const followerOps = currentIoTally()?.ops;
-    if (!followerOps) return existing;
-    try {
-      return await existing;
-    } finally {
-      followerOps.push(...(fillTimeouts.get(existing) ?? []));
-    }
-  }
-
   const leaderOps = currentIoTally()?.ops;
   const leaderMark = leaderOps?.length ?? 0;
   const leaderTimeouts: string[] = [];
-  const pending = (async () => {
+  const fill = async (): Promise<T> => {
     try {
       const genNames = generationNamesFor(key);
       const localBefore = readLocalGens(genNames);
@@ -253,15 +243,26 @@ export async function getCached<T>(
           ...leaderOps.slice(leaderMark).filter(o => o.startsWith('auth-state-timeout:'))
         );
     }
-  })();
+  };
 
-  if (leaderOps) fillTimeouts.set(pending, leaderTimeouts);
-  inFlight.set(key, pending);
+  // SharedFlight (CANCELLED-LEADER-1): the fill is kept alive past a disconnecting or already-answered first caller, its entry is
+  // cleared by the fill's own settle handler, and a caller never joins a fill older than the limit. An invalidation may drop
+  // the entry and a newer fill take its slot (the helper's identity check keeps the newer one).
+  const joined = inFlight.peek(key) as Promise<T> | undefined;
+  const result = inFlight.run(key, fill) as Promise<T>;
+  if (!joined) {
+    if (leaderOps) {
+      const mine = inFlight.peek(key);
+      if (mine) fillTimeouts.set(mine, leaderTimeouts);
+    }
+    return result;
+  }
+  const followerOps = currentIoTally()?.ops;
+  if (!followerOps) return result;
   try {
-    return await pending;
+    return await result;
   } finally {
-    // An invalidation may have dropped this entry and a newer fill taken its slot.
-    if (inFlight.get(key) === pending) inFlight.delete(key);
+    followerOps.push(...(fillTimeouts.get(joined) ?? []));
   }
 }
 
@@ -297,9 +298,7 @@ export async function invalidateCached(key: string): Promise<void> {
  */
 export async function invalidateCachedPrefix(prefix: string): Promise<void> {
   await bumpGeneration(generationNameForPrefix(prefix));
-  for (const key of inFlight.keys()) {
-    if (key.startsWith(prefix)) inFlight.delete(key);
-  }
+  inFlight.deletePrefix(prefix);
   for (const key of memoryCache.keys()) {
     if (key.startsWith(prefix)) memoryCache.delete(key);
   }
