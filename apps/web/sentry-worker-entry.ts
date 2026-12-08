@@ -49,6 +49,7 @@ import {
 import { companyHostRoute } from './company-host-route';
 import { legacyStoreRedirectStatus, legacyStoreRedirectTarget } from '@ebda/shared';
 import { edgeLocaleRedirect, type RedirectCache } from './locale-redirect-edge';
+import { withLocalized404 } from './localized-404-edge';
 import { DEMO_EDGE_API_URL, isDemoStoreHost, serveDemoEdge } from './demo-edge-cache';
 import { edgeBuildId } from './edge-build-id';
 import {
@@ -187,7 +188,11 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   // routed to the Next storefront exactly as before this carve-out.
   // Demo showroom hosts only (Ruling DEMO-EDGE-1): served from the edge cache when eligible.
   const waitCtx = ctx as { waitUntil(p: Promise<unknown>): void };
-  const origin = (r: Request) => nextHandler.fetch(r, env, ctx);
+  const rawOrigin = (r: Request) => nextHandler.fetch(r, env, ctx);
+  // Ruling LOCALIZED-404-EDGE-1: a notFound() thrown from a page comes back as Next's bare error shell; answer the
+  // localized not-found instead. Wrapped here so the edge caches below see the fixed 404.
+  const origin = async (r: Request): Promise<Response> =>
+    withLocalized404(r, await rawOrigin(r), rawOrigin);
   const allow = edgeAllowlistFromEnv(env);
   // A storefront purge from the API: after Next accepts it, record the per-store epoch (Ruling STORE-EDGE-1)
   // so every data centre stops serving pages rendered before it. ALWAYS, even while the layer is off (Ruling

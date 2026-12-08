@@ -2,8 +2,8 @@ import { BRAND } from '@ebda/shared/brand';
 import { HOME, LOGIN_URL, SIGNUP_URL, demoLookUrl, pagePath, type Locale } from './site';
 
 /**
- * The 404's words and links, both languages (Egyptian Arabic in full sentences). One static 404.html serves
- * every path, so the page carries both and a tiny inline script shows the one matching the URL (/en/...).
+ * The 404's words and links, both languages (Egyptian Arabic in full sentences). Each language has its own page
+ * (out/404.html and out/en/404.html, see components/NotFoundPage.tsx).
  * The map is grouped by PRODUCT (Ebda Store and Ebda Chat, the live ones only: SITES-NO-CRM-ERP-1), then help and contact.
  */
 export interface NotFoundLink {
@@ -30,7 +30,7 @@ export interface NotFoundCopy {
 const help = `https://${BRAND.domains.help}`;
 const docs = `https://${BRAND.domains.docs}`;
 const status = `https://${BRAND.domains.status}`;
-const demo = demoLookUrl('souq', 'catalogue');
+const demo = (locale: Locale) => demoLookUrl('souq', 'catalogue', locale);
 const chatApp = `https://${BRAND.hosts.chat}/`;
 
 export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
@@ -59,7 +59,7 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
           { href: `${HOME.ar}#pricing`, label: 'الأسعار' },
           { href: SIGNUP_URL, label: 'افتح متجرك' },
           { href: LOGIN_URL, label: 'دخول' },
-          { href: demo, label: 'متجر تجريبي' },
+          { href: demo('ar'), label: 'متجر تجريبي' },
         ],
       },
       {
@@ -104,7 +104,7 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
           { href: `${HOME.en}#pricing`, label: 'Pricing' },
           { href: SIGNUP_URL, label: 'Open your store' },
           { href: LOGIN_URL, label: 'Log in' },
-          { href: demo, label: 'Demo store' },
+          { href: demo('en'), label: 'Demo store' },
         ],
       },
       {

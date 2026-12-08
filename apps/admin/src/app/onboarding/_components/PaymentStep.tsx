@@ -178,7 +178,7 @@ export function PaymentStep({
                     value={phone}
                     onChange={e => setPhone(e.target.value)}
                     placeholder={t('phonePlaceholder')}
-                    autoComplete="off"
+                    autoComplete="tel"
                     className={`${FIELD_CLASSES} mt-1`}
                   />
                 </label>
