@@ -1350,6 +1350,10 @@ class ShippingCarrierService {
       carriers,
       cash,
       cashWarning,
+      // a booking claim older than the server's claim lifetime is dead: the card then offers the way on
+      claimStale:
+        shipment?.status === 'creating' &&
+        Date.now() - shipment.updatedAt.getTime() > CLAIM_STALE_MS,
       codAmount: cash?.ok ? cash.amount : 0,
       // the same gate the booking applies, so the page does not offer what would be refused
       canBook:

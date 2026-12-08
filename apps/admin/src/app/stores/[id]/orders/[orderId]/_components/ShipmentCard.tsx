@@ -20,9 +20,6 @@ interface HistoryEntry {
   description?: string;
 }
 
-/** The server's claim lifetime (CLAIM_STALE_MS in the shipping service). */
-const STUCK_CLAIM_MS = 5 * 60_000;
-
 interface ShipmentRow {
   id: string;
   carrier: string;
@@ -33,7 +30,6 @@ interface ShipmentRow {
   codAmount: number;
   error: string | null;
   createAttempts: number;
-  updatedAt?: string;
   statusHistory: HistoryEntry[];
 }
 
@@ -67,6 +63,8 @@ interface ShipmentCardData {
   cash: CashView | null;
   /** Paid after booking while the parcel is still moving. */
   cashWarning: { booked: number; now: number } | null;
+  /** The booking claim is older than the server's claim lifetime. */
+  claimStale?: boolean;
   codAmount: number;
   canBook: boolean;
   orderStatus: string | null;
@@ -135,11 +133,8 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
   const [placesState, setPlacesState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const [regionId, setRegionId] = useState('');
   const [areaId, setAreaId] = useState('');
-  // A claim older than this is dead (the server allows a new booking, after asking the courier): the card then offers the way on.
-  const claimStuck =
-    data?.shipment?.status === 'creating' &&
-    !!data.shipment.updatedAt &&
-    Date.now() - new Date(data.shipment.updatedAt).getTime() > STUCK_CLAIM_MS;
+  // A claim the server calls dead (older than its claim lifetime): the card offers the way on; the booking asks the courier first.
+  const claimStuck = !!data?.claimStale;
   const bookable = !!data && (!data.shipment || data.shipment.status !== 'creating' || claimStuck);
   const placesFor = bookable && carrier && carrier !== 'manual' ? carrier : '';
   const loadPlaces = useCallback(
