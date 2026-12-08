@@ -75,8 +75,8 @@ export const SETUP_HELP: Record<Locale, { text: string; link: string }> = {
  * tests/unit/marketing-book-audit.test.tsx compares the two numbers with it. There is no free plan to fall back on.
  * REPLACE when store #1369 is on main: TRIAL_DAYS and PAUSE_DAYS come from packages/shared/src/trial-end.ts (TRIAL_LENGTH_DAYS, UNPAID_PAUSE_DAYS).
  */
-export const TRIAL_DAYS = 14;
-export const PAUSE_DAYS = 3;
+const TRIAL_DAYS = 14;
+const PAUSE_DAYS = 3;
 export const DAY_15: Record<Locale, { q: string; lines: readonly string[]; short: string }> = {
   ar: {
     q: `إيه اللي بيحصل بعد الـ${TRIAL_DAYS} يوم؟`,

@@ -14,7 +14,7 @@ import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { VerticalPage } from '../../apps/marketing/src/components/VerticalPage';
 import { WhatsAppPage } from '../../apps/marketing/src/components/WhatsAppPage';
-import { PAUSE_DAYS, TRIAL_DAYS } from '../../apps/marketing/src/lib/setup-help';
+import { DAY_15 } from '../../apps/marketing/src/lib/setup-help';
 import { COMPARE_SLUGS, FOR_SLUGS } from '../../apps/marketing/src/lib/site';
 import { allPages, notFound } from '../../apps/company/src/render';
 
@@ -29,8 +29,15 @@ describe('day 15 follows the billing code', () => {
   it('the trial and pause lengths are the ones billing uses', () => {
     const period = readFileSync(path.join(ROOT, 'apps/api/src/services/billing/period.ts'), 'utf8');
     const num = (name: RegExp) => Number(period.match(name)?.[1]);
-    expect(num(/TRIAL\w*DAYS\w* = (\d+)/)).toBe(TRIAL_DAYS);
-    expect(num(/(?:PAUSE|GRACE)\w*DAYS\w* = (\d+)/)).toBe(PAUSE_DAYS);
+    const trial = num(/export const TRIAL_DAYS = (\d+)/);
+    const pause = num(/export const INSTAPAY_GRACE_DAYS = (\d+)/);
+    expect(trial).toBeGreaterThan(0);
+    expect(pause).toBeGreaterThan(0);
+    const [ar, en] = LOCALES.map(l => DAY_15[l].lines.join(' '));
+    expect(ar).toContain(`أول ${trial} يوم`);
+    expect(ar).toContain(`خلال ${pause} أيام`);
+    expect(en).toContain(`first ${trial} days`);
+    expect(en).toContain(`within ${pause} days`);
   });
 });
 
