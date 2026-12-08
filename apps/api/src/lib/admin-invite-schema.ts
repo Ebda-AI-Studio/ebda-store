@@ -4,7 +4,7 @@ import { z } from 'zod/v3';
  * POST /admin/users body. Platform administrators are operator-only (Ruling ID-12; created by the secure
  * bootstrap script, never by this endpoint), so `role` can only be `store_admin`.
  */
-export const adminInviteSchema = z.object({
+const adminInviteSchema = z.object({
   email: z.string().email().max(255),
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
@@ -13,14 +13,12 @@ export const adminInviteSchema = z.object({
   role: z.literal('store_admin'),
 });
 
-export const ROLE_NOT_ALLOWED_MESSAGE = {
-  messageAr:
-    'الدور ده مينفعش يتضاف من هنا. مديري المنصة بيتضافوا من خلال تهيئة الأدمن الآمنة، والفورمة دي لأصحاب المتاجر بس.',
-  messageEn:
-    'This role cannot be added here. Platform admins are added through the secure admin bootstrap; this form only invites store admins.',
+const ROLE_NOT_ALLOWED_MESSAGE = {
+  messageAr: 'الدور ده مينفعش يتضاف من هنا. الفورمة دي لدعوة أصحاب المتاجر بس.',
+  messageEn: 'This role cannot be added here. This form invites store owners only.',
 };
 
-export type AdminInviteResult =
+type AdminInviteResult =
   | { ok: true; data: z.infer<typeof adminInviteSchema> }
   | { ok: false; body: { success: false; error: Record<string, unknown> } }
   | { ok: 'generic'; error: z.ZodError };

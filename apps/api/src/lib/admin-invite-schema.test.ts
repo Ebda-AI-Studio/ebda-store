@@ -15,8 +15,8 @@ describe('parseAdminInvite', () => {
     const err = r.body.error as { code: string; details: Record<string, unknown> };
     expect(err.code).toBe('VALIDATION_ERROR');
     expect(err.details.role).toHaveLength(1);
-    expect(err.details.messageAr).toMatch(/تهيئة الأدمن/);
-    expect(err.details.messageEn).toMatch(/bootstrap/);
+    expect(err.details.messageAr).toMatch(/لدعوة أصحاب المتاجر بس/);
+    expect(err.details.messageEn).toMatch(/invites store owners only/);
   });
 
   it('a non-role failure falls through to the shared handler', () => {
