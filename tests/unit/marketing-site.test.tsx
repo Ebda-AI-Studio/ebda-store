@@ -87,19 +87,19 @@ describe('marketing nav', () => {
     expect(pos.every(p => p > 0)).toBe(true);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
   });
-  it('header: the master brand lockup plus a Products menu naming the live products first (Ebda Store, Ebda Chat) and CRM/ERP only as coming soon (BRAND-ARCH-1)', () => {
+  it('header: the master brand lockup plus a Products menu naming the live products only (Ebda Store, Ebda Chat; BRAND-ARCH-1, SITES-NO-CRM-ERP-1)', () => {
     for (const [html, studio, store, wa] of [
       [ar, 'ابدأ ستوديو للذكاء الاصطناعي', 'ابدأ ستور', 'ابدأ شات'],
       [en, 'Ebda AI Studio', 'Ebda Store', 'Ebda Chat'],
     ] as const) {
       const wm = html.match(/<a class="wordmark".*?<\/a>/s)![0];
       expect(wm).toContain(`>${studio}</span>`);
-      // the bar is a flat row: Store, Chat, Pricing, Help (no mega-menu); the Menu's Products group adds the two coming-soon rows
+      // the bar is a flat row: Store, Chat, Pricing, Help (no mega-menu)
       const bar = html.match(/<ul class="nav-links">(.*?)<\/ul>/s)![1];
       const names = [...bar.matchAll(/<li><a [^>]*>([^<]+)/g)].map(m => m[1]);
       expect(names.slice(0, 2)).toEqual([store, wa]);
       expect(names).toHaveLength(4);
-      expect(html.match(/data-coming-soon="(crm|erp)"/g)).toHaveLength(2);
+      expect(html).not.toMatch(/data-coming-soon|\b(CRM|ERP)\b/);
     }
   });
   it('footer: the A-store-for column links every vertical page and no comparison (COMPARE-OFF-MAIN-1 supersedes the Compare column of MKT-1130-NAV-1)', () => {
@@ -116,7 +116,7 @@ describe('marketing nav', () => {
       // the conversion path continues in the SAME tab (audit UI-15): no target, no new-tab note
       expect(html).toMatch(/<a href="https:\/\/store\.ebda\.app\/login">/);
       // a Store page logs in to the Store only (the studio's own pages list both products)
-      expect(html).not.toContain('wa.ebda.app');
+      expect(html).not.toContain('chat.ebda.app');
       // the Store's CTA is the header's own (one primary action); the product bar does not repeat it
       expect(html).toMatch(
         /<a href="https:\/\/store\.ebda\.app\/signup" class="btn btn-primary header-start">/
@@ -164,7 +164,7 @@ describe('marketing hero and structure', () => {
       expect(hero.match(/<li [^>]*data-ev="order"/g)).toHaveLength(3);
       expect(hero).not.toContain('data-ev="ai"');
       expect(hero).toMatch(
-        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi dir="ltr">\d+\.\d{2} EGP<\/bdi>/
+        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi dir="ltr">(EGP \d{1,3}(,\d{3})*|\d{1,3}(,\d{3})* ج\.م)<\/bdi>/
       );
       // the phone image is the largest paint: eager and high priority, with its size (no layout shift)
       expect(hero).toMatch(/<img [^>]*loading="eager"/);

@@ -92,7 +92,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
   ar: {
     meta: {
       title: `${AR}: بيع ورد على عملائك على واتساب`,
-      desc: `${AR} من ${STUDIO_AR}: اسأل عن مبيعات متجرك وأكتر منتجاتك مبيعًا بكلامك العادي، واعمل كوبون بعد موافقتك، بنفس حساب ${STORE_AR}.`,
+      desc: `${AR} من ${STUDIO_AR}: بيع ورد على عملائك على واتساب من مكان واحد، بنفس حساب ${STORE_AR}.`,
     },
     h1: `${AR} — بيع ورد على عملائك على واتساب`,
     lead: `أكّد الطلبات وابعت الحملات لعملائك على واتساب من مكان واحد، ومربوط بمتجرك على ${STORE_AR}. بيشتغل على منصة واتساب للأعمال الرسمية من Meta.`,
@@ -172,7 +172,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
         'store-included': {
           name: 'مضمّنة',
           short: 'مضمّنة',
-          tag: `لتجّار ${STORE_AR}`,
+          tag: `من باقة ${BIZ.ar} وأعلى`,
         },
         starter: {
           name: whatsappPackageName('starter', 'ar'),
@@ -226,8 +226,8 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
   },
   en: {
     meta: {
-      title: `${EN}: sell and support your customers on WhatsApp`,
-      desc: `${EN} by ${STUDIO_EN}: ask about your shop’s sales and best sellers in plain words, and create a coupon once you agree, with your ${STORE_EN} account.`,
+      title: `${EN}: Sell and support your customers on WhatsApp`,
+      desc: `${EN} by ${STUDIO_EN}: sell and support your customers on WhatsApp from one place, with your ${STORE_EN} account.`,
     },
     h1: `${EN} — sell and support your customers on WhatsApp`,
     lead: `Confirm orders and send campaigns to your customers on WhatsApp, all in one place, linked to ${STORE_EN}. Works with the WhatsApp Business Platform.`,
@@ -312,7 +312,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
         'store-included': {
           name: 'Included',
           short: 'Included',
-          tag: `For ${STORE_EN} merchants`,
+          tag: `From the ${BIZ.en} plan and above`,
         },
         starter: {
           name: whatsappPackageName('starter', 'en'),
@@ -370,4 +370,4 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
 /** The yearly saving in percent (9 months paid for 12 = 25%). */
 export const WHATSAPP_YEARLY_SAVING_PCT = Math.round((1 - WHATSAPP_YEARLY_MONTHS_PAID / 12) * 100);
 
-export const WHATSAPP_APP_URL = `https://${BRAND.domains.whatsappApp}`;
+export const WHATSAPP_APP_URL = `https://${BRAND.hosts.chat}`;

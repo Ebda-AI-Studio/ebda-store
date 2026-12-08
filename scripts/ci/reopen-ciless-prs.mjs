@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // G56 self-heal: GitHub sometimes drops the `pull_request` (synchronize) event for a head, so NO workflow triggered by it
-// (CI, gitleaks, blast-radius, Deploy change label) runs, while the `pull_request_target` workflows (AI review, PR quality)
-// still do. The merge gate then waits for checks that will never report. A close + reopen always emits a fresh event.
+// (CI, gitleaks, blast-radius, Deploy change label, PR quality, AI review request) runs.
+// The merge gate then waits for checks that will never report. A close + reopen always emits a fresh event.
 // Usage: node scripts/ci/reopen-ciless-prs.mjs [--repo owner/name] [--minutes 10] [--dry-run]
 // Detection: open, non-draft PR into main, head commit older than N minutes, and ZERO `CI` runs for the head sha.
 import { execFileSync } from 'node:child_process';
