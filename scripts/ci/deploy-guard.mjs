@@ -274,6 +274,10 @@ async function main() {
   const a = parseArgs(rest);
   if (cmd === 'unknown-shop') {
     console.log(unknownShopProbes(a['unknown-shop'], a['store-zone']).join('\n'));
+    if (a['store-zone'] !== 'true' && !['', 'false'].includes(a['unknown-shop']))
+      console.log(
+        `::warning::LEGACY_STORE_HOST_REDIRECT is "${a['unknown-shop']}" but the store zone is off: no redirect now, it returns with the zone`
+      );
     return 0;
   }
   if (!a.name) throw new Error('--name is required');

@@ -152,8 +152,11 @@ describe('settings that do not fit together stop before the deploy', () => {
     }
   });
   it('zone off: the redirect is not read, so no value of it blocks the way back', () => {
-    for (const mode of [...MODES, 'permanent'])
-      expect(ask('--unknown-shop', mode, '--store-zone', 'false').status).toBe(0);
+    for (const mode of [...MODES, 'permanent']) {
+      const r = ask('--unknown-shop', mode, '--store-zone', 'false');
+      expect(r.status).toBe(0);
+      expect(r.stdout.includes('::warning::')).toBe(mode !== 'false');
+    }
   });
   it('one setting without the other is refused', () => {
     expect(ask('--unknown-shop', 'false').status).toBe(2);

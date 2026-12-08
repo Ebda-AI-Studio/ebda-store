@@ -373,7 +373,7 @@ describe('a PR that edits the review gate needs a controller stamp (Ruling PR-TA
     '.github/ai-review/prompt.md',
     'scripts/ci/merge-gate.sh',
     'scripts/ci/pr-quality-on-head.mjs',
-    // ci.yml holds the queue step, and any workflow file can report a check under any name: all of them need the stamp
+    // every workflow file needs the stamp, ci.yml and new ones included
     '.github/workflows/ci.yml',
     '.github/workflows/a-new-one.yaml',
     '.github/actions/npm-ci/action.yml',

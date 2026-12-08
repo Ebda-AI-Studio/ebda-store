@@ -76,7 +76,7 @@ async function look(pr) {
     return {
       ok: false,
       wait: false,
-      message: `#${twin.number} has the same branch and commit, so a run cannot be tied to this PR: push a new commit, then queue again`,
+      message: `#${twin.number} has the same branch and commit, so a run cannot be tied to this PR: close it if it is open, push a new commit, then queue again`,
     };
   const all = await api(
     `/actions/workflows/pr-quality.yml/runs?event=pull_request&head_sha=${sha}&per_page=100`
