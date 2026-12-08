@@ -50,7 +50,8 @@ export async function handleStuckCampaignSweep(
 ): Promise<{ stopped: number }> {
   const cutoff = new Date(Date.now() - CAMPAIGN_STUCK_MINUTES * 60_000);
   // One conditional write per campaign, on the state that was read: a run that shows life or a Send in between wins, and a sweep
-  // that dies half-way leaves every campaign either untouched or fully stopped.
+  // that dies half-way leaves every campaign untouched or stopped. One that is closed and dies before its last `queued` row is
+  // closed keeps that row `queued`: the campaign is `sent` or `failed`, so nobody is mailed and the counts are right.
   const stuckWhere = (storeId: string) => ({
     storeId,
     status: { in: ['scheduled' as const, 'sending' as const] },

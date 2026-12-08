@@ -272,6 +272,31 @@ describe('a campaign whose send run was lost', () => {
     expect(h.alert).not.toHaveBeenCalled();
   });
 
+  // The two checks that must both hold before the sweep closes a stopped campaign (campaignEndIfDone in campaign-send.ts): each
+  // case below is caught by ONE of them only, so removing either check turns exactly one of these two tests red.
+  it('a person who joined the list after the stop is still to be mailed: the campaign is not closed (list check alone)', async () => {
+    const c = await stoppedWithOneLeft();
+    // Every row of the campaign is closed; nothing is `queued` for the row check to see. Only the new person is left.
+    Object.assign(db.recipients.find(r => r.email === 'c@x.test')!, {
+      status: 'failed',
+      error: 'SOMETHING',
+    });
+    db.subscribers.push(subscriberRow(STORE_A, 'd@x.test'));
+    await sweep();
+    expect(c).toMatchObject({ status: 'draft', lastError: 'SEND_STALLED' });
+    expect(mailsOf('first')).toHaveLength(2);
+  });
+
+  it("a queued person the job would still mail is not closed, even when today's list has nobody left (row check alone)", async () => {
+    const c = await stoppedWithOneLeft();
+    // c still has a consenting subscriber and a `queued` row, but that subscriber's address is now one already done: today's
+    // list holds a and b only, so the list check sees nobody left. The send job would still mail the row's own address.
+    last().email = 'a@x.test';
+    await sweep();
+    expect(c).toMatchObject({ status: 'draft', lastError: 'SEND_STALLED' });
+    expect(db.recipients.find(r => r.email === 'c@x.test')).toMatchObject({ status: 'queued' });
+  });
+
   it('a Send at the same moment as the sweep wins: nothing is closed under it, and the sweep mails nobody', async () => {
     const c = await stoppedWithOneLeft();
     Object.assign(last(), { isActive: false, unsubscribedAt: new Date() });

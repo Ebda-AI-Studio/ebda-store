@@ -13,6 +13,7 @@ import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 
 const h = vi.hoisted(() => ({
   handlers: {} as Record<string, (a: unknown) => Promise<unknown>>,
+  queueDown: false,
   mail: (async () => ({ id: 'm' })) as (store: unknown, m: { to: string }) => Promise<unknown>,
 }));
 vi.mock('../src/lib/derived-secret', () => ({ derivedSecret: () => Buffer.alloc(32, 7) }));
@@ -23,7 +24,9 @@ vi.mock('../src/services/store-mailer.service', () => ({
 vi.mock('../src/services/alerts.service', () => ({ sendAlert: async () => 'sent' }));
 vi.mock('../src/lib/inngest/client', () => ({
   inngest: {
-    send: async () => undefined,
+    send: async () => {
+      if (h.queueDown) throw new Error('queue refused');
+    },
     createFunction: (cfg: { id: string }, handler: never) => {
       h.handlers[cfg.id] = handler;
       return { id: cfg.id };
@@ -34,8 +37,8 @@ vi.mock('../src/lib/inngest/client', () => ({
 import '../src/lib/store-scope-resolver'; // as the worker does at start
 import '../src/lib/inngest/functions/campaign-send';
 import { handleStuckCampaignSweep } from '../src/lib/inngest/functions/campaign-stuck-sweep';
-import { requestCampaignSend } from '../src/services/campaign.service';
-import { storeDb } from '../src/lib/repo-factory';
+import { CampaignQueueUnreachable, requestCampaignSend } from '../src/services/campaign.service';
+import { storeDb, storeWriter } from '../src/lib/repo-factory';
 
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -356,5 +359,48 @@ describe('a lost campaign run on the store DO', () => {
     expect(lateSaid).toEqual({ aborted: 'DAILY_CAP_EXCEEDED' }); // the case did happen
     expect(s.got.sort()).toEqual(PEOPLE);
     expect(await s.read()).toMatchObject({ status: 'sent', sentCount: 3, lastError: null });
+  });
+
+  it('when the queue refuses a Send, the stop reason stays and the sweep can still close the campaign later', async () => {
+    const s = await alive(3003);
+    await s.send(s.at, stepWith(new Map()));
+    expect(await s.read()).toMatchObject({ status: 'sent', sentCount: 3 });
+    // A campaign stopped earlier after three mails, while a fourth person has joined the list.
+    await runInDurableObject(realStub(s.id), (_i, st) => {
+      st.storage.sql.exec(
+        "UPDATE campaigns SET status = 'draft', last_error = 'SEND_STALLED', scheduled_at = NULL WHERE id = ?",
+        s.campaignId
+      );
+    });
+    const late = await run(async () =>
+      ((await storeWriter(s.id)) as any).newsletterSubscriber.create({
+        data: { storeId: s.id, email: 'd@example.test', isActive: true, language: 'en' },
+      })
+    );
+    const before = await s.read();
+
+    h.queueDown = true;
+    try {
+      await expect(run(() => requestCampaignSend(s.id, s.campaignId))).rejects.toBeInstanceOf(
+        CampaignQueueUnreachable
+      );
+    } finally {
+      h.queueDown = false;
+    }
+    expect(await s.read()).toMatchObject({
+      status: 'draft',
+      lastError: 'SEND_STALLED',
+      recipientCount: before.recipientCount,
+    });
+
+    // The new person leaves: nobody is left, and the sweep still finds the campaign by its stop reason and closes it.
+    await run(async () =>
+      ((await storeWriter(s.id)) as any).newsletterSubscriber.update({
+        where: { id: late.id },
+        data: { isActive: false },
+      })
+    );
+    await s.sweep(); // closing a campaign stopped before is not a new stop, so the count stays 0
+    expect(await s.read()).toMatchObject({ status: 'sent', lastError: null });
   });
 });

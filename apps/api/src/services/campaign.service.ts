@@ -575,7 +575,14 @@ export async function requestCampaignSend(
         await storeWriter(storeId)
       ).campaign.updateMany({
         where: { id: campaignId, storeId, status: 'scheduled', scheduledAt },
-        data: { status: 'draft', scheduledAt: null, recipientCount: campaign.recipientCount },
+        // The request cleared lastError with the flip; put back what the merchant had seen (the "stopped" sentence) and what
+        // the stuck-campaign sweep selects stopped drafts by.
+        data: {
+          status: 'draft',
+          scheduledAt: null,
+          recipientCount: campaign.recipientCount,
+          lastError: campaign.lastError,
+        },
       });
     throw new CampaignQueueUnreachable();
   }
