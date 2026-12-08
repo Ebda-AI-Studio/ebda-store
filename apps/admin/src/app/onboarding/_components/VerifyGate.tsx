@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { EMAIL_CONFIRM_LINK_TTL_MINUTES } from '@ebda/shared';
+import { EMAIL_CONFIRM_LINK_TTL_MINUTES, promisedTime } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { apiPost } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
@@ -45,7 +45,7 @@ export function VerifyGate({ email, onRefresh }: { email: string; onRefresh: () 
         )}
         {sent && (
           <p role="status" className="text-sm text-muted-foreground">
-            {t('resent', { minutes: EMAIL_CONFIRM_LINK_TTL_MINUTES })}
+            {t('resent', promisedTime(EMAIL_CONFIRM_LINK_TTL_MINUTES))}
           </p>
         )}
       </div>

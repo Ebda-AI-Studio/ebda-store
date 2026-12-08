@@ -20,7 +20,7 @@ import { ProductInfoSections, ProductSidebar } from '../_components/ProductInfoS
 import { Product3dModelCard } from '../_components/Product3dModelCard';
 import { RowActions } from '@/components/RowActions';
 import {
-  recommendedSizeTextForTemplate,
+  productPhotoHintValues,
   type TemplateId,
   applyDiscount,
   computeDiscountAmount,
@@ -1122,7 +1122,9 @@ export default function EditProductPage() {
               tSections('media'),
               undefined,
               <>
-                <p className="mb-4 text-sm text-muted-foreground">{tFields('mediaSizeHint')}</p>
+                <p className="mb-4 text-sm text-muted-foreground">
+                  {tFields('mediaSizeHint', productPhotoHintValues())}
+                </p>
                 <MultiImageUpload
                   values={images}
                   onChange={setImages}
@@ -1130,10 +1132,6 @@ export default function EditProductPage() {
                   storeId={storeId}
                   label={tFields('mediaHint')}
                   max={10}
-                  recommendedSizeHint={recommendedSizeTextForTemplate(
-                    'productPrimary',
-                    storeTemplate
-                  )}
                 />
               </>
             )}

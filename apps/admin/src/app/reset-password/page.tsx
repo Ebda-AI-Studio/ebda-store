@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
-import { PASSWORD_RESET_TTL_MINUTES } from '@ebda/shared';
+import { PASSWORD_RESET_TTL_MINUTES, promisedTime } from '@ebda/shared';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { PasswordField, PasswordRules } from '@/components/auth/PasswordRules';
 import { Field, TextInput } from '@/components/ui/Field';
@@ -105,7 +105,7 @@ export default function ResetPasswordPage() {
     return (
       <AuthShell title={t('invalidTitle')} switchLine={backLink}>
         <p role="alert" className="text-sm leading-relaxed text-muted-foreground">
-          {t('invalidBody', { minutes: PASSWORD_RESET_TTL_MINUTES })}
+          {t('invalidBody', { ...promisedTime(PASSWORD_RESET_TTL_MINUTES) })}
         </p>
         <div className="mt-6">
           <Button

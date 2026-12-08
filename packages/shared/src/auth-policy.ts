@@ -17,3 +17,14 @@ export const EMAIL_CONFIRM_LINK_TTL_MINUTES = 10;
 
 /** The same for the emailed sign-in code (`LOGIN_CODE_TTL_MINUTES`, apps/accounts/src/login-code.ts), pinned by the same test. */
 export const SIGN_IN_CODE_TTL_MINUTES = 10;
+
+/**
+ * How a promised time is said on screen: "{n} minutes" below 60 minutes, "{n} hours" from 60 on (whole hours, rounded
+ * down so a page never promises more than the link gives). The message picks the word and the plural form from
+ * `unit` and `n`; pages pass these two values, never a typed number.
+ */
+export function promisedTime(minutes: number): { unit: 'minutes' | 'hours'; n: number } {
+  return minutes < 60
+    ? { unit: 'minutes', n: minutes }
+    : { unit: 'hours', n: Math.floor(minutes / 60) };
+}

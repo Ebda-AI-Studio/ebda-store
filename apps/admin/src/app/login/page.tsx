@@ -12,7 +12,7 @@ import { AuthShell } from '@/components/auth/AuthShell';
 import { signInProduct, type SignInProduct } from '../../lib/sign-in-return';
 import { consumeSessionEnded } from '../../lib/session-ended';
 import { SignInError } from '../../lib/sign-in-error';
-import { SIGN_IN_CODE_TTL_MINUTES } from '@ebda/shared';
+import { SIGN_IN_CODE_TTL_MINUTES, promisedTime } from '@ebda/shared';
 import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
 
 const REMEMBER_EMAIL_KEY = 'force-admin-remember-email';
@@ -322,7 +322,10 @@ export default function LoginPage() {
         product={product}
         docTitle={tp('title')}
         title={t('codeTitle')}
-        subtitle={t('codeSubtitle', { email: codeEmail, minutes: SIGN_IN_CODE_TTL_MINUTES })}
+        subtitle={t('codeSubtitle', {
+          email: codeEmail,
+          ...promisedTime(SIGN_IN_CODE_TTL_MINUTES),
+        })}
       >
         <form className="space-y-4" onSubmit={handleCodeSubmit}>
           {codeResent && !error && (

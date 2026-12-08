@@ -2,7 +2,7 @@
 
 /** "Send a new confirmation link" to a known address, with its own feedback. The answer is the same for every address. */
 import { useState } from 'react';
-import { EMAIL_CONFIRM_LINK_TTL_MINUTES } from '@ebda/shared';
+import { EMAIL_CONFIRM_LINK_TTL_MINUTES, promisedTime } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiPost } from '../../lib/api';
@@ -36,7 +36,7 @@ export function ResendConfirmation({ email }: { email: string }) {
       </Button>
       {state === 'sent' && (
         <p role="status" className="text-sm text-foreground">
-          {t('resent', { minutes: EMAIL_CONFIRM_LINK_TTL_MINUTES })}
+          {t('resent', promisedTime(EMAIL_CONFIRM_LINK_TTL_MINUTES))}
         </p>
       )}
       {(state === 'rateLimited' || state === 'generic') && (

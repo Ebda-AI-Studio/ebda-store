@@ -87,6 +87,7 @@ export function ActionFooter({
   //     net for a missed refund webhook.
   const {
     showMarkPaid,
+    showPaymentLink,
     showManualMarkPaid,
     showConfirmInstapay,
     showRefundViaProvider,
@@ -161,7 +162,7 @@ export function ActionFooter({
             order already has one (WhatsApp-origin orders mint a link
             at creation), otherwise open the issue-new modal. Picks the
             most recent non-paid Payment row with a usable URL. */}
-        {showMarkPaid && (
+        {showPaymentLink && (
           <PaymentLinkButton
             storeId={storeId}
             orderId={order.id}

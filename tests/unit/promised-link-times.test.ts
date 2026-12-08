@@ -6,10 +6,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { IntlMessageFormat } from 'intl-messageformat';
 import {
   EMAIL_CONFIRM_LINK_TTL_MINUTES,
   PASSWORD_RESET_TTL_MINUTES,
   SIGN_IN_CODE_TTL_MINUTES,
+  promisedTime,
 } from '../../packages/shared/src/auth-policy'; // the source the admin compiles, not an older build
 import { LOGIN_CODE_TTL_MINUTES } from '../../apps/accounts/src/login-code';
 import { OTP_TTL_MINUTES } from '../../apps/accounts/src/otp';
@@ -47,10 +49,54 @@ describe('times the admin promises = times the identity service keeps', () => {
       m.auth.login.codeSubtitle,
     ];
     for (const text of texts) {
-      expect(text).toContain('{minutes');
+      expect(text).toContain('{unit, select');
       expect(text.replace(/=\d+/g, '').replace('6-digit', '').replace('6 أرقام', '')).not.toMatch(
         /\d/
       );
     }
+  });
+});
+
+describe('the time text says minutes below 60 and hours from 60 on', () => {
+  const say = (l: 'ar' | 'en', minutes: number) => {
+    const m = messages(l);
+    return new IntlMessageFormat(m.onboarding.signup.sent.resent, l).format({
+      ...promisedTime(minutes),
+    }) as string;
+  };
+
+  it('picks the unit from the number of minutes', () => {
+    expect(promisedTime(10)).toEqual({ unit: 'minutes', n: 10 });
+    expect(promisedTime(59)).toEqual({ unit: 'minutes', n: 59 });
+    expect(promisedTime(60)).toEqual({ unit: 'hours', n: 1 });
+    expect(promisedTime(1440)).toEqual({ unit: 'hours', n: 24 });
+    expect(promisedTime(90)).toEqual({ unit: 'hours', n: 1 });
+  });
+
+  it("the page text for today's constant carries the number the constant says", () => {
+    const t = promisedTime(EMAIL_CONFIRM_LINK_TTL_MINUTES);
+    const word = t.unit === 'hours' ? /hour/ : /minute/;
+    expect(say('en', EMAIL_CONFIRM_LINK_TTL_MINUTES)).toMatch(new RegExp(`${t.n} ${word.source}`));
+  });
+
+  it('English: 1 and many, minutes and hours', () => {
+    expect(say('en', 1)).toContain('works for 1 minute.');
+    expect(say('en', 10)).toContain('works for 10 minutes.');
+    expect(say('en', 60)).toContain('works for 1 hour.');
+    expect(say('en', 1440)).toContain('works for 24 hours.');
+  });
+
+  it('Arabic: one, two, few (3-10), many (11+), minutes and hours', () => {
+    const tail = (minutes: number) => say('ar', minutes).match(/شغال لمدة (.*?)\./)?.[1];
+    expect(tail(1)).toBe('دقيقة');
+    expect(tail(2)).toBe('دقيقتين');
+    expect(tail(5)).toBe('5 دقايق');
+    expect(tail(10)).toBe('10 دقايق');
+    expect(tail(15)).toBe('15 دقيقة');
+    expect(tail(60)).toBe('ساعة');
+    expect(tail(120)).toBe('ساعتين');
+    expect(tail(180)).toBe('3 ساعات');
+    expect(tail(10 * 60)).toBe('10 ساعات');
+    expect(tail(24 * 60)).toBe('24 ساعة');
   });
 });

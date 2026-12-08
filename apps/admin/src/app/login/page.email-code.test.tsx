@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { SIGN_IN_CODE_TTL_MINUTES, promisedTime } from '@ebda/shared';
 
 const h = vi.hoisted(() => ({
   requestLoginCode: vi.fn(),
@@ -82,7 +83,11 @@ describe('admin login: e-mailed sign-in code', () => {
     const { container } = render(<LoginPage />);
     await toCodeStep(container, ' owner@example.test ');
     expect(h.requestLoginCode).toHaveBeenCalledWith('owner@example.test');
-    expect(screen.getByText('codeSubtitle:owner@example.test,10')).toBeTruthy();
+    expect(
+      screen.getByText(
+        `codeSubtitle:owner@example.test,${Object.values(promisedTime(SIGN_IN_CODE_TTL_MINUTES)).join(',')}`
+      )
+    ).toBeTruthy();
 
     const input = container.querySelector('#sign-in-code') as HTMLInputElement;
     const submit = screen.getByRole('button', { name: 'signIn' }) as HTMLButtonElement;

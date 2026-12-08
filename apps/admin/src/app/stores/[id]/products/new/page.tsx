@@ -7,8 +7,7 @@ import { Input, Textarea, Select, useToast } from '@ebda/ui';
 import { FormFooter } from '@/components/FormFooter';
 import { AITranslateMissingButton } from '@/components/AITranslateMissingButton';
 import {
-  recommendedSizeTextForTemplate,
-  type TemplateId,
+  productPhotoHintValues,
   applyDiscount,
   computeDiscountAmount,
   formatPrice,
@@ -60,7 +59,6 @@ export default function NewProductPage() {
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   /** Template of the store — used to show per-theme recommended upload sizes. */
-  const [storeTemplate, setStoreTemplate] = useState<TemplateId | undefined>();
   const [images, setImages] = useState<string[]>([]);
   /** Store's default language decides which name field comes first (UX:PN-2). Falls back to the admin language. */
   const [storeLang, setStoreLang] = useState<'ar' | 'en' | null>(null);
@@ -117,15 +115,12 @@ export default function NewProductPage() {
     async function fetchStoreTemplate() {
       try {
         const { data } = await apiGet<{
-          store: { template?: TemplateId; settings?: { defaultLanguage?: string } | null };
+          store: { settings?: { defaultLanguage?: string } | null };
         }>(`/api/v1/admin/stores/${storeId}`);
-        if (data?.store?.template) {
-          setStoreTemplate(data.store.template);
-        }
         const lang = data?.store?.settings?.defaultLanguage;
         if (lang === 'ar' || lang === 'en') setStoreLang(lang);
       } catch {
-        // non-critical — falls back to base recommended size
+        // non-critical — the form language falls back to the default
       }
     }
 
@@ -337,7 +332,9 @@ export default function NewProductPage() {
           <div className="rounded-md border bg-card p-6 shadow-sm">
             <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
               <h2 className="text-lg font-semibold text-foreground">{t('sections.media')}</h2>
-              <p className="text-xs text-muted-foreground">{t('fields.mediaSizeHint')}</p>
+              <p className="text-xs text-muted-foreground">
+                {t('fields.mediaSizeHint', productPhotoHintValues())}
+              </p>
             </div>
             <MultiImageUpload
               values={images}
@@ -346,7 +343,6 @@ export default function NewProductPage() {
               storeId={storeId}
               label={t('fields.mediaHint')}
               max={10}
-              recommendedSizeHint={recommendedSizeTextForTemplate('productPrimary', storeTemplate)}
             />
           </div>
 

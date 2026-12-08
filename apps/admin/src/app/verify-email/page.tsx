@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { EMAIL_CONFIRM_LINK_TTL_MINUTES } from '@ebda/shared';
+import { EMAIL_CONFIRM_LINK_TTL_MINUTES, promisedTime } from '@ebda/shared';
 import { Input } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
@@ -20,7 +20,7 @@ type Phase =
   | { kind: 'success' }
   | { kind: 'error'; reason: 'invalid' | 'expired' | 'missing' | 'generic' | 'rateLimited' };
 
-const minutes = EMAIL_CONFIRM_LINK_TTL_MINUTES;
+const promised = promisedTime(EMAIL_CONFIRM_LINK_TTL_MINUTES);
 
 export default function VerifyEmailPage() {
   const t = useT('onboarding.verify');
@@ -113,7 +113,7 @@ export default function VerifyEmailPage() {
             autoComplete="current-password"
             value={password}
             onChange={e => setPassword(e.target.value)}
-            error={wrongPassword ? t('wrongPassword', { minutes }) : undefined}
+            error={wrongPassword ? t('wrongPassword', promised) : undefined}
           />
           <Button type="submit" className="w-full" disabled={!password}>
             {t('verifyButton')}
@@ -159,7 +159,7 @@ export default function VerifyEmailPage() {
   }
 
   return (
-    <PublicShell title={t('failedTitle')} subtitle={t(phase.reason, { minutes })}>
+    <PublicShell title={t('failedTitle')} subtitle={t(phase.reason, promised)}>
       <form className="space-y-4" onSubmit={handleResend}>
         <h2 className="text-sm font-medium text-foreground">{t('resendTitle')}</h2>
         <Input
@@ -181,7 +181,7 @@ export default function VerifyEmailPage() {
         )}
         {resent && (
           <p role="status" className="text-center text-sm text-foreground">
-            {t('resent', { minutes })}
+            {t('resent', promised)}
           </p>
         )}
         <p className="text-center text-sm text-foreground">

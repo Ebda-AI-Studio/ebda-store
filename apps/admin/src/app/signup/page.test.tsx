@@ -33,7 +33,11 @@ vi.mock('@/i18n/useT', () => {
   return { useT };
 });
 
+import { EMAIL_CONFIRM_LINK_TTL_MINUTES, promisedTime } from '@ebda/shared';
 import SignupPage from './page';
+
+// What the page promises is computed from the constant, never typed here.
+const PROMISED = JSON.stringify(promisedTime(EMAIL_CONFIRM_LINK_TTL_MINUTES)).slice(1, -1);
 import ar from '../../i18n/messages/ar.json';
 
 beforeEach(() => {
@@ -160,7 +164,7 @@ describe('signup page', () => {
     });
     submit();
     expect(
-      await screen.findByText('onboarding.signup.sent.body:{"email":"mona@x.com","minutes":10}')
+      await screen.findByText(`onboarding.signup.sent.body:{"email":"mona@x.com",${PROMISED}}`)
     ).toBeTruthy();
     // Required phone is sent, name is trimmed.
     expect(apiPost).toHaveBeenCalledWith('/api/v1/auth/merchant/signup', {
@@ -267,7 +271,7 @@ it('the "check your email" step names the password and the spam folder, and conf
   expect(await screen.findByText('onboarding.signup.sent.password')).toBeTruthy();
   expect(screen.getByText('onboarding.signup.sent.spam')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'onboarding.signup.sent.resend' }));
-  expect(await screen.findByText('onboarding.signup.sent.resent:{"minutes":10}')).toBeTruthy();
+  expect(await screen.findByText(`onboarding.signup.sent.resent:{${PROMISED}}`)).toBeTruthy();
 });
 
 describe('signup plan hand-off from the marketing site', () => {
