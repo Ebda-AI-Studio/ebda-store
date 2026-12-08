@@ -9,6 +9,7 @@ import { useFeatures } from '../../contexts/FeatureContext';
 import { ShopChrome } from '../../components';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useWallet } from '../../hooks/useWallet';
+import { useLoyaltyLink } from '../../hooks/useLoyaltyLink';
 
 const accountNav: Array<{ name: string; nameAr?: string; href: string; icon: string }> = [
   {
@@ -66,6 +67,7 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
   const { isEnabled } = useFeatures();
   const { t } = useLanguage();
   const { wallet } = useWallet();
+  const loyaltyLink = useLoyaltyLink();
 
   // Redirect to login if not authenticated once loading completes.
   //
@@ -125,7 +127,7 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
               <nav className="mt-6 space-y-1">
                 {accountNav
                   .filter(item => {
-                    if (item.href === '/account/loyalty') return isEnabled('loyalty');
+                    if (item.href === '/account/loyalty') return loyaltyLink !== null;
                     if (item.href === '/account/returns') return isEnabled('returns');
                     if (item.href === '/account/wallet') return wallet !== null;
                     if (item.href === '/account/wholesale') return isEnabled('b2b.wholesale');

@@ -20,7 +20,6 @@ import {
   emailSides,
   type EmailDir,
 } from './email-templates/_layout';
-import { orderDeliveryUnset } from './delivery-summary.service';
 import { AppError } from '../middleware/error-handler';
 import { priceLineLabel, struckListPrice } from '../lib/order-pricing';
 import { goldLineNote } from './gold-rate/public';
@@ -210,19 +209,16 @@ async function loadInvoiceOrder(storeId: string, orderId: string) {
     },
   });
   if (!order) return null;
-  const [store, customers, deliveryUnset] = await Promise.all([
+  const [store, customers] = await Promise.all([
     storeDb(storeId).then(d =>
       d.store.findUnique({ where: { id: storeId }, select: INVOICE_STORE_SELECT })
     ),
     customersById(storeId, [order.customerId]),
-    orderDeliveryUnset(storeId, order),
   ]);
   if (!store) return null;
   const c = customers.get(order.customerId ?? '');
   return {
     ...order,
-    /** Delivery is 0 because the shop had no price, not because it is free (the receipt's rule). */
-    deliveryUnset,
     store,
     customer: c
       ? { email: c.email ?? '', firstName: c.firstName ?? '', lastName: c.lastName ?? '' }

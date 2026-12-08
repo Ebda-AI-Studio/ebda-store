@@ -131,6 +131,11 @@ describe('the delivery price before the checkout', () => {
     )
       .bind(`dsum-auth-${shop.storeId}`, `customer_auth_cutover.${shop.storeId}`)
       .run();
+    await e.PLATFORM_DB.prepare(
+      "INSERT OR REPLACE INTO store_features (id, store_id, feature_key, enabled, enabled_at) VALUES ('dsum-invoicing', ?1, 'accounting.invoicing', 1, ?2)"
+    )
+      .bind(shop.storeId, Date.now())
+      .run();
     unset = await bootstrapMerchant('dsum-b', { live: false });
     const product = await call(`/stores/${shop.storeId}/products`, {
       method: 'POST',
@@ -238,11 +243,13 @@ describe('the delivery price before the checkout', () => {
       });
       expect(res.status, res.text).toBe(200);
     };
-    expect(await features()).not.toContain('loyalty');
+    const OFF = 'loyalty.switched_off'; // the account pages then look for points that are left
+    const loyalty = async () => (await features()).filter(k => k === 'loyalty' || k === OFF);
+    expect(await loyalty()).toEqual([OFF]);
     await flip(true);
-    expect(await features()).toContain('loyalty');
+    expect(await loyalty()).toEqual(['loyalty']);
     await flip(false);
-    expect(await features()).not.toContain('loyalty');
+    expect(await loyalty()).toEqual([OFF]);
   });
 
   it('from the free-over amount on, the summary, the checkout and the order are all free', async () => {
@@ -303,6 +310,105 @@ describe('the delivery price before the checkout', () => {
       token: shop.token,
     });
     expect(gone.status, gone.text).toBeLessThan(300);
+  });
+
+  // No price but the zone of each case: every area price was switched off above.
+  describe('receipt and invoice say what the order recorded, whatever the owner does with the prices later', () => {
+    const zones = (path: string, method: string, body?: unknown) =>
+      call(`/stores/${shop.storeId}/shipping${path}`, { method, token: shop.token, body });
+    const addZone = async (body: object): Promise<string> => {
+      const res = await zones('', 'POST', { name: 'Egypt', areas: ['Egypt'], ...body });
+      expect(res.status, res.text).toBeLessThan(300);
+      return res.json.data.zone?.id ?? res.json.data.id;
+    };
+    const change = async (id: string, method: string, body?: unknown) => {
+      const res = await zones(`/${id}`, method, body);
+      expect(res.status, res.text).toBeLessThan(300);
+    };
+    /** The order on both papers, with its amounts. */
+    const papers = async (id: string) => {
+      const { shipping, total, deliveryUnset } = await receiptOrder(id);
+      const invoice = await call(`/stores/${shop.storeId}/orders/${id}/invoice?locale=en`, {
+        token: shop.token,
+      });
+      expect(invoice.status, invoice.text.slice(0, 300)).toBe(200);
+      const row = /Shipping<\/span><span class="val">([^<]*)</.exec(invoice.text)?.[1];
+      return { shipping, total, deliveryUnset, invoice: row };
+    };
+    const FREE = { shipping: 0, total: 2 * PRICE, deliveryUnset: false, invoice: 'Free' };
+    const UNSET = {
+      shipping: 0,
+      total: PRICE,
+      deliveryUnset: true,
+      invoice: 'Set by the store',
+    };
+    const overThreshold = { deliveryFee: 5000, freeShippingThreshold: 2 * PRICE };
+    beforeAll(async () => {
+      await setPrices(() => null);
+      const cod = await call(`/payment-settings/store/${shop.storeId}/cod`, {
+        method: 'PUT',
+        token: shop.token,
+        body: { isEnabled: true, fixedFee: 0 },
+      });
+      expect(cod.status, cod.text).toBe(200);
+    });
+
+    it('the price is deleted later: a free order stays free', async () => {
+      const zone = await addZone(overThreshold);
+      const id = await placeOrder('Cairo', 'Maadi', 2);
+      expect(await papers(id)).toEqual(FREE);
+      await change(zone, 'DELETE');
+      expect(await papers(id)).toEqual(FREE);
+    });
+
+    it('the price is switched off later: a free order stays free', async () => {
+      const zone = await addZone(overThreshold);
+      const id = await placeOrder('Cairo', 'Maadi', 2);
+      await change(zone, 'PUT', { isActive: false });
+      expect(await papers(id)).toEqual(FREE);
+      await change(zone, 'DELETE');
+    });
+
+    it('an old switched-off price is switched on later: an order without a price does not become free', async () => {
+      const zone = await addZone({ deliveryFee: 5000 });
+      await change(zone, 'PUT', { isActive: false });
+      const id = await placeOrder('Cairo', 'Maadi', 1);
+      expect(await papers(id)).toEqual(UNSET);
+      await change(zone, 'PUT', { isActive: true });
+      expect(await papers(id)).toEqual(UNSET);
+      await change(zone, 'DELETE');
+    });
+
+    it('an order from before the record keeps the old wording, also in a shop without a price', async () => {
+      const id = await placeOrder('Cairo', 'Maadi', 1);
+      expect(await papers(id)).toEqual(UNSET);
+      const cleared = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.storeId)).mutate(
+        shop.storeId,
+        {
+          actorRole: 'super_admin',
+          ops: [
+            {
+              model: 'Order',
+              op: 'update',
+              args: { where: { id }, data: { deliveryUnset: null } },
+            },
+          ],
+        }
+      );
+      expect(cleared.ok, JSON.stringify(cleared)).toBe(true);
+      expect(await papers(id)).toEqual({ ...UNSET, deliveryUnset: null, invoice: 'Free' });
+    });
+
+    it('a free-delivery coupon in a shop without a price is free', async () => {
+      const coupon = await call(`/stores/${shop.storeId}/coupons`, {
+        method: 'POST',
+        token: shop.token,
+        body: { code: 'SHIPFREE', name: 'Free delivery', type: 'free_shipping', value: 0 },
+      });
+      expect(coupon.status, coupon.text).toBeLessThan(300);
+      const id = await placeOrder('Cairo', 'Maadi', 1, { couponCode: 'SHIPFREE' });
+      expect(await papers(id)).toEqual({ ...FREE, total: PRICE });
+    });
   });
 
   it('with area prices the checkout offers only those areas: a zone adds no price to the range', async () => {

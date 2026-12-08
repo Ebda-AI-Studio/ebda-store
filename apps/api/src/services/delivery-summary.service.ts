@@ -232,27 +232,3 @@ export async function getDeliverySummary(
   const adds = (fee: number) => totalWith(fee) - totalWith(0);
   return { ...summary, withVat: { min: adds(summary.minFee), max: adds(summary.maxFee) } };
 }
-
-/**
- * A delivery of 0 on an order is "free" only when the shop gave a price: a shop without one also stores 0, and may still ask for a
- * fee. The order keeps no mark of it, so this looks for an active price that already existed when the order was placed: a price the
- * owner adds later does not turn an old order into "free". A free-delivery coupon (its code with a discount of 0) is free.
- */
-export async function orderDeliveryUnset(
-  storeId: string,
-  order: {
-    shipping: number;
-    couponCode: string | null;
-    couponDiscount: number;
-    createdAt: Date | string;
-  }
-): Promise<boolean> {
-  if (order.shipping !== 0 || (order.couponCode && order.couponDiscount === 0)) return false;
-  const db = await storeDb(storeId);
-  const where = { storeId, isActive: true, createdAt: { lte: new Date(order.createdAt) } };
-  const [zone, rate] = await Promise.all([
-    db.shippingZone.findFirst({ where, select: { id: true } }),
-    db.shippingAreaRate.findFirst({ where, select: { id: true } }),
-  ]);
-  return !zone && !rate;
-}

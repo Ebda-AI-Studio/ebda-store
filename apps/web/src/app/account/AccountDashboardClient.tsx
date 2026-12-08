@@ -7,7 +7,7 @@ import Link from '../../components/StoreLink';
 import { api, type Order } from '@/lib/api';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { useFeatures } from '../../contexts/FeatureContext';
+import { useLoyaltyLink } from '../../hooks/useLoyaltyLink';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatDate as formatStoreDate } from '@/lib/format-date';
 import { orderStatusLabel } from '@/lib/order-labels';
@@ -18,7 +18,7 @@ export default function AccountDashboardClient() {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { store } = useStore();
   const { t, language } = useLanguage();
-  const { isEnabled } = useFeatures();
+  const loyaltyLink = useLoyaltyLink();
   const formatPrice = useLocalePrice();
   const [recentOrders, setRecentOrders] = useState<Order[]>([]);
   // null = not known (loading, or the request failed): shown as a dash, never as zero.
@@ -321,8 +321,8 @@ export default function AccountDashboardClient() {
           </div>
         </Link>
 
-        {/* Loyalty entry point — only shown when the store has loyalty enabled */}
-        {isEnabled('loyalty') && (
+        {/* Loyalty entry point: the programme runs, or it is off and this shopper still has points */}
+        {loyaltyLink && (
           <Link
             href={storeUrl('/account/loyalty')}
             className="flex items-center gap-4 rounded-xl border bg-card p-4 shadow-sm transition hover:border-primary hover:shadow-md sm:col-span-2"
@@ -345,10 +345,12 @@ export default function AccountDashboardClient() {
             <div className="flex-1">
               <p className="font-medium text-foreground">{t('Loyalty Rewards', 'مكافآت الولاء')}</p>
               <p className="text-sm text-muted-foreground">
-                {t(
-                  'Earn points on every order and redeem for discounts',
-                  'اكسب نقط على كل طلب واستبدلها بخصومات'
-                )}
+                {loyaltyLink === 'on'
+                  ? t(
+                      'Earn points on every order and redeem for discounts',
+                      'اكسب نقط على كل طلب واستبدلها بخصومات'
+                    )
+                  : t('See the points you have', 'شوف النقط اللي عندك')}
               </p>
             </div>
             <svg

@@ -1768,6 +1768,9 @@ model Order {
   sellerTaxLegalName          String?            @map("seller_tax_legal_name")
   taxRateBps                  Int?               @map("tax_rate_bps")
   shipping                    Int                @default(0)
+  /// Frozen at creation: true = `shipping` is 0 because no delivery price was set for this order, false = there was an answer
+  /// (a 0 is free). NULL = placed before the column existed. Receipt and invoice read only this, never the prices of today.
+  deliveryUnset               Boolean?           @map("delivery_unset")
   discount                    Int                @default(0)
   // Cash-on-delivery fee frozen at creation (ruling MONEYB-3): quoted to the
   // shopper BEFORE the order is placed and already inside `total`. 0 = none

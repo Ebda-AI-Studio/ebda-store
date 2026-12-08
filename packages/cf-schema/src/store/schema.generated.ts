@@ -1670,6 +1670,7 @@ export const orders = sqliteTable('orders', {
   sellerTaxLegalName: text('seller_tax_legal_name'),
   taxRateBps: integer('tax_rate_bps'),
   shipping: integer('shipping').notNull().default(0),
+  deliveryUnset: integer('delivery_unset', { mode: 'boolean' }),
   discount: integer('discount').notNull().default(0),
   codFee: integer('cod_fee').notNull().default(0),
   taxableAmount: integer('taxable_amount'),

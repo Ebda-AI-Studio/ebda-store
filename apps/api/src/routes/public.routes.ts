@@ -64,7 +64,6 @@ import { assertNotDemoStore } from '../services/plan-limit.service';
 import logger from '../lib/logger';
 import { featureService } from '../services/feature.service';
 import { LoyaltyService } from '../services/loyalty.service';
-import { orderDeliveryUnset } from '../services/delivery-summary.service';
 import { renderFeed } from '../lib/catalogue-feed/service';
 import { gateBackorderPayload } from '../lib/effective-inventory';
 import { notificationDispatcher } from '../services/notification-dispatcher.service';
@@ -1692,12 +1691,7 @@ router.get(
       void _notes;
       void _idem;
       // The delivery pick, alone: `notes` stays hidden, but the receipt must show when it arrives.
-      const visible = {
-        ...shopperOrder,
-        deliveryLine: deliveryLineFromNotes(order.notes),
-        // The receipt must not call a delivery "free" when the shop has no price yet.
-        deliveryUnset: await orderDeliveryUnset(storeId, order),
-      };
+      const visible = { ...shopperOrder, deliveryLine: deliveryLineFromNotes(order.notes) };
       // The answer differs by token: never cache it shared.
       res.setHeader('Cache-Control', 'private, no-store');
       res.vary('X-Order-View-Token');
@@ -2286,17 +2280,18 @@ router.get('/stores', async (req: Request, res: Response, next: NextFunction) =>
 
 /**
  * The features a shopper may be told about. The plan can include loyalty while the merchant's own switch is off (the default): an
- * order then earns nothing, so the shop must not promise points. An unreadable switch counts as off.
+ * order then earns nothing, so the shop must not promise points. `loyalty.switched_off` takes its place: the account pages then ask
+ * whether this shopper still has points, and keep the link to them.
  */
-async function shopperFeatureKeys(storeId: string): Promise<string[]> {
-  const keys = await featureService.getEnabledFeatureKeys(storeId);
-  if (!keys.includes('loyalty')) return keys;
-  const on = await LoyaltyService.getSettings(storeId).then(
+const shopperFeatureKeys = (keys: string[], loyaltyOn: boolean): string[] =>
+  loyaltyOn ? keys : keys.map(k => (k === 'loyalty' ? 'loyalty.switched_off' : k));
+
+/** The merchant's own switch. An unreadable one counts as off. */
+const loyaltySwitchedOn = (storeId: string): Promise<boolean> =>
+  LoyaltyService.getSettings(storeId).then(
     s => s.loyaltyEnabled,
     () => false
   );
-  return on ? keys : keys.filter(k => k !== 'loyalty');
-}
 
 /**
  * The store's active FAQs + how-tos for the public store payloads below.
@@ -2418,7 +2413,8 @@ async function storePayloadParts(store: {
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
-    enabledFeatures,
+    planFeatures,
+    loyaltyOn,
     locations,
   ] = await Promise.all([
     resolveActiveTaxRate(store.id),
@@ -2426,7 +2422,8 @@ async function storePayloadParts(store: {
     notificationDispatcher.isSmsMarketingAvailable(store.id),
     cartEmailOptInAvailable(store.id),
     whatsappOptInAvailable(store.id),
-    shopperFeatureKeys(store.id),
+    featureService.getEnabledFeatureKeys(store.id),
+    loyaltySwitchedOn(store.id),
     fetchFooterLocations(store),
   ]);
   return {
@@ -2435,7 +2432,7 @@ async function storePayloadParts(store: {
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
-    enabledFeatures,
+    enabledFeatures: shopperFeatureKeys(planFeatures, loyaltyOn),
     locations,
   };
 }
