@@ -407,6 +407,11 @@ interface PaginationMeta {
   totalPages: number;
   /** The list is in hybrid relevance order (search with semantic search on, Task 12). */
   ranked?: boolean;
+  /**
+   * The meaning (vector) half of a search was wanted but did not answer in time: the list is the keyword half only. Never cached
+   * server-side; an EMPTY degraded list is not a verdict ("no results"), so the search page asks once more.
+   */
+  degraded?: boolean;
   /** The store's highest price in minor units, variant-aware (PL1): sizes the price filter's slider. */
   priceMax?: number;
 }
@@ -1409,9 +1414,18 @@ class ApiClient {
     });
   }
 
-  async addToCart(productId: string, quantity = 1, variantId?: string, note?: string) {
+  /** `keepalive`: the browser finishes the add also when the shopper leaves the page (or closes the tab) in the middle. */
+  async addToCart(
+    productId: string,
+    quantity = 1,
+    variantId?: string,
+    note?: string,
+    signal?: AbortSignal
+  ) {
     return this.request<{ cart: Cart }>('/public/cart/items', {
       method: 'POST',
+      keepalive: true,
+      signal,
       body: JSON.stringify({ productId, quantity, variantId, ...(note ? { note } : {}) }),
     });
   }
@@ -1493,9 +1507,11 @@ class ApiClient {
   }
 
   /** POST /public/cart/bundles — add a bundle to the cart as its own row. */
-  async addBundleToCart(bundleId: string, quantity = 1) {
+  async addBundleToCart(bundleId: string, quantity = 1, signal?: AbortSignal) {
     return this.request<{ cart: Cart }>('/public/cart/bundles', {
       method: 'POST',
+      keepalive: true, // as addToCart
+      signal,
       body: JSON.stringify({ bundleId, quantity }),
     });
   }
@@ -1597,8 +1613,11 @@ class ApiClient {
     }>('/public/wholesale/status');
   }
 
-  async getOrders() {
-    return this.request<{ orders: Order[] }>('/public/orders');
+  /** The signed-in shopper's own orders, newest first: 20 to a page unless asked otherwise, 50 at most. */
+  async getOrders(at?: { page: number; limit: number }) {
+    return this.request<{ orders: Order[]; meta?: { totalPages: number } }>(
+      at ? `/public/orders?page=${at.page}&limit=${at.limit}` : '/public/orders'
+    );
   }
 
   /** "Order again" (Ruling B4-8): the signed-in customer's last distinct product ids. Per customer, never cached. */

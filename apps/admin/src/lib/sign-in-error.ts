@@ -9,6 +9,16 @@ export type SignInMessageKey =
   | 'invalidCode'
   | 'serverError';
 
+/** A refused sign-in: our sentence plus which refusal it was, so the page can offer the matching way out. */
+export class SignInError extends Error {
+  constructor(
+    message: string,
+    public readonly key: SignInMessageKey
+  ) {
+    super(message);
+  }
+}
+
 export function signInMessageKey(status: number, code: string | undefined): SignInMessageKey {
   if (code === 'EMAIL_NOT_VERIFIED') return 'emailNotVerified';
   if (status === 429 || code === 'ACCOUNT_LOCKED' || code === 'TOO_MANY_ATTEMPTS') {

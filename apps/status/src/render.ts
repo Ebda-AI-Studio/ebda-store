@@ -3,6 +3,7 @@
 import {
   BRAND,
   BRAND_MARKETING_URL,
+  ORGANIZATION_ID,
   SITE_FOOTER_CSS,
   SITE_NAV_CSS,
   SITE_SEARCH_ICON,
@@ -289,9 +290,9 @@ function socialHead(
     '@graph': [
       {
         '@type': 'Organization',
-        '@id': `${BRAND_MARKETING_URL}/#organization`,
+        '@id': ORGANIZATION_ID,
         name: lang === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn,
-        url: BRAND_MARKETING_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${BRAND_MARKETING_URL}/icon-512.png`,
       },
       {
@@ -299,7 +300,7 @@ function socialHead(
         url,
         name: t.site,
         inLanguage: lang,
-        publisher: { '@id': `${BRAND_MARKETING_URL}/#organization` },
+        publisher: { '@id': ORGANIZATION_ID },
       },
     ],
   }).replace(/</g, '\\u003c');
@@ -363,12 +364,12 @@ ${siteBarHtml(lang, 'status')}
 <div class="now band-dark"><div class="wrap">
 <div class="banner ${s.overall}" role="status"><span class="dot" aria-hidden="true"></span><h1>${esc(t.overall[s.overall])}</h1></div>
 <p>${esc(t.explain)} ${esc(t.bars)}</p>
-${migrationNote(s, t)}
 </div></div>
 <div class="wrap">
 <div class="part"><h2>${esc(t.activeIncidents)}</h2>
 ${active}</div>
 <div class="part"><h2>${esc(t.components)}</h2>
+${migrationNote(s, t)}
 ${PRODUCTS.map(prod => {
   const list = s.components.filter(c => COMPONENTS.find(x => x.id === c.id)?.product === prod.id);
   return list.length
