@@ -319,6 +319,7 @@ export function officeInfo(locale?: string | null) {
 }
 
 /** A service for a locale (name and one-line benefit). */
+// pq-allow(unused-export): test seam, imported by tests/unit/studio-nav-footer.test.tsx
 export function serviceInfo(locale?: string | null) {
   const ar = !!locale && locale.toLowerCase().startsWith('ar');
   return BRAND.services.map(s => ({
