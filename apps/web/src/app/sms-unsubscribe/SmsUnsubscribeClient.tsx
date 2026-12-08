@@ -34,7 +34,14 @@ export default function SmsUnsubscribeClient({ token, info, error }: Props) {
     try {
       const res = await fetch(
         `${API_URL}/public/sms-consent/unsubscribe?t=${encodeURIComponent(token)}`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+          // The link's own token authorises this call. Sent without the shopper's sign-in cookie,
+          // which on a shop's own domain would need CSRF headers a raw call does not carry.
+          credentials: 'omit',
+        }
       );
       setPhase(res.ok ? 'done' : 'failed');
     } catch {
