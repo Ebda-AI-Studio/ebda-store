@@ -119,7 +119,7 @@ describe.each(PAGES)('marketing 404 ($lang)', ({ lang, html, meta, line, product
 
 describe('marketing 404: tap targets', () => {
   const css = readFileSync(
-    path.resolve(__dirname, '../../apps/marketing/src/app/globals.css'),
+    path.resolve(__dirname, '../../apps/marketing/src/app/not-found.css'),
     'utf8'
   );
   it('the links are 44px rows and the phone search field keeps its height', () => {

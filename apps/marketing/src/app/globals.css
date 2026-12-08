@@ -1747,15 +1747,6 @@ html[lang='ar'] .legal-doc p {
   text-underline-offset: 4px;
 }
 
-@media (max-width: 520px) {
-  .nf-search {
-    flex-direction: column;
-  }
-  /* in a column, flex: 1 would set the height, not the width */
-  .nf-search input {
-    flex: none;
-  }
-}
 .ta-list,
 .ta-note {
   position: absolute;
