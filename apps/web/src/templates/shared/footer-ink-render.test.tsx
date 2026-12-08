@@ -25,6 +25,7 @@ vi.mock('next/link', () => ({
     React.createElement('a', { href, ...rest }, children),
 }));
 vi.mock('../../contexts/StoreContext', () => ({
+  useStoreUrl: () => (p: string) => p,
   useStore: () => ({
     store: { id: 's1', name: 'Test Store', slug: 'x', theme: {} },
     isLoading: false,

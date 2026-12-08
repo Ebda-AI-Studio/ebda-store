@@ -1,6 +1,8 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useStoreUrl } from '../contexts/StoreContext';
 import { useStorePaymentConfig } from '../hooks/useStorePaymentConfig';
 import { deriveAcceptedPaymentBadges } from '../lib/accepted-payment-badges';
 import { PaymentMark } from './PaymentIcons';
@@ -9,21 +11,40 @@ import { PaymentMark } from './PaymentIcons';
  * No cross-page cache or merchant display override may claim a payment capability.
  * STOREFRONT-PAYMENT-LOGOS-1: each method is its real mark (or a lettered tile) on a neutral plate.
  */
+/**
+ * PAYMENT-LOGOS-ONCE-1: the ways to pay show once on a page. The cart and checkout draw their own,
+ * so the `footer` placement draws nothing there. Strips the store prefix and an optional `/ar` or
+ * `/en`, then looks at the FIRST segment only (a shop called "cart" or a `/blog/checkout` post is not
+ * the cart).
+ */
+export function pageShowsOwnPaymentRow(pathname: string | null | undefined, prefix = ''): boolean {
+  let path = (pathname ?? '').toLowerCase();
+  const p = prefix.toLowerCase().replace(/\/$/, '');
+  if (p && (path === p || path.startsWith(`${p}/`))) path = path.slice(p.length);
+  path = path.replace(/^\/(ar|en)(?=\/|$)/, '');
+  const first = path.split('/').filter(Boolean)[0];
+  return first === 'cart' || first === 'checkout';
+}
+
 export function AcceptedPaymentBadges({
   variant = 'cart',
   className,
 }: {
-  variant?: 'cart' | 'dahab';
+  /** `cart`: the labelled row on the cart. `footer`: the bare row in a theme footer, skipped where the page has its own. */
+  variant?: 'cart' | 'footer';
   className?: string;
 }) {
   const { t } = useLanguage();
   const config = useStorePaymentConfig();
+  const pathname = usePathname();
+  const prefix = useStoreUrl()('');
   const badges = config ? deriveAcceptedPaymentBadges(config) : [];
   if (badges.length === 0) return null;
+  if (variant === 'footer' && pageShowsOwnPaymentRow(pathname, prefix)) return null;
   const marks = (
     <ul
       aria-label={t('Ways to pay', 'طرق الدفع')}
-      className={['flex flex-wrap items-center gap-2', variant === 'dahab' ? className : undefined]
+      className={['flex flex-wrap items-center gap-2', variant === 'footer' ? className : undefined]
         .filter(Boolean)
         .join(' ')}
     >
@@ -36,7 +57,7 @@ export function AcceptedPaymentBadges({
       ))}
     </ul>
   );
-  if (variant === 'dahab') return marks;
+  if (variant === 'footer') return marks;
   // IA-04 (W4): one inline row under the summary, not a second card; it names the methods once.
   return (
     <div className={['flex flex-wrap items-center gap-2', className].filter(Boolean).join(' ')}>
