@@ -326,6 +326,23 @@ describe('ActionFooter — partial refund (STORE-QA-76)', () => {
     expect(screen.getByTestId('partial-refund-button')).toBeTruthy();
   });
 
+  it('is gone once everything was handed back, although the order still reads delivered and paid', () => {
+    const order = { status: 'delivered', paymentStatus: 'paid', total: 5000 } as const;
+    renderFooter(baseOrder({ ...order, refundedTotal: 5000 }));
+    expect(screen.queryByTestId('partial-refund-button')).toBeNull();
+    cleanup();
+    renderFooter(baseOrder({ ...order, refundedTotal: 4999 }));
+    expect(screen.getByTestId('partial-refund-button')).toBeTruthy();
+  });
+
+  it('a cancelled unpaid order says what Refresh payment is for, an open one does not', () => {
+    renderFooter(baseOrder({ status: 'cancelled', paymentStatus: 'unpaid' }));
+    expect(screen.getByText('refreshPaidLate')).toBeTruthy();
+    cleanup();
+    renderFooter(baseOrder({ status: 'pending', paymentStatus: 'unpaid' }));
+    expect(screen.queryByText('refreshPaidLate')).toBeNull();
+  });
+
   it('never offers it to staff (no orders:refund), on an unpaid order, or before delivery', () => {
     renderFooter(baseOrder({ status: 'delivered', paymentStatus: 'paid' }), () => {}, false);
     expect(screen.queryByTestId('partial-refund-button')).toBeNull();

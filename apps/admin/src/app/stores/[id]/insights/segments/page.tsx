@@ -8,6 +8,7 @@ import { AdminLayout } from '@/components/AdminLayout';
 import { PageState } from '@/components/PageState';
 import { useT } from '@/i18n/useT';
 import { pickNarration } from '@/i18n/narration';
+import { useNarration } from '@/hooks/useNarration';
 import { apiGet } from '@/lib/api';
 import { minorToMajor, formatPrice } from '@/lib/format';
 
@@ -23,7 +24,6 @@ interface RfmSegmentRow {
 
 interface SegmentsData {
   segments: RfmSegmentRow[];
-  narration?: { en: string; ar: string } | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -56,6 +56,7 @@ export default function InsightsSegmentsPage() {
   const storeId = params?.id as string;
   const t = useT('insights.segments');
   const locale = useLocale();
+  const aiText = useNarration(storeId, 'segment');
 
   const [data, setData] = useState<SegmentsData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +98,7 @@ export default function InsightsSegmentsPage() {
   // Locale-aware AI narration body (#1933) — the API already returns both
   // `en` and `ar`; render whichever matches the admin's active locale
   // instead of always the English one.
-  const narration = pickNarration(data.narration, locale);
+  const narration = pickNarration(aiText, locale);
 
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>

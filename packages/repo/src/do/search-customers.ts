@@ -15,7 +15,8 @@ import type { SyncSql } from './sync-sql';
 
 export const CUSTOMER_MATCH_USER_CAP = 1000;
 export const CUSTOMER_MATCH_GUEST_ORDER_CAP = 20000;
-export const ORDER_SEARCH_CAP = 5000;
+/** The ONE limit of an order search. A second, lower one here cut the list without the "too many results" message. */
+export const ORDER_SEARCH_CAP = 20_000;
 
 const s = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -177,7 +178,8 @@ export function searchOrderNumbers(
   return db
     .all(
       `SELECT id FROM orders WHERE store_id = ? AND deleted_at IS NULL AND ${like.sql} ORDER BY id LIMIT ?`,
-      [storeId, ...like.params, Math.min(limit, ORDER_SEARCH_CAP)]
+      // one row above the cap is how the caller sees that there are more
+      [storeId, ...like.params, Math.min(limit, ORDER_SEARCH_CAP + 1)]
     )
     .map(r => r.id as string);
 }

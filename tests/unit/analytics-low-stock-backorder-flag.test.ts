@@ -75,13 +75,16 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  svc.getLowStockProducts.mockResolvedValue(ROWS.map(r => ({ id: r.id, name: r.id })));
+  svc.getLowStockProducts.mockResolvedValue(
+    ROWS.map(r => ({ id: r.id, name: r.id, totalMatches: 45 }))
+  );
   db.product.findMany.mockResolvedValue(ROWS);
 });
 
 async function flags() {
   const res = await request(app).get('/stores/s1/analytics/low-stock');
   expect(res.status).toBe(200);
+  expect(res.body.data.total).toBe(45); // how many there are, not how many are listed
   return Object.fromEntries(
     (res.body.data.products as { id: string; acceptsBackorder: boolean }[]).map(p => [
       p.id,
