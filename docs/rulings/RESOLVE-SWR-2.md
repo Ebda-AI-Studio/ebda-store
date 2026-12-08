@@ -27,7 +27,9 @@ than a purge of that shop is never shown.
    (`rememberedResolve`), so it does not bring the waiting call back.
 5. The cash-on-delivery line is read through the data cache under `layout:<id>`, and `PaymentService.clearCache`, where every
    payment-settings write ends, purges that tag. Before, a stored product page could show the old line for up to 6 h.
-6. The hourly store-directory reconciler purges a shop it closes (taken from #909).
+6. The repairs that wrote a status or plan without a purge now purge (taken from #909): the hourly store-directory
+   reconciler, the plan-tier repair and a retried downgrade. `tests/unit/store-writes-purge-lookup.test.ts` fails when a file
+   writes a store's status, plan, address or deletion and clears nothing.
 
 ## Longest delay until a change shows
 
@@ -42,8 +44,8 @@ read these answers: they ask the API, which refuses a closed shop.
 
 ## Not done
 
-- #909 caches the lookup in the API for 10 minutes; that does not help a shop with one visitor an hour. Its two billing
-  repairs (plan-tier repair, retried downgrade) still write a plan without a purge; they belong in a billing change.
+- #909 caches the lookup in the API for 10 minutes; that does not help a shop with one visitor an hour. Its
+  missing purges are in this change, its API cache is not.
 - A product page nobody has opened, or the first visit after an order, still waits for one API read.
 - The stored page lives in one data centre and one build (WEB-COLD-3).
 

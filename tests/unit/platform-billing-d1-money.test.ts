@@ -12,6 +12,11 @@ vi.mock('../../apps/api/src/services/alerts.service', () => ({
 vi.mock('../../apps/api/src/services/billing/billing-notify', () => ({
   runBillingEffects: vi.fn(async () => undefined),
 }));
+const bustMock = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../../apps/api/src/services/store.service', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  bustStoreCachesById: bustMock,
+}));
 const storeUpdateMock = vi.hoisted(() => vi.fn(async () => ({})));
 const captured = vi.hoisted(() => ({
   guard: undefined as undefined | ((m: string, o: string) => void),
@@ -594,6 +599,7 @@ describe('stuck leases and tier reconciliation', () => {
       where: { id: STORE },
       data: { plan: 'professional' },
     });
+    expect(bustMock).toHaveBeenCalledWith(STORE); // the storefront must not keep the old plan (RESOLVE-SWR-2)
     expect(vi.mocked(sendAlert).mock.calls[0][0]).toMatchObject({ level: 'p1' });
   });
 

@@ -110,7 +110,11 @@ describe('a store the reconciler closes (Ruling RESOLVE-SWR-2)', () => {
     h.bustByAddress
       .mockRejectedValueOnce(new Error('kv down'))
       .mockRejectedValueOnce(new Error('kv down'));
-    expect((await run()).corrected).toHaveLength(1);
+    const report = await run();
+    expect(report.corrected).toHaveLength(1);
     expect(h.bustByAddress).toHaveBeenCalledTimes(2);
+    expect(report.alertOnly).toEqual([
+      { id: 's1', why: expect.stringMatching(/could not be purged .*kv down/) },
+    ]);
   });
 });

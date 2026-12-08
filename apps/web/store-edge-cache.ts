@@ -374,7 +374,7 @@ export function rememberedResolve(
         : parsed.kind === 'custom'
           ? parsed.hostname.replace(/^www\./, '')
           : null;
-    if (r2 && key) {
+    if (r2 && key && String(input).endsWith('/public/store/resolve')) {
       try {
         const stored = await r2.get(lookupObject(key));
         const copy = stored

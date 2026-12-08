@@ -101,6 +101,8 @@ import {
   restoreFromBilling,
   suspendForBilling,
 } from './account.service';
+import { featureService } from '../feature.service';
+import { bustStoreCachesById } from '../store.service';
 import { applyAddonGrant, replaceQueuedTerms } from './addon-grant';
 import { ADDON_MARKER_PREFIX, ADDON_PLAN_PREFIX, skuOfPlanCode } from './addon-catalog';
 import { SETTLE_LEASE, SETTLE_LEASE_MS } from './settle-lease';
@@ -639,6 +641,7 @@ async function applyFailure(tx: Tx, row: LedgerRow, effects: BillingEffect[]): P
   // features on `stores`. Repeat the (idempotent) tier write.
   if (sub?.status === 'canceled' && sub.planCode === FREE_PLAN_CODE && (await onD1())) {
     await applyPlan(tx, row.storeId, FREE_PLAN_CODE);
+    effects.push({ kind: 'plan_changed', storeId: row.storeId }); // clears the cached features and store answers
     return;
   }
   if (
@@ -4352,6 +4355,9 @@ export async function reconcilePlanTiers(
         storeUpdate(tx, { where: { id: d.storeId }, data: { plan: d.tier as never } })
       );
       repaired++;
+      // A repaired plan is a plan change (Ruling RESOLVE-SWR-2): the feature map, then the public store answers that list it.
+      await featureService.invalidateCache(d.storeId);
+      await bustStoreCachesById(d.storeId);
     } catch (err) {
       logger.error({ err, storeId: d.storeId }, '[billing] plan tier repair failed');
     }

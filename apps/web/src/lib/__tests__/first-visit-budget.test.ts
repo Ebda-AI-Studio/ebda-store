@@ -240,8 +240,40 @@ describe('a closed, moved or changed shop is never served from the old answer', 
   });
 });
 
+it("two shops never share the cash-on-delivery answer (Next's own cache key)", async () => {
+  const { IncrementalCache } = await import('next/dist/server/lib/incremental-cache');
+  const keyOf = async (id: string) => {
+    const spy = vi.fn(fakeFetch);
+    vi.stubGlobal('fetch', spy);
+    await fetchCodOffer({ id });
+    const [url, init] = spy.mock.calls[0];
+    return IncrementalCache.prototype.generateCacheKey.call(
+      { fetchCacheKeyPrefix: '' } as never,
+      String(url),
+      init as RequestInit
+    );
+  };
+  expect(await keyOf('shop-a')).toBe(await keyOf('shop-a'));
+  expect(await keyOf('shop-a')).not.toBe(await keyOf('shop-b'));
+});
+
 describe('the edge check of the shop (language redirect, storing a page) uses the same remembered answer', () => {
   const api = 'https://api.example/api/v1';
+
+  it('only the lookup itself is answered from memory, never another call for the same shop', async () => {
+    await getStoreOrNotFound();
+    await settle();
+    calls = [];
+    await rememberedResolve(
+      h.r2,
+      fetch,
+      () => clock
+    )(`${api}/payments/config`, {
+      headers: { 'x-store-domain': HOST },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
   const verdict = (host = HOST) =>
     storeVerdict(
       host,

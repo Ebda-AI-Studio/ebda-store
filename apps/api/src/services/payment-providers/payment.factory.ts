@@ -3269,7 +3269,11 @@ export class PaymentService {
    */
   static clearCache(storeId?: string): void {
     factory.clearCache(storeId);
-    if (storeId) revalidateStorefront({ tags: [`layout:${storeId}`] });
+    // after the commit, so a page rendered in between cannot read the old row again
+    if (storeId)
+      void deferAfterTenantCommit('payment.storefront-purge', async () =>
+        revalidateStorefront({ tags: [`layout:${storeId}`] })
+      );
   }
 }
 
