@@ -862,6 +862,15 @@ html[lang='ar'] .hero-sub {
   content-visibility: auto;
   contain-intrinsic-size: auto 1700px;
 }
+/* The placeholder height is the laid-out height (measured), so the idle un-skip moves nothing on a phone. */
+@media (max-width: 520px) {
+  .looks {
+    contain-intrinsic-size: auto 1385px;
+  }
+  .looks:lang(en) {
+    contain-intrinsic-size: auto 1496px;
+  }
+}
 .looks[data-warm] {
   content-visibility: visible;
   contain: paint; /* what `auto` implies: keeps the RTL phone scroller from widening the page once it is laid out early */

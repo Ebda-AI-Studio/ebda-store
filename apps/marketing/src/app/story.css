@@ -282,8 +282,9 @@ html[lang='ar'] .story h2 {
     font-size: 1.6rem;
     margin-bottom: 8px;
   }
+  /* kept in the flow, only unseen: a step's second line appearing must not push the steps below it (CLS 0) */
   .story-steps li:not([data-at='now']) .story-step-d {
-    display: none;
+    visibility: hidden;
   }
   .story-steps button {
     padding: 6px 0;

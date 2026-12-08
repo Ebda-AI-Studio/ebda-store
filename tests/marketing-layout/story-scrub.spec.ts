@@ -60,10 +60,32 @@ for (const path of HOME)
       await page.addInitScript(() => {
         const win = window as unknown as Record<string, number[][]>;
         win.__cls = [];
+        (win as unknown as Record<string, string[]>).__clsWho = [];
         new PerformanceObserver(l =>
           l.getEntries().forEach(e => {
             const ls = e as unknown as { hadRecentInput: boolean; value: number };
-            if (!ls.hadRecentInput) win.__cls!.push([e.startTime, ls.value]);
+            if (!ls.hadRecentInput) {
+              win.__cls!.push([e.startTime, ls.value]);
+              // name the elements that moved, so a failure says which one
+              const src =
+                (
+                  e as unknown as {
+                    sources?: { node?: Element; previousRect: DOMRect; currentRect: DOMRect }[];
+                  }
+                ).sources ?? [];
+              (win as unknown as Record<string, string[]>).__clsWho.push(
+                `${Math.round(e.startTime)}ms ${ls.value.toFixed(4)} ` +
+                  src
+                    .map(
+                      x =>
+                        `${x.node?.tagName}.${(x.node as HTMLElement)?.className} ` +
+                        `y ${Math.round(x.previousRect.y)}->${Math.round(x.currentRect.y)} ` +
+                        `h ${Math.round(x.previousRect.height)}->${Math.round(x.currentRect.height)} ` +
+                        `at ${(x.node?.closest('[data-f]') as HTMLElement | null)?.dataset.f ?? (x.node?.textContent ?? '').trim().slice(0, 30)}`
+                    )
+                    .join(' | ')
+              );
+            }
           })
         ).observe({ type: 'layout-shift', buffered: true });
       });
@@ -111,10 +133,11 @@ for (const path of HOME)
         const win = window as unknown as Record<string, number[][]>;
         return {
           cls: win.__cls!.filter(x => x[0] >= t0).reduce((n, x) => n + x[1], 0),
+          who: (window as unknown as Record<string, string[]>).__clsWho,
           sideways: document.documentElement.scrollWidth - innerWidth,
         };
       }, t0);
-      expect(r.cls).toBe(0);
+      expect(r.cls, r.who.join('\n')).toBe(0);
       expect(r.sideways).toBeLessThanOrEqual(0);
       expect(errors).toEqual([]);
       await ctx.close();
