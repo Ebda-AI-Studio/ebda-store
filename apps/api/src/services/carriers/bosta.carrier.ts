@@ -1116,10 +1116,17 @@ export class BostaCarrier implements ShippingCarrierProvider {
       // location, 2027 = a pickup was already created today. One plain sentence instead of Bosta's English line.
       const b = (res.body ?? {}) as Body;
       const code = numeric(b.errorCode);
-      if (code === 1078 || code === 2027) {
+      if (code === 1078) {
         throw new CarrierError(
           'CARRIER_REJECTED',
           'Bosta takes one pickup a day for each pickup location, and one is already booked for that day. Your parcels go with the same courier visit: nothing more to do.'
+        );
+      }
+      if (code === 2027) {
+        // The code only says a pickup was created today; which day it is for is not known, so no day is named.
+        throw new CarrierError(
+          'CARRIER_REJECTED',
+          'Bosta says a pickup was already created today for this pickup location. Check the date of that pickup in your Bosta dashboard: if it is not the day you need, ask Bosta to change it.'
         );
       }
       const msg = typeof b.message === 'string' && b.message ? `: ${b.message.slice(0, 160)}` : '';
@@ -1263,7 +1270,7 @@ export class BostaCarrier implements ShippingCarrierProvider {
     }
     const fromTimeline: TrackingHistoryEntry[] = [];
     for (const e of Array.isArray(d.timeline) ? d.timeline : []) {
-      if (!e || typeof e !== 'object' || e.done === false) continue;
+      if (!e || typeof e !== 'object' || e.done !== true) continue;
       const status =
         typeof e.value === 'string' ? TIMELINE_STATUS[e.value.trim().toLowerCase()] : null;
       const when = dateOf(e.date);

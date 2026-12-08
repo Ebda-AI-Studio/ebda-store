@@ -72,7 +72,6 @@ export const FOR_PAGES: readonly ForPage[] = FOR_SLUGS.map(s => `for/${s}` as co
 export type ComparePage = `compare/${CompareSlug}`;
 export type PageSlug =
   | ''
-  | 'about'
   | 'contact'
   | 'credits'
   | 'support'
@@ -97,7 +96,6 @@ export const SITE_PAGES = [
   'compare',
   ...COMPARE_PAGES,
   ...FOR_PAGES,
-  'about',
   'contact',
   'credits',
   'support',

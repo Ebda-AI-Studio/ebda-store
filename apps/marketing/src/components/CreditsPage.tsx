@@ -1,3 +1,4 @@
+import '@/app/credits.css';
 import { SiteLink } from './SiteLink';
 import { PageLink } from './PageLink';
 import { COPY } from '../lib/content';

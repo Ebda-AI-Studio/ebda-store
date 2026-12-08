@@ -12,7 +12,7 @@
         "cashSetError": {
           "ALREADY_PAID": "This order is already paid, so the courier has no cash to collect.",
           "ORDER_NOT_PAYABLE": "This order is cancelled, refunded or disputed, so no cash can be set up for it.",
-          "PAYMENT_WAITING": "A payment link or an InstaPay transfer is still waiting on this order. Wait for it, or cancel it first, otherwise the customer could pay twice.",
+          "PAYMENT_WAITING": "A payment link or an InstaPay transfer is still waiting on this order. Wait until it is paid or expires, or use Manual delivery, otherwise the customer could pay twice.",
           "PAYMENT_TAKEN": "Part of this order was already paid. Use Manual delivery for it.",
           "NOTHING_OWED": "Nothing is owed on this order, so the courier has no cash to collect.",
           "COD_NOT_AVAILABLE": "Cash on delivery is switched off in your payment settings. Switch it on, or use Manual delivery.",

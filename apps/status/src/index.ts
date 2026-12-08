@@ -3,7 +3,7 @@ import { runBackupWatch } from './backup-watch';
 import { BRAND, BRAND_MARKETING_URL, SITE_NAV_JS } from '../../../packages/shared/src/brand/index';
 import {
   pickStudioLang,
-  renderStudioPage,
+  renderStudioPageLive,
   HSTS_VALUE,
   STUDIO_PAGE_HEADERS,
 } from '../../../packages/shared/src/studio-pages/index';
@@ -270,7 +270,7 @@ export default {
       const asked = url.searchParams.get('lang') ?? (path.startsWith('/en/') ? 'en' : null);
       const lang = pickStudioLang(req.headers.get('accept-language'), asked);
       return new Response(
-        req.method === 'HEAD' ? null : renderStudioPage({ lang, kind: 'not-found' }),
+        req.method === 'HEAD' ? null : renderStudioPageLive({ lang, kind: 'not-found' }),
         {
           status: 404,
           headers: STUDIO_PAGE_HEADERS,

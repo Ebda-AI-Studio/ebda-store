@@ -19,6 +19,24 @@ import { assertGoldPaymentAllowed } from './gold-rate/payment-policy';
 const OPEN_ONLINE = ['pending', 'processing'];
 const OPEN_COD = ['cod_pending', 'pending', 'processing'];
 
+/**
+ * A capture the gateway reported with another amount (or none) is HELD by the payment store: the order stays unpaid and the row
+ * keeps its status, but the money was taken. It counts as money taken.
+ */
+function heldAsMismatch(metadata: unknown): boolean {
+  let m = metadata;
+  if (typeof m === 'string') {
+    try {
+      m = JSON.parse(m);
+    } catch {
+      return false;
+    }
+  }
+  return (
+    !!m && typeof m === 'object' && (m as { amountMismatch?: unknown }).amountMismatch === true
+  );
+}
+
 export async function markCashOnDelivery(
   storeId: string,
   orderId: string,
@@ -60,7 +78,7 @@ export async function markCashOnDelivery(
     throw new AppError(
       409,
       'PAYMENT_WAITING',
-      'An InstaPay transfer is waiting for this order. Confirm it or cancel it first, otherwise the customer could pay twice.'
+      'An InstaPay transfer is waiting for this order. Confirm it, or wait for it to expire, first, otherwise the customer could pay twice.'
     );
   if (payments.some(p => p.provider !== 'cod' && OPEN_ONLINE.includes(p.status)))
     throw new AppError(
@@ -68,7 +86,11 @@ export async function markCashOnDelivery(
       'PAYMENT_WAITING',
       'A payment link is open for this order. Wait for it to be paid or expire first, otherwise the customer could pay twice.'
     );
-  if (payments.some(p => p.provider !== 'cod' && p.status === 'completed'))
+  if (
+    payments.some(
+      p => p.provider !== 'cod' && (p.status === 'completed' || heldAsMismatch(p.metadata))
+    )
+  )
     throw new AppError(
       409,
       'PAYMENT_TAKEN',

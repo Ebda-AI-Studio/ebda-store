@@ -1,5 +1,12 @@
 {
   "common": {
+    "connection": {
+      "line": "No connection, we are trying again.",
+      "opensByItself": "This page opens by itself when the connection is back.",
+      "tryNow": "Try now",
+      "trying": "Trying…",
+      "signInAgain": "Sign in again"
+    },
     "dndA11y": {
       "instructions": "To pick up an item, press the space bar. While dragging, use the arrow keys to move it. Press space again to drop it, or Escape to cancel.",
       "pickedUp": "Picked up the item.",
@@ -1871,7 +1878,7 @@
         "cashSetError": {
           "ALREADY_PAID": "This order is already paid, so the courier has no cash to collect.",
           "ORDER_NOT_PAYABLE": "This order is cancelled, refunded or disputed, so no cash can be set up for it.",
-          "PAYMENT_WAITING": "A payment link or an InstaPay transfer is still waiting on this order. Wait for it, or cancel it first, otherwise the customer could pay twice.",
+          "PAYMENT_WAITING": "A payment link or an InstaPay transfer is still waiting on this order. Wait until it is paid or expires, or use Manual delivery, otherwise the customer could pay twice.",
           "PAYMENT_TAKEN": "Part of this order was already paid. Use Manual delivery for it.",
           "NOTHING_OWED": "Nothing is owed on this order, so the courier has no cash to collect.",
           "COD_NOT_AVAILABLE": "Cash on delivery is switched off in your payment settings. Switch it on, or use Manual delivery.",
@@ -5732,7 +5739,7 @@
       "phonePlaceholder": "01012345678",
       "accountNameLabel": "Account name shown on the transfer",
       "expiryLabel": "Hold the order for (hours)",
-      "expiryHelp": "If you have not confirmed the transfer by then, the order is cancelled, the stock goes back on sale and the customer is told. Default 48.",
+      "expiryHelp": "If you have not confirmed the transfer by then, the order is cancelled, the stock goes back on sale and the customer is told. Default 24.",
       "noteEnLabel": "Note to the customer (English)",
       "noteArLabel": "Note to the customer (Arabic)",
       "infoBanner": "InstaPay has no merchant API. The customer transfers to your address or number and quotes the order number; you press \"Confirm the money arrived\" on the order (admin or the Orders app). Until then the order is held, does not ship and does not count as revenue.",
@@ -6626,6 +6633,8 @@
     "login": {
       "stepUpRequired": "To confirm this change, sign in again. We will bring you back to the page afterwards.",
       "sessionEnded": "Your session ended because the password was changed or you signed out on another device. Please sign in again.",
+      "signInAgain": "Please sign in again to continue.",
+      "signInBusy": "Another open page of your store is still busy signing in. Wait a few seconds and try again.",
       "title": "Sign in",
       "subtitle": "Sign in and get back to your store.",
       "email": "Email",
@@ -10612,7 +10621,7 @@
       "errors": {
         "nameRequired": "Enter your name",
         "emailInvalid": "Enter a valid email",
-        "phoneInvalid": "Enter a valid Egyptian mobile number, or leave it empty",
+        "phoneInvalid": "Enter a valid Egyptian mobile number",
         "emailDisposable": "Please use a permanent email address, not a temporary one",
         "tooFast": "Please wait a moment and submit again",
         "formExpired": "This form expired. Please submit again",

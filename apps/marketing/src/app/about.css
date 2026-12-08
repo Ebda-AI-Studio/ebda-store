@@ -16,6 +16,7 @@
 .ab-reach a,
 .ab-sec .office a,
 .ab-sec .legal-doc a,
+.support-page .legal-doc a,
 .ab-legal a {
   display: inline-flex;
   align-items: center;

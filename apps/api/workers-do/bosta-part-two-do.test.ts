@@ -338,6 +338,48 @@ describe('A: the courier collects the cash (a phone order)', () => {
       expect(await cashRows(A, id)).toHaveLength(0);
   });
 
+  it('refused when a capture the books HOLD was taken: link expired afterwards, or link declined first', async () => {
+    const held = JSON.stringify({ amountMismatch: true, paidAmount: 100000 });
+    const setMeta = (id: string, provider: string, status: string) =>
+      sql(
+        A,
+        `UPDATE payments SET metadata = ? WHERE id = ?`,
+        held,
+        `x-${provider}-${status}-${id}`
+      );
+    // 1: the link was captured with another amount (held, the row keeps `pending`), then the order went `failed` on the expiry notice
+    const expired = await order(A, { total: 130000, cod: null });
+    await addPayment(A, expired, 'paymob', 'pending', 130000, true);
+    await setMeta(expired, 'paymob', 'pending');
+    await sql(A, `UPDATE orders SET payment_status = 'failed' WHERE id = ?`, expired);
+    await sql(A, `UPDATE payments SET status = 'failed' WHERE order_id = ?`, expired);
+    await expect(markCashOnDelivery(A, expired, 'u')).rejects.toMatchObject({
+      code: 'PAYMENT_TAKEN',
+    });
+    // 2: the link was declined first, then a capture was held on that row
+    const declined = await order(A, { total: 130000, cod: null });
+    await addPayment(A, declined, 'paymob', 'failed', 130000, true);
+    await setMeta(declined, 'paymob', 'failed');
+    await expect(markCashOnDelivery(A, declined, 'u')).rejects.toMatchObject({
+      code: 'PAYMENT_TAKEN',
+    });
+    // a plain declined link with nothing taken still allows cash
+    const plain = await order(A, { total: 130000, cod: null });
+    await addPayment(A, plain, 'paymob', 'failed', 130000, true);
+    await expect(markCashOnDelivery(A, plain, 'u')).resolves.toMatchObject({ replayed: false });
+    for (const id of [expired, declined]) expect(await cashRows(A, id)).toHaveLength(0);
+    expect(await cashRows(A, plain)).toHaveLength(1);
+  });
+
+  it('six presses at the same moment make one cash row', async () => {
+    const id = await order(A, { total: 125000, cod: null });
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () => markCashOnDelivery(A, id, 'u'))
+    );
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(6);
+    expect(await cashRows(A, id)).toHaveLength(1);
+  });
+
   it('refused when the shop switched cash on delivery off, and for gold lines the shop wants prepaid', async () => {
     const off = await order(A, { total: 125000, cod: null });
     await cashSwitch(A, false);

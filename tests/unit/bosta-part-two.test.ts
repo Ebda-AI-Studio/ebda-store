@@ -116,8 +116,9 @@ describe('E: a second pickup on the same day', () => {
       carrier.requestPickup({ ...creds, businessLocationId: 'L1' }, pickupInput)
     );
     expect(e.code).toBe('CARRIER_REJECTED');
-    expect(e.message).toContain('one pickup a day');
+    expect(e.message).toContain(code === 1078 ? 'one pickup a day' : 'already created today');
     expect(e.message).not.toContain('English line');
+    if (code === 2027) expect(e.message).not.toContain('for that day');
   });
 
   it('another refusal keeps Bosta message', async () => {
@@ -185,6 +186,20 @@ describe('C: tracking in the documented shape', () => {
     });
     expect(t.statusHistory.map(h => h.status)).toEqual(['created', 'picked_up']);
     expect(t.status).toBe('picked_up');
+  });
+
+  it('a timeline entry without done === true counts for nothing (a planned date is not an event)', async () => {
+    const t = await tracked({
+      type: { code: 10, value: 'Send' },
+      state: { code: 9999, value: 'Something new' },
+      timeline: [
+        { value: 'Created', done: true, date: '2021-02-08T10:00:00Z' },
+        { value: 'Delivered', date: '2021-02-10T12:00:00Z' },
+        { value: 'Delivered', done: 'yes', date: '2021-02-10T12:00:00Z' },
+      ],
+    });
+    expect(t.statusHistory.map(h => h.status)).toEqual(['created']);
+    expect(t.status).toBe('created');
   });
 
   it('state 41 is out for delivery on a SEND and in transit on a return (the type NAME decides)', async () => {

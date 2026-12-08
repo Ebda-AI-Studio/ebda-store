@@ -3,6 +3,8 @@
  * 401s. Single-flight across tabs via the Web Locks API (`ifAvailable`): the tab that gets the lock refreshes, and the
  * shared cookie it renews serves every other tab. The reactive refresh-on-401 in api.ts stays as the fallback.
  */
+import { SESSION_RENEWAL_LOCK } from '@ebda/ui/session-watch';
+
 export const PROACTIVE_LEAD_MS = 60_000;
 /**
  * Never refresh sooner than this after arming. A short-lived token, or a device clock far ahead of the server's, used to
@@ -19,7 +21,7 @@ export interface ProactiveDeps {
 const webLock: ProactiveDeps['withLock'] = async fn => {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (!locks?.request) return fn();
-  await locks.request('ebda-token-refresh', { ifAvailable: true }, async lock => {
+  await locks.request(SESSION_RENEWAL_LOCK, { ifAvailable: true }, async lock => {
     if (lock) await fn();
   });
 };

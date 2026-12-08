@@ -1,9 +1,11 @@
+import { BRAND } from '../../packages/shared/src/brand';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   HSTS_VALUE,
   pickStudioLang,
   renderStudioPage,
+  renderStudioPageLive,
   STUDIO_COMING_SOON_LABELS,
   STUDIO_PAGE_HEADERS,
   STUDIO_REDIRECT_LABELS,
@@ -37,6 +39,8 @@ const GOLDEN: Record<string, string> = {
   'en/coming-soon/erp': '40f23c351fd715f56f47dbd494d0e4aac5ff86c21d4547f119bd7095e8af9910',
   'ar/coming-soon/reserved': '63598346492a301b797cc83d9d39e78a7d3a0645de0dfa9b446998355e18b195',
   'en/coming-soon/reserved': '610d99eba85fe63a31cfe3808a9c3310f97403d5931f318982c465ad50bc8cf1',
+  'ar/not-found/live': 'ef9955ce869939ef1a4a07b8bd949adf20b87dc8b45c7c1852dc20354448f02d',
+  'en/not-found/live': '5d8c84cae277af30a200a22a0a0be4c87c22927e86454016f8c407f7dc52e596',
   headers: 'f400e35097625fbd808ac1dc5a36754ae7503c4d2494c31df2b63424bceabc34',
   labels: 'ef7f3c17c10b80776e17549bf1c1689a5f59e52bde43e87225e60821e09b9f69',
   plans: '86e714640179e37d87f8f0cb373b3a295b379cba463982f521e033619a3d64b4',
@@ -52,6 +56,19 @@ describe('studio pages: byte-identical to the pre-foundation renderer', () => {
     const key = `${lang}/${kind}/${product ?? '-'}`;
     const hash = sha(renderStudioPage({ lang, kind, product }));
     expect(hash, key).toBe(GOLDEN[key] ?? `UNSET ${key}`);
+  });
+  // The status page's 404 uses the shell without the "what is next" group: no CRM or ERP is named there.
+  it.each(['ar', 'en'] as const)('%s not-found without an upcoming product', lang => {
+    const html = renderStudioPageLive({ lang, kind: 'not-found' });
+    for (const p of BRAND.comingProducts) {
+      expect(html).not.toContain(p.nameEn);
+      expect(html).not.toContain(p.nameAr);
+    }
+    expect(sha(html), lang).toBe(GOLDEN[`${lang}/not-found/live`] ?? `UNSET ${lang}`);
+    // the page with the group still names them (the live renderer is a real difference, not a stub)
+    expect(renderStudioPage({ lang, kind: 'not-found' })).toContain(
+      lang === 'ar' ? BRAND.comingProducts[0]!.nameAr : BRAND.comingProducts[0]!.nameEn
+    );
   });
   it('headers, labels and host plans', () => {
     expect(sha(JSON.stringify(STUDIO_PAGE_HEADERS))).toBe(GOLDEN['headers']!);

@@ -6,7 +6,7 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 
-const PAGES = ['/', '/en/', '/whatsapp/', '/en/whatsapp/', '/about/', '/en/about/'];
+const PAGES = ['/', '/en/', '/whatsapp/', '/en/whatsapp/', '/contact/', '/en/contact/'];
 const SIZES = [
   [360, 740],
   [390, 844],
@@ -107,7 +107,7 @@ test.describe('behaviour', () => {
   test.describe('without JavaScript', () => {
     test.use({ javaScriptEnabled: false });
     test('the button opens and closes it', async ({ page }) => {
-      await page.goto('/about/');
+      await page.goto('/contact/');
       await page.locator(button).click();
       await expect(page.locator(panel)).toBeVisible();
       await page.locator(button).click();
