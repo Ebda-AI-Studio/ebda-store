@@ -9,6 +9,7 @@
   "screens": ["/stores/[id]/insights/*"],
   "api": [
     "GET .../insights/dashboard|cohorts|funnel|segments|products",
+    "GET .../insights/narration/segment|funnel|cohort",
     "GET /stores/:storeId/insights/forecast",
     "GET .../search-insights",
     "GET .../insights/customers/:customerId/rfm"

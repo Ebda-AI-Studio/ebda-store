@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import {
   BRAND,
+  FOUNDER,
+  ORGANIZATION_ID,
   SOCIAL_SAME_AS,
   WHATSAPP_PACKAGES,
   officePostalAddress,
@@ -11,20 +13,6 @@ import { CAPABILITIES } from './capabilities';
 import { COPY } from './content';
 import { PLANS, PRICING_PUBLISHED } from './plans';
 
-/**
- * The studio's founder, Ahmad Sharaf, under the same Person @id mypovonai.com and whisky11.com publish, so the three
- * sites' entity graphs join for answer engines (Ahmad, 2026-11-11). Identity only: no role claims beyond founder. Not on
- * the legal pages (operator without a personal name). Declared in studioJsonLd (the home and About), where the
- * Organization is described in full; the other graphs reference the same @id (and stay inside their HTML budgets).
- */
-export const FOUNDER = {
-  '@type': 'Person',
-  '@id': 'https://mypovonai.com/#person',
-  name: 'Ahmad Sharaf',
-  // mypovonai.com only: no customer-facing ebda.app surface links whisky11.com (marketing-site.test "marketing honesty");
-  // the shared @id already joins this node to the whisky11.com graph.
-  sameAs: ['https://mypovonai.com'],
-} as const;
 import { WHATSAPP_APP_URL, WHATSAPP_PAGE } from './whatsapp-page';
 import {
   HOME,
@@ -179,7 +167,7 @@ export function jsonLd(
   faq: readonly { q: string; a: string }[] = COPY[locale].faq.items
 ) {
   const c = COPY[locale];
-  const org = `${SITE_URL}/#organization`;
+  const org = ORGANIZATION_ID;
   const brand = `${SITE_URL}/#store`;
   // the studio home owns #website (studioJsonLd); this is the Ebda Store site, so it gets its own id
   const site = `${SITE_URL}/#website-store`;
@@ -191,7 +179,7 @@ export function jsonLd(
         '@id': org,
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        url: SITE_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${SITE_URL}/icon-512.png`,
         address: officePostalAddress(),
         ...orgServices(locale),
@@ -275,7 +263,7 @@ export function jsonLd(
  * its own entity under it (the same ids as on the product pages).
  */
 export function studioJsonLd(locale: Locale) {
-  const org = `${SITE_URL}/#organization`;
+  const org = ORGANIZATION_ID;
   const c = COPY[locale];
   return {
     '@context': 'https://schema.org',
@@ -285,7 +273,7 @@ export function studioJsonLd(locale: Locale) {
         '@id': org,
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        url: SITE_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${SITE_URL}/icon-512.png`,
         address: officePostalAddress(),
         ...orgServices(locale),
@@ -364,7 +352,7 @@ export function pageJsonLd(
     legalEntity?: boolean;
   } = {}
 ) {
-  const org = `${SITE_URL}/#organization`;
+  const org = ORGANIZATION_ID;
   const site = `${SITE_URL}/#website`;
   const url = absoluteUrl(pagePath(locale, page));
   return {
@@ -375,7 +363,7 @@ export function pageJsonLd(
         '@id': org,
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        url: SITE_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${SITE_URL}/icon-512.png`,
         address: officePostalAddress(),
         // A plain page names the Organization by identity only (the home and product graphs describe its offers under the same @id);
@@ -415,7 +403,7 @@ export function pageJsonLd(
  * and the page FAQ. Offers come from WHATSAPP_PACKAGES (WA-PRICE-1), the same constant the pricing section renders.
  */
 export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: string }[]) {
-  const org = `${SITE_URL}/#organization`;
+  const org = ORGANIZATION_ID;
   const brand = `${SITE_URL}/#whatsapp`;
   const p = WHATSAPP_PAGE[locale];
   return {
@@ -426,7 +414,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
         '@id': org,
         name: BRAND.company.shortNameEn,
         alternateName: BRAND.company.shortNameAr,
-        url: SITE_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${SITE_URL}/icon-512.png`,
         address: officePostalAddress(),
         ...orgServices(locale),
