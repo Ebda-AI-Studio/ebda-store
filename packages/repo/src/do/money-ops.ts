@@ -115,6 +115,7 @@ import {
   analyticsNetRevenueOp,
   analyticsOrdersByOp,
   analyticsPeriodOp,
+  analyticsProductDaysOp,
   analyticsBuyerIdentitiesOp,
   taxReportLinesOp,
   analyticsSalesOp,
@@ -336,6 +337,7 @@ export type MoneyOpName =
   | 'analyticsNetRevenue'
   | 'analyticsRefundQuote'
   | 'analyticsNetRevenueDays'
+  | 'analyticsProductDays'
   | 'analyticsSales'
   | 'analyticsItems'
   | 'analyticsOrdersBy'
@@ -489,6 +491,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsNetRevenue',
   'analyticsRefundQuote',
   'analyticsNetRevenueDays',
+  'analyticsProductDays',
   'analyticsSales',
   'analyticsItems',
   'analyticsOrdersBy',
@@ -1016,14 +1019,31 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
     const dayStart = Date.parse(`${day}T00:00:00Z`);
     if (!day || Number.isNaN(dayStart)) throw new MoneyError('BAD_ARGS', 'day', 400);
     const maxAgeHours = ms(a.maxAgeHours, 'maxAgeHours');
+    // One counter that throws (a bad row, a schema gap) must not take the others down: each runs alone and a failure is
+    // NAMED in `counterErrors` (the sweep pages on it), never read as "0 found".
+    const counterErrors: string[] = [];
+    const guarded = <T>(name: string, fn: () => T): T | undefined => {
+      try {
+        return fn();
+      } catch {
+        counterErrors.push(name);
+        return undefined;
+      }
+    };
     return {
-      missing: countStaleMissingSaleJournals(db, {
-        storeId,
-        paidBeforeMs: dayStart - maxAgeHours * 3_600_000,
-      }),
-      refundExcess: countRefundJournalExcess(db, storeId),
-      refundMissing: countRefundJournalMissing(db, storeId),
-      refundLoyaltyMissing: countRefundLoyaltyMissing(db, storeId),
+      missing:
+        guarded('missing', () =>
+          countStaleMissingSaleJournals(db, {
+            storeId,
+            paidBeforeMs: dayStart - maxAgeHours * 3_600_000,
+          })
+        ) ?? 0,
+      refundExcess: guarded('refundExcess', () => countRefundJournalExcess(db, storeId)),
+      refundMissing: guarded('refundMissing', () => countRefundJournalMissing(db, storeId)),
+      refundLoyaltyMissing: guarded('refundLoyaltyMissing', () =>
+        countRefundLoyaltyMissing(db, storeId)
+      ),
+      ...(counterErrors.length > 0 ? { counterErrors } : {}),
       countedAt: Date.now(),
     };
   },
@@ -1099,6 +1119,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         : undefined,
     }),
   analyticsNetRevenueDays: (db, storeId, a) => analyticsNetRevenueDaysOp(db, storeId, a),
+  analyticsProductDays: (db, storeId, a) => analyticsProductDaysOp(db, storeId, a),
   analyticsSales: (db, storeId, a) => analyticsSalesOp(db, storeId, a),
   analyticsItems: (db, storeId, a) => analyticsItemsOp(db, storeId, a),
   analyticsOrdersBy: (db, storeId, a) => analyticsOrdersByOp(db, storeId, a),
@@ -1184,7 +1205,12 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       storeId,
       orderId: id(a.orderId, 'orderId'),
       refundRef: id(a.refundRef, 'refundRef'),
-      amount: a.amount === 'remaining' ? 'remaining' : typeof a.amount === 'number' ? a.amount : 0,
+      amount:
+        a.amount === 'remaining' || a.amount === 'refunded'
+          ? a.amount
+          : typeof a.amount === 'number'
+            ? a.amount
+            : 0,
       reason: typeof a.reason === 'string' ? a.reason : null,
       now: Date.now(),
       onRefundWithoutDocument: x => (refundWithoutDocument = x),

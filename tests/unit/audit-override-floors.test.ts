@@ -64,4 +64,13 @@ describe('audit override floors (minimatch, terser)', () => {
     expect(found.length, 'glob is in the lockfile').toBeGreaterThan(0);
     expect(found.filter(f => lessThan(f.version, '14.0.6'))).toEqual([]);
   });
+
+  // unzipper GHSA-2756-j7rr-9464, fixed in 0.12.4, red in the merge queue from 2026-12-08: exceljs pulled 0.10.14 into production.
+  it('package-lock.json resolves no unzipper below 0.12.4', () => {
+    const found = Object.entries(lock.packages)
+      .filter(([path]) => /(^|\/)node_modules\/unzipper$/.test(path))
+      .map(([path, p]) => ({ path, version: p.version ?? '0.0.0' }));
+    expect(found.length, 'unzipper is in the lockfile').toBeGreaterThan(0);
+    expect(found.filter(f => lessThan(f.version, '0.12.4'))).toEqual([]);
+  });
 });

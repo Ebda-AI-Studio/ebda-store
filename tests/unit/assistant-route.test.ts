@@ -582,13 +582,17 @@ describe('the failure sentence follows the question, not the admin UI language (
     failing();
     const res = await turn(A, { text: 'ازاي أضيف منتج جديد؟', locale: 'en' });
     expect(res.status).toBe(200);
-    expect(said(res)).toBe(MSG.emptyModel.ar);
+    // an empty model reply is a plain Arabic sentence (with the guide link when one was found), never the old empty-answer text and never English
+    expect(said(res)).toContain('مقدرتش');
+    expect(said(res)).not.toMatch(/[A-Za-z]{4,}/);
   });
 
   it('an English question with the admin UI in Arabic gets the ENGLISH failure sentence', async () => {
     failing();
     const res = await turn(A, { text: 'how do I add a product?', locale: 'ar' });
-    expect(said(res)).toBe(MSG.emptyModel.en);
+    expect(said(res)).toContain('I could not');
+    expect(said(res)).not.toMatch(/[\u0600-\u06FF]/);
+    expect(res.body.data.status).toBe('limited'); // a failed answer is recorded as failed, not as answered
   });
 
   it('a message with no letters says nothing about the language: the UI language stands', () => {

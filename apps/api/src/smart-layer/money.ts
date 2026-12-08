@@ -4,6 +4,8 @@
  * amount: it gets "39,640 EGP", already converted, with the store's currency, and never converts anything itself.
  *  - `moneyText(minor, currency)`: the one formatter (`1234567` -> "12,345.67 EGP", `3964000` -> "39,640 EGP").
  *  - `formatMoneyFields(value, currency)`: walks a tool result and replaces the number under a KNOWN money key with `moneyText`.
+ *  - `withMoneyText(value, currency)`: for OUTSIDE assistants (MCP): keeps the number, writes `<key>_text` ("100.00 EGP") right before it.
+ *  - `promptData(value, currency)`: the only way business data goes into a prompt as JSON; amounts as text, an unknown amount left out.
  *  - `findRawMoney(value)`: the guard's eye: the paths of numbers that sit under a money-looking key (tests fail on any hit).
  */
 import { REGION, minorToDecimalString } from '@ebda/shared';
@@ -58,6 +60,11 @@ const MONEY_KEYS: ReadonlySet<string> = new Set([
   'amountMinor',
   'vatMinor',
   'refundedAmount',
+  'unitPrice',
+  'previousUnitPrice',
+  'minOrderAmount',
+  'maxDiscount',
+  'stockValue',
 ]);
 
 /** Subtrees whose numbers are never money (paging counts: `pagination.total` is a number of rows). */
@@ -81,9 +88,48 @@ export function formatMoneyFields<T>(value: T, currency?: string | null): T {
   return walk(value, null) as T;
 }
 
-/** A key that looks like it holds an amount. Used by the guard only (never to convert). */
+/** `10000` -> "100.00 EGP": always with its decimals, for a reader that also sees the raw number next to it. */
+export function exactMoneyText(minor: number, currency?: string | null): string {
+  const cur = currency || REGION.currency;
+  return `${minorToDecimalString(minor, cur)} ${cur}`;
+}
+
+/** A coupon's `value` is a percent or an amount, depending on its type: "10%", "50.00 EGP off", "free shipping". */
+export function couponValueText(c: { type: string; value: number }, currency?: string | null) {
+  if (c.type === 'percentage') return `${c.value}%`;
+  return c.type === 'fixed' ? `${exactMoneyText(c.value, currency)} off` : 'free shipping';
+}
+
+/** Keeps every field and adds `<key>_text` before each amount: an outside assistant that already reads the number keeps working. */
+export function withMoneyText<T>(value: T, currency?: string | null): T {
+  if (Array.isArray(value)) return value.map(x => withMoneyText(x, currency)) as T;
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).flatMap(([k, x]) => {
+      if (SKIP.has(k)) return [[k, x]];
+      if (typeof x === 'number' && MONEY_KEYS.has(k))
+        return [
+          [`${k}_text`, exactMoneyText(x, currency)],
+          [k, x],
+        ];
+      return [[k, withMoneyText(x, currency)]];
+    })
+  ) as T;
+}
+
+/**
+ * Business data as JSON for a model prompt. Known amounts become text with their unit; a number under a money-looking key this file does
+ * not know is left out, because a figure the model never sees cannot be quoted 100 times too high.
+ */
+export function promptData(value: unknown, currency?: string | null): string {
+  return JSON.stringify(formatMoneyFields(value, currency), (k, v: unknown) =>
+    typeof v === 'number' && isMoneyLike(k) ? undefined : v
+  );
+}
+
+/** A key that looks like it holds an amount. Used by the guard and to leave a figure out of a prompt (never to convert). */
 const MONEY_LIKE =
-  /(price|total|amount|revenue|spent|cost|fee|shipping|discount|tax|vat|profit|refund|balance|subtotal|minor|fils|aov|ordervalue)/i;
+  /(price|total|amount|revenue|spent|cost|fee|shipping|discount|tax|vat|profit|refund|balance|subtotal|minor|fils|aov|value)/i;
 /** Number-valued keys that look like money but are counts, shares or day counts. Each one is a decision: a new one needs a reason here. */
 const NOT_MONEY: ReadonlySet<string> = new Set([
   'totalOrders', // a count
@@ -91,23 +137,27 @@ const NOT_MONEY: ReadonlySet<string> = new Set([
   'allTimeCustomers',
   'totalProducts',
   'totalPages',
+  'refundedCount', // a count
   'profitItemsMissingCost', // a count of lines
   'revenueChange', // a percent
   'profitChange', // a percent
   'taxIncludedInPrice', // a boolean
 ]);
 
-/** Paths of numbers that sit under a money-looking key. `[]` means the result carries no raw amount. */
+const isMoneyLike = (key: string): boolean => MONEY_LIKE.test(key) && !NOT_MONEY.has(key);
+
+/** Paths of numbers that sit under a money-looking key and have no `<key>_text` next to them. `[]` means the result carries no raw amount. */
 // pq-allow(unused-export): the guard's eye, imported by tests/unit/assistant-money-and-periods.test.ts
 export function findRawMoney(value: unknown, path = '$', key: string | null = null): string[] {
   if (Array.isArray(value)) return value.flatMap((x, i) => findRawMoney(x, `${path}[${i}]`, key));
   if (value && typeof value === 'object') {
     if (value instanceof Date) return [];
-    return Object.entries(value as Record<string, unknown>).flatMap(([k, x]) =>
-      SKIP.has(k) ? [] : findRawMoney(x, `${path}.${k}`, k)
+    const row = value as Record<string, unknown>;
+    return Object.entries(row).flatMap(([k, x]) =>
+      SKIP.has(k) || (typeof x === 'number' && typeof row[`${k}_text`] === 'string')
+        ? []
+        : findRawMoney(x, `${path}.${k}`, k)
     );
   }
-  return typeof value === 'number' && key !== null && MONEY_LIKE.test(key) && !NOT_MONEY.has(key)
-    ? [path]
-    : [];
+  return typeof value === 'number' && key !== null && isMoneyLike(key) ? [path] : [];
 }

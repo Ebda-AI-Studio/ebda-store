@@ -580,7 +580,11 @@ export default function StoreBillingPage() {
   const showCardControls =
     !cardUnavailable && (info?.trialCardMode === 'card_on_file' || !!info?.hasPaymentMethod);
   // Card payments exist only when the card mode is on or a card is already saved.
-  const cardPayments = info?.trialCardMode === 'card_on_file' || !!info?.hasPaymentMethod;
+  // With card billing switched off for the platform a saved card cannot be charged or switched (the API answers
+  // CARD_BILLING_DISABLED): no card plan buttons, the transfer route is the one offered.
+  const cardBillingOff = info?.cardBilling === false;
+  const cardPayments =
+    !cardBillingOff && (info?.trialCardMode === 'card_on_file' || !!info?.hasPaymentMethod);
   // InstaPay merchants: chose it, or have no card route. Plans are paid by transfer.
   const instapayPlans =
     !!instapay && (instapay.available || instapayChosen) && (instapayChosen || !cardPayments);
@@ -1197,6 +1201,7 @@ export default function StoreBillingPage() {
                 const samePlan = p.code === data.plan.subscribedPlanCode;
                 const isCurrent = samePlan && (!paid || interval === currentInterval);
                 const hasCard =
+                  !cardBillingOff &&
                   !!data.billing?.hasPaymentMethod &&
                   data.subscription.status === 'active' &&
                   !instapayChosen;

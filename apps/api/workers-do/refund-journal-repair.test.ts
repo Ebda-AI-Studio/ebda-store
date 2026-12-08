@@ -327,24 +327,25 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
     expect(r2.stores[0]!.keys.some(k => k.startsWith(ORD_GRACE))).toBe(true);
   });
 
-  it('whole-order reversal is reported as reversed_whole_order, not unresolved', async () => {
+  it('every line returned for the whole total: the return gets its own entry, the books net to zero, nothing is unresolved', async () => {
     await seedOrder(ORD_FULL, 5, 0);
     await completedReturn(ORD_FULL, 5, 2);
     await sql(`UPDATE returns SET updated_at = ?`, now - 7_200_000);
     const r = await repair(false);
-    const reasons = r.totals.byReason;
-    expect(reasons.reversed_whole_order).toBe(1);
-    expect(reasons.unresolved_after_repair ?? 0).toBe(0);
+    expect(r.totals.byReason.unresolved_after_repair ?? 0).toBe(0);
     expect(r.totals.errors).toBe(0);
-    // the sale of that order is reversed by the whole-order op
-    expect(
-      (
-        await sql<{ n: number }>(
-          `SELECT COUNT(*) AS n FROM journal_entries WHERE source_id = ? AND status = 'reversed'`,
-          ORD_FULL
-        )
-      )[0]!.n
-    ).toBe(1);
+    const own = await sql<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM journal_entries e JOIN returns r ON e.source_id = r.order_id || ':partial:' || r.id WHERE r.order_id = ? AND e.status = 'posted'`,
+      ORD_FULL
+    );
+    expect(own[0]!.n).toBe(1);
+    // sale + refund (and cost + cost reversal) cancel out on every account
+    const open = await sql<{ code: string }>(
+      `SELECT a.code AS code FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id JOIN accounts a ON a.id = l.account_id
+        WHERE e.source = 'order' AND substr(e.source_id, 1, 36) = ? GROUP BY a.code HAVING SUM(l.debit - l.credit) <> 0`,
+      ORD_FULL
+    );
+    expect(open).toEqual([]);
   });
   it('a clamped refund is recorded and alerted ONCE per refund, not again on every re-run (rule 19: record, clamp, alert)', async () => {
     const clamp = (source: string, wanted = 700, posted = 0) =>

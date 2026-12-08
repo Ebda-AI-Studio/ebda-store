@@ -43,6 +43,8 @@ const thinksTooMuch = (i: Sent): boolean =>
   i.reasoning_effort === undefined || i.reasoning_effort === 'max';
 
 const GLM = '@cf/zai-org/glm-5.3';
+/** What replaces a reply that failed twice (empty, wrong language, empty slot): ai-guard.ts `fallbackReply`. */
+const FALLBACK_SENTENCE = /مقدرتش|I could not/;
 const AR = [{ role: 'user' as const, content: 'ازاي اضيف منتج جديد في المتجر؟' }];
 const req = { system: 'sys', messages: AR, tools: [], maxTokens: 700, model: GLM };
 
@@ -80,7 +82,7 @@ describe('assistant model guard on workerd', () => {
       guardAssistantAi(ai, f => logs.push(f)),
       GLM
     ).complete({ ...req, messages: [{ role: 'user', content: 'سر الرسالة دي' }] });
-    expect(r.text).toBeUndefined();
+    expect(r.text).toMatch(FALLBACK_SENTENCE); // never an empty reply: a plain sentence in the question's language
     expect(r.toolCalls).toBeUndefined();
     expect(sent).toHaveLength(2);
     expect(sent[1]!.max_tokens as number).toBeGreaterThan(sent[0]!.max_tokens as number);
@@ -213,7 +215,7 @@ describe('assistant reply language on workerd (language of the last user message
     expect(sent).toHaveLength(2);
     expect(sysOf(sent[1]!)).toContain('REPLY LANGUAGE (CRITICAL)');
     expect(sysOf(sent[0]!)).not.toContain('REPLY LANGUAGE (CRITICAL)');
-    expect(r.text).toBeUndefined();
+    expect(r.text).toMatch(FALLBACK_SENTENCE); // never an empty reply: a plain sentence in the question's language
     expect(r.toolCalls).toBeUndefined();
     expect(r.usage.inputTokens).toBe(200);
     expect(r.usage.outputTokens).toBe(80);
@@ -239,7 +241,7 @@ describe('assistant reply language on workerd (language of the last user message
     expect(r.text).toBe(AR_ANSWER);
     expect(sent).toHaveLength(2);
     const r2 = await p.complete(req); // English again on the same turn: the regenerate is spent -> failure without a third call
-    expect(r2.text).toBeUndefined();
+    expect(r2.text).toMatch(FALLBACK_SENTENCE);
     expect(sent).toHaveLength(3);
   });
 
@@ -319,7 +321,7 @@ describe('non-GLM empty completion on max_tokens 0 (store#1242 follow-up) on wor
       '@cf/mistral/mistral-small-3.1-24b-instruct'
     ).complete({ ...req, model: undefined, maxTokens: 0 });
     expect(sent2).toHaveLength(2);
-    expect(r2.text).toBeUndefined();
+    expect(r2.text).toMatch(FALLBACK_SENTENCE);
   });
 });
 
@@ -370,7 +372,7 @@ describe('English question answered in Arabic (live 2026-12-01 regression) on wo
     ).complete(enReq);
     expect(sent).toHaveLength(2);
     expect(sysOf(sent[1]!)).toContain('Answer ONLY in English');
-    expect(r.text).toBeUndefined();
+    expect(r.text).toMatch(FALLBACK_SENTENCE); // never an empty reply: a plain sentence in the question's language
 
     let n = 0;
     const recovers: AiBinding = {
@@ -496,7 +498,7 @@ describe('empty interpolation slot and shipping-price routing on workerd (live 2
     };
     const r = await guard(ai).complete(enReq);
     expect(sent).toHaveLength(2);
-    expect(r.text).toBeUndefined();
+    expect(r.text).toMatch(FALLBACK_SENTENCE); // never an empty reply: a plain sentence in the question's language
     expect(r.toolCalls).toBeUndefined();
   });
 
@@ -516,5 +518,34 @@ describe('empty interpolation slot and shipping-price routing on workerd (live 2
     expect(sys).toContain('never answer a shipping price question with only a pointer to a page');
     expect(sys).toContain('Never leave a name or value slot empty');
     expect(sys).not.toContain('ANSWER SLOT');
+  });
+});
+
+describe('round 2 on workerd: a whole, plain answer', () => {
+  it('adjacent bold spans are not an empty slot; the answer ships once without markup', async () => {
+    const sent: Sent[] = [];
+    const ai: AiBinding = {
+      run: async (_m, i) => {
+        sent.push(i);
+        return textReply('1. Open **Coupons** **Create coupon**.\n2. Press **Save**.');
+      },
+    };
+    const g = guardAssistantAi(
+      ai,
+      () => undefined,
+      () => undefined,
+      'en'
+    );
+    const r = await new WorkersAiProvider(g, GLM).complete({
+      system: 'sys',
+      messages: [{ role: 'user', content: 'How do I add a discount coupon?' }],
+      tools: [],
+      maxTokens: 700,
+      model: GLM,
+    });
+    expect(sent).toHaveLength(1);
+    expect(r.text).toBe('1. Open Coupons Create coupon.\n2. Press Save.');
+    expect(hasEmptySlot('Open **Coupons** **Create**.')).toBe(false);
+    expect(hasEmptySlot('Use the code **** at checkout.')).toBe(true);
   });
 });

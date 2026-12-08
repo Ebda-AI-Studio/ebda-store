@@ -14,10 +14,12 @@ import {
   applyPreview,
   confirmApproval,
   getConversation,
+  plainText,
   postTurn,
   rejectApproval,
   sendFeedback,
   undoApplied,
+  waitStep,
   type AssistantMode,
   type AssistantSegment,
   type AssistantStatus,
@@ -61,6 +63,7 @@ export function AssistantPanel({
   const [items, setItems] = useState<Item[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [waited, setWaited] = useState(0);
   const [failed, setFailed] = useState<string | null>(null);
   const [off, setOff] = useState(false);
   const [rated, setRated] = useState<Record<string, 'up' | 'down'>>({});
@@ -80,7 +83,11 @@ export function AssistantPanel({
             (x): Item =>
               x.role === 'merchant'
                 ? { id: x.id, role: 'merchant', text: x.text }
-                : { id: x.id, role: 'assistant', segments: [{ kind: 'text', text: x.text }] }
+                : {
+                    id: x.id,
+                    role: 'assistant',
+                    segments: [{ kind: 'text', text: plainText(x.text) }],
+                  }
           )
         );
     });
@@ -93,6 +100,15 @@ export function AssistantPanel({
   useEffect(() => {
     log.current?.scrollTo?.({ top: log.current.scrollHeight });
   }, [items, busy]);
+
+  // Progress while the answer is being written: the step changes with the seconds waited (the answer arrives in one piece).
+  useEffect(() => {
+    if (!busy) return;
+    setWaited(0);
+    const started = Date.now();
+    const timer = setInterval(() => setWaited(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
 
   useEffect(() => {
     const el = panel.current;
@@ -327,7 +343,7 @@ export function AssistantPanel({
               <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary [animation-delay:150ms]" />
               <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary [animation-delay:300ms]" />
             </span>
-            <span>{t('thinking')}</span>
+            <span>{t(waitStep(waited))}</span>
           </div>
         )}
         {failed !== null && (

@@ -10,6 +10,7 @@ import {
   commitLowStockAlertSentinels,
 } from '../../../services/inventory/low-stock-scan.service';
 import { EmailService } from '../../../services/email.service';
+import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import { featureService } from '../../../services/feature.service';
 import { config } from '../../../config';
 import { buildInventoryLowEvents } from '../../../services/webhook-events';
@@ -120,7 +121,9 @@ export const stockLowStockAlertCron: JobDef = inngest.createFunction(
             'stock-low-stock-alert: no recipient email on store owner, skipping send'
           );
         } else {
-          await step.run(`send-email-${store.id}`, async () => {
+          // A suppressed owner address (bounce / complaint) is routine: nothing was sent, so the
+          // products are NOT marked alerted and the other stores' digests still go out.
+          const delivered = await step.run(`send-email-${store.id}`, async () => {
             // Load the store name for the email subject/body.
             // withRlsBypass is needed here too because we're outside HTTP context.
             const storeRow = await withStoreDb(store.id, db =>
@@ -130,12 +133,17 @@ export const stockLowStockAlertCron: JobDef = inngest.createFunction(
               })
             );
 
-            await EmailService.sendLowStockAlert(store.id, {
-              to: scan.recipientEmail!,
-              items: scan.alertedProducts,
-              storeName: storeRow?.name ?? store.id,
-              adminUrl: config.adminUrl,
-            });
+            const sentOk = await sendUnlessSuppressed(
+              () =>
+                EmailService.sendLowStockAlert(store.id, {
+                  to: scan.recipientEmail!,
+                  items: scan.alertedProducts,
+                  storeName: storeRow?.name ?? store.id,
+                  adminUrl: config.adminUrl,
+                }),
+              { job: 'stock-low-stock-alert', storeId: store.id }
+            );
+            if (!sentOk) return false;
 
             logger.info(
               {
@@ -145,19 +153,22 @@ export const stockLowStockAlertCron: JobDef = inngest.createFunction(
               },
               'stock-low-stock-alert: digest email sent'
             );
+            return true;
           });
-          emailed = true;
+          emailed = delivered;
           // Mark these products alerted ONLY now that the digest actually
           // sent — see the comment on runLowStockScan's writeSentinels
           // call. A separate memoized step: if it throws (a transient Redis
           // blip) Inngest retries just this step, without re-sending the
           // email the customer already received.
-          await step.run(`commit-sentinels-${store.id}`, () =>
-            commitLowStockAlertSentinels(
-              store.id,
-              scan.alertedProducts.map((p: { productId: string }) => p.productId)
-            )
-          );
+          if (delivered) {
+            await step.run(`commit-sentinels-${store.id}`, () =>
+              commitLowStockAlertSentinels(
+                store.id,
+                scan.alertedProducts.map((p: { productId: string }) => p.productId)
+              )
+            );
+          }
         }
       }
 
@@ -220,7 +231,7 @@ export const stockLowStockAlertOnDemand: JobDef = inngest.createFunction(
 
     let emailed = false;
     if (scanResult.alertedProducts.length > 0 && scanResult.recipientEmail) {
-      await step.run('send-email', async () => {
+      const delivered = await step.run('send-email', async () => {
         const storeRow = await withStoreDb(storeId, db =>
           db.store.findUnique({
             where: { id: storeId },
@@ -228,22 +239,29 @@ export const stockLowStockAlertOnDemand: JobDef = inngest.createFunction(
           })
         );
 
-        await EmailService.sendLowStockAlert(storeId, {
-          to: scanResult.recipientEmail!,
-          items: scanResult.alertedProducts,
-          storeName: storeRow?.name ?? storeId,
-          adminUrl: config.adminUrl,
-        });
-        emailed = true;
+        // A suppressed owner address is routine: nothing sent, so nothing is marked alerted.
+        return sendUnlessSuppressed(
+          () =>
+            EmailService.sendLowStockAlert(storeId, {
+              to: scanResult.recipientEmail!,
+              items: scanResult.alertedProducts,
+              storeName: storeRow?.name ?? storeId,
+              adminUrl: config.adminUrl,
+            }),
+          { job: 'stock-low-stock-alert-on-demand', storeId }
+        );
       });
+      emailed = delivered;
       // Mark alerted only now that the digest actually sent — see the
       // comment on runLowStockScan's writeSentinels call.
-      await step.run('commit-sentinels', () =>
-        commitLowStockAlertSentinels(
-          storeId,
-          scanResult.alertedProducts.map((p: { productId: string }) => p.productId)
-        )
-      );
+      if (delivered) {
+        await step.run('commit-sentinels', () =>
+          commitLowStockAlertSentinels(
+            storeId,
+            scanResult.alertedProducts.map((p: { productId: string }) => p.productId)
+          )
+        );
+      }
     }
 
     // Named fields, not `...scanResult`: the scan result carries the owner's
