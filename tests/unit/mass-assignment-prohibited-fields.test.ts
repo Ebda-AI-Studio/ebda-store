@@ -104,6 +104,7 @@ vi.mock('@api/middleware/security', () => ({
   auditLog: (...a: unknown[]) => auditLog(...a),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
   exportLimiter: (_req: any, _res: any, next: any) => next(),
+  adminReadLimiter: (_req: any, _res: any, next: any) => next(),
 }));
 
 vi.mock('@api/utils/store-helpers', () => ({
