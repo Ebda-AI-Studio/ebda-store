@@ -329,9 +329,7 @@ export function InstapayReceiptUploader({
         dir={opts?.dir}
         aria-invalid={fieldErrors[key] ? true : undefined}
         aria-describedby={fieldErrors[key] ? `ip-${key}-error` : undefined}
-        className={`mt-1 min-h-11 w-full scroll-mt-24 rounded-md border bg-background px-3 text-base sm:text-sm ${
-          fieldErrors[key] ? 'border-destructive' : 'border-input'
-        }`}
+        className="mt-1 min-h-11 w-full scroll-mt-24 rounded-md border border-input bg-background px-3 text-base aria-[invalid=true]:border-destructive sm:text-sm"
       />
       {fieldErrors[key] && (
         <p id={`ip-${key}-error`} className="mt-1 text-sm text-destructive-ink">

@@ -24,7 +24,9 @@ export function renderInvoiceFontModule() {
   if (subsets.length !== 3) throw new Error(`expected 3 subsets, found ${subsets.length}`);
   const rows = subsets.map(({ file, range }) => {
     const hex = readFileSync(path.join(ROOT, 'apps/web/public/fonts/look', file)).toString('hex');
-    return `  {\n    range:\n      '${range}',\n    hex: '${hex}',\n  },\n`;
+    // Short lines: one line of 330,000 characters made the source scans run for minutes.
+    const lines = hex.match(/.{1,90}/g).map(l => `      '${l}',\n`);
+    return `  {\n    range:\n      '${range}',\n    hex: [\n${lines.join('')}    ].join(''),\n  },\n`;
   });
   return `/* Built by scripts/ci/gen-invoice-font-module.mjs. Do not edit. */\nexport default [\n${rows.join('')}];\n`;
 }
