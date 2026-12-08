@@ -476,6 +476,12 @@ export async function campaignReach(storeId: string, campaignId?: string): Promi
   };
 }
 
+/** A campaign that stopped after its last person: there is a list, but this campaign is done with everyone on it. */
+export const CAMPAIGN_NOBODY_LEFT = {
+  en: 'This campaign has already gone through everyone on your list, so there is nobody left to send it to',
+  ar: 'الحملة دي عدّت على كل الناس اللي في القايمة، فمفيش حد فاضل نبعتها له',
+} as const;
+
 /** Refuses a Send that reaches nobody or does not fit in the daily limit. The API and the assistant's card both ask this. */
 export function assertCampaignReachable(r: CampaignReach, scheduled: boolean): void {
   if (r.audience === 0) {
@@ -485,6 +491,7 @@ export function assertCampaignReachable(r: CampaignReach, scheduled: boolean): v
       'No subscribers have opted in yet, so there is nobody to send to'
     );
   }
+  if (r.left === 0) throw new AppError(422, 'CAMPAIGN_NOBODY_LEFT', CAMPAIGN_NOBODY_LEFT.en);
   // Checked here for immediate feedback on a send-now; the job re-checks at send time, which governs a scheduled campaign.
   if (!scheduled && r.left > r.remaining) {
     throw new AppError(

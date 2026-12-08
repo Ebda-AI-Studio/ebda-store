@@ -11,6 +11,7 @@
   },
   "campaigns": {
     "errors": {
+      "nobodyLeft": "This campaign has already gone through everyone on your list, so there is nobody left to send it to.",
       "sendStalled": "Sending stopped before it finished. Everyone who already got this email will not get it again. Press Send to continue with the rest.",
       "storePaused": "Sending stopped because your store was not open. Press Send to continue with the rest once the store is open."
     },
@@ -18,8 +19,7 @@
       "audienceLeft": "{count, plural, one {{count, number, latn} person is} other {{count, number, latn} people are}} still to receive this campaign",
       "audienceLoadFailed": "We could not work out how many people this campaign reaches. Nothing was sent. Try again.",
       "confirmResumeNowDescription": "This will send right now to the {count, plural, one {{count, number, latn} person who is} other {{count, number, latn} people who are}} left. The rest of the list is done and will not be emailed again. It cannot be undone except by cancelling before it finishes.",
-      "confirmResumeScheduleDescription": "This will send on {date} to the {count, plural, one {{count, number, latn} person who is} other {{count, number, latn} people who are}} left. The rest of the list is done and will not be emailed again. It cannot be undone except by cancelling before it sends.",
-      "confirmResumeNobodyDescription": "Nobody is left to send to. No email goes out; this only closes the campaign."
+      "confirmResumeScheduleDescription": "This will send on {date} to the {count, plural, one {{count, number, latn} person who is} other {{count, number, latn} people who are}} left. The rest of the list is done and will not be emailed again. It cannot be undone except by cancelling before it sends."
     },
     "recipientReason": {
       "sendStarted": "We started sending this one and do not know the result yet.",

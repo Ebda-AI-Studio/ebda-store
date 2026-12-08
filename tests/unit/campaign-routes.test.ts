@@ -324,6 +324,34 @@ describe('feature ON', () => {
     expect(c.status).toBe('scheduled');
   });
 
+  it('refuses a stopped campaign that is done with everyone on the list, now and scheduled', async () => {
+    const c = draft({ lastError: 'SEND_STALLED' });
+    db.subscribers = ['a@x.test', 'b@x.test'].map(e => subscriberRow(STORE_A, e));
+    for (const [email, status] of [
+      ['a@x.test', 'sent'],
+      ['b@x.test', 'failed'],
+    ] as const)
+      db.recipients.push({
+        id: uuid(),
+        campaignId: c.id,
+        storeId: STORE_A,
+        email,
+        status,
+        error: null,
+        sentAt: null,
+      });
+    holder.prisma = createFakePrisma(db);
+    const scheduledAt = new Date(Date.now() + 3600_000).toISOString();
+    for (const body of [{}, { scheduledAt }]) {
+      const res = await request(app).post(`${BASE}/${c.id}/send`).send(body);
+      expect(res.status).toBe(422);
+      expect(res.body.error.code).toBe('CAMPAIGN_NOBODY_LEFT');
+      expect(res.body.error.message).toMatch(/nobody left/);
+    }
+    expect(c.status).toBe('draft');
+    expect(mocks.inngestSend).not.toHaveBeenCalled();
+  });
+
   it('refuses a schedule in the past', async () => {
     const c = draft();
     const res = await request(app)

@@ -204,7 +204,7 @@ export default function CampaignDetailPage() {
       `/api/v1/stores/${storeId}/campaigns/audience?campaignId=${campaignId}`
     );
     if (data) setAudience(data);
-    return !!data;
+    return data;
   }, [storeId, campaignId]);
 
   // The number in the dialog is asked for when it opens: the page may have been open since before the campaign stopped.
@@ -213,8 +213,9 @@ export default function CampaignDetailPage() {
     setCheckingAudience(true);
     const known = await fetchAudience();
     setCheckingAudience(false);
-    if (known) setPendingAction(action);
-    else setError(t('audienceLoadFailed'));
+    if (!known) setError(t('audienceLoadFailed'));
+    else if (known.count > 0 && known.left === 0) setError(tErr('nobodyLeft'));
+    else setPendingAction(action);
   };
 
   const fetchRecipients = useCallback(
@@ -506,16 +507,14 @@ export default function CampaignDetailPage() {
   const resuming = !!audience && audience.left < audience.count;
   const scheduleDate = scheduleInput ? formatDateTime(new Date(scheduleInput).toISOString()) : '';
   const sendDescription =
-    resuming && left === 0
-      ? t('confirmResumeNobodyDescription')
-      : pendingAction === 'schedule'
-        ? t(resuming ? 'confirmResumeScheduleDescription' : 'confirmScheduleDescription', {
-            count: left,
-            date: scheduleDate,
-          })
-        : t(resuming ? 'confirmResumeNowDescription' : 'confirmSendNowDescription', {
-            count: left,
-          });
+    pendingAction === 'schedule'
+      ? t(resuming ? 'confirmResumeScheduleDescription' : 'confirmScheduleDescription', {
+          count: left,
+          date: scheduleDate,
+        })
+      : t(resuming ? 'confirmResumeNowDescription' : 'confirmSendNowDescription', {
+          count: left,
+        });
 
   return (
     <AdminLayout

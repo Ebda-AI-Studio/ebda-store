@@ -97,11 +97,16 @@ describe('Send on a stopped campaign', () => {
     expect(await screen.findByText(/39 people who are left/)).toBeTruthy();
   });
 
-  it('nobody left: says that no email goes out', async () => {
+  it.each([
+    ['en', en],
+    ['ar', ar],
+  ] as const)('%s: nobody left: the page says so and opens no dialog', async (locale, m) => {
     audience = { ...audience, left: 0 };
-    show('en');
-    await pressSend('en');
-    expect(await screen.findByText(/Nobody is left to send to/)).toBeTruthy();
+    show(locale);
+    await pressSend(locale);
+    expect(await screen.findByText(m.campaigns.errors.nobodyLeft)).toBeTruthy();
+    expect(screen.queryByText(m.campaigns.editor.confirmSendTitle)).toBeNull();
+    expect(api.apiPost).not.toHaveBeenCalled();
   });
 
   it('without the number there is no dialog, and the page says why', async () => {

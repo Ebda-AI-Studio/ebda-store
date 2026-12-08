@@ -7,6 +7,7 @@
 export const CAMPAIGN_ERROR_KEYS: Record<string, string> = {
   DAILY_CAP_EXCEEDED: 'dailyCapExceeded',
   EMPTY_AUDIENCE: 'emptyAudience',
+  CAMPAIGN_NOBODY_LEFT: 'nobodyLeft',
   CAMPAIGN_INCOMPLETE: 'campaignIncomplete',
   INVALID_SCHEDULE: 'invalidSchedule',
   CAMPAIGN_QUEUE_UNREACHABLE: 'queueUnreachable',

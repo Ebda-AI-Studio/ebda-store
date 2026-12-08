@@ -94,6 +94,7 @@ vi.mock('@api/services/wallet.service', () => ({
 vi.mock('@api/services/lifecycle-emails.service', () => ({ listLifecycleLog: vi.fn() }));
 
 import { ToolForbidden, effectivePolicy, payloadHash } from '@ebda/shared/smart-layer';
+import { storeDb } from '@api/lib/repo-factory';
 import { messagingTools } from '@api/smart-layer/tools/messaging.tools';
 import { applyOf, ctxOf, previewOf, toolNamed } from './helpers/assistant-tool-harness';
 import { applyThenUndo } from './helpers/undo-roundtrip';
@@ -236,11 +237,38 @@ describe('campaign_send_draft / campaign_cancel', () => {
     expect(d.rows.find(r => r.label.en === 'Audience size')?.after).toBe(300);
     expect(d.affectedCount).toBe(300);
     expect(JSON.stringify(d.summary)).not.toContain('800');
+    // a space after every full stop, also where the sentence about the rest of the list is put in
+    expect(d.summary.ar).toContain('تاني. مينفعش');
+    for (const text of [d.summary.ar, d.summary.en]) expect(text).not.toMatch(/\.\S/);
     // one person more than fits
     m.campaign.campaignReach.mockResolvedValue(reach(801, 501, 500));
     await expect(previewOf(T('campaign_send_draft'), { campaignId: 'c1' })).rejects.toThrow(
       /501 people but only 500/
     );
+  });
+  it('everyone on the list is done: no card, and the campaign list says why in both languages', async () => {
+    m.campaign.findCampaignOr404.mockResolvedValue(draft);
+    m.campaign.campaignReach.mockImplementation(async (_s: string, id?: string) =>
+      id === 'c1' ? reach(80, 0) : reach(80)
+    );
+    await expect(previewOf(T('campaign_send_draft'), { campaignId: 'c1' })).rejects.toThrow(
+      /nobody left/
+    );
+    const stopped = { status: 'draft', recipientCount: 80, lastError: 'SEND_STALLED' };
+    vi.mocked(storeDb).mockResolvedValue({
+      campaign: {
+        findMany: async () => [
+          { ...stopped, id: 'c1' },
+          { ...stopped, id: 'c2' },
+        ],
+      },
+    } as never);
+    const seen = (await T('campaigns_overview').read!(ctxOf(), {} as never)) as {
+      campaigns: { cannotSend?: { ar: string; en: string } }[];
+    };
+    expect(seen.campaigns[0]!.cannotSend?.en).toMatch(/nobody left/);
+    expect(seen.campaigns[0]!.cannotSend?.ar).toMatch(/مفيش حد فاضل/);
+    expect(seen.campaigns[1]!.cannotSend).toBeUndefined();
   });
   it('a foreign campaign id throws and never reaches run', async () => {
     m.campaign.findCampaignOr404.mockRejectedValue(new Error('not found'));

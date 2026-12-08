@@ -26,6 +26,7 @@ import { CAMPAIGN_MAX_SCHEDULE_DAYS, isCampaignSendable, pushBroadcastTooLong } 
 import { maskEmail, maskPhone } from '../../lib/pii-mask';
 import {
   CAMPAIGN_LIST_SELECT,
+  CAMPAIGN_NOBODY_LEFT,
   CampaignQueueUnreachable,
   assertCampaignReachable,
   campaignReach,
@@ -238,7 +239,7 @@ const campaignSendDraft = change<CampaignIdArgs>({
     const resumed = s.left < s.audience;
     return {
       summary: pair(
-        `هبعت الحملة المحفوظة لـ ${s.left} مشترك ${when ? 'في ' + when : 'دلوقتي'}، بالنص ده بالظبط. ${resumed ? 'باقي القايمة خلصت في الإرسال اللي فات ومش هيتبعتلها تاني.' : ''}مينفعش أرجّعها بعد الإرسال.`,
+        `هبعت الحملة المحفوظة لـ ${s.left} مشترك ${when ? 'في ' + when : 'دلوقتي'}، بالنص ده بالظبط. ${resumed ? 'باقي القايمة خلصت في الإرسال اللي فات ومش هيتبعتلها تاني. ' : ''}مينفعش أرجّعها بعد الإرسال.`,
         `I will send the saved campaign to ${s.left} subscriber(s) ${when ? 'at ' + when : 'right now'}, with exactly this text. ${resumed ? 'The others were handled in the earlier send and are not mailed again. ' : ''}It cannot be recalled.`
       ),
       rows: [
@@ -986,19 +987,31 @@ const campaignsOverview = readTool({
   roles: ['store_admin'],
   feature: 'email_campaigns',
   trust: 'untrusted', // `lastError` is the sending provider's own error text (third party)
-  read: async ctx => ({
-    reach: await campaignReach(ctx.storeId),
-    campaigns: (
-      await (
-        await storeDb(ctx.storeId)
-      ).campaign.findMany({
-        where: { storeId: ctx.storeId },
-        select: CAMPAIGN_LIST_SELECT,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: MAX_ITEMS,
-      })
-    ).map(c => ({ ...c, lastError: c.lastError ? String(c.lastError).slice(0, 160) : null })),
-  }),
+  read: async ctx => {
+    const rows = await (
+      await storeDb(ctx.storeId)
+    ).campaign.findMany({
+      where: { storeId: ctx.storeId },
+      select: CAMPAIGN_LIST_SELECT,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: MAX_ITEMS,
+    });
+    return {
+      reach: await campaignReach(ctx.storeId),
+      campaigns: await Promise.all(
+        rows.map(async c => {
+          // Why a Send of this one is refused, given up front: a refused preview reaches the model only as "tool_failed".
+          const stopped = c.status === 'draft' && c.recipientCount > 0;
+          const r = stopped ? await campaignReach(ctx.storeId, c.id) : null;
+          return {
+            ...c,
+            lastError: c.lastError ? String(c.lastError).slice(0, 160) : null,
+            ...(r && r.audience > 0 && r.left === 0 ? { cannotSend: CAMPAIGN_NOBODY_LEFT } : {}),
+          };
+        })
+      ),
+    };
+  },
 });
 const newsletterSummary = readTool({
   name: 'newsletter_subscribers_summary',
