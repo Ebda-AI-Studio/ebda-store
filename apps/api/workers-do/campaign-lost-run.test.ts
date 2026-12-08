@@ -138,6 +138,7 @@ describe('a lost campaign run on the store DO', () => {
     async (_name, kept, base) => {
       let deaths = 0;
       let missed = 0;
+      let closed = 0;
       for (let n = 0; ; n++) {
         const s = await shop(base + n);
         const got: string[] = [];
@@ -178,6 +179,14 @@ describe('a lost campaign run on the store DO', () => {
           st.storage.sql.exec('UPDATE campaigns SET updated_at = ?', Date.now() - 3 * HOUR);
         });
         const before = await campaign();
+        // Nobody left to mail (every mail went out or was started): the sweep closes it. Anybody left: back to draft.
+        const rows: { status: string; error: string | null }[] = await run(async () =>
+          ((await storeDb(s.id)) as any).campaignRecipient.findMany({
+            where: { campaignId: s.campaignId },
+          })
+        );
+        const done = rows.length > 0 && rows.every(r => r.status !== 'queued' || r.error);
+        const mailed = got.length;
         const swept = await run(() =>
           handleStuckCampaignSweep(stepWith(new Map()) as never, {
             data: { alarm: true, storeId: s.id },
@@ -185,12 +194,18 @@ describe('a lost campaign run on the store DO', () => {
         );
         if (before.status !== 'sent') {
           expect(swept, where).toEqual({ stopped: 1 });
-          expect(await campaign(), where).toMatchObject({
-            status: 'draft',
-            lastError: 'SEND_STALLED',
-          });
-          const again = await run(() => requestCampaignSend(s.id, s.campaignId));
-          await send(again.scheduledAt, new Map());
+          expect(got.length, where).toBe(mailed); // the sweep mails nobody
+          if (done) {
+            closed++;
+            expect(await campaign(), where).toMatchObject({ status: 'sent', lastError: null });
+          } else {
+            expect(await campaign(), where).toMatchObject({
+              status: 'draft',
+              lastError: 'SEND_STALLED',
+            });
+            const again = await run(() => requestCampaignSend(s.id, s.campaignId));
+            await send(again.scheduledAt, new Map());
+          }
         }
         await send(s.at, memo).catch(() => undefined); // the lost run wakes up
 
@@ -211,6 +226,7 @@ describe('a lost campaign run on the store DO', () => {
       expect(deaths).toBeGreaterThan(20);
       // The case the marker exists for did happen: the run died between "started" and the mail.
       expect(missed).toBeGreaterThan(0);
+      expect(closed).toBeGreaterThan(0);
     },
     240_000
   );

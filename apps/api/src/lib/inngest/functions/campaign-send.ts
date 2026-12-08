@@ -142,6 +142,74 @@ export async function computeRecipientCounts(
   return { recipientCount, sentCount, failedCount };
 }
 
+/**
+ * What is written on a queued recipient who may not be mailed any more; null = may be mailed.
+ * Same scope rule as `buildCampaignAudience`: 'cart_reminders' is consent for cart reminders ONLY, never campaigns. No new
+ * enum value (it would need a migration on both backends): `unsubscribed` (counted as neither sent nor failed) with a
+ * distinct `error` code, so the recipients tab shows why.
+ */
+function consentStop(
+  s: { isActive: boolean; unsubscribedAt: Date | string | null; consentScope: string | null } | null
+) {
+  if (!s || !s.isActive || s.unsubscribedAt)
+    return { status: 'unsubscribed' as const, error: 'CONSENT_WITHDRAWN_BEFORE_SEND' };
+  if (s.consentScope === 'cart_reminders')
+    return { status: 'unsubscribed' as const, error: 'CONSENT_SCOPE_CART_ONLY_BEFORE_SEND' };
+  return null;
+}
+
+/** How a campaign whose recipients are all closed ends. */
+const endOf = (sentCount: number) => ({
+  status: sentCount > 0 ? ('sent' as const) : ('failed' as const),
+  sentAt: new Date(),
+  lastError: sentCount > 0 ? null : 'ALL_RECIPIENTS_FAILED',
+});
+
+interface CampaignEnd {
+  /** The campaign's final status and counts. A mail with an unknown outcome counts as failed, never as sent. */
+  campaign: ReturnType<typeof endOf> & Awaited<ReturnType<typeof computeRecipientCounts>>;
+  /** Recipients still `queued` whom the send job would close without a mail. */
+  recipients: { id: string; data: { status: 'failed' | 'unsubscribed'; error: string } }[];
+}
+
+/**
+ * For the stuck-campaign sweep: how a campaign ends whose Send would mail nobody (its run was lost after the last mail, or the
+ * last people left the list). The API refuses such a Send (CAMPAIGN_NOBODY_LEFT), so nothing else would ever end it.
+ * Read-only. Null = someone is left, or the run never got to its list: the merchant's Send goes on with it.
+ */
+export async function campaignEndIfDone(
+  db: StoreReads,
+  storeId: string,
+  campaignId: string
+): Promise<CampaignEnd | null> {
+  const rows = await db.campaignRecipient.findMany({
+    where: { campaignId, storeId },
+    select: { id: true, email: true, status: true, error: true, subscriberId: true },
+  });
+  if (rows.length === 0) return null;
+  if (campaignPeopleLeft(await buildCampaignAudience(storeId), rows) > 0) return null;
+  const recipients: CampaignEnd['recipients'] = [];
+  for (const r of rows.filter(x => x.status === 'queued')) {
+    if (r.error === SEND_STARTED) {
+      recipients.push({ id: r.id, data: { status: 'failed', error: 'SEND_OUTCOME_UNKNOWN' } });
+      continue;
+    }
+    const data = consentStop(
+      r.subscriberId
+        ? await db.newsletterSubscriber.findFirst({
+            where: { id: r.subscriberId, storeId },
+            select: { isActive: true, unsubscribedAt: true, consentScope: true },
+          })
+        : null
+    );
+    if (!data) return null; // the send job would still mail this one
+    recipients.push({ id: r.id, data });
+  }
+  const counts = await computeRecipientCounts(db, storeId, campaignId);
+  counts.failedCount += recipients.filter(r => r.data.status === 'failed').length;
+  return { campaign: { ...counts, ...endOf(counts.sentCount) }, recipients };
+}
+
 interface BatchResult {
   sent: number;
   failed: number;
@@ -481,25 +549,12 @@ const campaignSendFn = inngest.createFunction(
         // Consent is re-checked at send time, not only at materialize: a
         // subscriber who unsubscribed (via another campaign's link) or was
         // erased while this campaign was queued is skipped, never mailed.
-        if (!r.subscriber || !r.subscriber.isActive || r.subscriber.unsubscribedAt) {
+        const noConsent = consentStop(r.subscriber);
+        if (noConsent) {
           await inCampaignStore(storeId, (_db, w) =>
             w.campaignRecipient.updateMany({
               where: { id: r.id, storeId, status: 'queued' },
-              data: { status: 'unsubscribed', error: 'CONSENT_WITHDRAWN_BEFORE_SEND' },
-            })
-          );
-          skipped++;
-          continue;
-        }
-        // Same scope rule as `buildCampaignAudience`: 'cart_reminders' is consent for cart reminders ONLY, never
-        // campaigns. A subscriber who narrowed to it after this campaign was queued is not mailed. No new enum value
-        // (it would need a migration on both backends): reuse `unsubscribed` (counted as neither sent nor failed) with
-        // a distinct `error` code so the recipients tab shows why.
-        if (r.subscriber.consentScope === 'cart_reminders') {
-          await inCampaignStore(storeId, (_db, w) =>
-            w.campaignRecipient.updateMany({
-              where: { id: r.id, storeId, status: 'queued' },
-              data: { status: 'unsubscribed', error: 'CONSENT_SCOPE_CART_ONLY_BEFORE_SEND' },
+              data: noConsent,
             })
           );
           skipped++;
@@ -713,9 +768,7 @@ const campaignSendFn = inngest.createFunction(
           where: { id: campaignId, storeId, status: 'sending', scheduledAt: nonce },
           data: {
             ...counts,
-            status: counts.sentCount > 0 ? 'sent' : 'failed',
-            sentAt: new Date(),
-            lastError: counts.sentCount > 0 ? null : 'ALL_RECIPIENTS_FAILED',
+            ...endOf(counts.sentCount),
           },
         });
         if (done.count === 0) {

@@ -175,6 +175,7 @@ describe('a campaign whose send run was lost', () => {
   it('dies at every call: stopped, the next campaign starts, and nobody is mailed twice', async () => {
     let deaths = 0;
     let deathsWithReservation = 0;
+    let closed = 0;
     for (let n = 0; ; n++) {
       reset();
       const first = addCampaign('first');
@@ -195,8 +196,18 @@ describe('a campaign whose send run was lost', () => {
 
       vi.setSystemTime(START + 3 * HOUR);
       if (first.status !== 'sent') {
+        // Nobody left to mail (every mail went out or was started): closed. Anybody left: back to draft.
+        const rows = db.recipients.filter(r => r.campaignId === first.id);
+        const done = rows.length > 0 && rows.every(r => r.status !== 'queued' || r.error);
+        const mailed = h.mail.mock.calls.length;
         expect(await sweep(), at).toEqual({ stopped: 1 });
-        expect(first, at).toMatchObject({ status: 'draft', lastError: 'SEND_STALLED' });
+        expect(h.mail.mock.calls.length, at).toBe(mailed);
+        expect(first, at).toMatchObject(
+          done
+            ? { status: 'sent', lastError: null, sentCount: rows.filter(r => r.sentAt).length }
+            : { status: 'draft', lastError: 'SEND_STALLED' }
+        );
+        if (done) closed++;
       }
       if (db.recipients.some(r => r.status === 'queued')) deathsWithReservation++;
 
@@ -225,6 +236,76 @@ describe('a campaign whose send run was lost', () => {
     }
     expect(deaths).toBeGreaterThan(20);
     expect(deathsWithReservation).toBeGreaterThan(5);
+    expect(closed).toBeGreaterThan(0);
+  });
+
+  /** Stopped after two of three mails: `c` is still to be mailed. */
+  async function stoppedWithOneLeft() {
+    const c = addCampaign('first');
+    let n = 0;
+    h.mail.mockImplementation(async () => {
+      if (++n === 2) callsLeft = 2; // the second mail is recorded, then the run is gone
+      return { id: uuid() };
+    });
+    await expect(send(c, c.scheduledAt as Date)).rejects.toBeInstanceOf(Died);
+    callsLeft = Infinity;
+    vi.setSystemTime(START + 3 * HOUR);
+    expect(await sweep()).toEqual({ stopped: 1 });
+    expect(c).toMatchObject({ status: 'draft', lastError: 'SEND_STALLED', sentCount: 2 });
+    return c;
+  }
+  const last = () => db.subscribers.find(s => s.email === 'c@x.test')!;
+
+  it('a stopped campaign whose last person left the list later is closed; until then it waits', async () => {
+    const c = await stoppedWithOneLeft();
+    await sweep();
+    expect(c.status).toBe('draft');
+    Object.assign(last(), { isActive: false, unsubscribedAt: new Date() });
+    h.alert.mockClear();
+    await sweep();
+    expect(c).toMatchObject({ status: 'sent', sentCount: 2, failedCount: 0, lastError: null });
+    expect(db.recipients.find(r => r.email === 'c@x.test')).toMatchObject({
+      status: 'unsubscribed',
+      error: 'CONSENT_WITHDRAWN_BEFORE_SEND',
+    });
+    expect(mailsOf('first')).toHaveLength(2);
+    expect(h.alert).not.toHaveBeenCalled();
+  });
+
+  it('a Send at the same moment as the sweep wins: nothing is closed under it, and the sweep mails nobody', async () => {
+    const c = await stoppedWithOneLeft();
+    Object.assign(last(), { isActive: false, unsubscribedAt: new Date() });
+    // The sweep has read everything and is about to write; right then somebody joins and the merchant presses Send.
+    const write = h.prisma.campaign.updateMany;
+    let again: { scheduledAt: Date } | undefined;
+    const plain = h.prisma;
+    h.prisma = new Proxy(plain, {
+      get: (t, table: string) =>
+        table !== 'campaign'
+          ? t[table]
+          : new Proxy(t.campaign, {
+              get: (tt, op: string) =>
+                op !== 'updateMany'
+                  ? tt[op]
+                  : async (a: unknown) => {
+                      if (!again) {
+                        h.prisma = plain;
+                        db.subscribers.push(subscriberRow(STORE_A, 'd@x.test'));
+                        again = await requestCampaignSend(STORE_A, c.id);
+                      }
+                      return write(a);
+                    },
+            }),
+    });
+    await sweep();
+    h.prisma = plain;
+    expect(again).toBeDefined();
+    expect(c.status).toBe('scheduled');
+    expect(db.recipients.find(r => r.email === 'c@x.test')!.status).toBe('queued');
+    expect(mailsOf('first')).toHaveLength(2);
+    await send(c, again!.scheduledAt);
+    expect(c).toMatchObject({ status: 'sent', sentCount: 3 });
+    expect(mailsOf('first').sort()).toEqual(['a@x.test', 'b@x.test', 'd@x.test']);
   });
 
   it('a lost run that wakes up while the campaign waits in draft mails nobody and closes nobody', async () => {

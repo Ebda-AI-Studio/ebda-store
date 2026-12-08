@@ -4,7 +4,7 @@ import type { StoreReads } from '../../repo-factory';
 import { stepRunUnlessEmpty } from '../empty-exit';
 import { inCampaignStore } from '../../../services/campaign.service';
 import { sendAlert } from '../../../services/alerts.service';
-import { computeRecipientCounts } from './campaign-send';
+import { campaignEndIfDone, computeRecipientCounts } from './campaign-send';
 
 /**
  * Stuck email campaigns. Runs on the hourly order-status-fanout sweep's tick, not a cron of its own (same reason as
@@ -19,6 +19,9 @@ import { computeRecipientCounts } from './campaign-send';
  * mailed here, the reservation ends, and the merchant's Send continues with the recipients who are still `queued`. Nobody is
  * mailed twice: sent rows are skipped, a row whose mail may have gone out is closed (SEND_STARTED in campaign-send.ts), and
  * a run that wakes up late no longer owns the campaign (`scheduledAt` is its request's id, and it is gone).
+ *
+ * When nobody is left to mail there is nothing to continue, and Send is refused: the sweep closes the campaign instead. The
+ * same for a campaign that was stopped earlier, after at least one mail, and whose last people have left the list since.
  *
  * Stuck = no sign of life for CAMPAIGN_STUCK_MINUTES. Every send batch moves the campaign's `updatedAt`; a batch lasts about
  * a minute, so two hours is far beyond a slow run and its retries.
@@ -37,6 +40,8 @@ interface SweepStep {
 interface StuckCampaign {
   id: string;
   storeId: string;
+  /** Already back in draft: it can only be closed, not stopped again. */
+  stoppedBefore: boolean;
 }
 
 export async function handleStuckCampaignSweep(
@@ -44,13 +49,19 @@ export async function handleStuckCampaignSweep(
   event?: { data?: unknown }
 ): Promise<{ stopped: number }> {
   const cutoff = new Date(Date.now() - CAMPAIGN_STUCK_MINUTES * 60_000);
-  // One conditional write per campaign: the same condition finds it and stops it, so a run that shows life in between wins,
-  // and a sweep that dies half-way leaves every campaign either untouched or fully stopped.
+  // One conditional write per campaign, on the state that was read: a run that shows life or a Send in between wins, and a sweep
+  // that dies half-way leaves every campaign either untouched or fully stopped.
   const stuckWhere = (storeId: string) => ({
     storeId,
     status: { in: ['scheduled' as const, 'sending' as const] },
     scheduledAt: { lt: cutoff },
     updatedAt: { lt: cutoff },
+  });
+  const stoppedWhere = (storeId: string) => ({
+    storeId,
+    status: 'draft' as const,
+    lastError: { in: ['SEND_STALLED', 'STORE_NOT_OPERATIONAL'] },
+    sentCount: { gt: 0 },
   });
 
   /** Another campaign of the shop had the sending line within the last two hours: a `scheduled` one may be waiting for it. */
@@ -78,7 +89,15 @@ export async function handleStuckCampaignSweep(
         });
         for (const { id, status } of rows)
           if (status !== 'scheduled' || !(await lineWasBusy(db, storeId, id)))
-            found.push({ id, storeId });
+            found.push({ id, storeId, stoppedBefore: false });
+        const drafts = await db.campaign.findMany({
+          where: stoppedWhere(storeId),
+          select: { id: true },
+          take: SWEEP_TAKE,
+        });
+        for (const { id } of drafts)
+          if (await campaignEndIfDone(db, storeId, id))
+            found.push({ id, storeId, stoppedBefore: true });
       });
       return found;
     }
@@ -86,27 +105,43 @@ export async function handleStuckCampaignSweep(
   if (stuck.length === 0) return { stopped: 0 };
 
   let stopped = 0;
-  for (const { id, storeId } of stuck) {
-    const count = await step.run(`stop-stuck-campaign-${id}`, () =>
+  for (const { id, storeId, stoppedBefore } of stuck) {
+    const result = await step.run(`stop-stuck-campaign-${id}`, () =>
       inCampaignStore(storeId, async (db, w) => {
-        const { sentCount, failedCount } = await computeRecipientCounts(db, storeId, id);
+        const where = { ...(stoppedBefore ? stoppedWhere(storeId) : stuckWhere(storeId)), id };
+        const seen = await db.campaign.findFirst({ where, select: { updatedAt: true } });
+        if (!seen) return 'left-alone';
+        const end = await campaignEndIfDone(db, storeId, id);
+        if (stoppedBefore && !end) return 'left-alone';
+        const { sentCount, failedCount } =
+          end?.campaign ?? (await computeRecipientCounts(db, storeId, id));
         const r = await w.campaign.updateMany({
-          where: { ...stuckWhere(storeId), id },
-          data: {
-            status: 'draft',
-            scheduledAt: null,
-            lastError: 'SEND_STALLED',
-            sentCount,
-            failedCount,
-          },
+          where: { ...where, updatedAt: seen.updatedAt },
+          data: end
+            ? { ...end.campaign, scheduledAt: null }
+            : {
+                status: 'draft',
+                scheduledAt: null,
+                lastError: 'SEND_STALLED',
+                sentCount,
+                failedCount,
+              },
         });
-        return r.count;
+        if (r.count === 0) return 'left-alone';
+        // Only after the campaign was won: nobody's row is closed under a Send.
+        for (const { id: rowId, data } of end?.recipients ?? [])
+          await w.campaignRecipient.updateMany({
+            where: { id: rowId, storeId, status: 'queued' },
+            data,
+          });
+        return end ? 'closed' : 'stopped';
       })
     );
-    if (count === 0) continue;
+    if (result === 'left-alone' || stoppedBefore) continue;
     stopped += 1;
+    const closed = result === 'closed';
     await step.run(`alert-stuck-campaign-${id}`, async () => {
-      logger.error({ campaignId: id, storeId }, '[CAMPAIGN] stuck send stopped, back to draft');
+      logger.error({ campaignId: id, storeId, closed }, '[CAMPAIGN] stuck send stopped');
       await sendAlert({
         level: 'p1',
         scope: 'store',
@@ -114,8 +149,10 @@ export async function handleStuckCampaignSweep(
         source: 'campaign.send.stalled',
         title: 'Email campaign stopped: its send run was lost',
         body:
-          `Campaign ${id} showed no sign of life for ${CAMPAIGN_STUCK_MINUTES} minutes. It is back in draft; ` +
-          `the merchant sees why, and Send continues with the recipients who did not get it.`,
+          `Campaign ${id} showed no sign of life for ${CAMPAIGN_STUCK_MINUTES} minutes. ` +
+          (closed
+            ? `Nobody was left to mail, so it is closed.`
+            : `It is back in draft; the merchant sees why, and Send continues with the recipients who did not get it.`),
         context: { campaignId: id },
       }).catch(() => undefined);
     });
