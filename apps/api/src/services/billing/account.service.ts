@@ -60,6 +60,7 @@ import { platformFamilyOnD1 } from '../platform/cutover';
 import { cfBindings } from '../../cf/bindings';
 import { updateOpenClaim } from './claim-cas';
 import {
+  cancellationStays,
   manualPaymentKey,
   pauseDateAfterRejection,
   receiptHolds,
@@ -1428,7 +1429,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
               },
             }),
       },
-      select: { amountMinor: true, billingInterval: true },
+      select: { amountMinor: true, billingInterval: true, createdAt: true },
     });
     // Ruling BILLING-AMOUNT-GUARD-1 + PERIOD-INTERVALS-1. Row lock first: a free-month grant (grants.service) moves
     // currentPeriodEnd under the same lock, so the period computed below is never from a read a grant is about to change.
@@ -1539,9 +1540,9 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       trialEndsAt: null,
       pendingPlanCode: null,
       pendingBillingInterval: null, // the paid interval is now the current one (BILLING-INTERVAL-PENDING-1)
-      // RECEIPT-THEN-CANCEL-1: approving the merchant's own receipt does not undo their cancellation; the paid period runs,
-      // then the plan ends. A payment recorded by hand, with no receipt, starts the plan again as before.
-      cancelAtPeriodEnd: !!claim && !!sub?.cancelAtPeriodEnd,
+      // RECEIPT-THEN-CANCEL-1: receipt first, cancel second = the paid period runs, then the plan ends. Cancel first, or a
+      // payment recorded by hand without a receipt = the plan goes on, as before.
+      cancelAtPeriodEnd: cancellationStays(sub, claim?.createdAt),
       dunningAttempts: 0,
       nextRetryAt: null,
       billingMethod,
@@ -1659,6 +1660,11 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       periodStart,
       periodEnd,
       approvedReceiptIds,
+      cancellation: data.cancelAtPeriodEnd
+        ? ('stays' as const)
+        : sub?.cancelAtPeriodEnd
+          ? ('removed' as const)
+          : undefined,
     };
   });
 
@@ -1674,11 +1680,12 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         planCode: plan.code,
         periodEnd: result.periodEnd!,
         billingEventId: result.billingEventId,
+        ...(result.cancellation ? { cancellation: result.cancellation } : {}),
       },
       { kind: 'subscription_paid', storeId: input.storeId, billingEventId: result.billingEventId },
     ]);
   }
-  const { approvedReceiptIds: _internal, ...publicResult } = result;
+  const { approvedReceiptIds: _internal, cancellation: _told, ...publicResult } = result;
   return publicResult;
 }
 

@@ -15,6 +15,7 @@ const out = vi.hoisted(() => ({
     openUntil?: Date | null;
     last?: boolean;
     planEnds?: unknown;
+    cancellation?: string;
   }>,
 }));
 vi.mock('../src/services/alerts.service', async importOriginal => ({
@@ -660,6 +661,77 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
       await reject(s.id, claimId);
       expect((await row(s.subId))!.status).toBe('past_due');
       expect(out.effects.find(x => x.kind === 'payment_rejected')!.openUntil).toBeTruthy();
+    });
+
+    describe('cancelled first, the receipt afterwards: the merchant goes on', () => {
+      /** Cancelled `canceled` days ago, receipt sent `sent` days ago; the payment was due `due` days ago (negative = ahead). */
+      const canceledThenPaid = async (due: number, canceled: number, sent: number) => {
+        const s = await shop(due, 'active');
+        expect((await cancelSubscription({ storeId: s.id, now: ago(canceled) })).mode).toBe(
+          'at_period_end'
+        );
+        return { ...s, receipt: await receipt(s.id, { sentAt: ago(sent) }) };
+      };
+      const told = (kind: string) => out.effects.find(x => x.kind === kind)!;
+
+      it.each([
+        [-4, 'before the due date'],
+        [2, 'after the due date'],
+      ])('approved %s (%s): the cancellation is gone and the plan renews', async due => {
+        const s = await canceledThenPaid(due, 5, 3);
+        expect(await review(s.id)).toMatchObject({ keepsOpen: true, goesOn: true });
+        if (due > 0) expect(await renewSubscription(s.subId, NOW)).toEqual(WAITS);
+        await pay(s.id, s.receipt);
+        expect(await row(s.subId)).toMatchObject({ status: 'active', stops: 0 });
+        expect(told('payment_confirmed').cancellation).toBe('removed');
+        expect(await review(s.id)).toMatchObject({ cancelAt: null, goesOn: false });
+        expect(await orders(s.id)).toBe('open');
+      });
+
+      it('rejected before the due date: the cancellation is as it was', async () => {
+        const s = await canceledThenPaid(-4, 5, 3);
+        const before = await row(s.subId);
+        await reject(s.id, s.receipt.claimId);
+        expect(await row(s.subId)).toEqual(before);
+        expect(before!.stops).toBe(1);
+        expect(told('payment_rejected').planEnds).toEqual(ahead(4));
+        expect(await renewSubscription(s.subId, ahead(4.1))).toEqual({ action: 'canceled' });
+      });
+
+      it('rejected after the due date: the plan ends at once', async () => {
+        const s = await canceledThenPaid(2, 5, 3);
+        await reject(s.id, s.receipt.claimId);
+        expect((await row(s.subId))!.status).toBe('canceled');
+        expect(told('payment_rejected').planEnds).toBe('now');
+      });
+
+      it('cancel pressed again after the receipt: the plan ends with the paid month', async () => {
+        const s = await canceledThenPaid(-4, 5, 3);
+        expect((await cancelSubscription({ storeId: s.id, now: ago(1) })).mode).toBe(
+          'after_receipt'
+        );
+        expect(await review(s.id)).toMatchObject({ keepsOpen: true, goesOn: false });
+        await pay(s.id, s.receipt);
+        expect(await row(s.subId)).toMatchObject({ status: 'active', stops: 1 });
+        expect(told('payment_confirmed').cancellation).toBe('stays');
+      });
+
+      it('cancelled before we kept the time: the approval removes the cancellation, as before', async () => {
+        const s = await shop(-4, 'active');
+        const r = await receipt(s.id);
+        await run('UPDATE store_subscriptions SET cancel_at_period_end = 1 WHERE id = ?1', s.subId);
+        expect((await review(s.id)).goesOn).toBe(true);
+        await pay(s.id, r);
+        expect((await row(s.subId))!.stops).toBe(0);
+      });
+
+      it('the page still gets the amount to transfer, and nothing is called due', async () => {
+        const s = await shop(-4, 'active');
+        await cancelSubscription({ storeId: s.id });
+        const state = await getSubscriptionBillingState(s.id);
+        expect(state.instapay.amountMinor).toBe(PLAN.priceMonthlyMinor);
+        expect(state).toMatchObject({ nextCharge: null, dueSoon: null });
+      });
     });
 
     it('overdue with no receipt: cancelling still ends the plan at once', async () => {

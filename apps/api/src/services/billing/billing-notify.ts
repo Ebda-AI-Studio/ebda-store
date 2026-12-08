@@ -74,6 +74,8 @@ export type BillingEffect =
       periodEnd: Date;
       /** The ledger row of this payment: its hashed id is the receipt's scannable number. */
       billingEventId?: string;
+      /** They had cancelled: the plan still ends with the paid period, or this payment removed the cancellation. */
+      cancellation?: 'stays' | 'removed';
     }
   /**
    * The super-admin rejected an InstaPay payment, with the reason; `openUntil` = the store stays open until then, `last` = a
@@ -331,6 +333,16 @@ async function runOne(effect: BillingEffect): Promise<void> {
         : lang === 'ar'
           ? ` متجرك هيفضل مفتوح لحد يوم ${openDay}.${lastTime ? ' ده تاني إيصال منقدرش نقبله، فلو بعت إيصال تاني مش هيأجل وقف المتجر.' : ''}`
           : ` Your store stays open until ${openDay}.${lastTime ? ' This was the second receipt we could not accept, so another one does not delay the pause.' : ''}`;
+    const cancellation = effect.kind === 'payment_confirmed' ? effect.cancellation : undefined;
+    const afterPaid = !cancellation
+      ? ''
+      : cancellation === 'stays'
+        ? lang === 'ar'
+          ? ' إنت لغيت اشتراكك، فباقتك هتخلص في اليوم ده.'
+          : ' You cancelled your subscription, so your plan ends on that day.'
+        : lang === 'ar'
+          ? ' الإلغاء اتشال، وباقتك مكملة.'
+          : ' Your cancellation is removed and your plan goes on.';
     const copy =
       effect.kind === 'payment_confirmed'
         ? {
@@ -338,8 +350,8 @@ async function runOne(effect: BillingEffect): Promise<void> {
             title: lang === 'ar' ? 'تم تأكيد دفعتك' : 'Your payment is confirmed',
             message:
               lang === 'ar'
-                ? `باقة ${planName} مدفوعة حتى ${until}. شكرًا لك.`
-                : `${planName} is paid until ${until}. Thank you.`,
+                ? `باقة ${planName} مدفوعة حتى ${until}.${afterPaid} شكرًا لك.`
+                : `${planName} is paid until ${until}.${afterPaid} Thank you.`,
           }
         : effect.kind === 'payment_rejected'
           ? {
@@ -391,6 +403,7 @@ async function runOne(effect: BillingEffect): Promise<void> {
           amountMinor: 0,
           billingUrl: `${config.adminUrl ?? ''}${url}`,
           paidUntil: until || undefined,
+          afterPaid: afterPaid || undefined,
           reason:
             effect.kind === 'payment_rejected'
               ? `${effect.note}${openUntil && `.${openUntil}`}`

@@ -102,7 +102,13 @@ import {
   suspendForBilling,
   undoUnpaidPause,
 } from './account.service';
-import { movePauseDate, openUntilOf, receiptHolds, receiptReview } from './receipt-hold';
+import {
+  cancellationStays,
+  movePauseDate,
+  openUntilOf,
+  receiptHolds,
+  receiptReview,
+} from './receipt-hold';
 import { applyAddonGrant, replaceQueuedTerms } from './addon-grant';
 import { ADDON_MARKER_PREFIX, ADDON_PLAN_PREFIX, skuOfPlanCode } from './addon-catalog';
 import { SETTLE_LEASE, SETTLE_LEASE_MS } from './settle-lease';
@@ -2372,8 +2378,10 @@ export async function changePlan(args: {
   return { mode: 'scheduled', effectiveAt: sub.currentPeriodEnd ?? now, planCode: plan.code };
 }
 
+/** Every press keeps its time, also a second one: a receipt sent before it no longer makes the plan go on. */
 export async function cancelSubscription(args: {
   storeId: string;
+  now?: Date;
 }): Promise<{ mode: 'at_period_end' | 'immediate' | 'after_receipt'; effectiveAt: Date | null }> {
   const sub = await loadSub(args.storeId);
   if (!sub || sub.status === 'canceled' || sub.planCode === FREE_PLAN_CODE) {
@@ -2381,6 +2389,7 @@ export async function cancelSubscription(args: {
   }
   if (sub.status === 'comped')
     throw new AppError(409, 'STORE_COMPED', 'Comped stores are not billed');
+  const canceled = { cancelAtPeriodEnd: true, cancelRequestedAt: args.now ?? new Date() };
   // RECEIPT-THEN-CANCEL-1: they probably paid already, so the cancellation waits for our answer, also past the due date.
   const dueAt = periodEndOf(sub);
   if (
@@ -2391,7 +2400,7 @@ export async function cancelSubscription(args: {
     await withStore(args.storeId, tx =>
       tx.storeSubscription.update({
         where: { storeId: args.storeId },
-        data: { cancelAtPeriodEnd: true },
+        data: canceled,
       })
     );
     return { mode: 'after_receipt', effectiveAt: null };
@@ -2405,7 +2414,7 @@ export async function cancelSubscription(args: {
   await withStore(args.storeId, tx =>
     tx.storeSubscription.update({
       where: { storeId: args.storeId },
-      data: { cancelAtPeriodEnd: true, ...CLEAR_PENDING_PLAN_CHANGE },
+      data: { ...canceled, ...CLEAR_PENDING_PLAN_CHANGE },
     })
   );
   return { mode: 'at_period_end', effectiveAt: sub.currentPeriodEnd };
@@ -4263,7 +4272,16 @@ export async function getSubscriptionBillingState(storeId: string) {
   const pendingInterval = isInterval(sub?.pendingBillingInterval)
     ? sub.pendingBillingInterval
     : null;
-  const payQuote = pendingInterval ? nextChargeOf(sub, plans, vat, pendingInterval) : next;
+  // A merchant who cancelled can still pay to go on, so the transfer details keep the amount (nothing is charged by itself).
+  const payQuote =
+    pendingInterval || sub?.cancelAtPeriodEnd
+      ? nextChargeOf(
+          sub && { ...sub, cancelAtPeriodEnd: false },
+          plans,
+          vat,
+          pendingInterval ?? undefined
+        )
+      : next;
   const now = Date.now();
   const daysLeft = next ? Math.ceil((next.at.getTime() - now) / 86_400_000) : null;
   const termBasis = sub
@@ -4330,6 +4348,9 @@ export async function getSubscriptionBillingState(storeId: string) {
       opensAgain: sub?.status === 'canceled' && review.waiting,
       /** The merchant cancelled: the plan ends then, or with our answer if a receipt still waits (RECEIPT-THEN-CANCEL-1). */
       cancelAt: cancelDateOf(sub),
+      /** They sent the receipt after they cancelled: our approval removes the cancellation. */
+      goesOn:
+        !!cancelDateOf(sub) && !!review.receipt && !cancellationStays(sub, review.receipt.sentAt),
       receipt: review.receipt,
       rejected: review.rejected,
     },

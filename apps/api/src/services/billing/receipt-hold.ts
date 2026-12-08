@@ -149,6 +149,22 @@ export function receiptHolds(
 }
 
 /**
+ * RECEIPT-THEN-CANCEL-1: does approving a receipt sent at `sentAt` leave the merchant's cancellation in place? Yes when they
+ * pressed cancel after sending it. A receipt sent after the cancellation means they go on; no kept time = as before, it goes on.
+ */
+export function cancellationStays(
+  sub: { cancelAtPeriodEnd: boolean; cancelRequestedAt: Date | null } | null | undefined,
+  sentAt: Date | null | undefined
+): boolean {
+  return (
+    !!sub?.cancelAtPeriodEnd &&
+    !!sub.cancelRequestedAt &&
+    !!sentAt &&
+    sentAt.getTime() <= sub.cancelRequestedAt.getTime()
+  );
+}
+
+/**
  * Until when an unpaid InstaPay store stays open; null = no date (paused, a waiting receipt keeps it open, or the merchant
  * cancelled: then the plan's own end counts). Before the billing job has marked the row overdue this is the date that job will write.
  */
