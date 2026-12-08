@@ -11,6 +11,9 @@ export async function repoFactoryMock() {
   return {
     storeRepo: async () => ({ backend: 'pg' }),
     storeDb: async () => ({
+      // a shop with a delivery price, unless the test brings its own rows: an order with delivery 0 is then free
+      shippingZone: { findFirst: async () => ({ id: 'zone' }) },
+      shippingAreaRate: { findFirst: async () => null },
       ...prisma,
       // the platform `Store` of the last order read (a Durable Object order cannot join it)
       store: { findUnique: async () => last?.store ?? null },

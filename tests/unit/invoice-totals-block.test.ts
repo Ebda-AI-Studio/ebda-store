@@ -18,12 +18,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const findFirst = vi.fn();
+const zone = vi.hoisted(() => ({ row: { id: 'z1' } as { id: string } | null }));
 vi.mock('@ebda/database', () => ({
   withStore: async (_id: string, fn: (tx: unknown) => unknown) =>
     fn((await import('./helpers/invoice-repo-mock')).platformTx()),
   prisma: {
     fiscalDocument: { findMany: async () => [] }, // legacy order: no fiscal document (MONEYB-1)
     order: { findFirst: (...a: unknown[]) => findFirst(...a) },
+    shippingZone: { findFirst: async () => zone.row },
   },
 }));
 vi.mock('@api/lib/repo-factory', async () =>
@@ -119,6 +121,21 @@ describe('invoice totals block', () => {
     );
     expect(t).toContain('Coupon (SAVE) −5 EGP');
     expect(t).toContain('Loyalty points −10 EGP');
+  });
+
+  it('delivery 0 is free only in a shop that has a delivery price, on the page and in the email', async () => {
+    const free = order({ shipping: 0, total: 5000 });
+    expect(await totals(free)).toContain('Shipping Free');
+    expect(await InvoiceService.generateInvoiceEmail('s1', 'o1', 'en')).toContain('Free');
+    zone.row = null;
+    try {
+      expect(await totals(free)).toContain('Shipping Set by the store');
+      const email = await InvoiceService.generateInvoiceEmail('s1', 'o1', 'ar');
+      expect(email).toContain('بيتحدد مع المتجر');
+      expect(email).not.toContain('مجاني');
+    } finally {
+      zone.row = { id: 'z1' };
+    }
   });
 
   it('shows exclusive tax as a summed row before Total', async () => {
