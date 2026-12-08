@@ -2011,7 +2011,11 @@ jobs:
         tested-tree,
       ]
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
-    timeout-minutes: 5
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read # the PR quality run of the queued head
+      pull-requests: read # the queued PR's head sha
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
@@ -2034,6 +2038,12 @@ jobs:
           # only run for it when builder-e2e failed or was cancelled, so an ordinary PR keeps the instant success.
           if [ "$EVENT" = pull_request ] && [ "${{ needs.builder-e2e.result }}" != failure ] && [ "${{ needs.builder-e2e.result }}" != cancelled ]; then echo "merge-queue-gate: pull request: the full lane runs on the merge group"; exit 0; fi
           node scripts/ci/merge-queue-gate.mjs
+      - name: PR quality ran and passed on the queued head (Ruling PR-TARGET-1; a missing run fails)
+        if: github.event_name == 'merge_group'
+        env:
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/pr-quality-on-head.mjs
 
   notify-failure:
     name: Notify on failure (main and nightly)

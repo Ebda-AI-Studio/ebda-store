@@ -151,10 +151,11 @@ describe('light jobs route to the light runners, heavy jobs never do (Ruling HOS
     };
     expect(lightLines.map(r => jobAt(r.file, r.line)).sort()).toEqual(
       [
+        'ai-review-request.yml:request',
         'ai-review.yml:classify',
-        'ai-review.yml:fork-gate',
-        'ai-review.yml:manual-pass',
         'ai-review.yml:review',
+        'ai-review.yml:target',
+        'ai-review.yml:verdict',
         'baseline-shrink.yml:shrink',
         'blast-radius.yml:blast-radius',
         'cf-accounts-deploy.yml:deploy',
