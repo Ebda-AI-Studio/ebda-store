@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
  * JavaScript off, and with the files some seconds late. Runs in the Builder E2E job, projects `ar-390` and `en-1280`.
  */
 const TYPED = 'typed-early';
-const PAGES = ['/signup', '/login', '/forgot-password', '/reset-password?email=a%40example.com'];
+const PAGES = ['/signup', '/login', '/forgot-password'];
 
 test.beforeEach(({}, info) => {
   test.skip(!['ar-390', 'en-1280'].includes(info.project.name), 'one phone and one desktop run');
@@ -69,6 +69,10 @@ test('JavaScript off: the form says so and sends nothing', async ({ browser, bas
 });
 
 test('files some seconds late: typed text stays and the form then works', async ({ page }) => {
+  // a signed-out visitor: the in-memory API would otherwise sign them in and leave the page
+  await page.route(/\/auth\/(me|refresh)(\?|$)/, r =>
+    r.fulfill({ status: 401, contentType: 'application/json', body: '{"success":false}' })
+  );
   await page.route('**/_next/static/**', async r => {
     await new Promise(done => setTimeout(done, 3000));
     await r.continue();
@@ -98,8 +102,11 @@ test('an old address with fields is cleaned, and a direct send gets a page', asy
   expect(await res.text()).not.toContain(TYPED);
 });
 
-test('signed-in pages have no form in the HTML the server sends', async ({ request }) => {
-  for (const path of ['/account/security', '/users', '/stores/s1/staff', '/onboarding']) {
+test('signed-in pages and the reset link have no form in the HTML the server sends', async ({
+  request,
+}) => {
+  const paths = ['/account/security', '/users', '/stores/s1/staff', '/onboarding'];
+  for (const path of [...paths, '/reset-password?email=a%40example.com']) {
     expect(await (await request.get(path)).text(), path).not.toMatch(/<form[\s>]/);
   }
 });
