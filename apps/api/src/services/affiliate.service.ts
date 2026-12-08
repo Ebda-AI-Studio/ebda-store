@@ -580,10 +580,9 @@ class AffiliateService {
     const already = await rdb.affiliateReferral.findFirst({ where: { storeId, orderId } });
     if (already) return already;
     const order = await rdb.order.findUnique({ where: { id: orderId, storeId } });
-    if (!order) {
-      logger.warn({ storeId, orderId }, '[AffiliateService] Order not found: not linked');
-      return null;
-    }
+    // The order was placed, so "not found" is a failure, not an answer: the checkout hands it over (record + alert), the retry
+    // job tries again, and the job layer alerts when its retries are spent.
+    if (!order) throw new Error('affiliate link: the placed order was not found');
     if (await isOwnOrder(storeId, affiliate, order)) {
       logger.info(
         { storeId, orderId, affiliateId: affiliate.id },

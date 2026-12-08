@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
 import { phoneOrBlankSchema } from '@ebda/shared';
@@ -518,7 +519,7 @@ publicRouter.get(
         req.header('x-session-id') ||
         (req as any).sessionId ||
         req.cookies?.sessionId ||
-        `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        `anon-${randomUUID()}`;
 
       const result = await affiliateService.registerClick(storeId, ref, sessionId);
 

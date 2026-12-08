@@ -187,6 +187,20 @@ describe('affiliate commission: the right click, never the own order, once', () 
     expect(await s.earned()).toBe(1000);
   });
 
+  it('the placed order is not found: recorded and alerted once, and the retry fails loudly instead of ending as done', async () => {
+    const s = await shop();
+    await s.click('shopper');
+    await affiliateService.linkPlacedOrder(s.id, 'missing-order', 'CODE', 'shopper');
+    await vi.waitFor(() => expect(out.alerts).toHaveLength(1));
+    expect(out.audits).toMatchObject([
+      { action: 'affiliate.order_link_failed', resourceId: 'missing-order' },
+    ]);
+    const { data } = out.queued[0];
+    for (let i = 0; i < 2; i++)
+      await expect(affiliateService.retryLink(data)).rejects.toThrow('not found');
+    expect(out.alerts).toHaveLength(1); // the job layer alerts when the retries are spent
+  });
+
   it('a link that hangs holds the checkout for seconds, not for ever, and goes to the retry', async () => {
     const s = await shop();
     vi.spyOn(affiliateService, 'linkOrderToReferral').mockReturnValue(new Promise(() => {}));
