@@ -86,21 +86,14 @@ export const HOME = {
     chatH: `${CHAT.nameAr}: واتساب شغلك في مكان واحد.`,
     chatP: 'فريقك كله يرد من نفس الشاشة، بدل ما الموبايل يلف بينكم.',
     chatCap: 'مثال للتوضيح، مش محادثة حقيقية.',
-    // every line names a function that exists in ebda-whatsapp (capability ids in the PR); nothing here says a merchant can start by himself
+    // every line names a function that exists in ebda-whatsapp (capability ids in the PR); nothing here says a merchant can start by himself.
+    // The AI assistant for shoppers and offers on WhatsApp come back when they are seen working with a connected number.
     chat: [
       [
         'كل محادثة ليها صاحب',
         'تشوف مين من فريقك ماسك كل عميل، وتكتبوا لبعض ملاحظات العميل مش شايفها.',
       ],
       ['الطلب جنب الكلام', `لو متجرك على ${STORE.nameAr}، طلبات العميل تظهر وانت بترد عليه.`],
-      [
-        'مساعد ذكي، لو شغّلته',
-        'بيرد على عملائك من المعلومات اللي إنت كاتبها عن متجرك، ويدوّر في الكتالوج، ويسلّم لفريقك لما العميل يطلب حد. وتستلم منه في أي وقت.',
-      ],
-      [
-        'عروض للي وافق بس',
-        'عرضك يوصل للعملاء اللي وافقوا يستقبلوه، واللي يكتب «وقف» ما يوصلوش تاني.',
-      ],
     ],
     chatCta: `كلّمنا عن ${CHAT.nameAr}`,
     chatLink: `تفاصيل ${CHAT.nameAr}`,
@@ -204,14 +197,6 @@ export const HOME = {
       [
         'The order beside the chat',
         `If your shop is on ${STORE.nameEn}, you see the customer’s orders while you reply.`,
-      ],
-      [
-        'An AI assistant, if you turn it on',
-        'It answers from the information you write about your store, searches the catalog, and hands over when a customer asks for a person. You can take over at any time.',
-      ],
-      [
-        'Offers only to people who agreed',
-        'Your offer goes to customers who said yes to receiving it. Anyone who replies “stop” gets no more.',
       ],
     ],
     chatCta: `Talk to us about ${CHAT.nameEn}`,

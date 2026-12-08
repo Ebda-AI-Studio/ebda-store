@@ -93,6 +93,18 @@ describe('claims without proof stay out', () => {
       expect(h).not.toContain('بيع ورد على');
     }
   });
+  it('no page promises an AI assistant for shoppers or offers on WhatsApp', () => {
+    for (const h of [...pages, ...company]) {
+      expect(h).not.toMatch(/مساعد ذكي|بيرد على عملائك من|AI assistant, if|hands over when/);
+      expect(h).not.toMatch(/عروض للي وافق|عرضك يوصل للعملاء|Offers only to|Your offer goes to/);
+    }
+  });
+  it('the company site loads its typeface from its own address, the page script first', () => {
+    for (const p of allPages()) {
+      expect(p.html).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
+      expect(p.html.match(/rel="preload" href="\/fonts\/look\/[^"]+\.woff2"/g)).toHaveLength(2);
+    }
+  });
   it('the company home does not promise the two-button order confirmation', () => {
     for (const h of company) {
       expect(h).not.toMatch(/زرّين|two buttons/);

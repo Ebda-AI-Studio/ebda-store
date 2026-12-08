@@ -20,6 +20,7 @@ import {
 } from '@ebda/shared/contact-enquiry';
 import { COPY } from './copy';
 import { chatVisual } from './chat-visual';
+import { fontPreloads } from './fonts';
 import { HERO_MEDIA, filmHtml, type HeroMedia } from './hero-media';
 import { HOME } from './home-copy';
 import { DEMO_STORE_URL, RING_URL, productPage, storefront } from './storefront';
@@ -44,8 +45,6 @@ const esc = (s: string) =>
     /[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
   );
-const FONTS =
-  'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap';
 const SERVICE_META = {
   ar: {
     marketing: [
@@ -167,7 +166,7 @@ function head(l: Locale, id: PageId, title: string, desc: string, ld: unknown[],
 ${noindex ? '<meta name="robots" content="noindex">' : ''}
 <meta property="og:type" content="website"><meta property="og:site_name" content="${esc(BRAND.company.shortNameEn)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${self}"><meta property="og:locale" content="${l === 'ar' ? 'ar_EG' : 'en_US'}"><meta property="og:image" content="${SITE_URL}/og.png"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${BRAND.colors.night}"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="${FONTS}"><link rel="stylesheet" href="/site.css">
+${fontPreloads(l)}<link rel="stylesheet" href="/site.css">
 ${jsonLd({ '@context': 'https://schema.org', '@graph': ld })}</head>`;
 }
 
