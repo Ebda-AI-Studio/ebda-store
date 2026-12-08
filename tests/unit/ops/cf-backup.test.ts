@@ -229,7 +229,15 @@ describe('many slots a day (Ruling BACKUP-WATCH-1)', () => {
   const t = (h: string) => new Date(`2026-12-09T${h}:00Z`); // a Wednesday: daily tier only
   const st = () => ({ d1: 'a'.repeat(3000), store: 'b'.repeat(3000) });
   const due = async (b: ReturnType<typeof bucket>, now: Date) =>
-    (await B.backupDue({ io: b, now })).due;
+    (
+      await B.backupDue({
+        io: {
+          ...b,
+          media: { listStored: async () => [...b.m].map(([key, v]) => ({ key, size: v.length })) },
+        },
+        now,
+      })
+    ).due;
 
   it('due on an empty bucket and on a new day; not due again until the set is 12 hours old', async () => {
     const b = bucket();
@@ -260,6 +268,45 @@ describe('many slots a day (Ruling BACKUP-WATCH-1)', () => {
       expect(await due(b, t('05:17'))).toBe(false);
       d(b);
       expect(await due(b, t('05:17')), String(d)).toBe(true);
+    }
+  });
+
+  it('a damaged set of today is due at the next slot: object gone, object cut short, no store in the set', async () => {
+    const man = 'cf/daily/2026-12-09/manifest.json';
+    type Entry = { key: string };
+    const read = (b: ReturnType<typeof bucket>) =>
+      JSON.parse(b.m.get(man)!.toString()) as { artifacts: Record<string, Entry> };
+    const damage: ((b: ReturnType<typeof bucket>) => unknown)[] = [
+      b => b.m.delete(read(b).artifacts['do-s1'].key),
+      b => b.m.set(read(b).artifacts['d1-ebda-platform'].key, Buffer.from('x')),
+      b => {
+        const m = read(b);
+        delete m.artifacts['do-s1'];
+        b.m.set(man, Buffer.from(JSON.stringify(m)));
+      },
+    ];
+    for (const d of damage) {
+      const b = bucket();
+      await B.runBackup({ io: mkIo(b, st()), now: t('02:17') });
+      expect(await due(b, t('05:17'))).toBe(false);
+      d(b);
+      expect(await due(b, t('05:17')), String(d)).toBe(true);
+    }
+  });
+
+  it('the real job asks the BACKUP bucket for the sizes, not the media bucket', async () => {
+    const { restMediaIo } = await import('../../../scripts/ops/lib/cf-backup-io.mjs');
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url);
+      return Response.json({ success: true, result: [{ key: 'cf/a', etag: 'e', size: '7' }] });
+    });
+    try {
+      const io = restMediaIo({ accountId: 'acc', token: 't', rps: 1000 });
+      expect(await io.listStored()).toEqual([{ key: 'cf/a', etag: 'e', size: 7 }]);
+      expect(urls).toEqual([expect.stringContaining('/r2/buckets/ebda-db-backups/objects?')]);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

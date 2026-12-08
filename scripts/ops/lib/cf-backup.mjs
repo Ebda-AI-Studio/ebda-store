@@ -328,8 +328,15 @@ export async function backupDue({ io, now = new Date() }) {
   try {
     const latest = await r2Json(io, LATEST_KEY);
     if (!latest?.day || latest.day !== dayOf(now)) return { due: true, why: 'no set for today yet' };
-    const names = Object.keys((await r2Json(io, manifestKey('daily', latest.day)))?.artifacts ?? {});
-    if (!['d1-ebda-platform', IDENTITY_ARTIFACT].every(n => names.includes(n)))
+    const artifacts = (await r2Json(io, manifestKey('daily', latest.day)))?.artifacts ?? {};
+    const names = Object.keys(artifacts);
+    // the same three questions the alarm asks (apps/status/src/backup-watch.ts): both databases, a store, every object at full size
+    const sizes = new Map((await io.media.listStored()).map(o => [o.key, o.size]));
+    if (
+      !['d1-ebda-platform', IDENTITY_ARTIFACT].every(n => names.includes(n)) ||
+      !names.some(n => n.startsWith('do-')) ||
+      !Object.values(artifacts).every(e => e.encBytes > 0 && sizes.get(e.key) === e.encBytes)
+    )
       return { due: true, why: "today's set is incomplete" };
     const age = now.getTime() - Date.parse(latest.takenAt);
     if (!(age >= 0 && age < DUE_AFTER_MS)) return { due: true, why: "today's set is 12 hours old or more" };

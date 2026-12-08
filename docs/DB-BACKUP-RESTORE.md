@@ -14,7 +14,7 @@
 
 ## Backup alarm (Ruling BACKUP-WATCH-1)
 
-The status Worker (`apps/status/src/backup-watch.ts`, Cloudflare's own cron, not GitHub's schedule) reads `cf/daily/` once an hour. It sends ONE Telegram message when the newest **complete** set (both databases, at least one store, every object the manifest names present at its full size) is more than 26 hours old, when there is none, or when the storage cannot be read twice in a row; and one when it is good again. It does the same when the last passed restore drill (`cf/drill.json`, written by the backup job) is more than 8 days old.
+The status Worker (`apps/status/src/backup-watch.ts`, Cloudflare's own cron, not GitHub's schedule) reads `cf/daily/` once an hour. It sends a Telegram message, repeated once a day while the problem lasts, when the newest **complete** set (both databases, at least one store, every object the manifest names present at its full size) is more than 26 hours old, when there is none, or when the storage cannot be read twice in a row; and one when it is good again. It does the same when the last passed restore drill (`cf/drill.json`, written by the backup job) is more than 8 days old.
 
 What to do: `gh run list --workflow cf-backup.yml -L 5`. No recent run: GitHub did not start it, run `gh workflow run cf-backup.yml`. A red run: read its log. For the drill: the same with `cf-backup-drill.yml`; the alarm ends at the first backup slot after the drill passes.
 

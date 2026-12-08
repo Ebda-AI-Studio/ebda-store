@@ -107,11 +107,13 @@ describe('backup age', () => {
     });
 });
 
+const unreadable = {
+  get: () => Promise.reject(new Error('r2 down')),
+  list: () => Promise.reject(new Error('r2 down')),
+} as unknown as BackupReader;
+
 describe('unreadable storage', () => {
-  const broken: BackupReader = {
-    get: () => Promise.reject(new Error('r2 down')),
-    list: () => Promise.reject(new Error('r2 down')),
-  } as unknown as BackupReader;
+  const broken = unreadable;
 
   it('one failed read is not an alarm', async () => {
     await putSet(T0 - 2 * HOUR);
@@ -147,6 +149,45 @@ describe('delivery', () => {
     await ticks(T0 + 30 * HOUR, 3); // that set is 29 h old by now: a second, separate problem
     expect(sent).toHaveLength(2);
     expect(sent[1]).toContain('BACKUP ALARM: The newest complete data backup is 29 hours old');
+  });
+
+  it('a second problem soon after an undelivered "good again" pages at once, not a day later', async () => {
+    await round(T0);
+    telegramUp = false;
+    const day = await putSet(T0 + HOUR);
+    await round(T0 + 2 * HOUR); // good again, not delivered
+    telegramUp = true;
+    await bucket.delete(`cf/daily/${day}/manifest.json`);
+    await round(T0 + 3 * HOUR);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toContain('BACKUP ALARM');
+  });
+
+  it('a fault that lasts is repeated once a day: 7 days of hourly checks are 7 messages, then one all-clear', async () => {
+    const pagedAt: number[] = [];
+    for (let h = 0; h < 7 * 24; h++) {
+      await putDrill(T0 + h * HOUR); // only the backup is at fault
+      const before = sent.length;
+      await round(T0 + h * HOUR);
+      if (sent.length > before) pagedAt.push(h);
+    }
+    expect(pagedAt).toEqual([0, 24, 48, 72, 96, 120, 144]);
+    expect(sent.every(m => m.includes('BACKUP ALARM'))).toBe(true);
+    await putSet(T0 + 7 * DAY);
+    await ticks(T0 + 7 * DAY, 3);
+    expect(sent.slice(7)).toEqual([expect.stringContaining('BACKUP OK AGAIN')]);
+  });
+
+  it('the all-clear survives a refused message followed by a failed read: exactly one arrives', async () => {
+    await round(T0);
+    telegramUp = false;
+    await putSet(T0 + HOUR);
+    await round(T0 + 2 * HOUR); // good again, Telegram refuses
+    telegramUp = true;
+    await round(T0 + 3 * HOUR, unreadable); // one failed read is not an alarm
+    expect(sent).toHaveLength(1);
+    await ticks(T0 + 4 * HOUR, 4);
+    expect(sent.slice(1)).toEqual([expect.stringContaining('BACKUP OK AGAIN')]);
   });
 });
 

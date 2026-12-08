@@ -1,6 +1,6 @@
 // Ruling BACKUP-WATCH-1: the nightly backup is started by GitHub's schedule, which starts it hours late or not at all, and a run
 // that never starts cannot page. This Worker runs on Cloudflare's own cron, so it looks at the STORED backup (never at a run
-// status) and pages once when the newest complete set is too old. It only lists and reads the bucket; every object is encrypted.
+// status) and pages once a day while the newest complete set is too old. It only lists and reads the bucket; every object is encrypted.
 // The layout is written by scripts/ops/lib/cf-backup.mjs (this Worker imports nothing from outside, tests/unit/status-independence).
 import { mirrorToBrain, sendTelegram, type AlertEnv, type SendFetch } from './alert';
 
@@ -12,6 +12,8 @@ const DRILL_MAX_AGE_MS = 8 * 24 * HOUR;
 const WATCH_EVERY_MS = 55 * 60_000; // an hour, less the jitter of the tick
 /** True on the second bad round in a row, never on the first. */
 const TWO_ROUNDS_MS = 50 * 60_000;
+/** A problem that lasts is said again once a day: a day less half a round, so the message does not slip an hour later every day. */
+const REPEAT_MS = 23.5 * HOUR;
 const DAILY_PREFIX = 'cf/daily/';
 const DRILL_KEY = 'cf/drill.json';
 const REQUIRED = ['d1-ebda-platform', 'd1-ebda-identity'];
@@ -136,14 +138,15 @@ interface WatchStore {
     id: WatchId,
     ok: boolean,
     graceMs: number,
+    repeatMs: number,
     now: number
   ): WatchEvent | Promise<WatchEvent>;
-  watchTold(id: WatchId, event: 'open' | 'resolved'): void | Promise<void>;
+  watchTold(id: WatchId, event: 'open' | 'resolved', now: number): void | Promise<void>;
 }
 
 /**
- * One round: at most once an hour, one message when a problem starts and one when it ends. The state moves on only after Telegram
- * accepted the message, so an undelivered page is tried again next round. Returns the events that were delivered.
+ * One round: at most once an hour. One message when a problem starts, one a day while it lasts and one when it ends. The state moves
+ * on only after Telegram accepted the message, so an undelivered one is tried again next round. Returns the events that were delivered.
  */
 export async function runBackupWatch(
   env: AlertEnv & { DB_BACKUPS: BackupReader },
@@ -158,7 +161,7 @@ export async function runBackupWatch(
   ]);
   const told: string[] = [];
   for (const v of verdicts) {
-    const event = await store.watchEvent(v.id, v.ok, v.graceMs, now);
+    const event = await store.watchEvent(v.id, v.ok, v.graceMs, REPEAT_MS, now);
     if (!event) continue;
     const head = event === 'open' ? `BACKUP ALARM: ${v.text}` : `BACKUP OK AGAIN: ${v.text}`;
     const text = `Ebda Store operations\n${head}\nWhat to do: docs/DB-BACKUP-RESTORE.md, "Backup alarm"`;
@@ -166,7 +169,7 @@ export async function runBackupWatch(
       opts.onUndelivered?.(head);
       continue;
     }
-    await store.watchTold(v.id, event);
+    await store.watchTold(v.id, event, now);
     await mirrorToBrain(env, text, event === 'open' ? 'p1' : 'info', opts.send);
     told.push(`${v.id}:${event}`);
   }

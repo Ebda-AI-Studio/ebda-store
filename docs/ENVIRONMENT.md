@@ -353,7 +353,7 @@ Names only. "Set" says where it lives: wrangler var (committed in the Worker's `
 - `FAIL_THRESHOLD`, `RECOVER_THRESHOLD` — optional probe thresholds (defaults in `wrangler.jsonc`). Set: wrangler var.
 - `STATUS_STORE` — Durable Object binding (`StatusStore`) declared in `apps/status/wrangler.jsonc`.
 - `DB_BACKUPS` — R2 binding to `ebda-db-backups`, list + get only in code (Ruling BACKUP-WATCH-1): how old is the newest complete backup.
-- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALERT_CHAT_ID` — Worker secrets; without them no incident or backup alarm is delivered (logged as an error every hour).
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALERT_CHAT_ID` — Worker secrets; without them no incident or backup alarm is delivered, so `cf-status-deploy.yml` refuses to deploy when a name is missing on the Worker.
 
 ### Web Worker `ebda-web` (`apps/web`)
 

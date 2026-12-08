@@ -65,7 +65,7 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
           id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id INTEGER NOT NULL, at INTEGER NOT NULL,
           status TEXT NOT NULL, body TEXT NOT NULL, body_ar TEXT);
         CREATE TABLE IF NOT EXISTS backup_watch (
-          id TEXT PRIMARY KEY, at INTEGER, told INTEGER NOT NULL DEFAULT 0);
+          id TEXT PRIMARY KEY, at INTEGER, told_at INTEGER);
       `);
       // slow-state columns (added after launch): idempotent for an existing database
       for (const col of ['last_slow', 'consec_slow']) {
@@ -86,34 +86,37 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
     return true;
   }
 
-  /** The message this verdict calls for, if any. `at` = when the problem was first seen; `told` = the owner has been paged. */
-  watchEvent(id: WatchId, ok: boolean, graceMs: number, now: number): WatchEvent {
-    const row = this.watchRow(id);
+  /**
+   * The message this verdict calls for, if any. `at` = when the present problem was first seen; `told_at` = when the last alarm was
+   * delivered. Only a DELIVERED all-clear empties `told_at` (watchTold), so nothing that happens in between can lose it.
+   */
+  watchEvent(id: WatchId, ok: boolean, graceMs: number, repeatMs: number, now: number): WatchEvent {
+    const { at, told_at: toldAt } = this.watchRow(id);
     if (ok) {
       this.sql.exec(`UPDATE backup_watch SET at = NULL WHERE id = ?`, id);
-      return row.told ? 'resolved' : null;
+      return toldAt === null ? null : 'resolved';
     }
-    if (row.at === null) {
-      // A problem starts now. `told` can still be 1 when the last "good again" was never delivered: this one pages all the same.
-      this.sql.exec(`UPDATE backup_watch SET at = ?, told = 0 WHERE id = ?`, now, id);
-      return graceMs <= 0 ? 'open' : null;
-    }
-    return !row.told && now - row.at >= graceMs ? 'open' : null;
+    const since = at ?? now;
+    if (at === null) this.sql.exec(`UPDATE backup_watch SET at = ? WHERE id = ?`, now, id);
+    if (now - since < graceMs) return null;
+    // never told, told about an EARLIER problem, or told long enough ago to say it again
+    return toldAt === null || toldAt < since || now - toldAt >= repeatMs ? 'open' : null;
   }
 
   /** Telegram accepted the message: only now does the state move on. */
-  watchTold(id: WatchId, event: 'open' | 'resolved'): void {
-    if (event === 'open') this.sql.exec(`UPDATE backup_watch SET told = 1 WHERE id = ?`, id);
-    else this.sql.exec(`UPDATE backup_watch SET told = 0, at = NULL WHERE id = ?`, id);
+  watchTold(id: WatchId, event: 'open' | 'resolved', now: number): void {
+    if (event === 'open')
+      this.sql.exec(`UPDATE backup_watch SET told_at = ? WHERE id = ?`, now, id);
+    else this.sql.exec(`UPDATE backup_watch SET told_at = NULL, at = NULL WHERE id = ?`, id);
   }
 
-  private watchRow(id: string): { at: number | null; told: number } {
+  private watchRow(id: string): { at: number | null; told_at: number | null } {
     this.sql.exec(`INSERT OR IGNORE INTO backup_watch (id) VALUES (?)`, id);
     return this.sql
       .exec<{
         at: number | null;
-        told: number;
-      }>(`SELECT at, told FROM backup_watch WHERE id = ?`, id)
+        told_at: number | null;
+      }>(`SELECT at, told_at FROM backup_watch WHERE id = ?`, id)
       .one();
   }
 
