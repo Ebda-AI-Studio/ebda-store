@@ -204,6 +204,63 @@ describe('the owner mails of a shop on its Durable Object', () => {
     expect(await log(m)).toEqual({ first_order: 'sent' });
   }, 120_000);
 
+  it('first order: a cancelled cash order before it counts', async () => {
+    const m = await bootstrapMerchant('lifecancelled');
+    const p = await product(m);
+    const first = await order(m, p, 'first@example.com'); // its job never ran
+    const cancelled = await call(`/stores/${m.storeId}/orders/${first}/status`, {
+      method: 'PATCH',
+      token: m.token,
+      body: { status: 'cancelled' },
+    });
+    expect(cancelled.status, cancelled.text).toBe(200);
+    await created(m, await order(m, p, 'second@example.com'));
+    expect(await log(m)).toEqual({});
+  }, 120_000);
+
+  it('a shop whose plan ended is not told to try an order or to share its link', async () => {
+    const m = await bootstrapMerchant('lifeended');
+    await e.PLATFORM_DB.prepare(
+      "UPDATE store_subscriptions SET status = 'canceled' WHERE store_id = ?1"
+    )
+      .bind(m.storeId)
+      .run();
+    await wentLive(m);
+    expect(await log(m)).toEqual({
+      ...SETUP,
+      test_order: 'skipped orders_closed',
+      share_link: 'skipped orders_closed',
+    });
+  }, 120_000);
+
+  it('the platform switch: a super admin stops the series for all shops, and nothing is sent afterwards', async () => {
+    const m = await bootstrapMerchant('lifeswitch');
+    const token = await identityAccessToken({ sub: 'super-life', stores: [], pa: 'super_admin' });
+    const turn = (enabled: boolean, as = token) =>
+      call('/admin/owner-mails', { method: 'PUT', token: as, body: { enabled } });
+    expect((await turn(false, m.token)).status).toBe(403);
+    const on = await call('/admin/owner-mails', { token });
+    expect(on.json.data, on.text).toEqual({ enabled: true });
+    const off = await turn(false);
+    try {
+      expect(off.status, off.text).toBe(200);
+      const firstOrder = await order(m, await product(m), 'buyer-switch@example.com');
+      await created(m, firstOrder);
+      expect(await log(m)).toEqual({ first_order: 'skipped series_off' });
+      expect((await turn(true)).status).toBe(200);
+      await created(m, firstOrder);
+      expect(await log(m)).toEqual({ first_order: 'skipped series_off' });
+    } finally {
+      await turn(true);
+    }
+    const { results } = await e.PLATFORM_DB.prepare(
+      'SELECT count(*) AS n FROM platform_audit_log WHERE action = ?1'
+    )
+      .bind('owner_mails.updated')
+      .all<{ n: number }>();
+    expect(results[0]!.n).toBeGreaterThanOrEqual(2);
+  }, 120_000);
+
   it('a shop from before: a mail that was skipped stays skipped, and a later order is never called the first', async () => {
     const m = await bootstrapMerchant('lifeolder');
     const p = await product(m);

@@ -57,7 +57,9 @@ vi.mock('@ebda/database', () => {
         findUnique: (...a: unknown[]) => pointsFindUnique(...a),
         upsert: vi.fn(),
       },
-      store: { findUnique: vi.fn(() => Promise.resolve({ loyaltySettings: {} })) },
+      store: {
+        findUnique: vi.fn(() => Promise.resolve({ loyaltySettings: {}, loyaltyEnabled: true })),
+      },
       $transaction: (...a: unknown[]) => transaction(...a),
     },
     Prisma: {

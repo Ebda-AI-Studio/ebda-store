@@ -57,6 +57,8 @@ const accountMock = vi.hoisted(() => vi.fn());
 vi.mock('@api/lib/identity-client', () => ({ getAccountState: accountMock }));
 const typedInMock = vi.hoisted(() => vi.fn());
 vi.mock('@api/lib/definer', () => ({ auditLogExists: typedInMock }));
+const receiptMock = vi.hoisted(() => vi.fn());
+vi.mock('@api/services/billing/receipt-hold', () => ({ receiptReview: receiptMock }));
 const switchMock = vi.hoisted(() => vi.fn());
 vi.mock('@api/services/owner-mails-switch.service', () => ({ getOwnerMailsSwitch: switchMock }));
 // what the plan says about taking orders; the rule itself (ordersOpenFor) is the real one
@@ -204,6 +206,7 @@ beforeEach(() => {
   };
   db.recovered = 0;
   clearDemoStoreCache();
+  receiptMock.mockReset().mockResolvedValue({ waiting: false });
   typedInMock.mockReset().mockResolvedValue(false);
   switchMock.mockReset().mockResolvedValue({ enabled: true });
   planMock.mockReset().mockResolvedValue({ status: 'active' });
@@ -541,6 +544,20 @@ describe('processLifecycleEmail', () => {
     expect(await processLifecycleEmail(STORE, 'add_products')).toEqual({ status: 'later' });
     nothingHappened();
     expect(await processLifecycleEmail(STORE, 'add_products')).toEqual({ status: 'sent' });
+  });
+
+  it('no trial mail while a receipt waits for our check, also for a cancelled plan; nothing is recorded', async () => {
+    receiptMock.mockResolvedValue({ waiting: true });
+    for (const cancelAtPeriodEnd of [false, true]) {
+      db.sub = { ...(db.sub as object), billingMethod: 'instapay', cancelAtPeriodEnd };
+      expect(await processLifecycleEmail(STORE, 'trial_recap')).toEqual({
+        status: 'ignored',
+        reason: 'receipt_waiting',
+      });
+    }
+    nothingHappened();
+    // the other mails say nothing about money
+    expect(await processLifecycleEmail(STORE, 'share_link')).toEqual({ status: 'sent' });
   });
 
   it('the days left are days in Cairo, not in UTC', () => {

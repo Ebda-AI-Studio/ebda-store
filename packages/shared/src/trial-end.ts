@@ -4,7 +4,8 @@
  * manualPayDue); `tests/unit/trial-end-text.test.ts` fails when the two day counts here differ from that code.
  *
  *  - instapay: payment is due when the trial ends; not confirmed PAUSE_DAYS later = the store is paused. A receipt that
- *    still waits for review does not stop the pause, so the text says "confirmed by", never "pay by".
+ *    waits for our review keeps the store open until we answer; after two rejected receipts for one due date a new one no
+ *    longer does (docs/rulings/RECEIPT-KEEPS-SHOP-OPEN-1.md).
  *  - card: charged when the trial ends; after the last failed retry the store takes no new orders.
  *  - none: no payment method; the store takes no new orders from the end of the trial.
  * There is no free plan to fall back on: a lapsed store takes no orders, so no case may promise one.
@@ -35,7 +36,13 @@ export function cairoDaysUntil(end: Date, now: Date): number {
   return Math.max(0, Math.round((day(end) - day(now)) / DAY_MS));
 }
 
-/** The store stays open through the CONFIRMED payment, and a confirmation needs the receipt: so upload it early. */
+/** The exception to "not confirmed = paused": printed right after it, wherever it is said. */
+const RECEIPT_WAITS = {
+  ar: 'لو بعت إيصال إنستاباي ولسه بنراجعه، متجرك بيفضل مفتوح لحد ما نرد عليك. لو رفضنا إيصالين لنفس ميعاد الدفع، الإيصال اللي بعدهم مش هيأجل وقف المتجر.',
+  en: 'If you sent an InstaPay receipt and we are still checking it, your store stays open until we answer. After two rejected receipts for the same due date, another receipt does not delay the pause.',
+};
+
+/** A confirmation needs the receipt: so upload it early. */
 const RECEIPT_EARLY = {
   ar: 'ارفع إيصال انستاباي بدري من صفحة الاشتراك، عشان الدفع يتأكد في ميعاده.',
   en: 'Upload your InstaPay receipt early on the billing page, so the payment is confirmed in time.',
@@ -60,8 +67,8 @@ export function trialEndText(
   if (input.method === 'instapay') {
     const pause = cairoDate(unpaidPauseAt(end), lang);
     return lang === 'ar'
-      ? `التجربة بتخلص يوم ${date}، وده ميعاد دفع اشتراكك. لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_EARLY.ar}`
-      : `Your trial ends on ${date}, and your payment is due that day. If it is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_EARLY.en}`;
+      ? `التجربة بتخلص يوم ${date}، وده ميعاد دفع اشتراكك. لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_WAITS.ar} ${RECEIPT_EARLY.ar}`
+      : `Your trial ends on ${date}, and your payment is due that day. If it is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_WAITS.en} ${RECEIPT_EARLY.en}`;
   }
   if (input.method === 'card') {
     return lang === 'ar'
@@ -77,6 +84,6 @@ export function trialEndText(
 export function unpaidRenewalText(dueAt: Date | string, lang: 'ar' | 'en'): string {
   const pause = cairoDate(unpaidPauseAt(new Date(dueAt)), lang);
   return lang === 'ar'
-    ? `لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_EARLY.ar}`
-    : `If your payment is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_EARLY.en}`;
+    ? `لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_WAITS.ar} ${RECEIPT_EARLY.ar}`
+    : `If your payment is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_WAITS.en} ${RECEIPT_EARLY.en}`;
 }

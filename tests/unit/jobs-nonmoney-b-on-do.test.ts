@@ -87,6 +87,11 @@ vi.mock('@api/lib/repo-factory', () => ({
 vi.mock('@api/lib/definer', async orig => ({
   ...(await orig<typeof import('@api/lib/definer')>()),
   lookupStore: async ({ id }: { id: string }) => ({ id, status: 'active' }),
+  // no order here was typed in by the shop (the record is read from the platform D1)
+  auditLogExists: async () => false,
+}));
+vi.mock('@api/services/owner-mails-switch.service', () => ({
+  getOwnerMailsSwitch: async () => ({ enabled: true }),
 }));
 vi.mock('@api/lib/store-backend', async orig => ({
   ...(await orig<typeof import('@api/lib/store-backend')>()),

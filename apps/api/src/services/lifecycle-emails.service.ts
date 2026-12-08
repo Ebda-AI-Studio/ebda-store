@@ -34,6 +34,7 @@ import {
 } from '@ebda/shared';
 import { config } from '../config';
 import logger from '../lib/logger';
+import { receiptReview } from './billing/receipt-hold';
 import { EmailService } from './email.service';
 import { getOwnerMailsSwitch } from './owner-mails-switch.service';
 import { getEntitlements } from './plan-entitlements';
@@ -84,6 +85,9 @@ export function trialEndOf(
   const method = sub.billingMethod === 'instapay' ? 'instapay' : hasCard ? 'card' : 'none';
   return { method, trialEndsAt: sub.trialEndsAt };
 }
+
+const receiptWaits = async (storeId: string, dueAt: Date | null | undefined): Promise<boolean> =>
+  (await receiptReview(storeId, dueAt ?? null)).waiting;
 
 /** Facts the skip rules read. Plain data so the rules are unit-testable without a database. */
 export interface LifecycleFacts {
@@ -288,6 +292,10 @@ export async function processLifecycleEmail(
   // Every read comes before the row: one that fails after it would leave a mail recorded as sent that never went out.
   let recoveredCarts: number | undefined;
   if (kind === 'trial_recap') {
+    // While we check a receipt, this mail may neither ask for the payment nor say that nothing is due (a cancelled plan waits for
+    // our answer too, RECEIPT-THEN-CANCEL-1). No row, like the payment reminder.
+    if (await receiptWaits(storeId, sub?.trialEndsAt))
+      return { status: 'ignored', reason: 'receipt_waiting' };
     recoveredCarts = await (
       await storeDb(storeId)
     ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
@@ -423,7 +431,11 @@ export async function sendLifecycleTestEmail(
           : kind === 'trial_recap'
             ? 4
             : undefined,
-        trialEnd: kind === 'trial_recap' ? trialEndOf(sub) : undefined,
+        // the test copy leaves out the sentence about the payment while a receipt waits
+        trialEnd:
+          kind === 'trial_recap' && !(await receiptWaits(storeId, trialEndsAt))
+            ? trialEndOf(sub)
+            : undefined,
         referralUrl: kind === 'first_order' ? referralUrl('email', store.slug) : undefined,
       },
       lang

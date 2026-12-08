@@ -106,6 +106,7 @@ import {
 import { startSignupTrial } from '../../apps/api/src/services/billing/trial';
 import {
   chooseInstapay,
+  chooseInstapayPlan,
   enforceStoreAllowance,
   reconcileStoreAccess,
   recordManualPayment,
@@ -332,17 +333,6 @@ describe('signup funnel: store writes (platform D1 + one StoreDO per store)', ()
         expect.anything()
       );
 
-      // The merchant's receipt (screenshot + checked fields) alone activates nothing.
-      const ipRef = freshReference();
-      const { claim } = await submitTestSubscriptionReceipt(storeId, { reference: ipRef });
-      expect(claim.status).toBe('pending');
-      await expect(
-        submitTestSubscriptionReceipt(storeId, { reference: ipRef })
-      ).rejects.toMatchObject({
-        code: 'DUPLICATE_REFERENCE',
-      });
-      expect((await sub(storeId)).status).toBe('trialing');
-
       // Due day: past_due, suspension scheduled at due + 3 days; no provider call.
       const only = { subscriptionIds: [s.id] };
       await runBillingCycle(new Date(due.getTime() + 60_000), stub, only);
@@ -371,6 +361,20 @@ describe('signup funnel: store writes (platform D1 + one StoreDO per store)', ()
         expect.objectContaining({ kind: 'store_suspended' }),
         expect.anything()
       );
+
+      // The merchant's receipt (screenshot + checked fields) alone activates nothing. It is sent after the pause here: sent
+      // before, it keeps the store open (RECEIPT-KEEPS-SHOP-OPEN-1, workers-do/receipt-keeps-shop-open-d1.test.ts).
+      const ipRef = freshReference();
+      await chooseInstapayPlan({ storeId, planCode: 'growth', interval: 'monthly' });
+      const { claim } = await submitTestSubscriptionReceipt(storeId, { reference: ipRef });
+      expect(claim.status).toBe('pending');
+      await expect(
+        submitTestSubscriptionReceipt(storeId, { reference: ipRef })
+      ).rejects.toMatchObject({
+        code: 'DUPLICATE_REFERENCE',
+      });
+      expect((await sub(storeId)).status).toBe('canceled');
+      expect(storeRow(storeId).status).toBe('suspended');
 
       // Super-admin confirms the claim: one ledger row, store back at once.
       const periodStart = new Date();
@@ -1047,6 +1051,75 @@ describe('the mails to the owner, day by day', () => {
       expect.stringContaining('your trial ends in 2 days'),
       expect.stringContaining('your trial ends today'),
     ]);
+  }, 120_000);
+
+  // Meeting point with RECEIPT-KEEPS-SHOP-OPEN-1 / RECEIPT-THEN-CANCEL-1: real claims and receipts in D1, the two real jobs.
+  it('an InstaPay receipt that waits for us: no mail asks for money or says nothing is due; rejected: the next reminder comes', async () => {
+    const shop = async (tag: string) => {
+      const { storeId } = await trialStore(tag);
+      await chooseInstapay(storeId);
+      await goLive(storeId);
+      return storeId;
+    };
+    const receipt = async (storeId: string) => {
+      const claim = await prisma.manualPaymentClaim.create({
+        data: {
+          storeId,
+          planCode: 'growth',
+          billingInterval: 'monthly',
+          amountMinor: 100,
+          method: 'instapay',
+          paymentReference: 'EB-1',
+          payerReference: `ref-${storeId}`,
+        },
+      });
+      await prisma.instapayReceipt.create({
+        data: {
+          storeId,
+          kind: 'subscription',
+          claimId: claim.id,
+          storageKey: claim.id,
+          mimeType: 'image/png',
+          sizeBytes: 10,
+          sha256: claim.id,
+          status: 'submitted',
+          referenceKey: `ref-${storeId}`,
+        },
+      });
+      return claim.id;
+    };
+    const waits = await shop('rcwaits');
+    const cancelled = await shop('rccancel');
+    const rejected = await shop('rcreject');
+    const claims: Record<string, string> = {};
+    const onDay = (day: number, fn: () => Promise<unknown>) => {
+      let done = false;
+      return async () => {
+        if (done || Date.now() < START + day * DAY) return;
+        done = true;
+        await fn();
+      };
+    };
+    await live(16, [
+      onDay(9, async () => {
+        for (const id of [waits, cancelled, rejected]) claims[id] = await receipt(id);
+        await prisma.storeSubscription.update({
+          where: { storeId: cancelled },
+          data: { cancelAtPeriodEnd: true, cancelRequestedAt: new Date() },
+        });
+      }),
+      // after the day of the trial mail, before the 3-day reminder
+      onDay(11, () =>
+        prisma.manualPaymentClaim.update({
+          where: { id: claims[rejected]! },
+          data: { status: 'rejected', reviewedAt: new Date() },
+        })
+      ),
+    ]);
+    const [d7, d3, d1] = REMINDERS('instapay');
+    expect(byDay(waits)).toEqual([d7]);
+    expect(byDay(cancelled)).toEqual([d7]);
+    expect(byDay(rejected)).toEqual([d7, d3, d1, '15 grace_started']);
   }, 120_000);
 
   it('the first day after the deploy: shops that exist already get only what is still ahead', async () => {

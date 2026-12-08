@@ -37,6 +37,7 @@ import {
 import { instapayHandle, supportContact } from './manual-config';
 import { chargeFor, ledgerVat } from './charge-amount';
 import { isBillableStoreId } from './account.service';
+import { receiptReview } from './receipt-hold';
 import { deliverBillingEffect, type BillingEffect } from './billing-notify';
 
 const DAY = 86_400_000;
@@ -178,8 +179,12 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
     const dueAt = reminderDueAt(sub);
     const kind = dueAt ? reminderKindAt(dueAt, now) : null;
     if (!dueAt || !kind) return null;
-    // A trial that has ended is not announced any more: the renewal in this same daily run charges it or says what stopped.
+    // A trial that has ended is not announced any more: the renewal in this same daily run charges it or says what stopped. With a
+    // receipt that keeps the store open it does neither: the row stays 'trialing' and no mail comes until we answer.
     if (sub.status === 'trialing' && dueAt.getTime() <= now.getTime()) return null;
+    // The merchant already sent a receipt: do not ask for the money again while we check it.
+    if (sub.billingMethod === 'instapay' && (await receiptReview(storeId, dueAt)).keepsOpen)
+      return null;
     assertBillingReminderKind(kind);
     const { count } = await tx.billingReminder.createMany({
       data: [{ storeId, subscriptionId, dueAt, kind }],
@@ -363,7 +368,7 @@ export async function resendUnsentGraceNotices(now: Date = new Date()): Promise<
         !sub ||
         (row.kind === 'suspended'
           ? sub.status === 'active' || sub.status === 'trialing'
-          : sub.status !== 'past_due');
+          : sub.status !== 'past_due' || (await receiptReview(row.storeId, row.dueAt)).keepsOpen);
       if (stale) {
         await stampSent(row, now);
         continue;
@@ -440,6 +445,9 @@ export async function sendGraceEndingNotice(
       ) {
         return null;
       }
+      // No "pauses tomorrow" while a waiting receipt keeps the store open, or when a rejected one moved the date.
+      const review = await receiptReview(storeId, sub.currentPeriodEnd);
+      if (review.keepsOpen || review.pauseAt(sub.nextRetryAt) > sub.nextRetryAt) return null;
       const won = await claimGraceStage(tx, {
         storeId,
         subscriptionId,

@@ -20,6 +20,8 @@ export interface SubscriptionBillingNoticeData {
   amountMinor: number;
   /** payment_confirmed: the date the paid period ends (ISO date text). */
   paidUntil?: string;
+  /** payment_confirmed: what became of the merchant's cancellation (a sentence with its leading space). */
+  afterPaid?: string;
   /** payment_rejected: the reviewer's reason. */
   reason?: string;
   /** payment_failed: when the next automatic retry happens (ISO date text). */
@@ -165,7 +167,7 @@ function reviewNotice(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
     if (d.kind === 'payment_confirmed')
       return `
     <h2 dir="rtl">تم تأكيد دفعتك</h2>
-    <p dir="rtl">فريق ${BRAND.company.shortNameAr} راجع تحويل إنستاباي الخاص بمتجر <strong>${store}</strong> وأكّده. باقة <strong>${escapeHtml(d.planName)}</strong> مدفوعة حتى ${escapeHtml(d.paidUntil ?? '')}.</p>${barcodeImgHtml(d.barcode, d.paymentNumber ?? '', 'ar', 'billing')}
+    <p dir="rtl">فريق ${BRAND.company.shortNameAr} راجع تحويل إنستاباي الخاص بمتجر <strong>${store}</strong> وأكّده. باقة <strong>${escapeHtml(d.planName)}</strong> مدفوعة حتى ${escapeHtml(d.paidUntil ?? '')}.${escapeHtml(d.afterPaid ?? '')}</p>${barcodeImgHtml(d.barcode, d.paymentNumber ?? '', 'ar', 'billing')}
     <p dir="rtl"><a href="${link}">افتح صفحة الاشتراك</a></p>`;
     if (d.kind === 'payment_rejected')
       return `
@@ -184,7 +186,7 @@ function reviewNotice(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
   if (d.kind === 'payment_confirmed')
     return `
     <h2>Your payment is confirmed</h2>
-    <p>The ${BRAND.company.shortNameEn} team checked the InstaPay transfer for <strong>${store}</strong> and confirmed it. The <strong>${escapeHtml(d.planName)}</strong> plan is paid until ${escapeHtml(d.paidUntil ?? '')}.</p>${barcodeImgHtml(d.barcode, d.paymentNumber ?? '', 'en', 'billing')}
+    <p>The ${BRAND.company.shortNameEn} team checked the InstaPay transfer for <strong>${store}</strong> and confirmed it. The <strong>${escapeHtml(d.planName)}</strong> plan is paid until ${escapeHtml(d.paidUntil ?? '')}.${escapeHtml(d.afterPaid ?? '')}</p>${barcodeImgHtml(d.barcode, d.paymentNumber ?? '', 'en', 'billing')}
     <p><a href="${link}">Open billing</a></p>`;
   if (d.kind === 'payment_rejected')
     return `

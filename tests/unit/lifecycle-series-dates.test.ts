@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   now: 0,
   sent: [] as Array<{ kind: string; at: number; dueAt: number }>,
   trialMail: vi.fn(),
+  /** how often the platform switch is still unreadable */
+  unreadable: 0,
   order: [] as string[],
   handlers: {} as Record<string, (ctx: unknown) => Promise<unknown>>,
 }));
@@ -20,7 +22,11 @@ vi.mock('@api/services/lifecycle-emails.service', () => ({
     trialEndsAt: h.trialEndsAt,
   }),
   processLifecycleEmail: async (_s: string, kind: string, o: { dueAt: Date }) => {
-    h.sent.push({ kind, at: h.now, dueAt: o.dueAt.getTime() });
+    if (h.unreadable > 0) {
+      h.unreadable--;
+      return { status: 'later' };
+    }
+    h.sent.push({ kind, at: h.now, dueAt: o.dueAt?.getTime() });
     return { status: 'sent' };
   },
 }));
@@ -56,8 +62,12 @@ const DAY = 86_400_000;
 const CREATED = Date.parse('2026-12-01T09:00:00.000Z');
 const RECAP = CREATED + 10 * DAY; // 4 days before the end of the 14-day trial
 
+const HOUR = 3_600_000;
 const step = {
   run: async (_id: string, fn: () => unknown) => fn(),
+  sleep: async (_id: string, ms: number | '1h') => {
+    h.now += ms === '1h' ? HOUR : ms;
+  },
   sleepUntil: async (_id: string, at: Date) => {
     h.now = Math.max(h.now, at.getTime());
   },
@@ -80,6 +90,8 @@ const days = (sent: typeof h.sent) =>
 beforeEach(() => {
   h.trialEndsAt = new Date(CREATED + 14 * DAY).toISOString();
   h.order = [];
+  h.unreadable = 0;
+  h.trialMail.mockReset();
 });
 
 describe('dates of the setup mails to the owner', () => {
@@ -146,6 +158,42 @@ describe('dates of the setup mails to the owner', () => {
       for (const m of [...sent, ...daily]) perDay.set(day(m.at), (perDay.get(day(m.at)) ?? 0) + 1);
       expect(Math.max(...perDay.values()), what).toBeLessThanOrEqual(2);
     }
+  });
+});
+
+describe('the platform switch cannot be read', () => {
+  it('a setup mail is asked for again every 3 hours; the ones behind it keep their days', async () => {
+    h.unreadable = 2;
+    expect(days(await run(0))).toEqual({
+      add_products: 1.25,
+      payment_shipping: 3,
+      test_order: 5,
+      share_link: 7,
+    });
+  });
+
+  it('for longer than a day: that mail is given up, the series goes on', async () => {
+    h.unreadable = 9;
+    expect(days(await run(0))).toEqual({ payment_shipping: 3, test_order: 5, share_link: 7 });
+  });
+
+  it('the first-order mail is asked for again too', async () => {
+    h.unreadable = 1;
+    h.sent = [];
+    const event = { data: { storeId: 's1', orderId: 'o1' } };
+    expect(await h.handlers['lifecycle-first-order']!({ event, step })).toEqual({ status: 'sent' });
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it('the trial mails are asked for again an hour later, at most 3 times, and only those that waited', async () => {
+    const asked: string[] = [];
+    const from = h.now;
+    h.trialMail.mockImplementation(async (id: string) => {
+      asked.push(`${(h.now - from) / HOUR} ${id}`);
+      return id === 't1' ? 'sent' : 'later';
+    });
+    expect(await h.handlers['billing-renewal-daily']!({ step })).toMatchObject({ trialMails: 1 });
+    expect(asked).toEqual(['0 t1', '0 t2', '1 t2', '2 t2', '3 t2']);
   });
 });
 

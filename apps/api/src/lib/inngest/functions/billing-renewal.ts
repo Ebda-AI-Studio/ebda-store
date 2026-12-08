@@ -5,6 +5,7 @@ import {
   findDueSubscriptionIds,
   renewSubscription,
 } from '../../../services/billing/subscription-billing.service';
+import { remindTeamOfWaitingReceipts } from '../../../services/billing/receipt-hold';
 import {
   findGraceEndingCandidates,
   findReminderCandidates,
@@ -72,6 +73,10 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
       );
       if (r.sent) reminders++;
     }
+    // RECEIPT-KEEPS-SHOP-OPEN-1: a waiting receipt keeps the store open, so our team is told every day until it is answered.
+    const receiptsWaiting = await step.run('remind-team-receipts', () =>
+      remindTeamOfWaitingReceipts(new Date(nowIso))
+    );
     const ids = await step.run('find-due', () => findDueSubscriptionIds(new Date(nowIso)));
     const results: Array<{ id: string; action: string }> = [];
     for (const id of ids) {
@@ -81,18 +86,35 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
       });
       results.push(r);
     }
-    const trialIds = await step.run('find-trial-mails', () =>
+    let trialIds = await step.run('find-trial-mails', () =>
       findTrialMailCandidates(new Date(nowIso))
     );
     let trialMails = 0;
-    for (const id of trialIds) {
-      try {
-        const r = await step.run(`trial-mail-${id}`, () => sendTrialMail(id, new Date(nowIso)));
-        if (r === 'sent') trialMails++;
-      } catch (err) {
-        logger.error({ err, subscriptionId: id }, '[billing] trial mail failed');
+    // 'later' = the platform switch of these mails could not be read: asked again an hour later, 3 times, all on this day.
+    for (let round = 0; trialIds.length > 0 && round <= 3; round++) {
+      if (round > 0) await step.sleep(`trial-mail-wait-${round}`, '1h');
+      const again = round > 0 ? `-again-${round}` : '';
+      const later: string[] = [];
+      for (const id of trialIds) {
+        try {
+          const r = await step.run(`trial-mail-${id}${again}`, () =>
+            sendTrialMail(id, new Date(nowIso))
+          );
+          if (r === 'sent') trialMails++;
+          if (r === 'later') later.push(id);
+        } catch (err) {
+          logger.error({ err, subscriptionId: id }, '[billing] trial mail failed');
+        }
       }
+      trialIds = later;
     }
-    return { examined: ids.length, expiredCheckouts: expired, reminders, results, trialMails };
+    return {
+      examined: ids.length,
+      expiredCheckouts: expired,
+      reminders,
+      receiptsWaiting,
+      results,
+      trialMails,
+    };
   }
 );
