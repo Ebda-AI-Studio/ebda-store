@@ -31,6 +31,11 @@ vi.mock('@api/lib/store-scoped-read', () => ({
   readInStoreContext: async (_s: string, fn: () => unknown) => fn(),
   runInStoreTenantContext: async (_s: string, fn: () => unknown) => fn(),
 }));
+// the product reader of the card (it names every product of a change)
+vi.mock('@api/smart-layer/product-lookup', () => ({
+  productById: async (_s: string, id: string) =>
+    (m.products as Array<{ id: string }>).find(p => p.id === id),
+}));
 vi.mock('@api/lib/repo-factory', () => ({
   storeDb: async () => ({
     product: { findMany: async () => m.products },

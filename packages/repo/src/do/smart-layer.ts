@@ -15,15 +15,17 @@ import { MoneyError, type SyncSql } from './sync-sql';
  * (`claimApproval`, `closeApproval`, `transitionPreview`, `markUndone`) has exactly one winner; `workers-do/smart-layer-storage.test.ts`
  * runs the engine's executable storage contract against the real DO to prove it.
  *
- * Text in these rows is already masked by the engine (secrets, phones, e-mails, cards). Retention is 90 days (`purgeBefore`, called by
- * the DO alarm); the rows leave with the store (store-owned in the erasure registry).
+ * Turns and audit rows are masked by the engine (secrets, phones, e-mails, cards; a name is not). `sl_previews` is NOT masked: a change card keeps its
+ * arguments, rows and restore values. A shopper erasure blanks their data there by id (redact-cards.ts); a name in a card without such an id stays until the
+ * 90-day clean-up (`purgeBefore`, called by the DO alarm). The rows leave with the store (store-owned in the erasure registry).
  */
 export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 // pq-allow(unused-export): imported by tests/unit/cf-erasure-registry.test.ts
 export const SMART_LAYER_DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS sl_turns (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, store_id TEXT NOT NULL, thread_id TEXT NOT NULL,
-     user_id TEXT NOT NULL, role TEXT NOT NULL, masked_text TEXT NOT NULL, at INTEGER NOT NULL, release_id TEXT NOT NULL)`,
+     user_id TEXT NOT NULL, role TEXT NOT NULL, masked_text TEXT NOT NULL, at INTEGER NOT NULL, release_id TEXT NOT NULL,
+     untrusted INTEGER, tools_offered TEXT)`,
   `CREATE INDEX IF NOT EXISTS sl_turns_thread ON sl_turns (store_id, thread_id, seq)`,
   `CREATE INDEX IF NOT EXISTS sl_turns_at ON sl_turns (at)`,
   `CREATE TABLE IF NOT EXISTS sl_audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, store_id TEXT NOT NULL, user_id TEXT NOT NULL,
@@ -56,8 +58,24 @@ export const SMART_LAYER_TABLES = [
   'sl_counters',
 ] as const;
 
+/**
+ * Expand-only columns for a table that already exists (the statements above leave an existing table alone). NULLABLE and with NO
+ * default on purpose: a turn stored before the safety record existed must read back as "no record" (undefined), never as clean.
+ */
+// pq-allow(unused-export): imported by the migration guard test
+export const SMART_LAYER_ADDED_COLUMNS: ReadonlyArray<
+  readonly [table: string, column: string, type: string]
+> = [
+  ['sl_turns', 'untrusted', 'INTEGER'],
+  ['sl_turns', 'tools_offered', 'TEXT'],
+];
+
 export function ensureSmartLayerSchema(db: SyncSql): void {
   for (const s of SMART_LAYER_DDL) db.run(s, []);
+  for (const [table, column, type] of SMART_LAYER_ADDED_COLUMNS) {
+    const have = db.all(`PRAGMA table_info(${table})`, []).some(c => c.name === column);
+    if (!have) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`, []);
+  }
 }
 
 type Row = Record<string, unknown>;
@@ -79,14 +97,26 @@ const str = (v: unknown, name: string): string => {
 const OPS = {
   appendTurn(db: SyncSql, [r]: [TurnRow]) {
     db.run(
-      'INSERT INTO sl_turns (id, store_id, thread_id, user_id, role, masked_text, at, release_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [r.id, r.storeId, r.conversationId, r.userId, r.role, r.maskedText, r.at, r.releaseId]
+      'INSERT INTO sl_turns (id, store_id, thread_id, user_id, role, masked_text, at, release_id, untrusted, tools_offered) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        r.id,
+        r.storeId,
+        r.conversationId,
+        r.userId,
+        r.role,
+        r.maskedText,
+        r.at,
+        r.releaseId,
+        // 1 / 0 / NULL: a missing record stays NULL (no record), it is never written as 0
+        r.untrusted === undefined ? null : r.untrusted ? 1 : 0,
+        r.toolsOffered === undefined ? null : JSON.stringify(r.toolsOffered),
+      ]
     );
   },
   loadTurns(db: SyncSql, [storeId, conversationId, limit]: [string, string, number]): TurnRow[] {
     return db
       .all(
-        'SELECT id, store_id, thread_id, user_id, role, masked_text, at, release_id FROM (SELECT * FROM sl_turns WHERE store_id = ? AND thread_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq',
+        'SELECT id, store_id, thread_id, user_id, role, masked_text, at, release_id, untrusted, tools_offered FROM (SELECT * FROM sl_turns WHERE store_id = ? AND thread_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq',
         [storeId, conversationId, Math.max(0, Math.floor(limit))]
       )
       .map(t => ({
@@ -98,6 +128,13 @@ const OPS = {
         maskedText: t.masked_text as string,
         at: t.at as number,
         releaseId: t.release_id as string,
+        // NULL = no record = undefined (strict for the engine); only a stored 1 / 0 becomes a boolean
+        ...(t.untrusted === null || t.untrusted === undefined
+          ? {}
+          : { untrusted: t.untrusted === 1 }),
+        ...(t.tools_offered === null || t.tools_offered === undefined
+          ? {}
+          : { toolsOffered: JSON.parse(String(t.tools_offered)) as string[] }),
       }));
   },
   appendAudit(db: SyncSql, [r]: [AuditRow]) {
@@ -161,6 +198,50 @@ const OPS = {
           ...(r.undone_at !== null ? { undoneAt: r.undone_at } : {}),
         } as AppliedRecord)
       : null;
+  },
+  /**
+   * One person's changes made with the assistant since `sinceMs` (the 24 h undo window), newest first, for the panel's "recent changes" list.
+   * Only THIS store's and THIS user's rows (a second member never sees them), and only what the card showed: the summary and its rows. The stored
+   * arguments, the inverse and the payload never leave the journal.
+   */
+  listApplied(
+    db: SyncSql,
+    [storeId, userId, sinceMs, limit]: [string, string, number, number]
+  ): Array<{
+    appliedId: string;
+    tool: string;
+    appliedAt: number;
+    undoneAt: number | null;
+    undo: string;
+    hasInverse: boolean;
+    inverseTool: string | null;
+    summary: unknown;
+    rows: unknown;
+  }> {
+    return db
+      .all(
+        `SELECT a.id AS id, a.applied_at AS applied_at, a.undone_at AS undone_at, a.json AS aj, p.json AS pj
+           FROM sl_applied a
+           LEFT JOIN sl_previews p ON p.store_id = a.store_id AND p.id = json_extract(a.json, '$.previewId')
+          WHERE a.store_id = ? AND a.user_id = ? AND a.applied_at >= ?
+          ORDER BY a.applied_at DESC, a.id LIMIT ?`,
+        [storeId, userId, sinceMs, Math.max(0, Math.min(50, Math.floor(limit)))]
+      )
+      .map(r => {
+        const a = JSON.parse(r.aj as string) as AppliedRecord;
+        const pv = r.pj ? (JSON.parse(r.pj as string) as PreviewRecord) : null;
+        return {
+          appliedId: r.id as string,
+          tool: a.tool,
+          appliedAt: r.applied_at as number,
+          undoneAt: (r.undone_at as number | null) ?? null,
+          undo: a.undo,
+          hasInverse: a.inverse !== null && a.inverse !== undefined,
+          inverseTool: a.inverse?.tool ?? null,
+          summary: pv?.draft.summary ?? null,
+          rows: pv?.draft.rows ?? [],
+        };
+      });
   },
   markUndone(db: SyncSql, [storeId, id, now]: [string, string, number]): boolean {
     return won(

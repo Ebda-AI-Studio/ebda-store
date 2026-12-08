@@ -382,6 +382,7 @@ describe('every free tool is accounted for (a new one must say how it treats mon
   // amounts as `*Egp` strings itself and is asserted in its own assistant-tools-*.test.ts (finance, payments, billing, messaging, shipping).
   const MONEY = [
     'list_products',
+    'find_product', // price in words (tests/unit/assistant-find-product.test.ts)
     'get_product',
     'list_orders',
     'get_order',

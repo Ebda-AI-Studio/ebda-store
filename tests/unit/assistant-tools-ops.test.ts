@@ -50,6 +50,10 @@ const m = vi.hoisted(() => ({
   invoice: { recipient: vi.fn(), queue: vi.fn() },
   product: { inventory: 10, costPrice: 500, variants: [] as unknown[] },
 }));
+vi.mock(
+  '../../apps/api/src/smart-layer/identity-reads',
+  () => import('../helpers/assistant-identity-reads')
+);
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
@@ -692,6 +696,28 @@ describe('gold, shipping, purchase orders, wholesale specifics', () => {
       rates: [{ karat: 21, ratePerGram: 440000 }],
       confirm: true,
     });
+  });
+  it('the same receipt line twice and the same karat twice are refused, before any write', async () => {
+    const line = { poItemId: 'I1', qtyReceived: 1 };
+    await expect(
+      tool('purchase_order_receive').preview!(
+        ctx(),
+        parse('purchase_order_receive', { poId: 'PO1', receipts: [line, { ...line }] })
+      )
+    ).rejects.toMatchObject({ code: 'PO_ITEM_TWICE' });
+    await expect(
+      tool('gold_rate_set').preview!(
+        ctx(),
+        parse('gold_rate_set', {
+          rates: [
+            { karat: 21, ratePerGramEgp: 4400 },
+            { karat: 21, ratePerGramEgp: 4500 },
+          ],
+        })
+      )
+    ).rejects.toThrow(/karat may appear only once/);
+    expect(m.po.receive).not.toHaveBeenCalled();
+    expect(m.gold.applyRates).not.toHaveBeenCalled();
   });
   it('purchase_order_create converts unit cost to piasters; receive refuses a line of another order', async () => {
     const t = tool('purchase_order_create');

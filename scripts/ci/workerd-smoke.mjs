@@ -183,6 +183,13 @@ async function main() {
       detached: true,
       env: {
         ...process.env,
+        // The API deploy builds with the UTF-8 esbuild preload (scripts/ci/esbuild-utf8.cjs); boot the same bundle it ships.
+        NODE_OPTIONS: [
+          process.env.NODE_OPTIONS,
+          `--require ${path.join(ROOT, 'scripts/ci/esbuild-utf8.cjs')}`,
+        ]
+          .filter(Boolean)
+          .join(' '),
         NO_PROXY: '127.0.0.1,localhost',
       },
     }

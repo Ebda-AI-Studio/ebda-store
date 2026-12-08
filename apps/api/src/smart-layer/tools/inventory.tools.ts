@@ -13,7 +13,7 @@ import {
   listReorderRules,
   updateReorderRule,
 } from '../../services/accounting/reorder-rule.service';
-import { change, f, pair, row, shape } from './kit';
+import { change, f, pair, row, shape, forProduct, forField } from './kit';
 
 type Obj = Record<string, unknown>;
 const productRef = (id: string) => ({ kind: 'product', id });
@@ -51,7 +51,9 @@ const adjust = change<AdjustArgs>({
     'Products with variants keep stock on the variants and are refused. Always give a short reason.',
   schema: shape<AdjustArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       delta: f.int('Signed change in units, e.g. -3 or 10', { min: -1_000_000, max: 1_000_000 }),
       setTo: f.int('Counted total in units (0 or more)', { max: 1_000_000 }),
       reason: f.text('Why (e.g. damaged, recount)', { max: 200 }),
@@ -81,7 +83,10 @@ const adjust = change<AdjustArgs>({
         `هغيّر المخزون من ${s.inventory} إلى ${after} (${delta >= 0 ? '+' : ''}${delta}).`,
         `Change stock from ${s.inventory} to ${after} (${delta >= 0 ? '+' : ''}${delta}).`
       ),
-      rows: [row('المخزون', 'Stock', s.inventory, after)],
+      rows: [
+        row('المخزون', 'Stock', s.inventory, after),
+        row('الفرق', 'Difference', null, `${delta >= 0 ? '+' : ''}${delta}`),
+      ],
       affectedCount: 1,
       restore: { productId: a.productId, delta: -delta },
     };
@@ -178,20 +183,25 @@ const setThreshold = change<ThrArgs>({
   describe: (_ctx, a, state) => {
     const items = thrItems(a);
     const byId = new Map((state as ThrState).products.map(p => [p.id, p]));
-    return {
-      summary: pair(
-        `هظبط حد التنبيه للمخزون على ${items.length} منتج.`,
-        `Set the low-stock threshold on ${items.length} product(s).`
-      ),
-      rows: items.map(i =>
+    const rows = items.map(i =>
+      forProduct(
         row(
           `حد التنبيه «${byId.get(i.productId)!.name}»`,
           `Low-stock threshold of "${byId.get(i.productId)!.name}"`,
           byId.get(i.productId)!.threshold,
           i.threshold
-        )
+        ),
+        i.productId
+      )
+    );
+    return {
+      summary: pair(
+        `هظبط حد التنبيه للمخزون على ${items.length} منتج.`,
+        `Set the low-stock threshold on ${items.length} product(s).`
       ),
+      rows,
       affectedCount: items.length,
+      items: { shown: rows.length, written: items.length },
       restore: {
         changes: items.map(i => ({
           productId: i.productId,
@@ -272,7 +282,9 @@ const setRule = change<RuleArgs>({
     'A new rule needs minQty and reorderQty.',
   schema: shape<RuleArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       variantId: f.id('The variant id, when the rule is for one variant'),
       minQty: f.int('Reorder when stock reaches this many units', { max: 1_000_000 }),
       reorderQty: f.int('Units to order (1 or more)', { min: 1, max: 1_000_000 }),
@@ -309,7 +321,10 @@ const setRule = change<RuleArgs>({
           : `Create a reorder rule for "${productName}".`
       ),
       rows: keys.map(k =>
-        row(RULE_LABELS[k][0], RULE_LABELS[k][1], rule ? (rule[k] ?? null) : null, a[k])
+        forField(
+          k,
+          row(RULE_LABELS[k][0], RULE_LABELS[k][1], rule ? (rule[k] ?? null) : null, a[k])
+        )
       ),
       affectedCount: 1,
       // an existing rule is restored field by field; a new one is deleted by the inverse (which needs the run result: the rule exists only after apply)
@@ -353,7 +368,9 @@ const deleteRule = change<RuleDelArgs>({
   description: 'Delete the reorder rule of a product (or one of its variants). Cannot be undone.',
   schema: shape<RuleDelArgs>(
     {
-      productId: f.id('The product id'),
+      productId: f.id(
+        'The product id (from find_product when the merchant named the product; never guess it)'
+      ),
       variantId: f.id('The variant id, when the rule is for one variant'),
     },
     ['productId']
@@ -378,7 +395,9 @@ const deleteRule = change<RuleDelArgs>({
         `هحذف قاعدة إعادة الطلب لـ«${productName}».`,
         `Delete the reorder rule of "${productName}".`
       ),
-      rows: RULE_KEYS.map(k => row(RULE_LABELS[k][0], RULE_LABELS[k][1], rule[k] ?? null, null)),
+      rows: RULE_KEYS.map(k =>
+        forField(k, row(RULE_LABELS[k][0], RULE_LABELS[k][1], rule[k] ?? null, null))
+      ),
       affectedCount: 1,
     };
   },

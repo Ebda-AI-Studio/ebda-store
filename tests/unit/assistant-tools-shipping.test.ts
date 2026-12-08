@@ -19,6 +19,12 @@ const m = vi.hoisted(() => ({
   upsertCarrierConfig: vi.fn(),
   getPublicCarrierConfigs: vi.fn(),
 }));
+vi.mock('../../apps/api/src/smart-layer/identity-reads', async () => {
+  return {
+    identityRows: async () =>
+      m.rates.map(r => ({ ...r, area: `${r.area}${r.id === 'r1' ? '' : r.id}` })),
+  };
+});
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
