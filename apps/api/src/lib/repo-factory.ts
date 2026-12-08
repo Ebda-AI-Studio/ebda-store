@@ -1991,6 +1991,10 @@ export function makeMoneyClient(
   };
 }
 
+/** The `owner` fields a Durable Object store read serves; any other is refused. */
+// pq-allow(unused-export): tests/unit/store-owner-fields.test.ts holds every owner select in the API against it
+export const DO_STORE_OWNER_FIELDS: readonly string[] = ['id', 'email', 'firstName', 'lastName'];
+
 /**
  * `db.store` for a store served by its Durable Object (NEON-ZERO-1). `Store` is split (D1 directory columns, DO profile +
  * config), so no table serves a whole `Store` read. This delegate answers the shape every storefront and gate read uses:
@@ -2029,6 +2033,18 @@ export function doStoreDelegate(
     if (includeKeys.some(k => k !== 'owner'))
       throw new AppError(501, 'STORE_READ_UNSUPPORTED', 'Store include is not served by the DO');
     const includeOwner = includeKeys.includes('owner');
+    // An owner field this read does not serve came back `undefined`, silently: the lifecycle mails asked for `status` and were
+    // all skipped. The account's state is asked with `getAccountState(ownerId)`.
+    const ownerArg = a.select?.owner ?? a.include?.owner;
+    const unserved = Object.keys(ownerArg?.select ?? {}).filter(
+      k => ownerArg.select[k] && !DO_STORE_OWNER_FIELDS.includes(k)
+    );
+    if (unserved.length)
+      throw new AppError(
+        501,
+        'STORE_READ_UNSUPPORTED',
+        `Store owner fields not served by the DO: ${unserved.join(', ')}`
+      );
     const { id, ...rest } = (a.where ?? {}) as Record<string, any>;
     if (id !== undefined && id !== storeId) return null;
     const requested: string[] | undefined = a.select

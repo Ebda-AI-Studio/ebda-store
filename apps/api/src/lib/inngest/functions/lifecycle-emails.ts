@@ -57,31 +57,36 @@ const lifecycleEmailsFn = inngest.createFunction(
     const created = new Date(enrollment.createdAt).getTime();
 
     for (const { kind } of TIMED) {
-      await step.sleepUntil(`wait-${kind}`, new Date(created + LIFECYCLE_DELAY_DAYS[kind] * DAY));
+      const dueAt = new Date(created + LIFECYCLE_DELAY_DAYS[kind] * DAY);
+      await step.sleepUntil(`wait-${kind}`, dueAt);
       if (
         !(await step.run(`check-store-${kind}`, () =>
           storeActiveForJob(storeId, 'lifecycle-emails')
         ))
       )
         return { stoppedAt: kind, reason: 'store_not_active' };
-      const r = await step.run(`send-${kind}`, () => processLifecycleEmail(storeId, kind));
+      const r = await step.run(`send-${kind}`, () =>
+        processLifecycleEmail(storeId, kind, { dueAt })
+      );
       if (r.status === 'skipped' && STOP.has(r.reason))
         return { stoppedAt: kind, reason: r.reason };
       if (r.status === 'ignored') return { stoppedAt: kind, reason: r.reason };
     }
 
     if (enrollment.trialEndsAt) {
-      const due = new Date(
+      const dueAt = new Date(
         new Date(enrollment.trialEndsAt).getTime() - TRIAL_RECAP_DAYS_BEFORE_END * DAY
       );
-      await step.sleepUntil('wait-trial_recap', due);
+      await step.sleepUntil('wait-trial_recap', dueAt);
       if (
         !(await step.run('check-store-trial_recap', () =>
           storeActiveForJob(storeId, 'lifecycle-emails')
         ))
       )
         return { stoppedAt: 'trial_recap', reason: 'store_not_active' };
-      await step.run('send-trial_recap', () => processLifecycleEmail(storeId, 'trial_recap'));
+      await step.run('send-trial_recap', () =>
+        processLifecycleEmail(storeId, 'trial_recap', { dueAt })
+      );
     }
     return { done: true };
   }

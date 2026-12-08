@@ -29,8 +29,11 @@ const db = vi.hoisted(() => ({
     domain: null as string | null,
     status: 'active',
     settings: {} as Record<string, unknown>,
-    owner: { email: 'owner@example.com', status: 'active' },
+    ownerId: 'owner-1',
   } as unknown,
+  // the identity service's answer; the store record has no owner status on a Durable Object store
+  account: { email: 'owner@example.com', status: 'active', emailVerified: true } as unknown,
+  earlier: [] as Array<{ shippingAddress: unknown; customerId: string | null }>,
   sub: { status: 'trialing', trialEndsAt: new Date('2026-11-05T00:00:00Z') } as unknown,
   guide: { add_product: false, payment: false, shipping: false, test_order: false } as Record<
     string,
@@ -44,6 +47,8 @@ const db = vi.hoisted(() => ({
   recovered: 0,
 }));
 const sendMock = vi.hoisted(() => vi.fn());
+const accountMock = vi.hoisted(() => vi.fn());
+vi.mock('@api/lib/identity-client', () => ({ getAccountState: accountMock }));
 
 vi.mock('@ebda/database', () => ({
   prisma: {},
@@ -99,8 +104,10 @@ vi.mock('@api/lib/repo-factory', () => ({
           status: o.status,
           shippingAddress: o.shippingAddress,
           customerId: o.customer ? 'u1' : null,
+          createdAt: new Date(),
         };
       },
+      findMany: async () => db.earlier,
     },
     abandonedCart: { count: async () => db.recovered },
   }),
@@ -155,8 +162,12 @@ beforeEach(() => {
     domain: null,
     status: 'active',
     settings: {},
-    owner: { email: 'owner@example.com', status: 'active' },
+    ownerId: 'owner-1',
   };
+  db.account = { email: 'owner@example.com', status: 'active', emailVerified: true };
+  db.earlier = [];
+  accountMock.mockReset();
+  accountMock.mockImplementation(async (id: string) => (id === 'owner-1' ? db.account : null));
   db.order = {
     status: 'confirmed',
     shippingAddress: null,
@@ -238,6 +249,49 @@ describe('processLifecycleEmail', () => {
     (db.store as { status: string }).status = 'suspended';
     expect(await processLifecycleEmail(STORE, 'share_link')).toMatchObject({
       reason: 'store_not_active',
+    });
+    (db.store as { status: string }).status = 'active';
+    db.account = { email: 'owner@example.com', status: 'suspended', emailVerified: true };
+    expect(await processLifecycleEmail(STORE, 'test_order')).toMatchObject({
+      reason: 'store_not_active',
+    });
+    db.account = { email: 'owner@example.com', status: 'active', emailVerified: false };
+    expect(await processLifecycleEmail(STORE, 'add_products')).toMatchObject({
+      reason: 'no_recipient',
+    });
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('an identity outage is not a skip: it throws, nothing is recorded, the next try sends', async () => {
+    accountMock.mockRejectedValueOnce(new Error('identity down'));
+    await expect(processLifecycleEmail(STORE, 'share_link')).rejects.toThrow('identity down');
+    expect(db.rows).toEqual([]);
+    expect(await processLifecycleEmail(STORE, 'share_link')).toEqual({ status: 'sent' });
+  });
+
+  it('a mail whose day has passed is not sent, one that is hours late is', async () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+    expect(await processLifecycleEmail(STORE, 'add_products', { dueAt: hoursAgo(25) })).toEqual({
+      status: 'skipped',
+      reason: 'moment_passed',
+    });
+    expect(await processLifecycleEmail(STORE, 'test_order', { dueAt: hoursAgo(5) })).toEqual({
+      status: 'sent',
+    });
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('an order after another customer order is not called the first; the owner trying the shop does not count', async () => {
+    const by = (email: string) => ({ shippingAddress: { email }, customerId: null });
+    db.earlier = [by('someone@example.com')];
+    expect(await processLifecycleEmail(STORE, 'first_order', { orderId: 'o2' })).toEqual({
+      status: 'ignored',
+      reason: 'not_first_order',
+    });
+    expect(db.rows).toEqual([]);
+    db.earlier = [by('Owner@example.com')];
+    expect(await processLifecycleEmail(STORE, 'first_order', { orderId: 'o2' })).toEqual({
+      status: 'sent',
     });
   });
 

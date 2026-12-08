@@ -9301,7 +9301,8 @@
       "no_order": "No order yet",
       "opted_out": "You unsubscribed",
       "store_not_active": "The store was not live when this was due (not activated yet or suspended), so it was skipped",
-      "no_recipient": "No owner email",
+      "no_recipient": "No confirmed owner email",
+      "moment_passed": "Its day had already passed, so it was not sent",
       "ENQUEUE_FAILED": "The email could not be queued",
       "unsubscribed_by_link": "Unsubscribed from an email link"
     },

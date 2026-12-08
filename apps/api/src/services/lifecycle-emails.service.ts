@@ -17,6 +17,7 @@
  */
 import { isDemoStore } from '../lib/demo-store';
 import { prisma, withStore } from '@ebda/database';
+import { getAccountState } from '../lib/identity-client';
 import { storeDb } from '../lib/repo-factory';
 import { customersById, runInStoreCtx } from '../lib/jobs/store-db';
 import {
@@ -41,6 +42,9 @@ export type LifecycleResult =
   | { status: 'duplicate' }
   /** Nothing recorded (the trigger does not apply to this store/order); the next trigger may retry. */
   | { status: 'ignored'; reason: string };
+
+/** A timed mail more than a day late is not sent; the due days are at least two apart, so never two of them on one day. */
+const LATE_MS = 86_400_000;
 
 /** Facts the skip rules read. Plain data so the rules are unit-testable without a database. */
 export interface LifecycleFacts {
@@ -127,7 +131,7 @@ export async function getEnrollment(storeId: string): Promise<LifecycleEnrollmen
 export async function processLifecycleEmail(
   storeId: string,
   kind: LifecycleEmailKind,
-  opts: { orderId?: string; now?: Date } = {}
+  opts: { orderId?: string; now?: Date; dueAt?: Date } = {}
 ): Promise<LifecycleResult> {
   const ctx = await withStore(storeId, async tx => {
     const store = await tx.store.findUnique({
@@ -138,7 +142,7 @@ export async function processLifecycleEmail(
         domain: true,
         status: true,
         settings: true,
-        owner: { select: { email: true, status: true } },
+        ownerId: true,
       },
     });
     if (!store) return null;
@@ -160,10 +164,15 @@ export async function processLifecycleEmail(
   const skip = async (reason: string): Promise<LifecycleResult> =>
     (await record_('skipped', reason)) ? { status: 'skipped', reason } : { status: 'duplicate' };
 
+  const now = opts.now ?? new Date();
   if (await isOptedOut(storeId)) return skip('opted_out');
-  if (store.status !== 'active' || store.owner?.status !== 'active')
-    return skip('store_not_active');
-  if (!store.owner?.email) return skip('no_recipient');
+  // A run that starts or wakes late never sends the series of the days before in one go.
+  if (opts.dueAt && now.getTime() - opts.dueAt.getTime() > LATE_MS) return skip('moment_passed');
+  // The account lives in the identity service; the store record's `owner` relation has no status on a Durable Object store, so
+  // every one of these mails was skipped there. An outage throws (the job runs the step again) and is never recorded as a skip.
+  const owner = await getAccountState(store.ownerId);
+  if (store.status !== 'active' || owner?.status !== 'active') return skip('store_not_active');
+  if (!owner.email || !owner.emailVerified) return skip('no_recipient');
 
   // Real state, read through the same service the dashboard checklist uses.
   const guide = await runInStoreCtx(storeId, () => SetupGuideService.get(storeId));
@@ -179,28 +188,35 @@ export async function processLifecycleEmail(
   if (kind === 'first_order') {
     // The owner placing a test order from their own storefront is not "the first order".
     if (!opts.orderId) return { status: 'ignored', reason: 'no_order_id' };
-    const found = await (
-      await storeDb(storeId)
-    ).order.findUnique({
+    const db = await storeDb(storeId);
+    const order = await db.order.findUnique({
       where: { id: opts.orderId, storeId },
-      select: { status: true, shippingAddress: true, customerId: true },
+      select: { status: true, shippingAddress: true, customerId: true, createdAt: true },
     });
-    // the buyer is a platform `User`, attached after the read (Ruling CF-JOBS-4)
-    const order = found
-      ? {
-          ...found,
-          customer: (await customersById(storeId, [found.customerId])).get(found.customerId ?? ''),
-        }
-      : null;
     if (!order || order.status === 'cancelled')
       return { status: 'ignored', reason: 'order_unusable' };
-    const shipEmail = (order.shippingAddress as { email?: unknown } | null)?.email;
-    const buyer = (
-      order.customer?.email || (typeof shipEmail === 'string' ? shipEmail : '')
-    ).toLowerCase();
-    if (buyer && buyer === store.owner.email.toLowerCase()) {
-      return { status: 'ignored', reason: 'owner_test_order' };
-    }
+    const earlier = await db.order.findMany({
+      where: { storeId, status: { not: 'cancelled' }, createdAt: { lt: order.createdAt } },
+      select: { shippingAddress: true, customerId: true },
+      orderBy: { createdAt: 'asc' },
+      take: 20,
+    });
+    // the buyer is a platform `User`, attached after the read (Ruling CF-JOBS-4)
+    const customers = await customersById(
+      storeId,
+      [order, ...earlier].map(o => o.customerId)
+    );
+    const ownerEmail = owner.email.toLowerCase();
+    const byOwner = (o: { shippingAddress: unknown; customerId: string | null }) => {
+      const shipEmail = (o.shippingAddress as { email?: unknown } | null)?.email;
+      const buyer =
+        customers.get(o.customerId ?? '')?.email ||
+        (typeof shipEmail === 'string' ? shipEmail : '');
+      return buyer.toLowerCase() === ownerEmail;
+    };
+    if (byOwner(order)) return { status: 'ignored', reason: 'owner_test_order' };
+    // "Your first order" must be true. No row: the job of the second order can run before the job of the first.
+    if (earlier.some(o => !byOwner(o))) return { status: 'ignored', reason: 'not_first_order' };
     facts.hasOrder = true;
   }
 
@@ -220,12 +236,11 @@ export async function processLifecycleEmail(
       await storeDb(storeId)
     ).abandonedCart.count({ where: { storeId, recoveredAt: { not: null } } });
   }
-  const now = opts.now ?? new Date();
   try {
     await EmailService.sendLifecycleEmail(
       {
         kind,
-        to: store.owner.email,
+        to: owner.email,
         storeName: store.name,
         links: {
           products: `${admin}/products`,

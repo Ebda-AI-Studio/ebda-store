@@ -52,7 +52,7 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             heading: `متجر ${name} لسه فاضي`,
             body: [
               'المتجر جاهز بس مفيهوش منتجات. ضيف أول 3 منتجات (صورة وسعر وخلاص) وهتلاقي اللينك جاهز تبعته للعملاء.',
-              'عندك ملف إكسيل أو كتالوج جاهز؟ استورده كله مرة واحدة والوصف وكلمات البحث بيتعملوا بالذكاء الاصطناعي.',
+              'منتجاتك في ملف إكسيل؟ استوردها كلها مرة واحدة من صفحة المنتجات.',
             ],
             cta: 'أضف المنتجات',
             href: d.links.products,
@@ -62,7 +62,7 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             heading: `${name} has no products yet`,
             body: [
               'Your store is ready but empty. Add your first 3 products (a photo and a price is enough) and your link is ready to send to customers.',
-              'Have a spreadsheet or a catalogue? Import it in one go: descriptions and search words are written for you.',
+              'Are your products in a spreadsheet? Import them all in one go from the products page.',
             ],
             cta: 'Add products',
             href: d.links.products,
@@ -71,20 +71,20 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
       return ar
         ? {
             subject: 'الكاش والشحن جاهزين؟',
-            heading: 'فاضل خطوة قبل أول طلب',
+            heading: 'راجع الدفع والشحن قبل أول طلب',
             body: [
-              'عشان العميل يكمّل الطلب لازم الدفع والشحن يكونوا متظبطين: الدفع عند الاستلام أو إنستا باي، ومناطق الشحن وأسعارها.',
-              'خد 3 دقايق وراجعهم دلوقتي.',
+              'شوف طرق الدفع اللي العميل هيلاقيها، زي الدفع عند الاستلام وإنستاباي، وحدد مناطق الشحن وأسعارها.',
+              'من غير أسعار شحن، العميل بيقدر يطلب بس بيشوف إن التوصيل بيتحدد مع المتجر، وساعتها لازم تتفق معاه على السعر.',
             ],
             cta: 'راجع الدفع والشحن',
             href: d.links.payment,
           }
         : {
             subject: 'Are cash and shipping ready?',
-            heading: 'One step left before your first order',
+            heading: 'Check payment and shipping before your first order',
             body: [
-              'For a customer to finish an order, payment and shipping need to be set: cash on delivery or InstaPay, and your shipping areas with their prices.',
-              'Take 3 minutes and check them now.',
+              'See which payment methods your customers will find, such as cash on delivery and InstaPay, and set your shipping areas with their prices.',
+              'Without shipping prices customers can still order, but they see that the store sets the delivery fee, so you have to agree on it with them.',
             ],
             cta: 'Check payment and shipping',
             href: d.links.payment,
