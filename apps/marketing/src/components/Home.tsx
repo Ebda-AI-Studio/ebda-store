@@ -305,7 +305,7 @@ export function Home({ locale }: { locale: Locale }) {
                 </div>
               </dl>
               <p className="hero-agent">
-                <SiteLink href={demoLookUrl('qamar', 'atelier')} locale={locale}>
+                <SiteLink href={demoLookUrl('qamar', 'atelier', locale)} locale={locale}>
                   {c.hero.demoLine}
                 </SiteLink>
               </p>

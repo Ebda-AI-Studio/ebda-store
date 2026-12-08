@@ -58,13 +58,21 @@ function NavA({
  * The ONE header (public sites audit 2026-11-03, section 4; slimmed 2026-11-30, Ruling MKT-1130-NAV-1): the studio bar on every page
  * (wordmark to the studio home, then Products first, Resources, Studio (About, Contact), search, language, Log in and ONE primary
  * action, "Open your store") and, only on a product page, the product bar under it. Its data is the brand module's (`siteNav*`,
- * `productBar`), the same that docs, help and status render. `offHome` is kept for the 404 call site: every link is absolute now.
+ * `productBar`), the same that docs, help and status render. `offHome` is the 404: its WhatsApp message says "from the site", not "from the home page".
  *
  * On an Ebda Store page the header's own CTA is the Store action, so the product bar carries no second copy; on an Ebda Chat page the
  * bar's CTA is the one action (a phone has it in the Menu). The Menu is the sheet of Ruling SITES-MENU-1, shared with help, docs and
  * status; which items sit in the bar and which in the Menu at each width is CSS (chrome.css, Ruling NAV-BAR-FIT-1): both are rendered.
  */
-export function Header({ locale, page = '' }: { locale: Locale; page?: Page; offHome?: boolean }) {
+export function Header({
+  locale,
+  page = '',
+  offHome = false,
+}: {
+  locale: Locale;
+  page?: Page;
+  offHome?: boolean;
+}) {
   const c = COPY[locale];
   const lang = locale;
   const other: Locale = locale === 'ar' ? 'en' : 'ar';
@@ -189,7 +197,7 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
                   label={c.whatsapp.label}
                   ariaLabel={c.whatsapp.aria}
                   locale={locale}
-                  href={questionUrl(locale, page)}
+                  href={questionUrl(locale, offHome ? '404' : page)}
                 />
               </li>
             </ul>

@@ -4,6 +4,8 @@
  * the live products only, the tappable demo phone, no orange. The HTTP 404 status and the
  * live typeahead are asserted against the BUILT site by apps/marketing/scripts/search-check.mjs.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BRAND } from '../../packages/shared/src/brand/index';
@@ -54,7 +56,8 @@ describe('the English 404 is a route file, but not a public page', () => {
         .map(e => e.url)
         .join(' ')
     ).not.toContain('not-found');
-    expect(en.metadata.alternates).toBeUndefined();
+    // empty, not missing: a missing one takes over the English home's canonical and language links
+    expect(en.metadata.alternates).toEqual({});
   });
 });
 
@@ -103,5 +106,26 @@ describe.each(PAGES)('marketing 404 ($lang)', ({ lang, html, meta, line, product
       /<a [^>]*href="https:\/\/storedemo-souq\.myebda\.com\/[^>]*class="nf-phone"|<a [^>]*class="nf-phone"[^>]*href="https:\/\/storedemo-souq\.myebda\.com\//
     );
     expect(html.toLowerCase()).not.toMatch(/#ff6e01|orange/);
+  });
+
+  it('its WhatsApp message says it comes from the site, not from the home page', () => {
+    const sent = [...html.matchAll(/href="https:\/\/wa\.me\/\d+\?text=([^"]+)"/g)].map(m =>
+      decodeURIComponent(m[1])
+    );
+    expect(sent.length).toBeGreaterThan(0);
+    for (const m of sent) expect(m).toContain(lang === 'ar' ? '(من الموقع)' : '(from the site)');
+  });
+});
+
+describe('marketing 404: tap targets', () => {
+  const css = readFileSync(
+    path.resolve(__dirname, '../../apps/marketing/src/app/globals.css'),
+    'utf8'
+  );
+  it('the links are 44px rows and the phone search field keeps its height', () => {
+    expect(css).toMatch(/\n\.nf-map a \{[^}]*min-height: 44px;/);
+    // stacked on a phone, the field's flex: 1 would replace its 52px height
+    const phone = css.match(/@media \(max-width: 520px\) \{\s*\.nf-search \{[\s\S]*?\n\}/)?.[0];
+    expect(phone).toMatch(/\.nf-search input \{\s*flex: none;/);
   });
 });

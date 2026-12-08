@@ -74,7 +74,7 @@ Arabic: بحث بيفهم المصري
 
 ### Ready for Google and AI assistants
 Old links lead to the new ones, and common questions are laid out clearly. Every store also has a file about itself and an up-to-date product list that AI assistants can read.
-Arabic: متجرك يظهر في جوجل ولمساعدي الذكاء الاصطناعي
+Arabic: متجرك جاهز لجوجل ولمساعدي الذكاء الاصطناعي
 
 ## Pricing with no surprises
 A clear subscription, and nothing taken from your orders.
@@ -88,7 +88,7 @@ Arabic: صفر عمولة على طلباتك
 - Returns handled from the dashboard
 - Team accounts with roles
 - Add all your products at once from an Excel sheet
-- Connect your store to your Meta and TikTok ad accounts
+- Add your Meta and TikTok pixels to your store
 - 3D product models and AR on every plan
 - A dashboard you install on your phone that notifies you of every order
 

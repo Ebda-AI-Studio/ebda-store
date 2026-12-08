@@ -5,6 +5,8 @@ import { NotFoundPage } from '@/components/NotFoundPage';
 export const metadata: Metadata = {
   title: { absolute: 'Page not found | Ebda AI Studio' },
   robots: { index: false, follow: true },
+  // without this the page takes over the canonical and language links of the English home from the layout
+  alternates: {},
 };
 
 export default function Page() {

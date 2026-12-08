@@ -30,7 +30,7 @@ export interface NotFoundCopy {
 const help = `https://${BRAND.domains.help}`;
 const docs = `https://${BRAND.domains.docs}`;
 const status = `https://${BRAND.domains.status}`;
-const demo = demoLookUrl('souq', 'catalogue');
+const demo = (locale: Locale) => demoLookUrl('souq', 'catalogue', locale);
 const chatApp = `https://${BRAND.hosts.chat}/`;
 
 export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
@@ -59,7 +59,7 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
           { href: `${HOME.ar}#pricing`, label: 'الأسعار' },
           { href: SIGNUP_URL, label: 'افتح متجرك' },
           { href: LOGIN_URL, label: 'دخول' },
-          { href: demo, label: 'متجر تجريبي' },
+          { href: demo('ar'), label: 'متجر تجريبي' },
         ],
       },
       {
@@ -104,7 +104,7 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
           { href: `${HOME.en}#pricing`, label: 'Pricing' },
           { href: SIGNUP_URL, label: 'Open your store' },
           { href: LOGIN_URL, label: 'Log in' },
-          { href: demo, label: 'Demo store' },
+          { href: demo('en'), label: 'Demo store' },
         ],
       },
       {

@@ -24,7 +24,7 @@ const K = {
     demo: 'شوف متجر تجريبي',
     open: 'افتح الشكل',
     note: 'أمثلة توضيحية: الأسعار والمنتجات للشرح فقط.',
-    journeyLabel: 'رحلة طلب واحد من السؤال للشحن',
+    journeyLabel: 'رحلة طلب واحد من صفحة المنتج للشحن',
     perMonth: 'في الشهر',
     factsLabel: 'الأسعار والشروط',
     commission: 'عمولة على الطلبات',
@@ -45,7 +45,7 @@ const K = {
     demo: 'See a demo store',
     open: 'Open this look',
     note: 'Illustrative examples: products and prices are samples.',
-    journeyLabel: 'One order, from the question to the shipment',
+    journeyLabel: 'One order, from the product page to the shipment',
     perMonth: 'a month',
     factsLabel: 'Pricing and terms',
     commission: 'commission on orders',
@@ -71,7 +71,7 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
   const k = K[locale];
   const { priceFact } = COPY[locale].hero;
   const looks = verticalLooks(slug, locale);
-  const demo = demoStoreUrl(VERTICALS[slug].template);
+  const demo = demoStoreUrl(VERTICALS[slug].template, locale);
   const from = PRICING_PUBLISHED
     ? Math.min(...PLANS.flatMap(p => (p.price ? [p.price.amountMinor] : [])))
     : 0;

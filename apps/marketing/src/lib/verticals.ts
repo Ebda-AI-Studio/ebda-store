@@ -105,7 +105,7 @@ export function verticalLooks(slug: VerticalSlug, locale: Locale) {
       id: look.id,
       name: look.name[locale],
       idea: look.idea[locale],
-      href: demoLookUrl(t, l),
+      href: demoLookUrl(t, l, locale),
     };
   });
 }

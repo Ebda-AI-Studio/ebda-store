@@ -222,9 +222,9 @@ describe('marketing hero and structure', () => {
       }
   });
   it('shows the looks picker: 5 template tabs, Qamar rendered, every phone labelled illustrative', () => {
-    for (const [html, badge] of [
-      [ar, 'مثال توضيحي'],
-      [en, 'Example only'],
+    for (const [html, badge, lang] of [
+      [ar, 'مثال توضيحي', 'ar'],
+      [en, 'Example only', 'en'],
     ] as const) {
       const s = html.match(/<section id="looks".*?<section id="features"/s)![0];
       expect(s.match(/role="tab"/g)).toHaveLength(5);
@@ -239,7 +239,7 @@ describe('marketing hero and structure', () => {
       expect(s).not.toContain('base64');
       // one "open the live store" link per look (Qamar is the rendered tab), and #demo kept as an anchor here
       for (const l of ['atelier', 'lookbook', 'vitrine'])
-        expect(s).toContain(`href="https://storedemo.myebda.com/?look=qamar.${l}"`);
+        expect(s).toContain(`href="https://storedemo.myebda.com/${lang}?look=qamar.${l}"`);
       expect(s).toContain('id="demo"');
     }
     // the looks fetch is extensionless: Workers Static Assets 307-redirect /looks/x.html to /looks/x

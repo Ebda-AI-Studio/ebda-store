@@ -14,6 +14,7 @@ import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { VerticalPage } from '../../apps/marketing/src/components/VerticalPage';
 import { WhatsAppPage } from '../../apps/marketing/src/components/WhatsAppPage';
+import { FEATURES_PAGE } from '../../apps/marketing/src/lib/capabilities';
 import { DAY_15 } from '../../apps/marketing/src/lib/setup-help';
 import { COMPARE_SLUGS, FOR_SLUGS } from '../../apps/marketing/src/lib/site';
 import { allPages, notFound } from '../../apps/company/src/render';
@@ -97,6 +98,36 @@ describe('claims without proof stay out', () => {
     for (const h of [...pages, ...company]) {
       expect(h).not.toMatch(/مساعد ذكي|بيرد على عملائك من|AI assistant, if|hands over when/);
       expect(h).not.toMatch(/عروض للي وافق|عرضك يوصل للعملاء|Offers only to|Your offer goes to/);
+    }
+  });
+  it('no page promises a place in Google or a link to an ad account', () => {
+    const descriptions = LOCALES.map(l => FEATURES_PAGE[l].desc);
+    const llms = readFileSync(path.join(ROOT, 'apps/marketing/public/llms-full.txt'), 'utf8');
+    for (const h of [...pages, ...company, ...descriptions, llms]) {
+      // «الظهور في جوجل» stays: it is the name of a part of the product screen, shown in the AI example
+      expect(/متجرك يظهر في جوجل|(?<!ال)ظهور في جوجل/.test(h)).toBe(false);
+      expect(h).not.toMatch(/حسابات إعلاناتك|ad accounts/);
+    }
+  });
+  it.each(LOCALES)('every demo link opens the shop in the language of the page (%s)', l => {
+    const own = [
+      <Home key="h" locale={l} />,
+      ...FOR_SLUGS.map(s => <VerticalPage key={s} locale={l} slug={s} />),
+    ].map(p => renderToStaticMarkup(p));
+    for (const h of own) {
+      const demos = [...h.matchAll(/href="(https:\/\/storedemo[^"]*)"/g)].map(m => new URL(m[1]));
+      expect(demos.length).toBeGreaterThan(0);
+      for (const d of demos) expect(d.pathname).toBe(`/${l}`);
+    }
+  });
+  it('the order journey is announced from where it starts: the product page', () => {
+    for (const s of FOR_SLUGS) {
+      expect(renderToStaticMarkup(<VerticalPage locale="ar" slug={s} />)).toContain(
+        'رحلة طلب واحد من صفحة المنتج للشحن'
+      );
+      expect(renderToStaticMarkup(<VerticalPage locale="en" slug={s} />)).toContain(
+        'One order, from the product page to the shipment'
+      );
     }
   });
   it('the company site loads its typeface from its own address, the page script first', () => {

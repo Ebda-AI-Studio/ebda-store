@@ -20,11 +20,14 @@ export const DEMO_STORES = {
 } as const;
 export type DemoTemplate = keyof typeof DEMO_STORES;
 export const isDemoTemplate = (id: string): id is DemoTemplate => id in DEMO_STORES;
-/** A demo store's address: shops live in the store zone (BRAND.hosts.storeZone, the ONE setting). */
-export const demoStoreUrl = (template: DemoTemplate) =>
-  `https://${DEMO_STORES[template].host}.${BRAND.hosts.storeZone}/`;
-export const demoLookUrl = (template: DemoTemplate, look: string) =>
-  `${demoStoreUrl(template)}?look=${template}.${look}`;
+/**
+ * A demo store's address in the reader's language: shops live in the store zone (BRAND.hosts.storeZone, the ONE setting).
+ * The bare host answers with a redirect to Arabic, so the language is always in the path.
+ */
+export const demoStoreUrl = (template: DemoTemplate, locale: Locale) =>
+  `https://${DEMO_STORES[template].host}.${BRAND.hosts.storeZone}/${locale}`;
+export const demoLookUrl = (template: DemoTemplate, look: string, locale: Locale) =>
+  `${demoStoreUrl(template, locale)}?look=${template}.${look}`;
 export const SECURITY_EMAIL = `security@${BRAND.domains.marketing}`;
 
 /** Home path per locale. Arabic is the default and lives at the root. */

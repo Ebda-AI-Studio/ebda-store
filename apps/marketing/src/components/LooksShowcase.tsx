@@ -213,7 +213,11 @@ export function LooksShowcase({
                   {liveTpl && (
                     <p className="look-live">
                       <SiteLink
-                        href={demoLookUrl(liveTpl, DEMO_STORES[liveTpl].looks[i])}
+                        href={demoLookUrl(
+                          liveTpl,
+                          DEMO_STORES[liveTpl].looks[i],
+                          rtl ? 'ar' : 'en'
+                        )}
                         locale={rtl ? 'ar' : 'en'}
                       >
                         {copy.live.link}

@@ -59,7 +59,7 @@ export function NotFoundPage({ locale }: { locale: Locale }) {
           </nav>
           <SiteLink
             className="nf-phone"
-            href={demoLookUrl('souq', 'catalogue')}
+            href={demoLookUrl('souq', 'catalogue', locale)}
             locale={locale}
             aria-label={c.phoneCaption}
           >
