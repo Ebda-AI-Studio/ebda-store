@@ -1883,7 +1883,8 @@ html[lang='ar'] .legal-head h1 {
   .legal-toc {
     position: sticky;
     top: calc(var(--sticky-h) + 16px);
-    max-height: calc(100svh - var(--sticky-h) - 32px);
+    /* ends above the cookie bar while it is shown, so the last sections can be reached */
+    max-height: calc(100svh - var(--sticky-h) - 32px - var(--ebda-consent-h, 0px));
     overflow: auto;
   }
 }
@@ -1899,7 +1900,9 @@ html[lang='ar'] .legal-head h1 {
   gap: 2px;
 }
 .legal-toc a {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   padding: 6px 12px;
   border-radius: 8px;
   color: var(--muted);
@@ -1948,6 +1951,15 @@ html[lang='ar'] .legal-doc p {
 .legal-back {
   padding-top: 24px;
   border-top: 1px solid var(--line);
+}
+/* links that stand alone on their line are 44px targets */
+.legal-back a,
+#s-more li a,
+.office a,
+.credit-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 /* ---------- full plan comparison, collapsed behind a summary ---------- */
 .compare-details {

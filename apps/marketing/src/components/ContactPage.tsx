@@ -109,7 +109,7 @@ export function ContactPage({ locale }: { locale: Locale }) {
           </div>
         </section>
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="contact" />
     </>
   );
 }
