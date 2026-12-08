@@ -1,9 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import rateLimit from 'express-rate-limit';
 import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
-import { auditLog, makeRateLimitStore, rateLimitRedisClient } from '../middleware/security';
+import { auditLog, plannedRateLimit } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { parseInput } from '../lib/parse-input';
 import { ALL_METRIC_NAMES, doMetricsEnabled, readMetric } from '../lib/do-metrics-hub';
@@ -16,8 +15,7 @@ import { ALL_METRIC_NAMES, doMetricsEnabled, readMetric } from '../lib/do-metric
  */
 const superAdmin = [authenticate, requireMfaEnrolled, authorize('super_admin')];
 
-const doMetricsLimiter = rateLimit({
-  store: makeRateLimitStore(rateLimitRedisClient, 'do-metrics'),
+const doMetricsLimiter = plannedRateLimit('do-metrics', {
   windowMs: 60_000,
   max: 10,
   message: {
