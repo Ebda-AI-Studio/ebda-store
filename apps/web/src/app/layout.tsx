@@ -42,6 +42,7 @@ import { CookiePreferencesLink } from '../components/CookiePreferencesLink';
 import { type MarketingPixels, BRAND, lookTraitAttrs, resolveDefaultLanguage } from '@ebda/shared';
 import { buildThemeStyleTag } from '../lib/theme-css';
 import { lookHead } from '../lib/look-head';
+import { IMAGE_FALLBACK_SCRIPT } from '../lib/image-loader';
 import { DemoLookBar } from '../components/demo/DemoLookBar';
 import { jsonLdScriptContent } from '../lib/json-ld-script';
 import { isStorefrontPwaActive } from '../lib/pwa/pwa-active';
@@ -582,6 +583,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <link key={url} rel="stylesheet" href={url} />
         ))}
         {combinedStyleTag && <style dangerouslySetInnerHTML={{ __html: combinedStyleTag }} />}
+        {process.env.NEXT_PUBLIC_IMAGE_VARIANTS === '1' && (
+          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: IMAGE_FALLBACK_SCRIPT }} />
+        )}
         {/* Detect system dark mode preference and apply .dark class before paint */}
         <script
           nonce={nonce}

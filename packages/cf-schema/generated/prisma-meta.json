@@ -6553,6 +6553,13 @@
           "optional": false,
           "default": "0"
         },
+        "deliveryUnset": {
+          "kind": "scalar",
+          "type": "Boolean",
+          "column": "delivery_unset",
+          "list": false,
+          "optional": true
+        },
         "discount": {
           "kind": "scalar",
           "type": "Int",

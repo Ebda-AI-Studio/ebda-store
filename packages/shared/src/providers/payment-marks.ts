@@ -98,8 +98,8 @@ export const PAYMENT_METHOD_MARKS: Record<PaymentMethodCode, PaymentMethodMark> 
   cod: {
     name: 'Cash on Delivery',
     nameAr: 'الدفع عند الاستلام',
-    tile: 'COD',
-    tileAr: 'عند الاستلام',
+    tile: 'Cash on delivery',
+    tileAr: 'الدفع عند الاستلام',
     file: null,
   },
 };

@@ -94,6 +94,8 @@ jobs:
           NEXT_PUBLIC_ONESIGNAL_APP_ID: ${{ vars.NEXT_PUBLIC_ONESIGNAL_APP_ID }}
           # Web Push (VAPID) public key for shopper push subscriptions (PushNotificationPrompt); private half is the ebda-api secret VAPID_PRIVATE_KEY.
           NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ vars.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+          # Smaller photos (Ruling PREMIUM-2): unset = off. Set it to 1 only after the backfill (docs/ENVIRONMENT.md).
+          NEXT_PUBLIC_IMAGE_VARIANTS: ${{ vars.NEXT_PUBLIC_IMAGE_VARIANTS }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT_WEB }}

@@ -14,6 +14,8 @@ export default function MinimalOrderSummary({
   shipping = 0,
   freeShipping = false,
   shippingPending = false,
+  shippingText,
+  totalLabel,
   tax = 0,
   taxRatePercent = 0,
   taxIncludedInPrice = false,
@@ -75,7 +77,7 @@ export default function MinimalOrderSummary({
           <dd className="text-foreground tabular-nums" style={typography?.price}>
             {shippingPending ? (
               <span className="text-muted-foreground">
-                {isRtl ? 'بيتحسب عند الدفع' : 'Calculated at checkout'}
+                {shippingText ?? (isRtl ? 'بيتحسب عند الدفع' : 'Calculated at checkout')}
               </span>
             ) : freeShipping ? (
               <span className="text-success-ink">{isRtl ? 'مجاني' : 'Free'}</span>
@@ -94,12 +96,15 @@ export default function MinimalOrderSummary({
             </dd>
           </div>
         )}
-        <div className="flex items-baseline justify-between border-t border-border pt-5">
+        <div
+          data-cart-total=""
+          className="flex items-baseline justify-between border-t border-border pt-5"
+        >
           <dt
             className={`${summaryLabelBold ? 'font-bold' : 'font-normal'} text-foreground`}
             style={{ ...typography?.heading, ...totalColorStyle }}
           >
-            {isRtl ? 'الإجمالي' : 'Total'}
+            {totalLabel ?? (isRtl ? 'الإجمالي' : 'Total')}
           </dt>
           <dd
             className="text-lg text-foreground tabular-nums"

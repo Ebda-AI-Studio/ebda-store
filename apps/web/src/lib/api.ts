@@ -355,6 +355,8 @@ interface Order {
   taxIncludedInPrice?: boolean;
   /** The delivery pick (the first notes line without its prefix); `notes` itself is never sent to a shopper. */
   deliveryLine?: string | null;
+  /** Recorded when the order was placed: `shipping` is 0 because no delivery price was set. null = an order from before the record. */
+  deliveryUnset?: boolean | null;
   /** Payment rows (`ORDER_PAYMENT_SELECT`); the receipt names the method. */
   payments?: Array<{ provider: string; method?: string | null }>;
   items: Array<{
@@ -1616,7 +1618,7 @@ class ApiClient {
 
   /** The signed-in shopper's own orders, newest first: 20 to a page unless asked otherwise, 50 at most. */
   async getOrders(at?: { page: number; limit: number }) {
-    return this.request<{ orders: Order[]; meta?: { totalPages: number } }>(
+    return this.request<{ orders: Order[]; meta?: { total?: number; totalPages: number } }>(
       at ? `/public/orders?page=${at.page}&limit=${at.limit}` : '/public/orders'
     );
   }

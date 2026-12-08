@@ -15,6 +15,7 @@ import {
 } from '../shared/display-helpers';
 import { getSocialLinks, SocialGlyph } from '../shared/icons';
 import { ResponsiveImg } from '../../components/ResponsiveImg';
+import { ltrText } from '../../lib/bidi';
 
 export default function MinimalFooter({
   branding,
@@ -52,7 +53,9 @@ export default function MinimalFooter({
             href: item.href,
           })),
           ...(contact.email ? [{ label: contact.email, href: `mailto:${contact.email}` }] : []),
-          ...(contact.phone ? [{ label: contact.phone, href: `tel:${contact.phone}` }] : []),
+          ...(contact.phone
+            ? [{ label: ltrText(contact.phone), href: `tel:${contact.phone}` }]
+            : []),
         ];
 
   // Collect active socials with brand-correct SVG icons. The shared helper
