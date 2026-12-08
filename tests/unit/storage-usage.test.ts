@@ -4,11 +4,12 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   USAGE_MAX_PAGES,
   USAGE_TTL_MS,
   cachedStoreBytes,
+  reserveStoreBytes,
   resetStorageUsageCache,
   sumStoreBytes,
   type ListPage,
@@ -67,5 +68,31 @@ describe('upload routes gate on the storage ceiling', () => {
     );
     expect(svc).not.toMatch(/maxStorageMb':\s*\n\s*return null/);
     expect(svc).toMatch(/storageUsageMb\(storeId\)/);
+  });
+});
+
+describe('cachedStoreBytes: a late listing never overwrites a newer one', () => {
+  it('keeps the newer count and the uploads reserved on it', async () => {
+    vi.useFakeTimers();
+    try {
+      let releaseSlow!: () => void;
+      const slow: ListPage = () =>
+        new Promise(r => (releaseSlow = () => r({ sizes: [100], nextCursor: null })));
+      const fast: ListPage = async () => ({ sizes: [500], nextCursor: null });
+
+      const late = cachedStoreBytes('s', slow, 1000);
+      // the first listing is still running when SharedFlight's 10 s limit passes: a newer listing takes over
+      const newer = cachedStoreBytes('s', fast, 12_000);
+      await vi.advanceTimersByTimeAsync(10_001);
+      expect(await newer).toBe(500);
+      expect(reserveStoreBytes('s', 40, 1000, 12_000)?.ok).toBe(true); // 540 now counted
+
+      releaseSlow();
+      expect(await late).toBe(100); // the late caller still gets its own number
+      // the cache still holds the newer entry with the reservation on it
+      expect(await cachedStoreBytes('s', slow, 12_001)).toBe(540);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

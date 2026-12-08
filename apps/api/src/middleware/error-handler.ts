@@ -38,9 +38,12 @@ export class AppError extends Error {
     // carried through this SAME field rather than inventing a second,
     // bespoke response shape — see that file's `PRICE_NOT_ALLOCATABLE`
     // throws for the first real caller of a non-string-array `details`.
-    public details?: Record<string, unknown>
+    public details?: Record<string, unknown>,
+    // The reason an upstream call failed, for the logs and Sentry's linked errors only: the HTTP answer below never
+    // carries it. Callers pass a SAFE cause (an error name and a status), never a provider message.
+    options?: { cause?: unknown }
   ) {
-    super(message);
+    super(message, options);
     this.name = 'AppError';
   }
 }
