@@ -100,7 +100,7 @@ function figures(prices: PlacePrice[], orderTotal: number): Figures {
 }
 
 /** Pure. `rates` holds the switched-off rows too: a closed area must not take another area's price. */
-export function summarizeDelivery(
+function summarizeDelivery(
   rates: Rate[],
   zones: Zone[],
   opts: { orderTotal: number; governorate?: string; area?: string; detail?: boolean }
