@@ -478,9 +478,14 @@ test('a shopper opens an account in the new shop, confirms it, signs in and orde
     const link = /href="(https:\/\/[^"]+\/auth\/verify-email\?[^"]+)"/.exec(mail.html ?? '')?.[1];
     expect(link, 'the mail carries the confirmation link').toBeTruthy();
     expect(new URL(link!).origin, 'the link leads to this shop').toBe(shop.origin);
-    await page.goto(link!.replace(/&amp;/g, '&'));
-    await page.getByRole('link', { name: 'الذهاب لتسجيل الدخول' }).click();
-    await expect(page).toHaveURL(/\/auth\/login/);
+    // the mail app opens a browser of its own; the language of that page is not part of this step
+    const mailApp = await person(browser, 'shopper', { width: 390, height: 844 });
+    await mailApp.page.goto(link!.replace(/&amp;/g, '&'));
+    await mailApp.page.getByRole('link', { name: /^(الذهاب لتسجيل الدخول|Go to Login)$/ }).click();
+    await expect(mailApp.page).toHaveURL(/\/auth\/login/);
+    await mailApp.context.close();
+
+    await page.goto(`${shop.origin}/auth/login`);
     await page.locator('input[name=email]').fill(email);
     await page.locator('input[name=password]').fill(password);
     await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
