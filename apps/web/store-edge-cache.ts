@@ -328,7 +328,7 @@ async function purgeState(
  * has two copies in a row that can lag in another data centre: the store directory (60 s), from which the lookup answer
  * (120 s) may be filled at the last moment. Together about 180 s; 300 s leaves room for slow KV and clock skew.
  */
-export const PURGE_SETTLE_MS = 300_000;
+const PURGE_SETTLE_MS = 300_000;
 
 /**
  * State of a remembered store LOOKUP (Ruling RESOLVE-SWR-2): purged by `all`, the host and `store/<id>`. It holds no
