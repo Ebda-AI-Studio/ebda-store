@@ -238,6 +238,18 @@ describe('analyticsLowStock', () => {
     expect(op('analyticsLowStock', { threshold: 2 }).map((x: any) => x.id)).toEqual(['p3']);
     expect(op('analyticsLowStock', { threshold: 10 }, 's2')).toEqual([]);
   });
+
+  it('lists the 20 lowest and counts them all, of this store only', () => {
+    const { op, raw } = rig();
+    const add = raw.prepare(
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status, track_inventory) VALUES (?, ?, 'x', ?, 1, 5, 'active', 1)`
+    );
+    for (let i = 0; i < 43; i++) add.run(`low${i}`, 's1', `low${i}`);
+    for (let i = 0; i < 9; i++) add.run(`other${i}`, 's2', `other${i}`);
+    const r = op('analyticsLowStock', { threshold: 10 });
+    expect(r).toHaveLength(20);
+    expect(new Set(r.map((x: any) => x.totalMatches))).toEqual(new Set([45]));
+  });
 });
 
 describe('analyticsStock', () => {

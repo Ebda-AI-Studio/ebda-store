@@ -80,10 +80,18 @@ const money = {
       { customerId: null, total: 100, count: 1 },
     ],
   }),
-  analyticsLowStock: async () => [
-    { id: 'p1', name: 'Lamp', slug: 'lamp', sku: null, inventory: 3, imageUrl: 'https://x/a.jpg' },
-    { id: 'p2', name: 'Vase', slug: 'vase', sku: 'V', inventory: 1, imageUrl: null },
-  ],
+  analyticsLowStock: async () =>
+    [
+      {
+        id: 'p1',
+        name: 'Lamp',
+        slug: 'lamp',
+        sku: null,
+        inventory: 3,
+        imageUrl: 'https://x/a.jpg',
+      },
+      { id: 'p2', name: 'Vase', slug: 'vase', sku: 'V', inventory: 1, imageUrl: null },
+    ].map(r => ({ ...r, totalMatches: 45 })),
 };
 const db = {
   product: {
@@ -191,6 +199,7 @@ describe('AnalyticsService on a DO store (Postgres throws)', () => {
       sku: null,
       inventory: 3,
       images: [{ url: 'https://x/a.jpg' }],
+      totalMatches: 45,
     });
     expect(low[1].images).toEqual([]);
   });

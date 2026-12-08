@@ -22,6 +22,20 @@ export const CAMPAIGN_ERROR_KEYS: Record<string, string> = {
 };
 
 /**
+ * Why ONE person did not get the mail: the codes the send job leaves on a recipient (`campaigns.recipientReason.<key>`).
+ * Anything else is the mail service's own (English) answer: the page says "could not be sent" and shows that answer below.
+ */
+export const CAMPAIGN_RECIPIENT_REASON_KEYS: Record<string, string> = {
+  SEND_STARTED: 'sendStarted',
+  SEND_OUTCOME_UNKNOWN: 'outcomeUnknown',
+  CONSENT_WITHDRAWN_BEFORE_SEND: 'consentWithdrawn',
+  CONSENT_SCOPE_CART_ONLY_BEFORE_SEND: 'cartRemindersOnly',
+  CANCELLED: 'cancelled',
+  SEND_JOB_FAILED: 'sendJobFailed',
+  SEND_WINDOW_EXHAUSTED: 'windowExhausted',
+};
+
+/**
  * Why a campaign stopped: the `lastError` codes the send job and its sweep leave behind (same `campaigns.errors` texts),
  * for the list and the campaign page. An unknown code is shown as it is, so a new one is still visible.
  */

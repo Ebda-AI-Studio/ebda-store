@@ -124,6 +124,15 @@ export default function InsightsDashboardPage() {
   const aovLast = data.aov?.lastPeriodFils ?? 0;
   const aovChange = aovLast > 0 ? ((aovThis - aovLast) / aovLast) * 100 : 0;
 
+  const hasNoFigures =
+    !data.yesterdayFunnel &&
+    data.topSkus.length === 0 &&
+    !data.topSegment &&
+    data.repeatPurchaseRate === null &&
+    !data.mrr30d &&
+    !aovThis &&
+    !aovLast;
+
   // Locale-aware AI narration body (#1933) — see segments/page.tsx.
   const narration = pickNarration(aiText, locale);
 
@@ -167,8 +176,8 @@ export default function InsightsDashboardPage() {
           </div>
         )}
 
-        {/* No data notice */}
-        {!data.yesterdayFunnel && data.topSkus.length === 0 && (
+        {/* No data notice: only when the page really has no figure to show */}
+        {hasNoFigures && (
           <div className="rounded-md border border-border px-4 py-3 text-sm text-muted-foreground">
             {t('noDataYet')}
           </div>

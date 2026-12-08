@@ -1527,7 +1527,8 @@
         "retry": "Retry",
         "confirmInstapay": "Could not confirm the InstaPay payment",
         "invoiceLoad": "Could not open the invoice",
-        "invoiceLoadHttp": "The server returned error {status}. Try again."
+        "invoiceLoadHttp": "The server returned error {status}. Try again.",
+        "searchTooBroad": "That search matches too many orders. Type more of the name, order number or phone."
       },
       "agentBadge": "Agent",
       "newOrder": "New phone order",
@@ -4623,7 +4624,12 @@
       "confirmSendNowDescription": "This will send to {count} people right now. It cannot be undone except by cancelling before it finishes.",
       "confirmScheduleDescription": "This will send to {count} people on {date}. It cannot be undone except by cancelling before it sends.",
       "confirmSendButton": "Send",
-      "sending": "Sending…"
+      "sending": "Sending…",
+      "audienceLeft": "{count, plural, one {{count, number, latn} person is} other {{count, number, latn} people are}} still to receive this campaign",
+      "audienceLoadFailed": "We could not work out how many people this campaign reaches. Nothing was sent. Try again.",
+      "confirmResumeNowDescription": "This will send right now to the {count, plural, one {{count, number, latn} person who is} other {{count, number, latn} people who are}} left. The rest of the list is done and will not be emailed again. It cannot be undone except by cancelling before it finishes.",
+      "confirmResumeScheduleDescription": "This will send on {date} to the {count, plural, one {{count, number, latn} person who is} other {{count, number, latn} people who are}} left. The rest of the list is done and will not be emailed again. It cannot be undone except by cancelling before it sends.",
+      "confirmResumeNobodyDescription": "Nobody is left to send to. No email goes out; this only closes the campaign."
     },
     "detail": {
       "loadFailed": "Failed to load campaign",
@@ -4649,6 +4655,16 @@
       "confirmCancelDescription": "This stops it before it starts, or before its next batch if it is already sending. It cannot be resumed — you would need to send it again.",
       "confirmCancelButton": "Cancel campaign",
       "sendHistoryPermanent": "This campaign already sent mail — it is kept as send history and can't be deleted."
+    },
+    "recipientReason": {
+      "sendStarted": "We started sending this one and do not know the result yet.",
+      "outcomeUnknown": "Sending was interrupted at this person. The email may have arrived, so we did not send it again.",
+      "consentWithdrawn": "Unsubscribed before the email went out.",
+      "cartRemindersOnly": "Agreed to cart reminders only, not to campaigns.",
+      "cancelled": "The campaign was cancelled before their turn.",
+      "sendJobFailed": "Sending stopped before it finished.",
+      "windowExhausted": "The time for sending ran out before their turn.",
+      "notSent": "The email could not be sent."
     }
   },
   "abandonedCarts": {

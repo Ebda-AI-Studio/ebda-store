@@ -9,9 +9,7 @@ const m = vi.hoisted(() => ({
     createCampaignDraft: vi.fn(),
     requestCampaignSend: vi.fn(),
     cancelCampaign: vi.fn(),
-    audienceCount: vi.fn(),
-    sentInLast24h: vi.fn(),
-    storeCampaignDailyCap: vi.fn(),
+    campaignReach: vi.fn(),
   },
   nl: { audience: vi.fn(), broadcast: vi.fn() },
   push: { broadcast: vi.fn(), configured: vi.fn() },
@@ -41,11 +39,18 @@ vi.mock('@api/lib/store-scoped-read', () => ({
   readInStoreContext: async (_s: string, fn: () => unknown) => fn(),
 }));
 vi.mock('@api/lib/repo-factory', () => ({ storeDb: vi.fn() }));
-vi.mock('@api/services/campaign.service', () => ({
-  CAMPAIGN_LIST_SELECT: {},
-  CampaignQueueUnreachable: class extends Error {},
+// The refusals (assertCampaignReachable) are the real ones the API uses.
+vi.mock('@api/services/campaign.service', async orig => ({
+  ...(await orig<typeof import('@api/services/campaign.service')>()),
   ...m.campaign,
 }));
+const reach = (audience: number, left = audience, sentLast24h = 0) => ({
+  audience,
+  left,
+  sentLast24h,
+  dailyCap: 1000,
+  remaining: 1000 - sentLast24h,
+});
 vi.mock('@api/services/newsletter-broadcast.service', () => ({
   BROADCAST_MAX_RECIPIENTS: 400,
   newsletterAudienceSize: m.nl.audience,
@@ -101,9 +106,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.featureEnabled.mockResolvedValue(true);
   m.insertAuditLog.mockResolvedValue(undefined);
-  m.campaign.audienceCount.mockResolvedValue(120);
-  m.campaign.sentInLast24h.mockResolvedValue(0);
-  m.campaign.storeCampaignDailyCap.mockResolvedValue(1000);
+  m.campaign.campaignReach.mockResolvedValue(reach(120));
   m.campaign.createCampaignDraft.mockResolvedValue({ id: 'cmp-new' });
   m.campaign.requestCampaignSend.mockResolvedValue({ status: 'scheduled', audience: 120 });
   m.nl.audience.mockResolvedValue(50);
@@ -179,7 +182,7 @@ describe('campaign_send', () => {
   it('a different audience size also changes the hash (re-preview)', async () => {
     const t = T('campaign_send');
     const h1 = await payloadHash(t.name, a, await previewOf(t, a));
-    m.campaign.audienceCount.mockResolvedValue(121);
+    m.campaign.campaignReach.mockResolvedValue(reach(121));
     expect(await payloadHash(t.name, a, await previewOf(t, a))).not.toBe(h1);
   });
   it('saves a draft with escaped paragraphs then sends it; audited as the assistant', async () => {
@@ -191,11 +194,11 @@ describe('campaign_send', () => {
     expect(m.insertAuditLog.mock.calls[0]![0].details.actor).toBe('assistant');
   });
   it('no card for an empty audience, an over-cap send or half a language; staff cannot apply', async () => {
-    m.campaign.audienceCount.mockResolvedValue(0);
+    m.campaign.campaignReach.mockResolvedValue(reach(0));
     await expect(previewOf(T('campaign_send'), a)).rejects.toThrow(/nobody/);
-    m.campaign.audienceCount.mockResolvedValue(2000);
+    m.campaign.campaignReach.mockResolvedValue(reach(2000));
     await expect(previewOf(T('campaign_send'), a)).rejects.toThrow(/only 1000/);
-    m.campaign.audienceCount.mockResolvedValue(10);
+    m.campaign.campaignReach.mockResolvedValue(reach(10));
     await expect(previewOf(T('campaign_send'), { subject: 'x' })).rejects.toThrow();
     await expect(applyOf(T('campaign_send'), a, 'staff')).rejects.toBeInstanceOf(ToolForbidden);
     expect(m.campaign.createCampaignDraft).not.toHaveBeenCalled();
@@ -224,6 +227,20 @@ describe('campaign_send_draft / campaign_cancel', () => {
     );
     m.campaign.findCampaignOr404.mockResolvedValue({ ...draft, status: 'sent' });
     await expect(previewOf(T('campaign_send_draft'), { campaignId: 'c1' })).rejects.toThrow();
+  });
+  it('a stopped campaign goes on with the rest: 300 of 800 left, 500 of 1000 sent today', async () => {
+    m.campaign.findCampaignOr404.mockResolvedValue(draft);
+    m.campaign.campaignReach.mockResolvedValue(reach(800, 300, 500));
+    const d = await previewOf(T('campaign_send_draft'), { campaignId: 'c1' });
+    expect(m.campaign.campaignReach).toHaveBeenCalledWith('s1', 'c1');
+    expect(d.rows.find(r => r.label.en === 'Audience size')?.after).toBe(300);
+    expect(d.affectedCount).toBe(300);
+    expect(JSON.stringify(d.summary)).not.toContain('800');
+    // one person more than fits
+    m.campaign.campaignReach.mockResolvedValue(reach(801, 501, 500));
+    await expect(previewOf(T('campaign_send_draft'), { campaignId: 'c1' })).rejects.toThrow(
+      /501 people but only 500/
+    );
   });
   it('a foreign campaign id throws and never reaches run', async () => {
     m.campaign.findCampaignOr404.mockRejectedValue(new Error('not found'));

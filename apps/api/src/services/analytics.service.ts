@@ -1173,7 +1173,7 @@ export class AnalyticsService {
   }
 
   /**
-   * Get low stock products
+   * The 20 products with the least stock at or under the threshold; `totalMatches` on each row is how many there are in all.
    */
   static async getLowStockProducts(storeId: string, threshold = 10) {
     // Variant-aware. This filtered and sorted on `products.inventory`, which
@@ -1192,6 +1192,7 @@ export class AnalyticsService {
         sku: r.sku,
         inventory: r.inventory,
         images: r.imageUrl ? [{ url: r.imageUrl }] : [],
+        totalMatches: r.totalMatches,
       }));
     const rows = await prisma.$queryRaw<
       Array<{
@@ -1201,9 +1202,10 @@ export class AnalyticsService {
         sku: string | null;
         inventory: bigint | number;
         image_url: string | null;
+        total_matches: bigint | number;
       }>
     >`
-      SELECT p.id, p.name, p.slug, p.sku, ${ON_HAND_SQL} AS inventory,
+      SELECT p.id, p.name, p.slug, p.sku, ${ON_HAND_SQL} AS inventory, COUNT(*) OVER () AS total_matches,
              (SELECT pi.url FROM public.product_images pi
                WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS image_url
       FROM public.products p
@@ -1223,6 +1225,7 @@ export class AnalyticsService {
       sku: r.sku,
       inventory: Number(r.inventory),
       images: r.image_url ? [{ url: r.image_url }] : [],
+      totalMatches: Number(r.total_matches),
     }));
   }
 

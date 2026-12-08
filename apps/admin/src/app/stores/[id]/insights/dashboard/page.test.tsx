@@ -8,7 +8,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import ar from '../../../../../i18n/messages/ar.json';
 import en from '../../../../../i18n/messages/en.json';
 
-const h = vi.hoisted(() => ({ locale: 'ar', quiet: vi.fn() }));
+const h = vi.hoisted(() => ({ locale: 'ar', quiet: vi.fn(), data: null as unknown }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 's1' }) }));
 vi.mock('next-intl', () => ({ useLocale: () => h.locale }));
 vi.mock('@/i18n/useT', () => ({
@@ -21,18 +21,16 @@ vi.mock('@/components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock('@/components/insights/SalesForecast', () => ({ SalesForecast: () => null }));
+const figures = {
+  aov: { thisPeriodFils: 172200.4, lastPeriodFils: 0 },
+  mrr30d: 4821600,
+  repeatPurchaseRate: null,
+  topSegment: { segment: 'new_customer', count: 4, revenueContributionFils: 1132000 },
+  topSkus: [],
+  yesterdayFunnel: null,
+};
 vi.mock('@/lib/api', () => ({
-  apiGet: async () => ({
-    data: {
-      aov: { thisPeriodFils: 172200.4, lastPeriodFils: 0 },
-      mrr30d: 4821600,
-      repeatPurchaseRate: null,
-      topSegment: { segment: 'new_customer', count: 4, revenueContributionFils: 1132000 },
-      topSkus: [],
-      yesterdayFunnel: null,
-    },
-    error: null,
-  }),
+  apiGet: async () => ({ data: h.data ?? figures, error: null }),
   apiGetQuiet: h.quiet,
 }));
 
@@ -41,6 +39,7 @@ import Page from './page';
 afterEach(() => {
   cleanup();
   h.quiet.mockReset();
+  h.data = null;
 });
 
 describe('insights overview', () => {
@@ -58,6 +57,23 @@ describe('insights overview', () => {
       expect(screen.getByText(segment)).toBeTruthy();
     }
   );
+
+  it('"figures come after the first night" stands only on a page without figures', async () => {
+    h.locale = 'en';
+    h.quiet.mockResolvedValue({ data: null });
+    render(<Page />);
+    expect(await screen.findByText(/48,216/)).toBeTruthy();
+    expect(screen.queryByText(en.insights.dashboard.noDataYet)).toBeNull();
+    cleanup();
+    h.data = {
+      ...figures,
+      aov: { thisPeriodFils: 0, lastPeriodFils: 0 },
+      mrr30d: 0,
+      topSegment: null,
+    };
+    render(<Page />);
+    expect(await screen.findByText(en.insights.dashboard.noDataYet)).toBeTruthy();
+  });
 
   it('the sentence joins the page when it arrives, in Arabic on an Arabic page', async () => {
     h.locale = 'ar';

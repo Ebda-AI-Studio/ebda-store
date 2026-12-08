@@ -15,7 +15,9 @@ import { storeHidesPoweredBy } from '../../../services/email.service';
 import { sendAlert } from '../../../services/alerts.service';
 import {
   CAMPAIGN_STORE_SELECT,
+  SEND_STARTED,
   buildCampaignAudience,
+  campaignPeopleLeft,
   inCampaignStore,
   storeCampaignDailyCap,
   campaignThrottleMs,
@@ -23,7 +25,6 @@ import {
   pickCampaignContent,
   renderCampaignEmail,
   resolveRecipientLocale,
-  normalizeEmail,
   sentInLast24h,
   storeDefaultLanguage,
   storefrontBaseUrl,
@@ -74,13 +75,6 @@ const ERROR_MAX = 300;
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 type SendEventData = { campaignId?: string; storeId?: string; scheduledAt?: string };
-
-/**
- * Written to a recipient's `error` right BEFORE the mail goes out and replaced by the outcome right after. The mail
- * provider has no idempotency key, so a run that dies in between leaves a row nobody can judge: it may have been mailed.
- * Such a row is closed as `SEND_OUTCOME_UNKNOWN` and never mailed again (one missed mail is better than two).
- */
-const SEND_STARTED = 'SEND_STARTED';
 
 interface CampaignForSend {
   status: string;
@@ -320,7 +314,8 @@ const campaignSendFn = inngest.createFunction(
       const abort = async (reason: string) => {
         await inCampaignStore(storeId, (_db, w) =>
           w.campaign.updateMany({
-            where: { id: campaignId, storeId, status: 'sending' },
+            // Only this request's campaign: a late run may not fail the one the merchant has sent again since.
+            where: { id: campaignId, storeId, status: 'sending', scheduledAt: nonce },
             data: { status: 'failed', lastError: reason, recipientCount: audience.length },
           })
         );
@@ -328,19 +323,18 @@ const campaignSendFn = inngest.createFunction(
       };
       if (audience.length === 0) return { aborted: await abort('EMPTY_AUDIENCE') };
       // Arithmetic (cap 10): `remaining` = cap - EVERY send in the last 24h, this campaign's own included. need = the
-      // CURRENT audience members (same normalised email the audience and the send loop use) with no `sent` row for this
-      // campaign yet; compare need to `remaining`, never audience to it, and never count a recipient twice.
+      // CURRENT audience members (same normalised email the audience and the send loop use) this campaign is not done
+      // with yet (campaignPeopleLeft); compare need to `remaining`, never audience to it, and never count a recipient twice.
       //   own 5 sent today, others 0, audience 8 (incl. those 5): remaining 5, need 3 -> go.   others 4: remaining 1 -> refuse.
       // Sends that are not in the rebuilt audience (unsubscribed since) or fell outside the 24h window (a resume next day)
       // must NOT shrink need: own 5 sent yesterday, audience 8, remaining 2 -> need 3 -> refuse (a bare count would say 3 - 5 < 2).
-      const sentRows = await inCampaignStore(storeId, db =>
+      const rows = await inCampaignStore(storeId, db =>
         db.campaignRecipient.findMany({
-          where: { campaignId, storeId, status: 'sent' },
-          select: { email: true },
+          where: { campaignId, storeId },
+          select: { email: true, status: true, error: true },
         })
       );
-      const sentEmails = new Set(sentRows.map(r => normalizeEmail(r.email ?? '')));
-      const need = audience.filter(a => !sentEmails.has(a.email)).length;
+      const need = campaignPeopleLeft(audience, rows);
       if (need > remaining) {
         return { aborted: await abort('DAILY_CAP_EXCEEDED') };
       }

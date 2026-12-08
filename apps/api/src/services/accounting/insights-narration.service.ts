@@ -50,6 +50,17 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  */
 function arabicOnly(text: unknown, storeName: string): string {
   if (typeof text !== 'string') return '';
+  // The shop's own name is set aside FIRST ("New Look" is not the segment "New"): the odd parts are the name as it was written.
+  const name = escapeRe(storeName.trim());
+  const parts = name
+    ? text.split(new RegExp(`(?<![A-Za-z0-9])(${name})(?![A-Za-z0-9])`, 'gi'))
+    : [text];
+  const said = parts.map((part, i) => (i % 2 ? part : segmentsInArabic(part)));
+  const rest = said.filter((_, i) => i % 2 === 0).join(' · ');
+  return /[A-Za-z]{2,}[\s_-]+[A-Za-z]{2,}/.test(rest) ? '' : said.join('').trim();
+}
+
+function segmentsInArabic(text: string): string {
   let out = text.replace(/(\d)\s*EGP\b/g, '$1 جنيه');
   for (const [key, name] of Object.entries(SEGMENT_NAMES)) {
     const spoken = key.replace(/_/g, '[ _-]');
@@ -58,8 +69,7 @@ function arabicOnly(text: unknown, storeName: string): string {
       name.ar
     );
   }
-  const rest = storeName.trim() ? out.split(storeName.trim()).join(' · ') : out;
-  return /[A-Za-z]{2,}[\s_-]+[A-Za-z]{2,}/.test(rest) ? '' : out.trim();
+  return out;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import logger from '../../logger';
 import { acrossStoresDb } from '../../jobs/store-db';
+import type { StoreReads } from '../../repo-factory';
 import { stepRunUnlessEmpty } from '../empty-exit';
 import { inCampaignStore } from '../../../services/campaign.service';
 import { sendAlert } from '../../../services/alerts.service';
@@ -21,6 +22,10 @@ import { computeRecipientCounts } from './campaign-send';
  *
  * Stuck = no sign of life for CAMPAIGN_STUCK_MINUTES. Every send batch moves the campaign's `updatedAt`; a batch lasts about
  * a minute, so two hours is far beyond a slow run and its retries.
+ *
+ * A shop sends one campaign at a time, so a `scheduled` one can wait for hours behind another and shows no life meanwhile. It is
+ * left alone while another campaign of the shop is sending, and for the same two hours after that one ended (its turn comes
+ * within minutes).
  */
 const CAMPAIGN_STUCK_MINUTES = 120;
 const SWEEP_TAKE = 50;
@@ -48,6 +53,18 @@ export async function handleStuckCampaignSweep(
     updatedAt: { lt: cutoff },
   });
 
+  /** Another campaign of the shop had the sending line within the last two hours: a `scheduled` one may be waiting for it. */
+  const lineWasBusy = async (db: StoreReads, storeId: string, id: string) =>
+    (await db.campaign.findFirst({
+      where: {
+        storeId,
+        id: { not: id },
+        status: { in: ['sending', 'sent', 'failed', 'cancelled'] },
+        updatedAt: { gte: cutoff },
+      },
+      select: { id: true },
+    })) !== null;
+
   const stuck: StuckCampaign[] = await stepRunUnlessEmpty(
     step,
     'find-stuck-campaigns',
@@ -56,10 +73,12 @@ export async function handleStuckCampaignSweep(
       await acrossStoresDb(event, async (storeId, db) => {
         const rows = await db.campaign.findMany({
           where: stuckWhere(storeId),
-          select: { id: true },
+          select: { id: true, status: true },
           take: SWEEP_TAKE,
         });
-        found.push(...rows.map((r: { id: string }) => ({ id: r.id, storeId })));
+        for (const { id, status } of rows)
+          if (status !== 'scheduled' || !(await lineWasBusy(db, storeId, id)))
+            found.push({ id, storeId });
       });
       return found;
     }

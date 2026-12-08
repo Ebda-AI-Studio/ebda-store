@@ -214,4 +214,131 @@ describe('a lost campaign run on the store DO', () => {
     },
     240_000
   );
+
+  /** One shop outside the death walk: its send handler, its sweep, its rows. */
+  async function alive(n: number) {
+    const s = await shop(n);
+    callsLeft = Infinity;
+    const got: string[] = [];
+    h.mail = async (_s, m) => ({ id: `m-${got.push(m.to)}` });
+    return {
+      ...s,
+      got,
+      send: (at: Date, step: unknown, campaignId = s.campaignId) =>
+        run(() =>
+          h.handlers['campaign-send']!({
+            event: { data: { campaignId, storeId: s.id, scheduledAt: at.toISOString() } },
+            step,
+          })
+        ),
+      sweep: () =>
+        run(() =>
+          handleStuckCampaignSweep(stepWith(new Map()) as never, {
+            data: { alarm: true, storeId: s.id },
+          })
+        ),
+      read: (campaignId = s.campaignId) =>
+        run(async () =>
+          ((await storeDb(s.id)) as any).campaign.findFirst({ where: { id: campaignId } })
+        ),
+      quietFor: (ms: number, campaignId = s.campaignId) =>
+        runInDurableObject(realStub(s.id), (_i, st) => {
+          st.storage.sql.exec(
+            'UPDATE campaigns SET updated_at = ? WHERE id = ?',
+            Date.now() - ms,
+            campaignId
+          );
+        }),
+    };
+  }
+
+  it('a campaign that has been sending for hours shows life with every batch and is not stopped', async () => {
+    const s = await alive(2000);
+    const steps = stepWith(new Map());
+    const deliver = h.mail;
+    const sweeps: unknown[] = [];
+    h.mail = async (store, m) => {
+      sweeps.push(await s.sweep()); // the hourly sweep comes in the middle of the batch
+      return deliver(store, m);
+    };
+    await s.send(s.at, {
+      ...steps,
+      run: async (id: string, fn: () => Promise<unknown>) => {
+        if (id.startsWith('batch-')) await s.quietFor(3 * HOUR);
+        return steps.run(id, fn);
+      },
+    });
+    expect(sweeps).toEqual(PEOPLE.map(() => ({ stopped: 0 })));
+    expect(s.got.sort()).toEqual(PEOPLE);
+    expect(await s.read()).toMatchObject({ status: 'sent', sentCount: 3, lastError: null });
+  });
+
+  it('a campaign that waits behind another of the shop is not taken for lost; once the line is quiet it is', async () => {
+    const s = await alive(2001);
+    const waiting = await createDoClient(
+      q => realStub(s.id).query(s.id, q as never),
+      m => realStub(s.id).mutate(s.id, m as never)
+    ).campaign.create({
+      data: {
+        storeId: s.id,
+        name: 'Second',
+        subject: 'Second',
+        bodyHtml: '<p>x</p>',
+        localeStrategy: 'en',
+        status: 'scheduled',
+        scheduledAt: s.at,
+      } as never,
+    });
+    const status = async () => (await s.read(waiting.id)).status;
+    await s.quietFor(3 * HOUR, waiting.id);
+    const deliver = h.mail;
+    const sweeps: unknown[] = [];
+    h.mail = async (store, m) => {
+      sweeps.push(await s.sweep());
+      return deliver(store, m);
+    };
+    await s.send(s.at, stepWith(new Map())); // the first one sends while the second waits
+    expect(sweeps).toEqual(PEOPLE.map(() => ({ stopped: 0 })));
+    // The first one has just ended; the second takes its turn within minutes.
+    expect(await s.sweep()).toEqual({ stopped: 0 });
+    expect(await status()).toBe('scheduled');
+    // Its turn never came: now it is lost.
+    await s.quietFor(3 * HOUR);
+    expect(await s.sweep()).toEqual({ stopped: 1 });
+    expect(await status()).toBe('draft');
+  });
+
+  it('a late run that finds no room in the limit does not fail the campaign the merchant has sent again', async () => {
+    const s = await alive(2002);
+    const late = new Map<string, unknown>();
+    const steps = stepWith(late);
+    await s
+      .send(s.at, {
+        ...steps,
+        run: async (id: string, fn: () => Promise<unknown>) => {
+          if (id === 'materialize') throw new Died('gone');
+          return steps.run(id, fn);
+        },
+      })
+      .catch(() => undefined);
+    expect(late.get('claim')).toBe(true);
+    await s.quietFor(3 * HOUR);
+    expect(await s.sweep()).toEqual({ stopped: 1 });
+    const again = await run(() => requestCampaignSend(s.id, s.campaignId));
+
+    const deliver = h.mail;
+    let lateSaid: unknown;
+    h.mail = async (store, m) => {
+      if (!lateSaid) {
+        process.env.CAMPAIGN_DAILY_SEND_CAP = '1';
+        lateSaid = await s.send(s.at, stepWith(late));
+        delete process.env.CAMPAIGN_DAILY_SEND_CAP;
+      }
+      return deliver(store, m);
+    };
+    await s.send(again.scheduledAt, stepWith(new Map()));
+    expect(lateSaid).toEqual({ aborted: 'DAILY_CAP_EXCEEDED' }); // the case did happen
+    expect(s.got.sort()).toEqual(PEOPLE);
+    expect(await s.read()).toMatchObject({ status: 'sent', sentCount: 3, lastError: null });
+  });
 });

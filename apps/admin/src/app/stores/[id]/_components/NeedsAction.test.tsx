@@ -57,10 +57,13 @@ describe('dashboard "needs action" row', () => {
 
   it('"running low" names its limit, and it is the limit that was asked for', async () => {
     apiGet.mockImplementation((url: string) =>
-      url.includes('low-stock') ? ok({ products: [{}, {}] }) : ok({ meta: { total: 0 } })
+      url.includes('low-stock')
+        ? ok({ products: Array(20).fill({}), total: 45 })
+        : ok({ meta: { total: 0 } })
     );
     render(<NeedsAction storeId="s1" />);
     expect(await screen.findByText('lowStockUpTo|{"limit":10}')).toBeTruthy();
+    expect(screen.getByText('45')).toBeTruthy(); // all of them, not the 20 in the list
     expect(apiGet).toHaveBeenCalledWith('/api/v1/stores/s1/analytics/low-stock?threshold=10');
   });
 

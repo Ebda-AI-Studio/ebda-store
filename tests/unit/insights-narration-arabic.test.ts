@@ -3,12 +3,17 @@ import { describe, expect, it, vi } from 'vitest';
 import ar from '../../apps/admin/src/i18n/messages/ar.json';
 import en from '../../apps/admin/src/i18n/messages/en.json';
 
-const h = vi.hoisted(() => ({ prompt: '', reply: {} as unknown, segments: [] as string[] }));
+const h = vi.hoisted(() => ({
+  prompt: '',
+  reply: {} as unknown,
+  segments: [] as string[],
+  shop: 'Amelia Beauty',
+}));
 vi.mock('@ebda/database', () => ({
   prisma: {},
   currentStoreId: () => 's',
   runInStoreScope: (_s: string, fn: () => unknown) => fn(),
-  withStore: async () => ({ aiNarrationEnabled: true, name: 'Amelia Beauty', currency: 'EGP' }),
+  withStore: async () => ({ aiNarrationEnabled: true, name: h.shop, currency: 'EGP' }),
 }));
 vi.mock('@api/lib/repo-factory', () => ({
   storeDb: async () => ({
@@ -56,6 +61,23 @@ describe('Arabic insights sentence', () => {
     expect(await arabicFor('شريحة New Customer في Amelia Beauty جابت 11,320 EGP.')).toBe(
       'شريحة جديد في Amelia Beauty جابت 11,320 جنيه.'
     );
+  });
+
+  it.each(['New Look', 'New Cairo Shop', 'Loyal', 'Lost & Found (Cairo)'])(
+    "never translates the shop's own name: %s",
+    async shop => {
+      h.shop = shop;
+      expect(await arabicFor(`شريحة New في ${shop} جابت 11,320 EGP، و${shop} كبر.`)).toBe(
+        `شريحة جديد في ${shop} جابت 11,320 جنيه، و${shop} كبر.`
+      );
+      h.shop = 'Amelia Beauty';
+    }
+  );
+
+  it('a short shop name inside another word is not the shop', async () => {
+    h.shop = 'Lo';
+    expect(await arabicFor('شريحة Loyal في Lo زادت')).toBe('شريحة مخلص في Lo زادت');
+    h.shop = 'Amelia Beauty';
   });
 
   it('drops a sentence that still holds an English phrase, keeps the shop name and single marks like VIP', async () => {
