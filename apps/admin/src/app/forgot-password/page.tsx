@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
-import { PASSWORD_RESET_TTL_MINUTES, isValidEmail } from '@ebda/shared';
+import { PASSWORD_RESET_TTL_MINUTES, isValidEmail, promisedTime } from '@ebda/shared';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { Field, TextInput } from '@/components/ui/Field';
 import { AccountsError, accountsFetch } from '../../lib/accounts';
@@ -60,7 +60,7 @@ export default function ForgotPasswordPage() {
     return (
       <AuthShell title={t('sentTitle')} switchLine={backLink}>
         <p role="status" className="text-sm leading-relaxed text-muted-foreground">
-          {t('sentBody', { email: sentTo, minutes: PASSWORD_RESET_TTL_MINUTES })}
+          {t('sentBody', { email: sentTo, ...promisedTime(PASSWORD_RESET_TTL_MINUTES) })}
         </p>
         <p className="mt-3 text-sm text-muted-foreground">{t('sentHint')}</p>
         <div className="mt-6">
