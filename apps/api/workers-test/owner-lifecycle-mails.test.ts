@@ -24,6 +24,9 @@ const e = env as unknown as {
   };
 };
 
+/** The jobs Workflow binding as the test pool's introspection wants it. */
+const workflow = () => e.JOBS_WORKFLOW as unknown as Workflow;
+
 async function runEvent(name: string, data: Record<string, unknown>, job: string): Promise<void> {
   const res = await e.API.fetch('https://api.ebda.app/__dev/run-event', {
     method: 'POST',
@@ -207,6 +210,11 @@ describe('the owner mails of a shop on its Durable Object', () => {
 
   it('first order: a cancelled cash order before it counts', async () => {
     const m = await bootstrapMerchant('lifecancelled');
+    // the real order now starts the job for real: this test is about a first order whose job did not run
+    await using noJob = await introspectWorkflow(workflow());
+    await noJob.modifyAll(async w => {
+      await w.mockStepResult({ name: 'first-order' }, { status: 'ignored', reason: 'job_not_run' });
+    });
     const p = await product(m);
     const first = await order(m, p, 'first@example.com'); // its job never ran
     // the checkout's second call: it writes the payment row that marks a cash order
@@ -289,7 +297,7 @@ describe('the owner mails of a shop on its Durable Object', () => {
   it('first order: the real order starts the job as a workflow; one that has to wait asks again and sends once', async () => {
     const m = await bootstrapMerchant('lifewaitsend');
     const p = await product(m);
-    await using runs = await introspectWorkflow(e.JOBS_WORKFLOW);
+    await using runs = await introspectWorkflow(workflow());
     await runs.modifyAll(async w => {
       // the first look finds the switch unreadable; the 3-hour wait is skipped, the second look is the real one
       await w.mockStepResult({ name: 'first-order' }, { status: 'later' });
@@ -303,31 +311,31 @@ describe('the owner mails of a shop on its Durable Object', () => {
 
   it('first order: while the switch cannot be read, nothing is sent or written, the job waits and asks again', async () => {
     const m = await bootstrapMerchant('lifewaitbroken');
-    const orderId = await order(m, await product(m), 'buyer-broken@example.com');
-    const id = `life-first-order-${crypto.randomUUID()}`;
-    await using run = await introspectWorkflowInstance(e.JOBS_WORKFLOW, id);
-    await run.modify(async w => {
+    const p = await product(m);
+    await using runs = await introspectWorkflow(workflow());
+    await runs.modifyAll(async w => {
       await w.disableSleeps([{ name: 'first-order-wait-1' }]);
     });
     await SWITCH_ROW('{"enabled":"maybe"}').run();
     try {
-      await e.JOBS_WORKFLOW.create({
-        id,
-        params: {
-          fn: 'lifecycle-first-order',
-          event: {
-            name: 'order/created',
-            id,
-            ts: Date.now(),
-            data: { orderId, storeId: m.storeId, paymentMethod: 'cod' },
-          },
-        },
-      });
-      // the first look, then (after the skipped wait) the second look: both could not read the switch, and the job is still waiting
-      expect(await run.waitForStepResult({ name: 'first-order' })).toEqual({ status: 'later' });
-      expect(await run.waitForStepResult({ name: 'first-order-again-1' })).toEqual({
-        status: 'later',
-      });
+      await order(m, p, 'buyer-broken@example.com');
+      // the order's own jobs start after the answer; the first-order job is the one that reaches its second look
+      let instances = await runs.get();
+      for (let i = 0; i < 50 && instances.length === 0; i++) {
+        await new Promise(r => setTimeout(r, 200));
+        instances = await runs.get();
+      }
+      expect(instances.length).toBeGreaterThan(0);
+      const second = instances.map(inst =>
+        inst.waitForStepResult({ name: 'first-order-again-1' }).catch(() => 'no such step')
+      );
+      const timeout = new Promise<string>(r => setTimeout(() => r('timeout'), 20_000));
+      const reached = await Promise.race([
+        Promise.any(second.map(x => x.then(v => (v === 'no such step' ? Promise.reject(v) : v)))),
+        timeout,
+      ]);
+      // asked again after the wait, still could not read the switch: nothing sent, nothing recorded, still waiting
+      expect(reached).toEqual({ status: 'later' });
       expect(await log(m)).toEqual({});
     } finally {
       await repairSwitch();
@@ -336,6 +344,11 @@ describe('the owner mails of a shop on its Durable Object', () => {
 
   it('a shop from before: a mail that was skipped stays skipped, and a later order is never called the first', async () => {
     const m = await bootstrapMerchant('lifeolder');
+    // the real order now starts the job for real: this test is about a first order whose job did not run
+    await using noJob = await introspectWorkflow(workflow());
+    await noJob.modifyAll(async w => {
+      await w.mockStepResult({ name: 'first-order' }, { status: 'ignored', reason: 'job_not_run' });
+    });
     const p = await product(m);
     await e.PLATFORM_DB.prepare(
       "INSERT INTO store_lifecycle_emails (id, store_id, kind, status, reason) VALUES (?1, ?2, 'add_products', 'skipped', 'store_not_active')"

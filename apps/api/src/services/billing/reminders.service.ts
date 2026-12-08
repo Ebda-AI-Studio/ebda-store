@@ -213,7 +213,10 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
   const trialEnd =
     sub.status === 'trialing' ? trialEndOf({ ...sub, trialEndsAt: dueAt }) : undefined;
   // a receipt that waits but cannot keep the store open (a used reference, a transfer too old) must not hear that it does
-  const trial = trialEnd && { ...trialEnd, receipt: review };
+  const trial = trialEnd && {
+    ...trialEnd,
+    receipt: review && { waiting: review.waiting, keepsOpen: review.keepsOpen },
+  };
   const daysLeft = trial
     ? cairoDaysUntil(dueAt, now)
     : Math.max(0, Math.ceil((dueAt.getTime() - now.getTime()) / DAY));
