@@ -20,14 +20,14 @@ const log = async (context: BrowserContext) =>
 const count = async (context: BrowserContext, end: string) =>
   (await log(context)).filter(l => l.end === end).length;
 /** The sign-in has sent its own exchange: from here on the late answers come after it. */
-const exchangeOfSignIn = (context: BrowserContext) =>
+const exchangeOfSignIn = (context: BrowserContext, timeout = 20_000) =>
   expect
     .poll(
       async () => {
         const ends = (await log(context)).map(l => l.end);
         return ends.includes('login') && ends.lastIndexOf('session') > ends.indexOf('login');
       },
-      { timeout: 20_000 }
+      { timeout }
     )
     .toBe(true);
 const cookies = async (context: BrowserContext) => {
@@ -96,11 +96,14 @@ test('a closed tab keeps nobody waiting', async ({ context, page: first }) => {
   await expect.poll(() => count(context, 'session'), { timeout: 60_000 }).toBe(1);
   const second = await context.newPage();
   await first.close();
-  await control(context, 'release');
   await context.clearCookies({ name: 'e2e_identity' });
   await second.goto(LOGIN);
   await signIn(second);
-  await expect.poll(() => cookies(context), { timeout: 2_500 }).toEqual(SECOND);
+  // The closed tab's answer is let go only after the sign-in has sent its own exchange, and within the 3 s a living tab is given.
+  await exchangeOfSignIn(context, 2_500);
+  await control(context, 'release');
+  await second.waitForTimeout(500);
+  await expect.poll(() => cookies(context)).toEqual(SECOND);
 });
 
 test('the browser takes no cookie from a request that was stopped', async ({ context, page }) => {
