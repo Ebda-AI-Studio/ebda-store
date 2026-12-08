@@ -153,8 +153,8 @@
 
 # Search Console coverage (2026-11-09): guessable and legacy URLs that answered 404 now land on the right page in ONE hop.
 # The store apps use an /ar locale prefix and the /for hub never existed; the policy slugs below are the common English guesses.
-# QA-71: /ar/<page> is the same page as /<page>/ (Arabic is the default). The splat below keeps its slash-less target, which the
-# edge then slashes with a SECOND hop (301 -> /terms -> 307 -> /terms/). Each page is listed with its slash so it is ONE 308 hop.
+# QA-71: /ar/<page> is the same page as /<page>/ (Arabic is the default). Each page is listed with its slash:
+# a slash-less target would be slashed by the edge with a SECOND hop (301 -> /terms -> 307 -> /terms/), so this is ONE 308 hop.
 /ar/about /about/ 308
 /ar/about/ /about/ 308
 /ar/acceptable-use /acceptable-use/ 308
@@ -206,9 +206,69 @@
 /en/refund-policy /en/refund/ 301
 /en/returns /en/refund/ 301
 
+# The rest of the old /ar prefix, one line per address above that has an Arabic form, each to its END in one hop. There is no /ar/* catch-all:
+# it overlapped /ar/services/*, and the live edge answered with the catch-all although it stood last in this file (register 730, seen 2026-12-08).
+# An unknown /ar/... address is the Arabic 404 page directly. tests/unit/marketing-redirects.test.ts fails when an address has no /ar line.
+/ar/llm.txt /llms.txt 301
+/ar/security.txt /.well-known/security.txt 301
+/ar/compare/salla /features/ 301
+/ar/compare/salla/ /features/ 301
+/ar/compare/zid /compare/zid/ 308
+/ar/compare/zid/ /compare/zid/ 308
+/ar/compare/shopify /compare/shopify/ 308
+/ar/compare/shopify/ /compare/shopify/ 308
+/ar/compare/wuilt /compare/wuilt/ 308
+/ar/compare/wuilt/ /compare/wuilt/ 308
+/ar/compare/youcan /compare/youcan/ 308
+/ar/compare/youcan/ /compare/youcan/ 308
+/ar/compare/easyorders /compare/easyorders/ 308
+/ar/compare/easyorders/ /compare/easyorders/ 308
+/ar/compare/expandcart /compare/expandcart/ 308
+/ar/compare/expandcart/ /compare/expandcart/ 308
+/ar/for/fashion /for/fashion/ 308
+/ar/for/fashion/ /for/fashion/ 308
+/ar/for/electronics /for/electronics/ 308
+/ar/for/electronics/ /for/electronics/ 308
+/ar/for/beauty /for/beauty/ 308
+/ar/for/beauty/ /for/beauty/ 308
+/ar/for/food /for/food/ 308
+/ar/for/food/ /for/food/ 308
+/ar/for/jewellery /for/jewellery/ 308
+/ar/for/jewellery/ /for/jewellery/ 308
+/ar/legal/data-deletion /legal/data-deletion/ 308
+/ar/legal/data-deletion/ /legal/data-deletion/ 308
+/ar/legal/whatsapp-terms /legal/whatsapp-terms/ 308
+/ar/legal/whatsapp-terms/ /legal/whatsapp-terms/ 308
+/ar/legal/whatsapp-privacy /legal/whatsapp-privacy/ 308
+/ar/legal/whatsapp-privacy/ /legal/whatsapp-privacy/ 308
+/ar/legal/whatsapp-dpa /legal/whatsapp-dpa/ 308
+/ar/legal/whatsapp-dpa/ /legal/whatsapp-dpa/ 308
+/ar/pricing /#pricing 301
+/ar/pricing/ /#pricing 301
+/ar/chat /whatsapp/ 301
+/ar/chat/ /whatsapp/ 301
+/ar/login https://store.ebda.app/login 302
+/ar/login/ https://store.ebda.app/login 302
+/ar/signup https://store.ebda.app/signup 302
+/ar/signup/ https://store.ebda.app/signup 302
+/ar/help https://help.ebda.app/ 301
+/ar/help/ https://help.ebda.app/ 301
+/ar/docs https://docs.ebda.app/ar/ 301
+/ar/docs/ https://docs.ebda.app/ar/ 301
+/ar/status https://status.ebda.app/ 301
+/ar/status/ https://status.ebda.app/ 301
+/ar/studio / 301
+/ar/studio/ / 301
+/ar/about-us /about/ 301
+/ar/contact-us /contact/ 301
+/ar/privacy-policy /privacy/ 301
+/ar/terms-of-service /terms/ 301
+/ar/terms-and-conditions /terms/ 301
+/ar/refund-policy /refund/ 301
+/ar/returns /refund/ 301
+
 # Dynamic rules (splats/placeholders) MUST stay at the end: Cloudflare counts every rule after the first
-# dynamic one against the 100-dynamic limit (deploy failed 2026-11-30, run 46455431514). Catch-all /ar/* stays last.
+# dynamic one against the 100-dynamic limit (deploy failed 2026-11-30, run 46455431514). No two of them may match the same address.
 /services/* https://ebdaaistudio.com/services/ 301
 /en/services/* https://ebdaaistudio.com/en/services/ 301
 /ar/services/* https://ebdaaistudio.com/services/ 301
-/ar/* /:splat 301
