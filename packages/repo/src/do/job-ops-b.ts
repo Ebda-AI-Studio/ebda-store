@@ -554,7 +554,9 @@ export function codMarkPaidOp(
       )[0];
       if (!o || o.status === 'cancelled' || o.status === 'refunded') continue;
       const p = db.all(
-        "SELECT id, status FROM payments WHERE order_id = ? AND provider = 'cod' ORDER BY created_at, id LIMIT 1",
+        // the row still waiting for its cash first (a cancelled / expired earlier COD row must not take the flip, leaving the
+        // live one pending), else the newest
+        "SELECT id, status FROM payments WHERE order_id = ? AND provider = 'cod' ORDER BY (status = 'cod_pending') DESC, created_at DESC, id LIMIT 1",
         [orderId]
       )[0];
       if (o.payment_status === 'paid') {

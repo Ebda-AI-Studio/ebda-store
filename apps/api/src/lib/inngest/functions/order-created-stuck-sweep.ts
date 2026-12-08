@@ -234,11 +234,15 @@ async function repairMissingJournals(
       refundMissing: freshCount ? (stale.refundMissing?.returns ?? 0) : 0,
       refundMissingSample: freshCount ? (stale.refundMissing?.sample ?? []) : [],
       refundLoyaltyMissing: freshCount ? (stale.refundLoyaltyMissing?.orders ?? 0) : 0,
+      counterErrors: freshCount ? (stale.counterErrors ?? []) : [],
     };
   });
+  const counterErrors = (r as { counterErrors?: string[] }).counterErrors ?? [];
   if (
     r.repaired.length === 0 &&
     r.failed.length === 0 &&
+    counterErrors.length === 0 &&
+    !(r as { applyFailed?: unknown[] }).applyFailed?.length &&
     r.staleMissing === 0 &&
     r.refundExcess === 0 &&
     r.refundMissing === 0 &&
@@ -313,7 +317,8 @@ async function repairMissingJournals(
         title: 'Books: refunds were paid but never booked',
         body:
           `${r.refundMissing} completed cash / bank / manual refund return(s) have no refund journal entry, so the ` +
-          `books still show the sale as kept. Re-run the order's refund journal (idempotent per return); ledger rows are never edited. Reported once a day.`,
+          `books still show the sale as kept. Run the refund-journal repair for this store (POST /admin/accounting/refund-journal-repair, ` +
+          `a dry run first; it books each return once); ledger rows are never edited. Reported once a day.`,
         context: { storeId, count: r.refundMissing, returns: r.refundMissingSample },
       }).catch(() => undefined);
     }
@@ -332,6 +337,45 @@ async function repairMissingJournals(
           `${r.refundLoyaltyMissing} refunded order(s) earned loyalty points that were never taken back. ` +
           `Re-run the order's loyalty reversal (idempotent). Reported once a day.`,
         context: { storeId, count: r.refundLoyaltyMissing },
+      }).catch(() => undefined);
+    }
+    if (counterErrors.length > 0) {
+      logger.error(
+        { storeId, counterErrors },
+        '[order-created-stuck-sweep] a daily books counter failed'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'journal.reconcile.counter_failed',
+        title: 'Books: a daily check could not run',
+        body:
+          `The daily books check could not count: ${counterErrors.join(', ')}. The other checks ran. ` +
+          `Zero here does not mean clean for these. Reported once a day.`,
+        context: { storeId, counterErrors },
+      }).catch(() => undefined);
+    }
+    const applyFailed = (
+      r as { applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }> }
+    ).applyFailed;
+    if (applyFailed && applyFailed.length > 0) {
+      logger.error(
+        { storeId, orders: applyFailed.map(o => o.orderId) },
+        '[order-created-stuck-sweep] sale journals posted but the courier receipt could not be applied'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'journal.reconcile.cod_apply_failed',
+        title: 'Books: a courier receipt could not be applied to its delivered order',
+        body:
+          `${applyFailed.length} order(s) had their sale posted by the repair, but the cash the courier collected ` +
+          `(first error: ${applyFailed[0]?.error ?? 'unknown'}) is still parked on the courier clearing account (2170) ` +
+          `and not on COD cash (1020). The sale is correct; the nightly parked-courier-receipts job tries again. ` +
+          `This alert is sent once per order.`,
+        context: { storeId, orders: applyFailed.slice(0, 20).map(o => o.orderNumber) },
       }).catch(() => undefined);
     }
     if (r.failed.length > 0) {

@@ -3732,7 +3732,8 @@ export class OrderService {
   /**
    * The fiscal step of the `order/refunded` fanout (ruling MONEYB-1) for a PARTIAL refund event on a store on its Durable
    * Object: the credit note keyed on the refund (the amount is the caller's). A WHOLE-order cancel or refund issues its
-   * document inside the DO's reversal section (`settleFiscalOnReversal`), so it cannot be lost between the two.
+   * document inside the DO's own section (`settleFiscalOnReversal`; a return of every line: at the end of `returnFinish`, after
+   * the store credit is written), so it cannot be lost between the two.
    */
   private static async fiscalOnDo(
     money: MoneyClient,
