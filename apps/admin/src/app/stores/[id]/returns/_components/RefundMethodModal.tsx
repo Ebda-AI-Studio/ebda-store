@@ -47,6 +47,8 @@ interface RefundPreview {
   isFullReturn: boolean;
   /** What a non-gateway completion records, in piastres. */
   recordedAmount: number;
+  /** What the customer wallet gets back first, on top of `recordedAmount`, in piastres. */
+  walletBack?: number;
   /** With the customer wallet on: what store credit puts in the customer's
    *  wallet, in piastres (complete() credits exactly this). Null = wallet off. */
   storeCreditToWallet?: number | null;
@@ -464,6 +466,15 @@ export function RefundMethodModal({
                 })}
               </p>
             )}
+            {method !== 'original' &&
+              !(method === 'store_credit' && storeCreditToWallet != null) &&
+              (preview?.walletBack ?? 0) > 0 && (
+                <p className="text-sm text-foreground">
+                  {t('confirmOriginalWalletShare', {
+                    amount: formatCurrency(preview?.walletBack ?? 0),
+                  })}
+                </p>
+              )}
           </div>
           <div className="mt-6 flex justify-end gap-3">
             <Button variant="outline" onClick={() => setStep('choose')} disabled={isLoading}>

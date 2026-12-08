@@ -6,7 +6,7 @@ import { ProductService } from '../../services/product.service';
 import { InventoryService } from '../../services/inventory.service';
 import { CouponService } from '../../services/coupon.service';
 import { ReturnService, REFUND_METHODS } from '../../services/return.service';
-import { isGatewayRefundMethod } from '../../lib/refund-methods';
+import { isGatewayRefundMethod, refundOfMethod } from '../../lib/refund-methods';
 import { createProductSchemaChecked, updateProductSchema } from '../../routes/product.routes';
 import { createCouponSchema, updateCouponSchema } from '../../routes/coupon.routes';
 import { adjustInventorySchema, setInventorySchema } from '../../routes/inventory.routes';
@@ -415,10 +415,17 @@ const WRITE_TOOLS: WriteToolSpec<ZodRawShape>[] = [
       const preview: any = await ctx.inStore(() =>
         ReturnService.refundPreview(ctx.store.id, a.returnId)
       );
+      const back = refundOfMethod(preview, a.refundMethod);
+      const text = (minor: number) => moneyText(minor, ctx.store.currency);
       return (
         `Complete return ${a.returnId} and refund via "${a.refundMethod}". ` +
-        `Gateway refund available: ${preview?.gateway?.available ?? 'unknown'}, ` +
-        `gateway amount: ${moneyText(preview?.gateway?.amount, ctx.store.currency) ?? 'n/a'}. This may move real money and cannot be undone.`
+        (back
+          ? `The customer gets ${text(back.outside + back.wallet)} back` +
+            (back.wallet > 0
+              ? `: ${text(back.wallet)} to the customer's wallet and ${text(back.outside)} outside it. `
+              : '. ')
+          : 'The original payment method cannot be refunded for this return. ') +
+        'This may move real money and cannot be undone.'
       );
     },
     run: async (a, ctx) => {

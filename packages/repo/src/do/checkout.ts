@@ -9,6 +9,7 @@ import { MoneyError, type SyncSql } from './sync-sql';
 import { freshOrderNumber } from './order-number';
 import { decrementProduct, decrementVariant, forceDecrementVariant, recordMovement } from './stock';
 import { issueSaleDocument } from './fiscal';
+import { recordDiscountSplit } from './order-discount';
 import { assertMoqSatisfied, resolveCartPrices, type Buyer } from './pricing';
 import {
   cartItemsForTargeting,
@@ -986,6 +987,22 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         ]
       );
     }
+    recordDiscountSplit(db, {
+      storeId: input.storeId,
+      orderId,
+      lines: lines.map((l, i) => ({
+        orderItemId: itemIds[i],
+        productId: l.productId,
+        total: l.price * l.qty,
+        base: (l.snapshot?.priceSource ?? 'base') === 'base',
+        bundle: !!l.bundle,
+      })),
+      primary: primaryDiscount,
+      promotionId: promo.appliedPromotionId,
+      couponId: (appliedCoupon?.id as string | undefined) ?? null,
+      loyalty: loyaltyDiscount,
+      now,
+    });
     for (const b of backorders) {
       db.run('UPDATE order_items SET cost_price_deferred = 1 WHERE id = ?', [itemIds[b.lineIndex]]);
       db.run(

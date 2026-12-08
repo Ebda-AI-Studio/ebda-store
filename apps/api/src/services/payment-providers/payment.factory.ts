@@ -575,6 +575,11 @@ function commitOnOwnTransaction<T>(storeId: string | undefined, fn: () => Promis
   return runInTenantContext(storeId, fn);
 }
 
+/** Does this event count for `refundKey`? A release names only its claim (no key): it is matched by claimId instead. */
+const isOfRefundKey = (row: { eventType: string; details: unknown }, refundKey: string): boolean =>
+  row.eventType === REFUND_RELEASED_EVENT ||
+  (row.details as Record<string, unknown> | null)?.refundKey === refundKey;
+
 /**
  * Claim ids for `refundKey` on this payment that were never released — each is
  * a refund that went out, or may have. A released claim (the provider refused,
@@ -585,18 +590,21 @@ export async function findOutstandingRefundClaims(
   refundKey: string,
   storeId: string
 ): Promise<string[]> {
-  const rows = await prisma.paymentEvent.findMany({
+  // the store's own database: the refund preview of a card order reads this before any claim exists
+  const rows = await (
+    await storeDb(storeId)
+  ).paymentEvent.findMany({
     where: {
       storeId,
       paymentId,
       eventType: { in: [REFUND_CLAIM_EVENT, REFUND_RELEASED_EVENT] },
-      details: { path: ['refundKey'], equals: refundKey },
     },
     select: { eventType: true, details: true },
   });
   const claimed = new Set<string>();
   const released = new Set<string>();
   for (const row of rows) {
+    if (!isOfRefundKey(row, refundKey)) continue;
     const id = (row.details as Record<string, unknown> | null)?.claimId;
     if (typeof id !== 'string') continue;
     (row.eventType === REFUND_CLAIM_EVENT ? claimed : released).add(id);
@@ -634,13 +642,13 @@ export async function reconcileOutstandingRefundClaims(input: {
           REFUND_RECONCILED_EVENT,
         ],
       },
-      details: { path: ['refundKey'], equals: input.refundKey },
     },
     select: { eventType: true, details: true, paymentId: true, provider: true },
   });
   const claims = new Map<string, { paymentId: string; provider: string | null; amount: unknown }>();
   const closed = new Set<string>();
   for (const row of rows) {
+    if (!isOfRefundKey(row, input.refundKey)) continue;
     const d = (row.details as Record<string, unknown> | null) ?? {};
     const id = d.claimId;
     if (typeof id !== 'string') continue;
@@ -3005,8 +3013,6 @@ export class PaymentService {
         'INVALID_REFUND_AMOUNT',
         'Refund amount must be greater than zero. Omit it to refund the full payment.'
       );
-    const alreadyRefunded = payment.refundedAmount ?? 0;
-    const refundableRemaining = payment.amount - alreadyRefunded;
     let claim;
     try {
       claim = await money.refundBegin({
@@ -3041,6 +3047,29 @@ export class PaymentService {
         );
       }
     };
+    if (!Number.isSafeInteger(claim.amount) || claim.amount <= 0) {
+      const bad = new AppError(
+        500,
+        'REFUND_CLAIM_WITHOUT_AMOUNT',
+        'This refund has no valid amount, so nothing was sent to the payment provider.'
+      );
+      await release('claim_without_amount', bad);
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store: { id: storeId, name: storeId },
+        source: 'payment.refund.claim_without_amount',
+        title: 'A refund claim has no valid amount',
+        body: 'Nothing was sent to the payment provider. Check the payment timeline of the order.',
+        context: {
+          storeId,
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          claimId: claim.claimId,
+        },
+      }).catch(() => undefined);
+      throw bad;
+    }
     let providerImpl: IPaymentProvider;
     try {
       providerImpl = await factory.getProvider(providerName, storeId);
@@ -3053,8 +3082,9 @@ export class PaymentService {
       response = await providerImpl.refund({
         transactionId: request.transactionId,
         reason: request.reason,
-        amount:
-          request.amount == null && alreadyRefunded > 0 ? refundableRemaining : request.amount,
+        // Always the claimed amount, as a number: no amount means "all that is left on the payment" to a provider, and the claim
+        // is capped by what is left on the ORDER (cash, store credit and wallet refunds count).
+        amount: claim.amount,
       });
     } catch (providerError) {
       if (providerError instanceof ProviderRejectedError) {

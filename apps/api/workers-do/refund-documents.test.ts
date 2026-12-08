@@ -292,9 +292,11 @@ describe('a full return: the receipt is written with the refund itself', () => {
   });
 
   it('paid partly from the wallet: the give-back is on the receipt and on 2150', async () => {
+    // The goods cost 12000, so 12000 goes back: 3000 to the wallet and 9000 outside it. This test used to expect 12000 + 3000,
+    // which paid the customer's own wallet money back twice. Credit in the wallet also gives the shipping back (18000).
     for (const [method, feature, back] of [
-      ['cash', false, 12000 + 3000],
-      ['store_credit', false, 12000 + 3000],
+      ['cash', false, 9000 + 3000],
+      ['store_credit', false, 9000 + 3000],
       ['store_credit', true, 18000],
     ] as const) {
       const f = await seed({ wallet: 3000 });
@@ -305,11 +307,14 @@ describe('a full return: the receipt is written with the refund itself', () => {
       expect(await f.credited()).toBe(back);
       expect(await f.refunded()).toBe(back);
       expect(await f.net('2150')).toBe(feature ? 15000 : 0); // -3000 spent, +3000 given back, +15000 new credit
-      expect(await f.net('2160')).toBe(method === 'store_credit' && !feature ? 12000 : 0);
-      expect(await f.cash()).toBe(method === 'cash' ? 3000 : 15000);
-      // items (revenue + VAT) come off first, the rest is shipping
-      expect((await f.net('4000')) + (await f.net('2100'))).toBe(0);
-      expect(await f.net('4010')).toBe(SALE - back);
+      expect(await f.net('2160')).toBe(method === 'store_credit' && !feature ? 9000 : 0);
+      expect(await f.cash()).toBe(method === 'cash' ? 6000 : 15000);
+      // the item revenue comes off; the kept shipping keeps its VAT on 2100, as on the receipt (it used to lose all VAT)
+      const vatKept = VAT - (await f.docs())[0].vat;
+      expect(vatKept).toBe(back === SALE ? 0 : 840);
+      expect(await f.net('4000')).toBe(0);
+      expect(await f.net('2100')).toBe(vatKept);
+      expect(await f.net('4010')).toBe(SALE - back - vatKept);
       await f.balanced();
     }
   });
@@ -525,6 +530,73 @@ describe('a card refund in flight while every line is returned', () => {
       expect(await f.cash()).toBe(shipping);
       await f.balanced();
     }
+  });
+});
+
+describe('every line returned outside the card, on an order paid partly from the wallet', () => {
+  // goods 12000 + shipping 6000 = 18000, 3000 of it from the wallet; the shipping is kept, so 12000 goes back in all
+  for (const method of ['cash', 'bank_transfer', 'manual', 'store_credit'])
+    it(`${method}: 3000 to the wallet and 9000 outside it, not 12000 on top of the wallet`, async () => {
+      const f = await seed({ wallet: 3000 });
+      const r = await f.finishReturn(['a', 'b'], method);
+      const toWallet = (
+        await f.q(
+          `SELECT COALESCE(SUM(amount), 0) AS n FROM wallet_transactions WHERE order_id = ? AND amount > 0`,
+          f.oid
+        )
+      )[0].n as number;
+      expect({ toWallet, outside: r.amount, total: toWallet + r.amount }).toEqual({
+        toWallet: 3000,
+        outside: 9000,
+        total: 12000,
+      });
+    });
+
+  for (const wallet of [15000, 18000])
+    it(`the wallet paid ${wallet}, more than the goods: 12000 to the wallet, no cash; the shipping part only with a full refund`, async () => {
+      const f = await seed({ wallet });
+      const r = await f.finishReturn(['a', 'b'], 'cash');
+      const balance = async () =>
+        (await f.q(`SELECT balance FROM customer_wallets WHERE customer_id = 'cust'`))[0].balance;
+      expect([r.amount, await balance(), await f.credited()]).toEqual([0, 12000, 12000]);
+      await f.returnEvent(r);
+      await f.returnEvent(r);
+      expect(await f.net('2150')).toBe(12000 - wallet);
+      expect(await f.cash()).toBe(18000 - wallet);
+      await f.balanced();
+      // later the merchant refunds the whole order: the wallet gets the rest of what it paid, once
+      await f.op('refundBook', { orderId: f.oid });
+      await f.op('refundBook', { orderId: f.oid });
+      expect(await balance()).toBe(wallet);
+      await f.balanced();
+    });
+});
+
+describe('a return of every line of an order with a coupon', () => {
+  // 12000 of goods - 2000 coupon + 6000 shipping = 16000 paid: the goods cost the shopper 10000
+  for (const method of ['cash', 'bank_transfer', 'manual', 'store_credit'])
+    it(`${method}: records what the goods cost after the coupon, on the return, the receipt and the books`, async () => {
+      const f = await seed({ discount: 2000 });
+      const r = await f.finishReturn(['a', 'b'], method);
+      await f.returnEvent(r);
+      await f.returnEvent(r);
+      expect(r.amount).toBe(10000);
+      expect((await f.docs()).map(d => d.total)).toEqual([10000]);
+      expect(await f.refunded()).toBe(10000);
+      expect(await f.cash()).toBe(method === 'store_credit' ? 16000 : 6000);
+      await f.balanced();
+    });
+
+  it('cash, no shipping: the order can be returned at all', async () => {
+    const f = await seed({ discount: 2000, shipping: 0 });
+    expect((await f.finishReturn(['a', 'b'], 'cash')).amount).toBe(10000);
+  });
+
+  it('line by line gives the same total as all at once', async () => {
+    const f = await seed({ discount: 2000 });
+    const a = await f.finishReturn(['a'], 'cash');
+    const b = await f.finishReturn(['b'], 'cash');
+    expect(a.amount + b.amount).toBe(10000);
   });
 });
 
