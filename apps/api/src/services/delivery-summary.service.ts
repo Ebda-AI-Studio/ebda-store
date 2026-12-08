@@ -110,18 +110,15 @@ function summarizeDelivery(
   if (active.length === 0 && zones.length === 0)
     return { state: 'unset', everywhere: false, governorate: null, ...NO_FIGURES };
 
-  // What the checkout offers: the owner's own areas, and our list (only governorates with a price, once there are area prices).
-  const priced = new Set(active.map(keyOf));
-  const open = new Set(active.map(r => lower(r.governorate)));
-  const unpriced = LISTED.filter(p => !priced.has(keyOf(p)));
-  const offered: Place[] = [
-    ...active.map(r => ({
-      governorate: r.governorate,
-      governorateAr: r.governorateAr || r.governorate,
-      area: r.area,
-    })),
-    ...unpriced.filter(p => open.size === 0 || open.has(lower(p.governorate))),
-  ];
+  // What the checkout lets a shopper pick: with area prices only the priced areas (a zone prices nothing there), else our list.
+  const offered: Place[] =
+    active.length > 0
+      ? active.map(r => ({
+          governorate: r.governorate,
+          governorateAr: r.governorateAr || r.governorate,
+          area: r.area,
+        }))
+      : LISTED;
 
   const wanted = opts.governorate ? lower(opts.governorate) : '';
   const inGovernorate = wanted ? offered.filter(p => lower(p.governorate) === wanted) : [];
@@ -153,14 +150,16 @@ function summarizeDelivery(
   const byKey = new Map(active.map(r => [keyOf(r), r]));
   const results = (known ? inGovernorate : offered).map(place => {
     const exact = byKey.get(keyOf(place));
-    // Without zones a place that has no price of its own can only share a price that is already in the list, or be refused.
-    const price = exact
-      ? priceOf([exact], [], place, orderTotal)
-      : zones.length > 0
-        ? priceOf(rates, zones, place, orderTotal)
-        : null;
-    return { place, price };
+    return {
+      place,
+      price: priceOf(exact ? [exact] : rates, exact ? [] : zones, place, orderTotal),
+    };
   });
+  const served = new Set(results.flatMap(r => (r.price ? [keyOf(r.place)] : [])));
+  const servesAll = (governorate?: string) =>
+    LISTED.every(
+      p => (governorate && lower(p.governorate) !== lower(governorate)) || served.has(keyOf(p))
+    );
   const prices = results.flatMap(r => (r.price ? [r.price] : []));
   if (prices.length === 0)
     return { state: 'unavailable', everywhere: false, governorate: own, ...NO_FIGURES };
@@ -168,8 +167,7 @@ function summarizeDelivery(
   const all = figures(prices, orderTotal);
   const summary: DeliverySummary = {
     state: all.minFee !== all.maxFee ? 'range' : all.maxFee === 0 ? 'free' : 'one',
-    everywhere:
-      results.every(r => r.price !== null) && (known !== undefined || coversEgypt(offered)),
+    everywhere: servesAll(known?.governorate),
     governorate: own,
     ...all,
   };
@@ -187,18 +185,13 @@ function summarizeDelivery(
         {
           en: first.place.governorate,
           ar: first.place.governorateAr,
-          allAreas: own.length === group.length,
+          allAreas: servesAll(first.place.governorate),
           ...figures(own, orderTotal),
         },
       ];
     });
   }
   return summary;
-}
-
-function coversEgypt(offered: Place[]): boolean {
-  const governorates = new Set(offered.map(p => lower(p.governorate)));
-  return EGYPT_GOVERNORATES.every(g => governorates.has(lower(g.en)));
 }
 
 export async function getDeliverySummary(
@@ -211,4 +204,28 @@ export async function getDeliverySummary(
     db.shippingAreaRate.findMany({ where: { storeId }, orderBy: { position: 'asc' } }),
   ]);
   return summarizeDelivery(rates, zones, opts);
+}
+
+/**
+ * A delivery of 0 on an order is "free" only when the shop gave a price: a shop without one also stores 0, and may still ask for a
+ * fee. The order keeps no mark of it, so this looks for an active price that already existed when the order was placed: a price the
+ * owner adds later does not turn an old order into "free". A free-delivery coupon (its code with a discount of 0) is free.
+ */
+export async function orderDeliveryUnset(
+  storeId: string,
+  order: {
+    shipping: number;
+    couponCode: string | null;
+    couponDiscount: number;
+    createdAt: Date | string;
+  }
+): Promise<boolean> {
+  if (order.shipping !== 0 || (order.couponCode && order.couponDiscount === 0)) return false;
+  const db = await storeDb(storeId);
+  const where = { storeId, isActive: true, createdAt: { lte: new Date(order.createdAt) } };
+  const [zone, rate] = await Promise.all([
+    db.shippingZone.findFirst({ where, select: { id: true } }),
+    db.shippingAreaRate.findFirst({ where, select: { id: true } }),
+  ]);
+  return !zone && !rate;
 }

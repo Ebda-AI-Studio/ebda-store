@@ -21,7 +21,15 @@ const report = (selector: string, isIntersecting: boolean) =>
       .forEach(o => o.cb([{ isIntersecting, target: o.el }]))
   );
 
-function Harness({ withTotal = true, items = 1, blocked = false }) {
+function Harness({
+  withTotal = true,
+  items = 1,
+  blocked = false,
+}: {
+  withTotal?: boolean;
+  items?: number;
+  blocked?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div>
@@ -80,6 +88,29 @@ describe('StickyCartTotal waits for the summary Total row too (STOP-2 P2)', () =
     rerender(<Harness />);
     report('a[data-cta]', true); // the new button is in reach: no second one
     expect(screen.queryByTestId('sticky-cart-total')).toBeNull();
+  });
+  it('a button under the open cookie notice is not in reach; measured again when the notice comes and goes', () => {
+    const margins: string[] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class extends IO {
+        constructor(cb: (e: unknown[]) => void, o: { rootMargin: string }) {
+          super(cb);
+          margins.push(o.rootMargin);
+        }
+      }
+    );
+    render(<Harness />);
+    expect(margins.at(-1)).toBe('0px 0px -0px 0px');
+    const notice = document.createElement('div');
+    notice.dataset.cookieBanner = '';
+    Object.defineProperty(notice, 'offsetHeight', { value: 96 });
+    document.body.append(notice);
+    act(() => void window.dispatchEvent(new Event('resize')));
+    expect(margins.at(-1)).toBe('0px 0px -96px 0px');
+    notice.remove();
+    act(() => void window.dispatchEvent(new Event('resize')));
+    expect(margins.at(-1)).toBe('0px 0px -0px 0px');
   });
   it('without a tagged total row the CTA rule alone decides', () => {
     vi.stubGlobal('IntersectionObserver', IO);

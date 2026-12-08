@@ -282,6 +282,63 @@ describe('the delivery price before the checkout', () => {
     expect((await summary(shop.storeId)).state).toBe('unset');
   });
 
+  it('an order placed while the shop has no price is never "free" on its receipt, also after the owner adds a price', async () => {
+    const id = await placeOrder('Cairo', 'Maadi', 1);
+    expect(await receiptOrder(id)).toMatchObject({ shipping: 0, deliveryUnset: true });
+
+    const zone = await call(`/stores/${shop.storeId}/shipping`, {
+      method: 'POST',
+      token: shop.token,
+      body: { name: 'Egypt', areas: ['Egypt'], deliveryFee: 0 },
+    });
+    expect(zone.status, zone.text).toBeLessThan(300);
+    expect(await receiptOrder(id)).toMatchObject({ shipping: 0, deliveryUnset: true });
+    // the owner's own price of 0 is free
+    const free = await receiptOrder(await placeOrder('Cairo', 'Nasr City', 1));
+    expect(free).toMatchObject({ shipping: 0, deliveryUnset: false });
+
+    const zoneId = zone.json.data.zone?.id ?? zone.json.data.id;
+    const gone = await call(`/stores/${shop.storeId}/shipping/${zoneId}`, {
+      method: 'DELETE',
+      token: shop.token,
+    });
+    expect(gone.status, gone.text).toBeLessThan(300);
+  });
+
+  it('with area prices the checkout offers only those areas: a zone adds no price to the range', async () => {
+    const admin = (path: string, method: string, body: unknown) =>
+      call(`/stores/${unset.storeId}/shipping${path}`, { method, token: unset.token, body });
+    const zone = await admin('', 'POST', { name: 'Cairo', areas: ['Cairo'], deliveryFee: 3000 });
+    expect(zone.status, zone.text).toBeLessThan(300);
+    const rates = await admin('/area-rates/bulk', 'PUT', {
+      rates: [
+        {
+          country: 'Egypt',
+          countryAr: 'مصر',
+          governorate: 'Cairo',
+          governorateAr: 'القاهرة',
+          area: 'Maadi',
+          areaAr: 'المعادي',
+          deliveryFee: 5000,
+          freeShippingThreshold: null,
+          isActive: true,
+        },
+      ],
+    });
+    expect(rates.status, rates.text).toBe(200);
+    const one = { minFee: 5000, maxFee: 5000 };
+    const all = await summary(unset.storeId, { detail: '1' });
+    expect(all).toMatchObject({ state: 'one', everywhere: false, ...one });
+    expect(all.governorates).toEqual([
+      expect.objectContaining({ en: 'Cairo', allAreas: false, ...one }),
+    ]);
+    expect(await summary(unset.storeId, { governorate: 'Cairo' })).toMatchObject({
+      state: 'one',
+      everywhere: false,
+      ...one,
+    });
+  });
+
   it('lists the governorates with their prices for the shipping page', async () => {
     await setPrices(g =>
       g === 'Cairo'

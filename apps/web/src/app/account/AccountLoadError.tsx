@@ -5,7 +5,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { useStoreUrl } from '../../contexts/StoreContext';
 
 /** Why an account page did not load. The server's own message is English and written for developers: it is never shown. */
-export type LoadFailure = 'signed-out' | 'offline' | 'failed';
+export type LoadFailure = 'signed-out' | 'not-yours' | 'offline' | 'failed';
 
 /** The API's 401 codes (apps/api/src/middleware/auth.ts). */
 const SIGNED_OUT = new Set(['UNAUTHORIZED', 'TOKEN_INVALID', 'TOKEN_REVOKED', 'TOKEN_EXPIRED']);
@@ -35,12 +35,17 @@ export function AccountLoadError({
           'You have been signed out. Sign in again to continue.',
           'خرجت من حسابك. ادخل تاني عشان تكمّل.'
         )
-      : failure === 'offline'
+      : failure === 'not-yours'
         ? t(
-            'This did not load. Check your connection and try again.',
-            'الصفحة متحمّلتش. اتأكد من اتصالك بالإنترنت وجرّب تاني.'
+            'This order is not in your account. Sign in with the account you ordered with.',
+            'الطلب ده مش في حسابك. ادخل بالحساب اللي طلبت بيه.'
           )
-        : t('This did not load. Try again.', 'الصفحة متحمّلتش. جرّب تاني.');
+        : failure === 'offline'
+          ? t(
+              'This did not load. Check your connection and try again.',
+              'الصفحة متحمّلتش. اتأكد من اتصالك بالإنترنت وجرّب تاني.'
+            )
+          : t('This did not load. Try again.', 'الصفحة متحمّلتش. جرّب تاني.');
 
   return (
     <div
@@ -49,7 +54,7 @@ export function AccountLoadError({
       className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4"
     >
       <p className="min-w-0 flex-1 basis-52 text-destructive-ink">{text}</p>
-      {failure === 'signed-out' ? (
+      {failure === 'signed-out' || failure === 'not-yours' ? (
         // A full page load on purpose: this tab still believes it is signed in, and the sign-in page would send it straight back.
         <a
           href={`${storeUrl('/auth/login')}?redirect=${encodeURIComponent(pathname || '/account')}`}

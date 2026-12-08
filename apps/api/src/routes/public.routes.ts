@@ -64,6 +64,7 @@ import { assertNotDemoStore } from '../services/plan-limit.service';
 import logger from '../lib/logger';
 import { featureService } from '../services/feature.service';
 import { LoyaltyService } from '../services/loyalty.service';
+import { orderDeliveryUnset } from '../services/delivery-summary.service';
 import { renderFeed } from '../lib/catalogue-feed/service';
 import { gateBackorderPayload } from '../lib/effective-inventory';
 import { notificationDispatcher } from '../services/notification-dispatcher.service';
@@ -1691,7 +1692,12 @@ router.get(
       void _notes;
       void _idem;
       // The delivery pick, alone: `notes` stays hidden, but the receipt must show when it arrives.
-      const visible = { ...shopperOrder, deliveryLine: deliveryLineFromNotes(order.notes) };
+      const visible = {
+        ...shopperOrder,
+        deliveryLine: deliveryLineFromNotes(order.notes),
+        // The receipt must not call a delivery "free" when the shop has no price yet.
+        deliveryUnset: await orderDeliveryUnset(storeId, order),
+      };
       // The answer differs by token: never cache it shared.
       res.setHeader('Cache-Control', 'private, no-store');
       res.vary('X-Order-View-Token');

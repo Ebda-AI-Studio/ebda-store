@@ -502,7 +502,12 @@ export default function CartClient() {
   return (
     <ShopChrome>
       {/* rule (g): sub-headings and item names here read in the body face, not the display face. */}
-      <div className="flex-1" style={cartBgStyle} data-transactional>
+      {/* With items the delivery hint and the recommendations arrive late: the footer starts below the first screen, so it does not jump. */}
+      <div
+        className={`flex-1${cartItems.length > 0 ? ' lg:min-h-svh' : ''}`}
+        style={cartBgStyle}
+        data-transactional
+      >
         <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8" style={cartDensity}>
           {itemNodes(around.before)}
           <PageMark kind="cart">

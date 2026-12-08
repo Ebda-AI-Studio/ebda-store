@@ -326,6 +326,18 @@ describe('ReceiptPrinter', () => {
     expect(screen.getByText('بطاقة')).toBeTruthy();
   });
 
+  it('a shop without a delivery price: the receipt says the store sets it, never that delivery is free', () => {
+    render(
+      <ReceiptPrinter
+        order={{ ...order, shipping: 0, deliveryUnset: true }}
+        paymentState="cod"
+        store={store}
+      />
+    );
+    expect(screen.getByText('بيتحدد مع المتجر')).toBeTruthy();
+    expect(screen.queryByText('مجاني')).toBeNull();
+  });
+
   it('sets only Western digit runs in mono: the payment label and Free use the body font', () => {
     expect(styles.mono).toBeTruthy();
     render(<ReceiptPrinter order={{ ...order, shipping: 0 }} paymentState="cod" store={store} />);

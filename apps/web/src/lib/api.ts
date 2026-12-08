@@ -355,6 +355,8 @@ interface Order {
   taxIncludedInPrice?: boolean;
   /** The delivery pick (the first notes line without its prefix); `notes` itself is never sent to a shopper. */
   deliveryLine?: string | null;
+  /** `shipping` is 0 because the shop had no delivery price, not because delivery is free. */
+  deliveryUnset?: boolean;
   /** Payment rows (`ORDER_PAYMENT_SELECT`); the receipt names the method. */
   payments?: Array<{ provider: string; method?: string | null }>;
   items: Array<{

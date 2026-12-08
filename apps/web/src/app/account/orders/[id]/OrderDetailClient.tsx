@@ -217,8 +217,8 @@ export default function OrderDetailClient() {
       if (result.success && result.data) {
         setOrder(result.data.order as unknown as OrderDetail);
       } else if (result.error) {
-        // This route also serves guests, so an ended sign-in is answered with "not yours" (FORBIDDEN), not with a 401.
-        setError(result.error.code === 'FORBIDDEN' ? 'signed-out' : loadFailure(result.error.code));
+        // This route also serves guests: FORBIDDEN is an ended sign-in or an order of another account. One text is true for both.
+        setError(result.error.code === 'FORBIDDEN' ? 'not-yours' : loadFailure(result.error.code));
       }
     } catch (err) {
       console.error('Failed to fetch order:', err);

@@ -17,6 +17,10 @@ export function measureBottomObstruction(): number {
   return Number.isFinite(h) ? Math.round(h) : 0;
 }
 
+/** Pixels of the open cookie notice, which stands on top of the tab bar (it sends `resize` when it comes and goes). */
+const cookieNoticeHeight = () =>
+  document.querySelector<HTMLElement>('[data-cookie-banner]')?.offsetHeight ?? 0;
+
 /** Pixels a header that sticks covers at the top; 0 when it scrolls away. */
 const headerHeight = () =>
   parseFloat(document.documentElement.style.getPropertyValue('--header-h')) || 0;
@@ -44,7 +48,7 @@ export function useAnchorOffscreen(ref: RefObject<Element | null> | Element | nu
         // up for it. 0.99, not 1: at a fractional position Chrome reports 0.9999993 for a row that is
         // fully in view, and the bar stayed up beside it.
         threshold: 0.99,
-        rootMargin: `${-headerHeight()}px 0px -${measureBottomObstruction()}px 0px`,
+        rootMargin: `${-headerHeight()}px 0px -${measureBottomObstruction() + cookieNoticeHeight()}px 0px`,
       });
       io.observe(el);
     };

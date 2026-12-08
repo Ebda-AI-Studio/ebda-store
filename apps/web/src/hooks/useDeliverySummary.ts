@@ -22,6 +22,16 @@ export function knownPlace(storeId: string): { governorate: string; area: string
   };
 }
 
+// The price line and the dates under it ask the same question at the same time: one request while it runs, never a stored answer.
+const running = new Map<string, ReturnType<typeof api.get<DeliverySummary>>>();
+function ask(url: string) {
+  const open = running.get(url);
+  if (open) return open;
+  const request = api.get<DeliverySummary>(url).finally(() => running.delete(url));
+  running.set(url, request);
+  return request;
+}
+
 /**
  * What delivery costs for this order total, answered by the server with the checkout's own resolver. Asked after mount: the page
  * is cached for everyone and the shopper's place lives only in this browser. `summary` is null until there is an answer, and after
@@ -47,8 +57,7 @@ export function useDeliverySummary(
       if (place.area) query.set('area', place.area);
     }
     if (detail) query.set('detail', '1');
-    api
-      .get<DeliverySummary>(`/stores/public/${storeId}/shipping/summary?${query.toString()}`)
+    ask(`/stores/public/${storeId}/shipping/summary?${query.toString()}`)
       .then(res => {
         const summary = res.success && res.data?.state ? res.data : null;
         if (live) setState({ summary, failed: summary === null });

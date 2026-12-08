@@ -387,7 +387,12 @@ function Totals({
           {amount < 0 ? (
             <Num>{signedText(MINUS, formatPrice(-amount))}</Num>
           ) : line === 'shipping' && amount === 0 ? (
-            t('Free', 'مجاني')
+            // A shop without a delivery price also stores 0: the words of the cart and the checkout, never "free".
+            order.deliveryUnset ? (
+              t('Set by the store', 'بيتحدد مع المتجر')
+            ) : (
+              t('Free', 'مجاني')
+            )
           ) : (
             <Num>{formatPrice(amount)}</Num>
           )}
