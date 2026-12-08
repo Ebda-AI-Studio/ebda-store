@@ -1,4 +1,5 @@
 import { normalizePhoneForStorage } from '../../../shared/src/region';
+import { SAME_CONTACT, sameContactParams } from './checkout';
 import { MoneyError, type SyncSql } from './sync-sql';
 import { freshOrderNumber } from './order-number';
 import { issueSaleDocument } from './fiscal';
@@ -311,12 +312,10 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
             );
           violations.push('COUPON_NEEDS_CONTACT');
         } else {
-          const where = input.customerId
-            ? 'customer_id = ?'
-            : `((? IS NOT NULL AND json_extract(shipping_address, '$.phone') = ?) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`;
+          const where = input.customerId ? 'customer_id = ?' : SAME_CONTACT;
           const params = input.customerId
             ? [input.customerId]
-            : [who.phone, who.phone, who.email, who.email];
+            : sameContactParams(who.phone, who.email);
           const used = db.all(
             `SELECT count(*) AS n FROM orders WHERE store_id = ? AND deleted_at IS NULL AND ${LIVE} AND coupon_code = ? AND ${where}`,
             [storeId, coupon.code, ...params]
