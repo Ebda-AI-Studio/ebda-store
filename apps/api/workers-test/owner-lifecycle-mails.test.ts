@@ -3,16 +3,19 @@
  * The setup, trial-end and first-order mails to the owner, on the built Worker: shops made by the onboarding routes (data in the
  * Durable Object, the owner's account only in the identity service). Every one of them used to be recorded as skipped
  * (`store_not_active`), because the owner's status was asked from the store record, which does not have it.
- * The job bodies run through `/__dev/run-event` (waits are skipped there); the address is `.invalid`, so no mail can leave.
+ * The job bodies run through `/__dev/run-event` (waits are skipped there), the daily billing run as its real Workflow. The mail
+ * provider is a stand-in (vitest.workers.config.mts `mailbox`), so no mail can leave.
  *
  * Run: npm run -w apps/api cf:dry-run && npx vitest run --config vitest.workers.config.mts workers-test/owner-lifecycle-mails.test.ts
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
+import { identityAccessToken } from './helpers';
 import { bootstrapMerchant, call, seedPlatform, type Merchant } from './merchant-fixture';
 
 const e = env as unknown as {
   API: { fetch(u: string, i?: RequestInit): Promise<Response> };
+  JOBS_WORKFLOW: { create(i: { id: string; params: unknown }): Promise<unknown> };
   PLATFORM_DB: {
     prepare(sql: string): {
       bind(...v: unknown[]): { run(): Promise<unknown>; all<T>(): Promise<{ results: T[] }> };
@@ -35,7 +38,7 @@ async function runEvent(name: string, data: Record<string, unknown>, job: string
 }
 
 /** kind -> "status reason" of one shop's log. */
-async function log(m: Merchant): Promise<Record<string, string>> {
+async function log(m: Pick<Merchant, 'storeId'>): Promise<Record<string, string>> {
   const { results } = await e.PLATFORM_DB.prepare(
     'SELECT kind, status, reason FROM store_lifecycle_emails WHERE store_id = ?1'
   )
@@ -90,8 +93,8 @@ const created = (m: Merchant, orderId: string) =>
     'lifecycle-first-order'
   );
 
-/** Runs the series with the event that the go-live route of this shop really sent (exactly one). */
-async function wentLive(m: Merchant): Promise<void> {
+/** Runs the series with the event that the route which opened this shop really sent (exactly one). */
+async function wentLive(m: Pick<Merchant, 'storeId'>): Promise<void> {
   await new Promise(r => setTimeout(r, 1500)); // it is sent after the answer
   const res = await e.API.fetch('https://api.ebda.app/__dev/dispatched');
   const { events } = (await res.json()) as {
@@ -105,11 +108,7 @@ async function wentLive(m: Merchant): Promise<void> {
 describe('the owner mails of a shop on its Durable Object', () => {
   beforeAll(async () => {
     await seedPlatform();
-    for (const k of [
-      'platform_cutover.inbox',
-      'platform_cutover.payments',
-      'customer_auth_cutover.__all',
-    ])
+    for (const k of ['platform_cutover.inbox', 'platform_cutover.payments'])
       await e.PLATFORM_DB.prepare(
         'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'
       )
@@ -117,16 +116,77 @@ describe('the owner mails of a shop on its Durable Object', () => {
         .run();
   }, 120_000);
 
-  it('a live shop with nothing set up gets the setup mails and the trial mail', async () => {
+  // a shop opens only with a delivery price, and this owner chose InstaPay too: payment_shipping finds both done
+  const SETUP = {
+    add_products: 'sent',
+    payment_shipping: 'skipped payment_and_shipping_done',
+    test_order: 'sent',
+    share_link: 'sent',
+  };
+
+  it('a shop that its owner opens gets the setup mails', async () => {
     const m = await bootstrapMerchant('lifeseries');
     await wentLive(m);
-    expect(await log(m)).toEqual({
-      add_products: 'sent',
-      payment_shipping: 'sent',
-      test_order: 'sent',
-      share_link: 'sent',
-      trial_recap: 'sent',
+    expect(await log(m)).toEqual(SETUP);
+  }, 120_000);
+
+  it('a shop that a super admin makes and opens gets them too, though it has no trial', async () => {
+    const token = await identityAccessToken({ sub: 'super-life', stores: [], pa: 'super_admin' });
+    const made = await call('/admin/stores', {
+      method: 'POST',
+      token,
+      body: {
+        storeName: 'Made by admin',
+        storeSlug: 'life-by-admin',
+        ownerEmail: 'lifeowner-by-admin@owners.example.com',
+        ownerName: 'New Owner',
+      },
     });
+    expect(made.status, made.text).toBeLessThan(300);
+    const m = { storeId: made.json.data.store.id as string };
+    const zone = await call(`/stores/${m.storeId}/shipping`, {
+      method: 'POST',
+      token,
+      body: { name: 'Egypt', areas: ['Egypt'], deliveryFee: 0 },
+    });
+    expect(zone.status, zone.text).toBe(201);
+    const opened = await call(`/stores/${m.storeId}/status`, {
+      method: 'PATCH',
+      token,
+      body: { status: 'active' },
+    });
+    expect(opened.status, opened.text).toBe(200);
+    await wentLive(m);
+    // only the cash method that every shop starts with: nobody decided how shoppers pay, so that mail is sent
+    expect(await log(m)).toEqual({ ...SETUP, payment_shipping: 'sent' });
+  }, 120_000);
+
+  it('the daily run sends the trial mail 4 days before the end, also to a shop that never opened, and once', async () => {
+    const open = await bootstrapMerchant('lifetrialopen');
+    const closed = await bootstrapMerchant('lifetrialclosed', { live: false });
+    const later = await bootstrapMerchant('lifetriallater', { live: false });
+    const endsIn = (m: Merchant, days: number) =>
+      e.PLATFORM_DB.prepare('UPDATE store_subscriptions SET trial_ends_at = ?2 WHERE store_id = ?1')
+        .bind(m.storeId, Date.now() + days * 86_400_000)
+        .run();
+    await endsIn(open, 3.5);
+    await endsIn(closed, 3.5);
+    await endsIn(later, 5);
+    for (const day of [1, 2]) {
+      await e.JOBS_WORKFLOW.create({
+        id: `life-daily-${day}`,
+        params: {
+          fn: 'billing-renewal-daily',
+          event: { name: 'inngest/scheduled.timer', id: `life-daily-${day}`, data: {} },
+        },
+      });
+      for (let i = 0; i < 100 && !(await log(closed)).trial_recap; i++)
+        await new Promise(r => setTimeout(r, 200));
+      await new Promise(r => setTimeout(r, 2000));
+      expect(await log(open)).toEqual({ trial_recap: 'sent' });
+      expect(await log(closed)).toEqual({ trial_recap: 'sent' });
+      expect(await log(later)).toEqual({});
+    }
   }, 120_000);
 
   it('first order: not for the owner trying the shop, sent for the first customer', async () => {

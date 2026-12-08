@@ -431,8 +431,8 @@ type WebhookInventoryLowEvent = EventPayload & {
   };
 };
 
-// The owner opened the store (OnboardingService.goLive, inactive -> active): starts the sleeping lifecycle-emails run
-// (setup nudges + trial recap; it ends at once for a store without a signup trial). One fixed event id per store.
+// A closed store was opened, by its owner or a super admin (store-opening.ts announceOpening): starts the sleeping
+// lifecycle-emails run (setup nudges). One fixed event id per store.
 type StoreWentLiveEvent = EventPayload & {
   name: 'store/went-live';
   data: { storeId: string; liveAt: string };
