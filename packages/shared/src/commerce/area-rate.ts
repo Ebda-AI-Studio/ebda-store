@@ -3,7 +3,7 @@ import { EGYPT_GOVERNORATES } from '../data/egypt-areas';
 import { foldPlaceName } from './delivery-window';
 
 /** A delivery price of one area, as the store holds it. Fees are integer piasters. */
-export interface AreaRateLike {
+interface AreaRateLike {
   area: string;
   areaAr?: string | null;
   governorate: string;
@@ -40,6 +40,7 @@ const ALSO_WRITTEN: Readonly<Record<string, readonly string[]>> = {
  * the article («ال» on any word, El / Al) and spaces. The WHOLE name still has to match: «القاهرة الجديدة» is not «القاهرة».
  * Not used for zones: `zoneForAddress` keeps its own, stricter fold.
  */
+// pq-allow(unused-export): test seam, imported by packages/shared/src/__tests__/area-rate.test.ts
 export function placeKey(name: string | null | undefined): string {
   const words = foldPlaceName(toAsciiDigits(name ?? ''))
     .replace(/ؤ/g, 'و')

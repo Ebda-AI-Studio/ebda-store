@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { matchAreaPrice, placeKey, type AreaRateLike } from '../commerce/area-rate';
+import { matchAreaPrice, placeKey } from '../commerce/area-rate';
 import { EGYPT_GOVERNORATES } from '../data/egypt-areas';
+
+type AreaRateLike = Parameters<typeof matchAreaPrice>[0][number];
 
 const egypt = (fee: (governorate: string, area: string) => number): AreaRateLike[] =>
   EGYPT_GOVERNORATES.flatMap(g =>
