@@ -5338,7 +5338,18 @@
     },
     "events": {
       "title": "Event Configuration",
-      "subtitle": "Choose which events trigger notifications on each channel",
+      "subtitle": "Choose which notifications reach the customer on each channel",
+      "whatsapp": {
+        "header": "WhatsApp",
+        "explainer": "WhatsApp messages are sent by Ebda Chat and set up there. That is why the WhatsApp column has no on/off switch.",
+        "sent": "Sent by Ebda Chat",
+        "none": "Not sent on WhatsApp",
+        "notConnected": "Ebda Chat is not connected",
+        "connect": "Connect Ebda Chat",
+        "open": "Open Ebda Chat",
+        "unknown": "We could not check the WhatsApp status",
+        "loading": "Loading…"
+      },
       "tableLabel": "Notification event configuration",
       "save": "Save Event Config",
       "columns": {
