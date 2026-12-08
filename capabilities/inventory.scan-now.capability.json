@@ -19,10 +19,10 @@
   "mcpTool": null,
   "planGate": "inventory.basic; inventory.stock_alerts",
   "roles": ["owner", "super_admin"],
-  "policy": "free",
+  "policy": "confirm",
   "undo": {
     "class": "none",
-    "note": "a scan only reads and raises suggestions"
+    "note": "a started scan cannot be taken back: it uses the hour, may use AI and may email the owner"
   },
   "helpArticle": "scan-stock-now",
   "questions": {
@@ -41,15 +41,8 @@
     "A scan that could not be started gives the hour back",
     "One run per scan per store per hour (429 after that); platform staff are not limited",
     "Only the store owner can run it; a staff member is refused",
-    "The low-stock scan emails the owner about products that newly dropped low; no scan messages a customer"
+    "The low-stock scan emails the owner about products that newly dropped low; no scan messages a customer",
+    "The assistant does not start a scan; it links the screens that have the button"
   ],
-  "gaps": [],
-  "readOnlyPost": {
-    "routes": [
-      "POST /stores/:storeId/stock/reorder-scan/run-now",
-      "POST /stores/:storeId/stock/low-stock-scan/run-now",
-      "POST /stores/:storeId/stock/deadstock-scan/run-now"
-    ],
-    "reason": "A scan only reads orders and stock and derives its own reorder, low-stock or dead-stock suggestion rows. It never changes the catalogue, a price, a stock level or sends a message to a customer."
-  }
+  "gaps": []
 }

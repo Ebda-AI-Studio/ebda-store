@@ -790,9 +790,16 @@ const barcodeCountSet = change<CountArgs>({
 });
 
 /**
- * The "scan now" buttons. `free` like its capability: a scan reads the stock and raises suggestions, it changes no product and
- * messages no customer. The owner check, the plan rule and the hourly limit are the button's own (`startStockScanNow`).
+ * The "scan now" buttons. It STARTS something (a job, AI use, an email to the owner, the hour), so it needs the merchant's yes and is
+ * never `free`: a free tool is also offered in answer-only shops and beside text a shopper wrote. The card starts nothing. The plan rule
+ * and the hourly limit are the button's own (`startStockScanNow`) and are judged when the merchant presses yes.
+ * OFF for now (not in proven-changes.ts): the assistant starts no check and links the screen with the button (off-change-note.ts).
  */
+const STOCK_CHECKS: Record<StockScanKind, { ar: string; en: string }> = {
+  reorder: pair('فحص المنتجات اللي محتاجة تتطلب تاني', 'Products to reorder'),
+  'low-stock': pair('فحص المنتجات اللي قربت تخلص', 'Products running low'),
+  deadstock: pair('فحص البضاعة الراكدة', 'Dead stock'),
+};
 const stockScanArgs = shape<{ check: StockScanKind }>(
   {
     check: f.enum(
@@ -802,25 +809,56 @@ const stockScanArgs = shape<{ check: StockScanKind }>(
   },
   ['check']
 );
-const stockScanStart: ToolSpec = {
+const stockScanStart = change<{ check: StockScanKind }>({
   name: 'stock_scan_start',
   capabilityId: 'inventory.scan-now',
   description:
-    'Start ONE stock check now (once an hour per check). Only when the merchant asks to run or repeat a check, never for a question about how it works. Tell the merchant the returned message. Say: "check my stock now", "run the dead stock scan", "افحص المخزون دلوقتي", "شغّل فحص البضاعة الراكدة".',
-  policy: 'free',
+    'Prepare ONE stock check to start now (once an hour per check); it starts only when the merchant confirms the card. Only when the merchant asks to run or repeat a check, never for a question about how it works. Say: "check my stock now", "run the dead stock scan", "افحص المخزون دلوقتي", "شغّل فحص البضاعة الراكدة".',
+  schema: stockScanArgs,
+  policy: 'confirm',
   undo: 'none',
-  resultTrust: 'typed-source',
-  args: stockScanArgs.args,
-  jsonSchema: stockScanArgs.jsonSchema,
-  read: async (ctx: TurnCtx, { check }: { check: StockScanKind }) => {
+  gate: { roles: OWNER }, // the plan differs per check: startStockScanNow asks it
+  audit: { action: 'stock.scan_started_by_assistant', resourceType: 'store' },
+  state: async (_ctx, { check }) => ({ check }), // a start replaces nothing
+  describe: (_ctx, { check }) => {
+    const name = STOCK_CHECKS[check];
+    const mail = check === 'low-stock';
+    return {
+      summary: pair(
+        `هشغّل ${name.ar} دلوقتي.${mail ? ' ممكن يوصل إيميل لصاحب المتجر.' : ''}`,
+        `Start this stock check now: ${name.en}.${mail ? ' The store owner may get an email.' : ''}`
+      ),
+      rows: [
+        forField('check', row('الفحص', 'Check', null, name)),
+        ...(mail
+          ? [
+              row(
+                'الإيميل',
+                'Email',
+                null,
+                pair(
+                  'لو فيه منتجات جديدة قربت تخلص، هيوصل إيميل بيها لصاحب المتجر.',
+                  'If more products have dropped low, the store owner gets an email about them.'
+                )
+              ),
+            ]
+          : []),
+      ],
+      affectedCount: 1,
+    };
+  },
+  run: async (ctx, { check }) => {
     const { status, messageAr, messageEn } = await startStockScanNow(check, {
       storeId: ctx.storeId,
       userId: ctx.userId,
       role: ctx.role,
     });
-    return { check, status, message: { ar: messageAr, en: messageEn } };
+    // nothing started: never reported as done
+    if (status !== 'started')
+      throw new AppError(409, 'SCAN_NOT_STARTED', messageEn, { messageAr, messageEn });
+    return { check, status };
   },
-} as unknown as ToolSpec;
+});
 
 export function opsInventoryTools(): ToolSpec[] {
   return [

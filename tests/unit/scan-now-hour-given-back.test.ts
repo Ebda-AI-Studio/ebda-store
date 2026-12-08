@@ -12,6 +12,15 @@ const h = vi.hoisted(() => ({ send: vi.fn(), role: 'store_admin', gate: vi.fn() 
 
 vi.mock('@api/lib/inngest/client', () => ({ inngest: { send: h.send } }));
 vi.mock('@api/services/inventory/stock-scan-gate', () => ({ stockScanGate: h.gate }));
+vi.mock('@api/lib/definer', () => ({ insertAuditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async orig => ({
+  ...(await orig<typeof import('@api/middleware/security')>()),
+  auditLog: vi.fn(async () => undefined),
+}));
+vi.mock('@api/lib/store-scoped-read', () => ({
+  readInStoreContext: async (_s: string, fn: () => Promise<unknown>) => fn(),
+  runInStoreTenantContext: async (_s: string, fn: () => Promise<unknown>) => fn(),
+}));
 
 import { stockScanNow } from '@api/middleware/stock-scan-now';
 import { opsInventoryTools } from '@api/smart-layer/tools/ops-inventory.tools';
@@ -38,11 +47,22 @@ beforeEach(() => {
 describe.each(KINDS)('%s', kind => {
   let store: string;
   let press: (role?: string) => Promise<number>;
-  const ask = (role = 'store_admin', storeId = store) =>
-    tool.read!(
-      { storeId, userId: 'u1', role } as TurnCtx,
-      tool.args.parse({ check: kind })
-    ) as Promise<{ status: string; message: { ar: string; en: string } }>;
+  const ctxOf = (role = 'store_admin', storeId = store) =>
+    ({ storeId, userId: 'u1', role }) as TurnCtx;
+  const card = (ctx = ctxOf()) => tool.preview!(ctx, tool.args.parse({ check: kind }));
+  /** The tool is off in production; this is the tool itself: the card, then the yes. */
+  const ask = async (role = 'store_admin', storeId = store) => {
+    const ctx = ctxOf(role, storeId);
+    const draft = await card(ctx);
+    try {
+      await tool.apply!(ctx, tool.args.parse({ check: kind }), draft);
+      return { status: 'started', message: { ar: '', en: '' } };
+    } catch (err) {
+      const { code, details } = err as { code?: string; details?: Record<string, string> };
+      if (code !== 'SCAN_NOT_STARTED') throw err;
+      return { status: 'not_started', message: { ar: details!.messageAr, en: details!.messageEn } };
+    }
+  };
 
   beforeEach(() => {
     const app = appFor(kind);
@@ -67,6 +87,25 @@ describe.each(KINDS)('%s', kind => {
     expect(await press()).toBe(429);
   });
 
+  it('assistant: the card starts nothing and uses no hour; it names the check, and the email of the low-stock one', async () => {
+    const d = await card();
+    await card();
+    expect(h.send).not.toHaveBeenCalled();
+    expect(await press()).toBe(202); // the hour was still free
+    expect(tool).toMatchObject({ policy: 'confirm', undo: 'none' });
+    expect(tool.read).toBeUndefined();
+    expect(tool.inverse).toBeUndefined();
+    const [ar, en] = {
+      reorder: ['تتطلب تاني', 'reorder'],
+      'low-stock': ['قربت تخلص', 'running low'],
+      deadstock: ['الراكدة', 'Dead stock'],
+    }[kind];
+    expect(d.summary.ar).toContain(ar);
+    expect(d.summary.en).toContain(en);
+    expect(d.summary.ar.includes('إيميل')).toBe(kind === 'low-stock');
+    expect(d.summary.en.includes('email')).toBe(kind === 'low-stock');
+  });
+
   it('assistant: the owner starts it for the store of the conversation, and the button shares the same hour', async () => {
     expect((await ask()).status).toBe('started');
     expect(h.send).toHaveBeenCalledTimes(1);
@@ -76,7 +115,7 @@ describe.each(KINDS)('%s', kind => {
     });
     expect(await press()).toBe(429);
     const again = await ask();
-    expect(again.status).toBe('already_ran');
+    expect(again.status).toBe('not_started');
     expect(again.message.ar).toContain('آخر ساعة');
     expect(again.message.en).toContain('last hour');
     expect(h.send).toHaveBeenCalledTimes(1);
@@ -87,7 +126,7 @@ describe.each(KINDS)('%s', kind => {
   it('assistant: a plan without the check is told the plan, and keeps its hour', async () => {
     h.gate.mockResolvedValueOnce({ allowed: false, feature: 'inventory.basic', upgradeTo: BASIC });
     const no = await ask();
-    expect(no.status).toBe('not_available');
+    expect(no.status).toBe('not_started');
     expect(no.message).toEqual({
       ar: 'الفحص ده متاح في باقة الأساسية.',
       en: 'This check is available on the Basic plan.',
@@ -99,9 +138,11 @@ describe.each(KINDS)('%s', kind => {
   });
 
   it('a staff member is refused in both places, before the plan is read and without using the hour', async () => {
-    const no = await ask('staff');
-    expect(no.status).toBe('forbidden');
-    expect(no.message.ar).toContain('صاحب المتجر');
+    await expect(card(ctxOf('staff'))).rejects.toThrow('FORBIDDEN');
+    // the role changed between the card and the yes
+    await expect(
+      tool.apply!(ctxOf('staff'), tool.args.parse({ check: kind }), await card())
+    ).rejects.toThrow('tool forbidden');
     expect(await press('staff')).toBe(403);
     expect(h.gate).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
