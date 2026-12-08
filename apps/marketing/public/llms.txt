@@ -6,7 +6,7 @@ Ebda AI Studio — ابدأ ستوديو للذكاء الاصطناعي (ebda.a
 
 Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app).
 
-> Ebda Store, from Ebda AI Studio — Your doorway to business. A self-serve online store builder for sellers in Egypt; a product of Ebda AI Studio (ابدأ ستوديو للذكاء الاصطناعي). Arabic-first (RTL) with English. Merchants sign up, build and run their own store; every store gets a free <slug>.ebda.app address and can attach a custom domain.
+> Ebda Store, from Ebda AI Studio — Your doorway to business. A self-serve online store builder for sellers in Egypt; a product of Ebda AI Studio (ابدأ ستوديو للذكاء الاصطناعي). Arabic-first (RTL) with English. Merchants sign up, build and run their own store; every store gets a free address of its own on the store domain of Ebda AI Studio and can attach a custom domain.
 
 AI in the product (what works today): the AI writes a product's Google title in Arabic and English and the merchant reviews it before saving; search understands Egyptian Arabic and letter variants; an AI assistant that supports MCP can search a store's products in Arabic or English, including by meaning, without a key. Ordering through an assistant needs a key the store issues.
 

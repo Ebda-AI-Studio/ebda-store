@@ -1,13 +1,13 @@
 import { PageLink } from './PageLink';
-import { CAPABILITIES, FEATURES_PAGE, type CardId } from '../lib/capabilities';
+import { CAPABILITIES, FEATURES_PAGE, FREE_STORE_HOST, type CardId } from '../lib/capabilities';
 import { COMING_LABEL, REGISTRY } from '../lib/capability-registry';
 import { pagePath, type Locale } from '../lib/site';
 
 /** Renders the free-address example in a left-to-right isolate so it never reverses inside Arabic text. */
 export function withHost(text: string) {
-  const parts = text.split(/(yourname\.ebda\.app)/);
+  const parts = text.split(new RegExp(`(${FREE_STORE_HOST.replace(/\./g, '\\.')})`));
   return parts.map((t, i) =>
-    t === 'yourname.ebda.app' ? (
+    t === FREE_STORE_HOST ? (
       <bdi key={i} dir="ltr">
         {t}
       </bdi>
