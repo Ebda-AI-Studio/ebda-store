@@ -136,7 +136,6 @@ export function LooksShowcase({
   }, [active, activeFrag]);
 
   const liveTpl = isDemoTemplate(active) ? active : null;
-  const tpl = copy.templates.find(t => t.id === active) ?? copy.templates[0];
   const items = copy.items[active];
   const frag = frags[active];
 
@@ -173,7 +172,6 @@ export function LooksShowcase({
         aria-busy={!frag && failed !== active}
         className="looks-panel"
       >
-        <p className="looks-kind">{tpl.kind}</p>
         <div className="looks-switch" role="group" aria-label={copy.switchLabel}>
           {items.map((it, i) => (
             <button

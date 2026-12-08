@@ -36,7 +36,6 @@ export function AboutPage({ locale }: { locale: Locale }) {
       <Header locale={locale} page="about" />
       <main id="main" className="ab">
         <header className="wrap ab-hero">
-          <p className="ab-eyebrow">{p.eyebrow}</p>
           <h1>{p.title}</h1>
           <p className="ab-lead">{p.lead}</p>
           <p className="ab-founded muted">
@@ -148,11 +147,9 @@ export function AboutPage({ locale }: { locale: Locale }) {
             <h2 className="ab-h2" id="about-contact-h">
               {p.contactH}
             </h2>
-            <p>
+            <p className="ab-reach">
               <a href={`mailto:${BRAND.supportEmail}`}>{BRAND.supportEmail}</a>
-              {' · '}
               <a href={`mailto:${BRAND_SECURITY_EMAIL}`}>{BRAND_SECURITY_EMAIL}</a>
-              {' · '}
               <SiteLink href={questionUrl(locale, 'about')} locale={locale} dir="ltr">
                 {/* the number never breaks over two lines */}
                 {whatsappDisplay().replace(/ /g, ' ')}
@@ -165,8 +162,13 @@ export function AboutPage({ locale }: { locale: Locale }) {
               </PageLink>
             </p>
             <p className="muted">{p.contactHelp}</p>
-            <p>
-              <PageLink href={pagePath(locale, 'contact')}>{c.nav.contact}</PageLink>
+            <p className="ab-reach">
+              <SiteLink
+                href={`https://${BRAND.domains.help}${locale === 'en' ? '/en/' : '/'}`}
+                locale={locale}
+              >
+                {c.contactPage.helpLink}
+              </SiteLink>
             </p>
           </div>
         </section>

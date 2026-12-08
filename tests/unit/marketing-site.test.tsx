@@ -172,7 +172,7 @@ describe('marketing hero and structure', () => {
       expect(hero.match(/<li [^>]*data-ev="order"/g)).toHaveLength(3);
       expect(hero).not.toContain('data-ev="ai"');
       expect(hero).toMatch(
-        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi dir="ltr">(EGP \d{1,3}(,\d{3})*|\d{1,3}(,\d{3})* ج\.م)<\/bdi>/
+        /(طلب جديد|New order)<\/b><span>#\d+ (من|from) [^<]+ — <bdi>(EGP \d{1,3}(,\d{3})*|\d{1,3}(,\d{3})* ج\.م)<\/bdi>/
       );
       // the phone image is the largest paint: eager and high priority, with its size (no layout shift)
       expect(hero).toMatch(/<img [^>]*loading="eager"/);

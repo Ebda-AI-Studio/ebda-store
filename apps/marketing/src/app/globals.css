@@ -1155,10 +1155,6 @@ html[lang='ar'] .story h2 {
   font-size: 0.8rem;
   line-height: 1.3;
 }
-.looks-kind {
-  margin: 20px 0 0;
-  color: var(--muted);
-}
 .looks-switch {
   display: none;
 }
@@ -1373,9 +1369,11 @@ html[lang='ar'] .story h2 {
   .fx {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .fx-visual {
+  /* stronger than the base rule below, so the picture fills the card */
+  .fx .fx-visual {
     aspect-ratio: auto;
     height: 340px;
+    padding-inline: max(16px, calc((100% - 440px) / 2));
   }
 }
 .fx-card {
@@ -1750,14 +1748,11 @@ html[lang='ar'] .price {
 }
 
 /* faq */
-.faq-more,
-.close-wa {
+.faq-more {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0 10px;
-}
-.faq-more {
   margin: 28px 0 0;
 }
 @media (min-width: 900px) {
@@ -1808,11 +1803,13 @@ html[lang='ar'] .price {
 .closing .actions {
   margin-bottom: 20px;
 }
-.close-wa {
-  margin: 0 0 8px;
-}
 .close-login {
   margin: 0;
+}
+.close-login a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .closing h2 {
   font-size: clamp(2.5rem, 8vw, 4.75rem);
@@ -2053,7 +2050,7 @@ html[lang='ar'] .legal-doc p {
 /* the free setup line under a main button: one sentence and its WhatsApp link, a 44px target */
 .setup-help {
   margin: 12px 0 0;
-  max-width: 56ch;
+  max-width: 72ch;
   color: var(--muted);
 }
 .hero .setup-help {
@@ -2370,7 +2367,12 @@ html[lang='ar'] .legal-doc p {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+}
+.cmp-links a,
+.page-quiet a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .cmp-links a {
   font-weight: 600;
@@ -2559,9 +2561,6 @@ html[lang='ar'] .legal-doc p {
 .wa-pricing:has(#wa-year:checked) .wa-m {
   display: none;
 }
-.wa-pricing .plan-pick.wa-pick {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 .plans.wa-plans {
   grid-template-columns: 1fr;
   align-items: stretch;
@@ -2580,13 +2579,16 @@ html[lang='ar'] .legal-doc p {
 .wa-plans .plan .btn {
   margin-top: auto;
 }
-@media (max-width: 640px) {
-  .wa-pricing:has(#wa-pick-store-included:checked) .plan[data-plan='store-included'],
-  .wa-pricing:has(#wa-pick-starter:checked) .plan[data-plan='starter'],
-  .wa-pricing:has(#wa-pick-growth:checked) .plan[data-plan='growth'],
-  .wa-pricing:has(#wa-pick-pro:checked) .plan[data-plan='pro'] {
-    display: flex;
-  }
+/* the button sits in a span per billing period: full width like the Store plans */
+.wa-plans .plan > span:has(> .btn) {
+  margin-top: auto;
+}
+.wa-plans .plan > span > .btn {
+  display: flex;
+  justify-content: center;
+  inline-size: 100%;
+  padding: 8px 12px;
+  text-align: center;
 }
 .wa-meta-note {
   max-width: 68ch;

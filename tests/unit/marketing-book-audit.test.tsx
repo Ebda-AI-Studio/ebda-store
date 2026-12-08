@@ -94,7 +94,18 @@ describe('claims without proof stay out', () => {
     }
   });
   it('the company home does not promise the two-button order confirmation', () => {
-    for (const h of company) expect(h).not.toMatch(/زرّين|two buttons/);
+    for (const h of company) {
+      expect(h).not.toMatch(/زرّين|two buttons/);
+      // the Chat picture shows the conversation and the order, no decision buttons and no AI reply
+      expect(h).not.toMatch(/>(تأكيد الطلب|رفض|رد المساعد الذكي|Confirm order|Refuse|AI reply)</);
+    }
+  });
+  it.each(LOCALES)('every group of sample order notices has its label (%s)', l => {
+    const home = renderToStaticMarkup(<Home locale={l} />);
+    const story = home.match(/<section id="story".*?<\/section>/s)?.[0] ?? '';
+    const hero = home.match(/<section class="hero .*?<\/section>/s)?.[0] ?? '';
+    for (const part of [hero, story])
+      expect(part).toMatch(/data-sample-label="">(مثال توضيحي|Example only)/);
   });
 });
 

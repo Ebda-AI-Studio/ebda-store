@@ -812,6 +812,7 @@ details p {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
+  gap: 0.4em; /* a flex box drops the space before the arrow */
 }
 .brand {
   display: flex;

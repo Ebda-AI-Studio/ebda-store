@@ -11,7 +11,6 @@ import { SetupHelp } from './SetupHelp';
 import {
   demoLookUrl,
   FIRST_MERCHANT,
-  LOGIN_URL,
   SECTION_ORDER,
   SIGNUP_URL,
   type Locale,
@@ -97,6 +96,7 @@ export function Home({ locale }: { locale: Locale }) {
         steps={c.story.steps}
         toasts={c.story.toasts}
         phoneLabel={c.story.phoneLabel}
+        sampleNote={c.hero.sampleNote}
       />
     ),
     looks: () => (
@@ -114,7 +114,6 @@ export function Home({ locale }: { locale: Locale }) {
     ainative: () => <AiNative locale={locale} />,
     pricing: () => (
       <Section id="pricing" title={c.pricing.title}>
-        <p className="lead">{c.pricing.lead}</p>
         {PRICING_PUBLISHED && <BillingToggle locale={locale} saving={yearlySaving} />}
         <Reveal className="plans-wrap">
           <ul className="plans">
@@ -252,20 +251,12 @@ export function Home({ locale }: { locale: Locale }) {
           <SiteLink href={SIGNUP_URL} locale={locale} className="btn btn-primary btn-lg">
             {c.start.cta}
           </SiteLink>
-        </p>
-        <p className="close-wa">
-          {c.whatsapp.close}{' '}
           <WhatsApp
             label={c.whatsapp.label}
             ariaLabel={c.whatsapp.aria}
             locale={locale}
             href={setupHelpUrl(locale, '')}
           />
-        </p>
-        <p className="close-login">
-          <SiteLink href={LOGIN_URL} locale={locale}>
-            {c.start.login}
-          </SiteLink>
         </p>
         {FIRST_MERCHANT && (
           <p className="merchant" data-testid="first-merchant">
@@ -354,18 +345,18 @@ export function Home({ locale }: { locale: Locale }) {
                     <div>
                       <b>{e.t}</b>
                       <span>
-                        {e.d.split(' — ')[0]} — <bdi dir="ltr">{e.d.split(' — ')[1]}</bdi>
+                        {e.d.split(' — ')[0]} — <bdi>{e.d.split(' — ')[1]}</bdi>
                       </span>
                     </div>
                   </li>
                 ))}
               </ol>
             </div>
+            {/* right under the phone and outside the aria-hidden visual, so everyone gets it: the order notices are samples */}
+            <p className="adm-note hero-sample" data-sample-label="">
+              {c.hero.sampleNote}
+            </p>
           </div>
-          {/* outside the aria-hidden visual, so everyone gets it: the order notices around the phone are samples */}
-          <p className="wrap adm-note" data-sample-label="">
-            {c.hero.sampleNote}
-          </p>
           {/* The payment and shipping strap (Ruling MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07: "i need a strap so people can know"; it replaces MKT-NO-PROVIDER-STRIP-1).
               Only providers a merchant can switch on today (apps/api payment-providers registry + carriers registry; cards and wallets need the merchant's own gateway
               account, which the chip says). Official logos already in the repo (apps/admin provider-logos, SOURCES.md), two quiet rows, never auto-scrolling. */}

@@ -151,7 +151,7 @@ export const HOME = {
     },
     repeat: {
       before: 'Someone types the same reply every day.',
-      line: 'Hello, here are the price and sizes',
+      line: 'Hi, price and sizes below',
       after: 'AI writes it. You check it.',
       body: 'It prepares replies, writes product descriptions and sorts information, so your team has time for what needs a person.',
     },

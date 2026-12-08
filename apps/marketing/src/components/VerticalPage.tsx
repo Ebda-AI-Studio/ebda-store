@@ -25,7 +25,6 @@ const K = {
     open: 'افتح الشكل',
     note: 'أمثلة توضيحية: الأسعار والمنتجات للشرح فقط.',
     journeyLabel: 'رحلة طلب واحد من السؤال للشحن',
-    from: 'اشتراك شهري يبدأ من',
     perMonth: 'في الشهر',
     factsLabel: 'الأسعار والشروط',
     commission: 'عمولة على الطلبات',
@@ -47,7 +46,6 @@ const K = {
     open: 'Open this look',
     note: 'Illustrative examples: products and prices are samples.',
     journeyLabel: 'One order, from the question to the shipment',
-    from: 'Monthly plans from',
     perMonth: 'a month',
     factsLabel: 'Pricing and terms',
     commission: 'commission on orders',
@@ -71,6 +69,7 @@ const K = {
 export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalSlug }) {
   const v = VERTICALS[slug][locale];
   const k = K[locale];
+  const { priceFact } = COPY[locale].hero;
   const looks = verticalLooks(slug, locale);
   const demo = demoStoreUrl(VERTICALS[slug].template);
   const from = PRICING_PUBLISHED
@@ -110,15 +109,17 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
                 </div>
                 {from > 0 && (
                   <div>
-                    <dt>{k.from}</dt>
-                    <dd>{egp(locale, from / 100)}</dd>
+                    <dt>{priceFact.l}</dt>
+                    <dd>
+                      {priceFact.from} {(from / 100).toLocaleString('en-US')}
+                    </dd>
                   </div>
                 )}
               </dl>
             </div>
             <div className="vt-journey">
               <Journey steps={verticalJourney(slug, locale)} label={k.journeyLabel} />
-              <p className="muted small" data-sample-label="">
+              <p className="muted small vt-note" data-sample-label="">
                 {COPY[locale].hero.sampleNote}
               </p>
             </div>
@@ -175,7 +176,7 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
                 );
               })}
             </ul>
-            <p className="muted small">{k.note}</p>
+            <p className="muted small vt-note">{k.note}</p>
           </section>
           <p className="actions">
             <SiteLink href={signup} locale={locale} className="btn btn-primary btn-lg">

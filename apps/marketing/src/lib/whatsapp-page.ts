@@ -75,7 +75,6 @@ export interface WhatsAppPricingCopy {
   monthly: string;
   yearly: string;
   intervalLabel: string;
-  pickLabel: string;
   /** The yearly saving, as a percent derived from the months paid for twelve. */
   saveNote: (percent: number) => string;
   /** Under the cards: Meta's fees are separate. */
@@ -167,7 +166,6 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       monthly: 'شهري',
       yearly: 'سنوي',
       intervalLabel: 'مدة الدفع',
-      pickLabel: 'اختار الباقة',
       saveNote: pct => `وفّر ${pct}% لو دفعت سنوي.`,
       metaNote: 'رسوم رسايل Meta منفصلة عن سعر الباقة، ومن غير هامش مننا حاليًا (0%).',
       names: {
@@ -307,7 +305,6 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       monthly: 'Monthly',
       yearly: 'Yearly',
       intervalLabel: 'Billing period',
-      pickLabel: 'Choose a package',
       saveNote: pct => `Save ${pct}% when you pay yearly.`,
       metaNote:
         "Meta's message fees are separate from the package price, with 0% margin from us at the moment.",

@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import '../../../../packages/shared/src/foundation/tokens.css';
 import '../../../../packages/shared/src/foundation/tech.css';
 import '@/app/home-tech.css';
@@ -70,22 +69,6 @@ function Pricing({ locale }: { locale: Locale }) {
             <label htmlFor="wa-month">{c.monthly}</label>
             <input type="radio" name="wa-interval" id="wa-year" />
             <label htmlFor="wa-year">{c.yearly}</label>
-          </fieldset>
-          <fieldset className="plan-pick wa-pick">
-            <legend>{c.pickLabel}</legend>
-            {WHATSAPP_MONTHLY_PACKAGES.map(p => (
-              <Fragment key={p.id}>
-                <input
-                  type="radio"
-                  name="wa-plan-pick"
-                  id={`wa-pick-${p.id}`}
-                  defaultChecked={p.id === 'growth'}
-                />
-                <label htmlFor={`wa-pick-${p.id}`}>
-                  {c.names[p.id as WhatsAppBasePackageId].short}
-                </label>
-              </Fragment>
-            ))}
           </fieldset>
           <ul className="plans wa-plans">
             {WHATSAPP_MONTHLY_PACKAGES.map(p => {
