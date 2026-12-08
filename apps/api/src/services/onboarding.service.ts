@@ -458,6 +458,9 @@ export class OnboardingService {
         },
       });
     }
+    // loaded here: creating a store must not pull in every payment provider
+    const { PaymentService } = await import('./payment.service.js');
+    PaymentService.clearCache(storeId);
     await SetupGuideService.setManual(storeId, 'payment', true);
     await sendOnboardingStepToCi(storeId, 'payment_methods');
     return { cod: methods.cod };

@@ -12,6 +12,11 @@ vi.mock('../../apps/api/src/services/alerts.service', () => ({
 vi.mock('../../apps/api/src/services/billing/billing-notify', () => ({
   runBillingEffects: vi.fn(async () => undefined),
 }));
+const bustMock = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../../apps/api/src/services/store.service', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  bustStoreCachesById: bustMock,
+}));
 const storeUpdateMock = vi.hoisted(() => vi.fn(async () => ({})));
 const captured = vi.hoisted(() => ({
   guard: undefined as undefined | ((m: string, o: string) => void),
@@ -300,6 +305,30 @@ describe('settle lease', () => {
     ).toBe(startedBefore);
     expect(storeUpdateMock).toHaveBeenCalledTimes(1); // the Postgres tier is repeated (idempotent), not skipped
     expect(effects).toContainEqual(expect.objectContaining({ kind: 'payment_recorded' }));
+  });
+
+  it('a renewal that carried a plan change and crashed after it still clears the shop (RESOLVE-SWR-2)', async () => {
+    const db = rig();
+    const oldEnd = Date.now() - 1000;
+    db.prepare(
+      `INSERT INTO store_subscriptions (id, store_id, plan_code, status, current_period_start, current_period_end) VALUES ('s1', ?, 'basic', 'active', ?, ?)`
+    ).run(STORE, oldEnd, oldEnd + 30 * 86_400_000);
+    ledger(db, {
+      type: 'renewal',
+      for_period_end: oldEnd,
+      failure_reason: 'settling',
+      updated_at: Date.now() - 600_000,
+    });
+    const effects: Array<{ kind: string }> = [];
+    await settleInTx(
+      prisma as never,
+      EV,
+      { status: 'succeeded', providerRef: 'r', amountSource: 'charge_request' } as never,
+      new Date(),
+      effects as never
+    );
+    expect(storeUpdateMock).toHaveBeenCalledTimes(1);
+    expect(effects.map(x => x.kind)).toEqual(['plan_changed', 'payment_recorded']);
   });
 
   it('expireStaleCheckouts leaves a row that holds the lease alone', async () => {
@@ -594,6 +623,7 @@ describe('stuck leases and tier reconciliation', () => {
       where: { id: STORE },
       data: { plan: 'professional' },
     });
+    expect(bustMock).toHaveBeenCalledWith(STORE); // the storefront must not keep the old plan (RESOLVE-SWR-2)
     expect(vi.mocked(sendAlert).mock.calls[0][0]).toMatchObject({ level: 'p1' });
   });
 
