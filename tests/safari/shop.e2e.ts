@@ -19,7 +19,27 @@ const PASSWORD = 'Safari-Test-2026!';
 let scriptErrors: string[];
 test.beforeEach(async ({ page, context }) => {
   scriptErrors = [];
-  page.on('pageerror', e => scriptErrors.push(`${new URL(page.url()).pathname}: ${e.message}`));
+  // WebKit also reports a request that the next page cut off, as "... due to access control checks". To the page's OWN address that can never be a
+  // real refusal, so only those are left out.
+  const cutOff = (m: string) =>
+    m.endsWith('due to access control checks.') && m.includes(`/${new URL(WEB).host}/`);
+  page.on('pageerror', e => {
+    if (!cutOff(e.message)) scriptErrors.push(`${new URL(page.url()).pathname}: ${e.message}`);
+  });
+  // nothing may reach a live address: the admin asks the sign-in service for a session (the first run reached accounts.ebda.app)
+  await context.route(
+    u => !/^(localhost|127\.0\.0\.1|[a-z0-9-]+\.localhost)$/.test(u.hostname),
+    r =>
+      r.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        headers: {
+          'access-control-allow-origin': r.request().headers().origin ?? ADMIN,
+          'access-control-allow-credentials': 'true',
+        },
+        body: '{"success":false}',
+      })
+  );
   await context.addCookies([
     { name: 'force-language', value: 'ar', url: WEB },
     { name: 'admin-lang', value: 'ar', url: ADMIN },
@@ -66,11 +86,12 @@ async function openBuyable(page: Page) {
 }
 const latinDigits = (s: string) =>
   Number(s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim());
+/** "Increase the quantity", as the plain cart and the template carts call it ("زيادة كمية <product>"). */
+const plusButton = (page: Page) => page.getByRole('button', { name: /^زيادة (الكمية|كمية )/ });
 /** The number between the minus and the plus button of the only cart line. */
 const quantity = async (page: Page) => {
-  const plus = page.getByRole('button', { name: 'زيادة الكمية' });
-  await expect(plus).toHaveCount(1);
-  return latinDigits(await plus.locator('xpath=preceding-sibling::span[1]').innerText());
+  await expect(plusButton(page)).toHaveCount(1);
+  return latinDigits(await plusButton(page).locator('xpath=preceding-sibling::*[1]').innerText());
 };
 
 test('add to cart twice in a row, change the cart, reach the last step of checkout', async ({
@@ -84,7 +105,7 @@ test('add to cart twice in a row, change the cart, reach the last step of checko
 
   await open(page, `${WEB}/cart`);
   await expect.poll(() => quantity(page)).toBe(2);
-  await page.getByRole('button', { name: 'زيادة الكمية' }).tap();
+  await plusButton(page).tap();
   await expect.poll(() => quantity(page)).toBe(3);
   await page.reload({ waitUntil: 'load' });
   await expect.poll(() => quantity(page), 'the cart after a reload').toBe(3);
