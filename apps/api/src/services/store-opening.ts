@@ -16,9 +16,7 @@
 import { storeDb } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
 
-const DELIVERY_PRICE_REQUIRED = 'DELIVERY_PRICE_REQUIRED';
 const MESSAGE_EN = 'Set a delivery price or choose free delivery before your store goes live';
-const MESSAGE_AR = 'حدد سعر التوصيل أو اختار التوصيل المجاني قبل ما تنشر متجرك';
 
 /** The fact the setup guide and the dashboard warning read too: one active zone or one active area rate. */
 async function hasDeliveryPrice(storeId: string): Promise<boolean> {
@@ -38,8 +36,8 @@ export async function assertDeliveryBeforeOpening(storeId: string): Promise<void
   // An unknown store is the caller's 404; an open or suspended one is not being published.
   if (!store || store.status !== 'inactive') return;
   if (await hasDeliveryPrice(storeId)) return;
-  throw new AppError(400, DELIVERY_PRICE_REQUIRED, MESSAGE_EN, {
+  throw new AppError(400, 'DELIVERY_PRICE_REQUIRED', MESSAGE_EN, {
     messageEn: MESSAGE_EN,
-    messageAr: MESSAGE_AR,
+    messageAr: 'حدد سعر التوصيل أو اختار التوصيل المجاني قبل ما تنشر متجرك',
   });
 }

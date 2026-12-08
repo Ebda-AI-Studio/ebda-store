@@ -5,7 +5,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireVerifiedEmail } from '../middleware/require-verified-email';
 import { tenantContext } from '../middleware/tenant-context';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { withUser } from '@ebda/database';
 import { parseInput } from '../lib/parse-input';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
@@ -259,6 +259,7 @@ router.get(
   '/stores/:storeId/delivery',
   ...merchantOnly,
   requireStoreAccess,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ success: true, data: await ShippingService.deliveryChoice(req.params.storeId) });
