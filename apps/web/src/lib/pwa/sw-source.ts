@@ -1,4 +1,12 @@
-// Service worker exists for web push notifications only. Earlier versions also
+/**
+ * The two bodies `/sw.js` can answer with (PW1, PWA-OFF-KILLSWITCH-1). The real worker is the push worker that
+ * used to be the static `public/sw.js`, with main's later changes folded in (the synchronous `message` no-op and the
+ * bilingual push title and body); the kill-switch is what a store with the phone-app switch off serves so a
+ * browser that registered the real one earlier removes it. There is no static `public/sw.js` any more: a static
+ * file is served before the Worker, so the route (and the kill-switch) would never be reached. Kept as strings so
+ * ONE route picks by the store's switch.
+ */
+export const REAL_SW = `// Service worker exists for web push notifications only. Earlier versions also
 // intercepted fetches to serve a "static asset cache," which kept returning
 // broken responses (undefined -> "Failed to convert value to 'Response'",
 // then the synthetic 503 fallback breaking /checkout navigations). The app
@@ -7,7 +15,7 @@
 // network requests to the browser.
 
 // Every worker event listener is registered synchronously here, on the first evaluation of the script (browsers warn
-// about, and may drop, handlers added later from async code). `message` is a deliberate no-op: no page messages us.
+// about, and may drop, handlers added later from async code). 'message' is a deliberate no-op: no page messages us.
 self.addEventListener('message', () => {});
 
 self.addEventListener('install', () => {
@@ -75,3 +83,7 @@ self.addEventListener('notificationclick', event => {
 });
 
 // No fetch handler — all network requests go straight to the browser.
+`;
+
+export const KILL_SW =
+  "// Kill-switch worker: this store's phone app (PWA) is off. A browser that registered the real worker earlier\n// fetches this at /sw.js, takes over, deletes every cache and unregisters itself, so no stale page or\n// offline copy outlives the merchant's switch. Served only while the switch is off (PW1).\nself.addEventListener('install', () => {\n  self.skipWaiting();\n});\n\nself.addEventListener('activate', event => {\n  event.waitUntil(\n    (async () => {\n      const keys = await caches.keys();\n      await Promise.all(keys.map(key => caches.delete(key)));\n      await self.clients.claim();\n      await self.registration.unregister();\n    })()\n  );\n});\n";

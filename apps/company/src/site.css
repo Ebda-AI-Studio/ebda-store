@@ -403,6 +403,29 @@ p {
 }
 
 /* inner pages */
+/* about: the founder's photo at a fixed 4:5 size beside his words, above them on a phone */
+.founder {
+  display: grid;
+  gap: 28px 56px;
+  justify-items: start;
+}
+.founder img {
+  display: block;
+  width: 240px;
+  height: 300px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+@media (min-width: 760px) {
+  .founder {
+    grid-template-columns: 280px minmax(0, 1fr);
+    align-items: center;
+  }
+  .founder img {
+    width: 280px;
+    height: 350px;
+  }
+}
 .page-hero {
   padding-block: clamp(48px, 7vw, 96px) clamp(8px, 2vw, 24px);
 }
@@ -789,6 +812,7 @@ details p {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
+  gap: 0.4em; /* a flex box drops the space before the arrow */
 }
 .brand {
   display: flex;

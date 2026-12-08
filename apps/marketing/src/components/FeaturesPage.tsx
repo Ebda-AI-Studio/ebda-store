@@ -12,6 +12,7 @@ import { WhatsAppTeaser } from './WhatsAppTeaser';
 import { Product3D } from './Product3D';
 import { WHATSAPP_PAGE } from '../lib/whatsapp-page';
 import { JsonLd } from './JsonLd';
+import { SetupHelp } from './SetupHelp';
 
 export function FeaturesPage({ locale }: { locale: Locale }) {
   const p = FEATURES_PAGE[locale];
@@ -33,6 +34,7 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
               {p.cta}
             </SiteLink>
           </p>
+          <SetupHelp locale={locale} place="features" />
         </header>
         {THEMES.map(theme => (
           <section

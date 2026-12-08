@@ -25,6 +25,9 @@
  * `assistantMode` (Smart Layer rollout, default off) is the assistant's per-store stage: only a super admin sets it, through
  * `PUT /admin/assistant/stores/:storeId/mode` (`StoreService.setAssistantMode`), never the generic route: a merchant who could write it would
  * switch their own assistant on past the rollout and the release gate.
+ *
+ * `suspendedWhileClosed` (DELIVERY-PRICE-BEFORE-OPEN-1) says that a super admin suspended a store that was not open, so lifting
+ * the suspension publishes it and needs a delivery price: written only by `guardStatusChange` (apps/api store-opening.ts).
  */
 export const SERVER_OWNED_SETTINGS_KEYS = [
   'ebdaWhatsApp',
@@ -33,6 +36,7 @@ export const SERVER_OWNED_SETTINGS_KEYS = [
   'accountingLock',
   'assistantMode',
   'autoRecommendationsEnabled',
+  'suspendedWhileClosed',
 ] as const;
 
 /**
@@ -46,6 +50,7 @@ export const ECHOED_SERVER_OWNED_KEYS: readonly string[] = [
   'accountingLock',
   'assistantMode',
   'autoRecommendationsEnabled',
+  'suspendedWhileClosed',
 ];
 
 export function reservedSettingsKeys(settings: unknown): string[] {

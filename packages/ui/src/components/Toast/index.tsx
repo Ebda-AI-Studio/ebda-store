@@ -14,19 +14,39 @@ export interface Toast {
   title: string;
   message?: string;
   duration?: number;
-  /** One inline action (e.g. "Undo" after removing a cart line). Runs, then closes the toast. */
-  action?: { label: string; onClick: () => void };
+  /**
+   * One inline action: a button (e.g. "Undo" after removing a cart line; runs, then closes the toast) or, with
+   * `href`, a real link (e.g. "View cart" after an add; navigates, the toast closes). While `busy` is true a link
+   * cannot be used and `busyLabel` stands in its place, in a box of the same size (nothing moves under a finger).
+   */
+  action?: {
+    label: string;
+    onClick?: () => void;
+    href?: string;
+    busyLabel?: string;
+    busy?: boolean;
+  };
 }
 
 interface ToastContextValue {
   toasts: Toast[];
-  addToast: (toast: Omit<Toast, 'id'>) => void;
+  /** Returns the toast's id, so a caller can retract it (an optimistic confirmation that the server then refused). */
+  addToast: (toast: Omit<Toast, 'id'>) => string;
   removeToast: (id: string) => void;
+  /** Change an open toast in place. A toast that is already closed stays closed. */
+  updateToast: (id: string, patch: Partial<Pick<Toast, 'action' | 'duration'>>) => void;
+  /**
+   * Put a NEW toast where an open one stands (a confirmation that turned out to be wrong becomes the error), so it is
+   * announced like any new one. Closed meanwhile: the new one still shows. Returns the new id.
+   */
+  replaceToast: (id: string, toast: Omit<Toast, 'id'>) => string;
   success: (title: string, message?: string) => void;
   error: (title: string, message?: string) => void;
   warning: (title: string, message?: string) => void;
   info: (title: string, message?: string) => void;
 }
+
+const newToastId = () => `toast-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
 const ToastContext = createContext<ToastContextValue | undefined>(undefined);
 
@@ -52,14 +72,29 @@ export function ToastProvider({
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 
-  const addToast = useCallback((toast: Omit<Toast, 'id'>) => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+  const addToast = useCallback((toast: Omit<Toast, 'id'>): string => {
+    const id = newToastId();
     const newToast: Toast = {
       ...toast,
       id,
       duration: toast.duration ?? 5000,
     };
     setToasts(prev => [...prev, newToast]);
+    return id;
+  }, []);
+
+  const updateToast = useCallback<ToastContextValue['updateToast']>((id, patch) => {
+    setToasts(prev =>
+      prev.some(t => t.id === id) ? prev.map(t => (t.id === id ? { ...t, ...patch } : t)) : prev
+    );
+  }, []);
+
+  const replaceToast = useCallback((id: string, toast: Omit<Toast, 'id'>): string => {
+    const next: Toast = { ...toast, id: newToastId(), duration: toast.duration ?? 5000 };
+    setToasts(prev =>
+      prev.some(t => t.id === id) ? prev.map(t => (t.id === id ? next : t)) : [...prev, next]
+    );
+    return next.id;
   }, []);
 
   const success = useCallback(
@@ -91,7 +126,19 @@ export function ToastProvider({
   );
 
   return (
-    <ToastContext.Provider value={{ toasts, addToast, removeToast, success, error, warning, info }}>
+    <ToastContext.Provider
+      value={{
+        toasts,
+        addToast,
+        removeToast,
+        updateToast,
+        replaceToast,
+        success,
+        error,
+        warning,
+        info,
+      }}
+    >
       {children}
       <ToastContainer toasts={toasts} removeToast={removeToast} dismissLabel={dismissLabel} />
     </ToastContext.Provider>
@@ -112,7 +159,7 @@ function ToastContainer({
     <div
       // Hook for the storefront's sticky-bar lift (apps/web globals.css, UI rule 6).
       data-toast-region
-      className="fixed bottom-[calc(72px+env(safe-area-inset-bottom))] md:bottom-4 right-4 z-50 flex flex-col gap-2 w-auto max-w-[280px] sm:max-w-sm pointer-events-none"
+      className="fixed bottom-[calc(72px+env(safe-area-inset-bottom))] md:bottom-4 end-4 z-50 flex flex-col gap-2 w-auto max-w-[280px] sm:max-w-sm pointer-events-none"
       aria-live="polite"
       aria-relevant="additions removals"
     >
@@ -241,7 +288,8 @@ function ToastItem({
         flex items-start gap-2.5 p-3 sm:gap-3 sm:p-4
         animate-toast-in
       `}
-      role="alert"
+      // A confirmation is a status the screen reader says politely; only a failure interrupts (role alert).
+      role={toast.type === 'error' || toast.type === 'warning' ? 'alert' : 'status'}
     >
       {/* Icon */}
       <div className={`flex-shrink-0 rounded-full p-1 ${s.icon}`}>{icons[toast.type]}</div>
@@ -263,18 +311,51 @@ function ToastItem({
         )}
       </div>
 
-      {toast.action && (
-        <button
-          type="button"
-          onClick={() => {
-            toast.action?.onClick();
-            onClose();
-          }}
-          className="flex-shrink-0 min-h-11 px-2 text-sm font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {toast.action.label}
-        </button>
-      )}
+      {toast.action &&
+        (toast.action.href ? (
+          // Both words share ONE grid cell and the one not in use is only invisible: the box keeps the size of the longer.
+          <span className="grid flex-shrink-0 justify-items-center text-sm" data-toast-action>
+            {toast.action.busyLabel && (
+              <span
+                aria-hidden={!toast.action.busy}
+                className={`col-start-1 row-start-1 inline-flex items-center min-h-11 px-2 text-muted-foreground ${
+                  toast.action.busy ? '' : 'invisible'
+                }`}
+              >
+                {toast.action.busyLabel}
+              </span>
+            )}
+            <a
+              // no address while busy: not a link at all, for a finger, a keyboard or "open in a new tab"
+              href={toast.action.busy ? undefined : toast.action.href}
+              aria-hidden={toast.action.busy || undefined}
+              onClick={
+                toast.action.busy
+                  ? undefined
+                  : () => {
+                      toast.action?.onClick?.();
+                      onClose();
+                    }
+              }
+              className={`col-start-1 row-start-1 inline-flex items-center min-h-11 px-2 font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                toast.action.busy ? 'invisible' : ''
+              }`}
+            >
+              {toast.action.label}
+            </a>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              toast.action?.onClick?.();
+              onClose();
+            }}
+            className="flex-shrink-0 min-h-11 px-2 text-sm font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {toast.action.label}
+          </button>
+        ))}
 
       {/* Close button */}
       <button
@@ -297,7 +378,7 @@ function ToastItem({
       {/* Auto-dismiss progress bar */}
       {duration > 0 && (
         <div
-          className={`absolute bottom-0 left-0 h-0.5 ${s.progress} opacity-60`}
+          className={`absolute bottom-0 start-0 h-0.5 ${s.progress} opacity-60`}
           style={{
             animation: `toast-progress ${duration}ms linear forwards`,
           }}
