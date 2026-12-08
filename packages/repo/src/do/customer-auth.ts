@@ -1,3 +1,4 @@
+import { likeTerm } from '../../../shared/src/search/like-term';
 import type { SyncSql } from './sync-sql';
 import { ERASURE_LEDGER_DDL } from './erase-shopper';
 
@@ -596,12 +597,13 @@ export function search(db: SyncSql, a: { q: string; limit?: number }): Res<Custo
     .slice(0, 100);
   if (q.length < 3) return ok([]);
   const limit = Math.min(Math.max(1, (a.limit ?? 10) | 0), 25);
-  const like = `%${q.replace(/[\\%_]/g, m => `\\${m}`)}%`;
+  const byEmail = likeTerm('lower(email)', 'contains', q);
+  const byPhone = likeTerm("coalesce(phone, '')", 'contains', q);
   return ok(
     db
       .all(
-        `SELECT ${PUBLIC_COLS} FROM _cauth_users WHERE deleted_at IS NULL AND (email = ? OR lower(email) LIKE ? ESCAPE '\\' OR coalesce(phone, '') LIKE ? ESCAPE '\\') ORDER BY created_at DESC LIMIT ?`,
-        [q, like, like, limit]
+        `SELECT ${PUBLIC_COLS} FROM _cauth_users WHERE deleted_at IS NULL AND (email = ? OR ${byEmail.sql} OR ${byPhone.sql}) ORDER BY created_at DESC LIMIT ?`,
+        [q, ...byEmail.params, ...byPhone.params, limit]
       )
       .map(toPublic)
   );
