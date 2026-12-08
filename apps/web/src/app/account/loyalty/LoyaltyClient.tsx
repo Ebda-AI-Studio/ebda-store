@@ -63,6 +63,8 @@ export default function LoyaltyClient() {
   const [attempt, setAttempt] = useState(0);
   const retry = () => setAttempt(n => n + 1);
   const [loyaltyDisabled, setLoyaltyDisabled] = useState(false);
+  /** The shop switched its programme off, but this shopper has an account in it: the balance stays visible. */
+  const [programmeOff, setProgrammeOff] = useState(false);
   /** true when the customer has no loyalty record yet (not yet enrolled) */
   const [notEnrolled, setNotEnrolled] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
@@ -85,6 +87,16 @@ export default function LoyaltyClient() {
         }
 
         if (res.ok && json.success) {
+          // The page is reachable by plan feature, so ask whether the shop has its programme switched on.
+          const info = await authFetch(`${API_URL}/public/${storeId}/loyalty/info`)
+            .then(r => r.json())
+            .catch(() => null);
+          const off = info?.data?.enabled === false;
+          setProgrammeOff(off);
+          if (off && !json.data?.points) {
+            setLoyaltyDisabled(true);
+            return;
+          }
           const pointsData = json.data?.points ?? json.data ?? json;
           if (pointsData === null || pointsData === undefined) {
             // Loyalty is enabled for this store (feature gate in layout ensures
@@ -188,6 +200,8 @@ export default function LoyaltyClient() {
           setTransactions(txns);
         }
         setIsLoadingHistory(false);
+      } else if (result.error?.code === 'LOYALTY_DISABLED') {
+        setLoyaltyDisabled(true); // switched off since the page was opened
       } else {
         toastError(t('Could not join', 'معرفناش نسجّلك'), saveErrorText(result.error?.code, t));
       }
@@ -427,6 +441,14 @@ export default function LoyaltyClient() {
               )}
             </div>
           </div>
+          {programmeOff && (
+            <p role="status" className="border-t p-4 text-sm text-foreground">
+              {t(
+                'This store has switched its loyalty program off, so you cannot earn or use points now. You can still see your balance here.',
+                'المتجر ده قفل برنامج الولاء، فمش هتقدر تكسب نقط أو تستخدمها دلوقتي. رصيدك لسه ظاهر هنا.'
+              )}
+            </p>
+          )}
         </div>
       ) : null}
 

@@ -501,6 +501,7 @@ export class LoyaltyService {
           where: { id: storeId },
           select: {
             loyaltySettings: true,
+            loyaltyEnabled: true,
           },
         })
       ),
@@ -544,6 +545,11 @@ export class LoyaltyService {
         pointsToNextTier: tierInfo.pointsToNext,
         pointsValue: doSettings.pointsValue,
       };
+    }
+
+    // The merchant's switch, as the Durable Object checks it above.
+    if (!store.loyaltyEnabled) {
+      throw new AppError(400, 'LOYALTY_DISABLED', 'Loyalty program is not enabled for this store');
     }
 
     // Check if already exists
@@ -627,13 +633,14 @@ export class LoyaltyService {
           where: { id: storeId },
           select: {
             loyaltySettings: true,
+            loyaltyEnabled: true,
           },
         })
       ),
       featureService.isFeatureEnabled(storeId, 'loyalty'),
     ]);
 
-    if (!store || !loyaltyEnabled) {
+    if (!store || !store.loyaltyEnabled || !loyaltyEnabled) {
       return { pointsEarned: 0, newBalance: 0 };
     }
 

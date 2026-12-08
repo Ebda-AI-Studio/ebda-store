@@ -10,6 +10,7 @@ import { bulkImportOrphanCleanup } from './bulk-import-orphan-cleanup';
 import { invoiceEmail } from './invoice-email';
 import { heartbeat } from './heartbeat';
 import { storefrontPurgeRetry, storefrontBundleBoundary } from './storefront-purge';
+import { affiliateLinkRetry } from './affiliate-link-retry';
 import { auditLogArchive } from './audit-log-archive';
 import { storefrontOrderPurge } from './storefront-order-purge';
 import { bulkAiTranslate } from './bulk-ai-translate';
@@ -123,6 +124,7 @@ const allInngestFunctions: JobDef[] = [
   heartbeat,
   storefrontPurgeRetry,
   storefrontBundleBoundary,
+  affiliateLinkRetry,
   auditLogArchive,
   storefrontOrderPurge,
   bulkAiTranslate,
