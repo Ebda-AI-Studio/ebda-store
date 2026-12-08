@@ -14,6 +14,7 @@ import {
 } from '@ebda/shared/contact-enquiry';
 import { CONTACT_FORM_COPY } from '../lib/contact-form-copy';
 import { pagePath, type Locale } from '../lib/site';
+import { SiteLink } from './SiteLink';
 
 /** Where the form posts (the API's public prefix). It is also the `action`, so the form works without JavaScript. */
 export const CONTACT_ENDPOINT = `${BRAND_API_URL}/api/v1/public/contact/enquiry`;
@@ -286,9 +287,12 @@ export function ContactForm({ locale }: { locale: Locale }) {
             {err('topic')}
             <p className="cf-note">
               {f.servicesLine}{' '}
-              <a href={`https://${BRAND.hosts.company}${locale === 'en' ? '/en' : ''}/contact/`}>
+              <SiteLink
+                href={`https://${BRAND.hosts.company}${locale === 'en' ? '/en' : ''}/contact/`}
+                locale={locale}
+              >
                 {f.servicesLink}
-              </a>
+              </SiteLink>
             </p>
           </div>
 
