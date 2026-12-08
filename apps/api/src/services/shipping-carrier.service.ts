@@ -37,6 +37,7 @@ import { auditLog } from '../middleware/security';
 import logger from '../lib/logger';
 
 import { CARRIER_REGISTRY } from './carriers/registry';
+import { readDestination } from './carriers/destination';
 import { withAramexEmails } from './carriers/aramex.carrier';
 import {
   activeCredentials,
@@ -61,6 +62,8 @@ import {
   ShippingCarrierProvider,
   CarrierCode,
   ShipmentAddress,
+  CarrierPlaceChoice,
+  CarrierPlaces,
   CarrierError,
   CarrierCallContext,
   CarrierLabel,
@@ -611,7 +614,10 @@ class ShippingCarrierService {
     storeId: string,
     orderId: string,
     carrierCode?: CarrierCode,
-    opts: { manual?: { carrierName: string; trackingNumber: string } } = {}
+    opts: {
+      manual?: { carrierName: string; trackingNumber: string };
+      place?: CarrierPlaceChoice;
+    } = {}
   ) {
     logger.info(
       { storeId, orderId, carrierCode },
@@ -697,23 +703,12 @@ class ShippingCarrierService {
     const settings = (carrierConfig?.settings as Record<string, any>) ?? {};
     let pickupAddress = this.buildPickupAddress(storeId, settings);
     const shippingAddr = order.shippingAddress as Record<string, any>;
-    let deliveryAddress: ShipmentAddress = {
-      name: `${shippingAddr.firstName ?? ''} ${shippingAddr.lastName ?? ''}`.trim() || 'Customer',
-      phone: shippingAddr.phone ?? '',
-      email: order.customer?.email,
-      line1: shippingAddr.address1 ?? shippingAddr.line1 ?? '',
-      line2: shippingAddr.address2 ?? shippingAddr.line2,
-      city: shippingAddr.city ?? '',
-      state: shippingAddr.state,
-      country: shippingAddr.country ?? 'EG',
-      postalCode: shippingAddr.postalCode,
-      area: shippingAddr.area,
-      block: shippingAddr.block,
-      street: shippingAddr.street,
-      building: shippingAddr.building,
-      floor: shippingAddr.floor,
-      apartment: shippingAddr.apartment,
-    };
+    let deliveryAddress = this.buildDeliveryAddress(shippingAddr, order.customer?.email);
+    // The merchant's choice lives on the shipment (the order's address stays as written), so a
+    // retry with the same courier keeps it.
+    const place =
+      opts.place ?? (existing?.deliveryAddress as unknown as ShipmentAddress | undefined)?.place;
+    if (place?.carrier === resolvedCarrierCode) deliveryAddress.place = place;
     if (resolvedCarrierCode === 'aramex') {
       // Aramex needs both emails: fall back to the owner / order email, else refuse (AR + EN).
       const store = await withStore(storeId, tx =>
@@ -1700,6 +1695,52 @@ class ShippingCarrierService {
     // Fallback: first enabled carrier
     const firstEnabled = configs.find((c: any) => c.enabled);
     return firstEnabled ? (firstEnabled.carrier as CarrierCode) : null;
+  }
+
+  private buildDeliveryAddress(a: Record<string, any>, email?: string | null): ShipmentAddress {
+    return {
+      name: `${a.firstName ?? ''} ${a.lastName ?? ''}`.trim() || 'Customer',
+      phone: a.phone ?? '',
+      email: email ?? undefined,
+      line1: a.address1 ?? a.line1 ?? '',
+      line2: a.address2 ?? a.line2,
+      country: a.country ?? 'EG',
+      postalCode: a.postalCode,
+      block: a.block,
+      street: a.street,
+      building: a.building,
+      floor: a.floor,
+      apartment: a.apartment,
+      ...readDestination(a),
+    };
+  }
+
+  /**
+   * Where this courier would take the order, and its own list for the merchant to choose from.
+   * null: this courier has no list here (manual, or it is mapped in its settings).
+   */
+  async getPlacesForOrder(
+    storeId: string,
+    orderId: string,
+    carrier: CarrierCode,
+    regionId?: string
+  ): Promise<CarrierPlaces | null> {
+    const impl = getCarrierProvider(carrier);
+    if (!impl?.places) return null;
+    const cfg = await this.getCarrierConfig(storeId, carrier);
+    if (!cfg?.enabled) {
+      throw new AppError(409, 'CARRIER_NOT_ENABLED', `Carrier ${carrier} is not enabled`);
+    }
+    const db = await storeDb(storeId);
+    const [order, shipment] = await Promise.all([
+      db.order.findFirst({ where: { id: orderId, storeId }, select: { shippingAddress: true } }),
+      db.shipment.findFirst({ where: { orderId, storeId }, select: { deliveryAddress: true } }),
+    ]);
+    if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
+    const address = this.buildDeliveryAddress((order.shippingAddress ?? {}) as Record<string, any>);
+    const kept = (shipment?.deliveryAddress as unknown as ShipmentAddress | undefined)?.place;
+    if (kept?.carrier === carrier) address.place = kept;
+    return impl.places(cfg.credentials, address, this.callContext({ ...cfg, storeId }), regionId);
   }
 
   buildPickupAddress(storeId: string, settings: Record<string, any>): ShipmentAddress {

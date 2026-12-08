@@ -6,6 +6,7 @@ import { type TurnCtx, type ToolSpec } from '@ebda/shared/smart-layer';
 import { AppError } from '../../middleware/error-handler';
 import { OrderService } from '../../services/order.service';
 import { shippingCarrierService } from '../../services/shipping-carrier.service';
+import { readDestination } from '../../services/carriers/destination';
 import { CARRIER_CODES } from '../../services/carriers/types';
 import { listOpenBackorders, cancelBackorder } from '../../services/accounting/backorder.service';
 import { InstapayService } from '../../services/payment-providers/instapay.service';
@@ -345,6 +346,7 @@ async function readShipment(ctx: TurnCtx, orderId: string) {
     trackingNumber?: string | null;
   } | null;
   const addr = (o.shippingAddress ?? {}) as Rec;
+  const place = readDestination(addr);
   return {
     orderId,
     orderNumber: o.orderNumber,
@@ -364,7 +366,8 @@ async function readShipment(ctx: TurnCtx, orderId: string) {
     shipmentId: shipment?.id ?? null,
     shipmentStatus: shipment?.status ?? null,
     shipmentCarrier: shipment?.carrier ?? null,
-    city: (addr.city as string | undefined) ?? null,
+    // governorate and area, read the way the booking reads them (a shop order has no `city`)
+    city: [place.state, place.area].filter(Boolean).join(' - ') || null,
     street: ((addr.address1 ?? addr.street) as string | undefined) ?? null,
   };
 }

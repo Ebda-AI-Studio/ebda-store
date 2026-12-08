@@ -101,9 +101,49 @@ describe('create delivery payload (api.yaml example field names)', () => {
     await carrier.createShipment(creds, req);
     const a = posts(stub)[0].body.dropOffAddress;
     expect(a.city).toBe('Behira');
-    // no district list for that city in the stub: name + cityId (spec 2), never a guessed id
-    expect(a).toMatchObject({ districtName: 'Damanhur', cityId: 'g3GchTSmCgR2JynsJ' });
-    expect(a.districtId).toBeUndefined();
+    expect(a.districtId).toBe('dDamanhur1');
+  });
+
+  it('an area Bosta does not list is never sent as free text: the merchant chooses', async () => {
+    const { stub, carrier } = mk();
+    const req = shipmentRequest();
+    req.deliveryAddress = { ...req.deliveryAddress, state: 'Giza', area: '6th of October City' };
+    await expect(carrier.createShipment(creds, req)).rejects.toMatchObject({
+      code: 'NEEDS_MAPPING',
+    });
+    expect(posts(stub)).toHaveLength(0);
+
+    const p = await carrier.places(creds, req.deliveryAddress);
+    expect(p).toMatchObject({ match: 'choose', regionId: '0064Qb0OgcA', areaId: null });
+    expect(p.areas.filter(a => a.likely).map(a => a.id)).toEqual(['dOctFirst', 'dPalmOct']);
+    expect(p.areas[0].likely).toBe(true);
+
+    // the choice is checked against Bosta's own list, and it wins over the written name
+    const place = { carrier: 'bosta', regionId: '0064Qb0OgcA', areaId: 'dOctFirst' };
+    await expect(
+      carrier.createShipment(creds, {
+        ...req,
+        deliveryAddress: { ...req.deliveryAddress, place: { ...place, areaId: 'dMaadi1' } },
+      })
+    ).rejects.toMatchObject({ code: 'NEEDS_MAPPING' });
+    await carrier.createShipment(creds, {
+      ...req,
+      deliveryAddress: { ...req.deliveryAddress, place },
+    });
+    expect(posts(stub)[0].body.dropOffAddress).toMatchObject({
+      city: 'Giza',
+      districtId: 'dOctFirst',
+      zoneId: 'zOct',
+    });
+  });
+
+  it.each([
+    ['the Arabic name of the checkout', 'Cairo', 'Downtown', 'وسط البلد', 'dDowntown1'],
+    ['a checked synonym', 'Monufia', 'Menouf', 'منوف', 'dMenouf1'],
+  ])('%s places the parcel without a question', async (_n, state, area, areaAr, id) => {
+    const { carrier } = mk();
+    const a = { ...shipmentRequest().deliveryAddress, city: '', state, area, areaAr };
+    expect(await carrier.places(creds, a)).toMatchObject({ match: 'matched', areaId: id });
   });
 
   it('a merchant cityMap / districtMap override wins', async () => {
@@ -144,9 +184,10 @@ describe('create delivery payload (api.yaml example field names)', () => {
     const req = shipmentRequest();
     req.deliveryAddress = { ...req.deliveryAddress, state: 'North Sinai', area: 'Arish' };
     await expect(carrier.createShipment(creds, req)).rejects.toMatchObject({
-      code: 'CARRIER_REJECTED',
+      code: 'NOT_SERVED',
     });
     expect(stub.parcels.size).toBe(0);
+    expect((await carrier.places(creds, req.deliveryAddress)).match).toBe('not_served');
   });
 
   it('an unknown governorate is NEEDS_MAPPING, before any network call', async () => {

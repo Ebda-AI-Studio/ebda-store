@@ -43,11 +43,39 @@ export interface ShipmentAddress {
   postalCode?: string;
   // Area / district level fields (Egypt: governorate in `state`, district in `area`)
   area?: string;
+  /** The same district in Arabic, when the order has it (the shop checkout stores both). */
+  areaAr?: string;
+  /** The place the merchant chose from this courier's own list; it wins over every name above. */
+  place?: CarrierPlaceChoice;
   block?: string;
   street?: string;
   building?: string;
   floor?: string;
   apartment?: string;
+}
+
+/** Ids of ONE courier's location list; another courier never reads them. */
+export interface CarrierPlaceChoice {
+  carrier: string;
+  regionId: string;
+  areaId: string;
+}
+
+export interface CarrierPlace {
+  id: string;
+  name: string;
+  nameAr?: string;
+}
+
+/** Where a courier would take a parcel, and what the merchant can choose from. */
+export interface CarrierPlaces {
+  /** `matched`: certain. `choose`: the merchant picks. `not_served`: the courier does not go there. */
+  match: 'matched' | 'choose' | 'not_served';
+  regions: CarrierPlace[];
+  regionId: string | null;
+  /** The region's areas, the likely ones first. */
+  areas: Array<CarrierPlace & { likely: boolean }>;
+  areaId: string | null;
 }
 
 export interface ShipmentItem {
@@ -293,6 +321,17 @@ export interface ShippingCarrierProvider {
   pickupWindows?(credentials: any, ctx?: CarrierCallContext): Promise<CarrierPickupWindow[]>;
 
   /**
+   * The courier's own places for an address: what is certain, else the list the merchant chooses
+   * from. `regionId` lists another region's areas. A courier without it is mapped in its settings.
+   */
+  places?(
+    credentials: any,
+    address: ShipmentAddress,
+    ctx?: CarrierCallContext,
+    regionId?: string
+  ): Promise<CarrierPlaces>;
+
+  /**
    * Parse an incoming carrier webhook payload into a normalized result.
    * Returns null if the payload is unrecognized or not relevant. Authentication is NOT the
    * adapter's job: carriers that sign nothing are authenticated by a per-store secret in the
@@ -327,6 +366,7 @@ export type CarrierErrorCode =
   | 'CARRIER_REJECTED' // the carrier refused this request: fix the data, retrying will not help
   | 'CARRIER_MISCONFIGURED' // bad credentials
   | 'COD_NOT_SUPPORTED' // this carrier may not collect COD for this merchant (yet)
+  | 'NOT_SERVED' // the courier does not deliver there: another courier or manual delivery
   | 'NEEDS_MAPPING'; // the address could not be mapped to the carrier's location ids
 
 export class CarrierError extends Error {

@@ -24,6 +24,7 @@ import {
   CarrierCapabilities,
   CarrierError,
   CarrierLabel,
+  CarrierPlaces,
   CarrierQuote,
   CarrierQuoteRequest,
   CarrierShipmentRequest,
@@ -45,7 +46,7 @@ import {
   type CarrierHttpOptions,
   type ResolvedBase,
 } from '../../lib/carrier-http';
-import { canonicalGovernorate, pickByName } from './egypt-areas';
+import { canonicalGovernorate, normalizeName, pickByName } from './egypt-areas';
 
 export const BOSTA_BASE_URLS = {
   // Spec 0: live host + `/api/v2` (https; the docs list the http:// form).
@@ -278,6 +279,50 @@ const locationCache = new Map<string, LocationCache>();
 /** Drop every cached city / district list (tests; also a manual "refresh locations"). */
 export function clearBostaLocationCache(): void {
   locationCache.clear();
+}
+
+/**
+ * Our checkout area -> the ONE Bosta district that is the same place under another name. Both names
+ * are written down, read in Bosta's published list (2026-12-08). Only certain pairs: a wrong one
+ * sends the parcel to the wrong place. Key: governorate key + '|' + our English name.
+ */
+const DISTRICT_SYNONYMS: Record<string, string> = {
+  'monufia|Menouf': 'Menouf City', // منوف = مدينه منوف
+};
+
+/**
+ * Our checkout areas that are SEVERAL Bosta districts: the Bosta zones to show first. This only
+ * orders the merchant's list, it never chooses. (Nasr City, New Cairo and Haram are zones of the
+ * same name and need no entry.)
+ */
+const LIKELY_ZONES: Record<string, readonly string[]> = {
+  'cairo|Heliopolis': ['Masr ElGedida'],
+  'giza|6th of October City': ['6 October'],
+  'monufia|Sadat City': ['ElSadat'],
+  'ismailia|Ismailia': [
+    'Ismailia 01',
+    'Ismailia 02',
+    'Ismailia 03',
+    'Isamilia Center', // Bosta's own spelling
+    'Qesm Awal',
+    'Qesm Talet',
+  ],
+};
+
+/** Bosta files this area under another governorate than we do: the merchant's list opens there. */
+const REGION_ELSEWHERE: Record<string, { code: string; zones: readonly string[] }> = {
+  'qalyubia|Obour City': { code: 'EG-01', zones: ['Obour'] },
+};
+
+function areaEntry<T>(table: Record<string, T>, a: ShipmentAddress): T | undefined {
+  const gov = canonicalGovernorate(a.state) ?? canonicalGovernorate(a.city);
+  const area = normalizeName(a.area ?? '');
+  if (!gov || !area) return undefined;
+  const key = Object.keys(table).find(k => {
+    const [g, name] = k.split('|');
+    return g === gov.key && normalizeName(name) === area;
+  });
+  return key ? table[key] : undefined;
 }
 
 interface Resolved {
@@ -521,7 +566,8 @@ export class BostaCarrier implements ShippingCarrierProvider {
     }
 
     const dest = data.deliveryAddress;
-    const hint = this.cityHint(dest, ctx); // NEEDS_MAPPING before any network call
+    // NEEDS_MAPPING before any network call, unless the merchant chose the place
+    if (dest.place?.carrier !== this.code) this.cityHint(dest, ctx);
     const firstLine = (dest.line1 ?? '').trim();
     if (firstLine.length <= 5) {
       // Spec 2: firstLine must be longer than 5 characters.
@@ -534,11 +580,7 @@ export class BostaCarrier implements ShippingCarrierProvider {
     const existing = await this.findByReference(credentials, ctx, reference);
     if (existing) return this.shipmentOf(existing.trackingNumber, existing.id);
 
-    const { city } = await this.resolveCity(dest, ctx, hint);
-    if (city.dropOffAvailability === false) {
-      throw new CarrierError('CARRIER_REJECTED', `Bosta does not deliver to ${city.name}`);
-    }
-    const district = await this.resolveDistrict(dest, city, ctx);
+    const { city, district } = await this.locate(dest, ctx);
 
     const { firstName, lastName } = splitName(dest.name);
     const sizeSetting = String(ctx?.settings?.packageSize ?? 'MEDIUM').toUpperCase();
@@ -569,7 +611,8 @@ export class BostaCarrier implements ShippingCarrierProvider {
       },
       dropOffAddress: {
         city: city.name,
-        ...district,
+        districtId: district.districtId,
+        ...(district.zoneId ? { zoneId: district.zoneId } : {}),
         firstLine,
         ...(dest.line2 ? { secondLine: dest.line2 } : {}),
         ...(dest.building ? { buildingNumber: dest.building } : {}),
@@ -630,46 +673,139 @@ export class BostaCarrier implements ShippingCarrierProvider {
     return this.shipmentOf(String(d.trackingNumber), String(d._id));
   }
 
-  /**
-   * Spec 2: city + firstLine, and EITHER `districtId` (+ `zoneId`) OR `districtName` + `cityId`.
-   * A merchant `districtMap` entry wins; otherwise the district is matched by name against the
-   * city's own list. A name Bosta's list does not know is still sent as `districtName` + `cityId`
-   * (Bosta answers 3003 if it cannot resolve it: a refusal, not a wrong parcel); no area at all
-   * cannot be mapped, so the merchant is asked.
-   */
-  private async resolveDistrict(
+  /** The place the merchant chose, checked against Bosta's list, else the place the address names. */
+  private async locate(
     dest: ShipmentAddress,
-    city: BostaCity,
     ctx: CarrierCallContext | undefined
-  ): Promise<Body> {
-    const area = (dest.area ?? '').trim();
-    const map = (ctx?.settings?.districtMap ?? {}) as Record<string, string>;
-    const mapped = area && typeof map[area] === 'string' ? map[area] : undefined;
-    if (!area && !mapped) {
+  ): Promise<{ city: BostaCity; district: BostaDistrict }> {
+    const choice = dest.place?.carrier === this.code ? dest.place : undefined;
+    const city = choice
+      ? (await this.cities(ctx)).find(c => c._id === choice.regionId)
+      : (await this.resolveCity(dest, ctx)).city;
+    if (!city) {
       throw new CarrierError(
         'NEEDS_MAPPING',
-        'Bosta needs the district (area) of the delivery address; ask the customer or map it in the Bosta settings'
+        'Bosta no longer lists the chosen place; choose it again'
       );
     }
-    const list = (await this.districts(ctx, city._id)).filter(d => d.dropOffAvailability !== false);
-    const names = (d: BostaDistrict) => [d.districtName, d.districtOtherName ?? ''];
+    if (city.dropOffAvailability === false) {
+      throw new CarrierError('NOT_SERVED', `Bosta does not deliver to ${city.name}`);
+    }
+    const all = await this.districts(ctx, city._id);
+    const district = choice
+      ? all.find(d => d.districtId === choice.areaId)
+      : this.matchDistrict(dest, all, ctx);
+    if (!district) {
+      throw new CarrierError(
+        'NEEDS_MAPPING',
+        `Bosta has no single area named "${dest.area ?? ''}" in ${city.name}; choose the area on the order`
+      );
+    }
+    if (district.dropOffAvailability === false) {
+      throw new CarrierError('NOT_SERVED', `Bosta does not deliver to ${district.districtName}`);
+    }
+    return { city, district };
+  }
 
-    let hit: BostaDistrict | null = null;
-    if (mapped) {
-      hit = list.find(d => d.districtId === mapped) ?? pickByName(list, names, mapped);
-      if (!hit) return { districtId: mapped }; // the merchant gave an id we cannot cross-check
+  /**
+   * The one district the address names: a `districtMap` entry, the exact English or Arabic name, a
+   * checked synonym, or a zone that has exactly one district. Anything else is null: the two names
+   * must not point at different districts, and a name Bosta does not list is never sent.
+   */
+  private matchDistrict(
+    dest: ShipmentAddress,
+    list: BostaDistrict[],
+    ctx: CarrierCallContext | undefined
+  ): BostaDistrict | null {
+    const names = (d: BostaDistrict) => [d.districtName, d.districtOtherName ?? ''];
+    const map = (ctx?.settings?.districtMap ?? {}) as Record<string, string>;
+    const mapped = dest.area ? map[dest.area] : undefined;
+    if (typeof mapped === 'string' && mapped) {
+      return list.find(d => d.districtId === mapped) ?? pickByName(list, names, mapped);
+    }
+    const written = [dest.area, dest.areaAr].filter((x): x is string => !!x);
+    const found = new Map<string, BostaDistrict>();
+    for (const n of written) {
+      const d = pickByName(list, names, n);
+      if (d) found.set(d.districtId, d);
+    }
+    if (found.size > 0) return found.size === 1 ? [...found.values()][0] : null;
+
+    const synonym = areaEntry(DISTRICT_SYNONYMS, dest);
+    if (synonym) return pickByName(list, names, synonym);
+
+    const zones = [...new Map(list.map(d => [d.zoneId, d])).values()].filter(d => d.zoneId);
+    const zoneIds = new Set<string>();
+    for (const n of written) {
+      const z = pickByName(zones, d => [d.zoneName ?? '', d.zoneOtherName ?? ''], n);
+      if (z?.zoneId) zoneIds.add(z.zoneId);
+    }
+    if (zoneIds.size !== 1) return null;
+    const inZone = list.filter(d => d.zoneId && zoneIds.has(d.zoneId));
+    return inZone.length === 1 ? inZone[0] : null;
+  }
+
+  /** Where Bosta would take this address, and its own list for the merchant to choose from. */
+  async places(
+    _credentials: BostaCredentials,
+    address: ShipmentAddress,
+    ctx?: CarrierCallContext,
+    regionId?: string
+  ): Promise<CarrierPlaces> {
+    const cities = await this.cities(ctx);
+    const regions = cities
+      .filter(c => c.dropOffAvailability !== false)
+      .map(c => ({ id: c._id, name: c.name, nameAr: c.nameAr }));
+    const elsewhere = areaEntry(REGION_ELSEWHERE, address);
+    let match: CarrierPlaces['match'] = 'choose';
+    let areaId: string | null = null;
+    let city: BostaCity | undefined;
+    if (regionId) {
+      city = cities.find(c => c._id === regionId);
     } else {
-      hit = pickByName(list, names, area);
-      if (!hit) {
-        // the area may be a ZONE; use it only when the zone has exactly one district
-        const zones = [...new Map(list.map(d => [d.zoneId, d])).values()].filter(d => d.zoneId);
-        const zone = pickByName(zones, d => [d.zoneName ?? '', d.zoneOtherName ?? ''], area);
-        const inZone = zone ? list.filter(d => d.zoneId === zone.zoneId) : [];
-        if (inZone.length === 1) hit = inZone[0];
+      try {
+        const at = await this.locate(address, ctx);
+        city = at.city;
+        areaId = at.district.districtId;
+        match = 'matched';
+      } catch (err) {
+        if (!(err instanceof CarrierError)) throw err;
+        if (err.code !== 'NOT_SERVED' && err.code !== 'NEEDS_MAPPING') throw err;
+        if (err.code === 'NOT_SERVED') match = 'not_served';
+        if (elsewhere) city = cities.find(c => c.code === elsewhere.code);
+        else {
+          city = await this.resolveCity(address, ctx).then(
+            r => r.city,
+            () => undefined
+          );
+          // Bosta's published list leaves out a governorate it does not serve
+          if (!city && canonicalGovernorate(address.state)) match = 'not_served';
+        }
       }
     }
-    if (hit) return { districtId: hit.districtId, ...(hit.zoneId ? { zoneId: hit.zoneId } : {}) };
-    return { districtName: area, cityId: city._id };
+    if (!city || city.dropOffAvailability === false) {
+      return { match, regions, regionId: null, areas: [], areaId: null };
+    }
+    const zonesFirst = [
+      address.area,
+      address.areaAr,
+      ...(areaEntry(LIKELY_ZONES, address) ?? []),
+      ...(elsewhere?.zones ?? []),
+    ]
+      .map(n => normalizeName(n ?? ''))
+      .filter(Boolean);
+    const areas = (await this.districts(ctx, city._id))
+      .filter(d => d.dropOffAvailability !== false)
+      .map(d => ({
+        id: d.districtId,
+        name: d.districtName,
+        nameAr: d.districtOtherName,
+        likely: [d.zoneName, d.zoneOtherName].some(
+          z => !!z && zonesFirst.includes(normalizeName(z))
+        ),
+      }))
+      .sort((a, b) => Number(b.likely) - Number(a.likely) || a.name.localeCompare(b.name));
+    return { match, regions, regionId: city._id, areas, areaId };
   }
 
   // ---------------------------------------------------------------- label (spec 4)
