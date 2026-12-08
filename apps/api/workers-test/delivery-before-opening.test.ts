@@ -462,7 +462,7 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
       expect([r.status, r.json?.error?.code], r.text).toEqual([409, 'DELIVERY_PRICE_CHANGED']);
       expect(r.json.error.details).toMatchObject({
         current: price(7000),
-        messageAr: 'سعر التوصيل اتغيّر بعد ما فتحت الصفحة، فاللي كتبته ما اتحفظش.',
+        messageAr: 'سعر التوصيل اتغيّر بعد ما فتحت الصفحة، فاللي كتبته متحفظش.',
       });
       expect(await fees()).toEqual([7000]);
     }
