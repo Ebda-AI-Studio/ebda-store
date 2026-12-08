@@ -12,7 +12,7 @@ import { storeDb, storeWriter } from '../lib/repo-factory';
 import { EGYPT_GOVERNORATES, minorToDecimalString, REGION, BRAND } from '@ebda/shared';
 import { parsePriceCell } from '../services/price-cell';
 import { tenantContext } from '../middleware/tenant-context';
-import { exportLimiter } from '../middleware/security';
+import { exportLimiter, publicLimiter, publicTenantLimiter } from '../middleware/security';
 
 const router = Router();
 
@@ -975,6 +975,8 @@ router.post(
 // GET /public/:storeId/shipping/summary?orderTotal=&governorate=&area=&detail=1
 router.get(
   '/public/:storeId/shipping/summary',
+  publicLimiter,
+  publicTenantLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = z

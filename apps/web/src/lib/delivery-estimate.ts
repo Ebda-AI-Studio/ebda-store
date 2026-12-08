@@ -3,6 +3,7 @@ import {
   DEFAULT_DELIVERY_OFF_DAYS,
   deliveryDaysSchema,
   deliveryOffDaysSchema,
+  intlLocale,
   zoneForAddress,
   type DeliveryAddressLike,
 } from '@ebda/shared';
@@ -36,10 +37,9 @@ export function formatEstimatedDays(zone: DeliveryEstimateInput, lang: 'ar' | 'e
 export function deliveryDaysRule(storeOffDays: unknown, lang: 'ar' | 'en'): string {
   const parsed = deliveryOffDaysSchema.safeParse(storeOffDays);
   const off = [...(parsed.success ? parsed.data : DEFAULT_DELIVERY_OFF_DAYS)].sort();
-  const locale = lang === 'ar' ? 'ar-EG' : 'en-US';
   // 2023-01-01 was a Sunday, day 0
   const names = off.map(d =>
-    new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(
+    new Intl.DateTimeFormat(intlLocale(lang), { weekday: 'long', timeZone: 'UTC' }).format(
       Date.UTC(2023, 0, 1 + d)
     )
   );
