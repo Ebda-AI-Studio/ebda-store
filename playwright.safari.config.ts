@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 /**
  * The path of a shopper in WebKit, the engine of every iPhone browser: Arabic, phone size, in a shop that was opened a minute before through
  * the merchant's own forms. Same local stack as the first-shop journey (the four real Workers, tests/first-shop-e2e/stack.mjs).
- *   bash tests/first-shop-e2e/build.sh && bash scripts/ci/install-webkit.sh && npx playwright test -c playwright.safari.config.ts
+ *   bash tests/first-shop-e2e/build.sh, then the command in scripts/ci/webkit-server.sh
  * WebKit on Linux is not Safari on an iPhone: the keyboard, the toolbar, Apple Pay and older iOS versions need a real phone.
  */
 const PROXY = Number(process.env.SAFARI_PROXY_PORT || 4945);
