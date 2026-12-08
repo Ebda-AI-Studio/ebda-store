@@ -138,7 +138,7 @@ export function SettingsSearch({ storeId: storeIdProp }: { storeId?: string } = 
             if (query.trim()) setOpen(true);
           }}
           placeholder={t('placeholder')}
-          className={`w-full rounded-md border border-border bg-card py-2.5 text-sm text-foreground placeholder:text-muted-foreground shadow-sm transition focus:outline-none focus:ring-2 focus:ring-primary/50 ${isRtl ? 'pr-10 pl-4' : 'pl-10 pr-4'}`}
+          className={`w-full h-11 rounded-md border border-border bg-card text-sm text-foreground placeholder:text-muted-foreground shadow-sm transition focus:outline-none focus:ring-2 focus:ring-primary/50 ${isRtl ? 'pr-10 pl-4' : 'pl-10 pr-4'}`}
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls="settings-search-results"

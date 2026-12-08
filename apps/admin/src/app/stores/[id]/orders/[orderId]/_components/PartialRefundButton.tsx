@@ -2,7 +2,8 @@
 
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, useToast } from '@ebda/ui';
+import { useToast } from '@ebda/ui';
+import { PortalModal } from './PortalModal';
 import { minorToDecimalString } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -160,7 +161,7 @@ export function PartialRefundButton({
         {t('button')}
       </Button>
 
-      <Modal isOpen={open} onClose={close} title={t('title', { orderNumber })} size="md">
+      <PortalModal isOpen={open} onClose={close} title={t('title', { orderNumber })} size="md">
         {loading && !quote ? (
           <p role="status" className="text-sm text-muted-foreground">
             {t('loading')}
@@ -291,7 +292,13 @@ export function PartialRefundButton({
               </p>
             )}
 
-            <div className="mt-2 flex justify-end gap-3">
+            {/* Pinned to the bottom of the dialog's scroll area: on a short screen "Refund now" stays in reach.
+                The scroll area has 16 px padding below its content: `-bottom-4` pins the row over it and `!-mb-4` beats the
+                parent's `space-y-4` (which would reset the negative margin), so no strip shows under the row. */}
+            <div
+              data-testid="partial-refund-actions"
+              className="sticky -bottom-4 -mx-6 !-mb-4 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-3"
+            >
               <Button variant="outline" onClick={close} disabled={busy}>
                 {tCommon('cancel')}
               </Button>
@@ -301,7 +308,7 @@ export function PartialRefundButton({
             </div>
           </div>
         )}
-      </Modal>
+      </PortalModal>
     </>
   );
 }

@@ -365,6 +365,15 @@ async function addonClaims(storeId: string, take: number) {
   );
 }
 
+/**
+ * The ONE daily AI request limit that applies to this store: its base slice plus any running pack, never above the store's
+ * maximum share of the platform day (`storeAiAllowance().cap`, the number `assertAiQuota` enforces). Every screen that shows
+ * "of N" for the store must show this and not the platform-wide cap (the shared pool the whole studio draws on).
+ */
+export async function storeAiDailyLimit(storeId: string): Promise<number> {
+  return (await storeAiAllowance(storeId)).cap;
+}
+
 export async function listAddons(storeId: string) {
   const now = new Date();
   const [running, features, withoutAddons, overrides, rows, claims, ai, aiByFeature, planRow] =

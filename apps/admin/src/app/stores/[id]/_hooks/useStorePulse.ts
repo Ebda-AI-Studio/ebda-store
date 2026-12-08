@@ -49,6 +49,8 @@ export interface PulseStats {
   averageOrderValue: number;
   /** Orders per product view, percent. `null` = no visit data yet (never a fabricated 0). */
   conversionRate: number | null;
+  /** Product views behind `conversionRate` (its denominator); `null` when unknown, absent on an older cached response. */
+  conversionViews?: number | null;
   revenueChange: number;
   ordersChange: number;
   customersChange: number;
