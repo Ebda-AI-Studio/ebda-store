@@ -928,7 +928,12 @@ export function siteNavBar(lang: NavLang): NavLink[] {
 /** The studio's own pages: About, Contact. */
 export function siteNavStudio(lang: NavLang): NavLink[] {
   return [
-    mlink(lang, 'about', L(lang, 'عن الستوديو', 'About the studio'), '/about/'),
+    // the About page lives on the company site only (DOMAIN-SPLIT-CLEAN-1): an absolute link, no path on ebda.app
+    {
+      id: 'about',
+      label: L(lang, 'عن الستوديو', 'About the studio'),
+      href: `https://${BRAND.hosts.company}${lang === 'ar' ? '' : '/en'}/about/`,
+    },
     mlink(lang, 'contact', L(lang, 'تواصل معنا', 'Contact'), '/contact/'),
   ];
 }

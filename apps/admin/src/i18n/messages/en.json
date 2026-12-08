@@ -5651,7 +5651,7 @@
       "phonePlaceholder": "01012345678",
       "accountNameLabel": "Account name shown on the transfer",
       "expiryLabel": "Hold the order for (hours)",
-      "expiryHelp": "If you have not confirmed the transfer by then, the order is cancelled, the stock goes back on sale and the customer is told. Default 48.",
+      "expiryHelp": "If you have not confirmed the transfer by then, the order is cancelled, the stock goes back on sale and the customer is told. Default 24.",
       "noteEnLabel": "Note to the customer (English)",
       "noteArLabel": "Note to the customer (Arabic)",
       "infoBanner": "InstaPay has no merchant API. The customer transfers to your address or number and quotes the order number; you confirm \"Payment received\" on the order (admin or the Orders app). Until then the order is held, does not ship and does not count as revenue.",
@@ -10527,7 +10527,7 @@
       "errors": {
         "nameRequired": "Enter your name",
         "emailInvalid": "Enter a valid email",
-        "phoneInvalid": "Enter a valid Egyptian mobile number, or leave it empty",
+        "phoneInvalid": "Enter a valid Egyptian mobile number",
         "emailDisposable": "Please use a permanent email address, not a temporary one",
         "tooFast": "Please wait a moment and submit again",
         "formExpired": "This form expired. Please submit again",

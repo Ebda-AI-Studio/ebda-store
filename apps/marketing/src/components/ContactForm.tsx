@@ -5,7 +5,6 @@ import { BRAND, BRAND_API_URL } from '@ebda/shared/brand';
 import {
   CONTACT_HONEYPOT_FIELD,
   CONTACT_LIMITS,
-  CONTACT_LINE_TOPICS,
   CONTACT_TOPIC_IDS,
   CONTACT_TOPIC_LABELS,
   normalizeEmail,
@@ -80,14 +79,6 @@ export function ContactForm({ locale }: { locale: Locale }) {
   const support: readonly ContactTopicId[] = CONTACT_TOPIC_IDS.filter(
     t => t === 'store-support' || t === 'chat-support'
   );
-  const core = CONTACT_TOPIC_IDS.filter(
-    t =>
-      !support.includes(t) &&
-      t !== 'other' &&
-      t !== 'products' &&
-      !CONTACT_LINE_TOPICS.some(l => l.id === t)
-  );
-  const services = core;
   const showProducts = true;
 
   function focusFirst(e: Errors) {
@@ -289,17 +280,16 @@ export function ContactForm({ locale }: { locale: Locale }) {
                   </option>
                 ))}
               </optgroup>
-              <optgroup label={f.topicServices}>
-                {services.map(t => (
-                  <option key={t} value={t}>
-                    {label(t)}
-                  </option>
-                ))}
-              </optgroup>
               {showProducts && <option value="products">{label('products')}</option>}
               <option value="other">{label('other')}</option>
             </select>
             {err('topic')}
+            <p className="cf-note">
+              {f.servicesLine}{' '}
+              <a href={`https://${BRAND.hosts.company}${locale === 'en' ? '/en' : ''}/contact/`}>
+                {f.servicesLink}
+              </a>
+            </p>
           </div>
 
           <div className="cf-row">

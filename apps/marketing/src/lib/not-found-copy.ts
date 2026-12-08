@@ -48,7 +48,6 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
         title: BRAND.company.shortNameAr,
         links: [
           { href: HOME.ar, label: 'الرئيسية' },
-          { href: pagePath('ar', 'about'), label: 'عن الستوديو' },
           { href: pagePath('ar', 'contact'), label: 'تواصل معنا' },
         ],
       },
@@ -93,7 +92,6 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
         title: BRAND.company.shortNameEn,
         links: [
           { href: HOME.en, label: 'Home' },
-          { href: pagePath('en', 'about'), label: 'About the studio' },
           { href: pagePath('en', 'contact'), label: 'Contact' },
         ],
       },

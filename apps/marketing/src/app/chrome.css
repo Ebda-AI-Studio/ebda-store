@@ -219,7 +219,9 @@
 .product-links a {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 44px;
+  min-width: 44px; /* a short word is still a 44 px target */
   color: var(--fg);
   text-decoration: none;
 }

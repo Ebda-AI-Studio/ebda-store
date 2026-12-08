@@ -154,7 +154,12 @@ export function Home({ locale }: { locale: Locale }) {
                   className={`btn ${p.id === 'growth' ? 'btn-primary' : 'btn-ghost'}`}
                   data-plan-cta={p.id}
                 >
-                  {c.pricing.planCta.replace('{plan}', p.name[locale])}
+                  {
+                    // "باقة النمو" is a noun pair; "الأساسية" is an adjective, so it reads "بالباقة الأساسية"
+                    locale === 'ar' && p.name.ar.endsWith('ية')
+                      ? c.pricing.planCta.replace('بباقة {plan}', `بالباقة ${p.name.ar}`)
+                      : c.pricing.planCta.replace('{plan}', p.name[locale])
+                  }
                 </SiteLink>
                 <SiteLink
                   href={`${SIGNUP_URL}?plan=${p.id}&interval=year`}

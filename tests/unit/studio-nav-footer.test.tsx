@@ -41,7 +41,6 @@ import {
   whatsappJsonLd,
 } from '../../apps/marketing/src/lib/seo';
 import { Home } from '../../apps/marketing/src/components/Home';
-import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 import { FOR_SLUGS, productOfPage, SITE_PAGES } from '../../apps/marketing/src/lib/site';
 import type { Snapshot } from '../../apps/status/src/types';
 
@@ -336,7 +335,6 @@ describe('Log in is product-specific on a product page (MKT-WA-CHROME-1)', () =>
 describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
   it('studio | store | chat, the Store family is an explicit list and the default is studio', () => {
     for (const p of [
-      'about',
       'contact',
       'credits',
       'support',
@@ -376,7 +374,6 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
   it('studio pages show no product bar; Store and Chat pages show theirs; the wordmark is always the studio home', () => {
     for (const lang of ['ar', 'en'] as const) {
       for (const [page, bar] of [
-        ['about', false],
         ['contact', false],
         ['privacy', false],
         ['', true],
@@ -394,7 +391,7 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
     }
   });
   it('titles: studio pages say Ebda AI Studio, Store pages Ebda Store, Chat pages Ebda Chat', () => {
-    expect(String(pageMetadata('en', 'about', 'About Ebda AI Studio').title)).not.toMatch(
+    expect(String(pageMetadata('en', 'contact', 'Contact Ebda AI Studio').title)).not.toMatch(
       /Ebda Store/
     );
     expect(String(pageMetadata('en', 'privacy', 'Privacy policy').title)).toBe(
@@ -500,7 +497,6 @@ describe('the office (BRAND.office): About, Contact and the legal notice show it
     const o = officeInfo(lang);
     it(`${lang}: address, map link and the by-appointment meeting line come from BRAND`, () => {
       for (const [name, html] of [
-        ['about', renderToStaticMarkup(<AboutPage locale={lang} />)],
         ['contact', renderToStaticMarkup(<ContactPage locale={lang} />)],
         ['legal notice', renderToStaticMarkup(<LegalPage locale={lang} page="legal" />)],
       ] as const) {
@@ -546,17 +542,10 @@ describe('the office (BRAND.office): About, Contact and the legal notice show it
 });
 
 describe('the founding date (BRAND.company.foundedOn)', () => {
-  it('About shows it through the site date formatter, Western digits, ar and en', () => {
+  it('the date goes through the site date formatter, Western digits, ar and en (the About page is on the company site)', () => {
     expect(BRAND.company.foundedOn).toBe('2026-09-11');
-    const ar = renderToStaticMarkup(<AboutPage locale="ar" />);
-    const en = renderToStaticMarkup(<AboutPage locale="en" />);
-    expect(ar.replace(/<[^>]+>/g, '')).toContain(
-      `اتأسست في ${formatLegalDate('2026-09-11', 'ar')}`
-    );
-    expect(en.replace(/<[^>]+>/g, '')).toContain(`Founded ${formatLegalDate('2026-09-11', 'en')}`);
     expect(formatLegalDate('2026-09-11', 'ar')).toMatch(/^11 .*2026$/);
     expect(formatLegalDate('2026-09-11', 'en')).toBe('11 September 2026');
-    expect(ar + en).toContain('dateTime="2026-09-11"');
   });
 });
 
@@ -572,13 +561,6 @@ describe('services (BRAND.services): studio home and About render all three, sep
   for (const lang of ['ar', 'en'] as const) {
     it(`${lang}: About shows every service from BRAND; the home shows none and links once to the company site (DOMAIN-SPLIT-CLEAN-1)`, () => {
       const home = renderToStaticMarkup(<Home locale={lang} />);
-      const about = renderToStaticMarkup(<AboutPage locale={lang} />);
-      expect((about.match(/data-service="/g) ?? []).length).toBe(3);
-      for (const s of serviceInfo(lang)) {
-        expect(about, `about ${s.id}`).toContain(s.name);
-        expect(about, `about ${s.id}`).toContain(s.benefit);
-        for (const i of s.items) expect(about, `about ${s.id}/${i.id}`).toContain(i.name);
-      }
       // company and services content belongs to ebdaaistudio.com: the home carries no service grid, only one plain link there
       // (visible page only: the Organization JSON-LD node keeps its services until the wider domain move)
       const main = home.slice(home.indexOf('<main'), home.indexOf('</main>'));
@@ -587,9 +569,6 @@ describe('services (BRAND.services): studio home and About render all three, sep
       // the company site is reached from the footer and the menu only (HOME-IS-STORE-1)
       expect((main.match(/href="https:\/\/ebdaaistudio\.com/g) ?? []).length).toBe(0);
       expect(home).toMatch(/href="https:\/\/ebdaaistudio\.com/);
-      // the CTA to /contact on About
-      expect(about).toContain(lang === 'ar' ? 'كلّمنا عن مشروعك' : 'Tell us about your project');
-      expect(about).toMatch(lang === 'ar' ? /href="\/contact"/ : /href="\/en\/contact"/);
     });
     it(`${lang}: Organization JSON-LD lists the services as knowsAbout and makesOffer (Service, no price)`, () => {
       const orgs = [studioJsonLd(lang), jsonLd(lang), whatsappJsonLd(lang, [])]

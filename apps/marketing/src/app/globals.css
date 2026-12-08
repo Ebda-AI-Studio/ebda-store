@@ -406,7 +406,9 @@ html[lang='en'] .wm-name {
 .nav-links a {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 44px;
+  min-width: 44px; /* a short word ("FAQ", "Help") is still a 44 px target */
   color: var(--fg);
   text-decoration: none;
   padding: 6px 2px;
@@ -429,6 +431,7 @@ html[lang='en'] .wm-name {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  min-width: 44px;
   color: var(--fg);
   text-decoration: none;
   padding: 6px 4px;
