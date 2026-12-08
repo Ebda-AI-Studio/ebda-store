@@ -65,7 +65,7 @@ function trialEndOf(
   return { method, trialEndsAt: sub.trialEndsAt };
 }
 
-/** Facts the skip rules read.Plain data so the rules are unit-testable without a database. */
+/** Facts the skip rules read. Plain data so the rules are unit-testable without a database. */
 export interface LifecycleFacts {
   productAdded: boolean;
   paymentDone: boolean;

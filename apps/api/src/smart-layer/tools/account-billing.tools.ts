@@ -383,11 +383,11 @@ const subscriptionCancel = change<Record<string, never>>({
     return {
       summary: pair(
         overdue
-          ? `إلغاء اشتراكك في ${st.planName.ar}: هيتحول متجرك للباقة المجانية فورًا.`
-          : `إلغاء اشتراكك في ${st.planName.ar}: هيفضل شغال لحد ${st.currentPeriodEnd} وبعدها يتحول للباقة المجانية.`,
+          ? `إلغاء اشتراكك في ${st.planName.ar}: المتجر مش هيستقبل طلبات جديدة فورًا، ومنتجاتك وطلباتك هتفضل محفوظة.`
+          : `إلغاء اشتراكك في ${st.planName.ar}: هيفضل شغال لحد ${st.currentPeriodEnd}، وبعدها المتجر مش هيستقبل طلبات جديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`,
         overdue
-          ? `Cancel ${st.planName.en}: the store drops to the free plan right away.`
-          : `Cancel ${st.planName.en}: it stays active until ${st.currentPeriodEnd}, then drops to the free plan.`
+          ? `Cancel ${st.planName.en}: the store takes no new orders right away. Your products and orders are kept.`
+          : `Cancel ${st.planName.en}: it stays active until ${st.currentPeriodEnd}, then the store takes no new orders. Your products and orders are kept.`
       ),
       rows: [
         row('الباقة', 'Plan', st.planCode, 'free'),

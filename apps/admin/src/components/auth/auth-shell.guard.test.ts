@@ -178,3 +178,15 @@ describe('F5: no cookie bar on auth and onboarding routes', () => {
     }
   });
 });
+
+describe('"Need help?" does not open a mail program', () => {
+  it('links the help article on sign-in problems, in a new tab, and that article exists', () => {
+    const shell = read('components/auth/AuthShell.tsx');
+    expect(shell).not.toContain('mailto:');
+    expect(shell).toContain('href={signInHelpUrl(locale)}');
+    expect(shell).toContain('help.ebda.app/${locale');
+    expect(shell).toContain('account-security/');
+    expect(existsSync(join(SRC, '../../help/content/en/account-security.mdx'))).toBe(true);
+    expect(existsSync(join(SRC, '../../help/content/ar/account-security.mdx'))).toBe(true);
+  });
+});

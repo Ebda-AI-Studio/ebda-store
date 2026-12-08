@@ -10292,7 +10292,7 @@
     "storageUnknown": "Not known right now",
     "adminPlanHidden": "hidden",
     "stateLine": {
-      "none": "Your free plan is running.",
+      "none": "No plan is set up for this store yet.",
       "trialing": "You are on a trial and have not paid yet.",
       "active": "Your plan is paid and running.",
       "awaiting_payment": "Your plan is running now, but you have not paid yet. Pay by the date below so your store stays open.",
@@ -10725,7 +10725,7 @@
     "stuck": "Outcome unknown — reconcile",
     "retry": "retry {n}",
     "refund": "Refund",
-    "confirmRefund": "Refund {amount} to the merchant's card? If this charge paid for their current plan, the plan ends now and the store moves to the free plan. Nothing is charged again.",
+    "confirmRefund": "Refund {amount} to the merchant's card? If this charge paid for their current plan, the plan ends now and the store takes no new orders until a plan is paid again. Nothing is charged again.",
     "refundKeepAccess": "Refund, keep access",
     "confirmRefundKeepAccess": "Refund {amount} to the merchant's card and let them keep the period they paid for?",
     "refundFailed": "Refund failed: {message}",

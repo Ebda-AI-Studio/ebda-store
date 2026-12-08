@@ -18,7 +18,8 @@ import { lifecycleContent } from '../../apps/api/src/services/email-templates/li
 const ROOT = join(__dirname, '..', '..');
 const messages = (l: 'ar' | 'en') =>
   JSON.parse(readFileSync(join(ROOT, `apps/admin/src/i18n/messages/${l}.json`), 'utf8'));
-const FREE_PLAN = /free plan|returns to free|moves to free|الباقة المجانية|للمجانية/i;
+const FREE_PLAN =
+  /free plan|returns to free|moves to free|الباقة المجانية|للباقة المجانية|باقتك المجانية|للمجانية/i;
 const end = new Date('2026-12-22T10:00:00.000Z');
 const email = (method: 'instapay' | 'card' | 'none', lang: 'ar' | 'en') =>
   lifecycleContent(
@@ -88,5 +89,46 @@ describe('end of the trial', () => {
       expect(x).toBeTruthy();
       expect(JSON.stringify(x)).not.toMatch(FREE_PLAN);
     }
+  });
+});
+
+describe('InstaPay receipt and the other free-plan texts', () => {
+  it('InstaPay texts say: upload the receipt early; card and no-method texts do not', () => {
+    expect(trialEndText({ method: 'instapay', trialEndsAt: end }, 'en')).toContain(
+      'Upload your InstaPay receipt early'
+    );
+    expect(trialEndText({ method: 'instapay', trialEndsAt: end }, 'ar')).toContain(
+      'ارفع إيصال انستاباي بدري'
+    );
+    expect(unpaidRenewalText(end, 'en')).toContain('Upload your InstaPay receipt early');
+    for (const method of ['card', 'none'] as const) {
+      expect(trialEndText({ method, trialEndsAt: end }, 'en')).not.toContain('receipt');
+    }
+  });
+
+  it.each(['ar', 'en'] as const)(
+    'no %s admin text sends a canceled or refunded store to a free plan',
+    lang => {
+      const flat: string[] = [];
+      const walk = (v: unknown, path: string) => {
+        if (typeof v === 'string') {
+          if (!path.endsWith('.comped')) flat.push(`${path}=${v}`);
+        } else if (v && typeof v === 'object') {
+          for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
+        }
+      };
+      walk(messages(lang), lang);
+      expect(
+        flat.filter(s => FREE_PLAN.test(s) && /billing|Refund|refund|stateLine/.test(s))
+      ).toEqual([]);
+    }
+  );
+
+  it('the assistant cancel summary does not promise a free plan', () => {
+    const src = readFileSync(
+      join(ROOT, 'apps/api/src/smart-layer/tools/account-billing.tools.ts'),
+      'utf8'
+    );
+    expect(src).not.toMatch(/drops to the free plan|للباقة المجانية/);
   });
 });

@@ -27,6 +27,12 @@ function cairoDate(at: Date, lang: 'ar' | 'en'): string {
   }).format(at);
 }
 
+/** The store stays open through the CONFIRMED payment, and a confirmation needs the receipt: so upload it early. */
+const RECEIPT_EARLY = {
+  ar: 'ارفع إيصال انستاباي بدري من صفحة الاشتراك، عشان الدفع يتأكد في ميعاده.',
+  en: 'Upload your InstaPay receipt early on the billing page, so the payment is confirmed in time.',
+};
+
 /** When an InstaPay store whose payment was due at `dueAt` is paused. */
 function unpaidPauseAt(dueAt: Date): Date {
   return new Date(dueAt.getTime() + UNPAID_PAUSE_DAYS * DAY_MS);
@@ -41,8 +47,8 @@ export function trialEndText(
   if (input.method === 'instapay') {
     const pause = cairoDate(unpaidPauseAt(end), lang);
     return lang === 'ar'
-      ? `التجربة بتخلص يوم ${date}، وده ميعاد دفع اشتراكك. لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة.`
-      : `Your trial ends on ${date}, and your payment is due that day. If it is not confirmed by ${pause}, your store is paused. Your products and orders are kept.`;
+      ? `التجربة بتخلص يوم ${date}، وده ميعاد دفع اشتراكك. لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_EARLY.ar}`
+      : `Your trial ends on ${date}, and your payment is due that day. If it is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_EARLY.en}`;
   }
   if (input.method === 'card') {
     return lang === 'ar'
@@ -58,6 +64,6 @@ export function trialEndText(
 export function unpaidRenewalText(dueAt: Date | string, lang: 'ar' | 'en'): string {
   const pause = cairoDate(unpaidPauseAt(new Date(dueAt)), lang);
   return lang === 'ar'
-    ? `لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة.`
-    : `If your payment is not confirmed by ${pause}, your store is paused. Your products and orders are kept.`;
+    ? `لو الدفع ما اتأكدش لحد يوم ${pause}، المتجر هيقف مؤقتًا، ومنتجاتك وطلباتك هتفضل محفوظة. ${RECEIPT_EARLY.ar}`
+    : `If your payment is not confirmed by ${pause}, your store is paused. Your products and orders are kept. ${RECEIPT_EARLY.en}`;
 }
