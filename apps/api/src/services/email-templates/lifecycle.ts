@@ -177,7 +177,7 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
           ? {
               subject: 'أول طلب وصل!',
               heading: 'مبروك على أول طلب',
-              body: [`أول طلب في ${name} وصل. افتحه وأكّده عشان العميل يعرف إنك شُفته.`],
+              body: [`أول طلب في ${name} وصل. افتحه وأكّده وابدأ جهّزه.`],
               cta: 'افتح الطلب وأكّده',
               href: d.orderUrl,
             }
