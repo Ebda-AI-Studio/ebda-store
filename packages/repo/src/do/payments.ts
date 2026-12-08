@@ -1613,6 +1613,11 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       ? waiting[0]
       : undefined);
   const correction = answered ? reported - answered.amount : 0;
+  // A call of ours that is still running, for exactly this amount. Named here because the settlement rule does not read an amount of
+  // the WHOLE payment as evidence: such a confirmation stayed unmatched, and if the answer was then lost the refund was never booked.
+  const running = reported
+    ? inFlightClaims.filter(c => c.amount === reported).sort((x, y) => x.createdAt - y.createdAt)[0]
+    : undefined;
   const s0 = resolveRefundSettlement({
     paymentAmount: p.amount,
     alreadyRefunded: p.refunded_amount + correction,
@@ -1620,7 +1625,7 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     reportedEventId: r.refundId,
     accountedEventIds: readAccountedRefundEventIds(meta),
     inFlightClaims: answered ? [{ ...answered, amount: reported }] : inFlightClaims,
-    correlatedClaimId: answered?.claimId ?? correlatedClaimId,
+    correlatedClaimId: (answered ?? running)?.claimId ?? correlatedClaimId,
     openExecutedClaimWithUnverifiedId: openExecuted,
     accountedByOwnClaims: countedByOpenClaims(events, p.refunded_amount),
   });

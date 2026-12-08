@@ -511,6 +511,20 @@ describe('random refunds against the provider list', () => {
 });
 
 describe('an order paid by two payments', () => {
+  it('the whole smaller payment is confirmed while the call runs and the answer is lost: booked once', async () => {
+    const s = await shop([5340, 10000]);
+    gw.answer = 'lost';
+    gw.before = s.confirm;
+    await s.refund(undefined, 0).catch(() => undefined);
+    gw.before = null;
+    await s.q('DELETE FROM payment_event_log');
+    await s.confirm(gw.sent[0]);
+    await s.deliver();
+    expect(await s.order()).toEqual({ status: 'delivered', payment_status: 'paid' });
+    expect(await s.counted()).toBe(5340);
+    expect(await s.effects()).toEqual(all(5340));
+  });
+
   for (const via of ['admin', 'provider dashboard', 'late confirmation'])
     it(`refunding the smaller one leaves the order standing, the second one reverses it (${via})`, async () => {
       const s = await shop([5340, 10000]);
