@@ -8,7 +8,7 @@ import { SIGNUP_URL, pagePath, type Locale } from '../lib/site';
 import { CapabilityGrid, withHost } from './Capabilities';
 import { Footer } from './Footer';
 import { Header } from './Header';
-import { WhatsAppTeaser } from './WhatsAppPage';
+import { WhatsAppTeaser } from './WhatsAppTeaser';
 import { Product3D } from './Product3D';
 import { WHATSAPP_PAGE } from '../lib/whatsapp-page';
 import { JsonLd } from './JsonLd';
