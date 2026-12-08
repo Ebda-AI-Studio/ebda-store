@@ -666,6 +666,45 @@ export function whatsappPackageName(
     return `Chat ${n.toLocaleString('en-US')} AI replies${yearly ? ' (yearly)' : ''}`;
   return `شات ${n >= 10_000 ? n.toLocaleString('en-US') : String(n)} رد ذكي${yearly ? ' سنوي' : ''}`;
 }
+
+/**
+ * THE ONE SETTING for every "start with Ebda Chat" button (Ruling AUDITS-BUILD-ALL-1). false = the button opens our WhatsApp with the
+ * chosen package in the message, because a new merchant cannot connect a number alone yet. Set it to true when they can: the buttons,
+ * their labels and the closing line switch back to the Chat app together. Log-in links never depend on it.
+ */
+export const CHAT_SELF_START: boolean = false;
+
+/** Where a "start with Ebda Chat" button leads, and what it says. `pkg` is the package of a price card. */
+export function chatStart(
+  lang: 'ar' | 'en',
+  pkg?: Exclude<WhatsAppPackageId, 'store-included'>,
+  selfStart: boolean = CHAT_SELF_START
+): { href: string; label: string } {
+  const ar = lang === 'ar';
+  const name = pkg ? whatsappPackageName(pkg, lang) : '';
+  if (selfStart) {
+    const start = ar ? 'ابدأ دلوقتي' : 'Start now';
+    const withPlan = ar ? `ابدأ بباقة ${name}` : `Start with ${name}`;
+    return { href: `https://${BRAND.hosts.chat}`, label: pkg ? withPlan : start };
+  }
+  if (pkg)
+    return {
+      href: whatsappUrl(
+        ar
+          ? `أهلًا، مهتم بباقة ${name}. (من صفحة ابدأ شات)`
+          : `Hi, I'm interested in the ${name} plan. (from the Ebda Chat page)`
+      ),
+      label: ar ? 'اختار الباقة وكلّمنا' : 'Choose this plan and message us',
+    };
+  return {
+    href: whatsappUrl(
+      ar
+        ? 'أهلًا، مهتم بابدأ شات. (من صفحة ابدأ شات)'
+        : "Hi, I'm interested in Ebda Chat. (from the Ebda Chat page)"
+    ),
+    label: ar ? 'كلّمنا على واتساب' : 'Message us on WhatsApp',
+  };
+}
 /** The monthly packages, in card order. */
 export const WHATSAPP_MONTHLY_PACKAGES = WHATSAPP_PACKAGES.filter(p => p.periodMonths === 1);
 /** A package by id (throws on an unknown id: ids are a closed set). */
@@ -763,7 +802,7 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
     {
       ...mlink(lang, 'store', lang === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn, '/'),
       id: 'store',
-      blurb: L(lang, 'متجرك أونلاين في دقايق', 'Your online store in minutes'),
+      blurb: L(lang, 'متجرك أونلاين من غير مبرمج', 'Your online store, no developer needed'),
     },
     {
       ...mlink(
@@ -919,11 +958,7 @@ export function productBar(
       mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/whatsapp/#pricing'),
       mlink(lang, 'faq', L(lang, 'أسئلة', 'FAQ'), '/whatsapp/#faq'),
     ],
-    cta: {
-      id: 'cta',
-      label: L(lang, 'ابدأ مع ابدأ شات', 'Start with Ebda Chat'),
-      href: brandUrl(BRAND.hosts.chat),
-    },
+    cta: { id: 'cta', ...chatStart(lang) },
   };
 }
 

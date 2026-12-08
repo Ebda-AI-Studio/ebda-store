@@ -159,8 +159,10 @@ export interface Copy {
     priceFact: { from: string; l: string };
     /** The product's own new-order push notifications around the hero phone (heading and body exactly as the merchant's phone shows them: `<number> من <customer> — <total>`), three at most. */
     events: { t: string; d: string }[];
-    /** The one quiet link to the AI section (agent access, Growth and Business). */
-    agentLine: string;
+    /** The one quiet link: a live demo store, near the top (book audit 2026-12-08, change 5). */
+    demoLine: string;
+    /** Said beside the sample order notices. */
+    sampleNote: string;
     /** aria-label of the decorative product events. */
     eventsLabel: string;
   };
@@ -321,8 +323,8 @@ export const COPY: Record<Locale, Copy> = {
       about: 'عن الستوديو',
     },
     hero: {
-      h1: 'افتح متجرك، والذكاء الاصطناعي يشتغل معاك.',
-      sub: 'متجرك أونلاين في دقايق، والذكاء الاصطناعي بيكتبلك عنوان كل منتج في جوجل بالعربي والإنجليزي، وإنت اللي بتراجعه.',
+      h1: 'عميلك يطلب بنفسه، والذكاء الاصطناعي يشتغل معاك.',
+      sub: 'متجر يعرض السعر والمقاس وياخد الطلب. والذكاء الاصطناعي يكتب عنوان منتجك في جوجل، وإنت تراجعه. 14 يوم ببلاش، و0% عمولة.',
       cta: 'افتح متجرك',
       facts: [
         { n: '0%', l: 'عمولة على طلباتك' },
@@ -341,7 +343,8 @@ export const COPY: Record<Locale, Copy> = {
         { t: 'طلب جديد', d: '#1044 من مريم عادل — 3,500 ج.م' },
         { t: 'طلب جديد', d: '#1045 من أحمد فتحي — 14,500 ج.م' },
       ],
-      agentLine: 'والذكاء الاصطناعي بيكتب عنوان منتجك في جوجل، شوف إزاي',
+      demoLine: 'ادخل متجر تجريبي ولفّ فيه زي عميلك',
+      sampleNote: 'مثال توضيحي، مش طلبات حقيقية.',
       eventsLabel: 'إشعارات طلبات جديدة على موبايلك',
     },
     model3d: {
@@ -730,8 +733,8 @@ export const COPY: Record<Locale, Copy> = {
       about: 'About the studio',
     },
     hero: {
-      h1: 'Open your store. The AI works alongside you.',
-      sub: 'Your online store in minutes. The AI writes each product’s Google title in Arabic and English, and you review it.',
+      h1: 'Customers order for themselves. The AI works alongside you.',
+      sub: 'A store that shows the price and size and takes the order. The AI writes your product’s Google title, and you review it. 14 days free, 0% commission.',
       cta: 'Open your store',
       facts: [
         { n: '0%', l: 'commission on your orders' },
@@ -750,7 +753,8 @@ export const COPY: Record<Locale, Copy> = {
         { t: 'New order', d: '#1044 from Mariam Adel — EGP 3,500' },
         { t: 'New order', d: '#1045 from Ahmed Fathy — EGP 14,500' },
       ],
-      agentLine: 'And the AI writes your product’s Google title. See how',
+      demoLine: 'Walk through a demo store the way your customer would',
+      sampleNote: 'Example only, not real orders.',
       eventsLabel: 'New order notifications on your phone',
     },
     model3d: {

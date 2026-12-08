@@ -14,6 +14,7 @@ import {
 } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
 import { NOT_FOUND } from '../lib/not-found-copy';
+import { questionUrl } from '../lib/setup-help';
 import { NavBehavior } from './NavBehavior';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
@@ -184,7 +185,12 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
               </li>
               <li className={headerCta ? 'menu-actions' : 'menu-actions menu-own-cta'}>
                 <NavA locale={locale} l={bar ? bar.cta : primary} className="nav-cta menu-start" />
-                <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
+                <WhatsApp
+                  label={c.whatsapp.label}
+                  ariaLabel={c.whatsapp.aria}
+                  locale={locale}
+                  href={questionUrl(locale, page)}
+                />
               </li>
             </ul>
           </details>

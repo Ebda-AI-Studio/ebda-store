@@ -6,7 +6,10 @@ import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { PLANS, PRICING_PLACEHOLDER, PRICING_PUBLISHED, comparisonRows } from '../lib/plans';
 import { homeJsonLd } from '../lib/seo';
+import { DAY_15, questionUrl, setupHelpUrl } from '../lib/setup-help';
+import { SetupHelp } from './SetupHelp';
 import {
+  demoLookUrl,
   FIRST_MERCHANT,
   LOGIN_URL,
   pagePath,
@@ -180,6 +183,15 @@ export function Home({ locale }: { locale: Locale }) {
           </ul>
         </Reveal>
         <p className="muted small">{c.pricing.note}</p>
+        <div data-day-15="">
+          <h3>{DAY_15[locale].q}</h3>
+          <ul className="more-list">
+            {DAY_15[locale].lines.map(l => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </div>
+        <SetupHelp locale={locale} place="pricing" />
         <details className="compare-details">
           <summary>{c.pricing.compareTitle}</summary>
           <div className="compare-wrap">
@@ -235,7 +247,12 @@ export function Home({ locale }: { locale: Locale }) {
           </div>
           <p className="faq-more">
             {c.whatsapp.faq}{' '}
-            <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
+            <WhatsApp
+              label={c.whatsapp.label}
+              ariaLabel={c.whatsapp.aria}
+              locale={locale}
+              href={questionUrl(locale, 'faq')}
+            />
           </p>
         </div>
       </Section>
@@ -250,7 +267,12 @@ export function Home({ locale }: { locale: Locale }) {
         </p>
         <p className="close-wa">
           {c.whatsapp.close}{' '}
-          <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
+          <WhatsApp
+            label={c.whatsapp.label}
+            ariaLabel={c.whatsapp.aria}
+            locale={locale}
+            href={setupHelpUrl(locale, '')}
+          />
         </p>
         <p className="close-login">
           <SiteLink href={LOGIN_URL} locale={locale}>
@@ -288,6 +310,7 @@ export function Home({ locale }: { locale: Locale }) {
                   {c.hero.cta}
                 </SiteLink>
               </p>
+              <SetupHelp locale={locale} place="" />
               <dl className="facts">
                 {c.hero.facts.map(f => (
                   <div key={f.l}>
@@ -303,7 +326,9 @@ export function Home({ locale }: { locale: Locale }) {
                 </div>
               </dl>
               <p className="hero-agent">
-                <a href="#ainative">{c.hero.agentLine}</a>
+                <SiteLink href={demoLookUrl('qamar', 'atelier')} locale={locale}>
+                  {c.hero.demoLine}
+                </SiteLink>
               </p>
             </div>
             {/* The finished store in the same phone the story below builds (Ruling STORE-IPHONE-1), lit by one brass light, with the product running around it:
@@ -349,6 +374,10 @@ export function Home({ locale }: { locale: Locale }) {
               </ol>
             </div>
           </div>
+          {/* outside the aria-hidden visual, so everyone gets it: the order notices around the phone are samples */}
+          <p className="wrap adm-note" data-sample-label="">
+            {c.hero.sampleNote}
+          </p>
           {/* The payment and shipping strap (Ruling MKT-PROVIDER-STRIP-2, Ahmad 2026-12-07: "i need a strap so people can know"; it replaces MKT-NO-PROVIDER-STRIP-1).
               Only providers a merchant can switch on today (apps/api payment-providers registry + carriers registry; cards and wallets need the merchant's own gateway
               account, which the chip says). Official logos already in the repo (apps/admin provider-logos, SOURCES.md), two quiet rows, never auto-scrolling. */}

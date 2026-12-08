@@ -2050,14 +2050,18 @@ html[lang='ar'] .legal-doc p {
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
-/* One static 404.html for every path: show the language block that matches the URL (set on <html> by a
-   tiny inline script; Arabic when it never runs). */
-.nf-body[data-l='en'],
-html[data-nf='en'] .nf-body[data-l='ar'] {
-  display: none;
+/* the free setup line under a main button: one sentence and its WhatsApp link, a 44px target */
+.setup-help {
+  margin: 12px 0 0;
+  max-width: 56ch;
+  color: var(--muted);
 }
-html[data-nf='en'] .nf-body[data-l='en'] {
-  display: grid;
+.setup-help a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent-text);
+  text-underline-offset: 4px;
 }
 .nf-main h1 {
   font-size: clamp(1.9rem, 5vw, 3rem);

@@ -51,6 +51,8 @@ export interface WhatsAppPage {
   faq: { q: string; a: string }[];
   closeH: string;
   closeP: string;
+  /** The closing line while the buttons open our WhatsApp (CHAT_SELF_START is false). */
+  closePMessage: string;
   helpLink: string;
   /** The modest cross-link on the home page and /features. */
   teaser: { h: string; p: string; cta: string };
@@ -217,6 +219,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     ],
     closeH: 'اسأل متجرك أول سؤال.',
     closeP: `سجّل بحساب ${STUDIO_AR} وابدأ.`,
+    closePMessage: 'ابعتلنا على واتساب وقولنا الباقة اللي تناسبك.',
     helpLink: 'شوف خطوات الإعداد في مركز المساعدة',
     teaser: {
       h: AR,
@@ -357,6 +360,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     ],
     closeH: 'Ask your shop the first question.',
     closeP: `Sign up with your ${STUDIO_EN} account and start.`,
+    closePMessage: 'Message us on WhatsApp and tell us which plan suits you.',
     helpLink: 'See the setup guides in the help centre',
     teaser: {
       h: EN,

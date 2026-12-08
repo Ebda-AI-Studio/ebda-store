@@ -6,6 +6,8 @@ import '@/app/chat-tech.css';
 import { PageLink } from './PageLink';
 import {
   BRAND,
+  CHAT_SELF_START,
+  chatStart,
   WHATSAPP_MONTHLY_PACKAGES,
   whatsappYearlyOf,
   type WhatsAppBasePackageId,
@@ -15,7 +17,7 @@ import { COPY } from '../lib/content';
 import { egp } from '../lib/demo-stores';
 import { whatsappJsonLd } from '../lib/seo';
 import { HOME, type Locale } from '../lib/site';
-import { WHATSAPP_APP_URL, WHATSAPP_PAGE, WHATSAPP_YEARLY_SAVING_PCT } from '../lib/whatsapp-page';
+import { WHATSAPP_PAGE, WHATSAPP_YEARLY_SAVING_PCT } from '../lib/whatsapp-page';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { HeroHeaderTone } from './HeroHeaderTone';
@@ -23,6 +25,8 @@ import { Reveal } from './Motion';
 import { StickyCta } from './StickyCta';
 import { JsonLd } from './JsonLd';
 import { SiteLink } from './SiteLink';
+
+type PaidPackageId = Exclude<WhatsAppBasePackageId, 'store-included'>;
 
 /** The lowest monthly package price, for the hero fact (from the package constant, never typed). */
 const FROM_MINOR = Math.min(
@@ -121,12 +125,12 @@ function Pricing({ locale }: { locale: Locale }) {
                     </PageLink>
                   ) : (
                     <SiteLink
-                      href={WHATSAPP_APP_URL}
+                      href={chatStart(locale, p.id as PaidPackageId).href}
                       locale={locale}
                       className={`btn ${p.id === 'growth' ? 'btn-primary' : 'btn-ghost'}`}
                       data-plan-cta={p.id}
                     >
-                      {c.cta.replace('{plan}', n.name)}
+                      {chatStart(locale, p.id as PaidPackageId).label}
                     </SiteLink>
                   )}
                 </li>
@@ -144,6 +148,7 @@ function Pricing({ locale }: { locale: Locale }) {
 /** The Ebda Chat product page: /whatsapp (Arabic, default) and /en/whatsapp. Facts: lib/whatsapp-page.ts. */
 export function WhatsAppPage({ locale }: { locale: Locale }) {
   const p = WHATSAPP_PAGE[locale];
+  const start = chatStart(locale);
   const help = `https://${BRAND.domains.help}/${locale === 'ar' ? '' : 'en/'}`;
   return (
     <>
@@ -159,12 +164,8 @@ export function WhatsAppPage({ locale }: { locale: Locale }) {
               <h1 id="hero-h">{p.h1}</h1>
               <p className="hero-sub">{p.lead}</p>
               <p className="actions">
-                <SiteLink
-                  href={WHATSAPP_APP_URL}
-                  locale={locale}
-                  className="btn btn-primary btn-lg"
-                >
-                  {p.ctaStart}
+                <SiteLink href={start.href} locale={locale} className="btn btn-primary btn-lg">
+                  {start.label}
                 </SiteLink>
               </p>
               <dl className="facts">
@@ -277,10 +278,10 @@ export function WhatsAppPage({ locale }: { locale: Locale }) {
         <section className="section closing" aria-labelledby="wa-close-h">
           <div className="wrap">
             <h2 id="wa-close-h">{p.closeH}</h2>
-            <p className="lead">{p.closeP}</p>
+            <p className="lead">{CHAT_SELF_START ? p.closeP : p.closePMessage}</p>
             <p className="actions">
-              <SiteLink href={WHATSAPP_APP_URL} locale={locale} className="btn btn-primary btn-lg">
-                {p.ctaStart}
+              <SiteLink href={start.href} locale={locale} className="btn btn-primary btn-lg">
+                {start.label}
               </SiteLink>
             </p>
             <p className="close-login">
@@ -291,7 +292,7 @@ export function WhatsAppPage({ locale }: { locale: Locale }) {
           </div>
         </section>
       </main>
-      <StickyCta label={WHATSAPP_PAGE[locale].ctaStart} locale={locale} href={WHATSAPP_APP_URL} />
+      <StickyCta label={start.label} locale={locale} href={start.href} />
       <Footer locale={locale} page="whatsapp" />
     </>
   );

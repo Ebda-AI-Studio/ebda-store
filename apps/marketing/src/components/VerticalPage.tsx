@@ -1,5 +1,6 @@
 import '@/app/vertical.css';
 import type { CSSProperties } from 'react';
+import { SetupHelp } from './SetupHelp';
 import { SiteLink } from './SiteLink';
 import { COPY } from '../lib/content';
 import { PLANS, PRICING_PUBLISHED } from '../lib/plans';
@@ -98,6 +99,7 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
                   {k.demo}
                 </a>
               </p>
+              <SetupHelp locale={locale} place={`for/${slug}`} />
               <dl className="vt-facts" aria-label={k.factsLabel}>
                 <div>
                   <dt>{k.commission}</dt>
@@ -117,6 +119,9 @@ export function VerticalPage({ locale, slug }: { locale: Locale; slug: VerticalS
             </div>
             <div className="vt-journey">
               <Journey steps={verticalJourney(slug, locale)} label={k.journeyLabel} />
+              <p className="muted small" data-sample-label="">
+                {COPY[locale].hero.sampleNote}
+              </p>
             </div>
           </div>
         </div>
