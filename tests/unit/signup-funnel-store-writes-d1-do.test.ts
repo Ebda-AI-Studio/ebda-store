@@ -118,6 +118,7 @@ import { assertStoreMayGoLive } from '../../apps/api/src/services/billing/go-liv
 import { addDays } from '../../apps/api/src/services/billing/period';
 import { OnboardingService } from '../../apps/api/src/services/onboarding.service';
 import { planService } from '../../apps/api/src/services/plan.service';
+import { ShippingService } from '../../apps/api/src/services/shipping.service';
 import { StoreService } from '../../apps/api/src/services/store.service';
 import express from 'express';
 import request from 'supertest';
@@ -230,7 +231,12 @@ afterAll(() => {
 });
 
 const inStore = <T>(id: string, fn: () => Promise<T>) => worlds.withStoreRepo(id, fn);
-const goLive = (id: string) => inStore(id, () => OnboardingService.goLive(id));
+const goLive = (id: string) =>
+  inStore(id, async () => {
+    // a store opens only with a delivery answer
+    await ShippingService.setOneDeliveryPrice(id, 0);
+    return OnboardingService.goLive(id);
+  });
 const DAY = 86_400_000;
 
 async function saveCard(storeId: string, token = `tok_ok_${crypto.randomUUID().slice(0, 6)}`) {

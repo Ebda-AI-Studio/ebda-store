@@ -195,6 +195,12 @@ export async function bootstrapMerchant(
       token,
       body: { method: 'instapay' },
     });
+    // a store opens only with a delivery price (store-opening.ts): one free zone, so addresses without an area still check out
+    await call(`/stores/${storeId}/shipping`, {
+      method: 'POST',
+      token,
+      body: { name: 'Egypt', areas: ['Egypt'], deliveryFee: 0 },
+    });
     const live = await call(`/onboarding/stores/${storeId}/go-live`, { method: 'POST', token });
     if (live.status >= 400)
       throw new Error(

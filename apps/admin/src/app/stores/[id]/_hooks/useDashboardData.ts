@@ -25,6 +25,8 @@ export interface DashboardData {
   fetchStore: () => Promise<void>;
   handleSave: (translateError: (key: string) => string) => Promise<void>;
   handleStatusChange: (newStatus: string) => Promise<void>;
+  /** Why the last suspend / activate was refused, in the admin's language. */
+  statusError: { code?: string; message: string } | null;
   resetEditForm: () => void;
 }
 
@@ -54,6 +56,7 @@ export function useDashboardData(storeId: string): DashboardData {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isChangingStatus, setIsChangingStatus] = useState(false);
+  const [statusError, setStatusError] = useState<DashboardData['statusError']>(null);
   const [editForm, setEditForm] = useState<StoreEditForm>({
     name: '',
     slug: '',
@@ -156,7 +159,11 @@ export function useDashboardData(storeId: string): DashboardData {
     async (newStatus: string) => {
       setIsChangingStatus(true);
       try {
-        await apiPatch(`/api/v1/stores/${storeId}/status`, { status: newStatus });
+        const { error } = await apiPatch(`/api/v1/stores/${storeId}/status`, {
+          status: newStatus,
+        });
+        setStatusError(error ? { code: error.code, message: error.message } : null);
+        if (error) return;
         invalidateSuspension(storeId);
         await fetchStore();
       } finally {
@@ -194,6 +201,7 @@ export function useDashboardData(storeId: string): DashboardData {
     fetchStore,
     handleSave,
     handleStatusChange,
+    statusError,
     resetEditForm,
   };
 }

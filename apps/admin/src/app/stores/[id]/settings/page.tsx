@@ -147,11 +147,20 @@ export default function StoreSettingsPage() {
     if (!storeInfo) return;
     setStatusChanging(true);
     const newStatus = storeInfo.status === 'suspended' ? 'active' : 'suspended';
-    const { error: apiErr } = await apiPatch(`/api/v1/stores/${storeId}/status`, {
-      status: newStatus,
-    });
+    const { data, error: apiErr } = await apiPatch<{ status: string }>(
+      `/api/v1/stores/${storeId}/status`,
+      { status: newStatus }
+    );
     if (apiErr) {
       toastError(t('superadmin.statusChangeFailed'), apiErr.message);
+    } else if (data?.status === 'inactive') {
+      // suspended while closed: lifting it gives back a closed store, which its owner publishes
+      invalidateSuspension(storeId);
+      toastSuccess(
+        t('superadmin.liftedClosed'),
+        t('superadmin.liftedClosedBody', { name: storeInfo.name })
+      );
+      await fetchStore();
     } else {
       invalidateSuspension(storeId);
       toastSuccess(

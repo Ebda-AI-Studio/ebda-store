@@ -63,6 +63,7 @@ export default function StoreDetailPage() {
     fetchStore,
     handleSave,
     handleStatusChange,
+    statusError,
     resetEditForm,
   } = useDashboardData(storeId);
 
@@ -122,6 +123,7 @@ export default function StoreDetailPage() {
       <SetupGuideCard
         storeId={store.id}
         storeUrl={getStoreHref(store)}
+        closed={store.status === 'inactive'}
         onVisibleChange={setSetupCardVisible}
       />
       <NeedsAction storeId={store.id} />
@@ -165,7 +167,7 @@ export default function StoreDetailPage() {
             setIsEditing(false);
             resetEditForm();
           }}
-          onActivate={() => setIsEditing(true)}
+          onActivate={() => router.push(`/stores/${store.id}/billing#go-live`)}
           onEdit={() => setIsEditing(true)}
         />
         <div className="space-y-6">
@@ -193,6 +195,8 @@ export default function StoreDetailPage() {
           isChangingStatus={isChangingStatus}
           onRequestSuspend={() => setShowSuspendModal(true)}
           onActivate={() => handleStatusChange('active')}
+          error={statusError}
+          storeId={store.id}
         />
       )}
 
