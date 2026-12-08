@@ -7,6 +7,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+// The trial-end text lives in packages/shared: read its source so this test never depends on a built dist/.
+vi.mock('@ebda/shared', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  ...(await import('../../../../../../../packages/shared/src/trial-end')),
+}));
+
 const { apiGet, apiPost, role, askConfirm } = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPost: vi.fn(),

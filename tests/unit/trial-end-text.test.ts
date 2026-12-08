@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// The email template imports the shared package; read its SOURCE so this test never depends on a built dist/.
+vi.mock('@ebda/shared', async () => await import('../../packages/shared/src/index'));
 import {
   TRIAL_LENGTH_DAYS,
   UNPAID_PAUSE_DAYS,

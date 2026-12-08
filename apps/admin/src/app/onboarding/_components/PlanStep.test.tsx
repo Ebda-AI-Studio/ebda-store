@@ -9,6 +9,11 @@ const { apiPut, apiGet, apiPost } = vi.hoisted(() => ({
 }));
 vi.mock('../../../lib/api', () => ({ apiPut, apiGet, apiPost }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+// The trial-end text lives in packages/shared: read its source so this test never depends on a built dist/.
+vi.mock('@ebda/shared', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  ...(await import('../../../../../../packages/shared/src/trial-end')),
+}));
 vi.mock('@/i18n/useT', () => {
   const useT = (ns?: string) => (key: string, vars?: Record<string, unknown>) =>
     `${ns ? `${ns}.` : ''}${key}${vars ? `:${JSON.stringify(vars)}` : ''}`;
