@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
 import { env } from 'cloudflare:workers';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { computeOrderAmounts, EGYPT_GOVERNORATES, orderSumLines } from '@ebda/shared';
 import { doAuthOp } from './do-read';
 import { accessToken, authState } from './helpers';
@@ -10,7 +10,10 @@ const e = env as unknown as {
   PLATFORM_DB: { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } } };
   STORE_DO: {
     idFromName(n: string): unknown;
-    get(id: unknown): { mutate(storeId: string, w: unknown): Promise<{ ok: boolean }> };
+    get(id: unknown): {
+      mutate(storeId: string, w: unknown): Promise<{ ok: boolean }>;
+      fetch(url: string, init: RequestInit): Promise<Response>;
+    };
   };
 };
 
@@ -343,15 +346,19 @@ describe('the delivery price before the checkout', () => {
       invoice: 'Set by the store',
     };
     const overThreshold = { deliveryFee: 5000, freeShippingThreshold: 2 * PRICE };
-    beforeAll(async () => {
-      await setPrices(() => null);
+    const cashFee = async (fixedFee: number) => {
       const cod = await call(`/payment-settings/store/${shop.storeId}/cod`, {
         method: 'PUT',
         token: shop.token,
-        body: { isEnabled: true, fixedFee: 0 },
+        body: { isEnabled: true, fixedFee },
       });
       expect(cod.status, cod.text).toBe(200);
+    };
+    beforeAll(async () => {
+      await setPrices(() => null);
+      await cashFee(0);
     });
+    afterAll(() => cashFee(1500)); // the tests below count on it
 
     it('the price is deleted later: a free order stays free', async () => {
       const zone = await addZone(overThreshold);
@@ -382,21 +389,42 @@ describe('the delivery price before the checkout', () => {
     it('an order from before the record keeps the old wording, also in a shop without a price', async () => {
       const id = await placeOrder('Cairo', 'Maadi', 1);
       expect(await papers(id)).toEqual(UNSET);
-      const cleared = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.storeId)).mutate(
-        shop.storeId,
-        {
-          actorRole: 'super_admin',
-          ops: [
-            {
-              model: 'Order',
-              op: 'update',
-              args: { where: { id }, data: { deliveryUnset: null } },
-            },
-          ],
-        }
+      // No write path can clear the record: a copy of the order comes in without that column, as an older shop's data did.
+      const admin = async (action: string, body: string) => {
+        const res = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.storeId)).fetch(
+          `https://api.ebda.app/cutover/stores/${shop.storeId}/${action}`,
+          { method: 'POST', body }
+        );
+        const text = await res.text();
+        expect(res.status, text.slice(0, 300)).toBe(200);
+        return JSON.parse(text);
+      };
+      const dump = (await admin('__export', JSON.stringify({ table: 'orders' }))) as {
+        columns: string[];
+        pk: string[];
+        rows: unknown[][];
+      };
+      const row = dump.rows.find(r => r[dump.columns.indexOf('id')] === id) ?? [];
+      const { delivery_unset: recorded, ...order } = Object.fromEntries(
+        dump.columns.map((c, i) => [c, row[i]])
       );
-      expect(cleared.ok, JSON.stringify(cleared)).toBe(true);
-      expect(await papers(id)).toEqual({ ...UNSET, deliveryUnset: null, invoice: 'Free' });
+      expect(recorded).toBe(1);
+      const old = {
+        ...order,
+        id: crypto.randomUUID(),
+        order_number: 'OLD-1',
+        idempotency_key: null,
+        checkout_idempotency_key: null,
+      };
+      const head = {
+        batch: 'dsum-old-order',
+        table: 'orders',
+        page: 0,
+        columns: Object.keys(old),
+        pk: dump.pk,
+      };
+      await admin('__import', `${JSON.stringify(head)}\n${JSON.stringify(Object.values(old))}\n`);
+      expect(await papers(old.id)).toEqual({ ...UNSET, deliveryUnset: null, invoice: 'Free' });
     });
 
     it('a free-delivery coupon in a shop without a price is free', async () => {
