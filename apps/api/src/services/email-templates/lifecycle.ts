@@ -62,7 +62,7 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
               'المتجر جاهز بس مفيهوش منتجات. ضيف أول 3 منتجات (صورة وسعر وخلاص) وهتلاقي اللينك جاهز تبعته للعملاء.',
               'منتجاتك في ملف إكسيل؟ استوردها كلها مرة واحدة من صفحة المنتجات.',
             ],
-            cta: 'أضف المنتجات',
+            cta: 'ضيف المنتجات',
             href: d.links.products,
           }
         : {
@@ -81,20 +81,20 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
             subject: 'الكاش والشحن جاهزين؟',
             heading: 'راجع الدفع والشحن قبل أول طلب',
             body: [
-              'شوف طرق الدفع اللي العميل هيلاقيها، زي الدفع عند الاستلام وإنستاباي، وحدد مناطق الشحن وأسعارها.',
-              'من غير أسعار شحن، العميل بيقدر يطلب بس بيشوف إن التوصيل بيتحدد مع المتجر، وساعتها لازم تتفق معاه على السعر.',
+              'شوف طرق الدفع اللي العميل هيلاقيها، زي الدفع عند الاستلام وإنستاباي، وشغّل اللي يناسبك.',
+              'وراجع أسعار الشحن كمان، عشان العميل يشوف السعر الصح وهو بيطلب.',
             ],
-            cta: 'راجع الدفع والشحن',
+            cta: 'راجع طرق الدفع',
             href: d.links.payment,
           }
         : {
             subject: 'Are cash and shipping ready?',
             heading: 'Check payment and shipping before your first order',
             body: [
-              'See which payment methods your customers will find, such as cash on delivery and InstaPay, and set your shipping areas with their prices.',
-              'Without shipping prices customers can still order, but they see that the store sets the delivery fee, so you have to agree on it with them.',
+              'See which payment methods your customers will find, such as cash on delivery and InstaPay, and turn on the ones that suit you.',
+              'Check your shipping prices too, so customers see the right price when they order.',
             ],
-            cta: 'Check payment and shipping',
+            cta: 'Check payment methods',
             href: d.links.payment,
           };
     case 'test_order':
@@ -152,7 +152,7 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
               ? 'متجرك لسه مقفول'
               : n > 0
                 ? `رجّعنالك ${n} سلة`
-                : 'شوف التجربة عملت إيه',
+                : 'التجربة قربت تخلص',
             body: [
               d.closed
                 ? 'العملاء لسه مش شايفين متجرك. كمّل التجهيز من لوحة التحكم وافتحه، عشان تجربه قبل ما التجربة تخلص.'
@@ -170,7 +170,7 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
               ? 'Your store is still closed'
               : n > 0
                 ? `We brought back ${n} carts`
-                : 'See what the trial did',
+                : 'Your trial is ending',
             body: [
               d.closed
                 ? 'Shoppers cannot see your store yet. Finish the setup in your dashboard and open it, so you can try it before the trial ends.'
@@ -193,7 +193,7 @@ function copyFor(d: LifecycleEmailData, lang: Lang): Copy {
           ? {
               subject: 'أول طلب وصل!',
               heading: 'مبروك على أول طلب',
-              body: [`أول طلب في ${name} وصل. افتحه وأكّده وابدأ جهّزه.`],
+              body: [`أول طلب في ${name} وصل. افتحه وأكّده وابدأ في تجهيزه.`],
               cta: 'افتح الطلب وأكّده',
               href: d.orderUrl,
             }
