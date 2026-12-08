@@ -125,6 +125,30 @@ describe('a waiting receipt (RECEIPT-KEEPS-SHOP-OPEN-1)', () => {
     expect(noticeText('unpaid', waiting, key, 'en').body).toBe('unpaidReceiptBody');
     expect(noticeText('unpaid', paused, key, 'en').body).toBe('unpaidBody');
   });
+  it.each([
+    [{ waiting: true, keepsOpen: true, cancelAt: '2030-01-01' }, 'receiptCancelWaitingTitle'],
+    [
+      { waiting: true, keepsOpen: true, cancelAt: '2030-01-01', goesOn: true },
+      'receiptGoesOnTitle',
+    ],
+    [{ waiting: true, keepsOpen: false, opensAgain: true }, 'receiptReopensTitle'],
+    [
+      {
+        waiting: false,
+        keepsOpen: false,
+        cancelAt: '2030-01-01',
+        rejected: { note: null, last: false },
+      },
+      'receiptRejectedEndingTitle',
+    ],
+  ])(
+    'the banner on every page says the same state as the billing page (%#)',
+    async (review, title) => {
+      reply(billingFixture({ receiptReview: review }));
+      render(<BillingStatusBanner storeId="s1" />);
+      expect((await screen.findByRole('status')).textContent).toContain(title);
+    }
+  );
 });
 
 describe('last day of grace (BILL-NOTICE-1)', () => {

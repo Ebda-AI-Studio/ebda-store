@@ -80,7 +80,14 @@ export interface BillingInfo {
   receiptReview?: {
     waiting: boolean;
     keepsOpen: boolean;
-    receipt?: { amountMinor: number; sentAt: string } | null;
+    /** The plan ended and the store takes no orders: our approval opens it again. */
+    opensAgain?: boolean;
+    /** The merchant cancelled: the plan ends then, or with our answer while a receipt keeps it open. */
+    cancelAt?: string | null;
+    /** They sent the receipt after they cancelled: our approval removes the cancellation. */
+    goesOn?: boolean;
+    /** `dueMinor` = what we asked for; the receipt can show less. */
+    receipt?: { amountMinor: number; dueMinor?: number; sentAt: string } | null;
     /** Our last answer for this due date was a rejection; `last` = a further receipt no longer delays the pause. */
     rejected?: { note: string | null; last: boolean } | null;
   };

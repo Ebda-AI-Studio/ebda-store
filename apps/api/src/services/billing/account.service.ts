@@ -1266,6 +1266,8 @@ export type ManualPaymentResult = {
   periodEnd?: Date;
   /** @internal receipts approved by this payment; consumed (and stripped) by recordManualPayment */
   approvedReceiptIds?: string[];
+  /** @internal what became of the merchant's cancellation, for their message; stripped like the one above */
+  cancellation?: 'stays' | 'removed';
 };
 
 /** An explicit manual period longer than this many intervals is refused outright (a typo or abuse, not a prepay). */

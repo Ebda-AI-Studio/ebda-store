@@ -60,6 +60,7 @@ export async function receiptReview(storeId: string, dueAt: Date | null): Promis
   const { waiting, rejectedAt, lastAnswer } = await withStore(storeId, async tx => {
     const pending = await tx.manualPaymentClaim.findMany({
       where: { ...plan, storeId, status: 'pending' },
+      orderBy: { createdAt: 'desc' }, // the merchant is told about the newest one
       select: { id: true, payerReference: true, amountMinor: true, createdAt: true },
     });
     const receipts = pending.length

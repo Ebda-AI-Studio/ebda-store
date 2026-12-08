@@ -48,6 +48,10 @@ vi.mock('../ebda-ads-emit', () => ({ emitEbdaConversion: vi.fn() }));
 vi.mock('../barcode-image.service', () => ({ ensureEmailBarcode: vi.fn() }));
 
 import { runBillingEffects } from './billing-notify';
+import {
+  subscriptionBillingTemplate,
+  type SubscriptionBillingNoticeData,
+} from '../email-templates/subscription-billing';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -103,6 +107,33 @@ describe('merchant billing notices (S2-1/2, S2-11)', () => {
       }
     }
   });
+
+  it.each([
+    ['stays', 'إنت لغيت اشتراكك، فباقتك هتخلص في اليوم ده.'],
+    ['removed', 'الإلغاء اتشال، وباقتك مكملة.'],
+    [undefined, null],
+  ] as const)(
+    'a confirmed payment of a merchant who cancelled says what became of it: %s',
+    async (cancellation, says) => {
+      await runBillingEffects([
+        {
+          kind: 'payment_confirmed',
+          storeId: 's1',
+          planCode: 'starter',
+          periodEnd: new Date('2027-01-06T09:00:00Z'),
+          cancellation,
+        },
+      ]);
+      const bell = (notifyStore.mock.calls[0]![1] as { message: string }).message;
+      const data = sendNotice.mock.calls[0]![1] as SubscriptionBillingNoticeData;
+      for (const text of [bell, subscriptionBillingTemplate.ar(data)]) {
+        expect(text).toContain('مدفوعة حتى 2027-01-06.');
+        if (says) expect(text).toContain(says);
+        else expect(text).not.toMatch(/لغيت|الإلغاء/);
+      }
+      if (says) expect(subscriptionBillingTemplate.en(data)).toContain(says); // both templates print the sentence
+    }
+  );
 
   it('a canceled store is told orders are paused, never that Free limits apply', async () => {
     await runBillingEffects([{ kind: 'downgraded', storeId: 's1', reason: 'canceled' }]);
