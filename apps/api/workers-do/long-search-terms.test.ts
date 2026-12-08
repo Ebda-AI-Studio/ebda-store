@@ -4,6 +4,8 @@ import meta from '@ebda-src/prisma-meta';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import '../src/lib/store-scope-resolver';
 import { storeDb } from '../src/lib/repo-factory';
+import { orderSearchWhere } from '../src/services/order.service';
+import { scanCodeFor } from '@ebda/shared';
 import { hubStorePage } from '../src/lib/platform-hub';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import type { StoreDO } from '../src/cf/store-do/store-do';
@@ -287,5 +289,56 @@ describe('platform database (D1) has the same limit', () => {
     expect(r.total).toBe(1);
     const mixed = await hubStorePage({ skip: 0, take: 10, search: `${AIN(30)}%_\\` });
     expect(mixed.rows).toEqual([]);
+  });
+});
+
+describe('half an order number', () => {
+  const NUM = 'ORD-TPQ30Y-9V0L8';
+  const addOrder = (store: string, id: string, num: string) =>
+    exec(
+      stubFor(store),
+      "INSERT INTO orders (id, store_id, order_number, subtotal, total, shipping_address, billing_address, created_at, updated_at) VALUES (?, ?, ?, 1, 1, '{}', '{}', 1, 1)",
+      id,
+      store,
+      num
+    );
+  const find = async (store: string, q: string) => {
+    const arms = await orderSearchWhere(store, q);
+    const db = (await storeDb(store)) as any;
+    return (
+      (await db.order.findMany({
+        where: { storeId: store, OR: arms },
+        select: { id: true },
+      })) as Array<{ id: string }>
+    ).map(r => r.id);
+  };
+  it('a half number finds the order; the full number, small letters and a scanned code open exactly it; another store never', async () => {
+    setCfBindings(e as unknown as CfBindings);
+    await registerStore('hn-a');
+    await registerStore('hn-b');
+    await addOrder('hn-a', 'oa', NUM);
+    await addOrder('hn-a', 'oa2', 'ORD-ZZZZZZ-11111');
+    await addOrder('hn-b', 'ob', NUM);
+    for (const q of [
+      'ORD-',
+      'ORD-TPQ',
+      'ORD-TPQ30Y',
+      'ORD-TPQ30Y-',
+      'ord-tpq30y',
+      'TPQ30Y',
+      NUM,
+      NUM.toLowerCase(),
+    ]) {
+      const ids = await find('hn-a', q);
+      expect(ids, q).toContain('oa');
+      expect(ids, q).not.toContain('ob');
+    }
+    expect(await find('hn-a', 'ORD-')).toEqual(expect.arrayContaining(['oa', 'oa2']));
+    expect(await find('hn-a', 'ORD-TPQ')).toEqual(['oa']);
+    expect(await find('hn-a', NUM)).toEqual(['oa']);
+    expect(await find('hn-a', scanCodeFor(NUM))).toEqual(['oa']);
+    expect(scanCodeFor(NUM)).toMatch(/^\d{18}$/);
+    expect(await find('hn-a', 'ORD-NOPE00-00000')).toEqual([]);
+    expect(await find('hn-b', NUM)).toEqual(['ob']);
   });
 });

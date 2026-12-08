@@ -377,11 +377,12 @@ const GUEST_CONTACT_FIELDS = ['firstName', 'lastName', 'email', 'phone'] as cons
 /**
  * What a barcode scanner types: the 18 digits of `scanCodeFor('ORD-xxxxxx-xxxxx')`
  * (Ruling BARCODE-4). Returns the real order number, or null for anything that is
- * not a scan code (typed searches, phones, `EBD-` payment numbers).
+ * not a scan code or a complete number (typed searches, phones, `EBD-` payment numbers).
  */
 export function orderNumberFromScan(input: string): string | null {
   const n = orderNumberFromScanCode(input.trim());
-  return n.startsWith('ORD-') ? n : null;
+  // Only a COMPLETE number is a scan; "ORD-" or "ORD-TPQ30Y" is a merchant typing half a number and goes to the normal search.
+  return /^ORD-[0-9A-Z]{6}-[0-9A-Z]{5}$/.test(n) ? n : null;
 }
 
 /**
