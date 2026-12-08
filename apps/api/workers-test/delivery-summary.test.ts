@@ -99,6 +99,18 @@ describe('the delivery price before the checkout', () => {
     });
     productId = product.json?.data?.product?.id ?? product.json?.data?.id;
     expect(productId, product.text).toBeTruthy();
+    // The fixture may open the shop with a free zone: a real answer of the owner, so "free" would be right. These cases are about
+    // area prices alone.
+    await setPrices(() => ({ fee: 5500 }));
+    const { zones } = (await call(`/stores/${shop.storeId}/shipping`, { token: shop.token })).json
+      .data as { zones: Array<{ id: string }> };
+    for (const z of zones) {
+      const gone = await call(`/stores/${shop.storeId}/shipping/${z.id}`, {
+        method: 'DELETE',
+        token: shop.token,
+      });
+      expect(gone.status, gone.text).toBeLessThan(300);
+    }
   }, 120_000);
 
   it('a shop without any price is "unset", never free', async () => {
