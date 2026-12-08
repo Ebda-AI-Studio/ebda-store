@@ -609,14 +609,14 @@ export default function SecurityPage() {
 
                 {/* Enable / Re-enroll row */}
                 {!status?.mfaEnabled ? (
-                  <div className="flex items-center justify-between gap-4 p-5">
+                  <div className="flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between">
                     <div className="min-w-0">
                       <p className="font-medium text-foreground">{t('enableTitle')}</p>
                       <p className="mt-0.5 text-sm text-muted-foreground">
                         {t('enableDescription')}
                       </p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-3">
+                    <div className="flex items-center gap-3 md:shrink-0">
                       <Input
                         id="enroll-password"
                         type="password"

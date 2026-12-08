@@ -123,7 +123,6 @@ vi.mock('@api/services/eta-receipt.service', () => ({
 vi.mock('@api/services/order-invoice-email.service', () => ({
   invoiceRecipient: m.invoice.recipient,
   queueInvoiceEmail: m.invoice.queue,
-  invoiceEmailSubject: (n: string) => `Invoice ${n}`,
 }));
 vi.mock('@api/services/warehouse.service', () => ({ WarehouseService: m.wh }));
 vi.mock('@api/services/gold-rate/gold-rate.service', () => ({ GoldRateService: m.gold }));
@@ -302,7 +301,11 @@ beforeEach(() => {
     },
   ]);
   m.eta.retry.mockResolvedValue(true);
-  m.invoice.recipient.mockResolvedValue({ to: 'mona@example.com', orderNumber: 'ORD-1' });
+  m.invoice.recipient.mockResolvedValue({
+    to: 'mona@example.com',
+    orderNumber: 'ORD-1',
+    subject: 'Invoice ORD-1',
+  });
   m.invoice.queue.mockResolvedValue(undefined);
 });
 

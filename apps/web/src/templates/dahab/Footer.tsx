@@ -150,7 +150,8 @@ export default function DahabFooter({
           )}
 
           {(contact.email || phone || address || contact.whatsapp) && (
-            <div>
+            // The full width on a phone: half of it is less than "WhatsApp" and a full number, which widened the whole page.
+            <div className="col-span-2 min-w-0 sm:col-span-1">
               <h2 className={HEAD}>{t('Visit and contact', 'زورونا وتواصلوا')}</h2>
               <ul className="space-y-1 text-sm">
                 {phone && (

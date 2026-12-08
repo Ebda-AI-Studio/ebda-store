@@ -205,6 +205,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
     // negotiated `shippingOverride` does not need the lookup. A lookup that simply matched nothing (no rates configured, a free
     // threshold) is a normal answer of 0, not a failure.
     let shipping = 0;
+    let deliveryUnset = false; // kept on the order: no price was found and the merchant typed none
     if (typeof input.shippingOverride === 'number') {
       shipping = input.shippingOverride;
     } else {
@@ -217,6 +218,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
           str(addr.governorate) || undefined
         );
         shipping = q.freeShipping ? 0 : q.shippingCost;
+        deliveryUnset = !q.matched;
       } catch (err) {
         console.error(
           JSON.stringify({
@@ -281,8 +283,10 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
       if (!targeting.eligible) violations.push('COUPON_NOT_ELIGIBLE');
       if (violations.length > 0 && !override)
         throw new MoneyError(violations[0], violations[0], 400);
-      if (freeShip) shipping = 0;
-      else
+      if (freeShip) {
+        shipping = 0;
+        deliveryUnset = false;
+      } else
         couponDiscount = couponCartDiscount(
           {
             ...t,
@@ -355,8 +359,8 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
     const num = freshOrderNumber(db, now);
     const shippingAddress = withStoredPhone(addr);
     db.run(
-      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, discount, total, currency, coupon_code, notes, shipping_address, billing_address, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'pending', 'unpaid', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, delivery_unset, discount, total, currency, coupon_code, notes, shipping_address, billing_address, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'pending', 'unpaid', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         orderId,
         storeId,
@@ -371,6 +375,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
         frozen.sellerTaxLegalName,
         priced.groupPriceApplied ? priced.priceGroupName : null,
         shipping,
+        deliveryUnset ? 1 : 0,
         couponDiscount,
         total,
         input.currency ?? 'EGP',

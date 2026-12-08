@@ -10,7 +10,7 @@ describe('image loader (variants, no request-time transformation)', () => {
   });
   it('maps a media raster to its variant, never to /cdn-cgi', () => {
     const u = loader({ src: 'https://media.ebda.app/stores/a/p/x.png', width: 640 });
-    expect(u).toBe('https://media.ebda.app/stores/a/p/x.w960.webp');
+    expect(u).toBe('https://media.ebda.app/stores/a/p/x.w960.webp#png');
     expect(u).not.toContain('cdn-cgi');
   });
   it('passes through foreign hosts, SVG/GIF, data and relative URLs', () => {
@@ -28,7 +28,7 @@ describe('image loader (variants, no request-time transformation)', () => {
     expect(imageSrcSet(src)).toBeUndefined();
     vi.stubEnv('NEXT_PUBLIC_IMAGE_VARIANTS', '1');
     expect(imageSrcSet(src)).toBe(
-      'https://media.ebda.app/stores/a/x.w480.webp 480w, https://media.ebda.app/stores/a/x.w960.webp 960w, https://media.ebda.app/stores/a/x.w1600.webp 1600w'
+      'https://media.ebda.app/stores/a/x.w480.webp#jpg 480w, https://media.ebda.app/stores/a/x.w960.webp#jpg 960w, https://media.ebda.app/stores/a/x.w1600.webp#jpg 1600w'
     );
     expect(imageSrcSet(src, 960)).toContain('960w');
     expect(imageSrcSet(src, 960)).not.toContain('1600w');

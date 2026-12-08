@@ -117,6 +117,7 @@ const h = vi.hoisted(() => ({
     })),
   },
   reconcileSku: vi.fn(async () => ({ reconciled: false, diff: 0 })),
+  userRow: null as Record<string, unknown> | null,
   sendConfirmation: vi.fn(async () => undefined),
   sendShipped: vi.fn(async () => undefined),
   sendRefunded: vi.fn(async () => undefined),
@@ -146,7 +147,7 @@ vi.mock('@ebda/database', async () =>
       withStore: async (_s: string, fn: (tx: unknown) => unknown) =>
         fn({
           store: { findUnique: async () => ({ name: 'Demo', settings: {} }) },
-          user: { findFirst: async () => null },
+          user: { findFirst: async () => h.userRow },
         }),
     },
   })
@@ -275,6 +276,7 @@ const step = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.userRow = null;
   for (const m of Object.values(h.doDb)) for (const f of Object.values(m)) f.mockReset();
   h.doDb.payment.findMany.mockResolvedValue([]);
   vi.stubEnv('JOBS_ON_DO', '1');
@@ -1040,6 +1042,85 @@ describe('order-refunded-fanout on a DO store', () => {
     });
     await handleOrderRefunded('o1', DO_STORE, true, false, step);
     expect(h.money.cancel).toHaveBeenCalledWith({ orderId: 'o1', restoreInventory: true });
+  });
+});
+
+describe('a typed-in order (no language of its own) is told in the right language: mail, SMS and push', () => {
+  const buyer = (language: string | null) => ({
+    id: 'u1',
+    email: 'mona@example.test',
+    firstName: 'Mona',
+    lastName: 'A',
+    phone: '0100',
+    status: 'active',
+    deletedAt: null,
+    language,
+  });
+  const base = {
+    id: 'o1',
+    orderNumber: '1001',
+    customerId: 'u1',
+    locale: null,
+    status: 'refunded',
+    paymentStatus: 'refunded',
+    total: 1000,
+    subtotal: 1000,
+    currency: 'EGP',
+    couponCode: null,
+    walletAmount: 0,
+    createdAt: new Date(),
+    shippingAddress: { firstName: 'A', lastName: 'B', phone: '0100' },
+    items: [],
+    appliedPromotion: null,
+    payments: [{ provider: 'paymob', status: 'refunded', refundedAmount: 1000, metadata: {} }],
+  };
+  const cases = [
+    ['an Arabic account', 'ar', 'ar'],
+    ['an old account holding a never-chosen English: the shop default', 'en', undefined],
+  ] as const;
+
+  it.each(cases)('order confirmation, %s', async (_n, account, expected) => {
+    const dispatch = vi.mocked(notificationDispatcher.dispatch);
+    dispatch.mockClear();
+    h.userRow = buyer(account);
+    h.doDb.order.findUnique.mockResolvedValue({ ...base, paymentStatus: 'unpaid' });
+    h.money.orderNotifyClaim.mockResolvedValueOnce({ claimed: true });
+    await (orderCreated as unknown as Handler).handler({
+      event: {
+        name: 'order/created',
+        data: { orderId: 'o1', storeId: DO_STORE, paymentMethod: 'cod' },
+      },
+      step,
+    });
+    expect(h.sendConfirmation.mock.calls[0]![2]).toBe(expected);
+    expect((dispatch.mock.calls[0]![2] as { locale?: string }).locale).toBe(expected);
+  });
+
+  it.each(cases)('order shipped, %s', async (_n, account, expected) => {
+    const dispatch = vi.mocked(notificationDispatcher.dispatch);
+    dispatch.mockClear();
+    h.userRow = buyer(account);
+    h.doDb.order.findUnique.mockResolvedValue({ ...base, status: 'shipped' });
+    h.money.statusFanoutClaim.mockResolvedValueOnce({ claimed: true });
+    await handleOrderStatusChanged('o1', DO_STORE, 'shipped', false, step);
+    expect(h.sendShipped.mock.calls[0]![2]).toBe(expected);
+    expect((dispatch.mock.calls[0]![2] as { locale?: string }).locale).toBe(expected);
+  });
+
+  it.each(cases)('order refunded, %s', async (_n, account, expected) => {
+    h.userRow = buyer(account);
+    h.doDb.paymentEvent.findMany.mockResolvedValue([]);
+    h.doDb.order.findUnique.mockResolvedValue(base);
+    await handleOrderRefunded('o1', DO_STORE, true, true, step);
+    expect(h.sendRefunded.mock.calls[0]![2]).toBe(expected);
+  });
+
+  it("the order's own language wins over the account", async () => {
+    h.userRow = buyer('ar');
+    h.doDb.order.findUnique.mockResolvedValue({ ...base, status: 'shipped', locale: 'en' });
+    h.money.statusFanoutClaim.mockResolvedValueOnce({ claimed: true });
+    await handleOrderStatusChanged('o1', DO_STORE, 'shipped', false, step);
+    expect(h.sendShipped.mock.calls[0]![2]).toBe('en');
   });
 });
 

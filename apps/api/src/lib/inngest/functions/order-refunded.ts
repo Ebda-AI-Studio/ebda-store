@@ -32,6 +32,7 @@ import { inngest } from '../client';
 import { auditLogExists } from '../../definer';
 import { STOCK_NOT_TAKEN_EVENT, addStockNotTaken } from '../../stock-not-taken';
 import { isGatewayRefundMethod } from '../../refund-methods';
+import { orderMailLanguage } from '../../order-contact';
 
 /**
  * The newest card refund of a payment that was refunded in more than one go, with the key it was sent under (`return:<id>` for
@@ -957,7 +958,7 @@ export async function handleOrderRefunded(
     guestEmail ||
     'Customer';
   const customerEmail = order.customer?.email || guestEmail;
-  const orderLocale = (order.locale ?? undefined) as 'en' | 'ar' | undefined;
+  const orderLocale = orderMailLanguage(order, order.customer);
 
   const emailData: OrderRefundEmailData = {
     orderNumber: order.orderNumber,

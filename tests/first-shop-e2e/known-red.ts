@@ -6,24 +6,7 @@ import { test, type Page } from '@playwright/test';
  * the run goes red, so a mark cannot outlive its fault or hide a second one.
  */
 type Fault = { fault: string; fixedBy: string; shown: (page: Page) => Promise<boolean> };
-const KNOWN_RED = {
-  'delivery-price-on-product': {
-    fault: 'the product page has no delivery price',
-    fixedBy: 'PR #1389',
-    shown: async page =>
-      (await page.getByRole('main').count()) === 1 &&
-      (await page.getByTestId('delivery-price').count()) === 0,
-  },
-  'delivery-price-in-cart': {
-    fault: 'the cart says that delivery is calculated at the checkout',
-    fixedBy: 'PR #1389',
-    shown: async page =>
-      (await page
-        .getByRole('main')
-        .filter({ hasText: /الشحن\s*(بيتحسب|يحسب) عند الدفع/ })
-        .count()) === 1,
-  },
-} as const satisfies Record<string, Fault>;
+const KNOWN_RED = {} as const satisfies Record<string, Fault>;
 
 /** Wrap ONLY the check that shows the fault, never the steps that lead to it. */
 export async function redUntilFixed(

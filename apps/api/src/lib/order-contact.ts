@@ -21,3 +21,27 @@ export function orderContact(order: {
     'Customer';
   return { email, name };
 }
+
+/**
+ * An account's stored language, as far as it can be trusted. Every account made before the page language was sent holds 'en'
+ * that nobody chose, so only 'ar' counts; anything else is undefined and the mail, SMS or push takes the shop's default (what
+ * it did before). The ONE place (private) that reads a stored account language for an order notice.
+ */
+function chosenAccountLanguage(
+  customer: { language?: string | null } | null | undefined
+): 'ar' | undefined {
+  return customer?.language === 'ar' ? 'ar' : undefined;
+}
+
+/**
+ * The language of a mail, SMS or push about an order: the one the order was placed in (it wins, 'en' included), else the
+ * account's language when it is Arabic (an order the merchant typed in has none), else undefined: the shop's default.
+ */
+export function orderMailLanguage(
+  order: { locale?: string | null } | null | undefined,
+  customer?: { language?: string | null } | null
+): 'en' | 'ar' | undefined {
+  const placedIn = order?.locale;
+  if (placedIn === 'ar' || placedIn === 'en') return placedIn;
+  return chosenAccountLanguage(customer);
+}
