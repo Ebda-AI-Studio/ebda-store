@@ -32,6 +32,8 @@ const write = (rel: string, body: string) => {
 const pages = allPages();
 for (const p of pages) write(`${p.path.replace(/^\//, '')}index.html`, p.html);
 write('404.html', notFound('ar'));
+// Workers Assets "404-page" serves the NEAREST 404.html, so /en/... gets the English one.
+write('en/404.html', notFound('en'));
 
 const lastmod = new Date().toISOString().slice(0, 10);
 write(

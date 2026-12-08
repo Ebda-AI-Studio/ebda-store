@@ -1,10 +1,14 @@
 name: PR quality
 
-# Anti-slop gate. Copy of ebda-foundation/.github/workflows/pr-quality.yml with `on:` = pull_request_target (foundation Ruling AIR-3 applies:
-# switch to `uses:` once the foundation's Actions access is `organization`). Everything under `jobs:` must stay identical.
-# Runs from the base branch and judges the PR against the base's baseline and eslint suppressions (foundation PRQ-3). Forks are checked, not skipped (PRQ-5).
+# Anti-slop gate. Copy of ebda-foundation/.github/workflows/pr-quality.yml (foundation Ruling AIR-3 applies: switch to `uses:` once the
+# foundation's Actions access is `organization`). Everything under `jobs:` must stay identical.
+# Ruling PR-TARGET-1: `pull_request`, never `pull_request_target` (GitHub blocks that event on public repos, so this gate did not start at all
+# after 2026-12-02). Read-only token, no secret. The guard scripts, the baseline and the eslint suppressions still come from the BASE branch
+# (foundation PRQ-3) and the PR is only read as data; forks are checked, not skipped (PRQ-5). On this event THIS FILE comes from the PR, so
+# scripts/ci/merge-gate.sh refuses a PR that edits the gate unless its head carries a controller review stamp.
+# Keep the trigger without a path filter and the jobs without an `if`: that is what puts all three checks on the merge gate's required list.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:

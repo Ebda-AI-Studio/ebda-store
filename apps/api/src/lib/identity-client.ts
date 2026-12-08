@@ -6,6 +6,7 @@ import { cfBindings, type AccountBrief, type AccountsRpc, type AccountState } fr
 import { AppError } from '../middleware/error-handler';
 import { getUserState } from './definer';
 import logger from './logger';
+import { identityFailureCause } from './identity-timeout';
 import { invalidateAccountState, resetLiveIdentityCache } from './identity-live-cache';
 
 let override: AccountsRpc | undefined;
@@ -36,7 +37,13 @@ async function call<T>(
       { call: String(name), errName: (e as Error)?.name ?? typeof e, err: (e as Error)?.message },
       '[identity] RPC failed'
     );
-    throw new AppError(503, 'IDENTITY_UNAVAILABLE', 'Sign-in service unavailable, try again');
+    throw new AppError(
+      503,
+      'IDENTITY_UNAVAILABLE',
+      'Sign-in service unavailable, try again',
+      undefined,
+      { cause: identityFailureCause('identity call', e, String(name)) }
+    );
   }
 }
 
@@ -98,7 +105,8 @@ export const setAccountRole = (
   thenInvalidate({ userId }, () =>
     call('setRole', r => r.setRole?.(userId, role, reason, ifCurrentRole))
   );
-export const eraseIdentityUser = (userId: string) => call('eraseUser', r => r.eraseUser?.(userId));
+export const eraseIdentityUser = (userId: string) =>
+  thenInvalidate({ userId }, () => call('eraseUser', r => r.eraseUser?.(userId)));
 /** PDPL export of the identity service's own rows for the user (profile, sessions, passkey labels; never a hash or key). */
 export const exportIdentityUser = (userId: string) =>
   call('exportUser', r => r.exportUser?.(userId));

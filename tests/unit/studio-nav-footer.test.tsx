@@ -116,7 +116,7 @@ describe('brand module nav data', () => {
         const b = productBar(kind, lang);
         for (const l of b.links) expect(l.path, l.id).toMatch(/\/(#[a-z]+)?$/);
         expect(b.cta.href).toBe(
-          kind === 'store' ? 'https://store.ebda.app/signup' : 'https://wa.ebda.app'
+          kind === 'store' ? 'https://store.ebda.app/signup' : 'https://chat.ebda.app'
         );
       }
     });
@@ -318,11 +318,11 @@ describe('Log in is product-specific on a product page (MKT-WA-CHROME-1)', () =>
       const store = renderToStaticMarkup(<Header locale={lang} page="features" />);
       const studio = renderToStaticMarkup(<Header locale={lang} page="about" />);
       expect(chat).not.toContain('store.ebda.app');
-      expect(chat).toContain('href="https://wa.ebda.app"');
-      expect(store).not.toContain('wa.ebda.app');
+      expect(chat).toContain('href="https://chat.ebda.app"');
+      expect(store).not.toContain('chat.ebda.app');
       expect(store).toContain('https://store.ebda.app/login');
       expect(studio).toContain('https://store.ebda.app/login');
-      expect(studio).toContain('wa.ebda.app');
+      expect(studio).toContain('chat.ebda.app');
     });
   }
 });

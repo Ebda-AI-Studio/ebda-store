@@ -18,6 +18,14 @@ export const PRODUCTS: readonly { id: string; name: Localized }[] = [
 
 export const COMPONENTS: readonly ComponentConfig[] = [
   {
+    id: 'company',
+    product: 'studio',
+    name: { en: 'Company site', ar: 'موقع الشركة' },
+    url: `https://${BRAND.hosts.company}/`,
+    expectStatus: 200,
+    expectBody: 'ebda|ابدأ',
+  },
+  {
     id: 'marketing',
     product: 'studio',
     name: { en: 'Marketing site', ar: 'الموقع الرئيسي' },
@@ -84,6 +92,16 @@ export const COMPONENTS: readonly ComponentConfig[] = [
     expectBody: 'data-zone=',
   },
   {
+    id: 'storefront-zone',
+    product: 'store',
+    name: { en: 'Storefronts on the store domain', ar: 'المتاجر على دومين المتاجر' },
+    // The demo store on the shop address merchants are given (`<name>.<store zone>`, BRAND.hosts.storeZone). `/ar` for the same reason as
+    // `storefront`; `data-zone=` is absent from the unknown-shop page, so a missing shop cannot pass as up.
+    url: `https://storedemo-souq.${BRAND.hosts.storeZone}/ar`,
+    expectStatus: 200,
+    expectBody: 'data-zone=',
+  },
+  {
     id: 'storefront-custom-domain',
     product: 'store',
     name: { en: 'Storefronts on a merchant domain', ar: 'المتاجر على دومين التاجر' },
@@ -103,6 +121,15 @@ export const COMPONENTS: readonly ComponentConfig[] = [
     url: `https://${d.whatsappApp}/health`,
     expectStatus: 200,
     expectBody: '"status":\\s*"ok"',
+  },
+  {
+    id: 'chat-site',
+    product: 'chat',
+    name: { en: 'Ebda Chat (where people open it)', ar: 'ابدأ شات (اللينك اللي الناس بتفتحه)' },
+    // CHAT-HOST-1: chat.ebda.app is the host people open; the probe above watches the machine host's health route.
+    url: `https://${BRAND.hosts.chat}/`,
+    expectStatus: 200,
+    expectBody: 'ebda|ابدأ',
   },
   {
     id: 'docs',
