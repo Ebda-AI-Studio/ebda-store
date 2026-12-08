@@ -48,7 +48,10 @@ export function cachedStoreBytes(
   if (hit && now - hit.at < USAGE_TTL_MS) return Promise.resolve(hit.bytes);
   return inflight.run(storeId, () =>
     sumStoreBytes(list).then(bytes => {
-      cache.set(storeId, { at: now, bytes });
+      // A listing that outlived SharedFlight's limit can finish AFTER a newer one: it must not overwrite the newer
+      // count and the uploads reserved on it. The late caller still gets its own number.
+      const current = cache.get(storeId);
+      if (!current || current.at <= now) cache.set(storeId, { at: now, bytes });
       return bytes;
     })
   );
