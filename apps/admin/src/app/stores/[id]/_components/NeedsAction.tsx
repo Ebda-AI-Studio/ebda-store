@@ -85,9 +85,7 @@ export function NeedsAction({ storeId }: { storeId: string }) {
               href={tile.href}
               className="flex min-h-20 flex-col justify-center rounded-md border border-primary/30 bg-card p-4 shadow-sm transition hover:border-primary hover:shadow-md"
             >
-              <span className="text-3xl font-bold tracking-tight text-foreground">
-                {tile.count as number}
-              </span>
+              <span className="text-3xl font-bold text-foreground">{tile.count as number}</span>
               <span className="mt-1 text-sm text-muted-foreground">{tile.label}</span>
             </Link>
           ))}

@@ -85,7 +85,7 @@ export function SidebarHeader({
           <Link
             href="/stores"
             data-ui="row"
-            className="flex h-8 w-full items-center gap-2 rounded-md bg-muted px-3 text-sm text-muted-ink transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="flex h-11 w-full items-center gap-2 rounded-md bg-muted px-3 text-sm text-muted-ink transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <ArrowStart className="h-4 w-4" />
             {t('allStores')}

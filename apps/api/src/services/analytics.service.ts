@@ -216,6 +216,8 @@ interface DashboardStats {
    */
   conversionRate: number | null;
   conversionRateBasis: 'orders_per_product_view';
+  /** Product views behind `conversionRate` (its denominator), so a client can apply the small-base rule (UIUX F6). `null` when unknown. */
+  conversionViews: number | null;
   revenueChange: number;
   ordersChange: number;
   customersChange: number;
@@ -411,16 +413,15 @@ export class AnalyticsService {
     const prevEndDate = new Date(startDate.getTime() - 1);
 
     // Current period stats
-    const [currentStats, prevStats, totalCustomers, totalProducts, conversionRate] =
-      await Promise.all([
-        this.getPeriodStats(storeId, startDate, endDate),
-        this.getPeriodStats(storeId, prevStartDate, prevEndDate),
-        this.getAllTimeCustomers(storeId),
-        (await storeDb(storeId)).product.count({
-          where: { storeId, status: 'active' },
-        }),
-        this.getViewsConversionRate(storeId, startDate, endDate),
-      ]);
+    const [currentStats, prevStats, totalCustomers, totalProducts, conversion] = await Promise.all([
+      this.getPeriodStats(storeId, startDate, endDate),
+      this.getPeriodStats(storeId, prevStartDate, prevEndDate),
+      this.getAllTimeCustomers(storeId),
+      (await storeDb(storeId)).product.count({
+        where: { storeId, status: 'active' },
+      }),
+      this.getViewsConversion(storeId, startDate, endDate),
+    ]);
     // Same population on both sides of customersChange (it compared users of
     // ANY order status against order groups that excluded cancelled/refunded).
     const customerCount = currentStats.customers;
@@ -474,8 +475,9 @@ export class AnalyticsService {
       allTimeCustomers: totalCustomers,
       totalProducts,
       averageOrderValue: currentStats.orders > 0 ? currentStats.revenue / currentStats.orders : 0,
-      conversionRate,
+      conversionRate: conversion.rate,
       conversionRateBasis: 'orders_per_product_view',
+      conversionViews: conversion.views,
       revenueChange: Math.round(revenueChange * 10) / 10,
       ordersChange: Math.round(ordersChange * 10) / 10,
       customersChange: Math.round(customersChange * 10) / 10,
@@ -554,11 +556,11 @@ export class AnalyticsService {
    * rounded to 2 dp. `null` (unknown) when no snapshot rows fall in the
    * window or none recorded a view — never a fabricated 0.
    */
-  static async getViewsConversionRate(
+  static async getViewsConversion(
     storeId: string,
     startDate: Date,
     endDate: Date
-  ): Promise<number | null> {
+  ): Promise<{ rate: number | null; views: number | null }> {
     const agg = await (
       await storeDb(currentStoreId())
     ).funnelSnapshot.aggregate({
@@ -566,9 +568,9 @@ export class AnalyticsService {
       _sum: { productViews: true, ordersCompleted: true },
     });
     const views = agg._sum.productViews ?? 0;
-    if (views <= 0) return null;
+    if (views <= 0) return { rate: null, views: null };
     const orders = agg._sum.ordersCompleted ?? 0;
-    return Math.round((orders / views) * 10000) / 100;
+    return { rate: Math.round((orders / views) * 10000) / 100, views };
   }
 
   private static async getPeriodStats(storeId: string, startDate: Date, endDate: Date) {
