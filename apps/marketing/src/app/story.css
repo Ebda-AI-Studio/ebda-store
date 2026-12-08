@@ -58,13 +58,16 @@ html[lang='ar'] .story h2 {
   font-size: 1rem;
   line-height: 1.6;
 }
-/* the steps that are not now stay readable (AA): 62% of the full ink; their gold number takes the ink too */
-.story-steps li:not([data-at='now']) button > span {
-  color: var(--fg);
-  opacity: 0.62;
-}
-.story-steps li button:hover > span {
-  opacity: 1;
+/* the steps that are not now stay readable (AA): 62% of the full ink; their gold number takes the ink too.
+   Only while the story plays (scripting on, motion allowed): reduced motion and no-JS show every step in full ink (A11Y-WINS-1). */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .story-steps li:not([data-at='now']) button > span {
+    color: var(--fg);
+    opacity: 0.62;
+  }
+  .story-steps li button:hover > span {
+    opacity: 1;
+  }
 }
 .story-stage {
   display: grid;
