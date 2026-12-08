@@ -1,7 +1,7 @@
 import { Prisma } from '@ebda/database';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
-import { zoneForAddress } from '@ebda/shared';
+import { EGYPT_GOVERNORATES, REGION, zoneForAddress } from '@ebda/shared';
 
 // ─── Pure fee resolver (no DB) ────────────────────────────────────────────────
 
@@ -128,7 +128,95 @@ interface ListShippingZonesOptions {
   isActive?: boolean;
 }
 
+/** What setup shows for the delivery question. Fees are integer piasters. */
+export type DeliveryChoice =
+  | { mode: 'none' | 'free' | 'custom' }
+  | { mode: 'one_price'; feeMinor: number };
+
+/** 10,000 EGP: a guard against piasters typed as pounds, not a business limit (settings takes any amount). */
+export const ONE_DELIVERY_PRICE_MAX = 1_000_000;
+
+const ALL_AREAS = EGYPT_GOVERNORATES.flatMap(g =>
+  g.areas.map(a => ({ governorate: g.en, governorateAr: g.ar, area: a.en, areaAr: a.ar }))
+);
+
 export class ShippingService {
+  /**
+   * What the owner decided about delivery, for the setup question (DELIVERY-PRICE-BEFORE-OPEN-1): nothing yet, one price
+   * everywhere, free everywhere, or prices set in settings (`custom`: a zone, a free-over amount, different prices, a
+   * closed area, an area of the owner's own). Setup never writes over `custom`.
+   */
+  static async deliveryChoice(storeId: string): Promise<DeliveryChoice> {
+    const db = await storeDb(storeId);
+    const [zones, rates] = await Promise.all([
+      db.shippingZone.count({ where: { storeId } }),
+      db.shippingAreaRate.findMany({ where: { storeId } }),
+    ]);
+    if (zones === 0 && rates.length === 0) return { mode: 'none' };
+    const known = new Set(ALL_AREAS.map(a => `${a.governorate}|${a.area}`));
+    const fee = rates[0]?.deliveryFee;
+    const onePrice =
+      zones === 0 &&
+      rates.length === ALL_AREAS.length &&
+      rates.every(
+        r =>
+          r.isActive &&
+          r.deliveryFee === fee &&
+          r.freeShippingThreshold == null &&
+          r.country === REGION.countryName.en &&
+          known.has(`${r.governorate}|${r.area}`)
+      );
+    if (!onePrice || fee === undefined) return { mode: 'custom' };
+    return fee === 0 ? { mode: 'free' } : { mode: 'one_price', feeMinor: fee };
+  }
+
+  /**
+   * The setup answer: one price (integer piasters) or free (an explicit 0) for all of Egypt. It writes the SAME rows as the
+   * "one price" card in shipping settings, one area rate per area, so checkout needs no new money code and a governorate
+   * price set later changes only its own rows. NOT one country-wide zone: once a store has any area rate, an address
+   * without its own rate is refused, so the first governorate price would have closed the rest of the country.
+   * One transaction of upserts on the unique key: a double submit leaves one row per area.
+   */
+  static async setOneDeliveryPrice(storeId: string, feeMinor: number): Promise<DeliveryChoice> {
+    if (!Number.isSafeInteger(feeMinor) || feeMinor < 0 || feeMinor > ONE_DELIVERY_PRICE_MAX) {
+      throw new AppError(400, 'INVALID_DELIVERY_FEE', 'The delivery price is not valid');
+    }
+    if ((await this.deliveryChoice(storeId)).mode === 'custom') {
+      throw new AppError(
+        409,
+        'DELIVERY_SET_IN_SETTINGS',
+        'This store already has delivery prices. Change them in shipping settings.'
+      );
+    }
+    const w = await storeWriter(storeId);
+    await w.$transaction(
+      ALL_AREAS.map((a, position) =>
+        w.shippingAreaRate.upsert({
+          where: {
+            storeId_country_governorate_area: {
+              storeId,
+              country: REGION.countryName.en,
+              governorate: a.governorate,
+              area: a.area,
+            },
+          },
+          create: {
+            storeId,
+            country: REGION.countryName.en,
+            countryAr: REGION.countryName.ar,
+            ...a,
+            deliveryFee: feeMinor,
+            freeShippingThreshold: null,
+            isActive: true,
+            position,
+          },
+          update: { deliveryFee: feeMinor, freeShippingThreshold: null, isActive: true },
+        })
+      )
+    );
+    return this.deliveryChoice(storeId);
+  }
+
   /**
    * Area rates of THIS store by id (the screen's own rows). Fees are integer piasters. A foreign id is simply absent from the result
    * (store-scoped read), so a caller that needs every id to exist compares lengths. Used by the assistant `shipping_rate_set` tool.

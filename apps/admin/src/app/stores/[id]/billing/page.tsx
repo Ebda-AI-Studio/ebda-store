@@ -507,8 +507,9 @@ export default function StoreBillingPage() {
     try {
       const { error: err } = await apiPost(`/api/v1/onboarding/stores/${storeId}/go-live`);
       if (err) {
-        // 402s carry a localized message (payment method required, trial over, ...).
-        setGoLiveError(err.status === 402 && err.message ? err.message : t('goLive.failed'));
+        // 402s and the missing delivery price carry a localized message that says what to do.
+        const says = err.status === 402 || err.code === 'DELIVERY_PRICE_REQUIRED';
+        setGoLiveError(says && err.message ? err.message : t('goLive.failed'));
         return;
       }
       toastSuccess(t('goLive.done'));

@@ -42,6 +42,7 @@ import { claimOwnerTrial, ownerHasUsedTrial, releaseOwnerTrial } from './billing
 import { MAX_SELF_SERVE_STORES_PER_OWNER, ownerStoreLimit } from './owner-store-limit';
 import { assertStoreCreationBudget, withStoreCreationLock } from './store-creation-limit';
 import { assertStoreMayGoLive } from './billing/go-live-gate';
+import { assertDeliveryBeforeOpening } from './store-opening';
 import {
   getSubscriptionBillingState,
   loadPayablePlan,
@@ -479,6 +480,7 @@ export class OnboardingService {
       if (methods === 0) {
         throw new AppError(400, 'NO_PAYMENT_METHOD', 'Enable a payment method before going live');
       }
+      await assertDeliveryBeforeOpening(storeId);
       const statusArgs = { where: { id: storeId }, data: { status: 'active' as const } };
       // A DO store's status lives in D1/DO: no Postgres transaction is opened for it.
       if (await storeWritesToDo(storeId)) await storeUpdate(prisma, statusArgs);

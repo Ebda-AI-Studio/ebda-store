@@ -17,6 +17,7 @@ import {
   type TrustDb,
 } from '../services/trust-requests.service';
 import { OnboardingService } from '../services/onboarding.service';
+import { ONE_DELIVERY_PRICE_MAX, ShippingService } from '../services/shipping.service';
 import { createStoreSchema } from './onboarding.schemas';
 import { applyOnboardingInstapay } from '../services/onboarding-instapay';
 import { toSafeStoreResponse } from '../lib/store-response';
@@ -236,6 +237,60 @@ router.put(
         success: true,
         data: instapayResult ? { ...data, instapay: instapayResult.instapay } : data,
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// The delivery question of setup (DELIVERY-PRICE-BEFORE-OPEN-1). A price of 0 is refused: free delivery is its own answer.
+const deliverySchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('free') }).strict(),
+  z
+    .object({
+      mode: z.literal('one_price'),
+      feeMinor: z.number().int().min(1).max(ONE_DELIVERY_PRICE_MAX),
+    })
+    .strict(),
+]);
+
+// GET /onboarding/stores/:storeId/delivery - what is decided about delivery so far.
+router.get(
+  '/stores/:storeId/delivery',
+  ...merchantOnly,
+  requireStoreAccess,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await ShippingService.deliveryChoice(req.params.storeId) });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// PUT /onboarding/stores/:storeId/delivery - one price for all of Egypt (piasters), or free delivery.
+router.put(
+  '/stores/:storeId/delivery',
+  ...merchantOnly,
+  requireStoreAccess,
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const input = deliverySchema.parse(req.body);
+      const data = await ShippingService.setOneDeliveryPrice(
+        req.params.storeId,
+        input.mode === 'free' ? 0 : input.feeMinor
+      );
+      await auditLog({
+        action: 'shipping.one_price_set',
+        userId: req.user!.userId,
+        resourceType: 'store',
+        resourceId: req.params.storeId,
+        details: { storeId: req.params.storeId, ...data, via: 'onboarding' },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data });
     } catch (error) {
       next(error);
     }
