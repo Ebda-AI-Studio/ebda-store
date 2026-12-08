@@ -421,6 +421,8 @@ function about(l: Locale): Page {
 <section class="sec"><div class="wrap"><h2>${a.doH}</h2><ul class="rows rows-static">${BRAND.services.map(s => `<li><span class="row-t">${esc(l === 'ar' ? s.ar : s.en)}</span><span class="row-d">${esc(l === 'ar' ? s.benefitAr : s.benefitEn)}</span></li>`).join('')}
 ${LINE_IDS.map(id => `<li><span class="row-t">${esc(lineName(l, id))}</span><span class="row-d">${esc(SERVICE_LINE_CONTENT[id][l].summary)}</span></li>`).join('')}
 <li><span class="row-t">${a.productsH}</span><span class="row-d">${esc(a.productsP)}</span></li></ul></div></section>
+<section class="sec"><div class="wrap"><h2>${a.storyH}</h2>${a.story.map(t => `<p class="sub">${esc(t)}</p>`).join('')}<p class="sub"><span lang="ar">${esc(a.storyClose)}</span>${a.storyGloss ? ` ${esc(a.storyGloss)}` : ''}</p></div></section>
+<section class="sec"><div class="wrap"><h2>${a.howH}</h2><ul class="rows rows-static">${a.how.map(i => `<li><span class="row-t">${esc(i.t)}</span><span class="row-d">${esc(i.d)}</span></li>`).join('')}</ul></div></section>
 <section class="sec sec-tint"><div class="wrap"><h2>${a.factsH}</h2><dl class="kv">
 <div><dt>${a.legal}</dt><dd>${esc(l === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn)}</dd></div>
 <div><dt>${a.founded}</dt><dd dir="ltr">${BRAND.company.foundedOn}</dd></div>

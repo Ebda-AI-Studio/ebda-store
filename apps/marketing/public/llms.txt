@@ -15,7 +15,7 @@ Five templates (Qamar for fashion, Souq for electronics and retail, Jasmine for 
 Pricing (EGP per month): Basic 1,490, Growth 3,490, Business 9,990; yearly billing saves 25%; 14-day free Growth trial; 0% commission on orders on every plan. Full plan comparison (orders, team, stores, winning back abandoned carts, removing the Ebda Store badge, 3D product models, analytics, support) is on the home page (https://ebda.app/en/#pricing).
 
 ## What Ebda AI Studio does
-Besides its two products, Ebda AI Studio offers services in three categories: software (full software development); artificial intelligence; consulting and training (AI adoption workshops, training teams on AI tools and automation, technical and architecture advisory). Details: https://ebdaaistudio.com/en/ (the company site) and https://ebda.app/en/about/. Enquiries: https://ebda.app/en/contact/. Help setting up an Ebda Store and moving products over from another store is free, with no condition on the plan; merchants can also upload products themselves from an export file of another platform or an Excel or CSV sheet.
+Besides its two products, Ebda AI Studio offers services in three categories: software (full software development); artificial intelligence; consulting and training (AI adoption workshops, training teams on AI tools and automation, technical and architecture advisory). Details: https://ebdaaistudio.com/en/ (the company site) and https://ebdaaistudio.com/en/about/. Enquiries: https://ebda.app/en/contact/. Help setting up an Ebda Store and moving products over from another store is free, with no condition on the plan; merchants can also upload products themselves from an export file of another platform or an Excel or CSV sheet.
 
 ## Pages
 - [Features (Arabic)](https://ebda.app/features/) ([English](https://ebda.app/en/features/)): every capability Ebda Store has today, with the plans that include it, and a FAQ
@@ -24,7 +24,7 @@ Besides its two products, Ebda AI Studio offers services in three categories: so
 - [Full capability list for AI assistants](https://ebda.app/llms-full.txt)
 - [Ebda AI Studio home (English)](https://ebda.app/en/): the same page in English; /store and /en/store redirect to the home
 - [Ebda AI Studio home = the Ebda Store page (Arabic, Egyptian colloquial)](https://ebda.app/): how it works in four steps, five templates with three looks each as working phone previews (open a product, add to cart), features, payments and shipping, pricing and plan comparison, FAQ
-- [About Ebda AI Studio](https://ebda.app/about/) ([English](https://ebda.app/en/about/)): the company behind Ebda Store, the Ebda AI Studio story, contact
+- [About Ebda AI Studio](https://ebdaaistudio.com/about/) ([English](https://ebdaaistudio.com/en/about/)): the company behind Ebda Store, the Ebda AI Studio story, contact
 - [Contact Ebda AI Studio](https://ebda.app/contact/) ([English](https://ebda.app/en/contact/)): email, WhatsApp, enquiry form, and the Cairo office address (visits are by appointment only, booked in advance)
 - [Credits](https://ebda.app/credits/) ([English](https://ebda.app/en/credits/)): photo and 3D model credits
 - [Fashion store](https://ebda.app/for/fashion/)

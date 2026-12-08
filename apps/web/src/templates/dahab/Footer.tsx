@@ -30,10 +30,6 @@ const LINK =
   'inline-flex min-h-11 min-w-11 items-center justify-center text-sm text-foreground/70 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm';
 const HEAD = 'font-display mb-4 text-lg text-foreground rtl:text-xl';
 
-export function DahabPaymentMarks({ className }: { className?: string }) {
-  return <AcceptedPaymentBadges variant="dahab" className={className} />;
-}
-
 export default function DahabFooter({
   branding,
   hidePoweredBy,
@@ -227,7 +223,7 @@ export default function DahabFooter({
             'flex flex-col gap-5 py-6 md:flex-row md:items-center md:justify-between'
           )}
         >
-          <DahabPaymentMarks />
+          <AcceptedPaymentBadges variant="footer" />
           {/* Legal row (S-01): privacy · terms · returns · ©, from resolveBottomBar.
               Dahab's bar already has its hairline above. */}
           <FooterLegalRow
@@ -237,7 +233,7 @@ export default function DahabFooter({
             isRtl={isRtl}
             urlPrefix={urlPrefix}
             hairline={false}
-            className="text-xs text-foreground/70"
+            className="text-xs text-foreground/70 md:ms-auto"
           />
         </div>
         <div className={DAHAB_CONTAINER}>

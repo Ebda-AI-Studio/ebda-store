@@ -1,3 +1,4 @@
+import '@/app/about.css';
 import { PageLink } from './PageLink';
 import { COPY } from '../lib/content';
 import { SUPPORT_PAGE } from '../lib/support-page';
@@ -15,7 +16,7 @@ export function SupportPage({ locale }: { locale: Locale }) {
     <>
       <JsonLd data={pageJsonLd(locale, 'support', p.title, p.desc)} />
       <Header locale={locale} page="support" />
-      <main id="main" className="wrap legal">
+      <main id="main" className="wrap legal support-page">
         <header className="legal-head">
           <h1>{p.title}</h1>
           <p className="legal-notice">{p.intro}</p>

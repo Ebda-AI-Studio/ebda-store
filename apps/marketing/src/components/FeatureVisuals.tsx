@@ -1,5 +1,6 @@
 import type { HeroFeatures } from '../lib/content';
 import type { Locale } from '../lib/site';
+import { Notice } from './Notice';
 
 function Glyph({ d }: { d: string }) {
   return (
@@ -28,9 +29,12 @@ export function FeatureVisuals({
   copy,
   locale,
   sampleNote,
+  notice,
 }: {
   copy: HeroFeatures;
   locale: Locale;
+  /** The app name and "now" of the notification. */
+  notice: { app: string; now: string };
   /** Said under the sample order. */
   sampleNote: string;
 }) {
@@ -93,12 +97,8 @@ export function FeatureVisuals({
               {orders.send}
             </span>
           </div>
-          <div className="fx-ui fx-push" dir={dir}>
-            <span className="fx-push-mark" />
-            <span>
-              <strong>{orders.pushT}</strong>
-              <span>{orders.pushD}</span>
-            </span>
+          <div className="fx-push" dir={dir}>
+            <Notice as="div" {...notice} title={orders.pushT} line={orders.pushD} />
           </div>
         </div>
         <div className="fx-copy">
