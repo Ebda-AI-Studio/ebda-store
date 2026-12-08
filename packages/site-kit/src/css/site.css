@@ -390,6 +390,10 @@ code {
   align-items: center;
   min-height: 44px;
 }
+/* a short word ("AI") is a 44 px square, not 14 px wide; each link stands alone in its row, so nothing moves */
+.nf .nf-map a {
+  min-width: 44px;
+}
 pre {
   background: var(--panel);
   border: 1px solid var(--line);

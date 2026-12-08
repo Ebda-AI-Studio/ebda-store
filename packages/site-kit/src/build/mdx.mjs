@@ -15,7 +15,8 @@ export function parseFrontmatter(src) {
     if (i < 1) continue;
     const key = line.slice(0, i).trim();
     let val = line.slice(i + 1).trim();
-    if (/^(['"]).*\1$/.test(val)) val = val.slice(1, -1);
+    if (/^'.*'$/.test(val)) val = val.slice(1, -1).replaceAll("''", "'");
+    else if (/^".*"$/.test(val)) val = val.slice(1, -1);
     data[key] = /^-?\d+$/.test(val) ? Number(val) : val;
   }
   return { data, body: src.slice(m[0].length) };

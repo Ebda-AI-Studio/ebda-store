@@ -96,12 +96,19 @@ describe('source rule, all six sites', () => {
       'packages/shared/src/brand',
     ];
     const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    const bare = roots.flatMap(root =>
-      readdirSync(join(REPO, root), { recursive: true, encoding: 'utf8' })
-        .filter(f => /\.(ts|tsx|mjs)$/.test(f))
-        .filter(f => /whatsappUrl\(\s*\)/.test(code(readFileSync(join(REPO, root, f), 'utf8'))))
-        .map(f => `${root}/${f}`)
-    );
+    // `whatsappUrl()` with no text, or a hard-coded wa.me / api.whatsapp.com address that ends after the number (no `?text=`)
+    const bareCall =
+      /whatsappUrl\(\s*\)|(?:wa\.me\/|api\.whatsapp\.com\/send\/?\?phone=)\+?\d+(?![\d?&])/;
+    const files = [
+      ...roots.flatMap(root =>
+        readdirSync(join(REPO, root), { recursive: true, encoding: 'utf8' })
+          .filter(f => /\.(ts|tsx|mjs)$/.test(f))
+          .map(f => `${root}/${f}`)
+      ),
+      // the assistant's help corpus is built from the help site's guides; it names our number too
+      'apps/api/scripts/build-help-corpus.mjs',
+    ];
+    const bare = files.filter(f => bareCall.test(code(readFileSync(join(REPO, f), 'utf8'))));
     expect(bare).toEqual([]);
   });
   it('the status page gives its own address to the footer', () => {

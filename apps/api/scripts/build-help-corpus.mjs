@@ -22,7 +22,7 @@ async function load() {
     export { toRegistryView } from ${JSON.stringify(join(FDN, 'smart-layer/registry-view.ts'))};
     export { helpDoc, chunkHelp, corpusHash } from ${JSON.stringify(join(FDN, 'smart-layer/help.ts'))};
     export { capabilitySchema } from ${JSON.stringify(join(FDN, 'capability.ts'))};
-    export { BRAND, chatGuideStart, whatsappUrl } from ${JSON.stringify(join(ROOT, 'packages/shared/src/brand/index.ts'))};`;
+    export { BRAND, chatGuideStart } from ${JSON.stringify(join(ROOT, 'packages/shared/src/brand/index.ts'))};`;
   const r = await build({
     stdin: { contents: entry, resolveDir: ROOT, loader: 'ts' },
     bundle: true,
@@ -59,7 +59,6 @@ export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content'))
     capabilitySchema,
     BRAND,
     chatGuideStart,
-    whatsappUrl,
   } = await load();
   const dir = join(ROOT, 'capabilities');
   const entries = readdirSync(dir)
@@ -89,7 +88,7 @@ export async function buildAssets(contentRoot = join(ROOT, 'apps/help/content'))
       if (start)
         doc.body = doc.body.replace(
           /^## (Steps|الخطوات)$/m,
-          h => `${h}\n${start.text} ${whatsappUrl()}`
+          h => `${h}\n${start.text} ${start.href}`
         );
       docs.push(doc);
     }

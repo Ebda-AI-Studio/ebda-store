@@ -4,6 +4,7 @@ import { SiteLink } from './SiteLink';
 import { CookieSettingsButton } from './CookieSettingsButton';
 import { COPYRIGHT_YEAR } from '../lib/copyright-year';
 import { footerExploreColumns } from '../lib/footer-explore';
+import { questionUrl } from '../lib/setup-help';
 import { absoluteUrl, pagePath, type Locale, type PageSlug } from '../lib/site';
 
 /**
@@ -35,8 +36,21 @@ function SocialIcon({ id }: { id: string }) {
   );
 }
 
-export function Footer({ locale, page = '' }: { locale: Locale; page?: PageSlug }) {
+export function Footer({
+  locale,
+  page = '',
+  offHome = false,
+}: {
+  locale: Locale;
+  page?: PageSlug;
+  /** The 404: it has no page of its own, so its WhatsApp message says "from the site", not "from the home page". */
+  offHome?: boolean;
+}) {
   const f = siteFooter(locale, absoluteUrl(pagePath(locale, page)));
+  if (offHome) {
+    const wa = f.brand.contacts.find(c => c.id === 'whatsapp');
+    if (wa) wa.href = questionUrl(locale, '404');
+  }
   const A = ({ l }: { l: NavLink }) =>
     l.path ? (
       <PageLink href={l.path}>{l.label}</PageLink>
