@@ -25,9 +25,9 @@ export function orderContact(order: {
 /**
  * An account's stored language, as far as it can be trusted. Every account made before the page language was sent holds 'en'
  * that nobody chose, so only 'ar' counts; anything else is undefined and the mail, SMS or push takes the shop's default (what
- * it did before). The ONE place that reads a stored account language for an order notice.
+ * it did before). The ONE place (private) that reads a stored account language for an order notice.
  */
-export function chosenAccountLanguage(
+function chosenAccountLanguage(
   customer: { language?: string | null } | null | undefined
 ): 'ar' | undefined {
   return customer?.language === 'ar' ? 'ar' : undefined;
