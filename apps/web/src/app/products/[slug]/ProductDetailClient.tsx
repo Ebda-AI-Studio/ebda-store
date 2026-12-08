@@ -63,6 +63,7 @@ import { FactsTable } from '../../../components/commerce/FactsTable';
 import { DeliveryChip } from '../../../components/commerce/DeliveryChip';
 import { DeliveryPriceLine } from '../../../components/commerce/DeliveryPriceLine';
 import { InstalmentLine } from '../../../components/commerce/InstalmentLine';
+import type { InstalmentOffer } from '../../../lib/instalment-offer';
 import {
   GOLD_STALE_NOTE_ID,
   GoldRateLine,
@@ -189,6 +190,8 @@ interface ProductDetailClientProps {
   layout?: StoreLayoutSettings;
   /** Server-read COD offer for the trust line (S-02); null/absent = no COD claim. */
   codOffer?: CodOffer | null;
+  /** Server-read: instalments can be chosen at the checkout; null/absent = no instalment line. */
+  instalmentOffer?: InstalmentOffer | null;
   /** Canonical page URL from the server, for the share row. Absent -> read after hydration. */
   shareUrl?: string;
 }
@@ -197,6 +200,7 @@ export default function ProductDetailClient({
   initialProduct,
   layout,
   codOffer = null,
+  instalmentOffer = null,
   shareUrl,
 }: ProductDetailClientProps) {
   const params = useParams();
@@ -1405,7 +1409,12 @@ export default function ProductDetailClient({
                     </span>
                   )}
                   {/* B2-9: merchant-configured estimate, PDP only; renders nothing when off. */}
-                  <InstalmentLine priceMinor={displayPrice} buyable={buyableNow} />
+                  <InstalmentLine
+                    priceMinor={displayPrice}
+                    buyable={buyableNow}
+                    offer={instalmentOffer}
+                    gold={goldForSelection !== null}
+                  />
                 </div>
                 {/* Audit #13: the saving in words next to the struck price, for the picked variant
                   too (its own compare-at, see getProductPricing). Rendered with the price, so

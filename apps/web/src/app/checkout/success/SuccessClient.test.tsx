@@ -119,6 +119,10 @@ describe('SuccessClient hero vs receipt', () => {
     const link = screen.getByText(/View order status|عرض حالة الطلب/).closest('a');
     expect(link?.getAttribute('href')).toContain('/o/sid.oid.123.sig');
     expect(link?.getAttribute('href')).not.toContain('/account/orders');
+    // the next steps are on the page and carry the same order link, to keep without an account or an email
+    const next = screen.getByTestId('what-happens-next');
+    expect(next.querySelector('a[href="/o/sid.oid.123.sig"]')).toBeTruthy();
+    expect(next.textContent).toContain('انسخ لينك الطلب');
   });
 
   it('a signed-in customer (no token) keeps /account/orders', async () => {
