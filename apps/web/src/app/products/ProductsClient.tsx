@@ -42,7 +42,7 @@ import {
 } from '../../templates/shared/section-typography';
 import { ProductListItem } from './ProductListItem';
 import { getSortOptions } from './products-sort';
-import { filterUrlSync } from './products-url-sync';
+import { filterUrlSync, replaceFilterUrl } from './products-url-sync';
 import { ProductsFilterSidebar } from './ProductsFilterSidebar';
 import { ProductsPagination } from './ProductsPagination';
 import { recordLastListing, consumeFocusProduct } from '@/lib/last-listing';
@@ -207,7 +207,7 @@ export default function ProductsClient({
       tag: tagFilter,
       sort: sortBy,
     });
-    if (next) window.history.replaceState(window.history.state, '', next);
+    if (next) replaceFilterUrl(window.history, next);
   }, [categoryFilter, tagFilter, sortBy]);
   // Track which product ids are in the compare list so buttons re-render on change
   const [compareIds, setCompareIds] = useState<Set<string>>(new Set());

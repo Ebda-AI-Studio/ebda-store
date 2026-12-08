@@ -55,11 +55,11 @@ describe('/sw.js route', () => {
 
 /** Run a worker body against a fake worker scope; returns the listeners it registered and what its events did. */
 function runWorker(source: string, language?: string) {
-  const listeners = new Map<string, (e: any) => unknown>();
+  const listeners = new Map<string, (e: unknown) => unknown>();
   const calls: string[] = [];
-  const shown: Array<{ title: string; options: any }> = [];
-  const self: any = {
-    addEventListener: (type: string, fn: (e: any) => unknown) => listeners.set(type, fn),
+  const shown: Array<{ title: string; options: unknown }> = [];
+  const self: Record<string, unknown> = {
+    addEventListener: (type: string, fn: (e: unknown) => unknown) => listeners.set(type, fn),
     skipWaiting: () => calls.push('skipWaiting'),
     clients: { claim: async () => void calls.push('claim') },
     registration: {

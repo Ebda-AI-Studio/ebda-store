@@ -128,7 +128,7 @@ export function buildProductMetadata(
     openGraph: {
       title: `${title} | ${localizedStoreName}`,
       description,
-      // STORE-QA-49: Next's OpenGraph type has no 'product'; og:type is emitted from `other` below.
+      // STORE-QA-49: Next's OpenGraph type has no 'product'; the page itself writes <meta property="og:type"> (see the render).
       locale: locale === 'ar' ? 'ar_EG' : 'en_US',
       url: canonicalUrl,
       ...(ogImages.length ? { images: ogImages } : {}),
@@ -146,7 +146,6 @@ export function buildProductMetadata(
       ...(ogImages.length ? { images: [ogImages[0].url] } : {}),
     },
     other: {
-      'og:type': 'product',
       ...(category ? { 'product:category': category } : {}),
       'product:price:amount': String(fromMinor(product.price)),
       'product:price:currency': REGION.currency,
@@ -313,6 +312,8 @@ export async function ProductDetailBody({
 
   return (
     <>
+      {/* `other` in the metadata renders name=, which crawlers do not read for Open Graph: a real property tag (React hoists it to <head>) */}
+      {initialProduct && <meta property="og:type" content="product" />}
       {jsonLdScripts.map((jsonLd, i) => (
         <JsonLd key={i} data={jsonLd} />
       ))}
