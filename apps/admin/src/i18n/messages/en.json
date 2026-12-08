@@ -1155,6 +1155,7 @@
         "colCompareAt": "Compare-at (EGP)",
         "colCost": "Cost (EGP)",
         "colStock": "Stock",
+        "colBarcode": "Barcode",
         "colImage": "Image",
         "colSwatchColor": "Swatch colour",
         "colSwatchImage": "Swatch photo",

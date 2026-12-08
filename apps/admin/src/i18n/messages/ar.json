@@ -1155,6 +1155,7 @@
         "colCompareAt": "السعر قبل الخصم (ج.م)",
         "colCost": "التكلفة (ج.م)",
         "colStock": "المخزون",
+        "colBarcode": "الباركود",
         "colImage": "الصورة",
         "colSwatchColor": "لون العينة",
         "colSwatchImage": "صورة العينة",
