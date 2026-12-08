@@ -21,18 +21,24 @@ const report = (selector: string, isIntersecting: boolean) =>
       .forEach(o => o.cb([{ isIntersecting, target: o.el }]))
   );
 
-function Harness({ withTotal = true }: { withTotal?: boolean }) {
+function Harness({ withTotal = true, items = 1, blocked = false }) {
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div>
-      <div ref={ref}>
-        {withTotal && <div data-cart-total="">Total 100</div>}
-        <button data-cta="button">Checkout</button>
-      </div>
+      {items > 0 && (
+        <div ref={ref}>
+          {withTotal && <div data-cart-total="">Total 100</div>}
+          {blocked ? (
+            <button data-cta="button">Checkout</button>
+          ) : (
+            <a data-cta="button">Checkout</a>
+          )}
+        </div>
+      )}
       <StickyCartTotal
         totalLabel="Total"
         total="EGP 100"
-        itemCount={1}
+        itemCount={items}
         itemCountLabel="1 item"
         href="/checkout"
         label="Checkout"
@@ -58,6 +64,21 @@ describe('StickyCartTotal waits for the summary Total row too (STOP-2 P2)', () =
     report('[data-cart-total]', false); // total scrolled away
     expect(screen.getByTestId('sticky-cart-total-value').textContent).toBe('EGP 100');
     report('[data-cta]', true); // the summary's own button is in reach: no second one
+    expect(screen.queryByTestId('sticky-cart-total')).toBeNull();
+  });
+  it('a cart that arrives after the first paint gets the bar too', () => {
+    vi.stubGlobal('IntersectionObserver', IO);
+    const { rerender } = render(<Harness items={0} />);
+    rerender(<Harness items={1} />);
+    report('[data-cta]', false);
+    expect(screen.getByTestId('sticky-cart-total')).toBeTruthy();
+  });
+  it('follows the summary when it swaps its button (checkout blocked, then free)', () => {
+    vi.stubGlobal('IntersectionObserver', IO);
+    const { rerender } = render(<Harness blocked />);
+    report('button[data-cta]', false);
+    rerender(<Harness />);
+    report('a[data-cta]', true); // the new button is in reach: no second one
     expect(screen.queryByTestId('sticky-cart-total')).toBeNull();
   });
   it('without a tagged total row the CTA rule alone decides', () => {

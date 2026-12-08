@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import Link from '../StoreLink';
 import { useStickyBarHeight } from './useStickyBarHeight';
 import { useAnchorOffscreen } from './useAnchorOffscreen';
@@ -31,24 +31,25 @@ export function StickyCartTotal(p: {
   /** The cart summary block; the bar waits until its checkout button is out of view. */
   anchorRef?: RefObject<HTMLElement | null>;
 }) {
-  // The anchor is the summary's checkout button when there is one (declared before the
-  // observer hook so it is resolved when that hook's effect runs).
-  const ctaRef = useRef<Element | null>(null);
+  // The anchor is the summary's checkout button when there is one.
+  const [cta, setCta] = useState<Element | null>(null);
   // STOP-2 P2: the summary's own Total row (`[data-cart-total]`). While it is reachable on screen
   // the bar would quote the same price a second time, so its price waits until the row has left too.
   // Without such a row (a pack that does not tag one) the CTA rule alone decides.
-  const totalRef = useRef<Element | null>(null);
+  const [totalRow, setTotalRow] = useState<Element | null>(null);
+  // After EVERY render, on purpose: the cart arrives after the first paint and the summary with it, and the summary swaps its
+  // button element when the checkout gets blocked or free. Looked up once, the bar never showed, or stayed up beside the button.
   useEffect(() => {
     const box = p.anchorRef?.current;
-    ctaRef.current = box?.querySelector('[data-cta="button"]') ?? box ?? null;
-    totalRef.current = box?.querySelector('[data-cart-total]') ?? null;
-  }, [p.anchorRef]);
-  const offscreen = useAnchorOffscreen(ctaRef);
-  const totalOffscreen = useAnchorOffscreen(totalRef);
+    setCta(box?.querySelector('[data-cta="button"]') ?? box ?? null);
+    setTotalRow(box?.querySelector('[data-cart-total]') ?? null);
+  });
+  const offscreen = useAnchorOffscreen(cta);
+  const totalOffscreen = useAnchorOffscreen(totalRow);
   // The summary's button can sit under the tab bar while its total is still in view: the bar then carries the button alone. There
   // is always a checkout button in reach, and never the same price twice.
   const show = p.itemCount > 0 && (!p.anchorRef || offscreen);
-  const showTotal = !p.anchorRef || totalOffscreen || !totalRef.current;
+  const showTotal = !p.anchorRef || totalOffscreen || !totalRow;
   // 'blocked' = the bar also carries the one-line blocked message (~24px taller),
   // so globals.css reserves more body space for it.
   const flag = p.disabled && p.blockedMessage ? 'blocked' : '1';

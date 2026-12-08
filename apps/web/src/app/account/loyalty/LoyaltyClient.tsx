@@ -11,6 +11,7 @@ import { formatDate as formatStoreDate } from '../../../lib/format-date';
 import { useToast } from '@ebda/ui';
 import { PointsBalance } from './PointsBalance';
 import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
+import { saveErrorText } from '../save-error';
 
 interface LoyaltyPoints {
   points: number;
@@ -188,10 +189,7 @@ export default function LoyaltyClient() {
         }
         setIsLoadingHistory(false);
       } else {
-        const msg =
-          result.error?.message ||
-          t('Failed to join. Please try again.', 'الانضمام منفعش. جرّب تاني.');
-        toastError(t('Could not join', 'معرفناش نسجّلك'), msg);
+        toastError(t('Could not join', 'معرفناش نسجّلك'), saveErrorText(result.error?.code, t));
       }
     } catch {
       toastError(

@@ -13,6 +13,7 @@ import { api, API_URL } from '@/lib/api';
 import { useStore, useStoreUrl } from '../../../../contexts/StoreContext';
 import { useLanguage } from '../../../../contexts/LanguageContext';
 import { AccountLoadError, loadFailure, type LoadFailure } from '../../AccountLoadError';
+import { saveErrorText } from '../../save-error';
 import {
   formatDate as formatStoreDate,
   formatDateTime as formatStoreDateTime,
@@ -240,11 +241,7 @@ export default function OrderDetailClient() {
     try {
       const result = await api.cancelOrder(order.storeId, orderId);
       if (result.success) await fetchOrder();
-      else
-        setCancelError(
-          result.error?.message ||
-            t('Could not cancel the order. Contact the store.', 'معرفناش نلغي الطلب. كلّم المتجر.')
-        );
+      else setCancelError(saveErrorText(result.error?.code, t));
     } catch {
       setCancelError(
         t(

@@ -1,7 +1,18 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
+import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EGYPT_GOVERNORATES, orderSumLines } from '@ebda/shared';
+import { doAuthOp } from './do-read';
+import { accessToken, authState } from './helpers';
 import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
+
+const e = env as unknown as {
+  PLATFORM_DB: { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } } };
+  STORE_DO: {
+    idFromName(n: string): unknown;
+    get(id: unknown): { mutate(storeId: string, w: unknown): Promise<{ ok: boolean }> };
+  };
+};
 
 // The delivery price on the product page and in the cart (GET /stores/public/:id/shipping/summary) against what the checkout
 // quotes (POST .../shipping/calculate) and what a real order charges (POST /public/orders), on the built Worker + StoreDO.
@@ -64,7 +75,8 @@ async function placeOrder(
   governorate: string,
   area: string,
   quantity: number,
-  extra: Record<string, unknown> = {}
+  extra: Record<string, unknown> = {},
+  token?: string
 ): Promise<string> {
   const headers = {
     'x-store-id': shop.storeId,
@@ -72,12 +84,14 @@ async function placeOrder(
   };
   const add = await call('/public/cart/items', {
     method: 'POST',
+    token,
     headers,
     body: { productId, quantity },
   });
   expect(add.status, add.text).toBeLessThan(300);
   const res = await call('/public/orders', {
     method: 'POST',
+    token,
     headers,
     body: {
       paymentMethod: 'cod',
@@ -98,9 +112,12 @@ async function placeOrder(
   return res.json.data.order?.id ?? res.json.data.id;
 }
 
-/** The order as the thank-you page reads it: the shopper's own route, as a guest. */
-async function receiptOrder(id: string) {
-  const res = await call(`/public/orders/${id}`, { headers: { 'x-store-id': shop.storeId } });
+/** The order as the thank-you page reads it: the shopper's own route, as a guest or signed in. */
+async function receiptOrder(id: string, token?: string) {
+  const res = await call(`/public/orders/${id}`, {
+    token,
+    headers: { 'x-store-id': shop.storeId },
+  });
   expect(res.status, res.text).toBe(200);
   return res.json.data.order;
 }
@@ -108,6 +125,12 @@ async function receiptOrder(id: string) {
 describe('the delivery price before the checkout', () => {
   beforeAll(async () => {
     shop = await bootstrapMerchant('dsum-a');
+    // Customer accounts live in the store's DO once its marker is on (read once and remembered, so before the first order).
+    await e.PLATFORM_DB.prepare(
+      'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'
+    )
+      .bind(`dsum-auth-${shop.storeId}`, `customer_auth_cutover.${shop.storeId}`)
+      .run();
     unset = await bootstrapMerchant('dsum-b', { live: false });
     const product = await call(`/stores/${shop.storeId}/products`, {
       method: 'POST',
@@ -269,5 +292,102 @@ describe('the delivery price before the checkout', () => {
     expect(of('Cairo')).toMatchObject({ minFee: 5000, maxFee: 5000, allAreas: true });
     expect(of('Giza')).toMatchObject({ minFee: 0, maxFee: 0 });
     expect(of('Aswan')).toBeUndefined();
+  });
+
+  it('the thank-you page with VAT and the wallet: VAT is one of the lines, the wallet is taken off the total, not off the lines', async () => {
+    await setPrices(() => ({ fee: 5000 }));
+    for (const key of ['customer_wallet', 'customer_wallet_checkout'])
+      await e.PLATFORM_DB.prepare(
+        'INSERT OR REPLACE INTO store_features (id, store_id, feature_key, enabled, enabled_at) VALUES (?1, ?2, ?3, 1, ?4)'
+      )
+        .bind(`dsum-${key}`, shop.storeId, key, Date.now())
+        .run();
+    // VAT can be switched on only after the platform verified the registration (TAX-2).
+    const verified = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.storeId)).mutate(
+      shop.storeId,
+      {
+        actorRole: 'super_admin',
+        ops: [
+          {
+            model: 'StoreTaxProfile',
+            op: 'create',
+            args: {
+              data: {
+                id: crypto.randomUUID(),
+                storeId: shop.storeId,
+                status: 'verified',
+                taxRegistrationNumber: '123456789',
+                legalName: 'Summary Shop LLC',
+                verifiedAt: new Date().toISOString(),
+              },
+            },
+          },
+        ],
+      }
+    );
+    expect(verified.ok, JSON.stringify(verified)).toBe(true);
+    const rate = await call(`/stores/${shop.storeId}/tax/rates`, {
+      method: 'POST',
+      token: shop.token,
+      body: { name: 'VAT', rate: 14, isActive: true },
+    });
+    expect(rate.status, rate.text).toBe(201);
+    const vat = await call(`/stores/${shop.storeId}/tax/settings`, {
+      method: 'PUT',
+      token: shop.token,
+      body: { taxEnabled: true, taxIncludedInPrice: false },
+    });
+    expect(vat.status, vat.text).toBe(200);
+
+    const customerId = crypto.randomUUID();
+    const registered = await doAuthOp(shop.storeId, 'register', {
+      id: customerId,
+      email: 'dsum-buyer@exit-test.invalid',
+      passwordHash: 'x'.repeat(60),
+      firstName: 'Nour',
+      lastName: 'Buyer',
+      verification: {
+        tokenHash: 'a'.repeat(64),
+        expiresAt: Date.now() + 3_600_000,
+        rowId: 'v-dsum',
+      },
+    });
+    expect(registered).toMatchObject({ ok: true });
+    await authState(`user:tv:${customerId}`, [['set', `user:tv:${customerId}`, '0', {}]]);
+    const token = await accessToken({
+      userId: customerId,
+      jti: `j-${customerId}`,
+      role: 'customer',
+      storeId: shop.storeId,
+    });
+    const credit = await call(
+      `/stores/${shop.storeId}/customers/${customerId}/wallet/adjustments`,
+      {
+        method: 'POST',
+        token: shop.token,
+        body: { amount: 2000, note: 'goodwill', idempotencyKey: crypto.randomUUID() },
+      }
+    );
+    expect(credit.status, credit.text).toBe(201);
+
+    const id = await placeOrder(
+      'Cairo',
+      'Maadi',
+      1,
+      { couponCode: 'TENOFF', useWallet: true },
+      token
+    );
+    const order = await receiptOrder(id, token);
+    const lines = orderSumLines(order);
+    expect(lines).toEqual([
+      { line: 'subtotal', amount: PRICE },
+      { line: 'discount', amount: -3000 },
+      { line: 'shipping', amount: 5000 },
+      { line: 'codFee', amount: 1500 },
+      { line: 'tax', amount: 4690 }, // 14% of 335.00: goods after the discount + delivery + cash fee
+    ]);
+    expect(lines.reduce((sum, l) => sum + l.amount, 0)).toBe(order.total);
+    // The receipt prints "From wallet" and "Amount due" (total - wallet) below the total.
+    expect(order).toMatchObject({ total: 38_190, walletAmount: 2000 });
   });
 });
