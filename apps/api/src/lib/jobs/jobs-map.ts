@@ -227,6 +227,7 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
   'lifecycle-emails': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'lifecycle-first-order': { group: '6-comms', kind: 'queue', trigger: 'event' },
   'order-created-fanout': { group: '6-comms', kind: 'workflow', trigger: 'event' },
+  'affiliate-link-retry': { group: '7-money', kind: 'queue', trigger: 'event' },
   'owner-new-order-mail': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'order-status-changed-fanout': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'review-moderation': { group: '6-comms', kind: 'workflow', trigger: 'event' },

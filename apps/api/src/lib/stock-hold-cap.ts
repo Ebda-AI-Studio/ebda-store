@@ -34,6 +34,7 @@
  * InstaPay before `initiate`) or `awaiting_payment_confirmation` (InstaPay
  * after `initiate`), `paymentStatus` unpaid or failed, not soft-deleted.
  */
+import { phoneVariants } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
 
 /**
@@ -202,7 +203,9 @@ export async function assertStockHoldCapNotExceeded(
   const manual = HOLD_CAPPED_PAYMENT_METHODS.has(paymentMethod);
   if (!identity.phone && !identity.email && !identity.ip) return;
 
-  const phone = identity.phone || null;
+  // one number, every spelling an order may hold it under (0044... and +44...); the lock takes the first, the + form
+  const phones = phoneVariants(identity.phone);
+  const phone = phones[0] ?? null;
   const email = identity.email?.trim().toLowerCase() || null;
   const ip = identity.ip || null;
   // Include the signal kind and tenant in an unambiguous key. Sorting every
@@ -227,7 +230,7 @@ export async function assertStockHoldCapNotExceeded(
        WHERE "store_id" = ${storeId}
          AND "status" IN ('pending', 'awaiting_payment_confirmation')
          AND "payment_status" IN ('unpaid', 'failed') AND "deleted_at" IS NULL
-         AND ((${phone}::text IS NOT NULL AND "shipping_address" #>> '{phone}' = ${phone})
+         AND ("shipping_address" #>> '{phone}' = ANY(${phones}::text[])
            OR (${email}::text IS NOT NULL AND lower(btrim("shipping_address" #>> '{email}')) = ${email}))
       ) AS phone_or_email_count,
       (SELECT COUNT(*) FROM "orders"

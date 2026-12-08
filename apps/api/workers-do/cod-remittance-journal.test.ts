@@ -87,6 +87,35 @@ const bal = async (stub: Stub, store: string, code: string) =>
   )[0].b;
 
 describe('COD statement journal on workerd', () => {
+  it('the answer of an import never lists a posted line as "before the ledger", also after the cutover moved', async () => {
+    const store = 'cod-j-label';
+    const s = await seed(store, 300);
+    const send = async (...rows: object[]) =>
+      val<any>(await op(s, store, 'importCodRemittances', { carrier: 'bosta', rows }));
+    // an order's line, a line for an unknown parcel and a fee without cash: all posted, none reported as older
+    const first = await send(
+      row('T1', 'L1', 5000, 100),
+      row('T9', 'L9', 700),
+      row('T8', 'L8', 0, 30)
+    );
+    expect(first.journal).toMatchObject({ posted: true, lineCount: 3 });
+    expect(first.reposted).toMatchObject({ beforeCutover: [], beforeCutoverChanged: false });
+
+    // accounting off (one line recorded, not posted), then on again: the cutover is now later than every line above
+    const accounting = (on: number) =>
+      sql(s, `UPDATE store_config SET accounting_enabled = ? WHERE store_id = ?`, on, store);
+    await accounting(0);
+    await send(row('T7', 'L7', 900));
+    await accounting(1);
+    await new Promise(r => setTimeout(r, 5));
+    const later = await send(row('T6', 'L6', 400));
+    expect(later.journal).toMatchObject({ posted: true, lineCount: 1 });
+    expect(later.reposted).toMatchObject({
+      entries: 0,
+      beforeCutover: [{ carrier: 'bosta', lines: 1, gross: 900, fee: 0 }],
+    });
+  });
+
   it('posts one balanced entry, replay posts nothing, two stores never mix', async () => {
     const a = await seed('cod-j-a', 100);
     const b = await seed('cod-j-b', 200);

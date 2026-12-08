@@ -1,3 +1,4 @@
+import { formatMoney } from '@ebda/shared';
 import { planLabel as soldPlanLabel } from '@/lib/plan-labels';
 import { cardLabel, fmtDate, type UiLocale } from './format';
 import type { BillingInfo } from './types';
@@ -6,6 +7,12 @@ export type BillingNoticeKind =
   | 'suspended'
   | 'unpaid'
   | 'overStoreLimit'
+  | 'receiptWaiting'
+  | 'receiptCancelWaiting'
+  | 'receiptGoesOn'
+  | 'receiptReopens'
+  | 'receiptRejected'
+  | 'receiptRejectedEnding'
   | 'overdue'
   | 'graceEnding'
   | 'dueSoon';
@@ -20,6 +27,17 @@ export function billingNotice(
   if (storeStatus === 'suspended' && !b.suspension) return 'suspended';
   if (b.suspension?.reason === 'unpaid') return 'unpaid';
   if (b.suspension?.reason === 'over_store_limit') return 'overStoreLimit';
+  // Ruling RECEIPT-KEEPS-SHOP-OPEN-1: they paid and we are checking; no pause date and no "pay" until we answer.
+  const review = b.receiptReview;
+  if (review?.keepsOpen) {
+    // Ruling RECEIPT-THEN-CANCEL-1: what our answer does to a cancellation depends on which came first.
+    if (!review.cancelAt) return 'receiptWaiting';
+    return review.goesOn ? 'receiptGoesOn' : 'receiptCancelWaiting';
+  }
+  if (review?.opensAgain) return 'receiptReopens';
+  // We said no: why, until when the store stays open, and what another receipt still does.
+  if (review?.rejected && b.suspendAt) return 'receiptRejected';
+  if (review?.rejected && isAhead(review.cancelAt)) return 'receiptRejectedEnding';
   // Ruling BILL-NOTICE-1: the last day of grace gets its own, louder wording.
   if (b.overdue && b.suspendAt && new Date(b.suspendAt).getTime() - Date.now() <= 86_400_000) {
     return 'graceEnding';
@@ -29,7 +47,30 @@ export function billingNotice(
   return null;
 }
 
+const isAhead = (at: string | null | undefined) => !!at && Date.parse(at) > Date.now();
+
+/** A notice about a receipt we check or answered: it replaces the renewal section, which would ask for the same money again. */
+export const isReceiptNotice = (kind: BillingNoticeKind | null) => !!kind?.startsWith('receipt');
+
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+/** The receipt we have: "nothing more to pay" only when it shows at least what we asked for. */
+function receiptFact(b: BillingInfo, t: Translate, locale: UiLocale): string {
+  const receipt = b.receiptReview?.receipt;
+  if (!receipt) return t('receiptNothingToPay');
+  const money = (minor: number) => formatMoney(minor, locale, { fixedDecimals: true });
+  const low = receipt.dueMinor !== undefined && receipt.amountMinor < receipt.dueMinor;
+  return t(low ? 'receiptLowBody' : 'receiptWaitingBody', {
+    amount: money(receipt.amountMinor),
+    due: money(receipt.dueMinor ?? receipt.amountMinor),
+    date: fmtDate(receipt.sentAt, locale),
+  });
+}
+
+const reasonText = (b: BillingInfo, t: Translate) => {
+  const note = b.receiptReview?.rejected?.note?.replace(/[.\s]+$/, '');
+  return note ? t('receiptReason', { note }) : '';
+};
 
 /** Title (and optional detail) for a notice, in the active locale. `t` is `useT('billing.notice')`. */
 export function noticeText(
@@ -42,7 +83,55 @@ export function noticeText(
     case 'suspended':
       return { title: t('suspendedTitle'), body: null };
     case 'unpaid':
-      return { title: t('unpaidTitle'), body: t('unpaidBody') };
+      return {
+        title: t('unpaidTitle'),
+        body: t(b.receiptReview?.waiting ? 'unpaidReceiptBody' : 'unpaidBody'),
+      };
+    case 'receiptWaiting':
+      return { title: t('receiptWaitingTitle'), body: receiptFact(b, t, locale) };
+    case 'receiptCancelWaiting':
+    case 'receiptGoesOn': {
+      const cancelAt = b.receiptReview?.cancelAt;
+      return {
+        title: t(`${kind}Title`),
+        body: [
+          receiptFact(b, t, locale),
+          t(`${kind}Yes`),
+          isAhead(cancelAt)
+            ? t('receiptNoEndsOn', { date: fmtDate(cancelAt ?? null, locale) })
+            : t('receiptNoEndsNow'),
+        ].join(' '),
+      };
+    }
+    case 'receiptReopens':
+      return {
+        title: t('receiptReopensTitle'),
+        body: `${receiptFact(b, t, locale)} ${t('receiptReopensBody')}`,
+      };
+    case 'receiptRejectedEnding':
+      return {
+        title: t('receiptRejectedEndingTitle', {
+          date: fmtDate(b.receiptReview?.cancelAt ?? null, locale),
+        }),
+        body: [
+          reasonText(b, t),
+          t(b.receiptReview?.waiting ? 'receiptStayKeep' : 'receiptStayKeepOrSend'),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      };
+    case 'receiptRejected': {
+      const rejected = b.receiptReview?.rejected;
+      const next = !rejected?.last
+        ? 'receiptSendRight'
+        : b.receiptReview?.waiting
+          ? 'receiptNewNoDelay'
+          : 'receiptNoMoreDelay';
+      return {
+        title: t('receiptRejectedTitle', { date: fmtDate(b.suspendAt, locale) }),
+        body: [reasonText(b, t), t(next)].filter(Boolean).join(' '),
+      };
+    }
     case 'overStoreLimit':
       return {
         title: t('overLimitTitle'),

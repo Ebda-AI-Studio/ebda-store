@@ -51,7 +51,12 @@ import {
 } from '../../../../components/billing/format';
 import { EbdaBillingReceipt } from '../../../../components/billing/EbdaBillingReceipt';
 import { pickReceiptCharge } from '../../../../components/billing/receipt-charge';
-import { billingNotice, isRenewalOnly, noticeText } from '../../../../components/billing/notice';
+import {
+  billingNotice,
+  isReceiptNotice,
+  isRenewalOnly,
+  noticeText,
+} from '../../../../components/billing/notice';
 import { startCardSetup, useCardReturn } from '../../../../components/billing/useCardReturn';
 import type {
   BillingInfo,
@@ -392,22 +397,36 @@ export default function StoreBillingPage() {
   }
 
   async function cancelPlan() {
+    const plan = data?.subscription;
+    const endsNow = plan?.status === 'past_due' || !plan?.currentPeriodEnd; // as cancelSubscription decides
     const ok = await askConfirm({
       object: t('cancelObject'),
-      consequence: t('confirmCancel'),
+      consequence: t(
+        data?.billing?.receiptReview?.keepsOpen
+          ? 'confirmCancelReceipt'
+          : endsNow
+            ? 'confirmCancelNow'
+            : 'confirmCancel'
+      ),
       confirmLabel: t('cancelAction'),
     });
     if (!ok) return;
     setBusy('cancel');
     try {
-      const { data: d, error: e } = await apiPost<{ mode: 'at_period_end' | 'immediate' }>(
-        `/api/v1/stores/${storeId}/billing/cancel`
-      );
+      const { data: d, error: e } = await apiPost<{
+        mode: 'at_period_end' | 'immediate' | 'after_receipt';
+      }>(`/api/v1/stores/${storeId}/billing/cancel`);
       if (e || !d) {
         toastError(t('changeError'), e?.message);
         return;
       }
-      toastSuccess(d.mode === 'immediate' ? t('canceledNowToast') : t('canceledToast'));
+      toastSuccess(
+        d.mode === 'immediate'
+          ? t('canceledNowToast')
+          : d.mode === 'after_receipt'
+            ? t('canceledAfterReceiptToast')
+            : t('canceledToast')
+      );
       await load();
     } finally {
       setBusy(null);
@@ -563,7 +582,23 @@ export default function StoreBillingPage() {
   }, [info?.billingInterval]);
   const notice = billingNotice(info);
   const noticeCopy = info && notice ? noticeText(notice, info, tNotice, locale) : null;
-  const noticeUrgent = notice === 'unpaid' || notice === 'overdue' || notice === 'overStoreLimit';
+  const noticeUrgent =
+    notice === 'unpaid' ||
+    notice === 'receiptRejected' ||
+    notice === 'overdue' ||
+    notice === 'overStoreLimit';
+  // RECEIPT-KEEPS-SHOP-OPEN-1: the notice on top says it all, so the renewal section (a past due date, "pay to keep") is not
+  // shown beside it. While we check a receipt nothing asks for money again; after a rejection the transfer details come back.
+  const review = info?.receiptReview;
+  const receiptAnswer = isReceiptNotice(notice);
+  const receiptWaiting = receiptAnswer && (!!review?.keepsOpen || !!review?.opensAgain);
+  const checkingReceipt = receiptAnswer && !!review?.waiting;
+  // RECEIPT-THEN-CANCEL-1: a receipt sent after the cancellation makes the plan go on; say so before they send it.
+  const canceledPayHint = data?.subscription.cancelAtPeriodEnd && !review?.goesOn && (
+    <p className="text-sm" data-testid="canceled-pay-hint">
+      {tNotice('canceledPayHint')}
+    </p>
+  );
   const chosenPlan = data?.availablePlans.find(p => p.code === info?.pendingPlanCode);
   const chargePlan = data?.availablePlans.find(p => p.code === info?.nextCharge?.planCode);
   const instapay = info?.instapay;
@@ -601,6 +636,20 @@ export default function StoreBillingPage() {
     !!instapay && (instapay.available || instapayChosen) && (instapayChosen || !cardPayments);
   // Beyond the owner's store allowance: paying on this store buys nothing.
   const payOnOtherStore = data?.payOnStore ?? null;
+  // "Keep my plan" undoes a cancellation or a scheduled switch. "Cancel" stays beside it while a receipt sent after the
+  // cancellation would make the plan go on: pressing it again is how the merchant takes that back.
+  const subStatus = data?.subscription.status ?? 'none';
+  const stopped = !!data?.subscription.cancelAtPeriodEnd;
+  const canChangeEnd = !payOnOtherStore && (!!info?.hasPaymentMethod || instapayChosen);
+  const canKeep =
+    canChangeEnd &&
+    (['active', 'trialing'].includes(subStatus)
+      ? stopped || !!info?.pendingPlanCode
+      : subStatus === 'past_due' && stopped);
+  const canCancel =
+    canChangeEnd &&
+    ['active', 'trialing', 'past_due'].includes(subStatus) &&
+    (!canKeep || (stopped && checkingReceipt && !!review?.goesOn));
   // What happens if nothing is paid. An extra store follows its main store, and an overdue one has its own notice.
   const status = data?.subscription.status;
   const trialEnd = info?.trialEndsAt ?? data?.subscription.trialEndsAt;
@@ -813,7 +862,7 @@ export default function StoreBillingPage() {
               </div>
             )}
 
-          {data.subscription.status === 'canceled' && (
+          {data.subscription.status === 'canceled' && !review?.opensAgain && (
             <div role="status" className="rounded-md border bg-card p-4 text-sm">
               <p className="font-semibold">{t('canceledTitle')}</p>
               <p className="mt-1 text-muted-foreground">{t('canceledBody')}</p>
@@ -828,8 +877,8 @@ export default function StoreBillingPage() {
               </div>
               <OrderStatusBadge
                 family="subscription"
-                status={displayStatus}
-                label={t(`status.${displayStatus}`)}
+                status={receiptWaiting ? 'awaiting_payment' : displayStatus}
+                label={receiptWaiting ? tNotice('receiptStatus') : t(`status.${displayStatus}`)}
               />
             </div>
             <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -840,6 +889,7 @@ export default function StoreBillingPage() {
                 </div>
               )}
               {data.subscription.currentPeriodEnd &&
+                !receiptAnswer &&
                 showPeriodEnd(displayStatus, data.subscription.cancelAtPeriodEnd) && (
                   <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">
@@ -848,7 +898,7 @@ export default function StoreBillingPage() {
                     <dd>{fmtDate(data.subscription.currentPeriodEnd)}</dd>
                   </div>
                 )}
-              {data.billing?.pendingPlanCode && (
+              {data.billing?.pendingPlanCode && !receiptAnswer && (
                 <div className="flex justify-between gap-2 sm:col-span-2">
                   <dt className="text-muted-foreground">
                     {t('pendingPlan', {
@@ -881,7 +931,7 @@ export default function StoreBillingPage() {
             </dl>
           </section>
 
-          {info && (
+          {info && !receiptAnswer && (
             <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <h2 className="text-base font-semibold">{t('trial.title')}</h2>
@@ -1066,12 +1116,28 @@ export default function StoreBillingPage() {
                     >
                       {t('pay.useInstapay')}
                     </Button>
-                  ) : renewalOnly ? (
+                  ) : checkingReceipt ? (
+                    <details>
+                      <summary className="flex min-h-11 w-fit cursor-pointer items-center text-sm font-medium underline">
+                        {tNotice('receiptAnotherPhoto')}
+                      </summary>
+                      <div className="space-y-3 pt-2">
+                        {canceledPayHint}
+                        <InstapayReceiptForm
+                          baseUrl={`/api/v1/stores/${storeId}/billing/receipts`}
+                          reviewerNote={t('pay.reviewerNote')}
+                          onSubmitted={onReceiptSent}
+                        />
+                      </div>
+                    </details>
+                  ) : renewalOnly && !receiptAnswer ? (
                     <p
                       className="text-sm text-muted-foreground"
                       data-testid="instapay-renewal-note"
                     >
-                      {t('pay.instapayRenewalNote')}
+                      {data.subscription.cancelAtPeriodEnd
+                        ? tNotice('canceledNothingDue')
+                        : t('pay.instapayRenewalNote')}
                     </p>
                   ) : (
                     <div id="instapay-pay" className="space-y-4">
@@ -1092,6 +1158,7 @@ export default function StoreBillingPage() {
                           <p className="text-xs text-muted-foreground">{t('instapayPlanNote')}</p>
                         </div>
                       )}
+                      {canceledPayHint}
                       <InstapayPanel instapay={payDetails ?? instapay} locale={locale} />
                       <InstapayReceiptForm
                         baseUrl={`/api/v1/stores/${storeId}/billing/receipts`}
@@ -1130,7 +1197,7 @@ export default function StoreBillingPage() {
                           {fmtBillingDate(c.createdAt, locale)}
                         </p>
                         {c.reviewNote && <p className="mt-1">{c.reviewNote}</p>}
-                        {c.status === 'rejected' && instapayChosen && (
+                        {c.status === 'rejected' && instapayChosen && !checkingReceipt && (
                           <a
                             href="#instapay-upload"
                             className="mt-1 inline-block text-sm font-medium text-primary-ink underline"
@@ -1271,7 +1338,7 @@ export default function StoreBillingPage() {
                         <Button
                           size="sm"
                           className="max-md:min-h-11"
-                          disabled={price === null || busy !== null}
+                          disabled={price === null || busy !== null || checkingReceipt}
                           onClick={() => chooseInstapayPlan(p.code)}
                         >
                           {price === null ? t('priceUnset') : t('chooseThisPlan')}
@@ -1301,41 +1368,31 @@ export default function StoreBillingPage() {
                 );
               })}
             </div>
-            {!payOnOtherStore &&
-              (data.billing?.hasPaymentMethod || instapayChosen) &&
-              ['active', 'trialing'].includes(data.subscription.status) &&
-              (data.subscription.cancelAtPeriodEnd || data.billing?.pendingPlanCode ? (
-                <Button
-                  variant="outline"
-                  className="max-md:min-h-11"
-                  disabled={busy !== null}
-                  onClick={resumePlan}
-                >
-                  {t('resumePlan')}
-                </Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  className="max-md:min-h-11"
-                  disabled={busy !== null}
-                  onClick={cancelPlan}
-                >
-                  {t('cancelPlan')}
-                </Button>
-              ))}
-            {!payOnOtherStore &&
-              (data.billing?.hasPaymentMethod || instapayChosen) &&
-              data.subscription.status === 'past_due' && (
-                <Button
-                  variant="outline"
-                  className="max-md:min-h-11"
-                  disabled={busy !== null}
-                  onClick={cancelPlan}
-                >
-                  {t('cancelPlan')}
-                </Button>
-              )}
-            {data.subscription.cancelAtPeriodEnd && data.subscription.currentPeriodEnd && (
+            {(canKeep || canCancel) && (
+              <div className="flex flex-wrap gap-2">
+                {canKeep && (
+                  <Button
+                    variant="outline"
+                    className="max-md:min-h-11"
+                    disabled={busy !== null}
+                    onClick={resumePlan}
+                  >
+                    {t('resumePlan')}
+                  </Button>
+                )}
+                {canCancel && (
+                  <Button
+                    variant="outline"
+                    className="max-md:min-h-11"
+                    disabled={busy !== null}
+                    onClick={cancelPlan}
+                  >
+                    {t('cancelPlan')}
+                  </Button>
+                )}
+              </div>
+            )}
+            {stopped && !receiptAnswer && data.subscription.currentPeriodEnd && (
               <p className="mt-2 text-xs text-muted-foreground">
                 {t('cancelsOn')} {fmtDate(data.subscription.currentPeriodEnd)}
               </p>

@@ -5285,6 +5285,9 @@ model StoreSubscription {
   currentPeriodEnd   DateTime?          @map("current_period_end")
   trialEndsAt        DateTime?          @map("trial_ends_at")
   cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  /// RECEIPT-THEN-CANCEL-1: the last press of "cancel"; read only while `cancelAtPeriodEnd` is set, to tell whether an InstaPay
+  /// receipt was sent before or after it. NULL = cancelled before we kept the time.
+  cancelRequestedAt  DateTime?          @map("cancel_requested_at")
 
   // Provider fields — nullable until task 3 (Kashier/Paymob adapter) fills them.
   provider                 String?   @map("provider")
