@@ -58,7 +58,7 @@ function unpaidPauseAt(dueAt: Date): Date {
  * condition) or the waiting one keeps the store open (the rule of `receiptReview` in apps/api billing/receipt-hold.ts).
  * A receipt that waits but cannot keep it open (a used reference, a transfer too old) must not hear it.
  */
-export function receiptSentenceTrue(review?: { waiting: boolean; keepsOpen: boolean }): boolean {
+function receiptSentenceTrue(review?: { waiting: boolean; keepsOpen: boolean }): boolean {
   return !review || !review.waiting || review.keepsOpen;
 }
 
