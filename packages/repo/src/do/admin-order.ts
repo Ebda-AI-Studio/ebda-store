@@ -11,6 +11,7 @@ import {
   matchesTargeting,
   resolveCustomerContext,
 } from './promotions';
+import { recordDiscountSplit } from './order-discount';
 import { calculateShipping } from './shipping';
 import { computeOrderAmounts, frozenTaxInvoiceFields, resolveActiveTaxRate } from './tax';
 
@@ -237,6 +238,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
     const violations: string[] = [];
     let couponDiscount = 0;
     let couponCode: string | null = null;
+    let couponDiscountId: string | null = null;
     let coupon: Record<string, unknown> | undefined;
     if (input.couponCode) {
       coupon = db.all(
@@ -291,6 +293,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
           { override, overrideBase: priced.couponBasisSubtotal }
         ).discount;
       couponCode = coupon.code as string;
+      couponDiscountId = coupon.id as string;
 
       // per-customer limit (identity: the customer, else the guest's phone / e-mail)
       const perUser = (coupon.usage_limit_per_user as number | null) || 0;
@@ -426,6 +429,22 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
       );
     // #633: this order took NO stock; the cancel / refund restock reads this and puts back only what was taken
     event(STOCK_NOT_TAKEN_EVENT, { items: notTaken });
+    recordDiscountSplit(db, {
+      storeId,
+      orderId,
+      lines: priced.lines.map((l, i) => ({
+        orderItemId: notTaken[i].orderItemId,
+        productId: l.productId,
+        total: l.resolved.unitMinor * l.qty,
+        base: l.couponEligible,
+        bundle: false,
+      })),
+      primary: couponDiscount,
+      promotionId: null,
+      couponId: couponDiscountId,
+      loyalty: 0,
+      now,
+    });
     if (override && couponCode)
       event(COUPON_OVERRIDE_EVENT, {
         couponCode,

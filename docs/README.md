@@ -135,6 +135,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 ## design - Design and UI work
 
 - [design/DESIGNER-ONBOARDING.md](design/DESIGNER-ONBOARDING.md) - Designer onboarding: redesign branch workflow, running the marketing site, brand rules
+- [design/api-bundle-prisma-engine-out.md](design/api-bundle-prisma-engine-out.md) - Design note: the Postgres engine and driver leave the API worker.js (gzip headroom)
 - [design/api-bundle-registry-lazy-module.md](design/api-bundle-registry-lazy-module.md) - Design note: the assistant capability registry leaves the API worker.js as a lazy Worker module (raw-size headroom)
 - [design/api-bundle-barcode-masks-lazy-module.md](design/api-bundle-barcode-masks-lazy-module.md) - Design note: barcode shape masks leave the API worker.js as a lazy Worker module (gzip headroom)
 

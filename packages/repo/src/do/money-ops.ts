@@ -82,6 +82,8 @@ import {
   postAmountOnlyRefundJournal,
   postPartialReturnJournal,
   quoteOrderRefund,
+  returnFigures,
+  returnMoney,
   releaseReturn,
   setReturnStatus,
   setReturnTracking,
@@ -338,6 +340,8 @@ export type MoneyOpName =
   | 'analyticsPeriod'
   | 'analyticsNetRevenue'
   | 'analyticsRefundQuote'
+  | 'analyticsReturnFigures'
+  | 'analyticsReturnMoney'
   | 'analyticsNetRevenueDays'
   | 'analyticsProductDays'
   | 'analyticsSales'
@@ -493,6 +497,8 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsPeriod',
   'analyticsNetRevenue',
   'analyticsRefundQuote',
+  'analyticsReturnFigures',
+  'analyticsReturnMoney',
   'analyticsNetRevenueDays',
   'analyticsProductDays',
   'analyticsSales',
@@ -1122,9 +1128,25 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
     quoteOrderRefund(db, {
       storeId,
       orderId: id(a.orderId, 'orderId'),
+      walletFeature: a.walletFeature === true,
       items: Array.isArray(a.items)
         ? (a.items as { orderItemId: string; quantity: number }[])
         : undefined,
+    }),
+  /** What completing a return pays back per way of paying back (the Returns screen). A read. */
+  analyticsReturnFigures: (db, storeId, a) =>
+    returnFigures(db, {
+      storeId,
+      returnId: id(a.returnId, 'returnId'),
+      refundOverrides: a.refundOverrides,
+      walletFeature: a.walletFeature === true,
+    }),
+  /** What returns gave or will give back, outside the customer wallet and to it (list, drawer, messages). A read. */
+  analyticsReturnMoney: (db, storeId, a) =>
+    returnMoney(db, {
+      storeId,
+      returnIds: a.returnIds as string[] | undefined,
+      orderId: a.orderId === undefined ? undefined : id(a.orderId, 'orderId'),
     }),
   analyticsNetRevenueDays: (db, storeId, a) => analyticsNetRevenueDaysOp(db, storeId, a),
   analyticsProductDays: (db, storeId, a) => analyticsProductDaysOp(db, storeId, a),

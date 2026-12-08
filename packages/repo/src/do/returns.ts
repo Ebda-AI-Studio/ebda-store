@@ -1,4 +1,5 @@
 import { MoneyError, type SyncSql } from './sync-sql';
+import { discountSplit } from './order-discount';
 import { allocatePartialReturn, splitByPaymentMix, type AllocationLine } from './return-allocation';
 import {
   productReturnAdjustment,
@@ -7,7 +8,7 @@ import {
   type TierLadderSnapshot,
 } from './return-adjustment';
 import { settleFiscalOnReversal } from './fiscal';
-import { applyWalletEntry, refundOrder, reverseOrderEffects } from './refund';
+import { applyWalletEntry, refundOrder, reverseOrderEffects, walletSpendLeft } from './refund';
 import {
   assertRefundable,
   assertWithinPaid,
@@ -29,11 +30,14 @@ import {
   healableAccountId,
   postEntry,
   postRefundJournal,
+  refundDebitLines,
   refundJournalHeadroom,
+  refundVat,
   saleCashAccount,
   systemAccountId,
   type JournalLine,
 } from './ledger';
+import { mulDivRound } from './tax';
 import { recordClampedRefundJournal } from './refundable';
 
 /**
@@ -114,8 +118,11 @@ interface OrderLine {
   goldSnapshot: boolean;
   costPrice: number | null;
   productName: string;
+  /** see AllocationLine.discountShare */
+  discountShare: number | null;
 }
-function orderLines(db: SyncSql, orderId: string): OrderLine[] {
+function orderLines(db: SyncSql, storeId: string, orderId: string): OrderLine[] {
+  const split = discountSplit(db, storeId, orderId);
   return db
     .all(
       `SELECT id, product_id, variant_id, bundle_group_id, bundle_name, quantity, price, list_price, price_source,
@@ -147,6 +154,7 @@ function orderLines(db: SyncSql, orderId: string): OrderLine[] {
         goldSnapshot: r.gold_snapshot !== null && r.gold_snapshot !== undefined,
         costPrice: (r.cost_price as number | null) ?? null,
         productName: r.product_name as string,
+        discountShare: split?.get(r.id as string) ?? null,
       };
     });
 }
@@ -211,9 +219,22 @@ function priorReversed(db: SyncSql, storeId: string, orderId: string, excludeKey
   return { prevQty, reasons, prevAdjustment };
 }
 
+/**
+ * The part of the order tax that belongs to the goods. VAT added on top also covers the shipping and the COD fee, and that part is
+ * not owed back while they are kept. VAT inside the prices never changes what is owed, and an order without a recorded taxable
+ * amount keeps its whole tax on the goods.
+ */
+function goodsTaxOf(o: Row): number {
+  const goods = Math.max(0, num(o.subtotal) - num(o.discount));
+  const base = num(o.taxable_amount);
+  return o.tax_included_in_price === 1 || base <= goods
+    ? num(o.tax)
+    : mulDivRound(num(o.tax), goods, base);
+}
+
 function orderMoney(db: SyncSql, storeId: string, orderId: string) {
   const o = db.all(
-    `SELECT id, customer_id, order_number, status, subtotal, discount, tax, tax_included_in_price, shipping, wallet_amount, total,
+    `SELECT id, customer_id, order_number, status, subtotal, discount, tax, tax_included_in_price, taxable_amount, shipping, wallet_amount, total,
             delivered_at, updated_at, locale
        FROM orders WHERE id = ?1 AND store_id = ?2 AND deleted_at IS NULL`,
     [orderId, storeId]
@@ -227,6 +248,7 @@ function orderMoney(db: SyncSql, storeId: string, orderId: string) {
         subtotal: num(o.subtotal),
         discount: num(o.discount),
         tax: num(o.tax),
+        goodsTax: goodsTaxOf(o),
         taxIncludedInPrice: o.tax_included_in_price === 1,
         shipping: num(o.shipping),
         walletAmount: num(o.wallet_amount),
@@ -576,7 +598,7 @@ export function createReturn(db: SyncSql, a: ReturnCreateArgs): { returnId: stri
           ? o.customer_id
           : guestReturnCustomerId(o.id as string)
         : (a.customerId as string);
-    const lines = orderLines(db, o.id as string);
+    const lines = orderLines(db, storeId, o.id as string);
 
     // the merchant's published return window binds the seller (evaluateReturnWindow)
     const days = (
@@ -814,6 +836,7 @@ export function setReturnTracking(
 
 // ---------------------------------------------------------------- refund claims of a return (payment.factory twins)
 
+/** The events of `refundKey`. A release names only its claim, so the order's releases all come along: match them by claimId. */
 function refundEvents(
   db: SyncSql,
   storeId: string,
@@ -825,7 +848,7 @@ function refundEvents(
     .all(
       `SELECT payment_id, event_type, provider, details FROM payment_events
         WHERE store_id = ?1 AND order_id = ?2 AND event_type IN (${types.map(() => '?').join(', ')})
-          AND json_extract(details, '$.refundKey') = ?${types.length + 3}`,
+          AND (event_type = '${REFUND_RELEASED_EVENT}' OR json_extract(details, '$.refundKey') = ?${types.length + 3})`,
       [storeId, orderId, ...types, refundKey]
     )
     .map(r => {
@@ -950,6 +973,8 @@ export interface ReturnPlan {
   /** store credit that lands in the wallet (null: wallet off / not applicable) */
   walletCreditAmount: number | null;
   walletShare: number;
+  /** every line back, paid outside the wallet: the part of the goods' share the wallet gets back first (null: not this case) */
+  walletBack: number | null;
   skipProvider: boolean;
   items: Array<{ orderItemId: string; quantity: number }>;
   /** order items whose goods the merchant chose NOT to put back on the shelf (STORE-QA-76): no stock move, no inventory GL reversal */
@@ -972,7 +997,7 @@ function allocateThisReturn(
   const base = {
     subtotal: order?.subtotal ?? 0,
     discount: order?.discount ?? 0,
-    tax: order?.tax ?? 0,
+    tax: order?.goodsTax ?? 0,
     taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
   };
   const alloc = allocatePartialReturn({
@@ -1027,7 +1052,8 @@ function computeStoreCreditAmount(
   const alloc = allocatePartialReturn({
     subtotal: order?.subtotal ?? 0,
     discount: order?.discount ?? 0,
-    tax: order?.tax ?? 0,
+    // every line back as wallet credit gives the shipping back too, so its VAT goes with it
+    tax: (isFullReturn ? order?.tax : order?.goodsTax) ?? 0,
     taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
     lines,
     prevQty,
@@ -1046,12 +1072,14 @@ function planReturn(
   ret: Row,
   refundMethod: string,
   overrides: Overrides,
-  walletFeature: boolean
+  walletFeature: boolean,
+  /** a quote: the lines of a return that does not exist yet, in the shape of its rows */
+  asked?: Row[]
 ): ReturnPlan {
   const returnId = ret.id as string;
   const orderId = (ret.order_id as string | null) ?? null;
   const type = ret.type as string;
-  const items = returnItems(db, returnId).map(r => ({
+  const items = (asked ?? returnItems(db, returnId)).map(r => ({
     id: r.id as string,
     orderItemId: r.order_item_id as string,
     quantity: num(r.quantity),
@@ -1071,7 +1099,7 @@ function planReturn(
   let isFullReturn = false;
   let lines: OrderLine[] = [];
   if (orderId) {
-    lines = orderLines(db, orderId);
+    lines = orderLines(db, storeId, orderId);
     const returned = new Map<string, number>();
     for (const it of items)
       returned.set(it.orderItemId, (returned.get(it.orderItemId) ?? 0) + it.quantity);
@@ -1082,6 +1110,7 @@ function planReturn(
     quantity: l.quantity,
     price: l.price,
     priceSource: l.priceSource,
+    discountShare: l.discountShare,
   }));
 
   // a whole-order return runs the whole-order reversal (every unit back, the full inventory GL reversal): it cannot honour a
@@ -1141,18 +1170,21 @@ function planReturn(
         400
       );
   }
-  // Store credit the merchant keeps outside the wallet, for every line: the recorded estimate is the gross line value, so a
-  // discounted order would record more credit than the goods cost. Never more than the goods' share of what was paid.
-  const offWalletCredit =
-    refundMethod === 'store_credit' &&
+  // Every line back, paid outside the provider and the wallet (cash, bank, record only, credit the merchant keeps): the goods'
+  // share of what was paid, as a partial return records it. The estimate on the row is the line value before the order discount
+  // and before a tax added on top, so it is never what the customer is owed. What the order took from the customer wallet goes
+  // back there first and only the rest is paid outside it: together they are the goods' share, never more.
+  const goodsShare =
     isInventoryRestoring &&
     orderId &&
     isFullReturn &&
-    !walletFeature
-      ? Math.min(
-          num(ret.refund_amount),
-          allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit
-        )
+    !isGatewayRefund &&
+    walletCreditAmount === null
+      ? allocateThisReturn(db, storeId, returnId, orderId, allocLines, items, 0).cashCredit
+      : null;
+  const walletBack =
+    goodsShare !== null && orderId
+      ? Math.min(goodsShare, walletSpendLeft(db, storeId, orderId))
       : null;
   return {
     returnId,
@@ -1165,14 +1197,208 @@ function planReturn(
     partial,
     tierLines: tier.lines,
     tierTotal: tier.total,
-    allocatedAmount: partial ? partial.cashCredit : offWalletCredit,
+    allocatedAmount: partial
+      ? partial.cashCredit
+      : goodsShare !== null
+        ? goodsShare - (walletBack ?? 0)
+        : null,
     walletCreditAmount,
     walletShare,
+    walletBack,
     skipProvider,
     items: items.map(i => ({ orderItemId: i.orderItemId, quantity: i.quantity })),
     noRestockItemIds: items.filter(i => i.noRestock).map(i => i.orderItemId),
     outstandingClaims: orderId ? outstandingClaims(db, storeId, orderId, `return:${returnId}`) : [],
   };
+}
+
+/** Where the money of one refund goes: `outside` = card, cash, bank or credit the merchant keeps; `wallet` = the customer wallet. */
+interface RefundFigure {
+  outside: number;
+  wallet: number;
+}
+/** What completing a return pays back per way of paying back; null = that way is refused for this return. */
+export interface RefundFigures {
+  original: RefundFigure | null;
+  outside: RefundFigure | null;
+  storeCredit: RefundFigure | null;
+}
+
+type FigureOptions = { overrides: Overrides; walletFeature: boolean; asked?: Row[] };
+
+/** What completing a return with `method` pays back: read from the plan the completion itself runs, so it cannot differ. */
+function refundFigure(
+  db: SyncSql,
+  storeId: string,
+  ret: Row,
+  o: FigureOptions,
+  method: string
+): RefundFigure | null {
+  let plan: ReturnPlan;
+  try {
+    plan = planReturn(db, storeId, ret, method, o.overrides, o.walletFeature, o.asked);
+  } catch (e) {
+    if (e instanceof MoneyError) return null;
+    throw e;
+  }
+  if (plan.partial && plan.isGatewayRefund)
+    return { outside: plan.partial.gatewayShare, wallet: plan.partial.walletShare };
+  // every line through the provider, or as credit in the wallet: the whole order goes back, so the wallet also gets what it paid
+  const giveBack = (afterPaying: number): number =>
+    plan.isFullReturn && plan.isInventoryRestoring && plan.orderId
+      ? Math.max(
+          0,
+          Math.min(
+            walletSpendLeft(db, storeId, plan.orderId),
+            refundableBalance(db, storeId, plan.orderId).refundable - afterPaying
+          )
+        )
+      : 0;
+  if (plan.isGatewayRefund) {
+    if (!plan.orderId) return null;
+    const onCard = num(
+      db.all(
+        `SELECT p.amount - COALESCE(p.refunded_amount, 0) AS n FROM payments p JOIN orders o ON o.id = p.order_id
+          WHERE o.store_id = ?1 AND p.order_id = ?2 AND p.status IN ('completed', 'partially_refunded') AND p.transaction_id IS NOT NULL
+          ORDER BY p.created_at DESC LIMIT 1`,
+        [storeId, plan.orderId]
+      )[0]?.n
+    );
+    const outside = Math.max(
+      0,
+      Math.min(onCard, refundableBalance(db, storeId, plan.orderId).refundable)
+    );
+    return { outside, wallet: giveBack(outside) };
+  }
+  if (plan.walletCreditAmount !== null)
+    return {
+      outside: 0,
+      wallet: plan.walletCreditAmount + giveBack(plan.walletCreditAmount),
+    };
+  return {
+    outside: plan.allocatedAmount ?? num(ret.refund_amount),
+    wallet: plan.walletBack ?? 0,
+  };
+}
+
+/** The figures the refund dialogs show, one per way of paying back. */
+function refundFigures(db: SyncSql, storeId: string, ret: Row, o: FigureOptions): RefundFigures {
+  return {
+    original: refundFigure(db, storeId, ret, o, 'original'),
+    outside: refundFigure(db, storeId, ret, o, 'manual'),
+    storeCredit: refundFigure(db, storeId, ret, o, 'store_credit'),
+  };
+}
+
+/** One return as every screen and message shows it: `outside` + `wallet` is what the customer gets back in all. */
+export interface ReturnMoney extends RefundFigure {
+  completed: boolean;
+  method: string | null;
+  /** this one return took back every unit of the order */
+  everyLine: boolean;
+}
+
+/**
+ * Read-only: the money of these returns, or of all the completed returns of one order. Completed: what was recorded, never
+ * calculated again. Still open: what it pays back outside the card (no method is chosen yet), from the plan the completion runs.
+ * Rejected or cancelled: nothing. `refund_amount` alone is not this figure: it holds the wallet part of a partial card refund, but
+ * not the checkout wallet spend that a return of every line gives back.
+ */
+export function returnMoney(
+  db: SyncSql,
+  a: { storeId: string; returnIds?: string[]; orderId?: string }
+): { returns: Record<string, ReturnMoney>; orderWalletBack: number } {
+  const ids =
+    a.returnIds ??
+    db
+      .all(
+        `SELECT id FROM returns WHERE store_id = ?1 AND order_id = ?2 AND status = 'completed'`,
+        [a.storeId, sid(a.orderId, 'orderId')]
+      )
+      .map(r => r.id as string);
+  const returns: Record<string, ReturnMoney> = {};
+  for (const returnId of ids) {
+    const ret = db.all('SELECT * FROM returns WHERE id = ?1 AND store_id = ?2', [
+      sid(returnId, 'returnId'),
+      a.storeId,
+    ])[0];
+    if (ret) returns[returnId] = moneyOfReturn(db, a.storeId, ret); // another store's id is simply absent
+  }
+  return {
+    returns,
+    orderWalletBack: a.orderId
+      ? walletGiven(db, a.storeId, a.orderId).reduce((t, r) => t + num(r.amount), 0)
+      : 0,
+  };
+}
+
+function walletGiven(db: SyncSql, storeId: string, orderId: string | null): Row[] {
+  return db.all(
+    `SELECT type, amount, return_id, idempotency_key AS k FROM wallet_transactions
+      WHERE store_id = ?1 AND order_id = ?2 AND amount > 0 AND type IN ('refund_credit', 'order_payment_reversal')`,
+    [storeId, orderId]
+  );
+}
+
+function moneyOfReturn(db: SyncSql, storeId: string, ret: Row): ReturnMoney {
+  const returnId = ret.id as string;
+  const orderId = (ret.order_id as string | null) ?? null;
+  const taken = new Map<string, number>();
+  for (const i of returnItems(db, returnId)) {
+    const line = i.order_item_id as string;
+    taken.set(line, (taken.get(line) ?? 0) + num(i.quantity));
+  }
+  const lines = orderId ? orderLines(db, storeId, orderId) : [];
+  const head = {
+    completed: ret.status === 'completed',
+    method: (ret.refund_method as string | null) ?? null,
+    everyLine:
+      ret.type !== 'exchange' &&
+      lines.length > 0 &&
+      lines.every(l => (taken.get(l.id) ?? 0) >= l.quantity),
+  };
+  const recorded = num(ret.refund_amount);
+  if (ret.status === 'rejected' || ret.status === 'cancelled')
+    return { ...head, outside: 0, wallet: 0 };
+  if (!head.completed) {
+    const o = { overrides: {}, walletFeature: false };
+    const open = refundFigure(db, storeId, ret, o, 'manual');
+    return { ...head, ...(open ?? { outside: recorded, wallet: 0 }) };
+  }
+  const rows = walletGiven(db, storeId, orderId);
+  const sum = (of: Row[]) => of.reduce((t, r) => t + num(r.amount), 0);
+  // inside `refund_amount`: store credit in the wallet, the wallet share of a partial card refund
+  const keys = [`return-credit:${returnId}`, `${RETURN_WALLET_SHARE_KEY_PREFIX}${returnId}`];
+  const credit = sum(
+    rows.filter(
+      r => r.type === 'refund_credit' && (r.return_id === returnId || keys.includes(String(r.k)))
+    )
+  );
+  // on top of it: the checkout spend given back by this return. When the provider refund ran the whole-order effects, and on older
+  // returns, the give-back names no return: it is the order's first one
+  const own = rows.filter(r => r.type === 'order_payment_reversal' && r.return_id === returnId);
+  const first = rows.filter(
+    r => r.return_id === null && r.k === `order-payment-reversal:${orderId}`
+  );
+  // the partial card return that empties the card: the provider refund gave its wallet share back as that same first give-back
+  if (!head.everyLine && credit === 0 && isGatewayRefundMethod(head.method)) {
+    const sent = sentToGateway(db, storeId, orderId, returnId);
+    if (sent !== null && sent < recorded)
+      return { ...head, outside: sent, wallet: Math.min(recorded - sent, sum(first)) };
+  }
+  const giveBack = own.length > 0 ? sum(own) : head.everyLine ? sum(first) : 0;
+  return { ...head, outside: Math.max(0, recorded - credit), wallet: credit + giveBack };
+}
+
+/** Read-only: the figures of an existing return (the Returns screen's refund step). */
+export function returnFigures(
+  db: SyncSql,
+  a: { storeId: string; returnId: string; refundOverrides?: unknown; walletFeature?: boolean }
+): RefundFigures {
+  return refundFigures(db, a.storeId, loadReturn(db, a.storeId, sid(a.returnId, 'returnId')), {
+    overrides: overridesOf(a.refundOverrides),
+    walletFeature: a.walletFeature === true,
+  });
 }
 
 function overridesOf(v: unknown): Overrides {
@@ -1253,12 +1479,13 @@ function assertOrderNotRefunded(db: SyncSql, storeId: string, orderId: string): 
 /** The money a return completion pays out through the DO itself (store credit, a cash/bank/manual payout, a wallet share). */
 function nonProviderPayout(plan: ReturnPlan, method: string, ret: Row): number {
   if (plan.isGatewayRefund) return plan.walletShare;
+  const walletBack = plan.walletBack ?? 0;
   if (method === 'store_credit')
     return plan.isInventoryRestoring
-      ? (plan.walletCreditAmount ?? plan.allocatedAmount ?? num(ret.refund_amount))
+      ? (plan.walletCreditAmount ?? plan.allocatedAmount ?? num(ret.refund_amount)) + walletBack
       : 0;
   if ((MANUAL_RETURN_METHODS as readonly string[]).includes(method))
-    return plan.allocatedAmount ?? num(ret.refund_amount);
+    return (plan.allocatedAmount ?? num(ret.refund_amount)) + walletBack;
   return 0;
 }
 
@@ -1361,7 +1588,13 @@ export function finishReturn(
     // the stock effects first (the refund ceiling reads the wallet ledger), then the money legs
     if (plan.isInventoryRestoring && plan.orderId && !a.gatewayRanFullEffects) {
       if (plan.isFullReturn)
-        reverseOrderEffects(db, { storeId: a.storeId, orderId: plan.orderId, now });
+        reverseOrderEffects(db, {
+          storeId: a.storeId,
+          orderId: plan.orderId,
+          walletUpTo: plan.walletBack ?? undefined,
+          returnId: a.returnId,
+          now,
+        });
       else {
         refundOrder(db, {
           storeId: a.storeId,
@@ -1501,9 +1734,9 @@ export function backorderCancelAllocation(
   const alloc = allocatePartialReturn({
     subtotal: order.subtotal,
     discount: order.discount,
-    tax: order.tax,
+    tax: order.goodsTax,
     taxIncludedInPrice: order.taxIncludedInPrice,
-    lines: orderLines(db, orderId).map(l => ({ ...l, priceSource: l.priceSource })),
+    lines: orderLines(db, storeId, orderId).map(l => ({ ...l, priceSource: l.priceSource })),
     prevQty,
     requested,
     prevAdjustment,
@@ -1533,7 +1766,7 @@ export function postPartialReturnJournal(
   return db.transactionSync(() => {
     const order = orderMoney(db, storeId, orderId);
     if (!order) return { posted: 0, skipped: 'order-not-found' };
-    const lines = orderLines(db, orderId);
+    const lines = orderLines(db, storeId, orderId);
     const provider =
       (db.all(
         `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
@@ -1576,7 +1809,7 @@ export function postPartialReturnJournal(
     const alloc = allocatePartialReturn({
       subtotal: order.subtotal,
       discount: order.discount,
-      tax: order.tax,
+      tax: order.goodsTax,
       taxIncludedInPrice: order.taxIncludedInPrice,
       lines: lines.map(l => ({ ...l, priceSource: l.priceSource })),
       prevQty,
@@ -1584,7 +1817,7 @@ export function postPartialReturnJournal(
       prevAdjustment,
       thisAdjustment,
     });
-    const { taxThis, revenueDebit, cashCredit, returnedLines } = alloc;
+    const { cashCredit, returnedLines } = alloc;
     if (returnedLines.length === 0) return { posted: 0, skipped: 'nothing-to-adjust' };
 
     let posted = 0;
@@ -1593,7 +1826,6 @@ export function postPartialReturnJournal(
       const cashAccountId =
         saleCashAccount(db, storeId, cashOriginal.id as string) ??
         systemAccountId(db, storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
-      const revenueAccountId = systemAccountId(db, storeId, '4000');
       const legs = isBackorderCancel
         ? null
         : resolveReturnRefundLegs(db, { storeId, orderId, returnId: refundKey });
@@ -1628,50 +1860,33 @@ export function postPartialReturnJournal(
       } else {
         legLine(cashAccountId, cashCredit, `Order ${order.orderNumber} partial refund`);
       }
-      const salesReturnDebit = legs ? creditTotal - taxThis : revenueDebit;
-      if (salesReturnDebit < 0)
-        throw new MoneyError(
-          'REFUND_BELOW_TAX_SHARE',
-          `postPartialReturnJournal: refund ${refundKey} on order ${orderId} recorded ${creditTotal} piastres, less than its tax share ${taxThis}`,
-          409
-        );
-      const entryLines: JournalLine[] = [];
-      if (salesReturnDebit > 0)
-        entryLines.push({
-          accountId: revenueAccountId,
-          debit: salesReturnDebit,
-          credit: 0,
-          lineMemo: order.discount > 0 ? 'Sales return (net of pro-rata discount)' : 'Sales return',
-          refTable: 'orders',
-          refId: order.id,
-        });
-      if (taxThis > 0)
-        entryLines.push({
-          accountId: systemAccountId(db, storeId, '2100'),
-          debit: taxThis,
-          credit: 0,
-          lineMemo: 'Tax reversed (pro-rata)',
-          refTable: 'orders',
-          refId: order.id,
-        });
-      entryLines.push(...creditLines);
       // the refund-reversal invariant (ledger.ts refundJournalHeadroom): this return can never reverse more than the sale
       // still has booked, whichever order the refund events ran in. Clamp, record, alert; never abort.
       const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
-      const wantedDebit = entryLines.reduce((s, l) => s + l.debit, 0);
-      let postLines = entryLines;
-      if (wantedDebit > room) {
+      const post = Math.min(creditTotal, room);
+      if (post < creditTotal)
         recordClampedRefundJournal(db, {
           storeId,
           orderId,
-          wanted: wantedDebit,
-          posted: room,
+          wanted: creditTotal,
+          posted: post,
           source: `partial_return:${refundKey}`,
           now: a.now ?? Date.now(),
         });
-        postLines = clampLinesToRoom(entryLines, room);
-      }
-      if (creditTotal > 0 && postLines.length > 0) {
+      const postLines = [
+        ...refundDebitLines(db, {
+          storeId,
+          orderId,
+          amount: post,
+          revenueMemo:
+            order.discount > 0 ? 'Sales return (net of pro-rata discount)' : 'Sales return',
+        }),
+        ...clampLinesToRoom(
+          [{ accountId: cashAccountId, debit: creditTotal, credit: 0 }, ...creditLines],
+          post
+        ).filter(l => l.credit > 0),
+      ];
+      if (post > 0) {
         postEntry(db, {
           storeId,
           source: 'order',
@@ -1799,6 +2014,21 @@ export function postAmountOnlyRefundJournal(
       if (room <= 0) return { posted: 0, skipped: 'clamped' };
     }
     const bookAmount = Math.min(amount, room);
+    // the same VAT as on this refund's document, or the shipping's VAT would stay on 2100 after the shipping is refunded
+    const vat = refundVat(db, { storeId, orderId, amount: bookAmount });
+    const vatLines: JournalLine[] =
+      vat > 0
+        ? [
+            {
+              accountId: systemAccountId(db, storeId, '2100'),
+              debit: vat,
+              credit: 0,
+              lineMemo: 'Tax reversed (pro-rata)',
+              refTable: 'orders',
+              refId: order.id,
+            },
+          ]
+        : [];
     postEntry(db, {
       storeId,
       source: 'order',
@@ -1808,12 +2038,13 @@ export function postAmountOnlyRefundJournal(
       lines: [
         {
           accountId: systemAccountId(db, storeId, '4090'),
-          debit: bookAmount,
+          debit: bookAmount - vat,
           credit: 0,
           lineMemo: 'Revenue refunded (no goods returned)',
           refTable: 'orders',
           refId: order.id,
         },
+        ...vatLines,
         {
           accountId: cashAccountId,
           debit: 0,
@@ -1940,20 +2171,27 @@ export interface OrderRefundQuote {
     trackInventory: boolean;
     bundleGroupId: string | null;
   }>;
-  /** only when `items` was asked: what completing those lines would pay back (piastres), capped at `refundable` */
+  /** only when `items` was asked: what those lines pay back in all outside the card (piastres): the goods' share */
   estimate: number | null;
+  /** only when `items` was asked: the same per way of paying back, and how much of it goes to the customer wallet */
+  figures: RefundFigures | null;
   /** only when `items` was asked: they cover every line, so the whole-order path (and its restock-everything rule) applies */
   coversWholeOrder: boolean;
 }
 
 /**
  * Read-only: what the admin refund / new-return dialogs show before anything moves. The figures come from the same helpers
- * the writers use (`refundableBalance`, the claimed-quantity rule of `createReturn`, `allocatePartialReturn`), so the number
- * shown is the number the server enforces.
+ * the writers use (`refundableBalance`, the claimed-quantity rule of `createReturn`, the completion's own `planReturn`), so the
+ * number shown is the number the server enforces.
  */
 export function quoteOrderRefund(
   db: SyncSql,
-  a: { storeId: string; orderId: string; items?: Array<{ orderItemId: string; quantity: number }> }
+  a: {
+    storeId: string;
+    orderId: string;
+    items?: Array<{ orderItemId: string; quantity: number }>;
+    walletFeature?: boolean;
+  }
 ): OrderRefundQuote {
   const storeId = sid(a.storeId, 'storeId');
   const orderId = sid(a.orderId, 'orderId');
@@ -1965,7 +2203,7 @@ export function quoteOrderRefund(
   )[0];
   const paymentStatus = String(head?.payment_status ?? '');
   const bal = refundableBalance(db, storeId, orderId);
-  const lines = orderLines(db, orderId);
+  const lines = orderLines(db, storeId, orderId);
   const claimed = backorderCancelled(db, storeId, orderId).qty;
   for (const r of db.all(
     `SELECT ri.order_item_id, ri.quantity FROM return_items ri JOIN returns r ON r.id = ri.return_id
@@ -1989,6 +2227,7 @@ export function quoteOrderRefund(
     )[0]?.provider as string | undefined) ?? null;
 
   let estimate: number | null = null;
+  let figures: RefundFigures | null = null;
   let coversWholeOrder = false;
   if (a.items !== undefined) {
     const want = new Map<string, number>();
@@ -2008,27 +2247,29 @@ export function quoteOrderRefund(
         );
     }
     coversWholeOrder = lines.length > 0 && lines.every(l => (want.get(l.id) ?? 0) >= l.quantity);
-    if (coversWholeOrder) estimate = Math.max(0, bal.refundable);
-    else {
-      const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId);
-      const alloc = allocatePartialReturn({
-        subtotal: order.subtotal,
-        discount: order.discount,
-        tax: order.tax,
-        taxIncludedInPrice: order.taxIncludedInPrice,
-        lines: lines.map(l => ({
-          id: l.id,
-          quantity: l.quantity,
-          price: l.price,
-          priceSource: l.priceSource,
+    figures = refundFigures(
+      db,
+      storeId,
+      {
+        id: 'quote',
+        order_id: orderId,
+        type: 'refund',
+        customer_id: order.customerId ?? guestReturnCustomerId(orderId),
+        refund_amount: 0,
+      },
+      {
+        overrides: {},
+        walletFeature: a.walletFeature === true,
+        asked: [...want].map(([orderItemId, quantity]) => ({
+          id: orderItemId,
+          order_item_id: orderItemId,
+          quantity,
+          product_name: lines.find(l => l.id === orderItemId)?.productName ?? '',
         })),
-        prevQty,
-        requested: [...want].map(([orderItemId, quantity]) => ({ orderItemId, quantity })),
-        prevAdjustment,
-        thisAdjustment: 0,
-      });
-      estimate = Math.min(alloc.cashCredit, Math.max(0, bal.refundable));
-    }
+      }
+    );
+    const goods = figures.outside;
+    estimate = goods ? Math.min(goods.outside + goods.wallet, Math.max(0, bal.refundable)) : 0;
   }
   return {
     orderId,
@@ -2055,6 +2296,7 @@ export function quoteOrderRefund(
       bundleGroupId: l.bundleGroupId,
     })),
     estimate,
+    figures,
     coversWholeOrder,
   };
 }

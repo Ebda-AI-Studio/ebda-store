@@ -264,6 +264,29 @@ export async function withCustomer<T extends { customerId: string }>(
 }
 
 /**
+ * Each return with the money it gave or will give back: `outside` (card, cash, bank, credit the shop keeps) and `wallet` (the
+ * customer wallet). Every screen, message and assistant answer shows this, not `refundAmount`, which is the bookkeeping column.
+ * `null` = not known (a failed read never hides the list, nor fails a refund that is already recorded).
+ */
+async function withRefundMoney<T extends { id: string }>(
+  storeId: string,
+  rows: T[]
+): Promise<Array<T & { refund: { outside: number; wallet: number } | null }>> {
+  let byId: Record<string, { outside: number; wallet: number }> = {};
+  try {
+    const money = await storeMoney(storeId);
+    if (money && rows.length > 0)
+      byId = (await money.analyticsReturnMoney({ returnIds: rows.map(r => r.id) })).returns;
+  } catch (err) {
+    logger.error({ err, storeId }, '[ReturnService] the money of the returns could not be read');
+  }
+  return rows.map(r => {
+    const m = byId[r.id];
+    return { ...r, refund: m ? { outside: m.outside, wallet: m.wallet } : null };
+  });
+}
+
+/**
  * Constant-time compare of a guest's second factor: both sides are hashed first so the buffers are equal length
  * and the time does not depend on where they differ. An empty factor never matches (nothing on the order to prove).
  */
@@ -563,7 +586,7 @@ export class ReturnService {
       : listed;
 
     return {
-      returns: returns as typeof listed,
+      returns: await withRefundMoney(storeId, returns as typeof listed),
       meta: {
         page,
         limit,
@@ -629,9 +652,9 @@ export class ReturnService {
         lastName: true,
         phone: true,
       });
-      return withUser as typeof found;
+      return (await withRefundMoney(storeId, [withUser as typeof found]))[0];
     }
-    const returnRequest = found;
+    const returnRequest = { ...found, refund: null };
 
     return returnRequest;
   }
@@ -1829,7 +1852,8 @@ export class ReturnService {
       ).return.findFirst({
         where: { id: returnId, storeId },
       });
-      return { ...row!, tierCarryWaived: done.tierCarryWaived };
+      const [shown] = await withRefundMoney(storeId, [row!]);
+      return { ...shown, tierCarryWaived: done.tierCarryWaived };
     } catch (err) {
       if (providerRefundExecuted) {
         logger.error(
@@ -1914,7 +1938,8 @@ export class ReturnService {
     }
 
     // What a non-gateway completion records: the net allocation for a partial
-    // return, the existing figure for a full one (see complete()).
+    // return, the existing figure for a full one (see complete()). A store on a
+    // Durable Object reads its own plan instead (`figures` below).
     const recordedAmount = partial ? partial.cashCredit : returnRequest.refundAmount;
 
     // With the customer wallet on, `store_credit` is real money into the
@@ -1938,6 +1963,24 @@ export class ReturnService {
             tierAdj.total
           )
         : null;
+
+    // The amounts come from the plan the completion itself runs, in the store's own database. They also decide below whether
+    // the card is open: the older calculation above does not know which line carried the coupon.
+    const money = await storeMoney(storeId);
+    const figures = money
+      ? await money.analyticsReturnFigures({
+          returnId,
+          refundOverrides,
+          walletFeature: storeCreditToWallet !== null,
+        })
+      : null;
+    if (partial && figures?.original)
+      partial = {
+        ...partial,
+        cashCredit: figures.original.outside + figures.original.wallet,
+        gatewayShare: figures.original.outside,
+        walletShare: figures.original.wallet,
+      };
 
     let gateway: {
       available: boolean;
@@ -2011,13 +2054,23 @@ export class ReturnService {
       }
     }
 
+    if (gateway.available && figures?.original)
+      gateway = {
+        ...gateway,
+        amount: figures.original.outside,
+        walletShare: figures.original.wallet,
+      };
+
     return {
       returnId,
       status: returnRequest.status,
       type: returnRequest.type,
       isFullReturn,
-      recordedAmount,
-      storeCreditToWallet,
+      recordedAmount: figures?.outside?.outside ?? recordedAmount,
+      /** Cash, bank, record only, credit the shop keeps: what the customer wallet gets back first, on top of `recordedAmount`. */
+      walletBack: figures?.outside?.wallet ?? 0,
+      storeCreditToWallet:
+        storeCreditToWallet !== null ? (figures?.storeCredit?.wallet ?? storeCreditToWallet) : null,
       gateway,
       /** Per item: standard refund, the tier adjustment with its reason, the adjusted refund (empty unless a line is tier-priced). */
       lines: tierAdj.lines,
@@ -2633,7 +2686,7 @@ export class ReturnService {
     ]);
 
     return {
-      returns,
+      returns: await withRefundMoney(storeId, returns),
       meta: {
         page,
         limit,

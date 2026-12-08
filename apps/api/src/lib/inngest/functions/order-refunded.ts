@@ -27,6 +27,7 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { auditLogExists } from '../../definer';
 import { STOCK_NOT_TAKEN_EVENT, addStockNotTaken } from '../../stock-not-taken';
+import { isGatewayRefundMethod } from '../../refund-methods';
 
 interface FanoutStep {
   run<T>(id: string, fn: () => Promise<T>): Promise<T>;
@@ -849,11 +850,26 @@ export async function handleOrderRefunded(
   // own positive amount; otherwise nothing is announced (see partialAmountKnown).
   const partialAmount = isPartial ? partial?.refundAmount : undefined;
   const partialAmountKnown = typeof partialAmount === 'number' && partialAmount > 0;
+  // What the returns of this order recorded, and what went to the customer wallet: the same read as the Returns screen. A return
+  // of every line paid in cash keeps the shipping, so neither the order total nor the payment row is its amount.
+  const recorded =
+    money && notify
+      ? await step.run('load-refund-money', () => money.analyticsReturnMoney({ orderId }))
+      : null;
+  const ofReturn = isPartial
+    ? recorded?.returns[partial?.refundKey ?? '']
+    : Object.values(recorded?.returns ?? {}).find(r => r.everyLine && r.outside + r.wallet > 0);
+  const onPayment = latestPayment?.refundedAmount ?? 0;
+  const walletAmount = ofReturn?.wallet ?? (isPartial ? 0 : (recorded?.orderWalletBack ?? 0));
   const refundAmount = isPartial
     ? partialAmountKnown
       ? partialAmount
       : 0
-    : latestPayment?.refundedAmount || order.total;
+    : ofReturn
+      ? ofReturn.outside + ofReturn.wallet
+      : onPayment > 0
+        ? Math.min(order.total, onPayment + walletAmount)
+        : order.total;
 
   // Customer contact info: prefer User row, fall back to the shipping
   // address snapshot for guest orders.
@@ -879,6 +895,8 @@ export async function handleOrderRefunded(
     customerEmail,
     orderTotal: order.total,
     refundAmount,
+    walletAmount,
+    paidByShop: ofReturn ? !isGatewayRefundMethod(ofReturn.method) : false,
     currency: order.currency,
     reason:
       typeof (latestPayment?.metadata as Record<string, unknown> | null)?.refundReason === 'string'
@@ -923,7 +941,7 @@ export async function handleOrderRefunded(
   // money: the order refunded, or its payment carrying a refunded amount.
   // The cancel notice's wording follows whether the payment was captured.
   const wholeOrderMoneyMoved =
-    order.status === 'refunded' || (latestPayment?.refundedAmount ?? 0) > 0;
+    order.status === 'refunded' || onPayment > 0 || ofReturn !== undefined;
   const cancelNoticeOnly = notify && !isPartial && !wholeOrderMoneyMoved;
   // Which cancel notice is TRUE (issue 1948, ruling R2-5a): the wording
   // follows whether money was actually taken — `hasCapturedPayment`, the one

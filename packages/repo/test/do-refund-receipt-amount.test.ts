@@ -255,11 +255,13 @@ describe('store credit paid in the "keeps shipping" path is a liability, not cas
       expect(credit.find(l => l.code === '1020')).toBeUndefined();
       for (const e of [cash, credit]) {
         expect(e.reduce((n, l) => n + l.d, 0)).toBe(e.reduce((n, l) => n + l.c, 0));
-        expect(e.find(l => l.code === '4010')).toBeUndefined(); // the kept shipping is untouched
       }
-      expect(credit.find(l => l.code === '4000').d + credit.find(l => l.code === '2100').d).toBe(
-        7000
-      );
+      // The kept shipping (6000) keeps its own VAT (840) on 2100. The sale had taken that VAT off the item revenue, so the last
+      // return moves exactly 840 to the shipping income. This used to expect no 4010 line, because the goods took back all VAT.
+      const debit = (e: typeof cash, c: string) => e.find(l => l.code === c)?.d ?? 0;
+      expect([debit(cash, '4010'), debit(credit, '4010')]).toEqual([0, 840]);
+      expect([debit(cash, '2100'), debit(credit, '2100')]).toEqual([700, 980]);
+      expect(debit(cash, '4000') + debit(credit, '4000')).toBe(12000 - 2520);
       const t = f.q('SELECT SUM(debit) d, SUM(credit) c FROM journal_lines')[0];
       expect(t.d).toBe(t.c);
     });
