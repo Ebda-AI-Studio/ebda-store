@@ -34,12 +34,12 @@ import {
   isAccountRefused,
   isClearSessionRefusal,
   isNotLastAccount,
+  PENDING_LOGOUT_KEY,
   readMe,
   renewalOutcome,
   renewInTurn,
   requestsOfThisPage,
-  SessionBusyError,
-  takeSessionTurn,
+  sendPendingLogout,
 } from '@ebda/ui/session-watch';
 import { AccountsError, accountsLogout, accountsToken, establishApiSession } from './accounts';
 import { armProactiveRefresh, disarmProactiveRefresh, grantExpiryMs } from './proactive-refresh';
@@ -473,8 +473,6 @@ export interface SessionCheckOptions {
  * cookie path, where the server reads the cookie) — the same value that was
  * already in localStorage a moment earlier.
  */
-const PENDING_LOGOUT_KEY = 'pendingLogout';
-
 export function isLogoutPending(): boolean {
   return typeof window !== 'undefined' && localStorage.getItem(PENDING_LOGOUT_KEY) !== null;
 }
@@ -482,36 +480,6 @@ export function isLogoutPending(): boolean {
 export function clearPendingLogout(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(PENDING_LOGOUT_KEY);
-}
-
-async function postLogout(
-  apiUrl: string,
-  refreshToken: string | null,
-  signal: AbortSignal
-): Promise<boolean> {
-  // BOTH ends must confirm: the identity service (revokes the session for every Ebda product) and the Store API (clears its
-  // cookie). A logout that reached only one is "pending" and is re-sent.
-  const results = await Promise.all([
-    accountsLogout(undefined, signal).then(
-      () => true,
-      () => false
-    ),
-    (async () => {
-      try {
-        const res = await fetch(`${apiUrl}/auth/logout`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-          signal,
-        });
-        return res.ok;
-      } catch {
-        return false;
-      }
-    })(),
-  ]);
-  return results.every(Boolean);
 }
 
 /**
@@ -523,23 +491,7 @@ async function postLogout(
 export async function performLogout(apiUrl: string, refreshToken: string | null): Promise<boolean> {
   bumpSessionGeneration();
   if (typeof window !== 'undefined') localStorage.setItem(PENDING_LOGOUT_KEY, refreshToken ?? '');
-  return sendPendingLogout(apiUrl);
-}
-
-/** Send the pending sign-out in its own turn: it clears cookies, so it may not cross a renewal or a newer sign-in. */
-async function sendPendingLogout(apiUrl: string): Promise<boolean> {
-  try {
-    return await takeSessionTurn('sign-out', async signal => {
-      const token = typeof window !== 'undefined' ? localStorage.getItem(PENDING_LOGOUT_KEY) : '';
-      if (token === null) return true; // somebody signed in while this one waited
-      const confirmed = await postLogout(apiUrl, token || null, signal);
-      if (confirmed) clearPendingLogout();
-      return confirmed;
-    });
-  } catch (error) {
-    if (error instanceof SessionBusyError) return false; // it stays pending
-    throw error;
-  }
+  return sendPendingLogout(apiUrl, signal => accountsLogout(undefined, signal));
 }
 
 /**
@@ -564,7 +516,7 @@ export async function checkSession(
     generation !== sessionGeneration || (options.isCurrent ? !options.isCurrent() : false);
 
   if (isLogoutPending()) {
-    await sendPendingLogout(apiUrl);
+    await sendPendingLogout(apiUrl, signal => accountsLogout(undefined, signal));
     return stale() ? { status: 'superseded' } : { status: 'signed-out' };
   }
 
