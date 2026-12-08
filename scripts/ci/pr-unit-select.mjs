@@ -12,15 +12,18 @@
  *
  * SCOPE: only tests the FULL unit job runs may be listed (scripts/ci/unit-scope.mjs derives the roots from ci.yml and the excludes from
  * vitest.config.ts); the run itself uses scripts/ci/vitest.pr-related.config.ts, so tests/integration can never reach the unit job.
- * DOCS: a code+docs diff feeds the doc paths into the reference search too (doc-pin tests read docs/*.md by path); docs-only runs nothing.
+ * DOCS: a code+docs diff feeds the doc paths into the reference search too (doc-pin tests read docs/*.md by path); docs-only starts no unit job.
+ * REPO-WIDE (register row 800): a test that walks the whole tree is neither imported nor named by the file that breaks it. Every such test (the content rule of
+ * scripts/ci/pre-push-plan.mjs, no hand-kept list) is added to each PR; on a docs-only PR the `Repo guards` job runs the ones that can notice docs.
  *
  * Output (key=value; also appended to $GITHUB_OUTPUT): unit_mode=related|full, unit_related=<NEWLINE-separated list, heredoc form>. The workflow derives the
  * shard count from unit_mode and `all`. Node builtins only (runs in the `changes` job before any npm ci).
- * CLI: node scripts/ci/pr-unit-select.mjs --base <sha>
+ * CLI: node scripts/ci/pr-unit-select.mjs --base <sha> [--docs-list <file>]
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { narrowScanners, scannerTests } from './pre-push-plan.mjs';
 import { loadScope, inUnitScope } from './unit-scope.mjs';
 
 /** More referenced test files than this and the whole suite runs (a list that long is "everything" anyway). */
@@ -78,10 +81,19 @@ export function needles(code) {
   return [...out].filter(n => n.length >= 6);
 }
 
-export function select(files, grepTests, scope = loadScope()) {
+/** The repo-wide guards that could notice this diff (all of them unless it is only docs, workflows, texts or tests). */
+export const repoWideTests = files =>
+  narrowScanners(
+    scannerTests(),
+    files.map(f => f.trim())
+  );
+
+export function select(files, grepTests, scope = loadScope(), repoWide = () => []) {
   const pre = precheck(files);
   if (pre.mode === 'full') return { mode: 'full', files: [], reason: pre.reason };
-  if (pre.code.length === 0) return { mode: 'related', files: [], reason: 'docs-only' };
+  const wide = repoWide(files).filter(f => inUnitScope(f, scope));
+  if (pre.code.length === 0)
+    return { mode: 'related', files: wide, reason: 'docs-only', docsOnly: true };
   const refs = grepTests(needles([...pre.code, ...pre.docs])).filter(f => inUnitScope(f, scope));
   if (refs.length > MAX_TESTS)
     return { mode: 'full', files: [], reason: `${refs.length} referencing tests` };
@@ -93,9 +105,10 @@ export function select(files, grepTests, scope = loadScope()) {
         ...pre.code.filter(f => !isTestFile(f) || inUnitScope(f, scope)),
         ...refs,
         ...ALWAYS_WITH.filter(a => pre.code.some(f => a.when.test(f))).map(a => a.test),
+        ...wide,
       ]),
     ],
-    reason: `${refs.length} referencing tests`,
+    reason: `${refs.length} referencing tests, ${wide.length} repo-wide`,
   };
 }
 
@@ -126,10 +139,13 @@ function main(argv) {
         encoding: 'utf8',
       }
     ).split('\n');
-    r = select(files, gitGrepTests);
+    r = select(files, gitGrepTests, loadScope(), repoWideTests);
   } catch (e) {
     r = { mode: 'full', files: [], reason: `unreadable (${e.message})` };
   }
+  // `--docs-list <file>`: the `Repo guards` job gets its list on a docs-only PR, an empty file otherwise (the unit job runs them there)
+  const d = argv.indexOf('--docs-list');
+  if (d >= 0) writeFileSync(argv[d + 1], r.docsOnly ? r.files.map(f => `${f}\n`).join('') : '');
   // newline-separated so a path with spaces or brackets survives intact (GITHUB_OUTPUT multi-line form)
   const lines = [
     `unit_mode=${r.mode}`,

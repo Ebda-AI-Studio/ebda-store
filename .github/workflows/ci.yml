@@ -281,6 +281,23 @@ jobs:
         if: github.event_name == 'pull_request'
         run: npx vitest run tests/unit/no-force-branding.test.ts --reporter=verbose --retry=0
 
+      # Register row 800: a docs-only PR starts no unit job, so the guards that read the whole repo and can notice docs run here, on the
+      # machine this job already has. On a code PR the list is empty: the unit job runs all of them (scripts/ci/pr-unit-select.mjs).
+      - name: Repo-wide guards (docs-only pull request)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/pr-unit-select.mjs --base "$BASE_SHA" --docs-list "$RUNNER_TEMP/docs-guards.txt" > /dev/null
+          tests=()
+          while IFS= read -r f; do [ -n "$f" ] && tests+=("$f"); done < "$RUNNER_TEMP/docs-guards.txt"
+          if [ "${#tests[@]}" -eq 0 ]; then echo "not docs-only: the unit job runs the repo-wide guards"; exit 0; fi
+          npm run db:generate
+          npm run build -w packages/database
+          npm run build -w packages/shared
+          npx vitest run "${tests[@]}" --retry=0
+
       # Prettier on the files the PR changed (the main lane checks the whole
       # tree). `--diff-filter=d` skips deletions; prettier skips .prettierignore.
       - name: Check formatting (changed files)
