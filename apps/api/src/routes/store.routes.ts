@@ -14,6 +14,7 @@ import {
   asPlatformOperator,
 } from '@ebda/database';
 import { StoreService, type SocialLinksPatch } from '../services/store.service';
+import { assertDeliveryBeforeOpening } from '../services/store-opening';
 import { acquisitionForAdmin } from '../services/ebda-ads.service';
 import { assertStoreSlug } from '../lib/store-slug';
 import { toSafeStoreResponse } from '../lib/store-response';
@@ -940,6 +941,8 @@ router.patch(
         tx.store.findUnique({ where: { id: storeId }, select: { status: true } })
       );
       if (!current) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      // Before the notes: a refused opening must not close the merchant's appeal.
+      if (status === 'active') await assertDeliveryBeforeOpening(storeId);
       await withStore(storeId, async tx => {
         const trustDb = tx as unknown as TrustDb;
         if (status === 'suspended') {
@@ -982,7 +985,8 @@ router.patch(
         resourceId: req.params.id,
         details: {
           previousStatus: store.status === status ? 'unknown' : 'flipped',
-          newStatus: status,
+          // a store suspended while closed comes back closed (store-opening.ts)
+          newStatus: store.status,
         },
         ip: req.ip ?? null,
         userAgent: req.headers['user-agent'] ?? null,

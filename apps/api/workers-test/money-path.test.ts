@@ -54,7 +54,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 // The store's TEST credentials (sandbox mode), the secrets the signatures below are computed with.
 const PAYMOB_HMAC = 'paymob-test-hmac-secret';
