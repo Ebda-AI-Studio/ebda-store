@@ -66,7 +66,13 @@ import {
   OWNER_HAS_BILLED_STORE_MESSAGE_AR,
 } from '../services/account-closure-guard';
 
-import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED, phoneBlankClearsSchema } from '@ebda/shared';
+import {
+  JWT_AUDIENCES_ACCEPTED,
+  JWT_ISSUERS_ACCEPTED,
+  phoneBlankClearsSchema,
+  toE164,
+} from '@ebda/shared';
+import { requireStepUp } from '../services/passkey.service';
 import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
 const router = Router();
 
@@ -1243,12 +1249,25 @@ router.put(
       );
       const data = updateSchema.parse(body);
       // Protected identifier: a merchant / staff / admin session (identity token, `auth_time`) must have signed in recently to
-      // set, change or clear the phone; a name-only edit stays free. Shoppers (role customer) sign in on their store, not here.
-      if (data.phone !== undefined && req.user!.role !== 'customer') {
-        const current = await AuthService.getProfile(req.user!.userId, {
+      // set, change or clear the phone; a name-only edit stays free. A shopper (role customer) confirms the password (or has just
+      // signed in with a passkey) to change or clear a STORED number; adding a first one stays free (SHOPPER-PHONE-PROOF-1).
+      if (data.phone !== undefined) {
+        const { phone: stored } = await AuthService.getProfile(req.user!.userId, {
           storeId: req.user!.storeId,
         });
-        if (profilePhoneNeedsStepUp(data.phone, current.phone)) assertRecentLogin(req);
+        if (profilePhoneNeedsStepUp(data.phone, stored)) {
+          if (req.user!.role !== 'customer') assertRecentLogin(req);
+          // The same number in another spelling (010... / +2010...) is not a change.
+          else if (stored && !(toE164(data.phone) && toE164(data.phone) === toE164(stored)))
+            await requireStepUp(
+              {
+                userId: req.user!.userId,
+                sessionId: (req as unknown as { tokenJti?: string }).tokenJti,
+                storeId: req.user!.storeId,
+              },
+              'Confirm your password to change your phone number'
+            );
+        }
       }
       const user = await AuthService.updateProfile(req.user!.userId, data, {
         storeId: req.user!.storeId,

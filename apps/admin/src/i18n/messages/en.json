@@ -9037,7 +9037,7 @@
       "qrCodeAlt": "2FA QR code",
       "passkeys": {
         "title": "Passkeys",
-        "description": "Sign in with Face ID, Touch ID, Windows Hello or a security key instead of a password. A passkey also counts as your second step, so you are not asked for a code. Check the list below: if you see a passkey you did not add, remove it and reset your password.",
+        "description": "Sign in with Face ID, Touch ID, Windows Hello or a security key instead of a password. A passkey also counts as your second step, so signing in with it does not ask for a code. Check the list below: if you see a passkey you did not add, remove it and reset your password.",
         "empty": "No passkeys yet.",
         "loading": "Loading…",
         "unsupported": "This browser does not support passkeys.",
@@ -9055,6 +9055,8 @@
         "stepUpTitle": "Confirm it is you",
         "stepUpDescription": "Enter your password to manage passkeys.",
         "stepUpDescriptionMfa": "Enter your password and a current 2FA code to manage passkeys.",
+        "stepUpDescriptionCode": "Your passkey is confirmed. Enter the current code from your authenticator app to continue.",
+        "stepUpCodeFailed": "That code did not match. Enter the code your app shows now and try again.",
         "passwordLabel": "Password",
         "codeLabel": "2FA code",
         "stepUpConfirm": "Confirm",

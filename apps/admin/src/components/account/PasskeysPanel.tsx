@@ -86,6 +86,10 @@ export function PasskeysPanel({
   const [askStepUp, setAskStepUp] = useState(false);
   // One passkey attempt per action: if it still ends in STEP_UP_REQUIRED the password form below takes over (no loop).
   const passkeyTried = useRef(false);
+  // The running action was confirmed with a passkey (no password sent): if the service then wants the authenticator code, the
+  // form asks for that code alone.
+  const viaPasskey = useRef(false);
+  const [codeOnly, setCodeOnly] = useState(false);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [stepUpError, setStepUpError] = useState('');
@@ -136,7 +140,7 @@ export function PasskeysPanel({
   }, [load]);
 
   /** Run an action; if the API wants a step-up first, park it, ask, and retry once confirmed. */
-  async function run(action: Action) {
+  async function run(action: Action, codeSubmitted = false) {
     setBusy(true);
     try {
       await action();
@@ -154,9 +158,11 @@ export function PasskeysPanel({
         try {
           if ((await requestStepUp()) === 'confirmed') {
             creds.current = {};
+            viaPasskey.current = true;
             await run(action);
           }
         } finally {
+          viaPasskey.current = false;
           passkeyTried.current = false;
           creds.current = null;
         }
@@ -168,8 +174,10 @@ export function PasskeysPanel({
         err.code === 'EMAIL_CODE_REQUIRED' ||
         err.code === 'EMAIL_CODE_INVALID'
       ) {
+        const onlyCode = err.code === 'MFA_REQUIRED' && viaPasskey.current;
         pending.current = action;
-        setStepUpError('');
+        setCodeOnly(onlyCode);
+        setStepUpError(onlyCode && codeSubmitted ? t('stepUpCodeFailed') : '');
         setAskStepUp(true);
       } else if (!isPasskeyCancel(e)) {
         toastError(err.message || t('errorGeneric'), undefined);
@@ -240,12 +248,15 @@ export function PasskeysPanel({
     setStepUpError('');
     setBusy(true);
     try {
-      creds.current = {
-        password,
-        ...(mfaEnabled ? { code: code.trim() } : {}),
-        ...(emailCode.trim() ? { emailCode: emailCode.trim() } : {}),
-        ...(enrolToken.trim() ? { enrolmentToken: enrolToken.trim() } : {}),
-      };
+      creds.current = codeOnly
+        ? { code: code.trim() }
+        : {
+            password,
+            ...(mfaEnabled ? { code: code.trim() } : {}),
+            ...(emailCode.trim() ? { emailCode: emailCode.trim() } : {}),
+            ...(enrolToken.trim() ? { enrolmentToken: enrolToken.trim() } : {}),
+          };
+      viaPasskey.current = codeOnly;
       setPassword('');
       setCode('');
       setEmailCode('');
@@ -254,8 +265,9 @@ export function PasskeysPanel({
       setAskStepUp(false);
       const next = pending.current;
       pending.current = null;
-      if (next) await run(next);
+      if (next) await run(next, codeOnly);
     } finally {
+      viaPasskey.current = false;
       setBusy(false);
     }
   }
@@ -287,7 +299,11 @@ export function PasskeysPanel({
         <form onSubmit={submitStepUp} className="space-y-3 border-b border-border bg-muted/40 p-5">
           <p className="text-sm font-medium text-foreground">{t('stepUpTitle')}</p>
           <p className="text-sm text-muted-foreground">
-            {mfaEnabled ? t('stepUpDescriptionMfa') : t('stepUpDescription')}
+            {codeOnly
+              ? t('stepUpDescriptionCode')
+              : mfaEnabled
+                ? t('stepUpDescriptionMfa')
+                : t('stepUpDescription')}
           </p>
           {stepUpError && (
             <div
@@ -297,25 +313,27 @@ export function PasskeysPanel({
               {stepUpError}
             </div>
           )}
-          <div>
-            <label
-              htmlFor="passkey-stepup-password"
-              className="block text-sm font-medium text-foreground"
-            >
-              {t('passwordLabel')}
-            </label>
-            <Input
-              id="passkey-stepup-password"
-              type="password"
-              autoComplete="current-password"
-              required
-              autoFocus
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              className="mt-1"
-            />
-          </div>
-          {mfaEnabled && (
+          {!codeOnly && (
+            <div>
+              <label
+                htmlFor="passkey-stepup-password"
+                className="block text-sm font-medium text-foreground"
+              >
+                {t('passwordLabel')}
+              </label>
+              <Input
+                id="passkey-stepup-password"
+                type="password"
+                autoComplete="current-password"
+                required
+                autoFocus
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                className="mt-1"
+              />
+            </div>
+          )}
+          {(mfaEnabled || codeOnly) && (
             <div>
               <label
                 htmlFor="passkey-stepup-code"
@@ -329,6 +347,7 @@ export function PasskeysPanel({
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 required
+                autoFocus={codeOnly}
                 value={code}
                 onChange={e => setCode(e.target.value)}
                 className="mt-1 text-center tracking-widest"
@@ -336,7 +355,7 @@ export function PasskeysPanel({
               />
             </div>
           )}
-          {!mfaEnabled && (items?.length ?? 0) === 0 && (
+          {!codeOnly && !mfaEnabled && (items?.length ?? 0) === 0 && (
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">{ts('firstFactorEmailHint')}</p>
               {isAdmin && (
@@ -416,10 +435,12 @@ export function PasskeysPanel({
               className="flex-1"
               disabled={
                 busy ||
-                !password ||
-                (!mfaEnabled &&
-                  (items?.length ?? 0) === 0 &&
-                  (emailCode.trim().length !== 6 || (isAdmin && !enrolToken.trim())))
+                (codeOnly
+                  ? code.trim().length !== 6
+                  : !password ||
+                    (!mfaEnabled &&
+                      (items?.length ?? 0) === 0 &&
+                      (emailCode.trim().length !== 6 || (isAdmin && !enrolToken.trim()))))
               }
             >
               {t('stepUpConfirm')}
