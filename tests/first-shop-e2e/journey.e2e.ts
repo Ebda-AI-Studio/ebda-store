@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { ADMIN, ar, mailTo, person, sql } from './helpers';
+import { ADMIN, ar, mailTo, person, refusedCalls, sql } from './helpers';
 
 /** One new shop, walked in order by one merchant and one shopper. A step needs the one before it, so the file is serial. */
 test.describe.configure({ mode: 'serial' });
@@ -167,16 +167,48 @@ test('the shop gets a name, an address, a look, a first product and two ways to 
   await button(merchant, 'onboarding.flow.live.publish').click();
   await expect(merchant.getByText(ar('onboarding.flow.live.doneTitle'))).toBeVisible();
   await expect(merchant.getByText(new URL(shop.origin).host)).toBeVisible();
-});
-
-test('the owner sets one delivery price for all of Egypt', async () => {
   await merchant.getByRole('link', { name: ar('onboarding.flow.live.dashboard') }).click();
   await expect(merchant).toHaveURL(/\/stores\/[^/]+$/);
   shop.admin = merchant.url();
+
+  // a new page load: what the server kept of the InstaPay answer, cash is proved by the order
+  await merchant.goto(`${shop.admin}/payment-settings`);
+  const instapay = /^(إنستا ?باي|InstaPay)$/i;
+  await expect(
+    merchant.getByTestId('payment-active-strip').getByRole('switch', { name: instapay }),
+    'InstaPay is on in the settings'
+  ).toBeChecked();
+  const configure = button(merchant, 'paymentSettings.configure');
+  await merchant
+    .locator('div')
+    .filter({ has: merchant.getByRole('heading', { level: 3, name: instapay }) })
+    .filter({ has: configure })
+    .last()
+    .getByRole('button', { name: ar('paymentSettings.configure'), exact: true })
+    .click();
+  await expect(
+    merchant.getByPlaceholder(ar('paymentSettings.instapay.handlePlaceholder'), { exact: true })
+  ).toHaveValue('first-shop-owner@instapay');
+});
+
+/** Presses a button that saves, and waits for the server's yes: the button changes its text at once, before anything is kept. */
+async function saves(press: () => Promise<void>, path: RegExp) {
+  const [answer] = await Promise.all([
+    merchant.waitForResponse(
+      r => r.request().method() === 'PUT' && path.test(new URL(r.url()).pathname)
+    ),
+    press(),
+  ]);
+  expect(answer.ok(), `the server kept it (${answer.status()})`).toBe(true);
+}
+
+test('the owner sets one delivery price for all of Egypt', async () => {
   await merchant.goto(`${shop.admin}/shipping`);
   await merchant.getByPlaceholder(ar('shipping.areaRates.firstRunFeePlaceholder')).fill('45');
-  await button(merchant, 'shipping.areaRates.firstRunSave').click();
-  await expect(button(merchant, 'shipping.areaRates.firstRunSave')).toBeHidden();
+  await saves(
+    () => button(merchant, 'shipping.areaRates.firstRunSave').click(),
+    /\/shipping\/area-rates\/bulk$/
+  );
   await merchant.reload(); // what the server kept, not what the page remembers
   await merchant.getByRole('button', { name: /^القاهرة/ }).click();
   await expect(
@@ -227,6 +259,10 @@ test('the shopper orders with cash on delivery and is asked for 300 + 45', async
   await shopper.locator('input[autocomplete="address-line1"]').fill('Test Street');
   await shopper.getByLabel(/رقم المبنى/).fill('12');
   await shopper.getByRole('button', { name: 'المتابعة للدفع' }).click();
+  await expect(
+    shopper.locator('input[name=paymentMethod][value=instapay]'),
+    'the checkout offers InstaPay too'
+  ).toBeVisible();
   await shopper.locator('input[name=paymentMethod][value=cod]').check();
   await shopper.getByRole('button', { name: /^تأكيد الطلب · 345(\.00)? / }).click();
   await expect(shopper).toHaveURL(/\/checkout\/success/);
@@ -236,6 +272,15 @@ test('the shopper orders with cash on delivery and is asked for 300 + 45', async
   await expect(slip).toContainText(egp(345, 'الإجمالي'));
 });
 
+/** The badge of the open order. The button for the next status carries the same words, so plain text proves nothing. */
+const orderIs = (status: string) =>
+  expect(
+    merchant
+      .locator('[data-status-tone]')
+      .filter({ hasText: new RegExp(`^\\s*${ar(`orders.status.${status}`)}\\s*$`) }),
+    `the order is ${status}`
+  ).toBeVisible();
+
 test('the owner sees the order and takes it to delivered', async () => {
   await merchant.goto(`${shop.admin}/orders`);
   await merchant.getByRole('link', { name: /ORD-/ }).first().click();
@@ -244,11 +289,18 @@ test('the owner sees the order and takes it to delivered', async () => {
   const actions = merchant.getByRole('toolbar', { name: ar('orders.detail.actions.toolbarLabel') });
   for (const status of ['confirmed', 'processing', 'shipped', 'delivered']) {
     const step = actions.getByRole('button', { name: ar(`orders.status.${status}`), exact: true });
-    await step.click();
-    await expect(step, `the order is ${status}`).toBeHidden();
+    await saves(() => step.click(), /\/orders\/[^/]+\/status$/);
+    await orderIs(status);
   }
   await merchant.reload();
-  await expect(merchant.getByText(ar('orders.status.delivered')).first()).toBeVisible();
+  await orderIs('delivered');
   // exact: the Arabic word for "unpaid" contains the one for "paid"
   await expect(merchant.getByText(ar('orders.detail.paid'), { exact: true })).toBeVisible();
+});
+
+test('nothing on the way called a host outside the local stack', async () => {
+  const hosts = new Set(
+    (await refusedCalls()).map(call => `${call.method} ${new URL(call.url).host}`)
+  );
+  expect([...hosts].sort(), 'refused outside calls').toEqual([]);
 });
