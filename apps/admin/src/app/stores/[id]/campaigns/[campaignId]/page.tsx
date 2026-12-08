@@ -469,7 +469,7 @@ export default function CampaignDetailPage() {
     {
       header: tD('colEmail'),
       primaryOnMobile: true,
-      cell: r => <span className="break-all font-mono text-sm">{r.email}</span>,
+      cell: r => <span className="break-all font-mono text-sm md:break-normal">{r.email}</span>,
     },
     { header: tD('colLocale'), cell: r => <span className="uppercase">{r.locale}</span> },
     {
@@ -544,7 +544,8 @@ export default function CampaignDetailPage() {
 
         {isDraft ? (
           <div className="space-y-5">
-            {campaign.lastError && (
+            {/* "Press Send to continue with the rest": not when there is no rest */}
+            {campaign.lastError && !(resuming && left === 0) && (
               <p
                 role="status"
                 className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground"

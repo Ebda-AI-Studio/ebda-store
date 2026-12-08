@@ -401,6 +401,8 @@ for (const width of [390, 1280])
     await page.goto(`${S}/campaigns/c3`);
     await page.getByRole('button', { name: ar ? 'إرسال الآن' : 'Send now' }).click();
     const refused = page.getByText(ar ? /مفيش حد فاضل نبعتها له/ : /nobody left to send it to/);
+    await expect(refused).toBeVisible();
+    await page.waitForTimeout(800); // the page scrolls smoothly
     await expect.soft(refused).toBeInViewport({ ratio: 1 });
     await shot(page, `campaign-nobody-left-${width}`);
     expect(await tooWide(page)).toEqual([]);
@@ -414,6 +416,9 @@ for (const width of [390, 1280])
     const at = (await reason.boundingBox())!;
     expect.soft(at.x).toBeGreaterThanOrEqual(0);
     expect.soft(at.x + at.width).toBeLessThanOrEqual(width);
+    // an address is not broken in the middle where there is room
+    const address = page.getByText('a@example.test').filter({ visible: true });
+    expect.soft((await address.boundingBox())!.height, 'address').toBeLessThan(30);
     await shot(page, `campaign-recipients-${width}`);
     expect(await tooWide(page)).toEqual([]);
 

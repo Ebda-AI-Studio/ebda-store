@@ -83,6 +83,7 @@ describe('Send on a stopped campaign', () => {
     show(locale);
     await pressSend(locale);
     expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.getByText((locale === 'ar' ? ar : en).campaigns.errors.sendStalled)).toBeTruthy();
     expect(document.body.textContent).not.toContain('120');
     expect(api.apiGet).toHaveBeenCalledWith(AUDIENCE);
     expect(api.apiPost).not.toHaveBeenCalled();
@@ -105,6 +106,7 @@ describe('Send on a stopped campaign', () => {
     show(locale);
     await pressSend(locale);
     expect(await screen.findByText(m.campaigns.errors.nobodyLeft)).toBeTruthy();
+    expect(screen.queryByText(m.campaigns.errors.sendStalled)).toBeNull(); // "continue with the rest"
     expect(screen.queryByText(m.campaigns.editor.confirmSendTitle)).toBeNull();
     expect(api.apiPost).not.toHaveBeenCalled();
   });
