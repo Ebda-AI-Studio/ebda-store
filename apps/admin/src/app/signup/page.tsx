@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { Button } from '@/components/ui/Button';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { PasswordField, PasswordRules } from '@/components/auth/PasswordRules';
@@ -223,7 +224,7 @@ export default function SignupPage() {
           })}
         </p>
       )}
-      <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+      <ReadyForm className="space-y-4" onSubmit={handleSubmit} noValidate>
         {formError && (
           <div
             role="alert"
@@ -375,7 +376,7 @@ export default function SignupPage() {
         <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? t('submitting') : t('submit')}
         </Button>
-      </form>
+      </ReadyForm>
     </AuthShell>
   );
 }

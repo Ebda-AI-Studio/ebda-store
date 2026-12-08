@@ -782,6 +782,34 @@ test('switching page saves the unsaved edit first, and the URL carries the page'
   expect((await state(page, 'product')).draft!.definition.sections[4].id).toBe('product-related');
 });
 
+test('a page switch right after an edit happens even when the server answers the switch late', async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await openPage(page, 'product');
+  // The unsaved-changes guard tidies the browser history 300 ms after a save. With the answer for the next page still
+  // on its way at that moment, its history.back() cancelled the switch and the merchant stayed on the old page.
+  let late = 0;
+  await page.route(
+    url => url.pathname.endsWith('/builder') && url.searchParams.has('_rsc'),
+    async route => {
+      late++;
+      await new Promise(r => setTimeout(r, 1_500));
+      await route.continue();
+    }
+  );
+  await page.getByTestId('tree-select-product-related').press('Alt+ArrowUp');
+  await openPage(page, 'cart');
+  expect(late).toBeGreaterThan(0);
+  const saved = await state(page, 'product');
+  expect(saved.saves).toBe(1);
+  expect(saved.draft!.definition.sections[4].id).toBe('product-related');
+  // the new page stays (nothing sets the old one again later) and can be left the same way
+  await page.waitForTimeout(600);
+  await expect(page).toHaveURL(/[?&]page=cart/);
+  await openPage(page, 'collection');
+});
+
 // ---- Page-type settings (Task 8e, Ruling VE-13) ----
 
 test("page settings: nothing selected shows the page's own settings; a change is a draft edit of that page only", async ({

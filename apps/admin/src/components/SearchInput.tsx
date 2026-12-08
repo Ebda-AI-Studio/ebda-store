@@ -72,7 +72,7 @@ export function SearchInput({
         onChange={e => setLocalValue(e.target.value)}
         placeholder={placeholder}
         aria-label={ariaLabel ?? placeholder}
-        className={FIELD_CLASSES}
+        className={`${FIELD_CLASSES} ps-10`}
       />
     </div>
   );
