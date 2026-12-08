@@ -56,7 +56,7 @@ export function OrdersFilters({
           placeholder={t('search.placeholder')}
           value={search}
           onChange={e => onSearchChange(e.target.value)}
-          className={FIELD_CLASSES}
+          className={`${FIELD_CLASSES} ps-10`}
         />
       </div>
     </div>

@@ -15,6 +15,7 @@ import {
 import { useT } from '@/i18n/useT';
 import { ImageUpload } from '@/components/ImageUpload';
 import { ColorField } from '@/components/ColorField';
+import { barcodeField } from '../../../../../../../lib/product-payload';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../../../../lib/api';
 import type { Option, Variant, ProductInfo } from './types';
 
@@ -58,6 +59,9 @@ interface Row {
   costMajor: string;
   inventory: string;
   imageUrl: string;
+  /** BARCODE-1: typed code, and what was loaded (so an unchanged value is never re-sent). */
+  barcode: string;
+  barcodeLoaded: string;
 }
 
 function newRowId(): string {
@@ -92,6 +96,8 @@ function rowFromVariant(variant: Variant, primaryOption: Option | null, multiAxi
     costMajor: minorToMajor(variant.costPrice),
     inventory: String(Math.max(0, variant.inventory ?? 0)),
     imageUrl: variant.imageUrl ?? '',
+    barcode: variant.barcode ?? '',
+    barcodeLoaded: variant.barcode ?? '',
   };
 }
 
@@ -107,6 +113,8 @@ function emptyRow(): Row {
     costMajor: '',
     inventory: '0',
     imageUrl: '',
+    barcode: '',
+    barcodeLoaded: '',
   };
 }
 
@@ -262,8 +270,11 @@ export function SimpleVariantsForm({
         costPrice: majorInputToMinor(row.costMajor),
         inventory: parseInt(row.inventory) || 0,
         imageUrl: row.imageUrl || null,
+        ...barcodeField(row.barcode, row.barcodeLoaded, 'update'),
       }
     );
+    // A refused barcode (in use / invalid) is the merchant's to fix: say why instead of a bare "partial failure".
+    if (error?.code.startsWith('BARCODE_')) toastError(t('saveFailedTitle'), error.message);
     return !error;
   }
 
@@ -433,9 +444,9 @@ export function SimpleVariantsForm({
           // row said it once already. The label stays for the input's
           // accessible name (still `htmlFor`-linked, screen readers still
           // read it per row) — only the SIGHTED repetition goes, via
-          // `sr-only` on every row after the first.
-          const labelClass =
-            idx === 0 ? 'mb-1 block text-xs font-medium text-muted-foreground' : 'sr-only';
+          // `sr-only` on every row after the first. On a phone the fields stack, so there is no column
+          // above to read the name from: every row keeps its labels there.
+          const labelClass = `mb-1 block text-xs font-medium text-muted-foreground${idx === 0 ? '' : ' sm:sr-only'}`;
           return (
             <div key={row.rowId} className="rounded-lg border border-border bg-background p-3">
               <div className="grid gap-2 sm:grid-cols-2">
@@ -494,6 +505,24 @@ export function SimpleVariantsForm({
                   </div>
                 </div>
               )}
+
+              {/* Its own line: 13 digits do not fit the price columns. No column above it, so the label always shows. */}
+              <div className="mt-2 sm:max-w-xs">
+                <label
+                  htmlFor={`variant-barcode-${row.rowId}`}
+                  className="mb-1 block text-sm font-medium text-muted-foreground"
+                >
+                  {t('colBarcode')}
+                </label>
+                <Input
+                  id={`variant-barcode-${row.rowId}`}
+                  dir="ltr"
+                  autoComplete="off"
+                  maxLength={100}
+                  value={row.barcode}
+                  onChange={e => updateRow(row.rowId, { barcode: e.target.value })}
+                />
+              </div>
 
               <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_120px_auto]">
                 <div>
