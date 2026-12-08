@@ -29,8 +29,7 @@ vi.mock('@api/lib/logger', () => ({
 }));
 
 const { pushService } = await import('@api/services/push.service');
-const { PUSH_MAX_PAYLOAD_BYTES, pushBroadcastMessage, pushPayloadBytes } =
-  await import('@ebda/shared');
+const { pushBroadcastMessage } = await import('@ebda/shared');
 const realWebPush = (
   await vi.importActual<{
     default: {
@@ -86,7 +85,8 @@ describe('push broadcast size', () => {
 
   it('the limit is exact: the longest accepted text arrives, one byte more is refused', async () => {
     const base = { titleEn: 'Sale', titleAr: 'تخفيضات', bodyEn: '', bodyAr: 'خصم' };
-    const room = PUSH_MAX_PAYLOAD_BYTES - pushPayloadBytes(pushBroadcastMessage(base));
+    // 4096 bytes after encryption leave 3993 for the message
+    const room = 3993 - Buffer.byteLength(JSON.stringify(pushBroadcastMessage(base)));
     const longest = { ...base, bodyEn: 'a'.repeat(room) };
     expect(await pushService.broadcastToStore('s1', longest)).toMatchObject({ delivered: 3 });
     await expect(

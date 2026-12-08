@@ -7,7 +7,7 @@
  *
  * The form, the API and the assistant all use THIS builder, so none of them can accept what another refuses.
  */
-export const PUSH_MAX_PAYLOAD_BYTES = 4096 - 86 - 16 - 1;
+const PUSH_MAX_PAYLOAD_BYTES = 4096 - 86 - 16 - 1;
 
 export interface PushBroadcastInput {
   titleEn: string;
@@ -32,7 +32,7 @@ export function pushBroadcastMessage(input: PushBroadcastInput) {
   };
 }
 
-export function pushPayloadBytes(message: unknown): number {
+function pushPayloadBytes(message: unknown): number {
   return new TextEncoder().encode(JSON.stringify(message)).length;
 }
 
