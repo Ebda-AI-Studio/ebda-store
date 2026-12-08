@@ -45,6 +45,7 @@ vi.mock('../src/services/redis.service', () => ({
 }));
 
 import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
+import { buyerKeyFor, EGYPT_GOVERNORATES } from '@ebda/shared';
 import { PaymentService } from '../src/services/payment-providers/payment.factory';
 import { createBridge } from '../src/lib/wa/bridge/service';
 import { redeemWaCheckout } from '../src/lib/wa/bridge/redeem';
@@ -402,6 +403,86 @@ const cod = (key: string, id = 'shop-c-p1', qty = 1, phone = buyer.phoneE164) =>
   address: { area: 'Maadi', street: '9 Road 233' },
   paymentMethod: 'cod' as const,
   idempotencyKey: key,
+});
+
+// Ebda Chat sends the area as the shopper typed it and no governorate; the store holds one price per area (shipping settings,
+// and the setup question of DELIVERY-PRICE-BEFORE-OPEN-1). The prices are written straight into the store, so this also holds for
+// a shop that had prices before that question existed.
+describe('the delivery fee of a chat order in a shop with area prices', () => {
+  const D = '0d0d0d0d-0d0d-4d0d-8d0d-0d0d0d0d0d0d';
+  const E = '0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e';
+  const price = (id: string, fee: (governorate: string) => number) =>
+    runInDurableObject(stub(id), (_i, s) => {
+      s.storage.sql.exec('DELETE FROM shipping_area_rates');
+      for (const g of EGYPT_GOVERNORATES)
+        for (const a of g.areas)
+          s.storage.sql.exec(
+            'INSERT INTO shipping_area_rates (id, store_id, governorate, governorate_ar, area, area_ar, delivery_fee) VALUES (?,?,?,?,?,?,?)',
+            crypto.randomUUID(),
+            id,
+            g.en,
+            g.ar,
+            a.en,
+            a.ar,
+            fee(g.en)
+          );
+    });
+  let n = 0;
+  /** The stored fee and the total told to the shopper, or the refusal. A new phone each time: open orders per phone are limited. */
+  const order = async (id: string, slug: string, area: string) => {
+    const phoneE164 = `+2010${String(20_000_000 + ++n)}`;
+    const buyerKey = (await buyerKeyFor('ebda-suite-buyer-key-test-v1', phoneE164))!;
+    const r = await bridge().createOrderFromChat(id, {
+      items: [{ variantId: `${slug}-p1`, quantity: 1 }],
+      buyer: { ...buyer, phoneE164, buyerKey },
+      address: { area, street: '1 Test St' },
+      paymentMethod: 'cod',
+      idempotencyKey: `example-idem-area-${n}`,
+    });
+    if (!r.ok) return (r as { code?: string }).code;
+    const [o] = await sql<{ shipping: number; total: number }>(
+      id,
+      'SELECT shipping, total FROM orders WHERE id = ?',
+      r.value.orderId
+    );
+    expect(r.value.totalMinor).toBe(o!.total);
+    expect(o!.total).toBe(10000 + o!.shipping);
+    return o!.shipping;
+  };
+  const CAIRO = ['مدينة نصر', 'Nasr City', 'القاهرة', 'Cairo', 'مدينه  نصر', 'معادى'];
+  const UNKNOWN = 'كفر غير معروف';
+
+  it('fixture: two shops', async () => {
+    await seedStore(D, 'shop-d', 100);
+    await seedStore(E, 'shop-e', 100);
+  });
+
+  it('two prices: the price of the typed place in Arabic or English; an unknown place is refused and writes nothing', async () => {
+    await price(D, g => (g === 'Cairo' ? 5050 : 8000));
+    await price(E, () => 3000);
+    for (const area of CAIRO) expect(await order(D, 'shop-d', area), area).toBe(5050);
+    expect(await order(D, 'shop-d', 'سموحه')).toBe(8000);
+    const before = await num(D, 'SELECT count(*) AS n FROM orders');
+    expect(await order(D, 'shop-d', UNKNOWN)).toBe('AREA_NOT_DELIVERABLE');
+    expect(await num(D, 'SELECT count(*) AS n FROM orders')).toBe(before);
+    // the other shop's price, for the same words
+    expect(await order(E, 'shop-e', 'مدينة نصر')).toBe(3000);
+  });
+
+  it('one price: that price for every place, also an unknown one; free delivery is 0', async () => {
+    await price(E, () => 6000);
+    for (const area of [...CAIRO, UNKNOWN]) expect(await order(E, 'shop-e', area), area).toBe(6000);
+    await price(E, () => 0);
+    for (const area of ['مدينة نصر', UNKNOWN]) expect(await order(E, 'shop-e', area), area).toBe(0);
+  });
+
+  it('an area the owner closed stays refused, in Arabic too', async () => {
+    await price(E, () => 6000);
+    await sql(E, "UPDATE shipping_area_rates SET is_active = 0 WHERE area = 'Maadi'");
+    for (const area of ['المعادي', 'Maadi', UNKNOWN])
+      expect(await order(E, 'shop-e', area), area).toBe('AREA_NOT_DELIVERABLE');
+    expect(await order(E, 'shop-e', 'مدينة نصر')).toBe(6000);
+  });
 });
 
 describe('WA-RPC-8: replay completes the order (#616) and refusals are typed (#617)', () => {

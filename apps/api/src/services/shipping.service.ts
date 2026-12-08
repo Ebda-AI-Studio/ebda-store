@@ -1,13 +1,21 @@
 import { Prisma } from '@ebda/database';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
-import { EGYPT_GOVERNORATES, ONE_DELIVERY_PRICE_MAX, REGION, zoneForAddress } from '@ebda/shared';
+import {
+  EGYPT_GOVERNORATES,
+  matchAreaPrice,
+  ONE_DELIVERY_PRICE_MAX,
+  REGION,
+  zoneForAddress,
+} from '@ebda/shared';
 
 // ─── Pure fee resolver (no DB) ────────────────────────────────────────────────
 
 interface AreaRate {
   area: string;
+  areaAr?: string | null;
   governorate: string;
+  governorateAr?: string | null;
   deliveryFee: number;
   freeShippingThreshold: number | null;
   isActive: boolean;
@@ -35,72 +43,42 @@ export interface ResolvedShippingFee {
 }
 
 /**
- * Pure function — no DB calls.
- *
- * Priority:
- *  1. Exact per-area rate (case-insensitive EN match on area name).
- *     When governorate is provided/non-empty, also matches rate.governorate
- *     case-insensitively to disambiguate same-named areas across governorates.
- *  2. Legacy ShippingZone match (`zoneForAddress`: whole folded names, area then governorate)
- *  3. Nothing matched → { shippingCost:0, freeShipping:false, matched:false, source:'none' }
+ * Pure function, no DB calls. `matchAreaPrice` (shared with the StoreDO engine) decides which area rate or zone the address
+ * gets; this only prices it. Nothing matched: { shippingCost: 0, freeShipping: false, matched: false, source: 'none' }.
  */
 export function resolveShippingFee(
   rates: AreaRate[],
   zones: ZoneLike[],
   { governorate, area, orderTotal }: ResolveInput
 ): ResolvedShippingFee {
-  // Priority 1 — per-area rate
-  const activeRates = rates.filter(r => r.isActive);
-  const matchedRate = activeRates.find(r => {
-    const areaMatch = r.area.toLowerCase() === area.toLowerCase();
-    if (!areaMatch) return false;
-    // Governorate disambiguation: when caller supplies a non-empty governorate,
-    // require it to match so same-named areas in different governorates resolve
-    // to the correct rate (the same area name can exist in two governorates).
-    if (governorate && governorate.trim() !== '') {
-      return r.governorate.toLowerCase() === governorate.toLowerCase();
-    }
-    return true;
-  });
-  if (matchedRate) {
-    const freeShipping =
-      matchedRate.freeShippingThreshold != null && orderTotal >= matchedRate.freeShippingThreshold;
+  const address = { area, governorate };
+  const hit = matchAreaPrice(rates, zones, address, () =>
+    // The receipt's rule (`zoneForAddress`), so the zone the shopper is charged for is the zone whose window the receipt
+    // promises. Whole names after folding, area first, then governorate; never a substring ("Victoria" is not "Tor";
+    // B0-46 T15 carry 5).
+    zoneForAddress(
+      address,
+      zones as Array<ZoneLike & { areas?: string[] | null; areasAr?: string[] | null }>
+    )
+  );
+  if (!hit) {
     return {
-      shippingCost: freeShipping ? 0 : matchedRate.deliveryFee,
-      freeShipping,
-      matched: true,
-      source: 'area-rate',
+      shippingCost: 0,
+      freeShipping: false,
+      matched: false,
+      source: 'none',
       matchedZone: null,
     };
   }
-
-  // Priority 2 — legacy zone matching: the receipt's rule (`zoneForAddress`), so the
-  // zone the shopper is charged for is the zone whose window the receipt promises.
-  // Whole names after folding, area first, then governorate; never a substring
-  // ("Victoria" is not "Tor"; B0-46 T15 carry 5).
-  const matchedZone = zoneForAddress(
-    { area, governorate },
-    zones as Array<ZoneLike & { areas?: string[] | null; areasAr?: string[] | null }>
-  );
-  if (matchedZone) {
-    const freeShipping =
-      matchedZone.freeShippingThreshold != null && orderTotal >= matchedZone.freeShippingThreshold;
-    return {
-      shippingCost: freeShipping ? 0 : matchedZone.deliveryFee,
-      freeShipping,
-      matched: true,
-      source: 'zone',
-      matchedZone,
-    };
-  }
-
-  // Priority 3 — nothing matched
+  const price = 'rate' in hit ? hit.rate : hit.zone;
+  const freeShipping =
+    price.freeShippingThreshold != null && orderTotal >= price.freeShippingThreshold;
   return {
-    shippingCost: 0,
-    freeShipping: false,
-    matched: false,
-    source: 'none',
-    matchedZone: null,
+    shippingCost: freeShipping ? 0 : price.deliveryFee,
+    freeShipping,
+    matched: true,
+    source: 'rate' in hit ? 'area-rate' : 'zone',
+    matchedZone: 'zone' in hit ? hit.zone : null,
   };
 }
 
@@ -431,7 +409,7 @@ export class ShippingService {
    * Calculate shipping cost for an order based on delivery area.
    *
    * Fee resolution priority:
-   *  1. Exact per-area ShippingAreaRate (case-insensitive EN match)
+   *  1. Per-area ShippingAreaRate, matched by `matchAreaPrice` (its comment has the order)
    *  2. Legacy ShippingZone, matched by WHOLE place name after folding, area first then
    *     governorate (`zoneForAddress`, Ruling FU46-13)
    *  3. Fallback to first zone when no area rates exist (legacy behaviour, unchanged)
@@ -448,18 +426,18 @@ export class ShippingService {
   ) {
     const db = await storeDb(storeId);
     // Fetch active zones and per-area rates in parallel
-    const [zones, areaRates] = await Promise.all([
+    const [zones, allRates] = await Promise.all([
       db.shippingZone.findMany({
         where: { storeId, isActive: true },
         orderBy: { position: 'asc' },
       }),
-      db.shippingAreaRate.findMany({
-        where: { storeId, isActive: true },
-      }),
+      // the switched-off rates too: an area the owner closed must not take another area's price
+      db.shippingAreaRate.findMany({ where: { storeId } }),
     ]);
+    const areaRates = allRates.filter(r => r.isActive);
 
     // Try the priority resolver (area-rate → zone match)
-    const resolved = resolveShippingFee(areaRates, zones, {
+    const resolved = resolveShippingFee(allRates, zones, {
       governorate: governorate ?? '',
       area,
       orderTotal,

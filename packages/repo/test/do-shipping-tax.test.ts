@@ -32,6 +32,7 @@ vi.mock('../../../apps/api/src/middleware/error-handler', () => ({
 vi.mock('@ebda/shared', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...(await import('../../shared/src/commerce/delivery-window')),
+  ...(await import('../../shared/src/commerce/area-rate')),
 }));
 
 function rng(seed: number) {
@@ -151,8 +152,13 @@ describe('shipping: calculateShipping', () => {
       storeHasAreaRates: true,
     });
     expect(calculateShipping(db, 's1', 'MAADI', 100, 'cairo').shippingCost).toBe(4000);
-    // no governorate: the first rate by position, id
-    expect(calculateShipping(db, 's1', 'Maadi', 100).shippingCost).toBe(4000);
+    // no governorate and two prices: neither is picked, and the zone of that name does not step in
+    expect(calculateShipping(db, 's1', 'Maadi', 100)).toMatchObject({
+      matched: false,
+      storeHasAreaRates: true,
+      shippingCost: 0,
+      zone: null,
+    });
     // a governorate that names neither rate falls through to the zone
     const z = calculateShipping(db, 's1', 'Maadi', 100, 'Alexandria');
     expect(z).toMatchObject({ matched: true, shippingCost: 9999, zone: { id: 'z1' } });
@@ -292,7 +298,7 @@ describe('shipping: diff against the Postgres-side pure functions', () => {
 
   it('resolveShippingFee agrees with the Postgres resolver over generated rates, zones and totals', () => {
     const r = rng(2);
-    const names = ['Maadi', 'maadi', 'Nasr', 'Giza', 'Cairo', '', 'Tanta', 'القاهرة'];
+    const names = ['Maadi', 'maadi', 'المعادي', 'معادى', 'Giza', 'Cairo', '', 'Tanta', 'القاهرة'];
     const pick = () => names[Math.floor(r() * names.length)]!;
     const thr = () => (r() < 0.3 ? null : Math.floor(r() * 6) * 1000);
     for (let i = 0; i < 600; i++) {
