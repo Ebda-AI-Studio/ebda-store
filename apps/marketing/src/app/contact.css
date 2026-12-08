@@ -65,13 +65,23 @@
   column-gap: 10px;
 }
 .cf-consent input {
-  width: 24px; /* the 24px tap floor; the label beside it is the larger target */
+  width: 24px;
   height: 24px;
   margin-top: 2px;
   accent-color: var(--gold);
 }
 .cf-consent label {
+  position: relative;
   font-weight: 400;
+}
+/* the label's own area reaches over the box: a tap anywhere in these 44px ticks it */
+.cf-consent label::before {
+  content: '';
+  position: absolute;
+  inset-inline-end: 100%;
+  top: -8px;
+  width: 44px;
+  height: 44px;
 }
 .cf-consent .cf-err {
   grid-column: 1 / -1;

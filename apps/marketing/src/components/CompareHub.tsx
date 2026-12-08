@@ -46,7 +46,7 @@ export function CompareHub({ locale }: { locale: Locale }) {
         </p>
         <SetupHelp locale={locale} place="compare" />
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="compare" />
     </>
   );
 }

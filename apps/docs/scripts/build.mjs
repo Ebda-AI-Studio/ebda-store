@@ -7,6 +7,7 @@ import { BRAND, siteNavMap } from '@ebda/shared/brand';
 import { renderMdx } from '@ebda/site-kit/build/mdx';
 import {
   esc,
+  renderChatGuideStart,
   renderFooter,
   renderPage,
   renderSearchMain,
@@ -31,7 +32,8 @@ const loadContent = dir => loadContentRaw(dir).map(withStoreZone);
 
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.join(root, 'out');
+const out = process.env.DOCS_OUT_DIR ?? path.join(root, 'out'); // the two env overrides exist for tests/unit/chat-guide-start.test.ts
+const generated = process.env.DOCS_GENERATED_DIR ?? path.join(root, '.generated');
 const ORIGIN = `https://${BRAND.domains.docs}`;
 const url = slug => (slug === 'index' ? '/' : `/${slug}/`);
 
@@ -92,9 +94,9 @@ const storeSlugs = pages
 const arSlugs = arPages.map(p => p.slug).sort();
 if (storeSlugs.join() !== arSlugs.join())
   throw new Error(`Store API docs differ between en and ar:\n en: ${storeSlugs}\n ar: ${arSlugs}`);
-const spec = JSON.parse(readFileSync(path.join(root, '.generated', 'openapi.json'), 'utf8'));
-const coverage = JSON.parse(readFileSync(path.join(root, '.generated', 'coverage.json'), 'utf8'));
-copyFileSync(path.join(root, '.generated', 'openapi.json'), path.join(out, 'openapi.json'));
+const spec = JSON.parse(readFileSync(path.join(generated, 'openapi.json'), 'utf8'));
+const coverage = JSON.parse(readFileSync(path.join(generated, 'coverage.json'), 'utf8'));
+copyFileSync(path.join(generated, 'openapi.json'), path.join(out, 'openapi.json'));
 
 const REF = {
   slug: 'api-reference',
@@ -146,7 +148,7 @@ const urls = ['/', '/ar/', '/search/'];
 const hasArTwin = slug => slug !== 'index' && slug !== REF.slug;
 const arUrlOf = slug => (slug === 'index' ? '/ar/' : `/ar${url(slug)}`);
 
-function enPage({ slug, title, description, section, main, headings, bodyHtml, home }) {
+function enPage({ slug, title, description, section, top = '', main, headings, bodyHtml, home }) {
   const html = renderPage({
     lang: 'en',
     title:
@@ -177,7 +179,7 @@ function enPage({ slug, title, description, section, main, headings, bodyHtml, h
     sidebar: home ? undefined : sidebarFor(slug),
     main: home
       ? home.main
-      : `<article class="prose"><h1>${esc(title)}</h1>${renderToc(headings, EN.tocLabel)}${main}</article>`,
+      : `<article class="prose"><h1>${esc(title)}</h1>${top}${renderToc(headings, EN.tocLabel)}${main}</article>`,
     hero: home?.hero,
     footer,
     skipLabel: EN.skip,
@@ -218,6 +220,9 @@ for (const p of pages) {
 }
 
 // Ebda Chat section (English at /whatsapp/<slug>/, Arabic at /ar/whatsapp/<slug>/).
+/** The page that tells a merchant to connect a number carries the shared "message us" line (drawn here: the page is a pinned copy). */
+const chatStart = (lang, p) =>
+  p.slug === `${WA.folder}/connect-your-number` ? renderChatGuideStart(lang, p.data.title) : '';
 for (const p of waEn) {
   const { html, headings } = await renderMdx(p.body, { tableLabel: p.data.title });
   enPage({
@@ -225,6 +230,7 @@ for (const p of waEn) {
     title: p.data.title,
     description: p.data.description,
     section: WA.section,
+    top: chatStart('en', p),
     main: html,
     headings,
     bodyHtml: html,
@@ -277,7 +283,7 @@ for (const p of waAr) {
       langSwitch: { href: url(p.slug), label: 'English', lang: 'en' },
       search: { action: '/search/', label: 'بحث', placeholder: 'دوّر في الوثائق' },
       sidebar: arSidebar(p.slug),
-      main: `<article class="prose"><h1>${esc(p.data.title)}</h1>${renderToc(headings, 'في هذه الصفحة')}${html}</article>`,
+      main: `<article class="prose"><h1>${esc(p.data.title)}</h1>${chatStart('ar', p)}${renderToc(headings, 'في هذه الصفحة')}${html}</article>`,
       footer: arFooter,
       skipLabel: 'روح للمحتوى',
     })
@@ -336,7 +342,7 @@ for (const p of arPages) {
 {
   const { html, toc } = renderOpenApi(spec, EN.openapi, `${spec.servers?.[1]?.url ?? ''}`);
   const intro = `<p>${esc(REF.description)} The raw document is available as <a href="/openapi.json"><code>/openapi.json</code></a> (OpenAPI ${esc(spec.openapi)}).</p>
-<aside class="callout callout-soon"><strong>Coverage</strong><p>${coverage.operations} operations are annotated out of roughly ${coverage.handlers} route handlers in the API. Annotating the rest is tracked as a follow-up; for the endpoints that are not listed here, see the hand-written <a href="/storefront-api/">storefront</a> and <a href="/merchant-api/">merchant</a> API pages.</p></aside>`;
+<aside class="callout"><strong>What this page covers</strong><p>This page lists ${coverage.operations} endpoints in full detail. For the others, see the <a href="/storefront-api/">storefront</a> and <a href="/merchant-api/">merchant</a> API pages.</p></aside>`;
   enPage({
     slug: REF.slug,
     title: REF.title,
