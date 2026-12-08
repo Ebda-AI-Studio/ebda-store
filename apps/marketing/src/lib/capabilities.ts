@@ -1,3 +1,4 @@
+import { BRAND } from '@ebda/shared/brand';
 import type { Locale } from './site';
 import {
   isLive,
@@ -6,6 +7,9 @@ import {
   type CardId,
   type ThemeId,
 } from './capability-registry';
+
+/** The free store address shown in copy: the store zone is the ONE setting (BRAND.hosts.storeZone). */
+export const FREE_STORE_HOST = `yourname.${BRAND.hosts.storeZone}`;
 
 /**
  * What Ebda Store can do, for /features and the home capabilities section. Every entry is
@@ -114,7 +118,7 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     domain: {
       t: 'لينك مجاني ودومين خاص بيك',
-      d: 'كل متجر بيطلع على لينك مجاني بالشكل ده: yourname.myebda.com، وتقدر تربط دومينك الخاص من لوحة التحكم، وده متاح في كل الباقات.',
+      d: `كل متجر بيطلع على لينك مجاني بالشكل ده: ${FREE_STORE_HOST}، وتقدر تربط دومينك الخاص من لوحة التحكم، وده متاح في كل الباقات.`,
     },
     cart: {
       t: 'استرجاع السلات المتروكة',
@@ -187,7 +191,7 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     domain: {
       t: 'A free address and your own domain',
-      d: 'Every store gets a free yourname.myebda.com address, and you can connect your own domain from the dashboard. A custom domain is available on every plan.',
+      d: `Every store gets a free ${FREE_STORE_HOST} address, and you can connect your own domain from the dashboard. A custom domain is available on every plan.`,
     },
     cart: {
       t: 'Abandoned-cart recovery',
@@ -288,7 +292,7 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     },
     {
       q: 'أقدر أربط دومين خاص بيا؟',
-      a: 'أيوه، في كل الباقات. ولو مش عايز دلوقتي، متجرك بيشتغل على لينك مجاني yourname.myebda.com.',
+      a: `أيوه، في كل الباقات. ولو مش عايز دلوقتي، متجرك بيشتغل على لينك مجاني ${FREE_STORE_HOST}.`,
     },
     {
       q: 'البحث بيفهم العامية المصرية؟',
@@ -353,7 +357,7 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
     },
     {
       q: 'Can I connect my own domain?',
-      a: 'Yes, on every plan. If you would rather wait, your store runs on a free yourname.myebda.com address.',
+      a: `Yes, on every plan. If you would rather wait, your store runs on a free ${FREE_STORE_HOST} address.`,
     },
     {
       q: 'Does search understand Egyptian Arabic?',

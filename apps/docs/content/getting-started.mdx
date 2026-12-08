@@ -21,7 +21,7 @@ The public storefront endpoints need no login. They only need to know **which st
 
 ```bash
 curl https://api.ebda.app/api/v1/public/products \
-  -H "x-store-domain: storedemo.myebda.com"
+  -H "x-store-domain: storedemo.{{STORE_ZONE}}"
 ```
 
 A successful response uses the standard envelope:

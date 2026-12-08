@@ -10,11 +10,11 @@ capabilities:
   - store.language@1
 ---
 
-Every public page of your store has one address per language: `yourshop.myebda.com/ar/products` in Arabic and `yourshop.myebda.com/en/products` in English. This applies to the home page, products, categories, blog, About, FAQ, Contact and the policy pages. Cart, checkout and your customer account keep their normal addresses.
+Every public page of your store has one address per language: `yourshop.{{STORE_ZONE}}/ar/products` in Arabic and `yourshop.{{STORE_ZONE}}/en/products` in English. This applies to the home page, products, categories, blog, About, FAQ, Contact and the policy pages. Cart, checkout and your customer account keep their normal addresses.
 
 ## What happens to my old links
 
-Nothing breaks. An old link such as `yourshop.myebda.com/products` sends the visitor to your store's **default language** version (the language set in your store settings), and Google follows that redirect and learns the new address. Links you already shared on WhatsApp or Instagram keep working.
+Nothing breaks. An old link such as `yourshop.{{STORE_ZONE}}/products` sends the visitor to your store's **default language** version (the language set in your store settings), and Google follows that redirect and learns the new address. Links you already shared on WhatsApp or Instagram keep working.
 
 ## What visitors see
 
@@ -24,7 +24,7 @@ Nothing breaks. An old link such as `yourshop.myebda.com/products` sends the vis
 
 ## What Google sees
 
-Each page tells Google about its twin in the other language, and your sitemap lists both. You do not need to do anything. If you use Google Search Console, you can ask it to re-read `yourshop.myebda.com/sitemap.xml` so it picks up the new addresses sooner.
+Each page tells Google about its twin in the other language, and your sitemap lists both. You do not need to do anything. If you use Google Search Console, you can ask it to re-read `yourshop.{{STORE_ZONE}}/sitemap.xml` so it picks up the new addresses sooner.
 
 ## Changing your default language
 

@@ -12470,7 +12470,7 @@
       "editTitle": "تعديل نقطة الاستقبال",
       "urlLabel": "العنوان (HTTPS)",
       "urlPlaceholder": "مثال: https://example.com/ebda-webhook",
-      "urlHelp": "لازم يكون عنوان HTTPS عام على سيرفرك. العناوين المحلية والخاصة ونطاقات ابدأ (ebda.app و myebda.com) مش مقبولة.",
+      "urlHelp": "لازم يكون عنوان HTTPS عام على سيرفرك. العناوين المحلية والخاصة ونطاقات ابدأ (ebda.app) مش مقبولة.",
       "descriptionLabel": "ملاحظة (اختياري)",
       "eventsLabel": "الأحداث المطلوب إرسالها",
       "customerLabel": "إضافة اسم العميل وإيميله وتليفونه في أحداث الطلبات",
@@ -12549,7 +12549,7 @@
       "ip_literal_not_allowed": "استخدم اسم نطاق (دومين) مش رقم IP.",
       "public_hostname_required": "لازم عنوان عام باسم نطاق كامل زي example.com.",
       "internal_hostname_not_allowed": "العناوين المحلية والداخلية مش مقبولة. استخدم عنوان عام على الإنترنت.",
-      "platform_host_not_allowed": "مينفعش العنوان يكون على نطاق ابدأ (ebda.app أو myebda.com أو أي متجر عندنا). استخدم سيرفرك إنت."
+      "platform_host_not_allowed": "مينفعش العنوان يكون على نطاق ابدأ (ebda.app أو أي متجر عندنا). استخدم سيرفرك إنت."
     }
   },
   "receiptBarcode": {
