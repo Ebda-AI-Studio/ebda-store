@@ -317,6 +317,50 @@ async function putVerified(io, key, buf, log = () => {}) {
   if (!back || sha256(back) !== sha256(buf)) throw new Error(`read-back sha256 differs for ${key}`);
 }
 
+/** A newer set is taken on every new UTC day, and again the same day once the last one is this old (Ruling BACKUP-WATCH-1). */
+export const DUE_AFTER_MS = 12 * 3_600_000;
+
+/**
+ * GitHub starts scheduled runs hours late or not at all, so cf-backup.yml has many slots a day and each asks here first. Anything
+ * doubtful (no record, unreadable, incomplete) means "due": a needless backup costs minutes, a skipped one costs the night.
+ */
+export async function backupDue({ io, now = new Date() }) {
+  try {
+    const latest = await r2Json(io, LATEST_KEY);
+    if (!latest?.day || latest.day !== dayOf(now)) return { due: true, why: 'no set for today yet' };
+    const names = Object.keys((await r2Json(io, manifestKey('daily', latest.day)))?.artifacts ?? {});
+    if (!['d1-ebda-platform', IDENTITY_ARTIFACT].every(n => names.includes(n)))
+      return { due: true, why: "today's set is incomplete" };
+    const age = now.getTime() - Date.parse(latest.takenAt);
+    if (!(age >= 0 && age < DUE_AFTER_MS)) return { due: true, why: "today's set is 12 hours old or more" };
+    return { due: false, why: `today's set was taken at ${latest.takenAt}` };
+  } catch (e) {
+    return { due: true, why: `the last set could not be read (${e?.message ?? e})` };
+  }
+}
+
+export const DRILL_KEY = 'cf/drill.json';
+/**
+ * The restore drill has no production access on purpose, so this job (which can write the bucket) notes when the drill last passed;
+ * the status Worker pages when that is too long ago. listRuns() -> the newest successful drill runs on main. No run = nothing written.
+ */
+export async function recordDrill({ io, listRuns }) {
+  const run = (await listRuns())[0];
+  if (!run || !Number.isFinite(Date.parse(run.run_started_at))) return null;
+  await io.r2Put(DRILL_KEY, Buffer.from(JSON.stringify({ lastPassedAt: run.run_started_at, runId: run.id })));
+  return run.run_started_at;
+}
+
+/** Object keys today's manifest already names. A second run on one day must not overwrite them: it could die before its own manifest. */
+async function keysInUse(io, tier, day) {
+  try {
+    return new Set(Object.values((await r2Json(io, manifestKey(tier, day)))?.artifacts ?? {}).map(e => e.key));
+  } catch (e) {
+    if (e instanceof SyntaxError) return new Set(); // a broken manifest protects nothing
+    throw e;
+  }
+}
+
 /**
  * The nightly run. Returns the report; throws if anything could not be stored and read back. A size-guard breach does NOT throw
  * (the data is safe): it sets report.ok = false and lists `problems`, and the CLI turns that into a failing workflow.
@@ -325,6 +369,8 @@ export async function runBackup({ io, now = new Date(), cap = DEFAULT_CAP_BYTES,
   const day = dayOf(now);
   const tiers = tiersFor(now);
   const ledger = (await r2Json(io, LEDGER_KEY)) ?? emptyLedger();
+  const inUse = {};
+  for (const tier of tiers) inUse[tier] = await keysInUse(io, tier, day);
 
   const artifacts = [];
   log('D1 export start');
@@ -383,7 +429,9 @@ export async function runBackup({ io, now = new Date(), cap = DEFAULT_CAP_BYTES,
         enc = await io.encrypt(gz);
         log(`${a.name}: encrypt ${gz.length} -> ${enc.length} bytes`);
       }
-      const key = objectKey(tier, day, `${a.name}.${a.ext}.gz.age`);
+      let key = objectKey(tier, day, `${a.name}.${a.ext}.gz.age`);
+      if (inUse[tier].has(key))
+        key = objectKey(tier, day, `${a.name}.${now.toISOString().slice(11, 19).replaceAll(':', '')}.${a.ext}.gz.age`);
       await putVerified(io, key, enc, log);
       ledger.objects[key] = { bytes: enc.length, tier, day };
       uploaded += enc.length;
@@ -423,7 +471,15 @@ export async function runBackup({ io, now = new Date(), cap = DEFAULT_CAP_BYTES,
     if (!ledger.objects[l.key]) delete ledger.last[n];
   const history = ledger.runs.map(r => r.daily ?? r.uploaded);
   const total = Object.values(ledger.objects).reduce((a, o) => a + o.bytes, 0);
-  ledger.runs = [...ledger.runs.filter(r => r.day !== day), { day, uploaded, daily: dailyUploaded }].slice(-30);
+  // A second run on one day uploads only what changed since the first; the day keeps its larger figure, or the size guard's median
+  // would sink towards zero and fail normal nights.
+  const earlier = ledger.runs.find(r => r.day === day);
+  const dayRun = {
+    day,
+    uploaded: Math.max(uploaded, earlier?.uploaded ?? 0),
+    daily: Math.max(dailyUploaded, earlier?.daily ?? 0),
+  };
+  ledger.runs = [...ledger.runs.filter(r => r.day !== day), dayRun].slice(-30);
   await io.r2Put(LEDGER_KEY, Buffer.from(JSON.stringify(ledger)));
   await io.r2Put(
     LATEST_KEY,

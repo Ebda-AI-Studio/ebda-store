@@ -350,6 +350,8 @@ Names only. "Set" says where it lives: wrangler var (committed in the Worker's `
 - `STATUS_SECRET` — required; authorises status writes. Set: Worker secret.
 - `FAIL_THRESHOLD`, `RECOVER_THRESHOLD` — optional probe thresholds (defaults in `wrangler.jsonc`). Set: wrangler var.
 - `STATUS_STORE` — Durable Object binding (`StatusStore`) declared in `apps/status/wrangler.jsonc`.
+- `DB_BACKUPS` — R2 binding to `ebda-db-backups`, list + get only in code (Ruling BACKUP-WATCH-1): how old is the newest complete backup.
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALERT_CHAT_ID` — Worker secrets; without them no incident or backup alarm is delivered (logged as an error every hour).
 
 ### Web Worker `ebda-web` (`apps/web`)
 

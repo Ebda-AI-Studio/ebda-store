@@ -1,4 +1,5 @@
 import { composeAlert, mirrorToBrain, sendTelegram, type SendFetch } from './alert';
+import { runBackupWatch } from './backup-watch';
 import { BRAND, BRAND_MARKETING_URL, SITE_NAV_JS } from '../../../packages/shared/src/brand/index';
 import {
   pickStudioLang,
@@ -282,6 +283,12 @@ export default {
       runProbes(env)
         .then(outcome => alertOnOutcome(env, outcome))
         .catch(err => logFailure('probe round failed', err))
+    );
+    // its own promise: a failed probe round must not stop the backup watch, or the other way round
+    ctx.waitUntil(
+      runBackupWatch(env, store(env), {
+        onUndelivered: what => logFailure('backup alarm NOT delivered, retried next round', what),
+      }).catch(err => logFailure('backup watch failed', err))
     );
   },
 } satisfies ExportedHandler<Cloudflare.Env>;
