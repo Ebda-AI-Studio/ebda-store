@@ -327,9 +327,12 @@ describe('order-created-stuck-sweep on a DO store', () => {
     const before = Date.now();
     await handleOrderCreatedStuckSweep(step, alarm);
     const { where } = h.doDb.payment.findMany.mock.calls[0]![0] as {
-      where: { storeId: string; provider: unknown; createdAt: { gt: Date; lt: Date } };
+      where: { order: unknown; provider: unknown; createdAt: { gt: Date; lt: Date } };
     };
-    expect(where).toMatchObject({ storeId: DO_STORE, provider: { in: ['cod', 'instapay'] } });
+    expect(where).toMatchObject({
+      order: { storeId: DO_STORE },
+      provider: { in: ['cod', 'instapay'] },
+    });
     expect(before - where.createdAt.gt.getTime()).toBeLessThanOrEqual(6 * 3_600_000);
     expect(before - where.createdAt.lt.getTime()).toBeGreaterThanOrEqual(10 * 60_000 - 5_000);
     expect(h.send.mock.calls.map(c => (c as unknown[])[0])).toEqual(

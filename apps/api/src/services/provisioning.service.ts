@@ -86,6 +86,8 @@ export interface ProvisionStoreInput {
     currency?: string;
     timezone?: string;
     defaultLanguage?: 'ar' | 'en';
+    /** "Email me every new order" (StoreSettings): only the self-serve sign-up writes it. */
+    emailMeNewOrders?: boolean;
   };
 }
 

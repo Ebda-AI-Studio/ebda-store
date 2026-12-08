@@ -209,7 +209,7 @@ async function restartOwnerMails(
     const placed = await withStoreDb(storeId, db =>
       db.payment.findMany({
         where: {
-          storeId,
+          order: { storeId },
           provider: { in: ['cod', 'instapay'] },
           createdAt: {
             lt: new Date(now - STUCK_ORDER_NOTIFY_MINUTES * 60_000),

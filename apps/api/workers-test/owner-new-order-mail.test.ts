@@ -27,8 +27,12 @@ const e = env as unknown as {
   TEST_PLATFORM_MIGRATIONS: unknown[];
   STORE_DO: {
     idFromName(n: string): unknown;
-    get(id: unknown): { query(storeId: string, q: unknown[]): Promise<DoAnswer> };
+    get(id: unknown): {
+      query(storeId: string, q: unknown[]): Promise<DoAnswer>;
+      mutate(storeId: string, m: unknown): Promise<DoAnswer>;
+    };
   };
+  JOBS_WORKFLOW: { create(i: { id: string; params: unknown }): Promise<unknown> };
 };
 
 const BASE = 'https://api.ebda.app/api/v1';
@@ -107,7 +111,7 @@ async function newShop(name: string, language: 'ar' | 'en' = 'ar'): Promise<Shop
 async function buy(
   shop: Shop,
   method: 'cod' | 'instapay',
-  opts: { quantity?: number; customer?: string; locale?: string } = {}
+  opts: { quantity?: number; customer?: string; locale?: string; noStart?: boolean } = {}
 ): Promise<Order> {
   const headers: Record<string, string> = {
     'x-store-id': shop.id,
@@ -149,13 +153,15 @@ async function buy(
     })
   );
   const id = (placed.order?.id ?? placed.id) as string;
-  await ok(
-    await api('/payments/create', {
-      method: 'POST',
-      headers,
-      body: { orderId: id, provider: method },
-    })
-  );
+  // noStart: an InstaPay order stops here, before the request that starts its mail
+  if (!opts.noStart)
+    await ok(
+      await api('/payments/create', {
+        method: 'POST',
+        headers,
+        body: { orderId: id, provider: method },
+      })
+    );
   const ms = Date.now() - t0;
   const a = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.id)).query(shop.id, [
     { model: 'Order', op: 'findMany', args: { where: { id, storeId: shop.id } } },
@@ -316,6 +322,50 @@ describe('the owner gets one mail for every new order', () => {
     const mine = parked.map(x => JSON.parse(x)).filter(x => x.options.html.includes(o.id));
     expect(mine).toHaveLength(1);
     expect(mine[0].options.to).toBe(shop.to);
+  }, 90_000);
+
+  it('the start of the mail was lost: the hourly check of the shop sends it, and a second check sends nothing more', async () => {
+    const shop = await newShop('lost-start');
+    const o = await buy(shop, 'instapay', { noStart: true });
+    const at = Date.now() - 20 * 60_000;
+    const wrote = await e.STORE_DO.get(e.STORE_DO.idFromName(shop.id)).mutate(shop.id, {
+      ops: [
+        {
+          model: 'Payment',
+          op: 'create',
+          args: {
+            data: {
+              id: crypto.randomUUID(),
+              orderId: o.id,
+              provider: 'instapay',
+              amount: o.total,
+              currency: 'EGP',
+              createdAt: at,
+              updatedAt: at,
+            },
+          },
+        },
+      ],
+    });
+    expect(wrote.ok, JSON.stringify(wrote)).toBe(true);
+    const check = (n: number) =>
+      e.JOBS_WORKFLOW.create({
+        id: `nom-check-${n}-${shop.id}`,
+        params: {
+          fn: 'order-created-stuck-sweep',
+          event: {
+            name: 'inngest/scheduled.timer',
+            id: `nom-check-${n}`,
+            data: { alarm: true, storeId: shop.id },
+          },
+        },
+      });
+    expect(await about(shop, o)).toHaveLength(0);
+    await check(1);
+    await mailFor(shop, o);
+    await check(2);
+    await sleep(5000);
+    expect(await about(shop, o)).toHaveLength(1);
   }, 90_000);
 
   it('an owner address that is not confirmed gets nothing, the order is taken', async () => {

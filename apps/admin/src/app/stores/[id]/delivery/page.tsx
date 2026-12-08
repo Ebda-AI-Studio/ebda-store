@@ -166,6 +166,7 @@ export default function CheckoutDeliveryPage() {
           config,
           minimumOrderMajor,
           orderInvoiceEmail,
+          // clear-gate-allow: an on/off switch has no empty state; off is sent as false, omitted = the switch was not touched
           emailMeNewOrders: emailMeNewOrders !== emailMeSaved ? emailMeNewOrders : undefined,
           deliveryDays: days.value,
           deliveryOffDays: off.value,
