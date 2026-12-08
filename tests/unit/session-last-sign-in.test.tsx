@@ -426,6 +426,16 @@ describe.each(['admin', 'orders'] as const)('%s: pages and accounts', app => {
     expect(auth().user).toBeNull();
   });
 
+  it('an old page that the browser brings back closes when somebody else signed in meanwhile', async () => {
+    nav.path = '/orders';
+    jar.store = 'A';
+    const { auth } = await tab(app);
+    localStorage.setItem('ebda.account', 'B 1');
+    expect(auth().user?.id).toBe('A');
+    await act(async () => void window.dispatchEvent(new Event('pageshow')));
+    expect(auth().user).toBeNull();
+  });
+
   it('a renewal of an open page never takes over the session of another account', async () => {
     nav.path = '/orders';
     jar.store = 'A';

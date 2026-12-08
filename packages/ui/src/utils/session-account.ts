@@ -123,11 +123,16 @@ export function requestsOfThisPage() {
   };
 }
 
-/** Another tab signed somebody in: close at once instead of at the next request. */
+/** Another tab signed somebody in: close at once instead of at the next request, also when the browser brings an old page back. */
 export function watchAccount(): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === ACCOUNT_KEY) pageMayAct();
   };
+  const onShow = () => void pageMayAct();
   window.addEventListener('storage', onStorage);
-  return () => window.removeEventListener('storage', onStorage);
+  window.addEventListener('pageshow', onShow);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener('pageshow', onShow);
+  };
 }

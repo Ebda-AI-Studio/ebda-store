@@ -110,7 +110,6 @@ export async function takeSessionTurn<T>(
   const since = Date.now();
   let got = false;
   let steal = false;
-  let ticker: ReturnType<typeof setInterval> | undefined;
 
   const tick = () => {
     const waited = Date.now() - since;
@@ -118,6 +117,8 @@ export async function takeSessionTurn<T>(
     if (manager && waited >= askAfter + STOP_MS && turnAge() > TURN_MAX_AGE_MS) steal = true;
     if (steal || waited >= giveUp) waiting.abort();
   };
+  waitingSince ??= since;
+  const ticker = setInterval(tick, 1_000);
 
   const run = async (): Promise<T> => {
     got = true;
@@ -146,15 +147,14 @@ export async function takeSessionTurn<T>(
     }
   };
 
-  waitingSince ??= since;
-  ticker = setInterval(tick, 1_000);
   if (askAfter === 0) askToLetGo();
   try {
     if (!manager) return await inPageTurn(waiting.signal, run);
     try {
       return (await manager.request(TURN_LOCK, { signal: waiting.signal }, run)) as T;
     } catch (error) {
-      if (got || !steal) throw error;
+      // The turn may have moved on to a living tab in the meantime: that one is not taken away.
+      if (got || !steal || turnAge() <= TURN_MAX_AGE_MS) throw error;
     }
     return (await manager.request(TURN_LOCK, { steal: true }, run)) as T;
   } catch (error) {
