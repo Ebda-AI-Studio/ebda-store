@@ -154,7 +154,8 @@ export function AboutPage({ locale }: { locale: Locale }) {
               <a href={`mailto:${BRAND_SECURITY_EMAIL}`}>{BRAND_SECURITY_EMAIL}</a>
               {' · '}
               <SiteLink href={questionUrl(locale, 'about')} locale={locale} dir="ltr">
-                {whatsappDisplay()}
+                {/* the number never breaks over two lines */}
+                {whatsappDisplay().replace(/ /g, ' ')}
               </SiteLink>
             </p>
             <OfficeBlock locale={locale} />

@@ -2056,6 +2056,9 @@ html[lang='ar'] .legal-doc p {
   max-width: 56ch;
   color: var(--muted);
 }
+.hero .setup-help {
+  margin-bottom: 20px;
+}
 .setup-help a {
   display: inline-flex;
   align-items: center;
