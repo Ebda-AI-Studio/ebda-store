@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { Button, buttonVariants } from '@/components/ui/Button';
+import { ContactEbdaButton } from '@/components/support/ContactEbdaDialog';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { apiGet, apiPost } from '@/lib/api';
 import { formatDate, formatPrice } from '@/lib/format';
@@ -30,10 +31,13 @@ interface MissingReceiptsData {
 export function MissingReceipts({
   storeId,
   canRetry,
+  pageReady,
   refreshKey,
 }: {
   storeId: string;
   canRetry: boolean;
+  /** The order list has answered. This list is asked for only then: it reads every paid order, the page must not wait for it. */
+  pageReady: boolean;
   /** Bumped by the page after an action that can change the list (mark paid). */
   refreshKey: number;
 }) {
@@ -53,9 +57,12 @@ export function MissingReceipts({
     if (isLatest()) setData(res && !res.error ? (res.data ?? null) : null);
   }, [storeId, beginRequest]);
 
+  // Stays on once the page was ready: a filter or page change of the order list does not read this list again.
+  const [started, setStarted] = useState(pageReady);
+  if (pageReady && !started) setStarted(true);
   useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
+    if (started) void load();
+  }, [started, load, refreshKey]);
 
   const retry = async () => {
     setRetrying(true);
@@ -113,6 +120,7 @@ export function MissingReceipts({
               {t('retry')}
             </Button>
           )}
+          {outOfReach > 0 && <ContactEbdaButton topic="orders" />}
         </div>
       </div>
       <div id={listId} hidden={!open}>

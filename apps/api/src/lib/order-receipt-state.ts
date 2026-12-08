@@ -8,6 +8,8 @@ type Row = { id: string };
  * sale document), false otherwise. Derived on every read, never stored. Every order id is put to the DO (no pre-filter here:
  * a second copy of the predicate in this file could drift and answer a confident false).
  *
+ * `receiptCanRetry: false` is added to a pending order that was paid before the repair window: no retry reaches it any more.
+ *
  * Unknown is not empty: when the state cannot be read (not a DO store, or the read failed) the field is OMITTED for the
  * orders that needed the read, so the UI shows nothing rather than a guessed "pending" or "issued". A failure is logged
  * masked (store id and error class only). Callers opt in for store viewers only: a shopper never sees the merchant's state.
@@ -16,9 +18,10 @@ export async function withReceiptPending<T extends Row>(
   storeId: string,
   orders: T[],
   getMoney: (storeId: string) => Promise<MoneyClient | null> = storeMoney
-): Promise<Array<T & { receiptPending?: boolean }>> {
+): Promise<Array<T & { receiptPending?: boolean; receiptCanRetry?: boolean }>> {
   const candidates = new Set(orders);
   const pending = new Set<string>();
+  const tooOld = new Set<string>();
   let known = true;
   if (candidates.size > 0) {
     try {
@@ -26,10 +29,14 @@ export async function withReceiptPending<T extends Row>(
       if (!money) known = false;
       else {
         const ids = [...candidates].map(o => o.id);
-        // the DO binds at most 100 parameters per statement: 90 ids a call
+        const retryAfterMs = codReceiptRepairWindowStart(Date.now());
+        // the DO takes at most 90 ids a call
         for (let i = 0; i < ids.length; i += 90) {
-          const r = await money.codReceiptPending({ orderIds: ids.slice(i, i + 90) });
-          for (const id of r.pending) pending.add(id);
+          const r = await money.codReceiptPending({ orderIds: ids.slice(i, i + 90), retryAfterMs });
+          for (const id of r.pending) {
+            pending.add(id);
+            if (r.retryable && !r.retryable.includes(id)) tooOld.add(id);
+          }
         }
       }
     } catch (err) {
@@ -42,7 +49,12 @@ export async function withReceiptPending<T extends Row>(
   }
   return orders.map(o => {
     if (!candidates.has(o)) return { ...o, receiptPending: false };
-    return known ? { ...o, receiptPending: pending.has(o.id) } : o;
+    if (!known) return o;
+    return {
+      ...o,
+      receiptPending: pending.has(o.id),
+      ...(tooOld.has(o.id) && { receiptCanRetry: false }),
+    };
   });
 }
 

@@ -162,7 +162,51 @@ async function shop() {
     (await q('SELECT number FROM fiscal_documents WHERE order_id = ?', orderId)).map(
       r => r.number as string
     );
-  return { id, owner, q, profile, pending, receipts };
+  /** The whole order comes back and the money is handed over in cash, while the receipt still cannot be issued. */
+  const returnedInCash = async (orderId: string) => {
+    await q("UPDATE orders SET status = 'delivered' WHERE id = ?", orderId);
+    const item = (await q('SELECT id, total FROM order_items WHERE order_id = ?', orderId))[0];
+    const returnId = crypto.randomUUID();
+    const now = Date.now();
+    await q(
+      `INSERT INTO returns (id, store_id, order_id, customer_id, return_number, type, status, reason, refund_amount, created_at, updated_at)
+       VALUES (?, ?, ?, 'cust', ?, 'return', 'received', 'x', ?, ?, ?)`,
+      returnId,
+      id,
+      orderId,
+      `RET-${returnId}`,
+      item.total,
+      now,
+      now
+    );
+    await q(
+      `INSERT INTO return_items (id, return_id, order_item_id, product_id, product_name, quantity, reason) VALUES (?, ?, ?, 'p1', 'Shirt', 1, 'x')`,
+      `${returnId}-1`,
+      returnId,
+      item.id
+    );
+    await profile(false);
+    await op('returnClaim', { returnId, refundMethod: 'cash' });
+    await op('returnFinish', { returnId, refundMethod: 'cash', userId: 'u' });
+    // the refund's own job runs while the receipt still fails: there is nothing to credit yet
+    const job = () =>
+      op<{ document: unknown }>('fiscalRefund', {
+        orderId,
+        refundRef: `order:${orderId}:full`,
+        amount: 'refunded',
+      });
+    expect((await job()).document).toBeNull();
+    await profile(true);
+    return { job };
+  };
+  const documents = async (orderId: string) =>
+    (
+      await q(
+        'SELECT doc_type, total_amount FROM fiscal_documents WHERE order_id = ? ORDER BY doc_type',
+        orderId
+      )
+    ).map(r => [r.doc_type, r.total_amount]);
+  return { id, owner, q, op, profile, pending, receipts, returnedInCash, documents };
 }
 const idsOf = (d: PendingData) => (d.orders ?? []).map(o => o.id).sort();
 
@@ -213,6 +257,12 @@ describe('paid orders without a receipt: the merchant list and its retry', () =>
       [old]: false,
       [fresh]: true,
     });
+    // the order page's own read says the same
+    const marker = await s.op<{ pending: string[]; retryable: string[] }>('codReceiptPending', {
+      orderIds: [old, fresh, fresh],
+      retryAfterMs: Date.now() - 30 * DAY,
+    });
+    expect([[...marker.pending].sort(), marker.retryable]).toEqual([[old, fresh].sort(), [fresh]]);
     expect((await retry(s.id, s.owner)).data).toEqual({ issued: 1, failed: 0 });
     expect(await s.receipts(old)).toEqual([]);
     const after = (await list(s.id, s.owner)).data;
@@ -226,6 +276,47 @@ describe('paid orders without a receipt: the merchant list and its retry', () =>
     await s.profile(false);
     expect((await retry(s.id, s.owner)).data).toEqual({ issued: 0, failed: 1 });
     expect(idsOf((await list(s.id, s.owner)).data)).toEqual([id]);
+  });
+
+  const BOTH = [
+    ['receipt', 25000],
+    ['refund_receipt', 25000],
+  ];
+  it('returned in full while the receipt was missing: the retry issues the receipt AND its refund receipt, once', async () => {
+    const s = await shop();
+    const id = await s.pending();
+    const { job } = await s.returnedInCash(id);
+    expect(await s.documents(id)).toEqual([]);
+    expect((await retry(s.id, s.owner)).data).toEqual({ issued: 1, failed: 0 });
+    expect(await s.documents(id)).toEqual(BOTH);
+    // a second press and a late replay of the refund's job add nothing
+    expect((await retry(s.id, s.owner)).data).toEqual({ issued: 0, failed: 0 });
+    await job();
+    expect(await s.documents(id)).toEqual(BOTH);
+  });
+
+  it('marking the order paid again completes both documents too', async () => {
+    const s = await shop();
+    const id = await s.pending();
+    await s.returnedInCash(id);
+    await s.op('codMarkPaid', { orderIds: [id] });
+    expect(await s.documents(id)).toEqual(BOTH);
+  });
+
+  it('when the refund receipt cannot be issued there is no receipt either, and the order stays listed', async () => {
+    const s = await shop();
+    const id = await s.pending();
+    await s.returnedInCash(id);
+    await s.q(
+      `CREATE TRIGGER no_refund_receipt BEFORE INSERT ON fiscal_documents WHEN NEW.doc_type = 'refund_receipt'
+       BEGIN SELECT RAISE(ABORT, 'no refund receipt'); END`
+    );
+    expect((await retry(s.id, s.owner)).data).toEqual({ issued: 0, failed: 1 });
+    expect(await s.documents(id)).toEqual([]);
+    expect(idsOf((await list(s.id, s.owner)).data)).toEqual([id]);
+    await s.q('DROP TRIGGER no_refund_receipt');
+    expect((await retry(s.id, s.owner)).data).toEqual({ issued: 1, failed: 0 });
+    expect(await s.documents(id)).toEqual(BOTH);
   });
 
   it('a state that cannot be read carries no number, never 0', async () => {

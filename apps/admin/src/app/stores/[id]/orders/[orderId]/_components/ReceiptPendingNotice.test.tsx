@@ -5,7 +5,7 @@
  * Nothing renders for a healthy order, and nothing for an UNKNOWN state (the API omits the field): unknown is not empty.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import en from '@/i18n/messages/en.json';
 import ar from '@/i18n/messages/ar.json';
 
@@ -80,6 +80,29 @@ describe('ReceiptPendingNotice', () => {
       cleanup();
     }
   });
+
+  it.each(['en', 'ar'] as const)(
+    'paid too long ago for a retry (%s): no retry is suggested, it says what to do and opens the contact form',
+    l => {
+      loc.current = l;
+      const opened = vi.fn();
+      window.addEventListener('ebda:open-contact', opened);
+      render(
+        <ReceiptPendingNotice
+          storeId="s1"
+          order={{ status: 'delivered', receiptPending: true, receiptCanRetry: false }}
+        />
+      );
+      const copy = (l === 'en' ? en : ar).orders.detail.receiptPending;
+      expect(text()).toContain(copy.bodyTooOld);
+      expect(text()).not.toContain(copy.bodyDelivered);
+      expect(text()).not.toContain('MISSING');
+      expect(screen.queryByRole('link')).toBeNull();
+      fireEvent.click(screen.getByRole('button'));
+      expect(opened).toHaveBeenCalledTimes(1);
+      window.removeEventListener('ebda:open-contact', opened);
+    }
+  );
 
   it('healthy order (receiptPending false): nothing', () => {
     render(

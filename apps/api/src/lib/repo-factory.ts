@@ -1044,7 +1044,11 @@ export interface MoneyClient {
   ): Promise<{ missing: number; countedAt: number }>;
   /** Issue the receipts of COD orders collected since `paidAfterMs` that hold no sale document (COD-RECEIPT-ATOMIC-1); idempotent per order. */
   /** Which of these orders (at most 90) are paid COD orders whose receipt is still pending. Read only. */
-  codReceiptPending(a: { orderIds: string[] }): Promise<{ pending: string[] }>;
+  codReceiptPending(a: {
+    orderIds: string[];
+    /** ask also which of them a repair from this moment on still reaches */
+    retryAfterMs?: number;
+  }): Promise<{ pending: string[]; retryable?: string[] }>;
   /** Every order whose receipt is pending, newest first, and which of them a repair since `retryAfterMs` reaches. Read only. */
   codReceiptPendingList(a: { retryAfterMs: number; take?: number }): Promise<{
     total: number;

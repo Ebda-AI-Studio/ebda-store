@@ -225,6 +225,7 @@ export function RefundMethodModal({
       ? gateway.unavailableReason
       : 'default';
 
+  // Null while no method is chosen or its amount is unknown: nothing can be confirmed without a figure on screen.
   const chosenAmount = method ? amountFor(method) : null;
 
   return (
@@ -306,7 +307,7 @@ export function RefundMethodModal({
             <Button
               variant="default"
               onClick={() => setStep('confirm')}
-              disabled={isLoading || !method || previewState === 'loading'}
+              disabled={isLoading || previewState === 'loading' || chosenAmount == null}
             >
               {t('continue')}
             </Button>
@@ -492,7 +493,7 @@ export function RefundMethodModal({
               onClick={() =>
                 method && (overridesKey === '{}' ? onConfirm(method) : onConfirm(method, overrides))
               }
-              disabled={isLoading || !method || hasDraftErrors}
+              disabled={isLoading || chosenAmount == null || hasDraftErrors}
               isLoading={isLoading}
             >
               {method === 'original' ? t('confirmSendRefund') : t('refundMethodConfirm')}

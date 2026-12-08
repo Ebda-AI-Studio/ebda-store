@@ -142,6 +142,13 @@ async function shopWithOrder() {
   const { orderId } = decodeRpc<{ orderId: string }>(made.json);
   const close = (status: 'cancelled' | 'refunded') =>
     q('UPDATE orders SET status = ? WHERE id = ?', status, orderId);
+  /** the money side alone: the order itself still stands */
+  const settle = (paymentStatus: 'paid' | 'refunded' | 'disputed') =>
+    q(
+      "UPDATE orders SET status = 'delivered', payment_status = ? WHERE id = ?",
+      paymentStatus,
+      orderId
+    );
   const payments = async () => (await q('SELECT id FROM payments')).length;
   const viaRoute = async () => {
     const res = await inRequest(() =>
@@ -165,7 +172,7 @@ async function shopWithOrder() {
         reason: err.reason ?? `threw ${err.message}`,
       })
     );
-  return { close, payments, viaRoute, viaBridge };
+  return { close, settle, payments, viaRoute, viaBridge };
 }
 
 describe('a payment link is only issued for an order that can still be paid', () => {
@@ -203,6 +210,36 @@ describe('a payment link is only issued for an order that can still be paid', ()
       expect(await s.payments()).toBe(0);
     }
   );
+
+  it.each([
+    ['paid', 400, 'ALREADY_PAID'],
+    ['refunded', 409, 'ORDER_NOT_PAYABLE'],
+    ['disputed', 409, 'ORDER_ALREADY_PAID'],
+  ] as const)(
+    'a standing order whose payment is %s: no link from the route or the bridge, the gateway is never asked',
+    async (paymentStatus, status, code) => {
+      const s = await shopWithOrder();
+      await s.settle(paymentStatus);
+      const r = await s.viaRoute();
+      expect([r.status, r.code], r.text).toEqual([status, code]);
+      expect(await s.viaBridge()).toEqual({ url: null, reason: 'invalid' });
+      expect(gateway.opened).toEqual([]);
+      expect(await s.payments()).toBe(0);
+    }
+  );
+
+  it('an order paid while the gateway answers: no second link is handed out, the opened payment stays on record', async () => {
+    const a = await shopWithOrder();
+    gateway.during = () => a.settle('paid');
+    const r = await a.viaRoute();
+    expect([r.status, r.code], r.text).toEqual([409, 'ORDER_ALREADY_PAID']);
+    expect(r.text).not.toContain('pay.example.test');
+    expect(await a.payments()).toBe(1);
+    const b = await shopWithOrder();
+    gateway.during = () => b.settle('paid');
+    expect(await b.viaBridge()).toEqual({ url: null, reason: 'invalid' });
+    expect(await b.payments()).toBe(1);
+  });
 
   it('an order closed while the gateway answers: no link is handed out, the opened payment stays on record', async () => {
     const a = await shopWithOrder();

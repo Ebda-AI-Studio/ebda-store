@@ -23,7 +23,7 @@ import { alertOrphanedProviderInvoice } from './orphaned-invoice-alert';
 import { recordPaymentEvent } from '../payment-event.service';
 import { invalidateCustomersCache } from '../../lib/public-cache';
 import { buildPaymentLineItems } from '../../lib/payment-line-items';
-import { isClosedForPayment, ORDER_NOT_PAYABLE } from '../../lib/order-payable';
+import { paymentRefusal } from '../../lib/order-payable';
 import { storefrontReturnUrls } from '../../lib/storefront-auth-link';
 import { resolveDefaultLanguage } from '@ebda/shared';
 import {
@@ -805,7 +805,7 @@ export class PaymentService {
       await runInStoreCtx(storeId, () =>
         PaymentService.recordProviderPayment(providerName, request, response, storeId)
       );
-      // The gateway can take seconds: an order closed meanwhile gets no link. The opened payment is on record first, so money
+      // The gateway can take seconds: an order closed or paid meanwhile gets no link. The opened payment is on record first, so money
       // that still arrives on it is recognised.
       await PaymentService.assertOrderPayableNow(storeId, request.orderId);
     } else {
@@ -814,17 +814,17 @@ export class PaymentService {
     return response;
   }
 
-  /** Refuse (409) when the order is closed NOW: reads it again, never trusts a row the caller read earlier in the request. */
+  /** Refuse (409) when the order is closed or already paid NOW: reads it again, never trusts a row the caller read earlier in the request. */
   private static async assertOrderPayableNow(storeId: string, orderId: string): Promise<void> {
     const order = await (
       await storeDb(storeId)
     ).order.findFirst({
       where: { id: orderId, storeId, deletedAt: null },
-      select: { status: true },
+      select: { status: true, paymentStatus: true },
     });
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
-    if (isClosedForPayment(order))
-      throw new AppError(409, ORDER_NOT_PAYABLE.code, ORDER_NOT_PAYABLE.message);
+    const refusal = paymentRefusal(order);
+    if (refusal) throw new AppError(409, refusal.code, refusal.message);
   }
 
   /**

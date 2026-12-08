@@ -380,6 +380,7 @@ export default function OrdersListPage() {
             key={selectedStoreId}
             storeId={selectedStoreId}
             canRetry={canManage && user?.role !== 'super_admin'}
+            pageReady={!isLoading}
             refreshKey={receiptsKey}
           />
         )}

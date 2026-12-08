@@ -16,7 +16,10 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
 }));
 vi.mock('@/lib/api', () => ({ apiGet: h.apiGet, apiPost: h.apiPost }));
-vi.mock('@ebda/ui', () => ({ useToast: () => ({ success: h.success, error: h.error }) }));
+vi.mock('@ebda/ui', async orig => ({
+  ...(await orig<object>()),
+  useToast: () => ({ success: h.success, error: h.error }),
+}));
 
 import { MissingReceipts } from './MissingReceipts';
 
@@ -33,16 +36,16 @@ const two = {
   retryable: 1,
   orders: [order('1001', true), order('1002', false)],
 };
-const show = (locale: 'en' | 'ar' = 'en', canRetry = true) =>
-  render(
-    <NextIntlClientProvider
-      locale={locale}
-      messages={locale === 'en' ? en : ar}
-      timeZone="Africa/Cairo"
-    >
-      <MissingReceipts storeId="s1" canRetry={canRetry} refreshKey={0} />
-    </NextIntlClientProvider>
-  );
+const view = (locale: 'en' | 'ar' = 'en', canRetry = true, pageReady = true) => (
+  <NextIntlClientProvider
+    locale={locale}
+    messages={locale === 'en' ? en : ar}
+    timeZone="Africa/Cairo"
+  >
+    <MissingReceipts storeId="s1" canRetry={canRetry} pageReady={pageReady} refreshKey={0} />
+  </NextIntlClientProvider>
+);
+const show = (locale: 'en' | 'ar' = 'en', canRetry = true) => render(view(locale, canRetry));
 
 beforeEach(() => {
   h.apiGet.mockReset().mockResolvedValue({ data: two, error: null });
@@ -77,6 +80,35 @@ describe('MissingReceipts (admin)', () => {
     await waitFor(() => expect(h.apiGet).toHaveBeenCalledTimes(1));
     await Promise.resolve();
     expect(container.innerHTML).toBe('');
+  });
+
+  it('asks only once the order list has answered, and not again when that list reloads', async () => {
+    const { rerender } = render(view('en', true, false));
+    await Promise.resolve();
+    expect(h.apiGet).not.toHaveBeenCalled();
+    rerender(view('en', true, true));
+    await screen.findByText('Paid orders without a receipt: 2');
+    rerender(view('en', true, false));
+    rerender(view('en', true, true));
+    await Promise.resolve();
+    expect(h.apiGet).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('missing-receipts')).toBeTruthy();
+  });
+
+  it('an order out of reach says what to do and offers the contact form; without one there is no such button', async () => {
+    show();
+    await screen.findByText('Paid orders without a receipt: 2');
+    const contact = en.components.support.open;
+    expect(screen.getByTestId('missing-receipts').textContent).toContain('send the order number');
+    expect(screen.getByRole('button', { name: contact })).toBeTruthy();
+    cleanup();
+    h.apiGet.mockResolvedValue({
+      data: { ...two, total: 1, orders: [order('1001', true)] },
+      error: null,
+    });
+    show();
+    await screen.findByText('Paid orders without a receipt: 1');
+    expect(screen.queryByRole('button', { name: contact })).toBeNull();
   });
 
   it('retry: one call while it runs, says how many were issued, reads the list again', async () => {

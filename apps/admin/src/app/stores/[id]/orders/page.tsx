@@ -463,6 +463,7 @@ export default function StoreOrdersPage() {
         key={storeId}
         storeId={storeId}
         canRetry={!!user && user.role !== 'super_admin'}
+        pageReady={!isLoading}
         refreshKey={refreshKey}
       />
 

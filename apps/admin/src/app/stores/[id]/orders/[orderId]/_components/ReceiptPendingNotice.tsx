@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Receipt } from 'lucide-react';
 import { Alert } from '@/components/Alert';
+import { ContactEbdaButton } from '@/components/support/ContactEbdaDialog';
 import { buttonVariants } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import type { OrderDetail } from './types';
@@ -12,14 +13,15 @@ import type { OrderDetail } from './types';
  * The API derives `receiptPending` (paid COD order, no sale document); the order itself is paid and may be delivered.
  * Anything but an explicit `true` renders nothing: an unknown state (the API omits the field when it cannot read it) is never
  * shown as pending or as issued. It has no retry button of its own: the retry is store-wide, so it lives on the orders page
- * (`MissingReceipts`), which also says when an order is too old for it.
+ * (`MissingReceipts`). An order paid too long ago for the retry (`receiptCanRetry: false`) is not sent there: it says what the
+ * merchant can do instead.
  */
 export function ReceiptPendingNotice({
   storeId,
   order,
 }: {
   storeId: string;
-  order: Pick<OrderDetail, 'status' | 'receiptPending'>;
+  order: Pick<OrderDetail, 'status' | 'receiptPending' | 'receiptCanRetry'>;
 }) {
   const t = useT('orders.detail.receiptPending');
   if (order.receiptPending !== true) return null;
@@ -31,13 +33,25 @@ export function ReceiptPendingNotice({
         title={t('title')}
         description={
           <>
-            <p>{order.status === 'delivered' ? t('bodyDelivered') : t('bodyPaid')}</p>
-            <Link
-              href={`/stores/${storeId}/orders`}
-              className={buttonVariants({ variant: 'link', className: 'text-info-ink underline' })}
-            >
-              {t('openList')}
-            </Link>
+            {order.receiptCanRetry === false ? (
+              <>
+                <p className="mb-2">{t('bodyTooOld')}</p>
+                <ContactEbdaButton topic="orders" />
+              </>
+            ) : (
+              <>
+                <p>{order.status === 'delivered' ? t('bodyDelivered') : t('bodyPaid')}</p>
+                <Link
+                  href={`/stores/${storeId}/orders`}
+                  className={buttonVariants({
+                    variant: 'link',
+                    className: 'text-info-ink underline',
+                  })}
+                >
+                  {t('openList')}
+                </Link>
+              </>
+            )}
           </>
         }
       />

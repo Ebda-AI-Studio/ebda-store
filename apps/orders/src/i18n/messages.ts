@@ -351,7 +351,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     missingReceipts: {
       title: 'Paid orders without a receipt: {count}',
       body: 'The money is recorded, but the receipt could not be issued. Ebda Store tries again every hour, or you can try now.',
-      outOfReach: 'Paid more than {days} days ago: {count}. A retry cannot issue these receipts.',
+      outOfReach:
+        'Paid more than {days} days ago: {count}. A retry cannot issue these receipts. The orders stay paid. If you need a receipt, open the store admin and send the order number to the Ebda Store team.',
       show: 'Show orders',
       hide: 'Hide orders',
       retry: 'Try again now',
@@ -653,7 +654,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       title: 'طلبات مدفوعة من غير إيصال: {count}',
       body: 'الفلوس متسجلة، بس الإيصال ما اتصدرش. Ebda Store بتجرّب تاني كل ساعة، وتقدر تجرّب دلوقتي.',
       outOfReach:
-        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها.',
+        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها. الطلبات لسه متسجلة مدفوعة. لو محتاج إيصال، افتح لوحة إدارة المتجر وابعت رقم الطلب لفريق Ebda Store.',
       show: 'اعرض الطلبات',
       hide: 'اخفي الطلبات',
       retry: 'جرّب تاني دلوقتي',

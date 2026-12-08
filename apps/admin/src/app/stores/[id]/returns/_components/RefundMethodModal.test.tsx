@@ -130,6 +130,24 @@ describe('RefundMethodModal', () => {
     expect(radio('original')?.disabled).toBe(true);
   });
 
+  it.each(['cash', 'bank_transfer', 'store_credit'])(
+    'the amount could not load: %s cannot be confirmed without a figure',
+    async value => {
+      apiGet.mockResolvedValue({
+        data: null,
+        error: { code: 'SERVER_ERROR', message: 'x', status: 500 },
+      });
+      const onConfirm = renderModal();
+      await waitFor(() => expect(screen.getByText('previewError')).toBeTruthy());
+      fireEvent.click(radio(value)!);
+      const next = screen.getByRole('button', { name: 'continue' }) as HTMLButtonElement;
+      expect(next.disabled).toBe(true);
+      fireEvent.click(next);
+      expect(screen.queryByRole('button', { name: 'refundMethodConfirm' })).toBeNull();
+      expect(onConfirm).not.toHaveBeenCalled();
+    }
+  );
+
   it('sends nothing until the amount is confirmed on the second step', async () => {
     previewWith(GATEWAY_OK);
     const onConfirm = renderModal();

@@ -25,7 +25,10 @@ const order = (id: string, canRetry: boolean) => ({
   paidAt: Date.UTC(2026, 10, 20),
   canRetry,
 });
-const show = () => render(<MissingReceipts storeId="s1" canRetry refreshKey={0} />);
+const view = (pageReady = true) => (
+  <MissingReceipts storeId="s1" canRetry pageReady={pageReady} refreshKey={0} />
+);
+const show = () => render(view());
 
 beforeEach(() => {
   h.locale = 'en';
@@ -56,6 +59,24 @@ describe('MissingReceipts (orders app)', () => {
       expect(document.body.textContent).not.toMatch(/\{\w+\}/);
     }
   );
+
+  it('asks only once the order list has answered, and not again when that list reloads', async () => {
+    const { rerender } = render(view(false));
+    await Promise.resolve();
+    expect(h.apiGet).not.toHaveBeenCalled();
+    rerender(view(true));
+    await screen.findByText('Paid orders without a receipt: 2');
+    rerender(view(false));
+    rerender(view(true));
+    await Promise.resolve();
+    expect(h.apiGet).toHaveBeenCalledTimes(1);
+  });
+
+  it('an order out of reach: the sentence says what the merchant can do', async () => {
+    show();
+    await screen.findByText('Paid orders without a receipt: 2');
+    expect(screen.getByTestId('missing-receipts').textContent).toContain('send the order number');
+  });
 
   it('no number in the answer: renders nothing', async () => {
     h.apiGet.mockResolvedValue({ data: { retryWindowDays: 30 }, error: null });

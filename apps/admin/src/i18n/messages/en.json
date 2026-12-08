@@ -1391,7 +1391,7 @@
       "missingReceipts": {
         "title": "Paid orders without a receipt: {count}",
         "body": "The money is recorded, but the receipt could not be issued. Ebda Store tries again every hour, or you can try now.",
-        "outOfReach": "Paid more than {days} days ago: {count}. A retry cannot issue these receipts.",
+        "outOfReach": "Paid more than {days} days ago: {count}. A retry cannot issue these receipts. The orders stay paid. If you need a receipt, send the order number to the Ebda Store team.",
         "show": "Show orders",
         "hide": "Hide orders",
         "retry": "Try again now",
@@ -1888,6 +1888,7 @@
         "title": "The receipt for this order is pending",
         "bodyDelivered": "This order is delivered and paid. Ebda Store could not issue its receipt yet. You can try again from the orders page.",
         "bodyPaid": "This order is paid. Ebda Store could not issue its receipt yet. You can try again from the orders page.",
+        "bodyTooOld": "This order stays recorded as paid, but its receipt was not issued, and it was paid too long ago for a retry. If you need the receipt, send the order number to the Ebda Store team.",
         "openList": "Open the orders page"
       }
     },
@@ -4890,7 +4891,7 @@
         }
       },
       "previewLoading": "Working out the refund…",
-      "previewError": "Couldn't load the refund amount. The original payment method is unavailable until it loads — close and reopen to retry.",
+      "previewError": "Couldn't load the refund amount. You can't complete the return until it loads. Close this window and open it again to retry.",
       "alreadyIssuedNotice": "A refund for this return was already sent to the payment provider. Check the provider dashboard. If the customer has their money, choose \"Already refunded — record only\" to complete the return without refunding again.",
       "continue": "Continue",
       "back": "Back",

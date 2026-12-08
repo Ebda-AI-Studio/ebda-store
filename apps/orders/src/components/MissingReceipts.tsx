@@ -28,10 +28,13 @@ interface MissingReceiptsData {
 export function MissingReceipts({
   storeId,
   canRetry,
+  pageReady,
   refreshKey,
 }: {
   storeId: string;
   canRetry: boolean;
+  /** The order list has answered. This list is asked for only then: it reads every paid order, the page must not wait for it. */
+  pageReady: boolean;
   /** Changes after an action that can change the list (mark paid). */
   refreshKey: number;
 }) {
@@ -52,9 +55,12 @@ export function MissingReceipts({
     if (mine === seq.current) setData(res && !res.error ? (res.data ?? null) : null);
   }, [storeId]);
 
+  // Stays on once the page was ready: a filter or page change of the order list does not read this list again.
+  const [started, setStarted] = useState(pageReady);
+  if (pageReady && !started) setStarted(true);
   useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
+    if (started) void load();
+  }, [started, load, refreshKey]);
 
   const retry = async () => {
     setRetrying(true);
