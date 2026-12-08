@@ -205,7 +205,7 @@ ${col(c.legal, [
   [c.privacy, legalUrl(l, 'privacy')],
   [c.terms, legalUrl(l, 'terms')],
 ])}
-</div><div class="wrap foot-base"><p>© ${year} ${esc(l === 'ar' ? BRAND.company.legalNameAr : BRAND.company.legalNameEn)}. ${c.rights}.</p></div></footer>`;
+</div><div class="wrap foot-base"><p>© ${year} ${esc(l === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn)}. ${c.rights}.</p></div></footer>`;
 }
 
 function shell(

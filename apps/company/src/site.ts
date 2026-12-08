@@ -8,7 +8,7 @@ export const SITE_URL = brandUrl(BRAND.hosts.company);
 /** Product + legal origins on ebda.app (the products zone). */
 const PRODUCTS_URL = brandUrl(BRAND.domains.marketing);
 /** The Ebda Chat host, from the shared brand setting (it answers a person with one redirect to the canonical Chat page). */
-export const CHAT_URL = brandUrl(BRAND.domains.whatsappApp);
+export const CHAT_URL = brandUrl(BRAND.hosts.chat);
 export const API_URL = brandUrl(BRAND.domains.api);
 export const CONTACT_ENDPOINT = `${API_URL}/api/v1/public/contact/enquiry`;
 

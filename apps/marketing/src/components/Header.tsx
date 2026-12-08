@@ -1,5 +1,6 @@
 import { PageLink } from './PageLink';
 import {
+  BRAND,
   productBar,
   siteNavCta,
   siteNavLabels,
@@ -12,7 +13,7 @@ import {
   type NavLink,
 } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
-import { comingSoonItems, comingSoonLabels } from '../lib/coming-soon';
+import { NOT_FOUND } from '../lib/not-found-copy';
 import { NavBehavior } from './NavBehavior';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
@@ -29,14 +30,18 @@ function NavA({
   l,
   locale,
   current = false,
+  section = false,
   className,
 }: {
   l: NavLink;
   locale: Locale;
+  /** This link is the page itself. */
   current?: boolean;
+  /** This link is the product the page belongs to. */
+  section?: boolean;
   className?: string;
 }) {
-  const aria = current ? ({ 'aria-current': 'page' } as const) : {};
+  const aria = current || section ? ({ 'aria-current': current ? 'page' : 'true' } as const) : {};
   return l.path ? (
     <PageLink href={l.path} className={className} {...aria}>
       {l.label}
@@ -55,9 +60,8 @@ function NavA({
  * `productBar`), the same that docs, help and status render. `offHome` is kept for the 404 call site: every link is absolute now.
  *
  * On an Ebda Store page the header's own CTA is the Store action, so the product bar carries no second copy; on an Ebda Chat page the
- * bar's CTA is the one action. In the Menu the CTA and WhatsApp are one block, the LAST item, pinned to the panel's bottom edge by CSS
- * (chrome.css, Ruling NAV-MENU-ACTIONS-1). Which items sit in the bar and which in the Menu at each width is CSS too (chrome.css,
- * Ruling NAV-BAR-FIT-1): both are rendered.
+ * bar's CTA is the one action (a phone has it in the Menu). The Menu is the sheet of Ruling SITES-MENU-1, shared with help, docs and
+ * status; which items sit in the bar and which in the Menu at each width is CSS (chrome.css, Ruling NAV-BAR-FIT-1): both are rendered.
  */
 export function Header({ locale, page = '' }: { locale: Locale; page?: Page; offHome?: boolean }) {
   const c = COPY[locale];
@@ -75,8 +79,8 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
   const bar = kind === 'studio' ? null : productBar(kind, lang);
   const here = pagePath(locale, page).replace(/\/?$/, '/');
   const cur = (l: NavLink) => !!l.path && l.path === here;
-  const soon = comingSoonItems(locale);
-  const soonLabel = comingSoonLabels(locale).label;
+  const productId = kind === 'store' ? 'store' : kind === 'chat' ? 'whatsapp' : null;
+  const search = NOT_FOUND[locale];
   const primary: NavLink = cta;
   const headerCta = !bar || kind === 'store';
   return (
@@ -90,7 +94,7 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
           <ul className="nav-links">
             {navBar.map(l => (
               <li key={l.id}>
-                <NavA locale={locale} l={l} current={cur(l)} />
+                <NavA locale={locale} l={l} current={cur(l)} section={l.id === productId} />
               </li>
             ))}
           </ul>
@@ -98,7 +102,16 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
             <summary>
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                 <path
+                  className="nm-bars"
                   d="M4 7h16M4 12h16M4 17h16"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <path
+                  className="nm-x"
+                  d="M6 6l12 12M18 6L6 18"
                   stroke="currentColor"
                   strokeWidth="1.8"
                   strokeLinecap="round"
@@ -108,19 +121,28 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
               <span className="menu-label">{t.menu}</span>
             </summary>
             <ul>
+              {/* a phone's bar has no room for search: a plain GET form to the help search, no script needed */}
+              <li className="menu-search">
+                <form
+                  role="search"
+                  action={`https://${BRAND.domains.help}${locale === 'ar' ? '' : '/en'}/search/`}
+                >
+                  <input
+                    name="q"
+                    type="search"
+                    aria-label={search.helpSearchLabel}
+                    placeholder={search.helpSearchLabel}
+                    enterKeyHint="search"
+                  />
+                  <button type="submit">{search.searchButton}</button>
+                </form>
+              </li>
               <li className="menu-group">
                 <p>{t.products}</p>
                 <ul>
                   {products.map(p => (
                     <li key={p.id}>
-                      <NavA locale={locale} l={p} />
-                    </li>
-                  ))}
-                  {soon.map(it => (
-                    <li key={it.id} className="np-soon" data-coming-soon={it.id}>
-                      <span>
-                        {it.name} <em className="np-badge">{soonLabel}</em>
-                      </span>
+                      <NavA locale={locale} l={p} current={cur(p)} />
                     </li>
                   ))}
                 </ul>
@@ -160,7 +182,7 @@ export function Header({ locale, page = '' }: { locale: Locale; page?: Page; off
                   {c.nav.switchTo}
                 </a>
               </li>
-              <li className="menu-actions">
+              <li className={headerCta ? 'menu-actions' : 'menu-actions menu-own-cta'}>
                 <NavA locale={locale} l={bar ? bar.cta : primary} className="nav-cta menu-start" />
                 <WhatsApp label={c.whatsapp.label} ariaLabel={c.whatsapp.aria} locale={locale} />
               </li>
