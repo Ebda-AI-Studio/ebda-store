@@ -37,7 +37,7 @@ export function tooManyOpenOrdersCopy(code: string, t: (en: string, ar: string) 
   if (code !== 'TOO_MANY_OPEN_HOLDS') return null;
   return t(
     'This order was not placed. The shop cannot take another unpaid order right now, because earlier ones are still open. Contact the shop to confirm them, or cancel one you no longer need, then try again.',
-    'الطلب ده ماتسجلش. المتجر مش هيقدر ياخد طلب جديد من غير دفع دلوقتي، عشان فيه طلبات قبله لسه مفتوحة. كلّم المتجر يأكدها، أو الغي طلب مش محتاجه، وجرّب تاني.'
+    'الطلب ده متسجلش. المتجر مش هيقدر ياخد طلب جديد من غير دفع دلوقتي، عشان فيه طلبات قبله لسه مفتوحة. كلّم المتجر يأكدها، أو الغي طلب مش محتاجه، وجرّب تاني.'
   );
 }
 

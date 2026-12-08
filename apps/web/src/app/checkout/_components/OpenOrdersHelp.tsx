@@ -77,7 +77,7 @@ export function OpenOrdersNotice({ signedIn }: { signedIn: boolean }) {
       <p>
         {t(
           `You already have ${open} open orders in this shop. It may not take another cash on delivery or InstaPay order until one of them is confirmed or cancelled.`,
-          `عندك طلبات لسه مفتوحة في المتجر ده (${open}). ممكن المتجر مايقبلش طلب جديد بالدفع عند الاستلام أو إنستاباي غير لما واحد منهم يتأكد أو يتلغي.`
+          `عندك طلبات لسه مفتوحة في المتجر ده (${open}). ممكن المتجر ميقبلش طلب جديد بالدفع عند الاستلام أو إنستاباي غير لما واحد منهم يتأكد أو يتلغي.`
         )}
       </p>
       <OpenOrdersNextSteps signedIn />
