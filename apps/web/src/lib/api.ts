@@ -52,6 +52,15 @@ const UPSTREAM_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:40
  */
 const API_URL = typeof window === 'undefined' ? UPSTREAM_API_URL : '/api/v1';
 
+/**
+ * The language of the page the shopper is on (`<html lang>`, kept by LanguageProvider): the account requests send it, so the mail
+ * and its link come in that language. Undefined outside a page: the API then uses the stored language or the shop's default.
+ */
+function pageLanguage(): 'ar' | 'en' | undefined {
+  const lang = typeof document === 'undefined' ? '' : document.documentElement.lang;
+  return lang === 'ar' || lang === 'en' ? lang : undefined;
+}
+
 // Common types
 interface User {
   id: string;
@@ -1123,7 +1132,7 @@ class ApiClient {
     // verifies their address (#1256: the type used to promise a token pair).
     return this.request<{ emailVerificationSent: true }>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, language: pageLanguage() }),
     });
   }
 
@@ -1133,7 +1142,10 @@ class ApiClient {
       accessToken: string;
       refreshToken: string;
       csrfToken?: string;
-    }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password, storeId }) });
+    }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, storeId, language: pageLanguage() }),
+    });
 
     return this.persistLoginSession(result);
   }
@@ -1192,7 +1204,7 @@ class ApiClient {
       csrfToken?: string;
     }>('/auth/passkeys/authenticate/finish', {
       method: 'POST',
-      body: JSON.stringify({ response }),
+      body: JSON.stringify({ response, language: pageLanguage() }),
     });
     return this.persistLoginSession(result);
   }
@@ -1286,7 +1298,15 @@ class ApiClient {
   async forgotPassword(email: string, storeId?: string) {
     return this.request<{ message: string }>('/auth/forgot-password', {
       method: 'POST',
-      body: JSON.stringify({ email, storeId }),
+      body: JSON.stringify({ email, storeId, language: pageLanguage() }),
+    });
+  }
+
+  /** The confirmation link again; one answer for every address. */
+  async resendVerification(email: string, storeId?: string) {
+    return this.request<{ message: string }>('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email, storeId, language: pageLanguage() }),
     });
   }
 
